@@ -33,6 +33,7 @@ from html.parser import HTMLParser
 from typing import Any, Callable
 
 DEFAULT_TIMEOUT_S = 300.0
+DEFAULT_RETRY_TIMEOUT_S = 900.0
 CHROME_TYPES = frozenset({"page_number", "footer", "header"})
 FIELDS = (("backend", "pipeline"), ("lang_list", "en"),
           ("return_content_list", "true"), ("return_images", "true"))
@@ -46,6 +47,18 @@ def settings() -> tuple[str, float]:
     except ValueError:
         timeout = DEFAULT_TIMEOUT_S
     return url, timeout
+
+
+def retry_timeout(first: float) -> float:
+    """Timeout for the second MinerU attempt: PARSER_RETRY_TIMEOUT_S (default 900;
+    empty, invalid or non-positive -> default), never shorter than ``first``."""
+    try:
+        value = float(os.environ.get("PARSER_RETRY_TIMEOUT_S", "") or DEFAULT_RETRY_TIMEOUT_S)
+    except ValueError:
+        value = DEFAULT_RETRY_TIMEOUT_S
+    if not (value > 0 and value != float("inf")):  # nan, inf, <= 0
+        value = DEFAULT_RETRY_TIMEOUT_S
+    return max(value, first)
 
 
 def _multipart(data: bytes, filename: str) -> tuple[bytes, str]:

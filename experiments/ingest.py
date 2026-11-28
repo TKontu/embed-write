@@ -18,9 +18,11 @@ extractable text (scans; no OCR) are ``failed``. Without pypdf, ``.pdf`` is
 Not handled: images, footnotes, tracked changes, nested tables, merged cells,
 hyperlinks (text kept), letter/roman numbering rendered as decimal, PDF layout, tables and images.
 Files under OUT_DIR are never scanned as input, even when OUT_DIR is inside SRC_DIR.
-D-016: with PARSER_BASE_URL set, PDFs go first to MinerU (experiments.mineru_native; one retry
-on a timeout or connection error, then pypdf for that file). PDF report entries carry
-``parser`` ("mineru" | "pypdf"), ``dropped`` chrome counts after MinerU and ``mineru_error``
+D-016: with PARSER_BASE_URL set, PDFs go first to MinerU (experiments.mineru_native; first
+attempt at PARSER_TIMEOUT_S, default 300 s; one retry on a timeout or connection error at
+PARSER_RETRY_TIMEOUT_S, default 900 s and never shorter than the first; then pypdf for that
+file). PDF report entries carry ``parser`` ("mineru" | "pypdf"), ``dropped`` chrome counts and
+``mineru_attempts`` (1 | 2) after MinerU, and ``mineru_error``
 (exception type name) after a fallback. Unset/empty PARSER_BASE_URL: pypdf only, unchanged.
 
 Files are processed one at a time. After conversion each output is checked by
@@ -534,12 +536,15 @@ def _transient(e: BaseException) -> bool:
     return isinstance(e, (TimeoutError, ConnectionError, urllib.error.URLError))
 
 
-def _convert_pdf_mineru(path: Path, base_url: str, timeout: float) -> tuple[str, dict]:
+def _convert_pdf_mineru(path: Path, base_url: str, timeout: float,
+                        retry_timeout: float) -> tuple[str, dict, int]:
+    """(markdown, dropped, attempt) - attempt 2 runs at ``retry_timeout`` after a transient error."""
     data = path.read_bytes()
-    for attempt in (1, 2):
+    for attempt, t in ((1, timeout), (2, retry_timeout)):
         try:
-            return mineru_native.parse_pdf(data, path.name, base_url, timeout,
-                                           escape=_md_escape, table=_table)
+            md, dropped = mineru_native.parse_pdf(data, path.name, base_url, t,
+                                                  escape=_md_escape, table=_table)
+            return md, dropped, attempt
         except Exception as e:  # noqa: BLE001 - classified below
             if attempt == 1 and _transient(e):
                 continue
@@ -566,18 +571,19 @@ def _byte_signature(head: bytes) -> str:
 
 
 def convert_pdf(path: Path, info: dict | None = None) -> str:
-    """PDF -> Markdown. With PARSER_BASE_URL set, MinerU first (one retry on a timeout or
-    connection error), then pypdf for this file on any MinerU failure. ``info`` receives
+    """PDF -> Markdown. With PARSER_BASE_URL set, MinerU first (one retry at
+    PARSER_RETRY_TIMEOUT_S on a timeout or connection error), then pypdf for this file on any MinerU failure. ``info`` receives
     ``parser`` ("mineru" | "pypdf"), ``dropped`` chrome counts (MinerU) and, after a fallback,
     ``mineru_error`` (exception type name only; no document text)."""
     info = {} if info is None else info
     base_url, timeout = mineru_native.settings()
     if base_url:
         try:
-            md, dropped = _convert_pdf_mineru(path, base_url, timeout)
+            md, dropped, attempts = _convert_pdf_mineru(
+                path, base_url, timeout, mineru_native.retry_timeout(timeout))
             if not md.strip():
                 raise ValueError("mineru: no text")
-            info.update(parser="mineru", dropped=dropped)
+            info.update(parser="mineru", dropped=dropped, mineru_attempts=attempts)
             return md
         except Exception as e:  # noqa: BLE001 - per-file fallback is the contract
             info["mineru_error"] = type(e).__name__
