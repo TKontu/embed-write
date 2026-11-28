@@ -183,6 +183,14 @@ class PolicyTests(unittest.TestCase):
         b = rs.decide(CFG, tracker(), obs(1, sentinel={"outcome": "halt", "reason": "other words"}))
         self.assertEqual(a.cause, b.cause)
 
+    def test_a_wait_on_running_lanes_is_capped_at_the_lane_cap(self):
+        # a wait "for lanes" was 12 h; a 2 h lane then idled the loop ~10 h
+        t = tracker(diagnosing=True)
+        for cause in ("lane-running", "lanes-running"):
+            w = rs.Action("wait_requested", "r", cause=cause, until=T0 + CFG.wait_max_s)
+            self.assertEqual(rs.between_rounds(CFG, t, w, None, now=T0).until, T0 + CFG.lane_wait_max_s)
+            t = tracker(diagnosing=True)
+
     def test_a_wait_is_capped(self):
         t = tracker(diagnosing=True)
         w = rs.Action("wait_requested", "r", cause="c", until=T0 + 10 * CFG.wait_max_s)
@@ -255,6 +263,25 @@ class StateTests(unittest.TestCase):
         with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs, "main_sha", lambda _r: "a"):
             sup.begin_round(6)
         self.assertNotIn("DIAGNOSING ROUND", sent[1])
+
+    def test_a_wait_ends_early_when_a_lane_reports(self):
+        sup = rs.Supervisor(rs.with_overrides(CFG, ["poll_s=0", "fingerprint_s=0"]), (), FakeHerdr([]))
+        signals = iter(["a", "a", None, "b"])  # None (probe failure) never counts as a change
+        sup.wake_signal = lambda: next(signals)
+        clock = iter(range(0, 10_000, 100))
+        route = rs.Action("wait", "r", cause="lane-running", until=5_000)
+        with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs.time, "time", lambda: next(clock)):
+            self.assertTrue(sup.wait_until(route))
+        self.assertIn("ended early", (self.tmp / "supervisor.log").read_text())
+
+    def test_an_unchanged_signal_waits_out_the_time(self):
+        sup = rs.Supervisor(rs.with_overrides(CFG, ["poll_s=0", "fingerprint_s=0"]), (), FakeHerdr([]))
+        sup.wake_signal = lambda: "same"
+        clock = iter(range(0, 10_000, 100))
+        route = rs.Action("wait", "r", cause="executor-limit", until=5_000)
+        with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs.time, "time", lambda: next(clock)):
+            self.assertTrue(sup.wait_until(route))
+        self.assertNotIn("ended early", (self.tmp / "supervisor.log").read_text() if (self.tmp / "supervisor.log").exists() else "")
 
     def test_a_wait_obeys_the_operator_stop(self):
         sup = rs.Supervisor(rs.with_overrides(CFG, ["poll_s=0"]), (), FakeHerdr([]))

@@ -49,7 +49,7 @@ dry run.
 | Round older than | 12 h | Recycle |
 | 2 consecutive recycles, or the default branch unchanged over 3 rounds | | Diagnosing round (below) |
 | A planner's `--outcome halt` | | Diagnosing round (below) |
-| A planner's `--outcome wait --cause C --until T` | up to 12 h | Wait for T, then diagnose again |
+| A planner's `--outcome wait --cause C --until T` | up to 12 h (1 h when C names lanes) | Wait for T, or end early when a lane result, lane agent status, PR head or main changes (probed every `fingerprint_s`); then diagnose again |
 | The same cause unresolved by 2 diagnosing rounds in a row (a planner's halt or wait cause, or the breaker's own `no-advance`/`recycled` when a diagnosing round left main unmoved) | | HALT and notify, with that cause |
 
 **Round kinds and models (D-014).**
