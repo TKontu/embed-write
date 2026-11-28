@@ -952,3 +952,24 @@ class R258PdfReflowTest(unittest.TestCase):
                                           f"1. one mid {L}"])
         self.assertEqual(md, f"\\- opens here {L} {L} - dash mid # hash mid 1. one mid {L}\n")
         self.rt(md)
+
+    def test_soft_break_does_not_create_heading(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"{L}\n{L}\nShort end.\nthe wrapped line of the\n{L} done."])
+        self.assertEqual(ingest.count_headings(md), 0, md)
+        self.assertEqual(md, f"{L} {L} Short end.\n\nthe wrapped line of the {L} done.\n")
+        md = ingest.pdf_text_to_markdown([f"{L}\n12 34\nShort wrapped line\n{L} done."])
+        self.assertEqual(ingest.count_headings(md), 0, md)
+        self.rt(md)
+
+    def test_numbered_heading_after_short_sentence_end(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"{L}\nShort end.\n3.1 Method details\n{L}\n{L}"])
+        self.assertIn("\n\n### 3.1 Method details\n\n", md)
+        self.rt(md)
+
+    def test_numbered_heading_after_letterless_line(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"{L}\n12.5.\n4 Results here\n{L}\n{L}"])
+        self.assertIn("\n\n12.5.\n\n## 4 Results here\n\n", md)
+        self.rt(md)

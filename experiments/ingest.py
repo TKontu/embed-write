@@ -519,37 +519,43 @@ def pdf_text_to_markdown(pages) -> str:
     Paragraph lines are joined with one space (hyphenated breaks without one). A new paragraph
     starts at a blank line, after a sentence-final line (``.!?``, optional closing quote or
     bracket) shorter than PDF_SHORT_LINE x the page's median line length, before a numbered
-    heading after a sentence end, and around a line without letters (kept as its own block)."""
-    paras: list[list[str]] = []
+    heading after a sentence end, and around a line without letters (kept as its own block).
+    Only paragraphs opened by a blank line, a page start or the numbered-heading rule are heading
+    candidates, so the short-line and letterless breaks add no headings."""
+    paras: list[tuple[bool, list[str]]] = []  # (hard start: heading candidate as before, lines)
     cur: list[str] = []
+    hard = True
     prev_short_end = False
     for raw, limit in _pdf_page_lines(pages):
         line = raw.strip()
         letterless = bool(line) and not any(c.isalpha() for c in line)
+        numbered = bool(cur) and bool(line) and cur[-1][-1] in ".!?:" \
+            and bool(_NUMBERED_RE.match(line)) and bool(_pdf_heading_level(line))
         if not line or letterless or (cur and not any(c.isalpha() for c in cur[-1])):
             if cur:
-                paras.append(cur)
+                paras.append((hard, cur))
+            hard = not line or numbered
             cur = [line] if line else []
         elif cur and cur[-1].endswith("-") and len(cur[-1]) > 1 and cur[-1][-2].isalpha() \
                 and line[:1].islower():
             cur[-1] = cur[-1][:-1] + line
-        elif cur and (prev_short_end or (cur[-1][-1] in ".!?:" and _NUMBERED_RE.match(line)
-                                         and _pdf_heading_level(line))):
-            paras.append(cur)  # short sentence end, or numbered heading after a sentence end
+        elif cur and (prev_short_end or numbered):
+            paras.append((hard, cur))
+            hard = numbered  # a soft (short-line) break alone never opens a heading candidate
             cur = [line]
         else:
             cur.append(line)
         prev_short_end = bool(line) and bool(_SENTENCE_END_RE.search(line)) and len(line) < limit
     if cur:
-        paras.append(cur)
+        paras.append((hard, cur))
     blocks: list[tuple[str, str]] = []
-    for i, para in enumerate(paras):
-        level = _pdf_heading_level(para[0])
+    for i, (hard, para) in enumerate(paras):
+        level = _pdf_heading_level(para[0]) if hard else None
         if level and len(para) > 1:
             blocks.append(("h", "#" * level + " " + _md_heading_escape(para[0])))
             para = para[1:]
         elif level and len(para) == 1 and i + 1 < len(paras) \
-                and _pdf_heading_level("\n".join(paras[i + 1])) is None:
+                and _pdf_heading_level("\n".join(paras[i + 1][1])) is None:
             blocks.append(("h", "#" * level + " " + _md_heading_escape(para[0])))
             continue
         blocks.append(("p", _md_escape(" ".join(para))))
