@@ -385,7 +385,12 @@ def between_rounds(
         return t.repeats >= cfg.max_same_cause
 
     if ended.kind in ("halt_requested", "wait_requested"):
-        pending = ended.kind == "wait_requested" and (ended.until or 0) > start
+        # A wait on running lanes is expected, not an unresolved cause: it never escalates
+        # (bounded instead by lane_wait_max_s and the early wake); other waits are pending
+        # only while their --until lies ahead.
+        pending = ended.kind == "wait_requested" and (
+            "lane" in ended.cause or (ended.until or 0) > start
+        )
         if pending:
             t.last_cause = ended.cause
         elif unresolved(ended.cause):

@@ -191,6 +191,13 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(rs.between_rounds(CFG, t, w, None, now=T0).until, T0 + CFG.lane_wait_max_s)
             t = tracker(diagnosing=True)
 
+    def test_waiting_on_running_lanes_never_escalates_to_a_halt(self):
+        # review of #623: a lane wait without --until counted as unresolved and halted after ~1 h
+        t = tracker(diagnosing=True)
+        for until in (None, None, None, T0 - 1, T0 - 1):
+            w = rs.Action("wait_requested", "lane still running", cause="lane-running", until=until)
+            self.assertEqual(rs.between_rounds(CFG, t, w, None, now=T0).kind, "wait")
+
     def test_a_wait_is_capped(self):
         t = tracker(diagnosing=True)
         w = rs.Action("wait_requested", "r", cause="c", until=T0 + 10 * CFG.wait_max_s)
