@@ -93,3 +93,51 @@ class MappingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _roundtrip_ok(test, md):
+    """Write md to a temp file and require docmodel's check_roundtrip to accept it."""
+    import tempfile
+    from pathlib import Path
+    if ingest.roundtrip_unavailable_reason():
+        test.skipTest(ingest.roundtrip_unavailable_reason())
+    d = Path(tempfile.mkdtemp())
+    p = d / "f.md"
+    p.write_text(md, encoding="utf-8")
+    r = ingest.check_roundtrip([str(p)])[str(p)]
+    test.assertTrue(r["parses"] and r["roundtrip_idempotent"], r)
+
+
+class R258ReflowTest(unittest.TestCase):
+    """R258/A1 (CO-04 c): plain heading text, one line per MinerU text block. Synthetic fixtures."""
+
+    def conv(self, blocks):
+        return mn.content_list_to_markdown(blocks, ingest._md_escape, ingest._table,
+                                           heading_escape=ingest._md_heading_escape)[0]
+
+    def test_numbered_headings_not_line_start_escaped(self):
+        md = self.conv([{"type": "text", "text": t, "text_level": 1}
+                        for t in ("1. Intro", "2.1 Method", "3) Results")])
+        self.assertEqual(md, "# 1. Intro\n\n# 2.1 Method\n\n# 3) Results\n")
+        self.assertEqual(ingest.count_headings(md), 3)
+        _roundtrip_ok(self, md)
+
+    def test_heading_inline_specials_still_escaped(self):
+        md = self.conv([{"type": "text", "text": "a*b_c [d]", "text_level": 2}])
+        self.assertEqual(md, "## a\\*b\\_c \\[d\\]\n")
+        _roundtrip_ok(self, md)
+
+    def test_text_caption_footnote_collapsed_to_one_line(self):
+        md = self.conv([
+            {"type": "text", "text": "line one\nline two\n  line three"},
+            {"type": "image", "image_caption": ["cap\npart"], "image_footnote": ["foot\nnote"]},
+            {"type": "table", "table_caption": ["t\ncap"], "table_body": "", "table_footnote": ["tf\nx"]},
+        ])
+        self.assertEqual(md, "line one line two line three\n\nFigure: cap part\n\nfoot note\n\n"
+                             "t cap\n\ntf x\n")
+        _roundtrip_ok(self, md)
+
+    def test_list_keeps_one_item_per_line(self):
+        md = self.conv([{"type": "list", "list_items": ["first item", "second item"]}])
+        self.assertEqual(md, "first item\nsecond item\n")
+        _roundtrip_ok(self, md)
