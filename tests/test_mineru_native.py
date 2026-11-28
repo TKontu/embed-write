@@ -90,6 +90,34 @@ class MappingTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {"PARSER_RETRY_TIMEOUT_S": raw}):
                 self.assertEqual(mn.retry_timeout(first), want, raw)
 
+    def test_outage_wait(self):
+        with mock.patch.dict(os.environ, {}):
+            os.environ.pop("PARSER_OUTAGE_WAIT_S", None)
+            self.assertEqual(mn.outage_wait_s(), 300.0)  # unset
+        for raw, want in (("", 300.0), ("abc", 300.0), ("nan", 300.0), ("inf", 300.0),
+                          ("-inf", 300.0), ("-5", 300.0), ("0", 0.0), ("45", 45.0), (" 12.5 ", 12.5)):
+            with mock.patch.dict(os.environ, {"PARSER_OUTAGE_WAIT_S": raw}):
+                self.assertEqual(mn.outage_wait_s(), want, raw)
+
+    def test_health_ok(self):
+        class R:
+            def __init__(self, status): self.status = status
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        seen = []
+
+        def fake(req, timeout):
+            seen.append((req.get_method(), req.full_url, timeout))
+            return R(200)
+        with mock.patch.object(mn.urllib.request, "urlopen", side_effect=fake):
+            self.assertTrue(mn.health_ok("http://h:1/", 5.0))
+        self.assertEqual(seen, [("GET", "http://h:1/health", 5.0)])
+        with mock.patch.object(mn.urllib.request, "urlopen", return_value=R(204)):
+            self.assertFalse(mn.health_ok("http://h:1", 5.0))
+        for exc in (OSError("x"), ValueError("x"), mn.urllib.error.URLError("x")):
+            with mock.patch.object(mn.urllib.request, "urlopen", side_effect=exc):
+                self.assertFalse(mn.health_ok("http://h:1", 5.0))
+
 
 if __name__ == "__main__":
     unittest.main()

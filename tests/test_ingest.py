@@ -694,7 +694,8 @@ class MinerUIngestTest(unittest.TestCase):
         self.addCleanup(self.srv.shutdown)
         env = mock.patch.dict(os.environ, {"PARSER_BASE_URL": f"http://127.0.0.1:{self.srv.server_port}",
                                            "PARSER_TIMEOUT_S": "0.2",
-                                           "PARSER_RETRY_TIMEOUT_S": "0.2"})
+                                           "PARSER_RETRY_TIMEOUT_S": "0.2",
+                                           "PARSER_OUTAGE_WAIT_S": "0"})
         env.start()
         self.addCleanup(env.stop)
         (self.src / "r.pdf").write_bytes(make_pdf([["2. Pypdf Head", "", "Pypdf body text."]]))
@@ -733,6 +734,23 @@ class MinerUIngestTest(unittest.TestCase):
         self.assertEqual((e["status"], e["parser"]), ("ok", "pypdf"))
 
     @unittest.skipUnless(ingest.HAVE_PYPDF, PDF_SKIP)
+    def test_outage_wait_reaches_report(self):
+        """R260/A1: mineru_wait_s reaches the report entry like mineru_attempts (no real sleep)."""
+        self.srv.shutdown()
+        self.srv.server_close()
+        clock = _FakeClock()
+        with mock.patch.dict(os.environ, {"PARSER_OUTAGE_WAIT_S": "5"}), \
+                mock.patch.object(ingest, "_sleep", clock.sleep), \
+                mock.patch.object(ingest, "_clock", clock), \
+                mock.patch.object(ingest.mineru_native, "health_ok", return_value=False):
+            self.run_cli()
+        e = self.report()["r.pdf"]
+        self.assertEqual((e["parser"], e["mineru_error"], e["mineru_wait_s"]), ("pypdf", "URLError", 5.0))
+        text = (self.out / "ingest_report.json").read_text()
+        self.assertNotIn("127.0.0.1", text)
+        self.assertNotIn("refused", text.lower())
+
+    @unittest.skipUnless(ingest.HAVE_PYPDF, PDF_SKIP)
     def test_unset_url_byte_identical_to_pypdf(self):
         expected = ingest.pdf_text_to_markdown(
             p.extract_text() for p in ingest.PdfReader(str(self.src / "r.pdf")).pages)
@@ -742,6 +760,21 @@ class MinerUIngestTest(unittest.TestCase):
         self.assertEqual(self.report()["r.pdf"]["parser"], "pypdf")
         self.assertNotIn("dropped", self.report()["r.pdf"])
         self.assertEqual(_Stub.calls, [])
+
+
+class _FakeClock:
+    """Monotonic clock advanced only by sleep() and by health calls that take time."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps = []
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, s):
+        self.sleeps.append(s)
+        self.now += s
 
 
 class MinerURetryTimeoutTest(unittest.TestCase):
@@ -754,7 +787,8 @@ class MinerURetryTimeoutTest(unittest.TestCase):
         self.pdf.write_bytes(make_pdf([["2. Pypdf Head", "", "Pypdf body text."]]))
         env = mock.patch.dict(os.environ, {"PARSER_BASE_URL": "http://127.0.0.1:9",
                                            "PARSER_TIMEOUT_S": "300",
-                                           "PARSER_RETRY_TIMEOUT_S": "900"})
+                                           "PARSER_RETRY_TIMEOUT_S": "900",
+                                           "PARSER_OUTAGE_WAIT_S": "0"})
         env.start()
         self.addCleanup(env.stop)
 
@@ -797,6 +831,7 @@ class MinerURetryTimeoutTest(unittest.TestCase):
         _, info, timeouts = self.run_with([err, err])
         self.assertEqual(len(timeouts), 2)
         self.assertEqual((info["parser"], info["mineru_error"]), ("pypdf", "URLError"))
+        self.assertNotIn("mineru_wait_s", info)  # budget 0: today's behaviour
 
     @unittest.skipUnless(ingest.HAVE_PYPDF, PDF_SKIP)
     def test_http_error_not_retried(self):
@@ -804,6 +839,126 @@ class MinerURetryTimeoutTest(unittest.TestCase):
         _, info, timeouts = self.run_with([err, ("# R\n", {})])
         self.assertEqual(timeouts, [300.0])
         self.assertEqual((info["parser"], info["mineru_error"]), ("pypdf", "HTTPError"))
+
+
+class MinerUOutageWaitTest(unittest.TestCase):
+    """R260/A1 (CO-04): a connection error waits for GET /health before the one retry."""
+
+    def setUp(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        self.pdf = d / "r.pdf"
+        self.pdf.write_bytes(make_pdf([["2. Pypdf Head", "", "Pypdf body text."]]))
+        env = mock.patch.dict(os.environ, {"PARSER_BASE_URL": "http://127.0.0.1:9",
+                                           "PARSER_TIMEOUT_S": "300",
+                                           "PARSER_RETRY_TIMEOUT_S": "900",
+                                           "PARSER_OUTAGE_WAIT_S": "300"})
+        env.start()
+        self.addCleanup(env.stop)
+        self.clock = _FakeClock()
+        for name, value in (("_sleep", self.clock.sleep), ("_clock", self.clock)):
+            p = mock.patch.object(ingest, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_with(self, effects, health):
+        """health: list of results per call (bool -> answer, exception -> raised, last repeats)."""
+        timeouts, polls = [], []
+
+        def fake(data, name, base_url, timeout, **kw):
+            timeouts.append(timeout)
+            eff = effects[len(timeouts) - 1]
+            if isinstance(eff, BaseException):
+                raise eff
+            return eff
+
+        def fake_health(base_url, timeout):
+            polls.append(timeout)
+            h = health[min(len(polls), len(health)) - 1]
+            if isinstance(h, BaseException):
+                raise h
+            return h
+        info = {}
+        with mock.patch.object(ingest.mineru_native, "parse_pdf", side_effect=fake), \
+                mock.patch.object(ingest.mineru_native, "health_ok", side_effect=fake_health):
+            try:
+                md = ingest.convert_pdf(self.pdf, info)
+            except ValueError:
+                md = None
+        return md, info, timeouts, polls
+
+    def test_connection_error_then_healthy(self):
+        md, info, timeouts, polls = self.run_with(
+            [urllib.error.URLError(ConnectionRefusedError()), ("# R\n", {})], [False, False, True])
+        self.assertEqual(timeouts, [300.0, 900.0])
+        self.assertEqual(len(polls), 3)
+        self.assertEqual((info["parser"], info["mineru_attempts"]), ("mineru", 2))
+        self.assertEqual(info["mineru_wait_s"], round(sum(self.clock.sleeps), 1))
+        self.assertGreater(info["mineru_wait_s"], 0)
+        self.assertEqual(md, "# R\n")
+
+    def test_bare_connection_error_waits(self):
+        _, info, _, polls = self.run_with([ConnectionResetError(), ("# R\n", {})], [True])
+        self.assertEqual(len(polls), 1)
+        self.assertIn("mineru_wait_s", info)
+
+    def test_poll_interval_and_health_timeout_bounded(self):
+        _, _, _, polls = self.run_with([ConnectionRefusedError(), ("# R\n", {})], [False])
+        self.assertTrue(all(0 < t <= 10 for t in polls))
+        self.assertLessEqual(self.clock.sleeps[0], 3)
+        self.assertLessEqual(max(self.clock.sleeps), 15)
+        self.assertLessEqual(sum(self.clock.sleeps), 300)
+
+    @unittest.skipUnless(ingest.HAVE_PYPDF, PDF_SKIP)
+    def test_never_healthy_one_retry_then_pypdf(self):
+        err = urllib.error.URLError("refused")
+        _, info, timeouts, polls = self.run_with([err, err], [False])
+        self.assertEqual(timeouts, [300.0, 900.0])
+        self.assertGreater(len(polls), 1)
+        self.assertEqual((info["parser"], info["mineru_error"]), ("pypdf", "URLError"))
+        self.assertEqual(info["mineru_wait_s"], 300.0)
+        self.assertNotIn("mineru_attempts", info)
+
+    def test_total_wait_bounded_with_slow_health(self):
+        """Each health call takes its full timeout; overshoot is at most one health timeout."""
+        def slow(base_url, timeout):
+            self.clock.now += timeout
+            return False
+        with mock.patch.object(ingest.mineru_native, "parse_pdf",
+                               side_effect=[ConnectionRefusedError(), ("# R\n", {})]), \
+                mock.patch.object(ingest.mineru_native, "health_ok", side_effect=slow):
+            info = {}
+            ingest.convert_pdf(self.pdf, info)
+        self.assertLessEqual(self.clock.now, 300 + 10)
+        self.assertEqual(info["mineru_wait_s"], round(self.clock.now, 1))
+
+    def test_health_raising_or_non_200_keeps_polling(self):
+        _, info, _, polls = self.run_with([ConnectionRefusedError(), ("# R\n", {})],
+                                          [OSError("boom"), False, True])
+        self.assertEqual(len(polls), 3)
+        self.assertEqual(info["parser"], "mineru")
+
+    def test_timeout_no_poll_immediate_retry(self):
+        for err in (TimeoutError(), urllib.error.URLError(TimeoutError("timed out"))):
+            self.clock.sleeps.clear()
+            _, info, timeouts, polls = self.run_with([err, ("# R\n", {})], [True])
+            self.assertEqual((timeouts, polls, self.clock.sleeps), ([300.0, 900.0], [], []))
+            self.assertNotIn("mineru_wait_s", info)
+            self.assertEqual(info["mineru_attempts"], 2)
+
+    @unittest.skipUnless(ingest.HAVE_PYPDF, PDF_SKIP)
+    def test_http_error_no_retry_no_poll(self):
+        err = urllib.error.HTTPError("http://x/file_parse", 500, "boom", {}, io.BytesIO(b""))
+        _, info, timeouts, polls = self.run_with([err], [True])
+        self.assertEqual((len(timeouts), polls, self.clock.sleeps), (1, [], []))
+        self.assertEqual(info["mineru_error"], "HTTPError")
+        self.assertNotIn("mineru_wait_s", info)
+
+    def test_budget_zero_no_wait(self):
+        with mock.patch.dict(os.environ, {"PARSER_OUTAGE_WAIT_S": "0"}):
+            _, info, timeouts, polls = self.run_with([ConnectionRefusedError(), ("# R\n", {})], [True])
+        self.assertEqual((len(timeouts), polls, self.clock.sleeps), (2, [], []))
+        self.assertNotIn("mineru_wait_s", info)
 
 
 class MarkdownEscapeTest(unittest.TestCase):

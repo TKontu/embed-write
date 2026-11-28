@@ -23,9 +23,12 @@ Files under OUT_DIR are never scanned as input, even when OUT_DIR is inside SRC_
 D-016: with PARSER_BASE_URL set, PDFs go first to MinerU (experiments.mineru_native; first
 attempt at PARSER_TIMEOUT_S, default 300 s; one retry on a timeout or connection error at
 PARSER_RETRY_TIMEOUT_S, default 900 s and never shorter than the first; then pypdf for that
-file). PDF report entries carry ``parser`` ("mineru" | "pypdf"), ``dropped`` chrome counts and
-``mineru_attempts`` (1 | 2) after MinerU, and ``mineru_error``
-(exception type name) after a fallback. Unset/empty PARSER_BASE_URL: pypdf only, unchanged.
+file). A timeout retries at once; a connection error (service unreachable) first polls
+``GET <base>/health`` until it answers 200 or PARSER_OUTAGE_WAIT_S runs out (default 300 s;
+0 = no wait; poll every 2 s growing to 15 s, 5 s per health request). HTTP status errors are
+not retried. PDF report entries carry ``parser`` ("mineru" | "pypdf"), ``dropped`` chrome counts and
+``mineru_attempts`` (1 | 2) after MinerU, ``mineru_wait_s`` (seconds waited, 0.1 s) when a wait
+happened, and ``mineru_error`` (exception type name) after a fallback. Unset/empty PARSER_BASE_URL: pypdf only, unchanged.
 
 Files are processed one at a time. After conversion each output is checked by
 docmodel/scripts/check-roundtrip.js (batches of at most 50 paths) when ``node``
@@ -46,6 +49,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import zipfile
 from html.parser import HTMLParser
@@ -569,9 +573,47 @@ def _transient(e: BaseException) -> bool:
     return isinstance(e, (TimeoutError, ConnectionError, urllib.error.URLError))
 
 
+def _connection_error(e: BaseException) -> bool:
+    """Service unreachable (not a timeout of an accepted request, not an HTTP status)."""
+    if isinstance(e, urllib.error.HTTPError):
+        return False
+    if isinstance(e, ConnectionError):
+        return True
+    return isinstance(e, urllib.error.URLError) and not isinstance(e.reason, TimeoutError)
+
+
+HEALTH_TIMEOUT_S = 5.0  # per GET /health request
+HEALTH_POLL_FIRST_S = 2.0
+HEALTH_POLL_MAX_S = 15.0
+_sleep = time.sleep  # patched in tests
+_clock = time.monotonic
+
+
+def _wait_for_health(base_url: str, budget: float) -> float:
+    """Poll ``/health`` until 200 or ``budget`` seconds pass; returns seconds waited.
+    Overshoot is at most one HEALTH_TIMEOUT_S."""
+    start = _clock()
+    interval = HEALTH_POLL_FIRST_S
+    while True:
+        remaining = budget - (_clock() - start)
+        if remaining <= 0:
+            break
+        _sleep(min(interval, remaining))
+        try:
+            if mineru_native.health_ok(base_url, HEALTH_TIMEOUT_S):
+                break
+        except Exception:  # noqa: BLE001 - a failing probe means "not yet"
+            pass
+        interval = min(interval * 2, HEALTH_POLL_MAX_S)
+    return _clock() - start
+
+
 def _convert_pdf_mineru(path: Path, base_url: str, timeout: float,
-                        retry_timeout: float) -> tuple[str, dict, int]:
-    """(markdown, dropped, attempt) - attempt 2 runs at ``retry_timeout`` after a transient error."""
+                        retry_timeout: float, outage_wait: float = 0.0,
+                        info: dict | None = None) -> tuple[str, dict, int]:
+    """(markdown, dropped, attempt) - attempt 2 runs at ``retry_timeout`` after a transient error;
+    after a connection error it first waits for ``/health`` (``outage_wait`` s at most) and
+    records ``mineru_wait_s`` in ``info``."""
     data = path.read_bytes()
     for attempt, t in ((1, timeout), (2, retry_timeout)):
         try:
@@ -581,6 +623,10 @@ def _convert_pdf_mineru(path: Path, base_url: str, timeout: float,
             return md, dropped, attempt
         except Exception as e:  # noqa: BLE001 - classified below
             if attempt == 1 and _transient(e):
+                if outage_wait > 0 and _connection_error(e):
+                    waited = _wait_for_health(base_url, outage_wait)
+                    if info is not None:
+                        info["mineru_wait_s"] = round(waited, 1)
                 continue
             raise
     raise AssertionError("unreachable")  # pragma: no cover
@@ -606,15 +652,18 @@ def _byte_signature(head: bytes) -> str:
 
 def convert_pdf(path: Path, info: dict | None = None) -> str:
     """PDF -> Markdown. With PARSER_BASE_URL set, MinerU first (one retry at
-    PARSER_RETRY_TIMEOUT_S on a timeout or connection error), then pypdf for this file on any MinerU failure. ``info`` receives
-    ``parser`` ("mineru" | "pypdf"), ``dropped`` chrome counts (MinerU) and, after a fallback,
+    PARSER_RETRY_TIMEOUT_S on a timeout or connection error; after a connection error it first
+    waits up to PARSER_OUTAGE_WAIT_S for GET /health), then pypdf for this file on any MinerU failure. ``info`` receives
+    ``parser`` ("mineru" | "pypdf"), ``dropped`` chrome counts (MinerU), ``mineru_wait_s`` when a
+    wait happened and, after a fallback,
     ``mineru_error`` (exception type name only; no document text)."""
     info = {} if info is None else info
     base_url, timeout = mineru_native.settings()
     if base_url:
         try:
             md, dropped, attempts = _convert_pdf_mineru(
-                path, base_url, timeout, mineru_native.retry_timeout(timeout))
+                path, base_url, timeout, mineru_native.retry_timeout(timeout),
+                mineru_native.outage_wait_s(), info)
             if not md.strip():
                 raise ValueError("mineru: no text")
             info.update(parser="mineru", dropped=dropped, mineru_attempts=attempts)

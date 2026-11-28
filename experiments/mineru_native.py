@@ -19,13 +19,16 @@ Figure crops are not kept: no local blob path is configured in this repository, 
 
 Settings come from the environment: ``PARSER_BASE_URL`` (empty/unset means no service, pypdf only)
 and ``PARSER_TIMEOUT_S`` (default 300). Network errors are left to the caller
-(``experiments.ingest.convert_pdf``), which retries a timeout/connection error once and then falls
-back to pypdf for that file.
+(``experiments.ingest.convert_pdf``), which retries a timeout/connection error once at
+``PARSER_RETRY_TIMEOUT_S`` (after a connection error, first waiting up to ``PARSER_OUTAGE_WAIT_S``,
+default 300, for ``GET {PARSER_BASE_URL}/health`` to answer 200) and then falls back to pypdf for
+that file.
 """
 from __future__ import annotations
 
 import json
 import os
+import urllib.error
 import urllib.request
 import uuid
 from collections import Counter
@@ -34,6 +37,7 @@ from typing import Any, Callable
 
 DEFAULT_TIMEOUT_S = 300.0
 DEFAULT_RETRY_TIMEOUT_S = 900.0
+DEFAULT_OUTAGE_WAIT_S = 300.0
 CHROME_TYPES = frozenset({"page_number", "footer", "header"})
 FIELDS = (("backend", "pipeline"), ("lang_list", "en"),
           ("return_content_list", "true"), ("return_images", "true"))
@@ -59,6 +63,31 @@ def retry_timeout(first: float) -> float:
     if not (value > 0 and value != float("inf")):  # nan, inf, <= 0
         value = DEFAULT_RETRY_TIMEOUT_S
     return max(value, first)
+
+
+def outage_wait_s() -> float:
+    """Budget for waiting on ``/health`` after a connection error: PARSER_OUTAGE_WAIT_S
+    (default 300; empty, invalid, nan, inf or negative -> default; 0 = no wait).
+    Production caller: ``experiments.ingest.convert_pdf``."""
+    try:
+        value = float(os.environ.get("PARSER_OUTAGE_WAIT_S", "") or DEFAULT_OUTAGE_WAIT_S)
+    except ValueError:
+        return DEFAULT_OUTAGE_WAIT_S
+    if not (0 <= value < float("inf")):  # nan, inf, < 0
+        return DEFAULT_OUTAGE_WAIT_S
+    return value
+
+
+def health_ok(base_url: str, timeout: float) -> bool:
+    """True iff ``GET {base_url}/health`` answers HTTP 200 within ``timeout``; any error -> False.
+    Production caller: ``experiments.ingest._wait_for_health`` (via ``_convert_pdf_mineru`` and
+    ``convert_pdf``, reached from ``experiments.ingest convert`` and ``experiments.intake run``)."""
+    req = urllib.request.Request(base_url.rstrip("/") + "/health", method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status == 200
+    except Exception:  # noqa: BLE001 - unreachable, HTTP error or bad URL all mean "not yet"
+        return False
 
 
 def _multipart(data: bytes, filename: str) -> tuple[bytes, str]:
