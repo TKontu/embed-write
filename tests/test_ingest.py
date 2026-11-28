@@ -269,6 +269,39 @@ class IngestTest(unittest.TestCase):
         data = json.loads((self.out / "ingest_report.json").read_text())
         self.assertEqual(data["summary"], {"ok": 0, "failed": 1, "unsupported": 1})
 
+    def test_meta_manifest_at_root_and_subfolder_manifests_skipped(self):
+        (self.src / "a").mkdir()
+        (self.src / "b").mkdir()
+        (self.src / "META_MANIFEST.md").write_text("# meta\n")
+        (self.src / "a" / "MANIFEST.md").write_text("# list\n")
+        (self.src / "b" / "MANIFEST.md").write_text("# list\n")
+        (self.src / "a" / "doc.txt").write_text("d\n")
+        self.assertEqual(self.run_cli()[0], 0)
+        rep = self.report_rel()
+        for k in ("META_MANIFEST.md", "a/MANIFEST.md", "b/MANIFEST.md"):
+            self.assertEqual(rep[k]["status"], "unsupported")
+            self.assertEqual(rep[k]["reason"], ingest.MANIFEST_REASON)
+            self.assertIsNone(rep[k]["output"])
+        self.assertFalse((self.out / "META_MANIFEST.md").exists())
+        self.assertEqual(rep["a/doc.txt"]["status"], "ok")
+
+    def test_manifest_like_names_are_documents(self):
+        (self.src / "manifesto.md").write_text("# m\n")
+        (self.src / "manifest-notes.md").write_text("# n\n")
+        self.assertEqual(self.run_cli()[0], 0)
+        rep = self.report_rel()
+        for k in ("manifesto.md", "manifest-notes.md"):
+            self.assertEqual(rep[k]["status"], "ok")
+        self.assertTrue((self.out / "manifesto.md").exists())
+
+    def test_suffixed_manifest_case_insensitive(self):
+        (self.src / "meta_manifest.MD").write_text("# meta\n")
+        (self.src / "x-Manifest.md").write_text("# meta\n")
+        self.assertEqual(self.run_cli()[0], 0)
+        rep = self.report_rel()
+        for k in ("meta_manifest.MD", "x-Manifest.md"):
+            self.assertEqual(rep[k]["reason"], ingest.MANIFEST_REASON)
+
     def test_residual_collision_fails_that_file_only(self):
         (self.src / "a.txt").write_text("t\n")
         (self.src / "a.html").write_text("<p>h</p>")

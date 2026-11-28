@@ -30,7 +30,8 @@ is ``"skipped: node unavailable"`` or ``"skipped: docmodel dependencies not inst
 
 CLI: python -m experiments.ingest convert SRC_DIR OUT_DIR [--force] [--no-check]
 Exit 1 when any file failed or is unsupported for a reason other than a skipped manifest
-(MANIFEST.md files stay ``unsupported`` in the report but do not affect the exit code), else 0;
+(manifest listings -- ``MANIFEST.md``, ``*_MANIFEST.md``, ``*-MANIFEST.md``, any case -- stay
+``unsupported`` in the report but do not affect the exit code), else 0;
 2 on usage errors (including existing output without --force).
 """
 from __future__ import annotations
@@ -664,7 +665,14 @@ def convert_one(src: Path, info: dict | None = None) -> str:
     return text
 
 
-MANIFEST_NAME = "manifest.md"  # per-directory listing, compared case-insensitively; never converted
+def _is_manifest(p: Path) -> bool:
+    """Manifest listing (never converted): a .md whose stem, case-insensitively, is ``MANIFEST``
+    or ends with ``_MANIFEST`` / ``-MANIFEST`` (e.g. a root ``XXXX_MANIFEST.md``)."""
+    stem = p.stem.lower()
+    return p.suffix.lower() == ".md" and (
+        stem == "manifest" or stem.endswith("_manifest") or stem.endswith("-manifest"))
+
+
 MANIFEST_REASON = "manifest file skipped"  # unsupported, but not an error for the exit code
 
 
@@ -679,7 +687,7 @@ def convert_dir(src_dir: Path, out_dir: Path, check: bool = True) -> dict:
     seen_stems: set[tuple[Path, str]] = set()
     shared_stems: set[tuple[Path, str]] = set()
     for p in sources:
-        if p.suffix.lower() in FORMATS and p.name.lower() != MANIFEST_NAME:
+        if p.suffix.lower() in FORMATS and not _is_manifest(p):
             key = (p.parent, p.stem)
             (shared_stems if key in seen_stems else seen_stems).add(key)
     del seen_stems
@@ -687,7 +695,7 @@ def convert_dir(src_dir: Path, out_dir: Path, check: bool = True) -> dict:
         ext = src.suffix.lower()
         entry = {"source": str(src), "output": None, "format": ext.lstrip(".") or None,
                  "status": "unsupported", "headings": None, "roundtrip": None}
-        if src.name.lower() == MANIFEST_NAME:
+        if _is_manifest(src):
             entry["reason"] = MANIFEST_REASON
         elif ext == ".pdf" and not HAVE_PYPDF and not mineru_native.settings()[0]:
             entry["reason"] = PDF_REASON
