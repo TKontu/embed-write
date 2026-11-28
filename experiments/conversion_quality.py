@@ -74,7 +74,7 @@ MERGED_COLUMN_RUNS = 3
 MERGED_COLUMN_SPACES = 4
 DETAIL_CHARS = 120
 TOO_FEW_WORDS_PER_PAGE = 20  # absolute floor, words per source page
-TOO_FEW_WORDS_RATIO = 0.1  # of the corpus median words per page
+TOO_FEW_WORDS_RATIO = 0.15  # of the corpus median words per page
 TOO_FEW_WORDS_MIN = 50  # total-word floor when the page count is unknown
 
 _HEADING_RE = re.compile(r"^#{1,6}(\s|$)")
