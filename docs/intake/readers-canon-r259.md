@@ -74,7 +74,7 @@ output is not fully replaced.
 
 Not like for like: R255 had 4 pypdf documents, R259 has 16. The 4 `roundtrip_failed` of R259 are
 all pypdf documents with a cause of their own (`delete` nodes), and most of the `long_line` rise
-is on pypdf documents (141 of 216 on doc-27), so this table does not measure the MinerU-path fixes.
+is on pypdf documents (140 of 216 on doc-27), so this table does not measure the MinerU-path fixes.
 
 - `too_few_words`: doc-09 (computing, pypdf fallback; 34 words over 2 pages against a corpus median
   of 602.1 words per page).
@@ -83,7 +83,7 @@ is on pypdf documents (141 of 216 on doc-27), so this table does not measure the
   27, 28, 29, 48) recur.
 - Round trip over the 64 ok PDFs: parse 60, idempotent 60, failing 4. R255 had 65 ok PDFs: parse 64,
   idempotent 58, failing 7.
-- `long_line` rose mostly where pypdf was used: 141 of the 216 are on doc-27 (pypdf after a
+- `long_line` rose mostly where pypdf was used: 140 of the 216 are on doc-27 (pypdf after a
   TimeoutError), and biology and computing gained 21 and 22 on their pypdf fallbacks.
 
 ## Replaced sources (R258/A2)
