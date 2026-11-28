@@ -29,9 +29,22 @@ Unwired by design: the CLI is the production entry point; the operator runs it
 on the private corpus to prepare MV-03.
 
 CLI: python -m experiments.move_discovery report CORPUS_DIR GENRE.json OUT.json
-     [--k N] [--max-per-type M] [--examples E] [--seed S]
+     [--k N] [--max-per-type M] [--max-per-doc M] [--examples E] [--seed S]
      [--model-url URL] [--model-name NAME] [--force]
      [--embedder hash | --embedder onnx --model-dir DIR [--candidate bge-m3]]
+
+``--max-per-doc M`` caps each document's contribution per section type at M
+sentences (a seeded per-document reservoir) before the per-type reservoir.
+Each cluster records ``documents`` (distinct member documents) and ``groups``
+(first path component of the doc_id -> member count; root-level files count
+under ``"."``); ``sections[type]['groups']`` counts all sampled items.
+
+     python -m experiments.move_discovery spread REPORT.json [--out SUMMARY.json]
+
+``spread`` prints a text-free summary (counts, group shares and the normalised
+mutual information between cluster and group per section type). It is an
+automatic measurement, not evidence for any gate. Unwired by design: an operator
+and expert CLI; MV-02 wires it into intake --discover when that is next touched.
 
 ``--embedder onnx`` loads ``service.candidates.OnnxEmbedder`` (CPU onnxruntime)
 from a local DIR holding model.onnx and tokenizer.json (see
@@ -58,7 +71,7 @@ from service.genre import load_genre, version_key
 from service.normalize import l2_normalize
 from service.vectors import Level
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_K = 8
 DEFAULT_MAX_PER_TYPE = 2000
 DEFAULT_EXAMPLES = 5
@@ -66,7 +79,8 @@ DEFAULT_SEED = 0
 MAX_ITERATIONS = 100
 EMBED_BATCH = 64
 MEMORY_BOUND = ('O(max_per_type) sampled sentence texts and vectors per section type; '
-                'one document text at a time; no corpus-sized vector set')
+                'with --max-per-doc M also at most M texts per section type for the current '
+                'document; one document text at a time; no corpus-sized vector set')
 
 Model = Callable[[str], str]
 
@@ -78,6 +92,17 @@ _NAMING_RULES = ('Reply with strict JSON only: an object with exactly the keys "
 
 class DiscoveryError(ValueError):
     """The discovery input or an intermediate result is unusable."""
+
+
+def group_of(doc_id: str) -> str:
+    """First path component of a corpus-relative doc_id; ``"."`` for a root-level file."""
+    parts = doc_id.split('/')
+    return parts[0] if len(parts) > 1 else '.'
+
+
+def _check_max_per_doc(max_per_doc):
+    if max_per_doc is not None and (type(max_per_doc) is not int or max_per_doc < 1):
+        raise DiscoveryError('max_per_doc must be a positive integer or None')
 
 
 def _validate(k, max_per_type, examples, seed):
@@ -92,36 +117,66 @@ def _validate(k, max_per_type, examples, seed):
 
 
 def sample_section_type(documents: Iterable[tuple[str, str]], genre, *, max_per_type: int,
-                        seed: int) -> tuple[dict[str, list[dict]], dict[str, int]]:
+                        seed: int, max_per_doc: int | None = None
+                        ) -> tuple[dict[str, list[dict]], dict[str, int]]:
     """Seeded reservoir sample per section type.
 
     Returns ``({type: [item...]}, {type: seen_count})`` where item is
     ``{doc_id, sentence_id, text}``. Retains at most ``max_per_type`` items per
     type, independent of the number of documents; documents are never held.
-    Retained items are sorted by ``(doc_id, sentence_id)`` so later stages do not
+    With ``max_per_doc`` each document first passes through its own seeded
+    reservoir of at most that many sentences per type; ``seen`` still counts
+    every sentence. Retained items are sorted by ``(doc_id, sentence_id)`` so later stages do not
     depend on reservoir internals.
     """
     if type(max_per_type) is not int or max_per_type < 1:
         raise DiscoveryError('max_per_type must be a positive integer')
+    _check_max_per_doc(max_per_doc)
     headings = heading_map(genre)
     rngs: dict[str, random.Random] = {}
     samples: dict[str, list[dict]] = {}
     seen: Counter = Counter()
+    offered: Counter = Counter()
+
+    def offer(section_type, item):
+        offered[section_type] += 1
+        retained = samples.setdefault(section_type, [])
+        if len(retained) < max_per_type:
+            retained.append(item)
+            return
+        rng = rngs.get(section_type)
+        if rng is None:
+            rng = rngs[section_type] = random.Random(f'{seed}:{section_type}')
+        pick = rng.randrange(offered[section_type])
+        if pick < max_per_type:
+            retained[pick] = item
+
     for doc_id, markdown in documents:
+        per_doc: dict[str, list[dict]] = {}
+        doc_seen: Counter = Counter()
+        doc_rngs: dict[str, random.Random] = {}
         for row in document_sentences(doc_id, markdown, headings):
             section_type = row['section_type']
             seen[section_type] += 1
-            retained = samples.setdefault(section_type, [])
             item = {'doc_id': doc_id, 'sentence_id': row['sentence_id'], 'text': row['text']}
-            if len(retained) < max_per_type:
-                retained.append(item)
+            if max_per_doc is None:
+                offer(section_type, item)
                 continue
-            rng = rngs.get(section_type)
+            doc_seen[section_type] += 1
+            kept = per_doc.setdefault(section_type, [])
+            if len(kept) < max_per_doc:
+                kept.append(item)
+                continue
+            rng = doc_rngs.get(section_type)
             if rng is None:
-                rng = rngs[section_type] = random.Random(f'{seed}:{section_type}')
-            pick = rng.randrange(seen[section_type])
-            if pick < max_per_type:
-                retained[pick] = item
+                rng = doc_rngs[section_type] = random.Random(
+                    f'doc:{seed}:{section_type}:{doc_id}')
+            pick = rng.randrange(doc_seen[section_type])
+            if pick < max_per_doc:
+                kept[pick] = item
+        for section_type in sorted(per_doc):
+            for item in sorted(per_doc[section_type], key=lambda i: i['sentence_id']):
+                offer(section_type, item)
     for retained in samples.values():
         retained.sort(key=lambda item: (item['doc_id'], item['sentence_id']))
     return samples, dict(seen)
@@ -269,19 +324,22 @@ def _name_clusters(clusters, model, section_type):
 
 def build_report(corpus_dir, genre, *, embedder, k: int = DEFAULT_K,
                  max_per_type: int = DEFAULT_MAX_PER_TYPE, examples: int = DEFAULT_EXAMPLES,
-                 seed: int = DEFAULT_SEED, model: Model | None = None) -> dict:
+                 seed: int = DEFAULT_SEED, model: Model | None = None,
+                 max_per_doc: int | None = None) -> dict:
     """Build the cluster report; corpus documents are streamed and never retained.
 
     Raises DiscoveryError for invalid arguments and FileNotFoundError when
     ``corpus_dir`` is not a directory.
     """
     _validate(k, max_per_type, examples, seed)
+    _check_max_per_doc(max_per_doc)
     root = Path(corpus_dir)
     if not root.is_dir():
         raise FileNotFoundError(f'corpus directory not found: {root}')
     documents = ((document.path.relative_to(root).as_posix(), document.text)
                  for document in iter_documents(root))
-    samples, seen = sample_section_type(documents, genre, max_per_type=max_per_type, seed=seed)
+    samples, seen = sample_section_type(documents, genre, max_per_type=max_per_type, seed=seed,
+                                        max_per_doc=max_per_doc)
 
     clusters_by_type: dict[str, list[dict]] = {}
     sections: dict[str, dict] = {}
@@ -304,6 +362,8 @@ def build_report(corpus_dir, genre, *, embedder, k: int = DEFAULT_K,
             clusters.append({
                 'cluster_id': cluster_id,
                 'size': len(members),
+                'documents': len({items[i]['doc_id'] for i in members}),
+                'groups': dict(Counter(group_of(items[i]['doc_id']) for i in members)),
                 'examples': _examples(items, vectors, members, centroids[group], examples),
                 'name': None,
                 'definition': None,
@@ -313,7 +373,9 @@ def build_report(corpus_dir, genre, *, embedder, k: int = DEFAULT_K,
         _name_clusters(clusters, model, section_type)
         clusters_by_type[section_type] = clusters
         sections[section_type] = {'seen': seen[section_type], 'sampled': len(items),
-                                  'k': k_effective}
+                                  'k': k_effective,
+                                  'groups': dict(Counter(group_of(item['doc_id'])
+                                                         for item in items))}
 
     development_only = isinstance(embedder, HashEmbedder)
     warnings = (['hash-stub is a development-only embedder; these clusters are not semantic']
@@ -335,6 +397,7 @@ def build_report(corpus_dir, genre, *, embedder, k: int = DEFAULT_K,
         'seed': seed,
         'examples': examples,
         'max_per_type': max_per_type,
+        'max_per_doc': max_per_doc,
         'sections': sections,
         'sentences': {'seen': sum(seen.values()),
                       'sampled': sum(len(items) for items in samples.values())},
@@ -348,6 +411,112 @@ def write_report(report, out, force: bool = False) -> None:
     data = json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False) + '\n'
     with open(out, 'w' if force else 'x', encoding='utf-8') as handle:
         handle.write(data)
+
+
+_SPREAD_NOTE = ('Automatic measurement of how LLM-built clusters spread over corpus groups; '
+                'not expert judgment and not evidence for any gate. No corpus text.')
+
+
+def _entropy(counts) -> float:
+    total = sum(counts)
+    return -math.fsum((c / total) * math.log(c / total) for c in counts if c)
+
+
+def normalised_mutual_information(clusters: list[dict]) -> float | None:
+    """NMI (arithmetic-mean normalisation) between cluster and group.
+
+    0 = clusters independent of group, 1 = clusters are the groups. None when
+    there are no members, only one non-empty cluster or only one group (an
+    entropy of zero leaves NMI undefined).
+    """
+    table = [c['groups'] for c in clusters if c['size']]
+    total = sum(sum(g.values()) for g in table)
+    if total == 0:
+        return None
+    group_totals: Counter = Counter()
+    for g in table:
+        group_totals.update(g)
+    h_cluster = _entropy([sum(g.values()) for g in table])
+    h_group = _entropy(list(group_totals.values()))
+    if h_cluster <= 0.0 or h_group <= 0.0:
+        return None
+    mutual = math.fsum(
+        (n / total) * math.log(n * total / (sum(g.values()) * group_totals[name]))
+        for g in table for name, n in g.items() if n)
+    return max(0.0, min(1.0, 2.0 * mutual / (h_cluster + h_group)))
+
+
+def spread_summary(report: dict) -> dict:
+    """Text-free spread summary of a schema-2 report; raises DiscoveryError otherwise."""
+    if not isinstance(report, dict) or report.get('schema_version') != SCHEMA_VERSION:
+        version = report.get('schema_version') if isinstance(report, dict) else None
+        raise DiscoveryError(f'spread needs a schema_version {SCHEMA_VERSION} report, '
+                             f'got {version!r}; rerun report')
+    embedder = report.get('embedder') or {}
+    sections = {}
+    for section_type, info in sorted(report['sections'].items()):
+        base = {name: int(n) for name, n in info['groups'].items()}
+        base_total = sum(base.values())
+        clusters = []
+        for cluster in report['clusters'].get(section_type, []):
+            groups = {name: int(n) for name, n in cluster['groups'].items()}
+            top = min(groups, key=lambda name: (-groups[name], name)) if groups else None
+            clusters.append({
+                'cluster_id': cluster['cluster_id'],
+                'size': cluster['size'],
+                'documents': cluster['documents'],
+                'groups': dict(sorted(groups.items())),
+                'top_group': top,
+                'top_share': groups[top] / cluster['size'] if top else None,
+                'top_group_base_share': base[top] / base_total if top and base_total else None,
+            })
+        sections[section_type] = {
+            'sampled': info['sampled'],
+            'groups': dict(sorted(base.items())),
+            'nmi': normalised_mutual_information(report['clusters'].get(section_type, [])),
+            'single_document_clusters': sum(1 for c in clusters if c['documents'] == 1),
+            'clusters': clusters,
+        }
+    return {
+        'schema_version': 1,
+        'kind': 'move_discovery_spread',
+        'note': _SPREAD_NOTE,
+        'report_schema_version': report['schema_version'],
+        'embedder': {'model_id': embedder.get('model_id'),
+                     'development_only': embedder.get('development_only')},
+        'sections': sections,
+    }
+
+
+def _spread_main(args) -> int:
+    try:
+        with open(args.report, encoding='utf-8') as handle:
+            report = json.load(handle)
+        summary = spread_summary(report)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        message = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+        print(f'error: {message}', file=sys.stderr)
+        return 2
+    data = json.dumps(summary, indent=2, sort_keys=True) + '\n'
+    if args.out:
+        try:
+            with open(args.out, 'w' if args.force else 'x', encoding='utf-8') as handle:
+                handle.write(data)
+        except FileExistsError:
+            print(f'error: {args.out} exists; use --force to overwrite', file=sys.stderr)
+            return 1
+    sys.stdout.write(data)
+    return 0
+
+
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'not an integer: {value!r}') from None
+    if number < 1:
+        raise argparse.ArgumentTypeError('must be an integer >= 1')
+    return number
 
 
 CANDIDATE_NAMES = {c.model_id.split('/')[-1]: c for c in CANDIDATES}
@@ -383,6 +552,8 @@ def main(argv: list[str] | None = None) -> int:
                          help=f'clusters per section type (default {DEFAULT_K}; clipped to sample)')
     command.add_argument('--max-per-type', type=int, default=DEFAULT_MAX_PER_TYPE,
                          help=f'sentences sampled per section type (default {DEFAULT_MAX_PER_TYPE})')
+    command.add_argument('--max-per-doc', type=_positive_int, default=None,
+                         help='at most M sentences per document per section type (default off)')
     command.add_argument('--examples', type=int, default=DEFAULT_EXAMPLES,
                          help=f'example sentences per cluster (default {DEFAULT_EXAMPLES})')
     command.add_argument('--seed', type=int, default=DEFAULT_SEED,
@@ -399,7 +570,13 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument('--candidate', choices=sorted(CANDIDATE_NAMES), default='bge-m3',
                          help='candidate model record for --embedder onnx (default bge-m3)')
     command.add_argument('--force', action='store_true', help='overwrite an existing OUT')
+    spread = sub.add_parser('spread', help='text-free cluster/group spread summary of a report')
+    spread.add_argument('report')
+    spread.add_argument('--out', default=None, help='also write the summary JSON here')
+    spread.add_argument('--force', action='store_true', help='overwrite an existing --out')
     args = parser.parse_args(argv)
+    if args.cmd == 'spread':
+        return _spread_main(args)
     if args.model_name and not args.model_url:
         parser.error('--model-name needs --model-url')
     if args.embedder != 'onnx' and args.model_dir:
@@ -421,7 +598,7 @@ def main(argv: list[str] | None = None) -> int:
                  if args.model_url else None)
         report = build_report(args.corpus, genre, embedder=embedder, k=args.k,
                               max_per_type=args.max_per_type, examples=args.examples,
-                              seed=args.seed, model=model)
+                              seed=args.seed, model=model, max_per_doc=args.max_per_doc)
         write_report(report, args.out, force=args.force)
     except PermissionError as exc:  # network guard: fail closed before writing anything
         print(f'error: {exc}', file=sys.stderr)
