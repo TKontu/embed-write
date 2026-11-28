@@ -7,6 +7,10 @@ Areas are corpus folder names. **Every figure here is an automatic count by the 
 expert judgment.** The genre file `examples/demo/genre.json` is the demo placeholder. The cap 12 is
 the planner's placeholder, not the operator's choice.
 
+**This is not a full MinerU run.** 16 of the 65 PDFs fell back to pypdf (15 on `URLError`, 1 on
+`TimeoutError`) and doc-20 failed. Comparisons with R255 that mix parsers are marked below; the R255
+output is not fully replaced.
+
 ## Run
 
 - Base: `3146a4ae8040538082ed3fc0b477c03c788e9bc6`. The R257/A2 cap (`--sample-max-per-document`)
@@ -23,10 +27,12 @@ the planner's placeholder, not the operator's choice.
 - Parser per PDF: **mineru 49, pypdf 16**. `mineru_attempts`: 1 attempt for 47 documents,
   2 attempts for 2 (doc-25 and doc-57; both succeeded on the retry). The field is absent on the
   16 pypdf documents.
-- `mineru_error`: **URLError 15** (doc-01, 02, 06–12, 15–20: an unbroken run in path order) and
-  **TimeoutError 1** (doc-27). The URLError run means the service could not be reached from this
-  lane for the first part of the run. The cause was not diagnosed (it may be contention with
-  R259/A1). The service was healthy before and after the run.
+- `mineru_error`: **URLError 15** (doc-01, 02, 06–12, 15–20: three bursts of 2, 7 and 6 documents;
+  doc-03 to 05 and doc-13, 14 in between went through MinerU) and **TimeoutError 1** (doc-27).
+  The service was intermittently unreachable in the first 188 s of the run (about 4 % of the wall
+  time; each failed document ended within about 2 s, by converted-file times, planner review
+  count), and reachable for every document from doc-21 on. The cause was not diagnosed (it may be
+  contention with R259/A1). The service was healthy before and after the run.
 
 ## Intake steps
 
@@ -65,6 +71,10 @@ the planner's placeholder, not the operator's choice.
 | roundtrip_failed | 7 | 4 |
 | too_few_words | – (code not in R255) | 1 |
 | documents flagged | 23 of 73 | 31 of 73 |
+
+Not like for like: R255 had 4 pypdf documents, R259 has 16. The 4 `roundtrip_failed` of R259 are
+all pypdf documents with a cause of their own (`delete` nodes), and most of the `long_line` rise
+is on pypdf documents (141 of 216 on doc-27), so this table does not measure the MinerU-path fixes.
 
 - `too_few_words`: doc-09 (computing, pypdf fallback; 34 words over 2 pages against a corpus median
   of 602.1 words per page).
@@ -134,11 +144,11 @@ The sample is drawn on output in which 16 PDFs are pypdf fallbacks (10 of the 12
 
 ## Residuals
 
-- Defect / environment (step `ingest`): 15 consecutive MinerU `URLError`s (doc-01 to doc-20) sent
-  16 PDFs to pypdf. This run therefore does not show the MinerU-path fixes on biology, computing
-  or doc-20. Not diagnosed; possibly contention with R259/A1. URLError is not retried (only the
-  timeout path is). It needs a decision on whether URLError should also get the retry, and
-  probably a re-run of those 16 files.
+- Defect / environment (step `ingest`): 15 MinerU `URLError`s in three bursts within doc-01 to
+  doc-20, plus 1 timeout, sent 16 PDFs to pypdf. This run therefore does not show the MinerU-path fixes on biology, computing
+  or doc-20. Not diagnosed; possibly contention with R259/A1. A connection error is retried once, at once,
+  with no wait (`_convert_pdf_mineru`), so an outage of a few seconds loses the document to pypdf.
+  It needs a wait for the service before the retry, and a re-run of those 16 files.
 - doc-20 (a replaced source) failed: pypdf found no text layer, and MinerU was unreachable when it
   was sent. Not yet seen through MinerU in a full intake run.
 - pypdf output still produces `Unsupported mdast node type "delete"` round-trip failures (4 docs).
