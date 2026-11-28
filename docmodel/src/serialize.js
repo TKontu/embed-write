@@ -170,7 +170,9 @@ function escapeText(t, inTable) {
 
 /** @param {string} href */
 function destination(href) {
-  return /[\s<>]|^$/.test(href) || /[()]/.test(href) ? `<${href.replace(/[<>]/g, '\\$&')}>` : href;
+  // A backslash before ASCII punctuation would be read back as an escape (DM-03 corpus finding).
+  const h = href.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\');
+  return /[\s<>]|^$/.test(h) || /[()]/.test(h) ? `<${h.replace(/[<>]/g, '\\$&')}>` : h;
 }
 
 /** @param {string|null} title */
