@@ -201,7 +201,7 @@ class SamplingTests(Base):
         report = md.build_report(self.corpus, GENRE, embedder=backend,
                                  k=2, max_per_type=4)
         self.assertEqual(report['sections']['findings'],
-                         {'seen': 10, 'sampled': 4, 'k': 2})
+                         {'seen': 10, 'sampled': 4, 'k': 2, 'groups': {'.': 4}})
         self.assertEqual(report['sentences'], {'seen': 10, 'sampled': 4})
         self.assertEqual(sum(c['size'] for c in report['clusters']['findings']), 4)
         # Sampling happens before embedding, so only the retained texts are embedded.
@@ -408,6 +408,170 @@ class CliTests(Base):
         code, _, stderr = self.run_cli('report', str(self.root / 'nope'), GENRE_PATH, str(out))
         self.assertEqual(code, 2)
         self.assertIn('corpus', stderr)
+
+
+class SpreadFieldTests(Base):
+    """LLM-built synthetic corpus: two sub-folders and a root-level file."""
+
+    def build(self, **kw):
+        self.write('area-a/one.md', sentence_doc(findings=('Alpha a one.', 'Alpha a two.')))
+        self.write('area-a/deep/two.md', sentence_doc(findings=('Alpha a deep.',)))
+        self.write('area-b/three.md', sentence_doc(findings=('Beta b one.', 'Beta b two.'),
+                                                   conclusions=('Beta b end.',)))
+        self.write('root.md', sentence_doc(findings=('Beta root one.',)))
+        return self.report(k=2, **kw)
+
+    def test_clusters_carry_documents_and_groups(self):
+        report = self.build()
+        self.assertEqual(report['schema_version'], 2)
+        alpha = [c for c in report['clusters']['findings'] if 'area-a' in c['groups']][0]
+        self.assertEqual(alpha['documents'], 2)
+        self.assertEqual(alpha['groups'], {'area-a': 3})
+        beta = [c for c in report['clusters']['findings'] if 'area-b' in c['groups']][0]
+        self.assertEqual(beta['documents'], 2)
+        self.assertEqual(beta['groups'], {'area-b': 2, '.': 1})
+        self.assertEqual(report['sections']['findings']['groups'],
+                         {'area-a': 3, 'area-b': 2, '.': 1})
+        self.assertEqual(report['sections']['conclusions']['groups'], {'area-b': 1})
+
+    def test_group_of(self):
+        self.assertEqual(md.group_of('a/b/c.md'), 'a')
+        self.assertEqual(md.group_of('c.md'), '.')
+
+
+class MaxPerDocTests(Base):
+    def corpus_docs(self):
+        for d in range(3):
+            self.write(f'g{d}/doc.md', sentence_doc(
+                findings=tuple(f'Alpha s{d} n{i}.' for i in range(6))
+                + tuple(f'Beta s{d} n{i}.' for i in range(4))))
+
+    def test_caps_per_document_and_is_reproducible(self):
+        self.corpus_docs()
+        one = self.report(k=2, max_per_doc=3, seed=4)
+        two = self.report(k=2, max_per_doc=3, seed=4)
+        self.assertEqual(one, two)
+        self.assertEqual(one['max_per_doc'], 3)
+        self.assertEqual(one['sections']['findings']['seen'], 30)
+        self.assertEqual(one['sections']['findings']['sampled'], 9)
+        self.assertEqual(one['sections']['findings']['groups'], {'g0': 3, 'g1': 3, 'g2': 3})
+
+    def test_seed_changes_the_per_document_pick(self):
+        self.corpus_docs()
+        picks = set()
+        for seed in range(6):
+            samples, _ = md.sample_section_type(
+                ((str(p.relative_to(self.corpus)), p.read_text()) for p in
+                 sorted(self.corpus.rglob('*.md'))), GENRE, max_per_type=100,
+                seed=seed, max_per_doc=2)
+            picks.add(tuple(i['sentence_id'] for i in samples['findings']))
+        self.assertGreater(len(picks), 1)
+
+    def test_default_report_unchanged_apart_from_new_fields(self):
+        self.corpus_docs()
+        report = self.report(k=2, seed=1)
+        self.assertIsNone(report['max_per_doc'])
+        self.assertEqual(report['sections']['findings']['sampled'], 30)
+        self.assertEqual(report, self.report(k=2, seed=1, max_per_doc=None))
+
+    def test_invalid_max_per_doc(self):
+        self.corpus_docs()
+        for bad in (0, -1, 1.5, True):
+            with self.subTest(bad=bad), self.assertRaises(md.DiscoveryError):
+                self.report(k=2, max_per_doc=bad)
+
+
+def spread_report(assignments, groups_of_members, schema=2):
+    """Hand-built schema-2 report: clusters given as lists of (doc_id) members."""
+    clusters = []
+    for cid, members in enumerate(assignments):
+        g = {}
+        for doc in members:
+            g[md.group_of(doc)] = g.get(md.group_of(doc), 0) + 1
+        clusters.append({'cluster_id': cid, 'size': len(members),
+                         'documents': len(set(members)), 'groups': g,
+                         'definition': 'SENTINEL-DEF', 'proposed_by': 'LLM', 'error': None})
+    base = {}
+    for members in assignments:
+        for doc in members:
+            base[md.group_of(doc)] = base.get(md.group_of(doc), 0) + 1
+    return {'schema_version': schema, 'embedder': {'model_id': 'x', 'development_only': False},
+            'sections': {'findings': {'seen': 99, 'sampled': sum(map(len, assignments)),
+                                      'k': len(assignments), 'groups': base}},
+            'clusters': {'findings': clusters}}
+
+
+class SpreadTests(Base):
+    def test_nmi_one_when_clusters_equal_groups(self):
+        r = spread_report([['a/1.md', 'a/2.md'], ['b/1.md', 'b/2.md', 'b/3.md']], None)
+        s = md.spread_summary(r)['sections']['findings']
+        self.assertAlmostEqual(s['nmi'], 1.0)
+        self.assertEqual(s['single_document_clusters'], 0)
+        self.assertEqual(s['clusters'][0]['top_group'], 'a')
+        self.assertEqual(s['clusters'][0]['top_share'], 1.0)
+        self.assertAlmostEqual(s['clusters'][0]['top_group_base_share'], 0.4)
+        self.assertEqual(s['groups'], {'a': 2, 'b': 3})
+        self.assertEqual(s['sampled'], 5)
+
+    def test_nmi_near_zero_when_independent(self):
+        r = spread_report([['a/1.md', 'b/1.md'] * 5, ['a/2.md', 'b/2.md'] * 5], None)
+        s = md.spread_summary(r)['sections']['findings']
+        self.assertLess(s['nmi'], 1e-9)
+
+    def test_degenerate_cases_null(self):
+        one_group = spread_report([['a/1.md'], ['a/2.md', 'a/3.md']], None)
+        one_cluster = spread_report([['a/1.md', 'b/1.md'], []], None)
+        for r in (one_group, one_cluster):
+            self.assertIsNone(md.spread_summary(r)['sections']['findings']['nmi'])
+        single = md.spread_summary(one_cluster)['sections']['findings']
+        self.assertIsNone(single['clusters'][1]['top_group'])
+        self.assertEqual(md.spread_summary(one_group)['sections']['findings']
+                         ['single_document_clusters'], 1)
+
+    def test_summary_carries_no_text_and_a_note(self):
+        r = spread_report([['a/1.md'], ['b/1.md']], None)
+        text = json.dumps(md.spread_summary(r))
+        self.assertNotIn('SENTINEL', text)
+        self.assertIn('not evidence for any gate', text)
+
+    def run_cli(self, *args):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            code = md.main(list(args))
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_cli_end_to_end_without_fixture_sentences(self):
+        self.write('area-a/x.md', sentence_doc(findings=('Alpha SENTINELQ one.', 'Beta SENTINELQ two.')))
+        out, summary = self.root / 'r.json', self.root / 's.json'
+        code, _, err = self.run_cli('report', str(self.corpus), GENRE_PATH, str(out),
+                                    '--k', '2', '--max-per-doc', '5')
+        self.assertEqual(code, 0, err)
+        code, stdout, err = self.run_cli('spread', str(out), '--out', str(summary))
+        self.assertEqual(code, 0, err)
+        self.assertNotIn('SENTINELQ', stdout)
+        self.assertNotIn('SENTINELQ', summary.read_text(encoding='utf-8'))
+        self.assertEqual(json.loads(summary.read_text())['sections']['findings']['groups'],
+                         {'area-a': 2})
+
+    def test_cli_invalid_max_per_doc_exits_2(self):
+        out = self.root / 'r.json'
+        for bad in ('0', '-3', 'x'):
+            with self.subTest(bad=bad), redirect_stderr(io.StringIO()):
+                try:
+                    code, _, _ = self.run_cli('report', str(self.corpus), GENRE_PATH, str(out),
+                                              '--max-per-doc', bad)
+                except SystemExit as exc:
+                    code = exc.code
+                self.assertEqual(code, 2)
+            self.assertFalse(out.exists())
+
+    def test_spread_on_schema_1_exits_2(self):
+        path = self.root / 'old.json'
+        path.write_text(json.dumps(spread_report([['a/1.md']], None, schema=1)))
+        code, _, err = self.run_cli('spread', str(path))
+        self.assertEqual(code, 2)
+        self.assertEqual(len(err.strip().splitlines()), 1)
+        self.assertIn('schema', err)
 
 
 if __name__ == '__main__':
