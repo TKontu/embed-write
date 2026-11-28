@@ -21,6 +21,10 @@ duplicated logic):
 6. ``annotation_sample``: AN-02 ``split_documents`` + ``build_manifest`` -> OUT/manifest.json.
    Inferred sections from OUT/sections.json become provisional ``inferred`` strata; if the
    sections step did not succeed, sampling proceeds without them and says so in ``reason``.
+   ``--sample-max-per-document N`` caps drawn items per document and ``--sample-min-chars N``
+   drops shorter candidates (AN-02); counts include the cap, the largest per-document draw,
+   documents drawn and excluded candidates. Without a cap, a ``warning`` (counts only) is added
+   when one document holds more than 20 % of the drawn items.
 7. ``prelabel``: G-01.4 ``iter_prelabel`` over the manifest items (only with --model-url; else
    skipped) -> OUT/prelabels.jsonl
 8. ``discovery``: MV-02 ``move_discovery.make_embedder`` + ``build_report``/``write_report`` over
@@ -180,15 +184,25 @@ def _sample(converted: Path, out: Path, genre, args, sections_ok: bool = False) 
                 if sections_ok and sections.exists() else None)  # O(documents x sections)
     manifest = annotation_sample.build_manifest(
         ((d, t) for d, t in docs if d in split.test_ids), split, genre, n=args.n,
-        seed=args.seed, inferred=inferred)
+        seed=args.seed, inferred=inferred,
+        max_per_document=getattr(args, "sample_max_per_document", None),
+        min_chars=getattr(args, "sample_min_chars", 0))
     path = out / "manifest.json"
     annotation_sample.write_manifest(path, manifest)
     reason = None if inferred is not None else "sampled without inferred sections"
-    return _step("ok", reason, str(path), {
+    step = _step("ok", reason, str(path), {
         "test_documents": len(split.test_ids), "strata": len(manifest["candidates_per_stratum"]),
         "n_requested": manifest["n_requested"], "n_drawn": manifest["n_drawn"],
         "repeat": len(manifest["repeat"]), "unknown_sentences": manifest["unknown_sentences"],
-        "inferred_sentences": manifest.get("inferred_sentences", 0)})
+        "inferred_sentences": manifest.get("inferred_sentences", 0),
+        **{k: manifest[k] for k in ("max_per_document", "drawn_per_document_max",
+                                     "documents_drawn", "excluded_non_prose",
+                                     "excluded_short")}})
+    top, drawn = manifest["drawn_per_document_max"], manifest["n_drawn"]
+    if manifest["max_per_document"] is None and top * 5 > drawn:  # > 20 %, counts only
+        step["warning"] = (f"one document holds {top} of {drawn} drawn items (> 20 %); "
+                           "consider --sample-max-per-document")
+    return step
 
 
 def _prelabel(converted: Path, out: Path, genre, model) -> dict:
@@ -448,6 +462,10 @@ def main(argv: list[str] | None = None, model=None) -> int:
     r.add_argument("--test-fraction", type=float, default=0.5)
     r.add_argument("--n", type=int, default=300)
     r.add_argument("--seed", type=int, default=0)
+    r.add_argument("--sample-max-per-document", type=annotation_sample.positive_int,
+                   default=None, help="AN-02: at most N drawn items per document")
+    r.add_argument("--sample-min-chars", type=annotation_sample.non_negative_int, default=0,
+                   help="AN-02: exclude sample candidates shorter than N characters")
     r.add_argument("--model-url", default=None)
     r.add_argument("--model-name", default="local")
     r.add_argument("--discover", action="store_true",
