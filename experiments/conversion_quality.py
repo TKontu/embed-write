@@ -35,6 +35,15 @@ real corpus — the expert decides whether a flagged document is acceptable):
   spaces between non-space characters (typical of merged PDF columns).
 - ``long_line``: a non-table prose line longer than 2000 characters, which
   suggests lost paragraph breaks.
+- ``too_few_words``: an ``ok`` output with text whose words outside fenced
+  code per source page are below ``TOO_FEW_WORDS_PER_PAGE`` or below
+  ``TOO_FEW_WORDS_RATIO`` times the median words per page of the checked
+  documents with a known page count. The page count is read with pypdf from a
+  ``.pdf`` ``source``, one document at a time; when it is unavailable
+  (non-PDF, missing, unreadable, no pypdf) the flag fires only below
+  ``TOO_FEW_WORDS_MIN`` total words. ``check_entry`` alone (no corpus) uses the
+  absolute floors only. Detail carries counts only (words, pages, words per
+  page, corpus median).
 
 Lines inside ``` or ~~~ fences are ignored for every text flag. ``headings``
 comes from the report entry when it is an integer, otherwise ATX headings
@@ -44,7 +53,7 @@ one line plus the current table block (header cell count, first line, a
 separator-seen bit), never by the corpus.
 
 Unwired by design: the CLI is the production caller; the expert reads OUT.json
-and decides ([H], CO-05). No new dependency.
+and decides ([H], CO-05). No new dependency (pypdf is optional, from CO-04).
 
 CLI: python -m experiments.conversion_quality check INGEST_REPORT OUT.json [--force]
 Exit 0 on success, 2 on a missing/invalid report or on an existing OUT without
@@ -64,6 +73,9 @@ LONG_LINE_CHARS = 2000
 MERGED_COLUMN_RUNS = 3
 MERGED_COLUMN_SPACES = 4
 DETAIL_CHARS = 120
+TOO_FEW_WORDS_PER_PAGE = 20  # absolute floor, words per source page
+TOO_FEW_WORDS_RATIO = 0.15  # of the corpus median words per page
+TOO_FEW_WORDS_MIN = 50  # total-word floor when the page count is unknown
 
 _HEADING_RE = re.compile(r"^#{1,6}(\s|$)")
 _SPACE_RUN_RE = re.compile(r"(?<=\S) {%d,}(?=\S)" % MERGED_COLUMN_SPACES)
@@ -189,11 +201,63 @@ class _TextScan:
         self._close_table()
 
 
+def _page_count(source: object) -> int | None:
+    """Pages of a PDF source, or None when unavailable; never raises."""
+    if not isinstance(source, str) or not source.lower().endswith(".pdf"):
+        return None
+    try:
+        from pypdf import PdfReader
+        with open(source, "rb") as handle:
+            pages = len(PdfReader(handle).pages)
+    except Exception:  # missing, unreadable, encrypted, no pypdf: fall back
+        return None
+    return pages if pages > 0 else None
+
+
+def _too_few_words(words: int, pages: int | None, median: float | None) -> dict | None:
+    """The too_few_words flag for one document, or None."""
+    if pages is None:
+        if words >= TOO_FEW_WORDS_MIN:
+            return None
+        detail = f"{words} words, pages unknown (floor {TOO_FEW_WORDS_MIN})"
+    else:
+        per_page = words / pages
+        limit = TOO_FEW_WORDS_PER_PAGE
+        if median is not None:
+            limit = max(limit, TOO_FEW_WORDS_RATIO * median)
+        if per_page >= limit:
+            return None
+        corpus = "n/a" if median is None else f"{median:.1f}"
+        detail = (f"{words} words, {pages} pages, {per_page:.1f} words/page, "
+                  f"corpus median {corpus}")
+    return {"code": "too_few_words", "detail": _short(detail), "line": None}
+
+
+def _sort_flags(flags: list[dict]) -> None:
+    flags.sort(key=lambda flag: (flag["line"] or 0, flag["code"]))
+
+
 def check_entry(entry: dict) -> dict:
-    """Flag one ingest-report entry; returns ``{source, output, flags}``."""
+    """Flag one ingest-report entry; returns ``{source, output, flags}``.
+
+    Without a corpus, ``too_few_words`` uses the absolute floors only.
+    """
+    record, words, pages = _check_entry(entry)
+    if words is not None:
+        flag = _too_few_words(words, pages, None)
+        if flag:
+            record["flags"].append(flag)
+            _sort_flags(record["flags"])
+    return record
+
+
+def _check_entry(entry: dict) -> tuple[dict, int | None, int | None]:
+    """Flags except too_few_words, plus (words, pages) for a word-checkable entry."""
     if not isinstance(entry, dict):
         raise ValueError(f"report entry is not an object: {entry!r}")
     flags: list[dict] = []
+    words: int | None = None
+    pages: int | None = None
     status = entry.get("status")
     output = entry.get("output")
 
@@ -229,6 +293,8 @@ def check_entry(entry: dict) -> dict:
                         flags.append({"code": "empty_output",
                                       "detail": "output has no non-whitespace text", "line": None})
                     else:
+                        words = scan.words
+                        pages = _page_count(entry.get("source"))
                         headings = entry.get("headings")
                         count = headings if isinstance(headings, int) else scan.headings
                         if count == 0 and scan.words > NO_HEADINGS_WORDS:
@@ -240,18 +306,28 @@ def check_entry(entry: dict) -> dict:
                                           "detail": f"{count} headings for {scan.words} words",
                                           "line": None})
 
-    flags.sort(key=lambda flag: (flag["line"] or 0, flag["code"]))
-    return {"source": entry.get("source"), "output": output, "flags": flags}
+    _sort_flags(flags)
+    return {"source": entry.get("source"), "output": output, "flags": flags}, words, pages
 
 
 def build_report(report: dict) -> dict:
     """Build the suspicious-document report from a CO-04 ingest report."""
     if not isinstance(report, dict) or not isinstance(report.get("files"), list):
         raise ValueError("ingest report must be an object with a 'files' list")
+    checked = [_check_entry(entry) for entry in report["files"]]  # flags + counts only
+    rates = sorted(w / p for _, w, p in checked if w is not None and p is not None)
+    median = None
+    if rates:
+        mid = len(rates) // 2
+        median = rates[mid] if len(rates) % 2 else (rates[mid - 1] + rates[mid]) / 2
     documents: list[dict] = []
     counts: dict[str, int] = {}
-    for entry in report["files"]:
-        record = check_entry(entry)
+    for record, words, pages in checked:
+        if words is not None:
+            flag = _too_few_words(words, pages, median)
+            if flag:
+                record["flags"].append(flag)
+                _sort_flags(record["flags"])
         if record["flags"]:
             documents.append(record)
             for flag in record["flags"]:

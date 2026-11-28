@@ -103,7 +103,7 @@ class RoundtripFlagTests(Base):
         self.assertIn("roundtrip_failed", self.codes(result))
 
     def test_skip_and_success_stay_silent(self):
-        out = self.doc("a.md", "# H\n\ntext.\n")
+        out = self.doc("a.md", "# H\n\n" + words(60) + "\n")
         for rt in ("skipped: node unavailable", "ok",
                    {"parses": True, "roundtrip_idempotent": True, "section_count": 1}, None):
             with self.subTest(roundtrip=rt):
@@ -185,7 +185,7 @@ class TextFlagTests(Base):
 
     def test_fenced_code_is_ignored(self):
         body = "\n".join([
-            "# H", "", "text.", "",
+            "# H", "", words(60), "",
             "```", "| A | B |", "| --- |", "| 1 |", "x" * 2500,
             "a    b    c    d", "```", "",
         ])
@@ -193,13 +193,13 @@ class TextFlagTests(Base):
         self.assertEqual(self.codes(cq.check_entry(self.entry(output=out))), [])
 
     def test_tilde_fence_is_ignored(self):
-        out = self.doc("a.md", "# H\n\n~~~\na    b    c    d\n~~~\n")
+        out = self.doc("a.md", "# H\n\n" + words(60) + "\n~~~\na    b    c    d\n~~~\n")
         self.assertEqual(self.codes(cq.check_entry(self.entry(output=out))), [])
 
 
 class ReportTests(Base):
     def test_clean_report_has_no_flagged_documents(self):
-        out = self.doc("a.md", "# H\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n")
+        out = self.doc("a.md", "# H\n\n" + words(60) + "\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n")
         report = self.report(self.entry(output=out))
         result = cq.build_report(report)
         self.assertEqual(result["documents"], [])
@@ -208,7 +208,7 @@ class ReportTests(Base):
         self.assertEqual(result["summary"]["flags"], {})
 
     def test_documents_sorted_by_source_and_counts_summarised(self):
-        good = self.doc("good.md", "# H\n\ntext.\n")
+        good = self.doc("good.md", "# H\n\n" + words(60) + "\n")
         bad = self.doc("bad.md", words(250))
         report = self.report(
             self.entry(source="z.docx", output=bad, headings=0),
@@ -298,3 +298,91 @@ class CliTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+try:
+    from pypdf import PdfWriter
+except ImportError:  # pragma: no cover - pypdf is pinned in requirements.txt
+    PdfWriter = None
+
+
+@unittest.skipIf(PdfWriter is None, "pypdf not installed")
+class TooFewWordsTests(Base):
+    def pdf(self, name: str, pages: int) -> str:
+        writer = PdfWriter()
+        for _ in range(pages):
+            writer.add_blank_page(width=200, height=200)
+        path = self.root / name
+        with open(path, "wb") as handle:
+            writer.write(handle)
+        return str(path)
+
+    def flagged(self, result, source):
+        for doc in result["documents"]:
+            if doc["source"] == source:
+                return [f for f in doc["flags"] if f["code"] == "too_few_words"]
+        return []
+
+    def normal(self, i: int, pages: int = 10, per_page: int = 300):
+        return self.entry(source=self.pdf(f"n{i}.pdf", pages),
+                          output=self.doc(f"n{i}.md", "# T\n" + words(pages * per_page)),
+                          headings=50)
+
+    def test_near_empty_multi_page_pdf_flagged(self):
+        thin = self.entry(source=self.pdf("thin.pdf", 20), output=self.doc("thin.md", words(30)))
+        result = cq.build_report(self.report(self.normal(1), self.normal(2), thin))
+        flags = self.flagged(result, thin["source"])
+        self.assertEqual(len(flags), 1)
+        detail = flags[0]["detail"]
+        for part in ("30 words", "20 pages", "1.5 words/page", "median"):
+            self.assertIn(part, detail)
+        self.assertEqual(result["summary"]["flags"].get("too_few_words"), 1)
+
+    def test_normal_documents_not_flagged(self):
+        result = cq.build_report(self.report(self.normal(1), self.normal(2), self.normal(3, 5)))
+        self.assertNotIn("too_few_words", result["summary"]["flags"])
+
+    def test_short_one_page_document_at_norm_not_flagged(self):
+        short = self.normal(9, pages=1, per_page=300)
+        result = cq.build_report(self.report(self.normal(1), self.normal(2), short))
+        self.assertEqual(self.flagged(result, short["source"]), [])
+
+    def test_ratio_below_corpus_median_flagged_above_floor(self):
+        # 25 words/page is above the absolute floor but far below a 300 median.
+        low = self.normal(5, pages=10, per_page=25)
+        result = cq.build_report(self.report(self.normal(1), self.normal(2), low))
+        self.assertEqual(len(self.flagged(result, low["source"])), 1)
+
+    def test_single_document_run_uses_absolute_floor(self):
+        thin = self.entry(source=self.pdf("thin.pdf", 20), output=self.doc("thin.md", words(30)))
+        result = cq.build_report(self.report(thin))
+        self.assertEqual(len(self.flagged(result, thin["source"])), 1)
+        self.assertEqual(self.codes(cq.check_entry(thin)), ["too_few_words"])
+
+    def test_page_count_unavailable_falls_back_to_word_floor(self):
+        missing = self.entry(source=str(self.root / "gone.pdf"), output=self.doc("a.md", words(10)))
+        bad = self.root / "bad.pdf"
+        bad.write_bytes(b"not a pdf")
+        unreadable = self.entry(source=str(bad), output=self.doc("b.md", words(10)))
+        docx = self.entry(source="x.docx", output=self.doc("c.md", words(10)))
+        fine = self.entry(source="y.docx", output=self.doc("d.md", words(cq.TOO_FEW_WORDS_MIN)))
+        result = cq.build_report(self.report(missing, unreadable, docx, fine, self.normal(1)))
+        for item in (missing, unreadable, docx):
+            flags = self.flagged(result, item["source"])
+            self.assertEqual(len(flags), 1, item["source"])
+            self.assertIn("pages unknown", flags[0]["detail"])
+        self.assertEqual(self.flagged(result, "y.docx"), [])
+
+    def test_fenced_code_words_not_counted(self):
+        text = "```\n" + words(5000) + "\n```\n" + words(10)
+        thin = self.entry(source=self.pdf("thin.pdf", 10), output=self.doc("f.md", text))
+        result = cq.build_report(self.report(self.normal(1), self.normal(2), thin))
+        flags = self.flagged(result, thin["source"])
+        self.assertEqual(len(flags), 1)
+        self.assertIn("10 words", flags[0]["detail"])
+
+    def test_unsupported_and_empty_not_word_checked(self):
+        unsupported = self.entry(source=self.pdf("u.pdf", 5), status="unsupported")
+        empty = self.entry(source=self.pdf("e.pdf", 5), output=self.doc("e.md", "  \n"))
+        result = cq.build_report(self.report(unsupported, empty, self.normal(1)))
+        self.assertNotIn("too_few_words", result["summary"]["flags"])
