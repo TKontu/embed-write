@@ -208,12 +208,62 @@ class IngestTest(unittest.TestCase):
         self.assertIn("--force", err)
         self.assertEqual(self.run_cli("--force")[0], 0)
 
-    def test_stem_collision_fails_second(self):
+    def report_rel(self):
+        data = json.loads((self.out / "ingest_report.json").read_text())
+        return {Path(f["source"]).relative_to(self.src).as_posix(): f for f in data["files"]}
+
+    def test_same_stem_one_dir_uses_full_names(self):
         (self.src / "a.txt").write_text("t\n")
         (self.src / "a.html").write_text("<p>h</p>")
+        (self.src / "b.txt").write_text("b\n")
+        self.assertEqual(self.run_cli()[0], 0)
+        rep = self.report_rel()
+        self.assertEqual(rep["a.txt"]["output"], str(self.out / "a.txt.md"))
+        self.assertEqual(rep["a.html"]["output"], str(self.out / "a.html.md"))
+        self.assertEqual(rep["b.txt"]["output"], str(self.out / "b.md"))
+        self.assertEqual((self.out / "a.txt.md").read_text(), "t\n")
+        self.assertFalse((self.out / "a.md").exists())
+
+    def test_outputs_mirror_source_dirs(self):
+        (self.src / "x" / "deep").mkdir(parents=True)
+        (self.src / "y").mkdir()
+        (self.src / "a.txt").write_text("top\n")
+        (self.src / "x" / "deep" / "a.txt").write_text("deep\n")
+        (self.src / "y" / "a.html").write_text("<p>y</p>")
+        self.assertEqual(self.run_cli()[0], 0)
+        rep = self.report_rel()
+        self.assertEqual({e["status"] for e in rep.values()}, {"ok"})
+        self.assertEqual((self.out / "a.md").read_text(), "top\n")
+        self.assertEqual((self.out / "x" / "deep" / "a.md").read_text(), "deep\n")
+        self.assertEqual(rep["y/a.html"]["output"], str(self.out / "y" / "a.md"))
+
+    def test_manifest_files_skipped(self):
+        (self.src / "x").mkdir()
+        (self.src / "MANIFEST.md").write_text("# list\n")
+        (self.src / "x" / "manifest.MD").write_text("# list\n")
+        (self.src / "x" / "doc.txt").write_text("d\n")
+        self.assertEqual(self.run_cli()[0], 1)  # unsupported entries keep exit 1 (rule 3)
+        rep = self.report_rel()
+        for k in ("MANIFEST.md", "x/manifest.MD"):
+            self.assertEqual(rep[k]["status"], "unsupported")
+            self.assertEqual(rep[k]["reason"], "manifest file skipped")
+            self.assertIsNone(rep[k]["output"])
+        self.assertFalse((self.out / "MANIFEST.md").exists())
+        self.assertEqual((self.out / "x" / "doc.md").read_text(), "d\n")
+        data = json.loads((self.out / "ingest_report.json").read_text())
+        self.assertEqual(data["summary"], {"ok": 1, "failed": 0, "unsupported": 2})
+
+    def test_residual_collision_fails_that_file_only(self):
+        (self.src / "a.txt").write_text("t\n")
+        (self.src / "a.html").write_text("<p>h</p>")
+        (self.src / "a.txt.md").write_text("m\n")  # stem "a.txt" -> a.txt.md again
         self.run_cli()
-        statuses = sorted(f["status"] for f in self.report().values())
-        self.assertEqual(statuses, ["failed", "ok"])
+        rep = self.report_rel()
+        self.assertEqual(rep["a.txt"]["status"], "ok")
+        self.assertEqual(rep["a.html"]["status"], "ok")
+        self.assertEqual(rep["a.txt.md"]["status"], "failed")
+        self.assertIn("collision", rep["a.txt.md"]["error"])
+        self.assertEqual((self.out / "a.txt.md").read_text(), "t\n")
 
     @unittest.skipIf(ingest.roundtrip_unavailable_reason(), ingest.roundtrip_unavailable_reason())
     def test_roundtrip_check(self):

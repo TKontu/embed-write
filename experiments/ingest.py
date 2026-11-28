@@ -663,34 +663,51 @@ def convert_one(src: Path, info: dict | None = None) -> str:
     return text
 
 
+MANIFEST_NAME = "manifest.md"  # per-directory listing, compared case-insensitively; never converted
+
+
 def convert_dir(src_dir: Path, out_dir: Path, check: bool = True) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     entries: list[dict] = []
     written: set[str] = set()
     out_abs = out_dir.resolve()
-    for src in sorted(p for p in src_dir.rglob("*")
-                      if p.is_file() and not p.resolve().is_relative_to(out_abs)):
+    sources = sorted(p for p in src_dir.rglob("*")
+                     if p.is_file() and not p.resolve().is_relative_to(out_abs))
+    # Stems shared by convertible files in one directory: those use the full source name.
+    seen_stems: set[tuple[Path, str]] = set()
+    shared_stems: set[tuple[Path, str]] = set()
+    for p in sources:
+        if p.suffix.lower() in FORMATS and p.name.lower() != MANIFEST_NAME:
+            key = (p.parent, p.stem)
+            (shared_stems if key in seen_stems else seen_stems).add(key)
+    del seen_stems
+    for src in sources:
         ext = src.suffix.lower()
         entry = {"source": str(src), "output": None, "format": ext.lstrip(".") or None,
                  "status": "unsupported", "headings": None, "roundtrip": None}
-        if ext == ".pdf" and not HAVE_PYPDF and not mineru_native.settings()[0]:
+        if src.name.lower() == MANIFEST_NAME:
+            entry["reason"] = "manifest file skipped"
+        elif ext == ".pdf" and not HAVE_PYPDF and not mineru_native.settings()[0]:
             entry["reason"] = PDF_REASON
         elif ext not in FORMATS:
             entry["reason"] = f"unsupported extension: {ext or '(none)'}"
         else:
             entry["format"] = FORMATS[ext]
-            out = out_dir / f"{src.stem}.md"
+            name = src.name if (src.parent, src.stem) in shared_stems else src.stem
+            out = out_dir / src.parent.relative_to(src_dir) / f"{name}.md"
+            rel = out.relative_to(out_dir).as_posix()
             try:
-                if out.name in written:
-                    raise ValueError(f"output name collision: {out.name}")
+                if rel in written:
+                    raise ValueError(f"output name collision: {rel}")
                 info: dict = {}
                 try:
                     md = convert_one(src, info)
                 finally:
                     if ext == ".pdf":
                         entry.update(info)
+                out.parent.mkdir(parents=True, exist_ok=True)
                 out.write_text(md, encoding="utf-8")
-                written.add(out.name)
+                written.add(rel)
                 entry.update(status="ok", output=str(out), headings=count_headings(md))
             except Exception as e:  # noqa: BLE001 - per-file isolation is the contract
                 entry.update(status="failed", error=f"{type(e).__name__}: {e}")
