@@ -29,7 +29,8 @@ and its dependencies (docmodel/node_modules) are available; otherwise ``roundtri
 is ``"skipped: node unavailable"`` or ``"skipped: docmodel dependencies not installed"``.
 
 CLI: python -m experiments.ingest convert SRC_DIR OUT_DIR [--force] [--no-check]
-Exit 0 when every supported file converted, 1 when any failed/unsupported,
+Exit 1 when any file failed or is unsupported for a reason other than a skipped manifest
+(MANIFEST.md files stay ``unsupported`` in the report but do not affect the exit code), else 0;
 2 on usage errors (including existing output without --force).
 """
 from __future__ import annotations
@@ -664,6 +665,7 @@ def convert_one(src: Path, info: dict | None = None) -> str:
 
 
 MANIFEST_NAME = "manifest.md"  # per-directory listing, compared case-insensitively; never converted
+MANIFEST_REASON = "manifest file skipped"  # unsupported, but not an error for the exit code
 
 
 def convert_dir(src_dir: Path, out_dir: Path, check: bool = True) -> dict:
@@ -686,7 +688,7 @@ def convert_dir(src_dir: Path, out_dir: Path, check: bool = True) -> dict:
         entry = {"source": str(src), "output": None, "format": ext.lstrip(".") or None,
                  "status": "unsupported", "headings": None, "roundtrip": None}
         if src.name.lower() == MANIFEST_NAME:
-            entry["reason"] = "manifest file skipped"
+            entry["reason"] = MANIFEST_REASON
         elif ext == ".pdf" and not HAVE_PYPDF and not mineru_native.settings()[0]:
             entry["reason"] = PDF_REASON
         elif ext not in FORMATS:
@@ -747,8 +749,9 @@ def main(argv: list[str] | None = None) -> int:
     report = convert_dir(src, out, check=not args.no_check)
     (out / REPORT_NAME).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report["summary"]))
-    s = report["summary"]
-    return 0 if s["failed"] == 0 and s["unsupported"] == 0 else 1
+    bad = report["summary"]["failed"] > 0 or any(
+        e["status"] == "unsupported" and e["reason"] != MANIFEST_REASON for e in report["files"])
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

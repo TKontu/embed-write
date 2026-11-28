@@ -242,7 +242,7 @@ class IngestTest(unittest.TestCase):
         (self.src / "MANIFEST.md").write_text("# list\n")
         (self.src / "x" / "manifest.MD").write_text("# list\n")
         (self.src / "x" / "doc.txt").write_text("d\n")
-        self.assertEqual(self.run_cli()[0], 1)  # unsupported entries keep exit 1 (rule 3)
+        self.assertEqual(self.run_cli()[0], 0)  # skipped manifests alone are not an error
         rep = self.report_rel()
         for k in ("MANIFEST.md", "x/manifest.MD"):
             self.assertEqual(rep[k]["status"], "unsupported")
@@ -252,6 +252,22 @@ class IngestTest(unittest.TestCase):
         self.assertEqual((self.out / "x" / "doc.md").read_text(), "d\n")
         data = json.loads((self.out / "ingest_report.json").read_text())
         self.assertEqual(data["summary"], {"ok": 1, "failed": 0, "unsupported": 2})
+
+    def test_manifest_only_tree_exits_zero(self):
+        (self.src / "MANIFEST.md").write_text("# list\n")
+        self.assertEqual(self.run_cli()[0], 0)
+
+    def test_manifest_plus_unsupported_exits_one(self):
+        (self.src / "MANIFEST.md").write_text("# list\n")
+        (self.src / "x.xyz").write_text("?")
+        self.assertEqual(self.run_cli()[0], 1)
+
+    def test_manifest_plus_failed_exits_one(self):
+        (self.src / "MANIFEST.md").write_text("# list\n")
+        (self.src / "bad.docx").write_bytes(b"not a zip")
+        self.assertEqual(self.run_cli()[0], 1)
+        data = json.loads((self.out / "ingest_report.json").read_text())
+        self.assertEqual(data["summary"], {"ok": 0, "failed": 1, "unsupported": 1})
 
     def test_residual_collision_fails_that_file_only(self):
         (self.src / "a.txt").write_text("t\n")
