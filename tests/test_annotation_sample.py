@@ -389,6 +389,136 @@ class AtxClosingSequenceTests(unittest.TestCase):
             self.assertEqual(self.heading(line).casefold(), want, line)
 
 
+
+def long_doc(i, sentences):
+    return '## 1. Findings\n\n' + ' '.join(
+        f'Invented long finding {i} item {k}.' for k in range(sentences)) + '\n'
+
+
+CAP_DOCS = [('big.md', long_doc(0, 40))] + [(f's{i}.md', doc(i)) for i in range(4)]
+CAP_SPLIT = DocumentSplit(['train.md'], [d for d, _ in CAP_DOCS])
+
+
+class MaxPerDocumentTests(unittest.TestCase):
+    def build(self, **kw):
+        return a.build_manifest(iter(CAP_DOCS), CAP_SPLIT, GENRE, **kw)
+
+    @staticmethod
+    def per_doc(m):
+        out = {}
+        for e in m['entries']:
+            out[e['doc_id']] = out.get(e['doc_id'], 0) + 1
+        return out
+
+    def test_without_cap_one_document_dominates(self):
+        m = self.build(n=20)
+        self.assertIsNone(m['max_per_document'])
+        self.assertGreater(self.per_doc(m)['big.md'], 5)
+        self.assertEqual(m['drawn_per_document_max'], max(self.per_doc(m).values()))
+        self.assertEqual(m['documents_drawn'], len(self.per_doc(m)))
+
+    def test_cap_respected_and_excess_reallocated(self):
+        m = self.build(n=20, max_per_document=5)
+        counts = self.per_doc(m)
+        self.assertEqual(m['n_drawn'], 20)
+        self.assertLessEqual(max(counts.values()), 5)
+        self.assertEqual(m['max_per_document'], 5)
+        self.assertEqual(m['drawn_per_document_max'], max(counts.values()))
+        self.assertEqual(m['documents_drawn'], 5)
+        self.assertEqual(sum(m['drawn_per_stratum'].values()), 20)
+
+    def test_cap_exhausts_capacity(self):
+        m = self.build(n=50, max_per_document=3)
+        self.assertEqual(m['n_drawn'], 15)
+        self.assertLess(m['n_drawn'], m['n_requested'])
+        self.assertTrue(all(v == 3 for v in self.per_doc(m).values()))
+
+    def test_cap_one_with_many_types_and_seeds(self):
+        for seed in range(30):
+            for n in (3, 5, 9):
+                m = self.build(n=n, max_per_document=1, seed=seed)
+                self.assertTrue(all(v == 1 for v in self.per_doc(m).values()), (seed, n))
+                self.assertEqual(m['n_drawn'], 5 if n >= 5 else n)
+                cand = m['candidates_per_stratum']
+                self.assertTrue(all(v <= cand[k] for k, v in m['drawn_per_stratum'].items()))
+
+    def test_same_seed_byte_identical(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            blobs = []
+            for k in range(2):
+                path = os.path.join(tmp, f'm{k}.json')
+                a.write_manifest(path, self.build(n=20, max_per_document=4, seed=7))
+                with open(path, 'rb') as fh:
+                    blobs.append(fh.read())
+        self.assertEqual(blobs[0], blobs[1])
+
+    def test_invalid_cap_raises(self):
+        for bad in (0, -1, 2.5, True):
+            with self.assertRaises(ValueError):
+                self.build(n=5, max_per_document=bad)
+
+
+NOISY = ('## 1. Findings\n\nAn invented real sentence here. 12.5\n\n--- 3 ---\n\n'
+         'Tiny one.\n\nAnother invented proper sentence follows.\n')
+NOISY_SPLIT = DocumentSplit([], ['n.md'])
+
+
+class CandidateFilterTests(unittest.TestCase):
+    def build(self, **kw):
+        return a.build_manifest(iter([('n.md', NOISY)]), NOISY_SPLIT, GENRE, n=50, **kw)
+
+    def test_no_letter_candidates_never_drawn_and_counted(self):
+        rows = a.document_sentences('n.md', NOISY, a.heading_map(GENRE))
+        bare = {r['sentence_id'] for r in rows if not any(c.isalpha() for c in r['text'])}
+        self.assertTrue(bare)  # document_sentences itself is unchanged
+        m = self.build()
+        self.assertEqual(m['excluded_non_prose'], len(bare))
+        self.assertEqual(m['excluded_short'], 0)
+        self.assertFalse(bare & {e['sentence_id'] for e in m['entries']})
+        self.assertEqual(m['n_drawn'], len(rows) - len(bare))
+
+    def test_min_chars(self):
+        rows = a.document_sentences('n.md', NOISY, a.heading_map(GENRE))
+        short = [r for r in rows if any(c.isalpha() for c in r['text']) and len(r['text']) < 12]
+        self.assertTrue(short)
+        m = self.build(min_chars=12)
+        self.assertEqual(m['excluded_short'], len(short))
+        self.assertTrue(all(len(r['text']) >= 12 for r in rows
+                            if r['sentence_id'] in {e['sentence_id'] for e in m['entries']}))
+        with self.assertRaises(ValueError):
+            self.build(min_chars=-1)
+
+
+class CapCliTests(unittest.TestCase):
+    def cli(self, *extra):
+        root = os.path.join(os.path.dirname(__file__), '..')
+        with tempfile.TemporaryDirectory() as tmp:
+            corpus = os.path.join(tmp, 'corpus')
+            os.makedirs(corpus)
+            for name, text in CAP_DOCS:
+                with open(os.path.join(corpus, name), 'w', encoding='utf-8') as fh:
+                    fh.write(text)
+            out = os.path.join(tmp, 'out.json')
+            r = subprocess.run([sys.executable, '-m', 'experiments.annotation_sample',
+                                '--corpus', corpus, '--genre', GENRE_PATH, '--split-seed', '1',
+                                '--test-fraction', '0.99', '--n', '20', '--out', out, *extra],
+                               cwd=root, capture_output=True)
+            m = json.load(open(out, encoding='utf-8')) if r.returncode == 0 else None
+        return r.returncode, m
+
+    def test_flags(self):
+        code, m = self.cli('--max-per-document', '5', '--min-chars', '3')
+        self.assertEqual(code, 0)
+        self.assertEqual(m['max_per_document'], 5)
+        self.assertLessEqual(m['drawn_per_document_max'], 5)
+
+    def test_invalid_values_exit_2(self):
+        for flag, bad in (('--max-per-document', '0'), ('--max-per-document', '-2'),
+                          ('--max-per-document', 'x'), ('--max-per-document', '1.5'),
+                          ('--min-chars', '-1'), ('--min-chars', 'y')):
+            self.assertEqual(self.cli(flag, bad)[0], 2, (flag, bad))
+
+
 if __name__ == '__main__':
     unittest.main()
 

@@ -660,6 +660,40 @@ class IntakeTest(unittest.TestCase):
             self.assertEqual(intake.main(["run", str(self.tmp / "nope"), str(self.out),
                                           "--genre", GENRE, "--force"]), 2)
 
+    def test_sample_cap_pass_through_and_counts(self):
+        code, rep, text, printed = self.run_intake("--sample-max-per-document", "2",
+                                                   "--sample-min-chars", "5")
+        self.assertEqual(code, 0)
+        step = rep["steps"]["annotation_sample"]
+        c = step["counts"]
+        self.assertEqual(c["max_per_document"], 2)
+        self.assertLessEqual(c["drawn_per_document_max"], 2)
+        for key in ("documents_drawn", "excluded_non_prose", "excluded_short"):
+            self.assertIsInstance(c[key], int)
+        self.assertNotIn("warning", step)
+        m = json.loads((self.out / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(m["max_per_document"], 2)
+        self.assert_private(text, printed)
+
+    def test_sample_dominance_warning_without_names(self):
+        code, rep, text, printed = self.run_intake()
+        step = rep["steps"]["annotation_sample"]
+        c = step["counts"]
+        self.assertIsNone(c["max_per_document"])
+        self.assertGreater(c["drawn_per_document_max"] * 5, c["n_drawn"])  # demo: 3 docs
+        w = step["warning"]
+        self.assertIn(f'{c["drawn_per_document_max"]} of {c["n_drawn"]}', w)
+        for p in self.src.iterdir():
+            self.assertNotIn(p.stem, w)
+            self.assertNotIn(p.name, w)
+
+    def test_sample_invalid_values_exit_2(self):
+        for flag, bad in (("--sample-max-per-document", "0"), ("--sample-max-per-document", "-1"),
+                          ("--sample-max-per-document", "z"), ("--sample-min-chars", "-3")):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+                intake.main(["run", str(self.src), str(self.out), "--genre", GENRE, flag, bad])
+            self.assertEqual(cm.exception.code, 2, (flag, bad))
+
 
 if __name__ == "__main__":
     unittest.main()

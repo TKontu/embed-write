@@ -30,8 +30,17 @@ sections are line numbers only: O(documents x sections).
 Allocation over (report, section type) strata: if n >= number of non-empty
 section types, each type first receives one seat in a seeded-random stratum of
 that type; the remaining seats are split proportionally to remaining stratum
-capacity by largest remainder (seeded tie-break). A seeded repeat subset of
+capacity by largest remainder (seeded tie-break). With ``max_per_document=N`` a document
+whose strata together exceed N seats is trimmed to N (same allocator over its own strata),
+its strata are frozen at that size and the allocation is re-run, until no document exceeds N;
+seats it cannot take go to the other strata, and ``n_drawn < n_requested`` when every stratum
+is full or capped. Without a cap the allocation is unchanged. A seeded repeat subset of
 ``round(repeat_fraction * drawn)`` entries supports AN-04.
+
+Candidates: a sentence with no alphabetic character is never a candidate (counted in
+``excluded_non_prose``); with ``min_chars=N`` a shorter one is excluded too (``excluded_short``).
+``document_sentences`` and sentence ids are unchanged. The manifest also records
+``max_per_document``, ``drawn_per_document_max`` and ``documents_drawn`` (counts only).
 
 Sentence ids are ``<doc_id>:<sha256(sentence)[:16]>`` via ``sentence_keys``
 (repeats in a document get ``#n``); the manifest carries no sentence text.
@@ -243,9 +252,19 @@ def document_sentences(doc_id, markdown, headings, inferred=None):
             for i, ((st, h, ix, s), key) in enumerate(zip(typed, keys))]
 
 
-def _candidates(doc_id, markdown, headings, inferred=None):
-    return [(doc_id, r['section_type'], r['sentence_id'], r['ordinal'])
-            for r in document_sentences(doc_id, markdown, headings, inferred)]
+def _candidates(doc_id, markdown, headings, inferred=None, min_chars=0, excluded=None):
+    """Candidate tuples; ``excluded`` (a dict) counts ``non_prose``/``short`` drops."""
+    out = []
+    for r in document_sentences(doc_id, markdown, headings, inferred):
+        text = r['text']
+        reason = ('non_prose' if not any(c.isalpha() for c in text)
+                  else 'short' if len(text) < min_chars else None)
+        if reason:
+            if excluded is not None:
+                excluded[reason] = excluded.get(reason, 0) + 1
+            continue
+        out.append((doc_id, r['section_type'], r['sentence_id'], r['ordinal']))
+    return out
 
 
 heading_map = _heading_map
@@ -277,11 +296,43 @@ def _allocate(sizes, n, rng):
     return seats
 
 
+def _allocate_capped(sizes, n, rng, cap):
+    """``_allocate`` with at most ``cap`` seats per document (``None``: plain ``_allocate``)."""
+    seats = _allocate(sizes, n, rng)
+    if cap is None:
+        return seats
+    strata, sizes = sorted(sizes), dict(sizes)
+    while True:
+        per_doc: dict[str, int] = {}
+        for (d, _), k in seats.items():
+            per_doc[d] = per_doc.get(d, 0) + k
+        over = sorted(d for d, k in per_doc.items() if k > cap)
+        if not over:
+            return {s: seats.get(s, 0) for s in strata}
+        for d in over:  # trim to exactly cap within the document, then freeze those sizes
+            own = {s: seats[s] for s in sorted(sizes) if s[0] == d}
+            trimmed = _allocate({s: k for s, k in own.items() if k}, cap, rng)
+            sizes.update({s: trimmed.get(s, 0) for s in own})
+        # a stratum frozen at 0 must not receive a section-type coverage seat
+        sizes = {s: k for s, k in sizes.items() if k}
+        seats = _allocate(sizes, n, rng)
+
+
+def _positive_int(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
 def build_manifest(documents: Iterable[tuple[str, str]], split: DocumentSplit, genre,
                    n: int = 300, repeat_fraction: float = 0.1, seed: int = 0,
-                   inferred: dict | None = None) -> dict:
+                   inferred: dict | None = None, max_per_document: int | None = None,
+                   min_chars: int = 0) -> dict:
     if n < 0 or not 0 <= repeat_fraction <= 1:
         raise ValueError('n must be >= 0 and repeat_fraction in [0, 1]')
+    if max_per_document is not None and not _positive_int(max_per_document):
+        raise ValueError('max_per_document must be an integer >= 1')
+    if not (min_chars == 0 or _positive_int(min_chars)):
+        raise ValueError('min_chars must be an integer >= 0')
+    excluded: dict[str, int] = {}
     headings = _heading_map(genre)
     by_stratum: dict[tuple[str, str], list[tuple]] = {}
     seen = set()
@@ -291,7 +342,8 @@ def build_manifest(documents: Iterable[tuple[str, str]], split: DocumentSplit, g
         if doc_id in seen:
             raise ValueError(f'duplicate document id {doc_id!r}')
         seen.add(doc_id)
-        cands = _candidates(doc_id, markdown, headings, (inferred or {}).get(doc_id))
+        cands = _candidates(doc_id, markdown, headings, (inferred or {}).get(doc_id),
+                            min_chars, excluded)
         n_inf = sum(1 for c in cands if c[1] == INFERRED)
         if n_inf:
             inferred_docs += 1
@@ -300,7 +352,7 @@ def build_manifest(documents: Iterable[tuple[str, str]], split: DocumentSplit, g
             by_stratum.setdefault((cand[0], cand[1]), []).append(cand)
     rng = random.Random(seed)
     sizes = {s: len(v) for s, v in by_stratum.items()}
-    seats = _allocate(sizes, n, rng)
+    seats = _allocate_capped(sizes, n, rng, max_per_document)
     chosen = []
     for s in sorted(by_stratum):
         chosen.extend(rng.sample(by_stratum[s], seats[s]))
@@ -309,6 +361,9 @@ def build_manifest(documents: Iterable[tuple[str, str]], split: DocumentSplit, g
                for d, st, key, i in chosen]
     ids = [e['sentence_id'] for e in entries]
     repeat = sorted(rng.sample(ids, round(repeat_fraction * len(ids))))
+    per_doc: dict[str, int] = {}
+    for e in entries:
+        per_doc[e['doc_id']] = per_doc.get(e['doc_id'], 0) + 1
     label = lambda s: f'{s[0]}|{s[1]}'
     test_blob = '\n'.join(sorted(split.test_ids)).encode('utf-8')
     manifest = {
@@ -323,6 +378,11 @@ def build_manifest(documents: Iterable[tuple[str, str]], split: DocumentSplit, g
         'unknown_sentences': sum(v for s, v in sizes.items() if s[1] == UNKNOWN),
         'candidates_per_stratum': {label(s): v for s, v in sorted(sizes.items())},
         'drawn_per_stratum': {label(s): seats[s] for s in sorted(seats) if seats[s]},
+        'max_per_document': max_per_document,
+        'drawn_per_document_max': max(per_doc.values(), default=0),
+        'documents_drawn': len(per_doc),
+        'excluded_non_prose': excluded.get('non_prose', 0),
+        'excluded_short': excluded.get('short', 0),
         'entries': entries,
         'repeat': repeat,
     }
@@ -344,6 +404,28 @@ def write_manifest(path, manifest) -> None:
     Path(path).write_text(text, encoding='utf-8')
 
 
+def positive_int(text):
+    """argparse type: integer >= 1 (else exit 2)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'not an integer: {text!r}') from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f'must be >= 1: {value}')
+    return value
+
+
+def non_negative_int(text):
+    """argparse type: integer >= 0 (else exit 2)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f'not an integer: {text!r}') from None
+    if value < 0:
+        raise argparse.ArgumentTypeError(f'must be >= 0: {value}')
+    return value
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--corpus', required=True)
@@ -355,6 +437,10 @@ def main(argv=None) -> int:
     p.add_argument('--seed', type=int, default=0)
     p.add_argument('--out', required=True)
     p.add_argument('--sections', help='intake sections.json: inferred sections become strata')
+    p.add_argument('--max-per-document', type=positive_int, default=None,
+                   help='at most N drawn sentences per document (excess re-allocated)')
+    p.add_argument('--min-chars', type=non_negative_int, default=0,
+                   help='exclude candidates shorter than N characters (0 = off)')
     args = p.parse_args(argv)
     root = Path(args.corpus)
     if not root.is_dir():
@@ -365,7 +451,8 @@ def main(argv=None) -> int:
     test_docs = ((d, t) for d, t in docs if d in split.test_ids)
     manifest = build_manifest(test_docs, split, load_genre(args.genre), n=args.n,
                               repeat_fraction=args.repeat_fraction, seed=args.seed,
-                              inferred=load_inferred(args.sections) if args.sections else None)
+                              inferred=load_inferred(args.sections) if args.sections else None,
+                              max_per_document=args.max_per_document, min_chars=args.min_chars)
     write_manifest(args.out, manifest)
     print(f"wrote {args.out}: {manifest['n_drawn']} sentences, {len(manifest['repeat'])} repeat")
     return 0
