@@ -5,6 +5,7 @@ import io
 import json
 import os
 import threading
+import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 import shutil
@@ -692,7 +693,8 @@ class MinerUIngestTest(unittest.TestCase):
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
         env = mock.patch.dict(os.environ, {"PARSER_BASE_URL": f"http://127.0.0.1:{self.srv.server_port}",
-                                           "PARSER_TIMEOUT_S": "0.2"})
+                                           "PARSER_TIMEOUT_S": "0.2",
+                                           "PARSER_RETRY_TIMEOUT_S": "0.2"})
         env.start()
         self.addCleanup(env.stop)
         (self.src / "r.pdf").write_bytes(make_pdf([["2. Pypdf Head", "", "Pypdf body text."]]))
@@ -740,6 +742,68 @@ class MinerUIngestTest(unittest.TestCase):
         self.assertEqual(self.report()["r.pdf"]["parser"], "pypdf")
         self.assertNotIn("dropped", self.report()["r.pdf"])
         self.assertEqual(_Stub.calls, [])
+
+
+class MinerURetryTimeoutTest(unittest.TestCase):
+    """R257/A1 (CO-04 a): a first-attempt timeout is retried once at PARSER_RETRY_TIMEOUT_S."""
+
+    def setUp(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        self.pdf = d / "r.pdf"
+        self.pdf.write_bytes(make_pdf([["2. Pypdf Head", "", "Pypdf body text."]]))
+        env = mock.patch.dict(os.environ, {"PARSER_BASE_URL": "http://127.0.0.1:9",
+                                           "PARSER_TIMEOUT_S": "300",
+                                           "PARSER_RETRY_TIMEOUT_S": "900"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_with(self, effects):
+        timeouts = []
+
+        def fake(data, name, base_url, timeout, **kw):
+            timeouts.append(timeout)
+            eff = effects[len(timeouts) - 1]
+            if isinstance(eff, BaseException):
+                raise eff
+            return eff
+        info = {}
+        with mock.patch.object(ingest.mineru_native, "parse_pdf", side_effect=fake):
+            md = ingest.convert_pdf(self.pdf, info)
+        return md, info, timeouts
+
+    def test_timeout_then_success_on_retry_timeout(self):
+        md, info, timeouts = self.run_with([TimeoutError(), ("# R\n", {})])
+        self.assertEqual(timeouts, [300.0, 900.0])
+        self.assertEqual((info["parser"], info["mineru_attempts"]), ("mineru", 2))
+        self.assertNotIn("mineru_error", info)
+        self.assertEqual(md, "# R\n")
+
+    def test_first_attempt_success_records_one(self):
+        _, info, timeouts = self.run_with([("# R\n", {})])
+        self.assertEqual(timeouts, [300.0])
+        self.assertEqual((info["parser"], info["mineru_attempts"]), ("mineru", 1))
+
+    @unittest.skipUnless(ingest.HAVE_PYPDF, PDF_SKIP)
+    def test_both_timeout_falls_back(self):
+        _, info, timeouts = self.run_with([TimeoutError(), TimeoutError()])
+        self.assertEqual(timeouts, [300.0, 900.0])
+        self.assertEqual((info["parser"], info["mineru_error"]), ("pypdf", "TimeoutError"))
+        self.assertNotIn("mineru_attempts", info)
+
+    @unittest.skipUnless(ingest.HAVE_PYPDF, PDF_SKIP)
+    def test_connection_error_retried_once(self):
+        err = urllib.error.URLError("refused")
+        _, info, timeouts = self.run_with([err, err])
+        self.assertEqual(len(timeouts), 2)
+        self.assertEqual((info["parser"], info["mineru_error"]), ("pypdf", "URLError"))
+
+    @unittest.skipUnless(ingest.HAVE_PYPDF, PDF_SKIP)
+    def test_http_error_not_retried(self):
+        err = urllib.error.HTTPError("http://x", 500, "boom", None, None)
+        _, info, timeouts = self.run_with([err, ("# R\n", {})])
+        self.assertEqual(timeouts, [300.0])
+        self.assertEqual((info["parser"], info["mineru_error"]), ("pypdf", "HTTPError"))
 
 
 class MarkdownEscapeTest(unittest.TestCase):

@@ -79,6 +79,17 @@ class MappingTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PARSER_BASE_URL": " http://h:1 ", "PARSER_TIMEOUT_S": "7"}):
             self.assertEqual(mn.settings(), ("http://h:1", 7.0))
 
+    def test_retry_timeout(self):
+        env = {"PARSER_TIMEOUT_S": ""}
+        with mock.patch.dict(os.environ, env):
+            os.environ.pop("PARSER_RETRY_TIMEOUT_S", None)
+            self.assertEqual(mn.retry_timeout(300.0), 900.0)  # unset
+        for raw, first, want in (("", 300.0, 900.0), ("abc", 300.0, 900.0), ("1200", 300.0, 1200.0),
+                                 ("60", 300.0, 300.0), ("nan", 300.0, 900.0), ("-5", 1.0, 900.0),
+                                 ("", 1000.0, 1000.0)):
+            with mock.patch.dict(os.environ, {"PARSER_RETRY_TIMEOUT_S": raw}):
+                self.assertEqual(mn.retry_timeout(first), want, raw)
+
 
 if __name__ == "__main__":
     unittest.main()
