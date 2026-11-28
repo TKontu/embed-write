@@ -46,71 +46,71 @@ All four still converted through pypdf.
 
 | doc | area | parser | status | MinerU fallback | roundtrip_failed | flags |
 | --- | --- | --- | --- | --- | --- | ---: |
-| doc-01 | biology | mineru | ok | - | 1 |
-| doc-02 | biology | mineru | ok | - | 5 |
-| doc-03 | biology | mineru | ok | - | 0 |
-| doc-04 | biology | mineru | ok | - | 0 |
-| doc-05 | biology | mineru | ok | - | 0 |
-| doc-06 | biology | mineru | ok | - | 0 |
-| doc-07 | biology | mineru | ok | - | 0 |
-| doc-08 | computing | mineru | ok | - | 0 |
-| doc-09 | computing | mineru | ok | - | 0 |
-| doc-10 | computing | mineru | ok | - | 3 |
-| doc-11 | computing | mineru | ok | - | 0 |
-| doc-12 | computing | mineru | ok | - | 0 |
-| doc-13 | computing | mineru | ok | - | 0 |
-| doc-14 | computing | mineru | ok | - | 0 |
-| doc-15 | computing | mineru | ok | - | 0 |
-| doc-16 | computing | mineru | ok | - | 1 |
-| doc-17 | computing | mineru | ok | - | 0 |
-| doc-18 | computing | mineru | ok | - | 0 |
-| doc-19 | computing | mineru | ok | - | 1 |
-| doc-20 | engineering | mineru | ok | - | 0 |
-| doc-21 | engineering | mineru | ok | - | 0 |
-| doc-22 | engineering | mineru | ok | yes | 2 |
-| doc-23 | engineering | mineru | ok | yes | 1 |
-| doc-24 | engineering | mineru | ok | - | 0 |
+| doc-01 | biology | mineru | ok | - | - | 1 |
+| doc-02 | biology | mineru | ok | - | - | 5 |
+| doc-03 | biology | mineru | ok | - | - | 0 |
+| doc-04 | biology | mineru | ok | - | - | 0 |
+| doc-05 | biology | mineru | ok | - | - | 0 |
+| doc-06 | biology | mineru | ok | - | - | 0 |
+| doc-07 | biology | mineru | ok | - | - | 0 |
+| doc-08 | computing | mineru | ok | - | - | 0 |
+| doc-09 | computing | mineru | ok | - | - | 0 |
+| doc-10 | computing | mineru | ok | - | - | 3 |
+| doc-11 | computing | mineru | ok | - | - | 0 |
+| doc-12 | computing | mineru | ok | - | - | 0 |
+| doc-13 | computing | mineru | ok | - | - | 0 |
+| doc-14 | computing | mineru | ok | - | - | 0 |
+| doc-15 | computing | mineru | ok | - | - | 0 |
+| doc-16 | computing | mineru | ok | - | - | 1 |
+| doc-17 | computing | mineru | ok | - | - | 0 |
+| doc-18 | computing | mineru | ok | - | - | 0 |
+| doc-19 | computing | mineru | ok | - | - | 1 |
+| doc-20 | engineering | mineru | ok | - | - | 0 |
+| doc-21 | engineering | mineru | ok | - | - | 0 |
+| doc-22 | engineering | mineru | ok | - | yes | 2 |
+| doc-23 | engineering | mineru | ok | - | yes | 1 |
+| doc-24 | engineering | mineru | ok | - | - | 0 |
 | doc-25 | engineering | pypdf | ok | TimeoutError | yes | 52 |
-| doc-26 | engineering | mineru | ok | - | 0 |
+| doc-26 | engineering | mineru | ok | - | - | 0 |
 | doc-27 | engineering | pypdf | ok | TimeoutError | yes | 1 |
-| doc-28 | engineering | mineru | ok | yes | 2 |
+| doc-28 | engineering | mineru | ok | - | yes | 2 |
 | doc-29 | engineering | pypdf | ok | URLError | yes | 1 |
-| doc-30 | essays | mineru | ok | - | 2 |
-| doc-31 | essays | mineru | ok | - | 1 |
-| doc-32 | essays | mineru | ok | - | 0 |
-| doc-33 | essays | mineru | ok | - | 0 |
-| doc-34 | essays | mineru | ok | - | 0 |
-| doc-35 | physics | mineru | ok | - | 0 |
-| doc-36 | physics | mineru | ok | - | 1 |
-| doc-37 | physics | mineru | ok | - | 1 |
-| doc-38 | physics | mineru | ok | - | 0 |
-| doc-39 | physics | mineru | ok | - | 0 |
-| doc-40 | physics | mineru | ok | - | 0 |
-| doc-41 | physics | mineru | ok | - | 1 |
-| doc-42 | physics | mineru | ok | - | 0 |
-| doc-43 | physics | mineru | ok | - | 3 |
-| doc-44 | social-science | mineru | ok | - | 0 |
-| doc-45 | social-science | mineru | ok | - | 0 |
-| doc-46 | social-science | mineru | ok | - | 0 |
-| doc-47 | social-science | mineru | ok | - | 0 |
-| doc-48 | social-science | mineru | ok | yes | 1 |
-| doc-49 | social-science | mineru | ok | - | 0 |
-| doc-50 | social-science | mineru | ok | - | 0 |
-| doc-51 | social-science | mineru | ok | - | 0 |
-| doc-52 | social-science | mineru | ok | - | 0 |
-| doc-53 | social-science | mineru | ok | - | 4 |
-| doc-54 | social-science | mineru | ok | - | 0 |
-| doc-55 | social-science | mineru | ok | - | 2 |
-| doc-56 | top10 | mineru | ok | - | 0 |
+| doc-30 | essays | mineru | ok | - | - | 2 |
+| doc-31 | essays | mineru | ok | - | - | 1 |
+| doc-32 | essays | mineru | ok | - | - | 0 |
+| doc-33 | essays | mineru | ok | - | - | 0 |
+| doc-34 | essays | mineru | ok | - | - | 0 |
+| doc-35 | physics | mineru | ok | - | - | 0 |
+| doc-36 | physics | mineru | ok | - | - | 1 |
+| doc-37 | physics | mineru | ok | - | - | 1 |
+| doc-38 | physics | mineru | ok | - | - | 0 |
+| doc-39 | physics | mineru | ok | - | - | 0 |
+| doc-40 | physics | mineru | ok | - | - | 0 |
+| doc-41 | physics | mineru | ok | - | - | 1 |
+| doc-42 | physics | mineru | ok | - | - | 0 |
+| doc-43 | physics | mineru | ok | - | - | 3 |
+| doc-44 | social-science | mineru | ok | - | - | 0 |
+| doc-45 | social-science | mineru | ok | - | - | 0 |
+| doc-46 | social-science | mineru | ok | - | - | 0 |
+| doc-47 | social-science | mineru | ok | - | - | 0 |
+| doc-48 | social-science | mineru | ok | - | yes | 1 |
+| doc-49 | social-science | mineru | ok | - | - | 0 |
+| doc-50 | social-science | mineru | ok | - | - | 0 |
+| doc-51 | social-science | mineru | ok | - | - | 0 |
+| doc-52 | social-science | mineru | ok | - | - | 0 |
+| doc-53 | social-science | mineru | ok | - | - | 4 |
+| doc-54 | social-science | mineru | ok | - | - | 0 |
+| doc-55 | social-science | mineru | ok | - | - | 2 |
+| doc-56 | top10 | mineru | ok | - | - | 0 |
 | doc-57 | top10 | pypdf | ok | TimeoutError | - | 0 |
-| doc-58 | top10 | mineru | ok | - | 0 |
-| doc-59 | top10 | mineru | ok | - | 0 |
-| doc-60 | top10 | mineru | ok | - | 0 |
-| doc-61 | top10 | mineru | ok | - | 1 |
-| doc-62 | top10 | mineru | ok | - | 1 |
-| doc-63 | top10 | mineru | ok | - | 0 |
-| doc-64 | top10 | mineru | ok | - | 2 |
-| doc-65 | top10 | mineru | ok | - | 0 |
+| doc-58 | top10 | mineru | ok | - | - | 0 |
+| doc-59 | top10 | mineru | ok | - | - | 0 |
+| doc-60 | top10 | mineru | ok | - | - | 0 |
+| doc-61 | top10 | mineru | ok | - | - | 1 |
+| doc-62 | top10 | mineru | ok | - | - | 1 |
+| doc-63 | top10 | mineru | ok | - | - | 0 |
+| doc-64 | top10 | mineru | ok | - | - | 2 |
+| doc-65 | top10 | mineru | ok | - | - | 0 |
 
 ## Comparison with R252
 
