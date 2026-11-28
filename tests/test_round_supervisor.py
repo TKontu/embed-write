@@ -198,6 +198,13 @@ class PolicyTests(unittest.TestCase):
             w = rs.Action("wait_requested", "lane still running", cause="lane-running", until=until)
             self.assertEqual(rs.between_rounds(CFG, t, w, None, now=T0).kind, "wait")
 
+    def test_a_lane_wait_with_a_past_or_missing_until_still_waits_the_lane_cap(self):
+        # review 2 of #623: a past --until gave a 0 s wait, so diagnosing rounds spun every gap_s
+        for until in (None, T0 - 1, T0):
+            t = tracker(diagnosing=True)
+            w = rs.Action("wait_requested", "r", cause="lane-running", until=until)
+            self.assertEqual(rs.between_rounds(CFG, t, w, None, now=T0).until, T0 + CFG.lane_wait_max_s)
+
     def test_a_wait_is_capped(self):
         t = tracker(diagnosing=True)
         w = rs.Action("wait_requested", "r", cause="c", until=T0 + 10 * CFG.wait_max_s)
@@ -289,6 +296,20 @@ class StateTests(unittest.TestCase):
         with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs.time, "time", lambda: next(clock)):
             self.assertTrue(sup.wait_until(route))
         self.assertNotIn("ended early", (self.tmp / "supervisor.log").read_text() if (self.tmp / "supervisor.log").exists() else "")
+
+    def test_wake_signal_sees_a_new_lane_result_and_survives_probe_errors(self):
+        class Lanes(FakeHerdr):
+            def agents(self):
+                return [{"name": rs.LANE_PREFIX + "r1-a1", "agent_status": "working"}]
+
+        sup = rs.Supervisor(CFG, (), Lanes([]))
+        with mock.patch.object(rs, "fingerprint", lambda _r: "main+prs"):
+            before = sup.wake_signal()
+            (self.tmp / ".agent-runs" / "R1" / "results").mkdir(parents=True)
+            (self.tmp / ".agent-runs" / "R1" / "results" / "A1.json").write_text("{}")
+            self.assertNotEqual(sup.wake_signal(), before)
+            with mock.patch.object(Lanes, "agents", side_effect=OSError("herdr gone")):
+                self.assertIsNone(sup.wake_signal())
 
     def test_a_wait_obeys_the_operator_stop(self):
         sup = rs.Supervisor(rs.with_overrides(CFG, ["poll_s=0"]), (), FakeHerdr([]))

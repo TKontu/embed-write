@@ -204,7 +204,8 @@ fix that cause:
 4. End with --outcome continue if you acted. If only an external event can unblock every lane,
    end with --outcome wait --cause <code> --reason "<evidence>" [--until <ISO time>]. If no lane
    can work around it, end with --outcome halt --cause <code> --reason "<evidence>". The same cause
-   twice in a row halts the loop for the operator.
+   twice in a row halts the loop for the operator; waiting on running lanes (cause naming a lane)
+   never escalates and ends early when a lane reports.
 Then continue with the normal round instructions below.
 
 """
@@ -399,8 +400,11 @@ def between_rounds(
         t.diagnosing = True
         t.diagnose_reason = ended.reason
         if ended.kind == "wait_requested":
-            cap = cfg.lane_wait_max_s if "lane" in ended.cause else cfg.wait_max_s
+            lane = "lane" in ended.cause
+            cap = cfg.lane_wait_max_s if lane else cfg.wait_max_s
             until = min(ended.until or start + cap, start + cap)
+            if lane and until <= start:  # a past or missing --until must not spin rounds
+                until = start + cap
             until = max(until, start)
             return Action("wait", ended.reason, cause=ended.cause, until=until)
         return Action("diagnose", ended.reason, cause=ended.cause)
@@ -705,7 +709,10 @@ class Supervisor:
         self.herdr.notify(f"Round loop {NAMES['slug']} halted", reason[:200])
 
     def wait_until(self, route: Action) -> bool:
-        """Wait for a named external cause to clear, obeying the stop controls; False = halted."""
+        """Wait for a named cause to clear, obeying the stop controls; False = halted.
+
+        Ends early when ``wake_signal`` changes (a lane result, lane agent status, PR head or main),
+        probed every ``fingerprint_s``; a failed probe never ends the wait (D-017)."""
         until = route.until or time.time()
         mins = max(0, int((until - time.time()) // 60))
         log(f"wait {mins} min for {route.cause}: {route.reason}")
@@ -737,17 +744,19 @@ class Supervisor:
         outward = fingerprint(self.herdr.run)
         if outward is None:
             return None
-        results = sorted(
-            f"{p}:{p.stat().st_mtime_ns}" for p in (ROOT / ".agent-runs").glob("*/results/*")
-        )
         try:
+            results = sorted(
+                f"{p}:{p.stat().st_mtime_ns}"
+                for p in (ROOT / ".agent-runs").glob("*/results/*")
+                if not p.name.endswith(".tmp")
+            )
             lanes = sorted(
                 f"{a.get('name')}:{a.get('agent_status')}"
                 for a in self.herdr.agents()
                 if str(a.get("name", "")).startswith(LANE_PREFIX)
             )
-        except (RuntimeError, ValueError):
-            return None
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError):
+            return None  # a probe error is never a change
         return json.dumps([outward, results, lanes])
 
     def step(self) -> bool:
