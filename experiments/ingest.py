@@ -9,7 +9,9 @@ word/styles.xml; empty numbered paragraphs consume no number); nested ilvl inden
 3 spaces per level; simple tables -> pipe tables),
 .html/.htm (html.parser: h1-h6, p, ul/ol/li, table, strong/b, em/i), .txt
 (blank-line separated paragraphs), .md (copied) and .pdf (pypdf text per page:
-blank-line paragraphs, page-number-only lines dropped, hyphenated line breaks
+paragraph lines joined with one space; a paragraph ends at a blank line, a short
+sentence-final line (< 0.75 x page median) or around a letterless line; page-number-only lines
+dropped, hyphenated line breaks
 joined, heuristic headings: a short line without terminal punctuation followed
 by body text; numbering depth sets the level, ``1.`` -> ``##``, ``1.2`` ->
 ``###``, unnumbered ``##``). Encrypted/unreadable PDFs and PDFs without
@@ -489,43 +491,74 @@ def _pdf_heading_level(line: str) -> int | None:
     return 2 if len(line.split()) <= 10 else None
 
 
-def pdf_text_to_markdown(pages) -> str:
-    """pages: iterable of extracted page texts (consumed lazily)."""
-    lines: list[str] = []
+_SENTENCE_END_RE = re.compile(r"[.!?][\"'\u201d\u2019)\]]?$")
+PDF_SHORT_LINE = 0.75  # a sentence-final line shorter than this x the page median ends a paragraph
+
+
+def _md_heading_escape(text: str) -> str:
+    """Heading text after ``# ``: inline specials only (``# 1. Intro``, never ``# 1\\. Intro``)."""
+    return _md_escape(text, line_starts=False)
+
+
+def _pdf_page_lines(pages):
+    """Yield (line, short_limit) per kept line, ("", 0) after each page; short_limit is
+    PDF_SHORT_LINE x the page's median non-empty line length. Holds one page at a time."""
     for text in pages:
-        for line in (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-            if _PAGENUM_RE.match(line):
-                continue
-            lines.append(line.rstrip())
-        lines.append("")
-    paras: list[str] = []
-    cur = ""
-    for line in lines:
-        if not line.strip():
+        page = [ln.rstrip() for ln in (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+                if not _PAGENUM_RE.match(ln)]
+        lens = sorted(len(ln.strip()) for ln in page if ln.strip())
+        limit = PDF_SHORT_LINE * lens[len(lens) // 2] if lens else 0
+        for ln in page:
+            yield ln, limit
+        yield "", 0
+
+
+def pdf_text_to_markdown(pages) -> str:
+    """pages: iterable of extracted page texts (consumed lazily).
+
+    Paragraph lines are joined with one space (hyphenated breaks without one). A new paragraph
+    starts at a blank line, after a sentence-final line (``.!?``, optional closing quote or
+    bracket) shorter than PDF_SHORT_LINE x the page's median line length, before a numbered
+    heading after a sentence end, and around a line without letters (kept as its own block).
+    Only paragraphs opened by a blank line, a page start or the numbered-heading rule are heading
+    candidates, so the short-line and letterless breaks add no headings."""
+    paras: list[tuple[bool, list[str]]] = []  # (hard start: heading candidate as before, lines)
+    cur: list[str] = []
+    hard = True
+    prev_short_end = False
+    for raw, limit in _pdf_page_lines(pages):
+        line = raw.strip()
+        letterless = bool(line) and not any(c.isalpha() for c in line)
+        numbered = bool(cur) and bool(line) and cur[-1][-1] in ".!?:" \
+            and bool(_NUMBERED_RE.match(line)) and bool(_pdf_heading_level(line))
+        if not line or letterless or (cur and not any(c.isalpha() for c in cur[-1])):
             if cur:
-                paras.append(cur)
-            cur = ""
-        elif cur.endswith("-") and len(cur) > 1 and cur[-2].isalpha() and line.lstrip()[:1].islower():
-            cur = cur[:-1] + line.lstrip()
-        elif cur and cur[-1] in ".!?:" and _NUMBERED_RE.match(line.strip()) \
-                and _pdf_heading_level(line):
-            paras.append(cur)  # numbered heading after a sentence end starts a new block
-            cur = line.strip()
+                paras.append((hard, cur))
+            hard = not line or numbered
+            cur = [line] if line else []
+        elif cur and cur[-1].endswith("-") and len(cur[-1]) > 1 and cur[-1][-2].isalpha() \
+                and line[:1].islower():
+            cur[-1] = cur[-1][:-1] + line
+        elif cur and (prev_short_end or numbered):
+            paras.append((hard, cur))
+            hard = numbered  # a soft (short-line) break alone never opens a heading candidate
+            cur = [line]
         else:
-            cur = f"{cur}\n{line.strip()}" if cur else line.strip()
+            cur.append(line)
+        prev_short_end = bool(line) and bool(_SENTENCE_END_RE.search(line)) and len(line) < limit
     if cur:
-        paras.append(cur)
+        paras.append((hard, cur))
     blocks: list[tuple[str, str]] = []
-    for i, para in enumerate(paras):
-        first, _, rest = para.partition("\n")
-        level = _pdf_heading_level(first)
-        if level and rest.strip():
-            blocks.append(("h", "#" * level + " " + _md_escape(first, line_starts=False)))
-            para = rest
-        elif level and i + 1 < len(paras) and _pdf_heading_level(paras[i + 1]) is None:
-            blocks.append(("h", "#" * level + " " + _md_escape(para, line_starts=False)))
+    for i, (hard, para) in enumerate(paras):
+        level = _pdf_heading_level(para[0]) if hard else None
+        if level and len(para) > 1:
+            blocks.append(("h", "#" * level + " " + _md_heading_escape(para[0])))
+            para = para[1:]
+        elif level and len(para) == 1 and i + 1 < len(paras) \
+                and _pdf_heading_level("\n".join(paras[i + 1][1])) is None:
+            blocks.append(("h", "#" * level + " " + _md_heading_escape(para[0])))
             continue
-        blocks.append(("p", _md_escape(para)))
+        blocks.append(("p", _md_escape(" ".join(para))))
     return _join_blocks(blocks)
 
 
@@ -543,7 +576,8 @@ def _convert_pdf_mineru(path: Path, base_url: str, timeout: float,
     for attempt, t in ((1, timeout), (2, retry_timeout)):
         try:
             md, dropped = mineru_native.parse_pdf(data, path.name, base_url, t,
-                                                  escape=_md_escape, table=_table)
+                                                  escape=_md_escape, table=_table,
+                                                  heading_escape=_md_heading_escape)
             return md, dropped, attempt
         except Exception as e:  # noqa: BLE001 - classified below
             if attempt == 1 and _transient(e):

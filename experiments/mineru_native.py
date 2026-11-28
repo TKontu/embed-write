@@ -134,7 +134,7 @@ def _captions(values: Any) -> str:
         values = [values]
     if not isinstance(values, list):
         return ""
-    return " ".join(v.strip() for v in values if isinstance(v, str) and v.strip())
+    return " ".join(" ".join(v.split()) for v in values if isinstance(v, str) and v.strip())
 
 
 def _level(value: Any) -> int | None:
@@ -150,9 +150,15 @@ def _identity(s: str) -> str:
 
 
 def content_list_to_markdown(blocks: list, escape: Callable[[str], str] = _identity,
-                             table: Callable[[list[list[str]]], str] | None = None
+                             table: Callable[[list[list[str]]], str] | None = None,
+                             heading_escape: Callable[[str], str] | None = None
                              ) -> tuple[str, dict[str, int]]:
-    """Map content_list blocks to (markdown, dropped chrome counts by type)."""
+    """Map content_list blocks to (markdown, dropped chrome counts by type).
+
+    ``heading_escape`` (default ``escape``) escapes heading text after ``# ``: inline specials
+    only, so ``1. Intro`` stays ``# 1. Intro``. Text blocks, captions and footnotes are
+    collapsed to one line (single spaces); list blocks keep one item per line."""
+    h_escape = heading_escape or escape
     out: list[str] = []
     dropped: Counter[str] = Counter()
     for b in blocks:
@@ -164,7 +170,7 @@ def content_list_to_markdown(blocks: list, escape: Callable[[str], str] = _ident
             continue
         text = (b.get("text") or "").strip() if isinstance(b.get("text"), str) else ""
         if t == "text" and text and (lvl := _level(b.get("text_level"))):
-            out.append("#" * lvl + " " + escape(" ".join(text.split())))
+            out.append("#" * lvl + " " + h_escape(" ".join(text.split())))
         elif t == "list":
             items = [str(i).strip() for i in (b.get("list_items") or []) if str(i).strip()]
             if items:
@@ -191,6 +197,8 @@ def content_list_to_markdown(blocks: list, escape: Callable[[str], str] = _ident
             foot = _captions(b.get(f"{t}_footnote"))
             if foot:
                 out.append(escape(foot))
+        elif t == "text" and text:
+            out.append(escape(" ".join(text.split())))
         elif text:
             out.append(escape(text))
     md = "\n\n".join(s for s in out if s.strip())
@@ -199,7 +207,8 @@ def content_list_to_markdown(blocks: list, escape: Callable[[str], str] = _ident
 
 def parse_pdf(data: bytes, filename: str, base_url: str, timeout: float,
               escape: Callable[[str], str] = _identity,
-              table: Callable[[list[list[str]]], str] | None = None) -> tuple[str, dict[str, int]]:
+              table: Callable[[list[list[str]]], str] | None = None,
+              heading_escape: Callable[[str], str] | None = None) -> tuple[str, dict[str, int]]:
     """POST one PDF to MinerU and map the response; network errors propagate."""
     raw = post_file_parse(data, filename, base_url, timeout)
-    return content_list_to_markdown(content_list_of(raw), escape, table)
+    return content_list_to_markdown(content_list_of(raw), escape, table, heading_escape)

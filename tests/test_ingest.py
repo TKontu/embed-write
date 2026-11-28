@@ -894,3 +894,82 @@ class MarkdownEscapeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class R258PdfReflowTest(unittest.TestCase):
+    """R258/A1 (CO-04 c): pypdf paragraphs are one line. Synthetic fixtures."""
+
+    def rt(self, md):
+        if ingest.roundtrip_unavailable_reason():
+            self.skipTest(ingest.roundtrip_unavailable_reason())
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        p = d / "f.md"
+        p.write_text(md, encoding="utf-8")
+        r = ingest.check_roundtrip([str(p)])[str(p)]
+        self.assertTrue(r["parses"] and r["roundtrip_idempotent"], r)
+
+    LONG = "word " * 12  # a typical full-width line, 60 chars
+
+    def test_lines_joined_with_single_space(self):
+        md = ingest.pdf_text_to_markdown(["The first line of a paragraph goes,\n"
+                                          "on to the second line and then\nends here."])
+        self.assertEqual(md, "The first line of a paragraph goes, on to the second line and then ends here.\n")
+        self.rt(md)
+
+    def test_hyphenation_still_joins_without_space(self):
+        md = ingest.pdf_text_to_markdown(["An exam-\nple of joining text."])
+        self.assertEqual(md, "An example of joining text.\n")
+        self.rt(md)
+
+    def test_short_sentence_end_starts_paragraph(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"{L}\n{L}\n{L}\nShort end.\n{L}\n{L} done."])
+        self.assertEqual(md, f"{L} {L} {L} Short end.\n\n{L} {L} done.\n")
+        self.rt(md)
+
+    def test_full_width_sentence_end_does_not_break(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"{L}\n{L} end.\n{L}\n{L}"])
+        self.assertEqual(md.count("\n"), 1, md)
+        self.rt(md)
+
+    def test_letterless_line_stays_separate(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"{L}\n12.5 37 (42)\n{L} more"])
+        self.assertEqual(md, f"{L}\n\n12.5 37 (42)\n\n{L} more\n")
+        self.rt(md)
+
+    def test_numbered_heading_after_sentence_end(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"{L}\n{L} end.\n2. Results\n{L}\n{L}"])
+        self.assertIn("\n\n## 2. Results\n\n", md)
+        self.rt(md)
+
+    def test_line_start_markers_only_escaped_at_paragraph_start(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"- opens here {L}\n{L}\n- dash mid\n# hash mid\n"
+                                          f"1. one mid {L}"])
+        self.assertEqual(md, f"\\- opens here {L} {L} - dash mid # hash mid 1. one mid {L}\n")
+        self.rt(md)
+
+    def test_soft_break_does_not_create_heading(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"{L}\n{L}\nShort end.\nthe wrapped line of the\n{L} done."])
+        self.assertEqual(ingest.count_headings(md), 0, md)
+        self.assertEqual(md, f"{L} {L} Short end.\n\nthe wrapped line of the {L} done.\n")
+        md = ingest.pdf_text_to_markdown([f"{L}\n12 34\nShort wrapped line\n{L} done."])
+        self.assertEqual(ingest.count_headings(md), 0, md)
+        self.rt(md)
+
+    def test_numbered_heading_after_short_sentence_end(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"{L}\nShort end.\n3.1 Method details\n{L}\n{L}"])
+        self.assertIn("\n\n### 3.1 Method details\n\n", md)
+        self.rt(md)
+
+    def test_numbered_heading_after_letterless_line(self):
+        L = self.LONG.strip()
+        md = ingest.pdf_text_to_markdown([f"{L}\n12.5.\n4 Results here\n{L}\n{L}"])
+        self.assertIn("\n\n12.5.\n\n## 4 Results here\n\n", md)
+        self.rt(md)
