@@ -372,5 +372,177 @@ class CountOnlyTest(unittest.TestCase):
             self.assertIn('--out', e.getvalue())
 
 
+def valid_genre_file(section_types):
+    return {'genre': 'synthetic', 'version': 1,
+            'moves': [{'id': 'm1', 'name': 'M one', 'definition': 'd', 'near_miss': 'n',
+                       'positive_examples': ['a', 'b']}],
+            'legend': {'colors': {'m1': '#112233'}, 'other': '#445566'},
+            'section_types': section_types}
+
+
+VALID_TYPES = [{'id': 'intro', 'name': 'Intro', 'headings': ['Introduction']},
+               {'id': 'method', 'name': 'Method', 'headings': ['Method']},
+               {'id': 'result', 'name': 'Results', 'headings': ['Results']}]
+DUP_ID = 'zqxdupsectionidzq'
+DUP_HEAD = 'Qzwduplicateheadingqz'
+
+
+class CountOnlyErrorTest(unittest.TestCase):
+    """R282/A1: the count-only error paths print one usage line, never a traceback or a value."""
+
+    corpus, run_main, base = CountOnlyTest.corpus, CountOnlyTest.run_main, CountOnlyTest.base
+
+    def expect_usage(self, argv, **kw):
+        import contextlib, io
+        out, err = io.StringIO(), io.StringIO()
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(err):
+            notes.main(argv, **kw)
+        self.assertEqual(cm.exception.code, 2)
+        return out.getvalue(), err.getvalue()
+
+    def genre_path(self, d, obj=None, raw=None):
+        p = os.path.join(d, 'genre.json')
+        with open(p, 'w', encoding='utf-8') as fh:
+            fh.write(raw if raw is not None else json.dumps(obj))
+        return p
+
+    def test_negative_n_is_usage_error_both_modes(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:4])
+            before = sorted(os.listdir(d))
+            for extra in (['--count-only'], ['--out', os.path.join(d, 'n.jsonl'),
+                                             '--sections-out', os.path.join(d, 's.jsonl')]):
+                with self.subTest(extra=extra):
+                    out, err = self.expect_usage(self.base(d) + extra + ['--n', '-1'],
+                                                 model=FakeModel(), genre=GENRE)
+                    self.assertEqual(out, '')
+                    self.assertNotIn('Traceback', err)
+                    self.assertTrue([l for l in err.splitlines() if 'error:' in l], err)
+                    self.assertEqual([l for l in err.splitlines() if 'error:' in l],
+                                     [l for l in err.splitlines() if l.startswith(
+                                         'python -m experiments.g02_notes: error: --n')])
+                    self.assertEqual(sorted(os.listdir(d)), before)
+
+    def test_negative_n_subprocess_no_traceback(self):
+        import subprocess, sys
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:4])
+            g = self.genre_path(d, valid_genre_file(VALID_TYPES))
+            argv = self.base(d)
+            argv[argv.index('g')] = g
+            r = subprocess.run([sys.executable, '-m', 'experiments.g02_notes', *argv,
+                                '--count-only', '--n', '-1'], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2)
+            self.assertEqual(r.stdout, '')
+            self.assertNotIn('Traceback', r.stderr)
+
+    def genre_error(self, d, g):
+        argv = self.base(d)
+        argv[argv.index('g')] = g
+        out, err = self.expect_usage(argv + ['--count-only', '--n', '3'])
+        self.assertEqual(out, '')
+        self.assertNotIn('Traceback', err)
+        lines = err.splitlines()
+        self.assertEqual(len(lines), 1, err)
+        self.assertTrue(lines[0].startswith('error: genre file:'), lines[0])
+        self.assertIn('service.genre_scaffold check', lines[0])
+        return lines[0]
+
+    def test_count_only_genre_missing_and_not_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:4])
+            self.genre_error(d, os.path.join(d, 'nope.json'))
+            line = self.genre_error(d, self.genre_path(d, raw='{"genre": "' + DUP_ID))
+            self.assertNotIn(DUP_ID, line)
+
+    def test_count_only_genre_schema_invalid_names_field_not_value(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:4])
+            types = VALID_TYPES + [{'id': DUP_ID, 'name': 'x', 'headings': ['h']},
+                                   {'id': DUP_ID, 'name': 'y', 'headings': ['h2']}]
+            line = self.genre_error(d, self.genre_path(d, valid_genre_file(types)))
+            self.assertIn('section_types[4].id', line)
+            self.assertNotIn(DUP_ID, line)
+            types = VALID_TYPES + [{'id': 'a', 'name': 'x', 'headings': [DUP_HEAD]},
+                                   {'id': 'b', 'name': 'y', 'headings': ['z', DUP_HEAD]}]
+            line = self.genre_error(d, self.genre_path(d, valid_genre_file(types)))
+            self.assertIn('section_types[4].headings[1]', line)
+            self.assertNotIn(DUP_HEAD.lower(), line.lower())
+
+    def test_count_only_genre_legend_error_hides_move_id(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:4])
+            g = valid_genre_file(VALID_TYPES)
+            g['legend']['colors'][DUP_ID] = '#000000'
+            line = self.genre_error(d, self.genre_path(d, g))
+            self.assertIn('legend.colors:', line)
+            self.assertNotIn(DUP_ID, line)
+
+    def test_count_only_legend_newline_in_id_does_not_leak(self):
+        secret = 'ZQSECRETVALUEQZ'
+        for label in ('legend key', 'move id missing from legend'):
+            with self.subTest(label), tempfile.TemporaryDirectory() as d:
+                self.corpus(d, IDS[:4])
+                g = valid_genre_file(VALID_TYPES)
+                if label == 'legend key':
+                    g['legend']['colors']['x\n' + secret] = '#000000'
+                else:
+                    g['moves'].append(dict(g['moves'][0], id='a\n' + secret))
+                import contextlib, io
+                gp = self.genre_path(d, g)
+                argv = self.base(d)
+                argv[argv.index('g')] = gp
+                out, err = io.StringIO(), io.StringIO()
+                with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(out), \
+                        contextlib.redirect_stderr(err):
+                    notes.main(argv + ['--count-only', '--n', '3'])
+                self.assertEqual(cm.exception.code, 2)
+                self.assertEqual(out.getvalue(), '')
+                lines = err.getvalue().splitlines()
+                self.assertEqual(len(lines), 1, err.getvalue())
+                self.assertTrue(lines[0].startswith('error: genre file:'), lines[0])
+                self.assertIn('legend.colors:', lines[0])
+                self.assertNotIn('Traceback', err.getvalue())
+                self.assertNotIn(secret, out.getvalue() + err.getvalue())
+                self.assertNotIn('ZQSECRET', out.getvalue() + err.getvalue())
+
+    def test_count_only_valid_genre_file_unchanged(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:10])
+            g = self.genre_path(d, valid_genre_file(VALID_TYPES))
+            argv = self.base(d)
+            argv[argv.index('g')] = g
+            rc, out, _ = self.run_main(argv + ['--count-only', '--n', '3'])
+            rc2, out2, _ = self.run_main(self.base(d) + ['--count-only', '--n', '3'], genre=GENRE)
+            self.assertEqual((rc, out), (rc2, out2))
+            self.assertEqual(rc, 0)
+
+    def test_count_only_ignores_existing_out_and_sections_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:10])
+            o, s = os.path.join(d, 'n.jsonl'), os.path.join(d, 's.jsonl')
+            for p in (o, s):
+                with open(p, 'wb') as fh:
+                    fh.write(b'keep me\n')
+            rc0, out0, _ = self.run_main(self.base(d) + ['--count-only', '--n', '3'], genre=GENRE)
+            rc, out, _ = self.run_main(self.base(d) + ['--count-only', '--n', '3', '--out', o,
+                                                      '--sections-out', s], genre=GENRE)
+            self.assertEqual((rc, out), (rc0, out0))
+            for p in (o, s):
+                with open(p, 'rb') as fh:
+                    self.assertEqual(fh.read(), b'keep me\n')
+
+    def test_normal_run_still_refuses_existing_sections_out(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:4])
+            s = os.path.join(d, 's.jsonl')
+            open(s, 'w').close()
+            _, err = self.expect_usage(self.base(d) + ['--out', os.path.join(d, 'n.jsonl'),
+                                                       '--sections-out', s],
+                                       model=FakeModel(), genre=GENRE)
+            self.assertIn('refusing to overwrite', err)
+
+
 if __name__ == '__main__':
     unittest.main()

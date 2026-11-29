@@ -63,11 +63,21 @@ _SPACE = re.compile(r'\s+')
 
 
 class GenreFileError(ValueError):
-    """Raised for an invalid genre file; the message names the field."""
+    """Raised for an invalid genre file; the message names the field.
+
+    ``field`` is the field location (``'<file>'`` for a read/parse failure, else e.g.
+    ``section_types[3].headings[2]``); ``None`` if unset. For legend colour errors it ends
+    with the move id from the file (``legend.colors.<move id>``), so callers that must not
+    print file values must cut it or allowlist it.
+    """
+
+    field = None
 
 
 def _fail(field, why):
-    raise GenreFileError(f'{field}: {why}')
+    exc = GenreFileError(f'{field}: {why}')
+    exc.field = field
+    raise exc
 
 
 def _text(value, field):
@@ -191,7 +201,9 @@ def load_genre(path):
         with open(path, encoding='utf-8') as fh:
             obj = json.load(fh)
     except (OSError, ValueError) as exc:
-        raise GenreFileError(f'<file> {path}: {exc}') from exc
+        err = GenreFileError(f'<file> {path}: {exc}')
+        err.field = '<file>'
+        raise err from exc
     return validate_genre(obj)
 
 

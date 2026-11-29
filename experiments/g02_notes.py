@@ -36,6 +36,9 @@ keep it in private storage.
 documents, held-out, typed and eligible sections, requested, selectable, section types and reports
 covered), no model, writes nothing; exit 0 iff ``--n`` > 0 sections are selectable. A real run
 selecting fewer than ``--n`` warns on stderr with the same counts; the summary has ``requested``.
+In count-only mode ``--out``/``--sections-out`` are ignored, and an invalid genre file prints one
+``error: genre file: <field>: <generic reason>`` line (no value from the file) and exits 2.
+``--n`` below 0 is a usage error (exit 2) in both modes.
 
 Production caller: the CLI ``python -m experiments.g02_notes`` for G-02.2, feeding G-02.3.
 ``prelabel.local_model`` posts only to a loopback endpoint (service.network_guard, I9).
@@ -57,7 +60,9 @@ from experiments.annotation_sample import UNKNOWN, _heading_map, _sections
 from experiments.corpus import iter_documents
 from experiments.prelabel import local_model
 from experiments.splits import DocumentSplit, split_documents
-from service.genre import load_genre
+from service.genre import GenreFileError, load_genre
+
+_FIELD_PATH = re.compile(r'[A-Za-z_]+(?:\[\d+\]|\.[A-Za-z_]+)*')
 
 PROMPT_VERSION = 'g02.2-v1'
 _WORD = re.compile(r'\w+')
@@ -243,6 +248,10 @@ def main(argv=None, *, model=None, genre=None) -> int:
     a = ap.parse_args(argv)
     if not a.count_only and not a.out:
         ap.error('the following arguments are required: --out (unless --count-only)')
+    if a.n < 0:
+        ap.error(f'--n must be >= 0, got {a.n}')
+    if a.count_only:  # count-only never writes: --out and --sections-out are ignored
+        a.out = a.sections_out = None
     if a.sections_out and os.path.exists(a.sections_out):
         ap.error(f'--sections-out {a.sections_out} exists; refusing to overwrite')
     if model is None and not a.count_only:
@@ -253,7 +262,26 @@ def main(argv=None, *, model=None, genre=None) -> int:
     if not root.is_dir():
         ap.error(f'corpus directory not found: {root}')
     if genre is None:
-        genre = load_genre(a.genre)
+        try:
+            genre = load_genre(a.genre)
+        except GenreFileError as exc:
+            if not a.count_only:
+                raise
+            # The message may quote ids or headings (private); print the field location only.
+            if exc.field == '<file>':
+                where, why = 'file', 'cannot be read or is not valid JSON'
+            else:
+                # legend.colors.<move id> embeds an id from the file: cut it at colors, then
+                # print the location only if it is a plain field path (no file value).
+                where = exc.field or ''
+                if '.colors.' in where:
+                    where = where.split('.colors.', 1)[0] + '.colors'
+                if not _FIELD_PATH.fullmatch(where):
+                    where = 'unknown field'
+                why = 'invalid (schema check failed)'
+            print(f'error: genre file: {where}: {why}; run "python -m service.genre_scaffold '
+                  'check GENRE_FILE" for the detail', file=sys.stderr)
+            raise SystemExit(2) from None
     ids = sorted(q.relative_to(root).as_posix() for q in root.rglob('*.md') if q.is_file())
     split = split_documents(ids, a.test_fraction, a.split_seed)
 
