@@ -17,6 +17,17 @@ Hovering a move mark, or putting the cursor in one, fills the signal inspector (
 The inspector also shows sequence evidence (IN-02): "<move> follows <previous move> in K of N samples" (or "opens the report"), counted over the synthetic, LLM-built demo samples — pattern fit, not a verdict.
 The inspector also shows candidate evidence (IN-03) for a block with a support flag from `<sample>.support.json` (synthetic, LLM-built; no support model runs): each candidate block number, a short excerpt and score, or "No candidate evidence found" — pattern fit, not a verdict.
 
+## Browser smoke
+
+`npm run smoke:browser` (from `editor/`) drives the demo's keyboard paths in a real headless
+Chromium over the DevTools protocol (no extra dependency) on a temp copy of `examples/demo`:
+load, Ctrl+B/I, Ctrl+K link dialog (Enter, Tab trap, Escape, outside press), Ctrl+Shift+M,
+Ctrl+2 and `# ` + text. It prints one PASS/FAIL line per step and `N passed, M failed`; exit 0
+only when nothing failed. Chromium comes from `CHROME_BIN`, else the newest
+`~/.cache/ms-playwright/chromium-*/chrome-linux/chrome`; with none it prints
+`SKIPPED: no Chromium found` and exits 2. If the host has no usable sandbox it relaunches with
+`--no-sandbox` and says so. It is not part of `npm test` (CI has no browser).
+
 ## One real report (DE-05 swap, D-011)
 
 Swapping in a real report is this single step:
