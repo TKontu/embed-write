@@ -209,7 +209,10 @@ def _attach_variants(out, pool):
 def section_candidates(inventory, min_docs=2, mapped=frozenset(), variants=False):
     """Return (candidates, stats) from a heading inventory object.
 
-    ``stats`` holds counts only: below, mapped, empty (keys normalizing to "").
+    ``stats`` holds counts only: below, mapped, empty (keys normalizing to ""),
+    merged (keys of colliding aliases whose keys are all below the threshold;
+    such an alias appears once in the variants pool with its maximum documents).
+    A colliding alias with a key at or above the threshold raises GenreFileError.
     With ``variants`` each candidate also gets ``_variants`` (a suggestion list:
     below-threshold, unmapped headings containing its heading as a whole-word
     phrase, each under the longest matching candidate) and ``_evidence.variants``.
@@ -218,8 +221,9 @@ def section_candidates(inventory, min_docs=2, mapped=frozenset(), variants=False
         raise GenreFileError('inventory: must be an object')
     if not _count(min_docs) or min_docs < 1:
         raise GenreFileError('--min-docs: must be at least 1')
-    rows, pool, seen = [], [], {}
-    stats = {'below': 0, 'mapped': 0, 'empty': 0}
+    rows, seen, atmin = [], {}, set()
+    pool = {}
+    stats = {'below': 0, 'mapped': 0, 'empty': 0, 'merged': 0}
     for i, (head, e) in enumerate(inventory.items()):
         if not _well_formed(head, e):
             raise GenreFileError(f'inventory entry #{i + 1}: malformed')
@@ -231,15 +235,18 @@ def section_candidates(inventory, min_docs=2, mapped=frozenset(), variants=False
         if e['documents'] < min_docs:
             stats['below'] += 1
             if norm not in mapped:
-                pool.append((norm, e['documents']))
+                pool[norm] = max(pool.get(norm, 0), e['documents'])
         elif norm in mapped:
             stats['mapped'] += 1
         else:
             rows.append((head, e))
-    colliding = sum(n for n in seen.values() if n > 1)
+        if e['documents'] >= min_docs:
+            atmin.add(norm)
+    colliding = sum(n for a, n in seen.items() if n > 1 and a in atmin)
     if colliding:
         raise GenreFileError(f'inventory: {colliding} inventory keys normalize to an alias '
                              'shared with another key')
+    stats['merged'] = sum(n for n in seen.values() if n > 1)
     rows.sort(key=lambda r: (-r[1]['documents'], r[0]))
     out = []
     for n, (head, e) in enumerate(rows, 1):
@@ -248,7 +255,7 @@ def section_candidates(inventory, min_docs=2, mapped=frozenset(), variants=False
                     '_evidence': {'documents': e['documents'], 'areas': len(e['areas']),
                                   'occurrences': e['occurrences']}})
     if variants:
-        _attach_variants(out, pool)
+        _attach_variants(out, list(pool.items()))
     return out, stats
 
 
@@ -279,6 +286,8 @@ def _cmd_section_types(a):
         fh.write(dumps({'section_types': cands}))
     msg = (f'{len(cands)} candidate(s) written; {st["below"]} below threshold '
            f'(--min-docs {a.min_docs}); {st["mapped"]} already mapped')
+    if st['merged']:
+        msg += f'; {st["merged"]} colliding below-threshold key(s) merged'
     if st['empty']:
         msg += f'; {st["empty"]} empty heading(s) skipped'
     if a.variants:

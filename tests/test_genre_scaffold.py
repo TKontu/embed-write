@@ -272,6 +272,35 @@ class SectionTypeCandidateTests(unittest.TestCase):
         self.assertNotIn('quiet', (out + err).lower())
         self.assertFalse(os.path.exists(self.out))
 
+    def test_below_threshold_collision_merges(self):
+        base = _inv(solid_part=(3, 1, 3))
+        self.write(base)
+        c0, _ = self.cands()
+        inv = dict(base)
+        inv.update(_inv(quiet_part=(1, 1, 1)))
+        inv['2. Quiet Part:'] = {'documents': 1, 'areas': {}, 'occurrences': 1}
+        self.write(inv)
+        c, out = self.cands('--force')
+        self.assertEqual(c, c0)
+        self.assertIn('2 colliding below-threshold key(s) merged', out)
+        self.assertNotIn('quiet', out.lower())
+
+    def test_no_merged_text_without_collision(self):
+        self.write(_inv(solid_part=(3, 1, 3), other_part=(1, 1, 1)))
+        _, out = self.cands()
+        self.assertNotIn('colliding', out)
+
+    def test_collision_with_at_threshold_key_exits_2_count_only(self):
+        inv = _inv(quiet_part=(1, 1, 1), other_part=(1, 1, 1), solid_part=(3, 1, 3))
+        inv['2. Quiet Part:'] = {'documents': 2, 'areas': {}, 'occurrences': 2}
+        inv['Other Part:'] = {'documents': 1, 'areas': {}, 'occurrences': 1}
+        self.write(inv)
+        code, out, err = run('section-types', self.inp, self.out)
+        self.assertEqual(code, 2)
+        self.assertIn('2 inventory keys', err)
+        self.assertNotIn('quiet', (out + err).lower())
+        self.assertFalse(os.path.exists(self.out))
+
 
 class SectionTypeVariantTests(unittest.TestCase):
     """--variants (R274); reuses the candidate tests' fixtures."""
@@ -375,6 +404,28 @@ class SectionTypeVariantTests(unittest.TestCase):
             self.assertNotIn(w, out + err)
         self.assertIn('1 variant(s) listed', out)
         self.assertIn('1 candidate(s) with variants', out)
+
+    def test_below_threshold_collision_listed_once_with_max_documents(self):
+        inv = _inv(solid_part=(3, 1, 3), solid_part_notes=(1, 1, 1))
+        inv['2. Solid Part Notes:'] = {'documents': 1, 'areas': {}, 'occurrences': 1}
+        self.write(inv)
+        v, c, out = self.var()
+        listed = [x for x in v['solid part'] if x['heading'] == 'solid part notes']
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]['documents'], 1)
+        self.assertEqual(c[0]['_evidence']['variants'], 1)
+
+    def test_max_documents_of_merged_alias(self):
+        inv = _inv(solid_part=(5, 1, 5), solid_part_notes=(1, 1, 1))
+        inv['2. Solid Part Notes:'] = {'documents': 1, 'areas': {}, 'occurrences': 1}
+        self.write(inv)
+        v, _, out = self.var('--min-docs', '4')
+        self.assertEqual(v['solid part'], [{'heading': 'solid part notes', 'documents': 1}])
+        inv['2. Solid Part Notes:']['documents'] = 3
+        self.write(inv)
+        v, _, _ = self.var('--min-docs', '4', '--force')
+        self.assertEqual(v['solid part'], [{'heading': 'solid part notes', 'documents': 3}])
+        self.assertIn('2 colliding below-threshold key(s) merged', out)
 
 
 if __name__ == '__main__':
