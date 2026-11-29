@@ -212,7 +212,7 @@ const ORDER = ['link', 'em', 'strong'];
 function render(node, ctx, relaxed, width) {
   if (node.type.name === 'table_cell') return cellEdges(inline(node, ctx, true, relaxed)).split(BREAK).join(' ').replace(/\n/g, ' ');
   if (node.type.name === 'paragraph') return finishInline(inline(node, ctx, false, relaxed), width);
-  const text = finishInline(inline(node, ctx, false, relaxed));
+  const text = finishInline(cellEdges(inline(node, ctx, false, relaxed)));
   if (node.attrs.setext && node.attrs.level <= 2 && text) {
     const last = text.split('\n').pop() ?? '';
     return `${text}\n${(node.attrs.level === 1 ? '=' : '-').repeat(Math.max(3, last.length))}`;
@@ -221,9 +221,9 @@ function render(node, ctx, relaxed, width) {
 }
 
 /**
- * GFM trims spaces and tabs at the edges of a table cell, so text spaces (BREAK) and tabs there are
- * written as character references, which the parser decodes back into the same text. Linear scan
- * from both ends. Caller: render.
+ * GFM trims spaces and tabs at the edges of a table cell or heading, so text spaces (BREAK) and tabs
+ * there are written as character references, which the parser decodes back into the same text.
+ * Linear scan from both ends. Caller: render (table cells and headings).
  * @param {string} s @returns {string}
  */
 function cellEdges(s) {
