@@ -106,7 +106,7 @@ function block(node, ctx) {
       return `---\n${node.attrs.value}\n---`;
     case 'footnote_definition': {
       const body = children(node, ctx).join('\n\n');
-      return indent(body, `[^${node.attrs.label}]: `, '    ').trimEnd();
+      return indent(body, `[^${node.attrs.label}]: `, '    ').replace(/[ \t\n]+$/, '');
     }
     case 'table': {
       const rows = [];
@@ -217,7 +217,7 @@ function render(node, ctx, relaxed, width) {
     const last = text.split('\n').pop() ?? '';
     return `${text}\n${(node.attrs.level === 1 ? '=' : '-').repeat(Math.max(3, last.length))}`;
   }
-  return `${'#'.repeat(node.attrs.level)} ${text.replace(/(?<!\\)#+$/, (m) => '\\' + m).replace(/\n/g, ' ')}`.trimEnd();
+  return `${'#'.repeat(node.attrs.level)} ${text.replace(/(?<!\\)#+$/, (m) => '\\' + m).replace(/\n/g, ' ')}`.replace(/[ \t]+$/, '');
 }
 
 const MAX_VERIFY = 20000;

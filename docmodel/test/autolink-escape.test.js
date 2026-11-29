@@ -189,3 +189,9 @@ test('no-edit round trip of a synthetic report changes at most 40 lines', async 
   assert.ok(n <= 40, `${n} lines changed`);
   assert.ok(o.every((l) => !/\\_|\\</.test(l)), 'no _ or < escape left');
 });
+
+// Re-run of review-4 z.mjs: a footnote's trailing trim must strip only what remark strips.
+test('a literal followed by an ideographic space at a footnote end keeps its text', () => {
+  fixed('[^f]: x\n---Www.a.bc/x\u3000\n');
+  fixed('[^f]: www.a.bc/(x)\n_ \\*http://a.bc?xwww.a.bc.\n_ http://a.bc/a(b(c))[x\n---Www.a.bc/x\u3000\n');
+});
