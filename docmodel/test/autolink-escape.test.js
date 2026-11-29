@@ -87,3 +87,31 @@ test('escaping a long token with underscores is linear', () => {
   assert.ok(Date.now() - t0 < 2000, 'took ' + (Date.now() - t0) + ' ms');
   assert.ok(out.endsWith(' b\\_c@d.e\\_ p < 1 \\<\n'));
 });
+
+// Third review (e4120b6): `@` before a literal, markers written against it, hand-set hrefs.
+test('literal after text ending in @ stays a fixed point', () => {
+  for (const s of ['u@a.bc+d@e.fg_b@c.ef\n', '# u@a.bca.b-c+d@e.fga_b@c_d.ef\n', '_}  \n[https://x.y](https://x.y)@www.a.bc/pa_\n',
+    '- > `&[https://a.bc/x(y;)?\n', '- =[**a.b-c+d@e.fgxmpp:u@a.bc-http://a.bc/x\n']) fixed(s);
+});
+
+test('editor-built neighbours with other marks or hand-set hrefs keep the href', async () => {
+  const { schema } = await import('../src/index.js');
+  const mk = (...names) => names.map((n) => schema.marks[n].create());
+  const lit = (text, href, ...names) => schema.text(text, [schema.marks.link.create({ href, literal: true }), ...mk(...names)]);
+  const cases = [
+    [[lit('http://a.bc/x', 'http://a.bc/x'), schema.text('!', mk('strong'))], ['http://a.bc/x']],
+    [[schema.text('('), lit('u@a.bc', 'mailto:u@a.bc'), schema.text(')', mk('em'))], ['mailto:u@a.bc']],
+    [[schema.text('see'), lit('http://a.bc/x', 'http://a.bc/x', 'strong'), schema.text(' x')], ['http://a.bc/x']],
+    [[schema.text('http://'), lit('http://a.bc/x(y)', 'http://a.bc/x(y)')], ['http://a.bc/x(y)']],
+    [[lit('www.a.bc', 'www.a.bc')], ['www.a.bc']],
+    [[lit('http://a.bc/x', 'mailto:http://a.bc/x')], ['mailto:http://a.bc/x']],
+  ];
+  for (const [kids, want] of cases) {
+    const doc = schema.node('doc', null, [schema.node('paragraph', null, kids)]);
+    const out = serializeMarkdown(doc);
+    const hrefs = new Set();
+    parseMarkdown(out).descendants((n) => { const m = n.marks.find((k) => k.type.name === 'link'); if (m) hrefs.add(m.attrs.href); });
+    assert.deepEqual([...hrefs], want, out);
+    assert.equal(serializeMarkdown(parseMarkdown(out)), out);
+  }
+});

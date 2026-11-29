@@ -203,13 +203,16 @@ function codeSpan(t, inTable) {
  * @param {string} text @param {string} href
  */
 export function bareLiteral(text, href) {
-  if (!text || /[\s`[\]\\<*~]/.test(text)) return false;
+  if (!text || /[\s`[\]\\<>*~;"'{}|^]/.test(text)) return false;
   if (href !== 'mailto:' + text && (text.includes('@') || !/^(https?:\/\/|www\.)/i.test(text))) return false;
   // A second autolink start inside the text, or an ending GFM may trim, reparses differently.
   if (/https?:\/\/|www\./i.test(text.replace(/^(https?:\/\/)?(www\.)?/i, ''))) return false;
   const balanced = text.split('(').length === text.split(')').length;
-  if (!(/[\p{L}\p{N}/=%+-]$/u.test(text) || (text.endsWith(')') && balanced))) return false;
-  return href === text || href === 'mailto:' + text || href === 'http://' + text;
+  if (!(/[\p{L}\p{N}/=%+-]$/u.test(text) || (/[\p{L}\p{N}/]\)$/u.test(text) && balanced))) return false;
+  // Only the href the parser derives from this text: a hand-set one would be lost when written bare.
+  if (/^https?:\/\//i.test(text)) return href === text;
+  if (/^www\./i.test(text)) return href === 'http://' + text;
+  return href === 'mailto:' + text && /^[A-Za-z0-9.+_-]+@[A-Za-z0-9._-]+$/.test(text);
 }
 
 /**
@@ -231,7 +234,16 @@ export function literalText(parent, i) {
   const t = node.text ?? '';
   if (!bareLiteral(t, m.attrs.href)) return null;
   const mail = m.attrs.href === 'mailto:' + t;
-  if (prev && !(mail ? /[^A-Za-z0-9+\-._/]$/ : t.startsWith('www.') ? /[\s\p{P}\p{S}]$/u : /[^A-Za-z]$/).test(prev.text ?? '')) return null;
+  if (prev && !(mail ? /[^A-Za-z0-9+\-._/@]$/ : t.startsWith('www.') ? /(?![@])[\s\p{P}\p{S}]$/u : /[^A-Za-z@]$/).test(prev.text ?? '')) return null;
+  // Text that itself starts an autolink right before the literal would swallow it.
+  if (prev && /(https?:\/\/|www\.|@)\S*$/i.test(prev.text ?? '')) return null;
+  // Where the marks change beside the literal a marker is written against it: only whitespace on
+  // the far side keeps that safe. An e-mail under a `_` marker must not be the first thing in it.
+  const own = node.marks.filter((k) => k !== m);
+  const sameMarks = (/** @type {PMNode} */ k) => k.marks.length === own.length && own.every((x) => x.isInSet(k.marks));
+  if (prev && !sameMarks(prev) && !/\s$/.test(prev.text ?? '')) return null;
+  if (next && !sameMarks(next) && !(/^\s/.test(next.text ?? '') && next.marks.every((x) => x.isInSet(own)))) return null;
+  if (mail && own.some((k) => k.attrs.marker === '_') && !(prev && sameMarks(prev))) return null;
   const close = mail ? '[?!.,:;)]' : t.includes('(') ? '[?!.,:]' : '[?!.,:)]';
   // Punctuation up to the end of `next` is safe only when nothing (a hard break's backslash) follows.
   const last = i + 2 >= parent.childCount;
