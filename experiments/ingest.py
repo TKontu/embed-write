@@ -108,11 +108,39 @@ def _md_escape_line_starts(text: str) -> str:
     return "\n".join(out)
 
 
+# CO-04: a bare URL token that GFM reads as an autolink literal (starts the text or follows
+# whitespace/`(`, or `<` for http(s); host with a `.` and no `_`). Its `_`/`*` are literal there, so they stay bare;
+# trailing `?!.,:*_~` (outside the autolink in GFM) and the rest of the text escape as before.
+_URL_START = r"(?:(?<![^\s(<])https?://|(?<![^\s(])www\.)"
+_URL_TOKEN_RE = re.compile(_URL_START + r"[^\s<>()\[\]\\`|]+")
+_URL_TRAIL = "?!.,:*_~"
+# MinerU text holds `\_` for a `_` inside URLs (R262/A2 probe: raw content_list, not the PDF).
+_MINERU_URL_RE = re.compile(_URL_START + r"(?:\\_|[^\s<>()\[\]\\`|])+")
+
+
+def _url_token(tok: str) -> bool:
+    host = re.split(r"[/?#]", tok.split("://", 1)[-1], maxsplit=1)[0]
+    return "." in host and "_" not in host
+
+
+def _md_escape_inline(text: str) -> str:
+    return _MD_ENTITY_RE.sub(r"\\&", _MD_INLINE_RE.sub(r"\\\1", text))
+
+
 def _md_escape(text: str, line_starts: bool = True) -> str:
     """Escape raw source text so CommonMark reads it literally. Apply before the converter
-    adds its own markup; line_starts=False for fragments that do not open a line."""
-    text = _MD_INLINE_RE.sub(r"\\\1", text)
-    text = _MD_ENTITY_RE.sub(r"\\&", text)
+    adds its own markup; line_starts=False for fragments that do not open a line. Bare URL
+    tokens keep `_` and `*` unescaped (CO-04)."""
+    parts, pos = [], 0
+    for m in _URL_TOKEN_RE.finditer(text):
+        tok = m.group(0).rstrip(_URL_TRAIL)
+        if not _url_token(tok):
+            continue
+        parts.append(_md_escape_inline(text[pos:m.start()]))
+        parts.append(_MD_ENTITY_RE.sub(r"\\&", tok))
+        pos = m.start() + len(tok)
+    parts.append(_md_escape_inline(text[pos:]))
+    text = "".join(parts)
     return _md_escape_line_starts(text) if line_starts else text
 
 
@@ -499,6 +527,19 @@ _SENTENCE_END_RE = re.compile(r"[.!?][\"'\u201d\u2019)\]]?$")
 PDF_SHORT_LINE = 0.75  # a sentence-final line shorter than this x the page median ends a paragraph
 
 
+def _mineru_unescape_urls(text: str) -> str:
+    """Undo MinerU's `\\_` inside bare URL tokens (CO-04); other text is untouched."""
+    return _MINERU_URL_RE.sub(lambda m: m.group(0).replace("\\_", "_"), text)
+
+
+def _mineru_escape(text: str) -> str:
+    return _md_escape(_mineru_unescape_urls(text))
+
+
+def _mineru_heading_escape(text: str) -> str:
+    return _md_heading_escape(_mineru_unescape_urls(text))
+
+
 def _md_heading_escape(text: str) -> str:
     """Heading text after ``# ``: inline specials only (``# 1. Intro``, never ``# 1\\. Intro``)."""
     return _md_escape(text, line_starts=False)
@@ -618,8 +659,8 @@ def _convert_pdf_mineru(path: Path, base_url: str, timeout: float,
     for attempt, t in ((1, timeout), (2, retry_timeout)):
         try:
             md, dropped = mineru_native.parse_pdf(data, path.name, base_url, t,
-                                                  escape=_md_escape, table=_table,
-                                                  heading_escape=_md_heading_escape)
+                                                  escape=_mineru_escape, table=_table,
+                                                  heading_escape=_mineru_heading_escape)
             return md, dropped, attempt
         except Exception as e:  # noqa: BLE001 - classified below
             if attempt == 1 and _transient(e):
