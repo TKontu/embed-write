@@ -317,15 +317,24 @@ function open(m) {
   return m.type.name === 'em' ? c : c + c;
 }
 
-/** @param {PMMark} m @param {any} ctx */
-function close(m, ctx) {
+/** @param {PMMark} m @param {any} ctx @param {boolean} [inTable] */
+function close(m, ctx, inTable) {
   if (m.type.name !== 'link') return open(m);
   const { href, title, ref } = m.attrs;
   if (ref != null) {
     if (!ctx.defs.has(ref)) ctx.defs.set(ref, { href, title });
     return `][${ref}]`;
   }
-  return `](${destination(href)}${titlePart(title)})`;
+  return `](${cellPipes(destination(href) + titlePart(title), inTable)})`;
+}
+
+/**
+ * GFM splits table cells on `|` before inline parsing, also inside link destinations and titles;
+ * `\|` keeps one cell and reads back as `|`. Caller: close, inline (images).
+ * @param {string} s @param {boolean} [inTable]
+ */
+function cellPipes(s, inTable) {
+  return inTable ? s.replace(/\|/g, '\\|') : s;
 }
 
 /**
@@ -342,7 +351,7 @@ function inline(parent, ctx, inTable, relaxed) {
     const keep = marks.filter((m) => ORDER.includes(m.type.name));
     let i = 0;
     while (i < stack.length && stack[i].isInSet(keep)) i++;
-    while (stack.length > i) out += close(/** @type {PMMark} */ (stack.pop()), ctx);
+    while (stack.length > i) out += close(/** @type {PMMark} */ (stack.pop()), ctx, inTable);
     const add = keep.filter((m) => !m.isInSet(stack))
       .sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name));
     for (const m of add) { out += open(m); stack.push(m); }
@@ -370,7 +379,7 @@ function inline(parent, ctx, inTable, relaxed) {
       if (ref != null) {
         if (!ctx.defs.has(ref)) ctx.defs.set(ref, { href: src, title });
         out += `![${a}][${ref}]`;
-      } else out += `![${a}](${destination(src)}${titlePart(title)})`;
+      } else out += `![${a}](${cellPipes(destination(src) + titlePart(title), inTable)})`;
     } else {
       throw new Error(`serializeMarkdown: unknown inline node ${node.type.name}`);
     }
