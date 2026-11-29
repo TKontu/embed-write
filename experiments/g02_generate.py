@@ -339,10 +339,17 @@ def main(argv=None, *, model: Model | None = None, critic: Critic | None = None)
     if critic is None:
         critic = model_critic(model)
     try:
-        records = generate(read_jsonl(a.notes), list(read_jsonl(a.pool)), model, out_path=a.out,
-                           critic=critic, k_exemplars=a.k_exemplars, n_candidates=a.n_candidates,
-                           temperature=a.temperature)
+        # OSError is caught around reading the inputs only: an endpoint failure (URLError,
+        # timeout) during generation is not an input refusal and keeps the partial --out.
+        sections, pool = list(read_jsonl(a.notes)), list(read_jsonl(a.pool))
     except (ValueError, OSError) as exc:
+        print(f'error: {exc}', file=sys.stderr)
+        return 2
+    try:
+        records = generate(sections, pool, model, out_path=a.out, critic=critic,
+                           k_exemplars=a.k_exemplars, n_candidates=a.n_candidates,
+                           temperature=a.temperature)
+    except ValueError as exc:
         print(f'error: {exc}', file=sys.stderr)
         return 2
     summary = summarize(read_jsonl(a.out), expected_sections=a.expected_sections,

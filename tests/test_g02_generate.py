@@ -565,6 +565,41 @@ class GenerateTests(unittest.TestCase):
         self.assertIn('error:', err.getvalue())
         self.assertFalse(os.path.exists(self.out))
 
+    def test_missing_notes_leaves_no_out_file(self):
+        # PR #709 review F1: a missing --notes left an empty --out file behind.
+        import contextlib, io
+        pool_path = os.path.join(self.tmp.name, 'pool.jsonl')
+        with open(pool_path, 'w', encoding='utf-8') as fh:
+            for r in pool():
+                fh.write(json.dumps(r) + '\n')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = gen.main(['--notes', os.path.join(self.tmp.name, 'absent.jsonl'), '--pool',
+                           pool_path, '--out', self.out], model=FakeModel(), critic=FakeCritic({}))
+        self.assertEqual(rc, 2)
+        self.assertIn('error:', err.getvalue())
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_endpoint_failure_is_not_an_input_refusal(self):
+        # PR #709 review F2: an endpoint failure (URLError is an OSError) became exit 2.
+        import urllib.error
+        notes_path = os.path.join(self.tmp.name, 'notes.jsonl')
+        pool_path = os.path.join(self.tmp.name, 'pool.jsonl')
+        for path, rows in ((notes_path, notes(2)), (pool_path, pool())):
+            with open(path, 'w', encoding='utf-8') as fh:
+                for r in rows:
+                    fh.write(json.dumps(r) + '\n')
+
+        class Down:
+            model_id = 'down'
+            def __call__(self, prompt, temperature=None):
+                raise urllib.error.URLError('connection refused')
+
+        with self.assertRaises(OSError):
+            gen.main(['--notes', notes_path, '--pool', pool_path, '--out', self.out],
+                     model=Down(), critic=FakeCritic({}))
+        self.assertTrue(os.path.exists(self.out))  # partial --out kept for resume
+
 
 if __name__ == '__main__':
     unittest.main()
