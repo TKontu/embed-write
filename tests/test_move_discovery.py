@@ -423,7 +423,7 @@ class SpreadFieldTests(Base):
 
     def test_clusters_carry_documents_and_groups(self):
         report = self.build()
-        self.assertEqual(report['schema_version'], 2)
+        self.assertEqual(report['schema_version'], md.SCHEMA_VERSION)
         alpha = [c for c in report['clusters']['findings'] if 'area-a' in c['groups']][0]
         self.assertEqual(alpha['documents'], 2)
         self.assertEqual(alpha['groups'], {'area-a': 3})
@@ -481,7 +481,7 @@ class MaxPerDocTests(Base):
                 self.report(k=2, max_per_doc=bad)
 
 
-def spread_report(assignments, groups_of_members, schema=2):
+def spread_report(assignments, groups_of_members, schema=md.SCHEMA_VERSION):
     """Hand-built schema-2 report: clusters given as lists of (doc_id) members."""
     clusters = []
     for cid, members in enumerate(assignments):
@@ -490,6 +490,8 @@ def spread_report(assignments, groups_of_members, schema=2):
             g[md.group_of(doc)] = g.get(md.group_of(doc), 0) + 1
         clusters.append({'cluster_id': cid, 'size': len(members),
                          'documents': len(set(members)), 'groups': g,
+                         'positions': [len(members)] + [0] * 9,
+                         'positions_by_group': {k: [n] + [0] * 9 for k, n in g.items()},
                          'definition': 'SENTINEL-DEF', 'proposed_by': 'LLM', 'error': None})
     base = {}
     for members in assignments:
@@ -572,6 +574,160 @@ class SpreadTests(Base):
         self.assertEqual(code, 2)
         self.assertEqual(len(err.strip().splitlines()), 1)
         self.assertIn('schema', err)
+
+
+def position_report(table, schema=md.SCHEMA_VERSION):
+    """Hand-built report from ``table[cluster][group] = 10 bin counts`` (no text)."""
+    clusters, base = [], {}
+    for cid, by_group in enumerate(table):
+        positions = [sum(b[i] for b in by_group.values()) for i in range(10)]
+        groups = {g: sum(b) for g, b in by_group.items() if sum(b)}
+        for g, n in groups.items():
+            base[g] = base.get(g, 0) + n
+        clusters.append({'cluster_id': cid, 'size': sum(positions), 'documents': 5,
+                         'groups': groups, 'positions': positions,
+                         'positions_by_group': {g: list(b) for g, b in by_group.items()},
+                         'examples': ['SENTINEL example'], 'name': None,
+                         'definition': None, 'proposed_by': None, 'error': None})
+    return {'schema_version': schema, 'seed': 3,
+            'embedder': {'model_id': 'x', 'development_only': False},
+            'sections': {'findings': {'seen': 999, 'sampled': sum(base.values()),
+                                      'k': len(table), 'groups': base}},
+            'clusters': {'findings': clusters}}
+
+
+def follows_position(per_group=60):
+    """Cluster c holds bins 2c..2c+4 (c = 0..2) heavily: position predicts cluster."""
+    table = []
+    for c in range(3):
+        bins = [0] * 10
+        for b in range(10):
+            bins[b] = per_group if b // 4 == c or (c == 2 and b >= 8) else 1
+        table.append({'ga': list(bins), 'gb': list(bins)})
+    return table
+
+
+def flat_positions(per_bin=12):
+    return [{'ga': [per_bin] * 10, 'gb': [per_bin] * 10} for _ in range(3)]
+
+
+class PositionReportTests(Base):
+    """LLM-built synthetic documents; positions are ordinals, no text recorded."""
+
+    def items(self, max_per_doc=None):
+        docs = [('a/one.md', sentence_doc(preamble='Gamma lead one. Gamma lead two.',
+                                          findings=tuple(f'Alpha n{i}.' for i in range(6)))),
+                ('b/two.md', sentence_doc(findings=('Beta only.',)))]
+        samples, _ = md.sample_section_type(iter(docs), GENRE, max_per_type=100, seed=0,
+                                            max_per_doc=max_per_doc)
+        return samples
+
+    def test_items_carry_ordinal_and_full_sentence_count(self):
+        for cap in (None, 2):
+            with self.subTest(cap=cap):
+                samples = self.items(cap)
+                one = [i for i in samples['findings'] if i['doc_id'] == 'a/one.md']
+                self.assertEqual(len(one), 6 if cap is None else 2)
+                for item in one:
+                    self.assertEqual(item['sentence_count'], 8)
+                    self.assertGreaterEqual(item['ordinal'], 2)
+                    self.assertLess(item['ordinal'], 8)
+                if cap is None:
+                    self.assertEqual(sorted(i['ordinal'] for i in one), list(range(2, 8)))
+                two = [i for i in samples['findings'] if i['doc_id'] == 'b/two.md']
+                self.assertEqual((two[0]['ordinal'], two[0]['sentence_count']), (0, 1))
+
+    def test_bin_rule_edges(self):
+        self.assertEqual(md._position_bin(0, 1), 0)
+        self.assertEqual(md._position_bin(0, 37), 0)
+        self.assertEqual(md._position_bin(36, 37), 9)
+        self.assertEqual(md._position_bin(9, 10), 9)
+        self.assertEqual(md._position_bin(5, 10), 5)
+        self.assertEqual(md._position_bin(4, 10), 4)
+
+    def test_cluster_positions_sum_to_size_and_by_group(self):
+        for d in range(3):
+            self.write(f'g{d % 2}/doc{d}.md', sentence_doc(
+                findings=tuple(f'Alpha s{d} n{i}.' for i in range(7))
+                + tuple(f'Beta s{d} n{i}.' for i in range(5))))
+        for cap in (None, 4):
+            report = self.report(k=2, max_per_doc=cap)
+            self.assertEqual(report['schema_version'], 3)
+            for cluster in report['clusters']['findings']:
+                self.assertEqual(len(cluster['positions']), 10)
+                self.assertEqual(sum(cluster['positions']), cluster['size'])
+                by_group = cluster['positions_by_group']
+                self.assertEqual(set(by_group), set(cluster['groups']))
+                for g, bins in by_group.items():
+                    self.assertEqual(len(bins), 10)
+                    self.assertEqual(sum(bins), cluster['groups'][g])
+                self.assertEqual([sum(b[i] for b in by_group.values()) for i in range(10)],
+                                 cluster['positions'])
+            self.assertNotIn('ordinal', json.dumps(report))
+
+
+class PositionSpreadTests(unittest.TestCase):
+    def position(self, table):
+        return md.spread_summary(position_report(table))['sections']['findings']['position']
+
+    def test_clusters_following_position_exceed_permutation(self):
+        p = self.position(follows_position())
+        self.assertEqual(p['bins'], 10)
+        self.assertEqual(p['permutation']['n'], 200)
+        self.assertEqual(p['permutation']['seed'], 3)
+        self.assertGreater(p['nmi_cluster_position'], p['permutation']['p95'])
+        self.assertTrue(p['permutation']['exceeds_p95'])
+        for c in p['clusters']:
+            self.assertLess(c['position_entropy'], 1.0)
+            self.assertEqual(len(c['position_bins']), 10)
+        for g in ('ga', 'gb'):
+            self.assertFalse(p['per_group'][g]['too_few'])
+            self.assertTrue(p['per_group'][g]['exceeds_p95'])
+
+    def test_flat_positions_do_not_exceed(self):
+        p = self.position(flat_positions())
+        self.assertLess(p['nmi_cluster_position'], 1e-9)
+        self.assertFalse(p['permutation']['exceeds_p95'])
+        for c in p['clusters']:
+            self.assertAlmostEqual(c['position_entropy'], 1.0)
+
+    def test_shuffled_positions_do_not_exceed(self):
+        import random
+        rng = random.Random(11)
+        table = [{'ga': [0] * 10, 'gb': [0] * 10} for _ in range(3)]
+        for _ in range(900):
+            table[rng.randrange(3)][rng.choice('ab').join(['g', ''])][rng.randrange(10)] += 1
+        p = self.position(table)
+        self.assertLessEqual(p['nmi_cluster_position'], p['permutation']['p95'])
+        self.assertFalse(p['permutation']['exceeds_p95'])
+
+    def test_permutation_deterministic_for_seed(self):
+        report = position_report(follows_position())
+        one = md.spread_summary(report)['sections']['findings']['position']
+        self.assertEqual(one, md.spread_summary(report)['sections']['findings']['position'])
+        report['seed'] = 4
+        other = md.spread_summary(report)['sections']['findings']['position']
+        self.assertNotEqual(one['permutation']['mean'], other['permutation']['mean'])
+
+    def test_small_group_too_few(self):
+        table = follows_position()
+        for c in table:
+            c['gs'] = [1] * 3 + [0] * 7  # 9 items in total
+        per = self.position(table)['per_group']
+        self.assertEqual(per['gs']['sampled'], 9)
+        self.assertTrue(per['gs']['too_few'])
+        self.assertNotIn('nmi_cluster_position', per['gs'])
+        self.assertFalse(per['ga']['too_few'])
+
+    def test_spread_refuses_schema_2(self):
+        with self.assertRaises(md.DiscoveryError) as ctx:
+            md.spread_summary(position_report(follows_position(), schema=2))
+        self.assertIn('rerun report', str(ctx.exception))
+
+    def test_spread_output_has_no_text(self):
+        text = json.dumps(md.spread_summary(position_report(follows_position())))
+        self.assertNotIn('SENTINEL', text)
+        self.assertNotIn('examples', text)
 
 
 if __name__ == '__main__':
