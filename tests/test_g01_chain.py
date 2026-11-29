@@ -189,6 +189,81 @@ class G01ChainRehearsalTest(unittest.TestCase):
               f"kappa_el={m['kappa_expert_llm']['value']} "
               f"kappa_self={m['kappa_expert_self']['value']}", file=sys.stderr)
 
+    def test_chain_prelabel_skipped_two_sessions(self):
+        """R275/A2: the route the real R261 intake took (no --model-url, so prelabel skipped).
+
+        Intake prints no draft line; pre-labels come from the standalone
+        ``experiments.prelabel --manifest --documents`` CLI and the draft from the run-sheet
+        command. The first pass runs in two sessions (undo + skip, quit, resume at the skipped
+        item) with every move key and ``o``; then repeat, prelabel, draft and export.
+        """
+        src, out = self.tmp / "src", self.tmp / "out"
+        synthetic_corpus(src)
+        r = self.cli(["python", "-m", "experiments.intake", "run", str(src), str(out),
+                      "--genre", str(GENRE)])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        rep = json.loads((out / "intake_report.json").read_text(encoding="utf-8"))
+        self.assertEqual(rep["steps"]["prelabel"]["status"], "skipped")
+        steps = [shlex.split(c) for c in rep["next_steps"]]
+        self.assertFalse(any(s[:3] == ["python", "-m", "experiments.g01_draft"] for s in steps))
+        first_line, repeat_line = steps[:2]
+        opt = dict(zip(first_line[3::2], first_line[4::2]))
+        manifest = json.loads(Path(opt["--manifest"]).read_text(encoding="utf-8"))
+        genre = load_genre(opt["--genre"])
+        ids = [it["sentence_id"] for it in annotate.resolve_items(
+            manifest, annotate.load_documents(Path(opt["--corpus"]), manifest), genre)]
+        n = len(ids)
+        self.assertGreater(n, 12)
+        keys = ["1", "2", "3", "4", "o"]
+        ans = [keys[i % 5] for i in range(n)]
+        half, undo_at = n // 2, 3
+        s1 = ans[:undo_at + 1] + ["u", "s"] + ans[undo_at + 1:half] + ["q"]
+        r = self.cli(first_line, stdin="\n".join(s1) + "\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"{half - 1} labels written this session", r.stdout)
+        store = AnnotationStore(opt["--store"])
+        before = len(list(store.iter_records()))
+        s2 = [ans[undo_at]] + ans[half:]
+        r = self.cli(first_line, stdin="\n".join(s2) + "\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f"--- 1/{n - half + 1}", r.stdout)
+        self.assertIn(f"{n - half + 1} labels written this session", r.stdout)
+        recs = [o for _, o in store.iter_records()]
+        self.assertEqual(sum(1 for o in recs if o.get("retracted")), 1)
+        self.assertEqual([o["sentence_id"] for o in recs[before:]],
+                         [ids[undo_at]] + ids[half:])
+        _, _, rep_items = self.annotate_cli(repeat_line, repeat_label)
+        pre = out / "prelabels.jsonl"
+        r = self.cli(["python", "-m", "experiments.prelabel", "--manifest", opt["--manifest"],
+                      "--documents", opt["--corpus"], "--genre", opt["--genre"],
+                      "--model-url", self.url, "--model-name", "stub-model",
+                      "--out", str(pre)])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        summary = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertEqual((summary["n_records"], summary["invalid_replies"]), (n, 0))
+        prereg = self.tmp / "prereg"
+        prereg.mkdir()
+        (prereg / "g01.json").write_text(json.dumps({**fixture_record(), "gate": "g01"}),
+                                         encoding="utf-8")
+        stem = out / "g01-draft"
+        r = self.cli(["python", "-m", "experiments.g01_draft", "--store", opt["--store"],
+                      "--genre", opt["--genre"], "--manifest", opt["--manifest"],
+                      "--prelabel", str(pre), "--annotator", "EXPERT", "--model-id",
+                      "stub-model", "--seed", "0", "--out", str(stem), "--n-resamples", "50",
+                      "--preregistration-root", str(prereg)])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("verdict owed to the expert", r.stdout)
+        pairing = json.loads(Path(str(stem) + ".json").read_text(encoding="utf-8"))[
+            "result"]["pairing"]
+        self.assertEqual(pairing["expert_llm"], {"paired": n, "only_expert": 0, "only_llm": 0})
+        self.assertEqual(pairing["expert_self"]["paired"], len(rep_items))
+        exp = out / "export.jsonl"
+        r = self.cli(first_line + ["--export", str(exp)])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(f": {n} records", r.stdout)
+        labels = {json.loads(line)["label"] for line in exp.read_text().splitlines()}
+        self.assertEqual(labels, set(MOVES) | {"other"})
+
 
 if __name__ == "__main__":
     unittest.main()
