@@ -34,6 +34,22 @@ Outputs in OUT_DIR (refused if it exists, unless --force):
 NMI and its 200-shuffle permutation baseline follow ``move_discovery``'s definitions. All
 figures are automatic counts over LLM-built groupings, not expert judgment, not gate evidence.
 
+Expert naming (CO-15 [H] half):
+
+    python -m experiments.genre_candidates sheet CANDIDATES.json CONVERTED_DIR OUT_DIR
+        [--k K ...] [--force]
+    python -m experiments.genre_candidates check-split SPLIT.json CONVERTED_DIR [--show-ids]
+
+``sheet`` reads ``candidates.json`` and writes two private files: ``candidates.md`` (each
+candidate under a neutral label with its size, over-represented section-type candidates,
+discovery profile and documents with their first heading) and ``genre-split.json``, the file the
+expert edits (``documents``: doc_id -> genre name, ``null`` = left out, ``""`` = undecided;
+with exactly one ``--k`` prefilled with placeholders ``candidate-<n>``). ``check-split`` exits 0
+only for a complete expert decision and prints text-free counts. ``load_split`` is the single
+reader that applies the rules; it is unwired beyond check-split by design until CO-16
+(per-genre intake, sample and discovery). Memory: one document's text at a time while reading
+first headings; otherwise the candidate file and one doc_id map.
+
 Memory bound: one document's text at a time while reading headings and counting sentences;
 afterwards per-document summaries only (documents x (section-type candidates + discovery
 clusters + 2) floats). Production caller: this CLI, run by the planner/operator before the
@@ -48,6 +64,7 @@ import json
 import math
 import os
 import random
+import re
 import sys
 from collections import Counter
 
@@ -321,6 +338,209 @@ def _load(path, what):
         raise CandidateError(f'{what}: cannot read ({type(exc).__name__})') from exc
 
 
+SPLIT_SCHEMA = 1
+SPLIT_KIND = 'genre-split'
+_PLACEHOLDER = re.compile(r'candidate-\d+')
+
+
+def _doc_ids(converted):
+    """Sorted doc_ids (posix path relative to CONVERTED_DIR) of every Markdown document."""
+    return [os.path.relpath(p, converted).replace(os.sep, '/') for p in _documents(converted)]
+
+
+def _first_heading(path):
+    with open(path, encoding='utf-8', errors='replace') as fh:
+        text = fh.read()
+    for _, raw in extract_headings(text.splitlines()):
+        if raw.strip():
+            return raw.strip()
+    return None
+
+
+def _check_candidates(cands):
+    if (not isinstance(cands, dict) or cands.get('kind') != 'genre_candidates_private'
+            or cands.get('schema_version') != SUMMARY_SCHEMA
+            or not isinstance(cands.get('per_k'), dict)):
+        raise CandidateError(f'CANDIDATES.json: need kind genre_candidates_private schema_version '
+                             f'{SUMMARY_SCHEMA} (the candidates.json report writes)')
+    for k, entry in cands['per_k'].items():
+        lst = entry.get('candidates') if isinstance(entry, dict) else None
+        if not isinstance(lst, list) or not all(
+                isinstance(c, dict) and isinstance(c.get('documents'), list) for c in lst):
+            raise CandidateError(f'CANDIDATES.json: k={k} has no per-candidate document lists')
+
+
+def build_sheet(cands, converted, ks=None, candidates_sha256=None):
+    """Return (candidates.md text, genre-split dict); raises CandidateError."""
+    _check_candidates(cands)
+    available = sorted(cands['per_k'], key=int)
+    given = bool(ks)
+    if ks:
+        missing = [k for k in ks if str(k) not in cands['per_k']]
+        if missing:
+            raise CandidateError(f'--k {missing[0]} is not in CANDIDATES.json '
+                                 f'(has {",".join(available)})')
+        ks = sorted({str(k) for k in ks}, key=int)
+    else:
+        ks = available
+    paths = _documents(converted)
+    ids = [os.path.relpath(p, converted).replace(os.sep, '/') for p in paths]
+    first = {d: _first_heading(p) for d, p in zip(ids, paths)}
+    lines = ['# Genre candidates (private, never commit)', '', cands.get('note', ''), '',
+             '## How to use this', '',
+             'Each candidate below is an automatic grouping. Open a few of its documents, then '
+             'edit `genre-split.json` (next to this file): give every document the name of the '
+             'genre (kind of writing) it belongs to, or `null` to leave it out of every genre; '
+             'any candidate may be renamed, merged, split or rejected. Placeholders '
+             '`candidate-<n>` and `""` mean undecided. Put your name in `confirmed_by`, then '
+             'run `python -m experiments.genre_candidates check-split genre-split.json '
+             'CONVERTED_DIR`; it exits 0 when the split is complete.', '']
+    for k in ks:
+        lst = cands['per_k'][k]['candidates']
+        lines += [f'## k={k}', '']
+        for i, c in enumerate(lst, 1):
+            lines += [f'### k={k}, candidate {i} of {len(lst)}', '',
+                      f'- size: {c.get("size", len(c["documents"]))} documents']
+            over = c.get('over_represented_section_types') or []
+            lines.append('- over-represented section-type candidates:' + ('' if over else ' none'))
+            for o in over:
+                lines.append(f'  - `{o.get("id")}` {o.get("heading")}: inside '
+                             f'{o.get("share_inside", 0):.2f}, outside {o.get("share_outside", 0):.2f}')
+            prof = c.get('mean_discovery_profile')
+            lines.append('- discovery profile:' + ('' if prof else ' none (no dense documents)'))
+            for col in sorted(prof or {}):
+                lines.append(f'  - `{col}`: {prof[col]:.3f}')
+            lines += ['- documents:']
+            for d in c['documents']:
+                h = first.get(d)
+                note = h if h is not None else ('(no heading)' if d in first
+                                                else '(not in CONVERTED_DIR)')
+                lines.append(f'  - `{d}`: {note}')
+            lines.append('')
+    prefill = int(ks[0]) if given and len(ks) == 1 else None
+    values = {d: '' for d in ids}
+    if prefill is not None:
+        for i, c in enumerate(cands['per_k'][str(prefill)]['candidates'], 1):
+            for d in c['documents']:
+                if d in values:
+                    values[d] = f'candidate-{i}'
+    split = {'schema_version': SPLIT_SCHEMA, 'kind': SPLIT_KIND, 'confirmed_by': '',
+             'source': {'candidates_sha256': candidates_sha256, 'prefill_k': prefill},
+             'documents': dict(sorted(values.items()))}
+    return '\n'.join(lines).rstrip('\n') + '\n', split
+
+
+def _problems(split, doc_ids):
+    """[(message, ids)] for every kind of problem; ids are for --show-ids only."""
+    if (not isinstance(split, dict) or split.get('kind') != SPLIT_KIND
+            or split.get('schema_version') != SPLIT_SCHEMA
+            or not isinstance(split.get('documents'), dict)):
+        return [(f'not a {SPLIT_KIND} file with schema_version {SPLIT_SCHEMA}', [])]
+    docs = split['documents']
+    known = set(doc_ids)
+    out = []
+    by = lambda pred: sorted(d for d, v in docs.items() if d in known and pred(v))
+    conf = split.get('confirmed_by')
+    if not isinstance(conf, str) or not conf.strip():
+        out.append(('confirmed_by is empty', []))
+    missing = sorted(known - set(docs))
+    if missing:
+        out.append((f'{len(missing)} documents missing', missing))
+    unknown = sorted(set(docs) - known)
+    if unknown:
+        out.append((f'{len(unknown)} unknown doc_ids', unknown))
+    bad = by(lambda v: v is not None and not isinstance(v, str))
+    if bad:
+        out.append((f'{len(bad)} documents with a value that is not a name or null', bad))
+    undecided = by(lambda v: isinstance(v, str) and not v.strip())
+    if undecided:
+        out.append((f'{len(undecided)} documents undecided', undecided))
+    placeholder = by(lambda v: isinstance(v, str)
+                     and _PLACEHOLDER.fullmatch(v.strip().casefold()) is not None)
+    if placeholder:
+        out.append((f'{len(placeholder)} documents still on a placeholder', placeholder))
+    spellings = {}
+    for v in docs.values():
+        if isinstance(v, str) and v.strip():
+            spellings.setdefault(v.strip().casefold(), set()).add(v.strip())
+    clash = sorted(k for k, s in spellings.items() if len(s) > 1)
+    if clash:
+        out.append((f'{len(clash)} genre names spelled more than one way',
+                    sorted(n for k in clash for n in spellings[k])))
+    return out
+
+
+def load_split(path, doc_ids):
+    """Read an expert's genre-split.json -> {doc_id: genre name (stripped) or None}.
+
+    The single place that applies the completeness rules (check-split). Raises CandidateError,
+    one line per kind of problem (counts only); ``.problems`` holds (message, ids). Unwired
+    beyond check-split by design until CO-16 (per-genre intake, sample and discovery).
+    """
+    split = _load(path, 'SPLIT.json')
+    problems = _problems(split, doc_ids)
+    if problems:
+        err = CandidateError('\n'.join(m for m, _ in problems))
+        err.problems = problems
+        raise err
+    return {d: (None if v is None else v.strip()) for d, v in sorted(split['documents'].items())}
+
+
+def _split_counts(split):
+    sizes = sorted(Counter(v for v in split.values() if v is not None).values(), reverse=True)
+    out = {'genres': len(sizes), 'sizes': sizes}
+    for n in REACH:
+        out[f'reach_{n}'] = sum(1 for s in sizes if s >= n)
+    out['left_out'] = sum(1 for v in split.values() if v is None)
+    out['confirmed'] = True
+    return out
+
+
+def _write(out_dir, files):
+    os.makedirs(out_dir, exist_ok=True)
+    for name, text in files:
+        with open(os.path.join(out_dir, name), 'w', encoding='utf-8') as fh:
+            fh.write(text)
+
+
+def _main_sheet(a):
+    if not os.path.isdir(a.converted_dir):
+        print('error: CONVERTED_DIR is not a directory', file=sys.stderr)
+        return 2
+    if os.path.exists(a.out_dir) and not a.force:
+        print('error: OUT_DIR exists; pass --force to overwrite', file=sys.stderr)
+        return 2
+    try:
+        md, split = build_sheet(_load(a.candidates, 'CANDIDATES.json'), a.converted_dir, a.k,
+                                candidates_sha256=_sha(a.candidates))
+    except (CandidateError, KeyError, TypeError, AttributeError, ValueError) as exc:
+        msg = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+        print(f'error: {msg}', file=sys.stderr)
+        return 2
+    _write(a.out_dir, (('candidates.md', md), ('genre-split.json', json.dumps(
+        split, indent=2, sort_keys=True, ensure_ascii=False) + '\n')))
+    print(f"wrote candidates.md and genre-split.json: {len(split['documents'])} documents, "
+          f"prefill_k {split['source']['prefill_k']}")
+    return 0
+
+
+def _main_check(a):
+    if not os.path.isdir(a.converted_dir):
+        print('error: CONVERTED_DIR is not a directory', file=sys.stderr)
+        return 2
+    try:
+        split = load_split(a.split, _doc_ids(a.converted_dir))
+    except CandidateError as exc:
+        for msg, ids in getattr(exc, 'problems', [(str(exc), [])]):
+            print(f'error: {msg}', file=sys.stderr)
+            if a.show_ids:
+                for d in ids:
+                    print(f'  {d}', file=sys.stderr)
+        return 2
+    print(json.dumps(_split_counts(split), sort_keys=True))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='python -m experiments.genre_candidates')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -333,7 +553,21 @@ def main(argv=None):
     r.add_argument('--k-max', type=int, default=6)
     r.add_argument('--seed', type=int, default=0)
     r.add_argument('--force', action='store_true')
+    sh = sub.add_parser('sheet', help='write the expert naming sheet and split file')
+    sh.add_argument('candidates')
+    sh.add_argument('converted_dir')
+    sh.add_argument('out_dir')
+    sh.add_argument('--k', type=int, action='append')
+    sh.add_argument('--force', action='store_true')
+    ck = sub.add_parser('check-split', help='check an expert genre split is complete')
+    ck.add_argument('split')
+    ck.add_argument('converted_dir')
+    ck.add_argument('--show-ids', action='store_true')
     a = ap.parse_args(argv)
+    if a.cmd == 'sheet':
+        return _main_sheet(a)
+    if a.cmd == 'check-split':
+        return _main_check(a)
     if not os.path.isdir(a.converted_dir):
         print('error: CONVERTED_DIR is not a directory', file=sys.stderr)
         return 2

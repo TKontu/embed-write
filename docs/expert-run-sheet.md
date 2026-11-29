@@ -16,11 +16,32 @@ real module and only flags it accepts.
 
 | # | Blocker | Owner | Done when |
 | - | ------- | ----- | --------- |
+| B0 | Genres named and confirmed (CO-15): which kinds of writing the corpus holds | expert | `genre_candidates check-split` exits 0 (step 0.0) |
 | B1 | Corpus ruling and size (`input-causeries`, `corpus-size`): which reports may be used and whether there are enough | operator | a folder of allowed reports exists at `<PRIVATE:REPORTS_DIR>` |
 | B2 | A local LLM on a loopback OpenAI-compatible endpoint (`local-llm`) | operator | `<MODEL_URL>` (e.g. `http://127.0.0.1:PORT/v1`) answers; its name is `<MODEL_NAME>` |
 | B3 | MV-01 seed list of moves in the genre file | expert | `genre_scaffold check` exits 0 (step 0.1) |
 | B4 | G-01.1 and G-02.1 thresholds confirmed | expert | step 0.2 records exist with `confirmed_by` filled |
 | B5 | Optional: real embedder for move discovery and section inference | operator | `EMBED_WRITE_MODEL_DIR` names a local ONNX model directory (else a development stub is used and intake says so) |
+
+### 0.0 Name the genres (CO-15, expert)
+
+- Decides: which kinds of writing (genres, D-018) the corpus holds and which documents belong to
+  each. The candidates are LLM-built automatic groupings, not genres, and k is not chosen: any or
+  all of them may be renamed, merged, split or rejected.
+- Command (operator, once; `--k` may be repeated, exactly one prefills placeholders
+  `candidate-<n>` from that grouping):
+  `python -m experiments.genre_candidates sheet <PRIVATE:CANDIDATES_DIR>/candidates.json <PRIVATE:CONVERTED_DIR> <PRIVATE:SHEET_DIR> --k <K>`
+  It writes `<PRIVATE:SHEET_DIR>/candidates.md` (read it: each candidate with its size, section
+  types, discovery profile and documents with their first heading) and
+  `<PRIVATE:SHEET_DIR>/genre-split.json` (edit it). Both are private, never commit.
+- The expert edits `genre-split.json`: every document's value becomes the genre name you chose,
+  or `null` to leave it out of every genre; no `""` and no `candidate-<n>` may remain; write
+  your name in `confirmed_by`.
+- Check: `python -m experiments.genre_candidates check-split <PRIVATE:SHEET_DIR>/genre-split.json <PRIVATE:CONVERTED_DIR>`
+- Worked: exit 0 and one line of counts (genres, sizes, how many reach 20 and 10 documents,
+  documents left out, `confirmed: true`). Exit 2 prints one line per kind of problem with its
+  count; add `--show-ids` to list the affected documents on stderr.
+- Step 0.1 is then written once per confirmed genre.
 
 ### 0.1 Write the genre file (MV-01, expert)
 
