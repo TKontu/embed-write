@@ -196,7 +196,7 @@ RESULT_FILE = ".agent-runs-result.json"  # an executor's result, once the planne
 def _json_object(path: Path) -> dict | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError):
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -267,7 +267,7 @@ def load_ledger(root: Path = ROOT) -> Ledger:
     for record in sorted((root / ".agent-runs").glob("*/round.json")):
         try:
             data = json.loads(record.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError):
+        except (OSError, UnicodeDecodeError, ValueError, RecursionError):
             continue
         if isinstance(data, dict) and data.get("id") == record.parent.name:
             found[record.parent.name] = data
@@ -508,7 +508,7 @@ def subject(line: str) -> str:
 def _last_failed(root: Path, state: Path | None) -> set[str]:
     try:
         data = json.loads((state or root / ".agent-runs" / STATE_FILE).read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError):
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
         return set()
     return {str(x) for x in data} if isinstance(data, list) else set()
 
