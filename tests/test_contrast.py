@@ -125,6 +125,37 @@ class GenreCliTests(unittest.TestCase):
                                    genre_obj({'a': '#fff0c0'}))[0], 2)
 
 
+    DARK = {'text': '#f0f0f0', 'background': '#101010'}
+
+    def _dark_genre(self, dark_colors, dark_other='#303030'):
+        g = genre_obj({'a': '#fff0c0'})
+        g['legend']['dark'] = {'colors': dict(dark_colors), 'other': dark_other}
+        return g
+
+    def test_dark_palette_checked_against_dark_theme(self):
+        spec = {'alpha': 0.8, 'themes': {'light': LIGHT, 'dark': self.DARK}}
+        code, out, _ = self._run(spec, self._dark_genre({'a': '#202020'}))
+        self.assertEqual((code, out), (0, ''))
+        code, out, _ = self._run(spec, self._dark_genre({'a': '#f0e0c0'}))
+        self.assertEqual(code, 1)
+        self.assertEqual(out.splitlines()[0][:len('dark palette: dark: a ratio=')],
+                         'dark palette: dark: a ratio=')
+        self.assertNotIn('light palette', out)
+
+    def test_light_palette_not_checked_against_dark_theme(self):
+        spec = {'alpha': 0.8, 'themes': {'light': LIGHT, 'dark': self.DARK}}
+        g = self._dark_genre({'a': '#202020'})
+        g['legend']['colors']['a'] = '#202020'
+        code, out, _ = self._run(spec, g)
+        self.assertEqual(code, 1)
+        self.assertIn('light palette: light: a ratio=', out)
+        self.assertNotIn('dark palette', out)
+
+    def test_dark_legend_needs_dark_theme(self):
+        code, _, err = self._run(self.SPEC, self._dark_genre({'a': '#202020'}))
+        self.assertEqual(code, 2)
+        self.assertIn('dark', err)
+
 def genre_obj(colors, other='#f0f0f0'):
     ids = list(colors)
     return {

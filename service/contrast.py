@@ -6,7 +6,10 @@ the result (WCAG 2.x relative luminance and contrast ratio).
 
 check() is called by the CLI below; with --genre PATH the palette is the
 genre file's stored legend (every move plus `other`, I3) and the spec JSON
-supplies only alpha and themes. CI wiring is a residual; the overlay theme
+supplies only alpha and themes. When the genre carries legend.dark (LG-05)
+the dark palette is checked against the spec's "dark" theme (required) and
+the light palette against every other theme; output lines then name the
+palette. CI wiring is a residual; the overlay theme
 build (RE-04/LG-05) will supply real themes and alpha. No colours are chosen
 here.
 """
@@ -18,7 +21,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from service.genre import GenreFileError, load_genre
-from service.palette import _to_linear, genre_palette, parse_hex
+from service.palette import _to_linear, genre_palettes, parse_hex
 
 # Provisional: WCAG AA body text. The expert may revise under G-09.
 MIN_CONTRAST = 4.5
@@ -76,10 +79,10 @@ def main(argv=None):
                         help='genre file; palette = legend colours plus other')
     parser.add_argument('--min-ratio', type=float, default=MIN_CONTRAST)
     args = parser.parse_args(argv)
-    palette = None
+    palettes = None
     if args.genre is not None:
         try:
-            palette = genre_palette(load_genre(args.genre))
+            palettes = genre_palettes(load_genre(args.genre))
         except GenreFileError as exc:
             print(exc, file=sys.stderr)
             return 2
@@ -88,21 +91,35 @@ def main(argv=None):
             data = json.load(fh)
         if not isinstance(data, dict):
             raise ValueError('spec must be a JSON object')
-        if palette is None:
-            palette = data['palette']
+        if palettes is None:
+            palettes = [('light', data['palette'])]
         elif 'palette' in data:
             raise ValueError('"palette" not allowed in spec with --genre')
         themes = data['themes']
-        if not isinstance(themes, dict) or not isinstance(palette, dict) \
+        if not isinstance(themes, dict) \
+                or not all(isinstance(p, dict) for _, p in palettes) \
                 or not all(isinstance(t, dict) for t in themes.values()):
             raise ValueError('themes and palette must be JSON objects')
-        shortfalls = check(themes, palette, data['alpha'], args.min_ratio)
+        named = len(palettes) > 1
+        if named and 'dark' not in themes:
+            raise ValueError('genre has legend.dark but spec has no "dark" theme')
+        lines = []
+        for name, palette in palettes:
+            if not named:
+                scope = themes
+            elif name == 'dark':
+                scope = {'dark': themes['dark']}
+            else:
+                scope = {k: v for k, v in themes.items() if k != 'dark'}
+            prefix = f'{name} palette: ' if named else ''
+            lines += [f'{prefix}{s.theme}: {s.move} ratio={s.ratio:.2f} < {args.min_ratio}'
+                      for s in check(scope, palette, data['alpha'], args.min_ratio)]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f'malformed spec: {exc}', file=sys.stderr)
         return 2
-    for s in shortfalls:
-        print(f'{s.theme}: {s.move} ratio={s.ratio:.2f} < {args.min_ratio}')
-    return 1 if shortfalls else 0
+    for line in lines:
+        print(line)
+    return 1 if lines else 0
 
 
 if __name__ == '__main__':

@@ -119,25 +119,32 @@ def validate_genre(obj):
             _text(e, f'{where}.positive_examples[{j}]')
 
     legend = obj['legend']
-    if not isinstance(legend, dict):
-        _fail('legend', 'must be an object')
-    for key in ('colors', 'other'):
-        if key not in legend:
-            _fail(f'legend.{key}', 'required field missing')
-    colors = legend['colors']
-    if not isinstance(colors, dict):
-        _fail('legend.colors', 'must be an object')
-    for mid in colors:
-        if not mid.startswith('_') and mid not in ids:
-            _fail(f'legend.colors.{mid}', 'legend entry for unknown move')
-    for mid in ids:
-        if mid not in colors:
-            _fail(f'legend.colors.{mid}', 'move missing from legend')
-        _hex(colors[mid], f'legend.colors.{mid}')
-    _hex(legend['other'], 'legend.other')
+    _validate_legend(legend, ids, 'legend')
+    if 'dark' in legend:
+        # LG-05: optional dark-theme palette, validated exactly like the light one.
+        _validate_legend(legend['dark'], ids, 'legend.dark')
     if 'section_types' in obj:
         _validate_section_types(obj['section_types'])
     return obj
+
+
+def _validate_legend(legend, ids, where):
+    if not isinstance(legend, dict):
+        _fail(where, 'must be an object')
+    for key in ('colors', 'other'):
+        if key not in legend:
+            _fail(f'{where}.{key}', 'required field missing')
+    colors = legend['colors']
+    if not isinstance(colors, dict):
+        _fail(f'{where}.colors', 'must be an object')
+    for mid in colors:
+        if not mid.startswith('_') and mid not in ids:
+            _fail(f'{where}.colors.{mid}', 'legend entry for unknown move')
+    for mid in ids:
+        if mid not in colors:
+            _fail(f'{where}.colors.{mid}', 'move missing from legend')
+        _hex(colors[mid], f'{where}.colors.{mid}')
+    _hex(legend['other'], f'{where}.other')
 
 
 def normalize_heading(text):
