@@ -200,6 +200,22 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(sum("experiments.g01_draft" in c for c in cmds), 1)
         self.assertEqual(len(cmds), 7)  # annotate, repeat, draft, 3 demos, CO-07 review
 
+    def test_next_steps_braces_in_paths_are_literal(self):
+        """R276/A2 review: braces in OUT or the genre path are not str.format() fields."""
+        out, genre = Path("/tmp/o{1}"), "g{x}.json"
+        for status in ("ok", "skipped"):
+            steps = {"annotation_sample": {"status": "ok"}, "prelabel": {"status": status},
+                     "sections": {"status": "skipped"}, "boilerplate": {"status": "skipped"}}
+            cmds = intake._next_steps(steps, out, Path("/tmp/conv{{2}}"), genre, [],
+                                      model_id="m{y}")
+            draft = next(c for c in cmds if "experiments.g01_draft" in c)
+            for text in (shlex.quote(str(out / "manifest.json")), shlex.quote(genre),
+                         shlex.quote(str(out / "prelabels.jsonl")),
+                         "--out " + shlex.quote(str(out / "g01-draft"))):
+                self.assertIn(text, draft, status)
+            self.assertIn("--model-id " + (shlex.quote("m{y}") if status == "ok"
+                                           else "<MODEL_NAME>"), draft)
+
     def test_next_steps_name_existing_files(self):
         _, rep, _, _ = self.run_intake()
         cmds = rep["next_steps"]
