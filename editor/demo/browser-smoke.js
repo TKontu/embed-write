@@ -39,19 +39,25 @@ async function cleanup() {
   cleaned = true;
   try { res.ws?.close(); } catch { /* closed */ }
   const chrome = res.chrome;
-  if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
-    const exited = new Promise((r) => chrome.once('exit', r));
-    chrome.kill('SIGTERM');
-    await Promise.race([exited, sleep(3000)]);
-    if (chrome.exitCode === null && chrome.signalCode === null) {
-      chrome.kill('SIGKILL');
-      await Promise.race([exited, sleep(2000)]);
-    }
+  if (chrome?.pid) {
+    // Chromium runs in its own process group (spawned detached). Its helper processes (zygote,
+    // renderers, GPU, utility) outlive the browser process and keep writing to the profile, so
+    // signal and wait for the whole group, not only the browser pid.
+    const pgid = chrome.pid;
+    /** @param {NodeJS.Signals | 0} sig @returns {boolean} true while the group has a process */
+    const group = (sig) => { try { process.kill(-pgid, sig); return true; } catch { return false; } };
+    /** @param {number} ms */
+    const gone = async (ms) => {
+      for (const end = Date.now() + ms; Date.now() < end;) { if (!group(0)) return true; await sleep(50); }
+      return !group(0);
+    };
+    group('SIGTERM');
+    if (!(await gone(3000))) { group('SIGKILL'); await gone(2000); }
   }
   try { await res.server?.close(); } catch { /* closed */ }
   for (const dir of [res.profile, res.samples]) {
-    // Chromium's helper processes can still write to the profile just after the browser exits;
-    // retry so a racing write (ENOTEMPTY/EBUSY) does not leave the temp dir behind.
+    // Retry in case a process outside the group (e.g. the crash handler) still races a write
+    // (ENOTEMPTY/EBUSY); a dir that still cannot be removed is reported, not hidden.
     if (dir) try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch (err) { console.log(`NOTE: could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`); }
   }
 }
@@ -78,7 +84,7 @@ function launch(bin, profile, noSandbox) {
     '--disable-extensions', '--disable-background-networking', '--disable-sync',
     '--disable-component-update', '--window-size=1280,900', 'about:blank'];
   if (noSandbox) args.unshift('--no-sandbox');
-  const chrome = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const chrome = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   res.chrome = chrome;
   return new Promise((resolveLaunch, reject) => {
     let err = '';
