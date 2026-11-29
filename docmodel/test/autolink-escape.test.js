@@ -69,3 +69,21 @@ test('text edited in directly beside a literal does not change the link', async 
     assert.deepEqual(hrefs, [href]);
   }
 });
+
+// Second review (bb0409a): a backslash written after the literal by a hard break or a heading's
+// trailing-# escape, a `mailto:` literal, and the cost of the `@`-word rule on a long token.
+test('literal before a hard break, at a heading end, and mailto: text stay fixed points', () => {
+  for (const s of ['see https://x.com/a.  \nfoo\n', 'https://x.com/a.  \nfoo\n', '# https://x.com/a#\n', '## t https://x.com/a#\n',
+    'a [mailto:a@b.co\n', '> ""[mailto:a@b.co\n', 'see https://x.com/a  \nfoo\n',
+    '_x___[www.ex.orga.b-c+d@ex.org\n', '**https://e.com/x)<1)www.ex.org**\n']) fixed(s);
+});
+
+test('escaping a long token with underscores is linear', () => {
+  const doc = parseMarkdown('x\n');
+  const { schema } = doc.type;
+  const big = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('a_'.repeat(100000) + ' b_c@d.e_ p < 1 <')])]);
+  const t0 = Date.now();
+  const out = serializeMarkdown(big);
+  assert.ok(Date.now() - t0 < 2000, 'took ' + (Date.now() - t0) + ' ms');
+  assert.ok(out.endsWith(' b\\_c@d.e\\_ p < 1 \\<\n'));
+});

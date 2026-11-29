@@ -166,8 +166,9 @@ function escapeText(t, inTable) {
   // Intraword `_` (alphanumerics both sides) can neither open nor close emphasis; `<` before
   // whitespace, a or digit cannot start an autolink or HTML. Both are left bare.
   // In a word holding `@` every `_` stays escaped: left bare, an escape after the word would make
-  // the word an e-mail autolink.
-  let s = t.replace(/[\\`*[\]~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|_(?=\S*@)|(?<=@\S*)_|<(?![\s\d])/gu, '\\$&').replace(/&(?=#?\w+;)/g, '\\&');
+  // the word an e-mail autolink. Word by word, so a long token costs linear time.
+  let s = t.replace(/\S+/g, (w) => w.replace(w.includes('@') ? /[\\`*[\]~_]/g : /[\\`*[\]~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\$&'))
+    .replace(/<(?![\s\d])/g, '\\<').replace(/&(?=#?\w+;)/g, '\\&');
   if (inTable) s = s.replace(/\|/g, '\\|');
   return s;
 }
@@ -203,10 +204,11 @@ function codeSpan(t, inTable) {
  */
 export function bareLiteral(text, href) {
   if (!text || /[\s`[\]\\<*~]/.test(text)) return false;
+  if (href !== 'mailto:' + text && (text.includes('@') || !/^(https?:\/\/|www\.)/i.test(text))) return false;
   // A second autolink start inside the text, or an ending GFM may trim, reparses differently.
   if (/https?:\/\/|www\./i.test(text.replace(/^(https?:\/\/)?(www\.)?/i, ''))) return false;
   const balanced = text.split('(').length === text.split(')').length;
-  if (!(/[\p{L}\p{N}/=#%+-]$/u.test(text) || (text.endsWith(')') && balanced))) return false;
+  if (!(/[\p{L}\p{N}/=%+-]$/u.test(text) || (text.endsWith(')') && balanced))) return false;
   return href === text || href === 'mailto:' + text || href === 'http://' + text;
 }
 
@@ -231,7 +233,9 @@ export function literalText(parent, i) {
   const mail = m.attrs.href === 'mailto:' + t;
   if (prev && !(mail ? /[^A-Za-z0-9+\-._/]$/ : t.startsWith('www.') ? /[\s\p{P}\p{S}]$/u : /[^A-Za-z]$/).test(prev.text ?? '')) return null;
   const close = mail ? '[?!.,:;)]' : t.includes('(') ? '[?!.,:]' : '[?!.,:)]';
-  if (next && !new RegExp('^' + close + '*(\\s|$)').test(next.text ?? '')) return null;
+  // Punctuation up to the end of `next` is safe only when nothing (a hard break's backslash) follows.
+  const last = i + 2 >= parent.childCount;
+  if (next && !new RegExp('^' + close + (last ? '*(\\s|$)' : '*\\s')).test(next.text ?? '')) return null;
   return t;
 }
 

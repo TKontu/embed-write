@@ -178,8 +178,10 @@ function inline(node, ctx, marks) {
     case 'link':
     {
       // GFM autolink literal (bare URL / www / e-mail): source has no `[` or `<` at the link start.
+      // A link without a position was made by the autolink transform, never written with brackets.
       const kids = node.children ?? [];
-      const literal = !/[[<]/.test(src[startOffset(node)] ?? '[') && kids.length === 1 &&
+      const off = node.position?.start?.offset;
+      const literal = (off == null || !/[[<]/.test(src[off] ?? '[')) && kids.length === 1 &&
         kids[0].type === 'text' && bareLiteral(kids[0].value, node.url);
       return inlineChildren(node, ctx, addMark(marks, 'link', { href: node.url, title: node.title ?? null, ref: null, literal }));
     }
