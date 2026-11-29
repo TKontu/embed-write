@@ -211,6 +211,26 @@ class CliTest(unittest.TestCase):
             self.assertNotIn('pool:', buf.getvalue())
             json.loads(buf.getvalue().splitlines()[-1])
 
+    def test_no_typed_section_refuses_without_next(self):
+        # R279/A1: a genre file without section_types makes every section `unknown`; the run
+        # selected 0 sections, exited 0 and printed next: with --expected-sections 0.
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as d:
+            for r in IDS[:10]:
+                with open(os.path.join(d, f'{r}.md'), 'w') as fh:
+                    fh.write(doc(r))
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = notes.main(['--corpus', d, '--split-seed', '0', '--test-fraction', '0.5',
+                                 '--out', os.path.join(d, 'notes.jsonl'), '--genre', 'g'],
+                                model=FakeModel(), genre={'moves': []})
+            self.assertEqual(rc, 1)
+            self.assertNotIn('next:', out.getvalue())
+            self.assertNotIn('pool:', out.getvalue())
+            self.assertEqual(json.loads(out.getvalue().splitlines()[-1])['selected'], 0)
+            self.assertIn('no section selected', err.getvalue())
+            self.assertIn('section_types', err.getvalue())
+
 
 if __name__ == '__main__':
     unittest.main()
