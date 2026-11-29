@@ -201,10 +201,11 @@ class UrlUnderscoreTest(unittest.TestCase):
             "http_not_url x": r"http\_not\_url x",
             "<https://ex.org/a> 1 & 2 &amp; *s*": r"\<https://ex.org/a\> 1 & 2 \&amp; \*s\*",
             r"path C:\_dir": r"path C:\\\_dir",
-            # not a GFM autolink start / host with `_` / trailing `_`: escaped as before
+            # not a GFM autolink start / host with `_`: escaped as before; R264/A2: a trailing
+            # `_` that cannot open emphasis stays bare (GFM keeps it outside the link target)
             "xhttp://ex.org/a_b": r"xhttp://ex.org/a\_b",
             "https://ex_ample.org/a_b": r"https://ex\_ample.org/a\_b",
-            "https://ex.org/a_ end_": r"https://ex.org/a\_ end\_",
+            "https://ex.org/a_ end_": r"https://ex.org/a_ end\_",
         }
         for text, want in cases.items():
             self.assertEqual(self._md([{"type": "text", "text": text}]), want + "\n", text)
