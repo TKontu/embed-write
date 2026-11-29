@@ -37,7 +37,11 @@ CLI: python -m experiments.move_discovery report CORPUS_DIR GENRE.json OUT.json
 sentences (a seeded per-document reservoir) before the per-type reservoir.
 Each cluster records ``documents`` (distinct member documents) and ``groups``
 (first path component of the doc_id -> member count; root-level files count
-under ``"."``); ``sections[type]['groups']`` counts all sampled items.
+under ``"."``); ``sections[type]['groups']`` counts all sampled items. Since
+schema 4 each cluster also records ``by_document`` (doc_id -> sampled-sentence
+count, sorted by doc_id; sums to ``size``; at most documents x clusters integers)
+for ``experiments.genre_candidates`` (CO-15). It names documents, so the report
+stays private; ``spread`` ignores it.
 
      python -m experiments.move_discovery spread REPORT.json [--out SUMMARY.json]
 
@@ -71,7 +75,7 @@ from service.genre import load_genre, version_key
 from service.normalize import l2_normalize
 from service.vectors import Level
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 POSITION_BINS = 10
 PERMUTATIONS = 200
 MIN_GROUP_SAMPLED = 100
@@ -388,6 +392,8 @@ def build_report(corpus_dir, genre, *, embedder, k: int = DEFAULT_K,
                 'size': len(members),
                 'documents': len({items[i]['doc_id'] for i in members}),
                 'groups': dict(Counter(group_of(items[i]['doc_id']) for i in members)),
+                'by_document': dict(sorted(Counter(items[i]['doc_id']
+                                                   for i in members).items())),
                 'positions': positions,
                 'positions_by_group': positions_by_group,
                 'examples': _examples(items, vectors, members, centroids[group], examples),
