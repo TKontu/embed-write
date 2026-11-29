@@ -25,7 +25,9 @@ Herdr pane (`HERDR_ENV=1`) in the project root.
 Long work runs as Herdr lanes in their own `live-<repo>-<lane>` tabs, opened in the supervisor's
 workspace. Lanes never create Herdr workspaces. The supervisor never touches them.
 The round carries such a lane in `HANDOFF.md` instead of waiting, and the next takeoff finds it
-there and in `.agent-runs/`. Anything long must be a Herdr lane, because the orchestrator's own
+there and in `.agent-runs/`. A round whose only work is such still-running lanes refreshes
+`HANDOFF.md` and ends `complete --outcome wait --cause lane-running` rather than `continue`, so
+a healthy lane does not trip the no-advance breaker (D-017). Anything long must be a Herdr lane, because the orchestrator's own
 subagents and background commands end with its session.
 
 Finished lanes are released by `scripts/lane_cleanup.py --go`, which `/merge-round` and
