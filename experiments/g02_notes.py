@@ -62,6 +62,8 @@ from experiments.prelabel import local_model
 from experiments.splits import DocumentSplit, split_documents
 from service.genre import GenreFileError, load_genre
 
+_FIELD_PATH = re.compile(r'[A-Za-z_]+(?:\[\d+\]|\.[A-Za-z_]+)*')
+
 PROMPT_VERSION = 'g02.2-v1'
 _WORD = re.compile(r'\w+')
 
@@ -269,8 +271,13 @@ def main(argv=None, *, model=None, genre=None) -> int:
             if exc.field == '<file>':
                 where, why = 'file', 'cannot be read or is not valid JSON'
             else:
-                # legend.colors.<move id> embeds an id from the file: keep the path up to colors.
-                where = re.sub(r'(\.colors)\..*\Z', r'\1', exc.field or 'unknown field')
+                # legend.colors.<move id> embeds an id from the file: cut it at colors, then
+                # print the location only if it is a plain field path (no file value).
+                where = exc.field or ''
+                if '.colors.' in where:
+                    where = where.split('.colors.', 1)[0] + '.colors'
+                if not _FIELD_PATH.fullmatch(where):
+                    where = 'unknown field'
                 why = 'invalid (schema check failed)'
             print(f'error: genre file: {where}: {why}; run "python -m service.genre_scaffold '
                   'check GENRE_FILE" for the detail', file=sys.stderr)

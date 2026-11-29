@@ -418,6 +418,7 @@ class CountOnlyErrorTest(unittest.TestCase):
                                                  model=FakeModel(), genre=GENRE)
                     self.assertEqual(out, '')
                     self.assertNotIn('Traceback', err)
+                    self.assertTrue([l for l in err.splitlines() if 'error:' in l], err)
                     self.assertEqual([l for l in err.splitlines() if 'error:' in l],
                                      [l for l in err.splitlines() if l.startswith(
                                          'python -m experiments.g02_notes: error: --n')])
@@ -477,6 +478,34 @@ class CountOnlyErrorTest(unittest.TestCase):
             line = self.genre_error(d, self.genre_path(d, g))
             self.assertIn('legend.colors:', line)
             self.assertNotIn(DUP_ID, line)
+
+    def test_count_only_legend_newline_in_id_does_not_leak(self):
+        secret = 'ZQSECRETVALUEQZ'
+        for label in ('legend key', 'move id missing from legend'):
+            with self.subTest(label), tempfile.TemporaryDirectory() as d:
+                self.corpus(d, IDS[:4])
+                g = valid_genre_file(VALID_TYPES)
+                if label == 'legend key':
+                    g['legend']['colors']['x\n' + secret] = '#000000'
+                else:
+                    g['moves'].append(dict(g['moves'][0], id='a\n' + secret))
+                import contextlib, io
+                gp = self.genre_path(d, g)
+                argv = self.base(d)
+                argv[argv.index('g')] = gp
+                out, err = io.StringIO(), io.StringIO()
+                with self.assertRaises(SystemExit) as cm, contextlib.redirect_stdout(out), \
+                        contextlib.redirect_stderr(err):
+                    notes.main(argv + ['--count-only', '--n', '3'])
+                self.assertEqual(cm.exception.code, 2)
+                self.assertEqual(out.getvalue(), '')
+                lines = err.getvalue().splitlines()
+                self.assertEqual(len(lines), 1, err.getvalue())
+                self.assertTrue(lines[0].startswith('error: genre file:'), lines[0])
+                self.assertIn('legend.colors:', lines[0])
+                self.assertNotIn('Traceback', err.getvalue())
+                self.assertNotIn(secret, out.getvalue() + err.getvalue())
+                self.assertNotIn('ZQSECRET', out.getvalue() + err.getvalue())
 
     def test_count_only_valid_genre_file_unchanged(self):
         with tempfile.TemporaryDirectory() as d:

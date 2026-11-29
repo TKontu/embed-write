@@ -65,8 +65,10 @@ _SPACE = re.compile(r'\s+')
 class GenreFileError(ValueError):
     """Raised for an invalid genre file; the message names the field.
 
-    ``field`` is the field location alone (``'<file>'`` for a read/parse failure, else e.g.
-    ``section_types[3].headings[2]``), carrying no value from the file; ``None`` if unset.
+    ``field`` is the field location (``'<file>'`` for a read/parse failure, else e.g.
+    ``section_types[3].headings[2]``); ``None`` if unset. For legend colour errors it ends
+    with the move id from the file (``legend.colors.<move id>``), so callers that must not
+    print file values must cut it or allowlist it.
     """
 
     field = None
