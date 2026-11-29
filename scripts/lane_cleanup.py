@@ -19,6 +19,11 @@ The one tolerated untracked entry is a `node_modules` symlink at any depth (e.g.
 it does not make a tree `dirty`, and under --go the link itself (never its target) is unlinked right
 before `git worktree remove`. A real node_modules directory, any other untracked file or any
 tracked change still holds the tree as `dirty`; a dry run unlinks nothing.
+Likewise a top-level .agent-runs-result.json is tolerated when it is recorded: it parses as a JSON
+object whose non-empty head_sha and packet_sha256 equal those of some
+<main checkout>/.agent-runs/R<N>/results/A<M>-*.json object for the lane named by the worktree path
+(r<N>-a<M>); under --go it is removed right before `git worktree remove`. Unparseable, unmatched,
+nested or path-without-lane result files stay `dirty`.
 A directory at a lane path that is not a registered worktree and holds none (e.g. left by a remove
 killed at its timeout) is reported as `orphan <path>: unregistered directory, not removed`; it is
 never deleted or modified, in a dry run or under --go.
@@ -185,21 +190,51 @@ def _inside(path: str, cwds: Iterable[str]) -> bool:
     return any(c == path or c.startswith(path + "/") for c in cwds)
 
 
-def node_modules_links(path: str, status: str) -> list[Path] | None:
-    """The untracked node_modules symlinks that are a tree's only status entries, else None."""
+RESULT_FILE = ".agent-runs-result.json"  # an executor's result, once the planner recorded it
+
+
+def _json_object(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _recorded(result: Path, root: Path) -> bool:
+    """The lane's result file matches a planner record in .agent-runs/R<N>/results/A<M>-*.json."""
+    m = PATH_LANE.search(result.parent.name)
+    data = _json_object(result) if m else None
+    key = data and (data.get("head_sha"), data.get("packet_sha256"))
+    if not key or not all(isinstance(v, str) and v for v in key):
+        return False
+    for record in sorted((root / ".agent-runs" / f"R{m[1]}" / "results").glob(f"A{m[2]}-*.json")):
+        found = _json_object(record)
+        if found and (found.get("head_sha"), found.get("packet_sha256")) == key:
+            return True
+    return False
+
+
+def node_modules_links(path: str, status: str, root: Path = ROOT) -> list[Path] | None:
+    """The tolerated untracked entries that are a tree's only status entries, else None.
+
+    Tolerated: node_modules symlinks at any depth and a recorded top-level result file."""
     links = []
     for line in status.splitlines():
         rel = line[3:]
-        if not line.startswith("?? ") or rel.startswith('"') or Path(rel).name != "node_modules":
+        if not line.startswith("?? ") or rel.startswith('"'):
             return None
         link = Path(path) / rel
-        if not link.is_symlink():
+        if rel == RESULT_FILE:
+            if not link.is_file() or link.is_symlink() or not _recorded(link, root):
+                return None
+        elif Path(rel).name != "node_modules" or not link.is_symlink():
             return None
         links.append(link)
     return links
 
 
-def tree_hold(path: str, branch: str, run: Run) -> str | None:
+def tree_hold(path: str, branch: str, run: Run, root: Path = ROOT) -> str | None:
     """Why this lane worktree must stay (busy aside), or None when its work is finished."""
     if not branch:
         return "detached"
@@ -212,7 +247,7 @@ def tree_hold(path: str, branch: str, run: Run) -> str | None:
     if "OPEN" in states:
         return "open-pr"
     rc, out = run(["git", "-C", path, "status", "--porcelain"])
-    if rc or node_modules_links(path, out) is None:
+    if rc or node_modules_links(path, out, root) is None:
         return "dirty"
     rc, out = run(["git", "-C", path, "rev-list", "HEAD", "--not", "--remotes"])
     if rc or out:
@@ -276,13 +311,13 @@ def _is_agent_path(path: str, root: Path) -> bool:
     return rel != path and rel not in ("", ".", "..") and "/" not in rel
 
 
-def closed_round_hold(path: str, branch: str, run: Run) -> str | None:
+def closed_round_hold(path: str, branch: str, run: Run, root: Path = ROOT) -> str | None:
     """tree_hold for a closed round's lane: a PR-less tree goes too when clean and pushed."""
-    hold = tree_hold(path, branch, run)
+    hold = tree_hold(path, branch, run, root)
     if hold != "no-pr":
         return hold
     rc, out = run(["git", "-C", path, "status", "--porcelain"])
-    if rc or node_modules_links(path, out) is None:
+    if rc or node_modules_links(path, out, root) is None:
         return "dirty"
     rc, out = run(["git", "-C", path, "rev-list", "HEAD", "--not", "--remotes"])
     return "unpushed" if rc or out else None
@@ -347,9 +382,9 @@ def _items(
             if _is_carried([path, Path(path).name], carried):
                 holds[path] = "carried"
             elif lane and ledger[lane[0]].get("state") == "closed":
-                holds[path] = closed_round_hold(path, branch, run)
+                holds[path] = closed_round_hold(path, branch, run, root)
             else:
-                holds[path] = tree_hold(path, branch, run)
+                holds[path] = tree_hold(path, branch, run, root)
 
     rc, out = run(["herdr", "tab", "list"])
     tabs = json.loads(out)["result"]["tabs"] if not rc else []
@@ -423,12 +458,12 @@ def _items(
             removed.add(path)
         else:
             rc, out = run(["git", "-C", path, "status", "--porcelain"])
-            links = None if rc else node_modules_links(path, out)
+            links = None if rc else node_modules_links(path, out, root)
             if links is None:
                 report.append((f"hold {path} ({branch}){where}: dirty", None))
                 continue
             for link in links:
-                link.unlink()  # the symlink only; its target is untouched
+                link.unlink()  # a symlink only (its target is untouched) or the result file
             rc, out = run(["git", "worktree", "remove", path], timeout=REMOVE_TIMEOUT)
             if rc and out.startswith(TIMED_OUT):
                 report.append((f"hold {path} ({branch}){where}: remove {out}", None))

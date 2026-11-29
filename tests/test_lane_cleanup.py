@@ -241,8 +241,8 @@ class TabTests(unittest.TestCase):
         self.assertEqual(fake.done, [["herdr", "tab", "close", "t1"]])
 
 
-class NodeModulesLinkTests(unittest.TestCase):
-    """Real temp repo and worktree: only untracked node_modules symlinks are tolerated."""
+class TempLane(unittest.TestCase):
+    """Real temp repo with one merged lane worktree at <tmp>/repo-lanes/r1-a1."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -283,6 +283,10 @@ class NodeModulesLinkTests(unittest.TestCase):
     def link(self, rel):
         os.symlink(self.target, Path(self.lane) / rel)
 
+
+class NodeModulesLinkTests(TempLane):
+    """Only untracked node_modules symlinks are tolerated."""
+
     def test_symlink_only_untracked_is_not_held_and_go_unlinks_the_link_only(self):
         self.link("node_modules")
         self.link("editor/node_modules")
@@ -316,6 +320,95 @@ class NodeModulesLinkTests(unittest.TestCase):
                 subprocess.run(["git", "-C", self.lane, "checkout", "-q", "--", "."], check=True)
                 subprocess.run(["git", "-C", self.lane, "clean", "-qf", "--", "stray.txt"])
                 os.unlink(Path(self.lane) / "node_modules")
+
+
+class RecordedResultTests(TempLane):
+    """A top-level .agent-runs-result.json the planner already recorded does not make a tree dirty."""
+
+    RESULT = {"status": "result-ready", "head_sha": "h1", "packet_sha256": "p1"}
+
+    def write_result(self, data=None, text=None):
+        body = text if text is not None else json.dumps(data or self.RESULT)
+        (Path(self.lane) / ".agent-runs-result.json").write_text(body)
+
+    def record(self, data=None, name="A1-2.json", rid="R1"):
+        results = self.root / ".agent-runs" / rid / "results"
+        results.mkdir(parents=True, exist_ok=True)
+        (results / name).write_text(json.dumps(data or self.RESULT))
+
+    def assert_dirty_and_kept(self, report):
+        self.assertTrue(any(line.endswith(": dirty") for line in report), report)
+        self.assertTrue((Path(self.lane) / ".agent-runs-result.json").exists())
+
+    def test_recorded_result_is_not_dirty_and_go_removes_it_then_the_tree(self):
+        self.write_result()
+        self.record({"head_sha": "zz", "packet_sha256": "p1"}, name="A1-1.json")
+        self.record()
+        self.link("node_modules")
+        report = self.clean(go=True)
+        self.assertIn(f"removed {self.lane} (task/a)", report, report)
+        self.assertFalse(os.path.lexists(self.lane))
+
+    def test_dry_run_removes_nothing(self):
+        self.write_result()
+        self.record()
+        report = self.clean(go=False)
+        self.assertIn(f"would remove {self.lane} (task/a)", report, report)
+        self.assertTrue((Path(self.lane) / ".agent-runs-result.json").exists())
+
+    def test_mismatched_head_sha_is_dirty(self):
+        self.write_result()
+        self.record({"head_sha": "other", "packet_sha256": "p1"})
+        self.assert_dirty_and_kept(self.clean(go=True))
+
+    def test_empty_shas_never_match(self):
+        empty = {"head_sha": "", "packet_sha256": ""}
+        self.write_result(empty)
+        self.record(empty)
+        self.assert_dirty_and_kept(self.clean(go=True))
+
+    def test_unparseable_result_or_record_is_dirty(self):
+        self.write_result(text="{not json")
+        self.record()
+        self.assert_dirty_and_kept(self.clean(go=True))
+        self.write_result()
+        (self.root / ".agent-runs" / "R1" / "results" / "A1-2.json").write_text("[1]")
+        self.assert_dirty_and_kept(self.clean(go=True))
+
+    def test_missing_results_dir_or_other_lane_is_dirty(self):
+        self.write_result()
+        self.assert_dirty_and_kept(self.clean(go=True))
+        self.record(name="A2-1.json")
+        self.record(rid="R2")
+        self.assert_dirty_and_kept(self.clean(go=True))
+
+    def test_extra_untracked_file_or_nested_result_is_dirty(self):
+        self.write_result()
+        self.record()
+        (Path(self.lane) / "stray.txt").write_text("z\n")
+        self.assert_dirty_and_kept(self.clean(go=True))
+        os.unlink(Path(self.lane) / "stray.txt")
+        os.unlink(Path(self.lane) / ".agent-runs-result.json")
+        (Path(self.lane) / "editor" / ".agent-runs-result.json").write_text(json.dumps(self.RESULT))
+        report = self.clean(go=True)
+        self.assertTrue(any(line.endswith(": dirty") for line in report), report)
+
+    def test_closed_round_pr_less_tree_with_recorded_result_goes(self):
+        self.write_result()
+        self.record()
+        led = {"R1": {"id": "R1", "state": "closed", "assignments": {"A1": {"state": "merged"}}}}
+        run = self.run_git
+
+        def no_pr(cmd, timeout=None):
+            if list(cmd)[:3] == ["gh", "pr", "list"]:
+                return 0, "[]"
+            return run(cmd, timeout)
+
+        report = lc.cleanup(
+            root=self.root, prefix="live-repo-", go=False, handoff="", run=no_pr,
+            busy=lambda: [], settle=0, ledger=led,
+        )
+        self.assertIn(f"would remove {self.lane} (task/a) R1/A1", report, report)
 
 
 INREPO = f"{ROOT}/worktrees"
