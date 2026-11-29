@@ -30,3 +30,32 @@ test('schema-built link with | in href and title inside a cell round-trips', () 
   ])]);
   stable(doc);
 });
+
+// DM-02 residual (R264/A1): an image whose destination and/or title holds `|` inside a cell.
+/** Cells in the body row (line 3), ignoring escaped pipes. @param {string} md */
+const cellCount = (md) => md.split('\n')[2].replace(/\\\|/g, '').split('|').length - 2;
+const twice = (s) => serializeMarkdown(parseMarkdown(s));
+
+test('image with | in destination and/or title inside a cell is a fixed point', () => {
+  for (const [src, title] of [['http://e.com/a|b.png', null], ['a.png', 't|u'], ['x|y.png', 'p|q|r']]) {
+    const img = schema.nodes.image.create({ src, alt: 'i', title });
+    const row = (n) => schema.node('table_row', null, [
+      schema.node('table_cell', null, n), schema.node('table_cell', null, [schema.text('z')]),
+    ]);
+    const doc = schema.node('doc', null, [schema.node('table', null, [row([schema.text('h')]), row([img])])]);
+    const out = stable(doc);
+    assert.ok(out.includes(src.replace(/\|/g, '\\|')), `destination escaped: ${out}`);
+    if (title) assert.ok(out.includes(title.replace(/\|/g, '\\|')), `title escaped: ${out}`);
+    assert.equal(cellCount(out), 2, 'table shape unchanged');
+    assert.equal(twice(twice(out)), twice(out));
+  }
+});
+
+test('parsed image with \\| in a cell destination and title is a fixed point', () => {
+  const md = '| a | b |\n| - | - |\n| ![i](http://e.com/a\\|b.png "t\\|u") | z |\n';
+  const s1 = twice(md);
+  assert.ok(s1.includes('a\\|b.png') && s1.includes('t\\|u'), s1);
+  assert.equal(cellCount(s1), 2);
+  assert.equal(twice(s1), s1);
+  stable(parseMarkdown(s1));
+});
