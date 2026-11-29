@@ -45,10 +45,26 @@ candidate under a neutral label with its size, over-represented section-type can
 discovery profile and documents with their first heading) and ``genre-split.json``, the file the
 expert edits (``documents``: doc_id -> genre name, ``null`` = left out, ``""`` = undecided;
 with exactly one ``--k`` prefilled with placeholders ``candidate-<n>``). ``check-split`` exits 0
-only for a complete expert decision and prints text-free counts. ``load_split`` is the single
-reader that applies the rules; it is unwired beyond check-split by design until CO-16
-(per-genre intake, sample and discovery). Memory: one document's text at a time while reading
-first headings; otherwise the candidate file and one doc_id map.
+only for a complete expert decision and prints text-free counts (a split with every document
+``null`` is valid: the expert may reject every candidate). ``sheet`` warns on stderr, counts
+only, when CONVERTED_DIR holds documents no candidate lists. ``load_split`` is the single
+reader that applies the rules; its production callers are ``check-split`` and ``genre-folders``.
+Memory: one document's text at a time while reading first headings; otherwise the candidate
+file and one doc_id map.
+
+Per-genre runs (CO-16):
+
+    python -m experiments.genre_candidates genre-folders SPLIT.json CONVERTED_DIR OUT_DIR [--force]
+
+Reads the split only through ``load_split`` (any problem: exit 2, nothing written; a split that
+names no genre: exit 2) and copies each genre's documents, bytes identical at their path
+relative to CONVERTED_DIR, into ``OUT_DIR/genre-<n>/`` (n by size, largest first, ties by
+case-folded name; folder names never carry the genre name), so every per-corpus tool (intake
+``run`` SRC, ``annotation_sample --corpus``, ``move_discovery report``, ``g02_pool --corpus``,
+``heading_inventory``) runs on one genre unchanged. ``OUT_DIR/index.json`` (private) maps each
+folder to the expert's genre name; its reader is the operator, no code reads it yet. stdout is
+one line of text-free counts. Memory: one doc_id map plus one file copied at a time (streamed);
+disk: one copy of every assigned document.
 
 Memory bound: one document's text at a time while reading headings and counting sentences;
 afterwards per-document summaries only (documents x (section-type candidates + discovery
@@ -357,9 +373,21 @@ def _first_heading(path):
     return None
 
 
+def _is_schema(value, want):
+    """True only for the int ``want``; a JSON ``true`` is not 1."""
+    return type(value) is int and value == want
+
+
+def _unlisted(cands, converted):
+    """How many documents of CONVERTED_DIR no candidate of any k lists."""
+    listed = {d for entry in cands['per_k'].values() for c in entry['candidates']
+              for d in c['documents']}
+    return sum(1 for d in _doc_ids(converted) if d not in listed)
+
+
 def _check_candidates(cands):
     if (not isinstance(cands, dict) or cands.get('kind') != 'genre_candidates_private'
-            or cands.get('schema_version') != SUMMARY_SCHEMA
+            or not _is_schema(cands.get('schema_version'), SUMMARY_SCHEMA)
             or not isinstance(cands.get('per_k'), dict)):
         raise CandidateError(f'CANDIDATES.json: need kind genre_candidates_private schema_version '
                              f'{SUMMARY_SCHEMA} (the candidates.json report writes)')
@@ -433,7 +461,7 @@ def build_sheet(cands, converted, ks=None, candidates_sha256=None):
 def _problems(split, doc_ids):
     """[(message, ids)] for every kind of problem; ids are for --show-ids only."""
     if (not isinstance(split, dict) or split.get('kind') != SPLIT_KIND
-            or split.get('schema_version') != SPLIT_SCHEMA
+            or not _is_schema(split.get('schema_version'), SPLIT_SCHEMA)
             or not isinstance(split.get('documents'), dict)):
         return [(f'not a {SPLIT_KIND} file with schema_version {SPLIT_SCHEMA}', [])]
     docs = split['documents']
@@ -475,7 +503,8 @@ def load_split(path, doc_ids):
 
     The single place that applies the completeness rules (check-split). Raises CandidateError,
     one line per kind of problem (counts only); ``.problems`` holds (message, ids). Unwired
-    beyond check-split by design until CO-16 (per-genre intake, sample and discovery).
+    A split that leaves every document out (``null`` everywhere) is valid: the expert may
+    reject every candidate. Production callers: ``check-split`` and ``genre-folders`` (CO-16).
     """
     split = _load(path, 'SPLIT.json')
     problems = _problems(split, doc_ids)
@@ -511,14 +540,19 @@ def _main_sheet(a):
         print('error: OUT_DIR exists; pass --force to overwrite', file=sys.stderr)
         return 2
     try:
-        md, split = build_sheet(_load(a.candidates, 'CANDIDATES.json'), a.converted_dir, a.k,
+        cands = _load(a.candidates, 'CANDIDATES.json')
+        md, split = build_sheet(cands, a.converted_dir, a.k,
                                 candidates_sha256=_sha(a.candidates))
+        unlisted = _unlisted(cands, a.converted_dir)
     except (CandidateError, KeyError, TypeError, AttributeError, ValueError) as exc:
         msg = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
         print(f'error: {msg}', file=sys.stderr)
         return 2
     _write(a.out_dir, (('candidates.md', md), ('genre-split.json', json.dumps(
         split, indent=2, sort_keys=True, ensure_ascii=False) + '\n')))
+    if unlisted:
+        print(f'warning: {unlisted} documents of CONVERTED_DIR are in no candidate',
+              file=sys.stderr)
     print(f"wrote candidates.md and genre-split.json: {len(split['documents'])} documents, "
           f"prefill_k {split['source']['prefill_k']}")
     return 0
@@ -538,6 +572,109 @@ def _main_check(a):
                     print(f'  {d}', file=sys.stderr)
         return 2
     print(json.dumps(_split_counts(split), sort_keys=True))
+    return 0
+
+
+FOLDERS_SCHEMA = 1
+FOLDERS_KIND = 'genre-folders'
+_FOLDER = re.compile(r'genre-[1-9]\d*')
+
+
+def _earlier_folders(out_dir):
+    """Folder names an earlier genre-folders run recorded in OUT_DIR/index.json, else None."""
+    try:
+        with open(os.path.join(out_dir, 'index.json'), encoding='utf-8') as fh:
+            index = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(index, dict) or index.get('kind') != FOLDERS_KIND
+            or not _is_schema(index.get('schema_version'), FOLDERS_SCHEMA)
+            or not isinstance(index.get('genres'), list)):
+        return None
+    names = [g.get('folder') if isinstance(g, dict) else None for g in index['genres']]
+    if not all(isinstance(n, str) and _FOLDER.fullmatch(n) for n in names):
+        return None
+    return names
+
+
+def genre_folders(split_path, converted, out_dir, force=False):
+    """Copy each confirmed genre's documents to OUT_DIR/genre-<n>/; return stdout counts.
+
+    ``<n>`` numbers genres by size (largest first), ties by case-folded name; folder names never
+    carry the genre name. OUT_DIR/index.json (private) maps folders to the expert's names; its
+    reader is the operator, no code reads it yet. Raises CandidateError before writing anything
+    for an unusable split, an all-``null`` split, or an OUT_DIR it may not replace. ``--force``
+    removes only the ``genre-<n>`` folders an earlier run's index names, and the index.
+    Memory: one doc_id map plus one file in flight (copied in chunks). Disk: one copy of every
+    assigned document. Production caller: the operator CLI (run sheet step 0.0).
+    """
+    import shutil
+    if not os.path.isdir(converted):
+        raise CandidateError('CONVERTED_DIR is not a directory')
+    split = load_split(split_path, _doc_ids(converted))
+    groups = {}
+    for d, g in split.items():
+        if g is not None:
+            groups.setdefault(g, []).append(d)
+    if not groups:
+        raise CandidateError('the split names no genre')
+    earlier = None
+    if os.path.lexists(out_dir):
+        if not force:
+            raise CandidateError('OUT_DIR exists; pass --force to replace an earlier run')
+        earlier = _earlier_folders(out_dir) if os.path.isdir(out_dir) else None
+        if earlier is None:
+            raise CandidateError('OUT_DIR has no valid genre-folders index.json; nothing removed')
+    order = sorted(groups, key=lambda g: (-len(groups[g]), g.casefold()))
+    index = {'schema_version': FOLDERS_SCHEMA, 'kind': FOLDERS_KIND,
+             'split_sha256': _sha(split_path),
+             'genres': [{'folder': f'genre-{n}', 'name': g, 'documents': len(groups[g])}
+                        for n, g in enumerate(order, 1)],
+             'left_out': sum(1 for v in split.values() if v is None)}
+    if earlier is not None:
+        mine = [(n, True) for n in dict.fromkeys(list(earlier) + [f['folder'] for f in
+                                                                  index['genres']])]
+        mine.append(('index.json', False))
+        for name, is_folder in mine:
+            path = os.path.join(out_dir, name)
+            if os.path.islink(path) or (is_folder and os.path.lexists(path)
+                                        and not os.path.isdir(path)):
+                raise CandidateError(f'{name} in OUT_DIR is a symlink or not a directory; '
+                                     'nothing changed')
+    try:
+        if earlier is not None:
+            for name in earlier:
+                path = os.path.join(out_dir, name)
+                if os.path.isdir(path):
+                    shutil.rmtree(path)
+            os.remove(os.path.join(out_dir, 'index.json'))
+        os.makedirs(out_dir, exist_ok=True)
+        # The index goes first, so an interrupted run can still be replaced with --force.
+        with open(os.path.join(out_dir, 'index.json'), 'w', encoding='utf-8') as fh:
+            fh.write(json.dumps(index, indent=2, sort_keys=True, ensure_ascii=False) + '\n')
+        files = nbytes = 0
+        for n, g in enumerate(order, 1):
+            for d in sorted(groups[g]):
+                dst = os.path.join(out_dir, f'genre-{n}', *d.split('/'))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(os.path.join(converted, *d.split('/')), dst)
+                files += 1
+                nbytes += os.path.getsize(dst)
+    except OSError as exc:
+        raise CandidateError(f'{type(exc).__name__} while writing') from None
+    counts = _split_counts(split)
+    del counts['confirmed']
+    counts.update(files=files, bytes=nbytes)
+    return counts
+
+
+def _main_folders(a):
+    try:
+        counts = genre_folders(a.split, a.converted_dir, a.out_dir, force=a.force)
+    except CandidateError as exc:
+        print(f'error: {str(exc).splitlines()[0]}', file=sys.stderr)
+        return 2
+    print(json.dumps(counts, sort_keys=True))
     return 0
 
 
@@ -563,7 +700,14 @@ def main(argv=None):
     ck.add_argument('split')
     ck.add_argument('converted_dir')
     ck.add_argument('--show-ids', action='store_true')
+    gf = sub.add_parser('genre-folders', help='one folder of documents per confirmed genre')
+    gf.add_argument('split')
+    gf.add_argument('converted_dir')
+    gf.add_argument('out_dir')
+    gf.add_argument('--force', action='store_true')
     a = ap.parse_args(argv)
+    if a.cmd == 'genre-folders':
+        return _main_folders(a)
     if a.cmd == 'sheet':
         return _main_sheet(a)
     if a.cmd == 'check-split':
