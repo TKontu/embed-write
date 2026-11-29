@@ -333,11 +333,20 @@ def _next_steps(steps: dict, out: Path, converted: Path, genre_path: str,
         # to the expert/operator, so it is not offered here.
         lines.append(cmd)
         lines.append(cmd + " --pass repeat")  # AN-04, never shown a pre-label
+        draft = (f"python -m experiments.g01_draft --store {store} "
+                 f"--genre {q(genre_path)} --manifest {manifest} --prelabel {prelabels} "
+                 "--annotator EXPERT --model-id {model} --seed 0 "
+                 f"--out {q(str(out / 'g01-draft'))}")
         if pre_ok:  # G-01.6 agent half over the labels just written
-            lines.append(f"python -m experiments.g01_draft --store {store} "
-                         f"--genre {q(genre_path)} --manifest {manifest} --prelabel {prelabels} "
-                         f"--annotator EXPERT --model-id {q(str(model_id))} --seed 0 "
-                         f"--out {q(str(out / 'g01-draft'))}")
+            lines.append(draft.format(model=q(str(model_id))))
+        elif steps["prelabel"]["status"] == "skipped":  # R276: no model at intake (as R261)
+            # Placeholders stay visible; pre-labels are never shown to the expert.
+            lines.append(f"python -m experiments.prelabel --manifest {manifest} "
+                         f"--documents {q(str(converted))} --genre {q(genre_path)} "
+                         "--model-url <MODEL_URL> --model-name <MODEL_NAME> "
+                         f"--out {prelabels}")
+            lines.append(draft.format(model="<MODEL_NAME>")
+                         + f"  # needs {prelabels} from the pre-label line first")
     inferred = _inferred_documents(steps, out)
     sections = q(_editor_path(str(out / SECTIONS_NAME)))
     for path in outputs:
