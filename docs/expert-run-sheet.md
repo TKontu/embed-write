@@ -34,9 +34,12 @@ real module and only flags it accepts.
   `python -m experiments.heading_inventory <PRIVATE:CONVERTED_DIR> <PRIVATE:OUT_DIR> --genre <PRIVATE:GENRE.json>`
   It prints counts only; the list is in `<PRIVATE:OUT_DIR>/headings.json` (private, never commit).
   To draft candidates from it: `python -m service.genre_scaffold section-types
-  <PRIVATE:OUT_DIR>/headings.json <PRIVATE:DRAFT.json> --genre <PRIVATE:GENRE.json> [--min-docs N]`
+  <PRIVATE:OUT_DIR>/headings.json <PRIVATE:DRAFT.json> --genre <PRIVATE:GENRE.json> [--min-docs N] [--variants]`
   writes one placeholder section type per heading seen in at least N (default 2) documents, with
-  `_evidence` counts. Merge, rename and delete them, paste into `section_types`, then run `check`.
+  `_evidence` counts. With `--variants` each candidate also gets `_variants`, a suggestion list of
+  rarer headings that contain its heading as whole words; copy the ones you accept into its
+  `headings` (the tool never adds them). Merge, rename and delete candidates, paste into
+  `section_types`, then run `check`.
 
 ### 0.2 Confirm the thresholds (G-01.1, G-02.1, expert)
 

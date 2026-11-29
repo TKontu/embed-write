@@ -132,10 +132,6 @@ class ScaffoldTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 def _inv(**rows):
     """LLM-built synthetic inventory: heading -> (documents, n_areas, occurrences)."""
     return {h.replace('_', ' '): {'documents': d, 'areas': {f'area-{i}': 1 for i in range(a)},
@@ -237,3 +233,200 @@ class SectionTypeCandidateTests(unittest.TestCase):
         c, out = self.cands()
         self.assertEqual(c, [])
         self.assertIn('0 candidate', out)
+
+    # R274 residuals (a)-(d)
+    def test_min_docs_below_1_exits_2(self):
+        self.write(_inv(a_part=(3, 1, 3)))
+        for v in ('0', '-1'):
+            code, _, _ = run('section-types', self.inp, self.out, '--min-docs', v)
+            self.assertEqual(code, 2)
+            self.assertFalse(os.path.exists(self.out))
+
+    def test_boolean_counts_malformed(self):
+        for key in ('documents', 'occurrences'):
+            inv = _inv(a_part=(3, 1, 3))
+            inv['a part'][key] = True
+            self.write(inv)
+            self.assertEqual(run('section-types', self.inp, self.out)[0], 2, key)
+        inv = _inv(a_part=(3, 1, 3))
+        inv['a part']['areas'] = {'area-0': True}
+        self.write(inv)
+        self.assertEqual(run('section-types', self.inp, self.out)[0], 2)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_empty_normalized_key_counted(self):
+        inv = _inv(a_part=(3, 1, 3))
+        inv['1. :'] = {'documents': 4, 'areas': {}, 'occurrences': 4}
+        self.write(inv)
+        c, out = self.cands()
+        self.assertEqual([x['headings'] for x in c], [['a part']])
+        self.assertIn('1 empty heading(s) skipped', out)
+
+    def test_colliding_keys_exit_2_without_text(self):
+        inv = _inv(quiet_part=(3, 1, 3), other_part=(1, 1, 1))
+        inv['2. Quiet Part:'] = {'documents': 1, 'areas': {}, 'occurrences': 1}
+        self.write(inv)
+        code, out, err = run('section-types', self.inp, self.out)
+        self.assertEqual(code, 2)
+        self.assertIn('2 inventory keys', err)
+        self.assertNotIn('quiet', (out + err).lower())
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_below_threshold_collision_merges(self):
+        base = _inv(solid_part=(3, 1, 3))
+        self.write(base)
+        c0, _ = self.cands()
+        inv = dict(base)
+        inv.update(_inv(quiet_part=(1, 1, 1)))
+        inv['2. Quiet Part:'] = {'documents': 1, 'areas': {}, 'occurrences': 1}
+        self.write(inv)
+        c, out = self.cands('--force')
+        self.assertEqual(c, c0)
+        self.assertIn('2 colliding below-threshold key(s) merged', out)
+        self.assertNotIn('quiet', out.lower())
+
+    def test_no_merged_text_without_collision(self):
+        self.write(_inv(solid_part=(3, 1, 3), other_part=(1, 1, 1)))
+        _, out = self.cands()
+        self.assertNotIn('colliding', out)
+
+    def test_collision_with_at_threshold_key_exits_2_count_only(self):
+        inv = _inv(quiet_part=(1, 1, 1), other_part=(1, 1, 1), solid_part=(3, 1, 3))
+        inv['2. Quiet Part:'] = {'documents': 2, 'areas': {}, 'occurrences': 2}
+        inv['Other Part:'] = {'documents': 1, 'areas': {}, 'occurrences': 1}
+        self.write(inv)
+        code, out, err = run('section-types', self.inp, self.out)
+        self.assertEqual(code, 2)
+        self.assertIn('2 inventory keys', err)
+        self.assertNotIn('quiet', (out + err).lower())
+        self.assertFalse(os.path.exists(self.out))
+
+
+class SectionTypeVariantTests(unittest.TestCase):
+    """--variants (R274); reuses the candidate tests' fixtures."""
+    setUp = SectionTypeCandidateTests.setUp
+    tearDown = SectionTypeCandidateTests.tearDown
+    write = SectionTypeCandidateTests.write
+    cands = SectionTypeCandidateTests.cands
+
+    def var(self, *extra):
+        c, out = self.cands('--variants', *extra)
+        return {x['headings'][0]: x.get('_variants') for x in c}, c, out
+
+    def test_whole_word_phrase_match(self):
+        self.write(_inv(data_method=(3, 1, 3), data_method_notes=(1, 1, 1),
+                        the_data_method=(1, 1, 1), data_methodology=(1, 1, 1),
+                        bigdata_method=(1, 1, 1)))
+        v, c, _ = self.var()
+        self.assertEqual(v['data method'], [{'heading': 'data method notes', 'documents': 1},
+                                            {'heading': 'the data method', 'documents': 1}])
+        self.assertEqual(c[0]['_evidence']['variants'], 2)
+
+    def test_longest_candidate_wins(self):
+        self.write(_inv(study_design=(3, 1, 3), design=(4, 1, 4),
+                        study_design_overview=(1, 1, 1), design_choices=(1, 1, 1)))
+        v, _, _ = self.var()
+        self.assertEqual(v['study design'], [{'heading': 'study design overview', 'documents': 1}])
+        self.assertEqual(v['design'], [{'heading': 'design choices', 'documents': 1}])
+
+    def test_tie_goes_to_more_documents_then_heading(self):
+        self.write(_inv(alpha_x=(2, 1, 2), omega_x=(3, 1, 3), alpha_x_omega_x=(1, 1, 1),
+                        beta_y=(2, 1, 2), zeta_y=(2, 1, 2), zeta_y_beta_y=(1, 1, 1)))
+        v, _, _ = self.var()
+        self.assertEqual(v['omega x'], [{'heading': 'alpha x omega x', 'documents': 1}])
+        self.assertEqual(v['alpha x'], [])
+        self.assertEqual(v['beta y'], [{'heading': 'zeta y beta y', 'documents': 1}])
+        self.assertEqual(v['zeta y'], [])
+
+    def test_mapped_and_threshold_never_variants(self):
+        self.write(_inv(field_notes=(3, 1, 3), field_notes_extra=(2, 1, 2),
+                        mapped_field_notes=(1, 1, 1), field_notes_tail=(1, 1, 1)))
+        g = os.path.join(self.tmp.name, 'g.json')
+        genre = genre_scaffold.scaffold('t', 1)
+        genre['section_types'] = [{'id': 'm', 'name': 'M', 'headings': ['Mapped Field Notes']}]
+        self.write(json.dumps(genre), g)
+        v, _, _ = self.var('--genre', g)
+        self.assertEqual(v['field notes'], [{'heading': 'field notes tail', 'documents': 1}])
+        self.assertEqual(v['field notes extra'], [])
+
+    def test_short_candidate_gets_none(self):
+        self.write(_inv(abc=(3, 1, 3), abc_more=(1, 1, 1), abcd=(3, 1, 3), abcd_more=(1, 1, 1)))
+        v, _, _ = self.var()
+        self.assertEqual(v['abc'], [])
+        self.assertEqual(v['abcd'], [{'heading': 'abcd more', 'documents': 1}])
+
+    def test_ordering(self):
+        self.write(_inv(core_topic=(5, 1, 5), zed_core_topic=(1, 1, 1),
+                        core_topic_b=(1, 1, 1), core_topic_a=(1, 1, 1)))
+        v, _, out = self.var('--min-docs', '2')
+        self.assertEqual([x['heading'] for x in v['core topic']],
+                         ['core topic a', 'core topic b', 'zed core topic'])
+        self.write(_inv(core_topic=(5, 1, 5), zed_core_topic=(2, 1, 2), core_topic_a=(1, 1, 1)))
+        v, _, out = self.var('--min-docs', '3', '--force')
+        self.assertEqual(v['core topic'], [{'heading': 'zed core topic', 'documents': 2},
+                                           {'heading': 'core topic a', 'documents': 1}])
+        self.assertIn('2 variant(s) listed', out)
+
+    def test_without_variants_byte_identical(self):
+        self.write(_inv(core_topic=(3, 2, 4), core_topic_more=(1, 1, 1)))
+        self.assertEqual(run('section-types', self.inp, self.out)[0], 0)
+        expected = (
+            '{\n  "section_types": [\n    {\n      "id": "TODO-section-1",\n'
+            '      "name": "TODO-section-1-name",\n      "headings": [\n'
+            '        "core topic"\n      ],\n      "_evidence": {\n'
+            '        "documents": 3,\n        "areas": 2,\n        "occurrences": 4\n'
+            '      }\n    }\n  ]\n}\n')
+        with open(self.out, encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), expected)
+
+    def test_paste_with_variants_validates_and_check(self):
+        self.write(_inv(core_topic=(3, 1, 3), core_topic_more=(1, 1, 1)))
+        _, c, _ = self.var()
+        self.assertTrue(c[0]['_variants'])
+        g = os.path.join(self.tmp.name, 'g.json')
+        genre = genre_scaffold.scaffold('t', 1)
+        genre['moves'] = [{'id': 'm', 'name': 'M', 'definition': 'd.',
+                           'positive_examples': ['a', 'b'], 'near_miss': 'n'}]
+        genre['legend']['colors'] = {'m': '#000000'}
+        genre['section_types'] = c
+        validate_genre(genre)
+        self.write(json.dumps(genre), g)
+        code, out, _ = run('check', g)
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(l.strip() for l in out.splitlines()[1:]),
+                         ['section_types[0].id', 'section_types[0].name'])
+
+    def test_variants_output_has_no_heading_text(self):
+        self.write(_inv(secretive_heading=(3, 1, 3), secretive_heading_hidden=(1, 1, 1)))
+        code, out, err = run('section-types', self.inp, self.out, '--variants')
+        self.assertEqual(code, 0)
+        for w in ('secretive', 'hidden'):
+            self.assertNotIn(w, out + err)
+        self.assertIn('1 variant(s) listed', out)
+        self.assertIn('1 candidate(s) with variants', out)
+
+    def test_below_threshold_collision_listed_once_with_max_documents(self):
+        inv = _inv(solid_part=(3, 1, 3), solid_part_notes=(1, 1, 1))
+        inv['2. Solid Part Notes:'] = {'documents': 1, 'areas': {}, 'occurrences': 1}
+        self.write(inv)
+        v, c, out = self.var()
+        listed = [x for x in v['solid part'] if x['heading'] == 'solid part notes']
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]['documents'], 1)
+        self.assertEqual(c[0]['_evidence']['variants'], 1)
+
+    def test_max_documents_of_merged_alias(self):
+        inv = _inv(solid_part=(5, 1, 5), solid_part_notes=(1, 1, 1))
+        inv['2. Solid Part Notes:'] = {'documents': 1, 'areas': {}, 'occurrences': 1}
+        self.write(inv)
+        v, _, out = self.var('--min-docs', '4')
+        self.assertEqual(v['solid part'], [{'heading': 'solid part notes', 'documents': 1}])
+        inv['2. Solid Part Notes:']['documents'] = 3
+        self.write(inv)
+        v, _, _ = self.var('--min-docs', '4', '--force')
+        self.assertEqual(v['solid part'], [{'heading': 'solid part notes', 'documents': 3}])
+        self.assertIn('2 colliding below-threshold key(s) merged', out)
+
+
+if __name__ == '__main__':
+    unittest.main()
