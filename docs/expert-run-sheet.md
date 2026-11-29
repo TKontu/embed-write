@@ -33,6 +33,10 @@ real module and only flags it accepts.
   many documents and areas each appears in, and which ones the genre file already maps:
   `python -m experiments.heading_inventory <PRIVATE:CONVERTED_DIR> <PRIVATE:OUT_DIR> --genre <PRIVATE:GENRE.json>`
   It prints counts only; the list is in `<PRIVATE:OUT_DIR>/headings.json` (private, never commit).
+  To draft candidates from it: `python -m service.genre_scaffold section-types
+  <PRIVATE:OUT_DIR>/headings.json <PRIVATE:DRAFT.json> --genre <PRIVATE:GENRE.json> [--min-docs N]`
+  writes one placeholder section type per heading seen in at least N (default 2) documents, with
+  `_evidence` counts. Merge, rename and delete them, paste into `section_types`, then run `check`.
 
 ### 0.2 Confirm the thresholds (G-01.1, G-02.1, expert)
 
