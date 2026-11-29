@@ -22,8 +22,16 @@ The inspector also shows candidate evidence (IN-03) for a block with a support f
 `npm run smoke:browser` (from `editor/`) drives the demo's keyboard paths in a real headless
 Chromium over the DevTools protocol (no extra dependency) on a temp copy of `examples/demo`:
 load, Ctrl+B/I, Ctrl+K link dialog (Enter, Tab trap, Escape, outside press), Ctrl+Shift+M,
-Ctrl+2 and `# ` + text. It prints one PASS/FAIL line per step and `N passed, M failed`; exit 0
-only when nothing failed. Chromium comes from `CHROME_BIN`, else the newest
+Ctrl+2 and `# ` + text, Ctrl+E, Ctrl+1/Ctrl+3 (and Ctrl+3 again back to a paragraph), the FM-03
+block rules (`- `, `1. `, `> `, `[ ] `, ```` ``` ```` + Enter, `---`), the FM-04 inline rules
+(`*x*`, `**x**`, `` `x` ``, literal `a_b_c`), FM-06 Backspace after `# `/`- ` and a literal `*`,
+and FM-05 paste of text/plain Markdown and text/html. Each step starts from a fresh page load and
+asserts the Markdown the demo would save; an uncaught exception or `console.error` during any step
+fails it (only the page's optional per-sample 404 probes are allowed). Paste first tries a Ctrl+V
+key event after `navigator.clipboard.write`; headless Chromium on Linux fires no paste event for
+it, so the step then dispatches a `ClipboardEvent('paste')` with a `DataTransfer` and says so in a
+NOTE line. It prints one PASS/FAIL (or SKIP) line per step and `N passed, M failed` (plus
+`, K skipped` when any step skipped); exit 0 only when nothing failed or skipped. Chromium comes from `CHROME_BIN`, else the newest
 `~/.cache/ms-playwright/chromium-*/chrome-linux/chrome`; with none it prints
 `SKIPPED: no Chromium found` and exits 2. If the host has no usable sandbox it relaunches with
 `--no-sandbox` and says so. It is not part of `npm test` (CI has no browser).
