@@ -32,6 +32,11 @@ that pool and the actual paths; always last, the JSON summary line.
 ``--originals`` input of ``experiments.g02_session`` (G-02.4 C vs original). It holds corpus text:
 keep it in private storage.
 
+``--count-only`` prints only ``count_sections``: one JSON line of integer counts (test/train
+documents, held-out, typed and eligible sections, requested, selectable, section types and reports
+covered), no model, writes nothing; exit 0 iff ``--n`` > 0 sections are selectable. A real run
+selecting fewer than ``--n`` warns on stderr with the same counts; the summary has ``requested``.
+
 Production caller: the CLI ``python -m experiments.g02_notes`` for G-02.2, feeding G-02.3.
 ``prelabel.local_model`` posts only to a loopback endpoint (service.network_guard, I9).
 """
@@ -78,21 +83,25 @@ def _doc_sections(markdown, headings):
     return {ix: (st, '\n\n'.join(paras)) for ix, (st, paras) in out.items()}
 
 
-def select_sections(documents: Callable[[], Iterable[tuple[str, str]]], split: DocumentSplit,
-                    genre, *, n: int = 30, seed: int = 0, min_words: int = 40) -> list[dict]:
+def _choose(documents, split, genre, *, n, seed, min_words):
+    """One selection pass: (chosen [(doc_id, ix, type)], counts). Keeps ids only, no text."""
     if n < 0:
         raise ValueError('n must be >= 0')
     headings = _heading_map(genre)
     by_type: dict[str, list[tuple[str, int]]] = {}
     seen = set()
+    held_out = typed = 0
     for doc_id, markdown in documents():
         split.check_eval([doc_id])
         if doc_id in seen:
             raise ValueError(f'duplicate document id {doc_id!r}')
         seen.add(doc_id)
         for ix, (st, text) in sorted(_doc_sections(markdown, headings).items()):
-            if st != UNKNOWN and len(_WORD.findall(text)) >= min_words:
-                by_type.setdefault(st, []).append((doc_id, ix))
+            held_out += 1
+            if st != UNKNOWN:
+                typed += 1
+                if len(_WORD.findall(text)) >= min_words:
+                    by_type.setdefault(st, []).append((doc_id, ix))
     rng = random.Random(seed)
     pools = {t: rng.sample(c, len(c)) for t, c in sorted(by_type.items())}
     order = sorted(pools)
@@ -108,6 +117,28 @@ def select_sections(documents: Callable[[], Iterable[tuple[str, str]]], split: D
             pool.remove(pick)
             used_reports.add(pick[0])
             chosen.append((pick[0], pick[1], t))
+    counts = {'test_documents': len(seen), 'train_documents': len(split.train_ids),
+              'held_out_sections': held_out, 'typed_sections': typed,
+              'eligible_sections': sum(len(c) for c in by_type.values()), 'requested': n,
+              'selectable': len(chosen), 'section_types_covered': len({t for *_, t in chosen}),
+              'reports_covered': len({d for d, *_ in chosen})}
+    return chosen, counts
+
+
+def count_sections(documents: Callable[[], Iterable[tuple[str, str]]], split: DocumentSplit,
+                   genre, *, n: int = 30, seed: int = 0, min_words: int = 40) -> dict:
+    """Integer counts of the selection ``select_sections`` would make (one streamed pass, ids
+    only). Production caller: ``g02_notes.main`` (``--count-only``)."""
+    return _choose(documents, split, genre, n=n, seed=seed, min_words=min_words)[1]
+
+
+def select_sections(documents: Callable[[], Iterable[tuple[str, str]]], split: DocumentSplit,
+                    genre, *, n: int = 30, seed: int = 0, min_words: int = 40,
+                    counts: dict | None = None) -> list[dict]:
+    chosen, c = _choose(documents, split, genre, n=n, seed=seed, min_words=min_words)
+    if counts is not None:
+        counts.update(c)
+    headings = _heading_map(genre)
     wanted: dict[str, set[int]] = {}
     for d, ix, _ in chosen:
         wanted.setdefault(d, set()).add(ix)
@@ -202,13 +233,19 @@ def main(argv=None, *, model=None, genre=None) -> int:
     ap.add_argument('--sample-size', type=int, default=10)
     ap.add_argument('--model-url', help='loopback OpenAI-compatible endpoint (I9)')
     ap.add_argument('--model-name', default='local')
-    ap.add_argument('--out', required=True, help='notes JSONL; review goes to <out>.review.json')
+    ap.add_argument('--out', help='notes JSONL; review goes to <out>.review.json '
+                    '(required unless --count-only)')
+    ap.add_argument('--count-only', action='store_true',
+                    help='print one JSON line of selection counts and exit (0 if --n are '
+                    'selectable, else 1); no model, no --out, writes nothing')
     ap.add_argument('--sections-out',
                     help='also write the selected original sections JSONL (private, G-02.4)')
     a = ap.parse_args(argv)
+    if not a.count_only and not a.out:
+        ap.error('the following arguments are required: --out (unless --count-only)')
     if a.sections_out and os.path.exists(a.sections_out):
         ap.error(f'--sections-out {a.sections_out} exists; refusing to overwrite')
-    if model is None:
+    if model is None and not a.count_only:
         if not a.model_url:
             ap.error('--model-url is required unless a model is injected')
         model = local_model(a.model_url, model=a.model_name)
@@ -226,15 +263,27 @@ def main(argv=None, *, model=None, genre=None) -> int:
             if rel in split.test_ids:
                 yield rel, d.text
 
-    sections = select_sections(documents, split, genre, n=a.n, seed=a.seed, min_words=a.min_words)
+    if a.count_only:
+        c = count_sections(documents, split, genre, n=a.n, seed=a.seed, min_words=a.min_words)
+        print(json.dumps(c))
+        return 0 if a.n > 0 and c['selectable'] >= a.n else 1
+    counts: dict = {}
+    sections = select_sections(documents, split, genre, n=a.n, seed=a.seed, min_words=a.min_words,
+                               counts=counts)
     if not sections:
         # nothing is written, so the same command can be rerun once the cause is fixed
         print(f'error: no section selected (nothing written): no held-out section of >= '
               f'{a.min_words} words with a mapped section type, with --n {a.n}; causes include a '
               'genre file whose section_types do not map the headings (unmapped headings are '
               '`unknown`), --n 0 or an empty held-out split', file=sys.stderr)
-        print(json.dumps({'selected': 0, 'written': 0, 'records': 0, 'flagged': 0}))
+        print(json.dumps({'selected': 0, 'written': 0, 'records': 0, 'flagged': 0,
+                          'requested': a.n}))
         return 1
+    if len(sections) < a.n:
+        print(f'warning: selected {len(sections)} of {a.n} requested: {counts["held_out_sections"]} '
+              f'held-out sections, {counts["typed_sections"]} typed, {counts["eligible_sections"]} '
+              f'eligible (typed and >= {a.min_words} words); more need section types that map more '
+              'headings (run sheet step 0.1) or more documents', file=sys.stderr)
     if a.sections_out:
         _write_sections(a.sections_out, sections)
     written = extract_notes(sections, model, out_path=a.out)
@@ -261,7 +310,8 @@ def main(argv=None, *, model=None, genre=None) -> int:
             nxt += ['--model-url', a.model_url, '--model-name', a.model_name]
         print('next: ' + shlex.join(nxt))
     print(json.dumps({'selected': len(sections), 'written': len(written),
-                      'records': review['n_records'], 'flagged': len(review['flagged'])}))
+                      'records': review['n_records'], 'flagged': len(review['flagged']),
+                      'requested': a.n}))
     return 0 if complete else 1
 
 

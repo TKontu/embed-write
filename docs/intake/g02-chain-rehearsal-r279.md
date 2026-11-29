@@ -152,3 +152,17 @@ traceback: none (stderr was empty for every step).
   about 30) as well as the pool, which it held before. g02_notes still holds the selected texts only.
 - Not exercised: the real local model, real expert judgment, an expert-confirmed genre file, a
   confirmed preregistration.
+
+## Count check (R281/A1), 2026-11-29
+
+`g02_notes --count-only` (no model, writes nothing) on the same inputs; stdout and stderr went to
+files under the private out dir, and only the JSON count line was read.
+
+```
+python -m experiments.g02_notes --corpus <IN>/converted --genre <OUT>/standin-genre.json --split-seed 0 --test-fraction 0.5 --count-only
+```
+
+Exit 1 (shortfall: 7 selectable, 30 requested); stderr empty. Counts: 11 test and 11 training
+documents, 80 held-out sections, 8 typed, 7 eligible (>= 40 words), 7 selectable, 3 section types
+and 5 reports covered. All match the R280/A1 record (80, 8, 7, 7 selected; 3 types, 5 reports),
+now from the tool instead of by hand. The stand-in genre file is mechanical, not an expert's choice.

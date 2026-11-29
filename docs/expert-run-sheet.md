@@ -165,13 +165,23 @@ intake run (intake defaults: 0 and 0.5).
 ### 2.1 Neutral notes for ~30 held-out sections (G-02.2, agent; expert checks a sample)
 
 - Produces: facts-only notes per section, a leak review, and the private originals file.
+- Pre-check (no model, writes nothing):
+
+  ```
+  python -m experiments.g02_notes --corpus <PRIVATE:OUT>/converted --genre <PRIVATE:GENRE.json> --split-seed 0 --test-fraction 0.5 --count-only
+  ```
+
+  It prints one line of counts and exits 0 when `selectable` reaches `requested` (`--n`, default 30).
+  Exit 1 is a shortfall: too few held-out sections are typed and long enough, so the genre file
+  needs section types that map more headings (step 0.1) or the genre needs more documents.
 - Command:
   `python -m experiments.g02_notes --corpus <PRIVATE:OUT>/converted --genre <PRIVATE:GENRE.json> --split-seed 0 --test-fraction 0.5 --model-url <MODEL_URL> --model-name <MODEL_NAME> --out <PRIVATE:G02>/notes.jsonl --sections-out <PRIVATE:G02>/originals.jsonl`
 - Needs: a genre file whose `section_types` map the genre's headings (step 0.1); sections with
   unmapped headings are skipped, and an empty selection exits 1 and writes nothing.
 - Writes: `notes.jsonl`, `notes.jsonl.review.json`, `originals.jsonl` (corpus text, 0600).
 - Worked: prints a `pool:` line (step 2.2), a `next:` line (step 2.3), then
-  `{"selected": 30, "written": ..., "records": 30, "flagged": ...}` and exits 0. An incomplete run
+  `{"selected": 30, "written": ..., "records": 30, "flagged": ..., "requested": 30}` and exits 0.
+  Fewer than `--n` selected adds a `warning: selected <k> of <n> requested ...` stderr line. An incomplete run
   exits 1 and prints neither line.
 - Expert: read the sample in `notes.jsonl.review.json` and decide whether notes leak phrasing.
 
