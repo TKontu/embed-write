@@ -106,6 +106,8 @@ Later-phase rows (proposals, generation, fine-tuning, distillation, extra signal
 
 **R264/A1 (2026-11-29, supervised round 5):** autolink before `\|` in a table cell is now a fixed point (PR #663, merge c82cb27). R264 stays open for A2 (CO-04, Claude lane running). Codex config still broken (operator-owed).
 
+**R264 closed (2026-11-29, supervised round 7):** A2 merged (PR #665, merge 2ca7391): trailing `_`/`*` in autolink URLs stays bare (CO-04 residual, tests only). Codex config fixed; Codex usage-limited until 2026-11-30 08:24.
+
 **R263 close (2026-11-29, supervised round 2):** A1 table-cell edge-space fixed point merged (PR #661, merge e739162); the R261 table-cell non-idempotent residual is closed. Residuals: autolink before `\|` in a cell; headings unchecked. Codex still fails to load its config (operator-owed).
 
 **R262 close (2026-11-29):** A1 linear closing-`#` escape and no-edit save recount merged (PR #658, merge 670cc99); A2 MinerU URL `_` backslashes fixed at ingest (PR #659, merge 25777d0; 15 -> 0 on 3 PDFs). Residuals: `\>` in link targets (design choice), table-cell non-idempotent case.
