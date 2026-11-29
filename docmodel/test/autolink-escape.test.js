@@ -45,3 +45,27 @@ test('needed escapes are kept', () => {
 test('literal autolink inside emphasis stays bare', () => {
   for (const s of ['*em https://a.org* x\n', '**https://a.org**\n', '_see a@b.co_\n']) assert.equal(fixed(s), s);
 });
+
+// Review finding on 3be4a0d: an escape or other text written directly after a bare literal is
+// absorbed into the autolink on reparse (GFM takes `\` as part of the URL).
+test('literal followed by an escaped character stays a fixed point', () => {
+  for (const s of ['See www.ex.org]\n', 'See https://ex.org/a_b_ and\n', 'https://ex.org/a*\n', 'https://ex.org/a_.\n',
+    'https://ex.org/a<\n', 'www.x.org_\n', 'Ref [1] https://ex.org/a*\n', '# https://ex.org/a_b~~\n',
+    '- a_b@ex.org__\n', '**a_b@ex.org_**\n', '**https://ex.org/a*b*..**\n', '**-http://e.com/x(y)(,*****\n']) fixed(s);
+});
+
+test('literal with plain punctuation around it stays bare', () => {
+  for (const s of ['(see https://ex.org/a), then\n', 'At https://ex.org/a. Next\n', 'Mail a@b.co, or www.ex.org: ok?\n']) assert.equal(fixed(s), s);
+});
+
+test('text edited in directly beside a literal does not change the link', async () => {
+  const { schema } = await import('../src/index.js');
+  const href = 'https://ex.org/a';
+  const link = schema.text(href, [schema.marks.link.create({ href, literal: true })]);
+  for (const kids of [[link, schema.text('x')], [link, schema.text('.html')], [schema.text('see'), link]]) {
+    const doc = schema.node('doc', null, [schema.node('paragraph', null, kids)]);
+    const hrefs = [];
+    parseMarkdown(serializeMarkdown(doc)).descendants((n) => { const m = n.marks.find((k) => k.type.name === 'link'); if (m) hrefs.push(m.attrs.href); });
+    assert.deepEqual(hrefs, [href]);
+  }
+});

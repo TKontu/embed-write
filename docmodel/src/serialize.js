@@ -165,7 +165,9 @@ function escapeLineStart(l) {
 function escapeText(t, inTable) {
   // Intraword `_` (alphanumerics both sides) can neither open nor close emphasis; `<` before
   // whitespace, a or digit cannot start an autolink or HTML. Both are left bare.
-  let s = t.replace(/[\\`*[\]~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?![\s\d])/gu, '\\$&').replace(/&(?=#?\w+;)/g, '\\&');
+  // In a word holding `@` every `_` stays escaped: left bare, an escape after the word would make
+  // the word an e-mail autolink.
+  let s = t.replace(/[\\`*[\]~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|_(?=\S*@)|(?<=@\S*)_|<(?![\s\d])/gu, '\\$&').replace(/&(?=#?\w+;)/g, '\\&');
   if (inTable) s = s.replace(/\|/g, '\\|');
   return s;
 }
@@ -200,8 +202,37 @@ function codeSpan(t, inTable) {
  * @param {string} text @param {string} href
  */
 export function bareLiteral(text, href) {
-  if (!text || /[\s`[\]\\<]/.test(text)) return false;
+  if (!text || /[\s`[\]\\<*~]/.test(text)) return false;
+  // A second autolink start inside the text, or an ending GFM may trim, reparses differently.
+  if (/https?:\/\/|www\./i.test(text.replace(/^(https?:\/\/)?(www\.)?/i, ''))) return false;
+  const balanced = text.split('(').length === text.split(')').length;
+  if (!(/[\p{L}\p{N}/=#%+-]$/u.test(text) || (text.endsWith(')') && balanced))) return false;
   return href === text || href === 'mailto:' + text || href === 'http://' + text;
+}
+
+/**
+ * The text of child `i` of `parent` when it is a literal autolink that can be written bare, else
+ * null. Callers: parse.js (clears `literal` where this is null, so parse and serialize agree) and
+ * inline() below. What is written directly beside the literal must not join it on reparse: before
+ * it only a character GFM accepts in front of that kind of literal; after it only whitespace or
+ * closing punctuation that is never escaped (an escape's backslash would become part of the URL).
+ * @param {PMNode} parent @param {number} i
+ */
+export function literalText(parent, i) {
+  const node = parent.child(i);
+  const m = node.marks.find((k) => k.type.name === 'link');
+  if (!m?.attrs.literal || !node.isText || node.marks.some((k) => k.type.name === 'code' || k.type.name === 'footnote_reference')) return null;
+  const prev = i > 0 ? parent.child(i - 1) : null;
+  const next = i + 1 < parent.childCount ? parent.child(i + 1) : null;
+  const plain = (/** @type {PMNode | null} */ k) => !k || (k.isText && !k.marks.some((x) => ['link', 'code', 'footnote_reference'].includes(x.type.name)));
+  if (!plain(prev) || !plain(next)) return null;
+  const t = node.text ?? '';
+  if (!bareLiteral(t, m.attrs.href)) return null;
+  const mail = m.attrs.href === 'mailto:' + t;
+  if (prev && !(mail ? /[^A-Za-z0-9+\-._/]$/ : t.startsWith('www.') ? /[\s\p{P}\p{S}]$/u : /[^A-Za-z]$/).test(prev.text ?? '')) return null;
+  const close = mail ? '[?!.,:;)]' : t.includes('(') ? '[?!.,:]' : '[?!.,:)]';
+  if (next && !new RegExp('^' + close + '*(\\s|$)').test(next.text ?? '')) return null;
+  return t;
 }
 
 const ORDER = ['link', 'em', 'strong'];
@@ -243,19 +274,8 @@ function inline(parent, ctx, inTable) {
       .sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name));
     for (const m of add) { out += open(m); stack.push(m); }
   };
-  /** A literal autolink is written bare when its whole content is one text node that reparses to href. */
-  const bareText = (/** @type {PMNode} */ node, /** @type {number} */ i) => {
-    const m = node.marks.find((k) => k.type.name === 'link');
-    if (!m?.attrs.literal || !node.isText || node.marks.some((k) => k.type.name === 'code' || k.type.name === 'footnote_reference')) return null;
-    const prev = i > 0 ? parent.child(i - 1) : null;
-    const next = i + 1 < parent.childCount ? parent.child(i + 1) : null;
-    if (prev && m.isInSet(prev.marks)) return null;
-    if (next && m.isInSet(next.marks)) return null;
-    const t = node.text ?? '';
-    return bareLiteral(t, m.attrs.href) ? t : null;
-  };
   parent.forEach((node, _off, i) => {
-    const bare = bareText(node, i);
+    const bare = literalText(parent, i);
     if (bare != null) { sync(node.marks.filter((k) => k.type.name !== 'link')); lastFootnote = null; out += bare; return; }
     sync(node.marks);
     const fn = node.marks.find((m) => m.type.name === 'footnote_reference');

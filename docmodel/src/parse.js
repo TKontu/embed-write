@@ -7,9 +7,10 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkFrontmatter from 'remark-frontmatter';
+import { Fragment } from 'prosemirror-model';
 import { schema } from './schema.js';
 import { UnsupportedNodeError } from './errors.js';
-import { bareLiteral } from './serialize.js';
+import { bareLiteral, literalText } from './serialize.js';
 
 const processor = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml', 'toml']);
 
@@ -28,7 +29,24 @@ export function parseMarkdown(text) {
   const defs = new Map();
   collectDefinitions(tree, defs);
   const ctx = { src: text, defs };
-  return schema.node('doc', null, blockChildren(tree, ctx));
+  return settleLiterals(schema.node('doc', null, blockChildren(tree, ctx)));
+}
+
+/**
+ * Keeps `literal` only on links the serializer would write bare in their context, so that
+ * parse -> serialize -> parse is a fixed point.
+ * @param {PMNode} node @returns {PMNode}
+ */
+function settleLiterals(node) {
+  if (node.isText || node.childCount === 0) return node;
+  /** @type {PMNode[]} */
+  const kids = [];
+  node.forEach((k, _off, i) => {
+    const m = k.isText && k.marks.find((x) => x.type.name === 'link');
+    if (m && m.attrs.literal && literalText(node, i) == null) kids.push(k.mark(m.type.create({ ...m.attrs, literal: false }).addToSet(k.marks)));
+    else kids.push(settleLiterals(k));
+  });
+  return node.copy(Fragment.from(kids));
 }
 
 /** @param {MdNode} node @param {Map<string, MdNode>} defs */
