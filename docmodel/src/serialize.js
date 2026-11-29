@@ -210,7 +210,7 @@ const ORDER = ['link', 'em', 'strong'];
  * @param {PMNode} node @param {any} ctx @param {boolean} relaxed @param {number} [width]
  */
 function render(node, ctx, relaxed, width) {
-  if (node.type.name === 'table_cell') return inline(node, ctx, true, relaxed).split(BREAK).join(' ').replace(/\n/g, ' ');
+  if (node.type.name === 'table_cell') return cellEdges(inline(node, ctx, true, relaxed)).split(BREAK).join(' ').replace(/\n/g, ' ');
   if (node.type.name === 'paragraph') return finishInline(inline(node, ctx, false, relaxed), width);
   const text = finishInline(inline(node, ctx, false, relaxed));
   if (node.attrs.setext && node.attrs.level <= 2 && text) {
@@ -218,6 +218,22 @@ function render(node, ctx, relaxed, width) {
     return `${text}\n${(node.attrs.level === 1 ? '=' : '-').repeat(Math.max(3, last.length))}`;
   }
   return `${'#'.repeat(node.attrs.level)} ${escapeClosingHashes(text).replace(/\n/g, ' ')}`.replace(/[ \t]+$/, '');
+}
+
+/**
+ * GFM trims spaces and tabs at the edges of a table cell, so text spaces (BREAK) and tabs there are
+ * written as character references, which the parser decodes back into the same text. Linear scan
+ * from both ends. Caller: render.
+ * @param {string} s @returns {string}
+ */
+function cellEdges(s) {
+  const ref = (c) => (c === '\t' ? '&#9;' : '&#32;');
+  const edge = (c) => c === BREAK || c === '\t';
+  let a = 0, b = s.length;
+  while (a < b && edge(s[a])) a++;
+  while (b > a && edge(s[b - 1])) b--;
+  if (a === 0 && b === s.length) return s;
+  return [...s.slice(0, a)].map(ref).join('') + s.slice(a, b) + [...s.slice(b)].map(ref).join('');
 }
 
 /**
