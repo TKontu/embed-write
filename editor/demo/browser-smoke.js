@@ -10,9 +10,10 @@ import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseMarkdown } from 'docmodel';
 import { DEFAULT_DIR, startServer } from './server.js';
 
-const OVERALL_MS = 120_000;
+const OVERALL_MS = 240_000;
 const SAMPLE = 'synthetic-sample-1.md';
 
 function findChrome() {
@@ -38,18 +39,26 @@ async function cleanup() {
   cleaned = true;
   try { res.ws?.close(); } catch { /* closed */ }
   const chrome = res.chrome;
-  if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
-    const exited = new Promise((r) => chrome.once('exit', r));
-    chrome.kill('SIGTERM');
-    await Promise.race([exited, sleep(3000)]);
-    if (chrome.exitCode === null && chrome.signalCode === null) {
-      chrome.kill('SIGKILL');
-      await Promise.race([exited, sleep(2000)]);
-    }
+  if (chrome?.pid) {
+    // Chromium runs in its own process group (spawned detached). Its helper processes (zygote,
+    // renderers, GPU, utility) outlive the browser process and keep writing to the profile, so
+    // signal and wait for the whole group, not only the browser pid.
+    const pgid = chrome.pid;
+    /** @param {NodeJS.Signals | 0} sig @returns {boolean} true while the group has a process */
+    const group = (sig) => { try { process.kill(-pgid, sig); return true; } catch { return false; } };
+    /** @param {number} ms */
+    const gone = async (ms) => {
+      for (const end = Date.now() + ms; Date.now() < end;) { if (!group(0)) return true; await sleep(50); }
+      return !group(0);
+    };
+    group('SIGTERM');
+    if (!(await gone(3000))) { group('SIGKILL'); await gone(2000); }
   }
   try { await res.server?.close(); } catch { /* closed */ }
   for (const dir of [res.profile, res.samples]) {
-    if (dir) try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+    // Retry in case a process outside the group (e.g. the crash handler) still races a write
+    // (ENOTEMPTY/EBUSY); a dir that still cannot be removed is reported, not hidden.
+    if (dir) try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch (err) { console.log(`NOTE: could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`); }
   }
 }
 
@@ -75,7 +84,7 @@ function launch(bin, profile, noSandbox) {
     '--disable-extensions', '--disable-background-networking', '--disable-sync',
     '--disable-component-update', '--window-size=1280,900', 'about:blank'];
   if (noSandbox) args.unshift('--no-sandbox');
-  const chrome = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const chrome = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   res.chrome = chrome;
   return new Promise((resolveLaunch, reject) => {
     let err = '';
@@ -127,6 +136,7 @@ const KEYS = {
   Enter: { code: 'Enter', vk: 13, text: '\r' },
   Tab: { code: 'Tab', vk: 9 },
   Escape: { code: 'Escape', vk: 27 },
+  Backspace: { code: 'Backspace', vk: 8 },
   End: { code: 'End', vk: 35 },
   ' ': { code: 'Space', vk: 32, text: ' ' },
 };
@@ -282,22 +292,33 @@ async function main() {
 
   let passed = 0;
   let failed = 0;
-  /** @param {string} name @param {() => Promise<string | null>} body  null = pass, string = observed */
+  let skipped = 0;
+  // app.js probes optional per-sample files and treats 404 as "none" (load()); Chromium logs
+  // each such 404 as a network error. Those are allowed (and listed in step 1); anything else
+  // logged during a step fails that step.
+  const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register)\//;
+  /**
+   * @param {string} name
+   * @param {() => Promise<string | null | { skip: string }>} body  null = pass, string = observed, {skip} = skipped
+   */
   const step = async (name, body) => {
+    errors.length = 0;
+    /** @type {string | null | { skip: string }} */
     let problem;
     try { problem = await body(); } catch (err) { problem = `error: ${err instanceof Error ? err.message : String(err)}`; }
-    if (problem === null) { passed += 1; console.log(`PASS ${name}`); } else { failed += 1; console.log(`FAIL ${name} — observed: ${problem}`); }
+    await sleep(50);
+    const real = errors.filter((e) => !optional.test(e));
+    if (real.length && (problem === null || typeof problem === 'object')) problem = `console/exception during step: ${real.join(' | ')}`;
+    if (problem === null) { passed += 1; console.log(`PASS ${name}`); }
+    else if (typeof problem === 'object') { skipped += 1; console.log(`SKIP ${name} — ${problem.skip}`); }
+    else { failed += 1; console.log(`FAIL ${name} — observed: ${problem}`); }
   };
   const url = `${pageUrl}`;
   const fresh = async () => { await loadPage(cdp, url); return markdown(cdp); };
 
   await step('1 load: sample loads with no console error', async () => {
-    errors.length = 0;
     const md = await fresh();
     await sleep(300);
-    // app.js probes optional per-sample files and treats 404 as "none" (load()); Chromium logs
-    // each such 404 as a network error. Those are listed, not failed; anything else fails.
-    const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register)\//;
     const probes = errors.filter((e) => optional.test(e));
     const real = errors.filter((e) => !optional.test(e));
     if (probes.length) console.log(`NOTE step 1: expected 404 probes logged by Chromium: ${probes.map((e) => e.replace(/^.* (http\S+)\s*$/, '$1')).join(', ')}`);
@@ -409,17 +430,195 @@ async function main() {
     return /\n# Smoke title\n?$/.test(md) ? null : diffLine(base, md);
   });
 
-  console.log(`${passed} passed, ${failed} failed`);
-  return failed === 0 ? 0 : 1;
+  const LAST = 'The provisional overlay';
+  const END = 'This paragraph is the finding.';
+  /** Fresh page, caret on a new empty paragraph after the sample's last one. */
+  const freshEmptyLine = async () => {
+    const base = await fresh();
+    await caretAtEnd(cdp, LAST);
+    await press(cdp, 'Enter');
+    return base;
+  };
+  /** Markdown after the sample's last paragraph (what the step typed). @param {string} md */
+  const tail = (md) => md.slice(md.indexOf(END) + END.length);
+  /** Top-level blocks the Markdown reparses to, from the last sample paragraph on. @param {string} md */
+  const reparsedTail = (md) => {
+    /** @type {{ type: string, text: string }[]} */
+    const blocks = [];
+    parseMarkdown(md).forEach((n) => { blocks.push({ type: n.type.name, text: n.textContent }); });
+    return blocks.slice(blocks.findIndex((b) => b.text.startsWith(LAST)));
+  };
+
+  await step('7 Ctrl+E on a selected word gives `word`', async () => {
+    const base = await fresh();
+    const sel = await selectWord(cdp, 'weekly');
+    if (sel !== 'weekly') return `selection ${quote(sel)}`;
+    await press(cdp, 'e', CTRL);
+    const md = await markdown(cdp);
+    return md.includes('short `weekly` report') ? null : diffLine(base, md);
+  });
+
+  await step('8 Ctrl+1 / Ctrl+3 set # and ### headings; Ctrl+3 again returns a paragraph', async () => {
+    const base = await fresh();
+    const para = 'A team keeps a short weekly report.';
+    await caretAtEnd(cdp, 'A team keeps');
+    await press(cdp, '1', CTRL);
+    await sleep(100);
+    let md = await markdown(cdp);
+    if (!md.includes(`\n# ${para}`)) return `after Ctrl+1 ${diffLine(base, md)}`;
+    await press(cdp, '3', CTRL);
+    await sleep(100);
+    md = await markdown(cdp);
+    if (!md.includes(`\n### ${para}`)) return `after Ctrl+3 ${diffLine(base, md)}`;
+    await press(cdp, '3', CTRL);
+    await sleep(100);
+    md = await markdown(cdp);
+    return md === base ? null : `after second Ctrl+3 ${diffLine(base, md)}`;
+  });
+
+  /**
+   * FM-03 sub-step on a fresh empty line: strings are typed, `key:X` entries pressed.
+   * Expected tails are blockrules.test.js's Markdown. @param {string} name @param {string[]} keys @param {string} want
+   */
+  const blockRule = (name, keys, want) => step(name, async () => {
+    await freshEmptyLine();
+    for (const k of keys) {
+      if (k.startsWith('key:')) await press(cdp, k.slice(4)); else await type(cdp, k);
+    }
+    await sleep(100);
+    const t = tail(await markdown(cdp));
+    return t === want ? null : `tail ${quote(t)} (want ${quote(want)})`;
+  });
+  await blockRule('9a "- " + text gives a bullet item with the - marker', ['- item'], '\n\n- item\n');
+  await blockRule('9b "1. " + text gives an ordered item', ['1. item'], '\n\n1. item\n');
+  await blockRule('9c "> " + text gives a blockquote', ['> quote'], '\n\n> quote\n');
+  await blockRule('9d "[ ] " at a bullet item start gives a task item', ['- [ ] todo'], '\n\n- [ ] todo\n');
+  await blockRule('9e "```" + Enter gives a code block', ['```', 'key:Enter', 'z'], '\n\n```\nz\n```\n');
+  await blockRule('9f "---" on an empty paragraph gives a thematic break written ---', ['---', 'next'], '\n\n---\n\nnext\n');
+
+  /** FM-04 sub-step: type at the end of the last paragraph (inlinerules.test.js). @param {string} name @param {string} typed */
+  const inlineRule = (name, typed) => step(name, async () => {
+    await fresh();
+    await caretAtEnd(cdp, LAST);
+    await type(cdp, typed);
+    await sleep(100);
+    const t = tail(await markdown(cdp));
+    return t === `${typed}\n` ? null : `tail ${quote(t)} (want ${quote(`${typed}\n`)})`;
+  });
+  await inlineRule('10a typing *x* gives em', ' *x*');
+  await inlineRule('10b typing **x** gives strong', ' **x**');
+  await inlineRule('10c typing `x` gives inline code', ' `x`');
+  await step('10d intraword a_b_c stays literal', async () => {
+    await fresh();
+    await caretAtEnd(cdp, LAST);
+    await type(cdp, ' a_b_c');
+    await sleep(100);
+    const md = await markdown(cdp);
+    const marked = await cdp.eval(`[...document.querySelectorAll('#editor .ProseMirror > *')].at(-1).querySelectorAll('em, strong').length`);
+    const last = reparsedTail(md).at(-1);
+    if (marked) return `marked text in the DOM; tail ${quote(tail(md))}`;
+    return last?.text.endsWith(`${END} a_b_c`) ? null : `tail ${quote(tail(md))} reparses to ${quote(last?.text ?? '')}`;
+  });
+
+  /** FM-06: Backspace right after a block rule restores the literal (escape.test.js). @param {string} name @param {string} typed @param {string} text */
+  const undoRule = (name, typed, text) => step(name, async () => {
+    await freshEmptyLine();
+    await type(cdp, typed);
+    await press(cdp, 'Backspace');
+    await type(cdp, 'x');
+    await sleep(100);
+    const md = await markdown(cdp);
+    const last = reparsedTail(md).at(-1);
+    return last?.type === 'paragraph' && last.text === text ? null
+      : `tail ${quote(tail(md))} reparses to ${last?.type} ${quote(last?.text ?? '')}`;
+  });
+  await undoRule('11a Backspace after the "# " rule restores literal "# x"', '# ', '# x');
+  await undoRule('11b Backspace after the "- " rule restores literal "- x"', '- ', '- x');
+  await step('11c a lone literal * survives save and reparses to the same text', async () => {
+    await fresh();
+    await caretAtEnd(cdp, LAST);
+    await type(cdp, ' a * b');
+    await sleep(100);
+    const md = await markdown(cdp);
+    const last = reparsedTail(md).at(-1);
+    return last?.type === 'paragraph' && last.text.endsWith(`${END} a * b`) ? null
+      : `tail ${quote(tail(md))} reparses to ${last?.type} ${quote(last?.text ?? '')}`;
+  });
+
+  // FM-05 paste through the browser's own clipboard: grant clipboard permissions to the page
+  // origin, write it with navigator.clipboard.write, then a real Ctrl+V key event carrying the
+  // editing command "paste"; if that fires no paste event, a dispatched ClipboardEvent (below).
+  const origin = new URL(pageUrl).origin;
+  await cdp.send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+  /** @param {Record<string, string>} items @returns {Promise<string | null>} */
+  const pasteVia = async (items) => {
+    await freshEmptyLine();
+    const wrote = await cdp.eval(`(async () => {
+      try {
+        const blobs = {};
+        for (const [t, v] of Object.entries(${JSON.stringify(items)})) blobs[t] = new Blob([v], { type: t });
+        await navigator.clipboard.write([new ClipboardItem(blobs)]);
+        return 'ok';
+      } catch (e) { return String(e); }
+    })()`);
+    if (wrote !== 'ok') return `clipboard write failed: ${wrote}`;
+    await cdp.eval(`window.__smokePastes = 0; document.addEventListener('paste', () => { window.__smokePastes += 1; }, { capture: true, once: true }); 1`);
+    const v = { key: 'v', code: 'KeyV', windowsVirtualKeyCode: 86, nativeVirtualKeyCode: 86, modifiers: CTRL };
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...v, commands: ['paste'] });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...v });
+    await sleep(200);
+    if (await cdp.eval(`window.__smokePastes`)) { pastePaths.add('Ctrl+V key event'); return null; }
+    // On Linux, CDP's `commands` field is honoured only on macOS and headless Chromium has no OS
+    // Ctrl+V binding, so no paste event fires. Fall back to the browser's own ClipboardEvent with
+    // a DataTransfer holding the same items, dispatched at the focused editor.
+    const ok = await cdp.eval(`(() => {
+      const dt = new DataTransfer();
+      for (const [t, v] of Object.entries(${JSON.stringify(items)})) dt.setData(t, v);
+      const target = document.activeElement;
+      if (!target?.classList.contains('ProseMirror')) return 'focus not in the editor: ' + (target?.tagName ?? '');
+      target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      return 'ok';
+    })()`);
+    if (ok !== 'ok') return ok;
+    pastePaths.add('dispatched ClipboardEvent(paste) + DataTransfer (Ctrl+V fired no paste event)');
+    await sleep(200);
+    return null;
+  };
+  /** @type {Set<string>} */
+  const pastePaths = new Set();
+  await step('12a paste of text/plain Markdown arrives formatted', async () => {
+    const err = await pasteVia({ 'text/plain': '**bold** and [a](https://example.test/x)' });
+    if (err) return err;
+    const t = tail(await markdown(cdp));
+    return t === '\n\n**bold** and [a](https://example.test/x)\n' ? null : `tail ${quote(t)}`;
+  });
+  await step('12b paste of text/html <h2>T</h2><ul><li>one</li></ul> arrives as ## T and a list item', async () => {
+    const err = await pasteVia({ 'text/html': '<h2>T</h2><ul><li>one</li></ul>', 'text/plain': 'T\none' });
+    if (err) return err;
+    const t = tail(await markdown(cdp));
+    return /^\n\n## T\n\n- one\n$/.test(t) ? null : `tail ${quote(t)}`;
+  });
+  if (pastePaths.size) console.log(`NOTE step 12: paste delivered via ${[...pastePaths].join('; ')}`);
+
+  console.log(skipped ? `${passed} passed, ${failed} failed, ${skipped} skipped` : `${passed} passed, ${failed} failed`);
+  return failed === 0 && skipped === 0 ? 0 : 1;
 }
 
 const timer = setTimeout(async () => {
-  console.log('FAIL overall timeout (120 s)');
+  console.log('FAIL overall timeout (240 s)');
   await cleanup();
   process.exit(1);
 }, OVERALL_MS);
 for (const sig of /** @type {const} */ (['SIGINT', 'SIGTERM'])) {
   process.on(sig, async () => { await cleanup(); process.exit(1); });
+}
+for (const ev of /** @type {const} */ (['uncaughtException', 'unhandledRejection'])) {
+  process.on(ev, async (err) => {
+    console.log(`FAIL harness (${ev}): ${err instanceof Error ? err.message : String(err)}`);
+    await cleanup();
+    process.exit(1);
+  });
 }
 
 let code = 1;
