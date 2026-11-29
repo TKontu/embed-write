@@ -222,3 +222,15 @@ Append-only record of operator rulings and architecture decisions.
   toward the same-cause halt: a lane still running is expected, not an unresolved cause.
 - **Why:** twice, a 12 h wait left the loop idle about 10 h after a 1–2 h lane had finished.
 - **Bound:** a lane that hangs for good costs at most one diagnosing round per hour.
+
+## D-018 — A genre is a kind of writing, not a subject area (2026-11-29, operator)
+
+- **Ruling:** genres are split by kind of writing, by what a report does (for example an
+  assessment, a design report, a review), not by subject area. One genre may span several of
+  the corpus's subject areas; a subject area is metadata, never the genre key. This closes the
+  open `genre-target` question.
+- **Why:** real-corpus move discovery (R261, R275) found clusters cutting across the 7 subject
+  areas (NMI about 0.08), so area folders do not carry the regularity the pattern model needs.
+- **How to apply:** derive candidate genres from the section-type and move-discovery tooling
+  (`genre_scaffold section-types --variants`, `move_discovery spread`), propose the split with
+  counts only, and let the expert name and confirm the genres. Gates G-01 and G-02 run per genre.
