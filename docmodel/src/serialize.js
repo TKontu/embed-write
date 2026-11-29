@@ -163,7 +163,9 @@ function escapeLineStart(l) {
 
 /** @param {string} t @param {boolean} inTable */
 function escapeText(t, inTable) {
-  let s = t.replace(/[\\`*_[\]<~]/g, '\\$&').replace(/&(?=#?\w+;)/g, '\\&');
+  // Intraword `_` (alphanumerics both sides) can neither open nor close emphasis; `<` before
+  // whitespace, a or digit cannot start an autolink or HTML. Both are left bare.
+  let s = t.replace(/[\\`*[\]~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?![\s\d])/gu, '\\$&').replace(/&(?=#?\w+;)/g, '\\&');
   if (inTable) s = s.replace(/\|/g, '\\|');
   return s;
 }
@@ -190,6 +192,16 @@ function codeSpan(t, inTable) {
   // GFM splits table cells on `|` before parsing code spans; `\|` keeps one cell.
   const body = inTable ? t.replace(/\|/g, '\\|') : t;
   return tick + pad + body + pad + tick;
+}
+
+/**
+ * True when `text` written unescaped reparses as a GFM autolink literal to `href`. Callers:
+ * parse.js (sets the link `literal` attr) and inline() below (writes the link bare).
+ * @param {string} text @param {string} href
+ */
+export function bareLiteral(text, href) {
+  if (!text || /[\s`[\]\\<]/.test(text)) return false;
+  return href === text || href === 'mailto:' + text || href === 'http://' + text;
 }
 
 const ORDER = ['link', 'em', 'strong'];
@@ -231,7 +243,20 @@ function inline(parent, ctx, inTable) {
       .sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name));
     for (const m of add) { out += open(m); stack.push(m); }
   };
-  parent.forEach((node) => {
+  /** A literal autolink is written bare when its whole content is one text node that reparses to href. */
+  const bareText = (/** @type {PMNode} */ node, /** @type {number} */ i) => {
+    const m = node.marks.find((k) => k.type.name === 'link');
+    if (!m?.attrs.literal || !node.isText || node.marks.some((k) => k.type.name === 'code' || k.type.name === 'footnote_reference')) return null;
+    const prev = i > 0 ? parent.child(i - 1) : null;
+    const next = i + 1 < parent.childCount ? parent.child(i + 1) : null;
+    if (prev && m.isInSet(prev.marks)) return null;
+    if (next && m.isInSet(next.marks)) return null;
+    const t = node.text ?? '';
+    return bareLiteral(t, m.attrs.href) ? t : null;
+  };
+  parent.forEach((node, _off, i) => {
+    const bare = bareText(node, i);
+    if (bare != null) { sync(node.marks.filter((k) => k.type.name !== 'link')); lastFootnote = null; out += bare; return; }
     sync(node.marks);
     const fn = node.marks.find((m) => m.type.name === 'footnote_reference');
     if (!fn) lastFootnote = null;

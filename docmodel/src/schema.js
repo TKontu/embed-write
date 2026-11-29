@@ -47,7 +47,7 @@ export const schema = new Schema({
   marks: {
     link: {
       inclusive: false,
-      attrs: { href: {}, title: { default: null }, ref: { default: null } },
+      attrs: { href: {}, title: { default: null }, ref: { default: null }, literal: { default: false } },
     },
     em: { attrs: { marker: { default: '*' } } },
     strong: { attrs: { marker: { default: '*' } } },

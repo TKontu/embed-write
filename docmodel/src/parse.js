@@ -9,6 +9,7 @@ import remarkGfm from 'remark-gfm';
 import remarkFrontmatter from 'remark-frontmatter';
 import { schema } from './schema.js';
 import { UnsupportedNodeError } from './errors.js';
+import { bareLiteral } from './serialize.js';
 
 const processor = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml', 'toml']);
 
@@ -157,7 +158,13 @@ function inline(node, ctx, marks) {
     case 'break':
       return [schema.node('hard_break')];
     case 'link':
-      return inlineChildren(node, ctx, addMark(marks, 'link', { href: node.url, title: node.title ?? null, ref: null }));
+    {
+      // GFM autolink literal (bare URL / www / e-mail): source has no `[` or `<` at the link start.
+      const kids = node.children ?? [];
+      const literal = !/[[<]/.test(src[startOffset(node)] ?? '[') && kids.length === 1 &&
+        kids[0].type === 'text' && bareLiteral(kids[0].value, node.url);
+      return inlineChildren(node, ctx, addMark(marks, 'link', { href: node.url, title: node.title ?? null, ref: null, literal }));
+    }
     case 'linkReference':
       return inlineChildren(node, ctx, addMark(marks, 'link', resolveRef(node, ctx)));
     case 'image':

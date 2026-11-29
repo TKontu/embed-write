@@ -193,7 +193,7 @@ test('code mark', () => {
 
 test('inline link: href, title, ref null', () => {
   assert.deepEqual(first('[go](http://x.test "T")').content, [
-    { type: 'text', text: 'go', marks: [{ type: 'link', attrs: { href: 'http://x.test', title: 'T', ref: null } }] },
+    { type: 'text', text: 'go', marks: [{ type: 'link', attrs: { href: 'http://x.test', title: 'T', ref: null, literal: false } }] },
   ]);
 });
 
@@ -201,7 +201,7 @@ test('reference link resolves href and keeps ref label', () => {
   const b = blocks('[go][Site]\n\n[site]: http://x.test "T"\n');
   assert.equal(b.length, 1, 'definition is absorbed into the link');
   assert.deepEqual(b[0].content[0].marks, [
-    { type: 'link', attrs: { href: 'http://x.test', title: 'T', ref: 'Site' } },
+    { type: 'link', attrs: { href: 'http://x.test', title: 'T', ref: 'Site', literal: false } },
   ]);
 });
 
