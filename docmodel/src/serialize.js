@@ -165,21 +165,59 @@ function escapeStrict(t, inTable) {
 const RELAXED = [/[\\`*[\]~_]/g, /[\\`*[\]~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu];
 const RELAXED_NO_TILDE = [/[\\`*[\]_]/g, /[\\`*[\]]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu];
 
+const TILDE = '\uE000';
+const PUNCT = /[\p{P}\p{S}]/u, SPACE = /\s/u;
+
+/**
+ * Offsets (in `parent`'s content) of `~` that can neither open nor close strikethrough: in a run
+ * of 1-2 (3+ could be a fence) with no same-length partner a GFM opener (left-flanking) or closer
+ * (right-flanking) could pair with. Leaf nodes count as a space. One linear pass. Caller: inline.
+ * @param {PMNode} parent @returns {Set<number>}
+ */
+function bareTildes(parent) {
+  let s = '';
+  parent.forEach((k) => { s += k.isText ? k.text : ' '.repeat(k.nodeSize); });
+  const runs = [];
+  for (const m of s.matchAll(/~+/g)) {
+    const i = m.index, n = m[0].length;
+    if (n > 2) continue;
+    const b = s[i - 1] ?? ' ', a = s[i + n] ?? ' ';
+    const left = !SPACE.test(a) && (!PUNCT.test(a) || SPACE.test(b) || PUNCT.test(b));
+    const right = !SPACE.test(b) && (!PUNCT.test(b) || SPACE.test(a) || PUNCT.test(a));
+    runs.push({ i, n, left, right });
+  }
+  const firstOpen = [Infinity, Infinity, Infinity], lastClose = [-1, -1, -1];
+  for (const r of runs) {
+    if (r.left) firstOpen[r.n] = Math.min(firstOpen[r.n], r.i);
+    if (r.right) lastClose[r.n] = Math.max(lastClose[r.n], r.i);
+  }
+  const bare = new Set();
+  for (const r of runs) {
+    if ((r.left && lastClose[r.n] > r.i) || (r.right && firstOpen[r.n] < r.i)) continue;
+    for (let j = 0; j < r.n; j++) bare.add(r.i + j);
+  }
+  return bare;
+}
+
 /**
  * Relaxed escaping, used only in a textblock whose relaxed form is verified by reparse (relaxedOk).
- * @param {string} t @param {boolean} inTable @param {boolean} [loneTilde] the block holds exactly one `~`
+ * @param {string} t @param {boolean} inTable
+ * @param {(i: number) => boolean} [bare] true for an offset in `t` whose `~` cannot pair (bareTildes)
  */
-function escapeText(t, inTable, loneTilde) {
+function escapeText(t, inTable, bare) {
   // Intraword `_` (alphanumerics both sides) can neither open nor close emphasis; `<` before
   // whitespace, a or digit cannot start an autolink or HTML. Both are left bare.
   // In a word holding `@` every `_` stays escaped: left bare, an escape after the word would make
   // the word an e-mail autolink. Word by word, so a long token costs linear time.
-  // A block's only `~` can open neither strikethrough (needs a closer) nor a fence (needs three).
-  const [at, plain] = loneTilde ? RELAXED_NO_TILDE : RELAXED;
+  // A `~` that cannot pair can open neither strikethrough nor a fence; the rest are marked with a
+  // private-use placeholder and escaped last.
+  const tilde = bare && !t.includes(TILDE);
+  if (tilde) t = t.replace(/~/g, (c, i) => (bare(i) ? c : TILDE));
+  const [at, plain] = tilde ? RELAXED_NO_TILDE : RELAXED;
   let s = t.replace(/\S+/g, (w) => w.replace(w.includes('@') ? at : plain, '\\$&'))
     .replace(/<(?!\d|[ \t]+\S)/g, '\\<').replace(/&(?=#?\w+;)/g, '\\&');
   if (inTable) s = s.replace(/\|/g, '\\|');
-  return s;
+  return tilde ? s.replaceAll(TILDE, '\\~') : s;
 }
 
 /** @param {string} href */
@@ -355,8 +393,8 @@ function inline(parent, ctx, inTable, relaxed) {
   let out = '';
   /** @type {string|null} */
   let lastFootnote = null;
-  // Linear: one pass over the block's text (R269/A3).
-  const loneTilde = relaxed && parent.textContent.split('~').length === 2;
+  // Linear: one pass over the block's text (R269/A3, R270/A2).
+  const bare = relaxed ? bareTildes(parent) : null;
   const sync = (/** @type {readonly PMMark[]} */ marks) => {
     const keep = marks.filter((m) => ORDER.includes(m.type.name));
     let i = 0;
@@ -366,7 +404,7 @@ function inline(parent, ctx, inTable, relaxed) {
       .sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name));
     for (const m of add) { out += open(m); stack.push(m); }
   };
-  parent.forEach((node, _off, i) => {
+  parent.forEach((node, off, i) => {
     const lit = relaxed && node.isText && node.marks.find((k) => k.type.name === 'link' && k.attrs.literal);
     if (lit && !node.marks.some((k) => k.type.name === 'code' || k.type.name === 'footnote_reference')) {
       sync(node.marks.filter((k) => k !== lit)); lastFootnote = null; out += node.text; return;
@@ -380,7 +418,7 @@ function inline(parent, ctx, inTable, relaxed) {
     } else if (node.isText) {
       const t = node.text ?? '';
       if (node.marks.some((m) => m.type.name === 'code')) out += codeSpan(t, inTable);
-      else out += (relaxed ? escapeText(t, inTable, loneTilde) : escapeStrict(t, inTable)).replace(/ /g, BREAK);
+      else out += (relaxed ? escapeText(t, inTable, bare ? (j) => bare.has(off + j) : undefined) : escapeStrict(t, inTable)).replace(/ /g, BREAK);
     } else if (node.type.name === 'hard_break') {
       out += '\\\n';
     } else if (node.type.name === 'image') {

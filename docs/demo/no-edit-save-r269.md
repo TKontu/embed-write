@@ -43,3 +43,20 @@ outside git). No expert judged them. No document text, URLs, titles or file name
 - `\.` dropped in table cells, 3 lines: the source escape is unneeded and the model does not keep
   source escapes; keeping it would need source-text tracking.
 - `\>` dropped, 2 lines: the `\>` link-target design choice (non-goal).
+
+## R270/A2 recount
+
+Same method and scripts (automatic executor counts, no expert judgment), base dc72244 vs the
+R270/A2 head. Change: on the reparse-verified relaxed form, a `~` in a run of 1-2 with no
+same-length run it could pair with (GFM opener left-flanking, closer right-flanking) is written
+bare, in blocks holding any number of `~`. Runs of 3+ and pairable runs stay escaped.
+
+| class | file 1 base | file 1 head | file 2 base | file 2 head |
+| --- | --- | --- | --- | --- |
+| added before `~`, paragraph | 0 | 0 | 2 | **0** |
+| dropped before `.`, table cell | 0 | 0 | 3 | 3 |
+| dropped before `>`, paragraph | 0 | 0 | 2 | 2 |
+| **changed lines** | **0** | **0** | **5** | **4** |
+| document equality after the save | yes | yes | yes | yes |
+
+Remaining residuals: the `\.` table-cell and `\>` classes above (non-goals).
