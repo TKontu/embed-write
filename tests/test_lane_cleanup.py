@@ -917,3 +917,30 @@ class LedgerLoadTests(unittest.TestCase):
             lc.summary(lines),
             ["summary: hold dirty=2", "summary: hold tab foreign=1", "summary: would remove=1"],
         )
+
+
+class LastFailedTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.state = self.tmp / "state.json"
+
+    def failed(self, raw: bytes) -> set:
+        self.state.write_bytes(raw)
+        return lc._last_failed(self.tmp, self.state)
+
+    def test_deeply_nested_json_is_empty(self):
+        self.assertEqual(self.failed(b"[" * 100000), set())
+
+    def test_invalid_utf8_is_empty(self):
+        self.assertEqual(self.failed(b"\xff\xfe[\x80]"), set())
+
+    def test_missing_file_is_empty(self):
+        self.assertEqual(lc._last_failed(self.tmp, self.tmp / "absent.json"), set())
+
+    def test_non_list_json_is_empty(self):
+        self.assertEqual(self.failed(b'{"a": 1}'), set())
+        self.assertEqual(self.failed(b'"x"'), set())
+
+    def test_valid_list_returns_strings(self):
+        self.assertEqual(self.failed(b'["a", "b", 3]'), {"a", "b", "3"})
