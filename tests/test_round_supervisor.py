@@ -699,6 +699,12 @@ class RepoNameTests(unittest.TestCase):
         self.assertIn('claude -p <flags> -- "', prompt)
         self.assertIn("lane_cleanup.py --go --sweep", prompt)
 
+    def test_round_prompt_says_to_wait_when_only_running_lanes_remain(self):
+        # R265/D-012: three quick `continue` rounds with a healthy lane tripped the breaker
+        prompt = rs.ROUND_PROMPT.format(round=1, script="s", lane_prefix=rs.LANE_PREFIX)
+        self.assertIn("--outcome wait --cause lane-running", prompt)
+        self.assertIn("complete --outcome continue", prompt)
+
     def test_never_adopts_another_checkouts_planner(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

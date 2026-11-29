@@ -144,8 +144,8 @@ decisions in HANDOFF.md.
   worktree: herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <lane worktree> --label
   {lane_prefix}r<N>-a<M>. Never start a lane from the main checkout or with --add-dir. A Claude
   lane passes its prompt after --: claude -p <flags> -- "<the lane's full task>";
-  never create a Herdr workspace. Never wait for a lane to finish: carry it in HANDOFF.md and end
-  the round. Probe before starting; never duplicate. Never halt, relaunch or take over a carried
+  never create a Herdr workspace. Never block the session on a lane: carry it in HANDOFF.md and
+  end the round. Probe before starting; never duplicate. Never halt, relaunch or take over a carried
   lane; each continues across rounds until it completes.
 - Executor lanes run on Codex (operator ruling D-001, docs/decisions.md): in the lane tab run
   codex exec --approve-for-me -C <lane worktree> "<the lane's full task>". This host cannot create
@@ -174,7 +174,12 @@ decisions in HANDOFF.md.
 - Your very last action, after every subagent has finished and handoff has validated:
     python3 {script} complete --outcome continue
   If only an external event can unblock every lane, use --outcome wait --cause <code> --reason
-  "<why>" [--until <ISO time it clears>]. Only for a reached goal, an operator instruction or an
+  "<why>" [--until <ISO time it clears>]. If takeoff finds the only work is carried lanes still
+  running (none finished to take over, no new lane can be planned, e.g. round.py init refuses as
+  the round is open), refresh HANDOFF.md, then instead of continue end with
+    python3 {script} complete --outcome wait --cause lane-running --reason "<lane, how checked>"
+  since quick continue rounds trip the no-advance breaker. A round that took over, merged, planned
+  or started a lane still ends continue. Only for a reached goal, an operator instruction or an
   obstacle no lane can work around, use --outcome halt --cause <code> --reason "<why>"; the
   supervisor then runs a diagnosing round first (D-012). Then end your turn; a new session takes
   the next round.
