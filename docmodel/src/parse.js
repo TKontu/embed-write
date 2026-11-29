@@ -10,7 +10,7 @@ import remarkFrontmatter from 'remark-frontmatter';
 import { Fragment } from 'prosemirror-model';
 import { schema } from './schema.js';
 import { UnsupportedNodeError } from './errors.js';
-import { bareLiteral, literalText } from './serialize.js';
+import { hasLiteral, relaxedOk } from './serialize.js'; // used only at call time (serialize.js imports this module)
 
 const processor = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml', 'toml']);
 
@@ -24,29 +24,44 @@ const processor = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatte
  * @returns {PMNode}
  */
 export function parseMarkdown(text) {
+  return settleLiterals(parseUnsettled(text));
+}
+
+/**
+ * The parse without the `literal` settle step. Caller: serialize.js relaxedOk (reparse check).
+ * @param {string} text @returns {PMNode}
+ */
+export function parseUnsettled(text) {
   const tree = /** @type {MdNode} */ (processor.parse(text));
   /** @type {Map<string, MdNode>} */
   const defs = new Map();
   collectDefinitions(tree, defs);
   const ctx = { src: text, defs };
-  return settleLiterals(schema.node('doc', null, blockChildren(tree, ctx)));
+  return schema.node('doc', null, blockChildren(tree, ctx));
 }
 
 /**
- * Keeps `literal` only on links the serializer would write bare in their context, so that
- * parse -> serialize -> parse is a fixed point.
+ * Keeps `literal` only in textblocks whose bare form the serializer verified by reparse
+ * (relaxedOk); elsewhere it is cleared, so parse -> serialize -> parse is a fixed point.
  * @param {PMNode} node @returns {PMNode}
  */
 function settleLiterals(node) {
   if (node.isText || node.childCount === 0) return node;
+  if (node.inlineContent) {
+    if (!hasLiteral(node) || relaxedOk(node)) return node;
+    /** @type {PMNode[]} */
+    const kids = [];
+    node.forEach((k) => {
+      const m = k.marks.find((x) => x.type.name === 'link' && x.attrs.literal);
+      kids.push(m ? k.mark(m.type.create({ ...m.attrs, literal: false }).addToSet(k.marks)) : k);
+    });
+    return node.copy(Fragment.from(kids));
+  }
   /** @type {PMNode[]} */
   const kids = [];
-  node.forEach((k, _off, i) => {
-    const m = k.isText && k.marks.find((x) => x.type.name === 'link');
-    if (m && m.attrs.literal && literalText(node, i) == null) kids.push(k.mark(m.type.create({ ...m.attrs, literal: false }).addToSet(k.marks)));
-    else kids.push(settleLiterals(k));
-  });
-  return node.copy(Fragment.from(kids));
+  let changed = false;
+  node.forEach((k) => { const s = settleLiterals(k); if (s !== k) changed = true; kids.push(s); });
+  return changed ? node.copy(Fragment.from(kids)) : node;
 }
 
 /** @param {MdNode} node @param {Map<string, MdNode>} defs */
@@ -182,7 +197,7 @@ function inline(node, ctx, marks) {
       const kids = node.children ?? [];
       const off = node.position?.start?.offset;
       const literal = (off == null || !/[[<]/.test(src[off] ?? '[')) && kids.length === 1 &&
-        kids[0].type === 'text' && bareLiteral(kids[0].value, node.url);
+        kids[0].type === 'text';
       return inlineChildren(node, ctx, addMark(marks, 'link', { href: node.url, title: node.title ?? null, ref: null, literal }));
     }
     case 'linkReference':

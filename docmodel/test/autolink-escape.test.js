@@ -115,3 +115,73 @@ test('editor-built neighbours with other marks or hand-set hrefs keep the href',
     assert.equal(serializeMarkdown(parseMarkdown(out)), out);
   }
 });
+
+// Fourth review (bc33b15): the serializer now verifies the bare form by reparse instead of predicting.
+test('finding 1: a long run of @ before a literal parses and serializes in linear time', () => {
+  const s = '@'.repeat(200000) + ' http://a.bc/x\n';
+  let t0 = Date.now();
+  const doc = parseMarkdown(s);
+  assert.ok(Date.now() - t0 < 1000, 'parse took ' + (Date.now() - t0) + ' ms');
+  t0 = Date.now();
+  const out = serializeMarkdown(doc);
+  assert.ok(Date.now() - t0 < 1000, 'serialize took ' + (Date.now() - t0) + ' ms');
+  assert.deepEqual(parseMarkdown(out).toJSON(), doc.toJSON());
+});
+
+const hrefsOf = (doc) => { const h = []; doc.descendants((n) => { const m = n.marks.find((k) => k.type.name === 'link'); if (m) h.push(m.attrs.href); }); return h; };
+
+test('finding 2: an upper-case WWW literal after a letter keeps its link', async () => {
+  const { schema } = await import('../src/index.js');
+  for (const before of ['é', '1']) {
+    const lit = schema.text('WWW.a.bc', [schema.marks.link.create({ href: 'http://WWW.a.bc', literal: true })]);
+    const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text(before), lit])]);
+    const out = serializeMarkdown(doc);
+    assert.deepEqual(hrefsOf(parseMarkdown(out)), ['http://WWW.a.bc'], out);
+    assert.equal(serializeMarkdown(parseMarkdown(out)), out);
+  }
+});
+
+test('finding 3: a closing marker after a bare www literal does not join the href', async () => {
+  const { schema } = await import('../src/index.js');
+  const em = schema.marks.em.create();
+  const lit = schema.text('www.a.bc', [schema.marks.link.create({ href: 'http://www.a.bc', literal: true }), em]);
+  const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('a'), schema.text('>', [em]), lit])]);
+  const out = serializeMarkdown(doc);
+  // The `*` around `>` cannot open there (base behavior too); the href must still survive.
+  assert.deepEqual(hrefsOf(parseMarkdown(out)), ['http://www.a.bc'], out);
+  for (const s of ['> * www.a.bc*\n', '**\n#www.a.bc**\n']) fixed(s);
+});
+
+test('finding 4: a Unicode space after a literal that GFM does not end on stays a fixed point', () => {
+  for (const w of [' ', '　', '﻿', ' ']) {
+    const s = '__;www.x_' + w + '(_\n';
+    const out = rt(s);
+    assert.deepEqual(parseMarkdown(out).toJSON(), parseMarkdown(s).toJSON(), JSON.stringify(out));
+    assert.equal(rt(out), out);
+  }
+});
+
+test('finding 5: < before an ideographic space at a heading end is stable', async () => {
+  const { schema } = await import('../src/index.js');
+  const doc = schema.node('doc', null, [schema.node('heading', { level: 1 }, [schema.text('a <　')])]);
+  const out = serializeMarkdown(doc);
+  assert.equal(rt(out), out);
+});
+
+test('table cells and nested blocks keep bare literals', () => {
+  for (const s of ['| a | b |\n| --- | --- |\n| https://x.org/a | m@x.org |\n', '- > see www.x.org and a_b\n', '1. x\n   - https://a.bc/d_e\n']) assert.equal(fixed(s), s);
+});
+
+// Synthetic LLM-style report (bare URLs and e-mails beside punctuation, citations, snake_case,
+// `p < 0.05`, tables, lists). Lines changed by a no-edit round trip, measured on this fixture:
+// base bff06fa 106, PR head bc33b15 59, reparse-verified head 40 (all remaining: `[n]` escapes).
+test('no-edit round trip of a synthetic report changes at most 40 lines', async () => {
+  const { readFileSync } = await import('node:fs');
+  const s = readFileSync(new URL('./fixtures/llm-report-synthetic.md', import.meta.url), 'utf8');
+  const out = fixed(s);
+  const a = s.split('\n'), o = out.split('\n');
+  let n = 0;
+  for (let i = 0; i < Math.max(a.length, o.length); i++) if (a[i] !== o[i]) n++;
+  assert.ok(n <= 40, `${n} lines changed`);
+  assert.ok(o.every((l) => !/\\_|\\</.test(l)), 'no _ or < escape left');
+});
