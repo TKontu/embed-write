@@ -5,6 +5,7 @@ text-free summary can be checked for leaks.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import tempfile
@@ -383,6 +384,236 @@ class CheckSplitTests(SheetBase):
         path.write_text(json.dumps(s))
         with self.assertRaisesRegex(gc.CandidateError, 'confirmed_by is empty'):
             gc.load_split(path, self.ids)
+
+
+LEAKS = ('SENTINEL', 'Sentinel', 'sentinel')
+
+
+class GenreFoldersBase(Base):
+    """Synthetic corpus of 9 docs (one nested two deep); genres of size 4, 2, 2 and one null."""
+
+    def setUp(self):
+        super().setUp()
+        self.docs = {f'SENTINELAREA{i % 2}/SENTINELDOC{i}.md': f'## Head {i}\n\n{SENT}\n'
+                     for i in range(8)}
+        self.docs['SENTINELAREA0/SENTINELSUB/SENTINELDOC8.md'] = f'## Deep\n\n{SENT} é\n'
+        for d, text in self.docs.items():
+            p = self.conv / d
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(text.encode('utf-8'))
+        self.ids = sorted(self.docs)
+        # big: 4 docs; 'SENTINELGENRE-beta' and 'sentinelgenre-Alef' tie at 2 (alef first)
+        nested = 'SENTINELAREA0/SENTINELSUB/SENTINELDOC8.md'
+        names = ['SENTINELGENRE-big'] * 4 + ['SENTINELGENRE-beta'] * 2 + \
+                ['sentinelgenre-Alef'] * 2
+        self.assign = dict(zip([d for d in self.ids if d != nested], names))
+        self.assign[nested] = None
+
+    def split_doc(self, assign=None, confirmed='SENTINELEXPERT'):
+        return {'schema_version': 1, 'kind': 'genre-split', 'confirmed_by': confirmed,
+                'source': {'candidates_sha256': None, 'prefill_k': None},
+                'documents': dict(self.assign if assign is None else assign)}
+
+    def write_split(self, split, name='split.json'):
+        path = self.root / name
+        path.write_text(json.dumps(split))
+        return path
+
+    def folders(self, split, out='gf', *extra):
+        path = split if isinstance(split, Path) else self.write_split(split)
+        return self.run_cli('genre-folders', str(path), str(self.conv), str(self.root / out),
+                            *extra)
+
+    def tree(self, out='gf'):
+        root = self.root / out
+        return {str(p.relative_to(root)): p.read_bytes()
+                for p in sorted(root.rglob('*')) if p.is_file()}
+
+    def assert_clean(self, out, err):
+        for s in LEAKS:
+            self.assertNotIn(s, out)
+            self.assertNotIn(s, err)
+
+
+class GenreFoldersTests(GenreFoldersBase):
+    def test_one_folder_per_genre_by_size_then_name_bytes_identical(self):
+        code, out, err = self.folders(self.split_doc())
+        self.assertEqual(code, 0, err)
+        self.assert_clean(out, err)
+        order = ['SENTINELGENRE-big', 'sentinelgenre-Alef', 'SENTINELGENRE-beta']
+        root = self.root / 'gf'
+        self.assertEqual(sorted(p.name for p in root.iterdir()),
+                         ['genre-1', 'genre-2', 'genre-3', 'index.json'])
+        for n, name in enumerate(order, 1):
+            want = sorted(d for d, g in self.assign.items() if g == name)
+            folder = root / f'genre-{n}'
+            got = sorted(str(p.relative_to(folder)) for p in folder.rglob('*') if p.is_file())
+            self.assertEqual(got, want, name)
+            for d in want:
+                self.assertEqual((folder / d).read_bytes(), (self.conv / d).read_bytes())
+        nested = 'SENTINELAREA0/SENTINELSUB/SENTINELDOC8.md'
+        self.assertIsNone(self.assign[nested])
+        self.assertFalse(any(p.name == 'SENTINELDOC8.md' for p in root.rglob('*')))
+        for p in root.rglob('*'):
+            self.assertNotIn('SENTINELGENRE', p.name.upper())
+        index = json.loads((root / 'index.json').read_text())
+        sha = hashlib.sha256((self.root / 'split.json').read_bytes()).hexdigest()
+        self.assertEqual(index, {
+            'schema_version': 1, 'kind': 'genre-folders', 'split_sha256': sha,
+            'genres': [{'folder': f'genre-{n}', 'name': name,
+                        'documents': [4, 2, 2][n - 1]} for n, name in enumerate(order, 1)],
+            'left_out': 1})
+        self.assertEqual(len(out.strip().splitlines()), 1)
+        nbytes = sum(len(self.docs[d].encode()) for d, g in self.assign.items() if g)
+        self.assertEqual(json.loads(out), {'genres': 3, 'sizes': [4, 2, 2], 'reach_20': 0,
+                                           'reach_10': 0, 'left_out': 1, 'files': 8,
+                                           'bytes': nbytes})
+
+    def test_nested_document_keeps_its_relative_path(self):
+        a = dict(self.assign)
+        a['SENTINELAREA0/SENTINELSUB/SENTINELDOC8.md'] = 'SENTINELGENRE-big'
+        self.assertEqual(self.folders(self.split_doc(a))[0], 0)
+        p = self.root / 'gf' / 'genre-1' / 'SENTINELAREA0' / 'SENTINELSUB' / 'SENTINELDOC8.md'
+        self.assertEqual(p.read_bytes(),
+                         (self.conv / 'SENTINELAREA0/SENTINELSUB/SENTINELDOC8.md').read_bytes())
+
+    def test_rerun_into_fresh_out_is_byte_identical(self):
+        path = self.write_split(self.split_doc())
+        self.assertEqual(self.folders(path, 'a')[0], 0)
+        self.assertEqual(self.folders(path, 'b')[0], 0)
+        self.assertEqual(self.tree('a'), self.tree('b'))
+
+    def test_existing_out_without_force_exits_2_and_changes_nothing(self):
+        out = self.root / 'gf'
+        out.mkdir()
+        (out / 'keep.txt').write_text('x')
+        code, stdout, err = self.folders(self.split_doc())
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, '')
+        self.assertEqual(len(err.strip().splitlines()), 1)
+        self.assertEqual(self.tree(), {'keep.txt': b'x'})
+
+    def test_force_replaces_earlier_run_and_keeps_foreign_files(self):
+        self.assertEqual(self.folders(self.split_doc())[0], 0)
+        (self.root / 'gf' / 'notes.txt').write_text('mine')
+        (self.root / 'gf' / 'genre-9').mkdir()
+        (self.root / 'gf' / 'genre-9' / 'own.txt').write_text('mine')
+        a = {d: ('SENTINELGENRE-big' if g else None) for d, g in self.assign.items()}
+        a[self.ids[0]] = None
+        code, out, err = self.folders(self.split_doc(a), 'gf', '--force')
+        self.assertEqual(code, 0, err)
+        tree = self.tree()
+        self.assertEqual(tree['notes.txt'], b'mine')
+        self.assertEqual(tree['genre-9/own.txt'], b'mine')
+        self.assertFalse((self.root / 'gf' / 'genre-2').exists())
+        got = sorted(k[len('genre-1/'):] for k in tree if k.startswith('genre-1/'))
+        self.assertEqual(got, sorted(d for d, g in a.items() if g))
+        index = json.loads(tree['index.json'])
+        self.assertEqual([g['folder'] for g in index['genres']], ['genre-1'])
+
+    def test_force_without_valid_index_exits_2_and_deletes_nothing(self):
+        out = self.root / 'gf'
+        for index in (None, '{not json', json.dumps({'kind': 'other', 'schema_version': 1}),
+                      json.dumps({'kind': 'genre-folders', 'schema_version': 1,
+                                  'genres': [{'folder': '../conv'}]})):
+            with self.subTest(index=index):
+                (out / 'genre-1').mkdir(parents=True, exist_ok=True)
+                (out / 'genre-1' / 'x.md').write_text('x')
+                if index is None:
+                    (out / 'index.json').unlink(missing_ok=True)
+                else:
+                    (out / 'index.json').write_text(index)
+                before = self.tree()
+                code, stdout, err = self.folders(self.split_doc(), 'gf', '--force')
+                self.assertEqual(code, 2)
+                self.assertEqual(stdout, '')
+                self.assertEqual(len(err.strip().splitlines()), 1)
+                self.assertEqual(self.tree(), before)
+                self.assertEqual(len(list(self.conv.rglob('*.md'))), 9)
+
+    def test_every_load_split_problem_exits_2_and_writes_nothing(self):
+        cases = []
+        cases.append(self.split_doc(confirmed=''))
+        a = dict(self.assign); a[self.ids[0]] = ''
+        cases.append(self.split_doc(a))
+        a = dict(self.assign); a[self.ids[0]] = 'candidate-1'
+        cases.append(self.split_doc(a))
+        a = dict(self.assign); del a[self.ids[0]]
+        cases.append(self.split_doc(a))
+        a = dict(self.assign); a['SENTINELDOCX.md'] = 'SENTINELGENRE-big'
+        cases.append(self.split_doc(a))
+        a = dict(self.assign); a[self.ids[0]] = 'sentinelgenre-BIG'
+        cases.append(self.split_doc(a))
+        for i, split in enumerate(cases):
+            with self.subTest(case=i):
+                code, out, err = self.folders(split, f'o{i}')
+                self.assertEqual(code, 2)
+                self.assertEqual(out, '')
+                self.assertEqual(len(err.strip().splitlines()), 1, err)
+                self.assert_clean(out, err)
+                self.assertFalse((self.root / f'o{i}').exists())
+
+    def test_all_left_out_passes_check_split_but_names_no_genre(self):
+        split = self.split_doc({d: None for d in self.ids})
+        path = self.write_split(split)
+        code, out, _ = self.run_cli('check-split', str(path), str(self.conv))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)['genres'], 0)
+        code, out, err = self.folders(path)
+        self.assertEqual(code, 2)
+        self.assertEqual(out, '')
+        self.assertEqual(err.strip(), 'error: the split names no genre')
+        self.assertFalse((self.root / 'gf').exists())
+
+    def test_bool_schema_version_is_refused(self):
+        split = self.split_doc()
+        split['schema_version'] = True
+        code, out, err = self.folders(split)
+        self.assertEqual(code, 2)
+        self.assertIn('not a genre-split file', err)
+        code, _, _ = self.run_cli('check-split', str(self.root / 'split.json'), str(self.conv))
+        self.assertEqual(code, 2)
+
+    def test_intake_runs_over_one_genre_folder(self):
+        from experiments import intake
+        self.assertEqual(self.folders(self.split_doc())[0], 0)
+        out = self.root / 'intake'
+        genre = str(Path(__file__).resolve().parent.parent / 'examples' / 'demo' / 'genre.json')
+        buf = io.StringIO()
+        with redirect_stdout(buf), redirect_stderr(io.StringIO()):
+            code = intake.main(['run', str(self.root / 'gf' / 'genre-1'), str(out),
+                                '--genre', genre])
+        self.assertEqual(code, 0)
+        report = json.loads((out / 'intake_report.json').read_text())
+        self.assertEqual(report['steps']['ingest']['status'], 'ok')
+        self.assertEqual(report['steps']['ingest']['counts']['documents']['ok'], 4)
+        self.assertEqual(len(list((out / 'converted').rglob('*.md'))), 4)
+
+
+class SheetMismatchTests(SheetBase):
+    def test_warning_counts_documents_in_no_candidate(self):
+        self.make()
+        code, out, err = self.sheet('a', '--k', '2')
+        self.assertEqual((code, err), (0, ''))
+        before = {n: (self.root / 'a' / n).read_bytes()
+                  for n in ('candidates.md', 'genre-split.json')}
+        self.assertEqual(self.sheet('b', '--k', '2')[2], '')
+        (self.conv / 'SENTINELAREA0' / 'SENTINELEXTRA1.md').write_text('## x\n')
+        (self.conv / 'SENTINELEXTRA2.md').write_text('## y\n')
+        code2, out2, err2 = self.sheet('c', '--k', '2')
+        self.assertEqual(code2, 0)
+        self.assertEqual(err2, 'warning: 2 documents of CONVERTED_DIR are in no candidate\n')
+        for n, b in before.items():
+            self.assertEqual((self.root / 'b' / n).read_bytes(), b, n)
+
+    def test_bool_schema_version_in_candidates_is_refused(self):
+        self.make()
+        good = json.loads(self.cands.read_text())
+        good['schema_version'] = True
+        self.cands.write_text(json.dumps(good))
+        code, _, err = self.sheet('o')
+        self.assertEqual(code, 2)
+        self.assertEqual(len(err.strip().splitlines()), 1)
 
 
 if __name__ == '__main__':

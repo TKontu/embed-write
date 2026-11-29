@@ -36,12 +36,22 @@ real module and only flags it accepts.
   `<PRIVATE:SHEET_DIR>/genre-split.json` (edit it). Both are private, never commit.
 - The expert edits `genre-split.json`: every document's value becomes the genre name you chose,
   or `null` to leave it out of every genre; no `""` and no `candidate-<n>` may remain; write
-  your name in `confirmed_by`.
+  your name in `confirmed_by`. Rejecting every candidate (`null` for every document) is a valid
+  split, but it names no genre, so nothing below can run on it.
 - Check: `python -m experiments.genre_candidates check-split <PRIVATE:SHEET_DIR>/genre-split.json <PRIVATE:CONVERTED_DIR>`
 - Worked: exit 0 and one line of counts (genres, sizes, how many reach 20 and 10 documents,
   documents left out, `confirmed: true`). Exit 2 prints one line per kind of problem with its
   count; add `--show-ids` to list the affected documents on stderr.
-- Step 0.1 is then written once per confirmed genre.
+- Then one folder per genre (operator, once the check exits 0):
+  `python -m experiments.genre_candidates genre-folders <PRIVATE:SHEET_DIR>/genre-split.json <PRIVATE:CONVERTED_DIR> <PRIVATE:GENRE_FOLDERS>`
+  It leaves `<PRIVATE:GENRE_FOLDERS>/genre-1/`, `genre-2/`, ... (largest genre first), each a
+  copy of that genre's documents, and the private `<PRIVATE:GENRE_FOLDERS>/index.json`, which
+  says which folder is which genre. Folder names never carry the genre name; documents left out
+  are in no folder. Worked: exit 0 and one line of counts (genres, sizes, how many reach 20 and
+  10 documents, left out, files and bytes copied). Exit 2 with one line: the split did not pass
+  `check-split`, names no genre, or the folder exists (`--force` replaces only an earlier run).
+- From here, step 0.1 and the Part 1 intake run once per genre, with that genre's folder
+  `<PRIVATE:GENRE_FOLDERS>/genre-<n>` as the reports folder `<PRIVATE:REPORTS_DIR>`.
 
 ### 0.1 Write the genre file (MV-01, expert)
 
@@ -92,7 +102,7 @@ real module and only flags it accepts.
   command lines.
 - Command:
   `python -m experiments.intake run <PRIVATE:REPORTS_DIR> <PRIVATE:OUT> --genre <PRIVATE:GENRE.json> --model-url <MODEL_URL> --model-name <MODEL_NAME>`
-- Reads: the reports folder, the genre file, the local LLM. Writes under `<PRIVATE:OUT>`:
+- Reads: the reports folder (one genre's folder from step 0.0), the genre file, the local LLM. Writes under `<PRIVATE:OUT>`:
   `converted/`, `manifest.json`, `prelabels.jsonl`, `sections.json`, `boilerplate.json`,
   `intake_report.json`.
 - Worked: `intake_report.json` shows `annotation_sample` and `prelabel` as `ok` and lists

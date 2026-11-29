@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SHEET = ROOT / 'docs' / 'expert-run-sheet.md'
 CMD = re.compile(r'python3? -m ((?:experiments|service)\.[A-Za-z_][\w.]*)([^\n`]*)')
-SUBCOMMANDS = re.compile(r'\{([a-z_,-]+)\} \.\.\.')  # positional subparsers only, not choices
+SUBCOMMANDS = re.compile(r'\{([a-z_,-]+)\}\s+\.\.\.')  # positional subparsers only, not choices
 
 
 @lru_cache(maxsize=None)
@@ -73,9 +73,22 @@ class ExpertRunSheetTest(unittest.TestCase):
         """R277/A1: the CO-15 sheet and check-split come before 0.1 and gate blocker B0."""
         part0 = self.text.split('## Part 0', 1)[1].split('\n## ', 1)[0]
         cmds = [tokens[0] for m, tokens in commands(part0) if m == 'experiments.genre_candidates']
-        self.assertEqual(cmds, ['sheet', 'check-split'])
+        self.assertEqual(cmds, ['sheet', 'check-split', 'genre-folders'])
         self.assertLess(part0.index('genre_candidates sheet'), part0.index('### 0.1'))
         self.assertIn('`genre_candidates check-split` exits 0', part0)
+
+    def test_genre_folders_follows_check_split_and_feeds_intake(self):
+        """R278/A1: one folder per confirmed genre, then 0.1 and Part 1 once per genre."""
+        part0 = self.text.split('## Part 0', 1)[1].split('\n## ', 1)[0]
+        step = part0.split('### 0.0', 1)[1].split('### 0.1', 1)[0]
+        self.assertLess(step.index('genre_candidates check-split'),
+                        step.index('genre_candidates genre-folders'))
+        cmd = next(t for m, t in commands(step) if m == 'experiments.genre_candidates'
+                   and t[0] == 'genre-folders')
+        self.assertTrue(all(a.startswith('<PRIVATE:') for a in cmd[1:4]), cmd)
+        self.assertIn('index.json', step)
+        self.assertIn('<PRIVATE:GENRE_FOLDERS>/genre-<n>', self.text)
+        self.assertIn('every document', step.split('genre-folders', 1)[0])
 
     def test_part_1_writes_prelabels_before_reading_them(self):
         """R276/A2: with intake's prelabel skipped, Part 1 itself writes prelabels.jsonl."""
