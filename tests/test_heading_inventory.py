@@ -194,3 +194,79 @@ class InventoryEdgeTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+_COVERAGE_TREE = {
+    'alpha/a.md': '# Intro\n# Intro\n## Uniq A\n',  # Intro repeated inside one document
+    'alpha/b.md': '# Intro\n',
+    'beta/c.md': 'body only\n',                     # no heading
+    'beta/d.md': '## Only Here\n',                  # only unique headings
+    'beta/e.md': '## Methods\n',
+    'root.md': '# Intro\n## Methods\n',             # root-level file, area '.'
+}
+
+# headings.json for _COVERAGE_TREE, produced by the base code (2ace62a) before HI-04 coverage.
+_COVERAGE_HEADINGS = (
+    '{\n  "intro": {\n    "documents": 3,\n    "areas": {\n      "alpha": 2,\n      ".": 1\n    },'
+    '\n    "levels": {\n      "1": 4\n    },\n    "occurrences": 4,\n    "section_type": null\n  },'
+    '\n  "methods": {\n    "documents": 2,\n    "areas": {\n      "beta": 1,\n      ".": 1\n    },'
+    '\n    "levels": {\n      "2": 2\n    },\n    "occurrences": 2,\n    "section_type": null\n  },'
+    '\n  "only here": {\n    "documents": 1,\n    "areas": {\n      "beta": 1\n    },\n    "levels": '
+    '{\n      "2": 1\n    },\n    "occurrences": 1,\n    "section_type": null\n  },\n  "uniq a": {'
+    '\n    "documents": 1,\n    "areas": {\n      "alpha": 1\n    },\n    "levels": {\n      "2": 1'
+    '\n    },\n    "occurrences": 1,\n    "section_type": null\n  }\n}\n')
+
+
+class CoverageTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conv = os.path.join(self.tmp.name, 'conv')
+        self.out = os.path.join(self.tmp.name, 'out')
+        for rel, text in _COVERAGE_TREE.items():
+            _write(self.conv, rel, text)
+        self.assertEqual(hi.main([self.conv, self.out]), 0)
+        with open(os.path.join(self.out, 'summary.json'), encoding='utf-8') as fh:
+            self.s = json.load(fh)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_headings_json_unchanged(self):
+        with open(os.path.join(self.out, 'headings.json'), encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), _COVERAGE_HEADINGS)
+
+    def test_existing_keys_unchanged(self):
+        expect = {'documents': 6, 'headings': 8, 'distinct_headings': 4,
+                  'in_at_least': {'2': 2, '5': 0, '10': 0}, 'genre_section_types': None,
+                  'mapped_distinct': 0, 'unmapped_distinct': 4, 'mapped_occurrences': 0,
+                  'unmapped_occurrences': 8, 'automatic_counts_not_expert_judgment': True}
+        for k, v in expect.items():
+            self.assertEqual(self.s[k], v, k)
+
+    def test_documents_with_shared_heading(self):
+        self.assertEqual(self.s['documents_with_heading_in_at_least'],
+                         {'2': 4, '5': 0, '10': 0})
+        self.assertEqual(self.s['documents_without_headings'], 1)
+
+    def test_occurrences_in_at_least(self):
+        # Intro counts all 4 occurrences (twice in a.md), Methods 2.
+        self.assertEqual(self.s['occurrences_in_at_least'], {'2': 6, '5': 0, '10': 0})
+
+    def test_per_area(self):
+        self.assertEqual(self.s['per_area'], {
+            '.': {'documents': 1, 'documents_with_heading_in_at_least_2': 1},
+            'alpha': {'documents': 2, 'documents_with_heading_in_at_least_2': 2},
+            'beta': {'documents': 3, 'documents_with_heading_in_at_least_2': 1},
+        })
+
+    def test_levels(self):
+        self.assertEqual(self.s['levels'], {'1': 4, '2': 4})
+
+    def test_empty_dir_new_keys(self):
+        empty = os.path.join(self.tmp.name, 'empty')
+        os.makedirs(empty)
+        hi.main([empty, self.out])
+        with open(os.path.join(self.out, 'summary.json'), encoding='utf-8') as fh:
+            s = json.load(fh)
+        self.assertEqual(s['documents_with_heading_in_at_least'], {'2': 0, '5': 0, '10': 0})
+        self.assertEqual((s['documents_without_headings'], s['per_area'], s['levels']), (0, {}, {}))

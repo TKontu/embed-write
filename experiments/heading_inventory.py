@@ -9,7 +9,8 @@ the genre's section_types. Writes to OUT_DIR (private, never committed):
 
 - ``headings.json``: normalized heading -> {documents, areas, levels,
   section_type}; ``documents``/``areas`` count each document once.
-- ``summary.json``: counts only.
+- ``summary.json``: counts only, incl. coverage (documents with a shared heading,
+  occurrences of shared headings, per area, per level).
 
 Area = first path component under CONVERTED_DIR. Every figure is an automatic
 count, not expert judgment. Stdout prints counts only, never heading text.
@@ -145,6 +146,10 @@ def build(converted, genre_path=None):
         aliases = _aliases(genre)
         n_types = len(genre.get('section_types', []))
     table, docs, total = {}, 0, 0
+    # Memory bound: body text is streamed and never kept. Besides the heading table, each
+    # document keeps only (area, set of its normalized headings) -- headings, never body text --
+    # so the coverage counts below can be computed after document frequencies are known.
+    doc_heads = []
     for path in _documents(converted):
         rel = os.path.relpath(path, converted)
         area = rel.split(os.sep)[0] if os.sep in rel else '.'
@@ -163,6 +168,7 @@ def build(converted, genre_path=None):
                     seen.add(norm)
                     e['documents'] += 1
                     e['areas'][area] = e['areas'].get(area, 0) + 1
+        doc_heads.append((area, frozenset(seen)))
         docs += 1
     if aliases:
         for norm, e in table.items():
@@ -181,8 +187,34 @@ def build(converted, genre_path=None):
         'unmapped_occurrences': total - sum(e['occurrences'] for e in mapped),
         'automatic_counts_not_expert_judgment': True,
     }
+    summary.update(_coverage(table, doc_heads))
     ordered = dict(sorted(table.items(), key=lambda kv: (-kv[1]['documents'], kv[0])))
     return ordered, summary
+
+
+def _coverage(table, doc_heads):
+    """Additive coverage counts (HI-04): how much of the corpus shared headings cover."""
+    def docs_with(n, heads):
+        return any(table[h]['documents'] >= n for h in heads)
+    per_area = {}
+    for area, heads in doc_heads:
+        a = per_area.setdefault(area, {'documents': 0, 'documents_with_heading_in_at_least_2': 0})
+        a['documents'] += 1
+        a['documents_with_heading_in_at_least_2'] += docs_with(2, heads)
+    levels = {}
+    for e in table.values():
+        for lv, c in e['levels'].items():
+            levels[lv] = levels.get(lv, 0) + c
+    return {
+        'documents_with_heading_in_at_least': {
+            str(n): sum(1 for _, heads in doc_heads if docs_with(n, heads)) for n in THRESHOLDS},
+        'documents_without_headings': sum(1 for _, heads in doc_heads if not heads),
+        'occurrences_in_at_least': {
+            str(n): sum(e['occurrences'] for e in table.values() if e['documents'] >= n)
+            for n in THRESHOLDS},
+        'per_area': dict(sorted(per_area.items())),
+        'levels': dict(sorted(levels.items(), key=lambda kv: int(kv[0]))),
+    }
 
 
 def main(argv=None):

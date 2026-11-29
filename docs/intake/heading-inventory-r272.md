@@ -50,3 +50,27 @@ corpus (automatic observation). Residuals: a numbered line (`1. Title`) over `==
 heading, as the existing fixture expects, although CommonMark reads it as a list item; list and
 quote handling is heuristic (one list column, no nested lists or lazy continuation, no HTML
 blocks or link reference definitions). This is not a full CommonMark parser.
+
+## Rerun 2026-11-29 — R274/A2 (coverage counts)
+
+Base 2ace62a0846c5599b9dfeb3c107b7f029577becc. `summary.json` gains additive coverage keys; every
+existing key keeps its name and value, and `headings.json` is byte-identical to the R272 output
+(`cmp`). Same command and input, output to the private `r274-a2-out` directory, exit 0.
+Population: the 65 converted documents of the R261 intake. **These are automatic counts, not
+expert judgment.**
+
+| count | value |
+| --- | --- |
+| documents with a heading in >= 2 / 5 / 10 documents | 48 / 42 / 37 of 65 |
+| documents without any heading | 1 |
+| heading occurrences whose heading is in >= 2 / 5 / 10 documents | 438 / 280 / 121 of 4030 |
+| occurrences by level 1 / level 2 | 180 / 3850 |
+| areas (top-level folders, root counted as one) | 7 |
+| documents per area, min / median / max | 5 / 10 / 12 |
+| documents with a shared (>= 2 documents) heading per area, min / median / max | 1 / 7 / 12 |
+
+Notes (automatic observations): about three quarters of the documents (48 of 65) hold at least
+one heading shared with another document, but shared headings are only 438 of 4030 occurrences
+(about 11 %), so most of each document's headings are its own. Coverage is uneven across areas
+(one area has a single document with a shared heading). Area names stay in the private
+`summary.json` only.
