@@ -8,10 +8,12 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from experiments import genre_candidates as gc
 
@@ -530,6 +532,76 @@ class GenreFoldersTests(GenreFoldersBase):
                 self.assertEqual(len(err.strip().splitlines()), 1)
                 self.assertEqual(self.tree(), before)
                 self.assertEqual(len(list(self.conv.rglob('*.md'))), 9)
+
+    def snapshot(self, out='gf'):
+        root = self.root / out
+        return sorted((str(p.relative_to(root)), p.is_symlink(),
+                       None if p.is_symlink() or p.is_dir() else p.read_bytes())
+                      for p in root.rglob('*'))
+
+    def assert_refused(self, code, out, err):
+        self.assertEqual(code, 2)
+        self.assertEqual(out, '')
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assert_clean(out, err)
+        self.assertNotIn(str(self.root), err)
+        self.assertNotIn('Traceback', err)
+
+    def test_force_refuses_symlinked_genre_folder_and_writes_nothing_outside(self):
+        self.assertEqual(self.folders(self.split_doc())[0], 0)
+        outside = self.root / 'outside'
+        outside.mkdir()
+        shutil.rmtree(self.root / 'gf' / 'genre-1')
+        (self.root / 'gf' / 'genre-1').symlink_to(outside, target_is_directory=True)
+        before = self.snapshot()
+        code, out, err = self.folders(self.split_doc(), 'gf', '--force')
+        self.assert_refused(code, out, err)
+        self.assertIn('genre-1', err)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_force_refuses_non_directory_genre_folder(self):
+        self.assertEqual(self.folders(self.split_doc())[0], 0)
+        shutil.rmtree(self.root / 'gf' / 'genre-1')
+        (self.root / 'gf' / 'genre-1').write_text('mine')
+        before = self.snapshot()
+        code, out, err = self.folders(self.split_doc(), 'gf', '--force')
+        self.assert_refused(code, out, err)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_force_refuses_symlinked_new_genre_folder_not_in_earlier_index(self):
+        a = {d: ('SENTINELGENRE-big' if g else None) for d, g in self.assign.items()}
+        self.assertEqual(self.folders(self.split_doc(a))[0], 0)
+        outside = self.root / 'outside'
+        outside.mkdir()
+        (self.root / 'gf' / 'genre-2').symlink_to(outside, target_is_directory=True)
+        before = self.snapshot()
+        code, out, err = self.folders(self.split_doc(), 'gf', '--force')
+        self.assert_refused(code, out, err)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertEqual(self.snapshot(), before)
+
+    def test_force_refuses_symlinked_index(self):
+        self.assertEqual(self.folders(self.split_doc())[0], 0)
+        target = self.root / 'elsewhere.json'
+        target.write_bytes((self.root / 'gf' / 'index.json').read_bytes())
+        (self.root / 'gf' / 'index.json').unlink()
+        (self.root / 'gf' / 'index.json').symlink_to(target)
+        before, kept = self.snapshot(), target.read_bytes()
+        code, out, err = self.folders(self.split_doc(), 'gf', '--force')
+        self.assert_refused(code, out, err)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(target.read_bytes(), kept)
+
+    def test_oserror_while_writing_exits_2_with_one_class_only_line(self):
+        def boom(src, dst, *a, **k):
+            raise PermissionError(13, 'denied', str(self.conv / 'SENTINELAREA0/SENTINELDOC0.md'))
+        with mock.patch('shutil.copyfile', boom):
+            code, out, err = self.folders(self.split_doc())
+        self.assertEqual(code, 2)
+        self.assertEqual(out, '')
+        self.assertEqual(err, 'error: PermissionError while writing\n')
+        self.assert_clean(out, err)
 
     def test_every_load_split_problem_exits_2_and_writes_nothing(self):
         cases = []

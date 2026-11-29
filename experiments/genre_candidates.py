@@ -632,23 +632,36 @@ def genre_folders(split_path, converted, out_dir, force=False):
                         for n, g in enumerate(order, 1)],
              'left_out': sum(1 for v in split.values() if v is None)}
     if earlier is not None:
-        for name in earlier:
+        mine = [(n, True) for n in dict.fromkeys(list(earlier) + [f['folder'] for f in
+                                                                  index['genres']])]
+        mine.append(('index.json', False))
+        for name, is_folder in mine:
             path = os.path.join(out_dir, name)
-            if os.path.isdir(path) and not os.path.islink(path):
-                shutil.rmtree(path)
-        os.remove(os.path.join(out_dir, 'index.json'))
-    os.makedirs(out_dir, exist_ok=True)
-    # The index goes first, so an interrupted run can still be replaced with --force.
-    with open(os.path.join(out_dir, 'index.json'), 'w', encoding='utf-8') as fh:
-        fh.write(json.dumps(index, indent=2, sort_keys=True, ensure_ascii=False) + '\n')
-    files = nbytes = 0
-    for n, g in enumerate(order, 1):
-        for d in sorted(groups[g]):
-            dst = os.path.join(out_dir, f'genre-{n}', *d.split('/'))
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copyfile(os.path.join(converted, *d.split('/')), dst)
-            files += 1
-            nbytes += os.path.getsize(dst)
+            if os.path.islink(path) or (is_folder and os.path.lexists(path)
+                                        and not os.path.isdir(path)):
+                raise CandidateError(f'{name} in OUT_DIR is a symlink or not a directory; '
+                                     'nothing changed')
+    try:
+        if earlier is not None:
+            for name in earlier:
+                path = os.path.join(out_dir, name)
+                if os.path.isdir(path):
+                    shutil.rmtree(path)
+            os.remove(os.path.join(out_dir, 'index.json'))
+        os.makedirs(out_dir, exist_ok=True)
+        # The index goes first, so an interrupted run can still be replaced with --force.
+        with open(os.path.join(out_dir, 'index.json'), 'w', encoding='utf-8') as fh:
+            fh.write(json.dumps(index, indent=2, sort_keys=True, ensure_ascii=False) + '\n')
+        files = nbytes = 0
+        for n, g in enumerate(order, 1):
+            for d in sorted(groups[g]):
+                dst = os.path.join(out_dir, f'genre-{n}', *d.split('/'))
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copyfile(os.path.join(converted, *d.split('/')), dst)
+                files += 1
+                nbytes += os.path.getsize(dst)
+    except OSError as exc:
+        raise CandidateError(f'{type(exc).__name__} while writing') from None
     counts = _split_counts(split)
     del counts['confirmed']
     counts.update(files=files, bytes=nbytes)
