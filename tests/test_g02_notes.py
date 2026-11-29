@@ -255,5 +255,122 @@ class CliTest(unittest.TestCase):
             self.assertEqual(rc, 0)
 
 
+KEYS = ['test_documents', 'train_documents', 'held_out_sections', 'typed_sections',
+        'eligible_sections', 'requested', 'selectable', 'section_types_covered',
+        'reports_covered']
+
+
+class CountOnlyTest(unittest.TestCase):
+    """R281/A1: --count-only says how many a real run would select, before any model exists."""
+
+    def corpus(self, d, ids):
+        for r in ids:
+            with open(os.path.join(d, f'{r}.md'), 'w') as fh:
+                fh.write(doc(r))
+
+    def run_main(self, argv, **kw):
+        import contextlib, io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = notes.main(argv, **kw)
+        return rc, out.getvalue(), err.getvalue()
+
+    def base(self, d):
+        return ['--corpus', d, '--split-seed', '0', '--test-fraction', '0.5', '--genre', 'g']
+
+    def test_count_only_needs_no_model_no_out_and_writes_nothing(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:10])
+            before = sorted(os.listdir(d))
+            with mock.patch.object(notes, 'local_model', side_effect=AssertionError('model')):
+                rc, out, err = self.run_main(self.base(d) + ['--count-only', '--n', '3'],
+                                             genre=GENRE)
+            self.assertEqual(rc, 0)
+            self.assertEqual(sorted(os.listdir(d)), before)
+            lines = out.splitlines()
+            self.assertEqual(len(lines), 1)
+            c = json.loads(lines[0])
+            self.assertEqual(list(c), KEYS)
+            self.assertTrue(all(type(v) is int for v in c.values()))
+            self.assertEqual(c['test_documents'] + c['train_documents'], 10)
+            t = c['test_documents']
+            self.assertEqual((c['held_out_sections'], c['typed_sections'], c['eligible_sections']),
+                             (5 * t, 4 * t, 3 * t))
+            self.assertEqual((c['requested'], c['selectable']), (3, 3))
+            self.assertNotIn('r0', out + err)
+            self.assertNotIn('intro', out + err)
+
+    def test_count_only_shortfall_and_zero_exit_1(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:4])
+            rc, out, _ = self.run_main(self.base(d) + ['--count-only', '--n', '30'], genre=GENRE)
+            self.assertEqual(rc, 1)
+            c = json.loads(out)
+            self.assertLess(c['selectable'], 30)
+            rc, out, _ = self.run_main(self.base(d) + ['--count-only', '--n', '0'], genre=GENRE)
+            self.assertEqual(rc, 1)
+            self.assertEqual(json.loads(out)['selectable'], 0)
+
+    def test_selectable_equals_real_selection_full_and_short(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:20])
+            for n in (5, 300):  # full, short
+                with self.subTest(n=n):
+                    _, out, _ = self.run_main(self.base(d) + ['--count-only', '--n', str(n)],
+                                              genre=GENRE)
+                    c = json.loads(out)
+                    o = os.path.join(d, f'o{n}')
+                    os.mkdir(o)
+                    rc, out, _ = self.run_main(
+                        self.base(d) + ['--n', str(n), '--out', os.path.join(o, 'n.jsonl')],
+                        model=FakeModel(), genre=GENRE)
+                    s = json.loads(out.splitlines()[-1])
+                    self.assertEqual(c['selectable'], s['selected'])
+                    self.assertEqual(s['requested'], n)
+                    self.assertEqual(c['selectable'] >= n, n == 5)
+
+    def test_count_sections_matches_select_sections(self):
+        for n in (4, 300):
+            c = notes.count_sections(docs(IDS[:20]), SPLIT, GENRE, n=n, seed=2)
+            sel = notes.select_sections(docs(IDS[:20]), SPLIT, GENRE, n=n, seed=2)
+            self.assertEqual(c['selectable'], len(sel))
+            self.assertEqual(c['section_types_covered'], len({s['section_type'] for s in sel}))
+            self.assertEqual(c['reports_covered'], len({s['report_id'] for s in sel}))
+
+    def test_short_run_warns_with_counts_and_keeps_exit(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:4])
+            rc, out, err = self.run_main(
+                self.base(d) + ['--n', '30', '--out', os.path.join(d, 'n.jsonl')],
+                model=FakeModel(), genre=GENRE)
+            self.assertEqual(rc, 0)
+            s = json.loads(out.splitlines()[-1])
+            self.assertEqual(s['requested'], 30)
+            w = [l for l in err.splitlines() if l.startswith('warning: selected ')]
+            self.assertEqual(len(w), 1)
+            self.assertIn(f"selected {s['selected']} of 30 requested", w[0])
+            for k in ('held-out', 'typed', 'eligible', '0.1'):
+                self.assertIn(k, w[0])
+
+    def test_full_run_no_warning(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:10])
+            rc, _, err = self.run_main(
+                self.base(d) + ['--n', '3', '--out', os.path.join(d, 'n.jsonl')],
+                model=FakeModel(), genre=GENRE)
+            self.assertEqual(rc, 0)
+            self.assertNotIn('warning', err)
+
+    def test_out_still_required_without_count_only(self):
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:4])
+            with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()) as e:
+                notes.main(self.base(d), model=FakeModel(), genre=GENRE)
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn('--out', e.getvalue())
+
+
 if __name__ == '__main__':
     unittest.main()
