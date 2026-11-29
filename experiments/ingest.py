@@ -123,6 +123,18 @@ def _url_token(tok: str) -> bool:
     return "." in host and "_" not in host
 
 
+def _bare_trail(text: str, start: int, end: int) -> bool:
+    """True when every `_`/`*` in the GFM trailing run text[start:end] can stay bare: none is
+    left-flanking (CommonMark), so none can open emphasis; nothing bare before it can open one."""
+    for i in range(start, end):
+        if text[i] in "_*":
+            nxt = text[i + 1] if i + 1 < len(text) else " "
+            prv = text[i - 1]
+            if not nxt.isspace() and (nxt.isalnum() or prv.isspace() or not prv.isalnum()):
+                return False
+    return True
+
+
 def _md_escape_inline(text: str) -> str:
     return _MD_ENTITY_RE.sub(r"\\&", _MD_INLINE_RE.sub(r"\\\1", text))
 
@@ -139,6 +151,11 @@ def _md_escape(text: str, line_starts: bool = True) -> str:
         parts.append(_md_escape_inline(text[pos:m.start()]))
         parts.append(_MD_ENTITY_RE.sub(r"\\&", tok))
         pos = m.start() + len(tok)
+        # A backslash in the trailing run would land inside the link target (GFM trims only
+        # trailing punctuation), so keep a trailing `_`/`*` bare when it cannot open emphasis.
+        if pos < m.end() and _bare_trail(text, pos, m.end()):
+            parts.append(text[pos:m.end()])
+            pos = m.end()
     parts.append(_md_escape_inline(text[pos:]))
     text = "".join(parts)
     return _md_escape_line_starts(text) if line_starts else text

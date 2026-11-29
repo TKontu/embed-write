@@ -1047,6 +1047,19 @@ class MarkdownEscapeTest(unittest.TestCase):
         self.assertEqual((d / "o" / "b.md").read_text(), "# K\n\na*b*\n")
 
 
+    # R264/A2 (CO-04 residual): a URL ending in `_`/`*` leaves no backslash in the GFM link
+    # target; the trailing character is GFM trailing punctuation, outside the link, read literally.
+    def test_url_trailing_underscore_star_bare(self):
+        esc = ingest._md_escape
+        self.assertEqual(esc("see http://a.com/x_ ok"), "see http://a.com/x_ ok")
+        self.assertEqual(esc("see http://a.com/x* ok"), "see http://a.com/x* ok")
+        self.assertEqual(esc("www.a.com/a_b_"), "www.a.com/a_b_")
+        self.assertEqual(esc("http://a.com/x_."), "http://a.com/x_.")
+        self.assertEqual(esc("(http://a.com/x*) y"), "(http://a.com/x*) y")
+
+    def test_url_trailing_bare_after_escaped_text(self):
+        self.assertEqual(ingest._md_escape("a *b* http://a.com/x_"), "a \\*b\\* http://a.com/x_")
+
 if __name__ == "__main__":
     unittest.main()
 
