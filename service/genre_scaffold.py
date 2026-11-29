@@ -4,7 +4,7 @@
         [--section-types a,b] [--force]
     python -m service.genre_scaffold check PATH
     python -m service.genre_scaffold section-types HEADINGS_JSON OUT_JSON
-        [--min-docs N] [--genre PATH] [--force]
+        [--min-docs N] [--genre PATH] [--variants] [--force]
 
 ``new`` writes a genre file that passes ``service.genre.validate_genre`` with
 N (default 3) placeholder moves. Every field the expert must write holds a
@@ -20,7 +20,12 @@ Comment keys ("_"-prefixed) are skipped.
 and writes one placeholder section-type candidate per heading found in at least
 N (default 2) documents, most documents first, each with the normalized heading
 as its only alias and an ``_evidence`` comment key (ignored by validation and by
-``check``). The expert merges, renames and deletes candidates and pastes them
+``check``). With ``--variants`` each candidate also gets ``_variants``: the
+below-threshold, unmapped headings that contain its heading as a whole-word
+phrase (each listed once, under the longest matching candidate; candidates
+shorter than 4 characters get none), most documents first, and
+``_evidence.variants`` counts them. Variants are suggestions the expert may
+copy into ``headings``; the tool never adds them. The expert merges, renames and deletes candidates and pastes them
 into the genre file (HI-04 [H]); the tool never edits a genre file. Stdout holds
 counts only, never heading text.
 
@@ -141,23 +146,100 @@ def _cmd_check(a):
     return 0
 
 
-def section_candidates(inventory, min_docs=2, mapped=frozenset()):
-    """Return (candidates, n_below, n_mapped) from a heading inventory object."""
+def _count(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _well_formed(head, e):
+    if not isinstance(head, str) or not isinstance(e, dict):
+        return False
+    if not all(k in e for k in ('documents', 'areas', 'occurrences')):
+        return False
+    if not (_count(e['documents']) and _count(e['occurrences'])):
+        return False
+    areas = e['areas']
+    if isinstance(areas, dict):
+        return all(_count(v) for v in areas.values())
+    return isinstance(areas, list)
+
+
+_WORD = re.compile(r'\w+')
+MIN_VARIANT_BASE = 4
+
+
+def _attach_variants(out, pool):
+    """Give each candidate in ``out`` its ``_variants`` from ``pool`` [(norm, docs)].
+
+    Candidates are indexed by their first word, so each pool heading is checked
+    only against candidates sharing one of its words (no all-pairs scan).
+    """
+    rank = sorted(range(len(out)), key=lambda i: (-len(out[i]['headings'][0]),
+                                                  -out[i]['_evidence']['documents'],
+                                                  out[i]['headings'][0]))
+    order = {i: r for r, i in enumerate(rank)}
+    by_word, loose, pat = {}, [], {}
+    for i, c in enumerate(out):
+        h = c['headings'][0]
+        if len(h) < MIN_VARIANT_BASE:
+            continue
+        pat[i] = re.compile(r'(?<!\w)' + re.escape(h) + r'(?!\w)')
+        m = _WORD.match(h)
+        (by_word.setdefault(m.group(), []) if m else loose).append(i)
+    lists = [[] for _ in out]
+    for head, docs in pool:
+        best = None
+        tried = set()
+        for m in _WORD.finditer(head):
+            for i in by_word.get(m.group(), ()):
+                if i not in tried and pat[i].search(head):
+                    if best is None or order[i] < order[best]:
+                        best = i
+                tried.add(i)
+        for i in loose:
+            if pat[i].search(head) and (best is None or order[i] < order[best]):
+                best = i
+        if best is not None:
+            lists[best].append({'heading': head, 'documents': docs})
+    for c, v in zip(out, lists):
+        v.sort(key=lambda x: (-x['documents'], x['heading']))
+        c['_evidence']['variants'] = len(v)
+        c['_variants'] = v
+
+
+def section_candidates(inventory, min_docs=2, mapped=frozenset(), variants=False):
+    """Return (candidates, stats) from a heading inventory object.
+
+    ``stats`` holds counts only: below, mapped, empty (keys normalizing to "").
+    With ``variants`` each candidate also gets ``_variants`` (a suggestion list:
+    below-threshold, unmapped headings containing its heading as a whole-word
+    phrase, each under the longest matching candidate) and ``_evidence.variants``.
+    """
     if not isinstance(inventory, dict):
         raise GenreFileError('inventory: must be an object')
-    rows, below, skipped = [], 0, 0
+    if not _count(min_docs) or min_docs < 1:
+        raise GenreFileError('--min-docs: must be at least 1')
+    rows, pool, seen = [], [], {}
+    stats = {'below': 0, 'mapped': 0, 'empty': 0}
     for i, (head, e) in enumerate(inventory.items()):
-        if (not isinstance(head, str) or not isinstance(e, dict)
-                or not all(k in e for k in ('documents', 'areas', 'occurrences'))
-                or not isinstance(e['documents'], int) or not isinstance(e['areas'], (dict, list))
-                or not isinstance(e['occurrences'], int)):
+        if not _well_formed(head, e):
             raise GenreFileError(f'inventory entry #{i + 1}: malformed')
+        norm = normalize_heading(head)
+        if not norm:
+            stats['empty'] += 1
+            continue
+        seen[norm] = seen.get(norm, 0) + 1
         if e['documents'] < min_docs:
-            below += 1
-        elif normalize_heading(head) in mapped:
-            skipped += 1
-        elif normalize_heading(head):
+            stats['below'] += 1
+            if norm not in mapped:
+                pool.append((norm, e['documents']))
+        elif norm in mapped:
+            stats['mapped'] += 1
+        else:
             rows.append((head, e))
+    colliding = sum(n for n in seen.values() if n > 1)
+    if colliding:
+        raise GenreFileError(f'inventory: {colliding} inventory keys normalize to an alias '
+                             'shared with another key')
     rows.sort(key=lambda r: (-r[1]['documents'], r[0]))
     out = []
     for n, (head, e) in enumerate(rows, 1):
@@ -165,7 +247,9 @@ def section_candidates(inventory, min_docs=2, mapped=frozenset()):
         out.append({'id': p, 'name': f'{p}-name', 'headings': [normalize_heading(head)],
                     '_evidence': {'documents': e['documents'], 'areas': len(e['areas']),
                                   'occurrences': e['occurrences']}})
-    return out, below, skipped
+    if variants:
+        _attach_variants(out, pool)
+    return out, stats
 
 
 def _cmd_section_types(a):
@@ -183,7 +267,7 @@ def _cmd_section_types(a):
         if a.genre:
             for t in load_genre(a.genre).get('section_types', []):
                 mapped.update(normalize_heading(h) for h in t['headings'])
-        cands, below, skipped = section_candidates(inv, a.min_docs, mapped)
+        cands, st = section_candidates(inv, a.min_docs, mapped, a.variants)
     except GenreFileError as exc:
         print(f'error: {exc}', file=sys.stderr)
         return 2
@@ -193,8 +277,15 @@ def _cmd_section_types(a):
         return 2
     with open(a.out, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(dumps({'section_types': cands}))
-    print(f'{len(cands)} candidate(s) written; {below} below threshold '
-          f'(--min-docs {a.min_docs}); {skipped} already mapped')
+    msg = (f'{len(cands)} candidate(s) written; {st["below"]} below threshold '
+           f'(--min-docs {a.min_docs}); {st["mapped"]} already mapped')
+    if st['empty']:
+        msg += f'; {st["empty"]} empty heading(s) skipped'
+    if a.variants:
+        listed = sum(c['_evidence']['variants'] for c in cands)
+        with_v = sum(1 for c in cands if c['_variants'])
+        msg += f'; {listed} variant(s) listed; {with_v} candidate(s) with variants'
+    print(msg)
     return 0
 
 
@@ -214,6 +305,8 @@ def main(argv=None):
     s.add_argument('out')
     s.add_argument('--min-docs', type=int, default=2)
     s.add_argument('--genre')
+    s.add_argument('--variants', action='store_true',
+                   help='list likely variant headings per candidate (suggestions only)')
     s.add_argument('--force', action='store_true')
     a = ap.parse_args(argv)
     return {'new': _cmd_new, 'check': _cmd_check,
