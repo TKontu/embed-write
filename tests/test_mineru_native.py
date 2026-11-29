@@ -169,3 +169,51 @@ class R258ReflowTest(unittest.TestCase):
         md = self.conv([{"type": "list", "list_items": ["first item", "second item"]}])
         self.assertEqual(md, "first item\nsecond item\n")
         _roundtrip_ok(self, md)
+
+
+class UrlUnderscoreTest(unittest.TestCase):
+    """CO-04 (R262/A2): bare URLs keep `_` through the MinerU ingest path. Synthetic, LLM-built
+    fixtures; posted through _convert_pdf_mineru with post_file_parse mocked."""
+
+    def _md(self, blocks):
+        raw = {"results": {"probe": {"content_list": blocks}}}
+        with mock.patch.object(mn, "post_file_parse", return_value=raw), \
+                mock.patch("pathlib.Path.read_bytes", return_value=b"%PDF"):
+            md, _, _ = ingest._convert_pdf_mineru(ingest.Path("x.pdf"), "http://h:1", 1.0, 1.0)
+        return md
+
+    def test_url_underscore_kept(self):
+        md = self._md([{"type": "text", "text": "See https://example.org/a_b/c_d.html now."}])
+        self.assertEqual(md, "See https://example.org/a_b/c_d.html now.\n")
+
+    def test_converter_backslash_underscore_undone(self):
+        md = self._md([{"type": "text", "text": r"Data at www.example.org/x\_y\_z and (http://ex.org/p\_q)."},
+                       {"type": "list", "list_items": [r"http://ex.org/l\_i"]},
+                       {"type": "text", "text": r"Ref www.ex.org/h\_d", "text_level": 1}])
+        self.assertEqual(md, "Data at www.example.org/x_y_z and (http://ex.org/p_q).\n\n"
+                             "http://ex.org/l_i\n\n# Ref www.ex.org/h_d\n")
+
+    def test_non_url_underscore_unchanged_from_base(self):
+        # Expected strings are the base (af0e619) output, written out.
+        cases = {
+            "snake_case and _emph_ here": r"snake\_case and \_emph\_ here",
+            r"a \_ b": r"a \\\_ b",
+            "http_not_url x": r"http\_not\_url x",
+            "<https://ex.org/a> 1 & 2 &amp; *s*": r"\<https://ex.org/a\> 1 & 2 \&amp; \*s\*",
+            r"path C:\_dir": r"path C:\\\_dir",
+            # not a GFM autolink start / host with `_` / trailing `_`: escaped as before
+            "xhttp://ex.org/a_b": r"xhttp://ex.org/a\_b",
+            "https://ex_ample.org/a_b": r"https://ex\_ample.org/a\_b",
+            "https://ex.org/a_ end_": r"https://ex.org/a\_ end\_",
+        }
+        for text, want in cases.items():
+            self.assertEqual(self._md([{"type": "text", "text": text}]), want + "\n", text)
+
+    def test_angle_bracketed_url(self):
+        # `<`/`>` stay escaped as at base; only the `_` inside the http(s) URL changes.
+        md = self._md([{"type": "text", "text": r"At <https://ex.org/a\_b>. <www.ex.org/c_d>"}])
+        self.assertEqual(md, r"At \<https://ex.org/a_b\>. \<www.ex.org/c\_d\>" + "\n")
+
+    def test_shared_escape_url_only(self):
+        self.assertEqual(ingest._md_escape("go https://ex.org/a_b *x*"), r"go https://ex.org/a_b \*x\*")
+        self.assertEqual(ingest._md_escape(r"keep https://ex.org/a\_b"), r"keep https://ex.org/a\\\_b")
