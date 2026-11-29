@@ -129,6 +129,25 @@ class GenrePaletteTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn('a vs other', out)
 
+    def test_cli_genre_dark_only_fails_named(self):
+        with tempfile.TemporaryDirectory() as d:
+            obj = genre_obj({'a': '#000000', 'b': '#ffffff'}, '#0072b2')
+            obj['legend']['dark'] = {'colors': {'a': '#336699', 'b': '#ffffff'},
+                                     'other': '#336698'}
+            code, out, _ = self.run_main(['--genre', self.write(d, obj)])
+            self.assertEqual(code, 1)
+            lines = out.splitlines()
+            self.assertTrue(lines)
+            self.assertTrue(all(l.startswith('dark palette: ') for l in lines), out)
+            self.assertIn('a vs other', out)
+
+    def test_cli_genre_dark_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            obj = genre_obj({'a': '#000000', 'b': '#ffffff'}, '#0072b2')
+            obj['legend']['dark'] = {'colors': {'a': '#e69f00', 'b': '#ffffff'},
+                                     'other': '#000000'}
+            self.assertEqual(self.run_main(['--genre', self.write(d, obj)])[:2], (0, ''))
+
     def test_cli_genre_invalid(self):
         with tempfile.TemporaryDirectory() as d:
             obj = genre_obj({'a': '#000000'}); obj['legend']['other'] = 'grey'

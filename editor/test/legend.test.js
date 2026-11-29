@@ -164,3 +164,43 @@ test('every hex in the output appears in the genre legend, and the source genera
   const src = readFileSync(fileURLToPath(new URL('../src/legend.js', import.meta.url)), 'utf8');
   assert.doesNotMatch(src, /hsl|hsla|random|hash/i);
 });
+
+// LG-05: optional legend.dark is emitted under a prefers-color-scheme: dark media block.
+test('legendCss without legend.dark is unchanged (exact text)', () => {
+  assert.equal(legendCss(genre()), [
+    '.signal[data-signal-kind="thesis"] { --signal-color: #1a2b3c; }',
+    '.signal[data-signal-kind="evidence"] { --signal-color: #4d5e6f; }',
+    '.signal[data-signal-kind="other"] { --signal-color: #7a8b9c; }',
+    '',
+  ].join('\n'));
+});
+
+test('legendCss emits legend.dark under a dark media block', () => {
+  const g = genre();
+  g.legend.dark = { colors: { evidence: '#0A0B0C', thesis: '#010203', _note: 'x' }, other: '#FEFEFE' };
+  assert.equal(legendCss(g), [
+    '.signal[data-signal-kind="thesis"] { --signal-color: #1a2b3c; }',
+    '.signal[data-signal-kind="evidence"] { --signal-color: #4d5e6f; }',
+    '.signal[data-signal-kind="other"] { --signal-color: #7a8b9c; }',
+    '@media (prefers-color-scheme: dark) {',
+    '  .signal[data-signal-kind="thesis"] { --signal-color: #010203; }',
+    '  .signal[data-signal-kind="evidence"] { --signal-color: #0a0b0c; }',
+    '  .signal[data-signal-kind="other"] { --signal-color: #fefefe; }',
+    '}',
+    '',
+  ].join('\n'));
+});
+
+test('legendCss rejects a malformed legend.dark naming the field', () => {
+  const dark = () => ({ colors: { thesis: '#010203', evidence: '#0a0b0c' }, other: '#fefefe' });
+  const g1 = genre(); g1.legend.dark = dark(); delete g1.legend.dark.colors.evidence;
+  assertFieldError(() => legendCss(g1), 'legend.dark.colors.evidence');
+  const g2 = genre(); g2.legend.dark = dark(); g2.legend.dark.colors.extra = '#000000';
+  assertFieldError(() => legendCss(g2), 'legend.dark.colors.extra');
+  const g3 = genre(); g3.legend.dark = dark(); g3.legend.dark.colors.thesis = 'red';
+  assertFieldError(() => legendCss(g3), 'legend.dark.colors.thesis');
+  const g4 = genre(); g4.legend.dark = dark(); delete g4.legend.dark.other;
+  assertFieldError(() => legendCss(g4), 'legend.dark.other');
+  const g5 = genre(); g5.legend.dark = [];
+  assertFieldError(() => legendCss(g5), 'legend.dark');
+});

@@ -170,16 +170,28 @@ def validate(palette: Mapping[str, str], min_delta_e=MIN_DELTA_E):
     return tuple(out)
 
 
-def genre_palette(genre_obj):
+def genre_palette(genre_obj, theme='light'):
     """Validated genre object -> {move: hex} in moves order, plus 'other'.
 
     Colours come from legend.colors ("_" comment keys skipped) and
-    legend.other; the legend is stored, never computed (I3).
+    legend.other; the legend is stored, never computed (I3). theme='dark'
+    reads the optional legend.dark instead (LG-05).
     """
-    colors = genre_obj['legend']['colors']
+    legend = genre_obj['legend']
+    if theme == 'dark':
+        legend = legend['dark']
+    colors = legend['colors']
     out = {m['id']: colors[m['id']] for m in genre_obj['moves']
            if not m['id'].startswith('_')}
-    out[OTHER] = genre_obj['legend']['other']
+    out[OTHER] = legend['other']
+    return out
+
+
+def genre_palettes(genre_obj):
+    """[(name, palette)]: light, then dark when legend.dark is present."""
+    out = [('light', genre_palette(genre_obj))]
+    if 'dark' in genre_obj['legend']:
+        out.append(('dark', genre_palette(genre_obj, 'dark')))
     return out
 
 
@@ -188,12 +200,13 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('palette', nargs='?', help='JSON object {move: "#rrggbb"}')
     mode.add_argument('--genre', metavar='PATH',
-                      help='genre file; validates legend.colors plus legend.other')
+                      help='genre file; validates legend.colors plus legend.other, '
+                      'and legend.dark when present')
     parser.add_argument('--min-delta-e', type=float, default=MIN_DELTA_E)
     args = parser.parse_args(argv)
     if args.genre is not None:
         try:
-            data = genre_palette(load_genre(args.genre))
+            palettes = genre_palettes(load_genre(args.genre))
         except GenreFileError as exc:
             print(exc, file=sys.stderr)
             return 2
@@ -203,12 +216,18 @@ def main(argv=None):
         if not isinstance(data, dict):
             print('palette must be a JSON object', file=sys.stderr)
             return 2
-    violations = validate(data, args.min_delta_e)
-    for v in violations:
-        print(f'{v.vision}: {v.move_a} vs {v.move_b} delta_e={v.delta_e:.2f}'
-              f' < {args.min_delta_e}')
-    return 1 if violations else 0
-
+        palettes = [('light', data)]
+    # Without a dark palette the output is unprefixed, as before LG-05.
+    named = len(palettes) > 1
+    failed = False
+    for name, data in palettes:
+        violations = validate(data, args.min_delta_e)
+        failed = failed or bool(violations)
+        prefix = f'{name} palette: ' if named else ''
+        for v in violations:
+            print(f'{prefix}{v.vision}: {v.move_a} vs {v.move_b} delta_e={v.delta_e:.2f}'
+                  f' < {args.min_delta_e}')
+    return 1 if failed else 0
 
 if __name__ == '__main__':
     sys.exit(main())

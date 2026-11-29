@@ -82,6 +82,27 @@ class ValidationTests(unittest.TestCase):
         obj = base(); obj['legend']['other'] = 'grey'
         self.assertFails(obj, 'legend.other')
 
+    def test_dark_legend_accepted(self):
+        obj = base()
+        obj['legend']['dark'] = {'colors': {'alpha': '#112233', 'beta': '#445566',
+                                            '_note': 'x'}, 'other': '#778899'}
+        self.assertIs(g.validate_genre(obj), obj)
+
+    def test_dark_legend_rejected(self):
+        dark = lambda: {'colors': {'alpha': '#112233', 'beta': '#445566'}, 'other': '#778899'}
+        obj = base(); d = dark(); del d['colors']['beta']; obj['legend']['dark'] = d
+        self.assertFails(obj, 'legend.dark.colors.beta')
+        obj = base(); d = dark(); d['colors']['gamma'] = '#000000'; obj['legend']['dark'] = d
+        self.assertFails(obj, 'legend.dark.colors.gamma')
+        obj = base(); d = dark(); d['colors']['alpha'] = '#12345'; obj['legend']['dark'] = d
+        self.assertFails(obj, 'legend.dark.colors.alpha')
+        obj = base(); d = dark(); d['other'] = 'grey'; obj['legend']['dark'] = d
+        self.assertFails(obj, 'legend.dark.other')
+        obj = base(); d = dark(); del d['other']; obj['legend']['dark'] = d
+        self.assertFails(obj, 'legend.dark.other')
+        obj = base(); obj['legend']['dark'] = ['x']
+        self.assertFails(obj, 'legend.dark')
+
     def test_eleven_moves(self):
         obj = base()
         obj['moves'] = [move(i) for i in range(11)]
