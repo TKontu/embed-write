@@ -50,7 +50,9 @@ async function cleanup() {
   }
   try { await res.server?.close(); } catch { /* closed */ }
   for (const dir of [res.profile, res.samples]) {
-    if (dir) try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+    // Chromium's helper processes can still write to the profile just after the browser exits;
+    // retry so a racing write (ENOTEMPTY/EBUSY) does not leave the temp dir behind.
+    if (dir) try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch (err) { console.log(`NOTE: could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`); }
   }
 }
 
