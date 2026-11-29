@@ -267,8 +267,8 @@ def summarize(records: Iterable[dict], *, expected_sections: int | None = 30,
     """30 x 3 completeness: every section has each arm once, no same-report exemplar.
 
     ``expected_sections=None`` checks arm completeness only. ``complete`` is the G-02.3 check;
-    it also requires the target count when one is given. ``model`` / ``prompt_version``, when
-    given, restrict the count to that run's records; others are ignored entirely. ``models`` and
+    it also requires at least one section and the target count when one is given. ``model`` /
+    ``prompt_version``, when given, restrict the count to that run's records; others are ignored entirely. ``models`` and
     ``prompt_versions`` list the distinct values among counted records; more than one of either
     makes ``complete`` false (a mixed set is not one run).
     """
@@ -298,7 +298,7 @@ def summarize(records: Iterable[dict], *, expected_sections: int | None = 30,
     arm_counts = {arm: sum(n for (sid, a), n in per_pair.items() if a == arm) for arm in ARMS}
     models = sorted(models, key=str)
     versions = sorted(versions, key=str)
-    complete = (not missing and not duplicates and not leaked
+    complete = (bool(section_ids) and not missing and not duplicates and not leaked
                 and len(models) <= 1 and len(versions) <= 1
                 and (expected_sections is None or len(section_ids) == expected_sections))
     return {'n_sections': len(section_ids), 'n_records': sum(per_pair.values()),
@@ -342,7 +342,7 @@ def main(argv=None, *, model: Model | None = None, critic: Critic | None = None)
         records = generate(read_jsonl(a.notes), list(read_jsonl(a.pool)), model, out_path=a.out,
                            critic=critic, k_exemplars=a.k_exemplars, n_candidates=a.n_candidates,
                            temperature=a.temperature)
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         print(f'error: {exc}', file=sys.stderr)
         return 2
     summary = summarize(read_jsonl(a.out), expected_sections=a.expected_sections,

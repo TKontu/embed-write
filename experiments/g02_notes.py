@@ -21,7 +21,8 @@ are skipped.
 check: it flags every note sharing a word n-gram with its source section and draws a seeded
 expert sample. The verdict belongs to the expert (G-02.2 is [A→H]); this never decides it.
 
-Stdout, only when every selected section has a notes record: a ``pool:`` line naming the
+Stdout, only when at least one section is selected and every selected section has a notes record
+(an empty selection exits 1 with the reason on stderr): a ``pool:`` line naming the
 ``experiments.g02_pool`` command (same corpus, genre, split and ``--min-words``; output
 ``g02_pool.jsonl`` next to ``--out``) and a ``next:`` line naming the ``g02_generate`` command with
 that pool and the actual paths; always last, the JSON summary line.
@@ -236,7 +237,11 @@ def main(argv=None, *, model=None, genre=None) -> int:
     review = leak_review(sections, records, n=a.ngram, sample_size=a.sample_size, seed=a.seed)
     Path(a.out + '.review.json').write_text(json.dumps(review, sort_keys=True, indent=2) + '\n',
                                             encoding='utf-8')
-    complete = review['n_records'] == len(sections)
+    complete = bool(sections) and review['n_records'] == len(sections)
+    if not sections:
+        print(f'error: no section selected: no held-out section of >= {a.min_words} words has a '
+              'section type from the genre file (unmapped headings are `unknown`; check its '
+              'section_types)', file=sys.stderr)
     if complete:
         pool_out = os.path.join(os.path.dirname(a.out), 'g02_pool.jsonl')
         print('pool: ' + shlex.join([

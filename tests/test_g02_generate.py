@@ -545,6 +545,26 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(nxt, [])
 
+    def test_zero_sections_is_not_complete(self):
+        # R279/A1: 0 notes with --expected-sections 0 counted as complete.
+        self.assertFalse(gen.summarize([], expected_sections=0)['complete'])
+        self.assertFalse(gen.summarize([], expected_sections=None)['complete'])
+
+    def test_missing_input_file_is_a_clean_refusal(self):
+        # R279/A1: a missing --pool (g02_pool refused) raised a FileNotFoundError traceback.
+        import contextlib, io
+        notes_path = os.path.join(self.tmp.name, 'notes.jsonl')
+        with open(notes_path, 'w', encoding='utf-8') as fh:
+            for r in notes(1):
+                fh.write(json.dumps(r) + '\n')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = gen.main(['--notes', notes_path, '--pool', os.path.join(self.tmp.name, 'absent.jsonl'),
+                           '--out', self.out], model=FakeModel(), critic=FakeCritic({}))
+        self.assertEqual(rc, 2)
+        self.assertIn('error:', err.getvalue())
+        self.assertFalse(os.path.exists(self.out))
+
 
 if __name__ == '__main__':
     unittest.main()
