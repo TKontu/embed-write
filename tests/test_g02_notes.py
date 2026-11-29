@@ -469,6 +469,15 @@ class CountOnlyErrorTest(unittest.TestCase):
             self.assertIn('section_types[4].headings[1]', line)
             self.assertNotIn(DUP_HEAD.lower(), line.lower())
 
+    def test_count_only_genre_legend_error_hides_move_id(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.corpus(d, IDS[:4])
+            g = valid_genre_file(VALID_TYPES)
+            g['legend']['colors'][DUP_ID] = '#000000'
+            line = self.genre_error(d, self.genre_path(d, g))
+            self.assertIn('legend.colors:', line)
+            self.assertNotIn(DUP_ID, line)
+
     def test_count_only_valid_genre_file_unchanged(self):
         with tempfile.TemporaryDirectory() as d:
             self.corpus(d, IDS[:10])

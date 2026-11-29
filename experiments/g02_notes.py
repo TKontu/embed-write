@@ -269,7 +269,9 @@ def main(argv=None, *, model=None, genre=None) -> int:
             if exc.field == '<file>':
                 where, why = 'file', 'cannot be read or is not valid JSON'
             else:
-                where, why = exc.field or 'unknown field', 'invalid (schema check failed)'
+                # legend.colors.<move id> embeds an id from the file: keep the path up to colors.
+                where = re.sub(r'(\.colors)\..*\Z', r'\1', exc.field or 'unknown field')
+                why = 'invalid (schema check failed)'
             print(f'error: genre file: {where}: {why}; run "python -m service.genre_scaffold '
                   'check GENRE_FILE" for the detail', file=sys.stderr)
             raise SystemExit(2) from None
