@@ -134,3 +134,106 @@ class ScaffoldTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def _inv(**rows):
+    """LLM-built synthetic inventory: heading -> (documents, n_areas, occurrences)."""
+    return {h.replace('_', ' '): {'documents': d, 'areas': {f'area-{i}': 1 for i in range(a)},
+                                  'levels': {'2': o}, 'occurrences': o, 'section_type': None}
+            for h, (d, a, o) in rows.items()}
+
+
+class SectionTypeCandidateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.inp = os.path.join(self.tmp.name, 'headings.json')
+        self.out = os.path.join(self.tmp.name, 'cand.json')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, obj, path=None):
+        with open(path or self.inp, 'w', encoding='utf-8') as fh:
+            fh.write(obj if isinstance(obj, str) else json.dumps(obj))
+
+    def cands(self, *extra):
+        code, out, err = run('section-types', self.inp, self.out, *extra)
+        self.assertEqual(code, 0, err)
+        with open(self.out, encoding='utf-8') as fh:
+            return json.load(fh)['section_types'], out
+
+    def test_default_threshold_and_order(self):
+        self.write(_inv(zeta_part=(3, 2, 5), alpha_part=(3, 1, 4), mid_part=(5, 2, 9),
+                        lone_part=(1, 1, 1)))
+        c, out = self.cands()
+        self.assertEqual([x['headings'] for x in c],
+                         [['mid part'], ['alpha part'], ['zeta part']])
+        self.assertIn('3 candidate', out)
+        self.assertIn('1 below threshold', out)
+
+    def test_min_docs(self):
+        self.write(_inv(a_part=(3, 1, 3), b_part=(2, 1, 2), c_part=(1, 1, 1)))
+        c, _ = self.cands('--min-docs', '3')
+        self.assertEqual([x['headings'] for x in c], [['a part']])
+        c, _ = self.cands('--min-docs', '1', '--force')
+        self.assertEqual(len(c), 3)
+
+    def test_evidence_counts(self):
+        self.write(_inv(x_part=(4, 3, 7)))
+        c, _ = self.cands()
+        self.assertEqual(c[0]['_evidence'], {'documents': 4, 'areas': 3, 'occurrences': 7})
+        inv = _inv(x_part=(4, 3, 7))
+        inv['x part']['areas'] = ['a', 'b']  # list form also counted
+        self.write(inv)
+        c, _ = self.cands('--force')
+        self.assertEqual(c[0]['_evidence']['areas'], 2)
+
+    def test_genre_leaves_out_mapped(self):
+        self.write(_inv(intro_part=(3, 1, 3), other_part=(2, 1, 2)))
+        g = os.path.join(self.tmp.name, 'g.json')
+        genre = genre_scaffold.scaffold('t', 1)
+        genre['section_types'] = [{'id': 'i', 'name': 'I', 'headings': ['1. Intro Part:']}]
+        self.write(json.dumps(genre), g)
+        c, out = self.cands('--genre', g)
+        self.assertEqual([x['headings'] for x in c], [['other part']])
+        self.assertIn('1 already mapped', out)
+
+    def test_placeholders_unique_and_detected_and_paste_validates(self):
+        self.write(_inv(a_part=(3, 1, 3), b_part=(2, 1, 2)))
+        c, _ = self.cands()
+        ids = [x['id'] for x in c]
+        self.assertEqual(len(set(ids)), len(ids))
+        genre = genre_scaffold.scaffold('t', 1)
+        genre['section_types'] = c
+        validate_genre(genre)
+        left = genre_scaffold.placeholders(genre)
+        for i in range(len(c)):
+            self.assertIn(f'section_types[{i}].id', left)
+            self.assertIn(f'section_types[{i}].name', left)
+
+    def test_stdout_has_no_heading_text(self):
+        self.write(_inv(secretive_heading=(3, 1, 3), hidden_words=(1, 1, 1)))
+        code, out, err = run('section-types', self.inp, self.out)
+        self.assertEqual(code, 0)
+        for w in ('secretive', 'hidden'):
+            self.assertNotIn(w, out + err)
+
+    def test_existing_out_needs_force(self):
+        self.write(_inv())
+        self.write('{}', self.out)
+        self.assertEqual(run('section-types', self.inp, self.out)[0], 2)
+        self.assertEqual(run('section-types', self.inp, self.out, '--force')[0], 0)
+
+    def test_malformed_input_exits_2(self):
+        for bad in ('not json', '[]', '{"h": 3}', '{"h": {"areas": []}}',
+                    '{"h": {"documents": 2, "areas": 3, "occurrences": 2}}'):
+            self.write(bad)
+            code, out, err = run('section-types', self.inp, self.out)
+            self.assertEqual(code, 2, bad)
+            self.assertFalse(os.path.exists(self.out))
+
+    def test_empty_inventory(self):
+        self.write({})
+        c, out = self.cands()
+        self.assertEqual(c, [])
+        self.assertIn('0 candidate', out)
