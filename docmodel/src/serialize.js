@@ -129,11 +129,11 @@ function block(node, ctx) {
 }
 
 /** Escape line-start constructs, then wrap (optional) and resolve break placeholders. */
-/** @param {string} s @param {number} [width] */
-function finishInline(s, width) {
+/** @param {string} s @param {number} [width] @param {boolean} [noLineStart] */
+function finishInline(s, width, noLineStart) {
   let lines = s.split('\n');
   if (width && width > 0) lines = lines.flatMap((l) => wrap(l, width));
-  return lines.map((l) => escapeLineStart(l.split(BREAK).join(' '))).join('\n');
+  return lines.map((l) => { const t = l.split(BREAK).join(' '); return noLineStart ? t : escapeLineStart(t); }).join('\n');
 }
 
 /** @param {string} line @param {number} width */
@@ -162,16 +162,21 @@ function escapeStrict(t, inTable) {
   return s;
 }
 
+const RELAXED = [/[\\`*[\]~_]/g, /[\\`*[\]~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu];
+const RELAXED_NO_TILDE = [/[\\`*[\]_]/g, /[\\`*[\]]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu];
+
 /**
  * Relaxed escaping, used only in a textblock whose relaxed form is verified by reparse (relaxedOk).
- * @param {string} t @param {boolean} inTable
+ * @param {string} t @param {boolean} inTable @param {boolean} [loneTilde] the block holds exactly one `~`
  */
-function escapeText(t, inTable) {
+function escapeText(t, inTable, loneTilde) {
   // Intraword `_` (alphanumerics both sides) can neither open nor close emphasis; `<` before
   // whitespace, a or digit cannot start an autolink or HTML. Both are left bare.
   // In a word holding `@` every `_` stays escaped: left bare, an escape after the word would make
   // the word an e-mail autolink. Word by word, so a long token costs linear time.
-  let s = t.replace(/\S+/g, (w) => w.replace(w.includes('@') ? /[\\`*[\]~_]/g : /[\\`*[\]~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\$&'))
+  // A block's only `~` can open neither strikethrough (needs a closer) nor a fence (needs three).
+  const [at, plain] = loneTilde ? RELAXED_NO_TILDE : RELAXED;
+  let s = t.replace(/\S+/g, (w) => w.replace(w.includes('@') ? at : plain, '\\$&'))
     .replace(/<(?!\d|[ \t]+\S)/g, '\\<').replace(/&(?=#?\w+;)/g, '\\&');
   if (inTable) s = s.replace(/\|/g, '\\|');
   return s;
@@ -212,7 +217,10 @@ const ORDER = ['link', 'em', 'strong'];
 function render(node, ctx, relaxed, width) {
   if (node.type.name === 'table_cell') return cellEdges(inline(node, ctx, true, relaxed)).split(BREAK).join(' ').replace(/\n/g, ' ');
   if (node.type.name === 'paragraph') return finishInline(inline(node, ctx, false, relaxed), width);
-  const text = finishInline(cellEdges(inline(node, ctx, false, relaxed)));
+  // After `## ` no line-start construct can open, so the relaxed (reparse-verified) ATX form skips
+  // the line-start escapes (R269/A3).
+  const atx = !(node.attrs.setext && node.attrs.level <= 2);
+  const text = finishInline(cellEdges(inline(node, ctx, false, relaxed)), undefined, relaxed && atx);
   if (node.attrs.setext && node.attrs.level <= 2 && text) {
     const last = text.split('\n').pop() ?? '';
     return `${text}\n${(node.attrs.level === 1 ? '=' : '-').repeat(Math.max(3, last.length))}`;
@@ -347,6 +355,8 @@ function inline(parent, ctx, inTable, relaxed) {
   let out = '';
   /** @type {string|null} */
   let lastFootnote = null;
+  // Linear: one pass over the block's text (R269/A3).
+  const loneTilde = relaxed && parent.textContent.split('~').length === 2;
   const sync = (/** @type {readonly PMMark[]} */ marks) => {
     const keep = marks.filter((m) => ORDER.includes(m.type.name));
     let i = 0;
@@ -370,7 +380,7 @@ function inline(parent, ctx, inTable, relaxed) {
     } else if (node.isText) {
       const t = node.text ?? '';
       if (node.marks.some((m) => m.type.name === 'code')) out += codeSpan(t, inTable);
-      else out += (relaxed ? escapeText : escapeStrict)(t, inTable).replace(/ /g, BREAK);
+      else out += (relaxed ? escapeText(t, inTable, loneTilde) : escapeStrict(t, inTable)).replace(/ /g, BREAK);
     } else if (node.type.name === 'hard_break') {
       out += '\\\n';
     } else if (node.type.name === 'image') {
