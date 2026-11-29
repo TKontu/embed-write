@@ -476,6 +476,23 @@ async function main() {
     return md === base ? null : `after second Ctrl+3 ${diffLine(base, md)}`;
   });
 
+  // ED-04 residual (R268/A1): each remaining level in a real browser, as heading.test.js toggles them.
+  for (const [n, sub] of [[2, 'a'], [4, 'b'], [5, 'c'], [6, 'd']]) {
+    await step(`8${sub} Ctrl+${n} sets a ${'#'.repeat(n)} heading; Ctrl+${n} again returns a paragraph`, async () => {
+      const base = await fresh();
+      const para = 'A team keeps a short weekly report.';
+      await caretAtEnd(cdp, 'A team keeps');
+      await press(cdp, String(n), CTRL);
+      await sleep(100);
+      let md = await markdown(cdp);
+      if (!md.includes(`\n${'#'.repeat(n)} ${para}`)) return `after Ctrl+${n} ${diffLine(base, md)}`;
+      await press(cdp, String(n), CTRL);
+      await sleep(100);
+      md = await markdown(cdp);
+      return md === base ? null : `after second Ctrl+${n} ${diffLine(base, md)}`;
+    });
+  }
+
   /**
    * FM-03 sub-step on a fresh empty line: strings are typed, `key:X` entries pressed.
    * Expected tails are blockrules.test.js's Markdown. @param {string} name @param {string[]} keys @param {string} want
