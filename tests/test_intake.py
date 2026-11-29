@@ -146,17 +146,87 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(rep["steps"]["annotation_sample"]["status"], "ok")
         self.assert_private(text, printed)
 
+    def parsed_by(self, module, cmd):
+        """Parse ``cmd`` (a printed line) with ``module``'s own argparse parser; stop before work."""
+        import argparse
+        import importlib
+        mod = importlib.import_module(module)
+        real, seen = argparse.ArgumentParser.parse_args, {}
+
+        class Parsed(Exception):
+            pass
+
+        def capture(parser, args=None, namespace=None):
+            seen["ns"] = real(parser, args, namespace)
+            raise Parsed
+
+        tokens = shlex.split(cmd, comments=True)
+        self.assertEqual(tokens[:3], ["python", "-m", module])
+        with mock.patch.object(argparse.ArgumentParser, "parse_args", capture), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(Parsed):
+                mod.main(tokens[3:])
+        return seen["ns"]
+
+    def test_prelabel_skipped_prints_prelabel_then_draft_line(self):
+        """R276/A2: without a model the operator still gets the pre-label and draft commands."""
+        _, rep, _, _ = self.run_intake()
+        self.assertEqual(rep["steps"]["prelabel"]["status"], "skipped")
+        cmds = rep["next_steps"]
+        first = shlex.split(cmds[0])
+        pre_line, draft_line = cmds[2], cmds[3]
+        for ph in ("<MODEL_URL>", "<MODEL_NAME>"):
+            self.assertIn(ph, pre_line)
+        self.assertIn("<MODEL_NAME>", draft_line)
+        self.assertIn("#", draft_line)  # marked: needs the pre-label file first
+        self.assertIn("prelabels.jsonl", draft_line.split("#", 1)[1])
+        pre = self.parsed_by("experiments.prelabel", pre_line)
+        prelabels = str(self.out / "prelabels.jsonl")
+        self.assertEqual(pre.manifest, first[first.index("--manifest") + 1])
+        self.assertEqual(pre.documents, first[first.index("--corpus") + 1])
+        self.assertEqual(pre.genre, first[first.index("--genre") + 1])
+        self.assertEqual((pre.model_url, pre.model_name), ("<MODEL_URL>", "<MODEL_NAME>"))
+        self.assertEqual(pre.out, prelabels)
+        draft = self.parsed_by("experiments.g01_draft", draft_line)
+        self.assertEqual(str(draft.prelabel), prelabels)
+        self.assertEqual(draft.model_id, "<MODEL_NAME>")
+        self.assertEqual(str(draft.store), first[first.index("--store") + 1])
+
+    def test_prelabel_ok_next_steps_unchanged(self):
+        _, rep, _, _ = self.run_intake(model=FakeModel())
+        cmds = rep["next_steps"]
+        self.assertFalse(any("experiments.prelabel " in c for c in cmds))
+        self.assertFalse(any("#" in c or "<MODEL_" in c for c in cmds))
+        self.assertEqual(sum("experiments.g01_draft" in c for c in cmds), 1)
+        self.assertEqual(len(cmds), 7)  # annotate, repeat, draft, 3 demos, CO-07 review
+
+    def test_next_steps_braces_in_paths_are_literal(self):
+        """R276/A2 review: braces in OUT or the genre path are not str.format() fields."""
+        out, genre = Path("/tmp/o{1}"), "g{x}.json"
+        for status in ("ok", "skipped"):
+            steps = {"annotation_sample": {"status": "ok"}, "prelabel": {"status": status},
+                     "sections": {"status": "skipped"}, "boilerplate": {"status": "skipped"}}
+            cmds = intake._next_steps(steps, out, Path("/tmp/conv{{2}}"), genre, [],
+                                      model_id="m{y}")
+            draft = next(c for c in cmds if "experiments.g01_draft" in c)
+            for text in (shlex.quote(str(out / "manifest.json")), shlex.quote(genre),
+                         shlex.quote(str(out / "prelabels.jsonl")),
+                         "--out " + shlex.quote(str(out / "g01-draft"))):
+                self.assertIn(text, draft, status)
+            self.assertIn("--model-id " + (shlex.quote("m{y}") if status == "ok"
+                                           else "<MODEL_NAME>"), draft)
+
     def test_next_steps_name_existing_files(self):
         _, rep, _, _ = self.run_intake()
         cmds = rep["next_steps"]
-        self.assertEqual(len(cmds), 6)  # annotate, repeat, 3 demos, CO-07 review (demo has flags)
+        self.assertEqual(len(cmds), 8)  # annotate, repeat, prelabel, draft, 3 demos, CO-07 review
         ann = cmds[0].split()
         for flag in ("--manifest", "--corpus", "--genre"):
             self.assertTrue(Path(ann[ann.index(flag) + 1]).exists(), flag)
         review = cmds[-1].split()
         self.assertEqual(review[:4], ["python", "-m", "experiments.boilerplate", "review"])
         self.assertTrue(Path(review[4]).is_file())
-        for cmd in cmds[2:-1]:
+        for cmd in cmds[4:-1]:
             self.assertTrue(cmd.startswith("cd editor && npm run demo -- --report "))
             path = Path(cmd.split()[-1])
             self.assertTrue((path if path.is_absolute() else REPO / "editor" / path).is_file())
@@ -169,7 +239,7 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(repeat[:3], ["python", "-m", "experiments.annotate"])
         self.assertEqual(repeat[-2:], ["--pass", "repeat"])
         self.assertEqual(repeat[:-2], first)
-        self.assertFalse(any("g01_draft" in c for c in cmds))  # no pre-labels: no LLM side
+        self.assertIn("needs", cmds[3])  # no pre-labels yet: the draft line waits for them
 
         _, rep, _, _ = self.run_intake(model=FakeModel())
         cmds = rep["next_steps"]

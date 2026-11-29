@@ -192,9 +192,8 @@ class G01ChainRehearsalTest(unittest.TestCase):
     def test_chain_prelabel_skipped_two_sessions(self):
         """R275/A2: the route the real R261 intake took (no --model-url, so prelabel skipped).
 
-        Intake prints no draft line; pre-labels come from the standalone
-        ``experiments.prelabel --manifest --documents`` CLI and the draft from the run-sheet
-        command. The first pass runs in two sessions (undo + skip, quit, resume at the skipped
+        Intake (R276/A2) prints the standalone ``experiments.prelabel`` line and the draft line
+        with model placeholders; the test follows them, substituting the stub URL and name. The first pass runs in two sessions (undo + skip, quit, resume at the skipped
         item) with every move key and ``o``; then repeat, prelabel, draft and export.
         """
         src, out = self.tmp / "src", self.tmp / "out"
@@ -204,9 +203,12 @@ class G01ChainRehearsalTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         rep = json.loads((out / "intake_report.json").read_text(encoding="utf-8"))
         self.assertEqual(rep["steps"]["prelabel"]["status"], "skipped")
-        steps = [shlex.split(c) for c in rep["next_steps"]]
-        self.assertFalse(any(s[:3] == ["python", "-m", "experiments.g01_draft"] for s in steps))
-        first_line, repeat_line = steps[:2]
+        fill = {"<MODEL_URL>": self.url, "<MODEL_NAME>": "stub-model"}
+        steps = [[fill.get(t, t) for t in shlex.split(c, comments=True)]
+                 for c in rep["next_steps"]]
+        first_line, repeat_line, pre_line, draft_line = steps[:4]
+        self.assertEqual(pre_line[:3], ["python", "-m", "experiments.prelabel"])
+        self.assertEqual(draft_line[:3], ["python", "-m", "experiments.g01_draft"])
         opt = dict(zip(first_line[3::2], first_line[4::2]))
         manifest = json.loads(Path(opt["--manifest"]).read_text(encoding="utf-8"))
         genre = load_genre(opt["--genre"])
@@ -234,10 +236,8 @@ class G01ChainRehearsalTest(unittest.TestCase):
                          [ids[undo_at]] + ids[half:])
         _, _, rep_items = self.annotate_cli(repeat_line, repeat_label)
         pre = out / "prelabels.jsonl"
-        r = self.cli(["python", "-m", "experiments.prelabel", "--manifest", opt["--manifest"],
-                      "--documents", opt["--corpus"], "--genre", opt["--genre"],
-                      "--model-url", self.url, "--model-name", "stub-model",
-                      "--out", str(pre)])
+        self.assertEqual(pre_line[pre_line.index("--out") + 1], str(pre))
+        r = self.cli(pre_line)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         summary = json.loads(r.stdout.strip().splitlines()[-1])
         self.assertEqual((summary["n_records"], summary["invalid_replies"]), (n, 0))
@@ -246,11 +246,9 @@ class G01ChainRehearsalTest(unittest.TestCase):
         (prereg / "g01.json").write_text(json.dumps({**fixture_record(), "gate": "g01"}),
                                          encoding="utf-8")
         stem = out / "g01-draft"
-        r = self.cli(["python", "-m", "experiments.g01_draft", "--store", opt["--store"],
-                      "--genre", opt["--genre"], "--manifest", opt["--manifest"],
-                      "--prelabel", str(pre), "--annotator", "EXPERT", "--model-id",
-                      "stub-model", "--seed", "0", "--out", str(stem), "--n-resamples", "50",
-                      "--preregistration-root", str(prereg)])
+        self.assertEqual(draft_line[draft_line.index("--out") + 1], str(stem))
+        # Only test knobs are added: fewer resamples and the temp preregistration root.
+        r = self.cli(draft_line + ["--n-resamples", "50", "--preregistration-root", str(prereg)])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("verdict owed to the expert", r.stdout)
         pairing = json.loads(Path(str(stem) + ".json").read_text(encoding="utf-8"))[

@@ -67,7 +67,7 @@ real module and only flags it accepts.
 
 ### 1.1 Intake (operator or expert)
 
-- Produces: converted reports, a sentence sample to annotate, LLM pre-labels, and the next
+- Produces: converted reports, a sentence sample to annotate, LLM pre-labels (with a model), and the next
   command lines.
 - Command:
   `python -m experiments.intake run <PRIVATE:REPORTS_DIR> <PRIVATE:OUT> --genre <PRIVATE:GENRE.json> --model-url <MODEL_URL> --model-name <MODEL_NAME>`
@@ -76,7 +76,9 @@ real module and only flags it accepts.
   `intake_report.json`.
 - Worked: `intake_report.json` shows `annotation_sample` and `prelabel` as `ok` and lists
   `next_steps`. Copy commands from there; they hold the real paths. If `prelabel` is `skipped`,
-  `--model-url` was missing and the G-01 draft line is not printed.
+  `--model-url` was missing: `next_steps` then also prints the pre-label command of step 1.5
+  (with `<MODEL_URL>` and `<MODEL_NAME>` left to fill in) and the draft line, marked as needing
+  `prelabels.jsonl` first. Do not rerun intake for this.
 
 ### 1.2 Review the boilerplate flags (CO-07, expert, only if intake printed this line)
 
@@ -104,6 +106,11 @@ real module and only flags it accepts.
 ### 1.5 G-01 DRAFT result (agent half of G-01.6; run by expert or operator)
 
 - Produces: κ expert vs LLM and expert vs self with intervals, confusion matrix, `other` share.
+- Only if intake's `prelabel` was `skipped`, first write the LLM pre-labels (operator; before or
+  after the annotation passes, never shown to the expert, so both passes stay blind):
+  `python -m experiments.prelabel --manifest <PRIVATE:OUT>/manifest.json --documents <PRIVATE:OUT>/converted --genre <PRIVATE:GENRE.json> --model-url <MODEL_URL> --model-name <MODEL_NAME> --out <PRIVATE:OUT>/prelabels.jsonl`
+  Worked: the last line is a JSON summary with `n_records` and `invalid_replies`. Use the same
+  `<MODEL_NAME>` as `--model-id` below.
 - Command (intake prints it):
   `python -m experiments.g01_draft --store <PRIVATE:OUT>/annotations.jsonl --genre <PRIVATE:GENRE.json> --manifest <PRIVATE:OUT>/manifest.json --prelabel <PRIVATE:OUT>/prelabels.jsonl --annotator EXPERT --model-id <MODEL_ID> --seed 0 --out <PRIVATE:OUT>/g01-draft`
 - Reads: labels, pre-labels, `experiments/preregistration/g01.json`. Writes

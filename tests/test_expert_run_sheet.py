@@ -55,7 +55,7 @@ class ExpertRunSheetTest(unittest.TestCase):
 
     def test_sheet_names_every_tool_in_both_chains(self):
         found = {m for m, _ in commands(self.text)}
-        for tool in ('intake', 'annotate', 'g01_draft', 'g02_notes', 'g02_generate',
+        for tool in ('intake', 'annotate', 'prelabel', 'g01_draft', 'g02_notes', 'g02_generate',
                      'g02_session', 'blind_ui', 'g02_draft'):
             self.assertIn(f'experiments.{tool}', found)
 
@@ -68,6 +68,13 @@ class ExpertRunSheetTest(unittest.TestCase):
                 label, accepted = accepted_flags(module, tokens)
                 for flag in used_flags(tokens):
                     self.assertIn(flag, accepted, f'{label} does not accept {flag}')
+
+    def test_part_1_writes_prelabels_before_reading_them(self):
+        """R276/A2: with intake's prelabel skipped, Part 1 itself writes prelabels.jsonl."""
+        part1 = self.text.split('## Part 1', 1)[1].split('\n## ', 1)[0]
+        writes = part1.index('experiments.prelabel ')
+        self.assertIn('--out <PRIVATE:OUT>/prelabels.jsonl', part1[writes:].split('`', 1)[0])
+        self.assertLess(writes, part1.index('python -m experiments.g01_draft'))
 
     def test_sheet_ends_with_draft_and_expert_verdict(self):
         self.assertGreaterEqual(self.text.count('verdict owed to the expert'), 2)
