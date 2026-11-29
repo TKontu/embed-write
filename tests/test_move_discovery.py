@@ -652,7 +652,7 @@ class PositionReportTests(Base):
                 + tuple(f'Beta s{d} n{i}.' for i in range(5))))
         for cap in (None, 4):
             report = self.report(k=2, max_per_doc=cap)
-            self.assertEqual(report['schema_version'], 3)
+            self.assertEqual(report['schema_version'], md.SCHEMA_VERSION)
             for cluster in report['clusters']['findings']:
                 self.assertEqual(len(cluster['positions']), 10)
                 self.assertEqual(sum(cluster['positions']), cluster['size'])
@@ -728,6 +728,50 @@ class PositionSpreadTests(unittest.TestCase):
         text = json.dumps(md.spread_summary(position_report(follows_position())))
         self.assertNotIn('SENTINEL', text)
         self.assertNotIn('examples', text)
+
+
+class ByDocumentTests(Base):
+    """CO-15: each cluster records its sampled-sentence count per document."""
+
+    def test_by_document_sums_to_size(self):
+        for d in range(3):
+            self.write(f'g{d % 2}/doc{d}.md', sentence_doc(
+                findings=tuple(f'Alpha s{d} n{i}.' for i in range(4 + d))
+                + tuple(f'Beta s{d} n{i}.' for i in range(3))))
+        for cap in (None, 2):
+            report = self.report(k=2, max_per_doc=cap)
+            self.assertEqual(report['schema_version'], 4)
+            for clusters in report['clusters'].values():
+                for cluster in clusters:
+                    by_doc = cluster['by_document']
+                    self.assertEqual(sum(by_doc.values()), cluster['size'])
+                    self.assertEqual(len(by_doc), cluster['documents'])
+                    self.assertEqual(list(by_doc), sorted(by_doc))
+
+    def test_spread_refuses_schema_3(self):
+        with self.assertRaises(md.DiscoveryError) as ctx:
+            md.spread_summary(position_report(follows_position(), schema=3))
+        self.assertIn('rerun report', str(ctx.exception))
+
+    def test_spread_cli_refuses_schema_3(self):
+        path = self.root / 'old3.json'
+        path.write_text(json.dumps(position_report(follows_position(), schema=3)))
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = md.main(['spread', str(path)])
+        self.assertEqual(code, 2)
+        self.assertEqual(len(err.getvalue().strip().splitlines()), 1)
+        self.assertIn('rerun report', err.getvalue())
+
+    def test_spread_ignores_by_document(self):
+        report = position_report(follows_position())
+        plain = md.spread_summary(report)
+        for c in report['clusters'].values():
+            for cluster in c:
+                cluster['by_document'] = {'SENTINEL-doc.md': cluster['size']}
+        text = json.dumps(md.spread_summary(report))
+        self.assertNotIn('SENTINEL', text)
+        self.assertEqual(json.loads(text), plain)
 
 
 if __name__ == '__main__':
