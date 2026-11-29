@@ -204,7 +204,8 @@ fix that cause:
 4. End with --outcome continue if you acted. If only an external event can unblock every lane,
    end with --outcome wait --cause <code> --reason "<evidence>" [--until <ISO time>]. If no lane
    can work around it, end with --outcome halt --cause <code> --reason "<evidence>". The same cause
-   twice in a row halts the loop for the operator.
+   twice in a row halts the loop for the operator; waiting on running lanes (cause naming a lane)
+   never escalates and ends early when a lane reports.
 Then continue with the normal round instructions below.
 
 """
@@ -240,6 +241,7 @@ class Config:
     max_no_advance: int = 3
     max_same_cause: int = 2  # D-012: the same unresolved cause twice in a row is a real halt
     wait_max_s: int = 12 * 3600
+    lane_wait_max_s: int = 3600  # a wait on running lanes; they also end it early by reporting
     strategic_every_s: int = 24 * 3600  # D-014: one strategic planning pass a day
     strong_model: str = "claude-fable-5-2"  # D-014: diagnosing and strategic rounds
     gap_s: int = 60
@@ -384,7 +386,12 @@ def between_rounds(
         return t.repeats >= cfg.max_same_cause
 
     if ended.kind in ("halt_requested", "wait_requested"):
-        pending = ended.kind == "wait_requested" and (ended.until or 0) > start
+        # A wait on running lanes is expected, not an unresolved cause: it never escalates
+        # (bounded instead by lane_wait_max_s and the early wake); other waits are pending
+        # only while their --until lies ahead.
+        pending = ended.kind == "wait_requested" and (
+            "lane" in ended.cause or (ended.until or 0) > start
+        )
         if pending:
             t.last_cause = ended.cause
         elif unresolved(ended.cause):
@@ -393,7 +400,11 @@ def between_rounds(
         t.diagnosing = True
         t.diagnose_reason = ended.reason
         if ended.kind == "wait_requested":
-            until = min(ended.until or start + cfg.wait_max_s, start + cfg.wait_max_s)
+            lane = "lane" in ended.cause
+            cap = cfg.lane_wait_max_s if lane else cfg.wait_max_s
+            until = min(ended.until or start + cap, start + cap)
+            if lane and until <= start:  # a past or missing --until must not spin rounds
+                until = start + cap
             until = max(until, start)
             return Action("wait", ended.reason, cause=ended.cause, until=until)
         return Action("diagnose", ended.reason, cause=ended.cause)
@@ -698,11 +709,15 @@ class Supervisor:
         self.herdr.notify(f"Round loop {NAMES['slug']} halted", reason[:200])
 
     def wait_until(self, route: Action) -> bool:
-        """Wait for a named external cause to clear, obeying the stop controls; False = halted."""
+        """Wait for a named cause to clear, obeying the stop controls; False = halted.
+
+        Ends early when ``wake_signal`` changes (a lane result, lane agent status, PR head or main),
+        probed every ``fingerprint_s``; a failed probe never ends the wait (D-017)."""
         until = route.until or time.time()
         mins = max(0, int((until - time.time()) // 60))
         log(f"wait {mins} min for {route.cause}: {route.reason}")
         news("watchdog", f"Waiting {mins} min for {route.cause}, then diagnosing again"[:NOTE_MAX])
+        start_signal, next_probe = self.wake_signal(), time.time() + self.cfg.fingerprint_s
         while time.time() < until:
             if (STATE / "STOP").exists():
                 self.halt("operator stop")
@@ -710,8 +725,39 @@ class Supervisor:
             if stop_requested():
                 self.halt("operator stop after round")
                 return False
+            if time.time() >= next_probe:
+                now_signal = self.wake_signal()
+                next_probe = time.time() + self.cfg.fingerprint_s
+                if start_signal is None:
+                    start_signal = now_signal
+                elif now_signal is not None and now_signal != start_signal:
+                    log(f"wait ended early: a lane, PR or main changed ({route.cause})")
+                    news("watchdog", "Wait ended early: a lane reported or work moved; diagnosing")
+                    return True
             time.sleep(min(self.cfg.poll_s, max(0.0, until - time.time())))
         return True
+
+    def wake_signal(self) -> str | None:
+        """What ends a wait early: lane results, lane agents' Herdr status, PR heads and main.
+
+        None when a probe fails; that never counts as a change."""
+        outward = fingerprint(self.herdr.run)
+        if outward is None:
+            return None
+        try:
+            results = sorted(
+                f"{p}:{p.stat().st_mtime_ns}"
+                for p in (ROOT / ".agent-runs").glob("*/results/*")
+                if not p.name.endswith(".tmp")
+            )
+            lanes = sorted(
+                f"{a.get('name')}:{a.get('agent_status')}"
+                for a in self.herdr.agents()
+                if str(a.get("name", "")).startswith(LANE_PREFIX)
+            )
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError):
+            return None  # a probe error is never a change
+        return json.dumps([outward, results, lanes])
 
     def step(self) -> bool:
         """One poll; False ends the supervisor."""

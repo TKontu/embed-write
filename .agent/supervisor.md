@@ -49,8 +49,8 @@ dry run.
 | Round older than | 12 h | Recycle |
 | 2 consecutive recycles, or the default branch unchanged over 3 rounds | | Diagnosing round (below) |
 | A planner's `--outcome halt` | | Diagnosing round (below) |
-| A planner's `--outcome wait --cause C --until T` | up to 12 h | Wait for T, then diagnose again |
-| The same cause unresolved by 2 diagnosing rounds in a row (a planner's halt or wait cause, or the breaker's own `no-advance`/`recycled` when a diagnosing round left main unmoved) | | HALT and notify, with that cause |
+| A planner's `--outcome wait --cause C --until T` | up to 12 h (1 h when C names lanes) | Wait for T, or end early when a lane result, lane agent status, PR head or main changes (probed every `fingerprint_s`); then diagnose again |
+| The same cause unresolved by 2 diagnosing rounds in a row (a planner's halt or wait cause, or the breaker's own `no-advance`/`recycled` when a diagnosing round left main unmoved). A wait on running lanes never counts: it waits up to 1 h and ends early when a lane reports | | HALT and notify, with that cause |
 
 **Round kinds and models (D-014).**
 - **Diagnosing rounds** (below) and one **strategic round** every 24 h launch the planner on the strong model (`strong_model`, default `claude-fable-5-2`; set `[supervisor] strong_model` in `.agent/config.toml` to change it). If the strong-model start fails, the round restarts on the default model: a diagnosing round keeps its preamble, a strategic round runs as a normal one and the strategic slot stays open (R197, PR #494).

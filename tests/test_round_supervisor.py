@@ -183,6 +183,28 @@ class PolicyTests(unittest.TestCase):
         b = rs.decide(CFG, tracker(), obs(1, sentinel={"outcome": "halt", "reason": "other words"}))
         self.assertEqual(a.cause, b.cause)
 
+    def test_a_wait_on_running_lanes_is_capped_at_the_lane_cap(self):
+        # a wait "for lanes" was 12 h; a 2 h lane then idled the loop ~10 h
+        t = tracker(diagnosing=True)
+        for cause in ("lane-running", "lanes-running"):
+            w = rs.Action("wait_requested", "r", cause=cause, until=T0 + CFG.wait_max_s)
+            self.assertEqual(rs.between_rounds(CFG, t, w, None, now=T0).until, T0 + CFG.lane_wait_max_s)
+            t = tracker(diagnosing=True)
+
+    def test_waiting_on_running_lanes_never_escalates_to_a_halt(self):
+        # review of #623: a lane wait without --until counted as unresolved and halted after ~1 h
+        t = tracker(diagnosing=True)
+        for until in (None, None, None, T0 - 1, T0 - 1):
+            w = rs.Action("wait_requested", "lane still running", cause="lane-running", until=until)
+            self.assertEqual(rs.between_rounds(CFG, t, w, None, now=T0).kind, "wait")
+
+    def test_a_lane_wait_with_a_past_or_missing_until_still_waits_the_lane_cap(self):
+        # review 2 of #623: a past --until gave a 0 s wait, so diagnosing rounds spun every gap_s
+        for until in (None, T0 - 1, T0):
+            t = tracker(diagnosing=True)
+            w = rs.Action("wait_requested", "r", cause="lane-running", until=until)
+            self.assertEqual(rs.between_rounds(CFG, t, w, None, now=T0).until, T0 + CFG.lane_wait_max_s)
+
     def test_a_wait_is_capped(self):
         t = tracker(diagnosing=True)
         w = rs.Action("wait_requested", "r", cause="c", until=T0 + 10 * CFG.wait_max_s)
@@ -255,6 +277,39 @@ class StateTests(unittest.TestCase):
         with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs, "main_sha", lambda _r: "a"):
             sup.begin_round(6)
         self.assertNotIn("DIAGNOSING ROUND", sent[1])
+
+    def test_a_wait_ends_early_when_a_lane_reports(self):
+        sup = rs.Supervisor(rs.with_overrides(CFG, ["poll_s=0", "fingerprint_s=0"]), (), FakeHerdr([]))
+        signals = iter(["a", "a", None, "b"])  # None (probe failure) never counts as a change
+        sup.wake_signal = lambda: next(signals)
+        clock = iter(range(0, 10_000, 100))
+        route = rs.Action("wait", "r", cause="lane-running", until=5_000)
+        with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs.time, "time", lambda: next(clock)):
+            self.assertTrue(sup.wait_until(route))
+        self.assertIn("ended early", (self.tmp / "supervisor.log").read_text())
+
+    def test_an_unchanged_signal_waits_out_the_time(self):
+        sup = rs.Supervisor(rs.with_overrides(CFG, ["poll_s=0", "fingerprint_s=0"]), (), FakeHerdr([]))
+        sup.wake_signal = lambda: "same"
+        clock = iter(range(0, 10_000, 100))
+        route = rs.Action("wait", "r", cause="executor-limit", until=5_000)
+        with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs.time, "time", lambda: next(clock)):
+            self.assertTrue(sup.wait_until(route))
+        self.assertNotIn("ended early", (self.tmp / "supervisor.log").read_text() if (self.tmp / "supervisor.log").exists() else "")
+
+    def test_wake_signal_sees_a_new_lane_result_and_survives_probe_errors(self):
+        class Lanes(FakeHerdr):
+            def agents(self):
+                return [{"name": rs.LANE_PREFIX + "r1-a1", "agent_status": "working"}]
+
+        sup = rs.Supervisor(CFG, (), Lanes([]))
+        with mock.patch.object(rs, "fingerprint", lambda _r: "main+prs"):
+            before = sup.wake_signal()
+            (self.tmp / ".agent-runs" / "R1" / "results").mkdir(parents=True)
+            (self.tmp / ".agent-runs" / "R1" / "results" / "A1.json").write_text("{}")
+            self.assertNotEqual(sup.wake_signal(), before)
+            with mock.patch.object(Lanes, "agents", side_effect=OSError("herdr gone")):
+                self.assertIsNone(sup.wake_signal())
 
     def test_a_wait_obeys_the_operator_stop(self):
         sup = rs.Supervisor(rs.with_overrides(CFG, ["poll_s=0"]), (), FakeHerdr([]))

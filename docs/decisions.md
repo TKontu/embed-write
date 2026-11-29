@@ -212,3 +212,13 @@ Append-only record of operator rulings and architecture decisions.
 - **Check:** on the 19 publications, compare MinerU with `pypdf` by counts only: headings found,
   tables, formulas, words recovered, and files parsed versus failed. The scanned PDF must yield
   text through MinerU's OCR.
+
+## D-017 — Waits end when a lane reports; lane waits are short and never escalate (2026-11-28, operator)
+
+- **Ruling:** a supervisor wait (D-012) ends early as soon as a lane result file, a lane agent's
+  Herdr status, a PR head or main changes; the supervisor probes every `fingerprint_s` (5 min) and
+  a failed probe never counts. A wait whose cause names lanes (`lane-running`, `lanes-running`)
+  lasts at most `lane_wait_max_s` (1 h), even with a past or missing `--until`, and never counts
+  toward the same-cause halt: a lane still running is expected, not an unresolved cause.
+- **Why:** twice, a 12 h wait left the loop idle about 10 h after a 1–2 h lane had finished.
+- **Bound:** a lane that hangs for good costs at most one diagnosing round per hour.
