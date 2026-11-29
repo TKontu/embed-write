@@ -38,9 +38,32 @@ test('approx tildes before digits stay bare', () => same('from ~5 to ~10 units\n
 test('pairable single tildes stay escaped', () => same('\\~a\\~\n'));
 test('pairable double tildes stay escaped', () => same('\\~\\~a\\~\\~\n'));
 test('only the pairing tildes are escaped', () => same('n ~ m \\~a\\~ z\n'));
-test('several non-pairing tildes: 200k chars serializes within a constant of a tilde-free block', () => {
-  const time = (src) => { const d = parseMarkdown(src); const t = performance.now(); serializeMarkdown(d); return performance.now() - t; };
-  const base = time('a - b '.repeat(34000) + '\n');
-  const got = time('a ~ b '.repeat(34000) + '\n');
-  assert.ok(got < base * 5 + 200, `${got} vs ${base}`);
+// R271/A1: non-pairing `~` beside emphasis, strong, code and link boundaries stay bare; ones that
+// could pair across a mark boundary keep the escape.
+test('spaced tildes after strong stay bare', () => same('**a** ~ b ~ c\n'));
+test('tildes touching emphasis that cannot pair stay bare', () => same('*x*~ y ~*z*\n'));
+test('tildes after inline code stay bare', () => same('`c`~ d ~ e\n'));
+test('tildes after a link stay bare', () => same('[l](u)~ m ~ n\n'));
+test('pairable tildes inside emphasis stay escaped', () => same('*\\~x\\~*\n'));
+test('pairable tildes after strong stay escaped', () => same('**a**\\~b\\~\n'));
+test('pairable tildes after code stay escaped', () => same('`c`\\~d\\~\n'));
+test('pairable tildes around emphasis stay escaped', () => same('\\~*a*\\~\n'));
+test('pairable tildes around a link stay escaped', () => same('\\~[l](u)\\~\n'));
+
+// Linear-baseline timing: per-char cost on a tilde-heavy block stays within a small constant of a
+// tilde-free block, and doubling the input does not much more than double the time.
+test('several non-pairing tildes: serialize time is linear and near a tilde-free baseline', () => {
+  const time = (src) => {
+    const d = parseMarkdown(src);
+    serializeMarkdown(d); // warm-up
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) { const t = performance.now(); serializeMarkdown(d); best = Math.min(best, performance.now() - t); }
+    return best;
+  };
+  const n = 34000; // ~200k chars
+  const base = time('a - b '.repeat(n) + '\n');
+  const got = time('a ~ b '.repeat(n) + '\n');
+  const got2 = time('a ~ b '.repeat(2 * n) + '\n');
+  assert.ok(got < base * 3 + 20, `tilde ${got}ms vs baseline ${base}ms`);
+  assert.ok(got2 < got * 3 + 20, `doubled ${got2}ms vs ${got}ms`);
 });
