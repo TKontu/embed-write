@@ -167,6 +167,8 @@ intake run (intake defaults: 0 and 0.5).
 - Produces: facts-only notes per section, a leak review, and the private originals file.
 - Command:
   `python -m experiments.g02_notes --corpus <PRIVATE:OUT>/converted --genre <PRIVATE:GENRE.json> --split-seed 0 --test-fraction 0.5 --model-url <MODEL_URL> --model-name <MODEL_NAME> --out <PRIVATE:G02>/notes.jsonl --sections-out <PRIVATE:G02>/originals.jsonl`
+- Needs: a genre file whose `section_types` map the genre's headings (step 0.1); sections with
+  unmapped headings are skipped, and an empty selection exits 1 and writes nothing.
 - Writes: `notes.jsonl`, `notes.jsonl.review.json`, `originals.jsonl` (corpus text, 0600).
 - Worked: prints a `pool:` line (step 2.2), a `next:` line (step 2.3), then
   `{"selected": 30, "written": ..., "records": 30, "flagged": ...}` and exits 0. An incomplete run

@@ -231,6 +231,29 @@ class CliTest(unittest.TestCase):
             self.assertIn('no section selected', err.getvalue())
             self.assertIn('section_types', err.getvalue())
 
+    def test_empty_selection_leaves_no_files_and_rerun_works(self):
+        # PR #709 review F3: an empty selection left notes, originals and review files, so the
+        # rerun of the same command refused with "exists".
+        import contextlib, io
+        with tempfile.TemporaryDirectory() as d:
+            for r in IDS[:10]:
+                with open(os.path.join(d, f'{r}.md'), 'w') as fh:
+                    fh.write(doc(r))
+            o = os.path.join(d, 'o')
+            os.mkdir(o)
+            argv = ['--corpus', d, '--split-seed', '0', '--test-fraction', '0.5', '--genre', 'g',
+                    '--out', os.path.join(o, 'notes.jsonl'),
+                    '--sections-out', os.path.join(o, 'originals.jsonl')]
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                rc = notes.main(argv + ['--n', '0'], model=FakeModel(), genre=GENRE)
+            self.assertEqual(rc, 1)
+            self.assertEqual(os.listdir(o), [])
+            self.assertIn('--n', err.getvalue())  # names other causes, not only section_types
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                rc = notes.main(argv, model=FakeModel(), genre=GENRE)
+            self.assertEqual(rc, 0)
+
 
 if __name__ == '__main__':
     unittest.main()
