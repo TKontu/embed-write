@@ -71,7 +71,10 @@ from service.genre import load_genre, version_key
 from service.normalize import l2_normalize
 from service.vectors import Level
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+POSITION_BINS = 10
+PERMUTATIONS = 200
+MIN_GROUP_SAMPLED = 100
 DEFAULT_K = 8
 DEFAULT_MAX_PER_TYPE = 2000
 DEFAULT_EXAMPLES = 5
@@ -122,7 +125,9 @@ def sample_section_type(documents: Iterable[tuple[str, str]], genre, *, max_per_
     """Seeded reservoir sample per section type.
 
     Returns ``({type: [item...]}, {type: seen_count})`` where item is
-    ``{doc_id, sentence_id, text}``. Retains at most ``max_per_type`` items per
+    ``{doc_id, sentence_id, text, ordinal, sentence_count}``: ``ordinal`` is the 0-based
+    place of the sentence among all the document's sentences and ``sentence_count`` counts every
+    sentence the document yields (also unsampled ones and other section types). Retains at most ``max_per_type`` items per
     type, independent of the number of documents; documents are never held.
     With ``max_per_doc`` each document first passes through its own seeded
     reservoir of at most that many sentences per type; ``seen`` still counts
@@ -155,10 +160,12 @@ def sample_section_type(documents: Iterable[tuple[str, str]], genre, *, max_per_
         per_doc: dict[str, list[dict]] = {}
         doc_seen: Counter = Counter()
         doc_rngs: dict[str, random.Random] = {}
-        for row in document_sentences(doc_id, markdown, headings):
+        rows = document_sentences(doc_id, markdown, headings)
+        for row in rows:
             section_type = row['section_type']
             seen[section_type] += 1
-            item = {'doc_id': doc_id, 'sentence_id': row['sentence_id'], 'text': row['text']}
+            item = {'doc_id': doc_id, 'sentence_id': row['sentence_id'], 'text': row['text'],
+                    'ordinal': row['ordinal'], 'sentence_count': len(rows)}
             if max_per_doc is None:
                 offer(section_type, item)
                 continue
@@ -180,6 +187,22 @@ def sample_section_type(documents: Iterable[tuple[str, str]], genre, *, max_per_
     for retained in samples.values():
         retained.sort(key=lambda item: (item['doc_id'], item['sentence_id']))
     return samples, dict(seen)
+
+
+def _position_bin(ordinal: int, sentence_count: int) -> int:
+    """Decile of a sentence's place in its document: min(9, floor(10 * ordinal / count))."""
+    return min(POSITION_BINS - 1, POSITION_BINS * ordinal // sentence_count)
+
+
+def _report_positions(items, members):
+    """``(positions, positions_by_group)`` bin counts of one cluster for build_report."""
+    positions = [0] * POSITION_BINS
+    by_group: dict[str, list[int]] = {}
+    for i in members:
+        b = _position_bin(items[i]['ordinal'], items[i]['sentence_count'])
+        positions[b] += 1
+        by_group.setdefault(group_of(items[i]['doc_id']), [0] * POSITION_BINS)[b] += 1
+    return positions, dict(sorted(by_group.items()))
 
 
 def _cosine(a: tuple[float, ...], b: tuple[float, ...]) -> float:
@@ -359,11 +382,14 @@ def build_report(corpus_dir, genre, *, embedder, k: int = DEFAULT_K,
         clusters = []
         for cluster_id, group in enumerate(order):
             members = groups[group]
+            positions, positions_by_group = _report_positions(items, members)
             clusters.append({
                 'cluster_id': cluster_id,
                 'size': len(members),
                 'documents': len({items[i]['doc_id'] for i in members}),
                 'groups': dict(Counter(group_of(items[i]['doc_id']) for i in members)),
+                'positions': positions,
+                'positions_by_group': positions_by_group,
                 'examples': _examples(items, vectors, members, centroids[group], examples),
                 'name': None,
                 'definition': None,
@@ -422,6 +448,81 @@ def _entropy(counts) -> float:
     return -math.fsum((c / total) * math.log(c / total) for c in counts if c)
 
 
+def _nmi_table(table: list[dict]) -> float | None:
+    """NMI over a contingency table given as one ``{column: count}`` dict per row."""
+    table = [row for row in table if sum(row.values())]
+    total = sum(sum(row.values()) for row in table)
+    if total == 0:
+        return None
+    column_totals: Counter = Counter()
+    for row in table:
+        column_totals.update(row)
+    h_row = _entropy([sum(row.values()) for row in table])
+    h_column = _entropy([n for n in column_totals.values() if n])
+    if h_row <= 0.0 or h_column <= 0.0:
+        return None
+    mutual = math.fsum(
+        (n / total) * math.log(n * total / (sum(row.values()) * column_totals[name]))
+        for row in table for name, n in row.items() if n)
+    return max(0.0, min(1.0, 2.0 * mutual / (h_row + h_column)))
+
+
+def _spread_permutation(rows: list[list[int]], seed_key: str) -> dict:
+    """Seeded shuffle of the bin labels among the items of a cluster x bin count table.
+
+    Uses counts only: the label multisets are rebuilt from the table. O(PERMUTATIONS x items).
+    """
+    clusters = [c for c, row in enumerate(rows) for _ in range(sum(row))]
+    bins = [b for b in range(POSITION_BINS) for _ in range(sum(row[b] for row in rows))]
+    rng = random.Random(seed_key)
+    values = []
+    for _ in range(PERMUTATIONS):
+        rng.shuffle(bins)
+        table = [Counter() for _ in rows]
+        for c, b in zip(clusters, bins):
+            table[c][b] += 1
+        values.append(_nmi_table(table) or 0.0)
+    values.sort()
+    return {'n': PERMUTATIONS, 'mean': math.fsum(values) / len(values),
+            'p95': values[math.ceil(0.95 * len(values)) - 1]}
+
+
+def _spread_position_test(rows, seed, seed_key):
+    nmi = _nmi_table([dict(enumerate(row)) for row in rows])
+    permutation = _spread_permutation(rows, seed_key)
+    permutation['seed'] = seed
+    permutation['exceeds_p95'] = nmi is not None and nmi > permutation['p95']
+    return nmi, permutation
+
+
+def _spread_position(section_type, clusters, seed) -> dict:
+    """Text-free cluster x position-bin figures for one section type of spread_summary."""
+    rows = [[int(n) for n in c['positions']] for c in clusters]
+    nmi, permutation = _spread_position_test(rows, seed, f'position:{seed}:{section_type}')
+    per_cluster = []
+    for c, row in zip(clusters, rows):
+        size = sum(row)
+        per_cluster.append({'cluster_id': c['cluster_id'], 'position_bins': row,
+                            'position_entropy': (_entropy(row) / math.log(POSITION_BINS)
+                                                 if size else None)})
+    names = sorted({g for c in clusters for g in c['positions_by_group']})
+    per_group = {}
+    for name in names:
+        group_rows = [[int(n) for n in c['positions_by_group'].get(name, [0] * POSITION_BINS)]
+                      for c in clusters]
+        sampled = sum(map(sum, group_rows))
+        if sampled < MIN_GROUP_SAMPLED:
+            per_group[name] = {'sampled': sampled, 'too_few': True}
+            continue
+        g_nmi, g_perm = _spread_position_test(group_rows, seed,
+                                              f'position:{seed}:{section_type}:{name}')
+        per_group[name] = {'sampled': sampled, 'too_few': False, 'nmi_cluster_position': g_nmi,
+                           'permutation_mean': g_perm['mean'], 'permutation_p95': g_perm['p95'],
+                           'exceeds_p95': g_perm['exceeds_p95']}
+    return {'bins': POSITION_BINS, 'nmi_cluster_position': nmi, 'permutation': permutation,
+            'clusters': per_cluster, 'per_group': per_group}
+
+
 def normalised_mutual_information(clusters: list[dict]) -> float | None:
     """NMI (arithmetic-mean normalisation) between cluster and group.
 
@@ -429,25 +530,11 @@ def normalised_mutual_information(clusters: list[dict]) -> float | None:
     there are no members, only one non-empty cluster or only one group (an
     entropy of zero leaves NMI undefined).
     """
-    table = [c['groups'] for c in clusters if c['size']]
-    total = sum(sum(g.values()) for g in table)
-    if total == 0:
-        return None
-    group_totals: Counter = Counter()
-    for g in table:
-        group_totals.update(g)
-    h_cluster = _entropy([sum(g.values()) for g in table])
-    h_group = _entropy(list(group_totals.values()))
-    if h_cluster <= 0.0 or h_group <= 0.0:
-        return None
-    mutual = math.fsum(
-        (n / total) * math.log(n * total / (sum(g.values()) * group_totals[name]))
-        for g in table for name, n in g.items() if n)
-    return max(0.0, min(1.0, 2.0 * mutual / (h_cluster + h_group)))
+    return _nmi_table([c['groups'] for c in clusters if c['size']])
 
 
 def spread_summary(report: dict) -> dict:
-    """Text-free spread summary of a schema-2 report; raises DiscoveryError otherwise."""
+    """Text-free spread summary of a current-schema report; raises DiscoveryError otherwise."""
     if not isinstance(report, dict) or report.get('schema_version') != SCHEMA_VERSION:
         version = report.get('schema_version') if isinstance(report, dict) else None
         raise DiscoveryError(f'spread needs a schema_version {SCHEMA_VERSION} report, '
@@ -476,9 +563,12 @@ def spread_summary(report: dict) -> dict:
             'nmi': normalised_mutual_information(report['clusters'].get(section_type, [])),
             'single_document_clusters': sum(1 for c in clusters if c['documents'] == 1),
             'clusters': clusters,
+            'position': _spread_position(section_type,
+                                         report['clusters'].get(section_type, []),
+                                         int(report.get('seed', DEFAULT_SEED))),
         }
     return {
-        'schema_version': 1,
+        'schema_version': 2,
         'kind': 'move_discovery_spread',
         'note': _SPREAD_NOTE,
         'report_schema_version': report['schema_version'],
