@@ -220,6 +220,8 @@ function render(node, ctx, relaxed, width) {
   return `${'#'.repeat(node.attrs.level)} ${text.replace(/(?<!\\)#+$/, (m) => '\\' + m).replace(/\n/g, ' ')}`.trimEnd();
 }
 
+const MAX_VERIFY = 20000;
+
 /** @type {WeakMap<PMNode, boolean>} */
 const verified = new WeakMap();
 
@@ -237,7 +239,8 @@ export function relaxedOk(node) {
   const ctx = { opts: {}, defs: new Map() };
   const loose = render(node, ctx, true), strict = render(node, ctx, false);
   ok = false;
-  if (loose !== strict) {
+  // Blocks past MAX_VERIFY keep the strict form: remark's own parse can be superlinear on long tokens.
+  if (loose !== strict && loose.length <= MAX_VERIFY) {
     const got = reparse(node, loose, ctx.defs);
     // Equal to the model; or, without literals, equal to what the strict (base) form parses to, so
     // a block that base itself does not round-trip gets no new difference.

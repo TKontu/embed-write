@@ -85,7 +85,7 @@ test('escaping a long token with underscores is linear', () => {
   const t0 = Date.now();
   const out = serializeMarkdown(big);
   assert.ok(Date.now() - t0 < 2000, 'took ' + (Date.now() - t0) + ' ms');
-  assert.ok(out.endsWith(' b\\_c@d.e\\_ p < 1 \\<\n'));
+  assert.ok(out.endsWith(' b\\_c@d.e\\_ p \\< 1 \\<\n'), 'a block past the verify limit keeps base escapes');
 });
 
 // Third review (e4120b6): `@` before a literal, markers written against it, hand-set hrefs.
@@ -119,6 +119,10 @@ test('editor-built neighbours with other marks or hand-set hrefs keep the href',
 // Fourth review (bc33b15): the serializer now verifies the bare form by reparse instead of predicting.
 test('finding 1: a long run of @ before a literal parses and serializes in linear time', () => {
   const s = '@'.repeat(200000) + ' http://a.bc/x\n';
+  const big = '_@_'.repeat(66000);
+  const t1 = Date.now();
+  serializeMarkdown(parseMarkdown('x\n').type.schema.node('doc', null, [parseMarkdown('x\n').type.schema.node('paragraph', null, [parseMarkdown('x\n').type.schema.text(big)])]));
+  assert.ok(Date.now() - t1 < 1000, 'long _@_ token serialize took ' + (Date.now() - t1) + ' ms');
   let t0 = Date.now();
   const doc = parseMarkdown(s);
   assert.ok(Date.now() - t0 < 1000, 'parse took ' + (Date.now() - t0) + ' ms');
