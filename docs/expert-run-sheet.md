@@ -29,6 +29,10 @@ real module and only flags it accepts.
   `python -m service.genre_scaffold new <PRIVATE:GENRE.json> --name <GENRE_NAME> --moves <N>`
 - Check: `python -m service.genre_scaffold check <PRIVATE:GENRE.json>`
 - Worked: exit 0. Exit 1 lists placeholders still unfilled; exit 2 means the file is invalid.
+- Optional aid for `section_types` (HI-04): list the headings the converted corpus uses, with how
+  many documents and areas each appears in, and which ones the genre file already maps:
+  `python -m experiments.heading_inventory <PRIVATE:CONVERTED_DIR> <PRIVATE:OUT_DIR> --genre <PRIVATE:GENRE.json>`
+  It prints counts only; the list is in `<PRIVATE:OUT_DIR>/headings.json` (private, never commit).
 
 ### 0.2 Confirm the thresholds (G-01.1, G-02.1, expert)
 
