@@ -217,7 +217,21 @@ function render(node, ctx, relaxed, width) {
     const last = text.split('\n').pop() ?? '';
     return `${text}\n${(node.attrs.level === 1 ? '=' : '-').repeat(Math.max(3, last.length))}`;
   }
-  return `${'#'.repeat(node.attrs.level)} ${text.replace(/(?<!\\)#+$/, (m) => '\\' + m).replace(/\n/g, ' ')}`.replace(/[ \t]+$/, '');
+  return `${'#'.repeat(node.attrs.level)} ${escapeClosingHashes(text).replace(/\n/g, ' ')}`.replace(/[ \t]+$/, '');
+}
+
+/**
+ * Same result as `text.replace(/(?<!\\)#+$/, (m) => '\\' + m)` in linear time: that regex
+ * backtracks quadratically over long `#` runs not at the end (R262/A1). Caller: render.
+ * @param {string} text @returns {string}
+ */
+export function escapeClosingHashes(text) {
+  let s = text.length;
+  while (s > 0 && text[s - 1] === '#') s--;
+  if (s === text.length) return text;
+  if (s > 0 && text[s - 1] === '\\') s++;
+  if (s === text.length) return text;
+  return text.slice(0, s) + '\\' + text.slice(s);
 }
 
 const MAX_VERIFY = 20000;
