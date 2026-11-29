@@ -28,3 +28,25 @@ Notes (automatic observations): only levels 1–2 occur, and most distinct headi
 document, so the expert's starting list is the 67 headings shared by >= 2 documents. Mapping is
 all-null because the demo genre has no `section_types`; a rerun with the expert's genre file
 reports the mapped/unmapped split (MV-03/MV-04).
+
+## Rerun 2026-11-29 — R273/A2 (CommonMark fixes)
+
+Base ff227d25a5ae06de0e9b697753c915f0d8f4ecbc. `extract_headings` no longer takes a setext
+underline after a list item, quote, table row, ATX heading or thematic break as a heading. It
+also hides `#` lines in fences opened inside a list item or quote, and rejects a backtick fence
+whose info string contains a backtick. Same command and input, output to the private
+`r273-a2-out` directory, exit 0. **These are automatic counts, not expert judgment.**
+
+| count | R272/A1 | R273/A2 |
+| --- | --- | --- |
+| documents | 65 | 65 |
+| heading occurrences | 4030 | 4030 |
+| — level 1 / level 2 | 180 / 3850 | 180 / 3850 |
+| distinct normalized headings | 3477 | 3477 |
+| in >= 2 / 5 / 10 documents | 67 / 11 / 3 | 67 / 11 / 3 |
+
+`headings.json` is byte-identical to the R272 output, so the fixed cases do not occur in this
+corpus (automatic observation). Residuals: a numbered line (`1. Title`) over `===` stays a
+heading, as the existing fixture expects, although CommonMark reads it as a list item; list and
+quote handling is heuristic (one list column, no nested lists or lazy continuation, no HTML
+blocks or link reference definitions). This is not a full CommonMark parser.

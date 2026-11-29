@@ -123,5 +123,74 @@ class InventoryTest(unittest.TestCase):
         self.assertNotIn('Introduction', proc.stdout)
 
 
+def _ex(text):
+    return list(hi.extract_headings(text.splitlines()))
+
+
+class CommonMarkResidualTest(unittest.TestCase):
+    """R272 review cases (synthetic LLM-built fixtures)."""
+
+    def test_setext_after_list_item_is_break(self):
+        self.assertEqual(_ex('- item one\n---\n'), [])
+        self.assertEqual(_ex('1. item one\n---\n'), [])
+        self.assertEqual(_ex('- item one\n===\n'), [])
+        # kept: numbered title over === (existing fixture); see residuals
+        self.assertEqual(_ex('2. Scope\n===\n'), [(1, '2. Scope')])
+
+    def test_setext_after_quote_is_break(self):
+        self.assertEqual(_ex('> quoted line\n---\n'), [])
+
+    def test_setext_after_table_row(self):
+        self.assertEqual(_ex('| a | b |\n---\n'), [])
+
+    def test_setext_after_atx_and_break(self):
+        self.assertEqual(_ex('# Top\n---\n'), [(1, 'Top')])
+        self.assertEqual(_ex('***\n---\n'), [])
+        self.assertEqual(_ex('Plain para\n---\n'), [(2, 'Plain para')])
+
+    def test_fence_inside_list_hides_hashes(self):
+        text = '1. step\n    ```\n    # not a heading\n    ```\n# Real\n'
+        self.assertEqual(_ex(text), [(1, 'Real')])
+        self.assertEqual(_ex('- ```\n  # hidden\n  ```\n# Real\n'), [(1, 'Real')])
+
+    def test_fence_inside_quote_hides_hashes(self):
+        text = '> ```\n> # not a heading\n> ```\n# Real\n'
+        self.assertEqual(_ex(text), [(1, 'Real')])
+
+    def test_backtick_info_with_backtick_not_fence(self):
+        self.assertEqual(_ex('```foo`bar\n# Real\n'), [(1, 'Real')])
+        self.assertEqual(_ex('~~~foo`bar\n# hidden\n'), [])
+
+    def test_fence_close_length(self):
+        self.assertEqual(_ex('```\n# a\n````\n# Real\n'), [(1, 'Real')])
+        self.assertEqual(_ex('````\n# a\n```\n# b\n'), [])
+
+
+class InventoryEdgeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.conv = os.path.join(self.tmp.name, 'conv')
+        os.makedirs(self.conv)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_root_file_area_dot(self):
+        _write(self.conv, 'top.md', '# Overview\n')
+        heads, _ = hi.build(self.conv)
+        self.assertEqual(heads['overview']['areas'], {'.': 1})
+
+    def test_non_utf8_no_crash(self):
+        with open(os.path.join(self.conv, 'bad.md'), 'wb') as fh:
+            fh.write(b'# Caf\xe9 \xff\n## Next\n')
+        _, summary = hi.build(self.conv)
+        self.assertEqual((summary['documents'], summary['headings']), (1, 2))
+
+    def test_missing_dir_exits_2(self):
+        out = os.path.join(self.tmp.name, 'out')
+        self.assertEqual(hi.main([os.path.join(self.tmp.name, 'nope'), out]), 2)
+        self.assertFalse(os.path.exists(out))
+
+
 if __name__ == '__main__':
     unittest.main()

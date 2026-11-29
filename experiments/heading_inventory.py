@@ -25,23 +25,83 @@ from service.genre import load_genre, normalize_heading
 THRESHOLDS = (2, 5, 10)
 _ATX = re.compile(r'^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$')
 _SETEXT = re.compile(r'^ {0,3}(=+|-+)[ \t]*$')
-_FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
+_FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})(.*)$')
+_QUOTE = re.compile(r'^ {0,3}> ?')
+_LIST = re.compile(r'^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}|\t|$)')
+_ORDERED = re.compile(r'^ {0,3}\d{1,9}[.)] ')
+_BREAK = re.compile(r'^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$')
+_TABLE = re.compile(r'^ {0,3}\|')
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip(' '))
+
+
+def _container(line, list_indent):
+    """Strip block-quote markers and list-item indentation: (quotes, list col, rest)."""
+    quotes = 0
+    while True:
+        q = _QUOTE.match(line)
+        if not q:
+            break
+        quotes += 1
+        line = line[q.end():]
+    lm = _LIST.match(line)
+    if lm and not _BREAK.match(line):
+        return quotes, lm.end(), line[lm.end():]
+    if list_indent and line.strip() and _indent(line) >= list_indent:
+        return quotes, list_indent, line[list_indent:]
+    return quotes, 0, line
+
+
+def _fence_open(text):
+    m = _FENCE.match(text)
+    if not m or (m.group(1)[0] == '`' and '`' in m.group(2)):
+        return None
+    return m.group(1)
 
 
 def extract_headings(lines):
-    """Yield (level, raw text) for ATX/setext headings outside code fences."""
-    fence = None
+    """Yield (level, raw text) for ATX/setext headings outside code fences.
+
+    One line of lookbehind (setext candidate) plus small container state: an
+    open fence with its quote depth / list column, and the current list-item
+    content column. Not a full CommonMark parser.
+    """
+    fence = None  # (marker, quotes, column)
     prev = None  # candidate setext paragraph line
+    list_indent = 0
     for line in lines:
-        line = line.rstrip('\n')
-        m = _FENCE.match(line)
+        line = line.rstrip('\n').replace('\t', '    ')
+        blank = not line.strip()
         if fence:
-            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) \
-                    and not line.strip()[len(m.group(1)):].strip():
-                fence = None
+            marker, fq, fcol = fence
+            quotes, _, rest = _container(line, 0)
+            ends = quotes < fq or (not blank and fcol and _indent(rest) < fcol)
+            if not ends:
+                body = rest[fcol:] if fcol else rest
+                m = _FENCE.match(body)
+                if m and m.group(1)[0] == marker[0] and len(m.group(1)) >= len(marker) \
+                        and not m.group(2).strip():
+                    fence = None
+                continue
+            fence = None  # container ended, so did the fence
+        quotes, col, rest = _container(line, list_indent)
+        is_item = bool(_LIST.match(line.lstrip(' >') if quotes else line)) \
+            and not _BREAK.match(line)
+        if is_item:
+            list_indent = col
+        elif not blank and not quotes and _indent(line) < list_indent:
+            list_indent = 0
+        marker = _fence_open(rest)
+        if marker:
+            fence, prev = (marker, quotes, col), None
             continue
-        if m:
-            fence, prev = m.group(1), None
+        if is_item and not quotes and _ORDERED.match(line):
+            prev = line  # numbered title over === stays a heading (see setext)
+            continue
+        if quotes or is_item or _TABLE.match(line):
+            prev = None  # not paragraph text for a top-level setext heading
             continue
         a = _ATX.match(line)
         if a:
@@ -51,11 +111,14 @@ def extract_headings(lines):
             prev = None
             continue
         s = _SETEXT.match(line)
-        if s and prev is not None:
+        if s and prev is not None and (s.group(1)[0] == '=' or not _ORDERED.match(prev)):
             yield (1 if s.group(1)[0] == '=' else 2), prev.strip()
             prev = None
             continue
-        prev = line if line.strip() and not line.startswith(('    ', '\t')) else None
+        if _BREAK.match(line):
+            prev = None
+            continue
+        prev = line if not blank and not line.startswith('    ') and not list_indent else None
 
 
 def _documents(root):
