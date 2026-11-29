@@ -10,6 +10,7 @@
 /** @typedef {{ wrapWidth?: number }} SerializeOptions */
 
 const BREAK = '\u0000'; // breakable space placeholder (from text content only)
+import { parseUnsettled } from './parse.js'; // used only at call time (parse.js imports this module)
 
 /**
  * Serialize a ProseMirror doc back to Markdown.
@@ -67,15 +68,8 @@ function indent(text, first, rest) {
 function block(node, ctx) {
   switch (node.type.name) {
     case 'paragraph':
-      return finishInline(inline(node, ctx, false), ctx.opts.wrapWidth);
-    case 'heading': {
-      const text = finishInline(inline(node, ctx, false));
-      if (node.attrs.setext && node.attrs.level <= 2 && text) {
-        const last = text.split('\n').pop() ?? '';
-        return `${text}\n${(node.attrs.level === 1 ? '=' : '-').repeat(Math.max(3, last.length))}`;
-      }
-      return `${'#'.repeat(node.attrs.level)} ${text.replace(/(?<!\\)#+$/, (m) => '\\' + m).replace(/\n/g, ' ')}`.trimEnd();
-    }
+    case 'heading':
+      return render(node, ctx, relaxedOk(node), ctx.opts.wrapWidth);
     case 'blockquote':
       return indent(children(node, ctx).join('\n\n'), '> ', '> ');
     case 'bullet_list':
@@ -112,14 +106,14 @@ function block(node, ctx) {
       return `---\n${node.attrs.value}\n---`;
     case 'footnote_definition': {
       const body = children(node, ctx).join('\n\n');
-      return indent(body, `[^${node.attrs.label}]: `, '    ').trimEnd();
+      return indent(body, `[^${node.attrs.label}]: `, '    ').replace(/[ \t\n]+$/, '');
     }
     case 'table': {
       const rows = [];
       node.forEach((row) => {
         const cells = [];
         // Cells hold inline content only: no block line-start escaping (DM-06).
-        row.forEach((cell) => cells.push(inline(cell, ctx, true).split(BREAK).join(' ').replace(/\n/g, ' ')));
+        row.forEach((cell) => cells.push(render(cell, ctx, relaxedOk(cell))));
         rows.push(`| ${cells.join(' | ')} |`);
       });
       const aligns = [];
@@ -161,9 +155,24 @@ function escapeLineStart(l) {
     .replace(/^(\s*\d+)([.)])/, '$1\\$2');
 }
 
-/** @param {string} t @param {boolean} inTable */
-function escapeText(t, inTable) {
+/** Base escaping: every inline-significant character. @param {string} t @param {boolean} inTable */
+function escapeStrict(t, inTable) {
   let s = t.replace(/[\\`*_[\]<~]/g, '\\$&').replace(/&(?=#?\w+;)/g, '\\&');
+  if (inTable) s = s.replace(/\|/g, '\\|');
+  return s;
+}
+
+/**
+ * Relaxed escaping, used only in a textblock whose relaxed form is verified by reparse (relaxedOk).
+ * @param {string} t @param {boolean} inTable
+ */
+function escapeText(t, inTable) {
+  // Intraword `_` (alphanumerics both sides) can neither open nor close emphasis; `<` before
+  // whitespace, a or digit cannot start an autolink or HTML. Both are left bare.
+  // In a word holding `@` every `_` stays escaped: left bare, an escape after the word would make
+  // the word an e-mail autolink. Word by word, so a long token costs linear time.
+  let s = t.replace(/\S+/g, (w) => w.replace(w.includes('@') ? /[\\`*[\]~_]/g : /[\\`*[\]~]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\$&'))
+    .replace(/<(?!\d|[ \t]+\S)/g, '\\<').replace(/&(?=#?\w+;)/g, '\\&');
   if (inTable) s = s.replace(/\|/g, '\\|');
   return s;
 }
@@ -194,6 +203,83 @@ function codeSpan(t, inTable) {
 
 const ORDER = ['link', 'em', 'strong'];
 
+/**
+ * The Markdown of one textblock (paragraph, heading, table cell) in its block form, before list or
+ * quote indentation. `relaxed` writes literal autolinks bare and uses the relaxed escapes; strict is
+ * the base serializer (links bracketed, every special character escaped).
+ * @param {PMNode} node @param {any} ctx @param {boolean} relaxed @param {number} [width]
+ */
+function render(node, ctx, relaxed, width) {
+  if (node.type.name === 'table_cell') return inline(node, ctx, true, relaxed).split(BREAK).join(' ').replace(/\n/g, ' ');
+  if (node.type.name === 'paragraph') return finishInline(inline(node, ctx, false, relaxed), width);
+  const text = finishInline(inline(node, ctx, false, relaxed));
+  if (node.attrs.setext && node.attrs.level <= 2 && text) {
+    const last = text.split('\n').pop() ?? '';
+    return `${text}\n${(node.attrs.level === 1 ? '=' : '-').repeat(Math.max(3, last.length))}`;
+  }
+  return `${'#'.repeat(node.attrs.level)} ${text.replace(/(?<!\\)#+$/, (m) => '\\' + m).replace(/\n/g, ' ')}`.replace(/[ \t]+$/, '');
+}
+
+const MAX_VERIFY = 20000;
+
+/** @type {WeakMap<PMNode, boolean>} */
+const verified = new WeakMap();
+
+/**
+ * True when the relaxed form of textblock `node` parses back, on its own, to exactly the same
+ * inline content (text, marks, hrefs, `literal`). Callers: block() above (chooses the form) and
+ * parse.js settle step (keeps `literal` only where the bare form is chosen), so both agree.
+ * Only blocks whose relaxed form differs from the strict one are reparsed; results are cached per
+ * (immutable) node, so a no-edit save reuses what parsing decided.
+ * @param {PMNode} node
+ */
+export function relaxedOk(node) {
+  let ok = verified.get(node);
+  if (ok !== undefined) return ok;
+  const ctx = { opts: {}, defs: new Map() };
+  const loose = render(node, ctx, true), strict = render(node, ctx, false);
+  ok = false;
+  // Blocks past MAX_VERIFY keep the strict form: remark's own parse can be superlinear on long tokens.
+  if (loose !== strict && loose.length <= MAX_VERIFY) {
+    const got = reparse(node, loose, ctx.defs);
+    // Equal to the model; or, without literals, equal to what the strict (base) form parses to, so
+    // a block that base itself does not round-trip gets no new difference.
+    // In the second case the reparsed block must render to the same text, so the next save is stable.
+    ok = got != null && (got.eq(node.content) || (!hasLiteral(node) && got.eq(reparse(node, strict, ctx.defs) ?? node.content) &&
+      render(node.copy(got), { opts: {}, defs: new Map() }, true) === loose));
+  }
+  verified.set(node, ok);
+  return ok;
+}
+
+/** @param {PMNode} node */
+export function hasLiteral(node) {
+  let has = false;
+  node.forEach((k) => { if (k.marks.some((m) => m.type.name === 'link' && m.attrs.literal)) has = true; });
+  return has;
+}
+
+/**
+ * Inline content `md` parses back to when it is the whole of a block of `node`'s kind, or null.
+ * @param {PMNode} node @param {string} md @param {Map<string, {href: string, title: string|null}>} defs
+ * @returns {import('prosemirror-model').Fragment | null}
+ */
+function reparse(node, md, defs) {
+  const cell = node.type.name === 'table_cell';
+  let src = cell ? `| ${md} |\n| --- |` : md;
+  const notes = new Set();
+  node.forEach((k) => { const f = k.marks.find((m) => m.type.name === 'footnote_reference'); if (f) notes.add(f.attrs.label); });
+  for (const [ref, d] of defs) src += `\n\n[${ref}]: ${destination(d.href)}${titlePart(d.title)}`;
+  for (const label of notes) src += `\n\n[^${label}]: x`;
+  let doc;
+  try { doc = parseUnsettled(src + '\n'); } catch { return null; }
+  let got = doc.firstChild;
+  if (cell) got = got?.type.name === 'table' && got.childCount === 1 && got.firstChild?.childCount === 1 ? got.firstChild.firstChild : null;
+  if (!got || got.type !== node.type || doc.childCount !== 1 + notes.size) return null;
+  if (node.type.name === 'heading' && (got.attrs.level !== node.attrs.level || got.attrs.setext !== node.attrs.setext)) return null;
+  return got.content;
+}
+
 /** @param {PMMark} m @param {any} ctx */
 function open(m) {
   if (m.type.name === 'link') return '[';
@@ -214,9 +300,9 @@ function close(m, ctx) {
 
 /**
  * Inline content with a mark stack; text spaces become BREAK placeholders.
- * @param {PMNode} parent @param {any} ctx @param {boolean} inTable
+ * @param {PMNode} parent @param {any} ctx @param {boolean} inTable @param {boolean} relaxed
  */
-function inline(parent, ctx, inTable) {
+function inline(parent, ctx, inTable, relaxed) {
   /** @type {PMMark[]} */
   const stack = [];
   let out = '';
@@ -231,7 +317,11 @@ function inline(parent, ctx, inTable) {
       .sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name));
     for (const m of add) { out += open(m); stack.push(m); }
   };
-  parent.forEach((node) => {
+  parent.forEach((node, _off, i) => {
+    const lit = relaxed && node.isText && node.marks.find((k) => k.type.name === 'link' && k.attrs.literal);
+    if (lit && !node.marks.some((k) => k.type.name === 'code' || k.type.name === 'footnote_reference')) {
+      sync(node.marks.filter((k) => k !== lit)); lastFootnote = null; out += node.text; return;
+    }
     sync(node.marks);
     const fn = node.marks.find((m) => m.type.name === 'footnote_reference');
     if (!fn) lastFootnote = null;
@@ -241,12 +331,12 @@ function inline(parent, ctx, inTable) {
     } else if (node.isText) {
       const t = node.text ?? '';
       if (node.marks.some((m) => m.type.name === 'code')) out += codeSpan(t, inTable);
-      else out += escapeText(t, inTable).replace(/ /g, BREAK);
+      else out += (relaxed ? escapeText : escapeStrict)(t, inTable).replace(/ /g, BREAK);
     } else if (node.type.name === 'hard_break') {
       out += '\\\n';
     } else if (node.type.name === 'image') {
       const { src, alt, title, ref } = node.attrs;
-      const a = escapeText(alt ?? '', inTable);
+      const a = (relaxed ? escapeText : escapeStrict)(alt ?? '', inTable);
       if (ref != null) {
         if (!ctx.defs.has(ref)) ctx.defs.set(ref, { href: src, title });
         out += `![${a}][${ref}]`;
