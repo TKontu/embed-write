@@ -375,6 +375,15 @@ class RecordedResultTests(TempLane):
         (self.root / ".agent-runs" / "R1" / "results" / "A1-2.json").write_text("[1]")
         self.assert_dirty_and_kept(self.clean(go=True))
 
+    def test_deeply_nested_result_or_record_is_dirty(self):
+        self.write_result(text="[" * 100000)
+        self.record()
+        self.assertFalse(lc._recorded(Path(self.lane) / ".agent-runs-result.json", self.root))
+        self.assert_dirty_and_kept(self.clean(go=True))
+        self.write_result()
+        (self.root / ".agent-runs" / "R1" / "results" / "A1-2.json").write_text("[" * 100000)
+        self.assert_dirty_and_kept(self.clean(go=True))
+
     def test_missing_results_dir_or_other_lane_is_dirty(self):
         self.write_result()
         self.assert_dirty_and_kept(self.clean(go=True))
@@ -889,6 +898,16 @@ class LedgerLoadTests(unittest.TestCase):
             (runs / "next").mkdir()
             (runs / "R4").mkdir()
             (runs / "R4" / "round.json").write_text("{broken")
+            self.assertEqual(sorted(lc.load_ledger(Path(tmp))), ["R3"])
+
+    def test_skips_a_deeply_nested_round_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp) / ".agent-runs"
+            (runs / "R3").mkdir(parents=True)
+            (runs / "R3" / "round.json").write_text(json.dumps({"id": "R3", "state": "closed",
+                                                                "assignments": {}}))
+            (runs / "R4").mkdir()
+            (runs / "R4" / "round.json").write_text("[" * 100000)
             self.assertEqual(sorted(lc.load_ledger(Path(tmp))), ["R3"])
 
     def test_summary_counts_actions_and_reasons(self):
