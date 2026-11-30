@@ -56,6 +56,7 @@ real module and only flags it accepts.
 ### 0.1 Write the genre file (MV-01, expert)
 
 - Produces: the move inventory both gates label and generate against.
+- For candidate 3, start from the draft `examples/candidate-3/genre.json` (7 moves + `other`).
 - Command (once, then edit the file by hand):
   `python -m service.genre_scaffold new <PRIVATE:GENRE.json> --name <GENRE_NAME> --moves <N>`
 - Check: `python -m service.genre_scaffold check <PRIVATE:GENRE.json>`
