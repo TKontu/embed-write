@@ -14,12 +14,11 @@ not an expert-confirmed genre. A genre means a kind of writing, not a subject ar
 ## 1. Get ready and edit the draft
 
 Use the repository root with the project's Python environment active. Before the
-sitting, the operator supplies these paths; replace the quoted placeholders below
-with the actual paths, keeping the quotes:
+sitting, the operator supplies the private paths; replace the quoted `<PRIVATE:...>`
+placeholders below with the actual paths, keeping the quotes:
 
-- `<GENRE_DIR>/<CANDIDATE_3_FROM_R284_A4>.json`: the editable candidate-3 genre
-  draft **from R284/A4**, under the repository's genre directory. This is a placeholder,
-  not a filename to create or a claim that A4 has finished.
+- `examples/candidate-3/genre.json`: the editable candidate-3 genre draft
+  **from R284/A4**, already in the repository. Edit this file in place.
 - `<PRIVATE:CANDIDATE_3_CONVERTED>`: a prepared folder containing only candidate 3's
   converted Markdown reports, not the full corpus or the source PDFs.
 - `<PRIVATE:SITTING>`: an existing, empty private output folder outside git, used only
@@ -37,7 +36,7 @@ genre name with your own name for the kind of writing. Resolve remaining scaffol
 placeholders, then check the file:
 
 ```sh
-python3 -m service.genre_scaffold check "<GENRE_DIR>/<CANDIDATE_3_FROM_R284_A4>.json"
+python3 -m service.genre_scaffold check "examples/candidate-3/genre.json"
 ```
 
 Continue when this exits 0. Exit 1 lists unfilled placeholders; exit 2 means invalid
@@ -51,7 +50,7 @@ The sampler's existing `--n 100` option replaces the run sheet's usual 300-sente
 size. `--max-per-document 20` limits any one report's contribution. Run:
 
 ```sh
-python3 -m experiments.annotation_sample --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "<GENRE_DIR>/<CANDIDATE_3_FROM_R284_A4>.json" --split-seed 0 --test-fraction 0.5 --n 100 --max-per-document 20 --repeat-fraction 0.1 --seed 0 --out "<PRIVATE:SITTING>/manifest.json"
+python3 -m experiments.annotation_sample --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "examples/candidate-3/genre.json" --split-seed 0 --test-fraction 0.5 --n 100 --max-per-document 20 --repeat-fraction 0.1 --seed 0 --out "<PRIVATE:SITTING>/manifest.json"
 ```
 
 Expect `100 sentences, 10 repeat`. The ten repeat items are selected from the 100,
@@ -62,7 +61,7 @@ count; do not remove the cap or add other candidates yourself. The private
 ## 3. Label the 100 sentences blind
 
 ```sh
-python3 -m experiments.annotate --manifest "<PRIVATE:SITTING>/manifest.json" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "<GENRE_DIR>/<CANDIDATE_3_FROM_R284_A4>.json" --store "<PRIVATE:SITTING>/annotations.jsonl" --annotator EXPERT
+python3 -m experiments.annotate --manifest "<PRIVATE:SITTING>/manifest.json" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "examples/candidate-3/genre.json" --store "<PRIVATE:SITTING>/annotations.jsonl" --annotator EXPERT
 ```
 
 Read each sentence and its surrounding context. Type the displayed move number,
@@ -77,7 +76,7 @@ Only if you wish, label the ten selected sentences again without reviewing your
 first answers. Keep the same files and annotator name:
 
 ```sh
-python3 -m experiments.annotate --manifest "<PRIVATE:SITTING>/manifest.json" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "<GENRE_DIR>/<CANDIDATE_3_FROM_R284_A4>.json" --store "<PRIVATE:SITTING>/annotations.jsonl" --annotator EXPERT --pass repeat
+python3 -m experiments.annotate --manifest "<PRIVATE:SITTING>/manifest.json" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "examples/candidate-3/genre.json" --store "<PRIVATE:SITTING>/annotations.jsonl" --annotator EXPERT --pass repeat
 ```
 
 The tool hides first-pass labels and appends repeat labels to the same private store.
