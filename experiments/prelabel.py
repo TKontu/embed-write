@@ -248,7 +248,11 @@ def llm_labels(records) -> dict:
 
 def summarize(items, records) -> dict:
     """Row check: every input id has exactly one label; plus label counts, invalid replies,
-    normalised finish-reason counts and non-negative integer token totals."""
+    normalised finish-reason counts and non-negative integer token totals.
+
+    Finish reasons use the allowlist; other non-empty strings map to ``other``,
+    and missing/empty values map to ``"null"``. Token totals count only
+    non-negative ints, excluding bools."""
     ids = [i['sentence_id'] for i in items]
     per_id = Counter(r['sentence_id'] for r in records)
     missing = sorted(s for s in set(ids) if per_id[s] == 0)
