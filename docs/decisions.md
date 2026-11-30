@@ -245,6 +245,12 @@ Append-only record of operator rulings and architecture decisions.
   192.168.0.94), and use a model that fits the card. The LAN gateway (option B) stays the
   fallback; it needs an operator-supplied API key in the gitignored `.env` and a strong-model
   reviewed lane, so ask the operator for the key rather than working around it.
+- **Cloud fallback for trials (operator, same day):** while iknosreview holds the GPUs, trials may
+  use a cloud model instead: MiniMax-M3 (`https://api.minimax.io/v1`, key `MINIMAX_API_KEY`) or
+  DeepSeek `deepseek-v4-flash` (`https://api.deepseek.com`, key `DEEPSEEK_API_KEY`), configured as
+  in iknosreview. The keys are in the gitignored `.env` and never appear in commits, logs or PRs.
+  This is an operator-approved exception to the loopback-only rule (I9) for trials only: corpus
+  text may go to these two providers for trial runs; record results as trials, counts only.
 - **Why:** CPU inference is too slow for the gate workloads (3 to 5 h for 300 labels on a 27B
   model, planner estimate).
 
