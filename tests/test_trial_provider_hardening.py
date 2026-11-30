@@ -14,8 +14,11 @@ from tests.test_trial_providers import TrialProviderTest, SENTINEL
 ENV = {'minimax': 'MINIMAX_API_KEY', 'deepseek': 'DEEPSEEK_API_KEY'}
 
 
-def _reply(content):
-    return lambda *a, **k: io.BytesIO(json.dumps({'choices': [{'message': {'content': content}}]}).encode())
+def _reply(content, finish_reason=None):
+    choice = {'message': {'content': content}}
+    if finish_reason:
+        choice['finish_reason'] = finish_reason
+    return lambda *a, **k: io.BytesIO(json.dumps({'choices': [choice]}).encode())
 
 
 def _http_error(code):
@@ -54,6 +57,22 @@ class HardeningTest(TrialProviderTest):
             with self.subTest(raw=raw):
                 model, _ = self.model('minimax', _reply(raw))
                 self.assertEqual(model('hi'), want)
+
+    def test_bare_closing_think_is_stripped(self):
+        model, _ = self.model('minimax', _reply('reasoning</think>answer'))
+        self.assertEqual(model('hi'), 'answer')
+
+    def test_truncated_reply_raises(self):
+        model, _ = self.model('deepseek', _reply('partial answer', 'length'))
+        with self.assertRaisesRegex(trial_provider.TrialProviderError, 'truncated or empty'):
+            model('hi')
+
+    def test_empty_or_think_only_reply_raises(self):
+        for raw in ('', '   ', '<think>only reasoning</think>', 'reasoning</think>  ', '<think>cut off'):
+            with self.subTest(raw=raw):
+                model, _ = self.model('minimax', _reply(raw, 'stop'))
+                with self.assertRaisesRegex(trial_provider.TrialProviderError, 'truncated or empty'):
+                    model('hi')
 
     def test_prelabel_think_reply_parses_same_label(self):
         for raw in ('alpha', '<think>could be beta, or gamma</think>alpha'):

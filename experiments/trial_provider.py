@@ -28,7 +28,7 @@ _REASONING_OFF = {
     'deepseek': {'thinking': {'type': 'disabled'}},
 }
 MAX_TOKENS = 1024  # explicit reply budget; labels, notes, candidates and scores are short
-_THINK = re.compile(r'<think>.*?(?:</think>|\Z)', re.IGNORECASE | re.DOTALL)
+_THINK = re.compile(r'(?:<think>.*?(?:</think>|\Z))|(?:\A.*?</think>)', re.IGNORECASE | re.DOTALL)
 _ENV_FILE = Path(__file__).resolve().parents[1] / '.env'
 
 
@@ -89,11 +89,17 @@ def cloud_model(provider, *, timeout=120.0):
             req = urllib.request.Request(url, data=body, headers={
                 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
             with opener.open(req, timeout=timeout) as resp:
-                content = json.load(resp)['choices'][0]['message']['content']
+                choice = json.load(resp)['choices'][0]
+            content = choice['message']['content']
             if not isinstance(content, str):
                 raise ValueError('invalid content')
+            text = _THINK.sub('', content).strip()
+            if choice.get('finish_reason') == 'length' or not text:
+                raise TrialProviderError(f'{provider} trial reply truncated or empty')
             # A misbehaving service might echo headers; never persist the credential.
-            return _THINK.sub('', content).strip().replace(key, '[REDACTED]')
+            return text.replace(key, '[REDACTED]')
+        except TrialProviderError:
+            raise
         except urllib.error.HTTPError as exc:
             code = exc.code if isinstance(exc.code, int) else 0
             raise TrialProviderError(f'{provider} trial request failed: HTTP {code}',
