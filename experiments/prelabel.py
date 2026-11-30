@@ -50,7 +50,7 @@ from typing import Callable, Iterable, Iterator, TypedDict
 
 from experiments.trial_provider import (
     add_arguments, select_model, metadata, check_provenance, TrialProviderError,
-    REPLY_META_FIELDS, FINISH_REASONS,
+    REPLY_META_FIELDS, FINISH_REASONS, normalise_finish_reason,
 )
 from service.genre import OTHER, load_genre, version_key
 from service.network_guard import NetworkPolicy, check_url
@@ -160,6 +160,10 @@ def _new_meta() -> dict:
     return {**{f: None for f in REPLY_META_FIELDS}, 'replies_with_usage': 0}
 
 
+def _valid_token_count(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def _add_reply_meta(acc: dict, model) -> None:
     """Fold the model's ``last_reply_meta`` for one returned reply into ``acc``."""
     meta = getattr(model, 'last_reply_meta', None)
@@ -169,7 +173,7 @@ def _add_reply_meta(acc: dict, model) -> None:
     carried = False
     for f in REPLY_META_FIELDS[1:]:
         v = meta.get(f)
-        if isinstance(v, int) and not isinstance(v, bool):
+        if _valid_token_count(v):
             acc[f] = (acc[f] or 0) + v
             carried = True
     acc['replies_with_usage'] += carried
@@ -244,7 +248,7 @@ def llm_labels(records) -> dict:
 
 def summarize(items, records) -> dict:
     """Row check: every input id has exactly one label; plus label counts, invalid replies,
-    finish-reason counts (absent/empty -> ``"null"``, ``"other"`` kept separate) and token totals over records with usage."""
+    normalised finish-reason counts and non-negative integer token totals."""
     ids = [i['sentence_id'] for i in items]
     per_id = Counter(r['sentence_id'] for r in records)
     missing = sorted(s for s in set(ids) if per_id[s] == 0)
@@ -252,15 +256,17 @@ def summarize(items, records) -> dict:
     return {'n_items': len(set(ids)), 'n_records': len(records),
             'counts': dict(Counter(r['label'] for r in records)),
             'invalid_replies': sum(1 for r in records if r.get('invalid_reply')),
-            'finish_reasons': dict(Counter(r.get('finish_reason') or 'null' for r in records)),
+            'finish_reasons': dict(Counter(
+                normalise_finish_reason(r.get('finish_reason')) or 'null' for r in records)),
             'tokens': _token_totals(records),
             'missing': missing, 'duplicates': duplicates,
             'exactly_one_label_each': not missing and not duplicates}
 
 
 def _token_totals(records) -> dict:
-    totals = {f: sum(r.get(f) or 0 for r in records) for f in REPLY_META_FIELDS[1:]}
-    totals['items_with_usage'] = sum(1 for r in records if r.get('total_tokens') is not None)
+    totals = {f: sum(r[f] for r in records if _valid_token_count(r.get(f)))
+              for f in REPLY_META_FIELDS[1:]}
+    totals['items_with_usage'] = sum(1 for r in records if _valid_token_count(r.get('total_tokens')))
     return totals
 
 
