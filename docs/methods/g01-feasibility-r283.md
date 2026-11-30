@@ -16,9 +16,11 @@ text, heading, document id, file or area name appears.
   `docs/discovery/genre-name-suggestions-r283.md`). A pass on such a candidate would show that an
   expert and a model can agree on broad moves in mixed published papers. It would not show that a
   report genre the expert writes in is regular, which is the premise in architecture section 10.
-- **Two parts of the current design cannot decide even with perfect data:** the 30-sentence repeat
-  pass, and the gate's interval, which ignores that sentences come in documents. Both are cheap to
-  change before the thresholds are confirmed (recommendations below).
+- **Two parts of the current design mislead even with perfect data:** the 30-sentence repeat
+  pass is too small to decide, and the interval the draft prints ignores that sentences come in
+  documents. The draft's hint uses the point value only, so the interval matters to the person
+  reading the draft, not to the hint. Both are cheap to change before the thresholds are confirmed
+  (recommendations below).
 
 ## What G-01 compares
 
@@ -40,11 +42,15 @@ training documents (`docs/intake/g02-chain-rehearsal-r279.md`).
 
 ## Power
 
-Basis for all four tables: planner simulation, seed 0, 8 labels with a skewed share, the second
+Basis for the kappa tables: planner simulation, seed 0, 8 labels with a skewed share, the second
 rater copies the first with a per-document probability and otherwise draws independently, so the
 true kappa is known. "Document effect" is how much that probability varies between documents
-(intra-document correlation; 0 means none). Its real size is unknown until labels exist. Script:
-`power.py` in the private out dir `r283-a1-out` (not in git; synthetic only).
+(intra-document correlation; 0 means none). Its real size is unknown until labels exist. The first
+table uses 4 000 simulated runs per cell. The self-agreement table uses 20 000 and no document
+effect. The two coverage tables use 300 runs per cell with 400 resamples each (the gate uses
+1 000) at a true kappa of 0.60, so each coverage figure is uncertain by about 0.02 to 0.04. The
+per-move figures are the normal approximation for a proportion at an assumed true recall of 0.7.
+Script: `power.py` in the private out dir `r283-a1-out` (not in git; synthetic only).
 
 **Expert against model, 300 sentences. Chance that the point value reaches 0.60:**
 
@@ -82,8 +88,20 @@ runs in which the sentence-level 95 % interval (mean width 0.13) contains the tr
 | 11 | 0.93 | 0.83 | 0.71 |
 | 20 | 0.93 | 0.85 | 0.78 |
 
+With no document effect the interval is about right (0.93 is within simulation error of 0.95).
+
+**A document-level interval repairs this only with enough documents.** Same question for an
+interval that resamples whole documents (coverage, mean width in brackets):
+
+| Documents | Document effect 0.05 | 0.15 |
+| --- | --- | --- |
+| 5 | 0.84 (0.19) | 0.81 (0.29) |
+| 8 | 0.86 (0.18) | 0.89 (0.26) |
+| 11 | 0.91 (0.17) | 0.89 (0.24) |
+| 20 | 0.93 (0.15) | 0.93 (0.20) |
+
 **Per move.** A move that takes 5 % of 300 sentences has 15 expert items. Recall for it is then
-known to about plus or minus 0.23 (0.16 at 30 items, 0.12 at 60). The "merge moves and retry once"
+known to about plus or minus 0.23 (0.16 at 30 items, 0.12 at 60; at a true recall of 0.7). The "merge moves and retry once"
 decision reads the confusion matrix, so a move under about 10 % of the sample cannot be judged at
 300 sentences.
 
@@ -97,7 +115,7 @@ Proposed reading rules, for the expert to confirm or change with the thresholds 
 | Self kappa clearly below 0.70 on 100 or more repeats | **Inventory fail, not a model fail.** The moves are not defined well enough for one person to repeat. Rework the inventory; this is not yet the retry |
 | Expert-model interval (document-level) spans 0.60 | **Too little data.** Label more sentences from more documents; do not read a verdict |
 | Fewer than 100 repeats and self kappa between 0.55 and 0.85 | **Too little data** on the self-agreement arm |
-| Fewer than about 10 documents in the sample | **Too little data** for any claim beyond those documents, whatever the kappa |
+| Fewer than about 10 documents in the sample | **Too little data** for any claim beyond those documents, whatever the kappa (the document-level interval covers 81 to 89 % at 5 and 8 documents in the simulation; the cut at 10 is a planner judgment) |
 | `other` above 0.15 | **Inventory incomplete** for this candidate, or the candidate mixes kinds. Check before reading kappa |
 | A pass with the same model replies under a second prompt wording far apart | Not checked today. Recorded as a residual, not a fail |
 
@@ -124,8 +142,9 @@ They do not predict kappa. They do bear on what a result would mean.
 1. **One genre the expert confirms as one kind of writing** (D-018, run-sheet step 0.0). Without
    this, no result is about a genre.
 2. **At least 12 documents in the labelled sample, better 15 to 20,** with about 15 to 25
-   sentences each, 300 in total. Below about 10 documents the document-level interval is not
-   trustworthy. All three k = 3 candidates meet this if the sample may draw on every document of
+   sentences each, 300 in total. In the simulation a document-level interval covers 81 to 89 % at
+   5 and 8 documents, about 90 % at 11 and 93 % at 20; where to draw the line is a planner
+   judgment, not a tested limit. All three k = 3 candidates meet this if the sample may draw on every document of
    the genre except those that supply the inventory's example sentences. G-01 trains nothing, so
    it does not need a training half.
 3. **100 repeat sentences, not 30,** labelled at least a week after the first pass.
@@ -158,5 +177,6 @@ that clock has not started.
 - The simulation's label shares, the copy model and the document effects are assumptions. Real
   confusions between two similar moves would lower kappa further than the model here suggests.
 - G-02 at 30 blind pairs with a 0.70 pass line passes a true 0.70 preference 59 % of the time and
-  a true 0.60 preference 18 % of the time (exact binomial, 21 of 30 needed). At 60 pairs the
-  second figure is 7 %.
+  a true 0.60 preference 18 % of the time. At 60 pairs the second figure is 7 %. Basis: exact
+  binomial, not the simulation; 21 of 30 needed; independent pairs and no ties. The gate scores a
+  tie as half and sections cluster in reports, so real reliability is lower.

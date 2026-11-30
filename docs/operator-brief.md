@@ -3,7 +3,8 @@
 **What this is:** one recommended answer per open item, so the operator can reply "yes" or adjust.
 Recommendations are the planner's (LLM-built). Evidence is counts only; no corpus text, heading,
 document id, file or area name appears. Items marked `[H]` stay the expert's: a recommendation here
-is a proposal to confirm, never a confirmation. Nothing below has been acted on.
+is a proposal to confirm, never a confirmation. No recommendation below has been acted on; the
+only action taken is the dashboard clean-up in the last table row.
 
 State on main `68fd57e`: no gate has run, `experiments/results/` holds no G-file, and the last
 round (R282) left no work that needs neither the expert nor a model.
@@ -13,7 +14,7 @@ round (R282) left no work that needs neither the expert nor a model.
 | # | Item | Recommended answer | Reply |
 | --- | --- | --- | --- |
 | 1 | `local-llm` | Serve one model on CPU on this container's loopback now; move to the LAN gateway when the priority window ends | yes / name the model / gateway instead |
-| 2 | G-01.1, G-02.1 thresholds `[H]` | Keep 0.60, 0.70 and 0.70; add an "inconclusive" band, 100 repeats and 60 blind pairs | expert confirms or changes |
+| 2 | G-01.1, G-02.1 thresholds `[H]` | Keep the proposed values (G-01: 0.60, 0.70, `other` 0.15; G-02: 0.70); add an "inconclusive" band and 100 repeats; more blind pairs if a genre can supply them | expert confirms or changes |
 | 3 | MV-01 seed list `[H]` | Start from the 7-move draft below, for the first genre only | expert edits |
 | 4 | `genre-target-areas` | Close it: all 7 areas stay in, area is metadata (D-018) | yes |
 | 5 | Standing of the 65 publications (new) | Say whether they are the reference corpus or a stand-in | corpus / stand-in |
@@ -46,7 +47,7 @@ to the gateway.
 | Option | What the operator gives | Code change | Depends on the window | Time to first real run |
 | --- | --- | --- | --- | --- |
 | A. CPU, loopback (recommended now) | "yes", optionally a model name or a path to weights | none | no | one round to install and run. Planner estimate, not measured: a 27B model at 4-bit labels 300 sentences in 3 to 5 hours on 20 cores and generates the G-02 texts overnight; a 4B model does both in about an hour |
-| B. LAN gateway | endpoint, model alias, an API key in the gitignored `.env`, and the end of the window | one lane: a named-host opt-in and a key header in the two tools, as D-016 did for MinerU; gate-adjacent, strong-model review | yes | one round for the code, then minutes per run |
+| B. LAN gateway | endpoint, model alias, an API key in the gitignored `.env`, and the end of the window | one lane: a named-host opt-in in the two tools (D-016 set that precedent for MinerU) and an API-key header, which has no precedent here; gate-adjacent, strong-model review | yes | one round for the code, then minutes per run |
 | C. The idle 12 GB card | which card is outside the window | none if served on loopback | operator's call | minutes per run with a 4B to 12B model |
 
 **Trade-off:** A is slow and uses a one-time download of roughly 17 GB (estimate for a 27B model at 4-bit), but it needs no key, no code
@@ -70,8 +71,10 @@ model. It does not unblock a gate result: that still needs items 2, 3 and the ex
   threshold; otherwise **inconclusive, label more**. Today todo-01 says inconclusive counts as
   failed, which would turn a coin toss into a stop.
 - Repeat pass of **100** sentences instead of 30.
-- G-02: steered preferred over baseline in at least **0.70** of blind pairs (unchanged), over
-  **60** pairs instead of 30 if the genre can supply the sections.
+- G-02: steered preferred over baseline in at least **0.70** of blind pairs (unchanged). More
+  than 30 pairs would help, but pairs are one per section and the one real selection so far found
+  7 selectable sections of 30 (R280, one stand-in candidate of 22 documents, automatic count), so
+  60 is out of reach on this corpus.
 
 **Evidence** (synthetic simulation and exact binomial, `docs/methods/g01-feasibility-r283.md`):
 
@@ -80,10 +83,12 @@ model. It does not unblock a gate result: that still needs items 2, 3 and the ex
   eight; with 100 repeats, 2 % of the time.
 - The gate's interval resamples sentences and covers the true value 71 to 85 % of the time when
   agreement varies by document, not 95 %.
-- At 30 blind pairs a true 0.70 preference passes 59 % of the time and a true 0.60 passes 18 %.
+- At 30 blind pairs a true 0.70 preference passes 59 % of the time and a true 0.60 passes 18 %
+  (exact binomial, independent pairs, no ties; ties and several sections from one report make the
+  real figure less reliable than this).
 
-**Trade-off:** about 70 more sentence judgments and 30 more pair judgments for the expert
-(planner estimate: one extra hour), against verdicts that a re-run would not overturn. The repeat
+**Trade-off:** about 70 more sentence judgments for the expert (planner estimate: under an
+hour), against verdicts that a re-run would not overturn. The repeat
 pass must come at least a week after the first, so the earliest G-01 verdict is a week after the
 expert starts.
 
@@ -109,9 +114,11 @@ expository writing. It was not derived from the corpus, which the planner has no
 | `other` | Anything else (citations, navigation, acknowledgements) |
 
 **Evidence:** the feasibility note shows that a move expected in under about 10 % of sentences
-cannot be judged at 300 sentences, so seven moves fit the sample and ten do not. Candidate 3 of
-the genre sheet is the only one where about half the documents carry method, result and
-conclusion headings, which this list mirrors.
+cannot be judged at 300 sentences (synthetic arithmetic, assumed recall 0.7). Seven moves can all
+clear 10 %; ten cannot. How often each move really occurs is unknown until labels exist, and
+`question`, `claim` and `limitation` may well fall under 10 %. Candidate 3 of the genre sheet is
+the only one where about half the documents carry method, result and conclusion headings
+(21 documents, keyword match on headings by a planner script, automatic), which this list mirrors.
 
 **Trade-off:** a generic list is quick to correct and likely to give respectable agreement, but
 the more generic the moves, the less a G-01 pass says about a specific genre. The expert should
@@ -127,8 +134,10 @@ edit in place; it cannot finalise it (MV-03).
 metadata and is never the genre key.
 
 **Evidence:** D-018 already rules that a genre is a kind of writing. Discovery clusters cut across
-areas (NMI 0.082 to 0.089). At k = 3 each candidate spans 6 or 7 of the 7 areas and no area
-supplies more than 8 of a candidate's documents.
+areas (NMI of sentence cluster against area 0.082 to 0.089; sampled sentences of the 65
+documents, automatic k-means over LLM-built embeddings, R261 and R275 records). At k = 3 each
+candidate spans 6 or 7 of the 7 areas and no area supplies more than 8 of a candidate's documents
+(65 documents, automatic grouping of R276, counted by a planner script).
 
 **Trade-off:** none found. Dropping an area would only shrink candidates that are already at the
 20-document minimum (22, 22, 21).
@@ -147,9 +156,12 @@ supplies more than 8 of a candidate's documents.
   300 plus 100.
 
 **Evidence:** CO-01, CO-02 and CO-03 are `[H]` and unchecked in todo-09; no decision records who
-judged these documents good, or for what writing task. The candidates separate by length (rank
-eta squared 0.69) more than by structure, shared headings cover 11 % of heading occurrences, and
-G-02 found 7 selectable sections of 30 on one candidate.
+judged these documents good, or for what writing task. All figures here are automatic counts,
+not expert judgment: the three k = 3 candidates separate by word count (rank eta squared 0.69
+over 65 documents, planner script, `docs/discovery/genre-name-suggestions-r283.md`) more than by
+any heading role (0.19 at most); headings shared by two or more documents are 438 of 4030 heading
+occurrences (R274 inventory); and the G-02 selection found 7 selectable sections of the 30 the
+gate wants on one stand-in candidate of 22 documents (R280).
 
 **Trade-off:** calling it the reference corpus keeps the plan as it is and risks a fatal-gate
 verdict on a mixed set. Calling it a stand-in saves expert hours now and means the real gates
@@ -176,11 +188,11 @@ of it is owed to the expert (CO-05), not to the operator.
 | Item | Recommended answer | Why |
 | --- | --- | --- |
 | `genre-naming` (expert) | Use the suggested names in `docs/discovery/genre-name-suggestions-r283.md`; start with candidate 3 only | It is the only candidate with a section skeleton; one genre is enough for a first G-01 |
-| `AN-02-sample-cap` | Cap of 20 sentences per document | 300 sentences then need at least 15 documents, which the feasibility note asks for |
+| `AN-02-sample-cap` | Cap of 20 sentences per document | 300 sentences then need at least 15 documents; the feasibility note asks for at least 12, better 15 to 20 |
 | `corpus-size` | Close as overtaken | It was written for 2 texts; 65 arrived. What remains of it is item 5 |
 | `AN-03-prelabels` | No pre-labels in the first pass | The tools already exclude non-blind labels from kappa; showing the model's label would anchor the expert |
 | `input-causeries` | Not a gate corpus (5 texts); keep as demo material, agents read counts only | Too few documents for any gate |
 | `ST-01` | Same as item 2 | Duplicate |
 | `no-advance-breaker` | Not urgent; a time floor is still the operator's call | A wait on a running lane still starts a diagnosing round, which costs minutes and has found no fault each time |
 | `opencode-auth` | Low priority | Codex returns 2026-11-30 08:24 UTC; Claude lanes cover the gap (D-008) |
-| Merge and permission notes from 2026-11-23 to 26 (PRs #6 to #9, #134, #246, #255, #359; lane launch; D-008 permission; D-011 record) | Closed by the planner this round | All eight PRs are merged and lanes launch |
+| Merge and permission notes from 2026-11-23 to 26 (PRs #6 to #9, #134, #246, #255, #359; lane launch; D-008 permission; D-011 record) | Closed on the dashboard by the planner this round (the dashboard log is outside git) | All eight PRs read MERGED on GitHub; Claude lanes launched in R272 to R282 (`docs/todo.md`); D-011 is in `docs/decisions.md` |

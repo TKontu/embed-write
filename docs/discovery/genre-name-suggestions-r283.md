@@ -14,9 +14,9 @@ Candidate numbers are those of the private sheet and of `genre-split.json` (`can
 
 | Candidate | Documents | Suggested name | Reason (structural counts) |
 | --- | --- | --- | --- |
-| 1 | 22 | **Short quantitative paper** | Shortest (median 3 400 words), as dense in numerals as candidate 3 (48 per 1 000 words) and densest in years (5.3 per 1 000); 64 % carry a reference section but only 5 to 18 % a method, result or introduction heading |
-| 2 | 22 | **Discursive essay** | Mid length (median 6 500 words), about a third of the numerals of the others (14 per 1 000), most first-person singular (7.1 per 1 000 against 2.2 and 2.1), fewest reference sections (36 %), almost no tables |
-| 3 | 21 | **Long structured research paper** | Longest by far (median 23 800 words, 43 headings), about half carry method (48 %), result (48 %), conclusion (57 %) and introduction (52 %) headings, 81 % a reference section; tables in most; 29 % have theorem- or proof-like headings and none of the others do |
+| 1 | 22 | **Short paper** | Shortest (median 3 400 words); 64 % carry a reference section but only 5 to 18 % a method, result or introduction heading. Numerals are as dense as in candidate 3 (48 per 1 000 words), but that count includes years and reference-list digits, so it does not show the text is quantitative |
+| 2 | 22 | **Essay** | Mid length (median 6 500 words), about a third of the numerals of the others (14 per 1 000), most first-person singular (7.1 per 1 000 against 2.2 and 2.1), fewest reference sections (36 %), almost no tables. "Essay" is a guess from these proxies; nothing here measures how the text argues |
+| 3 | 21 | **Long structured research paper** | Longest by far (median 23 800 words, 43 headings), about half carry method (48 %), result (48 %), conclusion (57 %) and introduction (52 %) headings, 81 % a reference section; tables in most |
 
 ## Evidence
 
@@ -32,7 +32,6 @@ in the private out dir `r283-a1-out` (not in git).
 | Words | 0.69 | 3 448 [1 572, 5 466] | 6 462 [4 538, 7 704] | 23 752 [11 083, 72 946] |
 | Headings | 0.55 | 6 [3, 13] | 7.5 [3, 12] | 43 [30, 181] |
 | Numerals per 1 000 words | 0.49 | 48.0 [29.6, 67.1] | 14.1 [7.9, 24.4] | 47.5 [43.1, 71.3] |
-| Theorem- or proof-like heading | 0.21 | 0 % | 0 % | 29 % |
 | Question marks per 1 000 words | 0.21 | 1.5 [0.4, 2.3] | 1.8 [0.9, 2.3] | 0.5 [0.2, 0.8] |
 | Result heading | 0.19 | 9 % | 9 % | 48 % |
 | Conclusion heading | 0.18 | 14 % | 18 % | 57 % |
@@ -53,9 +52,10 @@ supplies 5, 6 and 8 documents.
 - **Length drives the split.** Words separate the candidates far more than any section role does.
   Two documents of the same kind but different length may sit in different candidates. A name that
   describes size ("short", "long") is honest about the evidence and may not be a kind of writing.
-- **Candidates 1 and 2 are hard to tell apart by structure.** Their heading counts and heading
-  roles are nearly the same; numerals and first-person use are what differ. Merging them, or
-  moving documents between them, is a reasonable correction.
+- **Candidates 1 and 2 are hard to tell apart by structure.** Their heading counts are nearly the
+  same and their heading roles differ modestly (reference heading 64 % against 36 %, method 5 %
+  against 18 %); numerals and first-person use differ most. Merging them, or moving documents
+  between them, is a reasonable correction.
 - **Candidate 3 is the only one with a conventional section skeleton,** and only in about half of
   its documents. It is the natural first genre for G-01 and G-02 if the expert agrees it is one
   kind: section types exist there, and the G-02 selection needs typed sections.
