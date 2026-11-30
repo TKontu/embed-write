@@ -92,6 +92,12 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 Later-phase rows (proposals, generation, fine-tuning, distillation, extra signals) wait unless they are a direct dependency of 1-3. The tracks below remain the long-run shape.
 
+**Supervised round R290 (2026-11-30):**
+
+- **Merged:** A1 summarize normalises legacy finish reasons and ignores negative token counts (PR #737, merge 1456bcc, reviewed head 482a97d; Fable review D-014 ready-with-nits). Ran on Codex.
+- **Gate:** seen: planner run on merged main 1456bcc, `.venv/bin/python -m unittest discover -s tests` OK (skipped=4).
+- **Order from here:** the expert's first sitting (owed to the expert); small residual: reject negative usage in `trial_provider.reply_meta`.
+
 **Supervised round R289 (2026-11-30):**
 
 - **Merged:** A1 prelabel reply-meta hardening (PR #735, merge b641f7a, reviewed head e54e5c4; Fable review D-014 ready-with-nits): finish reason allowlisted, tokens summed over all replies per item. Codex usage-limited; ran on Claude (D-008).
