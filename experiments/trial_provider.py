@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
+import urllib.error
 import urllib.request
 
 from service.network_guard import NetworkPolicy, check_url
@@ -19,11 +21,25 @@ PROVIDERS = {
     'minimax': ('api.minimax.io', 'https://api.minimax.io/v1', 'MiniMax-M3', 'MINIMAX_API_KEY'),
     'deepseek': ('api.deepseek.com', 'https://api.deepseek.com', 'deepseek-v4-flash', 'DEEPSEEK_API_KEY'),
 }
+# Reasoning-off request field per provider: DeepSeek disables thinking; MiniMax has no documented
+# off switch, so its reasoning is split out of message content (think blocks are stripped anyway).
+_REASONING_OFF = {
+    'minimax': {'reasoning_split': True},
+    'deepseek': {'thinking': {'type': 'disabled'}},
+}
+MAX_TOKENS = 1024  # explicit reply budget; labels, notes, candidates and scores are short
+_THINK = re.compile(r'(?:<think>.*?(?:</think>|\Z))|(?:\A.*?</think>)', re.IGNORECASE | re.DOTALL)
 _ENV_FILE = Path(__file__).resolve().parents[1] / '.env'
 
 
 class TrialProviderError(ValueError):
-    """Safe, credential-free configuration or transport failure."""
+    """Safe, credential-free configuration or transport failure.
+
+    ``retryable`` is False for failures a retry cannot fix (HTTP 401/403)."""
+
+    def __init__(self, message, *, retryable=True):
+        super().__init__(message)
+        self.retryable = retryable
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -68,15 +84,26 @@ def cloud_model(provider, *, timeout=120.0):
         # Never serialize raw transport exceptions or response bodies into diagnostics.
         try:
             body = json.dumps({'model': model_id, 'temperature': 0 if temperature is None else temperature,
+                               'max_tokens': MAX_TOKENS, **_REASONING_OFF[provider],
                                'messages': [{'role': 'user', 'content': prompt}]}).encode()
             req = urllib.request.Request(url, data=body, headers={
                 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
             with opener.open(req, timeout=timeout) as resp:
-                content = json.load(resp)['choices'][0]['message']['content']
+                choice = json.load(resp)['choices'][0]
+            content = choice['message']['content']
             if not isinstance(content, str):
                 raise ValueError('invalid content')
+            text = _THINK.sub('', content).strip()
+            if choice.get('finish_reason') == 'length' or not text:
+                raise TrialProviderError(f'{provider} trial reply truncated or empty')
             # A misbehaving service might echo headers; never persist the credential.
-            return content.replace(key, '[REDACTED]')
+            return text.replace(key, '[REDACTED]')
+        except TrialProviderError:
+            raise
+        except urllib.error.HTTPError as exc:
+            code = exc.code if isinstance(exc.code, int) else 0
+            raise TrialProviderError(f'{provider} trial request failed: HTTP {code}',
+                                     retryable=code not in (401, 403)) from None
         except Exception:
             raise TrialProviderError(f'{provider} trial request failed') from None
 

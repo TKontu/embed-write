@@ -46,6 +46,7 @@ Production caller: the CLI ``python -m experiments.g02_notes`` for G-02.2, feedi
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -320,6 +321,9 @@ def main(argv=None, *, model=None, genre=None) -> int:
     try:
         written = extract_notes(sections, model, out_path=a.out)
     except TrialProviderError as exc:
+        if a.sections_out:  # written by this run (pre-existing files are refused above)
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(a.sections_out)
         print(f'error: {exc}', file=sys.stderr)
         return 2
     model_id = getattr(model, 'model_id', 'unknown')
