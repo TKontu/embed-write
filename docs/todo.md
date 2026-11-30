@@ -92,6 +92,12 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 Later-phase rows (proposals, generation, fine-tuning, distillation, extra signals) wait unless they are a direct dependency of 1-3. The tracks below remain the long-run shape.
 
+**Supervised round R286 (2026-11-30):**
+
+- **Merged:** A1 live provider smoke (PR #729, merge 68d4784, reviewed head 1a64dd2; review-lens ready, nits only). First live cloud calls: MiniMax-M3 and DeepSeek both answered a synthetic prompt (HTTP 200, no truncation at 1024 tokens; request fields accepted). Codex still usage-limited; ran on Claude (D-008).
+- **Gate:** seen: planner run on merged main 68d4784, `.venv/bin/python -m unittest discover -s tests` 2296 OK (skipped=4).
+- **Order from here:** (a) the G-01.4 trial pre-label run on the candidate-3 sample with a cloud model, counts only, marked trial; (b) the expert's first sitting (owed to the expert).
+
 **Supervised round R285 (2026-11-30):**
 
 - **Merged:** A1 cloud-trial hardening (PR #726, merge 16f4782; Fable review found silent `max_tokens` truncation, fixed at 813635e, re-review ready); A2 `docs/expert-first-sitting.md` now names `examples/candidate-3/genre.json` instead of a placeholder (PR #727, merge 5c0dd9c; documents only, no behaviour change; `genre_scaffold check` on the draft exits 1 with 21 placeholder fields the expert fills in the sitting). Both lanes first died on the Codex usage limit ("You've hit your usage limit" in each lane tab, observed by the loop manager and the planner); relaunched on Claude (D-008). A2: review-lens ready at 7f4592d (nit: its result records the expected exit 1 as `passed`).
