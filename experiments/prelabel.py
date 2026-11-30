@@ -40,6 +40,9 @@ import urllib.request
 from collections import Counter
 from typing import Callable, Iterable, Iterator, TypedDict
 
+from experiments.trial_provider import (
+    add_arguments, select_model, metadata, check_provenance, TrialProviderError,
+)
 from service.genre import OTHER, load_genre, version_key
 from service.network_guard import NetworkPolicy, check_url
 
@@ -172,6 +175,7 @@ def iter_prelabel(items: Iterable[PrelabelItem], genre, model: Model, *, out_pat
     key = version_key(genre)
     model_id = getattr(model, 'model_id', 'unknown')
     labels = valid_labels(genre)
+    check_provenance(out_path, model)
     done = _done_ids(out_path, key, model_id)
     _end_with_newline(out_path)
     with open(out_path, 'a', encoding='utf-8') as fh:
@@ -185,7 +189,7 @@ def iter_prelabel(items: Iterable[PrelabelItem], genre, model: Model, *, out_pat
                    'label': label or OTHER, 'invalid_reply': label is None,
                    'attempts': attempts, 'model': model_id,
                    'prompt_hash': hashlib.sha256(prompt.encode('utf-8')).hexdigest(),
-                   'prompt_version': PROMPT_VERSION, **key}
+                   'prompt_version': PROMPT_VERSION, **key, **metadata(model)}
             fh.write(json.dumps(rec, sort_keys=True, ensure_ascii=False) + '\n')
             fh.flush()
             done.add(sid)
@@ -265,15 +269,16 @@ def main(argv=None) -> int:
     ap.add_argument('--documents', help='document root for --manifest')
     ap.add_argument('--pass', dest='pass_name', choices=('first', 'repeat'), default='first')
     ap.add_argument('--genre', required=True)
-    ap.add_argument('--model-url', required=True)
+    ap.add_argument('--model-url', help='loopback OpenAI-compatible endpoint (I9)')
     ap.add_argument('--model-name', default='local')
     ap.add_argument('--out', required=True)
     ap.add_argument('--max-retries', type=int, default=2)
+    add_arguments(ap)
     a = ap.parse_args(argv)
     if a.manifest and not a.documents:
         ap.error('--manifest needs --documents')
     genre = load_genre(a.genre)
-    model = local_model(a.model_url, model=a.model_name)
+    model = select_model(a, ap, local_model)
 
     def source():
         if a.items:
@@ -292,13 +297,13 @@ def main(argv=None) -> int:
         for _ in iter_prelabel(recording(), genre, model, out_path=a.out,
                                max_retries=a.max_retries):
             pass
-    except AnnotateError as exc:
+    except (AnnotateError, TrialProviderError) as exc:
         print(f'error: {exc}', file=sys.stderr)
         return 2
     key = version_key(genre)
     model_id = getattr(model, 'model_id', 'unknown')
     recs = [r for r in _parsed_lines(a.out) if _current(r, key, model_id)]
-    summary = summarize(ids, recs)
+    summary = {**summarize(ids, recs), **metadata(model)}
     print(json.dumps(summary, sort_keys=True))
     return 0 if summary['exactly_one_label_each'] else 1
 

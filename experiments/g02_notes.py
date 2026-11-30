@@ -41,7 +41,7 @@ In count-only mode ``--out``/``--sections-out`` are ignored, and an invalid genr
 ``--n`` below 0 is a usage error (exit 2) in both modes.
 
 Production caller: the CLI ``python -m experiments.g02_notes`` for G-02.2, feeding G-02.3.
-``prelabel.local_model`` posts only to a loopback endpoint (service.network_guard, I9).
+``prelabel.local_model`` defaults to loopback (I9); --provider opts into D-019 cloud trials.
 """
 from __future__ import annotations
 
@@ -58,6 +58,9 @@ from typing import Callable, Iterable, Iterator
 
 from experiments.annotation_sample import UNKNOWN, _heading_map, _sections
 from experiments.corpus import iter_documents
+from experiments.trial_provider import (
+    add_arguments, select_model, metadata, check_provenance, TrialProviderError,
+)
 from experiments.prelabel import local_model
 from experiments.splits import DocumentSplit, split_documents
 from service.genre import GenreFileError, load_genre
@@ -174,6 +177,7 @@ def _done(out_path, model_id) -> set:
 
 def iter_notes(sections: Iterable[dict], model, *, out_path) -> Iterator[dict]:
     model_id = getattr(model, 'model_id', 'unknown')
+    check_provenance(out_path, model)
     done = _done(out_path, model_id)
     with open(out_path, 'a', encoding='utf-8') as fh:
         for s in sections:
@@ -182,7 +186,7 @@ def iter_notes(sections: Iterable[dict], model, *, out_path) -> Iterator[dict]:
             prompt = build_prompt(s)
             rec = {'section_id': s['section_id'], 'report_id': s['report_id'],
                    'section_type': s['section_type'], 'notes': model(prompt).strip(),
-                   'model': model_id, 'prompt_version': PROMPT_VERSION,
+                   **metadata(model), 'model': model_id, 'prompt_version': PROMPT_VERSION,
                    'prompt_hash': hashlib.sha256(prompt.encode('utf-8')).hexdigest()[:16]}
             fh.write(json.dumps(rec, sort_keys=True) + '\n')
             fh.flush()
@@ -245,6 +249,7 @@ def main(argv=None, *, model=None, genre=None) -> int:
                     'selectable, else 1); no model, no --out, writes nothing')
     ap.add_argument('--sections-out',
                     help='also write the selected original sections JSONL (private, G-02.4)')
+    add_arguments(ap)
     a = ap.parse_args(argv)
     if not a.count_only and not a.out:
         ap.error('the following arguments are required: --out (unless --count-only)')
@@ -255,9 +260,7 @@ def main(argv=None, *, model=None, genre=None) -> int:
     if a.sections_out and os.path.exists(a.sections_out):
         ap.error(f'--sections-out {a.sections_out} exists; refusing to overwrite')
     if model is None and not a.count_only:
-        if not a.model_url:
-            ap.error('--model-url is required unless a model is injected')
-        model = local_model(a.model_url, model=a.model_name)
+        model = select_model(a, ap, local_model)
     root = Path(a.corpus)
     if not root.is_dir():
         ap.error(f'corpus directory not found: {root}')
@@ -305,7 +308,7 @@ def main(argv=None, *, model=None, genre=None) -> int:
               'genre file whose section_types do not map the headings (unmapped headings are '
               '`unknown`), --n 0 or an empty held-out split', file=sys.stderr)
         print(json.dumps({'selected': 0, 'written': 0, 'records': 0, 'flagged': 0,
-                          'requested': a.n}))
+                          'requested': a.n, **metadata(model)}))
         return 1
     if len(sections) < a.n:
         print(f'warning: selected {len(sections)} of {a.n} requested: {counts["held_out_sections"]} '
@@ -314,12 +317,17 @@ def main(argv=None, *, model=None, genre=None) -> int:
               'headings (run sheet step 0.1) or more documents', file=sys.stderr)
     if a.sections_out:
         _write_sections(a.sections_out, sections)
-    written = extract_notes(sections, model, out_path=a.out)
+    try:
+        written = extract_notes(sections, model, out_path=a.out)
+    except TrialProviderError as exc:
+        print(f'error: {exc}', file=sys.stderr)
+        return 2
     model_id = getattr(model, 'model_id', 'unknown')
     with open(a.out, encoding='utf-8') as fh:
         records = [r for r in map(json.loads, filter(str.strip, fh))
                    if r.get('model') == model_id and r.get('prompt_version') == PROMPT_VERSION]
     review = leak_review(sections, records, n=a.ngram, sample_size=a.sample_size, seed=a.seed)
+    review.update(metadata(model))
     Path(a.out + '.review.json').write_text(json.dumps(review, sort_keys=True, indent=2) + '\n',
                                             encoding='utf-8')
     complete = bool(sections) and review['n_records'] == len(sections)
@@ -334,12 +342,14 @@ def main(argv=None, *, model=None, genre=None) -> int:
         if a.sections_out:
             nxt += ['--originals', a.sections_out]
         nxt += ['--expected-sections', str(len(sections))]
-        if a.model_url:
+        if a.provider:
+            nxt += ['--provider', a.provider]
+        elif a.model_url:
             nxt += ['--model-url', a.model_url, '--model-name', a.model_name]
         print('next: ' + shlex.join(nxt))
     print(json.dumps({'selected': len(sections), 'written': len(written),
                       'records': review['n_records'], 'flagged': len(review['flagged']),
-                      'requested': a.n}))
+                      'requested': a.n, **metadata(model)}))
     return 0 if complete else 1
 
 
