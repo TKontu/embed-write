@@ -92,6 +92,12 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 Later-phase rows (proposals, generation, fine-tuning, distillation, extra signals) wait unless they are a direct dependency of 1-3. The tracks below remain the long-run shape.
 
+**Supervised round R287 (2026-11-30):**
+
+- **Merged:** A1 G-01.4 trial pre-label run (PR #731, merge 78f1f8b, reviewed head ce70a3b; review-lens ready-with-nits). deepseek-v4-flash labelled all 100 candidate-3 sample sentences, one label each, 0 invalid, 26% `other`; trial, counts only, no verdict. Previous planner died after the lane finished; taken over by the next session.
+- **Gate:** seen: planner run on merged main 78f1f8b, `.venv/bin/python -m unittest discover -s tests` 2296 OK (skipped=4).
+- **Order from here:** (a) the 10-item repeat pass for label stability, storing finish reason per item; (b) the expert's first sitting (owed to the expert).
+
 **Supervised round R286 (2026-11-30):**
 
 - **Merged:** A1 live provider smoke (PR #729, merge 68d4784, reviewed head 1a64dd2; review-lens ready, nits only). First live cloud calls: MiniMax-M3 and DeepSeek both answered a synthetic prompt (HTTP 200, no truncation at 1024 tokens; request fields accepted). Codex still usage-limited; ran on Claude (D-008).
