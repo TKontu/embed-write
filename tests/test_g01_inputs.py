@@ -115,6 +115,12 @@ class BuildConfigTest(Fixture):
     def test_passes_g01_run(self):
         out = g01.run(random.Random(0), self.build() | {'n_resamples': 10})
         self.assertIsInstance(out, dict)
+        cfg = self.build()
+        for row, partner in zip(out['metrics'][:2], ('llm', 'expert_repeat')):
+            paired = cfg['expert'].keys() & cfg[partner].keys()
+            self.assertEqual(row.get('document_count'),
+                             len({self.doc_of[s] for s in paired}))
+            self.assertIsNotNone(row['document_interval'])
 
     def test_no_repeat_key_when_empty(self):
         store = AnnotationStore(os.path.join(self.tmp.name, 'only_first.jsonl'))
