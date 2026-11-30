@@ -11,7 +11,10 @@ never another report's text.
 
 Output: one JSONL record per sentence, appended and flushed as produced:
   {sentence_id, doc_id, label, invalid_reply, attempts, model, prompt_hash,
-   genre_version, genre_hash, prompt_version}
+   genre_version, genre_hash, prompt_version,
+   finish_reason, prompt_tokens, completion_tokens, total_tokens}
+The last four come from the model's ``last_reply_meta`` attribute after the labelling call (the
+trial provider sets it); each is null when absent (loopback/local or plain callables).
 ``llm_labels(records)`` gives the ``sentence_id -> label`` map that experiments.gates.g01 takes
 as ``config["llm"]``. Each item has one budget of ``max_retries + 1`` model calls shared by
 raising calls (retried after a bounded backoff) and replies that do not name exactly one valid
@@ -42,6 +45,7 @@ from typing import Callable, Iterable, Iterator, TypedDict
 
 from experiments.trial_provider import (
     add_arguments, select_model, metadata, check_provenance, TrialProviderError,
+    REPLY_META_FIELDS,
 )
 from service.genre import OTHER, load_genre, version_key
 from service.network_guard import NetworkPolicy, check_url
@@ -147,6 +151,12 @@ def _parsed_lines(path) -> Iterator[dict]:
 BACKOFF_DELAYS = (0.5, 1.0, 2.0, 4.0)
 
 
+def _reply_meta(model) -> dict:
+    meta = getattr(model, 'last_reply_meta', None)
+    meta = meta if isinstance(meta, dict) else {}
+    return {f: meta.get(f) for f in REPLY_META_FIELDS}
+
+
 def _label_within_budget(model: Model, prompt: str, labels, max_retries: int, sleep):
     """``(label or None, calls)`` using at most ``max_retries + 1`` model calls in total.
 
@@ -190,7 +200,8 @@ def iter_prelabel(items: Iterable[PrelabelItem], genre, model: Model, *, out_pat
                    'label': label or OTHER, 'invalid_reply': label is None,
                    'attempts': attempts, 'model': model_id,
                    'prompt_hash': hashlib.sha256(prompt.encode('utf-8')).hexdigest(),
-                   'prompt_version': PROMPT_VERSION, **key, **metadata(model)}
+                   'prompt_version': PROMPT_VERSION, **key, **metadata(model),
+                   **_reply_meta(model)}
             fh.write(json.dumps(rec, sort_keys=True, ensure_ascii=False) + '\n')
             fh.flush()
             done.add(sid)
@@ -209,7 +220,8 @@ def llm_labels(records) -> dict:
 
 
 def summarize(items, records) -> dict:
-    """Row check: every input id has exactly one label; plus label counts and invalid replies."""
+    """Row check: every input id has exactly one label; plus label counts, invalid replies,
+    finish-reason counts (absent -> ``"null"``) and token totals over records with usage."""
     ids = [i['sentence_id'] for i in items]
     per_id = Counter(r['sentence_id'] for r in records)
     missing = sorted(s for s in set(ids) if per_id[s] == 0)
@@ -217,8 +229,16 @@ def summarize(items, records) -> dict:
     return {'n_items': len(set(ids)), 'n_records': len(records),
             'counts': dict(Counter(r['label'] for r in records)),
             'invalid_replies': sum(1 for r in records if r.get('invalid_reply')),
+            'finish_reasons': dict(Counter(r.get('finish_reason') or 'null' for r in records)),
+            'tokens': _token_totals(records),
             'missing': missing, 'duplicates': duplicates,
             'exactly_one_label_each': not missing and not duplicates}
+
+
+def _token_totals(records) -> dict:
+    totals = {f: sum(r.get(f) or 0 for r in records) for f in REPLY_META_FIELDS[1:]}
+    totals['items_with_usage'] = sum(1 for r in records if r.get('total_tokens') is not None)
+    return totals
 
 
 def local_model(base_url: str, *, model: str = 'local', timeout: float = 120.0,
