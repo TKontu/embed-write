@@ -92,6 +92,12 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 Later-phase rows (proposals, generation, fine-tuning, distillation, extra signals) wait unless they are a direct dependency of 1-3. The tracks below remain the long-run shape.
 
+**Supervised round R284 (2026-11-30, operator rulings D-019, D-020 in PR #719, merge 78bbab9):**
+
+- **Observed on main (5c0fd26):** no gate has run; `experiments/results/` holds no G-file. Gate 2281 OK (skipped=4) on main 5c0fd26. Operator settled `local-llm` (GPU only; cloud MiniMax-M3 / DeepSeek deepseek-v4-flash allowed for trials, D-019), accepted the thresholds as a proposal (expert confirms), the MV-01 seed, `genre-target-areas`, sample cap 20, `corpus-size`, and `corpus-standing` (the 65 publications are a stand-in, D-020).
+- **Merged:** A1 G-01.5 document-level interval (PR #721, Fable ready); A2 GPU probe note (PR #720: no GPU reachable from this container, NVML init fails, device opens denied; nothing loaded); A3 cloud trial providers (PR #723, Fable ready); A4 MV-01 draft genre file `examples/candidate-3/genre.json` (PR #724); A5 `docs/expert-first-sitting.md` (PR #722). Codex hit its usage limit mid-round; A3/A4 were finished on Claude (D-008).
+- **Order from here:** (a) cloud-trial hardening before the first real trial: reasoning off, `max_tokens`, strip `<think>` blocks as iknosreview does, HTTP status in errors, then one synthetic smoke per provider (Fable review, D-014); (b) first-sitting pack: replace its genre-file placeholder with `examples/candidate-3/genre.json`; (c) a G-01.4 trial pre-label run on the candidate-3 sample with a cloud model, counts only, recorded as a trial; (d) the expert's first sitting (owed to the expert).
+
 **Strategic round (R283, 2026-11-30, D-014, operator-requested focus: make the owed input cheap):**
 
 - **Observed on main (68fd57e):** no gate has run; `experiments/results/` holds no G-file; Phase 0 is open; `input/` and `docs/decisions.md` (last D-018) are unchanged since 2026-11-29. Everything D-009 item 1 still needs is owed by the operator (`local-llm`) or the expert (genre naming, MV-01, thresholds).
