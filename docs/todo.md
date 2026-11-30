@@ -92,6 +92,12 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 Later-phase rows (proposals, generation, fine-tuning, distillation, extra signals) wait unless they are a direct dependency of 1-3. The tracks below remain the long-run shape.
 
+**Supervised round R289 (2026-11-30):**
+
+- **Merged:** A1 prelabel reply-meta hardening (PR #735, merge b641f7a, reviewed head e54e5c4; Fable review D-014 ready-with-nits): finish reason allowlisted, tokens summed over all replies per item. Codex usage-limited; ran on Claude (D-008).
+- **Gate:** seen: planner run on PR head e54e5c4, `.venv/bin/python -m unittest discover -s tests` OK (skipped=21).
+- **Order from here:** normalise legacy finish reasons in `summarize` (R289 residual, Fable review); the expert's first sitting (owed to the expert).
+
 **Supervised round R288 (2026-11-30):**
 
 - **Merged:** A1 per-item finish reason/tokens in prelabel and a G-01.4 TRIAL repeat pass (PR #733, merge 97c0060, reviewed head 4188187; Fable review D-014 ready-with-nits). deepseek-v4-flash gave the same label as R287 on 7 of the 10 repeat items, 3 changed; all finish stop; counts only, no verdict. Codex usage-limited; ran on Claude (D-008).
