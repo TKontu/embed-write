@@ -33,11 +33,24 @@ Pairs are the intersection of sentence ids; non-overlapping ids are reported as 
 
 Run only through experiments.runner.run_gate (requires a confirmed "g01" preregistration).
 Unwired by design until G-01.2-G-01.4 data exists; G-01.6 runs it. No corpus or store I/O.
-Memory: O(sentences); bootstrap time O(n * n_resamples).
+Document uncertainty: each kappa row adds document_interval (95 % percentile),
+document_count, document_method, document_degenerate_resamples, document_degenerate and
+document_interval_reason (None on success). Resample D paired documents uniformly with
+replacement, retaining every paired sentence in each selected document, including repeated
+copies. Kappa is pooled over sentences, not averaged over document kappas. Missing doc_of
+or paired document ids, fewer than two documents, no pairs/resamples or all-degenerate
+resamples give no document interval and an explicit reason. Split validation remains strict.
+The document RNG copies the initial state without advancing the sentence RNG, preserving
+existing output fields. No threshold or hint uses an interval.
+
+Memory: O(sentences + n_resamples); document resampling aggregates label-pair counts rather
+than expanding repeated documents. Bootstrap work is bounded by n_resamples (sentence
+bootstrap O(n * n_resamples); document bootstrap O(D * min(n, labels**2) * n_resamples)).
 """
 from __future__ import annotations
 
 import random
+from collections import Counter
 from typing import Any, Mapping
 
 from experiments.metrics.agreement import cohens_kappa, confusion_matrix, per_class_f1
@@ -89,6 +102,63 @@ def _bootstrap_kappa(x: list, y: list, rng: random.Random,
     return [round(values[int(0.025 * m)], 6), round(values[max(int(0.975 * m) - 1, 0)], 6)], degenerate
 
 
+def _document_interval(ids, x, y, doc_of, rng, n_resamples):
+    """Cluster bootstrap over paired documents; bounded counts, no expanded corpus."""
+    out = {"document_interval": None, "document_count": None,
+           "document_method": "none", "document_degenerate_resamples": 0,
+           "document_degenerate": False, "document_interval_reason": None}
+
+    def unavailable(reason):
+        out["document_interval_reason"] = reason
+        return out
+
+    if not ids:
+        out["document_count"] = 0
+        return unavailable("no_paired_sentences")
+    if doc_of is None:
+        return unavailable("missing_doc_of")
+    if any(s not in doc_of or doc_of[s] is None for s in ids):
+        return unavailable("missing_document_ids")
+    groups = {}
+    for sid, a, b in zip(ids, x, y):
+        groups.setdefault(doc_of[sid], Counter())[(a, b)] += 1
+    documents = list(groups.values())
+    d = out["document_count"] = len(documents)
+    if d == 1:
+        out["document_degenerate"] = True
+        return unavailable("single_document")
+    if n_resamples <= 0:
+        return unavailable("no_resamples")
+    out["document_method"] = f"cohens_kappa_document_bootstrap95_{n_resamples}"
+    values = []
+    for _ in range(n_resamples):
+        pairs = Counter()
+        for _ in range(d):
+            pairs.update(documents[rng.randrange(d)])
+        left, right = Counter(), Counter()
+        observed = 0
+        for (a, b), count in pairs.items():
+            left[a] += count
+            right[b] += count
+            if a == b:
+                observed += count
+        n = sum(left.values())
+        expected = sum(count * right[label] for label, count in left.items())
+        denominator = n * n - expected
+        if not denominator:
+            out["document_degenerate_resamples"] += 1
+        else:
+            values.append((n * observed - expected) / denominator)
+    if not values:
+        out["document_degenerate"] = True
+        return unavailable("all_resamples_degenerate")
+    values.sort()
+    m = len(values)
+    out["document_interval"] = [round(values[int(0.025 * m)], 6),
+                                round(values[max(int(0.975 * m) - 1, 0)], 6)]
+    return out
+
+
 def _hint(value, threshold: float | None, higher_is_better: bool) -> str:
     if value is None or threshold is None:
         return "n/a"
@@ -101,6 +171,8 @@ def _r(v):
 
 
 def run(rng: random.Random, config: Mapping[str, Any]) -> dict:
+    document_rng = random.Random()
+    document_rng.setstate(rng.getstate())
     if config.get("labels") is None:
         raise ValueError("g01 requires config['labels'] (explicit order)")
     labels = list(config["labels"])
@@ -150,7 +222,7 @@ def run(rng: random.Random, config: Mapping[str, Any]) -> dict:
             row["degenerate_reason"] = "single_label_expected_agreement_1"
         return row
 
-    _, e, l, c = _pair(expert, llm)
+    el_ids, e, l, c = _pair(expert, llm)
     pairing = {"expert_llm": {"paired": c["paired"], "only_expert": c["only_a"],
                               "only_llm": c["only_b"]}}
     if not e:
@@ -158,12 +230,13 @@ def run(rng: random.Random, config: Mapping[str, Any]) -> dict:
     kappa_el = cohens_kappa(e, l)
     metrics = [kappa_row("kappa_expert_llm", kappa_el, e, l)]
 
+    self_ids, a, b = [], [], []
     if repeat is None:
         metrics.append({"metric": "kappa_expert_self", "value": None, "n": 0, "interval": None,
                         "method": method, "degenerate_resamples": 0, "verdict_hint": "n/a"})
         pairing["expert_self"] = None
     else:
-        _, a, b, c = _pair(expert, repeat)
+        self_ids, a, b, c = _pair(expert, repeat)
         pairing["expert_self"] = {"paired": c["paired"], "only_expert": c["only_a"],
                                   "only_repeat": c["only_b"]}
         ks = cohens_kappa(a, b) if a else None
@@ -173,6 +246,10 @@ def run(rng: random.Random, config: Mapping[str, Any]) -> dict:
             metrics.append({"metric": "kappa_expert_self", "value": None, "n": 0,
                             "interval": None, "method": method, "degenerate_resamples": 0,
                             "verdict_hint": "n/a"})
+
+    for row, ids, x, y in ((metrics[0], el_ids, e, l), (metrics[1], self_ids, a, b)):
+        row.update(_document_interval(ids, x, y, config.get("doc_of"),
+                                      document_rng, n_resamples))
 
     for name, source_map, paired in (("expert", expert, e), ("llm", llm, l)):
         share = sum(v == other for v in paired) / len(paired)

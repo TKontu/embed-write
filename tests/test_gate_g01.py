@@ -2,6 +2,7 @@
 import random
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 from experiments.gates import g01
 from experiments.preregistration import PreregistrationError
@@ -30,6 +31,89 @@ def rows(out):
 
 
 class G01Tests(unittest.TestCase):
+    def test_clustered_document_intervals_are_wider_for_both_pairings(self):
+        # LLM-built: ten balanced documents, half agreeing and half reversing labels.
+        expert, second, doc_of = {}, {}, {}
+        for d in range(10):
+            for i in range(40):
+                sid = f'{d}:{i}'
+                expert[sid] = LABELS[i % 2]
+                second[sid] = LABELS[(i + (d >= 5)) % 2]
+                doc_of[sid] = f'd{d}'
+        cfg = dict(CONFIG, expert=expert, llm=second, expert_repeat=second,
+                   doc_of=doc_of, n_resamples=400)
+        out = g01.run(random.Random(7), cfg)
+        for name in ('kappa_expert_llm', 'kappa_expert_self'):
+            r = rows(out)[name]
+            self.assertIn('document_interval', r)
+            lo, hi = r['document_interval']
+            a, b = r['interval']
+            self.assertGreater(hi - lo, 3 * (b - a))
+            self.assertEqual(r['document_count'], 10)
+            self.assertIsNone(r['document_interval_reason'])
+        self.assertEqual(out, g01.run(random.Random(7), cfg))
+        # Adding document uncertainty must not consume the legacy sentence RNG stream.
+        old = g01.run(random.Random(7), {k: v for k, v in cfg.items() if k != 'doc_of'})
+        for before, after in zip(old['metrics'], out['metrics']):
+            self.assertEqual({k: v for k, v in before.items() if not k.startswith('document_')},
+                             {k: v for k, v in after.items() if not k.startswith('document_')})
+
+    def test_unequal_document_sizes_pool_sentences_and_retain_repeated_draws(self):
+        # One perfect two-sentence document, one reversed four-sentence document.
+        ids = list('abcdef')
+        x = ['claim', 'other'] * 3
+        y = ['claim', 'other', 'other', 'claim', 'other', 'claim']
+        docs = dict(zip(ids, ['small'] * 2 + ['large'] * 4))
+        for draws, expected in (([0, 1], -1 / 3), ([0, 0], 1), ([1, 1], -1)):
+            with self.subTest(draws=draws):
+                rng = Mock()
+                rng.randrange.side_effect = draws
+                result = g01._document_interval(ids, x, y, docs, rng, 1)
+                self.assertEqual(result['document_interval'], [round(expected, 6)] * 2)
+                self.assertEqual(rng.randrange.call_count, 2)
+
+    def test_document_interval_unavailable_reasons(self):
+        docs = {s: 'd' + str(i % 2) for i, s in enumerate(EXPERT)}
+        cases = [({}, 'missing_doc_of'),
+                 ({'doc_of': {'s0': 'd'}}, 'missing_document_ids'),
+                 ({'doc_of': {s: 'd' for s in EXPERT}}, 'single_document'),
+                 ({'doc_of': docs, 'n_resamples': 0}, 'no_resamples')]
+        for extra, reason in cases:
+            with self.subTest(reason=reason):
+                r = rows(g01.run(random.Random(0), dict(CONFIG, **extra)))['kappa_expert_llm']
+                self.assertIn('document_interval', r)
+                self.assertIsNone(r['document_interval'])
+                self.assertEqual(r['document_interval_reason'], reason)
+                if reason == 'single_document':
+                    self.assertTrue(r['document_degenerate'])
+
+    def test_document_pairing_uses_only_shared_ids(self):
+        cfg = dict(CONFIG, doc_of={s: 'd' + str(i % 2) for i, s in enumerate(EXPERT)},
+                   expert=dict(EXPERT, extra='other'), expert_repeat={'s0': 'claim', 's2': 'other'})
+        r = rows(g01.run(random.Random(0), cfg))
+        self.assertEqual(r['kappa_expert_llm'].get('document_count'), 2)
+        self.assertEqual(r['kappa_expert_self'].get('document_count'), 1)
+        self.assertEqual(r['kappa_expert_self']['document_interval_reason'], 'single_document')
+
+    def test_document_interval_no_repeat_and_empty_repeat(self):
+        for extra in ({}, {'expert_repeat': {}}, {'expert_repeat': {'absent': 'claim'}}):
+            r = rows(g01.run(random.Random(0), dict(CONFIG, **extra)))['kappa_expert_self']
+            self.assertEqual(r.get('document_interval_reason'), 'no_paired_sentences')
+            self.assertIsNone(r['document_interval'])
+
+    def test_document_degenerate_resamples_excluded(self):
+        cfg = dict(CONFIG, expert={'a': 'claim', 'b': 'other'},
+                   llm={'a': 'claim', 'b': 'claim'}, doc_of={'a': 'one', 'b': 'two'})
+        r = rows(g01.run(random.Random(0), cfg))['kappa_expert_llm']
+        self.assertIn('document_interval', r)
+        self.assertEqual(r['document_interval'], [0.0, 0.0])
+        self.assertGreater(r['document_degenerate_resamples'], 0)
+        cfg['expert'] = cfg['llm']
+        r = rows(g01.run(random.Random(0), cfg))['kappa_expert_llm']
+        self.assertEqual(r['document_degenerate_resamples'], 200)
+        self.assertIsNone(r['document_interval'])
+        self.assertEqual(r['document_interval_reason'], 'all_resamples_degenerate')
+
     def test_hand_computed_kappa_and_confusion(self):
         out = g01.run(random.Random(1), CONFIG)
         k = rows(out)['kappa_expert_llm']

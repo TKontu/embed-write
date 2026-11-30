@@ -126,14 +126,16 @@ def render(run, cfg) -> str:
         f"- Seed {man['seed']}; resamples {res['n_resamples']}; thresholds "
         f"{res['thresholds_source']}: {json.dumps(res['thresholds'], sort_keys=True)}.",
         '', '## Agreement', '',
-        '| metric | value | 95 % interval | n | method | verdict_hint (hint only) |',
-        '| --- | --- | --- | --- | --- | --- |']
+        '| metric | value | sentence-level 95 % interval | document-level 95 % interval | n | method | verdict_hint (hint only) |',
+        '| --- | --- | --- | --- | --- | --- | --- |']
     for name in ('kappa_expert_llm', 'kappa_expert_self', 'other_share_expert',
                  'other_share_llm'):
         r = m[name]
         iv = r['interval']
+        dv = r.get('document_interval')
         lines.append(f"| {name} | {_fmt(r['value'])} | "
-                     f"{'n/a' if iv is None else f'[{iv[0]}, {iv[1]}]'} | {r['n']} | "
+                     f"{'n/a' if iv is None else f'[{iv[0]}, {iv[1]}]'} | "
+                     f"{'n/a' if dv is None else f'[{dv[0]}, {dv[1]}]'} | {r['n']} | "
                      f"{r['method']} | {r['verdict_hint']} |")
     lines += ['', '`verdict_hint` compares a value to a threshold mechanically; it is a hint, '
               'not a verdict.', '', '## Per-move precision / recall / F1 (expert reference)', '',
@@ -151,6 +153,12 @@ def render(run, cfg) -> str:
         lines.append(f"- {name}: degenerate resamples {r['degenerate_resamples']}"
                      + (f"; degenerate sample ({r['degenerate_reason']})"
                         if r.get('degenerate') else ''))
+        lines.append(f"- {name} document bootstrap: documents {_fmt(r['document_count'])}, "
+                     f"degenerate resamples {r['document_degenerate_resamples']}; "
+                     f"method {r['document_method']}"
+                     + (f"; interval unavailable ({r['document_interval_reason']})"
+                        if r['document_interval_reason'] else '')
+                     + ('; degenerate' if r['document_degenerate'] else ''))
     for p, c in cfg.get('non_blind', {}).items():
         lines.append(f"- non-blind {p}: excluded {c['excluded']}, included {c['included']}.")
     if 'expert_repeat_omitted' in cfg:

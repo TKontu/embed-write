@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import random
 import tempfile
 import unittest
 import unittest.mock
@@ -52,10 +53,30 @@ class DraftTest(DraftFixture):
         self.assertIn('kappa_expert_self', md)
         kel = next(m for m in run['result']['metrics'] if m['metric'] == 'kappa_expert_llm')
         self.assertIn(str(kel['value']), md)
+        self.assertIn('sentence-level 95 % interval', md)
+        self.assertIn('document-level 95 % interval', md)
+        for row in run['result']['metrics'][:2]:
+            self.assertIn(str(row['document_interval']), md)
         self.assertIn('verdict_hint', md)
         self.assertIn('hint', md.lower())
         for word in ('passed', 'failed'):
             self.assertNotIn(word, md.lower())
+
+    def test_render_explains_missing_and_single_document_intervals(self):
+        from experiments.gates import g01
+        from tests.test_gate_g01 import CONFIG, EXPERT
+
+        for extra, reason in (({}, 'missing_doc_of'),
+                              ({'doc_of': {sid: 'one' for sid in EXPERT}}, 'single_document')):
+            cfg = dict(CONFIG, **extra)
+            run = {'result': g01.run(random.Random(0), cfg), 'manifest': {'seed': 0}}
+            md = g01_draft.render(run, cfg)
+            self.assertIn(f'interval unavailable ({reason})', md)
+            self.assertIn('interval unavailable (no_paired_sentences)', md)
+            self.assertIn('document-level 95 % interval', md)
+            if reason == 'single_document':
+                self.assertIn('documents 1', md)
+                self.assertIn('; degenerate', md)
 
     def test_draft_function_returns_run(self):
         run = g01_draft.draft(self.store, g01_draft.load_genre(GENRE_PATH),
