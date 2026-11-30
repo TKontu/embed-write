@@ -234,3 +234,16 @@ Append-only record of operator rulings and architecture decisions.
 - **How to apply:** derive candidate genres from the section-type and move-discovery tooling
   (`genre_scaffold section-types --variants`, `move_discovery spread`), propose the split with
   counts only, and let the expert name and confirm the genres. Gates G-01 and G-02 run per genre.
+
+## D-019 — The local LLM runs on a GPU, never on CPU (2026-11-30, operator)
+
+- **Ruling:** `local-llm` is served on a GPU. The CPU-only option (A in `docs/operator-brief.md`)
+  is rejected.
+- **How to apply:** prefer a free GPU card on this host served on loopback (option C: no API key,
+  no code change, invariant I9 unchanged). Check a card is free before loading anything, never
+  load or swap models on cards in another project's priority window (iknosreview on c0/c2 of
+  192.168.0.94), and use a model that fits the card. The LAN gateway (option B) stays the
+  fallback; it needs an operator-supplied API key in the gitignored `.env` and a strong-model
+  reviewed lane, so ask the operator for the key rather than working around it.
+- **Why:** CPU inference is too slow for the gate workloads (3 to 5 h for 300 labels on a 27B
+  model, planner estimate).
