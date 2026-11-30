@@ -46,7 +46,7 @@ record has ``n_candidates > 1`` with temperature 0 or missing (``complete`` is u
 records in a reused ``out_path`` neither duplicate nor complete the current run; the CLI passes both.
 
 Production caller: the CLI run for G-02.3 on the G-02.2 notes. ``local_model`` (experiments.prelabel)
-posts to a loopback OpenAI-compatible endpoint gated by service.network_guard (I9); no model ships.
+posts to a loopback OpenAI-compatible endpoint (I9); --provider opts into D-019 cloud trials.
 """
 from __future__ import annotations
 
@@ -61,6 +61,9 @@ from collections import Counter
 from functools import partial
 from typing import Callable, Iterable, Iterator, Sequence, TypedDict
 
+from experiments.trial_provider import (
+    add_arguments, select_model, metadata, check_provenance, TrialProviderError,
+)
 from experiments.prelabel import local_model
 
 ARMS = ('A', 'B', 'C')
@@ -212,6 +215,7 @@ def iter_generate(sections: Iterable[NotesRecord], pool: Iterable[Exemplar], mod
     if retriever is None:
         retriever = partial(lexical_retriever, k=k_exemplars)
     model_id = getattr(model, 'model_id', 'unknown')
+    check_provenance(out_path, model)
     done = _done_pairs(out_path, model_id, PROMPT_VERSION)
     seen_ids = set()
     with open(out_path, 'a', encoding='utf-8') as fh:
@@ -221,6 +225,7 @@ def iter_generate(sections: Iterable[NotesRecord], pool: Iterable[Exemplar], mod
             seen_ids.add(record['section_id'])
             exemplars = legal_exemplars(record, retriever(record, pool))
             base = {k: record.get(k) for k in ('section_id', 'report_id', 'section_type')}
+            base.update(metadata(model))
             base.update(model=model_id, prompt_version=PROMPT_VERSION,
                         exemplar_section_ids=[e['section_id'] for e in exemplars],
                         exemplar_report_ids=[e['report_id'] for e in exemplars])
@@ -331,11 +336,10 @@ def main(argv=None, *, model: Model | None = None, critic: Critic | None = None)
                          f'{DEFAULT_C_TEMPERATURE} when --n-candidates > 1; 0 is honoured)')
     ap.add_argument('--originals', default='ORIGINALS_JSONL',
                     help='originals JSONL (g02_notes --sections-out); only named in the next line')
+    add_arguments(ap)
     a = ap.parse_args(argv)
     if model is None:
-        if not a.model_url:
-            ap.error('--model-url is required unless a model is injected')
-        model = local_model(a.model_url, model=a.model_name)
+        model = select_model(a, ap, local_model)
     if critic is None:
         critic = model_critic(model)
     try:
@@ -355,6 +359,7 @@ def main(argv=None, *, model: Model | None = None, critic: Critic | None = None)
     summary = summarize(read_jsonl(a.out), expected_sections=a.expected_sections,
                         model=getattr(model, 'model_id', 'unknown'), prompt_version=PROMPT_VERSION)
     summary['written'] = len(records)
+    summary.update(metadata(model))
     if summary['complete']:
         d = os.path.dirname(a.out)
         if a.originals == 'ORIGINALS_JSONL':
