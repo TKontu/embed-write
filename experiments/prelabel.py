@@ -151,13 +151,14 @@ def _label_within_budget(model: Model, prompt: str, labels, max_retries: int, sl
     """``(label or None, calls)`` using at most ``max_retries + 1`` model calls in total.
 
     A raising call sleeps per ``BACKOFF_DELAYS`` before the next call; an invalid reply retries
-    at once. If the last call in the budget raises, the exception is re-raised."""
+    at once. If the last call in the budget raises, or a call raises an error marked
+    ``retryable = False`` (trial HTTP 401/403), the exception is re-raised."""
     raises = 0
     for call in range(1, max_retries + 2):
         try:
             reply = model(prompt)
-        except Exception:
-            if call > max_retries:
+        except Exception as exc:
+            if call > max_retries or getattr(exc, 'retryable', True) is False:
                 raise
             sleep(BACKOFF_DELAYS[min(raises, len(BACKOFF_DELAYS) - 1)])
             raises += 1
