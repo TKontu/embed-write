@@ -234,3 +234,40 @@ Append-only record of operator rulings and architecture decisions.
 - **How to apply:** derive candidate genres from the section-type and move-discovery tooling
   (`genre_scaffold section-types --variants`, `move_discovery spread`), propose the split with
   counts only, and let the expert name and confirm the genres. Gates G-01 and G-02 run per genre.
+
+## D-019 — The local LLM runs on a GPU, never on CPU (2026-11-30, operator)
+
+- **Ruling:** `local-llm` is served on a GPU. The CPU-only option (A in `docs/operator-brief.md`)
+  is rejected.
+- **How to apply:** prefer a free GPU card on this host served on loopback (option C: no API key,
+  no code change, invariant I9 unchanged). Check a card is free before loading anything, never
+  load or swap models on cards in another project's priority window (iknosreview on c0/c2 of
+  192.168.0.94), and use a model that fits the card. The LAN gateway (option B) stays the
+  fallback; it needs an operator-supplied API key in the gitignored `.env` and a strong-model
+  reviewed lane, so ask the operator for the key rather than working around it.
+- **Cloud fallback for trials (operator, same day):** while iknosreview holds the GPUs, trials may
+  use a cloud model instead: MiniMax-M3 (`https://api.minimax.io/v1`, key `MINIMAX_API_KEY`) or
+  DeepSeek `deepseek-v4-flash` (`https://api.deepseek.com`, key `DEEPSEEK_API_KEY`), configured as
+  in iknosreview. The keys are in the gitignored `.env` and never appear in commits, logs or PRs.
+  This is an operator-approved exception to the loopback-only rule (I9) for trials only: corpus
+  text may go to these two providers for trial runs; record results as trials, counts only.
+- **Why:** CPU inference is too slow for the gate workloads (3 to 5 h for 300 labels on a 27B
+  model, planner estimate).
+
+## D-020 — Operator replies to the R283 brief, items 2 to 6 (2026-11-30, operator)
+
+Operator reply: "other as recommended", against `docs/operator-brief.md`.
+
+- **Item 2, G-01.1 and G-02.1 thresholds `[H]`:** the operator accepts the proposal (G-01: 0.60,
+  0.70, `other` at most 0.15; G-02: 0.70; an "inconclusive, label more" band read from the
+  document-level interval; 100 repeat sentences). It stays a proposal until the expert confirms.
+- **Item 3, MV-01 seed list `[H]`:** the 7-move draft plus `other` seeds the first genre (candidate
+  3) as an editable scaffold. The expert edits and finalises it (MV-03).
+- **Item 4, `genre-target-areas`:** closed. All 7 areas stay in; area is metadata (D-018).
+- **Item 5, standing of the 65 publications:** a **stand-in**, per the loop manager's stated lean
+  (the brief itself gave no single answer). Runs on them are rehearsals with real judgment, not
+  the fatal gate; ask the expert for a small first sitting (one candidate, 100 sentences), not
+  the full 300 plus 100. The operator may overturn this by naming them the reference corpus.
+- **Item 6, "3 stub sources":** nothing owed; remove the stale wording.
+- **Other dashboard items:** as the brief recommends (sample cap 20 per document, no pre-labels in
+  the first pass, `corpus-size` closed, `input-causeries` demo-only).
