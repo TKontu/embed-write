@@ -135,7 +135,7 @@ def reply_meta(finish_reason, usage):
     meta = {'finish_reason': normalise_finish_reason(finish_reason)}
     for f in REPLY_META_FIELDS[1:]:
         v = usage.get(f)
-        meta[f] = v if isinstance(v, int) and not isinstance(v, bool) else None
+        meta[f] = v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
     return meta
 
 

@@ -36,6 +36,21 @@ class HardeningTest(TrialProviderTest):
                 mock.patch('urllib.request.build_opener', return_value=opener):
             return trial_provider.cloud_model(provider), opener
 
+    def test_reply_meta_rejects_negative_token_counts(self):
+        meta = trial_provider.reply_meta('stop', {
+            'prompt_tokens': -1, 'completion_tokens': 3, 'total_tokens': -5})
+        self.assertEqual(meta, {'finish_reason': 'stop', 'prompt_tokens': None,
+                                'completion_tokens': 3, 'total_tokens': None})
+
+    def test_reply_meta_accepts_only_non_negative_ints(self):
+        for value in (0, 3, -1, True, False, 1.5, '3', None):
+            with self.subTest(value=value):
+                usage = dict.fromkeys(trial_provider.REPLY_META_FIELDS[1:], value)
+                meta = trial_provider.reply_meta('stop', usage)
+                expected = value if type(value) is int and value >= 0 else None
+                for field in usage:
+                    self.assertEqual(meta[field], expected)
+
     def test_request_carries_max_tokens_and_reasoning_off(self):
         expected = {'deepseek': ('thinking', {'type': 'disabled'}),
                     'minimax': ('reasoning_split', True)}
