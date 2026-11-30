@@ -74,5 +74,80 @@ class ReplyMetaTests(unittest.TestCase):
         self.assertEqual(s['tokens']['items_with_usage'], 0)
 
 
+def body(content=MOVE, finish='stop', usage=(100, 2, 102)):
+    b = {'choices': [{'message': {'content': content}, 'finish_reason': finish}]}
+    if usage is not None:
+        b['usage'] = dict(zip(FIELDS[1:], usage))
+    return io.BytesIO(json.dumps(b).encode())
+
+
+class R289MetaHardeningTests(unittest.TestCase):
+    setUp = ReplyMetaTests.setUp
+    _cloud = ReplyMetaTests._cloud
+
+    def test_finish_reason_normalised_to_allowlist(self):
+        cases = [('stop', 'stop'), ('length', 'length'), ('content_filter', 'content_filter'),
+                 ('tool_calls', 'tool_calls'), ('function_call', 'function_call'),
+                 ('sk-secret-' + 'x' * 500, 'other'), ('STOP ', 'other'), ('null', 'other'),
+                 ('', None), (None, None), (7, None), (['stop'], None)]
+        for raw, want in cases:
+            self.assertEqual(trial_provider.reply_meta(raw, None)['finish_reason'], want, raw)
+
+    def test_secret_finish_reason_never_reaches_record_or_summary(self):
+        secret = 'synthetic-key leaked ' + 'y' * 300
+        recs = self._cloud(lambda *a, **k: body(finish=secret))
+        for r in recs:
+            self.assertEqual(r['finish_reason'], 'other')
+        s = prelabel.summarize(ITEMS, recs)
+        self.assertEqual(s['finish_reasons'], {'other': 2})
+        self.assertNotIn('leaked', json.dumps(s) + open(self.out).read())
+
+    def test_tokens_summed_over_invalid_retried_replies(self):
+        seq = iter([body(content='nonsense', usage=(10, 1, 11)),
+                    body(usage=(20, 2, 22)),
+                    body(usage=(5, 1, 6))])
+        recs = self._cloud(lambda *a, **k: next(seq))
+        r0, r1 = recs
+        self.assertEqual(r0['attempts'], 2)
+        self.assertEqual((r0['prompt_tokens'], r0['completion_tokens'], r0['total_tokens'],
+                          r0['replies_with_usage'], r0['finish_reason']), (30, 3, 33, 2, 'stop'))
+        self.assertEqual((r1['total_tokens'], r1['replies_with_usage']), (6, 1))
+
+    def test_raising_attempt_counts_no_usage_and_stale_meta_not_reused(self):
+        import urllib.error
+        def http_500():
+            raise urllib.error.HTTPError('u', 500, 'x', {}, None)
+        seq = iter([body(usage=(10, 1, 11)), 'raise', body(usage=None)])
+        def respond(*a, **k):
+            v = next(seq)
+            if v == 'raise':
+                http_500()
+            return v
+        with mock.patch('time.sleep'):
+            opener = mock.Mock()
+            opener.open.side_effect = respond
+            with mock.patch.dict(os.environ, {'DEEPSEEK_API_KEY': 'synthetic-key'}), \
+                    mock.patch('urllib.request.build_opener', return_value=opener):
+                model = trial_provider.cloud_model('deepseek')
+                recs = prelabel.prelabel(ITEMS, GENRE, model, out_path=self.out,
+                                         sleep=lambda s: None)
+        self.assertEqual(recs[0]['total_tokens'], 11)
+        self.assertEqual(recs[1]['attempts'], 2)
+        self.assertIsNone(recs[1]['total_tokens'])
+        self.assertEqual(recs[1]['replies_with_usage'], 0)
+        self.assertEqual(recs[1]['finish_reason'], 'stop')
+
+    def test_plain_callable_replies_with_usage_zero(self):
+        recs = prelabel.prelabel(ITEMS, GENRE, lambda p: MOVE, out_path=self.out)
+        self.assertEqual([r['replies_with_usage'] for r in recs], [0, 0])
+        self.assertIsNone(recs[0]['total_tokens'])
+
+    def test_summary_counts_null_and_other_separately(self):
+        recs = [{'sentence_id': 's0', 'label': MOVE, 'finish_reason': None},
+                {'sentence_id': 's1', 'label': MOVE, 'finish_reason': 'other'}]
+        self.assertEqual(prelabel.summarize(ITEMS, recs)['finish_reasons'],
+                         {'null': 1, 'other': 1})
+
+
 if __name__ == '__main__':
     unittest.main()
