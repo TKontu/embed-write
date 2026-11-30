@@ -117,12 +117,22 @@ def cloud_model(provider, *, timeout=120.0):
 
 
 REPLY_META_FIELDS = ('finish_reason', 'prompt_tokens', 'completion_tokens', 'total_tokens')
+FINISH_REASONS = frozenset({'stop', 'length', 'content_filter', 'tool_calls', 'function_call'})
+
+
+def normalise_finish_reason(value):
+    """Allowlisted value kept; any other non-empty string -> ``"other"``; else null.
+
+    Nothing provider-supplied beyond the allowlist is stored, so no key or long text can be."""
+    if not isinstance(value, str) or not value:
+        return None
+    return value if value in FINISH_REASONS else 'other'
 
 
 def reply_meta(finish_reason, usage):
-    """Per-reply finish reason and token counts; each null when the reply lacks it."""
+    """Per-reply normalised finish reason and token counts; each null when the reply lacks it."""
     usage = usage if isinstance(usage, dict) else {}
-    meta = {'finish_reason': finish_reason if isinstance(finish_reason, str) else None}
+    meta = {'finish_reason': normalise_finish_reason(finish_reason)}
     for f in REPLY_META_FIELDS[1:]:
         v = usage.get(f)
         meta[f] = v if isinstance(v, int) and not isinstance(v, bool) else None
