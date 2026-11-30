@@ -1,0 +1,104 @@
+{
+  "_comment": "Editable candidate 3 scaffold under D-020 item 3; genre naming and final inventory belong to the expert (MV-03). LLM-built draft copied from docs/operator-brief.md item 3, not derived from corpus text. Replace all TODO-move- placeholders with expert examples and near-misses; confirm names and definitions, then run python3 -m service.genre_scaffold check FILE. Bump version on later content changes. Section types are intentionally absent pending expert decisions. The schema reserves other as the neutral class outside moves; its draft definition is recorded in legend._other.",
+  "genre": "candidate-3",
+  "version": 1,
+  "moves": [
+    {
+      "id": "context",
+      "name": "context",
+      "definition": "What is already known or assumed, and why the topic matters",
+      "positive_examples": [
+        "TODO-move-1-example-1",
+        "TODO-move-1-example-2"
+      ],
+      "near_miss": "TODO-move-1-near-miss",
+      "_status": "draft: expert to confirm"
+    },
+    {
+      "id": "question",
+      "name": "question",
+      "definition": "The problem, gap or aim this text takes on",
+      "positive_examples": [
+        "TODO-move-2-example-1",
+        "TODO-move-2-example-2"
+      ],
+      "near_miss": "TODO-move-2-near-miss",
+      "_status": "draft: expert to confirm"
+    },
+    {
+      "id": "method",
+      "name": "method",
+      "definition": "How the work was done: procedure, materials, reasoning set-up",
+      "positive_examples": [
+        "TODO-move-3-example-1",
+        "TODO-move-3-example-2"
+      ],
+      "near_miss": "TODO-move-3-near-miss",
+      "_status": "draft: expert to confirm"
+    },
+    {
+      "id": "observation",
+      "name": "observation",
+      "definition": "What was measured, seen or derived, stated without interpretation",
+      "positive_examples": [
+        "TODO-move-4-example-1",
+        "TODO-move-4-example-2"
+      ],
+      "near_miss": "TODO-move-4-near-miss",
+      "_status": "draft: expert to confirm"
+    },
+    {
+      "id": "interpretation",
+      "name": "interpretation",
+      "definition": "What an observation means; explanation, comparison, mechanism",
+      "positive_examples": [
+        "TODO-move-5-example-1",
+        "TODO-move-5-example-2"
+      ],
+      "near_miss": "TODO-move-5-near-miss",
+      "_status": "draft: expert to confirm"
+    },
+    {
+      "id": "claim",
+      "name": "claim",
+      "definition": "A conclusion the author stands behind",
+      "positive_examples": [
+        "TODO-move-6-example-1",
+        "TODO-move-6-example-2"
+      ],
+      "near_miss": "TODO-move-6-near-miss",
+      "_status": "draft: expert to confirm"
+    },
+    {
+      "id": "limitation",
+      "name": "limitation",
+      "definition": "A caveat, objection or boundary on a claim",
+      "positive_examples": [
+        "TODO-move-7-example-1",
+        "TODO-move-7-example-2"
+      ],
+      "near_miss": "TODO-move-7-near-miss",
+      "_status": "draft: expert to confirm"
+    }
+  ],
+  "legend": {
+    "colors": {
+      "context": "#4f7cac",
+      "question": "#c0504d",
+      "method": "#4f9d69",
+      "observation": "#d08b2c",
+      "interpretation": "#8064a2",
+      "claim": "#4bacc6",
+      "limitation": "#9b6a3c"
+    },
+    "other": "#9a9a9a",
+    "_status": "draft: expert to confirm colours (MV-04); fixed scaffold palette, not expert choices",
+    "_other": {
+      "id": "other",
+      "name": "other",
+      "definition": "Anything else (citations, navigation, acknowledgements)",
+      "_status": "draft: expert to confirm"
+    }
+  },
+  "_candidate_sheet": "/work/embed-write-worktrees/r277-a1-out/genre-sheet/"
+}
