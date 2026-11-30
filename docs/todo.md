@@ -92,6 +92,12 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 Later-phase rows (proposals, generation, fine-tuning, distillation, extra signals) wait unless they are a direct dependency of 1-3. The tracks below remain the long-run shape.
 
+**Supervised round R285 (2026-11-30):**
+
+- **Merged:** A1 cloud-trial hardening (PR #726, merge 16f4782; Fable review found silent `max_tokens` truncation, fixed at 813635e, re-review ready); A2 `docs/expert-first-sitting.md` now names `examples/candidate-3/genre.json` instead of a placeholder (PR #727, merge 5c0dd9c; documents only, no behaviour change; `genre_scaffold check` on the draft exits 1 with 21 placeholder fields the expert fills in the sitting). Both lanes first died on the Codex usage limit; relaunched on Claude (D-008).
+- **Gate:** main 16f4782, `.venv/bin/python -m unittest discover -s tests` OK (skipped=4).
+- **Order from here:** (a) one synthetic smoke per provider against the live API (needs keys in `.env`; checks the reasoning field names and whether 1024 tokens suffice); (b) then the G-01.4 trial pre-label run on the candidate-3 sample, counts only, marked trial; (c) the expert's first sitting (owed to the expert).
+
 **Supervised round R284 (2026-11-30, operator rulings D-019, D-020 in PR #719, merge 78bbab9):**
 
 - **Observed on main (5c0fd26):** no gate has run; `experiments/results/` holds no G-file. Gate 2281 OK (skipped=4) on main 5c0fd26. Operator settled `local-llm` (GPU only; cloud MiniMax-M3 / DeepSeek deepseek-v4-flash allowed for trials, D-019), accepted the thresholds as a proposal (expert confirms), the MV-01 seed, `genre-target-areas`, sample cap 20, `corpus-size`, and `corpus-standing` (the 65 publications are a stand-in, D-020).
