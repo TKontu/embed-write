@@ -149,5 +149,42 @@ class R289MetaHardeningTests(unittest.TestCase):
                          {'null': 1, 'other': 1})
 
 
+class R290LegacyMetaTests(unittest.TestCase):
+    def test_summary_normalises_legacy_finish_reasons(self):
+        cases = [(v, v) for v in sorted(trial_provider.FINISH_REASONS)] + [
+            ('other', 'other'), ('synthetic arbitrary provider text', 'other'),
+            ('null', 'other'), ('STOP ', 'other'), ('', 'null'), (None, 'null'),
+            (7, 'null'), (True, 'null'), (['stop'], 'null'), ({}, 'null')]
+        for raw, want in cases:
+            with self.subTest(raw=raw):
+                rec = {'sentence_id': 's0', 'label': MOVE, 'finish_reason': raw}
+                self.assertEqual(prelabel.summarize(ITEMS[:1], [rec])['finish_reasons'],
+                                 {want: 1})
+
+    def test_returned_reply_counts_only_nonnegative_integer_tokens(self):
+        for raw in (-1, True, False, 1.5, '2', [], {}, None, 0, 3):
+            with self.subTest(raw=raw):
+                model = mock.Mock(last_reply_meta=dict.fromkeys(FIELDS[1:], raw))
+                acc = prelabel._new_meta()
+                prelabel._add_reply_meta(acc, model)
+                valid = type(raw) is int and raw >= 0
+                self.assertEqual({f: acc[f] for f in FIELDS[1:]},
+                                 dict.fromkeys(FIELDS[1:], raw if valid else None))
+                self.assertEqual(acc['replies_with_usage'], int(valid))
+
+    def test_summary_counts_only_nonnegative_integer_tokens(self):
+        for raw in (-1, True, False, 1.5, '2', [], {}, None, 0, 3):
+            for field in FIELDS[1:]:
+                with self.subTest(raw=raw, field=field):
+                    recs = [{'sentence_id': 's0', 'label': MOVE,
+                             **dict.fromkeys(FIELDS[1:], 5)},
+                            {'sentence_id': 's1', 'label': MOVE, field: raw}]
+                    valid = type(raw) is int and raw >= 0
+                    want = dict.fromkeys(FIELDS[1:], 5)
+                    want[field] += raw if valid else 0
+                    want['items_with_usage'] = 1 + int(field == 'total_tokens' and valid)
+                    self.assertEqual(prelabel.summarize(ITEMS, recs)['tokens'], want)
+
+
 if __name__ == '__main__':
     unittest.main()
