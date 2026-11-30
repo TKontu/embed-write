@@ -81,6 +81,7 @@ def cloud_model(provider, *, timeout=120.0):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
     def call(prompt, temperature=None):
+        call.last_reply_meta = None
         # Never serialize raw transport exceptions or response bodies into diagnostics.
         try:
             body = json.dumps({'model': model_id, 'temperature': 0 if temperature is None else temperature,
@@ -89,13 +90,15 @@ def cloud_model(provider, *, timeout=120.0):
             req = urllib.request.Request(url, data=body, headers={
                 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
             with opener.open(req, timeout=timeout) as resp:
-                choice = json.load(resp)['choices'][0]
+                data = json.load(resp)
+            choice = data['choices'][0]
             content = choice['message']['content']
             if not isinstance(content, str):
                 raise ValueError('invalid content')
             text = _THINK.sub('', content).strip()
             if choice.get('finish_reason') == 'length' or not text:
                 raise TrialProviderError(f'{provider} trial reply truncated or empty')
+            call.last_reply_meta = reply_meta(choice.get('finish_reason'), data.get('usage'))
             # A misbehaving service might echo headers; never persist the credential.
             return text.replace(key, '[REDACTED]')
         except TrialProviderError:
@@ -109,7 +112,21 @@ def cloud_model(provider, *, timeout=120.0):
 
     call.model_id = model_id
     call.provider = provider
+    call.last_reply_meta = None
     return call
+
+
+REPLY_META_FIELDS = ('finish_reason', 'prompt_tokens', 'completion_tokens', 'total_tokens')
+
+
+def reply_meta(finish_reason, usage):
+    """Per-reply finish reason and token counts; each null when the reply lacks it."""
+    usage = usage if isinstance(usage, dict) else {}
+    meta = {'finish_reason': finish_reason if isinstance(finish_reason, str) else None}
+    for f in REPLY_META_FIELDS[1:]:
+        v = usage.get(f)
+        meta[f] = v if isinstance(v, int) and not isinstance(v, bool) else None
+    return meta
 
 
 def metadata(model):

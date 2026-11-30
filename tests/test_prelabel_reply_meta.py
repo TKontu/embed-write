@@ -1,0 +1,78 @@
+"""G-01.4 per-item finish reason and token usage (R288). Synthetic data, offline transports only."""
+import io
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from experiments import prelabel, trial_provider
+from service.genre import load_genre
+
+GENRE = load_genre(os.path.join(os.path.dirname(__file__), 'fixtures', 'genre_synthetic.json'))
+MOVE = GENRE['moves'][0]['id']
+ITEMS = [{'sentence_id': f's{i}', 'doc_id': 'd', 'section_type': 'intro',
+          'text': f'Synthetic sentence {i}.', 'context': ''} for i in range(2)]
+FIELDS = ('finish_reason', 'prompt_tokens', 'completion_tokens', 'total_tokens')
+
+
+def reply(usage=True, finish='stop'):
+    body = {'choices': [{'message': {'content': MOVE}, 'finish_reason': finish}]}
+    if usage:
+        body['usage'] = {'prompt_tokens': 100, 'completion_tokens': 2, 'total_tokens': 102}
+    return lambda *a, **k: io.BytesIO(json.dumps(body).encode())
+
+
+class ReplyMetaTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = os.path.join(self.tmp.name, 'labels.jsonl')
+
+    def _cloud(self, respond):
+        opener = mock.Mock()
+        opener.open.side_effect = respond
+        with mock.patch.dict(os.environ, {'DEEPSEEK_API_KEY': 'synthetic-key'}), \
+                mock.patch('urllib.request.build_opener', return_value=opener):
+            model = trial_provider.cloud_model('deepseek')
+            return prelabel.prelabel(ITEMS, GENRE, model, out_path=self.out)
+
+    def test_cloud_records_store_finish_reason_and_tokens_and_summary_totals(self):
+        recs = self._cloud(reply())
+        for r in recs:
+            self.assertEqual(r['label'], MOVE)
+            self.assertEqual((r['finish_reason'], r['prompt_tokens'], r['completion_tokens'],
+                              r['total_tokens']), ('stop', 100, 2, 102))
+        s = prelabel.summarize(ITEMS, recs)
+        self.assertEqual(s['finish_reasons'], {'stop': 2})
+        self.assertEqual(s['tokens'], {'prompt_tokens': 200, 'completion_tokens': 4,
+                                       'total_tokens': 204, 'items_with_usage': 2})
+        self.assertTrue(s['exactly_one_label_each'])
+
+    def test_cloud_reply_without_usage_stores_null_tokens(self):
+        recs = self._cloud(reply(usage=False))
+        for r in recs:
+            self.assertEqual(r['finish_reason'], 'stop')
+            self.assertIsNone(r['total_tokens'])
+        self.assertEqual(prelabel.summarize(ITEMS, recs)['tokens']['items_with_usage'], 0)
+
+    def test_plain_callable_fields_null_and_summary_counts_null(self):
+        model = lambda prompt: MOVE  # loopback/local shape: plain string reply
+        recs = prelabel.prelabel(ITEMS, GENRE, model, out_path=self.out)
+        for r in recs:
+            for f in FIELDS:
+                self.assertIn(f, r)
+                self.assertIsNone(r[f])
+        s = prelabel.summarize(ITEMS, recs)
+        self.assertEqual(s['finish_reasons'], {'null': 2})
+        self.assertEqual(s['tokens']['total_tokens'], 0)
+
+    def test_summary_of_old_records_without_fields(self):
+        recs = [{'sentence_id': 's0', 'label': MOVE}, {'sentence_id': 's1', 'label': MOVE}]
+        s = prelabel.summarize(ITEMS, recs)
+        self.assertEqual(s['finish_reasons'], {'null': 2})
+        self.assertEqual(s['tokens']['items_with_usage'], 0)
+
+
+if __name__ == '__main__':
+    unittest.main()
