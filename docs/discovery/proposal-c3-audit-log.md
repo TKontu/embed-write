@@ -9,6 +9,8 @@ page stays "in preparation" until an audit finds nothing material.
 | --- | --- | --- | --- | --- | --- |
 | 1 | R299 | content draft 1 (`docs/discovery/proposal-c3-draft1-r299.md`) | not yet | 10 | 7 |
 | 1p | R299 | page built from draft 1 on main a956ba5 (planner's own look, real Chromium) | not yet | 6 | 2 |
+| 2 | R300 | content draft 2 and page iteration 2 (real Chromium) | not yet | 6 | 11 |
+| 3 | R301 | content draft 3 (`docs/discovery/proposal-c3-draft3-r301.md`), page and sitting on main 7bfb6c7 (real Chromium) | not yet | 3 | 14 |
 
 ## Audit 1, content (R299)
 
@@ -79,3 +81,38 @@ agree (kappa 0.64); pooled with the drafter's, 101 of 139. Material:
 Content draft 3: findings 1, 2 and the minor content findings; reliability stated as "about 7 in
 10". Page and sitting: findings 3 to 6 (draw restricted to in-genre body sentences, per planner
 decision below), the sitting rebuilt on draft 3. Then audit 3.
+
+## Audit 3, content, page and sitting (R301, Fable)
+
+Verdict: **not yet** (very close), 3 material, 14 minor; private detail in
+`output/proposal-c3/audit-3.md`, screenshots in `output/review-rehearsal-r301-audit3/shots/`.
+Draft 3 (PR #766) and the page and sitting fixes (PR #767) audited on main 7bfb6c7: page built into a
+scratch root and seen in headless Chromium at four sizes; a scratch sitting advanced four times.
+The content draft would pass on its own. Held: audit-2 findings 1 to 5 resolved (description 7
+sentences, 0 untrue for the 8 members; both replaced examples sound; 42 of 42 examples verbatim, 0
+from the test half; 0 mid-sentence "Other"; one basis block; 30 of 30 band shares reproduce);
+`proposal_check` 8 of 8. Auditor's blind check: 25 of 42 agree (kappa 0.52); pooled over three
+checks 126 of 181, so "about 7 in 10" stands at its lower edge. Restricted draw with an ids-only
+frame: 100 of 100 drawn are in-genre body text, 93 to 95 prose, from 2 of the 7 counted reports
+(cap raised 20 to 50). Material:
+
+1. Sitting: `advance --frame` refuses the drafter's real frame file (14.6 MB against a 4 MiB file
+   bound, 19 562 lines) with a generic message and leaves the sitting half-prepared; bound the
+   number of ids, not the file size.
+2. Operator doc: `docs/expert-first-sitting.md` still describes the old page (seven moves,
+   placeholders) and a command without `--genre-draft`, `--documents`, `--frame`; run as written it
+   repeats audit-2 finding 6.
+3. Wording: the reliability sentence says "a reader" agreed; all checks were language models. The
+   page and the draft must say who built the figure and that no person has checked the labels.
+
+Minor (14): description polish (3 points), one card-rule collision, the older drafter-only
+spot-check block beside the pooled figure, testimony and finding labels unchecked, basis-block
+wording, "Other:" label case, page polish and accepted state (audit-2 m8, m9, m11 open), about 5
+non-sentence items in 100, the draw covering 2 reports and saying little about four moves, labels
+page header and missing source and definitions, the body-frame rule untracked.
+
+## Next draft (R302)
+
+Sitting and page code: material 1 and the page half of 3, plus the page and sitting minors that are
+cheap. Content draft 4 and operator doc: material 2 and the draft half of 3, the content minors.
+Then audit 4.
