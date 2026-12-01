@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 39 | 38 | 1 | 0 | 9 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 35 | 22 | 11 | 2 | 4 |
-| **Total** | | **336** | **281** | **38** | **17** | **60** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 36 | 23 | 11 | 2 | 4 |
+| **Total** | | **337** | **282** | **38** | **17** | **60** |
 
 The 38 `[H]` tasks are the critical path.
 
@@ -92,12 +92,19 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 Later-phase rows (proposals, generation, fine-tuning, distillation, extra signals) wait unless they are a direct dependency of 1-3. The tracks below remain the long-run shape.
 
+**Strategic round (R295, 2026-12-01, D-014, supervised round 4):**
+
+- **Observed on main (ea2e316):** no gate has run; `experiments/results/` holds no G-file; Phase 0 is open. Since the R283 strategic round the operator answered the brief (D-019, D-020), ruled that the expert works only in a browser (D-021), and the review server, pages, importers and the browser-only guide were built and merged (R292 to R294). The server runs on 8742 with the genre page; no answer is saved. The expert cannot reach it until the host proxy exists (dashboard `D-021-proxy-8742`, operator).
+- **Priority check:** D-009 item 1 still gives the earliest real feedback, and its head is the expert's first sitting. No re-rank of the order; one addition below it. The sitting is a rehearsal on a stand-in corpus (D-020), so even a finished sitting produces no G-01 result file. Nothing on main or in the decisions says which corpus the fatal gate will run on. Raised to the operator as dashboard `reference-corpus`.
+- **Biggest risk the loop could reduce now:** the expert's first hour is spent finding tool defects. The browser flow had been seen only in synthetic unit tests, never in a real browser against the real server on the real sample, and between the expert's two steps the operator had to hand-type three commands with private paths. R295 took both: A3 rehearsed the whole sitting in real Chromium (todo-09 RS-02; one page defect found and fixed), A2 made the operator's part one command (todo-09 RS-04).
+- **Order within D-009 item 1 from here:** (a) operator: host proxy for 8742, then one `review_sitting advance` with the private sitting folder and candidate-3 folder; (b) the expert's sitting in the browser; (c) after the expert's genre is imported: regenerate the trial pre-labels for the new genre version (cloud trial, D-019), then the κ draft, counts only, marked rehearsal; (d) operator: name the reference corpus for G-01 (`reference-corpus`). Until (a) or (b) moves, the loop has only the RS-04 residuals (atomic manifest write, short final draw) that a real run could hit; beyond those, rounds end `wait` on the operator, not polish (R275 rule).
+
 **Supervised round R292 (2026-12-01, D-021):**
 
 - **Merged:** #741 D-021 ruling; A1 review server `service.review_server` (PR #742, merge 4eacfa6); A2 review pages and importers `service.review_pages`, `service.review_import` (PR #743, merge 183180d). Both Fable-reviewed (D-014), not-ready first, fixed, then ready-with-nits. Codex lanes.
 - **Live:** review server in Herdr tab `review-server`, http://172.19.0.3:8742/ (genre page). Operator owes the host socat proxy for 8742.
 - **Gate:** seen: planner run on main 4eacfa6, `/work/embed-write/.venv/bin/python -m unittest discover -s tests` OK (skipped=4); lanes reported 2325 OK (skipped=21) at their heads.
-- **Order from here:** RS-03 done (R293, PR #745); RS-01/RS-02 Fable nits fixed (R294, PR #747). Operator: host proxy for 8742, draw the private manifest per docs/expert-first-sitting.md operator part; then the expert's first sitting in the browser.
+- **Order from here:** RS-03 done (R293, PR #745); RS-01/RS-02 Fable nits fixed (R294, PR #747). Operator: host proxy for 8742, draw the private manifest per docs/expert-first-sitting.md operator part; then the expert's first sitting in the browser. Superseded by the R295 block above.
 
 **Supervised round R291 (2026-11-30):**
 
