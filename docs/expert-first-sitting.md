@@ -1,212 +1,149 @@
 # Your first sitting: 100 sentences from candidate 3
 
-## Expert: open this URL
+## Expert: what you do in the browser
 
-Open **http://<LAN host>:8742/** in your browser. The operator supplies the complete
-address and tells you when each page is ready.
+The operator gives you the address of the review pages and tells you when each page is
+ready. Everything you do happens in the browser. Allow about 1–2 hours in all; this is an
+LLM-built planning estimate, not a measured duration. You can pause at any point.
 
-Please try one small labelling session on candidate 3, without model suggestions.
-Allow **about 1–2 hours** for editing the draft moves and labelling 100 sentences;
-this is an LLM-built planning estimate, not a measured duration. You can pause.
-The 65 publications are a **stand-in**: this is a rehearsal with your own judgments,
-not a G-01 or G-02 gate result (D-020). Candidate 3 is an automatic grouping, not an
-expert-confirmed genre. A genre means a kind of writing, not a subject area
-(D-018); you may rename, question or reject the grouping.
+This is a rehearsal with your own judgments, not a G-01 or G-02 gate result (D-020). The
+publications are a stand-in corpus, and the proposed genre is LLM-built: a draft for you to
+accept, change or reject. A genre means a kind of writing, not a subject area (D-018).
 
-### 1. Name the genre and edit the moves
+### 1. Read the proposal, then accept it or edit it
 
-Choose **Genre and moves**. Name this kind of writing in your own words. The seven
-moves (the jobs sentences do) are an LLM-built draft; you decide what to keep.
-Edit names, definitions, positive examples and near misses. Give each move at
-least two positive examples, one per line; the page says so if a move has fewer. You can add, remove or
-merge moves. Replace the highlighted placeholders and check the remaining count.
-Tab moves between fields and buttons; Enter activates a focused button.
+Open **Genre and moves**. The page proposes one kind of writing found in the stand-in
+corpus: its name, a short description, and the moves (the jobs its sentences do). Each move
+has a card with a definition, a test question for when to use it, how it differs from the
+moves it is most often confused with, example sentences from the reports, a near miss, and
+how often and where in a report the move occurred. The figures were counted by a language
+model, not by a person; the page says how far they can be trusted.
 
-Edits autosave. Wait for **Saved** before leaving. If you see **Not saved**, keep
-the page open and use **Retry saving**. Tell the operator when the draft is ready;
-wait for them to prepare the labels page before continuing. If you reject the
-grouping or cannot resolve a placeholder, discuss it with the operator first.
+Then do one of these:
+
+- **Accept as is** if the proposal will do for labelling. The page shows **Accepted** and
+  saves your acceptance.
+- **Edit** on a card to change that move: its name, definition, test question, examples or
+  near miss. **Edit proposal** opens every field at once, including the genre name and
+  description, so you can also add, remove or merge moves.
+
+Edits save automatically; wait for **Saved** before you leave. If you see **Not saved**,
+keep the page open and use **Retry saving**. Editing after you accepted clears the
+acceptance, so accept again when you are done. If you reject the grouping, tell the
+operator instead of labelling.
+
+When you have accepted or finished editing, tell the operator. They prepare the labels
+page from your saved version; it appears on the same address when they say it is ready.
 
 ### 2. Label the sentences
 
-Return to the supplied address and choose **Sentence labels — first** once the
-operator says it is ready. Read each sentence and its surrounding context. Press
-the displayed number to choose a move (1–9, or 0 for move 10), **o** for `other`,
-**u** to undo, or **s** to skip. You can also click the buttons. Number keys act
-immediately; Enter is not needed. No model suggestions are shown.
+Choose **Sentence labels — first**. Read each sentence and its surrounding context. Press
+the number shown to choose a move (1–9, or 0 for move 10), **o** for `other`, **u** to undo,
+or **s** to skip. You can also click the buttons. Number keys act at once; Enter is not
+needed. No model suggestions are shown.
 
-Answers autosave. To pause, wait for **Saved**, then close the page. Reopen the
-same URL and choose the same page to resume. Use only one browser tab for the
-sitting. At the end, choose **Return to unlabelled** to revisit skipped or undone
-sentences. Finish when all 100 are labelled and the last answer says **Saved**.
-Tell the operator privately about completion and any confusing moves.
+The 100 sentences come from only the reports set aside for testing, so they come from few
+reports and some moves will be rare or missing in them. That is expected.
+
+Answers save automatically. To pause, wait for **Saved**, then close the page; reopen the
+same address and choose the same page to resume. Use only one browser tab. At the end,
+choose **Return to unlabelled** to revisit skipped or undone sentences. Finish when all
+100 are labelled and the last answer says **Saved**, then tell the operator, privately,
+that you are done and which moves were confusing.
 
 ### 3. Optional repeat, at least a week later
 
-If you wish, ask the operator to prepare **Sentence labels — repeat**, then open
-it from the same address. Label the ten selected sentences again, without looking
-at your first answers; the repeat page does not show them. The keys, autosave and
-resume steps are the same. The week-long wait is your responsibility; the page
-does not enforce it. Tell the operator when the repeat is saved.
+If you wish, ask the operator for **Sentence labels — repeat** and label the ten sentences
+it shows again, without looking at your first answers (the page does not show them). Keys,
+saving and resume work as before. The page does not enforce the week; that is up to you.
 
-You are not being asked to label 300 sentences plus 100 repeats, name every
-candidate, confirm thresholds, compare generated texts or decide either gate.
+You are not being asked to label 300 sentences, name every candidate, confirm thresholds,
+compare generated texts or decide either gate.
 
 ## Operator: prepare and collect the sitting
 
-Run commands from the repository root with the project's Python environment
-active (including pysbd). The expert uses only the browser steps above. This
-smaller sitting follows [D-020 and D-021](decisions.md); the full
-[run sheet](expert-run-sheet.md) describes later work.
+Run everything from the repository root with the project's Python environment active. The
+expert uses only the browser. This sitting follows [D-020, D-021 and D-023](decisions.md).
+All paths below are gitignored; keep corpus text, answers and pages out of git and PRs.
 
-Run this one command to prepare the sitting, then run it again after the expert
-reports a saved genre edit, pauses labelling, or finishes a pass:
+### The inputs
 
-```sh
-python3 -m service.review_sitting advance --root output/review-server --sitting "<PRIVATE:SITTING>" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>"
-```
+| Flag | File | What it is | Where it comes from |
+| --- | --- | --- | --- |
+| `--genre-draft` | `output/proposal-c3/draft-4/genre.json` | the LLM-built proposal the page shows (a `provenance.json` beside it is copied too, so the page shows report titles) | the proposal drafter (R302) |
+| `--documents` | `output/proposal-c3/draft-4/documents.txt` | the reports counted as members of the genre, one corpus-relative id per line | written with the proposal, from the reports its figures count |
+| `--frame` | `output/proposal-c3/draft-4/frame-ids.jsonl` | the report body sentences the proposal's figures were counted on, one `{"sentence_id": ...}` per line (captions, lists, references and damaged lines removed) | written with the proposal from its private frame script |
+| `--corpus` | `output/r287-trial/candidate-3-converted` | candidate 3's converted reports only | the R287 conversion |
 
-Use the same private paths each time. Supply only candidate 3's converted Markdown
-folder and a private sitting folder outside git. The command copies the draft,
-draws the preliminary sample, builds the genre page, imports saved edits, prepares
-the final sample and labels page once placeholders are resolved, and collects saved
-labels. It prints counts and the next human action. It never controls the server;
-check the existing server separately in step 3 below.
+### Hold the page until the audit passes
 
-Defaults are `--genre-draft examples/candidate-3/genre.json --annotator EXPERT
---n 100 --max-per-document 20 --repeat-fraction 0.1 --seed 0 --split-seed 0
---test-fraction 0.5`; each can be overridden. Confirm the split settings match the
-candidate-3 split. Keep paths, settings and annotator fixed through the sitting.
-A short draw stops without relaxing the cap. A final manifest is never overwritten;
-a later genre change requires a separately prepared session.
-
-For a read-only check, replace `advance` with `status`. After the first pass is
-complete and the expert chooses to repeat at least a week later, add `--repeat`
-to the same advance command. Subsequent advances collect saved repeat labels.
-An unchanged advance preserves files. One advance holds the sitting's
-`.advance.lock`; do not delete that file or run manual imports concurrently.
-The private `.advance.json` receipt tracks the imported genre snapshot. Preserve
-both with the sitting. Status reports imported label counts; run advance to collect
-new browser saves. Neither command enforces the week-long interval.
-
-To advance without an operator step after each save, replace `advance` with
-`watch` (same paths and settings) and run it in its own Herdr tab, never the
-**review-server** tab. It checks the content hash of `answers.json` every
-`--interval` seconds (default 5, minimum 1) and runs advance once per new content,
-so the expert's genre save produces the final sample and first-pass page. A
-refused advance is printed once and waits for the next save. Ctrl-C stops it;
-`--once` performs one check and exits. Add `--repeat` only when the repeat is due.
-
-The individual commands below are the reference for what advance does. Use either
-the wrapper or these manual steps consistently for a sitting; a pre-existing final
-manifest without the wrapper's genre receipt is conservatively refused if a saved
-genre answer is present.
-
-### 1. Prepare private inputs
-
-Supply a converted Markdown folder containing **only candidate 3's reports**, not
-the full corpus or source PDFs, and an empty private sitting folder outside git.
-Replace quoted `<PRIVATE:...>` placeholders with the actual values, keeping the
-quotes. Keep corpus text, judgments, manifests and generated pages out of commits
-and PRs. No model server is needed.
-
-Copy the repository's R284/A4 draft to the private sitting folder:
+The expert must not see a proposal before its independent D-023 audit passes. Before the
+first advance, put the page on hold:
 
 ```sh
-cp examples/candidate-3/genre.json "<PRIVATE:SITTING>/genre.json"
+python3 -m service.review_pages hold --root output/review-server
 ```
 
-Confirm split seed 0 and held-out fraction 0.5 below match the candidate-3 split;
-if that split already uses other settings, preserve those settings consistently.
-
-### 2. Draw the preliminary sample and build the genre page
+A held page reads "In preparation". `advance` and `watch` rebuild the genre page only when
+the sitting's `genre.json` has changed since the page was last built; a fresh sitting does
+not replace a held page. When the audit passes, release the page by building it once:
 
 ```sh
-python3 -m experiments.annotation_sample --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "<PRIVATE:SITTING>/genre.json" --split-seed 0 --test-fraction 0.5 --n 100 --max-per-document 20 --repeat-fraction 0.1 --seed 0 --out "<PRIVATE:SITTING>/manifest-draft.json"
-python3 -m service.review_pages build --root output/review-server --genre "<PRIVATE:SITTING>/genre.json"
+python3 -m service.review_pages build --root output/review-server --genre output/sitting-c3/genre.json
 ```
 
-Expect `100 sentences, 10 repeat`; the ten are a subset of the 100. If the draw is
-short, resolve it before the sitting; do not silently relax the cap or add other
-candidates. This preliminary manifest is tied to the draft genre. Build only the
-genre page now, so the expert edits the inventory before labelling begins.
+Run `hold` again if a later audit fails. Once the expert has saved, their own saves never
+trigger a rebuild, and saved answers are kept when the page is rebuilt.
 
-The root `output/review-server` is gitignored and private. Use the existing sitting
-root; do not mix another expert or session into its saved answers. The server
-uses last-write-wins answers, so keep one active browser session.
+### Prepare and advance
 
-### 3. Check the existing server and supply the address
+This one command prepares the sitting; run it again after the expert reports an accepted or
+edited proposal, a pause in labelling, or a finished pass:
+
+```sh
+python3 -m service.review_sitting advance --root output/review-server --sitting output/sitting-c3 --corpus output/r287-trial/candidate-3-converted --genre-draft output/proposal-c3/draft-4/genre.json --documents output/proposal-c3/draft-4/documents.txt --frame output/proposal-c3/draft-4/frame-ids.jsonl
+```
+
+Keep every path and setting the same for the whole sitting. The sitting folder must be new
+for a new proposal: the draft is copied only when `output/sitting-c3/genre.json` does not
+exist yet. The command prints counts and the next human action. In order it: copies the
+proposal and its provenance, draws a preliminary sample, builds the genre page (or leaves a
+held page held), imports the expert's saved acceptance or edits as a new genre version,
+draws the final sample for that version and builds **Sentence labels — first**, then
+collects saved labels. It never starts or stops the server.
+
+Where the sentences come from: the corpus is split in half by document (seed 0, half held
+out); the draw takes only reports that are both in the test half and in `--documents`, and
+only sentences in `--frame`. Few member reports fall in the test half (for this proposal 2
+of the 7 counted), so the sample comes from those few and some moves will be rare in it.
+The per-document cap (default 20) is raised as needed to reach 100 (`cap raised: 20 -> 50`).
+If there are fewer eligible sentences than requested, the draw takes all there are and says
+`draw short`; that sample is accepted. The final sample is frozen once drawn and never
+overwritten; a later change to the genre needs a new sitting folder.
+
+Defaults, each overridable: `--annotator EXPERT --n 100 --max-per-document 20
+--repeat-fraction 0.1 --seed 0 --split-seed 0 --test-fraction 0.5`.
+
+### Server and address
 
 ```sh
 python3 -m service.review_server status --root output/review-server
 ```
 
-The Herdr tab **review-server** already runs it. Never stop that server or close
-its tab. If status reports it running, reuse it. Only if it is absent, arrange a
-start in the dedicated tab, using the host's private LAN IPv4 address:
+The Herdr tab **review-server** runs the server; never stop it or close that tab. Give the
+expert the LAN or proxy address of port 8742 (a loopback address does not reach their
+computer). Rebuilt pages need no server restart.
 
-```sh
-python3 -m service.review_server start --root output/review-server --host "<PRIVATE:LAN_IPV4>" --port 8742
-```
+### Status, watch and repeat
 
-8742 is the default port. Give the expert the reachable LAN or existing proxy
-address as `http://<LAN host>:8742/`; a loopback address is not reachable from their
-computer. Confirm the browser can open **Genre and moves**. No server restart is
-needed when pages are rebuilt.
+- Read-only check: replace `advance` with `status`.
+- Hands-free: replace `advance` with `watch` (same flags) in its own Herdr tab, never the
+  **review-server** tab. It runs advance once per new save (checks every `--interval`
+  seconds, default 5). Ctrl-C stops it; `--once` checks once and exits.
+- Repeat: when the expert asks for it, at least a week after the first pass, add `--repeat`
+  to the same advance command; later advances collect the repeat labels. Nothing enforces
+  the week.
+- One advance at a time: do not delete `.advance.lock` or `.advance.json` in the sitting
+  folder, and do not run manual imports while advance or watch is running.
 
-### 4. Import the saved genre, then build labels for its final version
-
-After the expert reports **Saved** on the genre page, run imports **serially**:
-
-```sh
-python3 -m service.review_import genre --root output/review-server --genre "<PRIVATE:SITTING>/genre.json"
-```
-
-The importer validates and versions the genre and reports remaining placeholder
-fields. Require zero remaining fields before proceeding; if any remain, have the
-expert finish the browser draft and import again. Validation is not a genre
-judgment or a gate result.
-
-The labels builder requires the manifest's genre version/hash to match the
-imported genre. Draw the final manifest with that genre, retaining the preliminary
-manifest separately, then build the first-pass page:
-
-```sh
-python3 -m experiments.annotation_sample --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "<PRIVATE:SITTING>/genre.json" --split-seed 0 --test-fraction 0.5 --n 100 --max-per-document 20 --repeat-fraction 0.1 --seed 0 --out "<PRIVATE:SITTING>/manifest.json"
-python3 -m service.review_pages build --root output/review-server --genre "<PRIVATE:SITTING>/genre.json" --manifest "<PRIVATE:SITTING>/manifest.json" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --annotator EXPERT --pass first
-```
-
-Confirm `100 sentences, 10 repeat` again, then tell the expert the first-pass page
-is ready. Freeze the genre, final manifest, corpus and annotator identity through
-labelling and the optional repeat. Do not redraw or overwrite the manifest after
-labelling starts. Later genre changes need a separately prepared session; do not
-mix versions or reuse incompatible saved answers.
-
-### 5. Collect labels and prepare an optional repeat
-
-After the expert finishes and sees **Saved**, import the first-pass snapshot:
-
-```sh
-python3 -m service.review_import labels --root output/review-server --genre "<PRIVATE:SITTING>/genre.json" --manifest "<PRIVATE:SITTING>/manifest.json" --store "<PRIVATE:SITTING>/annotations.jsonl" --pass first
-```
-
-Imports must run serially for this store. They append changed labels and explicit
-undo retractions; reimporting an unchanged snapshot adds no duplicate labels.
-An import count is not a completeness check: confirm the browser reports all
-100 labelled. Preserve the private sitting inputs, answers and history for resume.
-
-If the expert opts in, at least a week later build the repeat page with the same
-final inputs and annotator:
-
-```sh
-python3 -m service.review_pages build --root output/review-server --genre "<PRIVATE:SITTING>/genre.json" --manifest "<PRIVATE:SITTING>/manifest.json" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --annotator EXPERT --pass repeat
-```
-
-After the ten repeat labels are saved, import them separately into the same store:
-
-```sh
-python3 -m service.review_import labels --root output/review-server --genre "<PRIVATE:SITTING>/genre.json" --manifest "<PRIVATE:SITTING>/manifest.json" --store "<PRIVATE:SITTING>/annotations.jsonl" --pass repeat
-```
-
-The repeat page reads no first-pass answers. Neither build nor import enforces the
-week-long interval. Completion is rehearsal evidence, not a G-01 or G-02 verdict.
+Completion is rehearsal evidence, not a G-01 or G-02 verdict.
