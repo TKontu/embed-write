@@ -58,6 +58,41 @@ active (including pysbd). The expert uses only the browser steps above. This
 smaller sitting follows [D-020 and D-021](decisions.md); the full
 [run sheet](expert-run-sheet.md) describes later work.
 
+Run this one command to prepare the sitting, then run it again after the expert
+reports a saved genre edit, pauses labelling, or finishes a pass:
+
+```sh
+python3 -m service.review_sitting advance --root output/review-server --sitting "<PRIVATE:SITTING>" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>"
+```
+
+Use the same private paths each time. Supply only candidate 3's converted Markdown
+folder and a private sitting folder outside git. The command copies the draft,
+draws the preliminary sample, builds the genre page, imports saved edits, prepares
+the final sample and labels page once placeholders are resolved, and collects saved
+labels. It prints counts and the next human action. It never controls the server;
+check the existing server separately in step 3 below.
+
+Defaults are `--genre-draft examples/candidate-3/genre.json --annotator EXPERT
+--n 100 --max-per-document 20 --repeat-fraction 0.1 --seed 0 --split-seed 0
+--test-fraction 0.5`; each can be overridden. Confirm the split settings match the
+candidate-3 split. Keep paths, settings and annotator fixed through the sitting.
+A short draw stops without relaxing the cap. A final manifest is never overwritten;
+a later genre change requires a separately prepared session.
+
+For a read-only check, replace `advance` with `status`. After the first pass is
+complete and the expert chooses to repeat at least a week later, add `--repeat`
+to the same advance command. Subsequent advances collect saved repeat labels.
+An unchanged advance preserves files. One advance holds the sitting's
+`.advance.lock`; do not delete that file or run manual imports concurrently.
+The private `.advance.json` receipt tracks the imported genre snapshot. Preserve
+both with the sitting. Status reports imported label counts; run advance to collect
+new browser saves. Neither command enforces the week-long interval.
+
+The individual commands below are the reference for what advance does. Use either
+the wrapper or these manual steps consistently for a sitting; a pre-existing final
+manifest without the wrapper's genre receipt is conservatively refused if a saved
+genre answer is present.
+
 ### 1. Prepare private inputs
 
 Supply a converted Markdown folder containing **only candidate 3's reports**, not

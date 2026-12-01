@@ -1,0 +1,193 @@
+"""LLM-built synthetic sitting; no server or private inputs."""
+import contextlib
+import fcntl
+import hashlib
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from service import review_sitting, review_pages, review_import
+from experiments import annotation_sample
+from service.genre import load_genre, version_key
+from service.genre_scaffold import placeholders
+
+FIXTURE = Path(__file__).parent / 'fixtures/genre_synthetic.json'
+
+
+class SittingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.root = self.base / 'review'
+        self.sitting = self.base / 'sitting'
+        self.corpus = self.base / 'corpus'
+        self.corpus.mkdir()
+        for i in range(8):
+            (self.corpus / f'{i}.md').write_text(
+                '# Secret heading\n\nSynthetic private sentence one. Synthetic private sentence two.')
+        self.answers = {}
+
+    def argv(self, *extra):
+        return ['advance', '--root', str(self.root), '--sitting', str(self.sitting),
+                '--corpus', str(self.corpus), '--genre-draft', str(FIXTURE),
+                '--n', '4', '--max-per-document', '2', '--repeat-fraction', '0.5', *extra]
+
+    def run_step(self, *extra, command='advance'):
+        args = self.argv(*extra)
+        args[0] = command
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            result = review_sitting.main(args)
+        return result, out.getvalue()
+
+    def save(self, page, answer):
+        self.root.mkdir(exist_ok=True)
+        self.answers[page] = answer
+        (self.root / 'answers.json').write_text(json.dumps(self.answers))
+
+    def prepare(self):
+        self.run_step()
+        self.save('genre-moves', {'genre': load_genre(FIXTURE)})
+        self.run_step()
+
+    def labels(self, pass_name='first', n=None):
+        manifest = json.loads((self.sitting / 'manifest.json').read_text())
+        entries = manifest['entries']
+        if pass_name == 'repeat':
+            entries = [e for e in entries if e['sentence_id'] in manifest['repeat']]
+        if n is not None:
+            entries = entries[:n]
+        return {'version_key': version_key(load_genre(self.sitting / 'genre.json')),
+                'annotator': 'EXPERT', 'pass': pass_name,
+                'labels': {e['sentence_id']: dict(doc_id=e['doc_id'],
+                    section_type=e['section_type'], label='alpha', timestamp='2026-12-01T00:00:00Z')
+                    for e in entries}}
+
+    def digest(self):
+        return {str(p.relative_to(self.base)): (hashlib.sha256(p.read_bytes()).hexdigest(),
+                p.stat().st_mtime_ns) for p in self.base.rglob('*') if p.is_file()}
+
+    def test_whole_sitting(self):
+        code, out = self.run_step()
+        self.assertIn('expert: edit and save Genre and moves', out)
+        self.assertEqual(code, 0)
+        self.assertTrue((self.sitting / 'manifest-draft.json').exists())
+        self.assertIn('genre-moves', json.loads((self.root / 'pages.json').read_text()))
+        genre = load_genre(FIXTURE)
+        genre['moves'][0]['definition'] = 'TODO-move-definition'
+        self.save('genre-moves', {'genre': genre})
+        self.assertIn(f'expert: {len(placeholders(genre))} placeholder fields left', self.run_step()[1])
+        self.assertFalse((self.sitting / 'manifest.json').exists())
+        self.save('genre-moves', {'genre': load_genre(FIXTURE)})
+        self.assertIn('expert: Sentence labels - first', self.run_step()[1])
+        self.save('labels-first', self.labels(n=1))
+        self.assertIn('first: 1 / 4 labelled', self.run_step()[1])
+        self.save('labels-first', self.labels())
+        self.assertIn('first pass complete; `advance --repeat`', self.run_step()[1])
+        self.assertNotIn('labels-repeat', json.loads((self.root / 'pages.json').read_text()))
+        self.assertIn('expert: Sentence labels - repeat', self.run_step('--repeat')[1])
+        self.save('labels-repeat', self.labels('repeat'))
+        self.assertIn('repeat: 2 / 2 labelled', self.run_step()[1])
+        records = [json.loads(s) for s in (self.sitting / 'annotations.jsonl').read_text().splitlines()]
+        self.assertEqual([r['pass'] for r in records].count('repeat'), 2)
+
+    def test_reuses_existing_steps(self):
+        with patch.object(annotation_sample, 'build_manifest', wraps=annotation_sample.build_manifest) as draw, \
+             patch.object(review_pages, 'build', wraps=review_pages.build) as build, \
+             patch.object(review_import, 'import_genre', wraps=review_import.import_genre) as genre, \
+             patch.object(review_import, 'import_labels', wraps=review_import.import_labels) as labels:
+            self.run_step()
+            self.assertTrue(draw.called)
+            self.save('genre-moves', {'genre': load_genre(FIXTURE)})
+            self.run_step()
+            self.save('labels-first', self.labels())
+            self.run_step()
+            self.assertEqual(draw.call_count, 2)
+            self.assertEqual(build.call_count, 2)
+            self.assertEqual(genre.call_count, 1)
+            self.assertTrue(labels.called)
+
+    def test_frozen_manifest_and_later_genre(self):
+        self.prepare()
+        final = self.sitting / 'manifest.json'
+        self.assertTrue(final.exists())
+        before = final.read_bytes()
+        genre_before = (self.sitting / 'genre.json').read_bytes()
+        changed = load_genre(FIXTURE)
+        changed['moves'][0]['name'] = 'PRIVATE MOVE'
+        self.save('genre-moves', {'genre': changed})
+        with patch.object(annotation_sample, 'build_manifest', side_effect=AssertionError('redraw')):
+            _, out = self.run_step('--n', '8')
+        self.assertIn('genre changed after labelling was prepared; needs a separately prepared session', out)
+        self.assertEqual(final.read_bytes(), before)
+        self.assertEqual((self.sitting / 'genre.json').read_bytes(), genre_before)
+
+    def test_short_draw_stops_without_relaxing_cap(self):
+        code, out = self.run_step('--n', '100')
+        self.assertIn('8 / 100', out)
+        self.assertNotEqual(code, 0)
+        manifest = json.loads((self.sitting / 'manifest-draft.json').read_text())
+        self.assertEqual(manifest['max_per_document'], 2)
+        self.assertFalse((self.root / 'pages.json').exists())
+
+    def test_lock_excludes_second_process(self):
+        self.sitting.mkdir()
+        with (self.sitting / '.advance.lock').open('w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = subprocess.run([sys.executable, '-m', 'service.review_sitting', *self.argv()],
+                                    capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('advance already running', result.stderr)
+        self.assertFalse((self.sitting / 'genre.json').exists())
+
+    def test_no_server_control(self):
+        with patch('subprocess.Popen', side_effect=AssertionError('server control')):
+            self.assertIn('expert: edit and save', self.run_step()[1])
+        source = Path(review_sitting.__file__).read_text()
+        self.assertNotIn('review_server', source)
+
+    def test_output_and_errors_do_not_disclose_content(self):
+        self.assertIn('expert:', self.run_step()[1])
+        self.save('genre-moves', {'genre': {'PRIVATE GENRE': 'PRIVATE MOVE'}})
+        code, out = self.run_step()
+        self.assertNotEqual(code, 0)
+        for secret in ('PRIVATE GENRE', 'PRIVATE MOVE', 'Secret heading', 'Synthetic private'):
+            self.assertNotIn(secret, out)
+        self.assertIn('advance refused', out)
+
+    def test_status_changes_nothing_even_in_fresh_folder(self):
+        before = self.digest()
+        code, out = self.run_step(command='status')
+        self.assertIn('expert:', out)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.digest(), before)
+        self.prepare()
+        self.save('labels-first', self.labels(n=1))
+        before = self.digest()
+        self.run_step(command='status')
+        self.assertEqual(self.digest(), before)
+
+    def test_unchanged_advance_changes_no_file(self):
+        self.assertIn('expert:', self.run_step()[1])
+        before = self.digest()
+        self.run_step()
+        self.assertEqual(self.digest(), before)
+        self.prepare()
+        self.save('labels-first', self.labels())
+        self.run_step()
+        before = self.digest()
+        self.run_step()
+        self.assertEqual(self.digest(), before)
+
+    def test_repeat_requires_complete_first_pass(self):
+        self.assertIn('expert:', self.run_step('--repeat')[1])
+        self.prepare()
+        _, out = self.run_step('--repeat')
+        self.assertIn('expert: Sentence labels - first', out)
+        self.assertNotIn('labels-repeat', json.loads((self.root / 'pages.json').read_text()))
