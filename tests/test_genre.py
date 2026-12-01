@@ -292,3 +292,32 @@ class NormalizeHeadingParityTests(unittest.TestCase):
             with self.subTest(input=case['input']):
                 self.assertEqual(g.normalize_heading(case['input']), case['expected'])
 
+
+
+class ProposalContractTests(unittest.TestCase):
+    def test_optional_proposal_fields(self):
+        from service.genre import validate_genre, GenreFileError, content_hash
+        import copy
+        from pathlib import Path
+        import json
+        g = json.loads(Path('tests/fixtures/genre_proposal_synthetic.json').read_text())
+        self.assertEqual(validate_genre(g), g)
+        for key in ('description', 'when_to_use', 'near_miss_why', 'differs_from'):
+            for bad in (None, '', [], 1):
+                draft = copy.deepcopy(g)
+                (draft if key == 'description' else draft['moves'][0])[key] = bad
+                with self.subTest(key=key, bad=bad), self.assertRaises(GenreFileError):
+                    validate_genre(draft)
+        for bad in ({}, {'move':'alpha','how':'x'}, {'move':'missing','how':'x'},
+                    {'move':[], 'how':'x'}, {'move':'other','how':''}, 'x'):
+            draft = copy.deepcopy(g)
+            draft['moves'][0]['differs_from'] = [bad]
+            with self.subTest(bad=bad), self.assertRaises(GenreFileError):
+                validate_genre(draft)
+        g['moves'][0]['differs_from'][0]['move'] = 'other'
+        validate_genre(g)
+        before = content_hash(g)
+        g['_evidence'] = None
+        g['moves'][0]['_evidence'] = 'not validated'
+        validate_genre(g)
+        self.assertEqual(content_hash(g), before)

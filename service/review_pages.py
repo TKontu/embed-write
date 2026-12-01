@@ -65,6 +65,23 @@ def build(root, genre_path, manifest=None, corpus=None, annotator='EXPERT', pass
                 'definition': m['definition']} for m in genre['moves']]}
         page_id = 'labels-' + pass_name
         pages[page_id] = ('Sentence labels — ' + pass_name, _page(page_id, data, 'labels.js'))
+    return _register(root, pages)
+
+
+def hold(root, page='genre-moves'):
+    """Operator/planner CLI: replace a proposal until the D-023 audit passes."""
+    root = Path(root).resolve()
+    _check_root(root)
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', page):
+        raise ValueError('invalid page id')
+    html = ('<!doctype html><html lang="en"><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width">'
+            '<title>In preparation</title><h1>In preparation</h1>'
+            '<p>The proposal is being prepared for review.</p></html>')
+    return _register(root, {page: ('In preparation', html)})
+
+
+def _register(root, pages):
     if any(len(html.encode('utf-8')) > 4 * 1024 * 1024 for _, html in pages.values()):
         raise ValueError('page exceeds 4 MiB')
     root.mkdir(parents=True, exist_ok=True)
@@ -83,16 +100,22 @@ def build(root, genre_path, manifest=None, corpus=None, annotator='EXPERT', pass
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('command', choices=('build',))
+    p.add_argument('command', choices=('build', 'hold'))
     p.add_argument('--root', required=True, type=Path)
-    p.add_argument('--genre', required=True, type=Path)
+    p.add_argument('--genre', type=Path)
+    p.add_argument('--page', default='genre-moves')
     p.add_argument('--manifest', type=Path)
     p.add_argument('--corpus', type=Path)
     p.add_argument('--annotator', default='EXPERT')
     p.add_argument('--pass', dest='pass_name', choices=('first', 'repeat'), default='first')
     args = p.parse_args(argv)
     try:
-        build(args.root, args.genre, args.manifest, args.corpus, args.annotator, args.pass_name)
+        if args.command == 'hold':
+            hold(args.root, args.page)
+        else:
+            if args.genre is None:
+                p.error('--genre is required for build')
+            build(args.root, args.genre, args.manifest, args.corpus, args.annotator, args.pass_name)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         reason = str(exc) if isinstance(exc, ValueError) and str(exc).startswith('review root') else None
         p.exit(2, f'build refused: {reason}\n' if reason else

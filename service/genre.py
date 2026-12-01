@@ -8,6 +8,7 @@ Schema (JSON object; provisional until MV-03/MV-04 [H] fix the content):
 
     {
       "genre":   non-empty string,
+      "description": OPTIONAL non-empty string describing this kind of writing,
       "version": integer >= 1 (bool rejected); bump on any content change,
       "moves":   list of 1..10 objects, each:
           "id":                non-empty string, unique, not "other"
@@ -15,6 +16,12 @@ Schema (JSON object; provisional until MV-03/MV-04 [H] fix the content):
           "definition":        non-empty string (one sentence)
           "positive_examples": list of >= 2 non-empty strings
           "near_miss":         non-empty string
+          "when_to_use":       OPTIONAL non-empty string
+          "near_miss_why":     OPTIONAL non-empty string
+          "differs_from":      OPTIONAL non-empty list of objects with
+                               "move": another move id or "other",
+                               "how": non-empty string
+          "_evidence":         OPTIONAL unvalidated comment (counts/position bins)
       "legend": {
           "colors": object mapping every move id (and only those) -> "#rrggbb"
           "other":  "#rrggbb", the neutral colour for the `other` class
@@ -98,6 +105,8 @@ def validate_genre(obj):
         if key not in obj:
             _fail(key, 'required field missing')
     _text(obj['genre'], 'genre')
+    if 'description' in obj:
+        _text(obj['description'], 'description')
     v = obj['version']
     if isinstance(v, bool) or not isinstance(v, int) or v < 1:
         _fail('version', 'must be an integer >= 1')
@@ -127,6 +136,25 @@ def validate_genre(obj):
             _fail(f'{where}.positive_examples', 'must list at least two examples')
         for j, e in enumerate(ex):
             _text(e, f'{where}.positive_examples[{j}]')
+
+    for i, move in enumerate(moves):
+        where = f'moves[{i}]'
+        for key in ('when_to_use', 'near_miss_why'):
+            if key in move:
+                _text(move[key], f'{where}.{key}')
+        if 'differs_from' in move:
+            differences = move['differs_from']
+            if not isinstance(differences, list) or not differences:
+                _fail(f'{where}.differs_from', 'must be a non-empty list')
+            for j, difference in enumerate(differences):
+                field = f'{where}.differs_from[{j}]'
+                if not isinstance(difference, dict):
+                    _fail(field, 'must be an object')
+                other = difference.get('move')
+                _text(other, f'{field}.move')
+                if other == move['id'] or other not in [*ids, OTHER]:
+                    _fail(f'{field}.move', 'must be another move id or other')
+                _text(difference.get('how'), f'{field}.how')
 
     legend = obj['legend']
     _validate_legend(legend, ids, 'legend')
