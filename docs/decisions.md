@@ -297,3 +297,24 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   expert saves; better, make it automatic (in the server or a watcher in its own tab).
 - **Implemented (R296, PR #752):** a watcher, `python3 -m service.review_sitting watch`, in its own
   Herdr tab, so the running review server is untouched. It never runs in the `review-server` tab.
+
+## D-022 — Nothing reaches the expert until the proposal is strong (2026-12-01, operator)
+
+- **Ruling:** the review page shown on 2026-12-01 was not acceptable: a generic, LLM-written move
+  list with `TODO` placeholders, no genre name, nothing derived from the documents, and a page
+  that only said "Loading saved answers…". An insufficient result is never passed to the expert.
+- **What the expert gets instead:** a strong proposal they could accept almost as is:
+  - a genre name and a one-paragraph description of the kind of writing, grounded in the
+    candidate-3 documents;
+  - moves derived from those documents (how these reports actually unfold), each with a clear
+    definition, when to use it, how it differs from its neighbours, two or more real example
+    sentences from the corpus and a real near-miss;
+  - how often each move occurs and where in a report it tends to sit;
+  - a page that loads its content at once, explains what to do in one screen and works end to end.
+- **How:** iterate. Each draft is audited by an independent strong-model review (D-014) against
+  this bar, using the corpus. Its findings feed the next draft, until the audit finds nothing
+  material and the loop would be proud to show it. Claude lanes may read the corpus locally; the
+  cloud models of D-019 may be used. Corpus sentences live only in the gitignored served root and
+  on the LAN page, never in git, PRs or logs; commits carry counts only.
+- **Gate:** the page stays offline, or shows "in preparation", until the final audit passes. The
+  loop manager checks the page before telling the operator it is ready.
