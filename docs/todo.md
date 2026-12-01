@@ -92,6 +92,13 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 Later-phase rows (proposals, generation, fine-tuning, distillation, extra signals) wait unless they are a direct dependency of 1-3. The tracks below remain the long-run shape.
 
+**Supervised round R292 (2026-12-01, D-021):**
+
+- **Merged:** #741 D-021 ruling; A1 review server `service.review_server` (PR #742, merge 4eacfa6); A2 review pages and importers `service.review_pages`, `service.review_import` (PR #743, merge 183180d). Both Fable-reviewed (D-014), not-ready first, fixed, then ready-with-nits. Codex lanes.
+- **Live:** review server in Herdr tab `review-server`, http://172.19.0.3:8742/ (genre page). Operator owes the host socat proxy for 8742.
+- **Gate:** seen: planner run on main 4eacfa6, `/work/embed-write/.venv/bin/python -m unittest discover -s tests` OK (skipped=4).
+- **Order from here:** RS-03 rewrite docs/expert-first-sitting.md as 'open this URL'; draw the private manifest and build the labels page; then the expert's first sitting in the browser.
+
 **Supervised round R291 (2026-11-30):**
 
 - **Merged:** A1 `trial_provider.reply_meta` nulls negative token counts; `summarize` docstring states the finish-reason buckets (PR #739, merge 20086a6, reviewed head 833d89f; Fable review D-014 ready-with-nits). Ran on Codex.
