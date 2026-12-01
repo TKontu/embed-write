@@ -35,6 +35,14 @@ class ManifestTests(unittest.TestCase):
         kw.setdefault('n', 10)
         return a.build_manifest(iter(DOCS), SPLIT, GENRE, **kw)
 
+    def test_body_frame_keeps_only_listed_sentences(self):
+        ids = [r['sentence_id'] for d, t in DOCS for r in a.document_sentences(d, t, a.heading_map(GENRE))]
+        keep = set(ids[::3])
+        m = self.build(n=1000, keep=keep)
+        self.assertEqual({e['sentence_id'] for e in m['entries']} - keep, set())
+        self.assertEqual(m['excluded_frame'], len(ids) - len(keep))
+        self.assertNotIn('excluded_frame', self.build())
+
     def test_deterministic_per_seed(self):
         self.assertEqual(self.build(seed=3), self.build(seed=3))
         self.assertNotEqual(self.build(seed=3)['entries'], self.build(seed=4)['entries'])

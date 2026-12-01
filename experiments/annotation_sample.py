@@ -37,6 +37,10 @@ seats it cannot take go to the other strata, and ``n_drawn < n_requested`` when 
 is full or capped. Without a cap the allocation is unchanged. A seeded repeat subset of
 ``round(repeat_fraction * drawn)`` entries supports AN-04.
 
+Body frame (RS-02, R301): ``build_manifest(..., keep=set_of_sentence_ids)`` keeps only those
+sentences (ids as ``document_sentences`` makes them, e.g. the ``sentence_id`` lines of a
+proposal's private frame.jsonl); others are counted in ``excluded_frame``. O(frame ids).
+
 Candidates: a sentence with no alphabetic character is never a candidate (counted in
 ``excluded_non_prose``); with ``min_chars=N`` a shorter one is excluded too (``excluded_short``).
 ``document_sentences`` and sentence ids are unchanged. The manifest also records
@@ -253,12 +257,17 @@ def document_sentences(doc_id, markdown, headings, inferred=None):
             for i, ((st, h, ix, s), key) in enumerate(zip(typed, keys))]
 
 
-def _candidates(doc_id, markdown, headings, inferred=None, min_chars=0, excluded=None):
-    """Candidate tuples; ``excluded`` (a dict) counts ``non_prose``/``short`` drops."""
+def _candidates(doc_id, markdown, headings, inferred=None, min_chars=0, excluded=None,
+                keep=None):
+    """Candidate tuples; ``excluded`` (a dict) counts ``non_prose``/``short``/``frame`` drops.
+
+    ``keep``: optional set of sentence ids (a body frame); other sentences are ``frame`` drops.
+    """
     out = []
     for r in document_sentences(doc_id, markdown, headings, inferred):
         text = r['text']
-        reason = ('non_prose' if not any(c.isalpha() for c in text)
+        reason = ('frame' if keep is not None and r['sentence_id'] not in keep
+                  else 'non_prose' if not any(c.isalpha() for c in text)
                   else 'short' if len(text) < min_chars else None)
         if reason:
             if excluded is not None:
@@ -326,7 +335,7 @@ def _positive_int(value):
 def build_manifest(documents: Iterable[tuple[str, str]], split: DocumentSplit, genre,
                    n: int = 300, repeat_fraction: float = 0.1, seed: int = 0,
                    inferred: dict | None = None, max_per_document: int | None = None,
-                   min_chars: int = 0) -> dict:
+                   min_chars: int = 0, keep: set | None = None) -> dict:
     if n < 0 or not 0 <= repeat_fraction <= 1:
         raise ValueError('n must be >= 0 and repeat_fraction in [0, 1]')
     if max_per_document is not None and not _positive_int(max_per_document):
@@ -344,7 +353,7 @@ def build_manifest(documents: Iterable[tuple[str, str]], split: DocumentSplit, g
             raise ValueError(f'duplicate document id {doc_id!r}')
         seen.add(doc_id)
         cands = _candidates(doc_id, markdown, headings, (inferred or {}).get(doc_id),
-                            min_chars, excluded)
+                            min_chars, excluded, keep)
         n_inf = sum(1 for c in cands if c[1] == INFERRED)
         if n_inf:
             inferred_docs += 1
@@ -387,6 +396,8 @@ def build_manifest(documents: Iterable[tuple[str, str]], split: DocumentSplit, g
         'entries': entries,
         'repeat': repeat,
     }
+    if keep is not None:  # body frame (RS-02); counts only, absent otherwise (byte-identical)
+        manifest['excluded_frame'] = excluded.get('frame', 0)
     if inferred_docs:  # provisional (D-015); counts only, absent otherwise (byte-identical)
         manifest['inferred_documents'] = inferred_docs
         manifest['inferred_sentences'] = inferred_sents

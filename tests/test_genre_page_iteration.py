@@ -120,6 +120,47 @@ assert.equal(all(app).filter(e=>e.className==='evidence-basis').length,1);
 assert.ok(!all(app).some(e=>String(e.textContent).includes('internal script')));
 ''')
 
+    def test_plain_word_other_and_plain_move_ids_stay_in_prose(self):
+        self.run_js(r'''
+answer.genre.moves[1].id='history';initial.genre.moves[1].id='history';
+assert.equal(readable('Conclusions of earlier or other investigations are history and related events.'),
+ 'Conclusions of earlier or other investigations are history and related events.');
+assert.equal(readable('Unlike workshop_move_3, it is other.'),'Unlike '+initial.genre.moves[2].name+', it is other.');
+assert.equal(moveLabel('other'),'Other');assert.equal(moveLabel('history'),initial.genre.moves[1].name);
+answer.genre.moves[0].differs_from=[{move:'other',how:'Prose that is not a sentence is other text.'},{move:'history',how:'Unlike history, it is current.'}];
+render();
+const texts=all(app).filter(e=>e.tag==='p').map(e=>String(e.textContent));
+assert.ok(texts.includes('Other: Prose that is not a sentence is other text.'));
+assert.ok(texts.includes(initial.genre.moves[1].name+': Unlike history, it is current.'));
+assert.ok(!texts.some(t=>/\S Other\b/.test(t)));
+''')
+
+    def test_basis_block_once_in_plain_words_and_hidden_when_absent(self):
+        self.run_js(r'''
+const basis=()=>all(app).filter(e=>e.className==='evidence-basis');
+answer.genre._evidence={sentences_labelled:770,documents:7,reliability:{agree:101,of:139,kappa:0.6,basis:'internal'},example_documents:5,method:'internal method'};
+render();
+assert.equal(basis().length,1);
+assert.equal(basis()[0].textContent,'Counts come from a machine labelling of 770 sentences of report text, from the 7 reports counted, before your edits. They are approximate: in blind checks a reader agreed with the machine on about 7 sentences in 10 (101 of 139). The examples come from 5 reports.');
+answer.genre._evidence={sentences_labelled:770};render();
+assert.equal(basis()[0].textContent,'Counts come from a machine labelling of 770 sentences of report text, before your edits.');
+answer.genre._evidence={reliability:{agree:9,of:3},example_documents:0,method:'x'};render();
+assert.equal(basis().length,0);
+delete answer.genre._evidence;render();assert.equal(basis().length,0);
+assert.ok(!all(app).some(e=>/internal/.test(String(e.textContent))));
+''')
+
+    def test_overview_rows_show_three_band_shares(self):
+        self.run_js(r'''
+assert.deepEqual(bandShares([24,26,14,17,16,10,13,7,13,1]),[49,33,18]);
+assert.deepEqual(bandShares([0,0,0,0,5,5,0,0,0,0]),[0,100,0]);
+assert.equal(bandShares(Array(10).fill(1)).reduce((a,b)=>a+b),100);
+assert.equal(bandShares([0,0,0,0,0,0,0,0,0,0]),null);assert.equal(bandShares([1]),null);
+const rows=byId('overview').children;
+rows.forEach((row,i)=>{const b=row.children.find(e=>e.className==='band-shares');
+ assert.equal(b.textContent,bandText(initial.genre.moves[i]._evidence));assert.match(b.textContent,/^first third \d+ %, middle \d+ %, last \d+ %$/);});
+''')
+
     def test_title_and_no_zero_placeholder_line(self):
         self.run_js(r'''
 assert.equal(byId('genre-title').textContent,initial.genre.display_name);
