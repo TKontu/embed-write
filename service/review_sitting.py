@@ -7,6 +7,7 @@ at 4 MiB. Annotation history streams, retaining only this sample's latest labels
 No model calls. The persistent advisory lock serializes advances for one sitting;
 manual imports must not run concurrently. A receipt records the imported genre
 snapshot hash, so unrelated label saves do not reimport or version the genre.
+`watch` reruns advance once per new answers.json content hash.
 """
 import argparse
 import fcntl
@@ -14,7 +15,9 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import signal
 import sys
+import threading
 
 from experiments import annotation_sample
 from experiments.annotate import pass_ids
@@ -26,6 +29,7 @@ from service.genre import load_genre, labels_valid_for, version_key
 from service.genre_scaffold import placeholders
 
 BOUND = 4 * 1024 * 1024
+BUSY = 75  # EX_TEMPFAIL: another advance holds the lock; watch retries the same save
 EDIT = 'expert: edit and save Genre and moves'
 CHANGED = 'genre changed after labelling was prepared; needs a separately prepared session'
 COMPLETE = ('first pass complete; `advance --repeat` builds the repeat page '
@@ -166,7 +170,7 @@ class _Parser(argparse.ArgumentParser):
 def main(argv=None):
     """Operator CLI; return a nonzero status on refusal without private diagnostics."""
     parser = _Parser(description=__doc__.splitlines()[0])
-    parser.add_argument('command', choices=('status', 'advance'))
+    parser.add_argument('command', choices=('status', 'advance', 'watch'))
     for name in ('root', 'sitting', 'corpus'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--genre-draft', type=Path, default=Path('examples/candidate-3/genre.json'))
@@ -178,13 +182,22 @@ def main(argv=None):
     parser.add_argument('--split-seed', type=int, default=0)
     parser.add_argument('--test-fraction', type=float, default=0.5)
     parser.add_argument('--repeat', action='store_true')
+    parser.add_argument('--interval', type=float, default=5.0)
+    parser.add_argument('--once', action='store_true')
     args = parser.parse_args(argv)
+    if (not 1 <= args.n <= 1000 or args.max_per_document < 1
+            or not 0 <= args.repeat_fraction <= 1 or not 0 < args.test_fraction < 1
+            or not args.annotator.strip() or not 1 <= args.interval <= 3600):
+        print(args.command + ' refused; check sitting inputs and saved answers', file=sys.stderr)
+        return 2
+    if args.command == 'watch':
+        return watch(args)
+    return _guarded(args, args.command == 'advance', args.command)
+
+
+def _guarded(args, write, label):
     try:
-        if (not 1 <= args.n <= 1000 or args.max_per_document < 1
-                or not 0 <= args.repeat_fraction <= 1 or not 0 < args.test_fraction < 1
-                or not args.annotator.strip()):
-            raise ValueError('invalid options')
-        if args.command == 'status':
+        if not write:
             return _run(args, False)
         args.sitting.mkdir(parents=True, exist_ok=True)
         # Never unlink the lock: waiters must continue to refer to the same inode.
@@ -193,11 +206,55 @@ def main(argv=None):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 print('advance already running', file=sys.stderr)
-                return 2
+                return BUSY
             return _run(args, True)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        print(args.command + ' refused; check sitting inputs and saved answers', file=sys.stderr)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        print(label + ' refused; check sitting inputs and saved answers', file=sys.stderr)
         return 2
+
+
+def _answers_hash(root):
+    """Content hash of answers.json (bounded read); None when absent or unreadable."""
+    try:
+        with (root / 'answers.json').open('rb') as stream:
+            raw = stream.read(BOUND + 1)
+    except OSError:
+        return None
+    return hashlib.sha256(raw).hexdigest()
+
+
+def watch(args, stop=None):
+    """Run advance once per new answers.json content hash until SIGINT/SIGTERM.
+
+    Production caller: the operator's own Herdr tab (docs/expert-first-sitting.md).
+    Each content hash is advanced at most once, failed or not, so a refused save
+    is reported once and waits for the next save; a save met by a busy lock
+    (another advance running) is retried on the next poll. Only the last hash is held.
+    """
+    stop = stop or threading.Event()
+    previous = {}
+    if threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            previous[sig] = signal.signal(sig, lambda *_: stop.set())
+    try:
+        seen = object()
+        while not stop.is_set():
+            current = _answers_hash(args.root)
+            if current != seen:
+                code = _guarded(args, True, 'watch: advance')
+                print(f'watch: advance exit {code}', flush=True)
+                if code != BUSY:
+                    seen = current
+                if args.once:
+                    return code
+            elif args.once:
+                return 0
+            stop.wait(args.interval)
+        print('watch: stopped', flush=True)
+        return 0
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 if __name__ == '__main__':

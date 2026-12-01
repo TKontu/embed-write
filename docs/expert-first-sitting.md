@@ -89,6 +89,14 @@ The private `.advance.json` receipt tracks the imported genre snapshot. Preserve
 both with the sitting. Status reports imported label counts; run advance to collect
 new browser saves. Neither command enforces the week-long interval.
 
+To advance without an operator step after each save, replace `advance` with
+`watch` (same paths and settings) and run it in its own Herdr tab, never the
+**review-server** tab. It checks the content hash of `answers.json` every
+`--interval` seconds (default 5, minimum 1) and runs advance once per new content,
+so the expert's genre save produces the final sample and first-pass page. A
+refused advance is printed once and waits for the next save. Ctrl-C stops it;
+`--once` performs one check and exits. Add `--repeat` only when the repeat is due.
+
 The individual commands below are the reference for what advance does. Use either
 the wrapper or these manual steps consistently for a sitting; a pre-existing final
 manifest without the wrapper's genre receipt is conservatively refused if a saved
