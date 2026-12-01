@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import io
 import json
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -191,3 +192,100 @@ class SittingTests(unittest.TestCase):
         _, out = self.run_step('--repeat')
         self.assertIn('expert: Sentence labels - first', out)
         self.assertNotIn('labels-repeat', json.loads((self.root / 'pages.json').read_text()))
+
+
+class _ScriptedStop:
+    """Event stand-in: each wait() runs the next scripted step; stops when exhausted."""
+    def __init__(self, steps):
+        self.steps = list(steps)
+        self.waits = []
+        self.flag = False
+
+    def is_set(self):
+        return self.flag
+
+    def set(self):
+        self.flag = True
+
+    def wait(self, timeout):
+        self.waits.append(timeout)
+        if self.steps:
+            self.steps.pop(0)()
+        else:
+            self.flag = True
+
+
+class WatchTests(SittingTests):
+    def watch(self, steps, *extra):
+        args = self.argv(*extra)
+        args[0] = 'watch'
+        stop = _ScriptedStop(steps)
+        calls = []
+        real = review_sitting._run
+        def counted(a, write):
+            calls.append(write)
+            return real(a, write)
+        out = io.StringIO()
+        with patch.object(review_sitting, 'watch',
+                          lambda a, stop_=None, w=review_sitting.watch: w(a, stop)), \
+                patch.object(review_sitting, '_run', counted), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = review_sitting.main(args)
+        return code, out.getvalue(), calls, stop
+
+    def test_save_triggers_exactly_one_advance(self):
+        self.run_step()
+        steps = [lambda: None, lambda: self.save('genre-moves', {'genre': load_genre(FIXTURE)}),
+                 lambda: None, lambda: None]
+        code, out, calls, stop = self.watch(steps)
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [True, True])
+        self.assertTrue((self.sitting / 'manifest.json').exists())
+        self.assertIn('labels-first', json.loads((self.root / 'pages.json').read_text()))
+        self.assertEqual(stop.waits, [5.0] * 5)
+        self.assertIn('watch: stopped', out)
+
+    def test_same_content_rewritten_does_not_advance(self):
+        self.prepare()
+        text = (self.root / 'answers.json').read_text()
+        steps = [lambda: (self.root / 'answers.json').write_text(text)] * 3
+        _, _, calls, _ = self.watch(steps)
+        self.assertEqual(calls, [True])
+
+    def test_failed_advance_reported_once_and_watch_continues(self):
+        self.run_step()
+        steps = [lambda: self.save('genre-moves', {'genre': {'bad': 1}}), lambda: None,
+                 lambda: None, lambda: self.save('genre-moves', {'genre': load_genre(FIXTURE)})]
+        code, out, calls, _ = self.watch(steps)
+        self.assertEqual(code, 0)
+        self.assertEqual(calls, [True, True, True])
+        self.assertEqual(out.count('watch: advance refused'), 1)
+        self.assertTrue((self.sitting / 'manifest.json').exists())
+
+    def test_once_single_check(self):
+        code, out, calls, stop = self.watch([], '--once')
+        self.assertEqual((code, calls, stop.waits), (0, [True], []))
+        self.assertTrue((self.sitting / 'genre.json').exists())
+
+    def test_interval_bounds(self):
+        self.assertEqual(self.run_step('--interval', '0.5', command='watch')[0], 2)
+        _, _, _, stop = self.watch([], '--interval', '1')
+        self.assertEqual(stop.waits, [1.0])
+
+    def test_signal_exits_cleanly(self):
+        for sig in ('SIGINT', 'SIGTERM'):
+            with self.subTest(sig=sig):
+                proc = subprocess.Popen(
+                    [sys.executable, '-m', 'service.review_sitting', 'watch',
+                     *self.argv('--interval', '1')[1:]],
+                    cwd=Path(__file__).parent.parent, stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, text=True)
+                for line in proc.stdout:
+                    if 'watch: advance exit' in line:
+                        break
+                else:
+                    self.fail('watch never advanced')
+                proc.send_signal(getattr(signal, sig))
+                rest, _ = proc.communicate(timeout=20)
+                self.assertEqual(proc.returncode, 0, rest)
+                self.assertIn('watch: stopped', rest)

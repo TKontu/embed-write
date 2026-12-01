@@ -52,6 +52,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import re
 from pathlib import Path
@@ -400,8 +401,19 @@ def load_inferred(path) -> dict:
 
 
 def write_manifest(path, manifest) -> None:
+    """Write atomically: same-directory tmp, fsync, os.replace; no tmp left behind."""
     text = json.dumps(manifest, sort_keys=True, indent=2) + '\n'
-    Path(path).write_text(text, encoding='utf-8')
+    path = Path(path)
+    tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
+    try:
+        with tmp.open('w', encoding='utf-8') as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def positive_int(text):

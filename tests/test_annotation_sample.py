@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from experiments import annotation_sample as a
 from experiments.splits import DocumentSplit, SplitLeakError
@@ -100,6 +101,21 @@ class ManifestTests(unittest.TestCase):
                 text = fh.read()
         self.assertEqual(json.loads(text), m)
         self.assertEqual(text, json.dumps(m, sort_keys=True, indent=2) + '\n')
+
+    def test_write_manifest_atomic_on_failure(self):
+        m = self.build()
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, 'm.json')
+            with open(p, 'w', encoding='utf-8') as fh:
+                fh.write('old\n')
+            with mock.patch('os.fsync', side_effect=OSError('disk')):
+                with self.assertRaises(OSError):
+                    a.write_manifest(p, m)
+            with open(p, encoding='utf-8') as fh:
+                self.assertEqual(fh.read(), 'old\n')
+            self.assertEqual(os.listdir(tmp), ['m.json'])
+            a.write_manifest(p, m)
+            self.assertEqual(os.listdir(tmp), ['m.json'])
 
 
 class CliTests(unittest.TestCase):
