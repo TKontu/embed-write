@@ -11,6 +11,7 @@ page stays "in preparation" until an audit finds nothing material.
 | 1p | R299 | page built from draft 1 on main a956ba5 (planner's own look, real Chromium) | not yet | 6 | 2 |
 | 2 | R300 | content draft 2 and page iteration 2 (real Chromium) | not yet | 6 | 11 |
 | 3 | R301 | content draft 3 (`docs/discovery/proposal-c3-draft3-r301.md`), page and sitting on main 7bfb6c7 (real Chromium) | not yet | 3 | 14 |
+| 4 | R302 | content draft 4 (`docs/discovery/proposal-c3-draft4-r302.md`), page, sitting and operator doc on main e328571 (real Chromium) | **pass** | 0 | 14 |
 
 ## Audit 1, content (R299)
 
@@ -116,3 +117,47 @@ page header and missing source and definitions, the body-frame rule untracked.
 Sitting and page code: material 1 and the page half of 3, plus the page and sitting minors that are
 cheap. Content draft 4 and operator doc: material 2 and the draft half of 3, the content minors.
 Then audit 4.
+
+## Audit 4, content, page, sitting and operator doc (R302, Fable)
+
+**Pass: nothing material.** Draft 4 (PR #770), the page and sitting fixes (PR #769) and the
+rewritten `docs/expert-first-sitting.md` audited on main e328571 plus the doc-only review edits:
+the page built into a scratch root and seen in headless Chromium at four sizes; two scratch sittings
+prepared with the documented commands. Private report `output/proposal-c3/audit-4.md`, 37
+screenshots under `output/review-rehearsal-r302-audit4/shots/`. All LLM-built.
+
+Audit-3 findings by the auditor's own evidence: 9 resolved (all 3 material), 1 needing no change,
+6 partly, 1 open (the frame rule is still a private script).
+
+Held: `proposal_check` exit 0, 8 of 8 (42 of 42 examples exact, leakage 0, largest move share
+0.194, other 0.021); 770 labels, 110 per report over 7 reports, 30 of 30 count and position fields
+reproduce; description 7 sentences, 0 untrue for the 8 members; no card-rule collision. Auditor's
+blind check on 42 fresh sentences: 34 agree (kappa 0.77); four checks pooled 160 of 223, so "about
+7 in 10" holds. The page names language models as the checkers and says no person checked. Frame
+19 562 to 19 523 (39 dropped, 0 added); in a random 100 frame lines 93 are sentences. `--frame`
+accepts both the ids-only file (1.46 MB) and the full frame file (14.6 MB, extra keys) with
+byte-identical samples; 2 of 2 refusals name the option and leave no folder. Sitting as documented:
+hold stays "In preparation" through the first advance, build releases it, acceptance in the browser
+is imported, the labels page is built; 100 of 100 labelled and the 10-sentence repeat pass done in
+one scratch sitting. Draw 100 of 100 in-genre body text, 92 to 95 prose, from 2 reports (50 and
+50), cap raised 20 to 50; 3 of 10 moves have 0 to 1 sentences in the sample. Page ready within
+150 ms, first screen complete at 1366x768, 1280x660 and 1024x700, 0 console errors.
+
+Minor (14): two move boundaries without a stated rule; the labelling model under-uses one move (5
+of the auditor's 8 disagreements); the least-reliable-counts caveat is not rendered on the page;
+kappa is a mean of 3 and 2 of 770 labelled items are now outside the frame; frame residue (7 in
+100); retry button out of view when scrolled; page polish (links, button style, 2 px scrollbars in
+7 of 9 edit boxes, 45 px shift on accept); basis block omits the per-report sample size; labels
+page definitions close on each keypress and show no source report; an expert edit after the labels
+page exists makes every later advance exit 2 (nothing lost); draw composition; two misleading CLI
+next-action lines; frame rule untracked; 6 small doc inaccuracies. The doc ones and the warning
+for the late-edit case are fixed in the R302 reconcile PR; the rest are backlog residuals (MV-07,
+RS-02, RS-04) and do not hold the sitting.
+
+Not checked: the live server, root and sitting folder; `watch` as a long-running process; a real
+LAN address; whether a human expert agrees with any of this.
+
+## Next
+
+Re-prepare the live sitting from draft 4 with the documented commands, release the page, the loop
+manager checks it, the operator gives the expert the address.
