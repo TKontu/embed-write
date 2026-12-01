@@ -137,6 +137,25 @@ class SittingTests(unittest.TestCase):
         self.assertEqual(manifest['max_per_document'], 2)
         self.assertFalse((self.root / 'pages.json').exists())
 
+    def test_short_final_draw_is_not_frozen(self):
+        self.run_step()
+        self.save('genre-moves', {'genre': load_genre(FIXTURE)})
+        real = annotation_sample.build_manifest
+        def short(*a, **k):
+            manifest = real(*a, **k)
+            manifest['entries'] = manifest['entries'][:2]
+            return manifest
+        with patch.object(annotation_sample, 'build_manifest', short):
+            code, out = self.run_step()
+        self.assertEqual(code, 2)
+        self.assertIn('draw short: 2 / 4', out)
+        self.assertNotIn(str(self.base), out)
+        self.assertFalse((self.sitting / 'manifest.json').exists())
+        self.assertTrue((self.sitting / 'manifest-draft.json').exists())
+        code, out = self.run_step()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(json.loads((self.sitting / 'manifest.json').read_text())['entries']), 4)
+
     def test_lock_excludes_second_process(self):
         self.sitting.mkdir()
         with (self.sitting / '.advance.lock').open('w') as lock:
@@ -275,6 +294,36 @@ class WatchTests(SittingTests):
         self.assertEqual(calls, [True, True, True])
         self.assertEqual(out.count('watch: advance refused'), 1)
         self.assertTrue((self.sitting / 'manifest.json').exists())
+
+    def test_unexpected_exception_refused_once_and_watch_continues(self):
+        self.run_step()
+        class Unlisted(Exception):
+            pass
+        boom = Unlisted('PRIVATE /secret/path text')
+        calls = []
+        real = review_sitting._guarded
+        def guarded(a, write, label):
+            calls.append(label)
+            if len(calls) == 1:
+                raise boom
+            return real(a, write, label)
+        steps = [lambda: None, lambda: None,
+                 lambda: self.save('genre-moves', {'genre': load_genre(FIXTURE)}), lambda: None]
+        with patch.object(review_sitting, '_guarded', guarded):
+            code, out, _, _ = self.watch(steps)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(out.count('watch: advance refused'), 1)
+        self.assertNotIn('PRIVATE', out)
+        self.assertNotIn('secret', out)
+        self.assertTrue((self.sitting / 'manifest.json').exists())
+
+    def test_base_exceptions_propagate_from_watch(self):
+        for exc in (KeyboardInterrupt, SystemExit):
+            with self.subTest(exc=exc.__name__), \
+                    patch.object(review_sitting, '_guarded', side_effect=exc):
+                with self.assertRaises(exc):
+                    self.watch([], '--once')
 
     def test_once_single_check(self):
         code, out, calls, stop = self.watch([], '--once')

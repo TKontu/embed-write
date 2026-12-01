@@ -50,7 +50,7 @@ def _hash(answer):
     return hashlib.sha256(json.dumps(answer, sort_keys=True).encode()).hexdigest()
 
 
-def _draw(args, genre, path):
+def _draw(args, genre, path, freeze_short=True):
     ids = sorted(p.relative_to(args.corpus).as_posix()
                  for p in args.corpus.rglob('*.md') if p.is_file())
     split = split_documents(ids, args.test_fraction, args.split_seed)
@@ -60,7 +60,9 @@ def _draw(args, genre, path):
         ((name, text) for name, text in documents if name in split.test_ids),
         split, genre, n=args.n, max_per_document=args.max_per_document,
         repeat_fraction=args.repeat_fraction, seed=args.seed)
-    annotation_sample.write_manifest(path, manifest)
+    # A short final draw is reported by the caller but never frozen on disk.
+    if freeze_short or len(manifest['entries']) >= args.n:
+        annotation_sample.write_manifest(path, manifest)
     print(f'draw: {manifest["n_drawn"]} / {args.n} sentences; {len(manifest["repeat"])} repeat')
     return manifest
 
@@ -124,7 +126,7 @@ def _run(args, write):
         if not write:
             print('operator: advance prepares labels; next expert: Sentence labels - first')
             return 0
-        final = _draw(args, genre, final_path)
+        final = _draw(args, genre, final_path, freeze_short=False)
     elif answer is not None and fingerprint != receipt.get('genre_answer'):
         print(CHANGED)
         return 2
@@ -241,7 +243,12 @@ def watch(args, stop=None):
         while not stop.is_set():
             current = _answers_hash(args.root)
             if current != seen:
-                code = _guarded(args, True, 'watch: advance')
+                try:
+                    code = _guarded(args, True, 'watch: advance')
+                except Exception:  # noqa: BLE001 - one advance must not end the watcher
+                    print('watch: advance refused; check sitting inputs and saved answers',
+                          file=sys.stderr)
+                    code = 2
                 print(f'watch: advance exit {code}', flush=True)
                 if code != BUSY:
                     seen = current
