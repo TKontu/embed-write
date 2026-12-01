@@ -31,7 +31,13 @@ from service.genre_scaffold import placeholders
 BOUND = 4 * 1024 * 1024
 BUSY = 75  # EX_TEMPFAIL: another advance holds the lock; watch retries the same save
 EDIT = 'expert: edit and save Genre and moves'
-CHANGED = 'genre changed after labelling was prepared; needs a separately prepared session'
+CHANGED = ('genre changed after the labels page was built: 0 labels collected, 0 answers lost; '
+           'operator: start a new sitting folder for the edited genre (docs/expert-first-sitting.md)')
+HELD = ('operator: genre page held; after the D-023 audit passes, build it with '
+        '`review_pages build`, then tell the expert: edit and save Genre and moves')
+ACCEPTED = ('operator: advance imports the saved genre and prepares labels; '
+            'next expert: Sentence labels - first')
+HELD_TITLE = 'In preparation'
 COMPLETE = ('first pass complete; `advance --repeat` builds the repeat page '
             '(the expert chooses when, at least a week later)')
 
@@ -110,6 +116,8 @@ def _frame(path):
                 continue
             try:
                 record = json.loads(line)
+            except RecursionError:
+                raise Refused(f'--frame: line {number} nested too deeply') from None
             except ValueError:
                 raise Refused(f'--frame: line {number} is not JSON') from None
             sid = record.get('sentence_id') if isinstance(record, dict) else None
@@ -232,11 +240,11 @@ def _run(args, write):
             receipt['genre_page'] = page_hash
             review_import.atomic_write(receipt_path, json.dumps(receipt) + '\n')
         if answer is None:
-            print(EDIT)
+            print(HELD if pages.get('genre-moves') == HELD_TITLE else EDIT)
             return 0
         if fingerprint != receipt.get('genre_answer'):
             if not write:
-                print('operator: advance imports saved genre; next ' + EDIT)
+                print(ACCEPTED)
                 return 0
             genre = review_import.import_genre(answer, genre_path)
             receipt['genre_answer'] = fingerprint
@@ -341,6 +349,8 @@ def _guarded(args, write, label):
         if not (args.sitting / 'manifest.json').exists():
             # Refuse bad restriction inputs before the sitting folder is created or copied into.
             _restrictions(args)
+        if not (args.sitting / 'genre.json').exists() and not args.genre_draft.is_file():
+            raise Refused('--genre-draft: file unreadable')
         args.sitting.mkdir(parents=True, exist_ok=True)
         # Never unlink the lock: waiters must continue to refer to the same inode.
         with (args.sitting / '.advance.lock').open('a') as lock:

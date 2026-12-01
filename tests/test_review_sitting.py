@@ -125,7 +125,12 @@ class SittingTests(unittest.TestCase):
         self.save('genre-moves', {'genre': changed})
         with patch.object(annotation_sample, 'build_manifest', side_effect=AssertionError('redraw')):
             _, out = self.run_step('--n', '8')
-        self.assertIn('genre changed after labelling was prepared; needs a separately prepared session', out)
+        self.assertIn('genre changed after the labels page was built: 0 labels collected', out)
+        self.assertIn('operator: start a new sitting folder', out)
+        code, status = self.run_step(command='status')
+        self.assertEqual(code, 2)
+        self.assertIn('operator: start a new sitting folder', status)
+        self.assertNotIn('PRIVATE', out + status)
         self.assertEqual(final.read_bytes(), before)
         self.assertEqual((self.sitting / 'genre.json').read_bytes(), genre_before)
 
@@ -217,6 +222,32 @@ class SittingTests(unittest.TestCase):
         self.assert_refused(f'--documents: file larger than {review_sitting.BOUND} bytes',
                             '--documents', str(big), '--frame', str(self.base / 'frame.jsonl'))
         self.assert_refused('--documents: file unreadable', '--documents', str(self.base / 'none.txt'))
+
+    def test_deeply_nested_frame_line_gets_specific_refusal(self):
+        self._in_genre()
+        bad = self.base / 'deep.jsonl'
+        bad.write_text('[' * 200000 + ']' * 200000 + '\n')
+        self.assert_refused('--frame: line 1 nested too deeply', '--frame', str(bad))
+
+    def test_missing_genre_draft_refused_before_folder_or_lock(self):
+        self.assert_refused('--genre-draft: file unreadable',
+                            '--genre-draft', str(self.base / 'missing.json'))
+
+    def test_held_page_next_action_names_the_audit(self):
+        self.run_step()
+        review_pages.hold(self.root)
+        for command in ('advance', 'status'):
+            out = self.run_step(command=command)[1]
+            self.assertIn('operator: genre page held; after the D-023 audit passes', out)
+            self.assertNotIn('\nexpert: edit and save', '\n' + out)
+
+    def test_status_after_acceptance_names_label_preparation(self):
+        self.run_step()
+        self.save('genre-moves', {'genre': load_genre(FIXTURE)})
+        out = self.run_step(command='status')[1]
+        self.assertIn('operator: advance imports the saved genre and prepares labels; '
+                      'next expert: Sentence labels - first', out)
+        self.assertNotIn('edit and save', out)
 
     def test_refusal_leaves_existing_sitting_unchanged(self):
         self._in_genre()
