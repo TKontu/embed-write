@@ -3,14 +3,14 @@
 // Operator commands follow docs/expert-first-sitting.md; this is NOT gate evidence.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, copyFileSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
 
-const base = 'output/review-rehearsal-r299/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const base = 'output/review-rehearsal-r300/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
 const genre = `${sitting}/genre.json`;
-const origin = 'http://127.0.0.1:8753';
+const origin = 'http://127.0.0.1:8760';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let chrome, profile, socket, started = false, stage = 'prepare', debugPort;
 const began = Date.now();
@@ -35,7 +35,7 @@ async function until(fn) {
   throw Error('timeout');
 }
 async function launch(noSandbox = false) {
-  const args = ['--headless=new','--remote-debugging-port=8754','--remote-debugging-address=127.0.0.1',
+  const args = ['--headless=new','--remote-debugging-port=8761','--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-extensions',
     '--disable-background-networking','--disable-sync','--disable-component-update',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','about:blank'];
@@ -111,44 +111,67 @@ async function cleanup() {
 async function main() {
   check(findChrome()); check(!existsSync(base));
   check(spawnSync('git',['check-ignore','-q',base]).status===0);
-  mkdirSync(sitting,{recursive:true}); copyFileSync('tests/fixtures/genre_proposal_synthetic.json',genre);
+  mkdirSync(sitting,{recursive:true}); copyFileSync('tests/fixtures/genre_page_long_synthetic.json',genre);
+  copyFileSync('tests/fixtures/genre_page_provenance_synthetic.json',`${sitting}/provenance.json`);
   cli('service.review_pages','build','--root',root,'--genre',genre);
-  started=true; cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8753');
+  started=true; cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8760');
   profile=mkdtempSync(join(tmpdir(),'genre-page-')); await launch(); const c=await tab();
   await c.send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
   stage='first-paint';
   const injected=await c.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.fetch=()=>new Promise(()=>{});`});
   await c.send('Page.navigate',{url:origin+'/p/genre-moves'});
   await until(()=>c.eval(`document.readyState==='complete'`));
-  check(await c.eval(`typeof initial!=='undefined' && document.querySelectorAll('#app input').length>0 &&
-    [...document.querySelectorAll('#app input, #app textarea')].some(e=>e.value===initial.genre.genre) &&
-    [...document.querySelectorAll('#app textarea')].some(e=>e.value===initial.genre.description) &&
-    initial.genre.moves.every(m=>[...document.querySelectorAll('#app input')].some(e=>e.value===m.name) &&
-      [...document.querySelectorAll('#app textarea')].some(e=>e.value.includes(m.positive_examples[0]))) && !ready && app.inert`));
-  check(await c.eval(`['intro','accept','edit'].every(id=>{const e=document.getElementById(id);return e && e.getBoundingClientRect().top>=0 && e.getBoundingClientRect().bottom<=768})`));
-  check(await c.eval(`[...document.querySelectorAll('#app input,#app textarea')].filter(e=>[initial.genre.genre,initial.genre.description].includes(e.value)).every(e=>e.getBoundingClientRect().bottom<=768) && document.querySelectorAll('.position-strip span').length===20`));
-  pass(stage,'moves=2 examples=2 actions=2 editing=0');
+  check(await c.eval(`typeof initial!=='undefined' && document.querySelectorAll('.move-card').length===10 &&
+    initial.genre.moves.every(m=>document.body.innerText.includes(m.name) && document.body.innerText.includes(m.positive_examples[0])) && !ready && app.inert`));
+  for(const [width,height] of [[1366,768],[1280,720]]) {
+    await c.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    check(await c.eval(`['genre-title','intro','accept','edit'].every(id=>{const e=document.getElementById(id);return e && e.getBoundingClientRect().top>=0 && e.getBoundingClientRect().bottom<=${height}})`));
+    check(await c.eval(`document.querySelector('h1').textContent===initial.genre.display_name && document.getElementById('accept').disabled && getComputedStyle(document.getElementById('accept')).opacity < 1`));
+    const shot=await c.send('Page.captureScreenshot',{format:'png'});
+    writeFileSync(`${base}/first-screen-${width}x${height}.png`,Buffer.from(shot.data,'base64'));
+  }
+  check(await c.eval(`[...document.querySelectorAll('.move-card input,.move-card textarea')].every(e=>e.getClientRects().length===0) && document.getElementById('remaining').hidden`));
+  assert.deepEqual(await c.eval(`[...document.querySelectorAll('#overview .move-name')].map(e=>e.textContent)`),await c.eval('initial.genre.moves.map(m=>m.name)'));
+  check(await c.eval(`document.querySelectorAll('blockquote cite').length===30 && !document.body.innerText.includes('workshop_move_') && !document.body.innerText.includes('Expert review') && document.querySelectorAll('.evidence-basis').length===1`));
+  const layout=await c.send('Page.getLayoutMetrics');
+  const shot=await c.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:1280,height:layout.cssContentSize.height,scale:1}});
+  writeFileSync(`${base}/full-page.png`,Buffer.from(shot.data,'base64'));
+  pass(stage,'moves=10 quotations=30 actions=2 viewports=2 editing=0');
+  stage='resume-timeout';
+  await until(()=>c.eval(`document.getElementById('status').textContent==='Saving is unavailable; reload to try again.'`));
+  check(await c.eval('!ready && app.inert'));
+  pass(stage,'timeout=1 editing=0');
   await c.send('Page.removeScriptToEvaluateOnNewDocument',{identifier:injected.identifier});
   stage='failed-resume';
   const failed=await c.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.fetch=async()=>{throw Error('synthetic failure')};`});
   await c.send('Page.reload'); await until(()=>c.eval(`document.getElementById('status').textContent.includes('Saving is unavailable')`));
-  check(await c.eval(`app.inert && !ready && document.querySelectorAll('#app fieldset').length===2`));
-  pass(stage,'moves=2 editing=0');
+  check(await c.eval(`app.inert && !ready && document.querySelectorAll('#app fieldset').length===10`));
+  pass(stage,'moves=10 editing=0');
   await c.send('Page.removeScriptToEvaluateOnNewDocument',{identifier:failed.identifier});
   stage='accept';
-  await open(c,'genre-moves'); await c.eval(`document.getElementById('accept').click()`); await saved(c);
+  await open(c,'genre-moves');
+  for(const [width,height] of [[1366,768],[1280,720]]) {
+    await c.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    const shot=await c.send('Page.captureScreenshot',{format:'png'});
+    writeFileSync(`${base}/ready-first-screen-${width}x${height}.png`,Buffer.from(shot.data,'base64'));
+  }
+  const readyLayout=await c.send('Page.getLayoutMetrics');
+  const readyShot=await c.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:1280,height:readyLayout.cssContentSize.height,scale:1}});
+  writeFileSync(`${base}/ready-full-page.png`,Buffer.from(readyShot.data,'base64'));
+  await c.eval(`document.getElementById('accept').click()`); await saved(c);
   await c.eval('ready=false'); await c.send('Page.reload'); await until(()=>c.eval(`typeof ready!=='undefined' && ready`));
-  check(await c.eval(`answer.accepted===true`));
+  check(await c.eval(`answer.accepted===true && document.getElementById('accepted').textContent.includes('Accepted')`));
   assert.deepEqual(await c.eval('answer.genre'), await c.eval('initial.genre'));
   pass(stage,'saved=1 resumed=1');
   stage='edit-import';
-  await c.eval(`document.querySelector('[data-field="when_to_use"]').focus()`);
+  await c.eval(`document.querySelector('.move-card .edit-move').click(); document.querySelector('[data-field="when_to_use"]').focus()`);
+  check(await c.eval(`document.querySelector('[data-field="when_to_use"]').getClientRects().length>0 && [...document.querySelector('.move-card').querySelectorAll('textarea')].every(e=>e.clientHeight>=e.scrollHeight-2)`));
   await key(c,'a',2); await c.send('Input.insertText',{text:'Edited synthetic guidance.'}); await saved(c);
   await c.eval('ready=false'); await c.send('Page.reload'); await until(()=>c.eval(`typeof ready!=='undefined' && ready`));
   check(await c.eval(`answer.accepted===false && answer.genre.moves[0].when_to_use==='Edited synthetic guidance.'`));
   cli('service.review_import','genre','--root',root,'--genre',genre);
   const imported=JSON.parse(readFileSync(genre,'utf8'));
-  check(imported.moves[0].when_to_use==='Edited synthetic guidance.' && imported.moves[0]._evidence.position_bins.length===10);
+  check(imported.moves[0].when_to_use==='Edited synthetic guidance.' && imported.moves[0]._evidence.position_bins.length===10 && imported.display_name==='Workshop learning reports');
   pass(stage,'saved=1 resumed=1 imported=1');
   stage='hold';
   cli('service.review_pages','hold','--root',root);

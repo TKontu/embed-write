@@ -8,6 +8,7 @@ Schema (JSON object; provisional until MV-03/MV-04 [H] fix the content):
 
     {
       "genre":   non-empty string,
+      "display_name": OPTIONAL non-empty string naming the genre for readers,
       "description": OPTIONAL non-empty string describing this kind of writing,
       "version": integer >= 1 (bool rejected); bump on any content change,
       "moves":   list of 1..10 objects, each:
@@ -105,8 +106,9 @@ def validate_genre(obj):
         if key not in obj:
             _fail(key, 'required field missing')
     _text(obj['genre'], 'genre')
-    if 'description' in obj:
-        _text(obj['description'], 'description')
+    for key in ('description', 'display_name'):
+        if key in obj:
+            _text(obj[key], key)
     v = obj['version']
     if isinstance(v, bool) or not isinstance(v, int) or v < 1:
         _fail('version', 'must be an integer >= 1')

@@ -2,15 +2,16 @@
 // RS-02 developer rehearsal, unwired by design. No dependencies or private output.
 // Operator commands follow docs/expert-first-sitting.md; this is NOT gate evidence.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, copyFileSync, statSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, copyFileSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
-const corpus = '/work/embed-write/output/r287-trial/candidate-3-converted';
-const base = 'output/review-rehearsal', root = `${base}/root`, sitting = `${base}/sitting`;
+// Synthetic by default: safe in isolated checkouts without private corpus access.
+const base = 'output/review-rehearsal-r300/sitting-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const corpus = `${base}/corpus`;
 const genre = `${sitting}/genre.json`, manifest = `${sitting}/manifest.json`, store = `${sitting}/annotations.jsonl`;
 const marker = "STAND-IN (not an expert's wording)";
-const origin = 'http://127.0.0.1:8752';
+const origin = 'http://127.0.0.1:8762';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let chrome, profile, socket, started = false, stage = 'prepare', debugPort;
 const began = Date.now();
@@ -35,7 +36,7 @@ async function until(fn) {
   throw Error('timeout');
 }
 async function launch(noSandbox = false) {
-  const args = ['--headless=new','--remote-debugging-port=0','--remote-debugging-address=127.0.0.1',
+  const args = ['--headless=new','--remote-debugging-port=8763','--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-extensions',
     '--disable-background-networking','--disable-sync','--disable-component-update',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','about:blank'];
@@ -122,15 +123,18 @@ async function main() {
   check(!existsSync(base));
   check(spawnSync('git',['check-ignore','-q',base]).status===0);
   mkdirSync(sitting,{recursive:true}); copyFileSync('examples/candidate-3/genre.json',genre);
+  mkdirSync(corpus,{recursive:true});
+  for(let i=0;i<20;i++)writeFileSync(`${corpus}/synthetic-${i}.md`, '# Invented workshop\n\n'+Array.from({length:30},(_,j)=>`In fictional session ${i+1}, observation ${j+1} describes an invented activity for testing the review interface.`).join('\n\n'));
   sample(`${sitting}/manifest-draft.json`); build();
   pass(stage,'drawn=100 repeat=10 genre_bytes='+statSync(`${root}/pages/genre-moves.html`).size);
   stage='server';
   started=true;
-  cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8752');
+  cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8762');
   check(/running pid/.test(cli('service.review_server','status','--root',root)));
   pass(stage,'running=1');
   stage='genre'; profile=mkdtempSync(join(tmpdir(),'review-sitting-')); await launch(); let c=await tab();
   await open(c,'genre-moves');
+  await c.eval(`document.getElementById('edit').click()`);
   const fields=await c.eval(`document.querySelectorAll('.placeholder').length`);
   await c.eval(`document.querySelector('#app input').focus(); true`);
   await key(c,'a',2); await c.send('Input.insertText',{text:marker});
@@ -144,6 +148,7 @@ async function main() {
   check(await c.eval(`placeholders(answer.genre)===0 && shortExamples(answer.genre)===0`)); await saved(c);
   const marked=await c.eval(`[...document.querySelectorAll('input,textarea')].filter(e=>e.value.split('\\n').includes(${JSON.stringify(marker)})).length`);
   await c.send('Page.reload'); await until(()=>c.eval(`typeof ready !== 'undefined' && ready`));
+  await c.eval(`document.getElementById('edit').click()`);
   check(await c.eval(`placeholders(answer.genre)===0 && [...document.querySelectorAll('input,textarea')].filter(e=>e.value.split('\\n').includes(${JSON.stringify(marker)})).length===${marked}`));
   pass(stage,`placeholder_fields=0 marker_fields=${marked} tab=1 resumed=1`);
   stage='final-sample';
@@ -173,9 +178,10 @@ async function main() {
   check((await state(c)).done===10); await saved(c); const repeat=imports('repeat'); check(repeat===10);
   pass(stage,`first=${first} reimport_delta=${delta} repeat=${repeat} repeat_bytes=${statSync(`${root}/pages/labels-repeat.html`).size} first_answers_shown=0`);
   stage='draft';
-  const prelabel='/work/embed-write/output/r287-trial/prelabels.jsonl';
+  const prelabel=`${sitting}/prelabels.jsonl`;
+  writeFileSync(prelabel,'');
   const compatible=Number(run(['-c',`import json\nfrom service.genre import load_genre\nfrom experiments.g01_inputs import iter_llm_records\nfrom experiments.annotate import pass_ids\ng=load_genre(${JSON.stringify(genre)})\nm=json.load(open(${JSON.stringify(manifest)}))\nprint(len(list(iter_llm_records(${JSON.stringify(prelabel)},g,None,pass_ids(m,'first')))))`]));
-  if(!compatible) pass(stage,'compatible_prelabels=0 accepted=0 draft_runs=0 residual=version-incompatible');
+  if(!compatible) pass(stage,'compatible_prelabels=0 accepted=0 draft_runs=0 residual=no-synthetic-prelabels');
   else {
     const r=spawnSync(python,['-m','experiments.g01_draft','--store',store,'--genre',genre,'--manifest',manifest,'--prelabel',prelabel,'--out',`${sitting}/g01-draft`,'--seed','0'],{encoding:'utf8',timeout:60000});
     check(r.status===0); pass(stage,`compatible_prelabels=${compatible} accepted=1 exit=0`);
