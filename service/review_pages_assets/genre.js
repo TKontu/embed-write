@@ -13,7 +13,7 @@ function refreshCount(){const s=shortExamples(answer.genre),n=placeholders(answe
 function field(parent,title,value,update,multiline=false){
  const label=el('label',title,parent),input=el(multiline?'textarea':'input',undefined,label);
  input.value=value;if(multiline)input.rows=Math.max(2,value.split('\n').length);input.classList.toggle('placeholder',placeholders(value)>0);
- input.oninput=()=>{if(multiline){input.style.height='auto';input.style.height=input.scrollHeight+'px';}answer.accepted=false;update(input.value);input.classList.toggle('placeholder',placeholders(input.value)>0);refreshCount();acceptedState();changed();};
+ input.oninput=()=>{if(multiline)fit(input);answer.accepted=false;update(input.value);input.classList.toggle('placeholder',placeholders(input.value)>0);refreshCount();acceptedState();changed();};
  return input;
 }
 function palettes(){return [answer.genre.legend,...(answer.genre.legend.dark?[answer.genre.legend.dark]:[])];}
@@ -94,8 +94,9 @@ function evidenceText(data){
 }
 function evidence(parent,data){const text=evidenceText(data);if(text)el('p',text,parent);}
 function acceptedState(){
- const node=document.getElementById('accepted'),accept=document.getElementById('accept');node.hidden=!answer.accepted;
- node.textContent=answer.accepted?'Accepted and saved. Next: the operator opens the sentence labelling page; editing here withdraws the acceptance.':'';
+ const node=document.getElementById('accepted'),accept=document.getElementById('accept');// The line keeps its space (no layout shift) and claims "saved" only after the save succeeded;
+ // on a failed save the status bar shows the error and the retry button instead.
+ node.textContent=!answer.accepted||saveState==='failed'?'':saveState==='saved'?'Accepted and saved. Next: the operator opens the sentence labelling page; editing here withdraws the acceptance.':'Accepted; saving…';node.hidden=!node.textContent;
  if(accept){accept.disabled=!ready||!!answer.accepted;accept.textContent=answer.accepted?'Accepted':'Accept as is';}
 }
 function quotation(parent,move,kind,text){
@@ -113,9 +114,11 @@ function readMove(parent,move){
  evidence(parent,move._evidence);
  if(Array.isArray(move._merged_evidence))move._merged_evidence.forEach(data=>evidence(parent,data));
 }
+// Border-box height must include the borders, or a 2 px inner scrollbar appears.
+function fit(input){input.style.height='auto';input.style.height=input.scrollHeight+input.offsetHeight-input.clientHeight+'px';}
 function sizeEditors(parent){
  if(parent.querySelectorAll)parent.querySelectorAll('textarea').forEach(input=>{
-  if(input.getClientRects().length){input.style.height='auto';input.style.height=input.scrollHeight+'px';}
+  if(input.getClientRects().length)fit(input);
  });
 }
 function render(){
@@ -130,7 +133,7 @@ function render(){
  accept.onclick=()=>{answer.accepted=true;acceptedState();changed();};
  const edit=el('button',editingAll?'Finish editing':'Edit proposal',actions);edit.id='edit';edit.disabled=!ready;
  edit.onclick=()=>{editingAll=!editingAll;render();};
- el('p','').id='accepted';
+ const line=el('div');line.className='accepted-line';el('p','',line).id='accepted';
  el('p','').id='remaining';acceptedState();
  if(answer.genre.description)el('p',readable(answer.genre.description)).className='genre-description';
  const genreEditor=el('div');genreEditor.hidden=!editingAll;

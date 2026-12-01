@@ -8,9 +8,9 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
 
-const base = 'output/review-rehearsal-r302/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const base = 'output/review-rehearsal-r303-a1/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
 const genre = `${sitting}/genre.json`;
-const origin = 'http://127.0.0.1:8776';
+const origin = 'http://127.0.0.1:8781';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let chrome, profile, socket, started = false, stage = 'prepare', debugPort;
 const began = Date.now();
@@ -35,7 +35,7 @@ async function until(fn) {
   throw Error('timeout');
 }
 async function launch(noSandbox = false) {
-  const args = ['--headless=new','--remote-debugging-port=8777','--remote-debugging-address=127.0.0.1',
+  const args = ['--headless=new','--remote-debugging-port=8782','--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-extensions',
     '--disable-background-networking','--disable-sync','--disable-component-update',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','about:blank'];
@@ -117,7 +117,7 @@ async function main() {
   mkdirSync(sitting,{recursive:true}); copyFileSync('tests/fixtures/genre_page_long_synthetic.json',genre);
   copyFileSync('tests/fixtures/genre_page_provenance_synthetic.json',`${sitting}/provenance.json`);
   cli('service.review_pages','build','--root',root,'--genre',genre);
-  started=true; cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8776');
+  started=true; cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8781');
   profile=mkdtempSync(join(tmpdir(),'genre-page-')); await launch(); const c=await tab();
   await c.send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
   stage='first-paint';
@@ -173,9 +173,18 @@ async function main() {
   const readyShot=await c.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:1280,height:readyLayout.cssContentSize.height,scale:1}});
   writeFileSync(`${base}/ready-full-page.png`,Buffer.from(readyShot.data,'base64'));
   await c.send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
-  const before=await c.eval(`document.getElementById('accept').getBoundingClientRect().top`);
-  await c.eval(`document.getElementById('accept').click()`); await saved(c);
-  check(await c.eval(`document.getElementById('accept').getBoundingClientRect().top`)===before);
+  // Audit-4 minors: accept while scrolled and the save fails; nothing claims "saved", the retry is
+  // visible in the viewport; after retry the saved text shows and nothing below the actions moves.
+  const layoutAt=`JSON.stringify(['accept','remaining'].map(id=>document.getElementById(id).getBoundingClientRect().top).concat(document.querySelector('.genre-description,#app h2').getBoundingClientRect().top))`;
+  const before=await c.eval(layoutAt);
+  await c.eval(`window.realFetch=window.fetch; window.fetch=(u,o)=>o&&o.method==='POST'?Promise.resolve(new Response('',{status:500})):realFetch(u,o); window.scrollTo(0,document.body.scrollHeight); document.getElementById('accept').click(); true`);
+  await until(()=>c.eval(`document.getElementById('status').textContent.startsWith('Not saved') && !saving`));
+  check(await c.eval(`window.scrollY>500 && !/saved/i.test(document.getElementById('accepted').textContent) && (()=>{const r=document.getElementById('retry'),b=r.getBoundingClientRect();return r.getClientRects().length>0 && b.top>=0 && b.bottom<=innerHeight && document.elementFromPoint((b.left+b.right)/2,(b.top+b.bottom)/2)===r})()`));
+  await c.eval(`window.fetch=window.realFetch; document.getElementById('retry').click(); true`); await saved(c);
+  check(await c.eval(`document.getElementById('retry').hidden && /Accepted and saved/.test(document.getElementById('accepted').textContent)`));
+  await c.eval('window.scrollTo(0,0); true');
+  check(await c.eval(layoutAt)===before);
+  pass('save-failure','saved_claim_on_failure=0 retry_in_view=1 retry_saved=1 layout_shift_px=0');
   check(await c.eval(`(()=>{const a=document.getElementById('accept'),n=document.getElementById('accepted');return a.disabled && a.textContent==='Accepted' && !n.hidden && /Next: /.test(n.textContent) && n.textContent.split('\\n').length===1})()`));
   pass('accepted-state','button_disabled=1 next_step=1 saved_bar_shift_px=0');
   await c.eval('ready=false'); await c.send('Page.reload'); await until(()=>c.eval(`typeof ready!=='undefined' && ready`));
@@ -185,8 +194,11 @@ async function main() {
   pass(stage,'saved=1 resumed=1');
   stage='edit-import';
   await c.eval(`document.querySelector('.move-card .edit-move').click(); document.querySelector('[data-field="when_to_use"]').focus()`);
-  check(await c.eval(`document.querySelector('[data-field="when_to_use"]').getClientRects().length>0 && [...document.querySelector('.move-card').querySelectorAll('textarea')].every(e=>e.clientHeight>=e.scrollHeight-2)`));
+  check(await c.eval(`document.querySelector('[data-field="when_to_use"]').getClientRects().length>0 && [...document.querySelector('.move-card').querySelectorAll('textarea')].every(e=>e.clientHeight>=e.scrollHeight)`));
+  await key(c,'a',2); await c.send('Input.insertText',{text:'Edited synthetic guidance.\nA second synthetic line.'});
+  check(await c.eval(`(e=>e.clientHeight>=e.scrollHeight)(document.querySelector('[data-field="when_to_use"]'))`));
   await key(c,'a',2); await c.send('Input.insertText',{text:'Edited synthetic guidance.'}); await saved(c);
+  pass('edit-boxes','textarea_overflow_px=0');
   await c.eval('ready=false'); await c.send('Page.reload'); await until(()=>c.eval(`typeof ready!=='undefined' && ready`));
   check(await c.eval(`answer.accepted===false && answer.genre.moves[0].when_to_use==='Edited synthetic guidance.'`));
   cli('service.review_import','genre','--root',root,'--genre',genre);

@@ -7,11 +7,11 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
 // Synthetic by default: safe in isolated checkouts without private corpus access.
-const base = 'output/review-rehearsal-r302/sitting-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const base = 'output/review-rehearsal-r303-a1/sitting-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
 const corpus = `${base}/corpus`;
 const genre = `${sitting}/genre.json`, manifest = `${sitting}/manifest.json`, store = `${sitting}/annotations.jsonl`;
 const marker = "STAND-IN (not an expert's wording)";
-const origin = 'http://127.0.0.1:8778';
+const origin = 'http://127.0.0.1:8783';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let chrome, profile, socket, started = false, stage = 'prepare', debugPort;
 const began = Date.now();
@@ -36,7 +36,7 @@ async function until(fn) {
   throw Error('timeout');
 }
 async function launch(noSandbox = false) {
-  const args = ['--headless=new','--remote-debugging-port=8779','--remote-debugging-address=127.0.0.1',
+  const args = ['--headless=new','--remote-debugging-port=8784','--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-extensions',
     '--disable-background-networking','--disable-sync','--disable-component-update',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','about:blank'];
@@ -132,7 +132,7 @@ async function main() {
   pass(stage,'drawn=100 repeat=10 genre_bytes='+statSync(`${root}/pages/genre-moves.html`).size);
   stage='server';
   started=true;
-  cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8778');
+  cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8783');
   check(/running pid/.test(cli('service.review_server','status','--root',root)));
   pass(stage,'running=1');
   stage='genre'; profile=mkdtempSync(join(tmpdir(),'review-sitting-')); await launch(); let c=await tab();
@@ -163,6 +163,10 @@ async function main() {
   check(await c.eval(`(()=>{const d=document.querySelector('details.definitions');if(!d||d.open)return false;d.querySelector('summary').click();return d.open && d.querySelectorAll('dd').length===initial.moves.length && initial.moves.every((m,i)=>d.querySelectorAll('dd')[i].textContent===m.definition)})()`));
   pass('labels-header','task_title=1 ready_word=0 definitions='+await c.eval('initial.moves.length')+' console_errors=0');
   let skips=0,undos=0,events=0;
+  // Audit-4 minor: label keys must not close the opened definitions panel.
+  await key(c,'1'); events++; await key(c,'o'); events++;
+  check(await c.eval(`answer.cursor===2 && document.querySelector('details.definitions').open`));
+  pass('labels-definitions','open_after_label_keys=1');
   while((await state(c)).cursor<100) {
     const s=await state(c);
     if(s.cursor<40 && skips<5 && s.cursor%7===0) { await key(c,'s'); skips++; }
