@@ -1,0 +1,214 @@
+{
+  "examples": [
+    {
+      "move": "workshop_move_1",
+      "kind": "positive",
+      "text": "During fictional session 1, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+      "doc_title": "Invented workshop report 1",
+      "doc_id": "synthetic-1.md"
+    },
+    {
+      "move": "workshop_move_1",
+      "kind": "positive",
+      "text": "In invented exercise 1, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting.",
+      "doc_title": "Invented workshop report 1",
+      "doc_id": "synthetic-1.md"
+    },
+    {
+      "move": "workshop_move_1",
+      "kind": "near_miss",
+      "text": "The fictional team in session 1 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "doc_title": "Invented workshop report 1",
+      "doc_id": "synthetic-1.md"
+    },
+    {
+      "move": "workshop_move_2",
+      "kind": "positive",
+      "text": "During fictional session 2, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+      "doc_title": "Invented workshop report 2",
+      "doc_id": "synthetic-2.md"
+    },
+    {
+      "move": "workshop_move_2",
+      "kind": "positive",
+      "text": "In invented exercise 2, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting.",
+      "doc_title": "Invented workshop report 2",
+      "doc_id": "synthetic-2.md"
+    },
+    {
+      "move": "workshop_move_2",
+      "kind": "near_miss",
+      "text": "The fictional team in session 2 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "doc_title": "Invented workshop report 2",
+      "doc_id": "synthetic-2.md"
+    },
+    {
+      "move": "workshop_move_3",
+      "kind": "positive",
+      "text": "During fictional session 3, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+      "doc_title": "Invented workshop report 3",
+      "doc_id": "synthetic-3.md"
+    },
+    {
+      "move": "workshop_move_3",
+      "kind": "positive",
+      "text": "In invented exercise 3, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting.",
+      "doc_title": "Invented workshop report 3",
+      "doc_id": "synthetic-3.md"
+    },
+    {
+      "move": "workshop_move_3",
+      "kind": "near_miss",
+      "text": "The fictional team in session 3 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "doc_title": "Invented workshop report 3",
+      "doc_id": "synthetic-3.md"
+    },
+    {
+      "move": "workshop_move_4",
+      "kind": "positive",
+      "text": "During fictional session 4, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+      "doc_title": "Invented workshop report 4",
+      "doc_id": "synthetic-4.md"
+    },
+    {
+      "move": "workshop_move_4",
+      "kind": "positive",
+      "text": "In invented exercise 4, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting.",
+      "doc_title": "Invented workshop report 4",
+      "doc_id": "synthetic-4.md"
+    },
+    {
+      "move": "workshop_move_4",
+      "kind": "near_miss",
+      "text": "The fictional team in session 4 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "doc_title": "Invented workshop report 4",
+      "doc_id": "synthetic-4.md"
+    },
+    {
+      "move": "workshop_move_5",
+      "kind": "positive",
+      "text": "During fictional session 5, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+      "doc_title": "Invented workshop report 5",
+      "doc_id": "synthetic-5.md"
+    },
+    {
+      "move": "workshop_move_5",
+      "kind": "positive",
+      "text": "In invented exercise 5, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting.",
+      "doc_title": "Invented workshop report 5",
+      "doc_id": "synthetic-5.md"
+    },
+    {
+      "move": "workshop_move_5",
+      "kind": "near_miss",
+      "text": "The fictional team in session 5 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "doc_title": "Invented workshop report 5",
+      "doc_id": "synthetic-5.md"
+    },
+    {
+      "move": "workshop_move_6",
+      "kind": "positive",
+      "text": "During fictional session 6, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+      "doc_title": "Invented workshop report 6",
+      "doc_id": "synthetic-6.md"
+    },
+    {
+      "move": "workshop_move_6",
+      "kind": "positive",
+      "text": "In invented exercise 6, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting.",
+      "doc_title": "Invented workshop report 6",
+      "doc_id": "synthetic-6.md"
+    },
+    {
+      "move": "workshop_move_6",
+      "kind": "near_miss",
+      "text": "The fictional team in session 6 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "doc_title": "Invented workshop report 6",
+      "doc_id": "synthetic-6.md"
+    },
+    {
+      "move": "workshop_move_7",
+      "kind": "positive",
+      "text": "During fictional session 7, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+      "doc_title": "Invented workshop report 7",
+      "doc_id": "synthetic-7.md"
+    },
+    {
+      "move": "workshop_move_7",
+      "kind": "positive",
+      "text": "In invented exercise 7, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting.",
+      "doc_title": "Invented workshop report 7",
+      "doc_id": "synthetic-7.md"
+    },
+    {
+      "move": "workshop_move_7",
+      "kind": "near_miss",
+      "text": "The fictional team in session 7 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "doc_title": "Invented workshop report 7",
+      "doc_id": "synthetic-7.md"
+    },
+    {
+      "move": "workshop_move_8",
+      "kind": "positive",
+      "text": "During fictional session 8, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+      "doc_title": "Invented workshop report 8",
+      "doc_id": "synthetic-8.md"
+    },
+    {
+      "move": "workshop_move_8",
+      "kind": "positive",
+      "text": "In invented exercise 8, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting.",
+      "doc_title": "Invented workshop report 8",
+      "doc_id": "synthetic-8.md"
+    },
+    {
+      "move": "workshop_move_8",
+      "kind": "near_miss",
+      "text": "The fictional team in session 8 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "doc_title": "Invented workshop report 8",
+      "doc_id": "synthetic-8.md"
+    },
+    {
+      "move": "workshop_move_9",
+      "kind": "positive",
+      "text": "During fictional session 9, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+      "doc_title": "Invented workshop report 9",
+      "doc_id": "synthetic-9.md"
+    },
+    {
+      "move": "workshop_move_9",
+      "kind": "positive",
+      "text": "In invented exercise 9, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting.",
+      "doc_title": "Invented workshop report 9",
+      "doc_id": "synthetic-9.md"
+    },
+    {
+      "move": "workshop_move_9",
+      "kind": "near_miss",
+      "text": "The fictional team in session 9 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "doc_title": "Invented workshop report 9",
+      "doc_id": "synthetic-9.md"
+    },
+    {
+      "move": "workshop_move_10",
+      "kind": "positive",
+      "text": "During fictional session 10, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+      "doc_title": "Invented workshop report 10",
+      "doc_id": "synthetic-10.md"
+    },
+    {
+      "move": "workshop_move_10",
+      "kind": "positive",
+      "text": "In invented exercise 10, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting.",
+      "doc_title": "Invented workshop report 10",
+      "doc_id": "synthetic-10.md"
+    },
+    {
+      "move": "workshop_move_10",
+      "kind": "near_miss",
+      "text": "The fictional team in session 10 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "doc_title": "Invented workshop report 10",
+      "doc_id": "synthetic-10.md"
+    }
+  ]
+}

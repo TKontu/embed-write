@@ -9,12 +9,22 @@ textarea{display:block;width:90%;min-height:4rem}label{display:block}fieldset{ma
 #status{position:sticky;top:0;background:#fff;padding:.6rem}button:focus,input:focus,textarea:focus{outline:3px solid #135db5}
 .move-card{background:white;border:1px solid #ccc;border-radius:8px;padding:1rem}
 .swatch{display:inline-block;width:1em;height:1em;margin-right:.5em;border:1px solid #555}
-.position-strip{display:flex;align-items:end;gap:3px;height:40px;width:240px}
-.position-strip span{display:block;flex:1;background:#555;min-height:1px}
 #intro{margin-top:0}#app input:not([type=color]),#app textarea{box-sizing:border-box;width:95%}
 #app textarea{min-height:0;resize:vertical}
+button:disabled, [inert] button{opacity:.45;cursor:not-allowed}
+[hidden]{display:none!important}
+body:has(#genre-title){max-width:1060px;margin:0 auto;padding:1.2rem 2rem;line-height:1.5}
+#genre-title{font-size:2rem;line-height:1.2;margin:.4rem 0}
+#intro{margin:.5rem 0}.actions{display:flex;gap:.5rem}
+#accepted{color:#235b36;font-weight:600}.genre-description{max-width:90ch;font-size:1rem}
+#overview{list-style:none;padding:0;border-top:1px solid #ccc}
+#overview li{display:grid;grid-template-columns:1rem 13rem 1fr;gap:.2rem .7rem;padding:.65rem 0;border-bottom:1px solid #ddd}
+#overview small{grid-column:3;color:#555}.overview-definition{font-size:1rem}
+blockquote{border-left:3px solid #ccc;margin:1rem 0;padding:.1rem 1rem;background:#f8f8f8}
+blockquote p{margin:.4rem 0}cite{font-size:.9rem;color:#555}h3{font-size:1rem;margin:1.2rem 0 .4rem}
+@media(max-width:700px){#overview li{grid-template-columns:1rem 1fr}#overview small,.overview-definition{grid-column:2}body:has(#genre-title){padding:1rem}}
 </style>
-<h1>Expert review</h1><p id="status" role="status">Loading saved answers…</p>
+<h1 id="page-title">Expert review</h1><p id="status" role="status">Loading saved answers…</p>
 <button id="retry" hidden>Retry saving</button><main id="app" inert></main>
 <script>
 'use strict';
@@ -23,7 +33,7 @@ let answer, dirty=false, saving=false, ready=false;
 const app=document.getElementById('app'), status=document.getElementById('status');
 const endpoint='/api/answer/'+pageId;
 function el(tag,text,parent=app){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e;}
-function changed(){dirty=true;status.textContent='Saving…';save();}
+function changed(){dirty=true;status.hidden=false;status.textContent='Saving…';if(pageId==='genre-moves')acceptedState();save();}
 async function save(){
  if(saving||!ready)return;
  saving=true;
@@ -46,11 +56,20 @@ async function start(){
  const proposal=pageId==='genre-moves';
  if(proposal){answer=fresh();render();status.textContent='Checking saved answers…';}
  try{
-  const response=await fetch(endpoint);
-  if(response.status===404){answer=fresh();}
-  else{if(!response.ok)throw Error('Load failed');const resumed=await response.json();validateResume(resumed);answer=resumed;}
-  ready=true;app.inert=false;render();status.textContent='Ready';
- }catch(error){status.textContent=proposal?'Saving is unavailable; reload to try again.':'Cannot resume this page. Ask the operator to check saved answers and the page version. Reload to retry.';}
+  let timer;
+  const controller=new AbortController();
+  try {
+   const resumed=await Promise.race([
+    (async()=>{const response=await fetch(endpoint,{signal:controller.signal});
+     if(response.status===404)return fresh();
+     if(!response.ok)throw Error('Load failed');
+     const value=await response.json();validateResume(value);return value;})(),
+    new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('Resume timed out'));},5000);})
+   ]);
+   answer=resumed;
+  }finally{clearTimeout(timer);}
+  ready=true;app.inert=false;render();status.textContent=proposal?'':'Ready';status.hidden=proposal;
+ }catch(error){status.hidden=false;status.textContent=proposal?'Saving is unavailable; reload to try again.':'Cannot resume this page. Ask the operator to check saved answers and the page version. Reload to retry.';}
 }
 start();
 </script></html>

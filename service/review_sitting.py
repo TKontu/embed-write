@@ -171,7 +171,12 @@ class _Parser(argparse.ArgumentParser):
 
 def main(argv=None):
     """Operator CLI; return a nonzero status on refusal without private diagnostics."""
-    parser = _Parser(description=__doc__.splitlines()[0])
+    parser = _Parser(description=__doc__.splitlines()[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=('Registered genre pages, including held pages, are not rebuilt by advance/watch.\n'
+                'After the D-023 audit passes, rebuild explicitly (saved answers are preserved):\n'
+                '  python3 -m service.review_pages build --root ROOT --genre SITTING/genre.json\n'
+                'Keep the private provenance.json beside that genre file to show report titles.'))
     parser.add_argument('command', choices=('status', 'advance', 'watch'))
     for name in ('root', 'sitting', 'corpus'):
         parser.add_argument('--' + name, type=Path, required=True)

@@ -1,4 +1,5 @@
-function fresh(){return structuredClone(initial);}
+let editingAll=false;
+function fresh(){return {genre:structuredClone(initial.genre)};}
 function validateResume(a){if(!a||!a.genre||!Array.isArray(a.genre.moves)||!a.genre.legend)throw Error('Invalid draft');}
 function placeholders(value){
  if(typeof value==='string')return new RegExp(placeholderRule.pattern).test(value)?1:0;
@@ -8,11 +9,11 @@ function placeholders(value){
 }
 // The importer (validate_genre) refuses a move with fewer than two positive examples.
 function shortExamples(genre){return genre.moves.filter(m=>!Array.isArray(m.positive_examples)||m.positive_examples.length<2).length;}
-function refreshCount(){const s=shortExamples(answer.genre);document.getElementById('remaining').textContent=placeholders(answer.genre)+' placeholder fields remaining'+(s?'; '+s+(s===1?' move needs':' moves need')+' at least two positive examples (one per line)':'');}
+function refreshCount(){const s=shortExamples(answer.genre),n=placeholders(answer.genre),node=document.getElementById('remaining');node.hidden=!n&&!s;node.textContent=(n?n+' placeholder fields remaining':'')+(s?(n?'; ':'')+s+(s===1?' move needs':' moves need')+' at least two positive examples (one per line)':'');}
 function field(parent,title,value,update,multiline=false){
  const label=el('label',title,parent),input=el(multiline?'textarea':'input',undefined,label);
  input.value=value;if(multiline)input.rows=Math.max(2,value.split('\n').length);input.classList.toggle('placeholder',placeholders(value)>0);
- input.oninput=()=>{if(multiline){input.style.height='auto';input.style.height=input.scrollHeight+'px';}answer.accepted=false;update(input.value);input.classList.toggle('placeholder',placeholders(input.value)>0);refreshCount();changed();};
+ input.oninput=()=>{if(multiline){input.style.height='auto';input.style.height=input.scrollHeight+'px';}answer.accepted=false;update(input.value);input.classList.toggle('placeholder',placeholders(input.value)>0);refreshCount();acceptedState();changed();};
  return input;
 }
 function palettes(){return [answer.genre.legend,...(answer.genre.legend.dark?[answer.genre.legend.dark]:[])];}
@@ -24,32 +25,89 @@ function remove(move, replacement='other'){
  });});
  palettes().forEach(p=>delete p.colors[move.id]);render();changed();
 }
-function evidence(parent, data){
- // Comment keys are not schema-validated. Ignore malformed optional display data.
- if(!data||typeof data!=='object')return;
- const count=n=>Number.isSafeInteger(n)&&n>=0;
- if(['count','of','documents','of_documents'].every(k=>count(data[k])))
-  el('p',`${data.count} / ${data.of} labelled sentences; ${data.documents} / ${data.of_documents} documents.`,parent);
- if(typeof data.basis==='string')el('p',data.basis,parent);
- if(Array.isArray(data.position_bins)&&data.position_bins.length===10&&data.position_bins.every(count)){
-  el('p','Position from start to end (10 bins): '+data.position_bins.join(', '),parent);
-  const strip=el('div',undefined,parent);strip.className='position-strip';strip.setAttribute('aria-hidden','true');
-  const maximum=Math.max(1,...data.position_bins);
-  data.position_bins.forEach(n=>{const bar=el('span',undefined,strip);bar.style.height=(n/maximum*40)+'px';});
+function readable(text){
+ // Replace whole move references, longest first, without changing stored wording.
+ const names=new Map([...initial.genre.moves,...answer.genre.moves].map(m=>[m.id,m.name]));
+ names.set('other','Other');
+ const ids=[...names.keys()].sort((a,b)=>b.length-a.length);
+ if(!ids.length)return text;
+ const escaped=ids.map(id=>id.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+ return String(text).replace(new RegExp('(?<![\\w-])('+escaped.join('|')+')(?![\\w-])','g'),id=>names.get(id));
+}
+function evidenceText(data){
+ if(!data||typeof data!=='object')return '';
+ const count=n=>Number.isSafeInteger(n)&&n>=0, parts=[];
+ if(count(data.count)&&count(data.of)&&data.of>0&&data.count<=data.of){
+  parts.push(data.count===0?'no labelled sentences':data.count===data.of?'all labelled sentences':
+   data.count/data.of<=0.5?'about 1 sentence in '+Math.round(data.of/data.count):'about '+Math.round(data.count/data.of*100)+' in 100 sentences');
  }
+ if(count(data.documents)&&count(data.of_documents)&&data.documents<=data.of_documents)
+  parts.push('in '+data.documents+' of '+data.of_documents+' reports');
+ if(Array.isArray(data.position_bins)&&data.position_bins.length===10&&data.position_bins.every(count)){
+  // Allocate each decile by its overlap with exact thirds (no four-bin middle bias).
+  const bands=[0,0,0];
+  data.position_bins.forEach((n,i)=>bands.forEach((_,j)=>{bands[j]+=n*Math.max(0,Math.min((i+1)/10,(j+1)/3)-Math.max(i/10,j/3))*10;}));
+  const total=bands.reduce((a,b)=>a+b,0),max=Math.max(...bands);
+  if(total)parts.push(max/total>0.5?'mostly in the '+['first','middle','last'][bands.indexOf(max)]+' third':'spread through the report');
+ }
+ return parts.join('; ');
+}
+function evidence(parent,data){const text=evidenceText(data);if(text)el('p',text,parent);}
+function acceptedState(){const node=document.getElementById('accepted');node.hidden=!answer.accepted;node.textContent=answer.accepted?'Accepted — your acceptance saves automatically.':'';}
+function quotation(parent,move,kind,text){
+ const quote=el('blockquote',undefined,parent);el('p',text,quote);
+ const source=(initial.example_titles||[]).find(e=>e.move===move.id&&e.kind===kind&&e.text===text);
+ if(source)el('cite',source.titles.join('; '),quote);
+}
+function readMove(parent,move){
+ el('p',readable(move.definition),parent);
+ if(move.when_to_use){el('h3','When to use',parent);el('p',readable(move.when_to_use),parent);}
+ if(move.differs_from){el('h3','How it differs',parent);move.differs_from.forEach(d=>el('p',readable(d.move)+': '+readable(d.how),parent));}
+ el('h3','Examples',parent);move.positive_examples.forEach(text=>quotation(parent,move,'positive',text));
+ el('h3','Near miss',parent);quotation(parent,move,'near_miss',move.near_miss);
+ if(move.near_miss_why)el('p',readable(move.near_miss_why),parent);
+ evidence(parent,move._evidence);
+ if(Array.isArray(move._merged_evidence))move._merged_evidence.forEach(data=>evidence(parent,data));
+}
+function sizeEditors(parent){
+ if(parent.querySelectorAll)parent.querySelectorAll('textarea').forEach(input=>{
+  if(input.getClientRects().length){input.style.height='auto';input.style.height=input.scrollHeight+'px';}
+ });
 }
 function render(){
- app.replaceChildren();el('h2','Genre and moves');
- el('p','An LLM-built proposal for this kind of writing, derived from the documents: yours to accept, change or reject. Edit any field in place; changes save automatically.').id='intro';
- field(app,'Name of this kind of writing',answer.genre.genre,v=>answer.genre.genre=v);
- if('description' in answer.genre)field(app,'Description',answer.genre.description,v=>answer.genre.description=v,true);
- const accept=el('button','Accept as is');accept.id='accept';
- accept.onclick=()=>{answer.accepted=true;changed();};
- const edit=el('button','Edit in place');edit.id='edit';
- edit.onclick=()=>app.querySelector('input').focus();
+ app.replaceChildren();
+ const title=answer.genre.display_name||answer.genre.genre;
+ document.getElementById('page-title').textContent=readable(title);document.getElementById('page-title').hidden=true;
+ document.title=title;
+ el('h1',readable(title)).id='genre-title';
+ el('p','Read this LLM-built proposal, then accept it as is or edit it. Changes save automatically.').id='intro';
+ const actions=el('div');actions.className='actions';
+ const accept=el('button','Accept as is',actions);accept.id='accept';accept.disabled=!ready;
+ accept.onclick=()=>{answer.accepted=true;acceptedState();changed();};
+ const edit=el('button',editingAll?'Finish editing':'Edit proposal',actions);edit.id='edit';edit.disabled=!ready;
+ edit.onclick=()=>{editingAll=!editingAll;render();};
+ el('p','').id='accepted';acceptedState();
  el('p','').id='remaining';
+ if(answer.genre.description)el('p',readable(answer.genre.description)).className='genre-description';
+ const genreEditor=el('div');genreEditor.hidden=!editingAll;
+ const nameKey='display_name' in answer.genre?'display_name':'genre';
+ field(genreEditor,'Name of this kind of writing',answer.genre[nameKey],v=>answer.genre[nameKey]=v);
+ if('description' in answer.genre)field(genreEditor,'Description',answer.genre.description,v=>answer.genre.description=v,true);
+ el('h2','How the report unfolds');
+ if(answer.genre._evidence||answer.genre.moves.some(m=>m._evidence))
+  el('p','Frequencies and positions describe the original proposal’s LLM-labelled sentences across the sampled reports, before your edits.').className='evidence-basis';
+ const overview=el('ol');overview.id='overview';
  answer.genre.moves.forEach(move=>{
-  const group=el('fieldset');group.className='move-card';const heading=el('legend',undefined,group);const swatch=el('span',undefined,heading);swatch.className='swatch';swatch.style.backgroundColor=answer.genre.legend.colors[move.id];el('span',move.name,heading);
+  const row=el('li',undefined,overview),swatch=el('span',undefined,row);swatch.className='swatch';swatch.style.backgroundColor=answer.genre.legend.colors[move.id];
+  el('strong',move.name,row).className='move-name';el('span',readable(move.definition),row).className='overview-definition';
+  el('small',evidenceText(move._evidence),row);
+ });
+ answer.genre.moves.forEach(move=>{
+  const card=el('fieldset');card.className='move-card';const heading=el('legend',undefined,card);const swatch=el('span',undefined,heading);swatch.className='swatch';swatch.style.backgroundColor=answer.genre.legend.colors[move.id];el('span',move.name,heading);
+  const read=el('div',undefined,card);read.hidden=editingAll;readMove(read,move);
+  const toggle=el('button',editingAll?'Done':'Edit',card);toggle.className='edit-move';toggle.disabled=!ready;
+  const group=el('div',undefined,card);group.hidden=!editingAll;
+  toggle.onclick=()=>{if(group.hidden){group.hidden=false;read.hidden=true;toggle.textContent='Done';sizeEditors(group);}else{editingAll=false;render();}};
   field(group,'Move name',move.name,v=>move.name=v);
   field(group,'Definition',move.definition,v=>move.definition=v,true);
   if('when_to_use' in move){const input=field(group,'When to use',move.when_to_use,v=>move.when_to_use=v,true);input.dataset.field='when_to_use';}
@@ -84,8 +142,8 @@ function render(){
    Object.entries(move).filter(([k])=>k.startsWith('_')).forEach(([k,v])=>{if(k!=='_evidence'&&!(k in target))target[k]=v;});remove(move,target.id);};
   const del=el('button','Remove move',group);del.disabled=answer.genre.moves.length<2;del.onclick=()=>remove(move);
  });
- const add=el('button','Add move');add.disabled=answer.genre.moves.length>=10;
+ const add=el('button','Add move');add.hidden=!editingAll;add.disabled=answer.genre.moves.length>=10;
  add.onclick=()=>{answer.accepted=false;let n=1;while(answer.genre.moves.some(m=>m.id==='move-'+n))n++;const id='move-'+n;answer.genre.moves.push({id,name:'TODO-move-name',definition:'TODO-move-definition',positive_examples:['TODO-move-example-one','TODO-move-example-two'],near_miss:'TODO-move-near-miss',when_to_use:'TODO-when-to-use',near_miss_why:'TODO-near-miss-why',differs_from:[{move:'other',how:'TODO-difference'}]});palettes().forEach(p=>p.colors[id]='#808080');render();changed();};
  refreshCount();
- if(app.querySelectorAll)app.querySelectorAll('textarea').forEach(input=>{input.style.height='auto';input.style.height=input.scrollHeight+'px';});
+ sizeEditors(app);
 }

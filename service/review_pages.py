@@ -40,6 +40,35 @@ def _check_root(root):
                          'use a path outside git or add it to .gitignore')
 
 
+def _example_titles(genre_path, genre):
+    """Bound the private sidecar; embed only exact-match titles, never file IDs."""
+    path = Path(genre_path).with_name('provenance.json')
+    if not path.exists():
+        return []
+    with path.open('rb') as stream:
+        raw = stream.read(4 * 1024 * 1024 + 1)
+    if len(raw) > 4 * 1024 * 1024:
+        raise ValueError('provenance exceeds 4 MiB')
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not isinstance(data.get('examples'), list):
+        raise ValueError('invalid provenance')
+    expected = {(m['id'], kind, text) for m in genre['moves']
+                for kind, texts in (('positive', m['positive_examples']),
+                                    ('near_miss', [m['near_miss']])) for text in texts}
+    titles = {}
+    for entry in data['examples']:
+        if not isinstance(entry, dict):
+            continue
+        values = [entry.get(k) for k in ('move', 'kind', 'text', 'doc_title')]
+        if not all(isinstance(v, str) and v.strip() for v in values):
+            continue
+        move, kind, text, title = values
+        if (move, kind, text) in expected:
+            titles.setdefault((move, kind, text), []).append(title)
+    return [dict(move=move, kind=kind, text=text, titles=list(dict.fromkeys(names)))
+            for (move, kind, text), names in titles.items()]
+
+
 def build(root, genre_path, manifest=None, corpus=None, annotator='EXPERT', pass_name='first'):
     """CLI production entry; register generated pages, preserving other ids."""
     root = Path(root).resolve()
@@ -49,7 +78,8 @@ def build(root, genre_path, manifest=None, corpus=None, annotator='EXPERT', pass
     if bool(manifest) != bool(corpus):
         raise ValueError('manifest and corpus must be supplied together')
     genre = load_genre(genre_path)
-    pages = {'genre-moves': ('Genre and moves', _page('genre-moves', {'genre': genre}, 'genre.js'))}
+    data = {'genre': genre, 'example_titles': _example_titles(genre_path, genre)}
+    pages = {'genre-moves': ('Genre and moves', _page('genre-moves', data, 'genre.js'))}
     if manifest:
         manifest = json.loads(Path(manifest).read_text(encoding='utf-8'))
         if len(manifest['entries']) > 1000:

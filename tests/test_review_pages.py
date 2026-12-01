@@ -125,7 +125,7 @@ global.document={getElementById(id){return nodes[id]??=element()},createElement:
 global.window={addEventListener(){}};
 let requests=[], release;
 global.fetch=async (url,options)=>{
- if(!options)return {status:404};
+ if(options?.method!=='POST')return {status:404};
  requests.push(JSON.parse(options.body));
  if(requests.length===1)await new Promise(r=>release=r);
  return {ok:true};
