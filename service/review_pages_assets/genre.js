@@ -133,7 +133,7 @@ function render(){
  accept.onclick=()=>{answer.accepted=true;acceptedState();changed();};
  const edit=el('button',editingAll?'Finish editing':'Edit proposal',actions);edit.id='edit';edit.disabled=!ready;
  edit.onclick=()=>{editingAll=!editingAll;render();};
- const line=el('div');line.className='accepted-line';el('p','',line).id='accepted';
+ const line=el('div','',actions);line.className='accepted-line';el('p','',line).id='accepted';
  el('p','').id='remaining';acceptedState();
  if(answer.genre.description)el('p',readable(answer.genre.description)).className='genre-description';
  const genreEditor=el('div');genreEditor.hidden=!editingAll;

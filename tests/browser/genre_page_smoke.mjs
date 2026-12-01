@@ -8,7 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
 
-const base = 'output/review-rehearsal-r303-a1/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const base = 'output/review-rehearsal-r304-a1/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
 const genre = `${sitting}/genre.json`;
 const origin = 'http://127.0.0.1:8781';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -126,10 +126,13 @@ async function main() {
   await until(()=>c.eval(`document.readyState==='complete'`));
   check(await c.eval(`typeof initial!=='undefined' && document.querySelectorAll('.move-card').length===10 &&
     initial.genre.moves.every(m=>document.body.innerText.includes(m.name) && document.body.innerText.includes(m.positive_examples[0])) && !ready && app.inert`));
+  const gapAt=`Math.round(document.querySelector('.genre-description,#app h2').getBoundingClientRect().top-document.getElementById('accept').getBoundingClientRect().bottom)`;
   for(const [width,height] of [[1366,768],[1280,720]]) {
     await c.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     check(await c.eval(`['genre-title','intro','accept','edit'].every(id=>{const e=document.getElementById(id);return e && e.getBoundingClientRect().top>=0 && e.getBoundingClientRect().bottom<=${height}})`));
     check(await c.eval(`document.querySelector('h1').textContent===initial.genre.display_name && document.getElementById('accept').disabled && getComputedStyle(document.getElementById('accept')).opacity < 1`));
+    // R304: no blank band between the actions and the next content block before acceptance.
+    const gap=await c.eval(gapAt); console.log(`gap ${stage} ${width}x${height} ${gap}px`); check(gap<=24);
     const shot=await c.send('Page.captureScreenshot',{format:'png'});
     writeFileSync(`${base}/first-screen-${width}x${height}.png`,Buffer.from(shot.data,'base64'));
   }
@@ -164,14 +167,18 @@ async function main() {
   await open(c,'genre-moves'); await sleep(300);
   check(c.errors===0 && await c.eval(`answer.accepted!==true && !document.getElementById('accept').disabled`));
   pass('first-load','console_errors=0');
+  stage='ready';
   for(const [width,height] of [[1366,768],[1280,720]]) {
     await c.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+    // R304: no blank band between the actions and the next content block before acceptance.
+    const gap=await c.eval(gapAt); console.log(`gap ${stage} ${width}x${height} ${gap}px`); check(gap<=24);
     const shot=await c.send('Page.captureScreenshot',{format:'png'});
     writeFileSync(`${base}/ready-first-screen-${width}x${height}.png`,Buffer.from(shot.data,'base64'));
   }
   const readyLayout=await c.send('Page.getLayoutMetrics');
   const readyShot=await c.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:1280,height:readyLayout.cssContentSize.height,scale:1}});
   writeFileSync(`${base}/ready-full-page.png`,Buffer.from(readyShot.data,'base64'));
+  pass('accepted-line-gap','viewports=2 max_gap_px<=24'); stage='accept';
   await c.send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
   // Audit-4 minors: accept while scrolled and the save fails; nothing claims "saved", the retry is
   // visible in the viewport; after retry the saved text shows and nothing below the actions moves.
