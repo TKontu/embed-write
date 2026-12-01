@@ -6,7 +6,9 @@ function placeholders(value){
  if(value&&typeof value==='object')return Object.entries(value).reduce((n,[k,v])=>n+(k.startsWith(placeholderRule.commentPrefix)?0:placeholders(k)+placeholders(v)),0);
  return 0;
 }
-function refreshCount(){document.getElementById('remaining').textContent=placeholders(answer.genre)+' placeholder fields remaining';}
+// The importer (validate_genre) refuses a move with fewer than two positive examples.
+function shortExamples(genre){return genre.moves.filter(m=>!Array.isArray(m.positive_examples)||m.positive_examples.length<2).length;}
+function refreshCount(){const s=shortExamples(answer.genre);document.getElementById('remaining').textContent=placeholders(answer.genre)+' placeholder fields remaining'+(s?'; '+s+(s===1?' move needs':' moves need')+' at least two positive examples (one per line)':'');}
 function field(parent,title,value,update,multiline=false){
  const label=el('label',title,parent),input=el(multiline?'textarea':'input',undefined,label);
  input.value=value;input.classList.toggle('placeholder',placeholders(value)>0);
