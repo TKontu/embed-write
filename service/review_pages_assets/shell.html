@@ -13,6 +13,8 @@ textarea{display:block;width:90%;min-height:4rem}label{display:block}fieldset{ma
 #app textarea{min-height:0;resize:vertical}
 button:disabled, [inert] button{opacity:.45;cursor:not-allowed}
 [hidden]{display:none!important}
+#retry{position:fixed;bottom:1rem;right:1rem;z-index:2;background:#fff;box-shadow:0 1px 4px #0006}
+.accepted-line{min-height:1.5em;margin:1rem 0}#accepted{margin:0}
 body:has(#genre-title){max-width:1060px;margin:0 auto;padding:1.2rem 2rem;line-height:1.5}
 #genre-title{font-size:2rem;line-height:1.2;margin:.4rem 0}
 #intro{margin:.5rem 0}.actions{display:flex;gap:.5rem}
@@ -31,11 +33,11 @@ blockquote p{margin:.4rem 0}cite{font-size:.9rem;color:#555}h3{font-size:1rem;ma
 <script>
 'use strict';
 /*DATA*/
-let answer, dirty=false, saving=false, ready=false;
+let answer, dirty=false, saving=false, ready=false, saveState='saved';
 const app=document.getElementById('app'), status=document.getElementById('status');
 const endpoint='/api/answer/'+pageId;
 function el(tag,text,parent=app){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e;}
-function changed(){dirty=true;status.hidden=false;status.textContent='Saving…';if(pageId==='genre-moves')acceptedState();save();}
+function changed(){dirty=true;saveState='pending';status.hidden=false;status.textContent='Saving…';if(pageId==='genre-moves')acceptedState();save();}
 async function save(){
  if(saving||!ready)return;
  saving=true;
@@ -47,9 +49,9 @@ async function save(){
    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body});
    if(!response.ok)throw Error('Save failed');
   }
-  status.textContent='Saved';document.getElementById('retry').hidden=true;
- }catch(error){dirty=true;status.textContent='Not saved. Keep this page open and retry.';document.getElementById('retry').hidden=false;}
- finally{saving=false;}
+  status.textContent='Saved';document.getElementById('retry').hidden=true;saveState='saved';
+ }catch(error){dirty=true;saveState='failed';status.hidden=false;status.textContent='Not saved. Keep this page open and retry.';document.getElementById('retry').hidden=false;}
+ finally{saving=false;if(pageId==='genre-moves')acceptedState();}
 }
 document.getElementById('retry').onclick=save;
 window.addEventListener('beforeunload',event=>{if(dirty||saving){event.preventDefault();event.returnValue='';}});

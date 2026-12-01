@@ -1,3 +1,5 @@
+// Each label re-renders the page; the definitions panel keeps the expert's open/closed choice.
+let definitionsOpen=false;
 function fresh(){return {version_key:initial.version_key,annotator:initial.annotator,pass:initial.pass,labels:{},cursor:0,stack:[]};}
 function validateResume(a){
  if(!a||!a.version_key||a.version_key.genre_version!==initial.version_key.genre_version||a.version_key.genre_hash!==initial.version_key.genre_hash||a.annotator!==initial.annotator||a.pass!==initial.pass||!a.labels||!Array.isArray(a.stack))throw Error('Session mismatch');
@@ -22,7 +24,7 @@ function render(){
   el('button','o — other').onclick=()=>label('other');
   el('button','s — skip').onclick=skip;
   // The move definitions stay reachable while labelling (collapsed by default).
-  const details=el('details');details.className='definitions';el('summary','Move definitions',details);
+  const details=el('details');details.className='definitions';details.open=definitionsOpen;details.ontoggle=()=>{definitionsOpen=details.open;};el('summary','Move definitions',details);
   const list=el('dl',undefined,details);
   initial.moves.forEach((move,i)=>{el('dt',((i+1)%10)+' — '+move.name,list);el('dd',move.definition,list);});
  }else{
