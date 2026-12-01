@@ -48,6 +48,6 @@ exits 1, still stopping the server and deleting the profile.
 - **F-3 (doc, residual).** docs/expert-first-sitting.md does not tell the expert that
   each move needs at least two positive examples (one per line); F-1 now shows it on the
   page, the doc could say it too.
-- **F-4 (driver, fixed in-lane).** A rerun refuses to start when
+- **F-4 (driver note, by design).** A rerun refuses to start when
   `output/review-rehearsal` exists (by design, to avoid erasing an earlier session);
   archive or delete it before rerunning.
