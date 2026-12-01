@@ -271,3 +271,22 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
 - **Item 6, "3 stub sources":** nothing owed; remove the stale wording.
 - **Other dashboard items:** as the brief recommends (sample cap 20 per document, no pre-labels in
   the first pass, `corpus-size` closed, `input-causeries` demo-only).
+
+## D-021 — The expert reviews in a browser, never in files (2026-12-01, operator)
+
+- **Ruling:** the expert's work (genre naming, editing the MV-01 moves, labelling sentences,
+  repeat passes, G-02 blind pairs) goes through a LAN-only review server with browser pages.
+  The expert never opens, edits or checks a repository file, JSON or command line.
+- **Model:** domain-mapper's review server (`/work/domain-mapper/app/review_server.py`, item
+  GS-02/GS-03 there; read-only reference). Stdlib only. `python3 -m service.review_server
+  start|stop|status [--root DIR] [--port 8742]` (8741 is domain-mapper's) serves registered
+  self-contained pages, binds to loopback or a private LAN address and refuses public binds,
+  accepts JSON submissions per page into an atomic `answers.json`, and appends each submission to
+  `history/`. Pages are blind where the gate needs it, keyboard-driven and autosaving. The served
+  root holds private corpus text, so it lives outside git (under the gitignored run area) and
+  only counts reach commits.
+- **Run:** the server runs in its own Herdr tab labelled `review-server`, which lane cleanup and
+  restarts never close. Import tools turn `answers.json` into the genre file and label files that
+  the gate tools already read, so the gates are unchanged.
+- **Replaces:** the file-editing steps in `docs/expert-first-sitting.md`; the pack becomes "open
+  this URL".
