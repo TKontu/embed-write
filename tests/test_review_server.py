@@ -96,6 +96,18 @@ class ReviewServerTests(unittest.TestCase):
                 (self.root / '.review_server.pid').write_bytes(before)
             self.cli('stop')
 
+    def test_stale_pid_file_with_reused_pid_does_not_block_start(self):
+        # A pid file left by a crash whose pid now names an unrelated live process.
+        (self.root / '.review_server.pid').write_text(json.dumps(
+            {'pid': os.getpid(), 'host': '127.0.0.1', 'port': 1, 'start': 'stale', 'module': 'x'}))
+        try:
+            result = self.cli('start', '--port', '0')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            info = json.loads((self.root / '.review_server.pid').read_text())
+            self.assertNotEqual(info['pid'], os.getpid())
+        finally:
+            self.cli('stop')
+
     def test_host_trailing_junk_rejected(self):
         port = self.server()
         for host in ('localhost:abc', '127.0.0.1:80:garbage', '[::1]junk',

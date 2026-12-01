@@ -305,7 +305,7 @@ def _serve(root: Path, host: str, port: int, allow_hosts: tuple[str, ...] = ()) 
             print("error: server already owns this root", file=sys.stderr)
             return 2
         info = _read_pid(root)
-        if info and _alive(info["pid"]):
+        if info and _is_server(info):
             print("error: live pid file already owns this root", file=sys.stderr)
             return 2
         return _serve_locked(root, host, port, allow_hosts)
