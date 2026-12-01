@@ -9,22 +9,27 @@ import copy
 import json
 import os
 from pathlib import Path
+import stat
 import tempfile
 
 from service.annotation_store import AnnotationStore
-from service.genre import (load_genre, validate_genre, content_hash,
+from service.genre_scaffold import placeholders
+from service.genre import (GenreFileError, load_genre, validate_genre, content_hash,
                            check_version_bump, version_key, labels_valid_for)
 
 
 def atomic_write(path, text):
     """Replace a file using a private same-directory temporary file."""
     path = Path(path)
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else None
     fd, name = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as stream:
             stream.write(text)
             stream.flush()
             os.fsync(stream.fileno())
+        if mode is not None:
+            os.chmod(name, mode)
         os.replace(name, path)
     finally:
         if os.path.exists(name):
@@ -51,6 +56,10 @@ def import_genre(answer, path, out=None):
     target = Path(out or path)
     old = load_genre(target) if target.exists() else source
     new = copy.deepcopy(answer['genre'])
+    for move in new.get('moves', []):
+        if isinstance(move, dict) and isinstance(move.get('positive_examples'), list):
+            move['positive_examples'] = [e for e in move['positive_examples']
+                                         if not (isinstance(e, str) and not e.strip())]
     _comments(source, new)
     _comments(old, new)
     validate_genre(new)
@@ -60,7 +69,7 @@ def import_genre(answer, path, out=None):
     return new
 
 
-def import_labels(answer, genre, store, pass_name):
+def import_labels(answer, genre, store, pass_name, manifest=None):
     """Validate the entire bounded snapshot before appending changed records."""
     if answer.get('version_key') != version_key(genre):
         raise ValueError('answer genre version mismatch; rebuild the sample/pages')
@@ -73,8 +82,16 @@ def import_labels(answer, genre, store, pass_name):
     if not isinstance(labels, dict):
         raise ValueError('labels must be an object')
     allowed = {m['id'] for m in genre['moves']} | {'other'}
+    expected = None
+    if manifest is not None:
+        expected = {e['sentence_id']: e for e in manifest['entries']}
     records = []
     for sid, value in labels.items():
+        if expected is not None:
+            entry = expected.get(sid)
+            if (entry is None or value.get('doc_id') != entry.get('doc_id')
+                    or value.get('section_type') != entry.get('section_type')):
+                raise ValueError('label does not match the manifest')
         record = {'sentence_id': sid, 'annotator': annotator, 'pass': pass_name}
         for key in ('doc_id', 'section_type', 'timestamp'):
             record[key] = value[key]
@@ -113,6 +130,7 @@ def main(argv=None):
     p.add_argument('--genre', required=True, type=Path)
     p.add_argument('--out', type=Path)
     p.add_argument('--store', type=Path)
+    p.add_argument('--manifest', type=Path)
     p.add_argument('--pass', dest='pass_name', choices=('first', 'repeat'), default='first')
     args = p.parse_args(argv)
     try:
@@ -121,12 +139,22 @@ def main(argv=None):
             raise ValueError('answers exceed 4 MiB import bound')
         answers = json.loads(path.read_text(encoding='utf-8'))
         if args.kind == 'genre':
-            import_genre(answers['genre-moves'], args.genre, args.out)
+            new = import_genre(answers['genre-moves'], args.genre, args.out)
+            print(f'imported genre version {new["version"]}; '
+                  f'{len(placeholders(new))} placeholder field(s) remain')
         else:
             if args.store is None:
                 raise ValueError('--store required for labels')
-            import_labels(answers['labels-' + args.pass_name], load_genre(args.genre),
-                          AnnotationStore(args.store), args.pass_name)
+            manifest = json.loads(args.manifest.read_text(encoding='utf-8')) if args.manifest else None
+            count = import_labels(answers['labels-' + args.pass_name], load_genre(args.genre),
+                                  AnnotationStore(args.store), args.pass_name, manifest)
+            print(f'imported {count} label record(s) appended')
+    except GenreFileError as exc:
+        field = exc.field or '<file>'
+        if field.startswith('legend.colors.'):
+            field = 'legend.colors'
+        reason = str(exc).split(': ', 1)[-1] if exc.field else 'unreadable genre file'
+        p.exit(2, f'import refused: {field}: {reason}\n')
     except (OSError, ValueError, KeyError, TypeError) as exc:
         # Avoid echoing private answer fields or corpus paths.
         p.exit(2, f'import refused ({type(exc).__name__}); check answer schema and genre version\n')

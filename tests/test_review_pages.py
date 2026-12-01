@@ -96,6 +96,17 @@ global.fetch=async (url,options)=>{
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / '.git').mkdir()
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, 'not gitignored'):
                 build(root / 'private', FIXTURE)
             self.assertFalse((root / 'private').exists())
+
+    def test_builds_under_gitignored_dir_in_git_repo(self):
+        from service.review_pages import build
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+            (repo / '.gitignore').write_text('output/\n')
+            build(repo / 'output' / 'review-server', FIXTURE)
+            self.assertTrue((repo / 'output/review-server/pages.json').exists())
+            with self.assertRaisesRegex(ValueError, 'not gitignored'):
+                build(repo / 'tracked', FIXTURE)

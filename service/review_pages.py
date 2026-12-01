@@ -8,6 +8,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 
 from experiments.annotate import resolve_items, load_documents, pass_ids
 from service.genre import load_genre, version_key
@@ -23,12 +24,22 @@ def _page(page_id, data, script):
         '/*DATA*/', f'const pageId={json.dumps(page_id)}; const initial={blob};', 1)
 
 
+def _check_root(root):
+    """Private outputs must be outside any git work tree or inside a gitignored path."""
+    if not any((parent / '.git').exists() for parent in (root, *root.parents)):
+        return
+    base = next(p for p in (root, *root.parents) if p.exists())
+    ignored = subprocess.run(['git', '-C', str(base), 'check-ignore', '-q', str(root)],
+                             capture_output=True).returncode == 0
+    if not ignored:
+        raise ValueError('review root is inside a git work tree and not gitignored; '
+                         'use a path outside git or add it to .gitignore')
+
+
 def build(root, genre_path, manifest=None, corpus=None, annotator='EXPERT', pass_name='first'):
     """CLI production entry; register generated pages, preserving other ids."""
     root = Path(root).resolve()
-    # Private outputs must not be in a tracked source tree, even via symlinks.
-    if any((parent / '.git').exists() for parent in (root, *root.parents)):
-        raise ValueError('review root must be outside git')
+    _check_root(root)
     if pass_name not in ('first', 'repeat') or not annotator.strip():
         raise ValueError('invalid pass or annotator')
     if bool(manifest) != bool(corpus):
@@ -54,7 +65,7 @@ def build(root, genre_path, manifest=None, corpus=None, annotator='EXPERT', pass
         raise ValueError('page exceeds 4 MiB')
     root.mkdir(parents=True, exist_ok=True)
     registry_path = root / 'pages.json'
-    registry = json.loads(registry_path.read_text()) if registry_path.exists() else {}
+    registry = json.loads(registry_path.read_text(encoding='utf-8')) if registry_path.exists() else {}
     if not isinstance(registry, dict) or any(not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', k)
                                             or not isinstance(v, str) for k, v in registry.items()):
         raise ValueError('invalid page registry')
@@ -79,7 +90,9 @@ def main(argv=None):
     try:
         build(args.root, args.genre, args.manifest, args.corpus, args.annotator, args.pass_name)
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        p.exit(2, f'build refused ({type(exc).__name__}); check root, genre and sample inputs\n')
+        reason = str(exc) if isinstance(exc, ValueError) and str(exc).startswith('review root') else None
+        p.exit(2, f'build refused: {reason}\n' if reason else
+               f'build refused ({type(exc).__name__}); check root, genre and sample inputs\n')
     return 0
 
 

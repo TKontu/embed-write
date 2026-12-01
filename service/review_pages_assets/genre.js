@@ -1,7 +1,7 @@
 function fresh(){return structuredClone(initial);}
 function validateResume(a){if(!a||!a.genre||!Array.isArray(a.genre.moves)||!a.genre.legend)throw Error('Invalid draft');}
 function placeholders(value){
- if(typeof value==='string')return /TODO|placeholder/i.test(value)?1:0;
+ if(typeof value==='string')return /TODO-(move|section)-/.test(value)?1:0;
  if(Array.isArray(value))return value.reduce((n,v)=>n+placeholders(v),0);
  if(value&&typeof value==='object')return Object.entries(value).reduce((n,[k,v])=>n+(k.startsWith('_')?0:placeholders(v)),0);
  return 0;
@@ -24,7 +24,7 @@ function render(){
   const group=el('fieldset');el('legend',move.name,group);
   field(group,'Move name',move.name,v=>move.name=v);
   field(group,'Definition',move.definition,v=>move.definition=v,true);
-  field(group,'Positive examples (one per line)',move.positive_examples.join('\n'),v=>move.positive_examples=v.split('\n'),true);
+  field(group,'Positive examples (one per line)',move.positive_examples.join('\n'),v=>move.positive_examples=v.split('\n').filter(l=>l.trim()),true);
   field(group,'Near miss',move.near_miss,v=>move.near_miss=v,true);
   const color=field(group,'Colour',answer.genre.legend.colors[move.id],v=>answer.genre.legend.colors[move.id]=v);color.type='color';
   if(answer.genre.legend.dark){const dark=field(group,'Dark colour',answer.genre.legend.dark.colors[move.id],v=>answer.genre.legend.dark.colors[move.id]=v);dark.type='color';}
@@ -35,6 +35,6 @@ function render(){
   const del=el('button','Remove move',group);del.disabled=answer.genre.moves.length<2;del.onclick=()=>remove(move);
  });
  const add=el('button','Add move');add.disabled=answer.genre.moves.length>=10;
- add.onclick=()=>{let n=1;while(answer.genre.moves.some(m=>m.id==='move-'+n))n++;const id='move-'+n;answer.genre.moves.push({id,name:'TODO name',definition:'TODO definition',positive_examples:['TODO example one','TODO example two'],near_miss:'TODO near miss'});palettes().forEach(p=>p.colors[id]='#808080');render();changed();};
+ add.onclick=()=>{let n=1;while(answer.genre.moves.some(m=>m.id==='move-'+n))n++;const id='move-'+n;answer.genre.moves.push({id,name:'TODO-move-name',definition:'TODO-move-definition',positive_examples:['TODO-move-example-one','TODO-move-example-two'],near_miss:'TODO-move-near-miss'});palettes().forEach(p=>p.colors[id]='#808080');render();changed();};
  refreshCount();
 }

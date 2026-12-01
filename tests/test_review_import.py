@@ -24,15 +24,16 @@ class ImportTests(unittest.TestCase):
         self.answers = self.root / 'answers.json'
         self.store = self.root / 'labels.jsonl'
 
-    def run_import(self, kind, answer, ok=True):
+    def run_import(self, kind, answer, ok=True, extra=()):
         self.answers.write_text(json.dumps({kind if kind == 'genre-moves' else 'labels-first': answer}))
         cmd = [sys.executable, '-m', 'service.review_import',
                'genre' if kind == 'genre-moves' else 'labels', '--root', str(self.root),
                '--genre', str(self.genre)]
         if kind != 'genre-moves':
             cmd += ['--store', str(self.store)]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = subprocess.run(cmd + list(extra), capture_output=True, text=True)
         self.assertEqual(result.returncode, 0 if ok else 2, result.stderr)
+        return result
 
     def test_genre_changes_once_and_preserves_comments(self):
         answer = {'genre': copy.deepcopy(self.original)}
@@ -107,3 +108,42 @@ class ImportTests(unittest.TestCase):
         import_labels(answer, self.original, store, 'repeat')
         self.assertEqual(labels_for_pass(store, self.original, 'first')[0]['label'], 'alpha')
         self.assertEqual(len(labels_for_pass(store, self.original, 'repeat')), 2)
+
+    def test_blank_examples_dropped_and_error_names_field(self):
+        answer = {'genre': copy.deepcopy(self.original)}
+        answer['genre']['moves'][0]['positive_examples'] += ['', '   ']
+        self.run_import('genre-moves', answer)
+        self.assertNotIn('', [e.strip() for m in load_genre(self.genre)['moves']
+                              for e in m['positive_examples']])
+        answer['genre']['moves'][1]['positive_examples'] = ['only one', ' ']
+        result = self.run_import('genre-moves', answer, False)
+        self.assertIn('import refused: moves[1].positive_examples:', result.stderr)
+        self.assertNotIn('only one', result.stderr)
+
+    def test_success_prints_counts(self):
+        self.assertIn('1 label', self.run_import('labels', self.answer()).stdout)
+        answer = {'genre': copy.deepcopy(self.original)}
+        answer['genre']['genre'] = 'Renamed'
+        out = self.run_import('genre-moves', answer).stdout
+        self.assertIn('placeholder field(s) remain', out)
+
+    def test_labels_checked_against_manifest(self):
+        manifest = self.root / 'manifest.json'
+        entry = {'sentence_id': 's1', 'doc_id': 'a.md', 'section_type': 'unknown'}
+        manifest.write_text(json.dumps({'entries': [entry]}))
+        self.run_import('labels', self.answer(), extra=['--manifest', str(manifest)])
+        for bad in (dict(entry, sentence_id='other'), dict(entry, doc_id='b.md'),
+                    dict(entry, section_type='methods')):
+            manifest.write_text(json.dumps({'entries': [bad]}))
+            store = self.root / 'fresh.jsonl'
+            self.store = store
+            self.run_import('labels', self.answer(), False, ['--manifest', str(manifest)])
+            self.assertFalse(store.exists())
+
+    def test_atomic_write_preserves_mode(self):
+        from service.review_import import atomic_write
+        target = self.root / 'm.txt'
+        target.write_text('x')
+        target.chmod(0o640)
+        atomic_write(target, 'y')
+        self.assertEqual(target.stat().st_mode & 0o777, 0o640)
