@@ -318,6 +318,34 @@ class WatchTests(SittingTests):
         self.assertNotIn('secret', out)
         self.assertTrue((self.sitting / 'manifest.json').exists())
 
+    def test_unlisted_exception_refused_without_traceback(self):
+        class Unlisted(Exception):
+            pass
+        for exc in (Unlisted('PRIVATE secret detail'), ZeroDivisionError('PRIVATE')):
+            for command in ('status', 'advance'):
+                with self.subTest(exc=type(exc).__name__, command=command):
+                    err = io.StringIO()
+                    with patch.object(review_sitting, '_run', side_effect=exc), \
+                            contextlib.redirect_stdout(io.StringIO()), \
+                            contextlib.redirect_stderr(err):
+                        args = self.argv()
+                        args[0] = command
+                        code = review_sitting.main(args)
+                    self.assertEqual(code, 2)
+                    self.assertEqual(
+                        err.getvalue(),
+                        command + ' refused; check sitting inputs and saved answers\n')
+        code, out = self.run_step()
+        self.assertNotEqual(code, review_sitting.BUSY)
+        self.assertNotIn('already running', out)
+
+    def test_base_exceptions_propagate_from_one_shot(self):
+        for exc in (KeyboardInterrupt, SystemExit):
+            with self.subTest(exc=exc.__name__), \
+                    patch.object(review_sitting, '_run', side_effect=exc):
+                with self.assertRaises(exc):
+                    self.run_step()
+
     def test_base_exceptions_propagate_from_watch(self):
         for exc in (KeyboardInterrupt, SystemExit):
             with self.subTest(exc=exc.__name__), \

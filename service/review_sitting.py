@@ -210,7 +210,7 @@ def _guarded(args, write, label):
                 print('advance already running', file=sys.stderr)
                 return BUSY
             return _run(args, True)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+    except Exception:  # noqa: BLE001 - one-shot commands never print a traceback
         print(label + ' refused; check sitting inputs and saved answers', file=sys.stderr)
         return 2
 
