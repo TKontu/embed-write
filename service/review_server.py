@@ -123,7 +123,9 @@ def _load_answer(root: Path, page_id: str) -> dict[str, Any] | None:
     return answer if isinstance(answer, dict) else None
 
 
-def _make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
+def _make_handler(root: Path, allow_hosts: tuple[str, ...] = ()) -> type[BaseHTTPRequestHandler]:
+    allowed = {h.lower() for h in allow_hosts}
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
@@ -141,18 +143,15 @@ def _make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
 
         def _host_ok(self) -> bool:
             host = (self.headers.get("Host") or "").strip().lower()
-            bound_host, port = self.server.server_address[:2]
-            if bound_host == "0.0.0.0":
-                name, sep, p = host.rpartition(":")
-                try:
-                    ipaddress.ip_address(name)
-                except ValueError:
-                    return False
-                return bool(sep) and p == str(port)
-            allowed = {f"{bound_host}:{port}"}
-            if bound_host == "127.0.0.1":
-                allowed.add(f"localhost:{port}")
-            return host in allowed
+            if host.startswith("["):
+                name = host[1:].partition("]")[0]
+            else:
+                name = host.partition(":")[0]
+            try:
+                ipaddress.ip_address(name)
+            except ValueError:
+                return name == "localhost" or name in allowed
+            return True
 
         def do_GET(self) -> None:
             if not self._host_ok():
@@ -284,9 +283,9 @@ def _is_server(info: dict[str, Any]) -> bool:
     return "service.review_server" in args and "serve" in args
 
 
-def _serve(root: Path, host: str, port: int) -> int:
+def _serve(root: Path, host: str, port: int, allow_hosts: tuple[str, ...] = ()) -> int:
     try:
-        server = ThreadingHTTPServer((host, port), _make_handler(root))
+        server = ThreadingHTTPServer((host, port), _make_handler(root, allow_hosts))
     except OSError as exc:
         print(f"error: cannot bind {host}:{port}: {exc}", file=sys.stderr)
         return 2
@@ -322,6 +321,8 @@ def _start(root: Path, args: argparse.Namespace) -> int:
         _pid_path(root).unlink(missing_ok=True)
     cmd = [sys.executable, "-m", "service.review_server", "serve", "--root", str(root)]
     cmd += ["--host", args.host, "--port", str(args.port)]
+    for name in args.allow_host:
+        cmd += ["--allow-host", name]
     if args.allow_any_lan:
         cmd.append("--allow-any-lan")
     proc = subprocess.Popen(
@@ -403,6 +404,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path("/work/embed-write/output/review-server"))
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=_DEFAULT_PORT)
+    parser.add_argument("--allow-host", action="append", default=[], metavar="NAME")
     parser.add_argument("--allow-any-lan", action="store_true")
     args = parser.parse_args(argv)
     root = args.root.resolve()
@@ -420,7 +422,9 @@ def main(argv: list[str] | None = None) -> int:
         if not root.is_dir():
             print(f"error: root {root} is not a directory", file=sys.stderr)
             return 2
-        return _serve(root, args.host, args.port) if args.command == "serve" else _start(root, args)
+        if args.command == "serve":
+            return _serve(root, args.host, args.port, tuple(args.allow_host))
+        return _start(root, args)
     return _status(root) if args.command == "status" else _stop(root)
 
 

@@ -120,13 +120,23 @@ class ReviewServerTests(unittest.TestCase):
 
     def test_host_header_checked(self):
         port = self.server()
-        for host in ['evil.example', f'evil.example:{port}', '127.0.0.1', f'127.0.0.1:{port + 1}']:
+        for host in ['evil.example', f'evil.example:{port}', 'localhost.evil.example']:
             for method in ['GET', 'POST']:
                 headers = {'Host': host, 'Content-Type': 'application/json'}
                 status = self.request(port, method, '/p/alpha', b'{}', headers)[0]
                 self.assertEqual(status, 421, (host, method))
-        for host in [f'127.0.0.1:{port}', f'localhost:{port}']:
+        for host in [f'127.0.0.1:{port}', f'localhost:{port}', '192.168.1.5:9999', '10.0.0.1',
+                     '[::1]:80']:
             self.assertEqual(self.request(port, 'GET', '/p/alpha', headers={'Host': host})[0], 200)
+
+    def test_allow_host_names(self):
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), self.rs._make_handler(self.root, ('Box.Lan',)))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        port = srv.server_address[1]
+        for host, code in [('box.lan:8742', 200), ('BOX.lan', 200), ('evil.example', 421)]:
+            self.assertEqual(self.request(port, 'GET', '/p/alpha', headers={'Host': host})[0], code)
 
     def test_corrupt_answers_not_overwritten(self):
         port = self.server()
