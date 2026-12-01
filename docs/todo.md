@@ -40,7 +40,7 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 39 | 38 | 1 | 0 | 9 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 36 | 23 | 11 | 2 | 4 |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 38 | 25 | 11 | 2 | 5 |
 | **Total** | | **337** | **282** | **38** | **17** | **60** |
 
 The 38 `[H]` tasks are the critical path.
@@ -91,6 +91,15 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 3. **Anything that cuts the expert's effort per judgment.**
 
 Later-phase rows (proposals, generation, fine-tuning, distillation, extra signals) wait unless they are a direct dependency of 1-3. The tracks below remain the long-run shape.
+
+**Strategic round (R299, 2026-12-01, D-014, after the operator's verdict D-023):**
+
+- **Observed at takeoff (main f914e93):** no gate has run; `experiments/results/` holds no G-file; Phase 0 is open. The operator opened the expert's page and rejected it (D-023, PR #758): a generic LLM-written move list with placeholders, nothing derived from the documents, and a page that sat on a loading line. The R295 to R298 rounds had made that page reachable and were waiting on the expert.
+- **Priority check and re-rank:** D-009 item 1 still gives the earliest real feedback, but its head changes. "The expert's first sitting" moves behind a new head: **a corpus-grounded proposal and page that pass an independent strong-model audit (D-023)**. Why: expert attention is the critical path (architecture section 7), and a first contact that wastes it costs more than any delay; the R275 "wait on the expert, no polish" rule assumed the material was fit to show, and it was not. Rounds do not end `wait` on the expert until the final audit passes.
+- **Biggest risk the loop can reduce now:** the first thing the expert sees is weak, so their judgment is spent correcting the tool's draft instead of the genre, and the G-01 rehearsal measures a bad inventory rather than whether moves are recoverable. R299 took it with three lanes: content draft 1 (A1), page rework (A2), a mechanical check of the bar (A3), then audit 1.
+- **What R299 found:** candidate 3 is not one kind of writing: 9 of its 21 documents are accident investigation reports and 12 are research papers and essays of several kinds (LLM-built reading, confirmed by the audit; the expert still names and confirms genres, D-018). The proposal is for the 9. Audit 1: not yet, 10 material findings (`docs/discovery/proposal-c3-audit-log.md`).
+- **Order within D-009 item 1 from here:** (a) content draft 2 and page iteration 2 against the audit-1 findings, then audit 2; repeat until an audit finds nothing material; (b) re-prepare the sitting on the in-genre documents only (new private corpus folder and sitting folder, new draw; the R298 draw over all 21 documents is void), with the section heading shown on the labels page; (c) the loop manager checks the page, then the operator releases it to the expert; (d) the expert's sitting; (e) trial pre-labels for the expert's genre version and the κ draft, counts only, marked rehearsal; (f) operator: name the reference corpus for G-01 (`reference-corpus`). Side lane when free: re-convert the 1 conversion-damaged in-genre document (CO-05).
+- **Live state:** `/p/genre-moves` shows "In preparation" (the R298 page is kept privately); the sitting watcher is stopped and stays stopped until (b); the review server keeps running.
 
 **Strategic round (R295, 2026-12-01, D-014, supervised round 4):**
 

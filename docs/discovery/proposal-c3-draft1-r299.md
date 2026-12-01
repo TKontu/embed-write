@@ -60,6 +60,6 @@ sentences, headings or document ids. Base `9c486c3`.
 - Captions get labelled as the scope move; one move boundary (background fact vs causal
   reasoning) stays soft.
 - Examples come from 6 documents only (leakage rule), so they lean towards two industries.
-- One move is absent from 3 of the 9 documents in the sample.
+- Three moves are absent from 3 or 4 of the 9 documents in the sample (6, 6 and 5 of 9).
 - One model, one labelling pass, no agreement measure; shares are LLM-built estimates over 355
   sentences.
