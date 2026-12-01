@@ -43,6 +43,38 @@ class PageTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(f'{expected} placeholder field(s) remain', result.stdout)
 
+    def test_genre_page_flags_moves_the_importer_refuses_for_short_examples(self):
+        # R295 rehearsal: one example per move showed "0 remaining" and "Saved",
+        # but review_import refused it (validate_genre needs >= 2 examples).
+        import shutil
+        from service.genre_scaffold import scaffold
+        from service.review_pages import _page
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        genre = scaffold('Synthetic genre', 3, ['intro'])
+        genre['moves'][0]['positive_examples'] = ['Only one example.']
+        genre['moves'][2]['positive_examples'] = []
+        html = _page('genre-moves', {'genre': genre}, 'genre.js')
+        script = html.split('<script>')[1].split('</script>')[0]
+        prelude = script[:script.index('const app=')]
+        body = script[script.index('function placeholders('):script.index('function field(')]
+        js = (prelude + body + "answer=initial;const nodes={};global.document={getElementById(i){return nodes[i]??={}}};"
+              "refreshCount();console.log(nodes.remaining.textContent);")
+        result = subprocess.run(['node', '-e', js], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('2 moves need at least two positive examples', result.stdout)
+        genre['moves'][0]['positive_examples'] = ['One.', 'Two.']
+        genre['moves'][2]['positive_examples'] = ['One.', 'Two.']
+        html = _page('genre-moves', {'genre': genre}, 'genre.js')
+        script = html.split('<script>')[1].split('</script>')[0]
+        js = (script[:script.index('const app=')] +
+              script[script.index('function placeholders('):script.index('function field(')] +
+              "answer=initial;const nodes={};global.document={getElementById(i){return nodes[i]??={}}};"
+              "refreshCount();console.log(nodes.remaining.textContent);")
+        result = subprocess.run(['node', '-e', js], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('positive examples', result.stdout)
+
     def test_build_registers_self_contained_blind_pages(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
