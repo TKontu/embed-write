@@ -1,89 +1,168 @@
 # Your first sitting: 100 sentences from candidate 3
 
-Please try one small labeling session on candidate 3. You may name this kind of writing
-if you wish, edit the draft moves (the jobs sentences do), then label 100 sentences
-without seeing model suggestions. Allow **about 1–2 hours**, including reading and
-editing the draft; this is an LLM-built planning estimate, not a measured duration.
-You can pause and resume if it takes longer.
+## Expert: open this URL
 
-The 65 publications are a **stand-in** (D-020, item 5). This is a rehearsal with your
-own judgments, not a G-01 or G-02 gate result. Candidate 3 is an automatic grouping,
-not an expert-confirmed genre. A genre means a kind of writing, not a subject area
-(D-018); you may rename, question or reject the proposed grouping.
+Open **http://<LAN host>:8742/** in your browser. The operator supplies the complete
+address and tells you when each page is ready.
 
-## 1. Get ready and edit the draft
+Please try one small labelling session on candidate 3, without model suggestions.
+Allow **about 1–2 hours** for editing the draft moves and labelling 100 sentences;
+this is an LLM-built planning estimate, not a measured duration. You can pause.
+The 65 publications are a **stand-in**: this is a rehearsal with your own judgments,
+not a G-01 or G-02 gate result (D-020). Candidate 3 is an automatic grouping, not an
+expert-confirmed genre. A genre means a kind of writing, not a subject area
+(D-018); you may rename, question or reject the grouping.
 
-Use the repository root with the project's Python environment active. Before the
-sitting, the operator supplies the private paths; replace the quoted `<PRIVATE:...>`
-placeholders below with the actual paths, keeping the quotes:
+### 1. Name the genre and edit the moves
 
-- `examples/candidate-3/genre.json`: the editable candidate-3 genre draft
-  **from R284/A4**, already in the repository. Edit this file in place.
-- `<PRIVATE:CANDIDATE_3_CONVERTED>`: a prepared folder containing only candidate 3's
-  converted Markdown reports, not the full corpus or the source PDFs.
-- `<PRIVATE:SITTING>`: an existing, empty private output folder outside git, used only
-  for this sitting. Keep its contents, corpus text and judgments out of commits and PRs.
+Choose **Genre and moves**. Name this kind of writing in your own words. The seven
+moves (the jobs sentences do) are an LLM-built draft; you decide what to keep.
+Edit names, definitions, positive examples and near misses. You can add, remove or
+merge moves. Replace the highlighted placeholders and check the remaining count.
+Tab moves between fields and buttons; Enter activates a focused button.
 
-If any input is missing, ask the operator to prepare it before starting. No model
-server is needed. The operator should confirm the split settings below: seed 0,
-held-out fraction 0.5; if an existing candidate-3 split uses different settings,
-use those same values instead.
+Edits autosave. Wait for **Saved** before leaving. If you see **Not saved**, keep
+the page open and use **Retry saving**. Tell the operator when the draft is ready;
+wait for them to prepare the labels page before continuing. If you reject the
+grouping or cannot resolve a placeholder, discuss it with the operator first.
 
-Open the A4 JSON draft in a text editor. Its seven moves plus `other` are LLM-built
-suggestions. Edit their names, definitions and examples so you can apply them; remove
-or combine moves if needed. You alone decide what to keep. You may replace the draft
-genre name with your own name for the kind of writing. Resolve remaining scaffold
-placeholders, then check the file:
+### 2. Label the sentences
 
-```sh
-python3 -m service.genre_scaffold check "examples/candidate-3/genre.json"
-```
+Return to the supplied address and choose **Sentence labels — first** once the
+operator says it is ready. Read each sentence and its surrounding context. Press
+the displayed number to choose a move (1–9, or 0 for move 10), **o** for `other`,
+**u** to undo, or **s** to skip. You can also click the buttons. Number keys act
+immediately; Enter is not needed. No model suggestions are shown.
 
-Continue when this exits 0. Exit 1 lists unfilled placeholders; exit 2 means invalid
-JSON or structure. Passing this check validates the file, not the genre or a gate.
-Keep this edited file and the report folder unchanged through sampling and labeling;
-changing the inventory later requires a new version and a fresh sample/session.
+Answers autosave. To pause, wait for **Saved**, then close the page. Reopen the
+same URL and choose the same page to resume. Use only one browser tab for the
+sitting. At the end, choose **Return to unlabelled** to revisit skipped or undone
+sentences. Finish when all 100 are labelled and the last answer says **Saved**.
+Tell the operator privately about completion and any confusing moves.
 
-## 2. Build the small sample once
+### 3. Optional repeat, at least a week later
 
-The sampler's existing `--n 100` option replaces the run sheet's usual 300-sentence
-size. `--max-per-document 20` limits any one report's contribution. Run:
+If you wish, ask the operator to prepare **Sentence labels — repeat**, then open
+it from the same address. Label the ten selected sentences again, without looking
+at your first answers; the repeat page does not show them. The keys, autosave and
+resume steps are the same. The week-long wait is your responsibility; the page
+does not enforce it. Tell the operator when the repeat is saved.
 
-```sh
-python3 -m experiments.annotation_sample --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "examples/candidate-3/genre.json" --split-seed 0 --test-fraction 0.5 --n 100 --max-per-document 20 --repeat-fraction 0.1 --seed 0 --out "<PRIVATE:SITTING>/manifest.json"
-```
+You are not being asked to label 300 sentences plus 100 repeats, name every
+candidate, confirm thresholds, compare generated texts or decide either gate.
 
-Expect `100 sentences, 10 repeat`. The ten repeat items are selected from the 100,
-not extra work today. If fewer than 100 are drawn, stop and tell the operator the
-count; do not remove the cap or add other candidates yourself. The private
-`manifest.json` records the selection. Do not rebuild or overwrite it after starting.
+## Operator: prepare and collect the sitting
 
-## 3. Label the 100 sentences blind
+Run commands from the repository root with the project's Python environment
+active (including pysbd). The expert uses only the browser steps above. This
+smaller sitting follows [D-020 and D-021](decisions.md); the full
+[run sheet](expert-run-sheet.md) describes later work.
 
-```sh
-python3 -m experiments.annotate --manifest "<PRIVATE:SITTING>/manifest.json" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "examples/candidate-3/genre.json" --store "<PRIVATE:SITTING>/annotations.jsonl" --annotator EXPERT
-```
+### 1. Prepare private inputs
 
-Read each sentence and its surrounding context. Type the displayed move number,
-then Enter; use `o` for `other`, `u` to undo, `s` to skip, or `q` to pause.
-Every label saves immediately to `annotations.jsonl`. Run the same command to resume
-or return to skipped sentences. You are finished when no unlabeled items remain.
-Do not add `--prelabels` or read model labels: your first judgments must be your own.
+Supply a converted Markdown folder containing **only candidate 3's reports**, not
+the full corpus or source PDFs, and an empty private sitting folder outside git.
+Replace quoted `<PRIVATE:...>` placeholders with the actual values, keeping the
+quotes. Keep corpus text, judgments, manifests and generated pages out of commits
+and PRs. No model server is needed.
 
-## 4. Optional repeat, at least a week later
-
-Only if you wish, label the ten selected sentences again without reviewing your
-first answers. Keep the same files and annotator name:
+Copy the repository's R284/A4 draft to the private sitting folder:
 
 ```sh
-python3 -m experiments.annotate --manifest "<PRIVATE:SITTING>/manifest.json" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "examples/candidate-3/genre.json" --store "<PRIVATE:SITTING>/annotations.jsonl" --annotator EXPERT --pass repeat
+cp examples/candidate-3/genre.json "<PRIVATE:SITTING>/genre.json"
 ```
 
-The tool hides first-pass labels and appends repeat labels to the same private store.
-The week-long wait is your responsibility; the tool does not enforce it.
+Confirm split seed 0 and held-out fraction 0.5 below match the candidate-3 split;
+if that split already uses other settings, preserve those settings consistently.
 
-For now, you are not asked to label 300 sentences plus 100 repeats, name every
-candidate, confirm thresholds, compare generated texts, or decide either gate.
-Keep the genre file, manifest and labels for the operator; report completion and
-any confusing moves privately. The full [run sheet](expert-run-sheet.md) describes
-later work; this smaller sitting follows [D-020](decisions.md).
+### 2. Draw the preliminary sample and build the genre page
+
+```sh
+python3 -m experiments.annotation_sample --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "<PRIVATE:SITTING>/genre.json" --split-seed 0 --test-fraction 0.5 --n 100 --max-per-document 20 --repeat-fraction 0.1 --seed 0 --out "<PRIVATE:SITTING>/manifest-draft.json"
+python3 -m service.review_pages build --root output/review-server --genre "<PRIVATE:SITTING>/genre.json"
+```
+
+Expect `100 sentences, 10 repeat`; the ten are a subset of the 100. If the draw is
+short, resolve it before the sitting; do not silently relax the cap or add other
+candidates. This preliminary manifest is tied to the draft genre. Build only the
+genre page now, so the expert edits the inventory before labelling begins.
+
+The root `output/review-server` is gitignored and private. Use the existing sitting
+root; do not mix another expert or session into its saved answers. The server
+uses last-write-wins answers, so keep one active browser session.
+
+### 3. Check the existing server and supply the address
+
+```sh
+python3 -m service.review_server status --root output/review-server
+```
+
+The Herdr tab **review-server** already runs it. Never stop that server or close
+its tab. If status reports it running, reuse it. Only if it is absent, arrange a
+start in the dedicated tab, using the host's private LAN IPv4 address:
+
+```sh
+python3 -m service.review_server start --root output/review-server --host "<PRIVATE:LAN_IPV4>" --port 8742
+```
+
+8742 is the default port. Give the expert the reachable LAN or existing proxy
+address as `http://<LAN host>:8742/`; a loopback address is not reachable from their
+computer. Confirm the browser can open **Genre and moves**. No server restart is
+needed when pages are rebuilt.
+
+### 4. Import the saved genre, then build labels for its final version
+
+After the expert reports **Saved** on the genre page, run imports **serially**:
+
+```sh
+python3 -m service.review_import genre --root output/review-server --genre "<PRIVATE:SITTING>/genre.json"
+```
+
+The importer validates and versions the genre and reports remaining placeholder
+fields. Require zero remaining fields before proceeding; if any remain, have the
+expert finish the browser draft and import again. Validation is not a genre
+judgment or a gate result.
+
+The labels builder requires the manifest's genre version/hash to match the
+imported genre. Draw the final manifest with that genre, retaining the preliminary
+manifest separately, then build the first-pass page:
+
+```sh
+python3 -m experiments.annotation_sample --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --genre "<PRIVATE:SITTING>/genre.json" --split-seed 0 --test-fraction 0.5 --n 100 --max-per-document 20 --repeat-fraction 0.1 --seed 0 --out "<PRIVATE:SITTING>/manifest.json"
+python3 -m service.review_pages build --root output/review-server --genre "<PRIVATE:SITTING>/genre.json" --manifest "<PRIVATE:SITTING>/manifest.json" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --annotator EXPERT --pass first
+```
+
+Confirm `100 sentences, 10 repeat` again, then tell the expert the first-pass page
+is ready. Freeze the genre, final manifest, corpus and annotator identity through
+labelling and the optional repeat. Do not redraw or overwrite the manifest after
+labelling starts. Later genre changes need a separately prepared session; do not
+mix versions or reuse incompatible saved answers.
+
+### 5. Collect labels and prepare an optional repeat
+
+After the expert finishes and sees **Saved**, import the first-pass snapshot:
+
+```sh
+python3 -m service.review_import labels --root output/review-server --genre "<PRIVATE:SITTING>/genre.json" --manifest "<PRIVATE:SITTING>/manifest.json" --store "<PRIVATE:SITTING>/annotations.jsonl" --pass first
+```
+
+Imports must run serially for this store. They append changed labels and explicit
+undo retractions; reimporting an unchanged snapshot adds no duplicate labels.
+An import count is not a completeness check: confirm the browser reports all
+100 labelled. Preserve the private sitting inputs, answers and history for resume.
+
+If the expert opts in, at least a week later build the repeat page with the same
+final inputs and annotator:
+
+```sh
+python3 -m service.review_pages build --root output/review-server --genre "<PRIVATE:SITTING>/genre.json" --manifest "<PRIVATE:SITTING>/manifest.json" --corpus "<PRIVATE:CANDIDATE_3_CONVERTED>" --annotator EXPERT --pass repeat
+```
+
+After the ten repeat labels are saved, import them separately into the same store:
+
+```sh
+python3 -m service.review_import labels --root output/review-server --genre "<PRIVATE:SITTING>/genre.json" --manifest "<PRIVATE:SITTING>/manifest.json" --store "<PRIVATE:SITTING>/annotations.jsonl" --pass repeat
+```
+
+The repeat page reads no first-pass answers. Neither build nor import enforces the
+week-long interval. Completion is rehearsal evidence, not a G-01 or G-02 verdict.
