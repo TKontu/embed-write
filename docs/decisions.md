@@ -290,3 +290,10 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   the gate tools already read, so the gates are unchanged.
 - **Replaces:** the file-editing steps in `docs/expert-first-sitting.md`; the pack becomes "open
   this URL".
+
+## D-022 — The sitting advances automatically on the expert's save (2026-12-01, operator)
+
+- **Ruling (operator, in session R295):** the planner may run `review_sitting advance` when the
+  expert saves; better, make it automatic (in the server or a watcher in its own tab).
+- **Implemented (R296, PR #752):** a watcher, `python3 -m service.review_sitting watch`, in its own
+  Herdr tab, so the running review server is untouched. It never runs in the `review-server` tab.
