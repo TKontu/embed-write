@@ -129,7 +129,8 @@ If there are fewer eligible sentences than requested, the draw takes all there a
 `draw short`; that sample is accepted. The final sample is frozen once drawn and never
 overwritten; a later change to the genre needs a new sitting folder. If the expert edits
 the proposal after the labels page exists, every later advance exits 2 and collects
-nothing (no answer is lost); ask them to restore it, or start a new sitting.
+nothing (no answer is lost); start a new sitting. Restoring the old text is not
+guaranteed to resume collection.
 
 Defaults, each overridable: `--annotator EXPERT --n 100 --max-per-document 20
 --repeat-fraction 0.1 --seed 0 --split-seed 0 --test-fraction 0.5`.
