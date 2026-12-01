@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Expert review</title>
+<style>
+body{font:18px system-ui;max-width:900px;margin:2rem auto;padding:1rem;background:#fafafa;color:#222}
+input,textarea,select,button{font:inherit;margin:.3rem;padding:.45rem;max-width:95%}
+textarea{display:block;width:90%;min-height:4rem}label{display:block}fieldset{margin:1rem 0}
+.placeholder{background:#fff0bd;border:2px solid #986300}.context{color:#555}#sentence{font-size:1.4rem}
+#status{position:sticky;top:0;background:#fff;padding:.6rem}button:focus,input:focus,textarea:focus{outline:3px solid #135db5}
+</style>
+<h1>Expert review</h1><p id="status" role="status">Loading saved answers…</p>
+<button id="retry" hidden>Retry saving</button><main id="app" inert></main>
+<script>
+'use strict';
+/*DATA*/
+let answer, dirty=false, saving=false, ready=false;
+const app=document.getElementById('app'), status=document.getElementById('status');
+const endpoint='/api/answer/'+pageId;
+function el(tag,text,parent=app){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e;}
+function changed(){dirty=true;status.textContent='Saving…';save();}
+async function save(){
+ if(saving||!ready)return;
+ saving=true;
+ try{
+  while(dirty){
+   dirty=false;
+   const body=JSON.stringify(answer);
+   if(new TextEncoder().encode(body).length>1024*1024)throw Error('Answers exceed save limit');
+   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body});
+   if(!response.ok)throw Error('Save failed');
+  }
+  status.textContent='Saved';document.getElementById('retry').hidden=true;
+ }catch(error){dirty=true;status.textContent='Not saved. Keep this page open and retry.';document.getElementById('retry').hidden=false;}
+ finally{saving=false;}
+}
+document.getElementById('retry').onclick=save;
+window.addEventListener('beforeunload',event=>{if(dirty||saving){event.preventDefault();event.returnValue='';}});
+/*PAGE*/
+async function start(){
+ try{
+  const response=await fetch(endpoint);
+  if(response.status===404){answer=fresh();}
+  else{if(!response.ok)throw Error('Load failed');answer=await response.json();validateResume(answer);}
+  ready=true;app.inert=false;render();status.textContent='Ready';
+ }catch(error){status.textContent='Cannot resume this page. Ask the operator to check saved answers and the page version. Reload to retry.';}
+}
+start();
+</script></html>

@@ -1,0 +1,101 @@
+"""Synthetic page contract checks."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from experiments.annotation_sample import document_sentences
+from service.genre import load_genre, version_key
+
+FIXTURE = Path(__file__).parent / 'fixtures/genre_synthetic.json'
+
+
+class PageTests(unittest.TestCase):
+    def test_build_registers_self_contained_blind_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            corpus = root / 'corpus'
+            corpus.mkdir()
+            text = 'Invented sentence one. Invented sentence two.'
+            (corpus / 'a.md').write_text(text)
+            entries = [dict(s, doc_id='a.md') for s in document_sentences('a.md', text, {})]
+            manifest = {'genre': version_key(load_genre(FIXTURE)), 'entries': entries,
+                        'repeat': [entries[0]['sentence_id']], 'prelabels': 'SECRET_SUGGESTION'}
+            path = root / 'manifest.json'
+            path.write_text(json.dumps(manifest))
+            for pass_name in ('first', 'repeat'):
+                result = subprocess.run([sys.executable, '-m', 'service.review_pages', 'build',
+                    '--root', str(root), '--genre', str(FIXTURE), '--manifest', str(path),
+                    '--corpus', str(corpus), '--pass', pass_name], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            pages = json.loads((root / 'pages.json').read_text())
+            self.assertEqual(set(pages), {'genre-moves', 'labels-first', 'labels-repeat'})
+            for page_id in pages:
+                self.assertRegex(page_id, r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')
+                html = (root / 'pages' / (page_id + '.html')).read_text()
+                self.assertNotRegex(html, r'https?://|src=|href=')
+                self.assertIn('/api/answer/', html)
+                self.assertIn('POST', html)
+                self.assertNotIn('SECRET_SUGGESTION', html)
+            repeat = (root / 'pages/labels-repeat.html').read_text()
+            self.assertNotIn('labels-first', repeat)
+            self.assertNotIn(entries[1]['sentence_id'], repeat)
+
+    def test_browser_keyboard_undo_resume_and_serial_save(self):
+        import shutil
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        from service.review_pages import _page
+        data = {'version_key': {'genre_version': 1, 'genre_hash': 'hash'},
+                'annotator': 'EXPERT', 'pass': 'repeat',
+                'moves': [{'id': 'alpha', 'name': 'Alpha', 'definition': 'Opening'}],
+                'items': [{'sentence_id': 's1', 'doc_id': 'a.md', 'section_type': 'unknown',
+                           'text': 'Synthetic sentence.', 'context': {'heading': '', 'previous': '', 'next': ''}}]}
+        html = _page('labels-repeat', data, 'labels.js')
+        script = html.split('<script>')[1].split('</script>')[0]
+        harness = r'''
+const assert=require('node:assert/strict');
+const handlers={}, nodes={};
+function element(){return {children:[],append(e){this.children.push(e)},replaceChildren(){this.children=[]},setAttribute(){},classList:{toggle(){}}};}
+global.document={getElementById(id){return nodes[id]??=element()},createElement:element,addEventListener(k,f){handlers[k]=f}};
+global.window={addEventListener(){}};
+let requests=[], release;
+global.fetch=async (url,options)=>{
+ if(!options)return {status:404};
+ requests.push(JSON.parse(options.body));
+ if(requests.length===1)await new Promise(r=>release=r);
+ return {ok:true};
+};
+'''
+        assertions = r'''
+(async()=>{
+ await new Promise(r=>setImmediate(r));
+ const key=k=>handlers.keydown({key:k,preventDefault(){}});
+ key('1');assert.equal(answer.labels.s1.label,'alpha');
+ key('u');assert.equal(answer.labels.s1.retracted,true);
+ assert.equal(requests.length,1);
+ release();await new Promise(r=>setImmediate(r));
+ assert.equal(requests.length,2);assert.equal(requests[1].labels.s1.retracted,true);
+ const resumed=JSON.parse(JSON.stringify(answer));
+ resumed.version_key={genre_hash:'hash',genre_version:1};
+ validateResume(resumed);
+ resumed.version_key.genre_version=2;assert.throws(()=>validateResume(resumed));
+ key('o');await new Promise(r=>setImmediate(r));assert.equal(answer.labels.s1.label,'other');
+})().catch(e=>{console.error(e);process.exitCode=1});
+'''
+        result = subprocess.run(['node', '-e', harness + script + assertions], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_escapes_embedded_script_and_refuses_git_output(self):
+        from service.review_pages import _page, build
+        html = _page('genre-moves', {'genre': {'genre': '</script><script>BAD /*PAGE*/'}}, 'genre.js')
+        self.assertEqual(html.count('</script>'), 1)
+        self.assertIn('BAD /*PAGE*/', html)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / '.git').mkdir()
+            with self.assertRaises(ValueError):
+                build(root / 'private', FIXTURE)
+            self.assertFalse((root / 'private').exists())
