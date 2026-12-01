@@ -245,6 +245,20 @@ class WatchTests(SittingTests):
         self.assertEqual(stop.waits, [5.0] * 5)
         self.assertIn('watch: stopped', out)
 
+    def test_busy_lock_save_is_retried_next_poll(self):
+        self.run_step()
+        self.save('genre-moves', {'genre': load_genre(FIXTURE)})
+        lock = (self.sitting / '.advance.lock').open('a')
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        def release():
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            lock.close()
+        code, out, calls, stop = self.watch([release, lambda: None, lambda: None])
+        self.assertEqual(code, 0)
+        self.assertIn('advance exit 75', out)
+        self.assertEqual(calls, [True])
+        self.assertTrue((self.sitting / 'manifest.json').exists())
+
     def test_same_content_rewritten_does_not_advance(self):
         self.prepare()
         text = (self.root / 'answers.json').read_text()

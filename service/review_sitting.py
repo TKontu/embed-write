@@ -29,6 +29,7 @@ from service.genre import load_genre, labels_valid_for, version_key
 from service.genre_scaffold import placeholders
 
 BOUND = 4 * 1024 * 1024
+BUSY = 75  # EX_TEMPFAIL: another advance holds the lock; watch retries the same save
 EDIT = 'expert: edit and save Genre and moves'
 CHANGED = 'genre changed after labelling was prepared; needs a separately prepared session'
 COMPLETE = ('first pass complete; `advance --repeat` builds the repeat page '
@@ -205,7 +206,7 @@ def _guarded(args, write, label):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 print('advance already running', file=sys.stderr)
-                return 2
+                return BUSY
             return _run(args, True)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         print(label + ' refused; check sitting inputs and saved answers', file=sys.stderr)
@@ -227,7 +228,8 @@ def watch(args, stop=None):
 
     Production caller: the operator's own Herdr tab (docs/expert-first-sitting.md).
     Each content hash is advanced at most once, failed or not, so a refused save
-    is reported once and waits for the next save. Only the last hash is held.
+    is reported once and waits for the next save; a save met by a busy lock
+    (another advance running) is retried on the next poll. Only the last hash is held.
     """
     stop = stop or threading.Event()
     previous = {}
@@ -239,9 +241,10 @@ def watch(args, stop=None):
         while not stop.is_set():
             current = _answers_hash(args.root)
             if current != seen:
-                seen = current
                 code = _guarded(args, True, 'watch: advance')
                 print(f'watch: advance exit {code}', flush=True)
+                if code != BUSY:
+                    seen = current
                 if args.once:
                     return code
             elif args.once:
