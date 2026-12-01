@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
 // Synthetic by default: safe in isolated checkouts without private corpus access.
-const base = 'output/review-rehearsal-r301/sitting-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const base = 'output/review-rehearsal-r302/sitting-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
 const corpus = `${base}/corpus`;
 const genre = `${sitting}/genre.json`, manifest = `${sitting}/manifest.json`, store = `${sitting}/annotations.jsonl`;
 const marker = "STAND-IN (not an expert's wording)";
@@ -51,9 +51,12 @@ async function launch(noSandbox = false) {
 }
 class Cdp {
   constructor(ws) {
-    this.ws=ws; this.id=0; this.pending=new Map();
+    this.ws=ws; this.id=0; this.pending=new Map(); this.errors=0;
     ws.addEventListener('message', e => {
       const m=JSON.parse(String(e.data)), p=this.pending.get(m.id);
+      // Console errors, uncaught exceptions and failed loads (404) count; never their text.
+      if (m.method==='Runtime.exceptionThrown' || (m.method==='Log.entryAdded' && m.params.entry.level==='error')
+        || (m.method==='Runtime.consoleAPICalled' && m.params.type==='error')) this.errors++;
       if (!p) return;
       this.pending.delete(m.id); clearTimeout(p.timer);
       if (m.error) p.reject(Error('CDP error')); else p.resolve(m.result);
@@ -76,7 +79,7 @@ async function tab() {
   socket=new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve,reject) => { socket.addEventListener('open',resolve,{once:true}); socket.addEventListener('error',()=>reject(Error('socket')),{once:true}); });
   const c=new Cdp(socket);
-  await c.send('Page.enable'); return c;
+  await c.send('Page.enable'); await c.send('Runtime.enable'); await c.send('Log.enable'); return c;
 }
 async function open(c, id) {
   await c.send('Page.navigate',{url:origin+'/'});
@@ -133,7 +136,8 @@ async function main() {
   check(/running pid/.test(cli('service.review_server','status','--root',root)));
   pass(stage,'running=1');
   stage='genre'; profile=mkdtempSync(join(tmpdir(),'review-sitting-')); await launch(); let c=await tab();
-  await open(c,'genre-moves');
+  await open(c,'genre-moves'); await sleep(300);
+  check(c.errors===0); pass('first-load','console_errors=0');
   await c.eval(`document.getElementById('edit').click()`);
   const fields=await c.eval(`document.querySelectorAll('.placeholder').length`);
   await c.eval(`document.querySelector('#app input').focus(); true`);
@@ -154,7 +158,10 @@ async function main() {
   stage='final-sample';
   check(/0 placeholder field/.test(cli('service.review_import','genre','--root',root,'--genre',genre)));
   sample(manifest); build('first'); pass(stage,'drawn=100 repeat=10 first_bytes='+statSync(`${root}/pages/labels-first.html`).size);
-  stage='first-labels'; await open(c,'labels-first');
+  stage='first-labels'; c.errors=0; await open(c,'labels-first'); await sleep(300);
+  check(c.errors===0 && await c.eval(`document.getElementById('page-title').textContent==='Sentence labelling — first pass' && !document.body.innerText.includes('Expert review') && document.getElementById('status').textContent!=='Ready'`));
+  check(await c.eval(`(()=>{const d=document.querySelector('details.definitions');if(!d||d.open)return false;d.querySelector('summary').click();return d.open && d.querySelectorAll('dd').length===initial.moves.length && initial.moves.every((m,i)=>d.querySelectorAll('dd')[i].textContent===m.definition)})()`));
+  pass('labels-header','task_title=1 ready_word=0 definitions='+await c.eval('initial.moves.length')+' console_errors=0');
   let skips=0,undos=0,events=0;
   while((await state(c)).cursor<100) {
     const s=await state(c);

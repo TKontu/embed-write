@@ -115,6 +115,8 @@ assert.equal(evidenceText(initial.genre.moves[0]._evidence),'about 1 sentence in
 assert.equal(evidenceText({position_bins:Array(10).fill(1)}),'spread through the report');
 assert.equal(evidenceText({position_bins:[0,0,0,0,5,5,0,0,0,0]}),'mostly in the middle third');
 assert.equal(evidenceText({position_bins:[0,0,0,0,0,0,0,0,5,5]}),'mostly in the last third');
+assert.equal(evidenceText({position_bins:[24,26,14,17,16,10,13,7,13,1]}),'nearly half in the first third');
+assert.equal(evidenceText({position_bins:[4,4,4,3,3,3,3,3,3,3]}),'spread through the report');
 assert.equal(evidenceText({count:-1,of:0,position_bins:[1]}),'');
 assert.equal(all(app).filter(e=>e.className==='evidence-basis').length,1);
 assert.ok(!all(app).some(e=>String(e.textContent).includes('internal script')));
@@ -126,11 +128,11 @@ answer.genre.moves[1].id='history';initial.genre.moves[1].id='history';
 assert.equal(readable('Conclusions of earlier or other investigations are history and related events.'),
  'Conclusions of earlier or other investigations are history and related events.');
 assert.equal(readable('Unlike workshop_move_3, it is other.'),'Unlike '+initial.genre.moves[2].name+', it is other.');
-assert.equal(moveLabel('other'),'Other');assert.equal(moveLabel('history'),initial.genre.moves[1].name);
+assert.equal(moveLabel('other'),'other');assert.equal(moveLabel('history'),initial.genre.moves[1].name);
 answer.genre.moves[0].differs_from=[{move:'other',how:'Prose that is not a sentence is other text.'},{move:'history',how:'Unlike history, it is current.'}];
 render();
 const texts=all(app).filter(e=>e.tag==='p').map(e=>String(e.textContent));
-assert.ok(texts.includes('Other: Prose that is not a sentence is other text.'));
+assert.ok(texts.includes('other: Prose that is not a sentence is other text.'));
 assert.ok(texts.includes(initial.genre.moves[1].name+': Unlike history, it is current.'));
 assert.ok(!texts.some(t=>/\S Other\b/.test(t)));
 ''')
@@ -141,9 +143,16 @@ const basis=()=>all(app).filter(e=>e.className==='evidence-basis');
 answer.genre._evidence={sentences_labelled:770,documents:7,reliability:{agree:101,of:139,kappa:0.6,basis:'internal'},example_documents:5,method:'internal method'};
 render();
 assert.equal(basis().length,1);
-assert.equal(basis()[0].textContent,'Counts come from a machine labelling of 770 sentences of report text, from the 7 reports counted, before your edits. They are approximate: in blind checks a reader agreed with the machine on about 7 sentences in 10 (101 of 139). The examples come from 5 reports.');
+const full='Counts come from a machine labelling of 770 sentences of report text from 7 of the 8 reports, before your edits. They are approximate: when two other language models labelled 139 of these sentences blind, the labels agreed with the machine on about 7 sentences in 10 (101 of 139). The examples come from 5 of these reports. No person has checked these labels.';
+answer.genre._evidence.reliability.who='two other language models';answer.genre._evidence.member_documents=8;render();
+assert.equal(basis()[0].textContent,full);
+answer.genre._evidence={sentences_labelled:770,documents:7,reliability:{agree:101,of:139},example_documents:5};render();
+assert.equal(basis()[0].textContent,'Counts come from a machine labelling of 770 sentences of report text from the 7 reports, before your edits. They are approximate: when a second language model labelled 139 of these sentences blind, the labels agreed with the machine on about 7 sentences in 10 (101 of 139). The examples come from 5 of these reports. No person has checked these labels.');
+assert.ok(!/a reader/.test(basis()[0].textContent));
+answer.genre._evidence={sentences_labelled:770,documents:7,member_documents:7,reliability:{agree:1,of:2,who:' '}};render();
+assert.match(basis()[0].textContent,/from the 7 reports, .* when a second language model labelled 2 /);
 answer.genre._evidence={sentences_labelled:770};render();
-assert.equal(basis()[0].textContent,'Counts come from a machine labelling of 770 sentences of report text, before your edits.');
+assert.equal(basis()[0].textContent,'Counts come from a machine labelling of 770 sentences of report text, before your edits. No person has checked these labels.');
 answer.genre._evidence={reliability:{agree:9,of:3},example_documents:0,method:'x'};render();
 assert.equal(basis().length,0);
 delete answer.genre._evidence;render();assert.equal(basis().length,0);
@@ -187,6 +196,9 @@ byId('accept').onclick();assert.equal(answer.accepted,true);assert.equal(byId('a
 const input=all(app).find(e=>e.dataset.field==='when_to_use');input.value='New guidance';input.oninput();
 assert.equal(answer.accepted,false);assert.equal(byId('accepted').hidden,true);
 answer.accepted=true;render();assert.equal(byId('accepted').hidden,false);
+assert.equal(byId('accept').disabled,true);assert.equal(byId('accept').textContent,'Accepted');
+assert.match(byId('accepted').textContent,/^Accepted and saved\. Next: /);
+answer.accepted=false;render();assert.equal(byId('accept').disabled,false);assert.equal(byId('accept').textContent,'Accept as is');
 ''')
 
     def test_never_resolving_resume_times_out_and_stays_readable(self):

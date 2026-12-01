@@ -6,7 +6,9 @@ function validateResume(a){
  if(!Number.isInteger(a.cursor)||a.cursor<0||a.cursor>initial.items.length||a.stack.some(i=>!Number.isInteger(i)||i<0||i>=initial.items.length))throw Error('Invalid position');
 }
 function render(){
- app.replaceChildren();el('h2','Sentence labelling — '+initial.pass);
+ const task='Sentence labelling — '+(initial.pass==='repeat'?'repeat pass':'first pass');
+ document.getElementById('page-title').textContent=task;document.title=task;
+ app.replaceChildren();
  el('p','Number keys choose moves (0 = move 10); o = other; u = undo; s = skip.');
  const done=Object.values(answer.labels).filter(r=>r.label).length;
  el('p',done+' / '+initial.items.length+' labelled');
@@ -19,6 +21,10 @@ function render(){
   initial.moves.forEach((move,i)=>{const b=el('button',((i+1)%10)+' — '+move.name);b.title=move.definition;b.onclick=()=>label(move.id);});
   el('button','o — other').onclick=()=>label('other');
   el('button','s — skip').onclick=skip;
+  // The move definitions stay reachable while labelling (collapsed by default).
+  const details=el('details');details.className='definitions';el('summary','Move definitions',details);
+  const list=el('dl',undefined,details);
+  initial.moves.forEach((move,i)=>{el('dt',((i+1)%10)+' — '+move.name,list);el('dd',move.definition,list);});
  }else{
   el('p',done===initial.items.length?'All sentences labelled.':'End of this pass. Return to skipped or undone sentences.');
   el('button','Return to unlabelled').onclick=()=>{answer.cursor=initial.items.findIndex(it=>!answer.labels[it.sentence_id]?.label);if(answer.cursor<0)answer.cursor=initial.items.length;render();changed();};

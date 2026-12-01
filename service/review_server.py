@@ -4,8 +4,9 @@
 
 The root holds ``pages.json`` (a JSON object mapping page id to title; only listed pages are
 registered) and ``pages/<page_id>.html``. ``GET /`` lists registered pages, ``GET /p/<page_id>``
-serves one, ``GET /api/answer/<page_id>`` returns the stored answer for a registered page (404
-when none), ``POST /api/answer/<page_id>`` with a JSON object body (at most 1 MiB) stores it in
+serves one, ``GET /api/answer/<page_id>`` returns the stored answer for a registered page (JSON
+``null`` with 200 when none, so a first load logs no error), ``GET /favicon.ico`` is 204,
+``POST /api/answer/<page_id>`` with a JSON object body (at most 1 MiB) stores it in
 ``answers.json`` keyed by page id (atomic tmp + ``os.replace``, last write wins) and appends one
 timestamped file under ``history/``. Binding is limited to loopback, RFC1918 and link-local
 addresses; ``0.0.0.0`` require ``--allow-any-lan`` and public addresses are always refused.
@@ -183,6 +184,11 @@ def _make_handler(root: Path, allow_hosts: tuple[str, ...] = ()) -> type[BaseHTT
                 text = (root / "pages" / f"{path[3:]}.html").read_text(encoding="utf-8")
                 self._send(200, text, "text/html; charset=utf-8")
                 return
+            if path == "/favicon.ico":
+                # Pages stay self-contained (no links); answer the browser's own request empty.
+                self.send_response(204)
+                self.end_headers()
+                return
             prefix = "/api/answer/"
             if path.startswith(prefix):
                 page_id = path[len(prefix) :]
@@ -190,10 +196,8 @@ def _make_handler(root: Path, allow_hosts: tuple[str, ...] = ()) -> type[BaseHTT
                     self._json(404, {"error": "unknown page"})
                     return
                 answer = _load_answer(root, page_id)
-                if answer is None:
-                    self._json(404, {"error": "no answer"})
-                else:
-                    self._json(200, answer)
+                # Nothing saved yet is a normal state, not an error: answer null.
+                self._json(200, answer)
                 return
             self._send(404, "not found\n")
 

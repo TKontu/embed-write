@@ -8,7 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
 
-const base = 'output/review-rehearsal-r301/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const base = 'output/review-rehearsal-r302/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
 const genre = `${sitting}/genre.json`;
 const origin = 'http://127.0.0.1:8776';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -50,9 +50,12 @@ async function launch(noSandbox = false) {
 }
 class Cdp {
   constructor(ws) {
-    this.ws=ws; this.id=0; this.pending=new Map();
+    this.ws=ws; this.id=0; this.pending=new Map(); this.errors=0;
     ws.addEventListener('message', e => {
       const m=JSON.parse(String(e.data)), p=this.pending.get(m.id);
+      // Console errors, uncaught exceptions and failed loads (404) count; never their text.
+      if (m.method==='Runtime.exceptionThrown' || (m.method==='Log.entryAdded' && m.params.entry.level==='error')
+        || (m.method==='Runtime.consoleAPICalled' && m.params.type==='error')) this.errors++;
       if (!p) return;
       this.pending.delete(m.id); clearTimeout(p.timer);
       if (m.error) p.reject(Error('CDP error')); else p.resolve(m.result);
@@ -75,7 +78,7 @@ async function tab() {
   socket=new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve,reject) => { socket.addEventListener('open',resolve,{once:true}); socket.addEventListener('error',()=>reject(Error('socket')),{once:true}); });
   const c=new Cdp(socket);
-  await c.send('Page.enable'); return c;
+  await c.send('Page.enable'); await c.send('Runtime.enable'); await c.send('Log.enable'); return c;
 }
 async function open(c, id) {
   await c.send('Page.navigate',{url:origin+'/'});
@@ -135,9 +138,12 @@ async function main() {
   check(await c.eval(`document.querySelectorAll('blockquote cite').length===30 && !document.body.innerText.includes('workshop_move_') && !document.body.innerText.includes('Expert review') && document.querySelectorAll('.evidence-basis').length===1`));
   // Audit-2 page findings: no capitalised "Other" mid-sentence, one basis block, band shares per row.
   check(await c.eval(`!/\\S Other\\b/.test(document.getElementById('app').innerText) && document.getElementById('app').innerText.includes('before other questions follow')`));
-  check(await c.eval(`(()=>{const b=document.querySelectorAll('.evidence-basis');return b.length===1 && /about 7 sentences in 10/.test(b[0].textContent) && /from 5 reports/.test(b[0].textContent) && /from the 9 reports counted/.test(b[0].textContent) && !document.body.innerText.includes('Synthetic internal')})()`));
+  check(await c.eval(`(()=>{const b=document.querySelectorAll('.evidence-basis');return b.length===1 && /when a second language model labelled 70 of these sentences blind, the labels agreed with the machine on about 7 sentences in 10 \\(52 of 70\\)\\./.test(b[0].textContent) && /The examples come from 5 of these reports\\./.test(b[0].textContent) && /from the 9 reports, before/.test(b[0].textContent) && b[0].textContent.endsWith('No person has checked these labels.') && !/a reader/.test(b[0].textContent) && !document.body.innerText.includes('Synthetic internal')})()`));
   check(await c.eval(`[...document.querySelectorAll('#overview li')].every(li=>/^first third \\d+ %, middle \\d+ %, last \\d+ %$/.test(li.querySelector('.band-shares')?.textContent||''))`));
   pass('audit2-page','other_midsentence=0 basis_blocks=1 band_rows=10');
+  // Audit-3 page minors: description not smaller than the basis paragraph.
+  check(await c.eval(`parseFloat(getComputedStyle(document.querySelector('.genre-description')).fontSize)>=parseFloat(getComputedStyle(document.querySelector('.evidence-basis')).fontSize)`));
+  pass('audit3-basis','reliability_sentence=1 reader=0 no_person_line=1 description_not_smaller=1');
   const layout=await c.send('Page.getLayoutMetrics');
   const shot=await c.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:1280,height:layout.cssContentSize.height,scale:1}});
   writeFileSync(`${base}/full-page.png`,Buffer.from(shot.data,'base64'));
@@ -154,7 +160,10 @@ async function main() {
   pass(stage,'moves=10 editing=0');
   await c.send('Page.removeScriptToEvaluateOnNewDocument',{identifier:failed.identifier});
   stage='accept';
-  await open(c,'genre-moves');
+  c.errors=0;
+  await open(c,'genre-moves'); await sleep(300);
+  check(c.errors===0 && await c.eval(`answer.accepted!==true && !document.getElementById('accept').disabled`));
+  pass('first-load','console_errors=0');
   for(const [width,height] of [[1366,768],[1280,720]]) {
     await c.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     const shot=await c.send('Page.captureScreenshot',{format:'png'});
@@ -163,9 +172,15 @@ async function main() {
   const readyLayout=await c.send('Page.getLayoutMetrics');
   const readyShot=await c.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:1280,height:readyLayout.cssContentSize.height,scale:1}});
   writeFileSync(`${base}/ready-full-page.png`,Buffer.from(readyShot.data,'base64'));
+  await c.send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
+  const before=await c.eval(`document.getElementById('accept').getBoundingClientRect().top`);
   await c.eval(`document.getElementById('accept').click()`); await saved(c);
+  check(await c.eval(`document.getElementById('accept').getBoundingClientRect().top`)===before);
+  check(await c.eval(`(()=>{const a=document.getElementById('accept'),n=document.getElementById('accepted');return a.disabled && a.textContent==='Accepted' && !n.hidden && /Next: /.test(n.textContent) && n.textContent.split('\\n').length===1})()`));
+  pass('accepted-state','button_disabled=1 next_step=1 saved_bar_shift_px=0');
   await c.eval('ready=false'); await c.send('Page.reload'); await until(()=>c.eval(`typeof ready!=='undefined' && ready`));
-  check(await c.eval(`answer.accepted===true && document.getElementById('accepted').textContent.includes('Accepted')`));
+  check(await c.eval(`answer.accepted===true && document.getElementById('accepted').textContent.includes('Accepted') && document.getElementById('accept').disabled`));
+  check(c.errors===0);
   assert.deepEqual(await c.eval('answer.genre'), await c.eval('initial.genre'));
   pass(stage,'saved=1 resumed=1');
   stage='edit-import';
