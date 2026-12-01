@@ -175,6 +175,60 @@ class SittingTests(unittest.TestCase):
         final = json.loads((self.sitting / 'manifest.json').read_text())
         self.assertEqual((len(final['entries']), final['n_requested'], final['exhausted']), (10, 20, True))
 
+    def test_large_frame_with_extra_keys_is_accepted(self):
+        docs, frame = self._in_genre()
+        pad = 'x' * 4096
+        with (self.base / 'frame.jsonl').open('w') as stream:
+            for sid in sorted(frame):
+                stream.write(json.dumps({'sentence_id': sid, 'text': pad, 'context': {}}) + '\n')
+            for k in range(1100):  # ids outside the corpus: harmless, they only enlarge the file
+                stream.write(json.dumps({'sentence_id': f'none:{k}', 'text': pad}) + '\n')
+        self.assertGreater((self.base / 'frame.jsonl').stat().st_size, review_sitting.BOUND)
+        code, out = self.run_step('--n', '8', '--documents', str(self.base / 'members.txt'),
+                                  '--frame', str(self.base / 'frame.jsonl'))
+        self.assertEqual(code, 0, out)
+        manifest = json.loads((self.sitting / 'manifest-draft.json').read_text())
+        self.assertEqual(len(manifest['entries']), 8)
+        self.assertTrue(all(e['sentence_id'] in frame for e in manifest['entries']))
+
+    def assert_refused(self, reason, *extra):
+        code, out = self.run_step('--n', '8', *extra)
+        self.assertEqual(code, 2)
+        self.assertIn('advance refused: ' + reason, out)
+        self.assertFalse(self.sitting.exists())
+        self.assertFalse(self.root.exists())
+        self.assertNotIn('Synthetic', out)
+        self.assertNotIn(str(self.base), out)
+
+    def test_frame_and_documents_refusals_name_the_bound_and_leave_nothing(self):
+        self._in_genre()
+        members = ('--documents', str(self.base / 'members.txt'))
+        bad = self.base / 'bad.jsonl'
+        bad.write_text('{"sentence_id": "a:1"}\n{"text": "Synthetic"}\n')
+        self.assert_refused('--frame: line 2 has no sentence_id', *members, '--frame', str(bad))
+        with patch.object(review_sitting, 'FRAME_IDS', 3):
+            bad.write_text(''.join(json.dumps({'sentence_id': f'a:{k}'}) + '\n' for k in range(4)))
+            self.assert_refused('--frame: more than 3 ids', *members, '--frame', str(bad))
+        with patch.object(review_sitting, 'FRAME_LINE', 10):
+            bad.write_text(json.dumps({'sentence_id': 'a:1', 'text': 'Synthetic long'}) + '\n')
+            self.assert_refused('--frame: line 1 longer than 10 bytes', *members, '--frame', str(bad))
+        big = self.base / 'big.txt'
+        big.write_bytes(b'x' * (review_sitting.BOUND + 1))
+        self.assert_refused(f'--documents: file larger than {review_sitting.BOUND} bytes',
+                            '--documents', str(big), '--frame', str(self.base / 'frame.jsonl'))
+        self.assert_refused('--documents: file unreadable', '--documents', str(self.base / 'none.txt'))
+
+    def test_refusal_leaves_existing_sitting_unchanged(self):
+        self._in_genre()
+        self.sitting.mkdir()
+        (self.sitting / 'keep.txt').write_text('x')
+        bad = self.base / 'bad.jsonl'
+        bad.write_text('not json\n')
+        before = self.digest()
+        code, out = self.run_step('--frame', str(bad))
+        self.assertEqual((code, 'advance refused: --frame: line 1 is not JSON' in out), (2, True))
+        self.assertEqual(self.digest(), before)
+
     def test_provenance_beside_draft_is_copied_into_sitting(self):
         draft = self.base / 'draft'
         draft.mkdir()

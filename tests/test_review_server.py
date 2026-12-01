@@ -151,7 +151,9 @@ class ReviewServerTests(unittest.TestCase):
 
     def test_store_history_resume_and_atomic_replace(self):
         port = self.server()
-        self.assertEqual(self.request(port, 'GET', '/api/answer/alpha')[0], 404)
+        # Nothing saved yet: 200 with JSON null, so a page's first load logs no 404.
+        self.assertEqual(self.request(port, 'GET', '/api/answer/alpha'), (200, b'null'))
+        self.assertEqual(self.request(port, 'GET', '/favicon.ico'), (204, b''))
         with patch.object(self.rs.os, 'replace', wraps=os.replace) as replace:
             for answer in [{'q': 'yes'}, {'q': 'no'}]:
                 status, body = self.request(port, 'POST', '/api/answer/alpha', json.dumps(answer))

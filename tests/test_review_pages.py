@@ -145,6 +145,13 @@ global.fetch=async (url,options)=>{
  validateResume(resumed);
  resumed.version_key.genre_version=2;assert.throws(()=>validateResume(resumed));
  key('o');await new Promise(r=>setImmediate(r));assert.equal(answer.labels.s1.label,'other');
+ // Header names the task, not "Expert review" / "Ready"; definitions reachable while labelling.
+ assert.equal(nodes['page-title'].textContent,'Sentence labelling — repeat pass');
+ assert.equal(nodes.status.hidden,false);assert.notEqual(nodes.status.textContent,'Ready');
+ answer.cursor=0;render();
+ const flat=e=>[e,...e.children.flatMap(flat)],tree=flat(nodes.app);
+ const details=tree.find(e=>e.className==='definitions');assert.ok(details);
+ assert.deepEqual(flat(details).filter(e=>e.textContent!==undefined).map(e=>e.textContent),['Move definitions','1 — Alpha','Opening']);
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
         result = subprocess.run(['node', '-e', harness + script + assertions], capture_output=True, text=True)

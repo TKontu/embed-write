@@ -16,7 +16,9 @@ button:disabled, [inert] button{opacity:.45;cursor:not-allowed}
 body:has(#genre-title){max-width:1060px;margin:0 auto;padding:1.2rem 2rem;line-height:1.5}
 #genre-title{font-size:2rem;line-height:1.2;margin:.4rem 0}
 #intro{margin:.5rem 0}.actions{display:flex;gap:.5rem}
-#accepted{color:#235b36;font-weight:600}.genre-description{max-width:90ch;font-size:1rem}
+#accepted{color:#235b36;font-weight:600}.genre-description{max-width:90ch}.evidence-basis{font-size:1rem}
+body:has(#genre-title) #status{position:fixed;top:0;right:0;margin:0;z-index:1;box-shadow:0 1px 4px #0003}
+.definitions{margin:.5rem 0}.definitions dt{font-weight:600}.definitions dd{margin:0 0 .4rem 1rem}
 #overview{list-style:none;padding:0;border-top:1px solid #ccc}
 #overview li{display:grid;grid-template-columns:1rem 13rem 1fr;gap:.2rem .7rem;padding:.65rem 0;border-bottom:1px solid #ddd}
 #overview small{grid-column:3;color:#555}.overview-definition{font-size:1rem}
@@ -63,12 +65,13 @@ async function start(){
     (async()=>{const response=await fetch(endpoint,{signal:controller.signal});
      if(response.status===404)return fresh();
      if(!response.ok)throw Error('Load failed');
-     const value=await response.json();validateResume(value);return value;})(),
+     // The server answers null (200) for a registered page with nothing saved yet.
+     const value=await response.json();if(value===null)return fresh();validateResume(value);return value;})(),
     new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Error('Resume timed out'));},5000);})
    ]);
    answer=resumed;
   }finally{clearTimeout(timer);}
-  ready=true;app.inert=false;render();status.textContent=proposal?'':'Ready';status.hidden=proposal;
+  ready=true;app.inert=false;render();status.textContent='';status.hidden=true;
  }catch(error){status.hidden=false;status.textContent=proposal?'Saving is unavailable; reload to try again.':'Cannot resume this page. Ask the operator to check saved answers and the page version. Reload to retry.';}
 }
 start();

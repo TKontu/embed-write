@@ -50,10 +50,22 @@ def _hash(answer):
     return hashlib.sha256(json.dumps(answer, sort_keys=True).encode()).hexdigest()
 
 
-def _bounded_lines(path):
+FRAME_IDS = 1_000_000
+FRAME_LINE = 1024 * 1024
+
+
+class Refused(Exception):
+    """A counts-only refusal reason naming the option and the bound; safe to print."""
+
+
+def _bounded_lines(path, option='--documents'):
     """Yield stripped non-empty lines of a private list file (4 MiB bound)."""
-    if path.stat().st_size > BOUND:
-        raise ValueError('list bound')
+    try:
+        size = path.stat().st_size
+    except OSError:
+        raise Refused(f'{option}: file unreadable') from None
+    if size > BOUND:
+        raise Refused(f'{option}: file larger than {BOUND} bytes')
     with path.open(encoding='utf-8') as stream:
         for line in stream:
             if line.strip():
@@ -62,18 +74,57 @@ def _bounded_lines(path):
 
 def _documents(path):
     """In-genre document ids (corpus-relative), one per line; None when not given."""
-    return None if path is None else set(_bounded_lines(path))
+    if path is None:
+        return None
+    try:
+        return set(_bounded_lines(path))
+    except UnicodeDecodeError:
+        raise Refused('--documents: not UTF-8 text') from None
 
 
 def _frame(path):
     """Body-frame sentence ids from JSONL lines carrying ``sentence_id``; None when not given.
 
     The proposal's own frame (the rule its evidence was counted on) is reused as data, so the
-    sitting samples exactly the body sentences the figures describe. O(frame ids), no text kept.
+    sitting samples exactly the body sentences the figures describe. The file streams line by
+    line with no size bound (the full frame carries text per line); only the ids are kept,
+    bounded by FRAME_IDS, and one line by FRAME_LINE bytes. Extra keys are ignored.
     """
     if path is None:
         return None
-    return {json.loads(line)['sentence_id'] for line in _bounded_lines(path)}
+    ids = set()
+    try:
+        stream = path.open('rb')
+    except OSError:
+        raise Refused('--frame: file unreadable') from None
+    with stream:
+        number = 0
+        while True:
+            line = stream.readline(FRAME_LINE + 1)
+            if not line:
+                break
+            number += 1
+            if len(line) > FRAME_LINE:
+                raise Refused(f'--frame: line {number} longer than {FRAME_LINE} bytes')
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                raise Refused(f'--frame: line {number} is not JSON') from None
+            sid = record.get('sentence_id') if isinstance(record, dict) else None
+            if not isinstance(sid, str) or not sid:
+                raise Refused(f'--frame: line {number} has no sentence_id')
+            ids.add(sid)
+            if len(ids) > FRAME_IDS:
+                raise Refused(f'--frame: more than {FRAME_IDS} ids')
+    return ids
+
+
+def _restrictions(args):
+    """Validate --documents and --frame once, before anything is written for this advance."""
+    args.restrict = (_documents(getattr(args, 'documents', None)),
+                     _frame(getattr(args, 'frame', None)))
 
 
 def _draw(args, genre, path, freeze_short=True):
@@ -81,8 +132,9 @@ def _draw(args, genre, path, freeze_short=True):
                  for p in args.corpus.rglob('*.md') if p.is_file())
     # The split stays over the whole folder (planner decision R300); membership filters after.
     split = split_documents(ids, args.test_fraction, args.split_seed)
-    members = _documents(getattr(args, 'documents', None))
-    keep = _frame(getattr(args, 'frame', None))
+    if getattr(args, 'restrict', None) is None:
+        _restrictions(args)
+    members, keep = args.restrict
     pool = split.test_ids if members is None else split.test_ids & members
     restricted = members is not None or keep is not None
     cap = args.max_per_document
@@ -251,8 +303,10 @@ def main(argv=None):
                 '  python3 -m service.review_pages build --root ROOT --genre SITTING/genre.json\n'
                 'A provenance.json beside --genre-draft is copied beside SITTING/genre.json\n'
                 'so the page shows report titles. --documents (in-genre ids, one per line) and\n'
-                '--frame (body-frame JSONL with sentence_id) restrict the draw; the per-document\n'
-                'cap is then raised as needed, and a short draw takes what exists and says so.'))
+                '--frame (body-frame JSONL with sentence_id; extra keys ignored; any file size,\n'
+                'at most 1000000 ids) restrict the draw; the per-document cap is then raised as\n'
+                'needed, and a short draw takes what exists and says so. Both are checked before\n'
+                'anything is copied; a refusal names the option and the bound.'))
     parser.add_argument('command', choices=('status', 'advance', 'watch'))
     for name in ('root', 'sitting', 'corpus'):
         parser.add_argument('--' + name, type=Path, required=True)
@@ -284,6 +338,9 @@ def _guarded(args, write, label):
     try:
         if not write:
             return _run(args, False)
+        if not (args.sitting / 'manifest.json').exists():
+            # Refuse bad restriction inputs before the sitting folder is created or copied into.
+            _restrictions(args)
         args.sitting.mkdir(parents=True, exist_ok=True)
         # Never unlink the lock: waiters must continue to refer to the same inode.
         with (args.sitting / '.advance.lock').open('a') as lock:
@@ -293,6 +350,9 @@ def _guarded(args, write, label):
                 print('advance already running', file=sys.stderr)
                 return BUSY
             return _run(args, True)
+    except Refused as refusal:
+        print(f'{label} refused: {refusal}', file=sys.stderr)
+        return 2
     except Exception:  # noqa: BLE001 - one-shot commands never print a traceback
         print(label + ' refused; check sitting inputs and saved answers', file=sys.stderr)
         return 2

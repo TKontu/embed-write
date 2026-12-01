@@ -28,7 +28,7 @@ function remove(move, replacement='other'){
 function moveNames(){return new Map([...initial.genre.moves,...answer.genre.moves].map(m=>[m.id,m.name]));}
 function moveLabel(id){
  // A stored move reference (differs_from[].move): any id, including the plain word "other".
- const names=moveNames();return names.has(id)?names.get(id):id==='other'?'Other':String(id);
+ const names=moveNames();return names.has(id)?names.get(id):id==='other'?'other':String(id);
 }
 function readable(text){
  // In prose only explicit id tokens (with an underscore) are references; ordinary words stay.
@@ -55,16 +55,21 @@ function bandText(data){
 }
 function basisText(evidence){
  // One short plain-words block from the genre's top-level _evidence; absent fields are skipped.
+ // A figure says who built it: the blind checks were models, never "a reader"; no person checked.
  if(!evidence||typeof evidence!=='object')return '';
- const count=n=>Number.isSafeInteger(n)&&n>0,parts=[];
- const n=evidence.sentences_labelled,docs=evidence.documents;
- if(count(n))parts.push('Counts come from a machine labelling of '+n+' sentences of report text'+(count(docs)?', from the '+docs+(docs===1?' report':' reports')+' counted':'')+', before your edits.');
- else if(count(docs))parts.push('Counts come from a machine labelling of the '+docs+(docs===1?' report':' reports')+' counted, before your edits.');
+ const count=n=>Number.isSafeInteger(n)&&n>0,parts=[],reports=k=>k+(k===1?' report':' reports');
+ const n=evidence.sentences_labelled,docs=evidence.documents,members=evidence.member_documents;
+ const counted=count(docs)?(count(members)&&members>docs?docs+' of the '+members+' reports':'the '+reports(docs)):'';
+ if(count(n))parts.push('Counts come from a machine labelling of '+n+' sentences of report text'+(counted?' from '+counted:'')+', before your edits.');
+ else if(counted)parts.push('Counts come from a machine labelling of '+counted+', before your edits.');
  const r=evidence.reliability;
- if(r&&count(r.of)&&Number.isSafeInteger(r.agree)&&r.agree>=0&&r.agree<=r.of)
-  parts.push('They are approximate: in blind checks a reader agreed with the machine on about '+Math.round(r.agree/r.of*10)+' sentences in 10 ('+r.agree+' of '+r.of+').');
+ if(r&&count(r.of)&&Number.isSafeInteger(r.agree)&&r.agree>=0&&r.agree<=r.of){
+  const who=typeof r.who==='string'&&r.who.trim()?r.who.trim():'a second language model';
+  parts.push('They are approximate: when '+who+' labelled '+r.of+' of these sentences blind, the labels agreed with the machine on about '+Math.round(r.agree/r.of*10)+' sentences in 10 ('+r.agree+' of '+r.of+').');
+ }
  const ex=evidence.example_documents;
- if(count(ex))parts.push('The examples come from '+ex+(ex===1?' report.':' reports.'));
+ if(count(ex))parts.push('The examples come from '+(count(docs)&&ex<=docs?ex+' of these reports.':reports(ex)+'.'));
+ if(parts.length)parts.push('No person has checked these labels.');
  return parts.join(' ');
 }
 function evidenceText(data){
@@ -81,12 +86,18 @@ function evidenceText(data){
   const bands=[0,0,0];
   data.position_bins.forEach((n,i)=>bands.forEach((_,j)=>{bands[j]+=n*Math.max(0,Math.min((i+1)/10,(j+1)/3)-Math.max(i/10,j/3))*10;}));
   const total=bands.reduce((a,b)=>a+b,0),max=Math.max(...bands);
-  if(total)parts.push(max/total>0.5?'mostly in the '+['first','middle','last'][bands.indexOf(max)]+' third':'spread through the report');
+  // "Spread" only when no third holds 45 % or more; otherwise name that third.
+  const band=['first','middle','last'][bands.indexOf(max)];
+  if(total)parts.push(max/total>0.5?'mostly in the '+band+' third':max/total>=0.45?'nearly half in the '+band+' third':'spread through the report');
  }
  return parts.join('; ');
 }
 function evidence(parent,data){const text=evidenceText(data);if(text)el('p',text,parent);}
-function acceptedState(){const node=document.getElementById('accepted');node.hidden=!answer.accepted;node.textContent=answer.accepted?'Accepted — your acceptance saves automatically.':'';}
+function acceptedState(){
+ const node=document.getElementById('accepted'),accept=document.getElementById('accept');node.hidden=!answer.accepted;
+ node.textContent=answer.accepted?'Accepted and saved. Next: the operator opens the sentence labelling page; editing here withdraws the acceptance.':'';
+ if(accept){accept.disabled=!ready||!!answer.accepted;accept.textContent=answer.accepted?'Accepted':'Accept as is';}
+}
 function quotation(parent,move,kind,text){
  const quote=el('blockquote',undefined,parent);el('p',text,quote);
  const source=(initial.example_titles||[]).find(e=>e.move===move.id&&e.kind===kind&&e.text===text);
@@ -115,12 +126,12 @@ function render(){
  el('h1',readable(title)).id='genre-title';
  el('p','Read this LLM-built proposal, then accept it as is or edit it. Changes save automatically.').id='intro';
  const actions=el('div');actions.className='actions';
- const accept=el('button','Accept as is',actions);accept.id='accept';accept.disabled=!ready;
+ const accept=el('button','Accept as is',actions);accept.id='accept';
  accept.onclick=()=>{answer.accepted=true;acceptedState();changed();};
  const edit=el('button',editingAll?'Finish editing':'Edit proposal',actions);edit.id='edit';edit.disabled=!ready;
  edit.onclick=()=>{editingAll=!editingAll;render();};
- el('p','').id='accepted';acceptedState();
- el('p','').id='remaining';
+ el('p','').id='accepted';
+ el('p','').id='remaining';acceptedState();
  if(answer.genre.description)el('p',readable(answer.genre.description)).className='genre-description';
  const genreEditor=el('div');genreEditor.hidden=!editingAll;
  const nameKey='display_name' in answer.genre?'display_name':'genre';
