@@ -1,0 +1,173 @@
+#!/usr/bin/env node
+// RS-02 developer rehearsal, unwired by design. No dependencies or private output.
+// Operator commands follow docs/expert-first-sitting.md; this is NOT gate evidence.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, copyFileSync, readFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+const python = '/work/embed-write/.venv/bin/python';
+
+const base = 'output/review-rehearsal-r299/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const genre = `${sitting}/genre.json`;
+const origin = 'http://127.0.0.1:8753';
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+let chrome, profile, socket, started = false, stage = 'prepare', debugPort;
+const began = Date.now();
+function check(ok) { if (!ok) throw Error('check failed'); }
+function run(args, expected = 0) {
+  // Capture all child output: even errors can contain private paths or content.
+  const r = spawnSync(python, args, { encoding: 'utf8', timeout: 60000, maxBuffer: 1024 * 1024 });
+  check(!r.error && r.status === expected);
+  return r.stdout;
+}
+const cli = (module, ...args) => run(['-m', module, ...args]);
+function findChrome() {
+  if (process.env.CHROME_BIN) return existsSync(process.env.CHROME_BIN) ? process.env.CHROME_BIN : null;
+  const dir = join(homedir(), '.cache/ms-playwright');
+  return readdirSync(dir).filter(x => /^chromium-\d+$/.test(x))
+    .sort((a,b) => Number(b.split('-')[1])-Number(a.split('-')[1]))
+    .map(x => join(dir,x,'chrome-linux/chrome')).find(existsSync);
+}
+async function until(fn) {
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) { if (await fn()) return; await sleep(50); }
+  throw Error('timeout');
+}
+async function launch(noSandbox = false) {
+  const args = ['--headless=new','--remote-debugging-port=8754','--remote-debugging-address=127.0.0.1',
+    `--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-extensions',
+    '--disable-background-networking','--disable-sync','--disable-component-update',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','about:blank'];
+  if (noSandbox) args.unshift('--no-sandbox');
+  chrome = spawn(findChrome(), args, { stdio:['ignore','ignore','pipe'], detached:true });
+  let stderr = '';
+  chrome.stderr.on('data', data => { stderr = (stderr + data).slice(-16000); });
+  await until(() => /DevTools listening/.test(stderr) || chrome.exitCode !== null || chrome.signalCode !== null);
+  const match = /DevTools listening on ws:\/\/127.0.0.1:(\d+)\//.exec(stderr);
+  if (!match && !noSandbox && /No usable sandbox/.test(stderr)) return launch(true);
+  check(match); debugPort = Number(match[1]);
+}
+class Cdp {
+  constructor(ws) {
+    this.ws=ws; this.id=0; this.pending=new Map();
+    ws.addEventListener('message', e => {
+      const m=JSON.parse(String(e.data)), p=this.pending.get(m.id);
+      if (!p) return;
+      this.pending.delete(m.id); clearTimeout(p.timer);
+      if (m.error) p.reject(Error('CDP error')); else p.resolve(m.result);
+    });
+  }
+  send(method, params={}) {
+    return new Promise((resolve,reject) => {
+      const id=++this.id;
+      const timer=setTimeout(() => { this.pending.delete(id); reject(Error('CDP timeout')); },15000);
+      this.pending.set(id,{resolve,reject,timer}); this.ws.send(JSON.stringify({id,method,params}));
+    });
+  }
+  async eval(expression) {
+    const r=await this.send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+    check(!r.exceptionDetails); return r.result.value;
+  }
+}
+async function tab() {
+  const target=await (await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`,{method:'PUT'})).json();
+  socket=new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve,reject) => { socket.addEventListener('open',resolve,{once:true}); socket.addEventListener('error',()=>reject(Error('socket')),{once:true}); });
+  const c=new Cdp(socket);
+  await c.send('Page.enable'); return c;
+}
+async function open(c, id) {
+  await c.send('Page.navigate',{url:origin+'/'});
+  await until(()=>c.eval(`!!document.querySelector('a[href="/p/${id}"]')`));
+  await c.eval(`document.querySelector('a[href="/p/${id}"]').click(); true`);
+  await until(()=>c.eval(`typeof ready !== 'undefined' && ready && pageId === '${id}'`));
+}
+async function key(c,key,modifiers=0) {
+  const vk=key==='Tab'?9:key==='a'?65:key.toUpperCase().charCodeAt(0);
+  const code=key==='Tab'?'Tab':/\d/.test(key)?'Digit'+key:'Key'+key.toUpperCase();
+  await c.send('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code,windowsVirtualKeyCode:vk,modifiers});
+  await c.send('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:vk,modifiers});
+}
+const saved=c=>until(()=>c.eval(`document.getElementById('status').textContent === 'Saved' && !dirty && !saving`));
+function pass(name,counts) { console.log(`PASS ${name} ${counts}`); }
+async function cleanup() {
+  socket?.close();
+  if (chrome?.pid) {
+    try { process.kill(-chrome.pid,'SIGTERM'); } catch {}
+    await sleep(300);
+    try { process.kill(-chrome.pid,'SIGKILL'); } catch {}
+    await sleep(100);
+  }
+  try {
+    if (started) {
+      cli('service.review_server','stop','--root',root);
+      check(run(['-m','service.review_server','status','--root',root],1).trim()==='not running'); started=false;
+    }
+  } finally {
+    if (profile) { rmSync(profile,{recursive:true,force:true,maxRetries:20,retryDelay:100}); check(!existsSync(profile)); }
+  }
+}
+async function main() {
+  check(findChrome()); check(!existsSync(base));
+  check(spawnSync('git',['check-ignore','-q',base]).status===0);
+  mkdirSync(sitting,{recursive:true}); copyFileSync('tests/fixtures/genre_proposal_synthetic.json',genre);
+  cli('service.review_pages','build','--root',root,'--genre',genre);
+  started=true; cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8753');
+  profile=mkdtempSync(join(tmpdir(),'genre-page-')); await launch(); const c=await tab();
+  await c.send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
+  stage='first-paint';
+  const injected=await c.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.fetch=()=>new Promise(()=>{});`});
+  await c.send('Page.navigate',{url:origin+'/p/genre-moves'});
+  await until(()=>c.eval(`document.readyState==='complete'`));
+  check(await c.eval(`typeof initial!=='undefined' && document.querySelectorAll('#app input').length>0 &&
+    [...document.querySelectorAll('#app input, #app textarea')].some(e=>e.value===initial.genre.genre) &&
+    [...document.querySelectorAll('#app textarea')].some(e=>e.value===initial.genre.description) &&
+    initial.genre.moves.every(m=>[...document.querySelectorAll('#app input')].some(e=>e.value===m.name) &&
+      [...document.querySelectorAll('#app textarea')].some(e=>e.value.includes(m.positive_examples[0]))) && !ready && app.inert`));
+  check(await c.eval(`['intro','accept','edit'].every(id=>{const e=document.getElementById(id);return e && e.getBoundingClientRect().top>=0 && e.getBoundingClientRect().bottom<=768})`));
+  check(await c.eval(`[...document.querySelectorAll('#app input,#app textarea')].filter(e=>[initial.genre.genre,initial.genre.description].includes(e.value)).every(e=>e.getBoundingClientRect().bottom<=768) && document.querySelectorAll('.position-strip span').length===20`));
+  pass(stage,'moves=2 examples=2 actions=2 editing=0');
+  await c.send('Page.removeScriptToEvaluateOnNewDocument',{identifier:injected.identifier});
+  stage='failed-resume';
+  const failed=await c.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.fetch=async()=>{throw Error('synthetic failure')};`});
+  await c.send('Page.reload'); await until(()=>c.eval(`document.getElementById('status').textContent.includes('Saving is unavailable')`));
+  check(await c.eval(`app.inert && !ready && document.querySelectorAll('#app fieldset').length===2`));
+  pass(stage,'moves=2 editing=0');
+  await c.send('Page.removeScriptToEvaluateOnNewDocument',{identifier:failed.identifier});
+  stage='accept';
+  await open(c,'genre-moves'); await c.eval(`document.getElementById('accept').click()`); await saved(c);
+  await c.eval('ready=false'); await c.send('Page.reload'); await until(()=>c.eval(`typeof ready!=='undefined' && ready`));
+  check(await c.eval(`answer.accepted===true`));
+  assert.deepEqual(await c.eval('answer.genre'), await c.eval('initial.genre'));
+  pass(stage,'saved=1 resumed=1');
+  stage='edit-import';
+  await c.eval(`document.querySelector('[data-field="when_to_use"]').focus()`);
+  await key(c,'a',2); await c.send('Input.insertText',{text:'Edited synthetic guidance.'}); await saved(c);
+  await c.eval('ready=false'); await c.send('Page.reload'); await until(()=>c.eval(`typeof ready!=='undefined' && ready`));
+  check(await c.eval(`answer.accepted===false && answer.genre.moves[0].when_to_use==='Edited synthetic guidance.'`));
+  cli('service.review_import','genre','--root',root,'--genre',genre);
+  const imported=JSON.parse(readFileSync(genre,'utf8'));
+  check(imported.moves[0].when_to_use==='Edited synthetic guidance.' && imported.moves[0]._evidence.position_bins.length===10);
+  pass(stage,'saved=1 resumed=1 imported=1');
+  stage='hold';
+  cli('service.review_pages','hold','--root',root);
+  await c.send('Page.reload'); await until(()=>c.eval(`document.body.textContent.includes('In preparation')`));
+  check(await c.eval(`document.querySelectorAll('input,textarea,button,form').length===0`));
+  pass(stage,'held=1 forms=0');
+}
+let finishing=false;
+async function finish(code) {
+  if(finishing) return; finishing=true; clearTimeout(timer);
+  try { await cleanup(); pass('cleanup',`server=0 profiles=0 wall_ms=${Date.now()-began}`); }
+  catch { console.log('FAIL cleanup count=1'); code=1; }
+  process.exit(code);
+}
+const timer=setTimeout(()=>{console.log(`FAIL ${stage} timeout=1`);void finish(1);},240000);
+for(const signal of ['SIGINT','SIGTERM']) process.on(signal,()=>{console.log(`FAIL ${stage} interrupted=1`);void finish(1);});
+try { await main(); await finish(0); }
+catch (e) {
+  // Only the driver line number leaves the process, never a message or page value.
+  const line=[...String(e?.stack).matchAll(/genre_page_smoke\.mjs:(\d+)/g)].map(m=>m[1]).filter(n=>n!=="17"&&n!=="34").join(",")||0;
+  console.log(`FAIL ${stage} count=1 driver_line=${line}`); await finish(1);
+}

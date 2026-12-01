@@ -199,3 +199,19 @@ class ImportTests(unittest.TestCase):
         target.chmod(0o640)
         atomic_write(target, 'y')
         self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+
+
+class ProposalImportTests(unittest.TestCase):
+    def test_accepted_proposal_preserves_contract_and_evidence(self):
+        from service.review_import import import_genre
+        fixture = Path('tests/fixtures/genre_proposal_synthetic.json')
+        genre = json.loads(fixture.read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'genre.json'
+            result = import_genre({'genre': genre, 'accepted': True}, fixture, out)
+            self.assertEqual(result, genre)
+            genre['moves'][0]['when_to_use'] = 'Edited synthetic guidance.'
+            result = import_genre({'genre': genre, 'accepted': False}, fixture, out)
+            self.assertEqual(result['moves'], genre['moves'])
+            self.assertEqual(result['_evidence'], genre['_evidence'])
+            self.assertEqual(result['version'], 2)

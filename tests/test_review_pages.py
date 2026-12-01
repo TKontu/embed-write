@@ -172,3 +172,91 @@ global.fetch=async (url,options)=>{
             self.assertTrue((repo / 'output/review-server/pages.json').exists())
             with self.assertRaisesRegex(ValueError, 'not gitignored'):
                 build(repo / 'tracked', FIXTURE)
+
+
+class ProposalPageTests(unittest.TestCase):
+    def test_hold_then_build(self):
+        from service.review_pages import main, build
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(main(['hold', '--root', tmp]), 0)
+            html = (root / 'pages/genre-moves.html').read_text()
+            self.assertIn('In preparation', html)
+            self.assertNotRegex(html, '<script|<form|<input|<button')
+            self.assertEqual(json.loads((root / 'pages.json').read_text()),
+                             {'genre-moves': 'In preparation'})
+            build(root, Path('tests/fixtures/genre_proposal_synthetic.json'))
+            html = (root / 'pages/genre-moves.html').read_text()
+            self.assertIn('when_to_use', html)
+            self.assertIn('position_bins', html)
+            self.assertEqual(json.loads((root / 'pages.json').read_text())['genre-moves'], 'Genre and moves')
+
+    def test_move_operations_preserve_proposal_fields_and_valid_references(self):
+        import shutil
+        from service.review_pages import _page
+        from service.genre import validate_genre
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        genre = load_genre('tests/fixtures/genre_proposal_synthetic.json')
+        script = _page('genre-moves', {'genre': genre}, 'genre.js').split('<script>')[1].split('</script>')[0]
+        harness = r'''
+const assert=require('node:assert/strict');
+const nodes={};
+function element(tag){return {tag,children:[],dataset:{},style:{},value:'',append(e){this.children.push(e);if(this.tag==='select'&&this.children.length===1)this.value=e.value},replaceChildren(){this.children=[]},setAttribute(){},classList:{toggle(){}}};}
+global.document={getElementById(id){return nodes[id]??=element('div')},createElement:element};
+global.window={addEventListener(){}};
+global.fetch=()=>new Promise(()=>{});
+'''
+        assertions = r'''
+function all(e){return [e,...e.children.flatMap(all)]}
+function button(text){return all(app).find(e=>e.tag==='button'&&e.textContent===text)}
+const outputs=[];
+// Removing a referenced move retargets the comparison to other.
+button('Remove move').onclick();outputs.push(structuredClone(answer.genre));
+assert.equal(answer.genre.moves[0].differs_from[0].move,'other');
+answer=fresh();render();
+// The merge destination select is the final select in the first fieldset.
+const group=all(app).find(e=>e.tag==='fieldset');
+all(group).filter(e=>e.tag==='select').at(-1).value='beta';
+button('Merge into selected move').onclick();outputs.push(structuredClone(answer.genre));
+assert.equal(answer.genre.moves.length,1);
+assert.ok(answer.genre.moves[0].when_to_use.includes(initial.genre.moves[0].when_to_use));
+assert.ok(answer.genre.moves[0].near_miss_why.includes(initial.genre.moves[0].near_miss_why));
+assert.equal(answer.genre.moves[0].positive_examples.length,4);
+assert.deepEqual(answer.genre.moves[0]._evidence,initial.genre.moves[1]._evidence);
+assert.deepEqual(answer.genre.moves[0]._merged_evidence,[initial.genre.moves[0]._evidence]);
+assert.equal(answer.accepted,false);
+button('Add move').onclick();outputs.push(structuredClone(answer.genre));
+assert.ok(answer.genre.moves[1].when_to_use);
+assert.ok(answer.genre.moves[1].near_miss_why);
+console.log(JSON.stringify(outputs));
+'''
+        result = subprocess.run(['node', '-e', harness+script+assertions], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for draft in json.loads(result.stdout):
+            validate_genre(draft)
+
+    def test_accepted_answer_advances_sitting(self):
+        from tests.test_review_sitting import SittingTests
+        sitting = SittingTests()
+        sitting.setUp()
+        try:
+            sitting.run_step()
+            sitting.save('genre-moves', {'genre': load_genre(FIXTURE), 'accepted': True})
+            code, output = sitting.run_step()
+            self.assertEqual(code, 0)
+            self.assertIn('expert: Sentence labels - first', output)
+            self.assertTrue((sitting.sitting / 'manifest.json').exists())
+        finally:
+            sitting.doCleanups()
+
+    def test_hold_preserves_registry_and_rejects_bad_ids(self):
+        from service.review_pages import hold
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            hold(root, 'labels-first')
+            hold(root)
+            self.assertEqual(set(json.loads((root / 'pages.json').read_text())),
+                             {'genre-moves', 'labels-first'})
+            with self.assertRaises(ValueError):
+                hold(root, '../escape')

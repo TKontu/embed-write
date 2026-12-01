@@ -7,6 +7,12 @@ input,textarea,select,button{font:inherit;margin:.3rem;padding:.45rem;max-width:
 textarea{display:block;width:90%;min-height:4rem}label{display:block}fieldset{margin:1rem 0}
 .placeholder{background:#fff0bd;border:2px solid #986300}.context{color:#555}#sentence{font-size:1.4rem}
 #status{position:sticky;top:0;background:#fff;padding:.6rem}button:focus,input:focus,textarea:focus{outline:3px solid #135db5}
+.move-card{background:white;border:1px solid #ccc;border-radius:8px;padding:1rem}
+.swatch{display:inline-block;width:1em;height:1em;margin-right:.5em;border:1px solid #555}
+.position-strip{display:flex;align-items:end;gap:3px;height:40px;width:240px}
+.position-strip span{display:block;flex:1;background:#555;min-height:1px}
+#intro{margin-top:0}#app input:not([type=color]),#app textarea{box-sizing:border-box;width:95%}
+#app textarea{min-height:0;resize:vertical}
 </style>
 <h1>Expert review</h1><p id="status" role="status">Loading saved answers…</p>
 <button id="retry" hidden>Retry saving</button><main id="app" inert></main>
@@ -37,12 +43,14 @@ document.getElementById('retry').onclick=save;
 window.addEventListener('beforeunload',event=>{if(dirty||saving){event.preventDefault();event.returnValue='';}});
 /*PAGE*/
 async function start(){
+ const proposal=pageId==='genre-moves';
+ if(proposal){answer=fresh();render();status.textContent='Checking saved answers…';}
  try{
   const response=await fetch(endpoint);
   if(response.status===404){answer=fresh();}
-  else{if(!response.ok)throw Error('Load failed');answer=await response.json();validateResume(answer);}
+  else{if(!response.ok)throw Error('Load failed');const resumed=await response.json();validateResume(resumed);answer=resumed;}
   ready=true;app.inert=false;render();status.textContent='Ready';
- }catch(error){status.textContent='Cannot resume this page. Ask the operator to check saved answers and the page version. Reload to retry.';}
+ }catch(error){status.textContent=proposal?'Saving is unavailable; reload to try again.':'Cannot resume this page. Ask the operator to check saved answers and the page version. Reload to retry.';}
 }
 start();
 </script></html>
