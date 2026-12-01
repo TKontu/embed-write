@@ -125,7 +125,7 @@ class SittingTests(unittest.TestCase):
         self.save('genre-moves', {'genre': changed})
         with patch.object(annotation_sample, 'build_manifest', side_effect=AssertionError('redraw')):
             _, out = self.run_step('--n', '8')
-        self.assertIn('genre changed after the labels page was built: 0 labels collected', out)
+        self.assertIn('genre changed after the labels page was built: no further labels will be collected', out)
         self.assertIn('operator: start a new sitting folder', out)
         code, status = self.run_step(command='status')
         self.assertEqual(code, 2)

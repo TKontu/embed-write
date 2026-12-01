@@ -31,7 +31,7 @@ from service.genre_scaffold import placeholders
 BOUND = 4 * 1024 * 1024
 BUSY = 75  # EX_TEMPFAIL: another advance holds the lock; watch retries the same save
 EDIT = 'expert: edit and save Genre and moves'
-CHANGED = ('genre changed after the labels page was built: 0 labels collected, 0 answers lost; '
+CHANGED = ('genre changed after the labels page was built: no further labels will be collected; nothing already saved is lost; '
            'operator: start a new sitting folder for the edited genre (docs/expert-first-sitting.md)')
 HELD = ('operator: genre page held; after the D-023 audit passes, build it with '
         '`review_pages build`, then tell the expert: edit and save Genre and moves')
