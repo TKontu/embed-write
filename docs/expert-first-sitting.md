@@ -6,9 +6,9 @@ The operator gives you the address of the review pages and tells you when each p
 ready. Everything you do happens in the browser. Allow about 1–2 hours in all; this is an
 LLM-built planning estimate, not a measured duration. You can pause at any point.
 
-This is a rehearsal with your own judgments, not a G-01 or G-02 gate result (D-020). The
+This is a rehearsal with your own judgments, not a gate result. The
 publications are a stand-in corpus, and the proposed genre is LLM-built: a draft for you to
-accept, change or reject. A genre means a kind of writing, not a subject area (D-018).
+accept, change or reject. A genre means a kind of writing, not a subject area.
 
 ### 1. Read the proposal, then accept it or edit it
 
@@ -25,15 +25,18 @@ Then do one of these:
   saves your acceptance.
 - **Edit** on a card to change that move: its name, definition, test question, examples or
   near miss. **Edit proposal** opens every field at once, including the genre name and
-  description, so you can also add, remove or merge moves.
+  description, so you can also remove or merge moves, or add one while there are fewer
+  than ten.
 
 Edits save automatically; wait for **Saved** before you leave. If you see **Not saved**,
-keep the page open and use **Retry saving**. Editing after you accepted clears the
+keep the page open and use **Retry saving** at the top of the page. Editing after you accepted clears the
 acceptance, so accept again when you are done. If you reject the grouping, tell the
 operator instead of labelling.
 
 When you have accepted or finished editing, tell the operator. They prepare the labels
 page from your saved version; it appears on the same address when they say it is ready.
+From then on leave the proposal as it is: the sentences are drawn for that version, and a
+later edit stops your labels from being collected until the operator starts a new sitting.
 
 ### 2. Label the sentences
 
@@ -109,9 +112,11 @@ python3 -m service.review_sitting advance --root output/review-server --sitting 
 Keep every path and setting the same for the whole sitting. The sitting folder must be new
 for a new proposal: the draft is copied only when `output/sitting-c3/genre.json` does not
 exist yet. The review root must hold no saved **Genre and moves** answer from an earlier
-proposal either: advance imports any it finds as the expert's own. The command prints counts and the next human action. In order it: copies the
+proposal either: advance imports any it finds as the expert's own. Check both first: move an old
+`output/sitting-c3` aside under a new name, and confirm `output/review-server/answers.json`
+is absent or has no `genre-moves` entry. The command prints counts and the next human action. In order it: copies the
 proposal and its provenance, draws a preliminary sample, builds the genre page (or leaves a
-held page held), imports the expert's saved acceptance or edits as a new genre version,
+held page held), imports the expert's saved acceptance or edits (edits make a new genre version),
 draws the final sample for that version and builds **Sentence labels — first**, then
 collects saved labels. It never starts or stops the server.
 
@@ -122,7 +127,9 @@ of the 7 counted), so the sample comes from those few and some moves will be rar
 The per-document cap (default 20) is raised as needed to reach 100 (`cap raised: 20 -> 50`).
 If there are fewer eligible sentences than requested, the draw takes all there are and says
 `draw short`; that sample is accepted. The final sample is frozen once drawn and never
-overwritten; a later change to the genre needs a new sitting folder.
+overwritten; a later change to the genre needs a new sitting folder. If the expert edits
+the proposal after the labels page exists, every later advance exits 2 and collects
+nothing (no answer is lost); ask them to restore it, or start a new sitting.
 
 Defaults, each overridable: `--annotator EXPERT --n 100 --max-per-document 20
 --repeat-fraction 0.1 --seed 0 --split-seed 0 --test-fraction 0.5`.
