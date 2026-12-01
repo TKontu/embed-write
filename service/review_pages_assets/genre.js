@@ -1,9 +1,9 @@
 function fresh(){return structuredClone(initial);}
 function validateResume(a){if(!a||!a.genre||!Array.isArray(a.genre.moves)||!a.genre.legend)throw Error('Invalid draft');}
 function placeholders(value){
- if(typeof value==='string')return /TODO-(move|section)-/.test(value)?1:0;
+ if(typeof value==='string')return new RegExp(placeholderRule.pattern).test(value)?1:0;
  if(Array.isArray(value))return value.reduce((n,v)=>n+placeholders(v),0);
- if(value&&typeof value==='object')return Object.entries(value).reduce((n,[k,v])=>n+(k.startsWith('_')?0:placeholders(v)),0);
+ if(value&&typeof value==='object')return Object.entries(value).reduce((n,[k,v])=>n+(k.startsWith(placeholderRule.commentPrefix)?0:placeholders(k)+placeholders(v)),0);
  return 0;
 }
 function refreshCount(){document.getElementById('remaining').textContent=placeholders(answer.genre)+' placeholder fields remaining';}

@@ -12,6 +12,7 @@ import subprocess
 
 from experiments.annotate import resolve_items, load_documents, pass_ids
 from service.genre import load_genre, version_key
+from service.genre_scaffold import _MARKER
 from service.review_import import atomic_write
 
 ASSETS = Path(__file__).with_name('review_pages_assets')
@@ -19,9 +20,12 @@ ASSETS = Path(__file__).with_name('review_pages_assets')
 
 def _page(page_id, data, script):
     blob = json.dumps(data, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
+    # Export the scaffold/importer's marker rule to the browser counter.
+    rule = json.dumps({'pattern': _MARKER.pattern, 'commentPrefix': '_'})
     return (ASSETS / 'shell.html').read_text(encoding='utf-8').replace(
         '/*PAGE*/', (ASSETS / script).read_text(encoding='utf-8'), 1).replace(
-        '/*DATA*/', f'const pageId={json.dumps(page_id)}; const initial={blob};', 1)
+        '/*DATA*/', f'const pageId={json.dumps(page_id)}; const initial={blob}; '
+        f'const placeholderRule={rule};', 1)
 
 
 def _check_root(root):

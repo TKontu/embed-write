@@ -12,6 +12,7 @@ from pathlib import Path
 import stat
 import tempfile
 
+from experiments.annotate import pass_ids
 from service.annotation_store import AnnotationStore
 from service.genre_scaffold import placeholders
 from service.genre import (GenreFileError, load_genre, validate_genre, content_hash,
@@ -84,9 +85,13 @@ def import_labels(answer, genre, store, pass_name, manifest=None):
     allowed = {m['id'] for m in genre['moves']} | {'other'}
     expected = None
     if manifest is not None:
-        expected = {e['sentence_id']: e for e in manifest['entries']}
+        ids = pass_ids(manifest, pass_name)
+        expected = {e['sentence_id']: e for e in manifest['entries']
+                    if e['sentence_id'] in ids}
     records = []
     for sid, value in labels.items():
+        if not isinstance(value, dict):
+            raise ValueError('label must be an object')
         if expected is not None:
             entry = expected.get(sid)
             if (entry is None or value.get('doc_id') != entry.get('doc_id')
@@ -145,15 +150,24 @@ def main(argv=None):
         else:
             if args.store is None:
                 raise ValueError('--store required for labels')
-            manifest = json.loads(args.manifest.read_text(encoding='utf-8')) if args.manifest else None
+            manifest = None
+            if args.manifest:
+                # Bound bytes before decoding/indexing, including files that grow during reading.
+                with args.manifest.open('rb') as stream:
+                    raw = stream.read(4 * 1024 * 1024 + 1)
+                if len(raw) > 4 * 1024 * 1024:
+                    raise ValueError('manifest exceeds 4 MiB import bound')
+                manifest = json.loads(raw)
             count = import_labels(answers['labels-' + args.pass_name], load_genre(args.genre),
                                   AnnotationStore(args.store), args.pass_name, manifest)
             print(f'imported {count} label record(s) appended')
     except GenreFileError as exc:
         field = exc.field or '<file>'
-        if field.startswith('legend.colors.'):
-            field = 'legend.colors'
-        reason = str(exc).split(': ', 1)[-1] if exc.field else 'unreadable genre file'
+        for prefix in ('legend.colors', 'legend.dark.colors'):
+            if field.startswith(prefix + '.'):
+                field = prefix
+        # Validator reasons may contain private ids/headings; expose only the field.
+        reason = 'invalid genre field' if exc.field else 'unreadable genre file'
         p.exit(2, f'import refused: {field}: {reason}\n')
     except (OSError, ValueError, KeyError, TypeError) as exc:
         # Avoid echoing private answer fields or corpus paths.
