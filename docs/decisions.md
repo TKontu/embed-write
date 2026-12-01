@@ -298,7 +298,7 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
 - **Implemented (R296, PR #752):** a watcher, `python3 -m service.review_sitting watch`, in its own
   Herdr tab, so the running review server is untouched. It never runs in the `review-server` tab.
 
-## D-022 — Nothing reaches the expert until the proposal is strong (2026-12-01, operator)
+## D-023 — Nothing reaches the expert until the proposal is strong (2026-12-01, operator)
 
 - **Ruling:** the review page shown on 2026-12-01 was not acceptable: a generic, LLM-written move
   list with `TODO` placeholders, no genre name, nothing derived from the documents, and a page
@@ -318,3 +318,5 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   on the LAN page, never in git, PRs or logs; commits carry counts only.
 - **Gate:** the page stays offline, or shows "in preparation", until the final audit passes. The
   loop manager checks the page before telling the operator it is ready.
+- **Numbering:** passed to the round as "D-022"; recorded as D-023 because D-022 was already the
+  sitting-watcher ruling. "The D-022 bar" in round prompts and PR #758 means this entry.
