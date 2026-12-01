@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 from http.server import ThreadingHTTPServer
@@ -32,10 +33,12 @@ class ReviewServerTests(unittest.TestCase):
         self.addCleanup(srv.shutdown)
         return srv.server_address[1]
 
-    def request(self, port, method, path, body=None):
+    def request(self, port, method, path, body=None, headers=None):
         conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+        if headers is None:
+            headers = {'Content-Type': 'application/json'} if method == 'POST' else {}
         try:
-            conn.request(method, path, body=body)
+            conn.request(method, path, body=body, headers=headers)
             response = conn.getresponse()
             return response.status, response.read()
         finally:
@@ -91,11 +94,75 @@ class ReviewServerTests(unittest.TestCase):
         port = self.server()
         for body in [b'[]', b'null', b'"text"', b'{bad', b'\xff']:
             self.assertEqual(self.request(port, 'POST', '/api/answer/alpha', body)[0], 400)
-        self.assertEqual(self.request(port, 'POST', '/api/answer/alpha', b'x'*(1024*1024+1))[0], 413)
+        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+        try:
+            conn.putrequest('POST', '/api/answer/alpha')
+            conn.putheader('Content-Type', 'application/json')
+            conn.putheader('Content-Length', str(1024*1024+1))
+            conn.endheaders()
+            self.assertEqual(conn.getresponse().status, 413)
+        finally:
+            conn.close()
+        for body in [b'{"q": NaN}', b'{"q": Infinity}', b'{"q": -Infinity}', b'[' * 100000]:
+            self.assertEqual(self.request(port, 'POST', '/api/answer/alpha', body)[0], 400)
         self.assertFalse((self.root / 'answers.json').exists())
         body = b'{"q":"' + b'x'*(1024*1024-8) + b'"}'
         self.assertEqual(len(body), 1024*1024)
         self.assertEqual(self.request(port, 'POST', '/api/answer/alpha', body)[0], 200)
+
+    def test_content_type_required(self):
+        port = self.server()
+        for headers in [{}, {'Content-Type': 'text/plain'}]:
+            status = self.request(port, 'POST', '/api/answer/alpha', b'{}', headers)[0]
+            self.assertEqual(status, 415)
+        ctype = {'Content-Type': 'Application/JSON; charset=utf-8'}
+        self.assertEqual(self.request(port, 'POST', '/api/answer/alpha', b'{}', ctype)[0], 200)
+
+    def test_host_header_checked(self):
+        port = self.server()
+        for host in ['evil.example', f'evil.example:{port}', '127.0.0.1', f'127.0.0.1:{port + 1}']:
+            for method in ['GET', 'POST']:
+                headers = {'Host': host, 'Content-Type': 'application/json'}
+                status = self.request(port, method, '/p/alpha', b'{}', headers)[0]
+                self.assertEqual(status, 421, (host, method))
+        for host in [f'127.0.0.1:{port}', f'localhost:{port}']:
+            self.assertEqual(self.request(port, 'GET', '/p/alpha', headers={'Host': host})[0], 200)
+
+    def test_corrupt_answers_not_overwritten(self):
+        port = self.server()
+        for text in ['{broken', '[]']:
+            (self.root / 'answers.json').write_text(text)
+            self.assertEqual(self.request(port, 'POST', '/api/answer/alpha', b'{"q": 1}')[0], 500)
+            self.assertEqual((self.root / 'answers.json').read_text(), text)
+        self.assertFalse((self.root / 'history').exists())
+
+    def test_bind_failure_is_clean(self):
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), self.rs._make_handler(self.root))
+        self.addCleanup(srv.server_close)
+        result = self.cli('serve', '--port', str(srv.server_address[1]))
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertEqual(len(result.stderr.strip().splitlines()), 1)
+
+    def test_foreground_serve_relative_root(self):
+        repo = Path(__file__).resolve().parents[1]
+        env = dict(os.environ, PYTHONPATH=str(repo))
+        proc = subprocess.Popen([sys.executable, '-m', 'service.review_server', 'serve',
+                                 '--root', self.root.name, '--port', '0'],
+                                cwd=self.root.parent, env=env, stdout=subprocess.DEVNULL)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        pidfile = self.root / '.review_server.pid'
+        for _ in range(200):
+            if pidfile.exists() and self.rs._read_pid(self.root):
+                break
+            time.sleep(0.05)
+        self.assertEqual(self.cli('status').returncode, 0)
+        self.assertIsNone(proc.poll())
+        stopped = self.cli('stop')
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+        self.assertEqual(proc.wait(timeout=10), 0)
+        self.assertFalse(pidfile.exists())
 
     def test_start_status_stop(self):
         self.assertEqual(self.cli('status').returncode, 1)
@@ -115,6 +182,7 @@ class ReviewServerTests(unittest.TestCase):
         (self.root / '.review_server.pid').write_text(json.dumps({'pid': os.getpid()}))
         self.assertEqual(self.cli('status').returncode, 1)
         self.assertEqual(self.cli('stop').returncode, 1)
+        self.assertTrue((self.root / '.review_server.pid').exists())
 
     def test_root_must_be_outside_git_or_ignored(self):
         subprocess.run(['git', 'init', '-q', str(self.root)], check=True)

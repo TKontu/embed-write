@@ -42,6 +42,14 @@ class _BindRefused(ValueError):
     pass
 
 
+class _AnswersCorrupt(Exception):
+    pass
+
+
+def _reject_constant(name: str) -> Any:
+    raise ValueError(f"invalid JSON constant {name}")
+
+
 def _check_bind(host: str, allow_any_lan: bool) -> None:
     try:
         addr = ipaddress.ip_address(host)
@@ -87,10 +95,12 @@ def _store_answer(root: Path, page_id: str, answer: dict[str, Any]) -> None:
         path = root / "answers.json"
         try:
             current = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(current, dict):
-                current = {}
-        except (OSError, ValueError):
+        except FileNotFoundError:
             current = {}
+        except (OSError, ValueError, RecursionError) as exc:
+            raise _AnswersCorrupt(str(exc)) from exc
+        if not isinstance(current, dict):
+            raise _AnswersCorrupt("answers.json is not a JSON object")
         current[page_id] = answer
         _atomic_write(path, json.dumps(current, indent=2, sort_keys=True) + "\n")
         history = root / "history"
@@ -129,7 +139,26 @@ def _make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
         def _json(self, code: int, obj: object) -> None:
             self._send(code, json.dumps(obj), "application/json")
 
+        def _host_ok(self) -> bool:
+            host = (self.headers.get("Host") or "").strip().lower()
+            bound_host, port = self.server.server_address[:2]
+            if bound_host == "0.0.0.0":
+                name, sep, p = host.rpartition(":")
+                try:
+                    ipaddress.ip_address(name)
+                except ValueError:
+                    return False
+                return bool(sep) and p == str(port)
+            allowed = {f"{bound_host}:{port}"}
+            if bound_host == "127.0.0.1":
+                allowed.add(f"localhost:{port}")
+            return host in allowed
+
         def do_GET(self) -> None:
+            if not self._host_ok():
+                self.close_connection = True
+                self._json(421, {"error": "misdirected request"})
+                return
             path = self.path.split("?", 1)[0]
             pages = _registered(root)
             if path == "/":
@@ -160,11 +189,20 @@ def _make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
             self._send(404, "not found\n")
 
         def do_POST(self) -> None:
+            if not self._host_ok():
+                self.close_connection = True
+                self._json(421, {"error": "misdirected request"})
+                return
             path = self.path.split("?", 1)[0]
             prefix = "/api/answer/"
             page_id = path[len(prefix) :] if path.startswith(prefix) else ""
             if page_id not in _registered(root):
                 self._json(404, {"error": "unknown page"})
+                return
+            ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if ctype != "application/json":
+                self.close_connection = True
+                self._json(415, {"error": "content type must be application/json"})
                 return
             try:
                 length = int(self.headers.get("Content-Length", ""))
@@ -177,14 +215,18 @@ def _make_handler(root: Path) -> type[BaseHTTPRequestHandler]:
                 return
             raw = self.rfile.read(length)
             try:
-                answer = json.loads(raw.decode("utf-8"))
-            except (UnicodeDecodeError, ValueError):
+                answer = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
+            except (UnicodeDecodeError, ValueError, RecursionError):
                 self._json(400, {"error": "invalid JSON"})
                 return
             if not isinstance(answer, dict):
                 self._json(400, {"error": "body must be a JSON object"})
                 return
-            _store_answer(root, page_id, answer)
+            try:
+                _store_answer(root, page_id, answer)
+            except _AnswersCorrupt:
+                self._json(500, {"error": "stored answers unreadable; not overwritten"})
+                return
             self._json(200, {"ok": True})
 
     return Handler
@@ -216,24 +258,47 @@ def _alive(pid: int) -> bool:
     return stat.rpartition(")")[2].split()[:1] != ["Z"]  # a zombie has exited
 
 
-def _is_server(pid: int, root: Path) -> bool:
-    """True only if pid is alive and its cmdline shows it is this review server."""
-    if pid <= 0 or not _alive(pid):
+def _start_token(pid: int) -> str | None:
+    """Field 22 of /proc/<pid>/stat (process start time in clock ticks)."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    fields = stat.rpartition(")")[2].split()
+    return fields[19] if len(fields) > 19 else None
+
+
+def _is_server(info: dict[str, Any]) -> bool:
+    """True only if the recorded pid is alive, is this module's server, and is the same process."""
+    pid = info["pid"]
+    token = info.get("start")
+    if pid <= 0 or not isinstance(token, str) or not _alive(pid):
+        return False
+    if _start_token(pid) != token:
         return False
     try:
         raw = Path(f"/proc/{pid}/cmdline").read_bytes()
     except OSError:
         return False
     args = raw.decode("utf-8", "replace").split("\0")
-    return (args[1:4] == ["-m", "service.review_server", "serve"]
-            and "--root" in args
-            and args[args.index("--root") + 1:args.index("--root") + 2] == [str(root)])
+    return "service.review_server" in args and "serve" in args
 
 
 def _serve(root: Path, host: str, port: int) -> int:
-    server = ThreadingHTTPServer((host, port), _make_handler(root))
+    try:
+        server = ThreadingHTTPServer((host, port), _make_handler(root))
+    except OSError as exc:
+        print(f"error: cannot bind {host}:{port}: {exc}", file=sys.stderr)
+        return 2
     actual = server.server_address[1]
-    _atomic_write(_pid_path(root), json.dumps({"pid": os.getpid(), "host": host, "port": actual}))
+    record = {
+        "pid": os.getpid(),
+        "host": host,
+        "port": actual,
+        "start": _start_token(os.getpid()),
+        "module": "service.review_server",
+    }
+    _atomic_write(_pid_path(root), json.dumps(record))
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
     print(f"serving {root} on http://{host}:{actual}/", flush=True)
     try:
@@ -250,10 +315,11 @@ def _serve(root: Path, host: str, port: int) -> int:
 
 def _start(root: Path, args: argparse.Namespace) -> int:
     info = _read_pid(root)
-    if info and _is_server(info["pid"], root):
+    if info and _is_server(info):
         print(f"already running pid {info['pid']} on {info.get('host')}:{info.get('port')}")
         return 1
-    _pid_path(root).unlink(missing_ok=True)
+    if info and not _alive(info["pid"]):
+        _pid_path(root).unlink(missing_ok=True)
     cmd = [sys.executable, "-m", "service.review_server", "serve", "--root", str(root)]
     cmd += ["--host", args.host, "--port", str(args.port)]
     if args.allow_any_lan:
@@ -283,7 +349,7 @@ def _start(root: Path, args: argparse.Namespace) -> int:
 
 def _status(root: Path) -> int:
     info = _read_pid(root)
-    if info and _is_server(info["pid"], root):
+    if info and _is_server(info):
         print(f"running pid {info['pid']} on http://{info.get('host')}:{info.get('port')}/")
         return 0
     print("not running")
@@ -292,8 +358,9 @@ def _status(root: Path) -> int:
 
 def _stop(root: Path) -> int:
     info = _read_pid(root)
-    if not info or not _is_server(info["pid"], root):
-        _pid_path(root).unlink(missing_ok=True)
+    if not info or not _is_server(info):
+        if not info or not _alive(info["pid"]):
+            _pid_path(root).unlink(missing_ok=True)
         print("not running")
         return 1
     os.kill(info["pid"], signal.SIGTERM)
