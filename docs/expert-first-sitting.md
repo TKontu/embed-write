@@ -17,7 +17,8 @@ expert-confirmed genre. A genre means a kind of writing, not a subject area
 
 Choose **Genre and moves**. Name this kind of writing in your own words. The seven
 moves (the jobs sentences do) are an LLM-built draft; you decide what to keep.
-Edit names, definitions, positive examples and near misses. You can add, remove or
+Edit names, definitions, positive examples and near misses. Give each move at
+least two positive examples, one per line; the page says so if a move has fewer. You can add, remove or
 merge moves. Replace the highlighted placeholders and check the remaining count.
 Tab moves between fields and buttons; Enter activates a focused button.
 
