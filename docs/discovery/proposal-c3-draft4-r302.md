@@ -14,7 +14,8 @@ frame script and the notes are private and gitignored under `output/proposal-c3/
 - `grep -c "a reader"` over every draft-4 file: 0. TODO: 0.
 - Reliability: 3 blind checks by language models pooled, 126 of 181 (about 7 in 10); kappa field
   0.63 = mean of 0.74, 0.64, 0.52 (stated as a mean, lowest named). `spot_check` block removed.
-  `reliability.who` and `member_documents` (8) added per the R302 shared contract.
+  `reliability.who` and `member_documents` (8) added per the R302 shared contract; 8 reports
+  belong to the genre and 7 of them are counted (`documents.txt`), so the page reads "7 of the 8".
 
 ## Sitting inputs
 

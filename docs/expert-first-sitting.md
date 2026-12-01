@@ -38,7 +38,7 @@ page from your saved version; it appears on the same address when they say it is
 ### 2. Label the sentences
 
 Choose **Sentence labels — first**. Read each sentence and its surrounding context. Press
-the number shown to choose a move (1–9, or 0 for move 10), **o** for `other`, **u** to undo,
+the number shown next to a move (1–9, and 0 for a tenth move if there is one), **o** for `other`, **u** to undo,
 or **s** to skip. You can also click the buttons. Number keys act at once; Enter is not
 needed. No model suggestions are shown.
 
@@ -62,7 +62,8 @@ compare generated texts or decide either gate.
 
 ## Operator: prepare and collect the sitting
 
-Run everything from the repository root with the project's Python environment active. The
+Run everything from the repository root with the project's Python environment active
+(`source .venv/bin/activate`, or use `.venv/bin/python` in place of `python3`). The
 expert uses only the browser. This sitting follows [D-020, D-021 and D-023](decisions.md).
 All paths below are gitignored; keep corpus text, answers and pages out of git and PRs.
 
@@ -84,7 +85,8 @@ first advance, put the page on hold:
 python3 -m service.review_pages hold --root output/review-server
 ```
 
-A held page reads "In preparation". `advance` and `watch` rebuild the genre page only when
+A held page reads "In preparation". Without a hold, the first advance builds the live page
+at once. `advance` and `watch` rebuild the genre page only when
 the sitting's `genre.json` has changed since the page was last built; a fresh sitting does
 not replace a held page. When the audit passes, release the page by building it once:
 
@@ -106,7 +108,8 @@ python3 -m service.review_sitting advance --root output/review-server --sitting 
 
 Keep every path and setting the same for the whole sitting. The sitting folder must be new
 for a new proposal: the draft is copied only when `output/sitting-c3/genre.json` does not
-exist yet. The command prints counts and the next human action. In order it: copies the
+exist yet. The review root must hold no saved **Genre and moves** answer from an earlier
+proposal either: advance imports any it finds as the expert's own. The command prints counts and the next human action. In order it: copies the
 proposal and its provenance, draws a preliminary sample, builds the genre page (or leaves a
 held page held), imports the expert's saved acceptance or edits as a new genre version,
 draws the final sample for that version and builds **Sentence labels — first**, then
