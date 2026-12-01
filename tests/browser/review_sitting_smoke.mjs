@@ -7,11 +7,11 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
 // Synthetic by default: safe in isolated checkouts without private corpus access.
-const base = 'output/review-rehearsal-r300/sitting-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const base = 'output/review-rehearsal-r301/sitting-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
 const corpus = `${base}/corpus`;
 const genre = `${sitting}/genre.json`, manifest = `${sitting}/manifest.json`, store = `${sitting}/annotations.jsonl`;
 const marker = "STAND-IN (not an expert's wording)";
-const origin = 'http://127.0.0.1:8762';
+const origin = 'http://127.0.0.1:8778';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let chrome, profile, socket, started = false, stage = 'prepare', debugPort;
 const began = Date.now();
@@ -36,7 +36,7 @@ async function until(fn) {
   throw Error('timeout');
 }
 async function launch(noSandbox = false) {
-  const args = ['--headless=new','--remote-debugging-port=8763','--remote-debugging-address=127.0.0.1',
+  const args = ['--headless=new','--remote-debugging-port=8779','--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-extensions',
     '--disable-background-networking','--disable-sync','--disable-component-update',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','about:blank'];
@@ -129,7 +129,7 @@ async function main() {
   pass(stage,'drawn=100 repeat=10 genre_bytes='+statSync(`${root}/pages/genre-moves.html`).size);
   stage='server';
   started=true;
-  cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8762');
+  cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8778');
   check(/running pid/.test(cli('service.review_server','status','--root',root)));
   pass(stage,'running=1');
   stage='genre'; profile=mkdtempSync(join(tmpdir(),'review-sitting-')); await launch(); let c=await tab();

@@ -8,9 +8,9 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
 
-const base = 'output/review-rehearsal-r300/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const base = 'output/review-rehearsal-r301/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
 const genre = `${sitting}/genre.json`;
-const origin = 'http://127.0.0.1:8760';
+const origin = 'http://127.0.0.1:8776';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let chrome, profile, socket, started = false, stage = 'prepare', debugPort;
 const began = Date.now();
@@ -35,7 +35,7 @@ async function until(fn) {
   throw Error('timeout');
 }
 async function launch(noSandbox = false) {
-  const args = ['--headless=new','--remote-debugging-port=8761','--remote-debugging-address=127.0.0.1',
+  const args = ['--headless=new','--remote-debugging-port=8777','--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-extensions',
     '--disable-background-networking','--disable-sync','--disable-component-update',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','about:blank'];
@@ -114,7 +114,7 @@ async function main() {
   mkdirSync(sitting,{recursive:true}); copyFileSync('tests/fixtures/genre_page_long_synthetic.json',genre);
   copyFileSync('tests/fixtures/genre_page_provenance_synthetic.json',`${sitting}/provenance.json`);
   cli('service.review_pages','build','--root',root,'--genre',genre);
-  started=true; cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8760');
+  started=true; cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8776');
   profile=mkdtempSync(join(tmpdir(),'genre-page-')); await launch(); const c=await tab();
   await c.send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
   stage='first-paint';
@@ -133,6 +133,11 @@ async function main() {
   check(await c.eval(`[...document.querySelectorAll('.move-card input,.move-card textarea')].every(e=>e.getClientRects().length===0) && document.getElementById('remaining').hidden`));
   assert.deepEqual(await c.eval(`[...document.querySelectorAll('#overview .move-name')].map(e=>e.textContent)`),await c.eval('initial.genre.moves.map(m=>m.name)'));
   check(await c.eval(`document.querySelectorAll('blockquote cite').length===30 && !document.body.innerText.includes('workshop_move_') && !document.body.innerText.includes('Expert review') && document.querySelectorAll('.evidence-basis').length===1`));
+  // Audit-2 page findings: no capitalised "Other" mid-sentence, one basis block, band shares per row.
+  check(await c.eval(`!/\\S Other\\b/.test(document.getElementById('app').innerText) && document.getElementById('app').innerText.includes('before other questions follow')`));
+  check(await c.eval(`(()=>{const b=document.querySelectorAll('.evidence-basis');return b.length===1 && /about 7 sentences in 10/.test(b[0].textContent) && /from 5 reports/.test(b[0].textContent) && /from the 9 reports counted/.test(b[0].textContent) && !document.body.innerText.includes('Synthetic internal')})()`));
+  check(await c.eval(`[...document.querySelectorAll('#overview li')].every(li=>/^first third \\d+ %, middle \\d+ %, last \\d+ %$/.test(li.querySelector('.band-shares')?.textContent||''))`));
+  pass('audit2-page','other_midsentence=0 basis_blocks=1 band_rows=10');
   const layout=await c.send('Page.getLayoutMetrics');
   const shot=await c.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:1280,height:layout.cssContentSize.height,scale:1}});
   writeFileSync(`${base}/full-page.png`,Buffer.from(shot.data,'base64'));

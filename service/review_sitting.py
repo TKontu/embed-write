@@ -50,21 +50,79 @@ def _hash(answer):
     return hashlib.sha256(json.dumps(answer, sort_keys=True).encode()).hexdigest()
 
 
+def _bounded_lines(path):
+    """Yield stripped non-empty lines of a private list file (4 MiB bound)."""
+    if path.stat().st_size > BOUND:
+        raise ValueError('list bound')
+    with path.open(encoding='utf-8') as stream:
+        for line in stream:
+            if line.strip():
+                yield line.strip()
+
+
+def _documents(path):
+    """In-genre document ids (corpus-relative), one per line; None when not given."""
+    return None if path is None else set(_bounded_lines(path))
+
+
+def _frame(path):
+    """Body-frame sentence ids from JSONL lines carrying ``sentence_id``; None when not given.
+
+    The proposal's own frame (the rule its evidence was counted on) is reused as data, so the
+    sitting samples exactly the body sentences the figures describe. O(frame ids), no text kept.
+    """
+    if path is None:
+        return None
+    return {json.loads(line)['sentence_id'] for line in _bounded_lines(path)}
+
+
 def _draw(args, genre, path, freeze_short=True):
     ids = sorted(p.relative_to(args.corpus).as_posix()
                  for p in args.corpus.rglob('*.md') if p.is_file())
+    # The split stays over the whole folder (planner decision R300); membership filters after.
     split = split_documents(ids, args.test_fraction, args.split_seed)
-    documents = ((d.path.relative_to(args.corpus).as_posix(), d.text)
-                 for d in iter_documents(args.corpus))
-    manifest = annotation_sample.build_manifest(
-        ((name, text) for name, text in documents if name in split.test_ids),
-        split, genre, n=args.n, max_per_document=args.max_per_document,
-        repeat_fraction=args.repeat_fraction, seed=args.seed)
-    # A short final draw is reported by the caller but never frozen on disk.
-    if freeze_short or len(manifest['entries']) >= args.n:
+    members = _documents(getattr(args, 'documents', None))
+    keep = _frame(getattr(args, 'frame', None))
+    pool = split.test_ids if members is None else split.test_ids & members
+    restricted = members is not None or keep is not None
+    cap = args.max_per_document
+    while True:
+        documents = ((d.path.relative_to(args.corpus).as_posix(), d.text)
+                     for d in iter_documents(args.corpus))
+        manifest = annotation_sample.build_manifest(
+            ((name, text) for name, text in documents if name in pool),
+            split, genre, n=args.n, max_per_document=cap,
+            repeat_fraction=args.repeat_fraction, seed=args.seed, keep=keep)
+        short = len(manifest['entries']) < args.n
+        # In-genre draws raise the cap rather than pad (R300 decision); each retry streams again.
+        if not (restricted and short and manifest['drawn_per_document_max'] >= cap < args.n):
+            break
+        cap = min(args.n, max(cap * 2, -(-args.n // max(1, manifest['documents_drawn']))))
+    if cap != args.max_per_document:
+        manifest['max_per_document_raised_from'] = args.max_per_document
+        print(f'cap raised: {args.max_per_document} -> {cap} per document')
+    if restricted:
+        manifest['in_genre_documents'] = len(pool)
+        manifest['exhausted'] = short
+    # A short final draw is reported by the caller but never frozen on disk, unless it is
+    # every in-genre body sentence there is (then it is what the sitting labels).
+    if freeze_short or not short or manifest.get('exhausted'):
         annotation_sample.write_manifest(path, manifest)
     print(f'draw: {manifest["n_drawn"]} / {args.n} sentences; {len(manifest["repeat"])} repeat')
+    if manifest.get('exhausted'):
+        print(f'draw short: {manifest["n_drawn"]} / {args.n}; all in-genre body sentences '
+              f'of {len(pool)} test-half documents drawn')
     return manifest
+
+
+def _short(manifest, n):
+    """True when a draw is short and not an exhausted in-genre draw (which is accepted)."""
+    return len(manifest['entries']) < n and not manifest.get('exhausted')
+
+
+def _file_hash(path):
+    with path.open('rb') as stream:
+        return hashlib.sha256(stream.read(BOUND + 1)).hexdigest()
 
 
 def _count(store, genre, manifest, pass_name, annotator):
@@ -96,18 +154,31 @@ def _run(args, write):
         review_pages._check_root(args.sitting.resolve())
         shutil.copyfile(args.genre_draft, genre_path)
         print('copied genre draft')
+    sidecar = Path(args.genre_draft).with_name('provenance.json')
+    if write and sidecar.exists() and not genre_path.with_name('provenance.json').exists():
+        # The page shows report titles only from a provenance.json beside the genre file.
+        shutil.copyfile(sidecar, genre_path.with_name('provenance.json'))
+        print('copied provenance')
     genre = load_genre(genre_path)
     final = _read(final_path)
     if final is None:
         draft = _read(draft_path)
         if draft is None and write:
             draft = _draw(args, genre, draft_path)
-        if draft is not None and len(draft['entries']) < args.n:
+        if draft is not None and _short(draft, args.n):
             print(f'draw short: {len(draft["entries"])} / {args.n}; operator: resolve sample capacity')
             return 2
-        if 'genre-moves' not in pages and write:
+        page_hash = _file_hash(genre_path)
+        if write and ('genre-moves' not in pages
+                      or receipt.get('genre_page', page_hash) != page_hash):
+            # A registered page (held or live) is rebuilt only when its genre file changed
+            # since the last build; saved answers are preserved by review_pages.build.
+            rebuilt = 'genre-moves' in pages
             review_pages.build(args.root, genre_path)
-            print('built genre-moves')
+            print('rebuilt genre-moves: genre file changed' if rebuilt else 'built genre-moves')
+        if write and receipt.get('genre_page') != page_hash:
+            receipt['genre_page'] = page_hash
+            review_import.atomic_write(receipt_path, json.dumps(receipt) + '\n')
         if answer is None:
             print(EDIT)
             return 0
@@ -117,6 +188,7 @@ def _run(args, write):
                 return 0
             genre = review_import.import_genre(answer, genre_path)
             receipt['genre_answer'] = fingerprint
+            receipt['genre_page'] = _file_hash(genre_path)  # the expert's own save: no rebuild
             review_import.atomic_write(receipt_path, json.dumps(receipt) + '\n')
             print(f'imported genre: version {genre["version"]}')
         remaining = len(placeholders(genre))
@@ -132,7 +204,7 @@ def _run(args, write):
         return 2
     if final['genre'] != version_key(genre):
         raise ValueError('frozen genre mismatch')
-    if len(final['entries']) < final.get('n_requested', args.n):
+    if _short(final, final.get('n_requested', args.n)):
         print(f'draw short: {len(final["entries"])} / {final.get("n_requested", args.n)}; '
               'operator: resolve sample capacity in a separately prepared session')
         return 2
@@ -173,14 +245,20 @@ def main(argv=None):
     """Operator CLI; return a nonzero status on refusal without private diagnostics."""
     parser = _Parser(description=__doc__.splitlines()[0],
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=('Registered genre pages, including held pages, are not rebuilt by advance/watch.\n'
-                'After the D-023 audit passes, rebuild explicitly (saved answers are preserved):\n'
+        epilog=('advance/watch rebuild a registered genre page (held or live) only when\n'
+                'SITTING/genre.json changed since its last build; saved answers are preserved.\n'
+                'Hold the page until the D-023 audit passes. To rebuild by hand:\n'
                 '  python3 -m service.review_pages build --root ROOT --genre SITTING/genre.json\n'
-                'Keep the private provenance.json beside that genre file to show report titles.'))
+                'A provenance.json beside --genre-draft is copied beside SITTING/genre.json\n'
+                'so the page shows report titles. --documents (in-genre ids, one per line) and\n'
+                '--frame (body-frame JSONL with sentence_id) restrict the draw; the per-document\n'
+                'cap is then raised as needed, and a short draw takes what exists and says so.'))
     parser.add_argument('command', choices=('status', 'advance', 'watch'))
     for name in ('root', 'sitting', 'corpus'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--genre-draft', type=Path, default=Path('examples/candidate-3/genre.json'))
+    parser.add_argument('--documents', type=Path)
+    parser.add_argument('--frame', type=Path)
     parser.add_argument('--annotator', default='EXPERT')
     parser.add_argument('--n', type=int, default=100)
     parser.add_argument('--max-per-document', type=int, default=20)

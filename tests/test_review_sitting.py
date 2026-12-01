@@ -129,6 +129,77 @@ class SittingTests(unittest.TestCase):
         self.assertEqual(final.read_bytes(), before)
         self.assertEqual((self.sitting / 'genre.json').read_bytes(), genre_before)
 
+    def _in_genre(self, members_extra=True):
+        from experiments.splits import split_documents
+        from experiments.annotation_sample import document_sentences
+        ids = sorted(f'{i}.md' for i in range(8))
+        test = sorted(split_documents(ids, 0.5, 0).test_ids)
+        members = test[:2] + ([sorted(set(ids) - set(test))[0]] if members_extra else [])
+        frame = []
+        for name in test[:2]:
+            text = '# Secret heading\n\n' + ' '.join(f'Synthetic body sentence {k}.' for k in range(6))
+            (self.corpus / name).write_text(text)
+            frame += [r['sentence_id'] for r in document_sentences(name, text, {})[1:]]
+        (self.base / 'members.txt').write_text('\n'.join(members) + '\n')
+        (self.base / 'frame.jsonl').write_text(
+            ''.join(json.dumps({'sentence_id': sid}) + '\n' for sid in frame))
+        return test[:2], set(frame)
+
+    def test_in_genre_draw_raises_cap_to_reach_n(self):
+        docs, frame = self._in_genre()
+        code, out = self.run_step('--n', '8', '--documents', str(self.base / 'members.txt'),
+                                  '--frame', str(self.base / 'frame.jsonl'))
+        self.assertEqual(code, 0)
+        self.assertIn('cap raised: 2 -> 4 per document', out)
+        manifest = json.loads((self.sitting / 'manifest-draft.json').read_text())
+        self.assertEqual(len(manifest['entries']), 8)
+        self.assertTrue(all(e['doc_id'] in docs and e['sentence_id'] in frame
+                            for e in manifest['entries']))
+        self.assertEqual(manifest['max_per_document_raised_from'], 2)
+        self.assertEqual(manifest['excluded_frame'], 2)
+        self.assertFalse(manifest['exhausted'])
+        self.assertNotIn('Synthetic', out)
+
+    def test_in_genre_short_draw_takes_what_exists_and_says_so(self):
+        self._in_genre()
+        extra = ('--n', '20', '--documents', str(self.base / 'members.txt'),
+                 '--frame', str(self.base / 'frame.jsonl'))
+        code, out = self.run_step(*extra)
+        self.assertEqual(code, 0)
+        self.assertIn('draw short: 10 / 20; all in-genre body sentences of 2 test-half documents drawn', out)
+        self.assertIn('genre-moves', json.loads((self.root / 'pages.json').read_text()))
+        self.save('genre-moves', {'genre': load_genre(FIXTURE)})
+        code, out = self.run_step(*extra)
+        self.assertEqual(code, 0)
+        self.assertIn('expert: Sentence labels - first', out)
+        final = json.loads((self.sitting / 'manifest.json').read_text())
+        self.assertEqual((len(final['entries']), final['n_requested'], final['exhausted']), (10, 20, True))
+
+    def test_provenance_beside_draft_is_copied_into_sitting(self):
+        draft = self.base / 'draft'
+        draft.mkdir()
+        (draft / 'genre.json').write_bytes(FIXTURE.read_bytes())
+        (draft / 'provenance.json').write_text('{"examples": []}')
+        code, out = self.run_step('--genre-draft', str(draft / 'genre.json'))
+        self.assertEqual(code, 0)
+        self.assertIn('copied provenance', out)
+        self.assertEqual((self.sitting / 'provenance.json').read_text(), '{"examples": []}')
+
+    def test_changed_genre_file_rebuilds_registered_page(self):
+        self.run_step()
+        review_pages.hold(self.root)
+        with patch.object(review_pages, 'build', wraps=review_pages.build) as build:
+            self.run_step()
+            self.assertEqual(build.call_count, 0)  # held page, unchanged genre: kept
+            genre = json.loads((self.sitting / 'genre.json').read_text())
+            genre['moves'][0]['definition'] = 'A replaced synthetic definition.'
+            (self.sitting / 'genre.json').write_text(json.dumps(genre))
+            _, out = self.run_step()
+            self.assertIn('rebuilt genre-moves: genre file changed', out)
+            self.assertEqual(build.call_count, 1)
+            self.run_step()
+            self.assertEqual(build.call_count, 1)
+
     def test_short_draw_stops_without_relaxing_cap(self):
         code, out = self.run_step('--n', '100')
         self.assertIn('8 / 100', out)

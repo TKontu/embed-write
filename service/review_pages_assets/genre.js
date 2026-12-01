@@ -25,14 +25,47 @@ function remove(move, replacement='other'){
  });});
  palettes().forEach(p=>delete p.colors[move.id]);render();changed();
 }
+function moveNames(){return new Map([...initial.genre.moves,...answer.genre.moves].map(m=>[m.id,m.name]));}
+function moveLabel(id){
+ // A stored move reference (differs_from[].move): any id, including the plain word "other".
+ const names=moveNames();return names.has(id)?names.get(id):id==='other'?'Other':String(id);
+}
 function readable(text){
- // Replace whole move references, longest first, without changing stored wording.
- const names=new Map([...initial.genre.moves,...answer.genre.moves].map(m=>[m.id,m.name]));
- names.set('other','Other');
- const ids=[...names.keys()].sort((a,b)=>b.length-a.length);
- if(!ids.length)return text;
+ // In prose only explicit id tokens (with an underscore) are references; ordinary words stay.
+ const names=moveNames();
+ const ids=[...names.keys()].filter(id=>id.includes('_')).sort((a,b)=>b.length-a.length);
+ if(!ids.length)return String(text);
  const escaped=ids.map(id=>id.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
  return String(text).replace(new RegExp('(?<![\\w-])('+escaped.join('|')+')(?![\\w-])','g'),id=>names.get(id));
+}
+function bandShares(bins){
+ // Whole-percent shares of the first, middle and last third (largest remainder, sum 100).
+ const count=n=>Number.isSafeInteger(n)&&n>=0;
+ if(!Array.isArray(bins)||bins.length!==10||!bins.every(count))return null;
+ const bands=[0,0,0];
+ bins.forEach((n,i)=>bands.forEach((_,j)=>{bands[j]+=n*Math.max(0,Math.min((i+1)/10,(j+1)/3)-Math.max(i/10,j/3))*10;}));
+ const total=bands.reduce((a,b)=>a+b,0);if(!total)return null;
+ const raw=bands.map(b=>b/total*100),out=raw.map(Math.floor);
+ raw.map((r,i)=>[r-out[i],i]).sort((a,b)=>b[0]-a[0]).slice(0,100-out.reduce((a,b)=>a+b,0)).forEach(([,i])=>out[i]++);
+ return out;
+}
+function bandText(data){
+ const shares=bandShares(data&&data.position_bins);
+ return shares?'first third '+shares[0]+' %, middle '+shares[1]+' %, last '+shares[2]+' %':'';
+}
+function basisText(evidence){
+ // One short plain-words block from the genre's top-level _evidence; absent fields are skipped.
+ if(!evidence||typeof evidence!=='object')return '';
+ const count=n=>Number.isSafeInteger(n)&&n>0,parts=[];
+ const n=evidence.sentences_labelled,docs=evidence.documents;
+ if(count(n))parts.push('Counts come from a machine labelling of '+n+' sentences of report text'+(count(docs)?', from the '+docs+(docs===1?' report':' reports')+' counted':'')+', before your edits.');
+ else if(count(docs))parts.push('Counts come from a machine labelling of the '+docs+(docs===1?' report':' reports')+' counted, before your edits.');
+ const r=evidence.reliability;
+ if(r&&count(r.of)&&Number.isSafeInteger(r.agree)&&r.agree>=0&&r.agree<=r.of)
+  parts.push('They are approximate: in blind checks a reader agreed with the machine on about '+Math.round(r.agree/r.of*10)+' sentences in 10 ('+r.agree+' of '+r.of+').');
+ const ex=evidence.example_documents;
+ if(count(ex))parts.push('The examples come from '+ex+(ex===1?' report.':' reports.'));
+ return parts.join(' ');
 }
 function evidenceText(data){
  if(!data||typeof data!=='object')return '';
@@ -62,7 +95,7 @@ function quotation(parent,move,kind,text){
 function readMove(parent,move){
  el('p',readable(move.definition),parent);
  if(move.when_to_use){el('h3','When to use',parent);el('p',readable(move.when_to_use),parent);}
- if(move.differs_from){el('h3','How it differs',parent);move.differs_from.forEach(d=>el('p',readable(d.move)+': '+readable(d.how),parent));}
+ if(move.differs_from){el('h3','How it differs',parent);move.differs_from.forEach(d=>el('p',moveLabel(d.move)+': '+readable(d.how),parent));}
  el('h3','Examples',parent);move.positive_examples.forEach(text=>quotation(parent,move,'positive',text));
  el('h3','Near miss',parent);quotation(parent,move,'near_miss',move.near_miss);
  if(move.near_miss_why)el('p',readable(move.near_miss_why),parent);
@@ -95,12 +128,13 @@ function render(){
  if('description' in answer.genre)field(genreEditor,'Description',answer.genre.description,v=>answer.genre.description=v,true);
  el('h2','How the report unfolds');
  if(answer.genre._evidence||answer.genre.moves.some(m=>m._evidence))
-  el('p','Frequencies and positions describe the original proposal’s LLM-labelled sentences across the sampled reports, before your edits.').className='evidence-basis';
+  {const basis=basisText(answer.genre._evidence);if(basis)el('p',basis).className='evidence-basis';}
  const overview=el('ol');overview.id='overview';
  answer.genre.moves.forEach(move=>{
   const row=el('li',undefined,overview),swatch=el('span',undefined,row);swatch.className='swatch';swatch.style.backgroundColor=answer.genre.legend.colors[move.id];
   el('strong',move.name,row).className='move-name';el('span',readable(move.definition),row).className='overview-definition';
   el('small',evidenceText(move._evidence),row);
+  const bands=bandText(move._evidence);if(bands)el('small',bands,row).className='band-shares';
  });
  answer.genre.moves.forEach(move=>{
   const card=el('fieldset');card.className='move-card';const heading=el('legend',undefined,card);const swatch=el('span',undefined,heading);swatch.className='swatch';swatch.style.backgroundColor=answer.genre.legend.colors[move.id];el('span',move.name,heading);

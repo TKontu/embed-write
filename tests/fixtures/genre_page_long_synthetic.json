@@ -16,7 +16,11 @@
       "differs_from": [
         {
           "move": "workshop_move_2",
-          "how": "Unlike workshop_move_2, this move establishes its own part of the account before moving to the next question."
+          "how": "Unlike workshop_move_2, this move establishes its own part of the account before other questions follow."
+        },
+        {
+          "move": "other",
+          "how": "Notes about other workshops, which are not part of this account, are other text."
         }
       ],
       "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_1.",
@@ -394,7 +398,14 @@
     "sentences_labelled": 100,
     "documents": 9,
     "other_count": 0,
-    "method": "Synthetic internal method"
+    "method": "Synthetic internal method",
+    "reliability": {
+      "agree": 52,
+      "of": 70,
+      "kappa": 0.61,
+      "basis": "Synthetic internal pooled check; do not display."
+    },
+    "example_documents": 5
   },
   "display_name": "Workshop learning reports"
 }
