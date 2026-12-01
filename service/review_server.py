@@ -9,15 +9,18 @@ when none), ``POST /api/answer/<page_id>`` with a JSON object body (at most 1 Mi
 ``answers.json`` keyed by page id (atomic tmp + ``os.replace``, last write wins) and appends one
 timestamped file under ``history/``. Binding is limited to loopback, RFC1918 and link-local
 addresses; ``0.0.0.0`` require ``--allow-any-lan`` and public addresses are always refused.
-``start`` daemonises ``serve`` and records ``{pid, host, port}`` in ``.review_server.pid`` under
-the root; ``stop`` and ``status`` read it. Stdlib only, no authentication.
+``start`` daemonises ``serve``; ``serve`` records ``{pid, host, port, start, module}``
+in ``.review_server.pid`` under the root (``start`` is the process start-time token).
+``stop`` and ``status`` read it. Stdlib only, no authentication.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import ipaddress
 import json
+import math
 import os
 import re
 import signal
@@ -48,6 +51,13 @@ class _AnswersCorrupt(Exception):
 
 def _reject_constant(name: str) -> Any:
     raise ValueError(f"invalid JSON constant {name}")
+
+
+def _finite_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("non-finite JSON number")
+    return number
 
 
 def _check_bind(host: str, allow_any_lan: bool) -> None:
@@ -117,7 +127,7 @@ def _load_answer(root: Path, page_id: str) -> dict[str, Any] | None:
     with _LOCK:
         try:
             current = json.loads((root / "answers.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             return None
     answer = current.get(page_id) if isinstance(current, dict) else None
     return answer if isinstance(answer, dict) else None
@@ -143,10 +153,10 @@ def _make_handler(root: Path, allow_hosts: tuple[str, ...] = ()) -> type[BaseHTT
 
         def _host_ok(self) -> bool:
             host = (self.headers.get("Host") or "").strip().lower()
-            if host.startswith("["):
-                name = host[1:].partition("]")[0]
-            else:
-                name = host.partition(":")[0]
+            match = re.fullmatch(r"(?:\[([0-9a-f:.]+)\]|([^:\[\]\s]+))(?::([0-9]{1,5}))?", host)
+            if not match or (match[3] is not None and int(match[3]) > 65535):
+                return False
+            name = match[1] or match[2]
             try:
                 ipaddress.ip_address(name)
             except ValueError:
@@ -214,7 +224,10 @@ def _make_handler(root: Path, allow_hosts: tuple[str, ...] = ()) -> type[BaseHTT
                 return
             raw = self.rfile.read(length)
             try:
-                answer = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant)
+                answer = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant,
+                                    parse_float=_finite_float)
+                # Validate the same recursive encoder before any storage mutation.
+                json.dumps({"answer": answer}, indent=2, sort_keys=True, allow_nan=False)
             except (UnicodeDecodeError, ValueError, RecursionError):
                 self._json(400, {"error": "invalid JSON"})
                 return
@@ -284,6 +297,21 @@ def _is_server(info: dict[str, Any]) -> bool:
 
 
 def _serve(root: Path, host: str, port: int, allow_hosts: tuple[str, ...] = ()) -> int:
+    # Keep a stable lock inode for the server lifetime, including startup/cleanup.
+    with (root / ".review_server.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("error: server already owns this root", file=sys.stderr)
+            return 2
+        info = _read_pid(root)
+        if info and _alive(info["pid"]):
+            print("error: live pid file already owns this root", file=sys.stderr)
+            return 2
+        return _serve_locked(root, host, port, allow_hosts)
+
+
+def _serve_locked(root: Path, host: str, port: int, allow_hosts: tuple[str, ...]) -> int:
     try:
         server = ThreadingHTTPServer((host, port), _make_handler(root, allow_hosts))
     except OSError as exc:

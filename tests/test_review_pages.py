@@ -13,6 +13,36 @@ FIXTURE = Path(__file__).parent / 'fixtures/genre_synthetic.json'
 
 
 class PageTests(unittest.TestCase):
+    def test_raw_scaffold_placeholder_count_matches_importer(self):
+        import shutil
+        from service.genre_scaffold import scaffold, placeholders
+        from service.review_pages import _page
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        genre = scaffold('Synthetic genre', 2, ['intro'])
+        genre['_note'] = 'TODO-move-ignore'
+        genre['legend']['dark'] = dict(colors=dict(genre['legend']['colors']), other='#808080')
+        html = _page('genre-moves', {'genre': genre}, 'genre.js')
+        script = html.split('<script>')[1].split('</script>')[0]
+        # Execute declarations without the shell's asynchronous browser startup.
+        counter = script[script.index('function placeholders('):script.index('function refreshCount(')]
+        prelude = script[:script.index('const app=')]
+        result = subprocess.run(['node', '-e', prelude + counter +
+                                 'console.log(placeholders(initial.genre));'],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = len(placeholders(genre))
+        self.assertEqual(int(result.stdout), expected)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'genre.json').write_text(json.dumps(genre))
+            (root / 'answers.json').write_text(json.dumps({'genre-moves': {'genre': genre}}))
+            result = subprocess.run([sys.executable, '-m', 'service.review_import', 'genre',
+                                     '--root', str(root), '--genre', str(root / 'genre.json')],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f'{expected} placeholder field(s) remain', result.stdout)
+
     def test_build_registers_self_contained_blind_pages(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

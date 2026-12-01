@@ -140,6 +140,58 @@ class ImportTests(unittest.TestCase):
             self.run_import('labels', self.answer(), False, ['--manifest', str(manifest)])
             self.assertFalse(store.exists())
 
+    def test_non_object_manifest_label_is_clean(self):
+        manifest = self.root / 'manifest.json'
+        manifest.write_text(json.dumps({'entries': [{'sentence_id': 's1'}]}))
+        for value in (None, [], 'private-value', 1):
+            answer = self.answer()
+            answer['labels']['s1'] = value
+            result = self.run_import('labels', answer, False, ['--manifest', str(manifest)])
+            self.assertNotIn('Traceback', result.stderr)
+            self.assertNotIn('private-value', result.stderr)
+        self.assertFalse(self.store.exists())
+
+    def test_manifest_respects_repeat_subset(self):
+        from service.review_import import import_labels
+        answer = self.answer()
+        answer['pass'] = 'repeat'
+        manifest = {'entries': [dict(answer['labels']['s1'], sentence_id='s1')], 'repeat': []}
+        with self.assertRaises(ValueError):
+            import_labels(answer, self.original, AnnotationStore(self.store), 'repeat', manifest)
+        self.assertFalse(self.store.exists())
+        manifest['repeat'] = ['s1']
+        self.assertEqual(import_labels(answer, self.original, AnnotationStore(self.store),
+                                       'repeat', manifest), 1)
+
+    def test_manifest_file_size_bound(self):
+        manifest = self.root / 'manifest.json'
+        manifest.write_text(json.dumps({'entries': [], 'padding': 'x' * (4 * 1024 * 1024)}))
+        answer = self.answer()
+        answer['labels'] = {}
+        result = self.run_import('labels', answer, False, ['--manifest', str(manifest)])
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertFalse(self.store.exists())
+
+    def test_genre_errors_do_not_echo_ids_or_headings(self):
+        for kind in ('move', 'section', 'heading', 'dark'):
+            genre = copy.deepcopy(self.original)
+            secret = 'private-synthetic-marker'
+            if kind == 'move':
+                for move in genre['moves']:
+                    move['id'] = secret
+            elif kind in ('section', 'heading'):
+                genre['section_types'] = [
+                    {'id': secret, 'name': 'One', 'headings': [secret]},
+                    {'id': secret if kind == 'section' else 'second',
+                     'name': 'Two', 'headings': [secret]}]
+            else:
+                genre['legend']['dark'] = copy.deepcopy(genre['legend'])
+                genre['legend']['dark']['colors'][secret] = '#000000'
+            with self.subTest(kind=kind):
+                result = self.run_import('genre-moves', {'genre': genre}, False)
+                self.assertNotIn(secret, result.stderr)
+                self.assertIn('import refused:', result.stderr)
+
     def test_atomic_write_preserves_mode(self):
         from service.review_import import atomic_write
         target = self.root / 'm.txt'

@@ -49,6 +49,72 @@ class ReviewServerTests(unittest.TestCase):
                                '--root', str(self.root), *args], capture_output=True,
                               text=True, timeout=20)
 
+    def test_overflow_floats_rejected_without_writes(self):
+        port = self.server()
+        for number in ('1e999', '-1e999'):
+            with self.subTest(number=number):
+                self.assertEqual(self.request(port, 'POST', '/api/answer/alpha',
+                                              '{"q":' + number + '}')[0], 400)
+        self.assertFalse((self.root / 'answers.json').exists())
+
+    def test_nested_json_rejected_without_writes(self):
+        port = self.server()
+        for depth in (1000, 2000, 3000):
+            with self.subTest(depth=depth):
+                body = '{"q":' + '[' * depth + '0' + ']' * depth + '}'
+                try:
+                    status = self.request(port, 'POST', '/api/answer/alpha', body)[0]
+                except http.client.RemoteDisconnected:
+                    self.fail('nested JSON dropped the connection')
+                self.assertEqual(status, 400)
+        self.assertFalse((self.root / 'answers.json').exists())
+
+    def test_load_answer_handles_recursion_error(self):
+        with patch.object(self.rs.json, 'loads', side_effect=RecursionError):
+            (self.root / 'answers.json').write_text('{}')
+            self.assertIsNone(self.rs._load_answer(self.root, 'alpha'))
+
+    def test_second_serve_refuses_same_root(self):
+        try:
+            self.assertEqual(self.cli('start', '--port', '0').returncode, 0)
+            before = (self.root / '.review_server.pid').read_bytes()
+            proc = subprocess.Popen([sys.executable, '-m', 'service.review_server',
+                                     'serve', '--root', str(self.root), '--port', '0'],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                out, err = proc.communicate(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                proc.communicate(timeout=5)
+                self.fail('second serve started instead of refusing')
+            self.assertEqual(proc.returncode, 2, out + err)
+            self.assertNotIn('Traceback', err)
+            self.assertEqual((self.root / '.review_server.pid').read_bytes(), before)
+        finally:
+            # Restore ownership metadata if the unfixed second process overwrote it.
+            if 'before' in locals():
+                (self.root / '.review_server.pid').write_bytes(before)
+            self.cli('stop')
+
+    def test_host_trailing_junk_rejected(self):
+        port = self.server()
+        for host in ('localhost:abc', '127.0.0.1:80:garbage', '[::1]junk',
+                     '[::1]:80junk', '[::1', 'localhost:', 'localhost:65536'):
+            with self.subTest(host=host):
+                self.assertEqual(self.request(port, 'GET', '/', headers={'Host': host})[0], 421)
+
+    def test_start_forwards_allow_host(self):
+        try:
+            result = self.cli('start', '--port', '0', '--allow-host', 'box.lan',
+                              '--allow-host', 'second.lan')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            info = self.rs._read_pid(self.root)
+            for host in ('box.lan', 'second.lan'):
+                self.assertEqual(self.request(info['port'], 'GET', '/',
+                                              headers={'Host': host})[0], 200)
+        finally:
+            self.cli('stop')
+
     def test_bind_rules(self):
         for host in ['127.0.0.1', '172.19.0.3', '10.1.2.3', '192.168.1.1', '169.254.1.1']:
             self.rs._check_bind(host, False)
