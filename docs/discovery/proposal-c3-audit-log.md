@@ -56,3 +56,26 @@ rounded ranges, three position bands); the four leaky boundaries re-cut; descrip
 rewritten for the expert; faulty examples replaced. Page iteration 2: read-first cards with edit on
 demand, an overview strip, a compact first screen tested with real-length content. Then audit 2 of
 content and page together.
+
+## Audit 2, content and page (R300, Fable)
+
+Verdict: **not yet** (close), 6 material, 11 minor; private detail in `output/proposal-c3/audit-2.md`.
+Draft 2 (PR #764) and page iteration 2 (PR #763) audited together in real Chromium. Held: F2, F3,
+F5, F6, F8, F9, F10 resolved; F4 acceptable if stated; P1, P3, P4, P6, P7 resolved; all 42 examples
+verbatim, none from the test half; every figure reproduces. Auditor's own blind check: 48 of 70
+agree (kappa 0.64); pooled with the drafter's, 101 of 139. Material:
+
+1. Description: two sentences still overclaim for about half the members; one authoring body missing.
+2. Examples: 2 positives teach the wrong move (a quoted order; a quotation without context).
+3. Page: the id-to-name substitution capitalises the ordinary word "other" in prose (3 cards).
+4. Page: no sample size, label reliability, or why rows say 7 reports while the description says 8;
+   examples come from 5 reports, unsaid.
+5. Overview: 6 of 10 moves read "spread through the report"; show three-band shares per row.
+6. End to end: the next labelling draw is not restricted to in-genre body text (70 of 100 drawn
+   sentences are out of genre); the sitting folder still holds the old genre file, no sidecar.
+
+## Next draft (R301)
+
+Content draft 3: findings 1, 2 and the minor content findings; reliability stated as "about 7 in
+10". Page and sitting: findings 3 to 6 (draw restricted to in-genre body sentences, per planner
+decision below), the sitting rebuilt on draft 3. Then audit 3.
