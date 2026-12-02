@@ -363,3 +363,92 @@ documents; significance of the like-for-like differences; whether a human expert
    targeted supplement for prescription (about 1 sentence in 30).
 
 Then audit 7. The page stays "In preparation".
+
+## Audit 7, content of epistemic draft 3 (R308, Fable)
+
+Verdict: **not yet, close**: 2 material, 13 minor. Full private report:
+`output/proposal-c3/audit-7.md`. LLM-built, not expert judgment.
+
+Sound: every figure of the record reproduces from the raw labeller files (held-back mean pairwise
+agreement beyond chance 0.689, pairs 0.682 / 0.632 / 0.752, all agree 238 of 350, 6 of 6 class
+rows, the 770 counts, 11 of 11 cross-tab rows, 50 of 50 position bins); the freeze holds (four
+hashes; frozen and final card text identical); the held-back draw was made after the freeze with 0
+overlap with the 770, the 469, the 350, the 397 displayed sentences, the tuning subset and the card
+examples; no card text was written after the held-back figures; the one deviating Claude labeller
+run is as reported and shows no effect. 24 of 24 examples are exact; 20 fit their card without
+reservation; all 5 near-miss explanations are right. Audit-6 findings: material 1 resolved as text
+(prescription), 1 partly (statement); minor 8 resolved, 3 partly, 1 answered, 1 not resolved.
+
+Material:
+1. Fact against reasoning is not decided by the text (audit-6 minor 2, now material):
+   pair-disagreements 57 (draft 2: 50), reasoning 0.66 (0.74). Silent: a thing not done or absent
+   told with a critical colour (the rule names two cue words only); hedged observations, limits of
+   evidence, method and assumption statements, what people noticed; a plain against an argued
+   cause, where "the cause of a decision" also catches the investigators' own stated purposes. One
+   fact example gets a yes at the reasoning question when the questions are asked in order.
+2. Whose words (statement, 0.66 unchanged): the class depends on the visible window (only the
+   first item of a quoted list has its introduction in the line before); the card treats an issued
+   recommendation as a fact in one line and as a statement in one of its positives; the fact and
+   statement cards both claim a named organisation's own procedure; unspecific sources are
+   undecided; fragments inside quoted lists fall between two rules; two statement positives cannot
+   be told from prescriptions without their context.
+
+Held-back disagreements read one by one (112 sentences): the text decides 44 (labeller error, 32
+of them one cloud labeller; the pair without it is 0.75); the text is silent, ambiguous or
+contradictory on 68, by pair (decides / silent): fact/reasoning 7 / 24, fact/statement 7 / 14,
+reasoning/statement 5 / 9, description/reasoning 5 / 9, description/fact 7 / 5,
+description/statement 2 / 8, other/statement 3 / 6, prescription/any 4 / 4 (a three-way split
+counts under each pair). One model's reading, with the labels visible.
+
+Minor (13): general description narrower and weaker (0.63; the standing-arrangement rule moves
+contested sentences to fact; reasoning is asked before description); prescription residue (soft
+calls, generic addressees, lead-ins); the other definition the expert reads has two rules that
+were not in the labellers' text; the record's like-for-like split is a selection effect, not a
+tuning effect (unselected: 0.729 to 0.754 on draft 2's 350, 0.741 to 0.720 on the 770); the
+reliability text leaves statement out of the weak classes; the genre page code does not render
+the repaired reliability text and its generated sentence would misdescribe the 350 (todo-09
+RS-06); the share note speaks process to the expert; examples per report are 6 / 6 / 5 / 4 / 3 and
+one acronym is unexplained; the private label file stores "other" for the 19 no-majority
+sentences; 1 of the 56 supplement sentences is an earlier card example; fact is becoming the
+landing class for unclear sentences (47 sentences moved into a fact majority on the 770, 8 of them
+unanimous); 13 frozen-version Claude runs, not 17; one labeller carries most of the avoidable
+disagreement.
+
+D-024's question: yes as five distinct kinds of claim; not yet mutually exclusive by
+construction. Draft 3 against draft 2: model agreement does not separate them; draft 3 is the
+better text for a person (short questions, one clear prescription idea, conventions said aloud),
+draft 2 only in that its description card still covered how a system normally works.
+
+Share (planner ruling, R308): fact is 46.5 % on the 770, 47.1 % on the new draw and 50.1 % on
+draft 2's 350; single labellers give 42 to 48 %. About 5 points come from the new rules. It is a
+measured property of these reports under these definitions, and fact stays the best-agreed class
+(0.75). The 0.45 limit was the planner's, set before this was known. From here `proposal_check`
+runs with `--max-share 0.50` for the five-class layer, the note states the true share, and no lane
+is asked to bring the number down. A class above half would still fail.
+
+Not checked: the live page and server; whether a human expert agrees.
+
+## Next (R309): repair, re-read, operator calibration
+
+Decision (planner, on the loop manager's instruction of 2026-12-02, D-025): model agreement has
+plateaued (0.73, 0.69; three tuning versions within noise; one labeller agrees with itself at
+0.90). No further draft-and-measure cycle on model agreement alone. Draft 3 is the base.
+
+1. Wording repairs only, from audit 7's list: a bare act of communicating is a fact, with what it
+   said it is a statement; what a named organisation's procedure says is a statement, that it had
+   one and what it did are facts; unspecific sources count as no source; a line for list items
+   whose introduction is out of sight; one sentence on the two statement examples that read like
+   prescriptions alone; the other rules identical for expert and labellers; a checkability test
+   and a longer list of judging words for fact against reasoning, the investigators' own purpose a
+   fact; "about this case" in the reasoning question, or the fact example replaced; statement
+   named among the weak classes; the process sentence dropped from the share note; the label file
+   corrected. The standing-arrangement rule stays as it is, flagged for the operator to rule on.
+2. The page says that the figures were measured before these clarifications. No new headline
+   measurement; one independent re-read of the edited cards for contradictions.
+3. The three model labellers label the 30 corpus-wide calibration sentences
+   (`output/epistemic-corpus/draw-calibration.jsonl`) under the repaired text; the page is built
+   with `service.review_calibration build`, checked in a real browser by the planner and by the
+   loop manager, and only then given to the operator. The operator's labels are rulings on the
+   open conventions; a gap between operator and models outranks model agreement (D-025). The
+   definitions are worded for accident reports; on corpus-wide sentences some wording has no
+   referent, which the calibration will show.
