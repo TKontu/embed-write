@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import random
 import re
+import unicodedata
 
 from service.genre import load_genre, version_key
 from service.review_import import atomic_write
@@ -80,8 +81,11 @@ def _page_name(page):
         raise ValueError('invalid page name')
 
 
-def build(root, page, genre_path, items_path, seed=0):
+def build(root, page, genre_path, items_path, seed=0, intro=None):
     """Build CLI implementation; no draw, genre editor or repeat page."""
+    if intro is not None and (not isinstance(intro, str) or len(intro) > 600 or
+                              any(unicodedata.category(c) == 'Cc' and c != '\n' for c in intro)):
+        raise ValueError('invalid introduction')
     root = Path(root).resolve()
     _check_root(root)
     _page_name(page)
@@ -97,6 +101,9 @@ def build(root, page, genre_path, items_path, seed=0):
                 items=items, seed=seed, moves=[{key: move[key] for key in ('id', 'name', 'definition')}
                                              for move in genre['moves']])
     data['pass'] = 'first'
+    data['kind'] = 'calibration'
+    if intro is not None:
+        data['intro'] = intro
     if '_procedure' in genre:
         data['_procedure'] = genre['_procedure']
     _register(root, {page: ('Sentence labels — calibration', _page(page, data, 'labels.js'))})
@@ -213,6 +220,7 @@ def main(argv=None):
     build_parser.add_argument('--genre', required=True, type=Path)
     build_parser.add_argument('--items', required=True, type=Path)
     build_parser.add_argument('--seed', type=int, default=0)
+    build_parser.add_argument('--intro', help='Plain-text introduction (at most 600 characters)')
     compare_parser = commands.add_parser('compare')
     compare_parser.add_argument('--answers', required=True, type=Path)
     compare_parser.add_argument('--page', required=True)
@@ -222,7 +230,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == 'build':
-            count = build(args.root, args.page, args.genre, args.items, args.seed)
+            count = build(args.root, args.page, args.genre, args.items, args.seed, args.intro)
             print(f'items: {count}; refused: 0')
         else:
             models, items, labelled = compare(args.answers, args.page, args.items, args.models, args.out)
