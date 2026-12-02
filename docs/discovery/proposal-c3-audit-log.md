@@ -161,3 +161,16 @@ LAN address; whether a human expert agrees with any of this.
 
 Re-prepare the live sitting from draft 4 with the documented commands, release the page, the loop
 manager checks it, the operator gives the expert the address.
+
+## Expert verdict on draft 4 (2026-12-02, D-024)
+
+The operator, as expert, saved the audited draft 4, labelled 3 of 100 sentences and rejected the
+move list (D-024). Audit 4's pass is a record, not a standing verdict. What the four audits did not
+ask: whether the classes sit on one axis (they mixed topic and section role with kind of claim),
+and whether independent labellers apply each class the same way (one machine labeller was checked,
+"about 7 in 10" overall, never per class).
+
+From audit 5 on, each audit also answers: would an epistemologist accept these classes as distinct
+kinds of claim, and would two experts apply them the same way? Its evidence includes agreement
+between two or more independent blind labellers, per class, on sentences the definitions were not
+tuned on. The page stays "In preparation" until such an audit passes. Epistemic draft 1 is R306/A1.
