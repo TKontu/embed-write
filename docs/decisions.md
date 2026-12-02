@@ -353,3 +353,25 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   distinct kinds of claims?". The labelling page is withdrawn and the sitting is reset to the
   genre step. The saved draft-4 answer is kept as history, marked superseded, and never used
   as labels.
+
+## D-025 — Two layers: a universal epistemic layer first, publication-category style later (2026-12-02, operator)
+
+- **Ruling:** the epistemic layer (D-024) works the same regardless of genre and is the
+  priority. It is defined and measured across the whole corpus (all 65 documents), not inside
+  one candidate genre. Publication categories still have recurring patterns, so a second,
+  category-specific layer (structure, typical sequences, style) stays in the plan. It is valuable
+  for matching a given style, but it comes after the epistemic layer is reliable.
+- **Gate G-01 is re-scoped:** "can the epistemic classes be identified reliably across the
+  corpus?" (expert against model, and model against model, on a corpus-wide sample). The
+  category-specific question becomes a later gate. G-02 steering uses the epistemic layer first,
+  for example flagging a claim with no reasoning behind it, and adds category style when that
+  layer exists.
+- **Human signal early:** when epistemic draft 3 passes its audit, the operator gives a short
+  calibration of 20 to 30 corpus-wide sentences on the review page, compared with the model
+  labels, before any further polishing of the definitions. A gap between the operator and the
+  models outranks model-only agreement.
+- **Docs:** docs/architecture.md and the gate definitions are updated to the two-layer model, so
+  rounds stop planning against single-layer genre moves. Genre-splitting work (candidate genres,
+  per-genre folders) is parked until the category layer is taken up.
+- **Still open:** what the expert writes, and a reference corpus for it. That doesn't block the
+  epistemic layer.
