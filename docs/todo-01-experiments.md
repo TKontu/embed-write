@@ -29,18 +29,25 @@ Every gate is a notebook or script, not product code. Thresholds below are **pro
 
 ---
 
-## G-01 — Can the genre's moves be recovered? *(FATAL)*
+## G-01 — Can the epistemic classes be identified reliably across the corpus? *(FATAL)*
 
-Depends on: corpus and move inventory (`todo-09`).
+Depends on: the corpus-wide epistemic inventory (`todo-09` MV-06/MV-07; D-024, D-025).
+The population is the whole corpus of 65 documents, not one candidate genre. Compare expert
+vs model and model vs model on a corpus-wide sample. Historical single-genre rehearsals
+below are retained as history, not evidence for this re-scoped gate.
+
+After epistemic draft 3 passes its D-023/D-024 audit, the operator calibrates on 20 to 30
+corpus-wide sentences on the review page, compared with model labels, before more polishing.
+An operator/model gap outranks model-only agreement (D-025); calibration is not a gate verdict.
 
 - [ ] **G-01.1** `[H]` Confirm thresholds
   - recommendation for the expert (R283/A1, PR #717, merge 97cf9e8; LLM-built, synthetic simulation, nothing confirmed): keep 0.60 / 0.70 / `other` 0.15, read a result as pass, fail or inconclusive from the interval, and label 100 repeats instead of 30; reasons and power tables in `docs/methods/g01-feasibility-r283.md`, reply sheet in `docs/operator-brief.md` item 2. Stays [H].
   - tool (R242/A1, PR #600, merge 1754a93, reviewed head 3b9f2f3, Fable review D-014 APPROVE; Claude lane, Codex usage-limited): the expert writes the record with `python -m experiments.preregistration confirm GATE --threshold ... --metric ... --confirmed-by NAME` (refuses overwrite; re-validates via load). The confirmation itself stays [H]. Residuals: dangling-symlink/concurrent overwrite, 0600 file mode, OS errors traceback at rc 1, run-sheet name placeholder unquoted, README still says 'change the threshold' (delete by hand).
   - hardening (R243/A1, PR #602, merge 07a72c6, reviewed head 2e7bc07, Fable review D-014 APPROVE; Claude lane, Codex usage-limited): R242 residuals closed: publish via os.link (no overwrite of record, dangling symlink or concurrent writer; exit 1), mode 0644, other OSError one stderr line exit 1, temp removed; run-sheet placeholder quoted; README says a confirmed record is fixed and a wrong one is deleted by hand. seen: tests/test_preregistration_cli.py 11 pass (5 new, fail-first), gate 2011 OK (skipped=7). Residuals: --root that is a regular file prints 'refusing to overwrite'; unguarded finally unlink; needs hard-link support; unwritable-root tests mocked.
   - root errors (R244/A1, PR #604, merge 0aebb4e, reviewed head 8bb3b0b, Fable review D-014 APPROVE after review fix B1; Claude lane, Codex usage-limited): R243 residuals closed: non-directory --root or file parent -> exit 1 one line "not a directory"; FileExistsError caught only around os.link; finally unlink guarded (warning line, outcome unchanged); real chmod 0555 / 000 tests (skipped under root). seen: tests/test_preregistration_cli.py 16 pass (fail-first for root-is-file, cleanup, unsearchable parent), gate 2016 OK (skipped=7). Residuals: hard links still required (no overwriting fallback, by design); cleanup-unlink error paths untested; unwritable tests do not assert stdout/message; dangling-symlink --root untested; root swapped to a file mid-run gives the generic one-liner.
-- [ ] **G-01.2** `[H]` Annotate ~300 sentences from held-out reports with moves (`todo-09` AN-03)
+- [ ] **G-01.2** `[H]` Annotate ~300 sentences from a corpus-wide sample of held-out reports with epistemic classes (`todo-09` AN-03)
 - [ ] **G-01.3** `[H]` Re-annotate a 10 % sample at least a week later
-- [ ] **G-01.4** `[A]` LLM labels the same sentences, with section context — check: every sentence has exactly one label from the inventory or `other`
+- [ ] **G-01.4** `[A]` Independent models label the same corpus-wide sentences with epistemic classes, with section context — check: every sentence has exactly one label from the inventory or `other`
   - partial (R284/A3, PR #723, merge 5c0fd26, reviewed head 0cf2e1d; Fable review D-014 ready; Codex then Claude, D-008): `experiments/trial_provider.py` and `--provider minimax|deepseek` on prelabel, g02_notes, g02_generate (D-019 trials): fixed HTTPS URLs, keys from env/.env never echoed, missing key exit 2 naming the variable, redirects and proxies refused, `trial: true` with provider/model in every record, resume across providers refused; default stays loopback-only. seen: 8 synthetic tests, stubbed transport; gate 2273 OK (skipped=21). No live call yet. Residuals: request lacks reasoning-off, `max_tokens` and `<think>` stripping (a think block can make prelabel replies `invalid_reply`; g02 would keep reasoning text); errors drop the HTTP status and prelabel retries a 401; HTTPS enforced by constants, not by the guard; tests mock the opener; g02_notes leaves `--sections-out` behind on a failed trial.
   - partial (R285/A1, PR #726, merge 16f4782, reviewed head 813635e; Fable review D-014 ready after review fix; Codex usage-limited, Claude lane then quick-fixer, D-008): cloud trial requests carry `max_tokens` 1024 and a reasoning-off field (DeepSeek `thinking: disabled`; MiniMax `reasoning_split: true`, no documented off switch); `<think>` blocks (also unclosed or bare closing) are stripped in `cloud_model`, so prelabel, g02_notes and g02_generate all get clean text; a `finish_reason: length` or empty reply raises `TrialProviderError` instead of being stored; errors name the HTTP status without body or key; prelabel stops at once on 401/403, keeps backoff for 5xx; g02_notes removes its own `--sections-out` on a failed trial. seen: tests/test_trial_provider_hardening.py 10 tests (synthetic, stubbed opener); gate 2291 OK (skipped=4) at 813635e. No live call yet. Residuals: field names unverified against the live APIs (a rejected field shows as retryable HTTP 400); `MAX_TOKENS` fixed, so a G-02 section needing more than 1024 tokens halts deterministically at temperature 0 without naming the section; the bare-close strip drops any text before the first `</think>`; other finish reasons (e.g. `content_filter`) pass if text is non-empty; loopback replies are not think-stripped.
   - partial (R286/A1, PR #729, merge 68d4784, reviewed head 1a64dd2; review-lens ready; Codex usage-limited, Claude lane, D-008): `experiments/trial_smoke.py --provider minimax|deepseek` sends one fixed synthetic prompt through `cloud_model`. seen: live smoke 2026-11-30, docs/methods/trial-smoke-r286.md: both HTTP 200, finish stop, no truncation; MiniMax-M3 returns a separate reasoning field (25 reasoning tokens, no `<think>` in content), DeepSeek none; request fields accepted unchanged. Residuals: MiniMax reasoning cannot be turned off and counts toward `max_tokens`; 1024 tokens verified only on one short prompt per provider, longer g02 prompts unverified; review nits (record wording "split out by", dense http expression, broad build_opener patch).
@@ -57,7 +64,7 @@ Depends on: corpus and move inventory (`todo-09`).
   - partial (R102/A1, PR #269, merge 5ffb9ee): the prelabel CLI resolves its item source once per run; summary ids are collected while the labelling pass streams (only ids held). Ran on Claude (D-008). seen: tests/test_prelabel.py once-per-run tests for --manifest and --items (synthetic, fake model); gate 1269 OK at head 902dc9e. Residual `summarize` re-resolves documents closed. Remaining residuals: test classes after `__main__`; `parse_reply` heuristic; real local-model run waits on G-01.6.
   - partial (R103/A1, PR #271, merge c836049): tests/test_prelabel.py `__main__` guard moved to the end of the file; `python tests/test_prelabel.py` now runs all 26 tests (was 11). Ran on Claude (D-008). seen: planner gate rerun 1269 OK at head 40ddb14. Residual test classes after `__main__` closed. Remaining residuals: `parse_reply` heuristic; real local-model run waits on G-01.6.
   - partial (R196/A2, PR #490, merge c11180e, reviewed head 87a4276; Claude lane, Codex usage-limited; D-009 item 1(b)): tests/test_local_endpoint_contract.py runs the prelabel, g02_notes and g02_generate CLIs as subprocesses against a stdlib stub of the OpenAI-compatible /v1/chat/completions shape (llama.cpp / Ollama style) on 127.0.0.1; asserts path, JSON body keys {model, temperature, messages}, temperature (0; 0.7 for arm C candidates), call counts, response parsing; non-loopback URLs fail closed with no request. No client bug found; prelabel.py unchanged. seen: 4 OK, planner gate 1701 OK at head. No real model run (local-llm owed to operator). Residuals: real server timeouts/streaming and Ollama URL without /v1 untested; error/malformed replies via CLI retry path untested.
-- [ ] **G-01.5** `[A]` Compute Cohen's κ expert vs LLM, expert vs self, per-move confusion matrix, share of `other`
+- [ ] **G-01.5** `[A]` Compute Cohen's κ expert vs model, model vs model and expert vs self, per-class confusion matrices, share of `other`
   - partial (R284/A1, PR #721, merge b954ca3, reviewed head 2126e89; Fable review D-014 ready; Codex lane): g01 adds a document-level bootstrap 95 % interval (documents resampled with replacement, pooled kappa) beside the sentence-level one for both pairings; missing `doc_of` gives None with a reason; one document is degenerate; legacy fields byte-identical (reviewer, 80 random configs); g01_draft prints both. seen: synthetic LLM-built tests 82 OK, fail on base; gate 2272 OK (skipped=21) at head. Not run on real labels. Residuals: only D = 1 flagged, D = 2-3 intervals unmarked (D-020 reads the inconclusive band from this); one id missing from `doc_of` drops the whole document interval; document and sentence bootstraps share one random stream; render indexes `document_*` keys directly.
   - ready, not assigned (found by R283/A1, `docs/methods/g01-feasibility-r283.md`): `_bootstrap_kappa` resamples sentences, so the printed 95 % interval is too narrow when agreement varies by document (simulated coverage 0.71 to 0.85). Add a document-level interval (resample documents) beside it in g01 and the draft; the hint stays on the point value. Check: a synthetic clustered fixture where the two intervals differ; needs `doc_id` per paired id from `g01_inputs`. Gate code: strong-model review (D-014).
   - partial (R95/A1, PR #249, merge 77d093e): `experiments/gates/g01.py` (`gate_id = "g01"`, `run(rng, config)` via run_gate): κ expert-vs-LLM and expert-vs-self (bootstrap 95 %), confusion matrix expert rows × LLM columns with per-move P/R/F1, `other` share per rater, missing-id counts, DocumentSplit leak check, `verdict_hint` against the proposed thresholds (never a gate status). Ran on Claude (D-008). seen: tests/test_gate_g01.py 11 pass on LLM-built synthetic fixtures; main gate 1204 OK. Not yet exercised on real labels: done when G-01.6 runs it on AN-03/G-01.4 data. Residuals: thresholds=None raises TypeError; method name claims bootstrap when n_resamples ≤ 0; `other` share is over all labelled, not the paired set; degenerate resamples give κ 1.0; interval percentiles untested.
@@ -72,15 +79,21 @@ Depends on: corpus and move inventory (`todo-09`).
   - real-sample rehearsal (R275/A2, PR #699, merge 89918a7, reviewed head cd10871, review-lens ready; Claude lane per D-008; `docs/intake/g01-chain-rehearsal-r275.md`): the chain ran on the real R261 intake output with scripted stand-in labels, a loopback stub for pre-labels and the synthetic preregistration fixture in a temp root: annotate first pass in two sessions (resume started at the right item; one undo, one skip), repeat pass, `prelabel --manifest --documents`, `g01_draft`, both exports; every step exit 0; store 332 records, 300 pre-labels with 0 invalid, draft paired 300 and 30 with 0 missing ids. No code changed; `test_chain_prelabel_skipped_two_sessions` covers the route where intake skipped pre-labels. No expert judged anything and no model ran; agreement figures deliberately not reported; never gate evidence. Counts by the executor, reviewer recounted from the private outputs. seen: the lane's run (private out dir, counts in the record); not rerun on main because no product code changed; tests.test_g01_chain passes in the main gate at 89918a7. Residuals: the run sheet's Part 1 has no command that writes `prelabels.jsonl` when intake skipped the pre-label step (R276/A2); annotate takes about 8 s to start on the real corpus; a real local model, invalid replies on real text, a real expert and a confirmed preregistration remain unexercised.
   - partial (R276/A2, PR #702, merge 0e563a9, reviewed head e3caca3; Fable review D-014 needs-fix at c2fc3d5 then ready; Claude lane per D-008): when intake ran without a model (`prelabel` `skipped`, as in the real R261 run), `next_steps` now also prints the standalone `experiments.prelabel` line (model URL and name left as visible placeholders) and the `g01_draft` line, marked as needing `prelabels.jsonl` first; with a model the output is unchanged. docs/expert-run-sheet.md 1.1 and 1.5 carry the pre-label command (before or after annotation, never shown to the expert, so both passes stay blind). `test_chain_prelabel_skipped_two_sessions` now runs the printed lines to a written draft. The review found that the first head passed the draft line through `str.format`, so a brace in the output or genre path crashed intake before its report was written; fixed with a failing test first. seen: synthetic LLM-built chain test in the gate; planner gate rerun at e3caca3 OK (skipped=21) and on main dc72473 2212 OK (skipped=4). Not checked against a real model (none exists, `local-llm`). Residuals: the trailing `# needs ...` comment on the draft line is passed as arguments by an interactive zsh with default options (bash is fine); the placeholders must be filled by hand.
 
-**Proposed threshold:** expert vs LLM κ ≥ 0.6; expert self-agreement κ ≥ 0.7; `other` ≤ 15 %.
-**If failed:** merge the most-confused moves and rerun once. If it fails again, the genre is less regular than assumed: stop and rethink.
-**Unlocks:** corpus-wide LLM labeling, the pattern model.
+**Proposed threshold:** expert vs model κ ≥ 0.6; expert self-agreement κ ≥ 0.7; `other` ≤ 15 %.
+The expert confirms or changes these and sets the model-vs-model criterion before the run;
+D-025 does not set a new threshold or make model agreement a substitute for expert agreement.
+**If failed:** merge the most-confused epistemic classes and rerun once. If it fails again, reliable corpus-wide identification is unestablished: stop and rethink.
+**Unlocks:** corpus-wide epistemic LLM labeling and the epistemic pattern model; later category-layer work becomes eligible (G-12).
 
 ---
 
-## G-02 — Can LLM output be steered to the genre? *(FATAL)*
+## G-02 — Can LLM output be steered using the epistemic layer first? *(FATAL)*
 
 Needs no editor. Can run before the classifier exists by using the LLM as critic.
+Under D-025, exemplars and the critic use epistemic classes first, for example flagging
+a claim with no reasoning behind it. Category-style steering is added when that later
+layer exists, not required for this first run. Expert judgments and threshold confirmation
+remain human tasks; the detailed revised steering rubric remains to be confirmed.
 
 - [ ] **G-02.1** `[H]` Confirm thresholds
   - recommendation for the expert (R283/A1, PR #717; exact binomial, independent pairs, no ties): keep 0.70; at 30 pairs a true 0.70 preference passes 59 % of the time and a true 0.60 passes 18 %, so more pairs would help, but one candidate supplied 7 selectable sections of 30 (R280). `docs/operator-brief.md` item 2. Stays [H].
@@ -243,6 +256,21 @@ Needs no editor. Can run before the classifier exists by using the LLM as critic
 
 ---
 
+## G-12 — Publication-category structure, typical sequences and style *(queued)*
+
+Depends on: **G-01 passed** (D-025). This is the later category-specific question, valuable
+for matching a publication style. Candidate genres, per-genre folders and in-genre sitting
+re-preparation stay parked until this layer is taken up.
+
+- [ ] **G-12.1** `[H]` Confirm category scope, reference corpus, method and thresholds.
+- [ ] **G-12.2** `[A→H]` Prepare evidence on category structure, typical sequences and style; the expert decides the verdict.
+
+**Threshold and fallback:** the expert's, not yet defined. The relationship to the existing
+G-05 sequence and G-06 register checks is open until this work is scoped. This queued
+documentation row does not change `experiments/gates/` or unlock any product flag.
+
+---
+
 ## Mapping from revision 1
 
 | Old | Now |
@@ -274,3 +302,4 @@ Needs no editor. Can run before the classifier exists by using the LLM as critic
 | G-09 | ☐ | — |
 | G-10 | ☐ | — |
 | G-11 | ☐ | — |
+| G-12 | queued; depends on G-01 | — |

@@ -8,10 +8,10 @@
 
 ## Goal
 
-1. **Stage 1:** help experts write reports in their genre's patterns.
+1. **Stage 1:** help experts identify epistemic acts and gaps in their reports; match publication-category style later (D-025).
 2. **Stage 2:** write those reports automatically, with the expert reviewing.
 
-The system learns a genre's patterns from a corpus of good reports, shows the expert how a draft fits them, steers LLM output toward them, and logs every expert correction as training data.
+The system first learns universal epistemic classes across all 65 corpus documents (D-024, D-025). Once those are reliable, a publication-category layer adds structure, typical sequences and style matching. Expert corrections remain training data.
 
 ---
 
@@ -32,7 +32,7 @@ Track E can start today. Track R decides whether the project continues.
 
 | Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |
 |---|---|---|---|---|---|---|
-| `todo-01-experiments.md` | Gates G-01 to G-11 | 58 | 30 | 16 | 12 | 0 |
+| `todo-01-experiments.md` | Gates G-01 to G-12 | 60 | 30 | 17 | 13 | 0 |
 | `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 20 |
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 24 | 24 | 0 | 0 | 20 |
 | `todo-04-analysis.md` | Pattern model, two-layer analysis | 47 | 45 | 0 | 2 | 18 |
@@ -41,9 +41,9 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
 | `todo-09-corpus.md` | Reference corpus, annotation, source items | 38 | 25 | 11 | 2 | 5 |
-| **Total** | | **337** | **282** | **38** | **17** | **60** |
+| **Total** | | **339** | **282** | **39** | **18** | **60** |
 
-The 38 `[H]` tasks are the critical path.
+The 39 `[H]` tasks are the critical path.
 
 ---
 
@@ -51,8 +51,8 @@ The 38 `[H]` tasks are the critical path.
 
 | Phase | Track R | Track E | Exit criterion | Status |
 |---|---|---|---|---|
-| **0** | Corpus, move inventory, annotation, **G-01**, **G-02** | Harness, ingestion, annotation tool, document model, embedding service, editor start | Both fatal gates pass, or stop | ☐ |
-| **1** | G-03, G-05, G-06 | Classifier, sequence model, exemplar index, register profile | Pattern model reproduces expert labels on held-out reports | ☐ |
+| **0** | Corpus-wide epistemic inventory, calibration, annotation, **G-01**, epistemic **G-02** | Harness, ingestion, annotation tool, document model, embedding service, editor start | Both fatal gates pass, or stop | ☐ |
+| **1** | G-03; later G-12, G-05, G-06 | Epistemic classifier and exemplars first; category sequence/register later | Pattern model reproduces expert labels on held-out reports | ☐ |
 | **2** | G-09 | Editor complete, overlays, legend, inspector | Expert reads a report's structure from the overlay | ☐ |
 | **3** | G-04 | Two-layer live analysis, distillation | Live overlay stable and trusted | ☐ |
 | **4** | G-07, G-08 | Proposals, verification panel, edit log | **Stage 1 in daily use** | ☐ |
@@ -68,8 +68,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 | Gate | Question | Blocks | Status |
 |---|---|---|---|
-| **G-01** | Can the genre's moves be recovered reliably? | **everything in Track R, the pattern model** | ☐ |
-| **G-02** | Do exemplars + critic steer LLM output to the genre? | **proposals, automatic drafting** | ☐ |
+| **G-01** | Can epistemic classes be identified reliably across the corpus? | **everything in Track R, the pattern model** | ☐ |
+| **G-02** | Do exemplars + critic steer output using epistemic classes first, category style later? | **proposals, automatic drafting** | ☐ |
 | G-03 | Embedding model and chunking strategy | model default | ☐ |
 | G-04 | Is the fast layer close enough to the slow layer? | live provisional results | ☐ |
 | G-05 | Sequence fit | missing and misplaced move flags | ☐ |
@@ -79,18 +79,32 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 | G-09 | Overlay legibility | text tinting | ☐ |
 | G-10 | Fine-tuning vs exemplars + critic | fine-tuned model | ☐ |
 | G-11 | Topic overlay (optional) | topic overlay | ☐ |
+| G-12 | Publication-category structure, typical sequences and style | later category layer; depends on G-01 | queued |
 
 ---
 
 ## Critical path
 
-**Planning order (D-009, operator 2026-11-25, record in PR #246):** until G-01 and G-02 have actual result files, lanes come only from, in this order:
+**Planning order (D-009, updated by D-025, operator 2026-12-02):** until G-01 and G-02 have actual result files, lanes come only from, in this order:
 
-1. **G-01/G-02 enablers:** corpus ingestion (CO-04, CO-06, CO-08, CO-10), move-inventory draft (MV-02), annotation tool and sampling (AN-01, AN-02), LLM pre-labels for the expert to confirm or overturn (G-01.4), the κ harness (G-01.5), the G-02 notes/generation/blind-pair runner (G-02.2, G-02.3, X-04), preregistration drafts with proposed thresholds for the expert (G-01.1, G-02.1 are `[H]`; agents prepare only).
+1. **G-01/G-02 enablers:** corpus ingestion (CO-04, CO-06, CO-08, CO-10), corpus-wide epistemic inventory (MV-02, MV-06, MV-07), annotation tool and sampling (AN-01, AN-02), LLM pre-labels for the expert to confirm or overturn (G-01.4), the κ harness (G-01.5), the G-02 notes/generation/blind-pair runner (G-02.2, G-02.3, X-04), preregistration drafts with proposed thresholds for the expert (G-01.1, G-02.1 are `[H]`; agents prepare only).
 2. **Thin demo:** a Tauri shell (AP-01) with the Milkdown editor (ED-01) that opens one real report, round-trips it, and shows provisional move overlays with a legend.
 3. **Anything that cuts the expert's effort per judgment.**
 
 Later-phase rows (proposals, generation, fine-tuning, distillation, extra signals) wait unless they are a direct dependency of 1-3. The tracks below remain the long-run shape.
+
+**Current priority under D-025:** define and measure the D-024 epistemic classes across all
+65 documents, with expert-vs-model and model-vs-model comparisons for G-01. After epistemic
+**draft 3 passes its audit**, the operator labels **20 to 30 corpus-wide sentences on the
+review page**, compared with model labels, **before further polishing**. Operator/model
+gaps outrank model-only agreement. The D-023 page/audit bar still applies. G-02 uses this
+epistemic layer first (for example, a claim with no reasoning); category style comes later.
+
+**Parked until the category layer is taken up:** candidate-genre work (CO-15), per-genre
+folders/runs (CO-16), and in-genre sitting re-preparation. G-12 is queued, dependent on G-01.
+What the expert writes and its reference corpus remain open but do not block epistemic work.
+The dated planning orders below are historical where superseded by this paragraph, including
+the R306 architecture-edit hold and R299 in-genre sitting order.
 
 **Strategic round (R306, 2026-12-02, D-014, after the operator's verdict D-024):**
 
@@ -345,11 +359,11 @@ Later-phase rows (proposals, generation, fine-tuning, distillation, extra signal
 ```
 Track R (expert)                          Track E (agents, start now)
 ────────────────                          ───────────────────────────
-choose genre, select corpus  (todo-09)    harness, gate registry      (todo-01, 08)
+corpus-wide epistemic scope  (todo-09)    harness, gate registry      (todo-01, 08)
         ↓                                 document model              (todo-03)
-move inventory + legend      (todo-09)    corpus ingestion, annot. tool (todo-09)
+epistemic inventory + legend (todo-09)    corpus ingestion, annot. tool (todo-09)
         ↓                                 embedding service, cache    (todo-02)
-annotate ~300 sentences                   editor, app shell           (todo-06)
+calibrate, then corpus-wide annotation   editor, app shell           (todo-06)
         ↓
 G-01 ── fails twice ──► STOP
   │ passes
@@ -388,7 +402,7 @@ If G-01 fails, the Track E work on the document model and editor is still a usab
 
 | Was | Is now |
 |---|---|
-| Topic colorization of one document as the centrepiece | Pattern model of a genre, learned from a corpus |
+| Topic colorization of one document as the centrepiece | Universal epistemic layer first; publication-category patterns later |
 | Continuous colour projection | Fixed legend, one colour per move |
 | Embeddings as the only analysis | Fast embedding layer + slow LLM layer, with distillation |
 | Fatal gate E-01 on topic colours | Fatal gates G-01 (moves) and G-02 (steering) |
@@ -403,8 +417,8 @@ If G-01 fails, the Track E work on the document model and editor is still a usab
 
 **Expert (Track R):**
 
-1. `todo-09` CO-01 to CO-03: choose the genre, select the reference reports, decide confidentiality handling.
-2. `todo-09` MV-01: write the seed list of moves.
+1. After epistemic draft 3 passes its audit, calibrate on 20 to 30 corpus-wide sentences on the review page against model labels, before further polishing (D-025).
+2. `todo-09` MV-01/MV-03: settle the corpus-wide epistemic inventory; category selection and its reference corpus remain later work.
 3. `todo-01` G-01.1 and G-02.1: confirm or change the proposed thresholds.
 
 **Agents (Track E), in parallel:**
