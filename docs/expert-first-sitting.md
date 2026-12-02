@@ -262,3 +262,24 @@ The existing skip action leaves no label record, so skipped, unlabelled and undo
 items are combined as skipped/unlabelled, never `other`. Missing and no-majority counts
 refer to operator-labelled items; their private id lists cover all listed items. The
 sample is small: these are calibration counts, not a gate verdict or a headline kappa.
+
+## Operator: measured epistemic dimensions (D-026)
+
+Build R312/A1's private `results.json` into a scratch review root outside Git (or
+in a gitignored directory). Use a new page name for each results revision. Keep
+it off the live list until the D-023 page check passes; the planner owns the real
+results browser check. This command registers the page but does not manage the server:
+
+```sh
+python3 -m service.review_dimensions build --root ROOT --page NAME --results PATH
+```
+
+On the existing review server, open `/p/NAME`. Read the measurements and sanity-check
+the examples: 1 fits, 2 does not fit, 3 unsure; arrows or j/k move between examples.
+For disagreements, judge the named high pole. Each group has numbered example buttons.
+Comments and ticks autosave; wait for “Saved” before closing. Reload resumes the same
+results. To report counts only (dimensions numbered in input order, no example or comment text):
+
+```sh
+python3 -m service.review_dimensions summary --answers ROOT/answers.json --page NAME --results PATH
+```
