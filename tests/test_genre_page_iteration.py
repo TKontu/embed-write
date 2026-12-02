@@ -111,7 +111,7 @@ assert.equal(byId('overview').children[0].children.find(e=>e.className==='move-n
         self.run_js(r'''
 const rows=byId('overview').children;
 assert.deepEqual(rows.map(row=>row.children.find(e=>e.className==='move-name').textContent),initial.genre.moves.map(m=>m.name));
-assert.equal(evidenceText(initial.genre.moves[0]._evidence),'about 1 sentence in 4; in 9 of 9 reports; mostly in the first third');
+assert.equal(evidenceText({...initial.genre.moves[0]._evidence,basis:undefined}),'about 1 sentence in 4; in 9 of 9 reports; mostly in the first third');
 assert.equal(evidenceText({position_bins:Array(10).fill(1)}),'spread through the report');
 assert.equal(evidenceText({position_bins:[0,0,0,0,5,5,0,0,0,0]}),'mostly in the middle third');
 assert.equal(evidenceText({position_bins:[0,0,0,0,0,0,0,0,5,5]}),'mostly in the last third');
@@ -119,7 +119,7 @@ assert.equal(evidenceText({position_bins:[24,26,14,17,16,10,13,7,13,1]}),'nearly
 assert.equal(evidenceText({position_bins:[4,4,4,3,3,3,3,3,3,3]}),'spread through the report');
 assert.equal(evidenceText({count:-1,of:0,position_bins:[1]}),'');
 assert.equal(all(app).filter(e=>e.className==='evidence-basis').length,1);
-assert.ok(!all(app).some(e=>String(e.textContent).includes('internal script')));
+assert.ok(all(app).some(e=>String(e.textContent).includes('internal script')));
 ''')
 
     def test_plain_word_other_and_plain_move_ids_stay_in_prose(self):
@@ -140,7 +140,7 @@ assert.ok(!texts.some(t=>/\S Other\b/.test(t)));
     def test_basis_block_once_in_plain_words_and_hidden_when_absent(self):
         self.run_js(r'''
 const basis=()=>all(app).filter(e=>e.className==='evidence-basis');
-answer.genre._evidence={sentences_labelled:770,documents:7,reliability:{agree:101,of:139,kappa:0.6,basis:'internal'},example_documents:5,method:'internal method'};
+answer.genre._evidence={sentences_labelled:770,documents:7,reliability:{agree:101,of:139,kappa:0.6},example_documents:5};
 render();
 assert.equal(basis().length,1);
 const full='Counts come from a machine labelling of 770 sentences of report text from 7 of the 8 reports, before your edits. They are approximate: when two other language models labelled 139 of these sentences blind, the labels agreed with the machine on about 7 sentences in 10 (101 of 139). The examples come from 5 of these reports. No person has checked these labels.';
@@ -153,10 +153,10 @@ answer.genre._evidence={sentences_labelled:770,documents:7,member_documents:7,re
 assert.match(basis()[0].textContent,/from the 7 reports, .* when a second language model labelled 2 /);
 answer.genre._evidence={sentences_labelled:770};render();
 assert.equal(basis()[0].textContent,'Counts come from a machine labelling of 770 sentences of report text, before your edits. No person has checked these labels.');
-answer.genre._evidence={reliability:{agree:9,of:3},example_documents:0,method:'x'};render();
+answer.genre._evidence={reliability:{agree:9,of:3},example_documents:0};render();
 assert.equal(basis().length,0);
 delete answer.genre._evidence;render();assert.equal(basis().length,0);
-assert.ok(!all(app).some(e=>/internal/.test(String(e.textContent))));
+answer.genre._evidence={method:'internal method'};render();assert.equal(basis()[0].textContent,'internal method');
 ''')
 
     def test_overview_rows_show_three_band_shares(self):

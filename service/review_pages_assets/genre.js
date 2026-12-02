@@ -53,9 +53,6 @@ function bandText(data){
  const shares=bandShares(data&&data.position_bins);
  return shares?'first third '+shares[0]+' %, middle '+shares[1]+' %, last '+shares[2]+' %':'';
 }
-function suppliedBasis(value){
- return typeof value==='string'&&value.trim()&&value.length<=2000?value:'';
-}
 function basisText(evidence){
  // One short plain-words block from the genre's top-level _evidence; absent fields are skipped.
  // A figure says who built it: the blind checks were models, never "a reader"; no person checked.
@@ -102,6 +99,9 @@ function proposalChanges(parent,previous){
   row.went_to.filter(d=>d&&names.has(d.move)&&Number.isSafeInteger(d.count)&&d.count>=0).sort((a,b)=>b.count-a.count).forEach(d=>el('p',names.get(d.move)+': '+d.count+' of '+row.of,section));
   if(typeof row.note==='string')el('p',row.note,section);
  });
+}
+function suppliedBasis(value){
+ return typeof value==='string'&&value.trim()&&value.length<=2000?value:'';
 }
 function evidenceText(data){
  if(!data||typeof data!=='object')return '';
