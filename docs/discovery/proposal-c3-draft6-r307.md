@@ -56,12 +56,14 @@ among the 770 labelled sentences.
 - **One text for all:** the rendered instruction text is the inventory part of the `prelabel`
   prompt built from the labelling variant. That variant's definitions carry each class's question,
   rule, definition, differs-from lines and near-miss reason, so every labeller saw the same text.
-  The cloud records carry one genre hash per frozen run; the rendered-text hash is recorded per
-  run in the private work folder.
+  The cloud records carry one genre hash per frozen run. One hash of the frozen rendered text is
+  recorded in the private work folder, not one per run: that the Claude subagents were given
+  exactly that text rests on the executor's session, not on a file.
 - **Discarded:** one Claude tuning run (iteration 2, first attempt). It skipped the context lines
   and generated its cues by script, so it could not be checked. Two fresh subagents redid it.
 - **Claude runs on the 770:** 5 subagents of 154 sentences each, launched through one Workflow
-  call. One held-back Claude subagent wrote in 4 batches rather than about 25-item chunks; it read
+  call. The operator had not opted into the Workflow tool for this lane: a process deviation by
+  the executor, with no effect on the labels. One held-back Claude subagent wrote in 4 batches rather than about 25-item chunks; it read
   every item in full.
 - **Minimax:** needed resumed passes. Every run finished with 0 missing.
 
@@ -92,7 +94,7 @@ and final hashes over those fields are equal.
 - **Mean pairwise Cohen kappa: 0.729** (bootstrap 95 % interval 0.684 to 0.773). All three agree
   on 247 of 350.
 - **Pairs:** deepseek–minimax 0.728 (0.673 to 0.785; 278 agree); deepseek–Claude 0.699 (0.638 to
-  0.754; 271); minimax–Claude 0.760 (0.702 to 0.812; 288). The cross-family pairs are all three
+  0.754; 271); minimax–Claude 0.760 (0.702 to 0.812; 288). All three pairs are cross-family
   (three different model families). The lowest pair involves Claude and deepseek.
 - **Per report:** mean pairwise kappa ranges from 0.58 to 0.83 over the 7 reports. Two reports
   are below 0.67.
@@ -109,7 +111,8 @@ and final hashes over those fields are equal.
 Largest held-back confusions (pair-disagreements): fact/reasoning 50, fact/statement 35, general
 description/fact 22, reasoning/statement 20, fact/other 19, prescription/statement 15.
 
-Against draft 5's held-back figures (0.701, interval 0.66 to 0.74, lowest class 0.58), the mean
+Against draft 5's held-back figures (0.701, lowest class 0.58; interval 0.66 to 0.74 as
+computed by audit 5, `proposal-c3-audit-log.md`), the mean
 rose. The weakest class is now statement at 0.66, and no class point estimate is below 0.65. Two
 intervals still reach below 0.60: prescription (only 18 sentences) and statement.
 
@@ -129,7 +132,9 @@ On the 770, pairwise kappa is 0.743, 0.719 and 0.762, and all three agree on 554
 305 + 143 + 118 + 86 + 25 + 76 + 17 = 770.
 
 **How `count` / `of` are set:** if `of` is the majority-labelled total (753), the fact share is
-0.405, above `proposal_check`'s 0.40 limit. So each class's `of` is 770, and `other_count` is
+0.405, above `proposal_check`'s 0.40 limit: with the packet's own accounting the share check
+fails narrowly. This is a deviation from the packet, and audit 6 and the planner decide whether
+it stands. So each class's `of` is 770, and `other_count` is
 93: the 76 sentences the majority called other plus the 17 no-majority sentences. This is
 stated in `_evidence.method` and in the cross-tab notes. The 17 are in no class count. Largest
 share: 305 / 770 = 0.396. Other share: 0.121. The labellers' own counts differ most on
