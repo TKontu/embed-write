@@ -13,6 +13,7 @@ page stays "in preparation" until an audit finds nothing material.
 | 3 | R301 | content draft 3 (`docs/discovery/proposal-c3-draft3-r301.md`), page and sitting on main 7bfb6c7 (real Chromium) | not yet | 3 | 14 |
 | 4 | R302 | content draft 4 (`docs/discovery/proposal-c3-draft4-r302.md`), page, sitting and operator doc on main e328571 (real Chromium) | **pass** | 0 | 14 |
 | 5 | R306 | content draft 5, epistemic draft 1 (`docs/discovery/proposal-c3-draft5-r306.md`), content only | not yet | 4 | 12 |
+| 6 | R307 | content draft 6, epistemic draft 2 (`docs/discovery/proposal-c3-draft6-r307.md`), content only | not yet (close) | 2 | 13 |
 
 ## Audit 1, content (R299)
 
@@ -247,3 +248,118 @@ content and for acts of saying with their content; take counts, positions and th
 the three-labeller majority; rewrite the cross-tab's "why"; then measure on a new held-back draw
 of at least 300 sentences with all labellers given the same full text, per class with intervals.
 Then audit 6. The page stays "In preparation".
+
+## Audit 6, content of epistemic draft 2 (R307, Fable)
+
+Verdict: **not yet, close**: 2 material, 13 minor. Full private report:
+`output/proposal-c3/audit-6.md`. LLM-built, not expert judgment.
+
+Sound: every figure of the record reproduces from the raw labeller files (770 of 770 labels, 50 of
+50 position bins, 44 cross-tab cells; held-back mean pairwise kappa 0.729, interval 0.684 to
+0.774, all agree 247 of 350); the freeze holds (four hashes; frozen and final identical over
+definitions, questions, differs-from, examples, near-misses and procedure); the held-back draw was
+made after the freeze with 0 overlap with the 770, draft 5's held set, the 305 displayed sentences
+and the 24 examples; the description card is right; counts come from the majority.
+`proposal_check`: exit 0, 8 of 8, 24 of 24 examples exact.
+
+Audit-5 findings: material 2 resolved (description card; counts from the majority), 1 resolved
+with a residual (evaluation merged: reasoning 0.739 held-back but 0.679 over the 770, labeller
+counts 118 / 149 / 183), 1 partly (the source rule). Minor: 8 resolved, 3 partly, 1 answered in a
+way that created material 2 below.
+
+Like for like on draft 5's 469 held-back sentences: mean 0.727 (draft 5 with the merge applied) to
+0.743; description 0.650 to 0.781; statement unchanged (0.735 to 0.737); prescription fell (0.850
+to 0.742; on the 276 never tuned on in draft 6: 0.914 to 0.741). Pooled untuned (350 + 469): mean
+0.748 (0.716 to 0.776).
+
+Auditor's walk of the procedure on 42 fresh sentences (seeded, 6 per report): 29 clean, 11
+ambiguous, 2 clear but counter-intuitive (audit 5: 24 / 16 / 2). Causes of ambiguity: source only
+in the context 5, fact or reasoning 2, general or particular 2, list item 1, stated need 1.
+
+Auditor's blind check on 70 held-back sentences (labelled before any label file was opened):
+agreement 57, 59 and 64 of 70 with the three labellers (kappa 0.75, 0.79 cross-family; 0.88 with
+the same model family) and 63 of 70 with their majority (0.86). The labellers' own pairs on the
+same 70 are 0.75 to 0.83, so this sample is somewhat easier than the 350. The auditor hesitated on
+26 of 70 and matched the majority on 19 of those, against 44 of 44 elsewhere.
+
+Would an epistemologist accept the classes? Yes as a coarse scheme (directive, relayed content,
+the authors' inference or appraisal, singular report, general proposition; no class defined by
+section). Two conventions must be said aloud: reasoning holds both inference and value judgement,
+and test, calculation and simulation results count as facts. One boundary is not yet drawn (whose
+words, material 1) and narrated causation needs one line.
+
+Would two experts apply them the same way? Probably yes for other, fact, reasoning and general
+description (0.70 to 0.80). Not yet for statement and prescription at the whose-words boundary.
+Cross-family proxy: 0.70 to 0.76 among the labellers, 0.75 and 0.79 for the auditor (audit 5: 0.60
+to 0.73).
+
+Material:
+
+1. No rule for another source's content when the source is named only in the context. The
+   statement question requires the source in the sentence, so an item of a quoted list or block,
+   or a continuation of relayed speech, gets no "yes" anywhere. About 15 of the 45 held-back
+   sentences where labellers split over statement are this case; 8 of the auditor's 112 own
+   sentences. One of the 4 statement positives has the investigating body itself as its source,
+   against the definition; the intended line is nowhere written.
+2. Prescription was widened to "stated needs" and lost its reliability: held-back one-vs-rest
+   0.686 (pairs 0.82 / 0.69 / 0.55, interval 0.47 to 0.84), all agree on 7 of 18; all 7 are the
+   reports' own recommendations; of the 11 splits, 6 are quoted "must" or imperative lines from
+   another source, 2 are stated needs that are really judgements, 3 other.
+
+Indicative ceiling (the 17 identifiable held-back sentences settled under repaired wording,
+perfect compliance assumed): mean 0.774, all agree 264 of 350, statement 0.801, prescription
+0.874, no class under 0.73. No merge is supported: prescription into statement 0.744 (mixes the
+authors' call with relayed content), into reasoning 0.729; description into fact 0.726; statement
+into fact 0.729. The repair is wording.
+
+Minor (13): the reasoning near-miss also sits on the statement line; fact/reasoning is still the
+largest confusion (50 held-back, 120 over the 770; "finding" against "found", one reasoning
+positive on that line, no line for a cause told as part of the recorded sequence); three
+overstatements in the cross-tab "why"; other 93 mixes 76 other with 17 undecided; the method
+sentence says the other counted reports are held back for testing, while counts and test sentences
+come from all 7; the expert-facing reliability text names no weak class, no per-report spread and
+not that one labeller is of the drafter's model family; two questions are over 120 words; the
+records rule is on the fact card only; "a signpost that summarises is other" is counter-intuitive
+(fact/other 19); single runs reported, while self-agreement between two runs is 0.90 to 0.94 and
+the tuning subset's mean moved 0.736 to 0.710, so "target met" sits inside run-to-run noise;
+process (about 80 seconds per 150 to 175 sentences per Claude subagent, one rendered-text hash,
+the Workflow call); unexplained abbreviations in examples; standing systems of one named
+organisation and the type-or-model rule still split description/fact (22).
+
+Accounting (planner ruling, R307): the lane set `of` = 770 and counted the 17 no-majority
+sentences inside other (93) so that the largest share read 0.396 under the checker's 0.40 limit.
+By the packet's accounting fact is 0.405, and 0.417 to 0.426 on the held-back draw: fact really is
+about 41 % of sentences. Nothing the expert would read was false, but the limit was met by the
+denominator. Ruling: the 0.40 limit was set for the ten-move list; with five coarse classes a
+largest class a little over 0.40 is a finding, not a defect. Draft 3 shows no-majority separately
+(other is the majority's other only), sets `of` to the majority-labelled total, is checked with
+`--max-share 0.45`, and states the true share in `_evidence.largest_share_note`.
+
+Not checked: the page, sitting and live server; tuning iterations 1 and 2 and the discarded run;
+cloud prompt content beyond the genre hash; independence of the two cloud models; out-of-genre
+documents; significance of the like-for-like differences; whether a human expert agrees.
+
+## Next draft (epistemic draft 3, R308)
+
+1. Statement: a sentence inside a quotation, block or list introduced as a source's, or continuing
+   a relayed statement, is a statement even without the source repeated, quoted instructions
+   included. The investigating body's earlier documents are another source; this report's own
+   findings are reasoning; decide signed sidebars. One positive that is a quoted list item; the
+   prescription near-miss becomes a quoted "must" line.
+2. Prescription: narrow to the report's own call, addressed to someone, for future action. Needs
+   without an addressee, needs of the analysis and "is vital / necessary" become reasoning.
+3. Fact/reasoning: one line and one near-miss for causes told as part of the recorded sequence;
+   remove the found/finding collision and replace the reasoning positive on it.
+4. Small: new reasoning near-miss; the three overstatements in the cross-tab "why"; the method
+   sentence about testing; shorter questions; a records example on the statement card; the
+   summarising-signpost line; one description near-miss each for a standing organisational system
+   and a type or model.
+5. Accounting as ruled above.
+6. Expert-facing reliability text names the weakest classes and the fact/reasoning boundary, and
+   says the labellers are language models, one of the drafter's family.
+7. Measure again on a new held-back draw of at least 350 (the 350 are spent), same three labellers
+   and one text, per class with intervals and per report; add a like-for-like figure on a
+   previously labelled set, one repeated run for the run-to-run swing, and a separately reported
+   targeted supplement for prescription (about 1 sentence in 30).
+
+Then audit 7. The page stays "In preparation".
