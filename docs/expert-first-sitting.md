@@ -240,6 +240,24 @@ missing or no-majority. Repeated records in a model file use its last label, mat
 the prelabel reader. Model files stream, retaining only listed ids (at most 1000 per
 model); each JSONL line is bounded at 4 MiB.
 
+A refused `build` or `compare` prints one line, `calibration refused: <reason>`, exit status 2,
+and writes nothing new. The reason names the cause and never quotes sentence text, headings,
+labels or JSON from the private files; paths, line numbers and counts are allowed:
+
+- no saved answer for the page (names the page), or the saved answer is not in the expected shape;
+- the saved answer has N sentence ids that are not in the list, or N invalid operator labels;
+- a model file has an invalid label (names the file and line, not the label), is not valid JSON, or
+  no model file was given;
+- an input file is missing or unreadable (path and the OS reason), or is over the 4 MiB bound;
+- the list is empty, has a duplicate or incomplete row (line number), or has more than 1000 items;
+- a report would overwrite an input file, or the output directory is inside an unignored git tree;
+- `build` only: invalid genre file (path and field), page already has saved answers, introduction
+  too long or with control characters.
+
+`comparison.txt` is replaced first and `comparison.json` last, so a present, new `comparison.json`
+means both reports are new. If the second replace fails, the previous pair is restored. Only a
+process kill or power loss between the two replaces can leave a new text beside the old json.
+
 The existing skip action leaves no label record, so skipped, unlabelled and undone
 items are combined as skipped/unlabelled, never `other`. Missing and no-majority counts
 refer to operator-labelled items; their private id lists cover all listed items. The
