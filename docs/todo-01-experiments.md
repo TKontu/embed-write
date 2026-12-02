@@ -29,16 +29,31 @@ Every gate is a notebook or script, not product code. Thresholds below are **pro
 
 ---
 
-## G-01 — Can the epistemic classes be identified reliably across the corpus? *(FATAL)*
+## G-01 — Are the epistemic dimensions measurable stably and consistently across the corpus? *(FATAL)*
 
-Depends on: the corpus-wide epistemic inventory (`todo-09` MV-06/MV-07; D-024, D-025).
-The population is the whole corpus of 65 documents, not one candidate genre. Compare expert
-vs model and model vs model on a corpus-wide sample. Historical single-genre rehearsals
-below are retained as history, not evidence for this re-scoped gate.
+Re-scoped by D-026 (operator, 2026-12-02): no human labels as ground truth. Each unit gets graded
+scores on five dimensions (attributed vs own; inferred vs observed or recorded; general vs
+particular; prescriptive vs descriptive; hedged vs asserted), measured two independent ways that
+must agree: transparent linguistic markers, and concept directions in local BGE-M3 space built
+from model-written contrast pairs. The population is all 65 documents. Everything shown to the
+operator passes a strong-model audit and the loop manager's check first (D-023).
 
-After epistemic draft 3 passes its D-023/D-024 audit, the operator calibrates on 20 to 30
-corpus-wide sentences on the review page, compared with model labels, before more polishing.
-An operator/model gap outranks model-only agreement (D-025); calibration is not a gate verdict.
+- [~] **EP-01** `[A]` Pilot: both measurements for the five dimensions on all 65 documents, four unit types (clause, sentence, 2 and 3 sentence windows), in one frozen run — check: per dimension and unit type, marker/direction agreement with a document-level interval and a shuffled-pole null, direction stability across pair halves and pair writers, a held-out pair test, the unit comparison, a private `results.json` and a numbers-only tracked record
+  - assigned (R312/A1, Claude lane because it reads the private corpus, D-023): running at the R312 part 1 reconcile; packet `.agent-runs/R312/prompts/A1.md`. Not seen yet.
+- [~] **EP-02** `[A]` Operator page for the measured dimensions (D-026, D-021): `python3 -m service.review_dimensions build --root ROOT --page NAME --results PATH` and `summary` — check: `tests.test_review_dimensions`, then the planner's browser check on real results
+  - partial (R312/A2, PR #806, merge 06c2bd5, reviewed head 7b9a4ae; Codex lane; review-lens ready-with-nits, 0 material): validated version-1 results file, registered self-contained page, ticks and comments autosaved and resumed, counts-only summary; example text inserted as text. seen: 11 tests (LLM-built synthetic, page script run in Node); gate 2504 OK (skipped=4); planner build and headless Chromium screenshot on synthetic results in a scratch root. Not seen on real results: done when EP-01's `results.json` builds and the planner and the loop manager have judged the page. Residuals: the validator refuses any unknown field, so EP-01's file must match the shape exactly; up and down arrows no longer scroll; each tick redraws the page; no real-browser test of save and resume.
+- [ ] **EP-08** `[A]` The dimensions page reads without a statistician (planner page check, R312; D-023): every figure gets a plain sentence saying what it means and whether higher is better (stability, held-out pairs, marker coverage, position, overlap), shares shown as percentages, the example-group buttons separated from the comment box and the current group marked, bars that show a signed score around a centre — check: tests for the wording and layout hooks; planner screenshot. Ready; depends on nothing.
+- [x] **EP-03** `[A]` `docs/architecture.md` follows D-026 (revision 3) — check: no sentence makes expert labels, kappa or the calibration the evidence for the epistemic layer; open points listed, not decided
+  - done (R312/A3, PR #805, merge 9f9b212, reviewed head 99a7a77; Codex lane; review-lens ready-with-nits): documentation only, no behaviour change. seen: the reviewer's grep at the head returns nothing; headings and `→ todo-NN` pointers unchanged; gate 2493 OK (skipped=4).
+- [ ] **EP-04** `[A]` Structure check (D-026): remove topic directions from the unit vectors, then test whether natural clusters remain on the five dimensions across all 65 documents — check: stated topic-removal method, cluster-tendency figures against a shuffled baseline, numbers-only record. Depends on EP-01's vectors.
+- [ ] **EP-05** `[A]` Downstream signal for G-02 (D-026): do the dimension scores help the critic flag a claim without support — check: a stated flag rule from the scores (for example a high inferred or asserted unit with no observed or attributed unit in reach), counts on the corpus, rule-chosen examples for the operator page. Depends on EP-01.
+- [ ] **EP-06** `[A→H]` G-01 thresholds under D-026: the agent proposes, from the audited pilot, what "stable and consistent" means in numbers (agreement, stability, coverage, per dimension), with the reasons; the operator confirms or changes it before the gate run. D-026 gives none.
+- [ ] **EP-07** `[A]` Strong-model audit of each result set before the operator sees it (D-023, D-014), with the added question "is any agreement figure explained by shared surface cues or by topic?"; verdict posted to news — check: audit log entry per result set.
+
+**Superseded by D-026 (kept as history; not evidence for the re-scoped gate, and no lane works
+on them for the epistemic layer):** G-01.2 and G-01.3 (human annotation and re-annotation),
+G-01.4 (model class labels), G-01.5 (kappa), G-01.6 as written, and the G-01.1 threshold
+proposal (kappa values). Their tools stay on main unused.
 
 - [ ] **G-01.1** `[H]` Confirm thresholds
   - recommendation for the expert (R283/A1, PR #717, merge 97cf9e8; LLM-built, synthetic simulation, nothing confirmed): keep 0.60 / 0.70 / `other` 0.15, read a result as pass, fail or inconclusive from the interval, and label 100 repeats instead of 30; reasons and power tables in `docs/methods/g01-feasibility-r283.md`, reply sheet in `docs/operator-brief.md` item 2. Stays [H].
