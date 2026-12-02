@@ -72,6 +72,30 @@ function basisText(evidence){
  if(parts.length)parts.push('No person has checked these labels.');
  return parts.join(' ');
 }
+function classReliability(parent,evidence){
+ const r=evidence&&evidence.reliability;
+ if(!r||!Array.isArray(r.per_class))return;
+ const names=new Map(answer.genre.moves.map(m=>[m.id,m.name]));names.set('other','other');
+ const rows=r.per_class.filter(x=>x&&names.has(x.move)&&Number.isSafeInteger(x.agree)&&Number.isSafeInteger(x.of)&&x.agree>=0&&x.of>=x.agree);
+ if(!rows.length)return;
+ const block=el('div',undefined,parent);block.className='reliability-basis';
+ if(Number.isSafeInteger(r.labellers)&&r.labellers>0)el('p',r.labellers+' independent language models labelled the blind-check sentences.',block);
+ rows.forEach(x=>{el('p',names.get(x.move)+': applied the same way on '+x.agree+' of '+x.of+' sentences that at least one labeller gave this class.',block).className='class-reliability';});
+ const measured=rows.filter(x=>x.of>0).sort((a,b)=>a.agree/a.of-b.agree/b.of);
+ if(measured.length){const weakest=measured.filter(x=>x.agree*measured[0].of===measured[0].agree*x.of);el('p','Weakest agreement: '+weakest.map(x=>names.get(x.move)).join(', ')+'.',block);}
+}
+function proposalChanges(parent,previous){
+ if(!previous||typeof previous.what!=='string'||typeof previous.why!=='string'||!Array.isArray(previous.moves))return;
+ const names=new Map(answer.genre.moves.map(m=>[m.id,m.name]));names.set('other','other');
+ const section=el('section',undefined,parent);section.className='proposal-changes';
+ el('h2','What changed from the earlier proposal',section);el('p',previous.what,section);el('p',previous.why,section);
+ previous.moves.forEach(row=>{
+  if(!row||typeof row.name!=='string'||!Number.isSafeInteger(row.of)||row.of<0||!Array.isArray(row.went_to))return;
+  el('h3',row.name,section);
+  row.went_to.filter(d=>d&&names.has(d.move)&&Number.isSafeInteger(d.count)&&d.count>=0).sort((a,b)=>b.count-a.count).forEach(d=>el('p',names.get(d.move)+': '+d.count+' of '+row.of,section));
+  if(typeof row.note==='string')el('p',row.note,section);
+ });
+}
 function evidenceText(data){
  if(!data||typeof data!=='object')return '';
  const count=n=>Number.isSafeInteger(n)&&n>=0, parts=[];
@@ -143,6 +167,9 @@ function render(){
  el('h2','How the report unfolds');
  if(answer.genre._evidence||answer.genre.moves.some(m=>m._evidence))
   {const basis=basisText(answer.genre._evidence);if(basis)el('p',basis).className='evidence-basis';}
+ classReliability(app,answer.genre._evidence);
+ const note=answer.genre._evidence?.largest_share_note;
+ if(typeof note==='string'&&note.trim())el('p',note).className='largest-share-note';
  const overview=el('ol');overview.id='overview';
  answer.genre.moves.forEach(move=>{
   const row=el('li',undefined,overview),swatch=el('span',undefined,row);swatch.className='swatch';swatch.style.backgroundColor=answer.genre.legend.colors[move.id];
@@ -150,6 +177,7 @@ function render(){
   el('small',evidenceText(move._evidence),row);
   const bands=bandText(move._evidence);if(bands)el('small',bands,row).className='band-shares';
  });
+ decisionProcedure(app,answer.genre._procedure,answer.genre.moves);
  answer.genre.moves.forEach(move=>{
   const card=el('fieldset');card.className='move-card';const heading=el('legend',undefined,card);const swatch=el('span',undefined,heading);swatch.className='swatch';swatch.style.backgroundColor=answer.genre.legend.colors[move.id];el('span',move.name,heading);
   const read=el('div',undefined,card);read.hidden=editingAll;readMove(read,move);
@@ -190,6 +218,7 @@ function render(){
    Object.entries(move).filter(([k])=>k.startsWith('_')).forEach(([k,v])=>{if(k!=='_evidence'&&!(k in target))target[k]=v;});remove(move,target.id);};
   const del=el('button','Remove move',group);del.disabled=answer.genre.moves.length<2;del.onclick=()=>remove(move);
  });
+ proposalChanges(app,answer.genre._supersedes);
  const add=el('button','Add move');add.hidden=!editingAll;add.disabled=answer.genre.moves.length>=10;
  add.onclick=()=>{answer.accepted=false;let n=1;while(answer.genre.moves.some(m=>m.id==='move-'+n))n++;const id='move-'+n;answer.genre.moves.push({id,name:'TODO-move-name',definition:'TODO-move-definition',positive_examples:['TODO-move-example-one','TODO-move-example-two'],near_miss:'TODO-move-near-miss',when_to_use:'TODO-when-to-use',near_miss_why:'TODO-near-miss-why',differs_from:[{move:'other',how:'TODO-difference'}]});palettes().forEach(p=>p.colors[id]='#808080');render();changed();};
  refreshCount();

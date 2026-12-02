@@ -8,7 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
 
-const base = 'output/review-rehearsal-r304-a1/run-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const base = join(tmpdir(), 'r306-genre_page_smoke-'+process.pid), root = `${base}/root`, sitting = `${base}/sitting`;
 const genre = `${sitting}/genre.json`;
 const origin = 'http://127.0.0.1:8781';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -113,7 +113,7 @@ async function cleanup() {
 }
 async function main() {
   check(findChrome()); check(!existsSync(base));
-  check(spawnSync('git',['check-ignore','-q',base]).status===0);
+
   mkdirSync(sitting,{recursive:true}); copyFileSync('tests/fixtures/genre_page_long_synthetic.json',genre);
   copyFileSync('tests/fixtures/genre_page_provenance_synthetic.json',`${sitting}/provenance.json`);
   cli('service.review_pages','build','--root',root,'--genre',genre);
@@ -166,6 +166,11 @@ async function main() {
   c.errors=0;
   await open(c,'genre-moves'); await sleep(300);
   check(c.errors===0 && await c.eval(`answer.accepted!==true && !document.getElementById('accept').disabled`));
+  const baseScript=spawnSync('git',['show','5657748d7a8990b965383861931687a1e08b90d3:service/review_pages_assets/genre.js'],{encoding:'utf8'}).stdout;
+  const currentMarkup=await c.eval('app.innerHTML');
+  const baseMarkup=await c.eval('(()=>{'+baseScript+';render();return app.innerHTML;})()');
+  check(currentMarkup===baseMarkup);
+  pass('absent-keys','base_dom_identical=1');
   pass('first-load','console_errors=0');
   stage='ready';
   for(const [width,height] of [[1366,768],[1280,720]]) {
@@ -212,6 +217,18 @@ async function main() {
   const imported=JSON.parse(readFileSync(genre,'utf8'));
   check(imported.moves[0].when_to_use==='Edited synthetic guidance.' && imported.moves[0]._evidence.position_bins.length===10 && imported.display_name==='Workshop learning reports');
   pass(stage,'saved=1 resumed=1 imported=1');
+  stage='epistemic-contract';
+  copyFileSync('tests/fixtures/genre_epistemic_synthetic.json',genre);
+  // Retire only this synthetic browser answer before displaying the next fixture.
+  writeFileSync(`${root}/answers.json`,'{}');
+  cli('service.review_pages','build','--root',root,'--genre',genre);
+  await open(c,'genre-moves');
+  await c.send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
+  check(await c.eval(`(()=>{const p=document.querySelector('.decision-procedure'),cards=[...document.querySelectorAll('.move-card')],w=document.querySelector('.proposal-changes');return p?.querySelectorAll('li').length===3 && p.getBoundingClientRect().bottom<=cards[0].getBoundingClientRect().top && w.getBoundingClientRect().top>=cards.at(-1).getBoundingClientRect().bottom && w.innerText.includes('6 of 10') && w.innerText.includes('3 of 10') && w.innerText.includes('1 of 10') && document.querySelectorAll('.class-reliability').length===3 && document.body.innerText.includes('3 independent language models') && document.body.innerText.includes('Weakest agreement:') && document.body.innerText.includes(initial.genre._evidence.largest_share_note) && ['#genre-title','.genre-description','.actions'].every(q=>document.querySelector(q).getBoundingClientRect().bottom<768)})()`));
+  check(await c.eval(`(()=>{const id=answer.genre.moves[0].id;answer.genre.moves[0].name='Renamed synthetic class';render();return document.querySelector('.decision-procedure').innerText.includes('Renamed synthetic class') && document.querySelector('.proposal-changes').innerText.includes('Renamed synthetic class')})()`));
+  check(await c.eval(`(()=>{const id=answer.genre.moves[0].id;answer.genre.moves=answer.genre.moves.filter(m=>m.id!==id);render();return document.querySelector('.decision-procedure li').textContent.includes(answer.genre.moves[0].name) && !document.querySelector('.proposal-changes').innerText.includes('Renamed synthetic class')})()`));
+  check(c.errors===0);
+  pass(stage,'procedure=3 destinations_total=10 per_class=3 first_screen_complete=1 rename_remove=1 console_errors=0');
   stage='hold';
   cli('service.review_pages','hold','--root',root);
   await c.send('Page.reload'); await until(()=>c.eval(`document.body.textContent.includes('In preparation')`));

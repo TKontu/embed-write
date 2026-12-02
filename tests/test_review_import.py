@@ -46,6 +46,35 @@ class ImportTests(unittest.TestCase):
         self.run_import('genre-moves', answer)
         self.assertEqual(load_genre(self.genre), changed)
 
+    def test_proposal_comments_survive_edits_and_drop_removed_references(self):
+        g = self.original
+        g['_procedure'] = [{'ask': 'Observed?', 'then': 'alpha'},
+                           {'ask': 'Reasoned?', 'then': 'beta'},
+                           {'ask': 'Otherwise', 'then': 'other'}]
+        g['_supersedes'] = {'what': 'Earlier', 'why': 'Clearer.', 'moves': [
+            {'name': 'Old', 'of': 3, 'went_to': [{'move': 'alpha', 'count': 1},
+                                               {'move': 'beta', 'count': 2}]}]}
+        g['_evidence'] = {'largest_share_note': 'Common.', 'reliability': {
+            'labellers': 3, 'per_class': [{'move': 'alpha', 'agree': 1, 'of': 2},
+                                        {'move': 'beta', 'agree': 2, 'of': 2}]}}
+        self.genre.write_text(json.dumps(g))
+        answer = copy.deepcopy(g)
+        answer['moves'] = [answer['moves'][0]]
+        answer['moves'][0]['name'] = 'Renamed class'
+        del answer['legend']['colors']['beta']
+        if 'dark' in answer['legend']:
+            del answer['legend']['dark']['colors']['beta']
+        for key in ('_procedure', '_supersedes', '_evidence'):
+            del answer[key]
+        self.run_import('genre-moves', {'genre': answer})
+        new = load_genre(self.genre)
+        self.assertEqual([x['then'] for x in new['_procedure']], ['alpha', 'other'])
+        self.assertEqual(new['_supersedes']['moves'][0]['went_to'], [{'move': 'alpha', 'count': 1}])
+        self.assertEqual(new['_supersedes']['moves'][0]['of'], 3)  # historical denominator
+        self.assertEqual(new['_evidence']['reliability']['labellers'], 3)
+        self.assertEqual(len(new['_evidence']['reliability']['per_class']), 1)
+        self.assertEqual(new['_evidence']['largest_share_note'], 'Common.')
+
     def test_invalid_genre_is_atomic(self):
         old = self.genre.read_bytes()
         self.run_import('genre-moves', {'genre': dict(self.original, moves=[])}, False)

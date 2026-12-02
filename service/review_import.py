@@ -64,6 +64,23 @@ def import_genre(answer, path, out=None):
     _comments(source, new)
     _comments(old, new)
     validate_genre(new)
+    # Comments describe the original proposal; keep historical denominators, but
+    # drop references to classes the expert removed (including changed ids).
+    ids = {m['id'] for m in new.get('moves', []) if isinstance(m, dict) and 'id' in m} | {'other'}
+    def keep(rows, key):
+        return [r for r in rows if isinstance(r, dict)
+                and isinstance(r.get(key), str) and r[key] in ids]
+    if isinstance(new.get('_procedure'), list):
+        new['_procedure'] = keep(new['_procedure'], 'then')
+    previous = new.get('_supersedes')
+    if isinstance(previous, dict) and isinstance(previous.get('moves'), list):
+        for row in previous['moves']:
+            if isinstance(row, dict) and isinstance(row.get('went_to'), list):
+                row['went_to'] = keep(row['went_to'], 'move')
+    evidence = new.get('_evidence')
+    reliability = evidence.get('reliability') if isinstance(evidence, dict) else None
+    if isinstance(reliability, dict) and isinstance(reliability.get('per_class'), list):
+        reliability['per_class'] = keep(reliability['per_class'], 'move')
     new['version'] = old['version'] + (content_hash(old) != content_hash(new))
     check_version_bump(old, new)
     atomic_write(target, json.dumps(new, ensure_ascii=False, indent=2) + '\n')

@@ -1,0 +1,469 @@
+{
+  "_note": "LLM-built synthetic fixture. Invented moves and colours for tests only; not the expert inventory (MV-03/MV-04 [H]). No corpus text.",
+  "genre": "synthetic_workshop_report",
+  "version": 1,
+  "moves": [
+    {
+      "id": "workshop_move_1",
+      "name": "Opening question",
+      "definition": "Opening question helps readers follow one part of the workshop account and understand its purpose.",
+      "positive_examples": [
+        "During fictional session 1, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+        "In invented exercise 1, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting."
+      ],
+      "near_miss": "The fictional team in session 1 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "when_to_use": "Use this move when the reader needs this part of the account to understand the next step in the discussion.",
+      "differs_from": [
+        {
+          "move": "workshop_move_2",
+          "how": "Unlike workshop_move_2, this move establishes its own part of the account before other questions follow."
+        },
+        {
+          "move": "other",
+          "how": "Notes about other workshops, which are not part of this account, are other text."
+        }
+      ],
+      "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_1.",
+      "_evidence": {
+        "count": 25,
+        "of": 100,
+        "documents": 9,
+        "of_documents": 9,
+        "position_bins": [
+          8,
+          7,
+          5,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "basis": "Synthetic internal script reference; do not display."
+      }
+    },
+    {
+      "id": "workshop_move_2",
+      "name": "Local setting",
+      "definition": "Local setting helps readers follow one part of the workshop account and understand its purpose.",
+      "positive_examples": [
+        "During fictional session 2, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+        "In invented exercise 2, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting."
+      ],
+      "near_miss": "The fictional team in session 2 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "when_to_use": "Use this move when the reader needs this part of the account to understand the next step in the discussion.",
+      "differs_from": [
+        {
+          "move": "workshop_move_3",
+          "how": "Unlike workshop_move_3, this move establishes its own part of the account before moving to the next question."
+        }
+      ],
+      "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_2.",
+      "_evidence": {
+        "count": 25,
+        "of": 100,
+        "documents": 9,
+        "of_documents": 9,
+        "position_bins": [
+          8,
+          7,
+          5,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "basis": "Synthetic internal script reference; do not display."
+      }
+    },
+    {
+      "id": "workshop_move_3",
+      "name": "Previous attempts",
+      "definition": "Previous attempts helps readers follow one part of the workshop account and understand its purpose.",
+      "positive_examples": [
+        "During fictional session 3, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+        "In invented exercise 3, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting."
+      ],
+      "near_miss": "The fictional team in session 3 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "when_to_use": "Use this move when the reader needs this part of the account to understand the next step in the discussion.",
+      "differs_from": [
+        {
+          "move": "workshop_move_4",
+          "how": "Unlike workshop_move_4, this move establishes its own part of the account before moving to the next question."
+        }
+      ],
+      "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_3.",
+      "_evidence": {
+        "count": 25,
+        "of": 100,
+        "documents": 9,
+        "of_documents": 9,
+        "position_bins": [
+          8,
+          7,
+          5,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "basis": "Synthetic internal script reference; do not display."
+      }
+    },
+    {
+      "id": "workshop_move_4",
+      "name": "Working approach",
+      "definition": "Working approach helps readers follow one part of the workshop account and understand its purpose.",
+      "positive_examples": [
+        "During fictional session 4, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+        "In invented exercise 4, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting."
+      ],
+      "near_miss": "The fictional team in session 4 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "when_to_use": "Use this move when the reader needs this part of the account to understand the next step in the discussion.",
+      "differs_from": [
+        {
+          "move": "workshop_move_5",
+          "how": "Unlike workshop_move_5, this move establishes its own part of the account before moving to the next question."
+        }
+      ],
+      "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_4.",
+      "_evidence": {
+        "count": 25,
+        "of": 100,
+        "documents": 9,
+        "of_documents": 9,
+        "position_bins": [
+          8,
+          7,
+          5,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "basis": "Synthetic internal script reference; do not display."
+      }
+    },
+    {
+      "id": "workshop_move_5",
+      "name": "Observed changes",
+      "definition": "Observed changes helps readers follow one part of the workshop account and understand its purpose.",
+      "positive_examples": [
+        "During fictional session 5, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+        "In invented exercise 5, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting."
+      ],
+      "near_miss": "The fictional team in session 5 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "when_to_use": "Use this move when the reader needs this part of the account to understand the next step in the discussion.",
+      "differs_from": [
+        {
+          "move": "workshop_move_6",
+          "how": "Unlike workshop_move_6, this move establishes its own part of the account before moving to the next question."
+        }
+      ],
+      "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_5.",
+      "_evidence": {
+        "count": 25,
+        "of": 100,
+        "documents": 9,
+        "of_documents": 9,
+        "position_bins": [
+          8,
+          7,
+          5,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "basis": "Synthetic internal script reference; do not display."
+      }
+    },
+    {
+      "id": "workshop_move_6",
+      "name": "Supporting detail",
+      "definition": "Supporting detail helps readers follow one part of the workshop account and understand its purpose.",
+      "positive_examples": [
+        "During fictional session 6, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+        "In invented exercise 6, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting."
+      ],
+      "near_miss": "The fictional team in session 6 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "when_to_use": "Use this move when the reader needs this part of the account to understand the next step in the discussion.",
+      "differs_from": [
+        {
+          "move": "workshop_move_7",
+          "how": "Unlike workshop_move_7, this move establishes its own part of the account before moving to the next question."
+        }
+      ],
+      "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_6.",
+      "_evidence": {
+        "count": 25,
+        "of": 100,
+        "documents": 9,
+        "of_documents": 9,
+        "position_bins": [
+          8,
+          7,
+          5,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "basis": "Synthetic internal script reference; do not display."
+      }
+    },
+    {
+      "id": "workshop_move_7",
+      "name": "Interpretation",
+      "definition": "Interpretation helps readers follow one part of the workshop account and understand its purpose.",
+      "positive_examples": [
+        "During fictional session 7, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+        "In invented exercise 7, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting."
+      ],
+      "near_miss": "The fictional team in session 7 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "when_to_use": "Use this move when the reader needs this part of the account to understand the next step in the discussion.",
+      "differs_from": [
+        {
+          "move": "workshop_move_8",
+          "how": "Unlike workshop_move_8, this move establishes its own part of the account before moving to the next question."
+        }
+      ],
+      "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_7.",
+      "_evidence": {
+        "count": 25,
+        "of": 100,
+        "documents": 9,
+        "of_documents": 9,
+        "position_bins": [
+          8,
+          7,
+          5,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "basis": "Synthetic internal script reference; do not display."
+      }
+    },
+    {
+      "id": "workshop_move_8",
+      "name": "Limits of evidence",
+      "definition": "Limits of evidence helps readers follow one part of the workshop account and understand its purpose.",
+      "positive_examples": [
+        "During fictional session 8, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+        "In invented exercise 8, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting."
+      ],
+      "near_miss": "The fictional team in session 8 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "when_to_use": "Use this move when the reader needs this part of the account to understand the next step in the discussion.",
+      "differs_from": [
+        {
+          "move": "workshop_move_9",
+          "how": "Unlike workshop_move_9, this move establishes its own part of the account before moving to the next question."
+        }
+      ],
+      "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_8.",
+      "_evidence": {
+        "count": 25,
+        "of": 100,
+        "documents": 9,
+        "of_documents": 9,
+        "position_bins": [
+          8,
+          7,
+          5,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "basis": "Synthetic internal script reference; do not display."
+      }
+    },
+    {
+      "id": "workshop_move_9",
+      "name": "Practical response",
+      "definition": "Practical response helps readers follow one part of the workshop account and understand its purpose.",
+      "positive_examples": [
+        "During fictional session 9, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+        "In invented exercise 9, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting."
+      ],
+      "near_miss": "The fictional team in session 9 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "when_to_use": "Use this move when the reader needs this part of the account to understand the next step in the discussion.",
+      "differs_from": [
+        {
+          "move": "workshop_move_10",
+          "how": "Unlike workshop_move_10, this move establishes its own part of the account before moving to the next question."
+        }
+      ],
+      "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_9.",
+      "_evidence": {
+        "count": 25,
+        "of": 100,
+        "documents": 9,
+        "of_documents": 9,
+        "position_bins": [
+          8,
+          7,
+          5,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "basis": "Synthetic internal script reference; do not display."
+      }
+    },
+    {
+      "id": "workshop_move_10",
+      "name": "Next questions",
+      "definition": "Next questions helps readers follow one part of the workshop account and understand its purpose.",
+      "positive_examples": [
+        "During fictional session 10, the group recorded how participants shared the available materials and compared their observations with the earlier plan, so that later discussion could refer to a common account of what happened.",
+        "In invented exercise 10, each participant described one change they noticed while completing the task and explained how that observation helped the group decide which small adjustment to try at the following meeting."
+      ],
+      "near_miss": "The fictional team in session 10 preferred a different arrangement of chairs, but this preference alone did not establish why the activity changed or whether the proposed explanation was supported by the observations.",
+      "when_to_use": "Use this move when the reader needs this part of the account to understand the next step in the discussion.",
+      "differs_from": [
+        {
+          "move": "workshop_move_1",
+          "how": "Unlike workshop_move_1, this move establishes its own part of the account before moving to the next question."
+        }
+      ],
+      "near_miss_why": "This expresses a preference rather than providing the reasoning expected in workshop_move_10.",
+      "_evidence": {
+        "count": 25,
+        "of": 100,
+        "documents": 9,
+        "of_documents": 9,
+        "position_bins": [
+          8,
+          7,
+          5,
+          2,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "basis": "Synthetic internal script reference; do not display."
+      }
+    }
+  ],
+  "legend": {
+    "colors": {
+      "workshop_move_1": "#287271",
+      "workshop_move_2": "#e9c46a",
+      "workshop_move_3": "#e76f51",
+      "workshop_move_4": "#457b9d",
+      "workshop_move_5": "#8a5a44",
+      "workshop_move_6": "#6a4c93",
+      "workshop_move_7": "#588157",
+      "workshop_move_8": "#bc6c25",
+      "workshop_move_9": "#4361ee",
+      "workshop_move_10": "#b56576"
+    },
+    "other": "#9e9e9e"
+  },
+  "description": "This invented report describes how a fictional workshop team plans, observes and improves a small shared activity. It introduces a practical question, explains the local setting and records what participants tried before discussing what they learned. Readers should be able to follow the evidence from the initial question through the observations to a proportionate next step. The proposal below uses ten writing moves to make that progression visible without requiring every paragraph to follow a rigid template. All examples, report titles and counts on this rehearsal page are synthetic and were created for software testing, rather than drawn from a real workshop.",
+  "_evidence": {
+    "sentences_labelled": 100,
+    "documents": 9,
+    "other_count": 0,
+    "method": "Synthetic internal method",
+    "reliability": {
+      "agree": 52,
+      "of": 70,
+      "kappa": 0.61,
+      "basis": "Synthetic internal pooled check; do not display.",
+      "labellers": 3,
+      "per_class": [
+        {
+          "move": "workshop_move_1",
+          "agree": 8,
+          "of": 10
+        },
+        {
+          "move": "workshop_move_2",
+          "agree": 3,
+          "of": 6
+        },
+        {
+          "move": "other",
+          "agree": 0,
+          "of": 0
+        }
+      ]
+    },
+    "example_documents": 5,
+    "largest_share_note": "Descriptions are common in this synthetic sample."
+  },
+  "display_name": "Workshop learning reports",
+  "_procedure": [
+    {
+      "ask": "Is this an observed result?",
+      "then": "workshop_move_1"
+    },
+    {
+      "ask": "Is this reasoning?",
+      "then": "workshop_move_2"
+    },
+    {
+      "ask": "Otherwise",
+      "then": "other"
+    }
+  ],
+  "_supersedes": {
+    "what": "The earlier synthetic proposal",
+    "why": "Separate observations from reasoning.",
+    "moves": [
+      {
+        "name": "Earlier synthetic class",
+        "of": 10,
+        "went_to": [
+          {
+            "move": "workshop_move_2",
+            "count": 3
+          },
+          {
+            "move": "workshop_move_1",
+            "count": 6
+          },
+          {
+            "move": "other",
+            "count": 1
+          }
+        ],
+        "note": "Synthetic counts only."
+      }
+    ]
+  }
+}

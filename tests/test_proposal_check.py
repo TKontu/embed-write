@@ -78,6 +78,51 @@ class ProposalCheckTests(unittest.TestCase):
             self.assertIn(f'{failed}: fail', proc.stdout)
         return json.loads(self.out.read_text()) if self.out.exists() else proc
 
+    def test_optional_comment_contract(self):
+        mid = self.genre['moves'][0]['id']
+        valid = {
+            '_procedure': [{'ask': 'Is it observed?', 'then': mid},
+                           {'ask': 'Otherwise', 'then': 'other'}],
+            '_supersedes': {'what': 'Earlier proposal', 'why': 'Clearer classes.',
+                'moves': [{'name': 'Earlier class', 'of': 3,
+                          'went_to': [{'move': mid, 'count': 2}, {'move': 'other', 'count': 1}]}]},
+        }
+        self.genre.update(valid)
+        self.genre['_evidence']['reliability'] = {
+            'labellers': 3, 'per_class': [{'move': mid, 'agree': 2, 'of': 3}]}
+        self.genre['_evidence']['largest_share_note'] = 'Description is common.'
+        self.run_check()
+        for key, bad in [('_procedure', None), ('_procedure', []),
+                         ('_procedure', [{'ask': 'Question?', 'then': []}] * 2),
+                         ('_procedure', [{'ask': '', 'then': mid}] * 2),
+                         ('_procedure', [{'ask': 'Question?', 'then': 'missing'}] * 2),
+                         ('_supersedes', None),
+                         ('_supersedes', {'what': 'Earlier', 'why': 'Reason', 'moves': [
+                             {'name': 'Old', 'of': 3, 'went_to': [{'move': mid, 'count': 2}]}]})]:
+            with self.subTest(key=key, bad=bad):
+                self.genre[key] = bad
+                self.run_check(1, 'evidence')
+                self.genre[key] = valid[key]
+        reliability = self.genre['_evidence']['reliability']
+        for field, bad in [('labellers', True), ('labellers', 0), ('per_class', None),
+                           ('per_class', [{'move': mid, 'agree': 4, 'of': 3}]),
+                           ('per_class', [{'move': [], 'agree': 0, 'of': 0}]),
+                           ('per_class', [{'move': 'missing', 'agree': 0, 'of': 0}])]:
+            old = reliability[field]
+            reliability[field] = bad
+            self.run_check(1, 'evidence')
+            reliability[field] = old
+        self.genre['_evidence']['largest_share_note'] = 7
+        self.run_check(1, 'evidence')
+
+    def test_max_share_override_and_bounds(self):
+        for move, count in zip(self.genre['moves'], (50, 20, 20)):
+            move['_evidence'].update(count=count, position_bins=[count // 10] * 10)
+        self.run_check(1, 'evidence')
+        self.run_check(extra=['--max-share', '0.5'])
+        for value in ('nan', 'inf', '-0.1', '1.1'):
+            self.run_check(2, extra=['--max-share', value])
+
     def test_command_is_available(self):
         self.assertIsNotNone(importlib.util.find_spec('experiments.proposal_check'))
 

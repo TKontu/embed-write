@@ -93,6 +93,8 @@ def build(root, genre_path, manifest=None, corpus=None, annotator='EXPERT', pass
         data = {'version_key': version_key(genre), 'annotator': annotator, 'pass': pass_name,
                 'items': items, 'moves': [{'id': m['id'], 'name': m['name'],
                 'definition': m['definition']} for m in genre['moves']]}
+        if '_procedure' in genre:
+            data['_procedure'] = genre['_procedure']
         page_id = 'labels-' + pass_name
         pages[page_id] = ('Sentence labels — ' + pass_name, _page(page_id, data, 'labels.js'))
     return _register(root, pages)
