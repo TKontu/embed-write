@@ -37,6 +37,16 @@ let answer, dirty=false, saving=false, ready=false, saveState='saved';
 const app=document.getElementById('app'), status=document.getElementById('status');
 const endpoint='/api/answer/'+pageId;
 function el(tag,text,parent=app){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;parent.append(e);return e;}
+// Shared by the proposal and sentence-labelling help; unknown/removed classes vanish.
+function decisionProcedure(parent,steps,moves){
+ if(!Array.isArray(steps))return;
+ const names=new Map(moves.map(m=>[m.id,m.name]));names.set('other','other');
+ const rows=steps.filter(s=>s&&typeof s.ask==='string'&&s.ask.trim()&&names.has(s.then));
+ if(!rows.length)return;
+ const section=el('section',undefined,parent);section.className='decision-procedure';
+ el('h2','How to decide',section);const list=el('ol',undefined,section);
+ rows.forEach(s=>el('li',s.ask+' → '+names.get(s.then),list));
+}
 function changed(){dirty=true;saveState='pending';status.hidden=false;status.textContent='Saving…';if(pageId==='genre-moves')acceptedState();save();}
 async function save(){
  if(saving||!ready)return;

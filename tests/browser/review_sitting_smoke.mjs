@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 const python = '/work/embed-write/.venv/bin/python';
 // Synthetic by default: safe in isolated checkouts without private corpus access.
-const base = 'output/review-rehearsal-r303-a1/sitting-'+process.pid, root = `${base}/root`, sitting = `${base}/sitting`;
+const base = join(tmpdir(), 'r306-review_sitting_smoke-'+process.pid), root = `${base}/root`, sitting = `${base}/sitting`;
 const corpus = `${base}/corpus`;
 const genre = `${sitting}/genre.json`, manifest = `${sitting}/manifest.json`, store = `${sitting}/annotations.jsonl`;
 const marker = "STAND-IN (not an expert's wording)";
@@ -124,7 +124,7 @@ async function main() {
   check(findChrome());
   // Refuse to erase prior artifacts or an active session: archive the previous run explicitly.
   check(!existsSync(base));
-  check(spawnSync('git',['check-ignore','-q',base]).status===0);
+
   mkdirSync(sitting,{recursive:true}); copyFileSync('examples/candidate-3/genre.json',genre);
   mkdirSync(corpus,{recursive:true});
   for(let i=0;i<20;i++)writeFileSync(`${corpus}/synthetic-${i}.md`, '# Invented workshop\n\n'+Array.from({length:30},(_,j)=>`In fictional session ${i+1}, observation ${j+1} describes an invented activity for testing the review interface.`).join('\n\n'));
@@ -157,10 +157,14 @@ async function main() {
   pass(stage,`placeholder_fields=0 marker_fields=${marked} tab=1 resumed=1`);
   stage='final-sample';
   check(/0 placeholder field/.test(cli('service.review_import','genre','--root',root,'--genre',genre)));
+  const helpGenre=JSON.parse(readFileSync(genre,'utf8'));
+  helpGenre._procedure=[{ask:'Is this the first synthetic class?',then:helpGenre.moves[0].id},{ask:'Otherwise',then:'other'}];
+  writeFileSync(genre,JSON.stringify(helpGenre));
   sample(manifest); build('first'); pass(stage,'drawn=100 repeat=10 first_bytes='+statSync(`${root}/pages/labels-first.html`).size);
   stage='first-labels'; c.errors=0; await open(c,'labels-first'); await sleep(300);
   check(c.errors===0 && await c.eval(`document.getElementById('page-title').textContent==='Sentence labelling — first pass' && !document.body.innerText.includes('Expert review') && document.getElementById('status').textContent!=='Ready'`));
   check(await c.eval(`(()=>{const d=document.querySelector('details.definitions');if(!d||d.open)return false;d.querySelector('summary').click();return d.open && d.querySelectorAll('dd').length===initial.moves.length && initial.moves.every((m,i)=>d.querySelectorAll('dd')[i].textContent===m.definition)})()`));
+  check(await c.eval(`document.querySelector('details.definitions .decision-procedure').querySelectorAll('li').length===2`));
   pass('labels-header','task_title=1 ready_word=0 definitions='+await c.eval('initial.moves.length')+' console_errors=0');
   let skips=0,undos=0,events=0;
   // Audit-4 minor: label keys must not close the opened definitions panel.

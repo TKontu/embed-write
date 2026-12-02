@@ -13,6 +13,9 @@ import argparse
 import fcntl
 import hashlib
 import json
+import os
+import re
+import uuid
 from pathlib import Path
 import shutil
 import signal
@@ -207,7 +210,8 @@ def _run(args, write):
     pages = _read(args.root / 'pages.json', {})
     answer = answers.get('genre-moves')
     fingerprint = _hash(answer) if answer is not None else None
-    if not genre_path.exists():
+    new_sitting = not genre_path.exists()
+    if new_sitting:
         if not write:
             print('operator: advance prepares the sitting; next ' + EDIT)
             return 0
@@ -229,10 +233,10 @@ def _run(args, write):
             print(f'draw short: {len(draft["entries"])} / {args.n}; operator: resolve sample capacity')
             return 2
         page_hash = _file_hash(genre_path)
-        if write and ('genre-moves' not in pages
+        if write and (new_sitting or 'genre-moves' not in pages
                       or receipt.get('genre_page', page_hash) != page_hash):
-            # A registered page (held or live) is rebuilt only when its genre file changed
-            # since the last build; saved answers are preserved by review_pages.build.
+            # A fresh sitting replaces the retired proposal's hold. Within a sitting,
+            # rebuild only on a changed genre file; build preserves saved answers.
             rebuilt = 'genre-moves' in pages
             review_pages.build(args.root, genre_path)
             print('rebuilt genre-moves: genre file changed' if rebuilt else 'built genre-moves')
@@ -305,7 +309,7 @@ def main(argv=None):
     """Operator CLI; return a nonzero status on refusal without private diagnostics."""
     parser = _Parser(description=__doc__.splitlines()[0],
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=('advance/watch rebuild a registered genre page (held or live) only when\n'
+        epilog=('A fresh advance rebuilds the genre page; later advances rebuild only when\n'
                 'SITTING/genre.json changed since its last build; saved answers are preserved.\n'
                 'Hold the page until the D-023 audit passes. To rebuild by hand:\n'
                 '  python3 -m service.review_pages build --root ROOT --genre SITTING/genre.json\n'
@@ -314,10 +318,15 @@ def main(argv=None):
                 '--frame (body-frame JSONL with sentence_id; extra keys ignored; any file size,\n'
                 'at most 1000000 ids) restrict the draw; the per-document cap is then raised as\n'
                 'needed, and a short draw takes what exists and says so. Both are checked before\n'
-                'anything is copied; a refusal names the option and the bound.'))
-    parser.add_argument('command', choices=('status', 'advance', 'watch'))
-    for name in ('root', 'sitting', 'corpus'):
+                'anything is copied; a refusal names the option and the bound.\n'
+                'supersede --as NAME previews retirement; --go archives the sitting and answers.\n'
+                'Stop the watcher and pause browser submissions first; see the operator guide.'))
+    parser.add_argument('command', choices=('status', 'advance', 'watch', 'supersede'))
+    for name in ('root', 'sitting'):
         parser.add_argument('--' + name, type=Path, required=True)
+    parser.add_argument('--corpus', type=Path)
+    parser.add_argument('--as', dest='archive_name')
+    parser.add_argument('--go', action='store_true')
     parser.add_argument('--genre-draft', type=Path, default=Path('examples/candidate-3/genre.json'))
     parser.add_argument('--documents', type=Path)
     parser.add_argument('--frame', type=Path)
@@ -337,6 +346,10 @@ def main(argv=None):
             or not args.annotator.strip() or not 1 <= args.interval <= 3600):
         print(args.command + ' refused; check sitting inputs and saved answers', file=sys.stderr)
         return 2
+    if args.command == 'supersede':
+        return supersede(args)
+    if args.corpus is None:
+        parser.error('--corpus required')
     if args.command == 'watch':
         return watch(args)
     return _guarded(args, args.command == 'advance', args.command)
@@ -365,6 +378,64 @@ def _guarded(args, write, label):
         return 2
     except Exception:  # noqa: BLE001 - one-shot commands never print a traceback
         print(label + ' refused; check sitting inputs and saved answers', file=sys.stderr)
+        return 2
+
+
+def supersede(args):
+    """Operator CLI: archive one sitting and its saved answers; dry-run by default.
+
+    Stop the watcher and pause browser submissions first: the sitting lock
+    excludes advances, but the server's answer lock is process-local.
+    """
+    try:
+        if not args.archive_name or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', args.archive_name):
+            raise ValueError
+        sitting = args.sitting.resolve()
+        target = sitting.with_name(args.archive_name)
+        root = args.root.resolve()
+        if (not sitting.is_dir() or target.exists() or target.is_symlink()
+                or root == sitting or root.is_relative_to(sitting)):
+            raise ValueError
+        review_pages._check_root(root)
+        review_pages._check_root(target)
+        # Existing lock only: a dry run must not create even a lock file.
+        with (sitting / '.advance.lock').open('r') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print('supersede busy: 1', file=sys.stderr)
+                return BUSY
+            path = root / 'answers.json'
+            raw = path.read_bytes() if path.exists() else b'{}'
+            answers = json.loads(raw)
+            pages = _read(root / 'pages.json', {})
+            if (not isinstance(answers, dict) or not isinstance(pages, dict)
+                    or any(not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', k)
+                           or not isinstance(v, str) for k, v in pages.items())):
+                raise ValueError
+            retired = lambda key: key == 'genre-moves' or key.startswith('labels-')
+            remaining = {k: v for k, v in answers.items() if not retired(k)}
+            labels = [k for k in pages if k.startswith('labels-')]
+            if args.go:
+                history = root / 'history'
+                history.mkdir(exist_ok=True)
+                # Exclusive creation; copy bytes, including whitespace, before replacement.
+                with (history / ('answers-superseded-' + uuid.uuid4().hex + '.json')).open('xb') as out:
+                    out.write(raw)
+                    out.flush()
+                    os.fsync(out.fileno())
+                sitting.rename(target)
+                review_import.atomic_write(path, json.dumps(remaining, ensure_ascii=False) + '\n')
+                review_pages.hold(root)
+                pages = _read(root / 'pages.json')
+                for key in labels:
+                    pages.pop(key, None)
+                review_import.atomic_write(root / 'pages.json', json.dumps(pages, ensure_ascii=False) + '\n')
+            print(f'supersede: applied={int(args.go)} sittings=1 '
+                  f'answers={len(answers) - len(remaining)} pages={len(labels)}')
+            return 0
+    except Exception:
+        print('supersede refused: 1', file=sys.stderr)
         return 2
 
 

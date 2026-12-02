@@ -46,7 +46,50 @@ def _result(passed, **counts):
     return {'status': 'pass' if passed else 'fail', **counts}
 
 
-def _evidence(genre, moves):
+def _proposal_comments(genre, moves):
+    """Optional proposal commentary; fixed counts only, never expose input values."""
+    ids = {m['id'] for m in moves if _text(m.get('id'))} | {'other'}
+    reference = lambda value: isinstance(value, str) and value in ids
+    valid = True
+    if '_procedure' in genre:
+        steps = genre['_procedure']
+        valid = (isinstance(steps, list) and 2 <= len(steps) <= 12
+                 and all(isinstance(s, dict) and _text(s.get('ask'))
+                         and reference(s.get('then')) for s in steps))
+    if '_supersedes' in genre:
+        prior = genre['_supersedes']
+        ok = (isinstance(prior, dict) and _text(prior.get('what'))
+              and _text(prior.get('why')) and isinstance(prior.get('moves'), list))
+        if ok:
+            for row in prior['moves']:
+                row_ok = (isinstance(row, dict) and _text(row.get('name'))
+                          and _integer(row.get('of')) and isinstance(row.get('went_to'), list)
+                          and ('note' not in row or _text(row['note'])))
+                if row_ok:
+                    row_ok = (all(isinstance(d, dict) and reference(d.get('move'))
+                                  and _integer(d.get('count')) for d in row['went_to'])
+                              and sum(d['count'] for d in row['went_to']) == row['of'])
+                ok = ok and row_ok
+        valid = valid and ok
+    evidence = genre.get('_evidence')
+    if isinstance(evidence, dict):
+        if 'largest_share_note' in evidence:
+            valid = valid and _text(evidence['largest_share_note'])
+        reliability = evidence.get('reliability')
+        if isinstance(reliability, dict):
+            if 'labellers' in reliability:
+                n = reliability['labellers']
+                valid = valid and _integer(n) and n > 0
+            if 'per_class' in reliability:
+                rows = reliability['per_class']
+                valid = valid and isinstance(rows, list) and all(
+                    isinstance(r, dict) and reference(r.get('move'))
+                    and _integer(r.get('agree')) and _integer(r.get('of'))
+                    and r['agree'] <= r['of'] for r in rows)
+    return bool(valid)
+
+
+def _evidence(genre, moves, max_share=0.40):
     top = genre.get('_evidence')
     top = top if isinstance(top, dict) else {}
     total = top.get('sentences_labelled')
@@ -77,13 +120,14 @@ def _evidence(genre, moves):
     other_share = other / denominator if denominator and _integer(other) else 0
     balanced = valid_top and len(counts) == len(moves) and sum(counts) + other == total
     return _result(valid_top and not invalid and balanced and bool(moves)
-                   and largest <= 0.40 and other_share <= 0.15,
+                   and largest <= max_share and other_share <= 0.15
+                   and _proposal_comments(genre, moves),
                    invalid_moves=invalid, invalid_top=int(not valid_top),
                    unbalanced=int(not balanced), largest_move_share=largest,
                    other_share=other_share)
 
 
-def _check(path, provenance_path, corpus, seed, fraction):
+def _check(path, provenance_path, corpus, seed, fraction, max_share=0.40):
     genre = json.loads(path.read_text(encoding='utf-8'))
     provenance = json.loads(provenance_path.read_text(encoding='utf-8'))
     if not isinstance(provenance, dict) or not isinstance(provenance.get('examples'), list):
@@ -193,7 +237,7 @@ def _check(path, provenance_path, corpus, seed, fraction):
                                   insufficient_documents=too_few)
     result['leakage'] = _result(not (leaks or unknown or missing) and bool(examples),
                                 test_examples=leaks, unknown_documents=unknown, missing=missing)
-    result['evidence'] = _evidence(genre, moves)
+    result['evidence'] = _evidence(genre, moves, max_share)
     short = sum(len(t.split()) < 5 for _, _, t in examples)
     long = sum(len(t.split()) > 80 for _, _, t in examples)
     result['length'] = _result(bool(examples) and not (short or long),
@@ -216,14 +260,17 @@ def main(argv=None):
     parser.add_argument('--split-seed', type=int, default=0)
     parser.add_argument('--test-fraction', type=float, default=0.5)
     parser.add_argument('--json', type=Path)
+    parser.add_argument('--max-share', type=float, default=0.40)
     try:
         args = parser.parse_args(argv)
+        if not 0 <= args.max_share <= 1:
+            raise ValueError
         # An output may not overwrite inputs or any document in the corpus.
         if args.json and (args.json.resolve() in {args.genre.resolve(), args.provenance.resolve()}
                           or args.json.resolve().is_relative_to(args.corpus.resolve())):
             raise ValueError
         report = _check(args.genre, args.provenance, args.corpus,
-                        args.split_seed, args.test_fraction)
+                        args.split_seed, args.test_fraction, args.max_share)
         if args.json:
             args.json.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     except (OSError, ValueError, RecursionError):

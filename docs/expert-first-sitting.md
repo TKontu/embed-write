@@ -19,6 +19,8 @@ moves it is most often confused with, example sentences from the reports, a near
 how often and where in a report the move occurred. The figures were counted by a language
 model, not by a person; the page says how far they can be trusted.
 
+Use the **How to decide** list above the cards in order: the first yes gives the class; the same list is in the sentence page’s help.
+
 Then do one of these:
 
 - **Accept as is** if the proposal will do for labelling. The page shows **Accepted** and
@@ -158,3 +160,34 @@ computer). Rebuilt pages need no server restart.
   folder, and do not run manual imports while advance or watch is running.
 
 Completion is rehearsal evidence, not a G-01 or G-02 verdict.
+
+
+### When a proposal is withdrawn
+
+Stop the sitting watcher and ask the expert to close the review tabs before retiring a
+proposal; do not allow submissions during this operation. The sitting lock excludes an
+active advance (including one run by the watcher), but does not synchronize browser saves.
+Preview, then repeat with `--go`:
+
+```sh
+python3 -m service.review_sitting supersede --root ROOT --sitting SITTING --as retired-proposal
+python3 -m service.review_sitting supersede --root ROOT --sitting SITTING --as retired-proposal --go
+```
+
+`--as` is a new sibling folder name, not a path. An existing name or a busy sitting lock
+is refused. The command keeps every sitting file there, copies the complete previous
+`answers.json` byte for byte to `history/answers-superseded-*.json`, then atomically removes
+only the genre and labels answers. It unregisters the labels pages (their files remain)
+and holds the genre page. Output contains counts only. The history copy and file replacements
+are separate operations: after an I/O failure, inspect the archive and history before retrying.
+
+After the replacement proposal passes its D-023 audit, run the usual `advance` command with
+that proposal as `--genre-draft`, the original `--sitting` path, and the intended corpus/sample
+options. This creates a fresh sitting and rebuilds the held genre page. Restart the watcher
+with those same options. Old answers and labels remain solely in the archive and history.
+
+Proposal commentary survives genre import after edits. References to removed or changed
+class ids are dropped from the decision list, destinations, and reliability rows; display-name
+edits keep their references. Historical totals stay unchanged, so destinations after a removal
+can sum to less than the earlier total. Recount and audit a revised proposal before presenting
+its evidence as current.

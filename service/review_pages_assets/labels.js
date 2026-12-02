@@ -25,6 +25,7 @@ function render(){
   el('button','s — skip').onclick=skip;
   // The move definitions stay reachable while labelling (collapsed by default).
   const details=el('details');details.className='definitions';details.open=definitionsOpen;details.ontoggle=()=>{definitionsOpen=details.open;};el('summary','Move definitions',details);
+  decisionProcedure(details,initial._procedure,initial.moves);
   const list=el('dl',undefined,details);
   initial.moves.forEach((move,i)=>{el('dt',((i+1)%10)+' — '+move.name,list);el('dd',move.definition,list);});
  }else{
