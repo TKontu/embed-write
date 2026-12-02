@@ -81,6 +81,13 @@ def _page_name(page):
         raise ValueError('invalid page name')
 
 
+def _not_words(heading):
+    """Caller: build. True for extraction debris such as runs of single letters or digits."""
+    tokens = heading.split()
+    letters = [sum(c.isalpha() for c in token) for token in tokens]
+    return bool(tokens) and (max(letters) < 3 or 2 * sum(n >= 2 for n in letters) < len(tokens))
+
+
 def build(root, page, genre_path, items_path, seed=0, intro=None):
     """Build CLI implementation; no draw, genre editor or repeat page."""
     if intro is not None and (not isinstance(intro, str) or len(intro) > 600 or
@@ -97,17 +104,22 @@ def build(root, page, genre_path, items_path, seed=0, intro=None):
     items = _items(items_path)
     genre = load_genre(genre_path)
     random.Random(seed).shuffle(items)
+    hidden = 0
+    for item in items:
+        if _not_words(item['context']['heading']):
+            item['context']['heading'] = ''
+            hidden += 1
     data = dict(version_key=version_key(genre), annotator='OPERATOR',
                 items=items, seed=seed, moves=[{key: move[key] for key in ('id', 'name', 'definition')}
                                              for move in genre['moves']])
     data['pass'] = 'first'
     data['kind'] = 'calibration'
-    if intro is not None:
+    if intro is not None and intro.strip():
         data['intro'] = intro
     if '_procedure' in genre:
         data['_procedure'] = genre['_procedure']
     _register(root, {page: ('Sentence labels — calibration', _page(page, data, 'labels.js'))})
-    return len(items)
+    return len(items), hidden
 
 
 def _model(path, ids):
@@ -230,8 +242,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == 'build':
-            count = build(args.root, args.page, args.genre, args.items, args.seed, args.intro)
+            count, hidden = build(args.root, args.page, args.genre, args.items, args.seed, args.intro)
             print(f'items: {count}; refused: 0')
+            print(f'headings hidden: {hidden}')
         else:
             models, items, labelled = compare(args.answers, args.page, args.items, args.models, args.out)
             print(f'models: {models}; items: {items}; labelled: {labelled}; skipped: {items - labelled}')

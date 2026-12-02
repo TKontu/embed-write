@@ -124,6 +124,8 @@ assert.deepEqual(texts(),[
  'Return to unlabelled','u — undo']);
 """)
                 self.assertEqual(check.returncode, 0, check.stderr)
+                check = run_dom(html, "assert.ok(!flat(app).some(e=>/calib-/.test(e.className||'')));")
+                self.assertEqual(check.returncode, 0, check.stderr)
             repeat = (root / 'pages/labels-repeat.html').read_text()
             self.assertNotIn('labels-first', repeat)
             self.assertNotIn(entries[1]['sentence_id'], repeat)

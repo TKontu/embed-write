@@ -65,7 +65,7 @@ class CalibrationTests(unittest.TestCase):
     def built_data(self):
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, 'items: 5; refused: 0\n')
+        self.assertEqual(result.stdout, 'items: 5; refused: 0\nheadings hidden: 0\n')
         html = (self.root / 'pages/calibration.html').read_text()
         data = json.JSONDecoder().raw_decode(html.split('const initial=', 1)[1])[0]
         return html, data
@@ -276,3 +276,99 @@ assert.equal(answer.labels[initial.items[0].sentence_id].retracted,true);
 assert.deepEqual(Object.keys(fresh()).sort(),['annotator','cursor','labels','pass','stack','version_key']);
 """, json.loads(answer_file.read_text())['calibration'])
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class CalibrationContextTests(unittest.TestCase):
+    """R310/A4: labels set apart by layout; headings that are not words are hidden."""
+    setUp, write_rows, cli = CalibrationTests.setUp, CalibrationTests.write_rows, CalibrationTests.cli
+    build, built_data = CalibrationTests.build, CalibrationTests.built_data
+
+    def test_context_labels_are_separate_elements(self):
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        html, _ = self.built_data()
+        self.assertIn('.calib-label', html.split('<script>')[0])
+        result = run_dom(html, r"""
+const labels=['Heading','Sentence before','Label this sentence','Sentence after'];
+const tree=flat(app);
+for(const name of labels){
+ const label=tree.find(e=>e.textContent===name);
+ assert.ok(label,name);assert.equal(label.className,'calib-label');assert.notEqual(label.tag,'p');
+ assert.ok(app.children.includes(label));assert.equal(label.children.length,0);
+ const next=app.children[app.children.indexOf(label)+1];
+ assert.equal(next.tag,'p');assert.equal(next.children.length,0);
+ for(const other of labels)assert.ok(!next.textContent.includes(other));
+}
+assert.ok(!tree.some(e=>e.tag==='strong'));
+const it=initial.items[0];
+assert.deepEqual(texts().slice(2,10),['Heading',it.context.heading,'Sentence before',it.context.previous,
+ 'Label this sentence',it.text,'Sentence after',it.context.next]);
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_headings_that_are_not_words_are_hidden(self):
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        # LLM-built synthetic headings.
+        hidden = ['a b c d e f', '1.2 - 3.4 (5)', '', 'A B Cd', 'x 2 y']
+        kept = ['Methods', 'Data collection', '2.1 Study design', 'Élan és változás', 'Ab cd efg']
+        rows = [dict(sentence_id=f'h{i}', text=f'Invented sentence {i}.',
+                     context=dict(heading=h, previous='', next=''))
+                for i, h in enumerate(hidden + kept)]
+        self.write_rows(self.items, rows)
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f'items: {len(rows)}; refused: 0\nheadings hidden: 4\n')
+        for h in hidden + kept:
+            if h:
+                self.assertNotIn(h, result.stdout)
+        html = (self.root / 'pages/calibration.html').read_text()
+        data = json.JSONDecoder().raw_decode(html.split('const initial=', 1)[1])[0]
+        ids = [r['sentence_id'] for r in rows]
+        random.Random(17).shuffle(ids)
+        self.assertEqual([i['sentence_id'] for i in data['items']], ids)
+        by_id = {i['sentence_id']: i['context']['heading'] for i in data['items']}
+        for i, h in enumerate(hidden + kept):
+            self.assertEqual(by_id[f'h{i}'], h if h in kept else '')
+        result = run_dom(html, r"""
+for(let i=0;i<initial.items.length;i++){
+ answer.cursor=i;render();const it=initial.items[i];
+ const t=texts();assert.equal(t[t.indexOf('Heading')+1],it.context.heading||'(No heading)');
+}
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_blank_intro_is_no_intro(self):
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        for intro in ('', '  '):
+            result = self.cli('build', '--root', self.root, '--page', 'calibration',
+                              '--genre', GENRE, '--items', self.items, '--intro', intro)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            html = (self.root / 'pages/calibration.html').read_text()
+            data = json.JSONDecoder().raw_decode(html.split('const initial=', 1)[1])[0]
+            self.assertNotIn('intro', data)
+            result = run_dom(html, "assert.ok(texts()[0].startsWith('Number keys'));")
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_prechange_answer_resumes_with_hidden_heading(self):
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        self.rows[0]['context']['heading'] = 'a b c'
+        self.write_rows(self.items, self.rows)
+        _, data = self.built_data_hidden(1)
+        # Answer shape saved by a page built at 6668414 (version key from the genre only).
+        saved = dict(version_key=data['version_key'], annotator='OPERATOR',
+                     labels={'s0': {'label': 'alpha'}}, cursor=1, stack=[0], **{'pass': 'first'})
+        html = (self.root / 'pages/calibration.html').read_text()
+        result = run_dom(html, """
+assert.equal(ready,true);assert.equal(answer.cursor,1);assert.equal(answer.labels.s0.label,'alpha');
+""", saved)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def built_data_hidden(self, n):
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f'items: 5; refused: 0\nheadings hidden: {n}\n')
+        html = (self.root / 'pages/calibration.html').read_text()
+        return html, json.JSONDecoder().raw_decode(html.split('const initial=', 1)[1])[0]

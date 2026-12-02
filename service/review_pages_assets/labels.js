@@ -19,10 +19,12 @@ function render(){
  const it=initial.items[answer.cursor];
  if(it){
   if(calibration){
-   const context=(label,text)=>{const line=el('p');line.className='context';el('strong',label,line);el('span',' ',line);el('span',text,line);};
+   // Label blocks sit on their own line above the text they label (never run in).
+   const tag=label=>{el('div',label).className='calib-label';};
+   const context=(label,text)=>{tag(label);el('p',text).className='context calib-text';};
    context('Heading',it.context.heading||'(No heading)');
    if(it.context.previous)context('Sentence before',it.context.previous);
-   el('strong','Label this sentence');el('p',it.text).id='sentence';
+   tag('Label this sentence');el('p',it.text).id='sentence';
    if(it.context.next)context('Sentence after',it.context.next);
   }else{
   el('p',it.context.heading||'(No heading)').className='context';

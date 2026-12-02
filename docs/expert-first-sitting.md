@@ -205,7 +205,10 @@ python3 -m service.review_calibration build --root REVIEW_ROOT --page CALIBRATIO
 ```
 
 Optionally add `--intro "TEXT"` to explain the scope of the definitions; it appears as one
-plain-text paragraph under the title (at most 600 characters; newline is the only allowed control character).
+plain-text paragraph under the title (at most 600 characters; newline is the only allowed control character). An empty or
+whitespace-only `--intro` counts as none. A heading that is not made of words (no token of three or more
+letters, or fewer than half its tokens with two or more letters) is stored empty and shown as
+"(No heading)"; `build` prints `headings hidden: N` (a count only) after the items line.
 
 The list supplies its own heading, previous and next sentence in `context`; no corpus
 folder, new draw, genre-editing step or repeat pass is involved. Keep the list and genre
