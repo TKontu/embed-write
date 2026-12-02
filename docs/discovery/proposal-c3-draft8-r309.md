@@ -29,7 +29,7 @@ wording.
 | n9 label file | repaired | The 19 no-majority sentences carry label null. The counts are unchanged; they are draft 7's labels under draft 7's wording, and the method text says so. |
 | n10 to n13 | answered | Draw history, landing-class share (passes at 0.50), process, labeller habit. There is nothing to edit. |
 
-2 material: both repaired in wording. 13 minor: 7 repaired, 2 partly, 4 answered, 1 open (n6,
+2 material: both repaired in wording. 13 minor: 5 repaired, 2 partly, 5 answered, 1 open (n6,
 outside the lane); n1's convention is held open on purpose.
 
 **Open convention for the operator (not changed, audit minor 1):** the standing arrangement of one
