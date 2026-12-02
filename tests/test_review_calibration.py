@@ -12,6 +12,10 @@ import threading
 import unittest
 
 GENRE = Path('tests/fixtures/genre_synthetic.json')
+# sha256 of the two reports for the synthetic fixture, measured at base 4965992.
+BASE_HASHES = {
+    'comparison.json': '6c1e94ab6277c394bf3e7350214a7d81dac041455065ceed08dec71dab8c26f9',
+    'comparison.txt': '4927c38518c1fafdbae5e961a8016def4e1d04e656607598e5073a0ce0b9b327'}
 
 
 # LLM-built DOM double: reject HTML insertion so text-only rendering is enforced.
@@ -372,3 +376,151 @@ assert.equal(ready,true);assert.equal(answer.cursor,1);assert.equal(answer.label
         self.assertEqual(result.stdout, f'items: 5; refused: 0\nheadings hidden: {n}\n')
         html = (self.root / 'pages/calibration.html').read_text()
         return html, json.JSONDecoder().raw_decode(html.split('const initial=', 1)[1])[0]
+
+
+class CalibrationRefusalTests(unittest.TestCase):
+    """R311/A1: each refusal names its cause without private content; reports land as a pair.
+    LLM-built synthetic fixtures only."""
+    setUp, write_rows, cli = CalibrationTests.setUp, CalibrationTests.write_rows, CalibrationTests.cli
+
+    def compare_args(self, answers=None, models=None, items=None, out=None, page='calibration'):
+        if answers is None:
+            answers = self.base / 'answers.json'
+            answers.write_text(json.dumps({page: dict(labels={'s0': {'label': 'alpha'},
+                                                             's1': {'label': 'beta'}})}))
+        if models is None:
+            models = []
+            for i in range(3):
+                path = self.base / f'model{i}.jsonl'
+                self.write_rows(path, [dict(sentence_id=f's{j}', label=l)
+                                       for j, l in enumerate(('alpha', 'alpha', 'other'))])
+                models.append(path)
+        return ['compare', '--answers', answers, '--page', 'calibration', '--items', items or self.items,
+                '--models', *models, '--out', out or self.base / 'report']
+
+    def assertRefused(self, result, *needles, private=()):
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, '')
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+        self.assertTrue(result.stderr.startswith('calibration refused: '), result.stderr)
+        for needle in needles:
+            self.assertIn(str(needle), result.stderr)
+        for text in ('Invented sentence', 'Invented heading', 'SECRET_MODEL_LABEL', 'PRIVATE_VALUE',
+                     '{', *private):
+            self.assertNotIn(text, result.stderr)
+        self.assertNotIn('check private inputs', result.stderr)
+
+    def test_missing_page_in_answers_names_page(self):
+        answers = self.base / 'answers.json'
+        answers.write_text(json.dumps({'other': dict(labels={})}))
+        self.assertRefused(self.cli(*self.compare_args(answers=answers)), 'calibration', 'no saved answer')
+
+    def test_answer_shapes_and_unknown_ids_give_counts(self):
+        answers = self.base / 'answers.json'
+        for saved, needle in (([], 'expected shape'), ({'calibration': 'PRIVATE_VALUE'}, 'expected shape'),
+                              ({'calibration': dict(labels={'s0': 'PRIVATE_VALUE'})}, 'expected shape')):
+            with self.subTest(saved=saved):
+                answers.write_text(json.dumps(saved))
+                self.assertRefused(self.cli(*self.compare_args(answers=answers)), needle)
+        answers.write_text(json.dumps({'calibration': dict(labels={
+            's0': {'label': 'alpha'}, 'PRIVATE_VALUE_1': {'label': 'a'}, 'PRIVATE_VALUE_2': {'label': 'a'}})}))
+        self.assertRefused(self.cli(*self.compare_args(answers=answers)), '2 sentence ids not in the list')
+        answers.write_text(json.dumps({'calibration': dict(labels={'s0': {'label': 'alpha'}, 's1': {'label': '  '}})}))
+        self.assertRefused(self.cli(*self.compare_args(answers=answers)), 'invalid operator label')
+
+    def test_model_file_problems_name_file_and_line_not_label(self):
+        models = self.compare_args()[8:11]
+        bad = self.base / 'bad.jsonl'
+        bad.write_text(json.dumps(dict(sentence_id='s0', label='alpha')) + '\n\n' +
+                       json.dumps(dict(sentence_id='s1', label='  ')) + '\n')
+        result = self.cli(*self.compare_args(models=[bad]))
+        self.assertRefused(result, bad, 'line 3', 'invalid label')
+        bad.write_text('PRIVATE_VALUE not json\n')
+        self.assertRefused(self.cli(*self.compare_args(models=[bad])), bad, 'line 1')
+        missing = self.base / 'missing.jsonl'
+        result = self.cli(*self.compare_args(models=[missing]))
+        self.assertRefused(result, missing, 'No such file')
+        self.assertEqual(len(models), 3)
+
+    def test_no_models_and_overwrite_and_bounds(self):
+        import service.review_calibration as cal
+        with self.assertRaises(cal.Refusal) as ctx:
+            cal.compare(self.base / 'answers.json', 'calibration', self.items, [], self.base / 'r')
+        self.assertIn('no model files', str(ctx.exception))
+        self.compare_args()
+        report = self.base / 'report'
+        report.mkdir()
+        link = report / 'comparison.json'
+        link.write_text('{}')
+        self.assertRefused(self.cli(*self.compare_args(models=[link])), link, 'overwrite')
+        link.unlink()
+        self.write_rows(self.items, [dict(sentence_id=str(i), text='Invented.') for i in range(1001)])
+        self.assertRefused(self.cli(*self.compare_args()), '1000 items')
+        self.write_rows(self.items, [dict(sentence_id='a', text='Invented sentence.'),
+                                     dict(sentence_id='a', text='Invented sentence.')])
+        self.assertRefused(self.cli(*self.compare_args()), self.items, 'line 2', 'duplicate')
+
+    def test_build_refusals_name_cause(self):
+        base = ['build', '--root', self.root, '--page', 'calibration', '--genre', GENRE, '--items', self.items]
+        self.assertRefused(self.cli('build', '--root', self.root, '--page', 'calibration',
+                                    '--genre', GENRE, '--items', self.base / 'nope.jsonl'),
+                           'nope.jsonl', 'No such file')
+        self.assertRefused(self.cli('build', '--root', self.root, '--page', 'calibration',
+                                    '--genre', self.base / 'nogenre.json', '--items', self.items),
+                           'nogenre.json')
+        bad = self.base / 'genre.json'
+        bad.write_text('{"PRIVATE_VALUE": ')
+        self.assertRefused(self.cli('build', '--root', self.root, '--page', 'calibration',
+                                    '--genre', bad, '--items', self.items), 'genre.json')
+        self.assertRefused(self.cli(*base, '--intro', 'x' * 601), 'introduction')
+        self.write_rows(self.items, [dict(sentence_id=str(i), text='Invented.') for i in range(1001)])
+        self.assertRefused(self.cli(*base), '1000 items')
+        self.assertFalse(self.root.exists())
+
+    def prepare_pair(self):
+        out = self.base / 'report'
+        self.assertEqual(self.cli(*self.compare_args(out=out)).returncode, 0)
+        return out
+
+    def test_pair_failure_between_writes_keeps_old_or_new_pair(self):
+        import service.review_calibration as cal
+        out = self.prepare_pair()
+        old = {n: (out / n).read_bytes() for n in ('comparison.json', 'comparison.txt')}
+        answers = self.base / 'answers.json'
+        answers.write_text(json.dumps({'calibration': dict(labels={'s0': {'label': 'beta'}})}))
+        args = self.compare_args(answers=answers, out=out)
+        real = cal._replace
+
+        def failing(src, dst):
+            if Path(dst).name == 'comparison.json':
+                raise OSError(28, 'No space left on device', str(dst))
+            real(src, dst)
+        cal._replace = failing
+        try:
+            with self.assertRaisesRegex(cal.Refusal, 'No space left on device'):
+                cal.compare(answers, 'calibration', self.items, args[args.index('--models') + 1:args.index('--out')], out)
+        finally:
+            cal._replace = real
+        self.assertEqual({n: (out / n).read_bytes() for n in old}, old)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ['comparison.json', 'comparison.txt'])
+        # Same failure with no previous reports leaves none.
+        fresh = self.base / 'fresh'
+        cal._replace = failing
+        try:
+            with self.assertRaisesRegex(cal.Refusal, 'No space left on device'):
+                cal.compare(answers, 'calibration', self.items, args[args.index('--models') + 1:args.index('--out')], fresh)
+        finally:
+            cal._replace = real
+        self.assertEqual(list(fresh.iterdir()), [])
+        # Failure while staging (before any replace) also leaves the old pair.
+        result = self.cli(*self.compare_args(answers=answers, out=out))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual({n: (out / n).read_bytes() for n in old}, old)
+
+    def test_success_output_bytes_unchanged_from_base(self):
+        out = self.prepare_pair()
+        result = self.cli(*self.compare_args(out=out))
+        self.assertEqual(result.stdout, 'models: 3; items: 5; labelled: 2; skipped: 3\n')
+        import hashlib
+        self.assertEqual({n: hashlib.sha256((out / n).read_bytes()).hexdigest()
+                          for n in ('comparison.json', 'comparison.txt')}, BASE_HASHES)
