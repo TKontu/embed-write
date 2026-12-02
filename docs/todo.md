@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 39 | 38 | 1 | 0 | 9 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 40 | 27 | 11 | 2 | 5 |
-| **Total** | | **341** | **284** | **39** | **18** | **60** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 41 | 28 | 11 | 2 | 6 |
+| **Total** | | **342** | **285** | **39** | **18** | **61** |
 
 The 39 `[H]` tasks are the critical path.
 
