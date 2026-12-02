@@ -12,6 +12,7 @@ page stays "in preparation" until an audit finds nothing material.
 | 2 | R300 | content draft 2 and page iteration 2 (real Chromium) | not yet | 6 | 11 |
 | 3 | R301 | content draft 3 (`docs/discovery/proposal-c3-draft3-r301.md`), page and sitting on main 7bfb6c7 (real Chromium) | not yet | 3 | 14 |
 | 4 | R302 | content draft 4 (`docs/discovery/proposal-c3-draft4-r302.md`), page, sitting and operator doc on main e328571 (real Chromium) | **pass** | 0 | 14 |
+| 5 | R306 | content draft 5, epistemic draft 1 (`docs/discovery/proposal-c3-draft5-r306.md`), content only | not yet | 4 | 12 |
 
 ## Audit 1, content (R299)
 
@@ -174,3 +175,75 @@ From audit 5 on, each audit also answers: would an epistemologist accept these c
 kinds of claim, and would two experts apply them the same way? Its evidence includes agreement
 between two or more independent blind labellers, per class, on sentences the definitions were not
 tuned on. The page stays "In preparation" until such an audit passes. Epistemic draft 1 is R306/A1.
+
+## Audit 5, content of epistemic draft 1 (R306, Fable)
+
+Verdict: **not yet** (close), 4 material, 12 minor; private detail in
+`output/proposal-c3/audit-5.md`. Draft 5 (PR #782, merge b6b26b1) audited as content only: no page,
+server or sitting. All LLM-built. From this audit on, the two D-024 questions are answered.
+
+Held: genre name and description unchanged from draft 4; `proposal_check` exit 0, 8 of 8 (26 of 26
+examples exact, 0 among the labelled sentences, largest class share 0.349, other 0.083); 770
+labels, 110 per report over 7 reports, 18 of 18 count and position fields reproduce; the draft-4
+cross-tab is arithmetically right (11 rows, 53 cells, total 770). Agreement recomputed from the raw
+labeller files equals the record: 469 held-back sentences, pairwise kappa 0.702, 0.667, 0.734 (mean
+0.701), all three agree on 314; one-vs-rest prescription 0.85, other 0.76, fact 0.74, statement
+0.74, description 0.65, reasoning 0.64, evaluation 0.58. Bootstrap 95 % interval of the mean 0.66
+to 0.74; per-report means 0.59 to 0.81. Freeze and blindness hold as far as files and the
+executor's session record show: hashes match, no read of the held-back files between split and
+freeze, the held-back Claude labeller read only the class file and the blind sentences.
+
+Would an epistemologist accept the classes? Mostly: one axis (kind of claim), no section role in
+any definition, exclusive by an ordered procedure, merging conclusion into reasoning defensible.
+Not yet for evaluation (defined so widely that technical conformance counts) and for content of
+rules and cited knowledge (no rule between statement and description). Fact against description is
+drawn as particular against general: defensible, but not the everyday sense of "description", and
+the proposal does not say so up front. Auditor's walk of the procedure on 42 fresh sentences: 24
+clean, 16 ambiguous, 2 clear but counter-intuitive.
+
+Would two experts apply them the same way? Four classes yes (0.74 to 0.85), three not yet (0.58 to
+0.65; all three labellers agree on fewer than 4 in 10 of the sentences any of them gave those
+classes). Auditor's blind check on 70 held-back sentences: agreement 48, 53 and 63 of 70 with the
+three labellers (kappa 0.60, 0.68, 0.87) and 55 of 65 with their majority (0.80); the 0.87 is with
+the same model family, so the cross-family range 0.60 to 0.73 is the honest proxy. The auditor
+hesitated between two classes on 25 of 70 and matched the majority on 12 of those, against 43 of 45
+elsewhere.
+
+Material:
+
+1. Description card: 2 of 3 positive examples are statements by the cards' own rule (a relayed
+   regulation, a quoted document); the fact card's near-miss mixes in a requirement.
+2. No decision rule for rule, procedure and cited-knowledge content: the draft-4 requirement class
+   splits 31 statement / 24 description; 21 of 23 description/statement disagreements involve the
+   one labeller that saw the "differs from" lines; fact/statement 31, even over the three pairs.
+3. Evaluation: one-vs-rest 0.58 (pairs 0.50, 0.56, 0.70; interval 0.47 to 0.69), 17 of 60
+   unanimous; confusions with reasoning 39, fact 26; no example teaches its line with reasoning;
+   the draft-4 finding class splits 18 / 16.
+4. Counts and cross-tab come from the labeller that agrees least with the other two (84 % against
+   91 % and 88 %): reasoning 139 against 113 and 84, description 121 against 76 and 79, fact 269
+   against 309 and 320; the order of the second to fourth classes changes against the majority.
+
+Minor (12): reliability sentence overstates "the final classes" (two labellers saw a reduced
+rendering, 4 near-misses changed after labelling); one reasoning cue contradicted by its own
+near-miss; "this case" undefined for other events; 1 borderline fact example; 3 examples with debris
+or an unresolved pronoun; 17 of 26 examples from two reports; forward-looking needs have no class;
+recorded data against document content; "kappa" and repeated basis text in expert-facing fields;
+the cross-tab's "why" omits that four old classes collapse into fact and shows cells under 5; the
+"Otherwise" class; the record gives 0.701 as "met" without an interval and the held-back set is
+now spent.
+
+Simulated on the existing held-back labels (indicative): merging evaluation into reasoning gives
+mean kappa 0.727, all agree 330, no class under 0.65 (reasoning 0.71); merging description into
+fact gives 0.706 and leaves evaluation at 0.58.
+
+Not checked: the page, sitting and live server; development iterations 1 and 2; whether a human
+expert agrees with any of this.
+
+## Next draft (epistemic draft 2, R307)
+
+Merge evaluation into reasoning (5 classes plus other); repair the description card and state the
+particular-against-general rule up front; add a three-line rule for rule, procedure and cited
+content and for acts of saying with their content; take counts, positions and the cross-tab from
+the three-labeller majority; rewrite the cross-tab's "why"; then measure on a new held-back draw
+of at least 300 sentences with all labellers given the same full text, per class with intervals.
+Then audit 6. The page stays "In preparation".
