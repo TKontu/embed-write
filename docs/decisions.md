@@ -320,3 +320,31 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   loop manager checks the page before telling the operator it is ready.
 - **Numbering:** passed to the round as "D-022"; recorded as D-023 because D-022 was already the
   sitting-watcher ruling. "The D-022 bar" in round prompts and PR #758 means this entry.
+
+## D-024 — Moves are primarily epistemic categories (2026-12-02, operator as expert)
+
+- **Verdict on the audited draft 4:** after saving it and starting to label, the operator found
+  the categories wrong. "The report and its investigation" overlaps others and is far too
+  generic. A plain **description** class is missing entirely. Background, finding and analysis
+  do not fit a scheme whose classes should be **primarily epistemological**, for example
+  description, statement, reasoning, fact. The definitions are not good. It needs rework.
+- **Ruling:** a sentence's move is first what kind of knowledge claim it makes (its epistemic
+  act or status), not its topic or the report section it sits in. Topic and section roles
+  (background, investigation, history, recommendation section) become, at most, a separate
+  secondary layer and are never mixed into the primary classes.
+- **What the rework delivers, under D-023's bar:**
+  - an epistemic inventory grounded in the documents and in established distinctions
+    (for example: observed or recorded fact; description of a state or of how something works;
+    reported or attributed statement; inference or reasoning; evaluation or judgment;
+    conclusion asserted as settled; prescription or recommendation), with the expert's terms
+    (description, statement, reasoning, fact) as the starting point, not a fixed list;
+  - classes that are mutually exclusive by construction: each definition says what epistemic
+    act makes a sentence belong, with a decision procedure for the hard boundaries
+    (fact vs description, statement vs fact, reasoning vs conclusion);
+  - for each former draft-4 move, where its sentences go now, so the expert sees why;
+  - real examples, near-misses and counts, as in D-023.
+- **Process:** D-023 applies: drafts and independent strong-model audits until no material
+  findings, with an audit question added: "would an epistemologist accept these classes as
+  distinct kinds of claims?". The labelling page is withdrawn and the sitting is reset to the
+  genre step. The saved draft-4 answer is kept as history, marked superseded, and never used
+  as labels.
