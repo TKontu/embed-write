@@ -343,6 +343,11 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
     (fact vs description, statement vs fact, reasoning vs conclusion);
   - for each former draft-4 move, where its sentences go now, so the expert sees why;
   - real examples, near-misses and counts, as in D-023.
+- **Priority (operator, same day):** first identify the basic epistemic units reliably: is
+  this sentence a fact, a description, a statement, reasoning, and so on. That means a small
+  set of coarse classes that two people would apply the same way. Finer distinctions, such as
+  what kind of claim it is or subclasses, may be valuable later but are not a priority now.
+  Prefer fewer, clearer classes over a rich taxonomy; reliability is the measure.
 - **Process:** D-023 applies: drafts and independent strong-model audits until no material
   findings, with an audit question added: "would an epistemologist accept these classes as
   distinct kinds of claims?". The labelling page is withdrawn and the sitting is reset to the
