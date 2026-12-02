@@ -53,6 +53,9 @@ function bandText(data){
  const shares=bandShares(data&&data.position_bins);
  return shares?'first third '+shares[0]+' %, middle '+shares[1]+' %, last '+shares[2]+' %':'';
 }
+function suppliedBasis(value){
+ return typeof value==='string'&&value.trim()&&value.length<=2000?value:'';
+}
 function basisText(evidence){
  // One short plain-words block from the genre's top-level _evidence; absent fields are skipped.
  // A figure says who built it: the blind checks were models, never "a reader"; no person checked.
@@ -60,16 +63,20 @@ function basisText(evidence){
  const count=n=>Number.isSafeInteger(n)&&n>0,parts=[],reports=k=>k+(k===1?' report':' reports');
  const n=evidence.sentences_labelled,docs=evidence.documents,members=evidence.member_documents;
  const counted=count(docs)?(count(members)&&members>docs?docs+' of the '+members+' reports':'the '+reports(docs)):'';
- if(count(n))parts.push('Counts come from a machine labelling of '+n+' sentences of report text'+(counted?' from '+counted:'')+', before your edits.');
+ const method=suppliedBasis(evidence.method);
+ if(method)parts.push(method);
+ else if(count(n))parts.push('Counts come from a machine labelling of '+n+' sentences of report text'+(counted?' from '+counted:'')+', before your edits.');
  else if(counted)parts.push('Counts come from a machine labelling of '+counted+', before your edits.');
  const r=evidence.reliability;
- if(r&&count(r.of)&&Number.isSafeInteger(r.agree)&&r.agree>=0&&r.agree<=r.of){
+ const reliability=suppliedBasis(r&&r.basis);
+ if(reliability)parts.push(reliability);
+ else if(r&&count(r.of)&&Number.isSafeInteger(r.agree)&&r.agree>=0&&r.agree<=r.of){
   const who=typeof r.who==='string'&&r.who.trim()?r.who.trim():'a second language model';
   parts.push('They are approximate: when '+who+' labelled '+r.of+' of these sentences blind, the labels agreed with the machine on about '+Math.round(r.agree/r.of*10)+' sentences in 10 ('+r.agree+' of '+r.of+').');
  }
  const ex=evidence.example_documents;
- if(count(ex))parts.push('The examples come from '+(count(docs)&&ex<=docs?ex+' of these reports.':reports(ex)+'.'));
- if(parts.length)parts.push('No person has checked these labels.');
+ if(!method&&count(ex))parts.push('The examples come from '+(count(docs)&&ex<=docs?ex+' of these reports.':reports(ex)+'.'));
+ if(!method&&!reliability&&parts.length)parts.push('No person has checked these labels.');
  return parts.join(' ');
 }
 function classReliability(parent,evidence){
@@ -79,7 +86,7 @@ function classReliability(parent,evidence){
  const rows=r.per_class.filter(x=>x&&names.has(x.move)&&Number.isSafeInteger(x.agree)&&Number.isSafeInteger(x.of)&&x.agree>=0&&x.of>=x.agree);
  if(!rows.length)return;
  const block=el('div',undefined,parent);block.className='reliability-basis';
- if(Number.isSafeInteger(r.labellers)&&r.labellers>0)el('p',r.labellers+' independent language models labelled the blind-check sentences.',block);
+ if(!suppliedBasis(r.basis)&&Number.isSafeInteger(r.labellers)&&r.labellers>0)el('p',r.labellers+' independent language models labelled the blind-check sentences.',block);
  rows.forEach(x=>{el('p',names.get(x.move)+': applied the same way on '+x.agree+' of '+x.of+' sentences that at least one labeller gave this class.',block).className='class-reliability';});
  const measured=rows.filter(x=>x.of>0).sort((a,b)=>a.agree/a.of-b.agree/b.of);
  if(measured.length){const weakest=measured.filter(x=>x.agree*measured[0].of===measured[0].agree*x.of);el('p','Weakest agreement: '+weakest.map(x=>names.get(x.move)).join(', ')+'.',block);}
@@ -98,6 +105,7 @@ function proposalChanges(parent,previous){
 }
 function evidenceText(data){
  if(!data||typeof data!=='object')return '';
+ const basis=suppliedBasis(data.basis);if(basis)return basis;
  const count=n=>Number.isSafeInteger(n)&&n>=0, parts=[];
  if(count(data.count)&&count(data.of)&&data.of>0&&data.count<=data.of){
   parts.push(data.count===0?'no labelled sentences':data.count===data.of?'all labelled sentences':
@@ -174,7 +182,8 @@ function render(){
  answer.genre.moves.forEach(move=>{
   const row=el('li',undefined,overview),swatch=el('span',undefined,row);swatch.className='swatch';swatch.style.backgroundColor=answer.genre.legend.colors[move.id];
   el('strong',move.name,row).className='move-name';el('span',readable(move.definition),row).className='overview-definition';
-  el('small',evidenceText(move._evidence),row);
+  // Supplied class wording lives on the card, once in the visible page.
+  if(!suppliedBasis(move._evidence?.basis))el('small',evidenceText(move._evidence),row);
   const bands=bandText(move._evidence);if(bands)el('small',bands,row).className='band-shares';
  });
  decisionProcedure(app,answer.genre._procedure,answer.genre.moves);
