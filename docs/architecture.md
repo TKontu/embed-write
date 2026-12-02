@@ -1,13 +1,13 @@
 # Architecture — Semantic Text Workbench
 
-**Status:** design, pre-implementation · revision 2, updated for D-025 (2026-12-02)
+**Status:** design, pre-implementation · revision 3, updated for D-026 (2026-12-02)
 **Companion docs:** `todo.md` (master tracker), `todo-*.md` (per subsystem)
 
 ---
 
 ## 0. What changed in revision 2
 
-Revision 1 was built around topic colorization of a single document. Revision 2 now follows **two conceptual layers** (D-024, D-025 in `decisions.md`): a universal epistemic layer first, then a publication-category style layer. The editor applies them and collects expert corrections.
+Revision 1 was built around topic colorization of a single document. Revision 2 introduced **two conceptual layers** (D-024, D-025 in `decisions.md`): a universal epistemic layer first, then a publication-category style layer. The editor applies them and collects expert corrections.
 
 | Area | Revision 1 | Revision 2 |
 |---|---|---|
@@ -20,11 +20,24 @@ Revision 1 was built around topic colorization of a single document. Revision 2 
 | Dropped | — | Word-level attribution, continuous colour projection as the centrepiece |
 | Added | — | Reference corpus, move classifier, edit log, source grounding, generation pipeline |
 
+### What changed in revision 3
+
+D-026 replaces the epistemic class design above; the revision 2 table is history.
+Nothing here reports a measurement or a gate result.
+
+| Area | Revision 2 | Revision 3 |
+|---|---|---|
+| Representation | Hard classes | Graded dimensions; classes are optional regions kept only if the data shows them |
+| Ground truth | Expert labels | Two independent measurements that must agree; no human ground truth |
+| Unit | Sentence assumed | Clause, sentence, 2- and 3-sentence windows compared empirically |
+| G-01 | Reliability of classes against the expert | Stable, consistent measurability across the corpus |
+| Expert's role in this layer | Labelling | Sanity-check a few extreme examples per dimension; D-023 still governs what is shown |
+
 ---
 
 ## 1. Goal
 
-**Stage 1 — assisted writing.** An expert writes a report in a WYSIWYG Markdown editor. Overlays first show each passage's epistemic act and flag gaps such as a claim with no reasoning behind it. Expected sequences and off-register passages belong to the later publication-category style layer. Rewrites are proposed on request.
+**Stage 1 — assisted writing.** An expert writes a report in a WYSIWYG Markdown editor. Overlays first show where each passage sits on the epistemic dimensions and flag gaps such as a claim with no reasoning behind it. Expected sequences and off-register passages belong to the later publication-category style layer. Rewrites are proposed on request.
 
 **Stage 2 — automatic writing.** Given source material (measurements, findings, observations), the system drafts the report in the genre's patterns. The expert reviews it in the same editor, with the same overlays pointing at the weak spots.
 
@@ -34,22 +47,39 @@ Stage 1 is a goal in itself and also the data source for stage 2: every expert c
 
 ## 2. Core concepts
 
-D-025 sets the order and dependency: define and measure the D-024 epistemic classes across
-**all 65 documents**, regardless of genre, and establish their reliability through G-01 first.
-Use a small set of coarse, distinct kinds of knowledge claim, starting from description,
-statement, reasoning and fact; the expert settles the inventory. Topic and section roles
-never become primary classes. Only after this layer is reliable is the publication-category
-layer taken up: structure, typical sequences and style, valuable for matching a given style
-(later gate G-12). G-02 uses the epistemic layer first and adds category style when available.
-What the expert writes and its reference corpus remain open; neither blocks the epistemic layer.
+D-026 defines the epistemic layer as graded dimensions per unit, measured across
+**all 65 documents**, regardless of genre. The starting dimensions are **attributed vs own**;
+**inferred vs observed or recorded**; **general vs particular**; **prescriptive vs descriptive**;
+and **hedged vs asserted**. Classes are optional regions in this space, kept only if the data
+shows them, rather than forced single-class choices.
+
+Two independent measurements must agree:
+
+- Transparent linguistic markers: reporting verbs and citations, deontic modals, hedges,
+  tense and specificity, causal connectives.
+- Concept directions in local BGE-M3 embedding space, built from model-written contrast pairs
+  with the same content at both poles, not human-labelled; every unit is projected onto them.
+
+The structure check removes topic directions, then tests whether natural clusters remain on
+these dimensions across the whole corpus. The unit is chosen empirically by comparing clauses,
+sentences and windows of 2 or 3 sentences, keeping the most stable and coherent scores.
+Validation uses no human ground truth: stability across models and seeds; agreement between
+markers and directions; downstream usefulness in predicting document position and helping the
+G-02 critic flag a claim without support. The operator only sanity-checks a few extreme examples
+per dimension. D-023's iterate-and-audit bar applies to results shown to the operator.
+
+D-025's two-layer order remains: establish epistemic reliability through G-01 first, then take
+up publication-category structure, typical sequences and style (later gate G-12). G-02 uses the
+epistemic dimensions first and adds category style when available. What the expert writes and
+its reference corpus remain open; neither blocks the epistemic layer.
 
 | Term | Meaning |
 |---|---|
 | **Genre** | A publication category whose structure, typical sequences and style form the later layer |
-| **Move** | Primarily a sentence's epistemic act or status (D-024), defined across the whole corpus, independent of genre (D-025) |
-| **Pattern model** | Universal epistemic inventory and classifier first; later category structure, typical sequences, exemplars and register profile |
-| **Fast layer** | Embeddings plus a small classifier. Milliseconds, runs on every edit |
-| **Slow layer** | An LLM reviewing a section. Seconds, runs in parallel, confirms or corrects the fast layer |
+| **Move** | A unit's position on the graded epistemic dimensions (D-026), across the whole corpus and independent of genre; a class only if the data supports that region |
+| **Pattern model** | Universal epistemic dimension scorers first; later category structure, typical sequences, exemplars and register profile |
+| **Fast layer** | Linguistic markers and embedding direction projections for epistemic dimensions. Milliseconds, runs on every edit |
+| **Slow layer** | An LLM reviewing a section. Seconds, runs in parallel; its role for epistemic dimensions is open (D-026 does not specify) |
 | **Source item** | A piece of input material (a measurement, a finding, a photo note) that report text can be traced to |
 | **Edit log** | Stored pairs of machine text before and expert text after |
 
@@ -61,7 +91,7 @@ What the expert writes and its reference corpus remain open; neither blocks the 
 |---|---|---|
 | I1 | Markdown is the only source of truth for the document. The editor never shows raw syntax; shortcuts inject it | Round-trip test suite |
 | I2 | No embedding comparison across granularity levels | Level-tagged vector types + lint rule |
-| I3 | The colour legend is fixed per genre. A move's colour never changes | Legend stored with the pattern model, not computed |
+| I3 | The colour legend is fixed per genre. A move's colour never changes; application to graded epistemic dimensions is open (D-026 does not specify) | Legend stored with the pattern model, not computed |
 | I4 | Every signal carries confidence, a method reference and its layer (provisional or confirmed) | Required fields on the `Signal` type |
 | I5 | No edit is applied without a user action on a visible diff. Automatic drafts are never marked final without expert review | No auto-apply code path; draft status field |
 | I6 | A capability whose gate has not passed stays behind a flag | CI check against the gate registry |
@@ -76,9 +106,9 @@ What the expert writes and its reference corpus remain open; neither blocks the 
 ```
 ┌────────────────────────────────────────────────────────────────┐
 │  OFFLINE (epistemic first; category style later)                │
-│  Whole corpus ─► epistemic inventory ─► labels ─► Pattern     │
-│  (65 documents)       (expert)          + expert     model     │
-│                                          validation            │
+│  Whole corpus ─► markers + BGE-M3 directions ─► Pattern model │
+│  (65 documents)   agreement + stability + structure check      │
+│                   operator sanity check of extremes           │
 └───────────────────────────────┬────────────────────────────────┘
                                 │ pattern model, exemplars, legend
 ┌───────────────────────────────▼────────────────────────────────┐
@@ -92,13 +122,13 @@ What the expert writes and its reference corpus remain open; neither blocks the 
 │  ANALYSIS SERVICE (local)                                      │
 │                                                                │
 │  FAST LAYER (every edit)        SLOW LAYER (in parallel)       │
-│  embed ─► classifier head       LLM section review             │
-│  move · sequence · register     confirms / corrects / explains │
-│  · support candidates           · entailment checks            │
+│  markers + projections         LLM section review             │
+│  dimensions · sequence         epistemic role open (D-026)    │
+│  · register · support           · entailment checks            │
 │        │   provisional                 │   confirmed           │
 │        └──────────────┬────────────────┘                       │
 │                       ▼                                        │
-│              signals ─► client          labels ─► distillation │
+│              signals ─► client                                │
 │                                                                │
 │  GENERATION                                                    │
 │  exemplar retrieval ─► LLM candidates ─► critic ─► panel/diff  │
@@ -109,17 +139,21 @@ What the expert writes and its reference corpus remain open; neither blocks the 
 └────────────────────────────────────────────────────────────────┘
 ```
 
+The slow layer's role for epistemic dimensions is open (D-026 does not specify); the
+confirmed output path does not prescribe epistemic confirmation. Epistemic colour and legend
+representation are also open (D-026 does not specify), as detailed in section 5.7.
+
 ---
 
 ## 5. Subsystems
 
 ### 5.1 Reference corpus and source grounding
 
-The universal epistemic layer is defined and measured across the whole corpus of 65 documents (D-025). It does not wait for a genre split. Selection of good reference writing for a publication category belongs to the later style layer; the expert's writing target and reference corpus remain open.
+The universal epistemic layer is defined and measured across the whole corpus of 65 documents (D-026). It does not wait for a genre split. Selection of good reference writing for a publication category belongs to the later style layer; the expert's writing target and reference corpus remain open.
 
 - **Ingestion** converts reports to Markdown with the same document model the editor uses.
-- **Epistemic inventory** follows D-024: few coarse classes with clear boundaries, grounded examples and decision rules, finalized by the expert. Reliability across the corpus takes priority over finer distinctions.
-- **Labels** are evaluated expert vs model and model vs model on a corpus-wide sample for G-01. Corpus-wide production labeling waits for G-01 to pass.
+- **Epistemic dimensions** follow D-026: graded scores from linguistic markers and concept directions, with optional class regions only if the data shows them.
+- **Measurement evidence** for G-01 is stability, marker/direction agreement and downstream usefulness without human ground truth, plus a structure check after topic removal. The operator sanity-checks extremes; results shown must meet D-023. Product use remains gated by G-01.
 - **Source items** are stored as first-class objects. Text spans link to the items they rest on.
 
 → `todo-09-corpus.md`
@@ -132,41 +166,42 @@ Unchanged in substance from revision 1: Markdown ⇄ ProseMirror with idempotent
 
 ### 5.3 Embedding service
 
-Local service with a content-hash cache. Sentences are the main unit. The model and chunking strategy are chosen by gate G-03, now measured on the tasks that matter here: move classification and exemplar retrieval. Per-level whitening is one arm of that gate and ships only if it wins.
+Local service with a content-hash cache. The unit is chosen by the D-026 comparison of clauses, sentences and 2- or 3-sentence windows; the sentence remains the working default until then. D-026 uses BGE-M3 for concept directions. G-03 retains its model and chunking comparison on move classification and exemplar retrieval; how its classification task applies to graded dimensions is open (D-026 does not specify). Per-level whitening is one arm of that gate and ships only if it wins.
 
 → `todo-02-embedding.md`
 
 ### 5.4 Pattern model
 
-The epistemic classifier is first. Category-specific structure, typical sequences and style follow only after G-01 establishes reliability (D-025; queued G-12):
+The epistemic dimension scorers are first. Category-specific structure, typical sequences and style follow only after G-01 establishes reliability (D-025; queued G-12):
 
-1. **Epistemic classifier.** A small supervised model on sentence embeddings, using the universal inventory. This is where the evidence is on our side: raw cosine similarity is a weak quality signal, but supervised models on embeddings work well.
+1. **Epistemic dimension scorers.** A transparent marker scorer and projection onto BGE-M3 concept directions built from model-written contrast pairs. Their measurements must agree. A supervised head trained on labels is not part of D-026; whether a classifier head is trained later is open (D-026 does not specify).
 2. **Sequence model (later category layer).** Typical sequences and structure per publication category. Starts simple (transition statistics) so its judgments are explainable.
-3. **Exemplar index.** Retrieve by epistemic class first; category style adds category-specific matching later.
+3. **Exemplar index.** Retrieve by epistemic dimensions first; the matching rule is open (D-026 does not specify); category style adds category-specific matching later.
 4. **Register profile (later category layer).** What the category sounds like, measured with style embeddings against the corpus and against default LLM output.
 
 → `todo-04-analysis.md`
 
 ### 5.5 Fast/slow analysis
 
-These are execution layers, distinct from D-025's epistemic and category-style layers. Both
-execution paths serve the epistemic layer first; they do not require category style.
+These are execution layers, distinct from D-025's epistemic and category-style layers. Epistemic
+dimensions use markers and projections in the fast layer; their slow-layer role is open
+(D-026 does not specify). Category style is not a prerequisite.
 
 | | Fast layer | Slow layer |
 |---|---|---|
-| Method | Embeddings + classifier head | LLM with section context |
+| Method | Markers + direction projections (epistemic dimensions) | LLM with section context; epistemic role open (D-026 does not specify) |
 | Latency | Milliseconds | Seconds |
-| Trigger | Every edit, changed sentence only | In parallel, edited section + uncertain sentences |
+| Trigger | Every edit, changed units (sentence working default) | In parallel, edited section + uncertain units; epistemic routing open (D-026 does not specify) |
 | Output status | Provisional | Confirmed |
 | Cached by | Content hash | Content hash + context hash |
 
 Rules:
 
-- **Division of labour.** The fast layer owns stable properties (move label, similarity). The slow layer owns judgments and explanations. The slow layer mostly adds flags to a stable picture.
-- **Triage.** Only uncertain sentences and edited sections go to the slow layer.
+- **Division of labour.** The fast layer computes epistemic dimensions and similarity. The slow layer owns judgments and explanations for other signals; its role for dimensions is open (D-026 does not specify). The slow layer mostly adds flags to a stable picture.
+- **Triage.** Only uncertain units and edited sections go to the slow layer; whether and how epistemic scores trigger it is open (D-026 does not specify).
 - **Staleness.** A slow result for text that has since changed is discarded.
-- **Distillation.** Slow-layer labels retrain the classifier head, so the first approximation converges on the final answer.
-- **Visibility policy** is set by the measured disagreement rate (gate G-04): low disagreement shows provisional results immediately; high disagreement hides them until confirmed.
+- **Distillation.** Training a supervised epistemic head on labels is not part of D-026. Whether one is trained later is open (D-026 does not specify).
+- **Visibility policy** is set by the measured disagreement rate (gate G-04): low disagreement shows provisional results immediately; high disagreement hides them until confirmed. What disagreement means for graded epistemic scores is open (D-026 does not specify).
 
 → `todo-04-analysis.md`
 
@@ -174,7 +209,7 @@ Rules:
 
 | Signal | Fast layer | Slow layer | Gate |
 |---|---|---|---|
-| **Epistemic class** | Classifier on the sentence embedding | LLM label with section context | G-01, G-04 |
+| **Epistemic dimensions** | Linguistic markers + concept-direction projections | open (D-026 does not specify) | G-01, G-04 |
 | **Sequence fit (later category layer)** | Sequence model over move labels | LLM review of section structure | G-05 |
 | **Register fit (later category layer)** | Style distance to the genre profile | LLM names the off-register feature | G-06 |
 | **Support** | Retrieve candidate evidence for a conclusion | Entailment check | G-07 |
@@ -187,10 +222,10 @@ None of these is a quality score. Each is named for what it measures.
 
 Colour is the expert's main channel.
 
-- **Hue = epistemic class first.** A fixed legend of a handful of colours. The existing per-genre legend storage contract (I3) needs reconciliation for the universal layer; D-025 does not specify that representation.
+- **Epistemic dimensions to colour:** open (D-026 does not specify). How I3's fixed per-genre legend applies to graded dimensions is also open (D-026 does not specify).
 - **Second channel = fit.** Underline or saturation marks off-register, unsupported or out-of-place passages.
 - **Provisional vs confirmed.** Fast-layer results render lighter or outlined; confirmed results render solid.
-- **Granularity toggle.** Section: margin ribbon showing the move sequence, with markers for missing or misplaced moves. Paragraph and sentence: tint by move.
+- **Granularity toggle.** Section: margin ribbon showing the move sequence, with markers for missing or misplaced moves. Paragraph and sentence: epistemic tint mapping is open (D-026 does not specify).
 - **Inspector.** Hovering any mark explains what it means, how confident the system is and which layer produced it.
 - **Off** is a first-class state.
 
@@ -204,13 +239,13 @@ WYSIWYG Markdown on **Milkdown** (MIT, built on ProseMirror), with overlays as P
 
 ### 5.9 Proposals and verification
 
-**Generate.** For a selected passage: retrieve exemplars of the same move from the corpus, give them to the LLM with the passage and its section context, produce several candidates.
+**Generate.** For a selected passage: retrieve exemplars by epistemic dimensions from the corpus (matching rule open (D-026 does not specify)), give them to the LLM with the passage and its section context, produce several candidates.
 
 **Verify.** A panel of separate checks, never one score:
 
 | Axis | Method |
 |---|---|
-| Move preserved | Classifier + slow-layer confirmation |
+| Move preserved | Epistemic dimensions; preservation criterion and slow-layer role open (D-026 does not specify) |
 | Meaning preserved | Bidirectional entailment |
 | Support preserved | Numbers, units and source links unchanged or still entailed |
 | Register fit | Distance to the genre profile, before and after |
@@ -250,7 +285,7 @@ A generated sentence that cannot be traced to a source item is flagged, never si
 
 ### 5.12 Evaluation
 
-Two tiers. **Own corpus:** expert-annotated moves, support links and blind preference judgments; this is what the gates run on. **Public benchmarks:** used only to check that components work at all.
+Two tiers. **Own corpus:** for the epistemic layer, D-026 validation (stability, marker/direction agreement and downstream usefulness), a structure check and the operator's sanity check of extremes, without human ground truth. Support links and blind preference judgments remain evidence for the later gates, unchanged. **Public benchmarks:** used only to check that components work at all.
 
 → `todo-08-evaluation.md`
 
@@ -262,8 +297,8 @@ Thresholds are proposals. Confirm or change each one before its run; after that 
 
 | ID | Question | Proposed threshold | If it fails |
 |---|---|---|---|
-| **G-01** | Can epistemic classes be identified reliably across the corpus? | Expert vs model κ ≥ 0.6; expert self-agreement κ ≥ 0.7; model vs model criterion for expert confirmation | Merge moves and retry once; then stop and rethink the premise |
-| **G-02** | Do exemplars + critic steer output using the epistemic layer first, category style later? | Expert prefers steered over baseline in ≥ 70 % of blind pairs | Fine-tuning becomes the only route; stage 1 continues as data collection |
+| **G-01** | Are the epistemic dimensions measurable stably and consistently across the corpus? | to be proposed from the first pilot and confirmed by the operator before the gate run (D-026 gives none) | stop and rethink the premise |
+| **G-02** | Do exemplars + critic steer output using epistemic dimensions first (including flagging a claim without support), category style later? | Expert prefers steered over baseline in ≥ 70 % of blind pairs | Fine-tuning becomes the only route; stage 1 continues as data collection |
 | G-03 | Which embedding model and chunking strategy? | Beats baseline on move classification and exemplar retrieval | Use the best general-purpose model |
 | G-04 | Is the fast layer close enough to the slow layer? | Disagreement ≤ 10 %: show provisional. Above 30 %: hide until confirmed | Slow layer only for that signal |
 | G-05 | Does the sequence model find missing and misplaced moves? | Precision ≥ 0.7 at recall ≥ 0.5 on perturbed reports; ≤ 1 false flag per good report | Sequence fit from the slow layer only |
@@ -279,6 +314,19 @@ G-01 and G-02 are fatal gates. Neither needs an editor. G-12 depends on G-01 pas
 category sequence/register work (G-05/G-06) belongs to that later layer. Its detailed
 relationship to G-12 remains to be specified when category work is taken up.
 
+For graded epistemic scores, what G-04's "disagreement" means is open (D-026 does not specify);
+the existing policy above does not define a graded-score metric.
+
+**Open after D-026** — each is open (D-026 does not specify):
+
+- Numerical thresholds for G-01; propose from the first pilot and confirm before the gate run.
+- Mapping graded dimensions to colour and applying I3's fixed legend.
+- Whether a classifier head is trained later.
+- The slow layer's role for epistemic dimensions, including routing and confirmation.
+- What G-04 disagreement means for graded scores.
+- Dimension-based exemplar matching and the move-preservation criterion.
+- How G-03's existing classification task applies to graded dimensions.
+
 → `todo-01-experiments.md`
 
 ---
@@ -288,7 +336,7 @@ relationship to G-12 remains to be specified when category work is taken up.
 Two tracks run in parallel.
 
 - **Track E — engineering.** No research risk, mechanical acceptance checks, suited to agent execution: document model, editor, embedding service, cache, corpus ingestion, annotation tooling, harness.
-- **Track R — research.** Gated on expert judgment: corpus selection, move inventory, annotation, blind comparisons, gate verdicts.
+- **Track R — research.** Gated on expert judgment: epistemic thresholds and sanity checks; later corpus selection, annotation, blind comparisons and gate verdicts.
 
 Every task in the todo files is marked:
 
@@ -298,7 +346,7 @@ Every task in the todo files is marked:
 | `[H]` | Human-gated. Needs the expert's judgment |
 | `[A→H]` | Agent prepares, human decides |
 
-The scarce resource is expert attention, so `[H]` tasks define the critical path.
+Expert attention remains scarce, but expert labelling is no longer the critical path for the epistemic layer (D-026). `[H]` items remain for thresholds, sanity checks and later gates.
 
 ---
 
@@ -309,8 +357,8 @@ The scarce resource is expert attention, so `[H]` tasks define the critical path
 | Editor | Milkdown (ProseMirror) | Open source, WYSIWYG Markdown, decorations |
 | Markdown | remark / mdast | Real AST, round-trip control |
 | Sentence splitting | PySBD or spaCy | Regex splitting breaks on abbreviations and decimals |
-| Embeddings | BGE-M3, Jina v3 or similar (G-03 decides) | Local, long context |
-| Classifier head | Logistic regression or small MLP, exported to ONNX | Fast, retrainable, inspectable |
+| Embeddings | BGE-M3 for D-026 concept directions; G-03 model comparison retained, its application to graded dimensions open (D-026 does not specify) | Local, long context |
+| Epistemic scorers | Linguistic markers + BGE-M3 concept-direction projections | D-026 measurement; a later classifier head is open (D-026 does not specify) |
 | Sequence model | Transition statistics first | Explainable flags |
 | Register | Style embeddings (LUAR, StyleDistance) + corpus-vs-LLM classifier | Measures the taste gap directly |
 | Entailment | Local NLI model | Support and meaning checks |
@@ -325,10 +373,10 @@ The scarce resource is expert attention, so `[H]` tasks define the critical path
 
 | Phase | Track R (human-gated) | Track E (agents) | Exit criterion |
 |---|---|---|---|
-| **0** | Corpus-wide epistemic inventory, calibration, annotation, **G-01**, epistemic **G-02** | Harness, corpus ingestion, annotation tool, document model, embedding service | Both fatal gates pass, or stop |
-| **1** | G-03; later category work: G-12, G-05, G-06 | Epistemic classifier and exemplars first; category sequence/register later | Pattern model reproduces expert labels on held-out reports |
+| **0** | Corpus-wide dimension measurements, unit comparison, structure check, validation and sanity check of extremes; **G-01**, epistemic **G-02** | Harness, corpus ingestion, annotation tool, document model, embedding service | Both fatal gates pass, or stop |
+| **1** | G-03; later category work: G-12, G-05, G-06 | Epistemic dimension scorers and exemplars first; category sequence/register later | Epistemic dimensions meet D-026 validation; numerical thresholds open (D-026 does not specify) |
 | **2** | G-09 | Editor, overlays, legend | Expert can read a report's structure from the overlay |
-| **3** | G-04 | Two-layer live analysis, distillation loop | Live overlay is stable and trusted |
+| **3** | G-04 | Two-layer live analysis; epistemic slow-layer role open (D-026 does not specify) | Live overlay is stable and trusted |
 | **4** | G-07, G-08 | Proposals, verification panel, edit log | Stage 1 complete: assisted writing in daily use |
 | **5** | Blind review of drafts | Source grounding, automatic drafting, review flow | Expert accepts drafts with bounded corrections |
 | **6** | G-10 | Fine-tuning pipeline from the edit log | Fine-tuned model beats exemplars + critic, or is dropped |
@@ -340,11 +388,13 @@ The scarce resource is expert attention, so `[H]` tasks define the critical path
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| Epistemic classes cannot be applied reliably across the corpus | **fatal** | G-01 first; expert/model gaps outrank model-only agreement |
+| Epistemic dimensions cannot be measured stably and consistently across the corpus | **fatal** | G-01 first; D-026 validation without human ground truth |
+| Markers and directions may agree because they share surface cues rather than measure the same thing | high | D-026 stability across models and seeds, topic-removal structure check and downstream usefulness checks |
+| Scores validated without human ground truth may be stable yet not mean what their names say | high | Operator sanity check of extremes, downstream checks and D-023 audits |
 | Publication categories lack reliable style patterns | high | Later G-12; no genre split prerequisite for G-01 |
 | Steering does not improve epistemic use; later, category style | high | G-02 epistemic first, category style when available; fine-tuning as fallback |
 | Corpus too small or unevenly good | high | Expert selection; split by document; report sample sizes with every result |
-| LLM labels are wrong and distillation spreads the error | high | Expert validation sample; classifier never trained on labels the expert has overturned |
+| Model-written contrast pairs may encode the wrong distinction and propagate it through direction scores | high | Marker/direction agreement, stability and downstream checks; operator sanity check of extremes and D-023 audits; no supervised epistemic head on labels in D-026 |
 | Pattern fit mistaken for correctness | high | I8; support checks as a separate signal |
 | Layers disagree visibly and erode trust | medium | Provisional vs confirmed rendering; G-04 visibility policy |
 | Output becomes formulaic beyond what the genre requires | medium | Register target is the corpus, not a template; expert review of drafts |
