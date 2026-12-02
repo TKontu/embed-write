@@ -234,3 +234,24 @@ argued. Prescription is too rare in a random draw to say; on targeted modal sent
 0.67. The audit-6 wording repairs are in place, but they did not buy agreement. The data do not
 argue for a merge here (no merge was simulated or made); they argue that the remaining
 boundaries need a test with people, not more wording against model labellers. Audit 7 is next.
+
+## Corrections after review and audit 7 (planner, R308 reconcile)
+
+The text above is the executor's. The independent review and audit 7 recomputed it from the raw
+labeller files; these points correct it. LLM-built.
+
+- "Agreement" in the headline means agreement beyond chance. Raw pairwise agreement on the new
+  draw is 0.779.
+- Per-report maximum is 0.71 (0.7147), not 0.72; the range is 0.61 to 0.71.
+- 13 Claude runs used the frozen version and report its hash; the other 4 of the 17 are tuning
+  runs with their own versions' hashes.
+- "No class point estimate rose": fact went from 0.748 to 0.754, the same at two decimals.
+- Prescription on the new draw is 0.495 (shown as 0.50 here and 0.49 in the genre file).
+- Examples per report are 6, 6, 5, 4, 3 (top two still 12 of 24).
+- The like-for-like split (246 against 104 sentences) is a selection effect, not a tuning effect:
+  the tuning subset was chosen by draft 6's disagreements. Unselected comparisons: 0.729 to 0.754
+  on draft 6's 350, and 0.741 to 0.720 on the 770. The two drafts cannot be told apart.
+- One of the 56 supplement sentences is a card example of an earlier draft.
+- Audit 7 (audit log): not yet, close; 2 material, 13 minor. What follows is in the audit log
+  under "Next (R309)".
+
