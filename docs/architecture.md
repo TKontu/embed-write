@@ -1,21 +1,21 @@
 # Architecture — Semantic Text Workbench
 
-**Status:** design, pre-implementation · revision 2 (2026-11-22)
+**Status:** design, pre-implementation · revision 2, updated for D-025 (2026-12-02)
 **Companion docs:** `todo.md` (master tracker), `todo-*.md` (per subsystem)
 
 ---
 
 ## 0. What changed in revision 2
 
-Revision 1 was built around topic colorization of a single document. Revision 2 is built around a **pattern model of a report genre**, learned from good reports, with the editor as the place where it is applied and where expert corrections are collected.
+Revision 1 was built around topic colorization of a single document. Revision 2 now follows **two conceptual layers** (D-024, D-025 in `decisions.md`): a universal epistemic layer first, then a publication-category style layer. The editor applies them and collects expert corrections.
 
 | Area | Revision 1 | Revision 2 |
 |---|---|---|
-| Goal | Visualize topical structure, propose edits | Stage 1: help experts write reports in the genre's patterns. Stage 2: write them automatically, expert reviews |
-| Core model | Embedding geometry of one document | Pattern model learned from a reference corpus |
+| Goal | Visualize topical structure, propose edits | Stage 1: help experts identify epistemic acts and unsupported claims; category style later. Stage 2: automatic drafts, expert reviews |
+| Core model | Embedding geometry of one document | Universal epistemic classes across the corpus; category patterns later |
 | Color encodes | Position in a continuous topic space | Which move a passage performs (fixed legend) |
-| Analysis | Embeddings only | Two layers: embeddings first, LLM in parallel |
-| Fatal gate | "Do colors reveal anything?" | "Can moves be recovered?" and "Can output be steered to the genre?" |
+| Analysis | Embeddings only | Fast/slow execution: embeddings first, LLM in parallel |
+| Fatal gate | "Do colors reveal anything?" | "Are epistemic classes reliable across the corpus?" and "Can output be steered using them?" |
 | Execution | Sized for a small team | Two tracks: agent-executable engineering, human-gated research |
 | Dropped | — | Word-level attribution, continuous colour projection as the centrepiece |
 | Added | — | Reference corpus, move classifier, edit log, source grounding, generation pipeline |
@@ -24,7 +24,7 @@ Revision 1 was built around topic colorization of a single document. Revision 2 
 
 ## 1. Goal
 
-**Stage 1 — assisted writing.** An expert writes a report in a WYSIWYG Markdown editor. Overlays show which move each passage performs, which expected moves are missing or out of order, which passages are off-register and which conclusions lack support. Rewrites are proposed on request.
+**Stage 1 — assisted writing.** An expert writes a report in a WYSIWYG Markdown editor. Overlays first show each passage's epistemic act and flag gaps such as a claim with no reasoning behind it. Expected sequences and off-register passages belong to the later publication-category style layer. Rewrites are proposed on request.
 
 **Stage 2 — automatic writing.** Given source material (measurements, findings, observations), the system drafts the report in the genre's patterns. The expert reviews it in the same editor, with the same overlays pointing at the weak spots.
 
@@ -34,11 +34,20 @@ Stage 1 is a goal in itself and also the data source for stage 2: every expert c
 
 ## 2. Core concepts
 
+D-025 sets the order and dependency: define and measure the D-024 epistemic classes across
+**all 65 documents**, regardless of genre, and establish their reliability through G-01 first.
+Use a small set of coarse, distinct kinds of knowledge claim, starting from description,
+statement, reasoning and fact; the expert settles the inventory. Topic and section roles
+never become primary classes. Only after this layer is reliable is the publication-category
+layer taken up: structure, typical sequences and style, valuable for matching a given style
+(later gate G-12). G-02 uses the epistemic layer first and adds category style when available.
+What the expert writes and its reference corpus remain open; neither blocks the epistemic layer.
+
 | Term | Meaning |
 |---|---|
-| **Genre** | One report type with its own reference corpus and pattern model |
-| **Move** | A functional step in a report: e.g. scope, observation, evidence, interpretation, conclusion, recommendation. The inventory is defined per genre |
-| **Pattern model** | Move inventory + expected move sequence per section + exemplars per move + the genre's register profile |
+| **Genre** | A publication category whose structure, typical sequences and style form the later layer |
+| **Move** | Primarily a sentence's epistemic act or status (D-024), defined across the whole corpus, independent of genre (D-025) |
+| **Pattern model** | Universal epistemic inventory and classifier first; later category structure, typical sequences, exemplars and register profile |
 | **Fast layer** | Embeddings plus a small classifier. Milliseconds, runs on every edit |
 | **Slow layer** | An LLM reviewing a section. Seconds, runs in parallel, confirms or corrects the fast layer |
 | **Source item** | A piece of input material (a measurement, a finding, a photo note) that report text can be traced to |
@@ -66,9 +75,9 @@ Stage 1 is a goal in itself and also the data source for stage 2: every expert c
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
-│  OFFLINE (per genre)                                           │
-│  Reference corpus ─► move inventory ─► LLM labels ─► Pattern   │
-│  of good reports      (expert)          + expert     model     │
+│  OFFLINE (epistemic first; category style later)                │
+│  Whole corpus ─► epistemic inventory ─► labels ─► Pattern     │
+│  (65 documents)       (expert)          + expert     model     │
 │                                          validation            │
 └───────────────────────────────┬────────────────────────────────┘
                                 │ pattern model, exemplars, legend
@@ -106,11 +115,11 @@ Stage 1 is a goal in itself and also the data source for stage 2: every expert c
 
 ### 5.1 Reference corpus and source grounding
 
-The corpus is the most important input: reports of one genre that a competent person has judged good. Everything the system knows about "good" comes from this selection.
+The universal epistemic layer is defined and measured across the whole corpus of 65 documents (D-025). It does not wait for a genre split. Selection of good reference writing for a publication category belongs to the later style layer; the expert's writing target and reference corpus remain open.
 
 - **Ingestion** converts reports to Markdown with the same document model the editor uses.
-- **Move inventory** is seeded by the expert, refined with clustering and LLM suggestions, and finalized by the expert. Target: ten moves or fewer.
-- **Labels** come from an LLM labeling every corpus sentence, validated against an expert-annotated sample.
+- **Epistemic inventory** follows D-024: few coarse classes with clear boundaries, grounded examples and decision rules, finalized by the expert. Reliability across the corpus takes priority over finer distinctions.
+- **Labels** are evaluated expert vs model and model vs model on a corpus-wide sample for G-01. Corpus-wide production labeling waits for G-01 to pass.
 - **Source items** are stored as first-class objects. Text spans link to the items they rest on.
 
 → `todo-09-corpus.md`
@@ -129,16 +138,19 @@ Local service with a content-hash cache. Sentences are the main unit. The model 
 
 ### 5.4 Pattern model
 
-Four parts, each learned from the corpus:
+The epistemic classifier is first. Category-specific structure, typical sequences and style follow only after G-01 establishes reliability (D-025; queued G-12):
 
-1. **Move classifier.** A small supervised model on sentence embeddings. This is where the evidence is on our side: raw cosine similarity is a weak quality signal, but supervised models on embeddings work well.
-2. **Sequence model.** Expected order of moves per section. Starts simple (transition statistics) so its judgments are explainable.
-3. **Exemplar index.** Corpus passages indexed by genre, section and move, for retrieval during generation.
-4. **Register profile.** What the genre sounds like, measured with style embeddings against the corpus and against default LLM output.
+1. **Epistemic classifier.** A small supervised model on sentence embeddings, using the universal inventory. This is where the evidence is on our side: raw cosine similarity is a weak quality signal, but supervised models on embeddings work well.
+2. **Sequence model (later category layer).** Typical sequences and structure per publication category. Starts simple (transition statistics) so its judgments are explainable.
+3. **Exemplar index.** Retrieve by epistemic class first; category style adds category-specific matching later.
+4. **Register profile (later category layer).** What the category sounds like, measured with style embeddings against the corpus and against default LLM output.
 
 → `todo-04-analysis.md`
 
-### 5.5 Two-layer analysis
+### 5.5 Fast/slow analysis
+
+These are execution layers, distinct from D-025's epistemic and category-style layers. Both
+execution paths serve the epistemic layer first; they do not require category style.
 
 | | Fast layer | Slow layer |
 |---|---|---|
@@ -162,9 +174,9 @@ Rules:
 
 | Signal | Fast layer | Slow layer | Gate |
 |---|---|---|---|
-| **Move** | Classifier on the sentence embedding | LLM label with section context | G-01, G-04 |
-| **Sequence fit** | Sequence model over move labels | LLM review of section structure | G-05 |
-| **Register fit** | Style distance to the genre profile | LLM names the off-register feature | G-06 |
+| **Epistemic class** | Classifier on the sentence embedding | LLM label with section context | G-01, G-04 |
+| **Sequence fit (later category layer)** | Sequence model over move labels | LLM review of section structure | G-05 |
+| **Register fit (later category layer)** | Style distance to the genre profile | LLM names the off-register feature | G-06 |
 | **Support** | Retrieve candidate evidence for a conclusion | Entailment check | G-07 |
 | **Redundancy** | Within-level similarity, across sections | LLM separates repetition from intentional recap | G-04 |
 | **Topic** (optional overlay) | Within-level clusters | — | G-11 |
@@ -175,7 +187,7 @@ None of these is a quality score. Each is named for what it measures.
 
 Colour is the expert's main channel.
 
-- **Hue = move.** A fixed legend of a handful of colours per genre.
+- **Hue = epistemic class first.** A fixed legend of a handful of colours. The existing per-genre legend storage contract (I3) needs reconciliation for the universal layer; D-025 does not specify that representation.
 - **Second channel = fit.** Underline or saturation marks off-register, unsupported or out-of-place passages.
 - **Provisional vs confirmed.** Fast-layer results render lighter or outlined; confirmed results render solid.
 - **Granularity toggle.** Section: margin ribbon showing the move sequence, with markers for missing or misplaced moves. Paragraph and sentence: tint by move.
@@ -229,6 +241,9 @@ source items ─► plan (move sequence from the pattern model)
              ─► corrections ─► edit log
 ```
 
+Category-pattern planning and register matching above belong to the later style layer, after
+epistemic reliability; they are not prerequisites for initial G-02 epistemic steering.
+
 A generated sentence that cannot be traced to a source item is flagged, never silently kept. Fine-tuning on the edit log starts once enough pairs exist (gate G-10).
 
 → `todo-07-proposals.md`
@@ -247,8 +262,8 @@ Thresholds are proposals. Confirm or change each one before its run; after that 
 
 | ID | Question | Proposed threshold | If it fails |
 |---|---|---|---|
-| **G-01** | Can the genre's moves be recovered reliably? | Expert vs LLM κ ≥ 0.6; expert self-agreement κ ≥ 0.7 | Merge moves and retry once; then stop and rethink the premise |
-| **G-02** | Do exemplars + critic steer LLM output toward the genre? | Expert prefers steered over baseline in ≥ 70 % of blind pairs | Fine-tuning becomes the only route; stage 1 continues as data collection |
+| **G-01** | Can epistemic classes be identified reliably across the corpus? | Expert vs model κ ≥ 0.6; expert self-agreement κ ≥ 0.7; model vs model criterion for expert confirmation | Merge moves and retry once; then stop and rethink the premise |
+| **G-02** | Do exemplars + critic steer output using the epistemic layer first, category style later? | Expert prefers steered over baseline in ≥ 70 % of blind pairs | Fine-tuning becomes the only route; stage 1 continues as data collection |
 | G-03 | Which embedding model and chunking strategy? | Beats baseline on move classification and exemplar retrieval | Use the best general-purpose model |
 | G-04 | Is the fast layer close enough to the slow layer? | Disagreement ≤ 10 %: show provisional. Above 30 %: hide until confirmed | Slow layer only for that signal |
 | G-05 | Does the sequence model find missing and misplaced moves? | Precision ≥ 0.7 at recall ≥ 0.5 on perturbed reports; ≤ 1 false flag per good report | Sequence fit from the slow layer only |
@@ -258,8 +273,11 @@ Thresholds are proposals. Confirm or change each one before its run; after that 
 | G-09 | Is the overlay legible and learnable? | Legend recall ≥ 90 % after one session; no significant reading penalty; colour-blind safe | Margin-only rendering |
 | G-10 | Does fine-tuning on the edit log beat exemplars + critic? | Expert prefers it in blind pairs; no verbatim corpus leakage | Stay with exemplars + critic |
 | G-11 | (Optional) Does a topic overlay add anything? | ≥ 3 findings the expert did not already know | Leave the overlay out |
+| G-12 (queued) | Can publication-category structure, typical sequences and style be identified reliably for style matching? | Expert to define | Expert to decide; does not replace G-01 |
 
-G-01 and G-02 are fatal gates. Neither needs an editor.
+G-01 and G-02 are fatal gates. Neither needs an editor. G-12 depends on G-01 passing;
+category sequence/register work (G-05/G-06) belongs to that later layer. Its detailed
+relationship to G-12 remains to be specified when category work is taken up.
 
 → `todo-01-experiments.md`
 
@@ -307,8 +325,8 @@ The scarce resource is expert attention, so `[H]` tasks define the critical path
 
 | Phase | Track R (human-gated) | Track E (agents) | Exit criterion |
 |---|---|---|---|
-| **0** | Corpus selection, move inventory, annotation, **G-01**, **G-02** | Harness, corpus ingestion, annotation tool, document model, embedding service | Both fatal gates pass, or stop |
-| **1** | G-03, G-05, G-06 | Pattern model: classifier, sequence model, exemplar index, register profile | Pattern model reproduces expert labels on held-out reports |
+| **0** | Corpus-wide epistemic inventory, calibration, annotation, **G-01**, epistemic **G-02** | Harness, corpus ingestion, annotation tool, document model, embedding service | Both fatal gates pass, or stop |
+| **1** | G-03; later category work: G-12, G-05, G-06 | Epistemic classifier and exemplars first; category sequence/register later | Pattern model reproduces expert labels on held-out reports |
 | **2** | G-09 | Editor, overlays, legend | Expert can read a report's structure from the overlay |
 | **3** | G-04 | Two-layer live analysis, distillation loop | Live overlay is stable and trusted |
 | **4** | G-07, G-08 | Proposals, verification panel, edit log | Stage 1 complete: assisted writing in daily use |
@@ -322,8 +340,9 @@ The scarce resource is expert attention, so `[H]` tasks define the critical path
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| The genre is less regular than assumed | **fatal** | G-01 first |
-| Steering does not overcome LLM default style | high | G-02; fine-tuning as fallback |
+| Epistemic classes cannot be applied reliably across the corpus | **fatal** | G-01 first; expert/model gaps outrank model-only agreement |
+| Publication categories lack reliable style patterns | high | Later G-12; no genre split prerequisite for G-01 |
+| Steering does not improve epistemic use; later, category style | high | G-02 epistemic first, category style when available; fine-tuning as fallback |
 | Corpus too small or unevenly good | high | Expert selection; split by document; report sample sizes with every result |
 | LLM labels are wrong and distillation spreads the error | high | Expert validation sample; classifier never trained on labels the expert has overturned |
 | Pattern fit mistaken for correctness | high | I8; support checks as a separate signal |
