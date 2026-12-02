@@ -192,3 +192,49 @@ class ids are dropped from the decision list, destinations, and reliability rows
 edits keep their references. Historical totals stay unchanged, so destinations after a removal
 can sum to less than the earlier total. Recount and audit a revised proposal before presenting
 its evidence as current.
+
+## Operator: fixed-list epistemic calibration (D-025)
+
+This is separate from the 100-sentence sitting above. After epistemic draft 3 passes
+its D-023 audit, prepare the already-drawn 20–30 sentences with the audited genre file.
+Use private, gitignored paths or paths outside Git. Do not run the sitting watcher for
+this page. The existing review server serves the registered page without a restart.
+
+```sh
+python3 -m service.review_calibration build --root REVIEW_ROOT --page CALIBRATION_PAGE --genre AUDITED_GENRE --items FIXED_LIST_JSONL --seed 0
+```
+
+The list supplies its own heading, previous and next sentence in `context`; no corpus
+folder, new draw, genre-editing step or repeat pass is involved. Keep the list and genre
+unchanged. The seed and shuffled item order are embedded in the page. Model assignments
+are excluded. Builds refuse empty lists, duplicates, missing ids/text, more than 1000
+items or 4 MiB, and page names with saved answers. Build serially, before anyone opens
+the page; use a new page name for a new calibration.
+
+After the loop manager checks the audited page, give the person labelling the URL
+`REVIEW_URL/p/CALIBRATION_PAGE`. They open it, read the context and definitions, label
+with the displayed number keys or buttons, use **s** to skip or **u** to undo, and wait
+for **Saved** before closing it. The same URL resumes their work. At the end they can
+return to unlabelled items, then tell the operator they are done. No file or command
+step is needed from the person labelling.
+
+After that final save, the operator runs:
+
+```sh
+python3 -m service.review_calibration compare --answers REVIEW_ROOT/answers.json --page CALIBRATION_PAGE --items FIXED_LIST_JSONL --models MODEL_LABELS_JSONL_1 MODEL_LABELS_JSONL_2 MODEL_LABELS_JSONL_3 --out PRIVATE_REPORT_DIR
+```
+
+Supply one or more files in `experiments.prelabel --out` JSONL format. The private
+`comparison.json` and `comparison.txt` number models in command-line order, report raw
+agreement out of all operator-labelled items, class counts and disagreeing ids. Keep
+both files private. Stdout contains counts only. Missing model outputs are reported
+separately, never as disagreement. With at least three models, majority requires all
+models to have a label and strictly more than half to agree; otherwise the result is
+missing or no-majority. Repeated records in a model file use its last label, matching
+the prelabel reader. Model files stream, retaining only listed ids (at most 1000 per
+model); each JSONL line is bounded at 4 MiB.
+
+The existing skip action leaves no label record, so skipped, unlabelled and undone
+items are combined as skipped/unlabelled, never `other`. Missing and no-majority counts
+refer to operator-labelled items; their private id lists cover all listed items. The
+sample is small: these are calibration counts, not a gate verdict or a headline kappa.
