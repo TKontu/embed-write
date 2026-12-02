@@ -452,3 +452,28 @@ plateaued (0.73, 0.69; three tuning versions within noise; one labeller agrees w
    open conventions; a gap between operator and models outranks model agreement (D-025). The
    definitions are worded for accident reports; on corpus-wide sentences some wording has no
    referent, which the calibration will show.
+
+## R309 result: repair done, page check by the planner (2026-12-02)
+
+LLM-built throughout; no expert judgment. Counts only.
+
+- Repair (PR #794, record `proposal-c3-draft8-r309.md`): steps 1 and 2 above are done in the
+  private draft-8 genre file. Both material findings of audit 7 are repaired as wording; of the 13
+  minor, 5 repaired, 2 partly, 5 answered, 1 open (the genre page, RS-06). The re-read took two
+  passes (2 material and 5 minor, then 0 material and 4 minor); the pass-2 fixes were not read
+  again. No agreement was measured again. No audit 8: by the decision above the operator's
+  calibration is the next evidence.
+- Calibration labels: three blind model labellers, 30 sentences, 0 missing; all three agree on
+  14, a majority on 30. 8 sentences come from accident reports, 22 from other areas. Low
+  three-way agreement on a corpus-wide list was expected; it is not a verdict on the text.
+- Page check (planner, headless Chromium, real list and draft-8 genre file, private scratch root,
+  not the live root): the page works (30 items, 0 refused, keys, save, resume, end screen, 0
+  console errors, fits a 390 px screen). It is not ready for the operator. It is the first
+  sitting's labels page unchanged: the title says "first pass", the key line and the definitions
+  fold say "moves" (and "0 = move 10" for five classes), the heading and the neighbouring
+  sentences are marked by grey type only, undo sits below the definitions fold, and nothing says
+  the definitions were written for accident reports. The description definition also ends with a
+  note about examples that this page does not show.
+- Next: RS-07 (page wording, code), then build on the live root with
+  `service.review_calibration build`, planner and loop manager check it in a browser, then the
+  operator labels. Still open for the operator: the standing-arrangement convention.
