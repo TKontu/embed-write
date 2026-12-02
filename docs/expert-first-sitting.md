@@ -174,12 +174,13 @@ python3 -m service.review_sitting supersede --root ROOT --sitting SITTING --as r
 python3 -m service.review_sitting supersede --root ROOT --sitting SITTING --as retired-proposal --go
 ```
 
-`--as` is a new sibling folder name, not a path. An existing name or a busy sitting lock
-is refused. The command keeps every sitting file there, copies the complete previous
+`--as` is a new sibling folder name, not a path. An existing name (while the sitting still
+exists) or a busy sitting lock is refused. The command first copies the complete previous
 `answers.json` byte for byte to `history/answers-superseded-*.json`, then atomically removes
-only the genre and labels answers. It unregisters the labels pages (their files remain)
-and holds the genre page. Output contains counts only. The history copy and file replacements
-are separate operations: after an I/O failure, inspect the archive and history before retrying.
+only the genre and labels answers, unregisters the labels pages (their files remain), holds the
+genre page, and only then renames the sitting folder aside, keeping every sitting file. Output
+contains counts only. After an I/O failure, rerun the same command with the same `--as` name: it
+completes the remaining steps and makes no second copy of the original answers. Nothing is deleted.
 
 After the replacement proposal passes its D-023 audit, run the usual `advance` command with
 that proposal as `--genre-draft`, the original `--sitting` path, and the intended corpus/sample

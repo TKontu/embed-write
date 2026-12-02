@@ -138,6 +138,75 @@ class SittingTests(unittest.TestCase):
         self.assertTrue(all(after[k] == v for k, v in before.items()))
         self.assertTrue(self.sitting.exists())
 
+    def _unsafe(self, target):
+        """Sitting moved aside while answers.json still holds the genre answer."""
+        answers = json.loads((self.root / 'answers.json').read_text())
+        return (not self.sitting.exists() and target.exists()) and 'genre-moves' in answers
+
+    def _supersede_failing_at(self, owner, name):
+        target = self.base / 'retired'
+        real = getattr(owner, name)
+        seen = []
+
+        def boom(*a, **k):
+            seen.append(self._unsafe(target))
+            raise OSError('injected')
+        with patch.object(owner, name, boom):
+            code = self.run_step('--as', 'retired', '--go', command='supersede')[0]
+        self.assertEqual(code, 2)
+        self.assertFalse(self._unsafe(target))
+        return real
+
+    def test_supersede_failure_at_each_step_is_safe_and_resumable(self):
+        steps = [(review_sitting, '_strip_answers'), (review_sitting, '_unregister_labels'),
+                 (review_pages, 'hold'), (review_sitting, '_move_aside')]
+        for owner, name in steps:
+            with self.subTest(step=name):
+                self.tmp.cleanup()
+                self.setUp()
+                self.prepare()
+                self.save('labels-first', self.labels(n=1))
+                self.save('unrelated', {'keep': True})
+                self.run_step()
+                original = (self.root / 'answers.json').read_bytes()
+                self._supersede_failing_at(owner, name)
+                self.assertFalse(self._unsafe(self.base / 'retired'))
+                code, out = self.run_step('--as', 'retired', '--go', command='supersede')
+                self.assertEqual(code, 0, out)
+                self.assertNotIn('Secret', out)
+                self.assertFalse(self.sitting.exists())
+                self.assertTrue((self.base / 'retired' / 'manifest.json').exists())
+                history = list((self.root / 'history').glob('*superseded*'))
+                self.assertEqual([h.read_bytes() for h in history], [original])
+                self.assertEqual(json.loads((self.root / 'answers.json').read_text()),
+                                 {'unrelated': {'keep': True}})
+                pages = json.loads((self.root / 'pages.json').read_text())
+                self.assertFalse(any(k.startswith('labels-') for k in pages))
+                self.assertEqual(pages['genre-moves'], 'In preparation')
+                # Both present is still refused.
+                self.sitting.mkdir()
+                self.assertEqual(self.run_step('--as', 'retired', '--go', command='supersede')[0], 2)
+
+    def test_supersede_history_failure_then_rerun_keeps_original_copy(self):
+        self.prepare()
+        original = (self.root / 'answers.json').read_bytes()
+        with patch.object(review_sitting, '_strip_answers', side_effect=OSError):
+            self.assertEqual(self.run_step('--as', 'retired', '--go', command='supersede')[0], 2)
+        self.assertTrue(self.sitting.exists())
+        self.assertEqual(self.run_step('--as', 'retired', '--go', command='supersede')[0], 0)
+        history = list((self.root / 'history').glob('*superseded*'))
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0].read_bytes(), original)
+
+    def test_supersede_without_lock_file_is_not_refused(self):
+        self.prepare()
+        (self.sitting / '.advance.lock').unlink()
+        before = self.digest()
+        self.assertEqual(self.run_step('--as', 'retired', command='supersede')[0], 0)
+        self.assertEqual(before, self.digest())
+        self.assertEqual(self.run_step('--as', 'retired', '--go', command='supersede')[0], 0)
+        self.assertFalse(self.sitting.exists())
+
     def test_whole_sitting(self):
         code, out = self.run_step()
         self.assertIn('expert: edit and save Genre and moves', out)

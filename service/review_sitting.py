@@ -10,6 +10,7 @@ snapshot hash, so unrelated label saves do not reimport or version the genre.
 `watch` reruns advance once per new answers.json content hash.
 """
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -381,11 +382,47 @@ def _guarded(args, write, label):
         return 2
 
 
+def _history_copy(root, raw):
+    """Fsynced byte copy of the original answers; reuse an identical earlier copy."""
+    history = root / 'history'
+    history.mkdir(exist_ok=True)
+    for old in history.glob('answers-superseded-*.json'):
+        if old.is_file() and old.read_bytes() == raw:
+            return old
+    # Exclusive creation; copy bytes, including whitespace, before replacement.
+    copy = history / ('answers-superseded-' + uuid.uuid4().hex + '.json')
+    with copy.open('xb') as out:
+        out.write(raw)
+        out.flush()
+        os.fsync(out.fileno())
+    return copy
+
+
+def _strip_answers(path, remaining):
+    review_import.atomic_write(path, json.dumps(remaining, ensure_ascii=False) + '\n')
+
+
+def _unregister_labels(root, labels):
+    pages = _read(root / 'pages.json', {})
+    if any(key in pages for key in labels):
+        for key in labels:
+            pages.pop(key, None)
+        review_import.atomic_write(root / 'pages.json', json.dumps(pages, ensure_ascii=False) + '\n')
+
+
+def _move_aside(sitting, target):
+    if not sitting.exists():  # already moved by an earlier, interrupted run
+        return
+    sitting.rename(target)
+
+
 def supersede(args):
     """Operator CLI: archive one sitting and its saved answers; dry-run by default.
 
     Stop the watcher and pause browser submissions first: the sitting lock
     excludes advances, but the server's answer lock is process-local.
+    Order: history copy, answers rewrite, labels unregistered, genre page held,
+    sitting renamed last. A rerun with the same --as completes remaining steps.
     """
     try:
         if not args.archive_name or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', args.archive_name):
@@ -393,18 +430,31 @@ def supersede(args):
         sitting = args.sitting.resolve()
         target = sitting.with_name(args.archive_name)
         root = args.root.resolve()
-        if (not sitting.is_dir() or target.exists() or target.is_symlink()
-                or root == sitting or root.is_relative_to(sitting)):
-            raise ValueError
+        if sitting.is_dir():
+            if target.exists() or target.is_symlink() or root == sitting or root.is_relative_to(sitting):
+                raise ValueError
+        elif sitting.exists() or sitting.is_symlink() or target.is_symlink() or not target.is_dir():
+            raise ValueError  # resume only when the sitting is already at the target
         review_pages._check_root(root)
         review_pages._check_root(target)
-        # Existing lock only: a dry run must not create even a lock file.
-        with (sitting / '.advance.lock').open('r') as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                print('supersede busy: 1', file=sys.stderr)
-                return BUSY
+        # Existing lock only for a dry run: it must not create even a lock file.
+        lock_path = sitting / '.advance.lock'
+        if not sitting.is_dir():
+            lock = None
+        elif lock_path.exists():
+            lock = lock_path.open('r')
+        elif args.go:
+            lock = lock_path.open('a')
+        else:
+            lock = None
+        with contextlib.ExitStack() as stack:
+            if lock is not None:
+                stack.enter_context(lock)
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print('supersede busy: 1', file=sys.stderr)
+                    return BUSY
             path = root / 'answers.json'
             raw = path.read_bytes() if path.exists() else b'{}'
             answers = json.loads(raw)
@@ -417,20 +467,12 @@ def supersede(args):
             remaining = {k: v for k, v in answers.items() if not retired(k)}
             labels = [k for k in pages if k.startswith('labels-')]
             if args.go:
-                history = root / 'history'
-                history.mkdir(exist_ok=True)
-                # Exclusive creation; copy bytes, including whitespace, before replacement.
-                with (history / ('answers-superseded-' + uuid.uuid4().hex + '.json')).open('xb') as out:
-                    out.write(raw)
-                    out.flush()
-                    os.fsync(out.fileno())
-                sitting.rename(target)
-                review_import.atomic_write(path, json.dumps(remaining, ensure_ascii=False) + '\n')
+                if len(remaining) != len(answers):  # an already-stripped file is not the original
+                    _history_copy(root, raw)
+                    _strip_answers(path, remaining)
+                _unregister_labels(root, labels)
                 review_pages.hold(root)
-                pages = _read(root / 'pages.json')
-                for key in labels:
-                    pages.pop(key, None)
-                review_import.atomic_write(root / 'pages.json', json.dumps(pages, ensure_ascii=False) + '\n')
+                _move_aside(sitting, target)
             print(f'supersede: applied={int(args.go)} sittings=1 '
                   f'answers={len(answers) - len(remaining)} pages={len(labels)}')
             return 0
