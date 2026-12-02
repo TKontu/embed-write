@@ -375,3 +375,30 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   per-genre folders) is parked until the category layer is taken up.
 - **Still open:** what the expert writes, and a reference corpus for it. That doesn't block the
   epistemic layer.
+
+## D-026 — Epistemics are measured, not labelled by people (2026-12-02, operator)
+
+- **Ruling:** human labels are not ground truth for the epistemic layer. With overlapping classes,
+  forced single-class choices are too hard to judge and would skew the system. The layer is built
+  from measurable, reproducible signals instead. This supersedes the human calibration step of
+  D-025; the calibration page is withdrawn.
+- **Representation:** graded epistemic dimensions per unit, not one hard class. A starting set:
+  attributed vs own; inferred vs observed or recorded; general vs particular; prescriptive vs
+  descriptive; hedged vs asserted. Classes become optional regions in that space, kept only if
+  the data shows them.
+- **Measurement, two independent ways that must agree:**
+  - transparent linguistic markers: reporting verbs and citations, deontic modals, hedges,
+    tense and specificity, causal connectives;
+  - concept directions in the local embedding space (BGE-M3), each built from contrast pairs
+    (the same content in both poles, model-written, not human-labelled), with every unit
+    projected onto them.
+- **Structure check:** remove topic directions, then test whether natural clusters remain on
+  these dimensions across all 65 documents.
+- **Unit:** compared empirically: clause, sentence, and windows of 2 or 3 sentences. Keep the
+  unit with the most stable and coherent scores.
+- **Validation without human ground truth:** stability across models and seeds; agreement
+  between markers and directions; downstream usefulness (predicting position in the document,
+  helping the G-02 critic flag a claim without support). The operator only sanity-checks a few
+  extreme examples per dimension.
+- **Gate G-01 becomes:** are the epistemic dimensions measurable stably and consistently across
+  the corpus? D-023's iterate-and-audit bar applies to the results shown to the operator.
