@@ -1,9 +1,11 @@
 """LLM-built synthetic sitting; no server or private inputs."""
 import contextlib
+import errno
 import fcntl
 import hashlib
 import io
 import json
+import os
 import signal
 from pathlib import Path
 import subprocess
@@ -108,6 +110,40 @@ class SittingTests(unittest.TestCase):
         self.assertEqual(load_genre(self.sitting / 'genre.json')['genre'], draft['genre'])
         self.assertFalse((self.sitting / 'manifest.json').exists())
         self.assertEqual(json.loads((self.root / 'pages.json').read_text())['genre-moves'], 'Genre and moves')
+
+    def test_supersede_existing_lock_supports_nfs_without_changing_bytes(self):
+        self.prepare()
+        lock_path = self.sitting / '.advance.lock'
+        lock_bytes = b'existing lock content\x00\xff\n'
+        lock_path.write_bytes(lock_bytes)
+        before = self.digest()
+        real_flock = fcntl.flock
+
+        def nfs_flock(lock, operation):
+            mode = fcntl.fcntl(lock, fcntl.F_GETFL) & os.O_ACCMODE
+            if operation & fcntl.LOCK_EX and mode == os.O_RDONLY:
+                raise OSError(errno.EBADF, 'synthetic private lock path')
+            return real_flock(lock, operation)
+
+        with patch.object(review_sitting.fcntl, 'flock', side_effect=nfs_flock):
+            for extra in ((), ('--go',)):
+                with self.subTest(extra=extra):
+                    code, out = self.run_step('--as', 'retired', *extra, command='supersede')
+                    self.assertEqual(code, 0, out)
+                    if not extra:
+                        self.assertEqual(before, self.digest())
+                    folder = self.base / 'retired' if extra else self.sitting
+                    self.assertEqual((folder / '.advance.lock').read_bytes(), lock_bytes)
+
+    def test_supersede_io_refusal_is_counts_only(self):
+        self.prepare()
+        before = self.digest()
+        with patch.object(review_sitting.fcntl, 'flock',
+                          side_effect=OSError(errno.EBADF, 'PRIVATE /secret/path')):
+            code, out = self.run_step('--as', 'retired', command='supersede')
+        self.assertEqual(code, 2)
+        self.assertEqual(out, 'supersede refused: io_errors=1\n')
+        self.assertEqual(before, self.digest())
 
     def test_supersede_refuses_existing_destination_and_busy_lock(self):
         self.prepare()
