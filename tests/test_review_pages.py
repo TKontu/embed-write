@@ -205,6 +205,67 @@ global.fetch=async (url,options)=>{
 
 
 class ProposalPageTests(unittest.TestCase):
+    def test_supplied_genre_basis_replaces_generated_text(self):
+        self._check_basis_contract(True)
+
+    def test_missing_or_invalid_genre_basis_preserves_base_text(self):
+        self._check_basis_contract(False)
+
+    def _check_basis_contract(self, supplied):
+        # LLM-built stand-ins only; execute the production renderer with a tiny DOM.
+        from service.review_pages import build
+        genre = load_genre('tests/fixtures/genre_epistemic_synthetic.json')
+        genre['_evidence'].pop('method', None)
+        genre['_evidence']['reliability'].pop('basis', None)
+        for move in genre['moves']:
+            move.get('_evidence', {}).pop('basis', None)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'genre.json'
+            path.write_text(json.dumps(genre))
+            build(Path(tmp) / 'page', path)
+            html = (Path(tmp) / 'page/pages/genre-moves.html').read_text()
+        script = html.split('<script>')[1].split('</script>')[0]
+        harness = r"""
+const assert=require('node:assert/strict'),nodes={};
+function element(tag){return {tag,children:[],dataset:{},style:{},value:'',append(e){this.children.push(e)},replaceChildren(){this.children=[]},setAttribute(){},classList:{toggle(){}}};}
+global.document={getElementById(id){return nodes[id]??=element('div')},createElement:element};
+global.window={addEventListener(){}};
+global.fetch=()=>new Promise(()=>{});
+function all(e){return [e,...e.children.flatMap(all)]}
+function visible(e=app){return e.hidden?'':[e.textContent||'',...e.children.map(visible)].join('\n')}
+"""
+        assertions = r"""
+const original=visible();
+// Visible-text SHA-256 captured from c5a4c5f3e3f2e34876bf66a43d6390aae231151c.
+assert.equal(require('node:crypto').createHash('sha256').update(original).digest('hex'),
+ '4a91730a6363f79b631cd81a92f41ec09565fc4f1602a1db3706ce7f32d8bf73');
+const method='LLM-built stand-in method <b>literal</b>.';
+const reliability='LLM-built stand-in reliability <b>literal</b>.';
+const perClass='LLM-built stand-in class <b>literal</b>.';
+function assign(value){answer.genre._evidence.method=value;answer.genre._evidence.reliability.basis=value;answer.genre.moves[0]._evidence.basis=value;}
+if(SUPPLIED){
+ assign(method);answer.genre._evidence.reliability.basis=reliability;answer.genre.moves[0]._evidence.basis=perClass;render();
+ const text=visible();
+ for(const value of [method,reliability,perClass])assert.equal(text.split(value).length-1,1);
+ assert.ok(!text.includes('with the machine'));
+ assert.ok(!text.includes('Counts come from a machine labelling'));
+ assert.ok(!all(app).some(e=>e.tag==='b'));
+ assert.equal(evidenceText(answer.genre.moves[0]._evidence),perClass);
+ // Each top-level override also works alone, including without numerical metadata.
+ assert.equal(basisText({method}),method);
+ assert.equal(basisText({reliability:{basis:reliability}}),reliability);
+}else{
+ for(const value of [null,42,{},[],true,'','   ','x'.repeat(2001)]){
+  assign(value);render();assert.equal(visible(),original);
+ }
+ assign('x'.repeat(2000));render();assert.ok(visible().includes('x'.repeat(2000)));
+}
+process.exit(0);
+""".replace('SUPPLIED', json.dumps(supplied))
+        result = subprocess.run(['node', '-e', harness + script + assertions],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_hold_then_build(self):
         from service.review_pages import main, build
         with tempfile.TemporaryDirectory() as tmp:

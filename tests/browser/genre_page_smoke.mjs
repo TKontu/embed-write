@@ -114,7 +114,12 @@ async function cleanup() {
 async function main() {
   check(findChrome()); check(!existsSync(base));
 
-  mkdirSync(sitting,{recursive:true}); copyFileSync('tests/fixtures/genre_page_long_synthetic.json',genre);
+  mkdirSync(sitting,{recursive:true});
+  // Legacy stand-in explicitly lacks the newly supported wording keys.
+  const legacy=JSON.parse(readFileSync('tests/fixtures/genre_page_long_synthetic.json','utf8'));
+  delete legacy._evidence.method; delete legacy._evidence.reliability.basis;
+  legacy.moves.forEach(m=>{delete m._evidence.basis;});
+  writeFileSync(genre,JSON.stringify(legacy));
   copyFileSync('tests/fixtures/genre_page_provenance_synthetic.json',`${sitting}/provenance.json`);
   cli('service.review_pages','build','--root',root,'--genre',genre);
   started=true; cli('service.review_server','start','--root',root,'--host','127.0.0.1','--port','8781');
@@ -166,10 +171,12 @@ async function main() {
   c.errors=0;
   await open(c,'genre-moves'); await sleep(300);
   check(c.errors===0 && await c.eval(`answer.accepted!==true && !document.getElementById('accept').disabled`));
-  const baseScript=spawnSync('git',['show','5657748d7a8990b965383861931687a1e08b90d3:service/review_pages_assets/genre.js'],{encoding:'utf8'}).stdout;
+  const baseScript=spawnSync('git',['show','c5a4c5f3e3f2e34876bf66a43d6390aae231151c:service/review_pages_assets/genre.js'],{encoding:'utf8'}).stdout;
+  const currentText=await c.eval('app.innerText');
   const currentMarkup=await c.eval('app.innerHTML');
   const baseMarkup=await c.eval('(()=>{'+baseScript+';render();return app.innerHTML;})()');
   check(currentMarkup===baseMarkup);
+  check(currentText===await c.eval('app.innerText'));
   pass('absent-keys','base_dom_identical=1');
   pass('first-load','console_errors=0');
   stage='ready';
@@ -218,13 +225,21 @@ async function main() {
   check(imported.moves[0].when_to_use==='Edited synthetic guidance.' && imported.moves[0]._evidence.position_bins.length===10 && imported.display_name==='Workshop learning reports');
   pass(stage,'saved=1 resumed=1 imported=1');
   stage='epistemic-contract';
-  copyFileSync('tests/fixtures/genre_epistemic_synthetic.json',genre);
+  // LLM-built stand-in wording; no corpus content.
+  const supplied=JSON.parse(readFileSync('tests/fixtures/genre_epistemic_synthetic.json','utf8'));
+  supplied._evidence.method='Synthetic method <b>literal</b>: counts from a separate model-labelled sample.';
+  supplied._evidence.reliability.basis='Synthetic reliability: three independent models all agreed on the held-back sample.';
+  supplied.moves.forEach(m=>{delete m._evidence.basis;});
+  supplied.moves[0]._evidence.basis='Synthetic class <b>literal</b>: figures from the separate sample.';
+  writeFileSync(genre,JSON.stringify(supplied));
   // Retire only this synthetic browser answer before displaying the next fixture.
   writeFileSync(`${root}/answers.json`,'{}');
   cli('service.review_pages','build','--root',root,'--genre',genre);
   await open(c,'genre-moves');
   await c.send('Emulation.setDeviceMetricsOverride',{width:1366,height:768,deviceScaleFactor:1,mobile:false});
-  check(await c.eval(`(()=>{const p=document.querySelector('.decision-procedure'),cards=[...document.querySelectorAll('.move-card')],w=document.querySelector('.proposal-changes');return p?.querySelectorAll('li').length===3 && p.getBoundingClientRect().bottom<=cards[0].getBoundingClientRect().top && w.getBoundingClientRect().top>=cards.at(-1).getBoundingClientRect().bottom && w.innerText.includes('6 of 10') && w.innerText.includes('3 of 10') && w.innerText.includes('1 of 10') && document.querySelectorAll('.class-reliability').length===3 && document.body.innerText.includes('3 independent language models') && document.body.innerText.includes('Weakest agreement:') && document.body.innerText.includes(initial.genre._evidence.largest_share_note) && ['#genre-title','.genre-description','.actions'].every(q=>document.querySelector(q).getBoundingClientRect().bottom<768)})()`));
+  check(await c.eval(`(()=>{const p=document.querySelector('.decision-procedure'),cards=[...document.querySelectorAll('.move-card')],w=document.querySelector('.proposal-changes');return p?.querySelectorAll('li').length===3 && p.getBoundingClientRect().bottom<=cards[0].getBoundingClientRect().top && w.getBoundingClientRect().top>=cards.at(-1).getBoundingClientRect().bottom && w.innerText.includes('6 of 10') && w.innerText.includes('3 of 10') && w.innerText.includes('1 of 10') && document.querySelectorAll('.class-reliability').length===3 && document.body.innerText.includes(initial.genre._evidence.reliability.basis) && document.body.innerText.includes('Weakest agreement:') && document.body.innerText.includes(initial.genre._evidence.largest_share_note) && ['#genre-title','.genre-description','.actions'].every(q=>document.querySelector(q).getBoundingClientRect().bottom<768)})()`));
+  check(await c.eval(`(()=>{const text=document.body.innerText,e=initial.genre._evidence,m=initial.genre.moves[0]._evidence;return [e.method,e.reliability.basis,m.basis].every(s=>text.split(s).length===2) && !text.includes('with the machine') && !text.includes('Counts come from a machine labelling') && document.querySelectorAll('#app b').length===0})()`));
+  pass('supplied-basis','supplied_once=3 generated_claims=0 html_elements=0');
   check(await c.eval(`(()=>{const id=answer.genre.moves[0].id;answer.genre.moves[0].name='Renamed synthetic class';render();return document.querySelector('.decision-procedure').innerText.includes('Renamed synthetic class') && document.querySelector('.proposal-changes').innerText.includes('Renamed synthetic class')})()`));
   check(await c.eval(`(()=>{const id=answer.genre.moves[0].id;answer.genre.moves=answer.genre.moves.filter(m=>m.id!==id);render();return document.querySelector('.decision-procedure li').textContent.includes(answer.genre.moves[0].name) && !document.querySelector('.proposal-changes').innerText.includes('Renamed synthetic class')})()`));
   check(c.errors===0);
