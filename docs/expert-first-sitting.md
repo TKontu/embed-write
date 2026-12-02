@@ -204,6 +204,9 @@ this page. The existing review server serves the registered page without a resta
 python3 -m service.review_calibration build --root REVIEW_ROOT --page CALIBRATION_PAGE --genre AUDITED_GENRE --items FIXED_LIST_JSONL --seed 0
 ```
 
+Optionally add `--intro "TEXT"` to explain the scope of the definitions; it appears as one
+plain-text paragraph under the title (at most 600 characters; newline is the only allowed control character).
+
 The list supplies its own heading, previous and next sentence in `context`; no corpus
 folder, new draw, genre-editing step or repeat pass is involved. Keep the list and genre
 unchanged. The seed and shuffled item order are embedded in the page. Model assignments

@@ -14,6 +14,28 @@ import unittest
 GENRE = Path('tests/fixtures/genre_synthetic.json')
 
 
+# LLM-built DOM double: reject HTML insertion so text-only rendering is enforced.
+def run_dom(html, assertions, saved=None):
+    script = html.split('<script>')[1].split('</script>')[0]
+    harness = r"""
+const assert=require('node:assert/strict');
+const nodes={},handlers={};
+function element(tag){return {tag,children:[],textContent:undefined,
+ set innerHTML(value){throw Error('HTML insertion forbidden')},
+ append(e){this.children.push(e)},replaceChildren(){this.children=[]},
+ setAttribute(){},classList:{toggle(){}}};}
+global.document={getElementById(id){return nodes[id]??=element('div')},createElement:element,addEventListener(k,f){handlers[k]=f}};
+global.window={addEventListener(){}};
+const flat=e=>[e,...e.children.flatMap(flat)];
+const texts=()=>flat(nodes.app).filter(e=>e.textContent!==undefined).map(e=>e.textContent);
+global.fetch=async()=>({ok:true,json:async()=>(SAVED)});
+""".replace('SAVED', json.dumps(saved))
+    return subprocess.run(['node', '-e', harness + script +
+                          '\n(async()=>{await new Promise(r=>setImmediate(r));' + assertions +
+                          '})().catch(e=>{console.error(e);process.exitCode=1});'],
+                          capture_output=True, text=True)
+
+
 class CalibrationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -170,4 +192,87 @@ global.fetch=async (url,options)=>{if(options?.method!=='POST')return {ok:true,j
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
         result = subprocess.run(['node', '-e', harness + script + assertions], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+    def test_calibration_wording_context_and_actions(self):
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        for count in (5, 10):
+            genre = json.loads(GENRE.read_text())
+            template = genre['moves'][0]
+            genre['moves'] = [dict(template, id=f'class{i}', name=f'Class {i}') for i in range(count)]
+            genre['legend']['colors'] = {m['id']: '#112233' for m in genre['moves']}
+            path = self.base / 'genre.json'
+            path.write_text(json.dumps(genre))
+            result = self.cli('build', '--root', self.root, '--page', 'calibration',
+                              '--genre', path, '--items', self.items)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            html = (self.root / 'pages/calibration.html').read_text()
+            data = json.JSONDecoder().raw_decode(html.split('const initial=', 1)[1])[0]
+            self.assertEqual(data.get('kind'), 'calibration')
+            result = run_dom(html, r"""
+assert.equal(document.title,'Sentence labels — calibration');
+assert.equal(nodes['page-title'].textContent,document.title);
+assert.ok(!texts().some(t=>/move/i.test(t)));
+const n=initial.moves.length;
+assert.ok(texts().includes('Number keys 1 to '+(n===10?9:n)+' choose a class'+(n===10?' (0 = class 10)':'')+'; o = other; u = undo; s = skip.'));
+for(const label of ['Heading','Sentence before','Sentence after','Label this sentence'])assert.ok(texts().includes(label));
+assert.ok(texts().includes('Class definitions'));
+const tree=flat(app),undo=tree.find(e=>e.textContent==='u — undo'),skip=tree.find(e=>e.textContent==='s — skip');
+const row=tree.find(e=>e.children.includes(skip));assert.ok(row.children.includes(undo));
+assert.ok(tree.indexOf(undo)<tree.findIndex(e=>e.tag==='details'));
+initial.items[0].context={heading:'',previous:'',next:''};render();
+assert.ok(texts().includes('(No heading)'));
+assert.ok(!texts().includes('Sentence before'));assert.ok(!texts().includes('Sentence after'));
+answer.cursor=initial.items.length;render();assert.ok(texts().includes('u — undo'));
+""")
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_intro_cli_text_and_bounds(self):
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        for intro in (None, '<b>Invented introduction</b>\nSecond line.', 'x' * 600):
+            args = [] if intro is None else ['--intro', intro]
+            result = self.cli('build', '--root', self.root, '--page', 'calibration',
+                              '--genre', GENRE, '--items', self.items, *args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            html = (self.root / 'pages/calibration.html').read_text()
+            data = json.JSONDecoder().raw_decode(html.split('const initial=', 1)[1])[0]
+            if intro is None:
+                self.assertNotIn('intro', data)
+            else:
+                self.assertEqual(data['intro'], intro)
+            result = run_dom(html, """
+const paragraphs=flat(app).filter(e=>e.tag==='p'&&e.textContent!==undefined&&e.textContent===initial.intro);
+assert.equal(paragraphs.length,initial.intro===undefined?0:1);
+if(initial.intro!==undefined)assert.equal(app.children[0],paragraphs[0]);
+assert.ok(!flat(app).some(e=>e.tag==='b'));
+""")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        for intro in ('x' * 601, 'tab\t', 'return\r', 'delete\x7f', 'control\x85'):
+            result = self.cli('build', '--root', self.base / 'refused', '--page', 'calibration',
+                              '--genre', GENRE, '--items', self.items, '--intro', intro)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse((self.base / 'refused').exists())
+
+    def test_prechange_answer_resumes_rebuilt_page(self):
+        if not shutil.which('node'):
+            self.skipTest('node unavailable')
+        html, data = self.built_data()
+        # Frozen pre-change answer schema: no kind or intro in saved answers.
+        saved = dict(version_key=data['version_key'], annotator='OPERATOR',
+                     labels={data['items'][0]['sentence_id']: {'label': 'alpha'}},
+                     cursor=1, stack=[0], **{'pass': 'first'})
+        answer_file = self.base / 'old-answers.json'
+        answer_file.write_text(json.dumps({'calibration': saved}))
+        html, rebuilt = self.built_data()
+        self.assertEqual(data['version_key'], rebuilt['version_key'])
+        result = run_dom(html, """
+assert.equal(ready,true);assert.equal(answer.cursor,1);
+assert.equal(answer.labels[initial.items[0].sentence_id].label,'alpha');
+undo();assert.equal(answer.cursor,0);
+assert.equal(answer.labels[initial.items[0].sentence_id].retracted,true);
+assert.deepEqual(Object.keys(fresh()).sort(),['annotator','cursor','labels','pass','stack','version_key']);
+""", json.loads(answer_file.read_text())['calibration'])
         self.assertEqual(result.returncode, 0, result.stderr)

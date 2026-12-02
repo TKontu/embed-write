@@ -101,6 +101,29 @@ class PageTests(unittest.TestCase):
                 self.assertIn('/api/answer/', html)
                 self.assertIn('POST', html)
                 self.assertNotIn('SECRET_SUGGESTION', html)
+            # LLM-built fixtures; pin the full base visible-string sequence for both passes.
+            from tests.test_review_calibration import run_dom
+            for pass_name in ('first', 'repeat'):
+                html = (root / f'pages/labels-{pass_name}.html').read_text()
+                check = run_dom(html, r"""
+assert.equal(document.title,'Sentence labelling — '+initial.pass+' pass');
+assert.equal(nodes['page-title'].textContent,document.title);
+const it=initial.items[0];
+assert.deepEqual(texts(),[
+ 'Number keys choose moves (0 = move 10); o = other; u = undo; s = skip.',
+ '0 / '+initial.items.length+' labelled',it.context.heading||'(No heading)',
+ it.context.previous||'',it.text,it.context.next||'',
+ ...initial.moves.map((m,i)=>((i+1)%10)+' — '+m.name),
+ 'o — other','s — skip','Move definitions',
+ ...initial.moves.flatMap((m,i)=>[((i+1)%10)+' — '+m.name,m.definition]),'u — undo']);
+answer.cursor=initial.items.length;render();
+assert.deepEqual(texts(),[
+ 'Number keys choose moves (0 = move 10); o = other; u = undo; s = skip.',
+ '0 / '+initial.items.length+' labelled',
+ 'End of this pass. Return to skipped or undone sentences.',
+ 'Return to unlabelled','u — undo']);
+""")
+                self.assertEqual(check.returncode, 0, check.stderr)
             repeat = (root / 'pages/labels-repeat.html').read_text()
             self.assertNotIn('labels-first', repeat)
             self.assertNotIn(entries[1]['sentence_id'], repeat)

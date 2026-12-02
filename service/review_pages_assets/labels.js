@@ -8,23 +8,35 @@ function validateResume(a){
  if(!Number.isInteger(a.cursor)||a.cursor<0||a.cursor>initial.items.length||a.stack.some(i=>!Number.isInteger(i)||i<0||i>=initial.items.length))throw Error('Invalid position');
 }
 function render(){
- const task='Sentence labelling — '+(initial.pass==='repeat'?'repeat pass':'first pass');
+ const calibration=initial.kind==='calibration';
+ const task=calibration?'Sentence labels — calibration':'Sentence labelling — '+(initial.pass==='repeat'?'repeat pass':'first pass');
  document.getElementById('page-title').textContent=task;document.title=task;
  app.replaceChildren();
- el('p','Number keys choose moves (0 = move 10); o = other; u = undo; s = skip.');
+ if(calibration&&initial.intro!==undefined)el('p',initial.intro);
+ el('p',calibration?'Number keys 1 to '+Math.min(initial.moves.length,9)+' choose a class'+(initial.moves.length===10?' (0 = class 10)':'')+'; o = other; u = undo; s = skip.':'Number keys choose moves (0 = move 10); o = other; u = undo; s = skip.');
  const done=Object.values(answer.labels).filter(r=>r.label).length;
  el('p',done+' / '+initial.items.length+' labelled');
  const it=initial.items[answer.cursor];
  if(it){
+  if(calibration){
+   const context=(label,text)=>{const line=el('p');line.className='context';el('strong',label,line);el('span',' ',line);el('span',text,line);};
+   context('Heading',it.context.heading||'(No heading)');
+   if(it.context.previous)context('Sentence before',it.context.previous);
+   el('strong','Label this sentence');el('p',it.text).id='sentence';
+   if(it.context.next)context('Sentence after',it.context.next);
+  }else{
   el('p',it.context.heading||'(No heading)').className='context';
   el('p',it.context.previous||'').className='context';
   el('p',it.text).id='sentence';
   el('p',it.context.next||'').className='context';
+  }
   initial.moves.forEach((move,i)=>{const b=el('button',((i+1)%10)+' — '+move.name);b.title=move.definition;b.onclick=()=>label(move.id);});
   el('button','o — other').onclick=()=>label('other');
-  el('button','s — skip').onclick=skip;
+  const actions=calibration?el('div'):app;if(calibration)actions.className='actions';
+  el('button','s — skip',actions).onclick=skip;
+  if(calibration)el('button','u — undo',actions).onclick=undo;
   // The move definitions stay reachable while labelling (collapsed by default).
-  const details=el('details');details.className='definitions';details.open=definitionsOpen;details.ontoggle=()=>{definitionsOpen=details.open;};el('summary','Move definitions',details);
+  const details=el('details');details.className='definitions';details.open=definitionsOpen;details.ontoggle=()=>{definitionsOpen=details.open;};el('summary',calibration?'Class definitions':'Move definitions',details);
   decisionProcedure(details,initial._procedure,initial.moves);
   const list=el('dl',undefined,details);
   initial.moves.forEach((move,i)=>{el('dt',((i+1)%10)+' — '+move.name,list);el('dd',move.definition,list);});
@@ -32,7 +44,7 @@ function render(){
   el('p',done===initial.items.length?'All sentences labelled.':'End of this pass. Return to skipped or undone sentences.');
   el('button','Return to unlabelled').onclick=()=>{answer.cursor=initial.items.findIndex(it=>!answer.labels[it.sentence_id]?.label);if(answer.cursor<0)answer.cursor=initial.items.length;render();changed();};
  }
- el('button','u — undo').onclick=undo;
+ if(!calibration||!it)el('button','u — undo').onclick=undo;
 }
 function advance(){answer.cursor++;while(answer.cursor<initial.items.length&&answer.labels[initial.items[answer.cursor].sentence_id]?.label)answer.cursor++;render();changed();}
 function record(it){return {doc_id:it.doc_id,section_type:it.section_type,timestamp:new Date().toISOString()};}
