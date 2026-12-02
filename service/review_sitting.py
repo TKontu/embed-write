@@ -442,7 +442,8 @@ def supersede(args):
         if not sitting.is_dir():
             lock = None
         elif lock_path.exists():
-            lock = lock_path.open('r')
+            # NFS exclusive locks require write access; r+ neither creates nor truncates.
+            lock = lock_path.open('r+')
         elif args.go:
             lock = lock_path.open('a')
         else:
@@ -476,6 +477,9 @@ def supersede(args):
             print(f'supersede: applied={int(args.go)} sittings=1 '
                   f'answers={len(answers) - len(remaining)} pages={len(labels)}')
             return 0
+    except OSError:
+        print('supersede refused: io_errors=1', file=sys.stderr)
+        return 2
     except Exception:
         print('supersede refused: 1', file=sys.stderr)
         return 2
