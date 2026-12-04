@@ -1,4 +1,4 @@
-"""EP-01, EP-09 and EP-15 end to end on a stub embedder and a synthetic corpus (LLM-built); offline.
+"""EP-01, EP-09, EP-15 and EP-18 end to end on a stub embedder and a synthetic corpus (LLM-built); offline.
 
 ``python -m tests.test_epistemic_dims write-example`` writes the tracked version 2 example from the
 same synthetic run."""
@@ -28,7 +28,7 @@ from service.vectors import LevelVector
 
 
 class StubEmbedder:
-    """Coordinate j is the version 3 marker score of dimension j plus hashed noise, with a planted overlap.
+    """Coordinate j is the version 4 marker score of dimension j plus hashed noise, with a planted overlap.
 
     inferred_observed has no coordinate of its own: it leans on that of general_particular."""
 
@@ -39,7 +39,7 @@ class StubEmbedder:
         for t in texts:
             rng = random.Random(t)
             v = [rng.gauss(0, 0.2) for _ in range(self.dims)]
-            m = em.score(t, 3)
+            m = em.score(t, 4)
             v[0] += 2 * m['attribution_frame']['high']
             v[1] += 2 * m['stance_other_own']['score']
             v[2] += m['general_particular']['score'] + 0.5 * m['inferred_observed']['score']
@@ -82,29 +82,45 @@ def corpus(root, docs=9, sentences=40):
     return path, len(frame)
 
 
+def label_all(out, label='high'):
+    rows = [json.loads(x) for x in (out / 'blind-items.jsonl').read_text().splitlines()]
+    (out / 'blind-labels.jsonl').write_text(''.join(
+        json.dumps({'dimension': r['dimension'], 'item': r['item'], 'label': label}) + '\n' for r in rows))
+    return rows
+
+
 def synthetic_run(root, draws=60, nulls=20, deletions=25):
     """(paths, sentence count, metrics, results) of a full stub run under ``root``."""
     root = Path(root)
-    paths = out, reuse, before, raw, _, model = [root / n for n in ('new', 'old', 'r313', 'raw', 'frame.jsonl', 'model')]
-    for path in (raw, model, before):
+    model, stub = root / 'model', StubEmbedder()
+    for path in (model, root / 'new', root / 'ep15', root / 'ep15' / 'raw', root / 'r313', root / 'r313' / 'raw'):
         path.mkdir()
     (model / 'model.onnx').write_text('stub')
-    (raw / 'stub.jsonl').write_text('{}\n')
-    paths[4], n = corpus(root)
-    stub = StubEmbedder()
+    for s in ('r313', 'ep15'):
+        (root / s / 'raw' / 'stub.jsonl').write_text('')
+    frame, n = corpus(root)
+    (root / 'bounds.json').write_text('{}')
+    (root / 'stats.json').write_text(json.dumps({'rules': 'v2', 'kept': n, 'code_sha256': ec.sha256(dims.BUILDER),
+                                                 'frame_sha256': ec.sha256(frame)}))
+    paths = {'out': root / 'new', 'units': root / 'units', 'vectors': root / 'units', 'frame': frame,
+             'bounds': root / 'bounds.json', 'published': root / 'ep15', 'pair_vectors': [root / 'r313', root / 'ep15'],
+             'raw': [root / 'r313' / 'raw', root / 'ep15' / 'raw'], 'model_dir': model}
+    (root / 'ep15' / 'metrics.json').write_text('{"sets": {}}')
     with contextlib.redirect_stdout(io.StringIO()):
-        ec.build_units(paths[4], root / 'converted', reuse, 0.5)
-        ec.embed_units(reuse, stub, ('sentence',))
-        dims.store_pairs(before, [r for d in em.DIMENSIONS for r in ep.load_pairs(d, 'r313')], stub)
-        (before / 'metrics.json').write_text(json.dumps(
-            {'shapes': {}, 'units': {'sentence': {}}, 'matrices': {'sentence': {}}}))
-        (before / 'freeze.json').write_text(json.dumps({
-            'reused': {n: ec.sha256(reuse / n) for n in ('units-sentence.jsonl', 'vectors-sentence.npy')},
-            'pair_vectors': {n: ec.sha256(before / n) for n in ('pair-vectors.npy', 'pair-vectors.json')},
-            'model_sha256': dims.model_files(model)}))
-        dims.embed_pairs(out, reuse, stub)
-        dims.freeze(*paths)
-        metrics, results = dims.run(*paths, stub, draws=draws, nulls=nulls, deletions=deletions)
+        ec.build_units(frame, root / 'converted', root / 'units')
+        ec.embed_units(root / 'units', stub, dims.KINDS)
+        for kind in dims.KINDS:
+            mark = root / 'units' / f'vectors-{kind}.json'
+            mark.write_text(json.dumps(json.loads(mark.read_text()) | {
+                'model_sha256': dims.model_files(model), 'vectors_sha256': ec.sha256(root / 'units' / f'vectors-{kind}.npy')}))
+        for s, names in (('r313', ('prescriptive_descriptive', 'hedged_asserted')), ('ep15', ep.SEEDS)):
+            dims.store_pairs(root / s, [r for d in names for r in ep.load_pairs(d, s)], stub)
+            (root / s / 'freeze.json').write_text(json.dumps({'model_sha256': dims.model_files(model), 'pair_vectors': {
+                x: ec.sha256(root / s / x) for x in ('pair-vectors.npy', 'pair-vectors.json')}}))
+        dims.freeze(paths)
+        dims.draw(paths)
+        label_all(paths['out'])
+        metrics, results = dims.run(paths, stub, draws=draws, nulls=nulls, deletions=deletions)
     return paths, n, metrics, results
 
 
@@ -114,8 +130,8 @@ class PipelineTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.tmp.cleanup)
         cls.paths, cls.n, cls.metrics, cls.results = synthetic_run(cls.tmp.name)
-        cls.out, cls.reuse, cls.before, cls.raw, cls.frame, cls.model = cls.paths
-        cls.new = cls.metrics['sets']['ep15']
+        cls.out = cls.paths['out']
+        cls.new = cls.metrics['sets'][dims.RUN]
 
     def test_run_and_tracked_example_pass_the_same_checker(self):
         written = json.loads((self.out / 'results.json').read_text())
@@ -137,6 +153,7 @@ class PipelineTests(unittest.TestCase):
                 'unknown shape': lambda r: r['dimensions'][0].update(shape='good'),
                 'dimension left out': lambda r: r['dimensions'].pop(),
                 'unit not in basis': lambda r: r['basis']['units'].update(clause=3),
+                'basis unit not compared': lambda r: r['unit_comparison']['rows'].pop(0),
                 'missing field': lambda r: r['dimensions'][0]['units']['sentence'].pop('margin'),
                 'matrix size': lambda r: r['cross_agreement']['spearman'].pop(),
                 'pole_measured on disagree': lambda r: r['dimensions'][0]['example_groups']['disagree']
@@ -167,28 +184,76 @@ class PipelineTests(unittest.TestCase):
         shown = {d['id']: d for d in self.results['dimensions']}['inferred_observed']
         self.assertEqual((shown['shape'], self.results['provisional_splits']), ('not_distinct', []))
 
-    def test_three_sets_and_the_left_out_variants_are_reported(self):
-        self.assertEqual(list(self.metrics['sets']), list(dims.COMPARED))
-        self.assertEqual(list(self.metrics['sets']['r313']['dimensions']), list(em.DIMENSIONS))
-        twins = self.metrics['sets']['r313_new_markers']['dimensions']
-        self.assertNotEqual(twins[ep.FRAME]['margin']['other'], ep.STANCE)  # one direction, not compared
+    def test_three_sets_the_left_out_variants_and_the_writer_apart(self):
+        self.assertEqual(list(self.metrics['sets']), ['v2_ep15', 'v2_markers', 'ep11'])
         self.assertEqual(len(self.metrics['left_out']), 6)
         for got in self.metrics['left_out'].values():
             self.assertEqual(list(got), list(em.AXES))
+        self.assertEqual({d: v['writer'] for d, v in self.metrics['apart'].items()}, dims.APART)
+        for d in dims.APART:
+            self.assertNotIn('writer:minimax', ' '.join(self.new['dimensions'][d]['stability']['between_writers']))
+            self.assertIn('minimax', ' '.join(self.metrics['sets']['v2_ep15']['dimensions'][d]['stability']['between_writers']))
+        self.assertIn('untested', self.metrics['left_out']['without writer deepseek'][ep.FRAME]['reason'])
+
+    def test_stance_is_first_person_and_never_distinct_and_inferred_is_provisional(self):
+        shown = {d['id']: d for d in self.results['dimensions']}
+        self.assertEqual((shown[ep.STANCE]['name'], shown[ep.STANCE]['shape']), ('First person', 'not_distinct'))
+        self.assertIn('no candidate', shown[ep.STANCE]['shape_reason'])
+        self.assertTrue(self.new['dimensions'][ep.STANCE]['fails_itself'])
+        self.assertTrue(shown[ep.INFERRED]['shape_reason'].startswith('Provisional'))
+
+    def test_every_pole_has_a_figure_without_length_and_document(self):
+        got = self.new['dimensions']['hedged_asserted']['poles']['high_vs_free']['removed']
+        self.assertGreater(got['within_document_ci'][0], .5)
+        self.assertEqual(np.shape(self.new['matrices']['score_correlation_removed']), (6, 6))
+
+    def test_unit_types_are_compared_on_the_same_sentences(self):
+        got = self.metrics['unit_comparison']
+        self.assertEqual(list(got['mean']), list(dims.KINDS))
+        self.assertLess(got['sentences_compared'], self.n - 8)  # duplicates, and the gap the frame left
+        self.assertEqual(got['units_compared']['sentence'], got['sentences_compared'])
+        self.assertIsNone(got['mean']['sentence']['mixed_pairs'])
+        rows = self.results['unit_comparison']['rows']
+        self.assertEqual([r['unit'] for r in rows], list(dims.KINDS))
+        self.assertIsNone(rows[0]['coherence'])
+
+    def test_blind_items_show_no_score_and_the_run_needs_every_label(self):
+        items = [json.loads(x) for x in (self.out / 'blind-items.jsonl').read_text().splitlines()]
+        self.assertEqual({tuple(x) for x in items}, {('dimension', 'item', 'text')})
+        got = self.metrics['blind']['hedged_asserted']
+        self.assertEqual((got['top']['read'], got['top']['high']), (14, 14))
+        labels = self.out / 'blind-labels.jsonl'
+        saved = labels.read_text()
+        try:
+            for bad in (saved.split('\n', 1)[1], saved.replace('"high"', '"good"', 1), saved + saved.split('\n')[0] + '\n'):
+                labels.write_text(bad)
+                with self.assertRaisesRegex(SystemExit, 'blind-labels'):
+                    dims.run(self.paths, StubEmbedder())
+        finally:
+            labels.write_text(saved)
 
     def test_deleting_markers_closes_the_gap_and_random_words_do_not(self):
-        got = self.metrics['deletion']['ep15']
+        got = self.metrics['deletion'][dims.RUN]
         self.assertEqual(set(got['hedged_asserted']), {'high'})
         self.assertEqual(set(got['attribution_frame']), {'high'})
         for d in ('hedged_asserted', 'attribution_frame'):
             self.assertGreater(got[d]['high']['closed_by_deletion'], .6)
             self.assertLess(got[d]['high']['closed_by_random_words'], .4)
 
+    def test_topics_are_accounted_one_by_one(self):
+        got = self.metrics['topics']
+        self.assertEqual(set(got), set(em.AXES))
+        for per in got.values():
+            for seeds in per.values():
+                for v in seeds.values():
+                    self.assertEqual(v['asked'], v['kept'] + v['all_dropped'] + v['no_pair'])
+                    self.assertEqual(v['asked'], 72)
+
     def test_example_groups_are_capped_and_marker_free_where_they_say_so(self):
         for d in self.results['dimensions']:
             self.assertEqual(set(d['example_groups']), set(ex.KINDS))
             for e in d['examples']:
-                self.assertFalse(ex.is_debris(e['text']))
+                self.assertFalse(ex.is_debris(e['text']) or ex.is_non_sentence(e['text']))
                 if e['kind'].startswith('free'):
                     self.assertEqual((e['marker_hits'], e['marker_score']), ([], 0.0))
             for kind in ex.KINDS:
@@ -196,27 +261,42 @@ class PipelineTests(unittest.TestCase):
                 self.assertLessEqual(max(map(areas.count, areas), default=0), 2)
 
     def test_stored_vectors_are_checked_against_the_model(self):
-        self.assertGreater(self.metrics['pairs']['stored_vectors_lowest_cosine'], 0.9999)
+        self.assertEqual(set(self.metrics['stored_vectors_lowest_cosine']), set(dims.KINDS))
+        self.assertGreater(min(self.metrics['stored_vectors_lowest_cosine'].values()), 0.9999)
 
-    def test_run_refuses_after_a_change(self):
-        for path, refused in ((self.model / 'model.onnx', 'model_sha256'), (self.raw / 'stub.jsonl', 'raw_pairs'),
-                              (self.out / 'pair-vectors.json', 'pair_vectors'), (self.frame, 'frame_sha256')):
-            saved = path.read_bytes()
-            try:
-                path.write_bytes(saved + b' ')
-                with self.assertRaisesRegex(SystemExit, refused):
-                    dims.check_freeze(*self.paths)
-            finally:
-                path.write_bytes(saved)
-        for path in (self.reuse / 'units-sentence.jsonl', self.before / 'pair-vectors.npy'):
+    def test_freeze_is_refused_after_a_change(self):
+        for path, refused in ((self.paths['model_dir'] / 'model.onnx', 'sentence vectors come from another model'),
+                              (self.paths['bounds'], 'bounds_sha256'), (self.paths['frame'], 'frame_sha256'),
+                              (self.paths['raw'][0] / 'stub.jsonl', 'raw_pairs'),
+                              (self.paths['published'] / 'metrics.json', 'published_sha256'),
+                              (self.paths['pair_vectors'][1] / 'pair-vectors.json', 'pair vectors of ep15'),
+                              (self.paths['units'] / 'units-window2.jsonl', 'window2 units differ'),
+                              (self.paths['vectors'] / 'vectors-window3.npy', 'window3 vectors differ')):
             saved = path.read_bytes()
             try:
                 path.write_bytes(saved + b'\n')
-                with self.assertRaisesRegex(SystemExit, 'run r313'):
-                    dims.reused_files(self.reuse, self.before)
+                with self.subTest(refused), self.assertRaisesRegex(SystemExit, refused):
+                    dims.check_freeze(self.paths)
             finally:
                 path.write_bytes(saved)
-        dims.check_freeze(*self.paths)
+        builder = self.out / 'builder.py'
+        builder.write_bytes(dims.BUILDER.read_bytes() + b'\n')
+        with mock.patch.object(dims, 'BUILDER', builder):
+            with self.assertRaisesRegex(SystemExit, 'frame_builder_sha256'):
+                dims.check_freeze(self.paths)
+            with self.assertRaisesRegex(SystemExit, 'frame builder'):
+                dims.freeze(self.paths)
+        dims.check_freeze(self.paths)
+
+    def test_incomplete_vectors_are_refused(self):
+        mark = self.paths['vectors'] / 'vectors-window3.json'
+        saved = mark.read_text()
+        try:
+            mark.write_text(json.dumps(json.loads(saved) | {'done': 1}))
+            with self.assertRaisesRegex(SystemExit, 'window3 vectors are not complete'):
+                dims.freeze(self.paths)
+        finally:
+            mark.write_text(saved)
 
     def test_freeze_names_its_files_and_ignores_other_modules(self):
         names = set(json.loads((self.out / 'freeze.json').read_text())['files'])
@@ -224,18 +304,16 @@ class PipelineTests(unittest.TestCase):
                   'data/epistemic_lexicons.json', 'data/epistemic_contrast/ep15/stance_other_own.jsonl',
                   'data/epistemic_contrast/r313/hedged_asserted.jsonl'):
             self.assertIn(f'experiments/{n}', names)
-        self.assertFalse({n for n in names if 'structure' in n or 'frame.py' in n})
-        with mock.patch.object(dims, 'FILES', (Path(self.frame),)), mock.patch.object(dims, 'HERE', self.frame.parent / 'x'):
-            self.assertEqual(list(dims.frozen_files()), ['frame.jsonl'])
+        self.assertFalse({n for n in names if 'structure' in n or 'reuse' in n or 'anchor' in n})
 
     def test_marker_sample_is_seeded_and_bounded(self):
-        hits, free = dims.marker_sample(self.reuse, 5, 4)
-        self.assertEqual((hits, free), dims.marker_sample(self.reuse, 5, 4))
+        hits, free = dims.marker_sample(self.paths['units'], 5, 4)
+        self.assertEqual((hits, free), dims.marker_sample(self.paths['units'], 5, 4))
         self.assertEqual(len(hits['epistemic_adverbs']['sample']), 4)
         self.assertGreater(hits['epistemic_adverbs']['total'], 4)
         for e in free['hedged_asserted']['sample']:
-            self.assertEqual(em.score(e['text'], 3)['hedged_asserted']['hits'], [])
-        only, none = dims.marker_sample(self.reuse, 5, 4, ['past_events'])
+            self.assertEqual(em.score(e['text'], 4)['hedged_asserted']['hits'], [])
+        only, none = dims.marker_sample(self.paths['units'], 5, 4, ['past_events'])
         self.assertEqual((list(only), none), (['past_events'], {}))
 
 
@@ -265,20 +343,72 @@ class RuleTests(unittest.TestCase):
             self.assertTrue(ex.is_debris(text), text)
         self.assertFalse(ex.is_debris('The wall near the gate is 12 m long.'))
 
-    def test_coherence_mixed_and_gap(self):
-        parts = np.array([2., -2., 0., 0.])
-        has, mixed, gap, multi = dims.coherence(
-            np.array([0., 0., 5.]), [('a',), ('b',), ('b', 'c')], parts, [('a',), ('a',), ('b',), ('b',)])
-        self.assertEqual(has.tolist(), [True, True, False])
-        self.assertEqual(mixed[:2].tolist(), [True, False])
-        self.assertEqual((gap[0], multi[0]), (0.0, True))
+    def test_non_sentence_rule(self):
+        for text in ('The main reasons for the long delay were as follows:', 'and the gate was closed in the end.',
+                     'Lack of any rule on the long gates and the pumps.',
+                     'Marlow, J., Bridges and Gates of the North, 1987, was read by all.',
+                     'Report of the committee on old gates and doors.'):
+            self.assertTrue(ex.is_non_sentence(text), text)
+            self.assertFalse(ex.is_debris(text), text)
+        for text in ('The gate near the old mill was closed.', 'Inspect the gate near the old mill.',
+                     'The valve controls the flow of water in the pipe.', 'We close the gate at night.',
+                     'It is "a very old gate in the mill."'):
+            self.assertFalse(ex.is_non_sentence(text), text)
 
-    def test_favoured_needs_separated_intervals(self):
-        flat = np.linspace(-.01, .01, 50)
-        def boot(*means):
-            return {t: m + flat * (i + 1) for i, (t, m) in enumerate(zip(dims.TYPES, means))}
-        self.assertEqual(dims.compare_units({'pole_auc': boot(.1, .5, .2, .2)})['favoured'], 'sentence')
-        self.assertIsNone(dims.compare_units({'pole_auc': boot(.3, .3, .3, .3)})['favoured'])
+    def test_blind_draw_mixes_distinct_rows_of_the_right_ranks(self):
+        rng = np.random.default_rng(1)
+        d, free, usable = rng.normal(size=2000), rng.random(2000) > .5, rng.random(2000) > .1
+        got = ex.draw_blind(d, free, usable, 7)
+        self.assertEqual(got, ex.draw_blind(d, free, usable, 7))
+        rows, groups = zip(*got)
+        self.assertEqual((len(rows), len(set(rows))), (52, 52))
+        self.assertEqual({g: groups.count(g) for g in ex.BLIND}, ex.BLIND)
+        self.assertNotEqual(list(groups[:14]), ['top'] * 14)
+        self.assertTrue(usable[list(rows)].all())
+        for i, g in got:
+            share = (d < d[i]).mean()
+            self.assertTrue({'top': share >= .9, 'free_top': share >= .9, 'bottom': share <= .1,
+                             'free_bottom': share <= .1, 'middle': .44 < share < .56}[g], (g, share))
+            self.assertTrue(free[i] or not g.startswith('free'))
+        tally = ex.tally_blind(got, ['high' if g.endswith('top') else 'low' for g in groups], free)
+        self.assertEqual((tally['top']['high'], tally['bottom']['low'], tally['middle']['low']), (14, 14, 8))
+        self.assertEqual(tally['marker_free_top']['read'], sum(free[i] for i, g in got if g.endswith('top')))
+
+    def test_only_commonly_covered_sentences_are_compared(self):
+        pairs, triples = [[0, 1], [1, 2], [2, 3], [5, 6], [6, 7], [7, 8]], [[0, 1, 2], [1, 2, 3], [6, 7, 8]]
+        nums = {'sentence': {'keep': np.ones(9, bool), 'members': np.arange(9)[:, None]},
+                'window2': {'keep': np.ones(6, bool), 'members': np.array(pairs)},
+                'window3': {'keep': np.ones(3, bool), 'members': np.array(triples)}}
+        got = dims.common_units(nums)
+        self.assertEqual(np.flatnonzero(got['sentence']).tolist(), [0, 1, 2, 3, 6, 7, 8])
+        self.assertEqual(got['window2'].tolist(), [True, True, True, False, True, True])
+        nums['sentence']['keep'][0] = False  # a duplicate: its windows fall, and then nothing else does
+        got = dims.common_units(nums)
+        for k, n in nums.items():
+            self.assertEqual(sorted(set(n['members'][got[k]].ravel())), [1, 2, 3, 6, 7, 8], k)
+        nums['sentence']['keep'][1] = False  # now sentences 2 and 3 have no window of three
+        self.assertEqual(np.flatnonzero(dims.common_units(nums)['sentence']).tolist(), [6, 7, 8])
+
+    def test_coherence_ignores_units_with_one_member(self):
+        z = np.array([2., -2., 0., 1.])
+        mixed, gap = dims.coherence(np.array([[0], [1]]), np.zeros(2), z)
+        self.assertEqual((len(mixed), len(gap)), (0, 0))
+        mixed, gap = dims.coherence(np.array([[0, 1], [2, 3]]), np.array([0., 1.5]), z)
+        self.assertEqual((mixed.tolist(), gap.tolist()), ([1., 0.], [0., 1.]))
+        self.assertAlmostEqual(dims.coherence(np.array([[0, 1, 2]]), np.zeros(1), z)[0][0], 1 / 3)
+
+    def test_a_unit_type_is_better_only_by_the_frozen_margin(self):
+        flat = np.linspace(-.005, .005, 50)
+        def boot(**means):
+            return {t: m + flat * (i + 1) for i, (t, m) in enumerate(means.items())}
+        same = boot(sentence=.7, window2=.7, window3=.7)
+        got = dims.compare_units({'pole_auc': boot(sentence=.8, window2=.7, window3=.7), 'stability': same})
+        self.assertEqual(got['favoured'], 'sentence')
+        small = dims.compare_units({'pole_auc': boot(sentence=.715, window2=.7, window3=.7), 'stability': same})
+        self.assertIsNone(small['favoured'])
+        traded = dims.compare_units({'pole_auc': boot(sentence=.8, window2=.7, window3=.7),
+                                     'stability': boot(sentence=.6, window2=.7, window3=.7)})
+        self.assertIsNone(traded['favoured'])
 
     def report(self, **change):
         def pole(low):
@@ -330,6 +460,59 @@ class RuleTests(unittest.TestCase):
             self.assertGreater(got['c'][m]['ci'][0], .5)
         self.assertLess(got['c']['pair_leakage']['largest'], .1)
         self.assertEqual(np.shape(matrices['marker_by_marker']), (3, 3))
+
+    def test_margins_change_when_a_failing_direction_is_left_out(self):
+        rng = np.random.default_rng(5)
+        a, b, c = rng.normal(size=(3, 3000))
+        noise = lambda s=.5: rng.normal(size=3000) * s
+        axes = {'a': {'m': a + noise()}, 'b': {'m': b + noise()}, 'c': {'m': c + noise()}}
+        full = {'a': a + noise(), 'b': a + .2 * b + noise(), 'c': c + noise()}  # b fails: it reads a
+        diffs = {k: np.tile(v, (9, 1)) for k, v in (('a', [1., 0, 0]), ('b', [1., .2, 0]), ('c', [0, 0, 1.]))}
+        doc = np.repeat(np.arange(30), 100)
+        got, matrices = dims.cross_report(axes, full, diffs, doc, es.document_draws(30, 80, 1))
+        self.assertIn('b', matrices['failing'])
+        self.assertNotIn('c', matrices['failing'])
+        self.assertEqual(got['a']['row_margin']['other'], 'b')
+        self.assertEqual(got['a']['without_failing']['row_margin']['other'], 'c')
+        self.assertGreater(got['a']['without_failing']['row_margin']['value'], got['a']['row_margin']['value'] + .3)
+        _, named = dims.cross_report(axes, full, diffs, doc, es.document_draws(30, 80, 1), ('c',))
+        self.assertIn('c', named['failing'])  # no candidate
+
+    def test_the_coverage_free_table_shows_what_the_margins_miss(self):
+        rng = np.random.default_rng(6)
+        doc, n = np.repeat(np.arange(30), 200), 6000
+        common, rare = rng.random(n) < .4, rng.random(n) < .01
+        axes = {k: {'m': g / 2, 'high': g, 'low': g & False, 'free': ~g} for k, g in (('a', common), ('b', rare))}
+        full = {'a': common * .8 + rare * 3. + rng.normal(size=n), 'b': rare * 3. + rng.normal(size=n)}
+        diffs = {'a': np.tile([1., 0], (9, 1)), 'b': np.tile([0, 1.], (9, 1))}
+        draws = es.document_draws(30, 100, 1)
+        got, _ = dims.cross_report(axes, full, diffs, doc, draws, ())
+        for m in ('margin', 'row_margin'):
+            self.assertGreater(got['a'][m]['ci'][0], 0)
+        table = dims.coverage_free(axes, full, doc, draws)
+        self.assertEqual((table['a']['reads'], table['a']['other']), ('another', 'b high'))
+        self.assertEqual(table['b']['reads'], 'own')
+        self.assertGreater(table['a']['groups']['b high']['auc'], table['a']['groups']['a high']['auc'] + .1)
+
+    def test_length_and_document_are_removed_from_a_pole_figure(self):
+        rng = np.random.default_rng(7)
+        doc, words = np.repeat(np.arange(30), 100), rng.integers(5, 60, 3000)
+        high = rng.random(3000) < words / 100  # longer sentences are marked more often, and nothing else
+        d = np.log(words) + rng.normal(size=30)[doc] + rng.normal(size=3000) * .3
+        nums = {'doc': doc, 'words': words, 'keep': np.ones(3000, bool), 'area': np.zeros(30, int)}
+        got = dims.pole_report({'high': high, 'low': high & False, 'free': ~high}, d, nums, es.document_draws(30, 80, 1))
+        self.assertGreater(got['high_vs_free']['within_document_ci'][0], .6)
+        lo, hi = got['high_vs_free']['removed']['within_document_ci']
+        self.assertTrue(lo < .5 < hi or abs(got['high_vs_free']['removed']['within_document'] - .5) < .03)
+
+    def test_within_auc_equals_the_full_report(self):
+        rng = np.random.default_rng(8)
+        doc, x, pos = np.repeat(np.arange(8), 40), np.round(rng.normal(size=320), 1), rng.random(320) < .3
+        draws = es.document_draws(8, 25, 4)
+        value, boot = es.within_auc(x, pos, ~pos, doc, draws)
+        full = es.auc_report(x, pos, ~pos, doc, np.zeros(8, int), draws)[0]
+        self.assertAlmostEqual(value, full['within_document'])
+        np.testing.assert_allclose(es.interval(boot), full['within_document_ci'])
 
     def test_cross_bootstrap_equals_the_pairwise_one(self):
         rng = np.random.default_rng(2)

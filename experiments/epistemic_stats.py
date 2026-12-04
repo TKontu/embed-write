@@ -141,6 +141,18 @@ def auc_report(x, pos, neg, doc, area, draws, least: int = 30) -> tuple[dict, np
     return report, boot
 
 
+def within_auc(x, pos, neg, doc, draws) -> tuple[float, np.ndarray]:
+    """``within_document`` of ``auc_report`` alone, with its bootstrap draws: pairs of one document, pooled."""
+    n_docs = draws.shape[1]
+    wins, pairs = np.zeros(n_docs), np.zeros(n_docs)
+    for d in np.unique(doc[pos]):
+        ref, mine = np.sort(x[neg & (doc == d)]), x[pos & (doc == d)]
+        wins[d] = (np.searchsorted(ref, mine, 'left') + np.searchsorted(ref, mine, 'right')).sum() / 2
+        pairs[d] = len(ref) * len(mine)
+    with np.errstate(invalid='ignore', divide='ignore'):
+        return float(wins.sum() / pairs.sum()), wins[draws].sum(axis=1) / pairs[draws].sum(axis=1)
+
+
 def residual(x, covariates, doc) -> np.ndarray:
     """What is left of ``x`` after least squares on the covariates and one constant per document."""
     count = np.bincount(doc)

@@ -105,10 +105,18 @@ def graded(high, low) -> dict:
     return {'score': (high - low) / (high + low + 1), 'high': high / (high + 1), 'low': low / (low + 1)}
 
 
+def tally(text: str, version: int = 2) -> dict[str, list[int]]:
+    """{dimension: [matches of the high pole, of the low pole]}."""
+    counts = {d: [0, 0] for d in dimensions(version)}
+    for m in matches(text, version):
+        counts[m['dimension']][0 if m['high'] else 1] += 1
+    return counts
+
+
 def score_members(texts, version: int = 2) -> dict[str, dict]:
     """``score`` of a unit made of these sentences: each is matched alone, the counts are added up."""
-    counts = {d: [0, 0] for d in dimensions(version)}
-    hits = {d: [] for d in counts}
+    hits = {d: [] for d in dimensions(version)}
+    counts = {d: [0, 0] for d in hits}
     for text in texts:
         for m in matches(text, version):
             counts[m['dimension']][0 if m['high'] else 1] += 1

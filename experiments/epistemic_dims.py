@@ -1,26 +1,32 @@
-"""Freeze, then score every sentence two ways and compare (D-026; EP-01, EP-09, EP-15). LLM-built numbers.
+"""Freeze, then score every sentence two ways and compare (D-026, D-027; EP-01, EP-09, EP-15, EP-18).
 
-Callers, in this order, after ``epistemic_pairs`` (contrast pairs) and ``epistemic_corpus`` (units and
-vectors)::
+LLM-built numbers. Callers, in this order, after ``epistemic_frame`` (frame), ``epistemic_corpus`` (units and
+vectors) and ``epistemic_pairs`` (contrast pairs)::
 
-    python -m experiments.epistemic_dims read-markers --out NEW --reuse UNITS --seed N
-    python -m experiments.epistemic_dims embed-pairs  --out NEW --reuse UNITS --before OLD --raw RAW --model-dir M
-    python -m experiments.epistemic_dims freeze       (the same) --frame F
-    python -m experiments.epistemic_dims run          (the same) --frame F
+    python -m experiments.epistemic_dims read-markers --out OUT --units UNITS --seed N [--families F ...]
+    python -m experiments.epistemic_dims embed-pairs  --out OUT --model-dir M
+    python -m experiments.epistemic_dims freeze       PATHS
+    python -m experiments.epistemic_dims draw         PATHS   (writes blind-items.jsonl; a reader labels them)
+    python -m experiments.epistemic_dims run          PATHS   (refuses without blind-labels.jsonl)
 
-``UNITS`` holds the sentence units and their vectors, ``OLD`` is the finished run r313; both are read and
-never written, and their files must match ``OLD/freeze.json``. ``freeze`` hashes the named files the run
-uses (``FILES``), units, vectors, pair vectors, the model and the definitions below; ``run`` refuses when
-any of them changed. Results stay in the private ``--out``; their shape is in
-``experiments.epistemic_results``. Experiment code, no flag.
+    PATHS: --out OUT --units UNITS --vectors VECTORS --frame FRAME --bounds BOUNDS --published EP15
+           --pair-vectors DIR DIR --raw DIR DIR --model-dir M
 
-Three sets are compared: r313 as it was, the r313 pairs with the new markers, and the new pairs with the
-new markers, so that the cause of a change can be seen.
+Everything but ``--out`` is read only. ``embed-pairs`` embeds a new pair set; run ``ep11`` reads the stored
+vectors of the r313 and ep15 pairs. ``freeze`` hashes the code, the frame builder, its bounds file, frame,
+units, vectors, pair vectors, pairs and the model; ``draw`` and ``run`` refuse when any of them changed, or when
+the model is not the one recorded beside the vectors. Results stay in the private ``--out``; their shape is in
+``experiments.epistemic_results``. Experiment code, no flag. Run ep15 is reproduced from its own commit
+(4f219b8): this module no longer reads the r312 layout.
 
-Memory: unit texts are streamed; vectors are read from the memory-mapped file in blocks of 8192; only
-numbers are held: at most 37,420 sentences with one row of scores per direction (32-bit floats). Pair
-vectors (about fourteen thousand) and the texts and vectors of the deletion check (at most 400 per
-pole) are held.
+Three sets are compared on the same sentences, so that the cause of a change can be seen: the ep15 pairs with
+lexicon 3 (``v2_ep15``), the same pairs with lexicon 4 (``v2_markers``), and the headline set (``ep11``), which
+leaves MiniMax's frame and inferred pairs out. Against the published ep15 figures the first shows the frame.
+
+Memory: unit texts are streamed; vectors are read from the memory-mapped file in blocks of 8192, the most held
+at once; per unit only numbers are held (at most 40,859 sentences with one 32-bit score per direction) and
+the sentence ids. Pair vectors (about fourteen thousand) and the texts and vectors of the deletion check (at
+most 400 per pole) are held.
 """
 from __future__ import annotations
 
@@ -41,88 +47,125 @@ from experiments import epistemic_markers as em
 from experiments import epistemic_pairs as ep
 from experiments import epistemic_results as er
 from experiments import epistemic_stats as es
-from experiments import epistemic_units as eu
 
 HERE = Path(__file__).resolve().parent
-RUN, LEXICON, UNIT = 'ep15', 3, 'sentence'
-DIMS, TYPES = em.AXES, eu.TYPES
+RUN, LEXICON, UNIT = 'ep11', 4, 'sentence'
+DIMS = em.AXES
+KINDS = ('sentence', 'window2', 'window3')  # the clause split failed its read (R313/A14): under 80 of 100 right
 BLOCK, DRAWS, NULLS, BOOT_SEED, MIXED_Z = 8192, 1000, 200, 313, 0.5
 WRITER_FLOOR, SCORE_CEILING, LEAK_CEILING = 0.5, 0.5, 0.5
+UNIT_MARGIN, BLIND_SEED, CHECKED = 0.02, 1918, 64
 COMPONENTS, LEAST, DELETIONS, THREADS = 20, 30, 200, 4
-TWINS = {ep.FRAME: ep.STANCE, ep.STANCE: ep.FRAME}  # one direction in the r313 pairs
-# set: (pair set, lexicon)
-COMPARED = {'r313': ('r313', 2), 'r313_new_markers': ('r313', 3), 'ep15': ('ep15', 3)}
+CANDIDATES = (ep.FRAME, ep.GENERAL, 'prescriptive_descriptive', 'hedged_asserted')  # of the unit comparison
+APART = {ep.FRAME: 'minimax', ep.INFERRED: 'minimax'}  # writer left out of the headline direction
+# set: (pairs left out, lexicon)
+COMPARED = {'v2_ep15': ({}, 3), 'v2_markers': ({}, 4), RUN: (APART, 4)}
 CODE = ('corpus', 'dims', 'directions', 'examples', 'markers', 'pairs', 'results', 'stats', 'units')
+FIRST_PERSON = re.compile(r'\b(?:I|[Ww]e|[Oo]urs?|[Uu]s|[Mm]y|[Mm]ine|[Mm]e)\b')
+BUILDER = HERE / 'epistemic_frame.py'
 FILES = (em.LEXICON, *(HERE / f'epistemic_{n}.py' for n in CODE),
-         *(ep.SETS['r313'] / f'{d}.jsonl' for d in em.DIMENSIONS),
+         *(ep.SETS['r313'] / f'{d}.jsonl' for d in ('prescriptive_descriptive', 'hedged_asserted')),
          *(ep.SETS['ep15'] / f'{d}.jsonl' for d in ep.SEEDS),
-         *(ep.SETS['ep15'] / n for n in ('counts.json', 'seed_topics.json')))
+         *(ep.SETS[s] / 'seed_topics.json' for s in ('r313', 'ep15')))
+PATHS = ('out', 'units', 'vectors', 'frame', 'bounds', 'published', 'pair_vectors', 'raw', 'model_dir')
 
 DEFINITIONS = {
-    'units': 'The sentence units and vectors of the r312 run, unchanged. Exact duplicates (same text after '
-        'joining white space) are removed from all statistics and examples; the first in document order stays.',
-    'sets': 'r313: its pairs and lexicon version 2, as published. r313_new_markers: the same directions, lexicon '
-        'version 3; the attributed_own direction then stands for both attribution_frame and stance_other_own, and '
-        'these two are not compared with each other in margins, score correlation or leakage. ep15: the new pairs '
-        '(prescriptive and hedged: the r313 pairs) and lexicon version 3.',
-    'marker_score': 'M = (H - L) / (H + L + 1) over counted matches of the high and low pole families. Version 3: '
-        'a stretch of text counts once; of overlapping matches the longer counts, at equal length the family that '
-        'comes first in the file. High evidence H / (H + 1), low evidence L / (L + 1).',
+    'units': 'Version-2 sentences, and windows of two and three neighbours. Exact duplicates (same text after '
+        'joining white space) are removed per unit type from all statistics and examples; the first stays.',
+    'sets': 'v2_ep15: ep15 pairs (prescriptive and hedged: r313 pairs), all writers, lexicon 3. v2_markers: the same '
+        'directions, lexicon 4. ep11, the headline set: lexicon 4, without the frame and inferred pairs of MiniMax, '
+        'which are shown apart. The published ep15 run used version-1 sentences, the same pairs and lexicon 3.',
+    'status': 'stance_other_own is reported as "first person" and is no candidate for distinct. inferred_observed is '
+        'provisional whatever its shape. attribution_frame was declared one-sided (high) before run ep15.',
+    'marker_score': 'M = (H - L) / (H + L + 1) over counted matches of the high and low pole families. A stretch of '
+        'text counts once; of overlapping matches the longer counts, at equal length the family that comes first. A '
+        'window has the added matches of its member sentences, each matched alone. High evidence H / (H + 1), low '
+        'evidence L / (L + 1).',
     'groups': 'High-marked: M above 0. Low-marked: M below 0. Marker-free: no match of either pole; for '
-        'attribution_frame also no match of the high pole of stance_other_own, because another\'s stance is a frame '
-        'as well. Units whose poles balance are in no group.',
+        'attribution_frame also no match of the high pole of stance_other_own. Units whose poles balance are in no '
+        'group.',
     'direction_score': 'D = projection of the unit vector on the normalised mean of (high - low) over all pairs of '
-        'the dimension, all writers and generations. As a z value: minus the mean, divided by the standard '
-        'deviation, over all sentences.',
+        'the dimension in the set. As a z value: minus the mean, divided by the standard deviation.',
     'pole_auc': 'Share of (first, second) unit pairs in which the first has the higher D, ties half. high_vs_free, '
         'free_vs_low, high_vs_low; above 0.5 is the right side in all three. Interval: 95 % percentile bootstrap, '
-        '1000 resamples of whole documents. within_document: only pairs of units of the same document, pooled, with '
+        '1000 resamples of whole documents. within_document: only pairs of units of one document, pooled, with '
         'its own interval from the same resamples. Lowest area and document: at least 30 units in both groups.',
+    'removed': 'The same AUC, over all units and inside documents, of what is left of D after least squares on the log '
+        'of the word count and one constant per document. Also the correlations of the scores after that step.',
     'agreement': 'Spearman of M and D over all sentences, and over marked ones, with the same bootstrap. Null: 200 '
         'directions with the poles of a random half of the pairs swapped. Floor: 200 random unit vectors.',
     'margins': 'Own agreement minus the largest absolute cross agreement. Column: the D of the dimension with the M '
         'of every other. Row: the M of the dimension with the D of every other. Each interval comes from the same '
         '1000 document resamples, with the largest taken again in each.',
+    'fails_itself': 'A direction fails itself when the whole interval of its column or its row margin is not above 0 '
+        'with all six compared, or when it is no candidate. without_failing: margins, score correlation and leakage '
+        'again, with every failing dimension other than the one judged left out of the comparison.',
+    'coverage_free': 'Per direction the within-document AUC of the marked groups of every dimension against the '
+        'marker-free sentences of that dimension (groups of 30 or more). It does not depend on how many sentences '
+        'are marked. own minus other: the largest distance from 0.5 of its own groups on the right side, minus '
+        'the largest absolute distance of a group of another dimension, taken again in each resample. reads: own '
+        '(whole interval above 0), another (whole interval below 0), unclear. Shown beside the shape, not in the rule.',
     'score_correlation': 'The largest absolute Spearman of the D of the dimension with the D of another; the '
         'interval takes the largest again in each resample.',
     'pair_leakage': 'How far the contrast of another dimension moves this score: the absolute mean projection of the '
         'other dimension\'s pair differences on this direction, divided by the mean projection of its own pairs. The '
-        'largest over the others. Also reported, not in the rule: the share of pairs whose high text projects higher.',
+        'largest over the others.',
     'stability': 'Spearman of the D scores of the same sentences under directions from disjoint pairs. Writers: '
-        'each two writers, generations pooled. Single generations: each two of all single generations of all '
-        'writers (lowest, median), also apart for generations of one writer and of two writers.',
-    'distinct': 'All six must hold. (1) The whole interval of the column margin is above 0. (2) The same for the row '
-        'margin. (3) The whole interval of the largest score correlation is below 0.5. (4) The largest pair leakage '
-        'is below 0.5: no other contrast moves the score half as much as its own. (5) The lowest between-writer '
-        'correlation is at least 0.5. (6) Of the correlations between two single generations the median is at least '
-        '0.5 and the lowest above 0. The 0.5 values are working rules set before any corpus projection of the new '
-        'pairs; they are not proposed G-01 thresholds.',
+        'each two writers, generations pooled. Single generations: each two of all single generations of all writers.',
+    'distinct': 'All six must hold, with all six dimensions compared. (1) The whole interval of the column margin is '
+        'above 0. (2) The same for the row margin. (3) The whole interval of the largest score correlation is below '
+        '0.5. (4) The largest pair leakage is below 0.5. (5) The lowest between-writer correlation is at least 0.5; '
+        'with one writer left this cannot be tested and is named as untested. (6) Of the correlations between two '
+        'single generations the median is at least 0.5 and the lowest above 0. Unchanged from run ep15. The 0.5 '
+        'values are working rules, not proposed G-01 thresholds.',
     'shape': 'A pole is measured when the whole intervals of its AUC against marker-free units are above 0.5 both '
-        'over all units and inside documents. A pole without marker families is not measurable. attribution_frame '
-        'was declared one-sided (high) before the run. not_distinct: not distinct, or no pole measured; two_sided, '
-        'one_sided_high, one_sided_low: distinct with these poles. r313 and its rule stay as published; its sets are '
-        'also judged by this rule.',
-    'left_out': 'The shape of the ep15 set again, each time with all directions built without one writer or without '
-        'one generation number, and with the column or the row margin left out of the rule.',
-    'marker_free_pairs': 'Agreement of M with the direction built only from pairs in which neither text has a marker '
-        'of the dimension (lexicon of the set); not defined below 30 such pairs.',
-    'deletion': 'Per dimension and pole with markers (version 3): 200 seeded sentences of the marked group that are '
-        'not debris; the counted matches of that pole are cut out and the rest embedded again. Control: the same '
-        'number of words, drawn by seed from the words outside the matches, is cut out instead. Gap closed: mean '
-        'change of D towards the marker-free mean, divided by the distance of the 200 sentences from it.',
+        'over all units and inside documents. A pole without marker families is not measurable. not_distinct: not '
+        'distinct, or no pole measured; two_sided, one_sided_high, one_sided_low: distinct with these poles. Beside '
+        'it, not deciding: the shape by the same rule without failing directions.',
+    'left_out': 'The shape of the headline set again, each time with all directions built without one writer or '
+        'without one generation number, and with the column or the row margin left out of the rule.',
+    'unit_comparison': 'Sentence, window of two, window of three; the clause is left out because its split failed the '
+        'read of R313/A14. Only sentences covered by every type, without duplicates, and only units made of such '
+        'sentences (repeated until both hold). Two measures, each a mean over frame, general, prescriptive and hedged '
+        'of the headline set: pole_auc (high-marked against marker-free, inside documents) and stability (lowest '
+        'between-writer Spearman). One type is better than another when the 95 % interval of the difference is wholly '
+        'above 0.02 on one measure and not wholly below 0 on the other. A type is favoured when it is better than '
+        'every other. No difference is an allowed outcome; 0.02 is a working value set before any window was scored.',
+    'coherence': 'Reported only. Over units with two or more member sentences: the share of member pairs on opposite '
+        'sides (one z above 0.5, the other below -0.5, z of the sentence scores), beside the share for random pairs '
+        'of sentences of one document; and the mean distance, in those z units, of the unit score from the mean of '
+        'its members. A sentence has one member and no coherence.',
+    'blind_reading': 'Per dimension 14 sentences of the top tenth of D, 14 of the bottom tenth, 8 marker-free ones '
+        'of each, and 8 between the ranks 45 % and 55 %, drawn by seed and mixed; debris is left out, '
+        'non-sentences are not. Labelled by an LLM evaluator, not an expert, before any score of this run was opened: '
+        'high, low, neither, non_sentence. The program draws the groups again and joins them with the labels.',
+    'blind_question': 'What does this sentence do, read alone? attribution_frame: high = passes a statement on as '
+        'somebody else\'s; low = the writer states it, no source. stance_other_own: high = another person or body '
+        'holds a position; low = the writer holds one and says so in the first person. inferred_observed: high = '
+        'known by working it out; low = seen, measured or recorded. general_particular: high = about a kind or '
+        'what happens as a rule; low = about one case or occasion. prescriptive_descriptive: high = says what should '
+        'be done; low = says how things are or were. hedged_asserted: high = with reservation; low = put as settled. '
+        'neither = not clearly one of the two. The low side of frame, prescriptive and hedged is the plain sentence, '
+        'so a low label there is lenient.',
+    'first_person': 'Share of sentences with I, we, our, us, my, mine or me as a word, in the top tenth, the bottom '
+        'tenth and all.',
+    'deletion': 'Per dimension and pole with markers: 200 seeded sentences of the marked group that are not debris; '
+        'the counted matches of that pole are cut out and the rest embedded again. Control: the same number of words, '
+        'drawn by seed from the words outside the matches. Gap closed: mean change of D towards the marker-free '
+        'mean, divided by the distance of these sentences from it.',
     'entanglement': 'Share of the variance of D explained by the first 20 principal components of the sentence '
         'vectors; Spearman of M with what is left of D after those components, the log of the word count and one '
         'constant per document; Spearman of D with the word count.',
     'deciles': 'For the top and the bottom tenth of D: median words, share without a marker of the dimension, share '
         'held by the three largest documents.',
-    'template': 'Per writer and generation: the share of pairs with one or more of the three words that most '
-        'often occur in one pole only (chosen one after the other, function words left out), the share with the '
-        'first alone, and the share in which all differing words of a pole equal those of another pair.',
+    'topics': 'Per dimension, writer and generation: topics asked for, topics with a kept pair, topics whose pairs were '
+        'all dropped, topics without a readable pair.',
     'examples': 'both_high = largest minimum of the percentile ranks of M and D; both_low = smallest maximum; '
         'disagree = largest absolute difference; free_high and free_low = seeded random marker-free sentences from '
-        'the top and the bottom tenth of D. Five each, at most one per document and two per area, no debris (fewer '
-        'than 6 words, more than 30 % of visible characters not letters, more than 20 % single letters, or a '
-        'replacement character). pole_measured is the pole rule of shape. No group is left out because it looks weak.',
+        'the top and the bottom tenth of D. Five each, at most one per document and two per area. Left out: debris '
+        '(fewer than 6 words, more than 30 % of visible characters not letters, more than 20 % single letters, or '
+        'a replacement character) and non-sentences (no closing mark, no capital first, a bibliography entry, or no '
+        'cue of a finite verb). No group is left out because it looks weak.',
 }
 
 CARDS = {
@@ -130,19 +173,20 @@ CARDS = {
         'Whether the text passes a statement on as somebody else\'s. Only this side is measured: a text without a '
         'frame has no mark of its own.',
         'neutral reporting verbs, source phrases, citations, quotations'),
-    'stance_other_own': ("Another's stance vs the writer's own", "another's stance", 'own stance',
-        'Who holds the position that the text takes: somebody else, or the writer in the first person.',
-        'third person with argue, claim, believe and similar; against I or we with such a verb, "in my view"'),
-    'inferred_observed': ('Inferred vs observed or recorded', 'inferred', 'observed',
+    'stance_other_own': ('First person', "another's stance", 'first person',
+        'Whether the writer speaks as I or we. The pairs were written for another\'s stance against the writer\'s '
+        'own, but the score reads the first person, so it is not a measurement of whose stance it is.',
+        'third person with argue, claim, believe that and similar; against I or we with such a verb, "in my view"'),
+    'inferred_observed': ('Inferred vs observed or recorded (provisional)', 'inferred', 'observed',
         'How the claim is known: worked out from other things, or directly seen, measured or recorded.',
-        '"it follows that", "must have", suggests/indicates that; against "was observed", "measured the"'),
+        '"it follows that", "must have", data suggest or indicate that; against "was observed", "noticed that"'),
     'general_particular': ('General vs particular', 'general', 'particular',
         'Whether the text is about a kind of thing or what happens as a rule, or about one case.',
         'bare plural and indefinite subjects and habitual adverbs in the present, when and if clauses; against past '
         'events, dates and single occasions'),
     'prescriptive_descriptive': ('Prescriptive vs descriptive', 'prescriptive', 'descriptive',
         'Whether the text says what should be done, or how things are.',
-        'should/shall/must, recommend that, imperatives; against existence and composition verbs'),
+        'should/shall/must with a verb of doing, recommend that, imperatives; the descriptive side has no markers'),
     'hedged_asserted': ('Hedged vs asserted', 'hedged', 'asserted',
         'Whether the claim is put forward with reservation, or as settled.',
         'adverbs of likelihood, seem and appear; the asserted side has no markers'),
@@ -166,46 +210,64 @@ def frozen_files() -> dict[str, str]:
     return {str(p.relative_to(HERE.parent)): ec.sha256(p) for p in FILES}
 
 
-def reused_files(reuse, before) -> dict[str, str]:
-    """Hashes of the reused unit, vector and pair vector files, checked against the freeze of run r313."""
-    reuse, before = Path(reuse), Path(before)
-    frozen = json.loads((before / 'freeze.json').read_text())
-    paths = {n: (reuse / n, frozen['reused'][n]) for n in (f'units-{UNIT}.jsonl', f'vectors-{UNIT}.npy')}
-    paths |= {f'r313 {n}': (before / n, frozen['pair_vectors'][n]) for n in ('pair-vectors.npy', 'pair-vectors.json')}
-    hashes = {n: ec.sha256(p) for n, (p, _) in paths.items()}
-    if wrong := [n for n, (_, want) in paths.items() if hashes[n] != want]:
-        raise SystemExit(f'refused: {", ".join(wrong)} differ from the freeze.json of run r313')
-    return hashes | {f'r313 {n}': ec.sha256(before / n) for n in ('freeze.json', 'metrics.json')}
-
-
 def model_files(model_dir) -> dict[str, str]:
     return {p.name: ec.sha256(p) for p in sorted(Path(model_dir).iterdir()) if p.is_file()}
 
 
-def _state(out, reuse, before, raw, frame, model_dir) -> dict:
-    out = Path(out)
-    return {'files': frozen_files(), 'definitions': DEFINITIONS, 'frame_sha256': ec.sha256(frame),
-            'units': json.loads((Path(reuse) / 'units.json').read_text()), 'reused': reused_files(reuse, before),
-            'pair_vectors': {n: ec.sha256(out / n) for n in ('pair-vectors.npy', 'pair-vectors.json')},
-            'raw_pairs': {p.name: ec.sha256(p) for p in sorted(Path(raw).glob('*.jsonl'))},
-            'model_sha256': model_files(model_dir)}
+def _state(paths) -> dict:
+    units, vectors, pairs = Path(paths['units']), Path(paths['vectors']), [Path(p) for p in paths['pair_vectors']]
+    return {'files': frozen_files(), 'definitions': DEFINITIONS, 'frame_builder_sha256': ec.sha256(BUILDER),
+            'bounds_sha256': ec.sha256(paths['bounds']), 'frame_sha256': ec.sha256(paths['frame']),
+            'frame_stats': {k: v for k, v in json.loads((Path(paths['frame']).parent / 'stats.json').read_text()).items()
+                            if k in ('rules', 'code_sha256', 'frame_sha256', 'kept')},
+            'units': json.loads((units / 'units.json').read_text()),
+            'unit_files': {k: ec.sha256(units / f'units-{k}.jsonl') for k in KINDS},
+            'vectors': {k: ec.sha256(vectors / f'vectors-{k}.npy') for k in KINDS},
+            'vector_marks': {k: json.loads((vectors / f'vectors-{k}.json').read_text()) for k in KINDS},
+            'pair_vectors': {f'{p.name} {n}': ec.sha256(p / n) for p in pairs
+                             for n in ('pair-vectors.npy', 'pair-vectors.json', 'freeze.json')},
+            'published_sha256': ec.sha256(Path(paths['published']) / 'metrics.json'),
+            'raw_pairs': {f'{Path(d).parent.name} {p.name}': ec.sha256(p) for d in paths['raw']
+                          for p in sorted(Path(d).glob('*.jsonl'))},
+            'model_sha256': model_files(paths['model_dir'])}
 
 
-def freeze(out, reuse, before, raw, frame, model_dir) -> dict:
-    record = _state(out, reuse, before, raw, frame, model_dir) | {'frozen_at': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
-    if record['frame_sha256'] != record['units']['frame_sha256']:
-        raise SystemExit('refused: the units were cut from another frame')
-    if record['model_sha256'] != json.loads((Path(before) / 'freeze.json').read_text())['model_sha256']:
-        raise SystemExit('refused: the stored vectors come from another model')
-    (Path(out) / 'freeze.json').write_text(json.dumps(record, indent=1), encoding='utf-8')
+def _faults(state, paths) -> list[str]:
+    """What does not belong together among the inputs; every record is compared with the file it describes."""
+    out = [f'the {what} differs from its record' for what, a, b in (
+        ('frame builder', state['frame_builder_sha256'], state['frame_stats']['code_sha256']),
+        ('frame', state['frame_sha256'], state['frame_stats']['frame_sha256']),
+        ('frame of the units', state['frame_sha256'], state['units']['frame_sha256'])) if a != b]
+    for k in KINDS:
+        mark = state['vector_marks'][k]
+        out += [f'{k} {what}' for what, a, b in (
+            ('units differ from units.json', state['unit_files'][k], state['units']['units_sha256'][k]),
+            ('vectors belong to other units', mark['units_sha256'], state['unit_files'][k]),
+            ('vectors are not complete', mark['done'], state['units']['units'][k]),
+            ('vectors differ from their mark', mark['vectors_sha256'], state['vectors'][k]),
+            ('vectors come from another model', mark['model_sha256'], state['model_sha256'])) if a != b]
+    for p in map(Path, paths['pair_vectors']):
+        old = json.loads((p / 'freeze.json').read_text())
+        if any(old['pair_vectors'][n] != state['pair_vectors'][f'{p.name} {n}']
+               for n in ('pair-vectors.npy', 'pair-vectors.json')) or old['model_sha256'] != state['model_sha256']:
+            out.append(f'the pair vectors of {p.name} differ from its freeze, or come from another model')
+    return out
+
+
+def freeze(paths) -> dict:
+    state = _state(paths)
+    if found := _faults(state, paths):
+        raise SystemExit(f'refused: {"; ".join(found)}')
+    record = state | {'frozen_at': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
+    (Path(paths['out']) / 'freeze.json').write_text(json.dumps(record, indent=1), encoding='utf-8')
     return record
 
 
-def check_freeze(out, reuse, before, raw, frame, model_dir) -> dict:
-    record = json.loads((Path(out) / 'freeze.json').read_text(encoding='utf-8'))
-    changed = [k for k, v in _state(out, reuse, before, raw, frame, model_dir).items() if record.get(k) != v]
-    if changed:
-        raise SystemExit(f'refused: {", ".join(changed)} differ from freeze.json')
+def check_freeze(paths) -> dict:
+    record, state = json.loads((Path(paths['out']) / 'freeze.json').read_text(encoding='utf-8')), _state(paths)
+    wrong = [f'{k} differs from freeze.json' for k, v in state.items() if record.get(k) != v] + _faults(state, paths)
+    if wrong:
+        raise SystemExit(f'refused: {"; ".join(wrong)}')
     return record
 
 
@@ -218,35 +280,35 @@ def _key(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def pair_rows() -> dict[str, dict[str, list[dict]]]:
-    """{set: {dimension of the set's lexicon: rows}}."""
-    old = {d: ep.load_pairs(d, 'r313') for d in em.DIMENSIONS}
-    return {'r313': old, 'r313_new_markers': {d: old[d if d in old else 'attributed_own'] for d in DIMS},
-            'ep15': {d: ep.load_pairs(d, 'ep15') for d in DIMS}}
+def pair_rows(left_out=()) -> dict[str, list[dict]]:
+    """{dimension: pairs}; ``left_out``: {dimension: writer whose pairs are not used}."""
+    gone = dict(left_out)
+    return {d: [r for r in ep.load_pairs(d, 'ep15') if r['writer'] != gone.get(d)] for d in DIMS}
 
 
-def store_pairs(out, rows, embedder, reuse=None, sample: int = 16) -> dict:
-    """Embed the pair texts once; with ``reuse`` also a few stored sentences again, to check the stored vectors."""
+def store_pairs(out, rows, embedder) -> dict:
+    """Embed every pair text once."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     texts = {_key(r[f]): r[f] for r in rows for f in POLES}
     keys = sorted(texts)
     np.save(out / 'pair-vectors.npy', ec.vectors(embedder, [texts[k] for k in keys]))
-    meta = {'model': embedder.model_id, 'keys': keys}
-    if reuse is not None:
-        store = np.load(Path(reuse) / f'vectors-{UNIT}.npy', mmap_mode='r')
-        at = set(np.linspace(0, len(store) - 1, sample).astype(int).tolist())
-        picked = [(i, u['text']) for i, u in enumerate(ec.read_jsonl(Path(reuse) / f'units-{UNIT}.jsonl')) if i in at]
-        again = ec.vectors(embedder, [x for _, x in picked])
-        meta |= {'stored_vectors_lowest_cosine': float((again * store[[i for i, _ in picked]]).sum(axis=1).min()),
-                 'sample': len(picked)}
-    (out / 'pair-vectors.json').write_text(json.dumps(meta), encoding='utf-8')
-    return {'texts': len(keys), 'stored_vectors_lowest_cosine': meta.get('stored_vectors_lowest_cosine')}
+    (out / 'pair-vectors.json').write_text(json.dumps({'model': embedder.model_id, 'keys': keys}), encoding='utf-8')
+    return {'texts': len(keys)}
 
 
-def embed_pairs(out, reuse, embedder) -> dict:
-    """The new pairs only; the r313 vectors are read from that run."""
-    return store_pairs(out, [r for d in ep.SEEDS for r in ep.load_pairs(d, 'ep15')], embedder, reuse)
+def check_vectors(paths, embedder, count: int = CHECKED) -> dict[str, float]:
+    """Lowest cosine of evenly spaced stored vectors with a fresh embedding of the same text, per unit type."""
+    out = {}
+    for kind in KINDS:
+        store = np.load(Path(paths['vectors']) / f'vectors-{kind}.npy', mmap_mode='r')
+        at = sorted(set(np.linspace(0, len(store) - 1, count).astype(int).tolist()))
+        wanted = set(at)
+        texts = [u['text'] for i, u in enumerate(ec.read_jsonl(Path(paths['units']) / f'units-{kind}.jsonl')) if i in wanted]
+        out[kind] = float((ec.vectors(embedder, texts) * store[at]).sum(axis=1).min())
+        if out[kind] < 0.9999:
+            raise SystemExit(f'refused: a stored {kind} vector does not match its text')
+    return out
 
 
 class PairVectors:
@@ -291,11 +353,6 @@ def _low_mid(values) -> dict:
         'min': float('nan'), 'median': float('nan')}
 
 
-def marker_free(rows, version) -> np.ndarray:
-    """Pairs in which neither text has a marker of their own dimension; ``rows``: (dimension, row) pairs."""
-    return np.array([all(not em.score(r[f], version)[d]['hits'] for f in POLES) for d, r in rows])
-
-
 def leakage_ratio(diffs: dict) -> dict[str, dict[str, float]]:
     """{dimension: {other: how far the other contrast moves this score, as a share of its own contrast}}."""
     means = {d: v.mean(axis=0) for d, v in diffs.items()}
@@ -310,49 +367,60 @@ def pair_report(dim, rows, diffs, version) -> dict:
     held = ed.held_out(diffs, zero, writer)
     m = [[em.score(r[f], version)[dim]['score'] for r in rows] for f in POLES]
     words = {f: [len(r[f].split()) for r in rows] for f in POLES}
-    streams = {}
-    for r in rows:
-        streams.setdefault(f"{r['writer']} {r['seed']}", []).append(r)
     return {'pairs': len(rows), 'mean_words': {f[5:]: float(np.mean(w)) for f, w in words.items()},
             'high_longer': float(np.mean(np.array(words['pole_high']) > words['pole_low'])),
             'cosines': {k: _low_mid([table[a] @ table[b] for a, b in v]) for k, v in _compared(table).items()},
             'held_out_direction': held | {'mean': float(np.mean(list(held.values()))),
                                           'null_mean': ed.held_out_null(diffs, zero, writer)},
             'markers_on_pairs': ed.marker_pairs(*m),
-            'templates': {k: ep.template_share(v) for k, v in streams.items()},
             'low_without_name_or_number': {w: float(np.mean([not ep.name_or_number(r['pole_low']) for r in rows
                                                              if r['writer'] == w])) for w in np.unique(writer)}}
 
 
 # --- units ------------------------------------------------------------------------------------------
 
-def load_numbers(reuse, versions=(LEXICON,)) -> dict:
-    """Streamed numbers per sentence. ``keep``: first occurrence of its text; ``area``: number per document."""
-    meta = json.loads((Path(reuse) / 'units.json').read_text())
+def load_numbers(units, versions=(LEXICON,)) -> dict:
+    """Streamed numbers per sentence. ``keep``: first occurrence of its text; ``area``: number per document;
+    ``row``: {sentence id: row}; ``counts``: matches per dimension, [0] high and [1] low pole."""
+    meta = json.loads((Path(units) / 'units.json').read_text())
     n = meta['units'][UNIT]
-    out = {v: {k: np.zeros((n, len(em.dimensions(v))), np.float32) for k in ('score', 'high', 'low')}
-           for v in versions}
+    counts = {v: np.zeros((2, n, len(em.dimensions(v))), np.float32) for v in versions}
     doc, words, pos = np.zeros(n, int), np.zeros(n, int), np.zeros(n)
-    keep, usable = np.zeros(n, bool), np.zeros(n, bool)
-    seen, areas, area = set(), {}, np.zeros(meta['documents'], int)
-    for i, u in enumerate(ec.read_jsonl(Path(reuse) / f'units-{UNIT}.jsonl')):
+    keep, usable, sentence, first = (np.zeros(n, bool) for _ in range(4))
+    seen, areas, area, row = set(), {}, np.zeros(meta['documents'], int), {}
+    for i, u in enumerate(ec.read_jsonl(Path(units) / f'units-{UNIT}.jsonl')):
         text = u['text']
         for v in versions:
-            got = em.score(text, v)
-            for j, d in enumerate(em.dimensions(v)):
-                for k, column in out[v].items():
-                    column[i, j] = got[d][k]
+            for j, pair in enumerate(em.tally(text, v).values()):
+                counts[v][:, i, j] = pair
         key = hashlib.sha256(' '.join(text.split()).encode()).digest()[:16]
         keep[i] = key not in seen
         seen.add(key)
+        row[u['members'][0]] = i
         doc[i], pos[i], words[i], usable[i] = u['doc'], u['pos'], len(text.split()), not ex.is_debris(text)
+        sentence[i], first[i] = not ex.is_non_sentence(text), bool(FIRST_PERSON.search(text))
         area[u['doc']] = areas.setdefault(u['area'], len(areas))
-    return {'markers': out, 'doc': doc, 'pos': pos, 'words': words, 'keep': keep, 'usable': usable, 'area': area}
+    return {'counts': counts, 'doc': doc, 'pos': pos, 'words': words, 'keep': keep, 'usable': usable,
+            'sentence': sentence, 'first_person': first, 'area': area, 'row': row, 'members': np.arange(n)[:, None]}
 
 
-def project(reuse, kind, matrix, keep=None) -> np.ndarray:
+def load_windows(units, kind, nums) -> dict:
+    """Numbers per window from those of its member sentences, so that no marker is matched across a boundary."""
+    members, keep, seen = [], [], set()
+    for u in ec.read_jsonl(Path(units) / f'units-{kind}.jsonl'):
+        members.append([nums['row'][m] for m in u['members']])
+        key = hashlib.sha256(' '.join(u['text'].split()).encode()).digest()[:16]
+        keep.append(key not in seen)
+        seen.add(key)
+    members = np.array(members)
+    return {'counts': {v: c[:, members].sum(axis=2) for v, c in nums['counts'].items()}, 'members': members,
+            'doc': nums['doc'][members[:, 0]], 'words': nums['words'][members].sum(axis=1),
+            'pos': nums['pos'][members].mean(axis=1), 'keep': np.array(keep), 'area': nums['area']}
+
+
+def project(vectors, kind, matrix, keep=None) -> np.ndarray:
     """Scores of the kept units (rows) on the directions (rows of ``matrix``), block by block."""
-    store = np.load(Path(reuse) / f'vectors-{kind}.npy', mmap_mode='r')
+    store = np.load(Path(vectors) / f'vectors-{kind}.npy', mmap_mode='r')
     keep = np.ones(len(store), bool) if keep is None else keep
     matrix = np.asarray(matrix, np.float32).T
     out, at = np.empty((int(keep.sum()), matrix.shape[1]), np.float32), 0
@@ -363,23 +431,23 @@ def project(reuse, kind, matrix, keep=None) -> np.ndarray:
     return out
 
 
-def components(reuse, kind, keep, count: int = COMPONENTS) -> np.ndarray:
+def components(vectors, kind, keep, count: int = COMPONENTS) -> np.ndarray:
     """Scores of the kept units on the first principal components of their vectors."""
-    store = np.load(Path(reuse) / f'vectors-{kind}.npy', mmap_mode='r')
+    store = np.load(Path(vectors) / f'vectors-{kind}.npy', mmap_mode='r')
     total, square, n = np.zeros(store.shape[1]), np.zeros((store.shape[1],) * 2), int(keep.sum())
     for i in range(0, len(store), BLOCK):
         part = np.asarray(store[i:i + BLOCK])[keep[i:i + BLOCK]].astype(float)
         total += part.sum(axis=0)
         square += part.T @ part
     mean = total / n
-    _, vectors = np.linalg.eigh(square / n - np.outer(mean, mean))
-    top = vectors[:, ::-1][:, :count]
-    return project(reuse, kind, top.T, keep).astype(float) - mean @ top
+    _, axes = np.linalg.eigh(square / n - np.outer(mean, mean))
+    top = axes[:, ::-1][:, :count]
+    return project(vectors, kind, top.T, keep).astype(float) - mean @ top
 
 
 # --- reading the markers ----------------------------------------------------------------------------
 
-def marker_sample(reuse, seed: int, count: int = 30, names=None) -> tuple[dict, dict]:
+def marker_sample(units, seed: int, count: int = 30, names=None) -> tuple[dict, dict]:
     """Seeded reservoir samples for the reads before the freeze: ({family: hits}, {dimension: units}).
 
     Hits: one entry per counted match of a family, over all sentences without exact duplicates. Units:
@@ -395,7 +463,7 @@ def marker_sample(reuse, seed: int, count: int = 30, names=None) -> tuple[dict, 
         elif (j := int(rng[key].integers(total[key]))) < count:
             pool[j] = entry
 
-    for i, u in enumerate(ec.read_jsonl(Path(reuse) / 'units-sentence.jsonl')):
+    for i, u in enumerate(ec.read_jsonl(Path(units) / 'units-sentence.jsonl')):
         text = ' '.join(u['text'].split())
         key = hashlib.sha256(text.encode()).digest()[:16]
         if key in seen:
@@ -415,13 +483,13 @@ def marker_sample(reuse, seed: int, count: int = 30, names=None) -> tuple[dict, 
 # --- analysis ---------------------------------------------------------------------------------------
 
 def axes_of(nums, version) -> dict[str, dict]:
-    """Marker side of each dimension on the kept sentences: score and groups."""
-    keep, got, names = nums['keep'], nums['markers'][version], em.dimensions(version)
-    s, h, low = (got[k][keep].astype(float) for k in ('score', 'high', 'low'))
+    """Marker side of each dimension on the kept units: score and groups."""
+    names = em.dimensions(version)
+    h, low = (c[nums['keep']].astype(float) for c in nums['counts'][version])
+    s = em.graded(h, low)['score']
     axes = {d: {'m': s[:, i], 'high': s[:, i] > 0, 'low': s[:, i] < 0, 'free': (h[:, i] == 0) & (low[:, i] == 0)}
             for i, d in enumerate(names)}
-    if version == LEXICON:  # another's stance is a frame as well, so it is no reference for frames
-        axes[ep.FRAME]['free'] &= h[:, names.index(ep.STANCE)] == 0
+    axes[ep.FRAME]['free'] &= h[:, names.index(ep.STANCE)] == 0  # another's stance is a frame as well
     return axes
 
 
@@ -460,10 +528,46 @@ def analyse_axis(axis, scores, shuffled, floor, nums, draws) -> dict:
                     'bottom': _decile(d, axis, nums['words'][keep], doc, False)}}
 
 
+def without_length(d, nums) -> np.ndarray:
+    """What is left of a score after the log of the word count and one constant per document."""
+    keep = nums['keep']
+    return es.residual(d, np.log(np.maximum(nums['words'][keep], 1))[:, None], nums['doc'][keep])
+
+
 def pole_report(axis, d, nums, draws) -> dict:
     groups = {'high_vs_free': ('high', 'free'), 'free_vs_low': ('free', 'low'), 'high_vs_low': ('high', 'low')}
-    return {k: es.auc_report(d, axis[a], axis[b], nums['doc'][nums['keep']], nums['area'], draws, LEAST)[0]
-            for k, (a, b) in groups.items()}
+    doc, rest, out = nums['doc'][nums['keep']], without_length(d, nums), {}
+    for k, (a, b) in groups.items():
+        got, left = (es.auc_report(x, axis[a], axis[b], doc, nums['area'], draws, LEAST)[0] for x in (d, rest))
+        out[k] = got | {'removed': {f: left[f] for f in ('auc', 'ci', 'within_document', 'within_document_ci')}}
+    return out
+
+
+def coverage_free(axes, full, doc, draws, own=None) -> dict[str, dict]:
+    """{direction: groups of every dimension inside documents, and whether its own or another's stand further out}.
+
+    ``own``: the directions wanted, default all of ``full``."""
+    out = {}
+    for d in own or full:
+        groups, mine, others = {}, [], []
+        for o, axis in axes.items():
+            for pole, sign in (('high', 1), ('low', -1)):
+                if axis[pole].sum() < LEAST:
+                    continue
+                value, boot = es.within_auc(full[d], axis[pole], axis['free'], doc, draws)
+                groups[f'{o} {pole}'] = {'auc': value, 'ci': es.interval(boot), 'n': int(axis[pole].sum())}
+                (mine if o == d else others).append((
+                    sign * (value - .5) if o == d else abs(value - .5),
+                    sign * (boot - .5) if o == d else np.abs(boot - .5), f'{o} {pole}'))
+        entry = {'groups': groups, 'reads': 'unclear', 'own_minus_other': None}
+        if mine and others:
+            best, other = max(mine, key=lambda g: g[0]), max(others, key=lambda g: g[0])
+            gap = np.max([g[1] for g in mine], axis=0) - np.max([g[1] for g in others], axis=0)
+            lo, hi = es.interval(gap)
+            entry |= {'reads': 'own' if lo > 0 else 'another' if hi < 0 else 'unclear', 'own': best[2], 'other': other[2],
+                      'own_minus_other': {'value': best[0] - other[0], 'ci': (lo, hi)}}
+        out[d] = entry
+    return out
 
 
 def stability_report(scores) -> dict:
@@ -475,26 +579,23 @@ def stability_report(scores) -> dict:
     return out
 
 
-def cross_report(axes, full, diffs, doc, draws, apart=()) -> tuple[dict, dict]:
-    """({dimension: both margins, score correlation, pair leakage}, the matrices behind them).
-
-    ``apart``: {dimension: one other that is not compared with it}."""
-    names, k, apart = list(axes), len(axes), dict(apart)
+def cross_report(axes, full, diffs, doc, draws, noncandidates=(ep.STANCE,)) -> tuple[dict, dict]:
+    """({dimension: both margins, score correlation, pair leakage, and all four without failing directions},
+    the matrices behind them). See the definitions ``margins`` and ``fails_itself``."""
+    names, k = list(axes), len(axes)
     columns = np.column_stack([*(axes[d]['m'] for d in names), *(full[d] for d in names)])
     point = es.spearman_columns(columns, columns)
     boot = es.bootstrap_cross(columns, doc, draws)
     ratio = leakage_ratio(diffs)
-    out = {}
-    for i, d in enumerate(names):
-        others = [j for j, o in enumerate(names) if o not in (d, apart.get(d))]
-        own, own_boot = point[i, k + i], boot[:, i, k + i]
+
+    def against(i, others):
+        own, own_boot, entry = point[i, k + i], boot[:, i, k + i], {}
 
         def largest(line, lines):
             values = line[others]
             at = int(np.argmax(np.abs(np.nan_to_num(values))))
             return {'largest_other': float(values[at]), 'other': names[others[at]]}, np.abs(lines[:, others]).max(axis=1)
 
-        entry = {'agreement': {'spearman': float(own), 'ci': es.interval(own_boot)}}
         for name, line, lines in (('margin', point[:k, k + i], boot[:, :k, k + i]),
                                   ('row_margin', point[i, k:], boot[:, i, k:])):
             found, most = largest(line, lines)
@@ -502,10 +603,18 @@ def cross_report(axes, full, diffs, doc, draws, apart=()) -> tuple[dict, dict]:
                            'ci': es.interval(own_boot - most)}
         found, most = largest(point[k + i, k:], boot[:, k + i, k:])
         entry['score_correlation'] = found | {'ci': es.interval(most)}
-        worst = max((names[j] for j in others), key=lambda o: ratio[d][o])
-        entry['pair_leakage'] = {'largest': ratio[d][worst], 'other': worst}
-        out[d] = entry
-    return out, {'ids': names, 'marker_by_direction': point[:k, k:].tolist(),
+        worst = max((names[j] for j in others), key=lambda o: ratio[names[i]][o])
+        entry['pair_leakage'] = {'largest': ratio[names[i]][worst], 'other': worst}
+        return entry
+
+    out = {d: against(i, [j for j in range(k) if j != i]) for i, d in enumerate(names)}
+    failing = [d for d in names if d in noncandidates
+               or not (out[d]['margin']['ci'][0] > 0 and out[d]['row_margin']['ci'][0] > 0)]
+    for i, d in enumerate(names):
+        rest = [j for j, o in enumerate(names) if j != i and o not in failing]
+        out[d] |= {'agreement': {'spearman': float(point[i, k + i]), 'ci': es.interval(boot[:, i, k + i])},
+                   'fails_itself': d in failing, 'without_failing': against(i, rest) if rest else None}
+    return out, {'ids': names, 'failing': failing, 'marker_by_direction': point[:k, k:].tolist(),
                  'score_correlation': point[k:, k:].tolist(), 'marker_by_marker': point[:k, :k].tolist(),
                  'pair_leakage_ratio': ratio, 'pair_leakage_share': ed.leakage_matrix(diffs)}
 
@@ -523,7 +632,8 @@ def conditions(r) -> dict[str, tuple[bool, str]]:
         'score': (score['ci'][1] < SCORE_CEILING, f"largest score correlation {score['largest_other']:.3f} with "
                   f"{score['other']}, upper bound {score['ci'][1]:.3f}"),
         'leakage': (leak['largest'] < LEAK_CEILING, f"largest pair leakage {leak['largest']:.3f} from {leak['other']}"),
-        'writers': (writers >= WRITER_FLOOR, f'lowest between-writer correlation {writers:.3f}'),
+        'writers': (writers >= WRITER_FLOOR, f'lowest between-writer correlation {writers:.3f}') if np.isfinite(writers)
+                   else (True, 'one writer only, agreement between writers untested'),
         'generations': (single['median'] >= WRITER_FLOOR and single['min'] > 0,
                         f"between single generations lowest {single['min']:.3f}, median {single['median']:.3f}")}
 
@@ -532,19 +642,25 @@ def pole_measured(pole) -> bool:
     return pole['ci'][0] > 0.5 and pole['within_document_ci'][0] > 0.5
 
 
-def shape_of(report, skip=()) -> dict:
+def shape_of(report, skip=(), candidate=True) -> dict:
     """The frozen ``shape`` rule with the conditions that failed; ``skip``: conditions left out."""
     high, low = (pole_measured(report['poles'][k]) for k in ('high_vs_free', 'free_vs_low'))
     got = conditions(report)
     failed = [k for k, (holds, _) in got.items() if not holds and k not in skip]
-    shape = ('not_distinct' if failed or not (high or low) else 'two_sided' if high and low
+    shape = ('not_distinct' if failed or not candidate or not (high or low) else 'two_sided' if high and low
              else 'one_sided_high' if high else 'one_sided_low')
     words = [f'{k} pole {"" if v else "not "}measured' for k, v in (('high', high), ('low', low))]
     words += [f'{text} ({"holds" if holds else "fails"})' for k, (holds, text) in got.items() if k not in skip]
+    if not candidate:
+        words.insert(0, 'no candidate: this score reads the first person')
     return {'shape': shape, 'reason': '; '.join(words), 'failed': failed, 'high': high, 'low': low}
 
 
-def judge(reuse, nums, axes, rows, diffs, draws, apart=(), halves=True) -> tuple[dict, dict, dict, dict]:
+def shapes_of(reports, skip=()) -> dict[str, dict]:
+    return {d: shape_of(r, skip, d != ep.STANCE) for d, r in reports.items()}
+
+
+def judge(vectors, nums, axes, rows, diffs, draws, halves=True) -> tuple[dict, dict, dict, dict]:
     """({dimension: what the rule needs}, matrices, {dimension: D per direction}, {dimension: directions})."""
     names = list(axes)
     tables = {d: direction_table(diffs[d], rows[d]) for d in names}
@@ -552,25 +668,26 @@ def judge(reuse, nums, axes, rows, diffs, draws, apart=(), halves=True) -> tuple
         tables = {d: {k: v for k, v in t.items() if not k.startswith('half')} for d, t in tables.items()}
     scores = {}
     for d in names:
-        got = project(reuse, UNIT, np.stack(list(tables[d].values())), nums['keep'])
+        got = project(vectors, UNIT, np.stack(list(tables[d].values())), nums['keep'])
         scores[d] = {k: got[:, i] for i, k in enumerate(tables[d])}
     full = {d: scores[d]['full'].astype(float) for d in names}
-    reports, matrices = cross_report(axes, full, diffs, nums['doc'][nums['keep']], draws, apart)
+    reports, matrices = cross_report(axes, full, diffs, nums['doc'][nums['keep']], draws)
     for d in names:
         reports[d] |= {'poles': pole_report(axes[d], full[d], nums, draws), 'stability': stability_report(scores[d])}
     return reports, matrices, scores, tables
 
 
-def left_out(reuse, nums, axes, rows, diffs, draws) -> dict[str, dict]:
-    """Shapes of the new set without one writer and without one generation number."""
+def left_out(vectors, nums, axes, rows, diffs, draws) -> dict[str, dict]:
+    """Shapes of the headline set without one writer and without one generation number."""
     out = {}
     cases = [('writer', w) for w in ep.WRITERS] + [('seed', s) for s in (1, 2, 3)]
     for field, value in cases:
         mask = {d: np.array([r[field] != value for r in rows[d]]) for d in axes}
         part = {d: [r for r, k in zip(rows[d], mask[d]) if k] for d in axes}
-        got = judge(reuse, nums, axes, part, {d: diffs[d][mask[d]] for d in axes}, draws, halves=False)[0]
+        got = judge(vectors, nums, axes, part, {d: diffs[d][mask[d]] for d in axes}, draws, halves=False)[0]
+        shapes = shapes_of(got)
         out[f'without {"generation" if field == "seed" else "writer"} {value}'] = {
-            d: shape_of(got[d]) | {'margins': [got[d]['margin']['value'], got[d]['row_margin']['value']],
+            d: shapes[d] | {'margins': [got[d]['margin']['value'], got[d]['row_margin']['value']],
                                    'pole_auc': [got[d]['poles'][p]['auc'] for p in ('high_vs_free', 'free_vs_low')]}
             for d in axes}
     return out
@@ -595,7 +712,7 @@ def deleted_and_control(text: str, dimension: str, high: bool, rng) -> tuple[str
     return cut(text, spans), cut(text, [rest[i] for i in take])
 
 
-def deletion_check(reuse, nums, axes, directions: dict, embedder, count: int = DELETIONS) -> dict:
+def deletion_check(paths, nums, axes, directions: dict, embedder, count: int = DELETIONS) -> dict:
     """Per set, dimension and pole: share of the marker gap that goes with the markers, and with random words.
 
     ``directions``: {set: {dimension: unit vector}}. Texts of at most ``count`` sentences per pole are held."""
@@ -607,8 +724,8 @@ def deletion_check(reuse, nums, axes, directions: dict, embedder, count: int = D
             if len(pool):
                 picks[d, p] = np.sort(np.random.default_rng([BOOT_SEED, j, p == 'high']).permutation(pool)[:count])
     wanted = {int(kept[i]) for rows in picks.values() for i in rows}
-    texts = {i: u['text'] for i, u in enumerate(ec.read_jsonl(Path(reuse) / f'units-{UNIT}.jsonl')) if i in wanted}
-    full = {s: project(reuse, UNIT, np.stack([per[d] for d in axes]), nums['keep']).astype(float)
+    texts = {i: u['text'] for i, u in enumerate(ec.read_jsonl(Path(paths['units']) / f'units-{UNIT}.jsonl')) if i in wanted}
+    full = {s: project(paths['vectors'], UNIT, np.stack([per[d] for d in axes]), nums['keep']).astype(float)
             for s, per in directions.items()}
     out = {s: {d: {} for d in axes} for s in directions}
     for (d, p), rows in picks.items():
@@ -625,9 +742,9 @@ def deletion_check(reuse, nums, axes, directions: dict, embedder, count: int = D
     return out
 
 
-def entanglement(reuse, kind, nums, axes, full) -> dict:
+def entanglement(vectors, kind, nums, axes, full) -> dict:
     keep = nums['keep']
-    pcs, doc = components(reuse, kind, keep), nums['doc'][keep]
+    pcs, doc = components(vectors, kind, keep), nums['doc'][keep]
     covariates = np.column_stack([pcs, np.log(np.maximum(nums['words'][keep], 1))])
     A = np.column_stack([np.ones(len(pcs)), pcs])
     out = {}
@@ -640,71 +757,159 @@ def entanglement(reuse, kind, nums, axes, full) -> dict:
     return out
 
 
-# --- several unit types: unwired by design, EP-11 (todo-01) uses these again ---------------------------
+# --- several unit types -------------------------------------------------------------------------------
 
-def coherence(unit_scores, members, part_scores, part_members):
-    """(covered, mixed, gap, has two or more parts) per unit; parts belong to its sentences.
+def common_units(nums: dict) -> dict[str, np.ndarray]:
+    """{type: units to compare}: all types then cover exactly the same sentences.
 
-    Clauses may be a sample: a unit is covered when every member sentence has its parts; the other
-    three arrays mean nothing elsewhere."""
-    z = (part_scores - part_scores.mean()) / part_scores.std()
-    by_sentence = {}
-    for i, p in enumerate(part_members):
-        by_sentence.setdefault(p[0], []).append(i)
-    mixed, gap = np.zeros(len(members), bool), np.zeros(len(members))
-    multi, covered = np.zeros(len(members), bool), np.zeros(len(members), bool)
-    for i, sentences in enumerate(members):
-        if any(s not in by_sentence for s in sentences):
-            continue
-        covered[i] = True
-        parts = [p for s in sentences for p in by_sentence[s]]
-        mixed[i] = z[parts].max() > MIXED_Z and z[parts].min() < -MIXED_Z
-        gap[i] = abs(unit_scores[i] - part_scores[parts].mean()) / part_scores.std()
-        multi[i] = len(parts) > 1
-    return covered, mixed, gap, multi
+    A sentence stays when a kept unit of every type holds it, a unit when all its sentences stay; repeated,
+    because a window that falls can leave a sentence uncovered."""
+    masks = {k: n['keep'].copy() for k, n in nums.items()}
+    size = len(nums[UNIT]['keep'])
+    while True:
+        cover = np.ones(size, bool)
+        for k, n in nums.items():
+            held = np.zeros(size, bool)
+            held[n['members'][masks[k]].ravel()] = True
+            cover &= held
+        new = {k: masks[k] & cover[n['members']].all(axis=1) for k, n in nums.items()}
+        if all((new[k] == masks[k]).all() for k in nums):
+            return masks
+        masks = new
 
 
-def position_report(nums, full) -> dict:
-    keep = nums['keep']
-    doc, pos = nums['doc'][keep], nums['pos'][keep]
-    X = np.column_stack([full[d] for d in DIMS])
-    X = (X - X.mean(axis=0)) / X.std(axis=0)
-    rng, shuffled = np.random.default_rng(BOOT_SEED), []
-    for _ in range(20):
-        y = pos.copy()
-        for d in np.unique(doc):
-            at = np.flatnonzero(doc == d)
-            y[at] = y[rng.permutation(at)]
-        shuffled.append(es.grouped_r2(X, y, doc))
-    return {'r2': es.grouped_r2(X, pos, doc), 'r2_shuffled': float(np.mean(shuffled))}
+def coherence(members, unit_z, sentence_z) -> tuple[np.ndarray, np.ndarray]:
+    """(share of member pairs on opposite sides, distance of the unit from its members' mean) per unit with
+    two or more members; units with one member are ignored. ``members``: rows of sentences."""
+    if members.shape[1] < 2:
+        return np.empty(0), np.empty(0)
+    z = sentence_z[members]
+    mixed = [(np.maximum(z[:, i], z[:, j]) > MIXED_Z) & (np.minimum(z[:, i], z[:, j]) < -MIXED_Z)
+             for i, j in combinations(range(members.shape[1]), 2)]
+    return np.mean(mixed, axis=0), np.abs(unit_z - z.mean(axis=1))
 
 
-def coherence_report(nums, full, parts) -> dict:
-    """{dimension: share of mixed units and mean gap}, members being clauses."""
-    keep, out = nums['keep'], {}
-    members = [m for m, k in zip(nums['members'], keep) if k]
-    for d in DIMS:
-        has, mixed, gap, multi = coherence(full[d], members, parts['scores'][d], parts['members'])
-        out[d] = {'units_covered': int(has.sum()), 'mixed_share': float(mixed[has].mean()),
-                  'mean_gap_sd': float(gap[multi].mean()) if multi.any() else float('nan')}
-    return out
+def _random_pairs(doc, rows, seed) -> np.ndarray:
+    """One random partner from the same document per sentence of ``rows``."""
+    rng, out = np.random.default_rng(seed), []
+    for d in np.unique(doc[rows]):
+        mine = rows[doc[rows] == d]
+        if len(mine) > 1:
+            out.append(np.column_stack([mine, np.roll(rng.permutation(mine), 1)]))
+    pairs = np.concatenate(out)
+    return pairs[pairs[:, 0] != pairs[:, 1]]
 
 
-def compare_units(boot) -> dict:
-    """``boot``: {measure: {type: draws}}. Pairwise wins and the favoured type, or None."""
-    wins = {t: dict.fromkeys((u for u in TYPES if u != t), 0) for t in TYPES}
-    table = []
-    for measure, per in boot.items():
-        for a, b in combinations([t for t in TYPES if t in per], 2):
-            lo, hi = es.interval(per[a] - per[b])
-            table.append({'measure': measure, 'a': a, 'b': b, 'difference_ci': [lo, hi]})
-            if lo > 0:
-                wins[a][b] += 1
-            elif hi < 0:
-                wins[b][a] += 1
-    best = [t for t in TYPES if all(wins[t][u] > wins[u][t] for u in wins[t])]
-    return {'favoured': best[0] if best else None, 'wins': wins, 'differences': table}
+def compare_units(boot, margin: float = UNIT_MARGIN) -> dict:
+    """``boot``: {measure: {type: draws}}. The frozen rule ``unit_comparison``: favoured type or None."""
+    types = list(next(iter(boot.values())))
+    table, better = [], {t: [] for t in types}
+    for a, b in combinations(types, 2):
+        ci = {m: es.interval(per[a] - per[b]) for m, per in boot.items()}
+        table += [{'measure': m, 'a': a, 'b': b, 'difference_ci': list(v)} for m, v in ci.items()]
+        for x, y, lows, highs in ((a, b, [v[0] for v in ci.values()], [v[1] for v in ci.values()]),
+                                  (b, a, [-v[1] for v in ci.values()], [-v[0] for v in ci.values()])):
+            if max(lows) > margin and min(highs) >= 0:
+                better[x].append(y)
+    best = [t for t in types if len(better[t]) == len(types) - 1]
+    return {'favoured': best[0] if best else None, 'better_than': better, 'differences': table}
 
+
+def unit_comparison(paths, sentence, rows, diffs, draws) -> dict:
+    """Sentence and windows on the sentences all of them cover; see the definition of the same name."""
+    nums = {k: sentence if k == UNIT else load_windows(paths['units'], k, sentence) for k in KINDS}
+    masks = common_units(nums)
+    boot, out = {'pole_auc': {}, 'stability': {}}, {}
+    tables = {d: {k: v for k, v in direction_table(diffs[d], rows[d]).items()
+                  if k == 'full' or k.startswith('writer:')} for d in CANDIDATES}
+    at_sentence = {}
+    for kind in KINDS:
+        part = nums[kind] | {'keep': masks[kind]}
+        axes, doc, per = axes_of(part, LEXICON), part['doc'][masks[kind]], {}
+        for d in CANDIDATES:
+            got = project(paths['vectors'], kind, np.stack(list(tables[d].values())), masks[kind]).astype(float)
+            score, axis = dict(zip(tables[d], got.T)), axes[d]
+            auc, auc_boot = es.within_auc(score['full'], axis['high'], axis['free'], doc, draws)
+            pairs = _compared(score)['between_writers']
+            marked = ~axis['free']
+            z = (score['full'] - score['full'].mean()) / score['full'].std()
+            if kind == UNIT:
+                at_sentence[d] = np.full(len(masks[UNIT]), np.nan)
+                at_sentence[d][masks[UNIT]] = z
+            mixed, gap = coherence(part['members'][masks[kind]], z, at_sentence[d])
+            per[d] = {'units': len(doc), 'marked_high': int(axis['high'].sum()), 'marker_free': int(axis['free'].sum()),
+                      'pole_auc': auc, 'pole_auc_ci': es.interval(auc_boot),
+                      'stability': min(es.spearman(score[a], score[b]) for a, b in pairs),
+                      'agreement': es.spearman(axis['m'], score['full']),
+                      'marked_agreement': es.spearman(axis['m'][marked], score['full'][marked]),
+                      'mixed_pairs': float(mixed.mean()) if len(mixed) else float('nan'),
+                      'mixed_pairs_random': float('nan'),
+                      'gap': float(gap.mean()) if len(gap) else float('nan')}
+            if kind == UNIT:
+                random = _random_pairs(sentence['doc'], np.flatnonzero(masks[UNIT]), BOOT_SEED)
+                per[d]['mixed_pairs_random'] = float(coherence(random, np.zeros(len(random)), at_sentence[d])[0].mean())
+            per[d]['boot'] = auc_boot, np.min([es.bootstrap_spearman(score[a], score[b], doc, draws) for a, b in pairs], axis=0)
+        for i, measure in enumerate(boot):
+            boot[measure][kind] = np.mean([per[d]['boot'][i] for d in CANDIDATES], axis=0)
+        for d in CANDIDATES:
+            del per[d]['boot']
+        out[kind] = per
+        print('units', kind, flush=True)
+    mean = {k: {m: float(np.mean([per[d][m] for d in CANDIDATES])) for m in next(iter(per.values()))} for k, per in out.items()}
+    covered = int(masks[UNIT].sum())
+    return {'sentences_compared': covered, 'sentences_not_compared': int(len(masks[UNIT]) - covered),
+            'units_compared': {k: int(v.sum()) for k, v in masks.items()},
+            'units_all': {k: len(v) for k, v in masks.items()}, 'dimensions': out, 'mean': mean,
+            'measures': {m: {k: {'value': mean[k][m], 'ci': es.interval(v)} for k, v in per.items()} for m, per in boot.items()},
+            **compare_units(boot)}
+
+
+# --- blind reading ------------------------------------------------------------------------------------
+
+def headline(paths, nums) -> tuple[dict, dict, dict, dict, PairVectors]:
+    """(axes, full scores, rows, pair differences, pair vectors) of the headline set."""
+    pv, rows = PairVectors(*paths['pair_vectors']), pair_rows(APART)
+    diffs = {d: pv.diffs(r) for d, r in rows.items()}
+    got = project(paths['vectors'], UNIT, np.stack([ed.direction(diffs[d]) for d in DIMS]), nums['keep']).astype(float)
+    return axes_of(nums, LEXICON), dict(zip(DIMS, got.T)), rows, diffs, pv
+
+
+def blind_groups(nums, axes, full) -> dict[str, list[tuple[int, str]]]:
+    """The seeded draw per dimension; rows count over the kept sentences."""
+    return {d: ex.draw_blind(full[d], axes[d]['free'], nums['usable'][nums['keep']], BLIND_SEED + i)
+            for i, d in enumerate(DIMS)}
+
+
+def draw(paths) -> int:
+    """Write the mixed sentences for the reader: no group, no score, no document."""
+    check_freeze(paths)
+    nums = load_numbers(paths['units'])
+    axes, full, *_ = headline(paths, nums)
+    groups, kept = blind_groups(nums, axes, full), np.flatnonzero(nums['keep'])
+    texts = _texts(paths['units'], {int(kept[i]) for g in groups.values() for i, _ in g})
+    items = [{'dimension': d, 'item': n, 'text': ' '.join(texts[int(kept[i])].split())}
+             for d, g in groups.items() for n, (i, _) in enumerate(g)]
+    (Path(paths['out']) / 'blind-items.jsonl').write_text(
+        ''.join(json.dumps(x, ensure_ascii=False) + '\n' for x in items), encoding='utf-8')
+    return len(items)
+
+
+def read_labels(out, groups) -> dict[str, list[str]]:
+    """The complete labels of ``blind-labels.jsonl`` in item order, or a refusal."""
+    path = Path(out) / 'blind-labels.jsonl'
+    rows = list(ec.read_jsonl(path)) if path.exists() else []
+    got = {(r['dimension'], r['item']): r['label'] for r in rows}
+    want = {(d, n) for d, g in groups.items() for n in range(len(g))}
+    if set(got) != want or len(rows) != len(want) or not set(got.values()) <= set(ex.LABELS):
+        raise SystemExit('refused: blind-labels.jsonl is not complete; label blind-items.jsonl before the run')
+    return {d: [got[d, n] for n in range(len(g))] for d, g in groups.items()}
+
+
+def _texts(units, wanted) -> dict[int, str]:
+    return {i: u['text'] for i, u in enumerate(ec.read_jsonl(Path(units) / f'units-{UNIT}.jsonl')) if i in wanted}
+
+
+# --- output -----------------------------------------------------------------------------------------
 
 # --- output -----------------------------------------------------------------------------------------
 
@@ -720,30 +925,25 @@ def clean(node):
     return int(node) if isinstance(node, np.integer) else node
 
 
-def example_rows(reuse, frame, kind, nums, axes, full) -> dict[str, tuple[dict, list[dict]]]:
+def example_rows(paths, nums, axes, full) -> dict[str, tuple[dict, list[dict]]]:
     """Per dimension: the groups and their records; a second pass over the files fetches the texts."""
     keep = np.flatnonzero(nums['keep'])
-    doc = nums['doc'][keep]
-    picks = {d: ex.pick(axes[d]['m'], full[d], axes[d]['free'], nums['usable'][keep], doc,
-                        nums['area'][doc], BOOT_SEED + j) for j, d in enumerate(DIMS)}
+    doc, shown = nums['doc'][keep], (nums['usable'] & nums['sentence'])[keep]
+    picks = {d: ex.pick(axes[d]['m'], full[d], axes[d]['free'], shown, doc, nums['area'][doc], BOOT_SEED + j)
+             for j, d in enumerate(DIMS)}
     wanted = {int(keep[i]) for p in picks.values() for g in p.values() for i in g['rows']}
-    units = {i: u for i, u in enumerate(ec.read_jsonl(Path(reuse) / f'units-{kind}.jsonl')) if i in wanted}
-    ids = {s for u in units.values() for s in (u['members'][0], u['members'][-1])}
-    frames = {r['sentence_id']: r for r in ec.read_jsonl(frame) if r['sentence_id'] in ids}
+    units = {i: u for i, u in enumerate(ec.read_jsonl(Path(paths['units']) / f'units-{UNIT}.jsonl')) if i in wanted}
+    ids = {u['members'][0] for u in units.values()}
+    context = {r['sentence_id']: r['context'] for r in ec.read_jsonl(paths['frame']) if r['sentence_id'] in ids}
     result = {}
     for dim, groups in picks.items():
         z, rows = (full[dim] - full[dim].mean()) / full[dim].std(), []
         for group, g in groups.items():
             for i in g['rows']:
                 u = units[int(keep[i])]
-                got = em.score(u['text'], LEXICON)[dim]
-                before = frames[u['members'][0]]['context']['previous']
-                after = frames[u['members'][-1]]['context']['next']
-                if kind == 'clause':  # the rest of its own sentence comes first
-                    head, _, tail = frames[u['members'][0]]['text'].partition(u['text'])
-                    before, after = head.strip() or before, tail.strip() or after
-                rows.append({'kind': group, 'unit': kind, 'text': u['text'], 'context_before': before or '',
-                             'context_after': after or '', 'marker_score': got['score'],
+                got, near = em.score(u['text'], LEXICON)[dim], context[u['members'][0]]
+                rows.append({'kind': group, 'unit': UNIT, 'text': u['text'], 'context_before': near['previous'] or '',
+                             'context_after': near['next'] or '', 'marker_score': got['score'],
                              'high_score': got['high'], 'low_score': got['low'],
                              'direction_score': z[i], 'marker_hits': got['hits'], 'area': u['area']})
         result[dim] = ({k: {'shown': len(g['rows']), 'candidates': g['candidates']}
@@ -761,26 +961,26 @@ def _page_unit(r) -> dict:
             'stability': {'split_half_min': s['split_half']['min'],
                           **{f'{k}_{v}': s[k][v] for k in ('between_writers', 'between_seeds')
                              for v in ('min', 'median')}},
-            'poles': {k: {f: v for f, v in p.items() if f not in ('areas_counted', 'within_document_ci')} for k, p in r['poles'].items()},
+            'poles': {k: {f: v for f, v in p.items() if f not in ('areas_counted', 'within_document_ci', 'removed')} for k, p in r['poles'].items()},
             'margin': r['margin']}
 
 
 REASONS = er.REASONS | {
     'r2': 'not computed in this run', 'r2_shuffled': 'not computed in this run',
-    'coherence': 'not computed in this run', 'favoured': 'this run covers sentences only'}
+    'coherence': 'a sentence has one member'}
 
 
 def build_results(m, examples, embedder_id) -> dict:
-    """The version 2 results file of the ep15 set from the metrics and the example records."""
-    units, shapes = m['sets']['ep15']['dimensions'], m['sets']['ep15']['shapes']
+    """The version 2 results file of the headline set from the metrics and the example records."""
+    units, shapes = m['sets'][RUN]['dimensions'], m['sets'][RUN]['shapes']
     dims = []
     for dim in DIMS:
         name, high, low, definition, markers = CARDS[dim]
-        p, (groups, rows) = m['pairs']['ep15'][dim], examples[dim]
+        p, (groups, rows) = m['pairs'][RUN][dim], examples[dim]
         measured = {'high': shapes[dim]['high'], 'low': shapes[dim]['low'], None: None}
         dims.append({
             'id': dim, 'name': name, 'pole_high': high, 'pole_low': low, 'definition': definition,
-            'markers': markers, 'shape': shapes[dim]['shape'], 'shape_reason': shapes[dim]['reason'],
+            'markers': markers, 'shape': shapes[dim]['shape'], 'shape_reason': ('Provisional. ' if dim == ep.INFERRED else '') + shapes[dim]['reason'],
             'units': {UNIT: _page_unit(units[dim])},
             'heldout_pairs': {'direction': p['held_out_direction']['mean'],
                               'markers': p['markers_on_pairs']['wins'],
@@ -788,22 +988,21 @@ def build_results(m, examples, embedder_id) -> dict:
             'example_groups': {k: {'pole': ex.KINDS[k], 'pole_measured': measured[ex.KINDS[k]], **g}
                                for k, g in groups.items()},
             'examples': rows})
-    cross, counts = m['sets']['ep15']['matrices'], m['deduplication']
-    mean = {
-        'marked_agreement': np.mean([units[d]['agreement']['marked_only'] for d in DIMS]),
-        'pole_auc': np.nanmean([units[d]['poles'][p]['auc'] for d in DIMS for p in ('high_vs_free', 'free_vs_low')]),
-        'agreement': np.mean([units[d]['agreement']['spearman'] for d in DIMS]),
-        'stability': np.mean([min(units[d]['stability'][k]['min'] for k in (
-            'split_half', 'between_writers', 'between_seeds')) for d in DIMS]), 'coherence': None}
+    cross, counts, units_of = m['sets'][RUN]['matrices'], m['deduplication'], m['unit_comparison']
+    compared = [{'unit': k, 'marked_agreement': v['marked_agreement'], 'pole_auc': v['pole_auc'], 'agreement': v['agreement'],
+                 'stability': v['stability'], 'coherence': None if k == UNIT else 1 - v['mixed_pairs']}
+                for k, v in units_of['mean'].items()]
+    note = (f"Means over {len(CANDIDATES)} dimensions on the {units_of['sentences_compared']} sentences that all unit types cover. "
+            'pole_auc (inside documents) and stability (lowest agreement between two writers) decide; coherence is the '
+            'share of neighbouring member sentences that do not stand on opposite sides.')
     results = clean({
         'version': 2, 'run': RUN,
         'basis': {'documents': m['documents'], 'embedder': embedder_id, 'built_by': 'LLM-built; no human labels',
                   'units': {UNIT: counts['kept']}, 'duplicates_removed': {UNIT: counts['removed']},
-                  'pairs': {'writers': len(ep.WRITERS), 'seeds': min(map(len, ep.SEEDS.values())),
-                            'per_dimension': min(m['pairs']['ep15'][d]['pairs'] for d in DIMS)}},
+                  'pairs': {'writers': min(len(m['pairs'][RUN][d]['held_out_direction']) - 2 for d in DIMS), 'seeds': min(map(len, ep.SEEDS.values())),
+                            'per_dimension': min(m['pairs'][RUN][d]['pairs'] for d in DIMS)}},
         'dimensions': dims, 'provisional_splits': [],
-        'unit_comparison': {'favoured': None, 'note': 'This run covers sentences only; unit types are compared in a '
-                            'later run.', 'rows': [{'unit': UNIT, **mean}]},
+        'unit_comparison': {'favoured': units_of['favoured'], 'note': note, 'rows': compared},
         'dimension_overlap': {'ids': list(DIMS), 'cosine': m['pairs']['cosine'],
                               'score_correlation': cross['score_correlation']},
         'cross_agreement': {'ids': list(DIMS), 'spearman': cross['marker_by_direction']},
@@ -813,57 +1012,75 @@ def build_results(m, examples, embedder_id) -> dict:
     return results
 
 
-def run(out, reuse, before, raw, frame, model_dir, embedder, *, draws: int = DRAWS, nulls: int = NULLS,
-        deletions: int = DELETIONS) -> tuple[dict, dict]:
+def apart(paths, nums, axes, full, pv, draws) -> dict[str, dict]:
+    """The directions built from the pairs that the headline leaves out, one writer each."""
+    doc, out = nums['doc'][nums['keep']], {}
+    for d, writer in APART.items():
+        diffs = pv.diffs([r for r in ep.load_pairs(d, 'ep15') if r['writer'] == writer])
+        score = project(paths['vectors'], UNIT, ed.direction(diffs)[None], nums['keep'])[:, 0].astype(float)
+        out[d] = {'writer': writer, 'pairs': len(diffs), 'correlation_with_headline': es.spearman(score, full[d]),
+                  'agreement': es.spearman(axes[d]['m'], score), 'poles': pole_report(axes[d], score, nums, draws),
+                  'coverage_free': coverage_free(axes, {d: score}, doc, draws)[d]}
+    return out
+
+
+def run(paths, embedder, *, draws: int = DRAWS, nulls: int = NULLS, deletions: int = DELETIONS) -> tuple[dict, dict]:
     """One frozen run; writes ``metrics.json`` (numbers) and ``results.json`` (operator page)."""
-    began, out = time.perf_counter(), Path(out)
-    record = check_freeze(out, reuse, before, raw, frame, model_dir)
-    pv, rows = PairVectors(before, out), pair_rows()
-    diffs = {s: {d: pv.diffs(r) for d, r in per.items()} for s, per in rows.items()}
-    nums = load_numbers(reuse, (2, 3))
+    began, out, vectors = time.perf_counter(), Path(paths['out']), paths['vectors']
+    record = check_freeze(paths)
+    nums = load_numbers(paths['units'], (3, LEXICON))
     keep, sample = nums['keep'], es.document_draws(record['units']['documents'], draws, BOOT_SEED)
-    floor = project(reuse, UNIT, ed.random_directions(diffs['ep15'][DIMS[0]].shape[1], nulls, BOOT_SEED), keep)
-    published = json.loads((Path(before) / 'metrics.json').read_text())
-    full = np.stack([ed.direction(diffs['ep15'][d]) for d in DIMS])
+    axes, full, rows, diffs, pv = headline(paths, nums)
+    groups = blind_groups(nums, axes, full)
+    labels = read_labels(out, groups)  # before any figure
+    stored = check_vectors(paths, embedder)
+    floor = project(vectors, UNIT, ed.random_directions(pv.diffs(rows[DIMS[0]][:1]).shape[1], nulls, BOOT_SEED), keep)
+    published = json.loads((Path(paths['published']) / 'metrics.json').read_text())['sets'].get('ep15', {})
+    unit = np.stack([ed.direction(diffs[d]) for d in DIMS])
+    shown, doc = (nums['usable'] & nums['sentence'])[keep], nums['doc'][keep]
     metrics = {
-        'documents': record['units']['documents'],
-        'deduplication': {'units': len(keep), 'kept': int(keep.sum()), 'removed': len(keep) - int(keep.sum()),
-                          'debris_for_examples': int((~nums['usable'])[keep].sum())},
-        'pairs': {s: {d: pair_report(d, rows[s][d], diffs[s][d], COMPARED[s][1]) for d in rows[s]}
-                  for s in ('r313', 'ep15')}
-                 | {'cosine': (full @ full.T).tolist(),
-                    'stored_vectors_lowest_cosine': pv.metas[-1]['stored_vectors_lowest_cosine']},
-        'published_r313': {'shapes': published['shapes'], 'dimensions': published['units'][UNIT],
-                           'matrices': published['matrices'][UNIT]},
-        'sets': {}}
-    made = {}
-    for s, (_, version) in COMPARED.items():
-        axes = axes_of(nums, version)
-        reports, matrices, scores, tables = judge(reuse, nums, axes, rows[s], diffs[s], sample,
-                                                  TWINS if s == 'r313_new_markers' else ())
+        'documents': record['units']['documents'], 'stored_vectors_lowest_cosine': stored,
+        'deduplication': {'units': len(keep), 'kept': int(keep.sum()), 'removed': len(keep) - int(keep.sum())},
+        'example_filter': {'debris': int((~nums['usable'])[keep].sum()), 'left': int(shown.sum()),
+                           'non_sentences_beside_debris': int((nums['usable'] & ~nums['sentence'])[keep].sum())},
+        'pairs': {RUN: {d: pair_report(d, rows[d], diffs[d], LEXICON) for d in rows}, 'cosine': (unit @ unit.T).tolist()},
+        'topics': ep.topic_account(paths['raw']),
+        'published_ep15': {k: published.get(k) for k in ('dimensions', 'shapes', 'matrices')}, 'sets': {}}
+    for s, (gone, version) in COMPARED.items():
+        axes_s, rows_s = axes_of(nums, version), pair_rows(gone)
+        diffs_s = {d: pv.diffs(r) for d, r in rows_s.items()}
+        reports, matrices, scores, tables = judge(vectors, nums, axes_s, rows_s, diffs_s, sample)
         scores = {d: v['full'].astype(float) for d, v in scores.items()}
-        for d in axes:
-            got = project(reuse, UNIT, ed.shuffled_directions(diffs[s][d], nulls), keep)
-            more = analyse_axis(axes[d], {'full': scores[d]}, got, floor, nums, sample)
+        for d in axes_s:
+            got = project(vectors, UNIT, ed.shuffled_directions(diffs_s[d], nulls), keep)
+            more = analyse_axis(axes_s[d], {'full': scores[d]}, got, floor, nums, sample)
             reports[d] = more | reports[d] | {'agreement': more['agreement'] | reports[d]['agreement']}
-            free = marker_free([(d, r) for r in rows[s][d]], version)
-            reports[d]['marker_free_pairs'] = {'pairs': int(free.sum()), 'agreement': None if free.sum() < LEAST else
-                es.spearman(axes[d]['m'], project(reuse, UNIT, ed.direction(diffs[s][d][free])[None], keep)[:, 0])}
+        left = np.column_stack([without_length(v, nums) for v in scores.values()])
         metrics['sets'][s] = {
-            'dimensions': reports, 'matrices': matrices, 'shapes': {d: shape_of(r) for d, r in reports.items()},
-            'without_column_margin': {d: shape_of(r, ('column',)) for d, r in reports.items()},
-            'without_row_margin': {d: shape_of(r, ('row',)) for d, r in reports.items()},
-            'entanglement': entanglement(reuse, UNIT, nums, axes, scores)}
-        made[s] = axes, scores, {d: tables[d]['full'] for d in axes}
+            'dimensions': reports, 'matrices': matrices | {'score_correlation_removed': es.spearman_columns(left, left).tolist()},
+            'shapes': shapes_of(reports),
+            'shapes_without_failing': shapes_of({d: r | (r['without_failing'] or {}) for d, r in reports.items()}),
+            'without_column_margin': shapes_of(reports, ('column',)), 'without_row_margin': shapes_of(reports, ('row',)),
+            'coverage_free': coverage_free(axes_s, scores, doc, sample),
+            'entanglement': entanglement(vectors, UNIT, nums, axes_s, scores)}
         print(s, 'analysed', round(time.perf_counter() - began), flush=True)
-    axes, scores, _ = made['ep15']
-    metrics['left_out'] = left_out(reuse, nums, axes, rows['ep15'], diffs['ep15'], sample)
+    metrics['apart'] = apart(paths, nums, axes, full, pv, sample)
+    metrics['left_out'] = left_out(vectors, nums, axes, rows, diffs, sample)
     print('left out', round(time.perf_counter() - began), flush=True)
-    metrics['deletion'] = deletion_check(reuse, nums, axes, {s: made[s][2] for s in ('r313_new_markers', 'ep15')},
-                                         embedder, deletions)
-    examples = example_rows(reuse, frame, UNIT, nums, axes, scores)
+    metrics['unit_comparison'] = unit_comparison(paths, nums, rows, diffs, sample)
+    metrics['deletion'] = deletion_check(paths, nums, axes, {RUN: {d: tables[d]['full'] for d in DIMS}}, embedder, deletions)
+    metrics['blind'] = {d: ex.tally_blind(g, labels[d], axes[d]['free']) for d, g in groups.items()}
+    kept = np.flatnonzero(keep)
+    (out / 'blind-key.jsonl').write_text(''.join(
+        json.dumps({'dimension': d, 'item': n, 'row': int(kept[i]), 'group': g}) + '\n'
+        for d, drawn in groups.items() for n, (i, g) in enumerate(drawn)), encoding='utf-8')
+    person, d = nums['first_person'][keep], full[ep.STANCE]
+    metrics['first_person'] = {'all': float(person.mean()), 'top_tenth': float(person[d >= np.quantile(d, .9)].mean()),
+                               'bottom_tenth': float(person[d <= np.quantile(d, .1)].mean())}
+    examples = example_rows(paths, nums, axes, full)
     metrics |= {'example_groups': {d: g for d, (g, _) in examples.items()}, 'draws': draws, 'null_draws': nulls,
-                'run_seconds': time.perf_counter() - began, 'freeze_sha256': ec.sha256(out / 'freeze.json')}
+                'labels_sha256': ec.sha256(out / 'blind-labels.jsonl'), 'run_seconds': time.perf_counter() - began,
+                'freeze_sha256': ec.sha256(out / 'freeze.json')}
     results, metrics = build_results(metrics, examples, pv.metas[-1]['model']), clean(metrics)
     for name, data in (('metrics.json', metrics), ('results.json', results)):
         (out / name).write_text(json.dumps(data, indent=1, ensure_ascii=False, allow_nan=False),
@@ -873,29 +1090,32 @@ def run(out, reuse, before, raw, frame, model_dir, embedder, *, draws: int = DRA
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=('read-markers', 'embed-pairs', 'freeze', 'run'))
-    for name in ('out', 'reuse', 'before', 'raw', 'frame', 'model-dir'):
-        ap.add_argument(f'--{name}', type=Path, required=name in ('out', 'reuse'))
+    ap.add_argument('cmd', choices=('read-markers', 'embed-pairs', 'freeze', 'draw', 'run'))
+    for name in PATHS:
+        several = name in ('pair_vectors', 'raw')
+        ap.add_argument(f'--{name.replace("_", "-")}', type=Path, required=name == 'out', **({'nargs': '+'} if several else {}))
     ap.add_argument('--seed', type=int, help='read-markers: the seed of the samples')
     ap.add_argument('--families', nargs='+', help='read-markers: only these families, and no marker-free units')
     args = ap.parse_args(argv)
-    need = {'read-markers': ('seed',), 'embed-pairs': ('model_dir',)}.get(
-        args.cmd, ('before', 'raw', 'frame', 'model_dir'))
+    need = {'read-markers': ('units', 'seed'), 'embed-pairs': ('model_dir',)}.get(args.cmd, PATHS)
     if any(getattr(args, n) is None for n in need):
         ap.error(f'{args.cmd} needs {", ".join(need)}')
-    paths = (args.out, args.reuse, args.before, args.raw, args.frame, args.model_dir)
+    paths = {n: getattr(args, n) for n in PATHS}
     if args.cmd == 'read-markers':
-        hits, free = marker_sample(args.reuse, args.seed, names=args.families)
+        hits, free = marker_sample(args.units, args.seed, names=args.families)
         folder = args.out / 'reads'
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f'sample-{args.seed}.json').write_text(json.dumps({'hits': hits, 'free': free}), encoding='utf-8')
         print(json.dumps({k: v['total'] for k, v in (hits | free).items()}, indent=1))
     elif args.cmd == 'embed-pairs':
-        print(json.dumps(embed_pairs(args.out, args.reuse, ec.bge_m3(args.model_dir, THREADS)), indent=1))
+        rows = [r for d in ep.SEEDS for r in ep.load_pairs(d, 'ep15')]
+        print(json.dumps(store_pairs(args.out, rows, ec.bge_m3(args.model_dir, THREADS)), indent=1))
     elif args.cmd == 'freeze':
-        print(json.dumps(freeze(*paths)['files'], indent=1))
+        print(json.dumps(freeze(paths)['files'], indent=1))
+    elif args.cmd == 'draw':
+        print(draw(paths), 'sentences to label in blind-items.jsonl')
     else:
-        metrics, _ = run(*paths, ec.bge_m3(args.model_dir, THREADS))
+        metrics, _ = run(paths, ec.bge_m3(args.model_dir, THREADS))
         print(json.dumps({s: {d: v['shape'] for d, v in got['shapes'].items()} for s, got in metrics['sets'].items()}
                          | {'seconds': metrics['run_seconds']}, indent=1))
     return 0
