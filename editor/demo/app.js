@@ -182,15 +182,15 @@ function updateSaveButton() {
 }
 
 /**
- * AP-07: the stored id sidecar; none (404) is normal. Any other failure never blocks the text, but
+ * AP-07: the stored id sidecar; none (204, or 404 from a server without the route) is normal. Any other failure never blocks the text, but
  * then a save must not replace a file this page has not seen.
  * @param {string} name @returns {Promise<{ text: string | null, blocked: string | null }>}
  */
 async function fetchSidecar(name) {
   try {
     const res = await fetch(`/api/sidecar/${encodeURIComponent(name)}`);
-    if (res.ok) return { text: await res.text(), blocked: null };
-    return { text: null, blocked: res.status === 404 ? null : `HTTP ${res.status}` };
+    if (res.status === 204 || res.status === 404) return { text: null, blocked: null };
+    return res.ok ? { text: await res.text(), blocked: null } : { text: null, blocked: `HTTP ${res.status}` };
   } catch (err) {
     return { text: null, blocked: err instanceof Error ? err.message : String(err) };
   }

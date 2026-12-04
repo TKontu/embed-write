@@ -136,8 +136,9 @@ async function handleSidecar(req, res, doc, name) {
     try {
       return send(res, 200, MIME['.json'], await readFile(file));
     } catch (err) {
-      if (/** @type {any} */ (err).code === 'ENOENT') return sendError(res, 404, `no sidecar for ${name}`);
-      throw err;
+      if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+      // No sidecar yet is the normal first open, so not an error (a browser logs every 404).
+      return existsSync(doc) ? send(res, 204, MIME['.json'], '') : sendError(res, 404, `${name} not found`);
     }
   }
   if (req.method !== 'PUT') return sendError(res, 405, 'method not allowed');

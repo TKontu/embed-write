@@ -275,7 +275,8 @@ test('sidecar route, sample mode: refuses what the sample route refuses, and bad
     }
   }
   assert.equal(await raw(run.port, 'PUT', '/api/sidecar/absent.md', { body: EMPTY }), 404);
-  assert.equal(await raw(run.port, 'GET', '/api/sidecar/s.md'), 404);
+  assert.equal(await raw(run.port, 'GET', '/api/sidecar/absent.md'), 404);
+  assert.equal(await raw(run.port, 'GET', '/api/sidecar/s.md'), 204, 'no sidecar yet is not an error');
   assert.equal(await raw(run.port, 'DELETE', '/api/sidecar/s.md'), 405);
   for (const body of ['', '{', '{"version": 2, "nodes": []}']) assert.equal(await raw(run.port, 'PUT', '/api/sidecar/s.md', { body }), 400);
   assert.equal(await raw(run.port, 'PUT', '/api/sidecar/s.md', { body: EMPTY, headers: { origin: 'http://evil.example' } }), 403);
@@ -290,7 +291,7 @@ test('sidecar route, single-report mode: beside the report, only for its own nam
   const one = await startServer({ report: join(own, name), port: 0 });
   try {
     const url = new URL(`api/sidecar/${encodeURIComponent(name)}`, one.url);
-    assert.equal((await httpFetch(url)).status, 404);
+    assert.equal((await httpFetch(url)).status, 204);
     for (const other of ['Other.md', '..%2Fx.md', '../x.md', '']) {
       assert.equal(await raw(one.port, 'GET', `/api/sidecar/${other}`), 404);
       assert.equal(await raw(one.port, 'PUT', `/api/sidecar/${other}`, { body: EMPTY }), 404);
