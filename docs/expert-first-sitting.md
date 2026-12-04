@@ -187,6 +187,49 @@ that proposal as `--genre-draft`, the original `--sitting` path, and the intende
 options. This creates a fresh sitting and rebuilds the held genre page. Restart the watcher
 with those same options. Old answers and labels remain solely in the archive and history.
 
+### When a page outside a sitting is withdrawn
+
+For a page that is not part of a sitting (such as a calibration page), withdraw it first by
+removing its entry from `pages.json`; its stored answer stays in `answers.json` until you retire
+it. Ask the expert to close the page, then preview. The preview only reads and is safe while the
+server runs:
+
+```sh
+python3 -m service.review_server retire --root ROOT --page PAGE
+```
+
+Note the server's original options (host, port, every `--allow-host`, `--allow-any-lan`). `--go`
+refuses while a server runs on the root, so stop it, retire, and start it again with those same
+options, in the same Herdr tab. This short planned stop is the exception to "never stop it" above:
+
+```sh
+python3 -m service.review_server stop --root ROOT
+python3 -m service.review_server retire --root ROOT --page PAGE --go
+python3 -m service.review_server start --root ROOT --host HOST --port PORT --allow-host NAME
+```
+
+The command refuses, changing nothing, if the page is still listed, or if `pages.json` or
+`answers.json` is damaged. Otherwise it copies the whole `answers.json` byte for byte to
+`history/answers-superseded-*.json` and then removes only that page's answer. After an I/O
+failure, rerun the same command: it reuses the copy. `answers=0` means nothing was stored. Output
+contains counts and page ids only. Nothing in `history/` is ever deleted: it keeps that copy and
+one file per save, `history/<time>-<page>-<n>.json`.
+
+To put an answer back, choose one of those per-save files (times are UTC; the latest is the last
+save) and give its plain file name. Preview, then repeat with `--go` while the server is stopped:
+
+```sh
+python3 -m service.review_server restore --root ROOT --page PAGE --snapshot NAME
+python3 -m service.review_server restore --root ROOT --page PAGE --snapshot NAME --go
+```
+
+This replaces the page's whole stored answer, after the same byte copy of `answers.json`. The page
+need not be listed; list it again to show it. An `answers-superseded-*` copy is not a snapshot and
+is refused. A snapshot file over 8 MiB, or one whose answer exceeds the server's 1 MiB limit, is
+refused too.
+
+### Proposal commentary after edits
+
 Proposal commentary survives genre import after edits. References to removed or changed
 class ids are dropped from the decision list, destinations, and reliability rows; display-name
 edits keep their references. Historical totals stay unchanged, so destinations after a removal
