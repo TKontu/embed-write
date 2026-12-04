@@ -32,6 +32,7 @@ from experiments.epistemic_markers import DIMENSIONS
 DATA = Path(__file__).resolve().parent / 'data' / 'epistemic_contrast'
 SETS = {'r312': DATA, 'r313': DATA / 'r313', 'ep15': DATA / 'ep15', 'ep17': DATA / 'ep17'}
 WRITERS = ('deepseek', 'minimax', 'claude')
+WRITERS_17 = (*WRITERS, 'claude_b')  # claude_b: a further independent Claude subagent that replaces a writer whose pairs fail (EP-17)
 FRAME, STANCE, INFERRED, GENERAL, PRESCRIPTIVE, HEDGED = em.AXES
 SEEDS = {FRAME: (1, 2), STANCE: (1, 2), INFERRED: (1, 2, 3), GENERAL: (1, 2)}  # set ep15
 SEEDS_17 = {d: (1, 2) for d in em.AXES}
@@ -123,7 +124,11 @@ def _topic_file() -> dict:
 
 
 def topics(writer: str, seed: int) -> list[str]:
-    """The writer's 72 topics of one generation, subjects interleaved so that a batch mixes them."""
+    """The writer's 72 topics of one generation, subjects interleaved so that a batch mixes them.
+
+    The replacement writer gets generation 3 of two writers, topics no ep17 pair of another writer uses."""
+    if writer == 'claude_b':
+        writer, seed = ('claude', 'deepseek')[seed - 1], 3
     return [t for group in zip(*_topic_file()[writer][str(seed)].values()) for t in group]
 
 
@@ -655,7 +660,7 @@ def read_raw(raw: Path) -> list[dict]:
     rows = [json.loads(line) for p in sorted(raw.glob('*.jsonl'))
             for line in p.read_text(encoding='utf-8').splitlines() if line.strip()]
     order = {d: i for i, d in enumerate(em.AXES)}
-    return sorted(rows, key=lambda r: (order[r['dimension']], WRITERS.index(r['writer']), r['seed']))
+    return sorted(rows, key=lambda r: (order[r['dimension']], WRITERS_17.index(r['writer']), r['seed']))
 
 
 def select(rows: list[dict], shared=frozenset()) -> tuple[dict, dict]:
@@ -663,7 +668,7 @@ def select(rows: list[dict], shared=frozenset()) -> tuple[dict, dict]:
     plan = SEEDS if any(r.get('set') == 'ep15' for r in rows) else SEEDS_17
     kept, counts = {d: [] for d in plan}, {}
     for dim, seeds in plan.items():
-        for w in WRITERS:
+        for w in WRITERS if plan is SEEDS else WRITERS_17:
             for seed in seeds:
                 mine = [r for r in rows if (r['dimension'], r['writer'], r['seed']) == (dim, w, seed)]
                 good, dropped = filter_pairs(mine, shared)
@@ -683,26 +688,31 @@ def select(rows: list[dict], shared=frozenset()) -> tuple[dict, dict]:
     return kept, counts
 
 
-def topic_account(folders) -> dict:
-    """{dimension: {writer: {generation: what became of each of its topics}}} of the raw folders r313 and ep15.
+def topic_account(folders, sets=('r313', 'ep15')) -> dict:
+    """{dimension: {writer: {generation: what became of each of its topics}}} of the raw folders, one per set.
 
-    A call or a batch is no unit of account here: a topic counts as kept only when a tracked pair has it.
-    ``all_dropped``: pairs were read, none passed the filter; ``no_pair``: never a readable reply."""
+    ``sets``: r313 and ep15 together (runs ep15 and ep11), or ep17 alone. A call or a batch is no unit of account here: a topic
+    counts as kept only when a tracked pair has it. ``all_dropped``: pairs were read, none passed the filter; ``no_pair``:
+    never a readable reply. A writer without a pair in a dimension was not asked for it."""
     out = {}
-    for pair_set, folder in zip(('r313', 'ep15'), folders):
-        asked = json.loads((SETS[pair_set] / 'seed_topics.json').read_text(encoding='utf-8'))['topics']
-        dims = [d for d in em.AXES if (d in SEEDS) == (pair_set == 'ep15')]
+    for pair_set, folder in zip(sets, folders):
+        file = pair_set if pair_set != 'ep17' else 'ep15'  # ep17 uses the topics of generations 1 and 2 again
+        asked = json.loads((SETS[file] / 'seed_topics.json').read_text(encoding='utf-8'))['topics']
+        dims = [d for d in em.AXES if pair_set == 'ep17' or (d in SEEDS) == (pair_set == 'ep15')]
+        plan, writers = (SEEDS_17, WRITERS_17) if pair_set == 'ep17' else (SEEDS, WRITERS)
         seen = collections.defaultdict(set)
         for path in sorted(Path(folder).glob('*.jsonl')):
             for r in map(json.loads, filter(None, path.read_text(encoding='utf-8').splitlines())):
                 seen[r['dimension'], r['writer'], r['seed']].add(r['seed_topic'])
         for d in dims:
             kept = collections.defaultdict(set)
-            for r in load_pairs(d, 'ep15'):
+            for r in load_pairs(d, 'ep17' if pair_set == 'ep17' else 'ep15'):
                 kept[r['writer'], r['seed']].add(r['seed_topic'])
-            for w in WRITERS:
-                for s in SEEDS.get(d, (1, 2)):
-                    topics_ = {t for group in asked[w][str(s)].values() for t in group}
+            for w in writers:
+                for s in plan.get(d, (1, 2)):
+                    if pair_set == 'ep17' and not kept[w, s]:
+                        continue
+                    topics_ = {t for group in asked[w][str(s)].values() for t in group} if w in asked else set(topics(w, s))
                     good, read = kept[w, s] & topics_, (seen[d, w, s] | kept[w, s]) & topics_
                     out.setdefault(d, {}).setdefault(w, {})[str(s)] = {
                         'asked': len(topics_), 'kept': len(good), 'all_dropped': len(read - good),
@@ -754,7 +764,7 @@ def tally_reads(key, first: dict, second: dict) -> dict:
     for k in key:
         groups[k['dimension'], k['writer']].append(k['item'])
     writers = {}
-    for (d, w), items in sorted(groups.items(), key=lambda g: (em.AXES.index(g[0][0]), WRITERS.index(g[0][1]))):
+    for (d, w), items in sorted(groups.items(), key=lambda g: (em.AXES.index(g[0][0]), WRITERS_17.index(g[0][1]))):
         a, b = (sum(bool(v[i]) for i in items) for v in (first, second))
         writers.setdefault(d, {})[w] = {
             'read': len(items), 'first': a, 'second': b, 'both': sum(bool(first[i] and second[i]) for i in items),
@@ -786,7 +796,7 @@ def main(argv=None) -> int:
     w.add_argument('--writer', choices=('deepseek', 'minimax'), required=True)
     w.add_argument('--raw', type=Path, required=True)
     q = sub.add_parser('prompts', help='the full instruction and topics of one generation, per dimension')
-    q.add_argument('--writer', choices=WRITERS, required=True)
+    q.add_argument('--writer', choices=WRITERS_17, required=True)
     q.add_argument('--seed', type=int, choices=(1, 2, 3), required=True)
     c = sub.add_parser('check', help='valid pairs and drop reasons per raw stream; no frame needed')
     c.add_argument('--raw', type=Path, required=True)

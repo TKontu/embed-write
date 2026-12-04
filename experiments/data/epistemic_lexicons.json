@@ -177,7 +177,13 @@
           "(?<!\\bis )(?<!\\bare )(?<!\\bthe )(?<!\\bbe )\\b(?P<mark3>observed|recorded|detected) (?:during|at|on|by) the\\b",
           "(?<!have )(?<!to )(?<!as )\\b(?:observed|photographed|recorded|witnessed) (?:a|an|no|some|several|two|three|smoke)\\b(?! (?:moment|minute)\\b)",
           "(?<!have )(?<!to )(?<!be )\\bnoticed that\\b"
-        ]
+        ],
+        "read": {
+          "seed": 1711,
+          "right": 24,
+          "wrong": 3,
+          "unclear": 3
+        }
       },
       {
         "id": "evidential_verbs",
@@ -191,7 +197,13 @@
           "\\b(?:infer(?:red)?|deduced?) (?:that|from)\\b",
           "\\b(?:[Bb]ased on|[Ff]rom|evidence|data|analys[ei]s|tests?|testing|calculations?|examination|measurements?)\\b[^.;]{0,90}?(?P<mark2>conclude[sd]?) that\\b"
         ],
-        "unless": "\\b(?:[Nn]o|not) (?:\\w+ )?(?:evidence|indicat)|\\bto (?:conclude|indicate|suggest) that\\b|\\bdisplay\\b|\\b(?:[Dd]ocuments?|[Pp]rocedures?|[Mm]anual|[Pp]olicy|[Gg]uidance|[Tt]erms?|[Ll]abels?) (?:\\w+ ){0,4}(?:indicat|suggest)|\\b(?:not|nor|never) (?:\\w+ )?(?:to )?(?:suggest|imply|be inferred|be deduced)|\\b(?:[Pp]aper|[Ss]ymbol|[Cc]hapter|[Ss]ection|members|[Pp]rocess|[Ss]witch|[Ll]ight) (?:\\w+ )?(?:suggest|indicat|impl)"
+        "unless": "\\b(?:[Nn]o|not) (?:\\w+ )?(?:evidence|indicat)|\\bto (?:conclude|indicate|suggest) that\\b|\\bdisplay\\b|\\b(?:[Dd]ocuments?|[Pp]rocedures?|[Mm]anual|[Pp]olicy|[Gg]uidance|[Tt]erms?|[Ll]abels?) (?:\\w+ ){0,4}(?:indicat|suggest)|\\b(?:not|nor|never) (?:\\w+ )?(?:to )?(?:suggest|imply|be inferred|be deduced)|\\b(?:[Pp]aper|[Ss]ymbol|[Cc]hapter|[Ss]ection|members|[Pp]rocess|[Ss]witch|[Ll]ight) (?:\\w+ )?(?:suggest|indicat|impl)",
+        "read": {
+          "seed": 1711,
+          "right": 23,
+          "wrong": 5,
+          "unclear": 2
+        }
       },
       {
         "id": "hedging_modals",
@@ -205,7 +217,13 @@
           "\\b(?:[Mm]ay|[Mm]ight)(?: (?:also|well|not|then|even|still|just|therefore|thus|in fact|indeed|\\w+ly)){0,3} (?:explain|reflect|seem|appear|indicate|suggest|account for|prove|turn out|represent|mean|stem from|affect|influence)\\b",
           "\\b(?:[Mm]ay|[Mm]ight) well\\b"
         ],
-        "unless": "\\?[\\\"”')]*\\s*$|\\b(?:so that|in order that|or may not)\\b|\\b(?:had|if) [^.;]{0,90}\\b(?:might|could)(?: not)? have\\b|\\b(?:might|could)(?: not)? have\\b[^.;]{0,90}\\b(?:had|if)\\b|\\bmay (?:not )?have to\\b"
+        "unless": "\\?[\\\"”')]*\\s*$|\\b(?:so that|in order that|or may not)\\b|\\b(?:had|if) [^.;]{0,90}\\b(?:might|could)(?: not)? have\\b|\\b(?:might|could)(?: not)? have\\b[^.;]{0,90}\\b(?:had|if)\\b|\\bmay (?:not )?have to\\b",
+        "read": {
+          "seed": 1711,
+          "right": 22,
+          "wrong": 7,
+          "unclear": 1
+        }
       }
     ],
     "dropped": []

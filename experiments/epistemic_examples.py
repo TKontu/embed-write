@@ -89,7 +89,7 @@ def pick(m, d, free, usable, doc, area, seed: int) -> dict[str, dict]:
 
 # --- blind reading (EP-18) ----------------------------------------------------------------------------
 
-BLIND = {'top': 14, 'bottom': 14, 'free_top': 8, 'free_bottom': 8, 'middle': 8}
+BLIND = {'top': 14, 'bottom': 14, 'free_top': 8, 'free_bottom': 8, 'middle': 8, 'fiftieth': 8}
 LABELS = ('high', 'low', 'neither', 'non_sentence')
 
 
@@ -97,10 +97,10 @@ def draw_blind(d, free, usable, seed: int) -> list[tuple[int, str]]:
     """[(row, group)] of one dimension in mixed order; no row twice.
 
     top, bottom: the outer tenths of ``d``; free_top, free_bottom: marker-free rows of these tenths, after the
-    first two groups; middle: ranks between 45 % and 55 %. ``usable``: not debris."""
+    first two groups; middle: ranks between 45 % and 55 %; fiftieth: the top fiftieth, after the others (EP-17). ``usable``: not debris."""
     rank, rng, taken, out = (es.ranks(d) - 0.5) / len(d), np.random.default_rng(seed), set(), []
     pools = {'top': rank >= 0.9, 'bottom': rank <= 0.1, 'free_top': free & (rank >= 0.9),
-             'free_bottom': free & (rank <= 0.1), 'middle': (rank > 0.45) & (rank < 0.55)}
+             'free_bottom': free & (rank <= 0.1), 'middle': (rank > 0.45) & (rank < 0.55), 'fiftieth': rank >= 0.98}
     for group, count in BLIND.items():
         order = [int(i) for i in rng.permutation(np.flatnonzero(pools[group] & usable)) if i not in taken][:count]
         taken |= set(order)

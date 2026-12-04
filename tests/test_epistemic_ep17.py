@@ -203,5 +203,74 @@ class Version5Tests(unittest.TestCase):
         self.assertEqual(em.over_cap({'evidential_verbs': one + ['indicates that'] * 6, 'past_events': ['was'] * 9}), [])
 
 
+class FrozenRuleTests(unittest.TestCase):
+    def test_the_unit_control_removes_a_planted_dilution_effect(self):
+        rng = np.random.default_rng(4)
+        doc, marked = np.repeat(np.arange(30), 100), rng.random(3000) < .1
+        score = marked * 2. + rng.normal(size=3000)
+        members = np.column_stack([np.arange(0, 2999), np.arange(1, 3000)])
+        members = members[doc[members[:, 0]] == doc[members[:, 1]]]
+        window = dims.member_means(members, score[:, None])[:, 0]  # a window vector that adds nothing to its members
+        group, draws = marked[members].any(axis=1), es.document_draws(30, 200, 1)
+        sentence = es.within_auc(score, marked, ~marked, doc, draws)[1]
+        wide = es.within_auc(window, group, ~group, doc[members[:, 0]], draws)[1]
+        flat = np.full(200, .7)
+        boot = {'pole_auc': {'sentence': sentence, 'window2': wide}, 'stability': {'sentence': flat, 'window2': flat}}
+        control = {'pole_auc': {'sentence': sentence, 'window2': wide}, 'stability': boot['stability']}
+        self.assertEqual(dims.compare_units(boot)['favoured'], 'sentence')  # the ep11 rule: dilution alone decides
+        self.assertIsNone(dims.compare_units(dims.effects(boot, control))['favoured'])
+        better = {m: v | {'window2': v['window2'] + (.05 if m == 'pole_auc' else 0)} for m, v in boot.items()}
+        self.assertEqual(dims.compare_units(dims.effects(better, control))['favoured'], 'window2')
+
+    def test_a_group_under_the_least_size_is_shown_and_does_not_decide(self):
+        rng, n = np.random.default_rng(6), 6000
+        doc = np.repeat(np.arange(30), 200)
+        own, rare = rng.random(n) < .2, np.zeros(n, bool)
+        rare[rng.permutation(n)[:60]] = True
+        axes = {k: {'high': g, 'low': g & False, 'free': ~g} for k, g in (('a', own), ('b', rare))}
+        full, draws = {'a': own * 1. + rare * 4. + rng.normal(size=n)}, es.document_draws(30, 80, 1)
+        self.assertEqual(dims.coverage_free(axes, full, doc, draws, least=30)['a']['reads'], 'another')
+        got = dims.coverage_free(axes, full, doc, draws)['a']
+        self.assertEqual((got['reads'], got['least'], got['groups']['b high']['n']), ('too few', dims.LEAST_GROUP, 60))
+
+    def test_window_loader(self):
+        """Direct test: numbers of a window come from its members, in the order of the window file."""
+        texts = ['Is the lamp on?', 'Inspect the beam.', 'It must be old.', 'The lamp is on.']
+        nums = {'row': {f's{i}': i for i in range(4)}, 'doc': np.array([0, 0, 1, 1]), 'words': np.array([4, 3, 4, 4]),
+                'pos': np.array([0., .5, 0., .5]), 'area': np.array([0, 1]),
+                'counts': {5: np.array([[[em.tally(t, 5)[d][k] for d in em.AXES] for t in texts] for k in (0, 1)], np.float32)},
+                'wide': {5: np.array([[em.wide(t, 5).get(d, False) for d in em.AXES] for t in texts])}}
+        units = [(0, ['s0', 's1']), (1, ['s2', 's3']), (1, ['s3', 's2']), (1, ['s2', 's3'])]
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'units-window2.jsonl').write_text(''.join(json.dumps(
+                {'doc': d, 'members': m, 'text': ' '.join(texts[int(x[1])] for x in m)}) + '\n' for d, m in units))
+            got = dims.load_windows(tmp, 'window2', nums)
+        self.assertEqual(got['members'].tolist(), [[0, 1], [2, 3], [3, 2], [2, 3]])
+        self.assertEqual((got['doc'].tolist(), got['words'].tolist(), got['pos'].tolist()), ([0, 1, 1, 1], [7, 8, 8, 8], [.25] * 4))
+        self.assertEqual(got['keep'].tolist(), [True, True, True, False])  # the last repeats the second
+        at = em.AXES.index(PRE)
+        self.assertEqual(got['counts'][5][0, :, at].tolist(), [1, 0, 0, 0])  # the imperative of the second member
+        self.assertEqual(got['wide'][5][:, at].tolist(), [False, True, True, True])
+        np.testing.assert_array_equal(got['counts'][5], nums['counts'][5][:, got['members']].sum(axis=2))
+
+    def test_a_start_anchored_marker_after_a_question_is_lost_in_joined_text(self):
+        first, second = 'Is the lamp on?', 'Inspect the beam.'
+        self.assertEqual(len(em.score_members([first, second], 5)[PRE]['hits']), 1)
+        self.assertEqual(em.score(f'{first} {second}', 5)[PRE]['hits'], [])  # what scoring windows as joined text would give
+
+    def test_the_second_pass_has_another_order_and_is_joined_back(self):
+        order = dims.second_order(PRE, 60)
+        self.assertEqual(sorted(order), list(range(60)))
+        self.assertNotEqual(order, list(range(60)))
+        first = {d: [('high', 'low', 'neither')[i % 3] for i in range(60)] for d in em.AXES}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'blind-labels-second.jsonl').write_text(''.join(json.dumps(
+                {'dimension': d, 'item': n, 'label': first[d][i]}) + '\n'
+                for d in em.AXES for n, i in enumerate(dims.second_order(d, 60))))
+            self.assertEqual(dims.second_labels(tmp, {d: [None] * 60 for d in em.AXES}), first)
+        got = dims.same_labels(['high', 'low', 'high', 'low'], ['high', 'low', 'low', 'high'])
+        self.assertEqual((got['same'], got['share'], got['kappa']), (2, .5, 0.))
+
+
 if __name__ == '__main__':
     unittest.main()
