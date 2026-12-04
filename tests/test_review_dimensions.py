@@ -42,6 +42,100 @@ class DimensionsTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         return (self.root/'review/pages/dimensions.html').read_text()
 
+    def test_null_clause_coherence_builds(self):
+        self.data['unit_comparison']['rows'][0].update(unit='clause', coherence=None)
+        self.write()
+        self.browser(self.build(), "assert.ok(texts().includes('not defined for this unit'));assert.ok(texts().includes('a clause has no smaller member'));")
+
+    def test_undefined_agreement_and_stability(self):
+        stats = self.data['dimensions'][0]['units']['sentence']
+        stats['agreement'] = dict.fromkeys(stats['agreement'])
+        stats['stability'] = dict.fromkeys(stats['stability'])
+        self.data['unit_comparison']['rows'][0].update(agreement=None, stability=None)
+        self.write()
+        self.browser(self.build(), "assert.ok(texts().includes('not defined for this unit'));assert.ok(!/NaN|\\bnull\\b/.test(texts()));")
+        # An interval can also have undefined endpoints, without losing its shape check.
+        stats['agreement']['ci'] = [None, None]
+        self.write()
+        self.build()
+
+    def test_nullable_fields_do_not_relax_schema(self):
+        for mutate, field in [
+            (lambda d: d['unit_comparison']['rows'][0].update(extra=None), 'unknown_field'),
+            (lambda d: d['unit_comparison']['rows'][0].pop('unit'), '.unit'),
+            (lambda d: d['dimensions'][0].pop('definition'), '.definition'),
+            (lambda d: d['dimensions'][0]['units']['sentence'].update(marker_coverage=None), 'marker_coverage'),
+            (lambda d: d['dimensions'][0]['units']['sentence']['stability'].update(split_half_min='undefined'), 'split_half_min'),
+        ]:
+            with self.subTest(field=field):
+                self.data = fixture(); mutate(self.data); self.write()
+                r = self.cli('build', '--root', str(self.root/'review'), '--page', 'dimensions', '--results', str(self.results))
+                self.assertEqual(r.returncode, 2)
+                self.assertIn(field, r.stderr)
+
+    def test_figures_have_reading_aids_and_percentages(self):
+        self.browser(self.build(), r'''
+for(const [kind,words] of Object.entries({agreement:'what shuffled directions give',stability:'built from different writers',coverage:'no marker',heldout:'unseen example pairs',position:'predict document position',overlap:'distinct',coherence:'smaller members'})){
+ const nodesOfKind=flat(nodes.app).filter(e=>e.className==='reading-'+kind);
+ assert.ok(nodesOfKind.length,kind);assert.ok(nodesOfKind.some(e=>e.textContent.includes(words)),kind);
+}
+assert.ok(texts().includes('net of that: 0.680'));
+for(const share of ['50 %','80 %','70 %','10 %'])assert.ok(texts().includes(share),share);
+assert.ok(texts().includes('two random halves of the example pairs'));
+assert.ok(texts().includes('writers understood the contrast differently'));
+assert.ok(!/\bchance\b|\bnull\b/.test(texts()));
+const intro=nodes.app.children[0];
+assert.ok(intro.children.findIndex(e=>e.tagName==='NAV')<intro.children.findIndex(e=>e.className==='caveats'));
+assert.ok(texts().includes('What this does not show'));
+''')
+
+    def test_summary_rules_on_contrasting_dimensions(self):
+        other = copy.deepcopy(self.data['dimensions'][0])
+        other.update(id='weak', name='Weak synthetic')
+        other['units']['sentence'].update(marker_coverage=.22)
+        other['units']['sentence']['agreement']['spearman'] = .25
+        other['units']['sentence']['stability']['between_writers_min'] = .5
+        self.data['dimensions'].append(other); self.write()
+        self.browser(self.build(), r'''
+const summaries=flat(nodes.app).filter(e=>e.className==='dimension-summary').map(e=>e.textContent);
+assert.equal(summaries.length,2);
+assert.ok(summaries[0].includes('Markers fire on 50 % of sentences'));
+assert.ok(summaries[0].includes('agree strongly'));
+assert.ok(summaries[1].includes('Markers fire on 22 % of sentences'));
+assert.ok(summaries[1].includes('agree weakly'));
+assert.ok(summaries[1].includes('agree moderately'));
+for(const [value,word] of [[.7,'strongly'],[.4,'moderately'],[.2,'weakly'],[-.1,'not at all']])assert.equal(strength(value),word);
+''')
+
+    def test_groups_comment_and_signed_bars(self):
+        self.browser(self.build(), r'''
+const row=flat(nodes.app).find(e=>e.className==='example-groups');
+assert.equal(row.children.length,3);
+assert.deepEqual(row.children.map(e=>e.attributes['aria-pressed']),['true','false','false']);
+const section=nodes.app.children.find(e=>e.id==='dimension-0');
+assert.ok(section.children.indexOf(row)<section.children.findIndex(e=>e.className==='example-group'));
+const label=section.children.find(e=>e.className==='comment-label');
+assert.equal(label.children.length,0);assert.equal(label.htmlFor,'comment-0');
+assert.ok(section.children.some(e=>e.tagName==='TEXTAREA'&&e.id===label.htmlFor));
+const bars=flat(nodes.app).filter(e=>e.className==='signed-bar');assert.equal(bars.length,2);
+assert.ok(bars.every(e=>e.children.some(c=>c.className==='bar-centre')));
+assert.equal(bars[0].children.find(e=>e.className==='bar-fill').style.left,'50%');
+assert.equal(bars[1].children.find(e=>e.className==='bar-fill').style.left,'40%');
+assert.ok(flat(nodes.app).some(e=>e.className==='bar-poles'&&e.children.map(c=>c.textContent).join('|')==='own|attributed'));
+row.children[1].onclick();
+assert.deepEqual(flat(nodes.app).find(e=>e.className==='example-groups').children.map(e=>e.attributes['aria-pressed']),['false','true','false']);
+''')
+
+    def test_tick_preserves_nodes_and_vertical_arrow_scrolling(self):
+        self.browser(self.build(), r'''
+const before=flat(nodes.app);const button=before.find(e=>e.textContent==='1 — fits');
+button.onclick();const after=flat(nodes.app);assert.equal(after.length,before.length);before.forEach((node,i)=>assert.equal(after[i],node));
+assert.equal(button.attributes['aria-pressed'],'true');
+for(const key of ['ArrowUp','ArrowDown'])handlers.keydown({key,preventDefault(){assert.fail('native scrolling suppressed')}});
+assert.equal(active,0);
+handlers.keydown({key:'ArrowRight',preventDefault(){}});assert.equal(active,1);
+''')
+
     def test_full_build(self):
         html = self.build()
         registry = json.loads((self.root/'review/pages.json').read_text())
@@ -77,7 +171,7 @@ class DimensionsTests(unittest.TestCase):
         harness=r'''
 const assert=require('node:assert/strict'),vm=require('node:vm');
 const nodes={},handlers={};
-function element(tag){return {tagName:tag.toUpperCase(),children:[],style:{},append(e){this.children.push(e)},replaceChildren(){this.children=[]},setAttribute(){},scrollIntoView(){},focus(){},classList:{toggle(){}}};}
+function element(tag){return {tagName:tag.toUpperCase(),children:[],style:{},append(e){this.children.push(e)},replaceChildren(){this.children=[]},attributes:{},setAttribute(k,v){this.attributes[k]=v},scrollIntoView(){},focus(){},classList:{toggle(){}}};}
 global.document={getElementById(id){return nodes[id]??=element('div')},createElement:element,addEventListener(k,f){handlers[k]=f}};
 global.window={addEventListener(){}};
 let requests=[],saved=null;

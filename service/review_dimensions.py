@@ -46,7 +46,9 @@ def _text(value, field, nonempty=True):
         _fail(field)
 
 
-def _number(value, field, count=False):
+def _number(value, field, count=False, nullable=False):
+    if nullable and value is None:
+        return
     if type(value) not in (int, float):
         _fail(field)
     try:
@@ -57,10 +59,10 @@ def _number(value, field, count=False):
         _fail(field)
 
 
-def _numbers(obj, field, keys, counts=()):
+def _numbers(obj, field, keys, counts=(), nullable=False):
     _object(obj, field, keys)
     for key, value in obj.items():
-        _number(value, field + '.' + key, key in counts)
+        _number(value, field + '.' + key, key in counts, nullable=nullable)
 
 
 def _strings(obj, field, keys):
@@ -118,17 +120,19 @@ def _results(path):
                 _object(a, p + '.agreement', ('spearman','ci','null','docs_positive_share'))
                 for k, v in a.items():
                     if k == 'ci':
+                        if v is None:
+                            continue
                         _list(v, p + '.agreement.ci')
                         if len(v) != 2:
                             _fail(p + '.agreement.ci')
                         for n in v:
-                            _number(n, p + '.agreement.ci')
-                        if v[0] > v[1]:
+                            _number(n, p + '.agreement.ci', nullable=True)
+                        if all(n is not None for n in v) and v[0] > v[1]:
                             _fail(p + '.agreement.ci')
                     else:
-                        _number(v, p + '.agreement.' + k)
+                        _number(v, p + '.agreement.' + k, nullable=True)
             if 'stability' in stats:
-                _numbers(stats['stability'], p + '.stability', ('split_half_min','between_writers_min'))
+                _numbers(stats['stability'], p + '.stability', ('split_half_min','between_writers_min'), nullable=True)
         if 'heldout_pairs' in d:
             _numbers(d['heldout_pairs'], f + '.heldout_pairs', ('direction','markers','marker_ties'))
         _list(d['examples'], f + '.examples')
@@ -165,7 +169,7 @@ def _results(path):
                     _fail('unit_comparison.rows.unit')
                 for key in ('agreement','stability','coherence'):
                     if key in row:
-                        _number(row[key], 'unit_comparison.rows.' + key)
+                        _number(row[key], 'unit_comparison.rows.' + key, nullable=True)
     if 'dimension_overlap' in data:
         o = data['dimension_overlap']
         _object(o, 'dimension_overlap', ('ids','cosine'))
