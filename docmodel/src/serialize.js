@@ -10,6 +10,7 @@
 /** @typedef {{ wrapWidth?: number }} SerializeOptions */
 
 const BREAK = '\u0000'; // breakable space placeholder (from text content only)
+import { Mark } from 'prosemirror-model';
 import { parseUnsettled } from './parse.js'; // used only at call time (parse.js imports this module)
 
 /**
@@ -384,40 +385,137 @@ function cellPipes(s, inTable) {
 }
 
 /**
- * Inline content with a mark stack; text spaces become BREAK placeholders.
+ * One inline node (or a part of its text), the marks to write and, for a reference, how often.
+ * @typedef {{ node: PMNode, off: number, marks: readonly PMMark[], refs?: number }} Seg
+ */
+
+/** A code span or footnote reference: its Markdown starts and ends with punctuation. @param {Seg} s */
+const isSpan = (s) => s.marks.some((m) => m.type.name === 'code' || m.type.name === 'footnote_reference');
+
+/**
+ * Inline content of a textblock. CommonMark has no emphasis delimiter between a letter and a code
+ * span or reference (``*`x`*b``); only an edit can put one there. The mark is then left off the spans
+ * (and spaces) at that end, so that no delimiter turns into text (DM-07).
  * @param {PMNode} parent @param {any} ctx @param {boolean} inTable @param {boolean} relaxed
  */
 function inline(parent, ctx, inTable, relaxed) {
+  /** @type {Seg[]} */
+  let segs = [];
+  parent.forEach((node, off) => { segs.push({ node, off, marks: node.marks }); });
+  segs = references(segs);
+  // Linear: one pass over the block's text (R269/A3, R270/A2).
+  const bare = relaxed ? bareTildes(parent) : null;
+  for (let split = false; ; split = true) {
+    const { out, bad } = write(segs, ctx, inTable, relaxed, bare);
+    if (!bad.length) return out;
+    if (!split) { segs = segs.flatMap(splitSpaces); continue; }
+    for (const { mark, i, step } of bad) {
+      for (let k = i; segs[k] && mark.isInSet(segs[k].marks) && (isSpan(segs[k]) || /^\s+$/.test(segs[k].node.text ?? '')); k += step) {
+        segs[k] = { ...segs[k], marks: mark.removeFromSet(segs[k].marks) };
+      }
+    }
+    segs = joinCode(segs);
+  }
+}
+
+/** Text with its leading and trailing spaces as segments of their own. @param {Seg} seg @returns {Seg[]} */
+function splitSpaces(seg) {
+  const t = seg.node.text;
+  if (!t || isSpan(seg)) return [seg];
+  const a = t.length - t.trimStart().length, b = t.trimEnd().length;
+  const cuts = a >= b ? [0, t.length] : [...new Set([0, a, b, t.length])];
+  return cuts.slice(1).map((to, k) => ({ node: seg.node.cut(cuts[k], to), off: seg.off + cuts[k], marks: seg.marks }));
+}
+
+/** Code spans that now differ in no mark are one span again: `` `a``b` `` would read as other code. @param {Seg[]} segs */
+function joinCode(segs) {
+  /** @type {Seg[]} */
+  const out = [];
+  /** @type {string[]} */
+  let texts = [];
+  const flush = () => {
+    const last = out[out.length - 1];
+    if (texts.length > 1) last.node = last.node.type.schema.text(texts.join(''), last.node.marks);
+  };
+  for (const s of segs) {
+    const last = out[out.length - 1];
+    const code = s.marks.some((m) => m.type.name === 'code');
+    if (code && last && Mark.sameSet(last.marks, s.marks)) { texts.push(s.node.text ?? ''); continue; }
+    flush();
+    out.push({ ...s });
+    texts = code ? [s.node.text ?? ''] : [];
+  }
+  flush();
+  return out;
+}
+
+/**
+ * Sets `refs` and drops reference text that writes nothing. Adjacent references with one label are
+ * one run of text in the model (`[^1][^1]` is "11"), so a run that repeats the label is that many
+ * references, each written where its label starts; any other text (edited inside) is one reference.
+ * @param {Seg[]} segs @returns {Seg[]}
+ */
+function references(segs) {
+  const label = (/** @type {Seg} */ s) => s.marks.find((m) => m.type.name === 'footnote_reference')?.attrs.label;
+  /** @type {Seg[]} */
+  const out = [];
+  for (let i = 0, j; i < segs.length; i = j) {
+    const l = label(segs[i]);
+    if (l === undefined) { out.push(segs[i]); j = i + 1; continue; }
+    let text = '';
+    for (j = i; j < segs.length && label(segs[j]) === l; j++) text += segs[j].node.text ?? '';
+    const whole = l !== '' && text === l.repeat(Math.floor(text.length / l.length));
+    for (let k = i, at = 0; k < j; k++) {
+      const end = at + (segs[k].node.text ?? '').length;
+      const refs = whole ? Math.ceil(end / l.length) - Math.ceil(at / l.length) : Number(k === i);
+      if (refs) out.push({ ...segs[k], refs });
+      at = end;
+    }
+  }
+  return out;
+}
+
+/**
+ * Segments with a mark stack; text spaces become BREAK placeholders. `bad` lists the em and strong
+ * delimiters between a span and a letter: the mark, the span's index, the direction into the mark.
+ * @param {Seg[]} segs @param {any} ctx @param {boolean} inTable @param {boolean} relaxed @param {Set<number>|null} bare
+ */
+function write(segs, ctx, inTable, relaxed, bare) {
   /** @type {PMMark[]} */
   const stack = [];
   let out = '';
-  /** @type {string|null} */
-  let lastFootnote = null;
-  // Linear: one pass over the block's text (R269/A3, R270/A2).
-  const bare = relaxed ? bareTildes(parent) : null;
-  const sync = (/** @type {readonly PMMark[]} */ marks) => {
+  /** @type {{ mark: PMMark, i: number, step: 1|-1, at: number }[]} */
+  const edges = [];
+  const sync = (/** @type {readonly PMMark[]} */ marks, /** @type {number} */ at) => {
     const keep = marks.filter((m) => ORDER.includes(m.type.name));
     let i = 0;
     while (i < stack.length && stack[i].isInSet(keep)) i++;
-    while (stack.length > i) out += close(/** @type {PMMark} */ (stack.pop()), ctx, inTable);
+    while (stack.length > i) {
+      const mark = /** @type {PMMark} */ (stack.pop());
+      out += close(mark, ctx, inTable);
+      if (mark.type.name !== 'link' && isSpan(segs[at - 1])) edges.push({ mark, i: at - 1, step: -1, at: out.length });
+    }
     const add = keep.filter((m) => !m.isInSet(stack))
       .sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name));
-    for (const m of add) { out += open(m); stack.push(m); }
-  };
-  parent.forEach((node, off, i) => {
-    const lit = relaxed && node.isText && node.marks.find((k) => k.type.name === 'link' && k.attrs.literal);
-    if (lit && !node.marks.some((k) => k.type.name === 'code' || k.type.name === 'footnote_reference')) {
-      sync(node.marks.filter((k) => k !== lit)); lastFootnote = null; out += node.text; return;
+    for (const mark of add) {
+      if (mark.type.name !== 'link' && isSpan(segs[at])) edges.push({ mark, i: at, step: 1, at: out.length - 1 });
+      out += open(mark);
+      stack.push(mark);
     }
-    sync(node.marks);
-    const fn = node.marks.find((m) => m.type.name === 'footnote_reference');
-    if (!fn) lastFootnote = null;
+  };
+  segs.forEach((seg, i) => {
+    const { node, off, marks } = seg;
+    const lit = relaxed && node.isText && marks.find((k) => k.type.name === 'link' && k.attrs.literal);
+    if (lit && !isSpan(seg)) {
+      sync(marks.filter((k) => k !== lit), i); out += node.text; return;
+    }
+    sync(marks, i);
+    const fn = marks.find((m) => m.type.name === 'footnote_reference');
     if (fn) {
-      if (lastFootnote !== fn.attrs.label) out += `[^${fn.attrs.label}]`;
-      lastFootnote = fn.attrs.label;
+      out += `[^${fn.attrs.label}]`.repeat(seg.refs ?? 1);
     } else if (node.isText) {
       const t = node.text ?? '';
-      if (node.marks.some((m) => m.type.name === 'code')) out += codeSpan(t, inTable);
+      if (marks.some((m) => m.type.name === 'code')) out += codeSpan(t, inTable);
       else out += (relaxed ? escapeText(t, inTable, bare ? (j) => bare.has(off + j) : undefined) : escapeStrict(t, inTable)).replace(/ /g, BREAK);
     } else if (node.type.name === 'hard_break') {
       out += '\\\n';
@@ -432,6 +530,13 @@ function inline(parent, ctx, inTable, relaxed) {
       throw new Error(`serializeMarkdown: unknown inline node ${node.type.name}`);
     }
   });
-  sync([]);
-  return out;
+  sync([], segs.length);
+  // The character beyond the whole delimiter run, which may hold a neighbouring mark's delimiters.
+  const bad = edges.filter(({ mark, step, at }) => {
+    const c = open(mark)[0];
+    let k = at;
+    while (out[k] === c) k -= step;
+    return out[k] !== undefined && out[k] !== BREAK && !SPACE.test(out[k]) && !PUNCT.test(out[k]);
+  });
+  return { out, bad };
 }
