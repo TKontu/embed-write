@@ -143,5 +143,71 @@
     {"id": "deontic_modals", "dimension": "prescriptive_descriptive", "pole": "high", "source": "Palmer 2001 deontic modality: should, shall, must and need to only before a verb of doing from a closed list, active or passive, and ought to; have to, may not, first-person shall, questions and must of logical or physical necessity are left out", "regex": ["(?<!\\b[Ww]e )(?<!\\bI )\\b(?:[Ss]hould|[Ss]hall|[Mm]ust)\\b(?= (?:(?:also|always|never|not|only|then|either|\\w+ly) ){0,2}(?:(?:address|adopt|allow|apply|avoid|carry|check|conduct|consider|continue|control|coordinate|define|demonstrate|develop|document|ensure|establish|evaluate|examine|follow|give|identify|implement|improve|include|incorporate|inform|inspect|keep|maintain|make|monitor|obtain|perform|prepare|prevent|provide|publish|receive|reduce|refer|remain|remove|repair|replace|report|require|review|revise|seek|select|submit|take|test|treat|try|update|use|verify|wear|work|write)|be (?:(?:also|always|never|not|only|then|either|\\w+ly) ){0,2}(?:addressed|adopted|applied|approved|avoided|based|built|carried out|changed|checked|clarified|completed|conducted|considered|controlled|coordinated|corrected|defined|designed|developed|documented|done|employed|encouraged|ensured|established|evaluated|examined|expanded|followed|given|identified|implemented|improved|included|incorporated|inspected|installed|investigated|kept|limited|made|maintained|managed|monitored|notified|performed|placed|prepared|prohibited|protected|provided|reduced|removed|repaired|replaced|reported|required|reviewed|revised|selected|stopped|strengthened|submitted|taken|tested|trained|treated|updated|used|verified|written))\\b)", "\\bneeds? to\\b(?= be (?:(?:also|always|never|not|only|then|either|\\w+ly) ){0,2}(?:addressed|adopted|applied|approved|avoided|based|built|carried out|changed|checked|clarified|completed|conducted|considered|controlled|coordinated|corrected|defined|designed|developed|documented|done|employed|encouraged|ensured|established|evaluated|examined|expanded|followed|given|identified|implemented|improved|included|incorporated|inspected|installed|investigated|kept|limited|made|maintained|managed|monitored|notified|performed|placed|prepared|prohibited|protected|provided|reduced|removed|repaired|replaced|reported|required|reviewed|revised|selected|stopped|strengthened|submitted|taken|tested|trained|treated|updated|used|verified|written)\\b)", "\\bought to\\b(?! have\\b)"], "unless": "\\b[Ww]hy\\b|\\?[\\\"”')]*\\s*$|\\bit (?:should|must) be\\b|\\bhow (?:\\w+ ){1,4}should\\b", "read": {"seed": 1911, "right": 25, "wrong": 3, "unclear": 2}}
    ],
    "dropped": []
+  },
+  "version_5": {
+    "based_on": 4,
+    "changes": "EP-17 (audit 4). A hedge family for may, might and could; the passive forms of the observed family are back; conclude that is limited in the evidential family, so that no single wording makes up most of it. The other families are those of version 4, unchanged. Marker-free also means free of the wide families below; they only take a sentence out of the marker-free group and mark nothing.",
+    "read_rule": {
+      "floor": 0.7,
+      "hits": 30,
+      "seed": 1711,
+      "evaluator": "LLM evaluator, not expert",
+      "text": "one read per changed family, up to 30 hits drawn by a seed not used before, over the version-2 sentences; a family stays when right / (right + wrong + unclear) is at least the floor; a family below it is dropped and not read again (a changed family is then missing from version 5 altogether); fixed before the read"
+    },
+    "wording_cap": {
+      "families": [
+        "evidential_verbs"
+      ],
+      "cap": 0.5,
+      "text": "share of the counted hits of a family, over the sentences without duplicates, that have the same wording; a wording is the first four letters of the first word of the marked stretch that is no function word"
+    },
+    "wide": {
+      "prescriptive_descriptive": "(?i:\\b(?:must|should|shall|ought|(?:have|has|had|having|need|needs|needed) to)\\b)",
+      "hedged_asserted": "\\b(?:may|[Mm]ight|[Cc]ould)\\b|\\bMay (?=[a-z])"
+    },
+    "families": [
+      {
+        "id": "perception_record_verbs",
+        "dimension": "inferred_observed",
+        "pole": "low",
+        "source": "Viberg 1984 perception verbs; Chafe 1986 sensory evidence: the passive of observe, measure, detect, photograph, witness, weigh, count, record, see and hear in the past (dropped in part in version 4, taken back after audit 4), the same as a participle before during, at, on or by the, and the active forms of version 4",
+        "regex": [
+          "\\b(?:was|were|been)(?: \\w+ly| also| first)? (?P<mark>observed|measured|detected|photographed|witnessed|weighed|counted|recorded|seen|heard)\\b(?! (?:as|in terms|to be|that|against)\\b)",
+          "\\b(?:was|were) not (?P<mark2>observed|detected|seen|heard)\\b(?! (?:as|to be)\\b)",
+          "(?<!\\bis )(?<!\\bare )(?<!\\bthe )(?<!\\bbe )\\b(?P<mark3>observed|recorded|detected) (?:during|at|on|by) the\\b",
+          "(?<!have )(?<!to )(?<!as )\\b(?:observed|photographed|recorded|witnessed) (?:a|an|no|some|several|two|three|smoke)\\b(?! (?:moment|minute)\\b)",
+          "(?<!have )(?<!to )(?<!be )\\bnoticed that\\b"
+        ]
+      },
+      {
+        "id": "evidential_verbs",
+        "dimension": "inferred_observed",
+        "pole": "high",
+        "source": "Chafe 1986 and Aikhenvald 2004 inferential evidentials: evidence, data or a sign suggests, implies or indicates that, now also in the past; presumably; inferred or deduced that or from; conclude that only where the basis is named before it, because a body that concludes made up 69 % of the family in version 4",
+        "regex": [
+          "\\b(?:evidence|data|results?|tests?|testing|telemetry|analys[ei]s|findings?|examinations?|observations?|marks|damage|measurements?|calculations?|simulations?|experiments?|comparisons?|absence|presence|[Tt]his|[Tt]hese)(?: [\\w'’-]+){0,4}? (?P<mark>suggest(?:s|ed)?|implies|imply|implied|indicate[sd]?) that\\b",
+          "(?<=, )(?:suggesting|implying|indicating) that\\b",
+          "\\b[Pp]resumably\\b",
+          "\\b(?:infer(?:red)?|deduced?) (?:that|from)\\b",
+          "\\b(?:[Bb]ased on|[Ff]rom|evidence|data|analys[ei]s|tests?|testing|calculations?|examination|measurements?)\\b[^.;]{0,90}?(?P<mark2>conclude[sd]?) that\\b"
+        ],
+        "unless": "\\b(?:[Nn]o|not) (?:\\w+ )?(?:evidence|indicat)|\\bto (?:conclude|indicate|suggest) that\\b|\\bdisplay\\b|\\b(?:[Dd]ocuments?|[Pp]rocedures?|[Mm]anual|[Pp]olicy|[Gg]uidance|[Tt]erms?|[Ll]abels?) (?:\\w+ ){0,4}(?:indicat|suggest)|\\b(?:not|nor|never) (?:\\w+ )?(?:to )?(?:suggest|imply|be inferred|be deduced)|\\b(?:[Pp]aper|[Ss]ymbol|[Cc]hapter|[Ss]ection|members|[Pp]rocess|[Ss]witch|[Ll]ight) (?:\\w+ )?(?:suggest|indicat|impl)"
+      },
+      {
+        "id": "hedging_modals",
+        "dimension": "hedged_asserted",
+        "pole": "high",
+        "source": "Palmer 2001 epistemic modality and Hyland 2005: may, might and could before forms that mostly carry a reserved judgment (the perfect, be with an evaluation or identity, verbs of explanation and effect); permission, ability, counterfactuals, questions and purpose clauses are left out",
+        "regex": [
+          "\\b(?:[Mm]ay|[Mm]ight)(?: (?:also|well|not|then|even|still|just|therefore|thus|in fact|indeed|\\w+ly)){0,3} have (?:been|had|\\w+ed|\\w+en|led|made|come|gone|left|lost|felt|thought|become)\\b",
+          "\\b[Cc]ould have been (?:the|due|caused|because|related)\\b",
+          "(?<!what )(?<!which )(?<!that )\\b(?:[Mm]ay|[Mm]ight|[Cc]ould)(?: (?:also|well|not|then|even|still|just|therefore|thus|in fact|indeed|\\w+ly)){0,3} be (?:a|an|the|due|that|too|more|less|some|possible|impossible|responsible|related|because|caused|attributed|attributable|explained|erroneous|wrong|right|true|unable|unlikely|difficult|easier|harder|better|worse|worth|worthwhile|useful|helpful|necessary|important|appropriate|relevant|misleading)\\b",
+          "\\b(?:[Mm]ay|[Mm]ight)(?: (?:also|well|not|then|even|still|just|therefore|thus|in fact|indeed|\\w+ly)){0,3} (?:explain|reflect|seem|appear|indicate|suggest|account for|prove|turn out|represent|mean|stem from|affect|influence)\\b",
+          "\\b(?:[Mm]ay|[Mm]ight) well\\b"
+        ],
+        "unless": "\\?[\\\"”')]*\\s*$|\\b(?:so that|in order that|or may not)\\b|\\b(?:had|if) [^.;]{0,90}\\b(?:might|could)(?: not)? have\\b|\\b(?:might|could)(?: not)? have\\b[^.;]{0,90}\\b(?:had|if)\\b|\\bmay (?:not )?have to\\b"
+      }
+    ],
+    "dropped": []
   }
 }

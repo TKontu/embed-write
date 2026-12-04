@@ -148,5 +148,60 @@ class PairReads(unittest.TestCase):
             ep.tally_reads(key, yes, {})
 
 
+# version 5: changed family: (fires, do not fire)
+CASES_5 = {
+    'hedging_modals': (('The gate may have been open.', 'The lamp might be the cause.', 'This could be due to frost.',
+                        'Frost may explain the crack.', 'The gate may well be old.'),
+                       ('You may enter the hall.', 'The crew could see the gate.', 'It opened on 4 May 1987.',
+                        'If the crew had seen it, they might have been safe.', 'Might the lamp be the cause?')),
+    'perception_record_verbs': (('A crack was measured at the gate.', 'Two lamps were counted in the hall.',
+                                 'A crack was observed in the beam.', 'The crack observed at the gate is old.'),
+                                ('Wear was measured in terms of mass.', 'The gate was seen as a risk.', 'The crew obeyed.')),
+    'evidential_verbs': (('The test data indicated that the beam moved.', 'From these tests the panel concluded that it moved.',
+                          'The age can be inferred from the paint.', 'Presumably the beam moved.'),
+                         ('The panel concludes that the beam moved.', 'The manual indicates that the beam is long.',
+                          'This does not imply that the beam moved.'))}
+
+
+class Version5Tests(unittest.TestCase):
+    def test_changed_families_and_the_floor(self):
+        lex, kept = em.lexicon()['version_5'], {f['id'] for f in em.families(5)}
+        self.assertEqual({f['id'] for f in lex['families'] + lex['dropped']}, set(CASES_5))
+        for name, (yes, no) in CASES_5.items():
+            for text, want in [(t, name in kept) for t in yes] + [(t, False) for t in no]:
+                got = [h for v in em.score(text, 5).values() for h in v['hits'] if h.startswith(name + ': ')]
+                self.assertEqual(bool(got), want, (name, text))
+        for f, keep in [(f, True) for f in lex['families']] + [(f, False) for f in lex['dropped']]:
+            got = f['read']
+            self.assertEqual((got['right'] / (got['right'] + got['wrong'] + got['unclear']) >= lex['read_rule']['floor'],
+                              got['seed']), (keep, lex['read_rule']['seed']), f['id'])
+
+    def test_version_4_is_unchanged_and_the_other_families_are_its_own(self):
+        self.assertEqual([f for f in em.families(4) if f['id'] not in CASES_5],
+                         [f for f in em.families(5) if f['id'] not in CASES_5])
+        self.assertEqual(em.score('The gate may have been open.', 4)[HED]['hits'], [])
+        self.assertEqual(em.wide('Crews must wait.', 4), {})
+
+    def test_a_wide_modal_keeps_a_sentence_out_of_marker_free_and_marks_nothing(self):
+        text = 'Light must travel at one speed in the void.'
+        self.assertEqual(em.score(text, 5)[PRE]['hits'], [])
+        self.assertTrue(em.wide(text, 5)[PRE])
+        self.assertFalse(em.wide('Light travels at one speed in May.', 5)[PRE] or em.wide('It opened on 4 May.', 5)[HED])
+        nums = {'keep': np.ones(2, bool), 'counts': {5: np.zeros((2, 2, 6), np.float32)},
+                'wide': {5: np.array([[em.wide(t, 5).get(d, False) for d in em.AXES] for t in (text, 'Light travels.')])}}
+        axes = dims.axes_of(nums, 5)
+        self.assertEqual(axes[PRE]['free'].tolist(), [False, True])
+        self.assertEqual(axes[PRE]['high'].tolist(), [False, False])
+        self.assertEqual(axes[ep.GENERAL]['free'].tolist(), [True, True])
+
+    def test_one_wording_may_not_make_up_most_of_the_evidential_family(self):
+        one = ['concludes that'] * 6 + ['concluded that'] * 3 + ['suggests that'] * 4
+        got = em.wording_share(one)
+        self.assertEqual((got['wording'], got['hits']), ('conc', 13))
+        self.assertAlmostEqual(got['share'], 9 / 13)
+        self.assertEqual(em.over_cap({'evidential_verbs': one}), ['evidential_verbs'])
+        self.assertEqual(em.over_cap({'evidential_verbs': one + ['indicates that'] * 6, 'past_events': ['was'] * 9}), [])
+
+
 if __name__ == '__main__':
     unittest.main()

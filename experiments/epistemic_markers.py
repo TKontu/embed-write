@@ -16,16 +16,21 @@ Lexicon versions 1 and 2 are kept, so that the earlier iterations can be scored 
 Version 3 (EP-15) has six dimensions (``AXES``; attributed vs own became two) and is exclusive: a
 stretch of text counts once, for one family of one dimension. Where matches overlap the longer one
 wins, and at equal length the family that comes first in the file. A family may name a pattern
-(``unless``) that cancels its hits in a unit. A named group ``mark`` limits the counted stretch, so that
+(``unless``) that cancels its hits in a unit. A named group (``mark``) limits the counted stretch, so that
 a quotation is marked by its opening and not by all the words in it.
 
 Version 4 (EP-18) is version 3 without ``descriptive_predicates`` and with the five families that fell under
 the floor in audit 3's read narrowed and read once; a family below the floor was dropped. A unit of several
 sentences is scored by ``score_members``: the matches of its sentences are added up, so that a pattern
 anchored at the start of a sentence also matches in the second one.
+
+Version 5 (EP-17) is version 4 with three families changed (``version_5`` in the file), and two wide families of
+modals. A wide family marks nothing: it only keeps a sentence out of the marker-free group of its dimension.
+``wording_share`` measures how far one wording makes up a family.
 """
 from __future__ import annotations
 
+import collections
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -34,7 +39,7 @@ import re
 LEXICON = Path(__file__).resolve().parent / 'data' / 'epistemic_lexicons.json'
 DIMENSIONS = ('attributed_own', 'inferred_observed', 'general_particular',
               'prescriptive_descriptive', 'hedged_asserted')
-AXES = ('attribution_frame', 'stance_other_own', *DIMENSIONS[1:])  # versions 3 and 4
+AXES = ('attribution_frame', 'stance_other_own', *DIMENSIONS[1:])  # versions 3 to 5
 
 
 def dimensions(version: int) -> tuple[str, ...]:
@@ -56,6 +61,11 @@ def families(version: int = 2) -> list[dict]:
         changed = {f['id']: f for f in new['families']}
         gone = {f['id'] for f in new['removed'] + new['dropped']}
         return [changed.get(f['id'], f) for f in lex['version_3']['families'] if f['id'] not in gone]
+    if version == 5:
+        new = lex['version_5']
+        changed, gone = {f['id']: f for f in new['families']}, {f['id'] for f in new['dropped']}
+        kept = [changed.pop(f['id'], f) for f in families(4) if f['id'] not in gone]
+        return kept + list(changed.values())
     if version == 2:
         return lex['families']
     if version == 1:
@@ -63,7 +73,7 @@ def families(version: int = 2) -> list[dict]:
     raise ValueError(f'unknown lexicon version {version}')
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
 def _compiled(version):
     out = []
     for f in families(version):
@@ -94,10 +104,45 @@ def matches(text: str, version: int = 2) -> list[dict]:
         if unless and unless.search(text):
             continue
         for m in pattern.finditer(text):
-            start, end = m.span('mark') if m.groupdict().get('mark') else m.span()
+            marked = next((k for k, v in m.groupdict().items() if v is not None), 0)
+            start, end = m.span(marked)
             found.append({'family': name, 'dimension': dim, 'high': high, 'start': start, 'end': end,
                           'order': order})
     return exclusive(found) if version >= 3 else found
+
+
+@lru_cache(maxsize=8)
+def _wide(version):
+    return {d: re.compile(p) for d, p in lexicon().get(f'version_{version}', {}).get('wide', {}).items()}
+
+
+def wide(text: str, version: int) -> dict[str, bool]:
+    """{dimension: whether a word of its wide family occurs}; such a sentence is not marker-free there."""
+    return {d: bool(p.search(text)) for d, p in _wide(version).items()}
+
+
+_FUNCTION = set('a an the it we one this that these is was were be been being can may could from on to of in and at by'.split())
+
+
+def wording(text: str) -> str:
+    """The wording of a marked stretch: the first four letters of its first word that is no function word."""
+    words = re.findall(r'[a-z]+', text.lower())
+    return next((w for w in words if w not in _FUNCTION), words[0] if words else '')[:4]
+
+
+def wording_share(hits) -> dict:
+    """The wording that most of the marked stretches ``hits`` share, and its share."""
+    count = collections.Counter(map(wording, hits))
+    if not count:
+        return {'wording': None, 'share': 0.0, 'hits': 0}
+    top = max(sorted(count), key=count.get)
+    return {'wording': top, 'share': count[top] / sum(count.values()), 'hits': sum(count.values())}
+
+
+def over_cap(hits_by_family: dict, version: int = 5) -> list[str]:
+    """The capped families in which one wording makes up more than the cap; caller: the freeze of the run."""
+    rule = lexicon()[f'version_{version}']['wording_cap']
+    return [f for f in rule['families'] if f in hits_by_family and wording_share(hits_by_family[f])['share'] > rule['cap']]
 
 
 def graded(high, low) -> dict:
