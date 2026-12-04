@@ -712,3 +712,82 @@ check, per-area intervals, other units, a second embedding model, ep15 direction
 
 **Planner reading (2026-12-04):** the merged record keeps its wording until EP-19 repairs it. Until then "a
 dimension does not help" is not to be quoted: the test could not tell. EP-05 stays open.
+
+## Audit 4: pilot run ep11 on the version-2 frame, EP-18 (2026-12-04)
+
+Result set: `docs/discovery/epistemic-dims-pilot-ep11.md` (PR #834, head efaf449), private run `ep11`.
+Auditor: Fable, read-only, own code on the stored vectors (marker matcher, AUC, document bootstrap); nothing
+embedded again. LLM-built. Readings are by an LLM evaluator, not an expert: one reader, seeds 4404 to 4406.
+
+**Verdict: not yet. 2 material, 6 minor.** The record is honest and every figure checked reproduces. The
+frame changed nothing. Prescriptive (high) and general hold, hedged (high) by the rule and weakly by reading.
+The unit result is made by the rule, and the prescriptive score reads the modal word more than a prescription.
+
+### Material findings (audit 4)
+
+1. **"The sentence is favoured" comes from the construction, not from the units.** The deciding pole figure
+   falls from 0.805 (sentence) to 0.746 and 0.716 (windows of two and three). A control with no window vector
+   in it, the mean of the member sentences' own scores under the window's groups, gives 0.760 and 0.734: of
+   the falls of 0.059 and 0.089, 0.045 and 0.071 are dilution; 0.014 and 0.018 are left, under the set 0.02.
+   Windows whose members are all marked stand above the sentence (general 0.864 against 0.768, prescriptive
+   0.968 against 0.944, hedged 0.802 against 0.779). Stability: sentence minus window of two is 0.017 to
+   0.031. Repair, no new freeze: result line and table say "not decided"; EP-17 adds the control.
+2. **The prescriptive score reads a modal of obligation or necessity, and the narrowing hides it.** The 1,760
+   sentences that left the marked group stand at 0.917 inside documents (the 879 kept: 0.955) and are now
+   4.4 % of the reference group. Marker-free sentences with "must" stand at 0.960 (571), "should" or "shall"
+   0.929 (1,005), "have to" or "need to" 0.888 (622), and "should have" or "must have", which prescribe
+   nothing, 0.935 (148). Of 16 dropped hits read, 6 or 7 prescribe. Top tenth: 18 % marked, 32 % marker-free
+   with such a word, 50 % neither. So "marker-free top read as high, 10 of 21" and "top tenth marker-free
+   82 %" do not mean "found without a cue": 4 of the run's 10 carry the word, 7 of my 9. Repair: the name
+   "obligation wording" until pairs hold the modal in both poles; marker-free also free of the wide family.
+
+### Minor findings (audit 4)
+
+1. Coverage-free "unclear" for hedged and frame hangs on one group of 51 sentences (another's stance, which
+   the run itself counts as a frame). With other groups of 300 or more: hedged own, 0.158 (0.057 to 0.192);
+   general 0.075 (0.001 to 0.113); frame 0.026 (-0.028 to 0.055). Result line 3 understates hedged.
+2. Observed pole "no longer measured": made by the narrowing. The 149 sentences dropped stand at 0.719, the
+   81 kept at 0.547; 8 of 10 dropped hits read right. 3. Evidential: 263 of 382 hits are "conclude(s/d) that".
+4. Hedged: 2,706 marker-free sentences with may, might or could stand at 0.816, above the marked pole (0.778).
+5. State words. Stream 5 is "dropped", not repaired (D-026 names the clause). Stream 8: 17 of 22 families
+   carry version-1 reads. Marker-free high examples of the three that hold fit in 5 or 6 of 15 (unblinded).
+6. Reads are single fast passes (149 marker verdicts in 19 s, 312 blind labels in 35 s); no second reader.
+
+### What holds
+
+- Reproduced: 18 frozen files equal the head; group sizes of both lexicons (exact); all pole AUCs of the three
+  sets, also with length and document removed; both margins (bounds within 0.006); the matrices; the
+  coverage-free and unit tables; stability; leakage; the blind tally and key. States: true, bar minor 5.
+- Order by files: lexicon and floor committed 21:31:48 without read counts, verdicts 21:32:21; code commit
+  21:41:22, freeze 21:41:24, blind items 21:41:38, labels 21:42:13, key and figures 22:00:17.
+- Narrowed markers, 12 hits each, fresh seed: 10, 12, 12, 9 or 10, 9 right (deontic last); all pass 0.70.
+  Blind items show no group or score; my labels on them agree in 46 and 43 of 52 (general, hedged).
+- General high 0.772 (0.791 against marker-free sentences without a past cue); its low pole is weak (0.588).
+
+### Blind reading, own draw: read as the high pole (bottom: as the low pole; lenient for unmarked poles)
+
+| Dimension | Top fiftieth, of 8 | Top tenth, of 14 | Run ep11, of 14 | Bottom, of 14 | Middle: high of 8 |
+|---|---|---|---|---|---|
+| attribution_frame | 3 | 6 | 4 | 13 | 1 |
+| inferred_observed | 2 | 1 | 4 | 11 | 0 |
+| general_particular | 7 | 5 | 9 | 8 | 0 |
+| prescriptive_descriptive | 6 | 9 | 8 | 11 | 0 |
+| hedged_asserted | 4 | 4 | 6 | 13 | 0 |
+
+### Work list for EP-17, in order of value
+
+1. Prescriptive: the modal in both poles (an instruction against a necessity or a judgment of the past).
+2. Inferred against hedged: equally sure poles naming different evidence; a plain hedged low pole; a family
+   for may, might, could. 3. Observed: take back the passive forms; evidential: cap one formula.
+4. Frame: a control of equal length; stance with the person held equal, or dropped. 5. Fixed before the run:
+   least group size for the coverage-free table, the unit control, a top-fiftieth blind group, second reader.
+
+**For the operator now:** no page, no examples. In words: three scores hold by the frozen rule (obligation
+wording, general statements, hedging), attribution works as a detector, inferred and stance fail, the unit
+is not decided. Generality, commitment and direction of fit are distinct kinds; the scores follow word forms.
+
+**Not checked:** tests and code conformance, model files, nulls and floors, the 20-component figures, the
+deletion check, the topic table, the page, a second model. Marker and example reads were not blind.
+
+**Planner reading (2026-12-04):** the merged record keeps its wording until EP-17 corrects it. Until then "the
+sentence is favoured" and "prescriptive" without "obligation wording" are not to be quoted. Nothing is shown.
