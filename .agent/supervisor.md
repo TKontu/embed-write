@@ -46,9 +46,9 @@ dry run.
 | Transcript silent (subagents included) | 45 min | Nudge |
 | No change in default branch, PR heads or round ledgers | 3 h | Nudge |
 | Approval dialog unanswered | 30 min | Notify, refuse with Esc, tell the agent. Never approves |
-| Usage limit on screen | up to 6 h | Wait, no nudge spent |
+| Qualifying planner quota notice; transcript stale for 5 polls | reset time + 120 s; 6 h if unparseable | Wait; never refuse a qualifying notice even before the silence threshold. One free nudge per round |
 | 3 nudges with no outward progress | | Recycle: new session; takeoff rebuilds from Git |
-| Round older than | 12 h | Recycle |
+| Round active time (usage-limit waits excluded) older than | 12 h | Recycle |
 | 2 consecutive recycles, or the default branch unchanged over 3 rounds | | Diagnosing round (below) |
 | A planner's `--outcome halt` | | Diagnosing round (below) |
 | A planner's `--outcome wait --cause C --until T` | up to 12 h (1 h when C names lanes) | Wait for T, or end early when a lane result, lane agent status, PR head or main changes (probed every `fingerprint_s`); then diagnose again |
@@ -75,6 +75,50 @@ cause and when it clears. Only the operator's `stop` and `stop-after-round` halt
 An advance of the default branch resets the cause count; a round ending `continue` without moving it
 does not. A wait whose `until` is still in the future is pending, not unresolved, so a multi-day
 limit waits in 12 h steps without halting; once its time has passed, the same cause escalates.
+
+Completion sentinels take precedence over usage-limit waits. A sentinel or transcript activity newer
+than the wait start cancels the wait and its breaker exemption. Otherwise, planner usage-limit
+screens with transcript activity stale for at least five polls take precedence over Herdr's
+blocked/approval status, including weekly and session limits. The bottom-most qualifying line owns
+the reset text: on that line or the next wrapped line (including a wrap after the date's comma).
+Legacy limit phrases require reset text; the product forms "You've hit your … limit",
+"usage limit reached", "out of extra usage" and "N-hour limit reached" qualify without it.
+Bare API/recursion prose and supervisor quota news do not qualify; real dialogs retain their timeout.
+
+English reset times with an optional month/day are interpreted in UTC. A missing date means the
+next occurrence, except within 15 minutes after it, when it is elapsed. If first seen more than
+15 minutes past its time, the next occurrence is used only when less than 12 hours ahead;
+otherwise the six-hour fallback applies. The selected notice's first observation time is retained
+throughout the round, even if it disappears and returns, including before transcript silence. Dated resets more than
+eight days ahead are elapsed; year search stops at next year. TUI borders (including ASCII pipes),
+trailing periods, "resets at" and upgrade suffixes are tolerated. Unknown zones or malformed times
+fall back to `limit_max_s` (6 h).
+
+A parsed future deadline overrides both that bound and the round cap.
+`--set limit_margin_s=SECONDS` changes the default 120-second margin.
+Deadlines are pinned for each wait and survive adoption, along with the one-nudge guard and
+selected notice's first observation time. The dashboard and status expose the deadline.
+Quota news records each start and end once, naming reset reached, round completed or planner
+active again as the end cause.
+
+At the first deadline a surviving planner gets one free nudge. If gone, or without transcript
+activity within `settle_s` (10 min), it is recycled. Transcript activity proves recovery even
+if the old line remains visible. A stale limit re-entered after that nudge waits from re-entry
+for at most `limit_max_s` if its reset is absent or elapsed; a new future reset is honored.
+Expiry recycles without another nudge. A later ordinary watchdog nudge would also recycle instead.
+Active transcript chatter cannot bypass the round cap through blocked status; time spent waiting
+is excluded from that cap.
+
+The first limited recycle leaves breaker counters unchanged (main advance still resets them).
+Another limited recycle without such working activity between them counts as an ordinary failure;
+continued failure therefore reaches the existing diagnosing/halt path. Transcript activity more than
+`settle_s` after the round start and the last nudge refunds the exemption; earlier writes do not, as
+the opening prompt and the nudge write the transcript even under a limit. A five-day stale-screen
+simulation ends the round after at most one nudge, within the six-hour re-entry bound plus
+recognition/margin time, with at most four wait news lines (two start/end pairs), plus one
+session-replacement line. An adopted wait lacking a deadline uses the six-hour bound from its
+original start. Explicit operator stop still takes precedence. These rules concern the planner only,
+not executor limits.
 
 Only outward progress refunds nudges, so a session that merely keeps its transcript busy cannot
 extend a round forever. `run --set KEY=SECONDS` shortens any timer for a trial.
