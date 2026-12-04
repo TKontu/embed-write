@@ -14,36 +14,78 @@ by the R312 pilot, and the pilot's five directions (iteration 1). One frozen run
 > span-of-document-means variant decides nothing, and regions on one or two dimensions are not
 > testable by it below 3 to 4 standard deviations. Nothing here is to be shown to the operator until
 > the repairs of row EP-14 are in and audited.
+> **Repair (executor, R313/A11, EP-14 part 1):** the wording below is repaired and the power table added; this repair is itself not yet audited.
 
 ## Reading
 
-**By the rule fixed before the run: no structure beyond covariance.** All three ways of removing topic
-give that reading, and so do the two spaces that do not decide (no removal; local removal with projected
-directions).
+**No compact groups that differ on several of the five dimensions at once, beyond what the covariance of the
+scores gives. Regions on one dimension are not testable by this check below 3 standard deviations (SD) for
+equal halves and 6 SD for a tenth of the units, nor regions on two dimensions below 3 to 4 SD.** The rule
+fixed before the run calls this "no structure beyond covariance". That name says more than the check can
+see:
 
-- **No dimension has two modes.** After topic removal every dip is far below the uniform null (p 1.000 in
-  all 15 cells). Without removal the lowest p is 0.085 (general vs particular).
+- **One dimension:** two equal halves 2 SD apart still read "no structure", and so does a tenth of the units
+  3 SD away (at 4 SD, in 11 of 12 cells). No split on one dimension read "structure remains" on the real
+  scores, even at 6 SD; the best it got was "inconclusive".
+- **Two dimensions:** "structure remains" first appears at 3 SD when the group moves against the main axis
+  of the scores, and at 4 SD when it moves along it. Below 3 SD it never does.
+- **All five dimensions together:** equal halves are seen from 2 SD, a tenth of the units reliably from 4
+  SD.
+- The groups of marker-carrying sentences that are already known lie 0.4 to 1.8 SD from unmarked text on
+  their own dimension (audit's figure). Groups of that size on one dimension are invisible here.
+
+The numbers are in "What the check can and cannot see" below. So this run neither meets nor refutes D-026's
+"classes only if the data shows them".
+
+**Two usable variants, not three.** Centring on documents (`document`) and on the neighbourhood (`local`)
+keep the dimensions. The span of the document means (`subspace`) removes 56 % to 89 % of the score variance
+*within* documents, so it takes out much of the dimensions themselves and not only topic. It decides
+nothing. The frozen rule counted it as a third vote. All three read the same, so the overall reading does
+not depend on it.
+
+- **One cell reads otherwise.** The same rule on single dimensions reads "inconclusive" for general vs
+  particular after document centring: silhouette 0.583 against a highest Gaussian draw of 0.562, more than
+  the margin of 0.02, and gap gain above every draw; stability is not. The other 14 cells read "no structure
+  beyond covariance". The frozen rule did not let single dimensions decide.
+- **The closest joint call rests on one sample.** Centred on documents the silhouette is 0.249 against a
+  highest Gaussian draw of 0.237: above every draw, but inside the margin. With a margin of 0.01 this
+  variant would read "inconclusive", not "structure remains", because its gap and stability are not above
+  the Gaussian draws. The 0.249 is one sample of 2,000 units, and a high one: over 21 seeded samples the
+  mean is 0.238 (0.230 to 0.251, SD 0.006). The mean lies 0.0075 above the Gaussian mean; 11 of the 21
+  samples exceed the highest Gaussian draw, none by the margin.
+- **No dimension shows two modes, by a test that rarely sees them.** After topic removal every dip has p
+  1.000 (15 cells); without removal the lowest p is 0.085 (general vs particular). The uniform null is the
+  most conservative reference for the dip, so a p of 1.000 is no strength: a planted group of 10 % of the
+  units 3 SD away reads the same way.
 - **The best clustering is a cut through one cloud.** The best k is 2 in every space. The two clusters are
-  near halves (47 % to 53 % of the units) on either side of the main axis of the scores: high against low
-  on all five, except that attributed vs own runs the other way once the document-mean span is out.
-- **Two clusters are no more stable than in a Gaussian cloud of the same covariance.** After removal, the
-  adjusted Rand index between clusterings from disjoint documents is 0.817 to 0.929. Gaussian draws give
-  0.878 to 0.935 on average. A high index here is what a correlated cloud gives; it is not evidence of
-  clusters.
-- **The silhouette is close to the Gaussian one.** Centred on documents it is 0.249 against a highest
-  Gaussian draw of 0.237: above every draw, but inside the 0.02 margin of the rule. The other two variants
-  lie within the range of the draws. With a margin of 0.01 the document variant would read "inconclusive",
-  not "structure remains", because its gap and stability are not above the Gaussian draws.
-- **The clusters are not topic again.** Normalised mutual information with document and with area is
-  0.000 after each removal (0.019 and 0.013 without). The largest document holds at most 14.1 % of a
-  cluster after removal, about its share of the corpus.
-- **The scores do differ from random directions.** Their silhouette is above that of all 20 sets of
-  random directions in the three deciding spaces. The Gaussian baseline has this too: it comes from
-  correlation between the dimensions, not from clusters.
-- **Removal by the document-mean span takes most of the scores with it:** 59.5 % to 91.1 % of the
-  variance, against 3.8 % to 17.5 % for centring on documents. The directions have cosine 0.58 to 0.80
-  with that 65-dimensional span. This repeats, with another definition of topic, the audit's warning that
-  broad subspaces contain the dimensions. Of the three, this variant is the weakest test of the dimensions.
+  near halves (47 % to 53 % of the units) on either side of the main axis of the scores: high against low on
+  all five, except that attributed vs own runs the other way once the document-mean span is out.
+- **The main axis is partly sentence length.** In document space it correlates 0.40 with log word count.
+  Length goes with 15 % of the variance of attributed vs own and of hedged vs asserted, and with 4 % to 5 %
+  of the other three.
+- **Two clusters are less stable than in a Gaussian cloud in four of the five spaces.** The adjusted Rand
+  index between clusterings from disjoint documents is below every Gaussian draw in `raw` (0.846 against a
+  lowest draw of 0.912), `subspace` (0.817 against 0.853), `local_projected` (0.792 against 0.811) and, by
+  0.0005 only, `local` (0.915 against 0.916). In `document` it is within the draws (0.929; 0.922 to 0.946).
+  Gaussian draws give 0.878 to 0.935 on average in the three spaces of the rule. The cause was not examined.
+  A high index here is what a correlated cloud gives; it is not evidence of clusters.
+- **That the clusters are not documents or areas is true by construction.** Normalised mutual information
+  with document and with area is 0.000 after each removal (0.019 and 0.013 without), and the largest
+  document holds at most 14.1 % of a cluster, about its share of the corpus. Once every document is centred,
+  a cut near the middle splits every document near its middle, so the figure had to be near zero. Topic
+  inside documents is not tested, and it stays: after document centring, neighbouring sentences still
+  correlate 0.18 to 0.48.
+- **The scores differ from random directions, but not always from shuffled ones.** Their silhouette is above
+  that of all 20 sets of random directions in the three spaces. It is not above the highest set with
+  shuffled poles in `subspace` (0.175 against 0.188) and `local` (0.223 against 0.226). The Gaussian
+  baseline has the excess over random directions too: it comes from correlation between the dimensions, not
+  from clusters.
+- **Removal by the document-mean span takes most of the scores with it:** 59.5 % to 91.1 % of the total
+  variance, against 3.8 % to 17.5 % for centring on documents. The directions have cosine 0.58 to 0.80 with
+  that 65-dimensional span.
+
+**The rule is conservative in one direction only.** It is strict about claiming structure and liberal in
+declaring none.
 
 ## What was built
 
@@ -55,7 +97,28 @@ python -m experiments.epistemic_structure freeze|run --vectors V.npy --units U.j
 ```
 
 Private output: `output/epistemic-structure/r313/` (`freeze.json`, `metrics.json`). When EP-09 delivers
-repaired pairs, the same two commands with a new `--pairs-dir` and `--out` repeat the check.
+repaired pairs, the two commands could repeat the check with a new `--pairs-dir` and `--out`, but the rule
+should not be reused unchanged (see "Next").
+
+Added by R313/A11, for the sections on power and on the real scores (no part of the frozen run):
+
+```
+python -m experiments.epistemic_structure power|describe \
+    --vectors output/epistemic-dims/r312/vectors-sentence.npy \
+    --units output/epistemic-dims/r312/units-sentence.jsonl \
+    --pairs-dir experiments/data/epistemic_contrast --frozen output/epistemic-structure/r313 \
+    --out output/epistemic-structure/r313-power --workers 4 [--seeds 3]
+```
+
+`power` prints the power table and writes `power.json`; `describe` writes `describe.json`. Both only read
+the frozen run, and refuse when pairs, vectors, units, model, parameters or rule differ from its
+`freeze.json`.
+
+**Freeze check.** Adding these commands changed the hash of `epistemic_structure.py`, so `run` on the R313
+freeze now refuses. The freeze check passes at commit 3b97fa1. No function of the frozen run was edited
+except the command-line entry `main`. `describe` recomputes the silhouette, gap gain and stability of the real
+scores, and the mean, lowest and highest of their 20 Gaussian draws, in all five spaces; the largest
+difference from the stored `metrics.json` is 0.000005, its rounding.
 
 ## Method
 
@@ -130,6 +193,15 @@ dimensions with correlation 0.3, 6 draws per baseline. Topic was set to "corpus-
 
 So clusters on a single dimension give "inconclusive" at best once they are far enough apart for two
 modes, and weaker mixtures are missed.
+
+**These trials and the first acceptance tests are not the corpus's regime.** The acceptance test that reads
+"structure remains" plants two equal clusters 6 SD apart on one of three uncorrelated dimensions. It shows
+that the code works, not what the rule sees in five correlated dimensions, where the first cut always
+follows the main axis. A test with the correlations of the document-centred scores now pins what the rule
+gives there (on 6,000 synthetic units and fewer draws): equal halves on one dimension read "no structure
+beyond covariance" at 2 SD and "inconclusive" at 4 and 6 SD, and a tenth of the units at 3 SD reads "no
+structure beyond covariance". The power table below replaces the trials above as the statement of what the
+rule can see.
 
 ## Tables
 
@@ -353,6 +425,128 @@ Space `local`:
 | hedged_asserted | 0.37 | 0.29 | 0.19 | 0.37 | 1.00 |
 
 
+## What the check can and cannot see (R313/A11, after the run)
+
+LLM-built, computed after the frozen run and after audit 1 had seen its figures; not yet audited itself.
+
+### Power table: planted mixtures under the frozen rule
+
+A random group of the 37,420 units is moved by the stated distance on each dimension of the case, in SD of
+that dimension before planting. Then the frozen `compare` and `reading` are applied with the frozen
+parameters (20 Gaussian draws, the same sample sizes, the same dip null).
+
+- **Bases.** `gaussian`: one Gaussian with the 5 x 5 correlation of the document-centred scores, a new draw per
+  seed. `real`: the document-centred scores themselves, where only the planted group changes with the seed.
+- **Cases.** "50/50": half of the units move; "10/90": a tenth moves. One dimension: prescriptive, or general,
+  upwards. Two dimensions: prescriptive up with general up (along the main axis) or down (against it). Five:
+  each dimension in the direction of the main axis of the score correlation.
+- **Cells.** Number of the 3 planted seeds per reading. "none" is "no structure beyond covariance", "inc." is
+  "inconclusive", "structure" is "structure remains". The share of seeds is that number divided by 3; the
+  unplanted real scores are one cell.
+
+| Planted | Base | 0 SD | 1 SD | 1.5 SD | 2 SD | 3 SD | 4 SD | 6 SD |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| nothing planted | gaussian | none 3 | - | - | - | - | - | - |
+| nothing planted | real | none 1 | - | - | - | - | - | - |
+| one: prescriptive, 50/50 | gaussian | - | none 3 | none 3 | none 3 | inc. 3 | inc. 3 | inc. 3 |
+| one: prescriptive, 50/50 | real | - | none 3 | none 3 | none 3 | inc. 3 | inc. 3 | inc. 3 |
+| one: prescriptive, 10/90 | gaussian | - | none 2, inc. 1 | none 3 | none 3 | none 3 | none 3 | structure 2, inc. 1 |
+| one: prescriptive, 10/90 | real | - | none 3 | none 3 | none 3 | none 3 | none 3 | inc. 3 |
+| one: general, 50/50 | gaussian | - | none 3 | none 3 | none 3 | inc. 3 | inc. 3 | inc. 3 |
+| one: general, 50/50 | real | - | none 3 | none 3 | none 3 | inc. 3 | inc. 3 | inc. 3 |
+| one: general, 10/90 | gaussian | - | none 3 | none 3 | none 3 | none 3 | none 2, inc. 1 | structure 3 |
+| one: general, 10/90 | real | - | none 3 | none 3 | none 3 | none 3 | none 3 | inc. 3 |
+| two: along the axis, 50/50 | gaussian | - | none 3 | none 3 | none 3 | inc. 3 | structure 3 | structure 3 |
+| two: along the axis, 50/50 | real | - | none 3 | none 3 | none 3 | inc. 3 | structure 1, inc. 2 | structure 3 |
+| two: along the axis, 10/90 | gaussian | - | none 3 | none 3 | none 3 | none 1, inc. 2 | structure 1, inc. 2 | inc. 3 |
+| two: along the axis, 10/90 | real | - | none 3 | none 3 | none 3 | none 3 | inc. 3 | inc. 3 |
+| two: against the axis, 50/50 | gaussian | - | none 3 | none 2, inc. 1 | none 2, inc. 1 | structure 3 | structure 3 | structure 3 |
+| two: against the axis, 50/50 | real | - | none 3 | none 3 | none 2, inc. 1 | structure 3 | structure 3 | structure 3 |
+| two: against the axis, 10/90 | gaussian | - | none 2, inc. 1 | none 2, inc. 1 | none 3 | structure 3 | structure 2, inc. 1 | structure 1, inc. 2 |
+| two: against the axis, 10/90 | real | - | none 3 | none 3 | none 3 | structure 2, inc. 1 | inc. 3 | structure 2, inc. 1 |
+| five: main axis, 50/50 | gaussian | - | none 3 | inc. 3 | structure 3 | structure 3 | structure 3 | structure 3 |
+| five: main axis, 50/50 | real | - | none 3 | none 1, inc. 2 | structure 3 | structure 3 | structure 3 | structure 3 |
+| five: main axis, 10/90 | gaussian | - | none 3 | none 3 | none 3 | structure 1, inc. 2 | structure 3 | structure 3 |
+| five: main axis, 10/90 | real | - | none 3 | none 3 | none 3 | structure 1, inc. 2 | structure 3 | structure 3 |
+
+How to read it:
+
+- **Equal halves on one dimension** turn from "none" to "inconclusive" at 3 SD, by the dip alone. Silhouette
+  and stability never help, because k = 2 cuts the main axis whatever is planted: on the real base the silhouette
+  falls from 0.242 to 0.225 as the split on prescriptive grows from 1 to 6 SD (first seed).
+- **Farther is not always clearer.** A tenth of the units on two dimensions reads "structure remains" in some
+  cells at 3 or 4 SD, and "inconclusive" in 9 of 12 cells at 6 SD, because stability is then no longer above every
+  Gaussian draw. On the real base, a tenth on one dimension at 6 SD stays "inconclusive" because gap gain is
+  not above every draw.
+- **Single "inc." cells at 1 to 2 SD are not reliable sight.** Outside the five-dimension case there are 6, and
+  all come from a stability above the highest of 20 Gaussian draws, with nothing else above its limit.
+- **The table is kind to the rule.** The rule also asks for a silhouette above every set of shuffled-pole and
+  random directions. Planted scores have no such sets, so that condition is left out. It can only turn
+  "structure remains" into "inconclusive".
+- **Computation.** `power` leaves out figures that the rule never looks at (Hopkins, gap and stability at other
+  k, and the matched baseline where it cannot change the reading). A test checks that figures and readings
+  equal the full path. 364 cells took 2,269 s in 4 processes of one thread. Nothing was cut from the grid.
+  The grid uses the 5-dimensional scores only; reading them from the vectors held at most 8,267 full
+  vectors, as in the run.
+
+### Descriptive figures of the real scores
+
+**Single dimensions under the frozen rule**, from the stored figures of the run: "inconclusive" for general vs
+particular in `document`; "no structure beyond covariance" in the other 14 cells (five dimensions in
+`document`, `subspace` and `local`).
+
+**Main axis, silhouette over samples, and stability.** The 21 samples use the seeds of the real scores and of
+the 20 draws; the stored figure is the first.
+
+| Space | Top eigenvalue of the correlation | Silhouette, stored | Mean of 21 samples (min to max) | Gaussian mean | Highest Gaussian draw | Samples above it | Stability, real | Lowest Gaussian | Highest Gaussian |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| raw | 2.03 | 0.245 | 0.239 (0.227 to 0.246) | 0.227 | 0.234 | 18 | 0.8464 | 0.9124 | 0.9383 |
+| document | 2.09 | 0.249 | 0.238 (0.230 to 0.251) | 0.231 | 0.237 | 11 | 0.9292 | 0.9221 | 0.9463 |
+| subspace | 1.46 | 0.175 | 0.173 (0.165 to 0.181) | 0.173 | 0.178 | 2 | 0.8165 | 0.8527 | 0.8977 |
+| local | 1.97 | 0.223 | 0.218 (0.209 to 0.232) | 0.220 | 0.227 | 1 | 0.9154 | 0.9159 | 0.9385 |
+| local_projected | 1.39 | 0.162 | 0.165 (0.160 to 0.170) | 0.167 | 0.172 | 0 | 0.7919 | 0.8113 | 0.8811 |
+
+**Length, autocorrelation and the span variant.** Length is log word count; the share is
+the squared correlation with the document-centred score. Autocorrelation is the correlation between kept
+sentences 1, 5 or 20 places apart in the same document. The last column is the share of the within-document
+score variance that the span of the document means removes.
+
+| Dimension | Variance share of length | document: lag 1 | lag 5 | lag 20 | local: lag 1 | lag 5 | lag 20 | Removed by the span, within documents |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| attributed_own | 0.148 | 0.25 | 0.14 | 0.07 | -0.02 | -0.16 | -0.00 | 0.717 |
+| inferred_observed | 0.046 | 0.36 | 0.20 | 0.12 | 0.02 | -0.18 | 0.00 | 0.712 |
+| general_particular | 0.039 | 0.48 | 0.29 | 0.18 | 0.07 | -0.19 | 0.02 | 0.893 |
+| prescriptive_descriptive | 0.036 | 0.30 | 0.15 | 0.09 | 0.01 | -0.17 | 0.01 | 0.563 |
+| hedged_asserted | 0.145 | 0.18 | 0.08 | 0.05 | -0.04 | -0.16 | 0.01 | 0.754 |
+
+The main axis of the document space correlates 0.40 with length. With length regressed out of every score,
+the top eigenvalue falls from 2.09 to 1.90. The negative lag-5 figures of `local` are an artefact of
+subtracting a mean that contains the neighbours.
+
+### Where these figures differ from the audit's
+
+Nothing was adjusted to match. The audit planted one seed per cell and did not say which two dimensions its
+two-dimension cases used, so those cells need not be the same mixtures.
+
+| Figure | Audit 1 | Here |
+| --- | --- | --- |
+| Two dimensions, 50/50, real base | "inconclusive" at 3 to 6 SD | "inconclusive" at 3 SD, 1 of 3 "structure remains" at 4 SD, 3 of 3 at 6 SD |
+| Two dimensions, 10/90, Gaussian base | "structure remains" from 6 SD | 1 of 3 at 4 SD, none at 6 SD ("inconclusive") |
+| Two dimensions, 10/90, real base | "structure remains" from 4 SD | never ("inconclusive" at 4 and 6 SD) |
+| Two dimensions, 10/90, "no structure" | up to 3 SD on the Gaussian base, 2 SD on the real base | Gaussian base: up to 2 SD, 1 of 3 at 3 SD; real base: up to 3 SD |
+| Two dimensions against the axis, "no structure" | up to 1.5 to 2 SD on the Gaussian base, 2 SD on the real base | the same, but with 5 single "inconclusive" cells at 1 to 2 SD |
+| Two dimensions against the axis, 10/90 | "structure remains" from 3 SD | mixed from 3 SD: Gaussian base 3, 2 and 1 of 3 at 3, 4 and 6 SD; real base 2, 0 and 2 of 3 |
+| Five dimensions, 50/50, Gaussian base | "structure remains" from 1.5 SD | from 2 SD ("inconclusive" at 1.5 SD) |
+| Five dimensions, 50/50, real base | "no structure" up to 1.5 SD | at 1.5 SD 1 of 3 "no structure", 2 "inconclusive" |
+| Five dimensions, 10/90, both bases | "structure remains" from 3 SD; "no structure" up to 1.5 SD on the Gaussian base | 1 of 3 at 3 SD, 3 of 3 from 4 SD; "no structure" up to 2 SD |
+| One dimension, 10/90, Gaussian base | "structure remains" at 6 SD, "no structure" up to 4 SD | 5 of 6 at 6 SD; one cell of 6 "inconclusive" at 4 SD and one at 1 SD |
+| Real stability below every Gaussian draw | raw and subspace | also local_projected, and local by 0.0005 |
+| Variance share of length, the three dimensions besides attributed and hedged | 4 to 5 % | 3.6 to 4.6 % |
+
+The other figures agree to the digits the audit gives: the top eigenvalues 2.09 and 1.97, the eigenvalue 1.90
+without length, the correlation 0.40 with length, 15 % for attributed and hedged, the autocorrelations 0.18 to
+0.48 and 0.05 to 0.18, 56 % to 89 % removed by the span, the 21 silhouette samples, and the "inconclusive" cell.
+
 ## Deviations and choices
 
 - **Hopkins does not decide.** Written first as a condition of "structure remains", it was taken out
@@ -383,10 +577,29 @@ Space `local`:
 - **Anything about other embedding models.** There is one, BGE-M3.
 - **That there are no clusters of other shapes.** k-means assumes compact clusters of similar size. Small,
   elongated or nested groups, and groups that need more than these five scores, can be missed. So can
-  clusters on one dimension (see what the rule can see).
+  clusters on one dimension (see the power table).
+- **Anything about unequal or small regions.** Clustering fits 5,000 units, so a region of 1 % is 50 of them.
+  A tenth of the units is the smallest group that was planted.
+- **Anything about one-sided dimensions.** Three low poles have no measured markers (audit's finding). Such a
+  dimension can at most show a tail, not two regions.
+- **Anything apart from sentence length.** Length was not removed, and the main axis carries some of it.
+- **Anything about the sentences outside the frame.** The frame drops 49.1 % of the source sentences (audit's
+  figure), among them every sentence under 40 characters, and damaged text that stayed in was scored.
+- **How much the result varies from run to run.** It is one run with one master seed. Only the silhouette was
+  looked at over more samples, afterwards.
 - **That topic is fully or only topic.** Document and local means also hold real epistemic differences
   between documents and passages, which removal deletes.
 - **An even view of the corpus.** Units are sampled evenly, so long documents weigh more; five documents
   hold 48 % of the sentences.
 - **Other unit types.** Clauses and windows have no figures here.
-- **A passed gate.** The independent audit (D-023) is still to come.
+- **A passed gate.** Audit 1 (a model's, not an expert's) read "not yet, close". This repair has not been
+  audited (D-023).
+
+## Next (EP-14 part 2, after EP-09; not done here)
+
+A new rule, frozen with its power table before any corpus figure: a decision per dimension, real figures averaged
+over as many samples as the baselines, the span variant reported but not deciding. Detectors with power for one
+or two dimensions and unequal groups: k-means on whitened scores, the dip against Gaussian and matched
+references, a scan of skew and kurtosis, two-component mixture fits. Marker-carrying sentences as the anchor, a
+space with length regressed out, topic removal by section means, two-sentence windows completed, and the re-run
+on EP-09's directions.
