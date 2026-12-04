@@ -6,18 +6,18 @@ Only tracked records and code were inspected. No experiment or private-data chec
 
 ## The question
 
-May a direction learned from contrasting sentences also score a clause or a window of sentences?
-Invariant I2 says no embedding comparison across levels (`docs/architecture.md:93`).
-D-026 calls for projecting every unit onto concept directions and comparing unit choices
-(`docs/decisions.md`, D-026); D-027 prioritises cleaner pairs and outside checks, not a level ruling.
-Without a ruling, adding honest tags could stop the experiment; leaving tags absent lets later
-code silently treat different-sized units as interchangeable. This is a policy gap, not evidence
-that the published numbers are wrong. The sentence is still the working default
-(`docs/architecture.md:169`); redundancy and topic comparisons stay within level (`:216–217`).
+May a direction learned from contrasting sentences also score a clause (part of a sentence) or a
+window (two or three adjacent sentences; "window2" and "window3" below)? Architecture rule I2 forbids
+comparing embeddings of different text sizes (`docs/architecture.md:93`). Your ruling D-026 asks to
+score every unit on the same directions and compare the units (`docs/decisions.md`). Without a ruling,
+later code can silently mix sizes. This is a policy gap, not evidence that published numbers are wrong.
+- **Choice A, strict:** each size gets its own directions, so new contrast pairs and a new run.
+- **Choice B, one exception:** sentence directions may score all sizes; nothing is computed again,
+  but a score of one size is not proven to mean the same as that score of another.
 
 ## What happens now
 
-- `service/vectors.py:14–17,46–70`: the only levels are sentence, block and section.
+- `service/vectors.py:14–17,46–71`: the only levels are sentence, block and section.
   Typed equality, dot product and cosine reject different levels. The embedding wrapper checks
   the returned tag (`service/embedder.py:58–67`). EM-03 (level-safe vectors) records that its lint
   cannot detect arithmetic on raw values (`docs/todo-02-embedding.md:53–54`).
@@ -70,7 +70,7 @@ It protects comparisons and reuse against accidental type mixing. It does not re
 confounded pairs, length effects or prove that separately learned scales are comparable.
 
 Reuse key: `(encoding identity, level, SHA256(exact UTF-8 text))`.
-Encoding identity includes model-file hashes, tokenizer/prefix/pooling/normalization settings and
+Encoding identity (what fixes the numbers a text gets) includes model-file hashes, tokenizer/prefix/pooling/normalization settings and
 output dimensions/dtype. Retain source hashes and verify exact text on a hash hit.
 Historical BGE-M3 arrays can be labelled in **new copies**, with provenance, without recomputation
 when encoding identity is established. Do not call a historical cross-type copy a new same-level hit.
@@ -78,11 +78,11 @@ New cross-level hits are refused; missing same-level vectors and new pair texts 
 A level-sensitive backend needs recomputation. Cost: larger implementation, new pairs and validation;
 no timing estimate was measured. Existing figures remain historical, not evidence for the new method.
 
-Files to change after approval: `service/vectors.py`, `scripts/lint_levels.py`; the experiment
-`epistemic_corpus.py`, `epistemic_reuse.py`, `epistemic_units.py`, `epistemic_pairs.py`,
-`epistemic_directions.py`, `epistemic_dims.py`, `epistemic_anchor.py`, `epistemic_support.py`,
-and their tests. Check service-cache round trips; its existing level field needs no new key layout.
-Planner updates architecture, decisions and backlog. No such changes are made by this proposal.
+Change after approval, with tests: `service/vectors.py`, `scripts/lint_levels.py` (fixed list, `:17`);
+`experiments/epistemic_{corpus,reuse,units,pairs,directions,dims,anchor,support,structure}.py`.
+Extend or confirm unchanged: `service/dirty.py:18–22,86` (parent table, one bucket per level),
+`analysis/aggregate.py:19`, `experiments/arms/whitening.py:131–184` (saved per-level transform), other
+`Level` callers, service-cache round trips. The planner updates architecture, decisions and backlog.
 
 Draft decision A: “I2 covers epistemic direction projections. Clause, sentence, window2 and window3
 are distinct levels. Persist and check levels in arrays, pair sources, directions and reuse keys.
@@ -109,7 +109,7 @@ Record source and target kinds for copied rows. A backend or preprocessing that 
 must include kind in the identity and cannot use this exception. No vectors need recomputing for
 metadata alone; label new copies and verify hashes. Cost: smaller metadata/interface/test change,
 plus an explicit policy exception. No experiment cost estimate was measured.
-Files: experiment corpus, reuse, directions, dims, anchor and support modules and their tests;
+Files: experiment corpus, reuse, directions, dims, anchor, support and structure modules, with tests;
 planner's architecture, decision and backlog records. Keep service comparison guards intact.
 
 Draft decision B: “For D-026 only, I2 does not prohibit scalar projection onto a frozen concept
