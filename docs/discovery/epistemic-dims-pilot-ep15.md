@@ -45,7 +45,8 @@ sentences. They are not the same measure.
 
 ## Frozen definitions
 
-Fixed in `freeze.json` (sha256 `da4574dabd20b2c6c81db9784a51b8f4d5ca22641833e1d697d9edf9dc6aaa81`, 2026-12-04T20:12:26+0000) before any corpus projection of the new pairs.
+In `freeze.json` (sha256 `33d86c690652c2bb1e052500287aebb705e8cc75e8bf14e7fa9975cd8c69ed42`, 2026-12-04T20:31:47+0000), the second of two freezes. The first, with the same rules, was made
+before any corpus projection of the new pairs; see "Deviations".
 
 - **units**: The sentence units and vectors of the r312 run, unchanged. Exact duplicates (same text after joining white space) are removed from all statistics and examples; the first in document order stays.
 - **sets**: r313: its pairs and lexicon version 2, as published. r313_new_markers: the same directions, lexicon version 3; the attributed_own direction then stands for both attribution_frame and stance_other_own, and these two are not compared with each other in margins, score correlation or leakage. ep15: the new pairs (prescriptive and hedged: the r313 pairs) and lexicon version 3.
@@ -65,7 +66,7 @@ Fixed in `freeze.json` (sha256 `da4574dabd20b2c6c81db9784a51b8f4d5ca22641833e1d6
 - **deletion**: Per dimension and pole with markers (version 3): 200 seeded sentences of the marked group that are not debris; the counted matches of that pole are cut out and the rest embedded again. Control: the same number of words, drawn by seed from the words outside the matches, is cut out instead. Gap closed: mean change of D towards the marker-free mean, divided by the distance of the 200 sentences from it.
 - **entanglement**: Share of the variance of D explained by the first 20 principal components of the sentence vectors; Spearman of M with what is left of D after those components, the log of the word count and one constant per document; Spearman of D with the word count.
 - **deciles**: For the top and the bottom tenth of D: median words, share without a marker of the dimension, share held by the three largest documents.
-- **template**: Per writer and generation: the share of pairs that have at least one of the three words that most often occur in one pole only (chosen one after the other, function words left out), the share with the first alone, and the share in which all differing words of a pole equal those of another pair.
+- **template**: Per writer and generation: the share of pairs with one or more of the three words that most often occur in one pole only (chosen one after the other, function words left out), the share with the first alone, and the share in which all differing words of a pole equal those of another pair.
 - **examples**: both_high = largest minimum of the percentile ranks of M and D; both_low = smallest maximum; disagree = largest absolute difference; free_high and free_low = seeded random marker-free sentences from the top and the bottom tenth of D. Five each, at most one per document and two per area, no debris (fewer than 6 words, more than 30 % of visible characters not letters, more than 20 % single letters, or a replacement character). pole_measured is the pole rule of shape. No group is left out because it looks weak.
 
 ### Definitions given to the writers
@@ -592,9 +593,13 @@ this run; the published shape is in its own column.
 7. The shape of `results.json` changed: six dimensions, a subset of the unit types, an empty position block and no
    provisional splits are allowed. EP-13 reads it; the checker and the tracked example were changed together.
 
-**Freezes: one.** One run was made on it (832 s; the first start failed on a missing shell tool before the run
-began). Before it: the audit-2 figures, the marker reads, and pair counts, drops and templates had been seen, but no
-corpus projection of a new pair. The working values of the rule were chosen with the r313 figures known.
+**Freezes: two, with one complete run on each.** Before the first freeze: the audit-2 figures, the marker reads, and pair
+counts, drops and templates had been seen, but no corpus projection of a new pair. The working values of the rule were
+chosen with the r313 figures known. After the first run the privacy check found that the text of one definition
+(`template`) shared a run of six words with the corpus. That text was reworded; no rule, pair, marker or calculation
+changed. Before the second freeze all results of the first run had therefore been seen. The second run repeats them:
+all 4,845 values in `metrics.json` are equal, apart from the run time and the freeze hash. The figures here are from the second run (750 s).
+The very first start failed on a missing shell tool before a run began.
 
 Resources: CPU, 4 threads. Vectors are memory-mapped and read in blocks of 8,192 units, the most held at once; scores and
 counts are kept for all sentences, and texts of at most 2,000 sentences for the deletion check. About 2.7 GB of memory
