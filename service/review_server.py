@@ -12,7 +12,21 @@ timestamped file under ``history/``. Binding is limited to loopback, RFC1918 and
 addresses; ``0.0.0.0`` require ``--allow-any-lan`` and public addresses are always refused.
 ``start`` daemonises ``serve``; ``serve`` records ``{pid, host, port, start, module}``
 in ``.review_server.pid`` under the root (``start`` is the process start-time token).
-``stop`` and ``status`` read it. Stdlib only, no authentication.
+``stop`` and ``status`` read it. The server is stdlib only, no authentication.
+
+Two operator commands change stored answers while the server is stopped; both are dry runs
+without ``--go``:
+
+``retire --root DIR --page ID [--go]`` removes the answer of a page ``pages.json`` no longer lists.
+``restore --root DIR --page ID --snapshot NAME [--go]`` puts the answer in
+``history/<NAME>`` (one submission's file) back; the page need not be listed.
+
+With ``--go`` each first makes a fsynced byte copy of ``answers.json`` as
+``history/answers-superseded-*.json``, then replaces ``answers.json`` atomically; a rerun completes
+an interrupted run and reuses the copy. They hold the server's own lock throughout and refuse
+(exit 2) beside a live server. A dry run only reads, creates no file and may run beside one.
+Output is counts and page ids, never answers. Memory: ``answers.json`` whole, as in the server
+(one body of at most 1 MiB, plus formatting, per page id ever answered), and one snapshot.
 """
 
 from __future__ import annotations
@@ -25,6 +39,7 @@ import math
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -37,6 +52,9 @@ from typing import Any
 
 _DEFAULT_PORT = 8742
 _MAX_BODY = 1024 * 1024
+# A stored record is an accepted body re-indented, with non-ASCII as \u escapes (up to 6x), plus
+# its envelope; this bounds the read, and the answer itself must still fit _MAX_BODY.
+_MAX_SNAPSHOT = 8 * _MAX_BODY
 _PID_NAME = ".review_server.pid"
 _PAGE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _LOCK = threading.Lock()
@@ -344,6 +362,144 @@ def _serve_locked(root: Path, host: str, port: int, allow_hosts: tuple[str, ...]
     return 0
 
 
+class _Refused(Exception):
+    """A one-line reason without answer content; safe to print."""
+
+
+def _read_object(path: Path) -> tuple[bytes | None, dict[str, Any]]:
+    """Raw bytes and parsed object; (None, {}) when the file does not exist."""
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None, {}
+    except OSError as exc:
+        raise _Refused(f"{path.name} is unreadable") from exc
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise _Refused(f"{path.name} is not valid JSON") from exc
+    if not isinstance(data, dict):
+        raise _Refused(f"{path.name} is not a JSON object")
+    return raw, data
+
+
+def _check_unlisted(root: Path, page_id: str) -> None:
+    """Unlike ``_registered``, never read a missing or damaged registry as "not listed"."""
+    raw, pages = _read_object(root / "pages.json")
+    if raw is None:
+        raise _Refused("pages.json is missing")
+    if any(not _PAGE_ID.fullmatch(k) or not isinstance(v, str) for k, v in pages.items()):
+        raise _Refused("pages.json is malformed")
+    if page_id in pages:
+        raise _Refused(f"page {page_id} is still listed in pages.json")
+
+
+def _read_snapshot(root: Path, page_id: str, name: str) -> dict[str, Any]:
+    """The answer in one ``_store_answer`` history record, which must belong to the page."""
+    pattern = rf"[0-9]{{8}}T[0-9]{{6}}\.[0-9]{{6}}Z-{re.escape(page_id)}-[0-9]+\.json"
+    if not re.fullmatch(pattern, name):
+        raise _Refused(f"snapshot must be the plain name of a history file of page {page_id}")
+    try:
+        # No symlink is followed, and a FIFO cannot block the open.
+        fd = os.open(root / "history" / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with open(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise _Refused("snapshot is not a regular file")
+            raw = stream.read(_MAX_SNAPSHOT + 1)
+    except OSError as exc:
+        raise _Refused("snapshot is missing, a symlink or unreadable") from exc
+    if len(raw) > _MAX_SNAPSHOT:
+        raise _Refused("snapshot is too large")
+    try:
+        record = json.loads(raw.decode("utf-8"), parse_constant=_reject_constant,
+                            parse_float=_finite_float)
+        if (not isinstance(record, dict) or set(record) != {"page_id", "received_at", "answer"}
+                or not isinstance(record["received_at"], str)
+                or not isinstance(record["answer"], dict)):
+            raise ValueError
+        answer = record["answer"]
+        body = json.dumps(answer, ensure_ascii=False, separators=(",", ":"))
+    except (ValueError, RecursionError) as exc:
+        raise _Refused("snapshot is not a valid submission record") from exc
+    if record["page_id"] != page_id:
+        raise _Refused(f"snapshot does not belong to page {page_id}")
+    if len(body.encode("utf-8", "surrogatepass")) > _MAX_BODY:
+        raise _Refused("snapshot is too large")
+    return answer
+
+
+def _plan_edit(
+    root: Path, args: argparse.Namespace
+) -> tuple[bytes | None, dict[str, Any], bool, str]:
+    """Every check, read-only: current bytes, new answers, whether they differ, counts."""
+    page_id = args.page
+    if (root / "history").is_symlink():
+        raise _Refused("history is a symlink")
+    if args.command == "retire":
+        _check_unlisted(root, page_id)
+    raw, answers = _read_object(root / "answers.json")
+    stored = page_id in answers
+    if args.command == "retire":
+        changed = stored
+        answers.pop(page_id, None)
+        counts = f"answers={int(stored)} kept={len(answers)}"
+    else:
+        answer = _read_snapshot(root, page_id, args.snapshot)
+        # Compare as JSON text: in Python True == 1, in an answer they differ.
+        changed = not stored or (
+            json.dumps(answers[page_id], sort_keys=True) != json.dumps(answer, sort_keys=True))
+        answers[page_id] = answer
+        counts = f"answers={int(changed)} replaced={int(changed and stored)}"
+    return raw, answers, changed, counts
+
+
+def _answers_command(root: Path, args: argparse.Namespace) -> int:
+    def check_stopped() -> None:
+        info = _read_pid(root)
+        if info and _is_server(info):
+            raise _Refused("a server is running on this root; stop it first")
+
+    try:
+        if not args.page or not _PAGE_ID.fullmatch(args.page):
+            raise _Refused("--page must be a page id")
+        if args.command == "restore" and not args.snapshot:
+            raise _Refused("--snapshot is required")
+        if args.go:
+            check_stopped()
+        # Also before --go opens the lock, so that a refusal does not create the lock file.
+        counts = _plan_edit(root, args)[3]
+        if not args.go:
+            print(f"{args.command}: page={args.page} applied=0 {counts}")
+            print("dry run: nothing written (safe beside a live server); "
+                  "stop the server, then repeat with --go")
+            return 0
+        # Imported here: the server itself needs only the standard library.
+        from service.review_import import atomic_write
+        from service.review_sitting import _history_copy
+
+        with (root / ".review_server.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise _Refused("a server or another command holds this root; "
+                               "stop it first") from exc
+            check_stopped()
+            raw, answers, changed, counts = _plan_edit(root, args)
+            if changed:
+                text = json.dumps(answers, indent=2, sort_keys=True) + "\n"
+                if raw is not None:
+                    _history_copy(root, raw)
+                atomic_write(root / "answers.json", text)
+        print(f"{args.command}: page={args.page} applied=1 {counts}")
+        return 0
+    except _Refused as exc:
+        reason = str(exc)
+    except (OSError, ValueError, RecursionError):
+        reason = "I/O or encoding error; rerun the same command once it is fixed"
+    print(f"{args.command} refused: {reason}", file=sys.stderr)
+    return 2
+
+
 def _start(root: Path, args: argparse.Namespace) -> int:
     info = _read_pid(root)
     if info and _is_server(info):
@@ -432,12 +588,16 @@ def _check_root(root: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m service.review_server", description=__doc__)
-    parser.add_argument("command", choices=("start", "stop", "status", "serve"))
+    parser.add_argument("command", choices=("start", "stop", "status", "serve",
+                                            "retire", "restore"))
     parser.add_argument("--root", type=Path, default=Path("/work/embed-write/output/review-server"))
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=_DEFAULT_PORT)
     parser.add_argument("--allow-host", action="append", default=[], metavar="NAME")
     parser.add_argument("--allow-any-lan", action="store_true")
+    parser.add_argument("--page", metavar="ID", help="retire, restore: the page id")
+    parser.add_argument("--snapshot", metavar="NAME", help="restore: file name inside history/")
+    parser.add_argument("--go", action="store_true", help="retire, restore: write (default: dry run)")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
@@ -457,6 +617,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "serve":
             return _serve(root, args.host, args.port, tuple(args.allow_host))
         return _start(root, args)
+    if args.command in ("retire", "restore"):
+        return _answers_command(root, args)
     return _status(root) if args.command == "status" else _stop(root)
 
 
