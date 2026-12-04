@@ -48,7 +48,7 @@ dry run.
 | Approval dialog unanswered | 30 min | Notify, refuse with Esc, tell the agent. Never approves |
 | Qualifying planner quota notice; transcript stale for 5 polls | reset time + 120 s; 6 h if unparseable | Wait; never refuse a qualifying notice even before the silence threshold. One free nudge per round |
 | 3 nudges with no outward progress | | Recycle: new session; takeoff rebuilds from Git |
-| Round active time (usage-limit waits excluded) older than | 12 h | Recycle |
+| Round active time (usage-limit waits excluded; those without a known reset only up to 6 h in total) older than | 12 h | Recycle |
 | 2 consecutive recycles, or the default branch unchanged over 3 rounds | | Diagnosing round (below) |
 | A planner's `--outcome halt` | | Diagnosing round (below) |
 | A planner's `--outcome wait --cause C --until T` | up to 12 h (1 h when C names lanes) | Wait for T, or end early when a lane result, lane agent status, PR head or main changes (probed every `fingerprint_s`); then diagnose again |
@@ -81,16 +81,22 @@ than the wait start cancels the wait and its breaker exemption. Otherwise, plann
 screens with transcript activity stale for at least five polls take precedence over Herdr's
 blocked/approval status, including weekly and session limits. The bottom-most qualifying line owns
 the reset text: on that line or the next wrapped line (including a wrap after the date's comma).
-Legacy limit phrases require reset text; the product forms "You've hit your … limit",
-"usage limit reached", "out of extra usage" and "N-hour limit reached" qualify without it.
-Bare API/recursion prose and supervisor quota news do not qualify; real dialogs retain their timeout.
+A notice is recognised by its form: the message starts its line (only TUI borders, bullets or a
+warning sign may precede it), holds no quotation marks or backticks, and is followed by the line's
+end, a separator or the reset. Legacy limit phrases require reset text; the product forms "You've hit
+your … limit", "usage limit reached", "out of extra usage" and "N-hour limit reached" qualify without
+it. So text that only mentions a limit (this file, the script or its tests on screen, also with line
+numbers or diff signs), API/recursion prose and supervisor quota news do not qualify, and neither do
+warnings ("Approaching usage limit", "You've used 90% of your weekly limit"), even with a reset
+time. Real dialogs retain their timeout. An unquoted copy of the exact message alone on its line
+cannot be told from a notice; the transcript-silence rule still applies to it.
 
 English reset times with an optional month/day are interpreted in UTC. A missing date means the
-next occurrence, except within 15 minutes after it, when it is elapsed. If first seen more than
-15 minutes past its time, the next occurrence is used only when less than 12 hours ahead;
-otherwise the six-hour fallback applies. The selected notice's first observation time is retained
-throughout the round, even if it disappears and returns, including before transcript silence. Dated resets more than
-eight days ahead are elapsed; year search stops at next year. TUI borders (including ASCII pipes),
+next occurrence, except within 15 minutes after it, when it is elapsed. The next occurrence is
+waited for when it is at most 18 hours ahead at first observation; further ahead means that it
+passed less than six hours ago, and the six-hour fallback applies. The selected notice's first
+observation time is retained throughout the round, even if it disappears and returns, including
+before transcript silence. Dated resets more than eight days ahead are elapsed; year search stops at next year. TUI borders (including ASCII pipes),
 trailing periods, "resets at" and upgrade suffixes are tolerated. Unknown zones or malformed times
 fall back to `limit_max_s` (6 h).
 
@@ -98,16 +104,22 @@ A parsed future deadline overrides both that bound and the round cap.
 `--set limit_margin_s=SECONDS` changes the default 120-second margin.
 Deadlines are pinned for each wait and survive adoption, along with the one-nudge guard and
 selected notice's first observation time. The dashboard and status expose the deadline.
-Quota news records each start and end once, naming reset reached, round completed or planner
-active again as the end cause.
+Quota news records each start and end once, naming the end cause: reset reached, wait bound expired
+(no future reset time known), round completed or planner active again. Which of the first two applies
+also survives adoption.
 
 At the first deadline a surviving planner gets one free nudge. If gone, or without transcript
 activity within `settle_s` (10 min), it is recycled. Transcript activity proves recovery even
 if the old line remains visible. A stale limit re-entered after that nudge waits from re-entry
 for at most `limit_max_s` if its reset is absent or elapsed; a new future reset is honored.
 Expiry recycles without another nudge. A later ordinary watchdog nudge would also recycle instead.
-Active transcript chatter cannot bypass the round cap through blocked status; time spent waiting
-is excluded from that cap.
+Active transcript chatter cannot bypass the round cap through blocked status. Time spent waiting
+for a stated reset is excluded from that cap. Waits without a known future reset are excluded only up
+to one `limit_max_s` per round in total, and their deadline never lies beyond the cap so extended.
+A planner that writes hourly under an unparseable or missing reset, so that each write cancels the
+wait and a new one starts, therefore ends its round within
+`round_cap_s + limit_max_s + settle_s + poll_s` of its start (18 h 11 min by default), plus any waits
+for stated resets. A fake-clock test shows this, also across supervisor restarts.
 
 The first limited recycle leaves breaker counters unchanged (main advance still resets them).
 Another limited recycle without such working activity between them counts as an ordinary failure;
