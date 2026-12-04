@@ -115,7 +115,7 @@ DEFINITIONS = {
         'constant per document; Spearman of D with the word count.',
     'deciles': 'For the top and the bottom tenth of D: median words, share without a marker of the dimension, share '
         'held by the three largest documents.',
-    'template': 'Per writer and generation: the share of pairs that have at least one of the three words that most '
+    'template': 'Per writer and generation: the share of pairs with one or more of the three words that most '
         'often occur in one pole only (chosen one after the other, function words left out), the share with the '
         'first alone, and the share in which all differing words of a pole equal those of another pair.',
     'examples': 'both_high = largest minimum of the percentile ranks of M and D; both_low = smallest maximum; '
