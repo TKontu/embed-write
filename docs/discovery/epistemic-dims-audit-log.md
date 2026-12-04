@@ -454,3 +454,82 @@ Bottom fit is lenient for own, descriptive and asserted: a plain unmarked senten
    poles. EP-06 waits.
 4. Can be dropped: the unit-type comparison until EP-11, the two candidate splits, the factive
    family, further tuning of the leakage filter, split-half stability as a headline.
+
+## Structure audit 2: repaired record and power table, EP-14 part 1 (2026-12-04)
+
+Result set: `docs/discovery/epistemic-structure-r313.md` and `experiments/epistemic_structure.py`
+(PR #825, merge 2133db1, head b89a843), private outputs `output/epistemic-structure/r313/` and
+`r313-power/`. Auditor: Fable, read-only, own measurements on the stored sentence vectors (D-023,
+D-014). LLM-built; no expert judgment and no human labels.
+
+**Verdict: nothing material. 0 material, 8 minor.** The record says what the frozen run can and cannot
+show. The thresholds hold under the auditor's own planting code. The minor findings concern how firm
+single cells of the power table are, and matter most for part 2.
+
+**Recomputed:** the document-centred scores (correlation equal to 0.000005), length, autocorrelation
+and document shares, and 40 power cells with own planting, k-means, silhouette, gap, stability and
+rule (only the dip function came from the module). Of 16 positions on the record's grid, 10 agree, 3
+differ in both of the auditor's cells and 3 in one of two, always by one step of the reading. **Read
+only:** the match of `power.json` and `describe.json` to the record, the frozen functions and hashes.
+**Not done:** the full 364-cell command, the test suite (the PR review ran it), other spaces than
+document centring, other unit types, a second embedding model.
+
+### Minor findings
+
+1. The three seeds are not independent trials. On the real base all cells share the fitted units, the
+   stability splits and the random streams of the 20 Gaussian draws; only the planted group changes.
+   48 of 360 planted cells have a deciding figure within 0.006 of its limit (the sample SD of the
+   silhouette), so "3 of 3" is weaker than it looks.
+2. "No split on one dimension read 'structure remains', even at 6 SD" holds for this table only: with
+   other subsamples a tenth at 6 SD on prescriptive read "structure remains" in 2 of 2.
+3. The bold sentence mixes two thresholds: for one dimension 3 and 6 SD are where "inconclusive"
+   starts, for two dimensions 3 to 4 SD are where "structure remains" starts. The claim about several
+   dimensions carries no limit: a tenth of the units or more, from 2 SD (halves) or 4 SD (a tenth) on
+   all five.
+4. SD per dimension hides the joint distance. One planted SD is 1.10 joint SD (Mahalanobis) for
+   prescriptive, 1.30 for general, 1.63 for two along the axis, 1.76 for two against it, 1.59 for all
+   five. The rule calls 3.2 joint SD along the main axis "structure remains", and 6.6 to 7.8 on one
+   dimension "inconclusive" at best in the record's table.
+5. The table is kind to the rule in two more ways: the planted group is random over documents and
+   positions, where real regions would clump (autocorrelation 0.18 to 0.48), and it keeps the spread
+   and correlation of the rest.
+6. The false alarm rate is not stated: one in 21 per figure. Four of the six single "inconclusive"
+   cells at 1 to 2 SD fit it; the two for two dimensions against the axis (halves, 2 SD) do not, so
+   there "inconclusive" starts at 2 SD.
+7. Halves on one dimension at 2.5 SD read "inconclusive" in 2 of 2, so "below 3 SD" is really "up to
+   2 SD".
+8. Two hints of audit 1 are missing from the record: general vs particular is flat-topped (excess
+   kurtosis -0.41) and prescriptive is right-skewed (0.39).
+
+### Findings of structure audit 1
+
+Material 1 to 3 and minor 1 to 7: all repaired (thresholds, length and autocorrelation confirmed by
+recomputation, the rest by reading). Minor 8 was repaired before this PR.
+
+### For part 2: the smallest region the frozen rule can see
+
+| Planted | "No structure" up to | "Structure remains" from |
+| --- | --- | --- |
+| One dimension, halves | 2 SD (2.2 to 2.6 joint SD) | not reliably at any distance ("inconclusive" from 2.5 SD) |
+| One dimension, a tenth | 4 SD | mixed at 6 SD (6.6 to 7.8 joint SD) |
+| Two dimensions, halves | 1.5 to 2 SD | 3 SD against the axis (5.3 joint SD), 4 to 6 SD along it |
+| Two dimensions, a tenth | 2 to 3 SD | 3 SD against the axis but not at 4 SD; never reliably along it |
+| Five dimensions, halves | 1 SD | 2 SD (3.2 joint SD); mixed at 1.5 SD |
+| Five dimensions, a tenth | 2 SD | 4 SD (6.3 joint SD); mixed at 3 SD |
+
+Under a tenth the rule is erratic (three cells). The known marker groups (0.4 to 1.8 SD on one
+dimension) lie below every row. To fix before the part-2 rule is frozen:
+
+1. Independent randomness per seed (subsample, splits, baseline streams); at least 20 seeds near each
+   threshold; the false alarm rate on the unplanted real scores from at least 20 subsamples.
+2. A calibrated rank among many more draws instead of "above the highest of 20 on three figures at
+   once", with the false alarm rate per figure and for the whole rule.
+3. Power grows with distance, or the table flags where it does not. Cause now: the Gaussian baseline is
+   refitted to the planted data and takes up the separation, and the best k flips between 2 and 3.
+4. Distances in joint SD beside SD per dimension.
+5. Grid: add 2.5 SD and shares of 1, 2, 5 and 30 %.
+6. Plant groups that clump in documents and passages, and groups with their own spread.
+7. Aim the detectors at 0.4 to 1.8 SD. Halves under 2 SD on one dimension have one mode, so the dip
+   cannot see them at any sample size; mixture fits and the shape scan cannot tell a mixture from one
+   skewed or flat cloud without the marker anchor. The frozen table says so if it stays true.
+8. Split "inconclusive" into "seen by one figure only" and "figures disagree".

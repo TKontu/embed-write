@@ -14,7 +14,11 @@ by the R312 pilot, and the pilot's five directions (iteration 1). One frozen run
 > span-of-document-means variant decides nothing, and regions on one or two dimensions are not
 > testable by it below 3 to 4 standard deviations. Nothing here is to be shown to the operator until
 > the repairs of row EP-14 are in and audited.
-> **Repair (executor, R313/A11, EP-14 part 1):** the wording below is repaired and the power table added; this repair is itself not yet audited.
+> **Repair (executor, R313/A11, EP-14 part 1):** the wording below is repaired and the power table added.
+> **Audit of the repair (planner, 2026-12-04):** nothing material, 8 minor (audit log, "Structure audit
+> 2"). Read the limits in the next paragraph with it: equal halves on one dimension never read "structure
+> remains" in the table below, only "inconclusive" from 3 SD; the three seeds per cell share their random
+> draws, so single cells are less firm than "3 of 3" suggests.
 
 ## Reading
 
@@ -427,7 +431,8 @@ Space `local`:
 
 ## What the check can and cannot see (R313/A11, after the run)
 
-LLM-built, computed after the frozen run and after audit 1 had seen its figures; not yet audited itself.
+LLM-built, computed after the frozen run and after audit 1 had seen its figures. Audited since: structure
+audit 2, nothing material, 8 minor.
 
 ### Power table: planted mixtures under the frozen rule
 
@@ -592,8 +597,8 @@ without length, the correlation 0.40 with length, 15 % for attributed and hedged
 - **An even view of the corpus.** Units are sampled evenly, so long documents weigh more; five documents
   hold 48 % of the sentences.
 - **Other unit types.** Clauses and windows have no figures here.
-- **A passed gate.** Audit 1 (a model's, not an expert's) read "not yet, close". This repair has not been
-  audited (D-023).
+- **A passed gate.** Audit 1 (a model's, not an expert's) read "not yet, close"; audit 2 of this
+  repair found nothing material. Neither is a G-01 verdict (D-023).
 
 ## Next (EP-14 part 2, after EP-09; not done here)
 
