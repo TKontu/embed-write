@@ -98,12 +98,12 @@ function block(node, ctx) {
   const { src } = ctx;
   switch (node.type) {
     case 'paragraph':
-      return schema.node('paragraph', null, inlineChildren(node, ctx, []));
+      return schema.node('paragraph', null, textblockChildren(node, ctx));
     case 'heading':
       return schema.node('heading', {
         level: node.depth,
         setext: src[startOffset(node)] !== '#',
-      }, inlineChildren(node, ctx, []));
+      }, textblockChildren(node, ctx));
     case 'blockquote':
       return schema.node('blockquote', null, blockChildren(node, ctx));
     case 'list': {
@@ -132,7 +132,7 @@ function block(node, ctx) {
         if (row.type !== 'tableRow') throw unsupported(row);
         return schema.node('table_row', null, (row.children ?? []).map((/** @type {MdNode} */ cell, /** @type {number} */ i) => {
           if (cell.type !== 'tableCell') throw unsupported(cell);
-          return schema.node('table_cell', { align: align[i] ?? null }, inlineChildren(cell, ctx, []));
+          return schema.node('table_cell', { align: align[i] ?? null }, textblockChildren(cell, ctx));
         }));
       }));
     }
@@ -166,6 +166,26 @@ function resolveRef(ref, ctx) {
  */
 function inlineChildren(parent, ctx, marks) {
   return (parent.children ?? []).flatMap((/** @type {MdNode} */ c) => inline(c, ctx, marks));
+}
+
+/**
+ * Inline content of a textblock. A reference directly after one with the same label gets the other
+ * value of `again`, also across emphasis and links (DM-09).
+ * @param {MdNode} node @param {any} ctx @returns {PMNode[]}
+ */
+function textblockChildren(node, ctx) {
+  const type = schema.marks.footnote_reference;
+  /** @type {PMMark | undefined} */
+  let prev;
+  return inlineChildren(node, ctx, []).map((k) => {
+    let ref = type.isInSet(k.marks);
+    if (ref && prev && prev.attrs.label === ref.attrs.label && !prev.attrs.again) {
+      ref = type.create({ ...ref.attrs, again: true });
+      k = k.mark(ref.addToSet(k.marks));
+    }
+    prev = ref;
+    return k;
+  });
 }
 
 /** @param {readonly PMMark[]} marks @param {string} name @param {any} [attrs] */

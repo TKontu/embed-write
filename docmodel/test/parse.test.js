@@ -144,7 +144,7 @@ test('front_matter', () => {
 test('footnote_definition and footnote_reference mark', () => {
   const b = blocks('See[^n1].\n\n[^n1]: The note.\n');
   assert.deepEqual(b[0].content[1], {
-    type: 'text', text: 'n1', marks: [{ type: 'footnote_reference', attrs: { label: 'n1' } }],
+    type: 'text', text: 'n1', marks: [{ type: 'footnote_reference', attrs: { label: 'n1', again: false } }],
   });
   assert.deepEqual(b[1], {
     type: 'footnote_definition', attrs: { label: 'n1' },

@@ -101,11 +101,12 @@ test('one reference stays one when emphasis covers only a part of its label', ()
   assert.equal(p(schema.text('A '), schema.text('n1x2', [ref])), 'A [^n12]\n');
 });
 
-test('code and footnote_reference still exclude a link and each other', () => {
+// DM-08 let a link cover both; before that they excluded it too.
+test('code and footnote_reference still exclude each other', () => {
   const { code, footnote_reference: ref, link, em, strong } = schema.marks;
   for (const a of [code, ref]) {
-    for (const b of [code, ref, link]) assert.ok(a.excludes(b), `${a.name} ${b.name}`);
-    for (const b of [em, strong]) assert.ok(!a.excludes(b) && !b.excludes(a), `${a.name} ${b.name}`);
+    for (const b of [code, ref]) assert.ok(a.excludes(b), `${a.name} ${b.name}`);
+    for (const b of [em, strong, link]) assert.ok(!a.excludes(b) && !b.excludes(a), `${a.name} ${b.name}`);
   }
 });
 
