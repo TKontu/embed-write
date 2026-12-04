@@ -122,17 +122,27 @@ def permission_args(config: dict[str, Any]) -> tuple[str, str]:
 
 PERMISSION_ARGS = permission_args(CONFIG)
 PROJECT_LOGS = Path.home() / ".claude" / "projects" / re.sub(r"[/.]", "-", str(ROOT))
-LIMIT_RE = re.compile(r"usage limit|limit reached|out of (extra )?usage|rate.limited|hit your (weekly|session) limit", re.I)
+LIMIT_RE = re.compile(r"\b(?:usage limit|limit reached|out of (?:extra )?usage|rate.limited|hit your (?:(?:weekly|session) )?limit)\b", re.I)
 
 
 def limit_on_screen(text: str, now: float) -> tuple[bool, float | None]:
     """Detect planner limits; parse English reset dates in UTC, never guess named zones."""
-    if not LIMIT_RE.search(text):
+    lines = text.splitlines()
+    candidates = [i for i, line in enumerate(lines) if LIMIT_RE.search(line)]
+    if not candidates:
+        return False, None
+    # Prefer the notice's own reset, then an adjacent wrapped line. Never pair
+    # unrelated prose elsewhere on the screen with a reset time.
+    reset_line = next((lines[i] for i in candidates if re.search(r"\bresets\b", lines[i], re.I)), None)
+    if reset_line is None:
+        reset_line = next((lines[j] for i in candidates for j in (i + 1, i - 1)
+                           if 0 <= j < len(lines) and re.search(r"\bresets\b", lines[j], re.I)), None)
+    if reset_line is None and re.search(r"\bresets\b", text, re.I):
         return False, None
     match = re.search(
         r"resets\s+(?:(?P<month>[A-Za-z]{3})\s+(?P<day>\d{1,2})(?:,\s*|\s+at\s+|\s+))?"
         r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)"
-        r"(?P<zone>[^\n]*)", text, re.I,
+        r"(?P<zone>[^│·∙\n]*)", reset_line or "", re.I,
     )
     if not match or match['zone'].strip().upper() not in ('', '(UTC)', 'UTC'):
         return True, None
@@ -143,22 +153,28 @@ def limit_on_screen(text: str, now: float) -> tuple[bool, float | None]:
     current = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
     if not match['month']:
         reset = current.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if reset <= current:
+        if 0 <= (current - reset).total_seconds() <= 15 * 60:
+            return True, now
+        if reset < current:
             reset += datetime.timedelta(days=1)
         return True, reset.timestamp()
     months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split()
     if match['month'].lower() not in months:
         return True, None
     month, day = months.index(match['month'].lower()) + 1, int(match['day'])
-    # Include the next leap year, but reject impossible dates rather than normalizing them.
-    for year in range(current.year, min(current.year + 9, 10000)):
+    # Validate leap-day without searching for a distant future leap year.
+    try:
+        datetime.datetime(2000, month, day)
+    except ValueError:
+        return True, None
+    for year in range(current.year, min(current.year + 2, 10000)):
         try:
             reset = datetime.datetime(year, month, day, hour, minute, tzinfo=datetime.timezone.utc)
         except ValueError:
             continue
         if reset > current:
-            return True, reset.timestamp()
-    return True, None
+            return True, reset.timestamp() if reset - current <= datetime.timedelta(days=8) else now
+    return True, now
 
 SELF = Path(__file__).resolve()
 
@@ -329,7 +345,7 @@ class Observation:
 
 @dataclass(frozen=True)
 class Action:
-    kind: str  # wait|nudge_silent|nudge_progress|deny|next|recycle|halt_requested|wait_requested|diagnose|halt
+    kind: str  # nudge_limit|wait|nudge_silent|nudge_progress|deny|next|recycle|halt_requested|wait_requested|diagnose|halt
     reason: str = ""
     cause: str = ""
     until: float | None = None
@@ -339,32 +355,11 @@ def decide(cfg: Config, t: Tracker, o: Observation) -> Action:
     """The whole policy; mutates only the tracker's timers."""
     if o.stop_now:
         return Action("halt", "operator stop")
-    if o.limited and t.limited_since is None and t.limit_resumed is None:
-        t.limited_since = o.now
-        t.limit_until = (o.limit_until + cfg.limit_margin_s if o.limit_until is not None
-                         else o.now + cfg.limit_max_s)
-        t.had_limit = True
-        t.blocked_since = None
-    if t.limited_since is not None:
-        if o.now < t.limit_until:
-            return Action("wait", "usage limit", until=t.limit_until)
-        t.paused_s += o.now - t.limited_since
-        t.limited_since = None
-        t.limit_resumed = o.now
-        t.last_progress = o.now
-        t.last_nudge = o.now
-        if o.status is None:
-            return Action("recycle", "usage limit ended; agent is gone")
-        return Action("nudge_limit", "usage limit ended")
-    if t.limit_resumed is not None and o.sentinel is None:
-        if o.status is None:
-            return Action("recycle", "usage limit ended; agent is gone")
-        if o.limited or o.activity <= t.limit_resumed:
-            if o.now - t.limit_resumed >= cfg.settle_s:
-                return Action("recycle", "usage limit ended; agent did not resume")
-            return Action("wait", "usage limit recovery")
-        t.limit_resumed = None
-
+    active_wait = t.limited_since is not None
+    cancelled = active_wait and (o.sentinel is not None or o.activity > t.limited_since)
+    if cancelled:
+        t.limited_since = t.limit_until = t.limit_resumed = None
+        t.had_limit = False
     if o.sentinel is not None:
         if o.status == "working":
             t.done_since = t.done_since or o.now
@@ -380,6 +375,34 @@ def decide(cfg: Config, t: Tracker, o: Observation) -> Action:
             until = o.sentinel.get("until")
             return Action("wait_requested", reason, cause=cause, until=float(until) if until else None)
         return Action("next", "round complete")
+    if o.limited and not cancelled and o.now - o.activity >= cfg.poll_s * 5 and t.limited_since is None and t.limit_resumed is None:
+        t.limited_since = o.now
+        t.limit_until = (o.limit_until + cfg.limit_margin_s if o.limit_until is not None
+                         else o.now + cfg.limit_max_s)
+        t.had_limit = True
+        t.blocked_since = None
+    if t.limited_since is not None:
+        if t.limit_until is None:
+            t.limit_until = t.limited_since + cfg.limit_max_s
+        if o.now < t.limit_until:
+            return Action("wait", "usage limit", until=t.limit_until)
+        t.paused_s += o.now - t.limited_since
+        t.limited_since = None
+        t.limit_resumed = o.now
+        t.last_progress = o.now
+        t.last_nudge = o.now
+        if o.status is None:
+            return Action("recycle", "usage limit ended; agent is gone")
+        return Action("nudge_limit", "usage limit ended")
+    if t.limit_resumed is not None and o.sentinel is None:
+        if o.status is None:
+            return Action("recycle", "usage limit ended; agent is gone")
+        if o.activity <= t.limit_resumed:
+            if o.now - t.limit_resumed >= cfg.settle_s:
+                return Action("recycle", "usage limit ended; agent did not resume")
+            return Action("wait", "usage limit recovery")
+        t.limit_resumed = None
+
     if o.status is None:
         return Action("recycle", "agent is gone without completing the round")
 
@@ -408,9 +431,11 @@ def decide(cfg: Config, t: Tracker, o: Observation) -> Action:
 def after_round(cfg: Config, t: Tracker, *, recycled: bool, main_sha: str) -> Action | None:
     """Circuit breaker between rounds: a frozen main or repeated recycles call for a diagnosing
     reconcile round (D-012), never a blind retry. An advance of main resets every counter."""
-    if t.had_limit:
-        return None  # a limited round is neither failed nor evidence of unchanged main
     advanced = bool(main_sha) and main_sha != t.main_at_start
+    if t.had_limit:
+        if advanced:
+            t.recycles, t.no_advance, t.last_cause, t.repeats = 0, 0, "", 0
+        return None  # a limited round is neither failed nor evidence of unchanged main
     t.no_advance = 0 if advanced else t.no_advance + 1
     t.recycles = t.recycles + 1 if recycled else 0
     if advanced:
@@ -754,7 +779,7 @@ class Supervisor:
             status=status,
             sentinel=read_sentinel(self.t.round),
             activity=activity,
-            limited=limited,
+            limited=limited and now - activity >= self.cfg.poll_s * 5,
             limit_until=until,
             stop_now=(STATE / "STOP").exists(),
             stop_after_round=stop_requested(),

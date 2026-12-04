@@ -789,6 +789,85 @@ class UsageLimitTests(unittest.TestCase):
     def stamp(value):
         return rs.datetime.datetime.fromisoformat(value + '+00:00').timestamp()
 
+    def test_fresh_screen_mentions_never_start_a_wait(self):
+        screens = ["gh: API rate limited, retrying", "recursion limit reached",
+                   "Usage limit on screen", "Usage limit: waiting until tomorrow",
+                   rs.DIAGNOSE_PROMPT, "You've hit your weekly limit · resets Dec 4, 2pm (UTC)"]
+        for screen in screens:
+            with self.subTest(screen=screen), tempfile.TemporaryDirectory() as tmp:
+                h = mock.Mock()
+                h.agent.return_value = {'agent_status': 'working'}
+                h.screen.return_value = screen
+                sup = rs.Supervisor(CFG, [], herdr=h)
+                sup.t = tracker()
+                with mock.patch.object(rs, 'STATE', Path(tmp)), \
+                     mock.patch.object(rs, 'newest_activity', return_value=T0 + 60):
+                    o = sup.observe(T0 + 60)
+                self.assertFalse(o.limited)
+                rs.decide(CFG, sup.t, o)
+                self.assertIsNone(sup.t.limited_since)
+                self.assertFalse(sup.t.had_limit)
+
+    def test_sentinel_ends_a_limit_wait(self):
+        t = tracker()
+        rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True))
+        action = rs.decide(CFG, t, obs(60, activity=T0, limited=True,
+                                      sentinel={'outcome': 'continue'}))
+        self.assertEqual(action.kind, 'next')
+        self.assertIsNone(t.limited_since)
+        self.assertFalse(t.had_limit)
+
+    def test_activity_cancels_a_false_limit_wait(self):
+        t = tracker()
+        rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True))
+        action = rs.decide(CFG, t, obs(60, limited=True))
+        self.assertNotEqual(action.reason, 'usage limit')
+        self.assertIsNone(t.limited_since)
+        self.assertFalse(t.had_limit)
+
+    def test_elapsed_resets_do_not_roll_far_forward(self):
+        for text, now in [
+            ('resets Dec 4, 2pm (UTC)', '2026-12-04T14:00:10'),
+            ('resets Feb 29, 2pm', '2026-12-04T14:00:10'),
+            ('resets 3pm', '2026-12-04T15:00:10'),
+        ]:
+            with self.subTest(text=text):
+                stamp = self.stamp(now)
+                self.assertEqual(rs.limit_on_screen('usage limit ' + text, stamp), (True, stamp))
+
+    def test_old_limit_line_does_not_recycle_a_resumed_planner(self):
+        t = tracker()
+        rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True))
+        end = CFG.limit_max_s
+        self.assertEqual(rs.decide(CFG, t, obs(end, activity=T0, limited=True)).kind,
+                         'nudge_limit')
+        for elapsed in range(60, int(CFG.settle_s) * 2, 60):
+            action = rs.decide(CFG, t, obs(end + elapsed, limited=True))
+            self.assertEqual(action.kind, 'wait')
+            self.assertNotEqual(action.reason, 'usage limit')
+
+    def test_reset_belongs_to_the_limit_line_and_allows_tui_suffixes(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        for suffix in ('', ' │', ' · /upgrade'):
+            screen = "elsewhere resets 1pm (UTC)\nordinary prose\nYou've hit your limit · resets 3pm (UTC)" + suffix
+            self.assertEqual(rs.limit_on_screen(screen, now),
+                             (True, self.stamp('2026-12-04T15:00:00')))
+        self.assertEqual(rs.limit_on_screen("You've hit your limit\nresets 3pm (UTC)", now),
+                         (True, self.stamp('2026-12-04T15:00:00')))
+        self.assertEqual(rs.limit_on_screen('usage limits are discussed here\nother prose\nresets 3pm', now),
+                         (False, None))
+
+    def test_adopted_wait_without_deadline_uses_bounded_fallback(self):
+        t = tracker(limited_since=T0, had_limit=True)
+        action = rs.decide(CFG, t, obs(60, activity=T0))
+        self.assertEqual((action.kind, action.until), ('wait', T0 + CFG.limit_max_s))
+
+    def test_limited_advancing_round_resets_breaker(self):
+        t = tracker(had_limit=True, main_at_start='a', recycles=1,
+                    no_advance=2, last_cause='recycled', repeats=1)
+        self.assertIsNone(rs.after_round(CFG, t, recycled=False, main_sha='b'))
+        self.assertEqual((t.recycles, t.no_advance, t.last_cause, t.repeats), (0, 0, '', 0))
+
     def test_detect_and_parse_screens(self):
         now = self.stamp('2026-12-02T22:00:00')
         cases = [
@@ -828,7 +907,7 @@ class UsageLimitTests(unittest.TestCase):
                 s.t = rs.Tracker(round=5, started=start, last_progress=start,
                                  recycles=1, no_advance=2, last_cause='recycled', repeats=1)
                 with mock.patch.object(rs, 'STATE', Path(tmp)), \
-                     mock.patch.object(rs, 'newest_activity', return_value=start), \
+                     mock.patch.object(rs, 'newest_activity', return_value=start - CFG.poll_s * 5), \
                      mock.patch.object(s, 'refresh_progress'), \
                      mock.patch.object(rs, 'news') as news, \
                      mock.patch.object(rs, 'log'), \
@@ -860,22 +939,22 @@ class UsageLimitTests(unittest.TestCase):
 
     def test_unknown_reset_is_bounded_even_when_blocked(self):
         t = tracker()
-        self.assertEqual(rs.decide(CFG, t, obs(0, limited=True, status='blocked')).reason,
+        self.assertEqual(rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True, status='blocked')).reason,
                          'usage limit')
-        action = rs.decide(CFG, t, obs(CFG.limit_max_s, limited=True, status='blocked'))
+        action = rs.decide(CFG, t, obs(CFG.limit_max_s, activity=T0, limited=True, status='blocked'))
         self.assertEqual(action.kind, 'nudge_limit')
 
     def test_missing_agent_waits_until_reset_then_recycles(self):
         t = tracker()
-        self.assertEqual(rs.decide(CFG, t, obs(0, limited=True)).kind, 'wait')
-        self.assertEqual(rs.decide(CFG, t, obs(60, status=None)).kind, 'wait')
-        self.assertEqual(rs.decide(CFG, t, obs(CFG.limit_max_s, status=None)).kind, 'recycle')
+        self.assertEqual(rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True)).kind, 'wait')
+        self.assertEqual(rs.decide(CFG, t, obs(60, activity=T0, status=None)).kind, 'wait')
+        self.assertEqual(rs.decide(CFG, t, obs(CFG.limit_max_s, activity=T0, status=None)).kind, 'recycle')
 
     def test_activity_after_free_nudge_returns_to_normal_dialog_rules(self):
         t = tracker(nudges=2)
-        rs.decide(CFG, t, obs(0, limited=True))
+        rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True))
         end = CFG.limit_max_s
-        self.assertEqual(rs.decide(CFG, t, obs(end, limited=True)).kind, 'nudge_limit')
+        self.assertEqual(rs.decide(CFG, t, obs(end, activity=T0, limited=True)).kind, 'nudge_limit')
         self.assertEqual(t.nudges, 2)
         self.assertEqual(rs.decide(CFG, t, obs(end + 1, status='blocked')).kind, 'wait')
         self.assertEqual(rs.decide(CFG, t, obs(end + 1 + CFG.blocked_s,
@@ -891,14 +970,14 @@ class UsageLimitTests(unittest.TestCase):
                                 'limit_resumed': None, 'had_limit': True, 'paused_s': 0.0}})
             s = rs.Supervisor(CFG, [], herdr=h)
             self.assertTrue(s.adopt())
-            action = rs.decide(CFG, s.t, obs(50000, status=None))
+            action = rs.decide(CFG, s.t, obs(50000, activity=T0, status=None))
             self.assertEqual((action.kind, action.until), ('wait', T0 + 100000))
-            self.assertEqual(rs.decide(CFG, s.t, obs(100000, status=None)).kind, 'recycle')
+            self.assertEqual(rs.decide(CFG, s.t, obs(100000, activity=T0, status=None)).kind, 'recycle')
 
     def test_margin_is_configurable(self):
         cfg = rs.with_overrides(CFG, ['limit_margin_s=300'])
         t = tracker()
-        action = rs.decide(cfg, t, obs(0, limited=True, limit_until=T0 + 100))
+        action = rs.decide(cfg, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True, limit_until=T0 + 100))
         self.assertEqual(action.until, T0 + 400)
 
 
