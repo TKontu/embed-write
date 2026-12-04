@@ -82,10 +82,17 @@ screens with transcript activity stale for at least five polls take precedence o
 blocked/approval status, including weekly and session limits. The bottom-most qualifying line owns
 the reset text: on that line or the next wrapped line (including a wrap after the date's comma).
 A notice is recognised by its form: the message starts its line (only TUI borders, bullets or a
-warning sign may precede it), holds no quotation marks or backticks, and is followed by the line's
-end, a separator or the reset. Legacy limit phrases require reset text; the product forms "You've hit
+warning sign may precede it), and is followed by the line's end, a separator or the reset;
+the whole message row holds no quotation marks or backticks (apostrophes within words are allowed).
+Reset continuation rows are not checked again for quotes. Legacy limit phrases require reset text; the product forms "You've hit
 your … limit", "usage limit reached", "out of extra usage" and "N-hour limit reached" qualify without
-it. So text that only mentions a limit (this file, the script or its tests on screen, also with line
+it. The forms "Usage limit reached again", "Goal paused · usage limit reached" and
+"spend limit reached" also qualify, with the six-hour bound when no reset can be parsed.
+Thin, heavy and double vertical borders are accepted, including around wrapped resets.
+Codex's generic usage-limit wording followed by "Upgrade to Pro", "try again at", "try again in"
+or "Visit" is excluded, on the same row or the next. A bare generic usage-limit message without a
+distinguishing suffix remains ambiguous and is kept as a Claude notice; "/upgrade" also qualifies.
+So text that only mentions a limit (this file, the script or its tests on screen, also with line
 numbers or diff signs), API/recursion prose and supervisor quota news do not qualify, and neither do
 warnings ("Approaching usage limit", "You've used 90% of your weekly limit"), even with a reset
 time. Real dialogs retain their timeout. An unquoted copy of the exact message alone on its line

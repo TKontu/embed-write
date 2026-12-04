@@ -1217,6 +1217,82 @@ class UsageLimitTests(unittest.TestCase):
         action = rs.decide(cfg, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True, limit_until=T0 + 100))
         self.assertEqual(action.until, T0 + 400)
 
+    def test_wrapped_quote_is_checked_only_on_message_row(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        screen = "You've hit your weekly limit\nresets 3pm (UTC) · see \"help\""
+        self.assertIsNotNone(rs.limit_notice(screen))
+        self.assertEqual(rs.limit_on_screen(screen, now),
+                         (True, self.stamp('2026-12-04T15:00:00')))
+        h = mock.Mock()
+        h.agent.return_value = {'agent_status': 'blocked'}
+        h.screen.return_value = screen
+        sup = rs.Supervisor(CFG, [], herdr=h)
+        sup.t = tracker(started=now)
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(rs, 'STATE', Path(tmp)), \
+             mock.patch.object(rs, 'newest_activity', return_value=now - CFG.poll_s * 5):
+            observed = sup.observe(now)
+        self.assertTrue(observed.limited)
+        self.assertEqual(observed.limit_until, self.stamp('2026-12-04T15:00:00'))
+        self.assertIsNone(rs.limit_notice(screen.replace('weekly limit', 'weekly limit "quoted"')))
+
+    def test_additional_client_forms_are_anchored_hard_limits(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        for form in ('Usage limit reached again · set to continue automatically …',
+                     'Goal paused · usage limit reached', 'spend limit reached'):
+            for suffix in ('', ' · resets 3pm (UTC)'):
+                with self.subTest(form=form, suffix=suffix):
+                    screen = form + suffix
+                    expected = self.stamp('2026-12-04T15:00:00') if suffix else None
+                    self.assertEqual(rs.limit_on_screen(screen, now), (True, expected))
+                    t = tracker(started=now)
+                    action = rs.decide(CFG, t, rs.Observation(
+                        now=now, status='blocked', sentinel=None,
+                        activity=now - CFG.poll_s * 5, limited=True, limit_until=expected))
+                    self.assertEqual(action.until, expected + CFG.limit_margin_s if suffix
+                                     else now + CFG.limit_max_s)
+                    for prefix in ('The executor reports ', '12:', '+ ', '- '):
+                        self.assertIsNone(rs.limit_notice(prefix + screen))
+
+    def test_heavy_and_double_bordered_notices_and_resets(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        for border in ('│', '┃', '║'):
+            for suffix, expected in (('', None), (' · resets 3pm (UTC)',
+                                     self.stamp('2026-12-04T15:00:00')),
+                                    (f' {border}\n{border} resets Dec 4, {border}\n'
+                                     f'{border} 3pm (UTC)', self.stamp('2026-12-04T15:00:00'))):
+                with self.subTest(border=border, suffix=suffix):
+                    screen = f"{border} You've hit your weekly limit{suffix} {border}"
+                    self.assertEqual(rs.limit_on_screen(screen, now), (True, expected))
+
+    def test_codex_usage_limit_suffixes_are_not_planner_limits(self):
+        for suffix in ('Upgrade to Pro to continue.', 'try again at 3pm (UTC).',
+                       'try again in 2 hours.', 'Visit https://example.invalid/usage.'):
+            for separator in ('. ', ' · ', '\n'):
+                with self.subTest(suffix=suffix, separator=separator):
+                    screen = "You've hit your usage limit" + separator + suffix
+                    self.assertEqual(rs.limit_on_screen(screen, T0), (False, None))
+        for screen in ("You've hit your weekly limit · resets 3pm (UTC)",
+                       "You've hit your session limit", "You've hit your Opus limit",
+                       "You've hit your usage limit · resets 3pm (UTC)",
+                       "You've hit your usage limit /upgrade for more",
+                       "You've hit your usage limit"):
+            self.assertTrue(rs.limit_on_screen(screen, T0)[0], screen)
+
+    def test_notice_docs_describe_message_row_quote_check(self):
+        text = (ROOT / '.agent/supervisor.md').read_text(encoding='utf-8')
+        self.assertIn('the whole message row holds no quotation marks or backticks', text)
+        self.assertIn('Reset continuation rows are not checked again for quotes.', text)
+
+    def test_sources_in_heavy_and_double_borders_are_not_notices(self):
+        for name in ('.agent/supervisor.md', 'scripts/round_supervisor.py'):
+            text = (ROOT / name).read_text(encoding='utf-8')
+            for n, line in enumerate(text.splitlines(), 1):
+                for border in ('┃', '║'):
+                    for shown in (line, f'{n:6}\t{line}', f'{n}:{line}',
+                                  f'{name}:{n}:{line}', f'+{line}', f'-{line}'):
+                        self.assertIsNone(rs.limit_notice(f'{border} {shown} {border}'), shown)
+
     def test_own_sources_on_screen_are_not_notices(self):
         # LP-02 item 1: the planner reads, greps and diffs these files all the time.
         for name in ('.agent/supervisor.md', 'scripts/round_supervisor.py',
