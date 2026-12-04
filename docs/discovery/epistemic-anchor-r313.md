@@ -3,22 +3,28 @@
 LLM-built by the executor (Claude); nobody has checked it. It gives no verdict on G-01 or G-02 and proposes
 no threshold for either. No corpus text is in this file.
 
+**Edited after anchor audit 1 (R313/A20, EP-19).** Changed wording is marked "(after the audit)". No table and no
+figure of the frozen run was changed. Figures called "the audit's" come from `epistemic-dims-audit-log.md`, anchor audit 1.
+
 ## Result
 
 - **Position: prescriptive follows it as expected.** Sentences later in a document score more prescriptive:
   mean Spearman 0.122 (0.085 to 0.154), the expected sign in 56 of 64 documents, 0.118 and 55 of 64 with
   length removed, and no one of 200 random directions is as far from 0. It is a small effect. It is clear in
   computing, engineering and top10, rests on 5 documents in essays, is weaker in social-science, and is absent
-  in biology and physics.
+  in biology and physics. (After the audit) The trend is between sections, not inside them: the audit's figures are 0.262
+  for the mean score per heading and 0.033 inside a heading.
 - **Position: hedged shows a very small trend that nobody predicted.** 0.041 (0.014 to 0.068), positive in 39
   of 64 documents. 14.5 % of random directions are as far from 0, so it says little about hedging. Among the
   areas only engineering shows it.
 - **Support: neither headline score goes with the author's marks.** With the marks taken out of the text, the
   matched AUC is 0.480 (0.444 to 0.514) for hedged and 0.488 (0.464 to 0.509) for prescriptive; 0.5 is no
   relation. The other three dimensions also include 0.5.
-- **A dimension does not help.** The headline scores change the held-out AUC of the baseline from 0.609 to
-  0.604: gain -0.005 (-0.010 to -0.001). They do no better than random directions or marker scores. By the
-  frozen rule the answer is no.
+- **Whether a dimension helps cannot be told from this label** (after the audit). The headline scores change the
+  held-out AUC of the baseline from 0.609 to 0.604: gain -0.005 (-0.010 to -0.001), and do no better than random
+  directions or marker scores, so the frozen rule is not met. But a probe trained on the marks themselves does not
+  meet it either (the audit's figures: matched AUC 0.598, gain +0.024, -0.009 to 0.065). The "no" is a limit of
+  the label and no finding about the scores. The tracked ceiling is in `epistemic-support-r313.md`.
 
 An unmarked sentence is not proof of an unsupported claim. None of the support figures is critic performance.
 
@@ -206,7 +212,8 @@ bootstraps. Some areas hold only 5 to 12 documents, so their intervals are rough
 - The frozen size condition was met: 791 matched pairs from 45 documents, widths 0.070 (hedged) and 0.045
   (prescriptive), both under 0.10. An effect larger than about 0.06 AUC for hedged, or 0.04 for
   prescriptive, is outside these intervals; a smaller one is not excluded.
-- The baseline alone (length, position, area) reaches 0.609. There is something to predict, but not much.
+- The baseline alone (length, position, area) reaches 0.609. There is something to predict, but not much. (After the
+  audit) It is mostly length: the audit's figures are 0.596 for length alone, 0.423 for position and 0.496 for area.
 - The single cells that leave 0.5 are few among 50 (for example attributed at numbered citations, 0.612, and
   hedged at notes glued to a word, 0.317 on 41 pairs). They were not predicted and are not corrected for the
   number of cells, so they are leads at most.
@@ -237,7 +244,11 @@ bootstraps. Some areas hold only 5 to 12 documents, so their intervals are rough
 
 ## Command for the later run on new pairs
 
-Only the arguments change. `--pairs` is a directory with one `<dimension>.jsonl` per dimension (`pole_high`,
+(After the audit) Every run needs a new freeze, made at the commit of that run: `run` refuses when a code file differs
+from the freeze, so the freeze of this run cannot be used at a later commit. Another pair set needs its own
+`--headline` and `--expect`; the defaults in the code are those of the r313 pairs.
+
+Otherwise only the arguments change. `--pairs` is a directory with one `<dimension>.jsonl` per dimension (`pole_high`,
 `pole_low`); `--pair-index` is the JSON with `keys` (SHA-256 of each text, in row order). The vector mark lies
 beside `--vectors` with the suffix `.json`. With the same frame and code rules the read of 100 can be used again.
 
@@ -264,10 +275,14 @@ This run used the arguments above with `--pairs experiments/data/epistemic_contr
 
 ## Proposal for the rest of EP-05
 
-1. Do not build the flag rule on the hedged or prescriptive score alone: here they do not go with support.
-2. Use the author's marks themselves first: a claim with no mark in its sentence or near it is a candidate.
+Lines 1, 2 and 5 were reworded after the audit.
+
+1. This run neither admits nor excludes the hedged or prescriptive score for the flag rule: it cannot be told from this label.
+2. A missing mark is no flag rule by itself: by the audit's count about 92 % of the sentences in documents that use
+   marks carry none. The marks can be one input of a rule, not the rule.
 3. Test "in reach" next: does a mark in the same paragraph explain the unmarked sentences?
 4. Use the scores only to narrow the candidates (for example, leave out prescriptive sentences), not to rank them.
-5. Run this command again on the pairs of EP-15; look first at attributed, whose frame is closest to a citation.
+5. Running this command on other pairs gives the same "no" while the label stays. Read such a run beside the ceiling;
+   attributed is a lead only (the audit's reading).
 6. Keep the rule out of the critic until a frozen run shows a gain over the baseline and over random directions.
 7. Show the operator rule-chosen examples of flagged and unflagged claims, with the caution above.

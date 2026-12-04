@@ -105,7 +105,7 @@ class InReach(unittest.TestCase):
                             np.arange(n) if ordinal is None else np.array(ordinal), near)[0].tolist()
 
     def test_the_same_paragraph_is_in_reach_the_next_one_and_another_document_are_not(self):
-        self.assertEqual(self.reach([P, P, S, P, P, P, P], [0, 0, 0, 0, 0, 1, 1], [0, 0, 0, 1, 1, 1, 1]),
+        self.assertEqual(self.reach([P, P, S, P, P, P, P], [0] * 5 + [1] * 2, [0, 0, 0, 1, 1, 1, 1]),
                          [1, 1, -1, 0, 0, 0, 0])
 
     def test_a_sentence_with_its_own_mark_is_in_neither_group(self):
