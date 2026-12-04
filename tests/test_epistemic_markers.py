@@ -83,5 +83,90 @@ class MarkerTests(unittest.TestCase):
         self.assertFalse(any(h.startswith('reporting_verbs') for h in got['hits']))
 
 
+# version 3 (EP-15): family: (fires, does not fire)
+CASES_3 = {
+    'reporting_verbs': ('Marlow reported that the bridge is safe.', 'The bridge is safe.'),
+    'source_phrases': ('According to the mayor, the bridge is safe.', 'The bridge accords with the plan.'),
+    'citations': ('The bridge is safe (Marlow, 1987).', 'The bridge is safe (and cheap).'),
+    'quotations': ('The note has "a very fine bridge" in it.', 'The note has a "fine" bridge in it.'),
+    'others_stance': ('Critics claim that the bridge is safe.', 'We claim that the bridge is safe.'),
+    'own_stance': ('In our view the bridge is safe.', 'Our lamp hangs over the bridge.'),
+    'inferential_connectives': ('It follows that the bridge is safe.', 'Therefore we closed the bridge.'),
+    'epistemic_must': ('The bridge must have moved.', 'Visitors must sign the book.'),
+    'evidential_verbs': ('The crack suggests that the beam moved.', 'We suggest a new beam.'),
+    'perception_record_verbs': ('The crew observed a crack.', 'The observed crack must be measured.'),
+    'measurements': ('The crack is 12 mm wide.', 'The crack is wide.'),
+    'quantificational_adverbs': ('A bridge always moves.', 'All of the bridges moved.'),
+    'bare_plural_subject': ('Bridges expand in heat.', 'The bridge expanded.'),
+    'indefinite_subject': ('A bridge is a structure.', 'A bridge was closed.'),
+    'habitual_adverbs': ('The bridge usually moves.', 'The bridge usually moved and was shut.'),
+    'restrictive_when': ('When a gate is open, it rattles.', 'When the gate was open, it rattled.'),
+    'kind_expressions': ('This type of bridge moves.', 'This bridge moves.'),
+    'past_events': ('The bridge was closed.', 'The bridge is closed.'),
+    'single_occasions': ('On that day the gate is shut.', 'The gate is shut by day.'),
+    'dates_times': ('It opens on 4 March 1987.', 'It opens quietly.'),
+    'deontic_modals': ('Crews should check the beam.', 'Crews check the beam.'),
+    'directive_phrases': ('Inspectors recommend that the beam be replaced.', 'The recommendation is old.'),
+    'imperatives': ('Inspect the beam.', 'Consider the beam.'),
+    'descriptive_predicates': ('The bridge consists of six spans.', 'Build six spans.'),
+    'hedges': ('Perhaps the bridge moved.', 'The bridge moved.'),
+    'epistemic_adverbs': ('Perhaps the bridge moved.', 'The possible routes are few.'),
+    'appearance_verbs': ('The bridge seems old.', 'The bridge is old.'),
+    'epistemic_modals': ('The bridge may have moved.', 'Visitors may cross the bridge.'),
+}
+
+
+class Version3Tests(unittest.TestCase):
+    def test_cases_cover_every_family_written(self):
+        lex = em.lexicon()['version_3']
+        written = lex['families'] + lex['dropped']
+        self.assertEqual({f['id'] for f in written}, set(CASES_3))
+        for f in lex['families']:
+            self.assertIn(f['dimension'], em.AXES)
+            self.assertIn(f['pole'], ('high', 'low'))
+            self.assertTrue(f['source'].strip())
+            hits = [h for h in em.score(CASES_3[f['id']][0], 3)[f['dimension']]['hits']
+                    if h.startswith(f['id'] + ': ')]
+            self.assertTrue(hits, f['id'])
+            self.assertFalse([h for h in em.score(CASES_3[f['id']][1], 3)[f['dimension']]['hits']
+                              if h.startswith(f['id'] + ': ')], f['id'])
+
+    def test_every_kept_family_passed_the_precision_floor(self):
+        lex = em.lexicon()['version_3']
+        for f, keep in [(f, True) for f in lex['families']] + [(f, False) for f in lex['dropped']]:
+            got = f['read']
+            share = got['right'] / (got['right'] + got['wrong'] + got['unclear'])
+            self.assertEqual(share >= lex['read_rule']['floor'], keep, f['id'])
+
+    def test_a_text_span_counts_for_one_dimension_only(self):
+        text = ('According to Marlow (Hill, March 1987) the gate was observed at 12:30 and must have been '
+                'moved 12 mm, which suggests that it should usually be shut; "it was never seen here" he wrote.')
+        spans = em.matches(text, 3)
+        for i, a in enumerate(spans):
+            for b in spans[i + 1:]:
+                self.assertTrue(a['end'] <= b['start'] or b['end'] <= a['start'], (a, b))
+        self.assertEqual(sum(len(v['hits']) for v in em.score(text, 3).values()), len(spans))
+
+    def test_longer_span_wins_and_ties_go_to_the_earlier_family(self):
+        made = [{'start': 0, 'end': 4, 'order': 1}, {'start': 2, 'end': 9, 'order': 5},
+                {'start': 9, 'end': 12, 'order': 7}, {'start': 9, 'end': 12, 'order': 3}]
+        self.assertEqual(em.exclusive(made), [made[1], made[3]])
+
+    def test_names_and_numerals_alone_do_not_mark_a_sentence(self):
+        for text in ('The bridge at Marlow has 14 spans.', 'See the Hill Street plan, item 7.'):
+            self.assertEqual(em.score(text, 3)['general_particular']['hits'], [], text)
+            self.assertNotEqual(em.score(text, 2)['general_particular']['hits'], [], text)
+
+    def test_hedged_has_no_low_markers_and_the_frame_no_low_pole(self):
+        low = {f['dimension'] for f in em.families(3) if f['pole'] == 'low'}
+        self.assertFalse({'hedged_asserted', 'attribution_frame'} & low)
+
+    def test_older_versions_keep_the_five_dimensions_and_overlapping_spans(self):
+        self.assertEqual(tuple(em.score('x')), em.DIMENSIONS)
+        self.assertEqual(tuple(em.score('x', 3)), em.AXES)
+        got = em.score('It was 12 mm long.', 2)
+        self.assertTrue(got['inferred_observed']['hits'] and got['general_particular']['hits'])
+
+
 if __name__ == '__main__':
     unittest.main()

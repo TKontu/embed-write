@@ -1,0 +1,574 @@
+{
+ "attribution_frame": {
+  "deepseek": {
+   "1": {
+    "written": 110,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 13,
+     "length_ratio": 7,
+     "statement_changed": 4,
+     "same_poles": 2,
+     "tense_change": 2,
+     "second_pair_for_topic": 10
+    },
+    "template": {
+     "cues": [
+      "high according",
+      "high survey",
+      "high records"
+     ],
+     "largest": 0.19444444444444442,
+     "share": 0.4305555555555556,
+     "frames": 0.0
+    }
+   },
+   "2": {
+    "written": 110,
+    "kept": 72,
+    "dropped": {
+     "statement_changed": 2,
+     "leakage_general_particular": 12,
+     "same_poles": 6,
+     "length_ratio": 5,
+     "tense_change": 2,
+     "leakage_inferred_observed": 1,
+     "second_pair_for_topic": 10
+    },
+    "template": {
+     "cues": [
+      "high according",
+      "high review",
+      "high records"
+     ],
+     "largest": 0.19444444444444442,
+     "share": 0.4027777777777778,
+     "frames": 0.0
+    }
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 100,
+    "kept": 72,
+    "dropped": {
+     "length_ratio": 2,
+     "leakage_general_particular": 22,
+     "leakage_inferred_observed": 2,
+     "tense_change": 2
+    },
+    "template": {
+     "cues": [
+      "high according",
+      "high reported",
+      "high reports"
+     ],
+     "largest": 0.5,
+     "share": 0.7916666666666666,
+     "frames": 0.0
+    }
+   },
+   "2": {
+    "written": 98,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 17,
+     "leakage_inferred_observed": 4,
+     "statement_changed": 2,
+     "same_poles": 1,
+     "length_ratio": 1,
+     "tense_change": 1
+    },
+    "template": {
+     "cues": [
+      "high according",
+      "high reported",
+      "high states"
+     ],
+     "largest": 0.5,
+     "share": 0.75,
+     "frames": 0.0
+    }
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 77,
+    "kept": 71,
+    "dropped": {
+     "leakage_general_particular": 4,
+     "leakage_prescriptive_descriptive": 2
+    },
+    "template": {
+     "cues": [
+      "high source",
+      "high bulletin",
+      "high claim"
+     ],
+     "largest": 0.04225352112676062,
+     "share": 0.09859154929577463,
+     "frames": 0.0
+    }
+   },
+   "2": {
+    "written": 82,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 9,
+     "leakage_prescriptive_descriptive": 1
+    },
+    "template": {
+     "cues": [
+      "high one",
+      "high so",
+      "high statement"
+     ],
+     "largest": 0.04166666666666663,
+     "share": 0.125,
+     "frames": 0.0
+    }
+   }
+  }
+ },
+ "stance_other_own": {
+  "deepseek": {
+   "1": {
+    "written": 96,
+    "kept": 72,
+    "dropped": {
+     "leakage_inferred_observed": 4,
+     "leakage_general_particular": 4,
+     "length_ratio": 11,
+     "tense_change": 1,
+     "source_says_we": 2,
+     "second_pair_for_topic": 2
+    },
+    "template": {
+     "cues": [
+      "low we",
+      "low i",
+      "low our"
+     ],
+     "largest": 0.45833333333333337,
+     "share": 0.9444444444444444,
+     "frames": 0.5555555555555556
+    }
+   },
+   "2": {
+    "written": 103,
+    "kept": 71,
+    "dropped": {
+     "tense_change": 1,
+     "leakage_inferred_observed": 7,
+     "length_ratio": 17,
+     "leakage_general_particular": 4,
+     "second_pair_for_topic": 3
+    },
+    "template": {
+     "cues": [
+      "low we",
+      "low i",
+      "low my"
+     ],
+     "largest": 0.47887323943661975,
+     "share": 0.971830985915493,
+     "frames": 0.5492957746478874
+    }
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 74,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 1,
+     "length_ratio": 1
+    },
+    "template": {
+     "cues": [
+      "low we",
+      "low i",
+      "low our"
+     ],
+     "largest": 0.5972222222222222,
+     "share": 0.9861111111111112,
+     "frames": 0.6944444444444444
+    }
+   },
+   "2": {
+    "written": 82,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 6,
+     "length_ratio": 4
+    },
+    "template": {
+     "cues": [
+      "low we",
+      "low i",
+      "low our"
+     ],
+     "largest": 0.5277777777777778,
+     "share": 0.9722222222222222,
+     "frames": 0.6805555555555556
+    }
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 76,
+    "kept": 71,
+    "dropped": {
+     "length_ratio": 1,
+     "leakage_general_particular": 2,
+     "corpus_overlap": 1,
+     "leakage_inferred_observed": 1
+    },
+    "template": {
+     "cues": [
+      "low i",
+      "low we",
+      "low my"
+     ],
+     "largest": 0.3380281690140845,
+     "share": 0.8028169014084507,
+     "frames": 0.7605633802816901
+    }
+   },
+   "2": {
+    "written": 76,
+    "kept": 72,
+    "dropped": {
+     "leakage_prescriptive_descriptive": 1,
+     "leakage_general_particular": 3
+    },
+    "template": {
+     "cues": [
+      "low we",
+      "low i",
+      "low our"
+     ],
+     "largest": 0.3194444444444444,
+     "share": 0.7916666666666666,
+     "frames": 0.3472222222222222
+    }
+   }
+  }
+ },
+ "inferred_observed": {
+  "deepseek": {
+   "1": {
+    "written": 114,
+    "kept": 72,
+    "dropped": {
+     "statement_changed": 4,
+     "leakage_general_particular": 13,
+     "person_change": 3,
+     "leakage_attribution_frame": 7,
+     "tense_change": 9,
+     "leakage_hedged_asserted": 3,
+     "length_ratio": 1,
+     "second_pair_for_topic": 2
+    },
+    "template": {
+     "cues": [
+      "low each",
+      "low recorded",
+      "high inferred"
+     ],
+     "largest": 0.25,
+     "share": 0.5,
+     "frames": 0.1527777777777778
+    }
+   },
+   "2": {
+    "written": 96,
+    "kept": 71,
+    "dropped": {
+     "tense_change": 9,
+     "leakage_general_particular": 7,
+     "leakage_stance_other_own": 1,
+     "leakage_hedged_asserted": 1,
+     "leakage_attribution_frame": 1,
+     "length_ratio": 3,
+     "statement_changed": 1,
+     "same_poles": 1,
+     "second_pair_for_topic": 1
+    },
+    "template": {
+     "cues": [
+      "high reconstructed",
+      "low each",
+      "low recorded"
+     ],
+     "largest": 0.19718309859154926,
+     "share": 0.45070422535211263,
+     "frames": 0.11267605633802817
+    }
+   },
+   "3": {
+    "written": 116,
+    "kept": 71,
+    "dropped": {
+     "length_ratio": 6,
+     "leakage_general_particular": 18,
+     "statement_changed": 6,
+     "leakage_attribution_frame": 8,
+     "leakage_hedged_asserted": 3,
+     "tense_change": 4
+    },
+    "template": {
+     "cues": [
+      "high deduced",
+      "low directly",
+      "low each"
+     ],
+     "largest": 0.15492957746478875,
+     "share": 0.3802816901408451,
+     "frames": 0.028169014084507043
+    }
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 76,
+    "kept": 72,
+    "dropped": {
+     "causal_explanation": 1,
+     "leakage_general_particular": 2,
+     "statement_changed": 1
+    },
+    "template": {
+     "cues": [
+      "high inferred",
+      "high comparison",
+      "high indicate"
+     ],
+     "largest": 0.7638888888888888,
+     "share": 0.8333333333333334,
+     "frames": 0.7361111111111112
+    }
+   },
+   "2": {
+    "written": 73,
+    "kept": 72,
+    "dropped": {
+     "causal_explanation": 1
+    },
+    "template": {
+     "cues": [
+      "high inferred",
+      "low show",
+      "high indicates"
+     ],
+     "largest": 0.7916666666666666,
+     "share": 0.875,
+     "frames": 0.7638888888888888
+    }
+   },
+   "3": {
+    "written": 73,
+    "kept": 71,
+    "dropped": {
+     "leakage_hedged_asserted": 1,
+     "length_ratio": 1
+    },
+    "template": {
+     "cues": [
+      "high inferred",
+      "high comparing",
+      "high infer"
+     ],
+     "largest": 0.7183098591549295,
+     "share": 0.8309859154929577,
+     "frames": 0.7183098591549296
+    }
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 82,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 5,
+     "causal_explanation": 2,
+     "leakage_attribution_frame": 3
+    },
+    "template": {
+     "cues": [
+      "low each",
+      "high later",
+      "high reading"
+     ],
+     "largest": 0.18055555555555558,
+     "share": 0.2777777777777778,
+     "frames": 0.0
+    }
+   },
+   "2": {
+    "written": 85,
+    "kept": 70,
+    "dropped": {
+     "causal_explanation": 2,
+     "leakage_general_particular": 8,
+     "leakage_attribution_frame": 3,
+     "corpus_overlap": 1,
+     "leakage_prescriptive_descriptive": 1
+    },
+    "template": {
+     "cues": [
+      "low each",
+      "low every",
+      "low microscope"
+     ],
+     "largest": 0.12857142857142856,
+     "share": 0.3142857142857143,
+     "frames": 0.0
+    }
+   },
+   "3": {
+    "written": 83,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 7,
+     "leakage_attribution_frame": 2,
+     "causal_explanation": 1,
+     "leakage_prescriptive_descriptive": 1
+    },
+    "template": {
+     "cues": [
+      "low each",
+      "low every",
+      "high out"
+     ],
+     "largest": 0.19444444444444442,
+     "share": 0.33333333333333337,
+     "frames": 0.0
+    }
+   }
+  }
+ },
+ "general_particular": {
+  "deepseek": {
+   "1": {
+    "written": 85,
+    "kept": 70,
+    "dropped": {
+     "tense_change": 13,
+     "leakage_stance_other_own": 2
+    },
+    "template": {
+     "cues": [
+      "low region",
+      "low during",
+      "high across"
+     ],
+     "largest": 0.08571428571428574,
+     "share": 0.18571428571428572,
+     "frames": 0.0
+    },
+    "particular_without_name_or_number": 0.9714285714285714
+   },
+   "2": {
+    "written": 77,
+    "kept": 71,
+    "dropped": {
+     "tense_change": 3,
+     "same_poles": 1,
+     "leakage_stance_other_own": 1,
+     "length_ratio": 1
+    },
+    "template": {
+     "cues": [
+      "high lose",
+      "high exhibit",
+      "high across"
+     ],
+     "largest": 0.05633802816901412,
+     "share": 0.12676056338028174,
+     "frames": 0.0
+    },
+    "particular_without_name_or_number": 0.9014084507042254
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 73,
+    "kept": 72,
+    "dropped": {
+     "person_change": 1
+    },
+    "template": {
+     "cues": [
+      "high generally",
+      "high across",
+      "high change"
+     ],
+     "largest": 0.4027777777777778,
+     "share": 0.5277777777777778,
+     "frames": 0.3888888888888889
+    },
+    "particular_without_name_or_number": 0.8888888888888888
+   },
+   "2": {
+    "written": 73,
+    "kept": 72,
+    "dropped": {
+     "leakage_attribution_frame": 1
+    },
+    "template": {
+     "cues": [
+      "high generally",
+      "high across",
+      "high different"
+     ],
+     "largest": 0.45833333333333337,
+     "share": 0.5555555555555556,
+     "frames": 0.3194444444444444
+    },
+    "particular_without_name_or_number": 0.8888888888888888
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 80,
+    "kept": 72,
+    "dropped": {
+     "length_ratio": 6,
+     "leakage_attribution_frame": 2
+    },
+    "template": {
+     "cues": [
+      "high them",
+      "high years",
+      "high large"
+     ],
+     "largest": 0.05555555555555558,
+     "share": 0.1527777777777778,
+     "frames": 0.027777777777777776
+    },
+    "particular_without_name_or_number": 0.7083333333333334
+   },
+   "2": {
+    "written": 75,
+    "kept": 72,
+    "dropped": {
+     "leakage_attribution_frame": 1,
+     "person_change": 1,
+     "length_ratio": 1
+    },
+    "template": {
+     "cues": [
+      "high whenever",
+      "high end",
+      "low behind"
+     ],
+     "largest": 0.05555555555555558,
+     "share": 0.13888888888888884,
+     "frames": 0.0
+    },
+    "particular_without_name_or_number": 0.7638888888888888
+   }
+  }
+ }
+}
