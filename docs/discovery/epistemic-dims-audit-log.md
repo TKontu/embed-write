@@ -791,3 +791,61 @@ deletion check, the topic table, the page, a second model. Marker and example re
 
 **Planner reading (2026-12-04):** the merged record keeps its wording until EP-17 corrects it. Until then "the
 sentence is favoured" and "prescriptive" without "obligation wording" are not to be quoted. Nothing is shown.
+
+## Anchor audit 2: support ceiling, label split, marks in reach, EP-19, run support-r313 (2026-12-04)
+
+Result set: `docs/discovery/epistemic-support-r313.md`, PR #837, head 6c2f382b1a81a7b1fba39b3d2e715f0c5a5a5da1.
+Auditor: Fable, read-only, own code on the stored masked vectors. LLM-built. Readings are by an LLM
+evaluator, not an expert (one reader, seed 20261204).
+
+**Verdict: not yet, close. 1 material, 6 minor.** The figures the auditor recomputed reproduce and the freeze
+holds. The whole-label result stands under every probe tried. For citation and note marks "cannot be told from
+this label" is a property of the frozen probe.
+
+### Material finding (anchor audit 2)
+
+1. **For outside-source marks "the ceiling fails" says something about the probe, not about the label.** The
+   frozen probe (30 components, penalty 1, in effect unregularised) misses one interval by 0.001. Outside
+   group, 4,036 sentences, 258 marked, 22 documents:
+
+| Probe | Gain over baseline | Within documents | "Helps" rule |
+|---|---|---|---|
+| Frozen, 30 components | +0.044 (0.012 to 0.078) | +0.036 (-0.001 to 0.077) | fails; passes on 1 of 12 other fold seeds |
+| Full vectors, ridge 3,000 (chosen after the figures) | +0.039 (0.017 to 0.059) | +0.031 (0.010 to 0.057) | passes; also on 12 of 12 other fold seeds |
+| Full vectors, ridge 10,000 | +0.023 (0.012 to 0.032) | +0.017 (0.008 to 0.030) | passes |
+| Full vectors, penalty by inner document folds | +0.032 (0.002 to 0.062) | +0.027 (0.002 to 0.061) | fails by under 0.001 on the interval over random directions |
+
+   So this label can, at the edge, show a gain. Hedged gains -0.004 (-0.007 to -0.001) and prescriptive +0.001
+   (-0.002 to 0.005) there: a small real "no" for these two against citation and note marks. Repair, no new
+   freeze: these rows beside the outside ceiling, cited as the audit's; result bullet 2, the six outside
+   readings, EP-05 line 1 and the anchor record's result line 4 reworded.
+
+### Minor findings (anchor audit 2)
+
+1. Whole label: regularised probes meet the pooled conditions; it is the within-document condition that none
+   of 27 probes meets. 2. "Outside source": 1,533 of 1,885 sentences carry only a note number whose content
+   was never read; 352 carry a citation. Say "citations and notes".
+3. In the 22 documents that use marks, 17.0 % of the plain sentences have a mark within two sentences (12.8 %
+   over all documents), so a nearby mark does not explain most unmarked ones. The record should say so.
+4. Deviation 1 sets blocks against frame sentences; the cleaned documents hold 52,480 splitter sentences, about
+   1.3 per block. Paragraphs are still gone, and "in the paragraph" stays untested.
+5. "More marked documents would help" is a guess. 6. Audit 1's minor findings 2 (weak random floor) and 4
+   (masking errors) are in neither record; they were not on the EP-19 list.
+
+### What holds
+
+- Reproduced: ceilings and gains of the four groups, the five whole-label matched AUCs; the samples equal the
+  freeze; only prose changed in the anchor record. Split read: 40 of each group, none misfiled.
+- In reach: the 1,086 pairs are comparable, 23 probes fail, stopping was justified and hid nothing.
+- Pointers to own parts: too few marks to say more.
+- EP-05: no dimension is admitted or excluded for the flag rule; the test with the critic stays open.
+
+**Recommendation:** keep one cheap row, citation and note marks beside a regularised ceiling with a nested
+penalty frozen beforehand, and read it for attributed, the only dimension with a lead. Drop the whole-label and
+the two-sentence tests as tests of help. The position anchor stays.
+
+**Not checked:** tests and code conformance, model files, sentences without a masked vector (about 1,300 marked),
+paragraphs before cleaning, the content of notes, areas, other units, a second embedding model.
+
+**Planner reading (2026-12-04):** the merged records keep their wording until EP-20 corrects them. Until then
+"cannot be told from this label" is not to be quoted for citation and note marks. Nothing is shown.
