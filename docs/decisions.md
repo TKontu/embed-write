@@ -402,3 +402,9 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   extreme examples per dimension.
 - **Gate G-01 becomes:** are the epistemic dimensions measurable stably and consistently across
   the corpus? D-023's iterate-and-audit bar applies to the results shown to the operator.
+- **Reading on the dimension set (loop manager, 2026-12-04, after audit 1 of the pilot; no new
+  operator ruling):** the five dimensions are "a starting set" and only what the data shows is
+  kept. A dimension may be reported as one-sided where only one pole is measurable, and inferred
+  vs observed may be split or dropped if it does not come out as distinct. The rule that decides
+  this is fixed before each run; every such change is reported with its evidence, and the extreme
+  examples are shown honestly, including the ones no marker decides.

@@ -44,7 +44,7 @@ Basis of the table: 37,420 body sentences of 65 documents; M = marker score, D =
    at the top), 94 to 97 % marker-free for prescriptive and hedged.
 3. **The headline statistic and its null mislead.** With more than 80 % of units tied at M = 0, a
    Spearman of 0.3 mostly says that sentences with a high-pole marker score higher than unmarked
-   ones 7 to 9 times in 10. The published null is a mean of absolute values (signed means −0.003
+   ones about 6 to 9 times in 10 (AUC 0.62 to 0.90). The published null is a mean of absolute values (signed means −0.003
    to 0.037); random directions already give 0.03 to 0.11; shuffled directions keep 0.10 to 0.19
    cosine with the real one. The null is a floor, not chance, and is not to be subtracted.
    "Agreement rises with unit length" is a coverage effect: among marked units it falls for three
@@ -129,3 +129,49 @@ file (`unit_comparison.rows.coherence: missing or invalid`; clause coherence is 
 value filled in a scratch copy the page loads at once and shows 5 dimensions, tables, bars and
 examples. Not ready for the operator: bare figures, the points under "Operator page" above, and
 the group buttons run into the comment label (EP-08).
+
+## Stream audit of 2026-12-04 (Fable, read-only, pinned at bbc5b9d): what it adds here
+
+Private report `output/audit_20261204/report.md`; claims register `output/stream_audit/claims.md`
+(30 claims, 26 verified, 4 partly). Basis words as in the report: Recorded = the build's own
+files, Measured = counted by the audit, Read = Claude evaluator, not expert. Counts only.
+
+Upstream of everything audit 1 measured:
+
+1. The sentence frame is written by an untracked private script and is not covered by the pilot's
+   freeze beyond the frame file's hash. It drops 36,140 of 73,560 source sentences (49.1 %,
+   Recorded); kept share per document from 10.8 % to a median of 60.5 %. → EP-10.
+2. Its length rule drops every sentence under 40 characters: 10,336 sentences, 14.1 % (Recorded).
+   Short assertions and directives are poles of two dimensions. → EP-10.
+3. Non-prose and damaged text is scored: 4.4 % of sentence units carry escape residue (over 10 %
+   in 17 documents), 2.2 % hold math markup, 9.7 % have no closing punctuation (Measured); in a
+   seeded read of 320 sentences 52 were not a clean sentence. → EP-10.
+4. Unit types cover different sentences: 75.9 % of adjacent sentence pairs become 2-sentence
+   windows; 9.1 % of sentences are in no 2-sentence window and 17.0 % in no 3-sentence window;
+   clauses cover 15,314 of 37,420 sentences (Measured, Recorded). → EP-11.
+5. The clause splitter returns the whole sentence for 79.2 % of sampled sentences; in a read of
+   241, 55 had a clause fault. → EP-11.
+6. All unit types and pair texts share one level tag and the stored vectors carry none
+   (invariant I2). → EP-12.
+8. About a third of marker hits do not signal the pole: 260 of 795 in 320 seeded sentences
+   (Read), 148 of them in general vs particular (label numerals, capitalised labels, participles).
+   → EP-11.
+9. Start-anchored marker patterns match only at the first character of a unit, so they are lost
+   inside windows (5 of 23 families; 1.6 % of 2-sentence and 3.0 % of 3-sentence windows lose a
+   hit). → EP-11.
+10. Sentence coherence 0.975 is high by construction: over multi-clause sentences only it is about
+    0.88, against 0.85 for 2-sentence windows. → EP-11.
+11. Contrast pairs: in 45 seeded pairs, 19 carried only by a stock marker word, 14 change tense,
+    8 change person (Read; known from audit 1, EP-09); a writer batch counts as done with one
+    parsed pair and missing topics are not in the counts file. → EP-11 for the accounting.
+12. Review page and answers: the verbal grade printed "not at all (0.000)" for an undefined value
+    (repaired by EP-08); answers of a withdrawn page stay in the live store (12 held) and history
+    snapshots are read by no importer. → todo-09 RS-11.
+
+Findings 7 and 13 were already owned (audit 1 finding 3, EP-09; todo-07 EL-02). The audit's
+"unmeasured" table is row SA-01. Where both methods agree at an extreme, the audit's reading
+agrees (49 of 50); where they disagree, neither is reliably right.
+
+Consequence for reading iteration 2 (EP-09): it reuses the version-1 frame, units and vectors, so
+findings 1 to 5 and 8 to 10 still bind on its figures. Its code, pairs and statistics carry over;
+the run that counts is EP-11 on the rebuilt frame.
