@@ -51,7 +51,8 @@ export const schema = new Schema({
     },
     em: { attrs: { marker: { default: '*' } } },
     strong: { attrs: { marker: { default: '*' } } },
-    code: { excludes: '_' },
-    footnote_reference: { excludes: '_', attrs: { label: {} } },
+    // DM-07: em and strong may cover a code span or a reference; a link and each other may not.
+    code: { excludes: 'link code footnote_reference' },
+    footnote_reference: { excludes: 'link code footnote_reference', attrs: { label: {} } },
   },
 });
