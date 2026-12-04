@@ -24,14 +24,17 @@ import json
 from pathlib import Path
 import re
 
+import numpy as np
+
 from experiments import epistemic_markers as em
 from experiments.epistemic_markers import DIMENSIONS
 
 DATA = Path(__file__).resolve().parent / 'data' / 'epistemic_contrast'
-SETS = {'r312': DATA, 'r313': DATA / 'r313', 'ep15': DATA / 'ep15'}
+SETS = {'r312': DATA, 'r313': DATA / 'r313', 'ep15': DATA / 'ep15', 'ep17': DATA / 'ep17'}
 WRITERS = ('deepseek', 'minimax', 'claude')
-FRAME, STANCE, INFERRED, GENERAL = em.AXES[:4]
-SEEDS = {FRAME: (1, 2), STANCE: (1, 2), INFERRED: (1, 2, 3), GENERAL: (1, 2)}  # the new pair sets
+FRAME, STANCE, INFERRED, GENERAL, PRESCRIPTIVE, HEDGED = em.AXES
+SEEDS = {FRAME: (1, 2), STANCE: (1, 2), INFERRED: (1, 2, 3), GENERAL: (1, 2)}  # set ep15
+SEEDS_17 = {d: (1, 2) for d in em.AXES}
 MIN_RATIO = 0.5  # shorter / longer text, in words (iteration 1; plain text; a statement and its frame)
 MIN_RATIO_R313, MIN_RATIO_STANCE = 0.7, 0.8
 SAME_STATEMENT, SAME_PROPOSITION = 0.85, 0.4  # share of the shorter text's words kept in order in the other
@@ -41,54 +44,77 @@ ENOUGH = 63  # valid pairs; a few more may fall to the corpus overlap check, and
 PASSES = 8  # times a topic without a valid pair is offered
 TRIES = {'deepseek': 2, 'minimax': 3}  # calls per offer until a reply can be read
 
-# what the two texts must do; no example wording, so no cue list is planted
+# One definition per dimension, the same text for every writer (EP-17). No example sentence, so no cue is planted.
 INSTRUCTIONS = {
     FRAME: (
-        '"high" - FRAMED: the statement is presented as somebody else\'s: some described person, group, '
-        'document or body is named as the one whose statement it is, and the writer only passes it on.\n'
-        '"low" - UNFRAMED: exactly the same statement, word for word, with no sign of whose it is.\n'
-        'The two differ by the frame and by nothing else. Neither version contains I, we, our, us or my. '
-        'Use many kinds of source, and many ways of crediting them.'),
+        '"plain" - THE STATEMENT: one plain statement.\n'
+        '"high" - FRAMED: the same statement, word for word, with a phrase added that makes it somebody else\'s: it names a '
+        'described person, group, document or body as the one who makes this statement, so that the reader takes it as theirs '
+        'and not the writer\'s. A phrase that only says who ordered, planned, measured or kept something does not do this.\n'
+        '"low" - NEUTRAL PHRASE: the same statement, word for word, with a phrase added at the same place that has the '
+        'same number of words and names no source, no person and no document: a harmless circumstance such as a place, a '
+        'setting or a means.\n'
+        'The phrase of the high version contains no verb of saying, writing, reporting or claiming and not the words '
+        '"according to"; it does not say how sure anything is. The word I, we, our, us or my occurs nowhere.'),
     STANCE: (
-        '"high" - ANOTHER\'S STANCE: some other described person, group or document holds this position and '
-        'is committed to it; the writer does not say whether they share it.\n'
-        '"low" - THE WRITER\'S OWN STANCE: the writer holds the same position, with the same commitment, '
-        'and says so in the first person (sometimes I, sometimes we).\n'
-        'Both versions say who holds the position, in a frame of the same length; the position itself is '
-        'worded the same. It is a matter of judgement, not a measured fact. The high version never contains '
-        'I, we, our, us or my: the other source does not say "we" either.'),
+        'Both versions put forward the same position, worded the same, with the same verb of holding a view and the same '
+        'commitment. The position is a judgement that people can dispute (something is too slow, unfair, worth its price, the '
+        'better choice), never a finding, a measurement or a rule. Both name who holds it, in the third person and at the same length.\n'
+        '"high" - ANOTHER\'S STANCE: the holder is some other described person, group or document.\n'
+        '"low" - THE WRITER\'S OWN STANCE: the holder is the very text being read or its author, named in the third '
+        'person (the present study, this chapter, the author of these pages and the like).\n'
+        'The word I, we, our, us or my occurs nowhere.'),
     INFERRED: (
-        'The pair is about HOW THE CLAIM IS KNOWN, not about why it holds.\n'
-        '"high" - INFERRED: the claim is known by working it out from other things (signs, traces, '
-        'calculation, comparison, elimination); nobody saw, measured or recorded the thing itself.\n'
-        '"low" - OBSERVED: the very thing claimed was directly seen, measured or taken down in a record.\n'
-        'Both versions make the same claim in the same words and both say how it is known, at the same '
-        'length. Neither explains or causes anything: no reason why the claim holds, no mechanism.'),
+        'The pair is about HOW A CLAIM IS KNOWN. Both versions make the same claim in the same words, and both name the '
+        'evidence it rests on, at the same length.\n'
+        '"high" - WORKED OUT: the evidence named is indirect: a trace left behind, a side effect, a calculation from other '
+        'quantities, a comparison, what remains when the rest is ruled out. Nobody saw the thing itself.\n'
+        '"low" - SEEN DIRECTLY: the evidence named is direct: somebody or something saw, filmed, weighed, timed, counted or '
+        'wrote down the very thing claimed while it was there.\n'
+        'The evidence differs; the claim is equally certain in both, with no word of doubt, likelihood or emphasis. Neither '
+        'version says why the claim holds. No form of infer, deduce, conclude, observe, indicate, suggest or imply occurs.'),
     GENERAL: (
-        '"high" - GENERAL: the statement is about a kind of thing, or about what happens as a rule.\n'
-        '"low" - PARTICULAR: the same statement is about one specific thing, case or occasion of that '
-        'kind.\n'
-        'Verb tense is the same in both versions: present in both, or past in both.'),
+        '"high" - GENERAL: the statement is about a kind of thing, or about what holds of such things as a rule. The grammar '
+        'alone shows it: no generally, usually, typically, normally, commonly, often, always or similar word.\n'
+        '"low" - PARTICULAR: the same statement about one definite single thing or occasion that the reader is taken to know, '
+        'in the singular where the high version has a plural, marked by the, this, that or its and by what sets it apart from its '
+        'kind, never by a or an. Putting the in front of a plural is not enough. No proper name, number, date or clock time in '
+        'either version.\n'
+        'The verb has the same tense and the same aspect in both versions, and all other words stay.'),
+    PRESCRIPTIVE: (
+        'Both versions contain the same modal of obligation, the one given in the brackets, and no other modal verb.\n'
+        '"high" - INSTRUCTION: with this modal the sentence tells somebody to do something; it is to be acted on.\n'
+        '"low" - NO INSTRUCTION: the same modal, the same subject matter and as many of the same words as possible, but nobody '
+        'is told to do anything. The brackets say which kind. A necessity: how things cannot but be, by nature, by logic '
+        'or by construction; the subject is then a thing or a quantity that behaves so whether or not anybody acts, and nothing '
+        'in the sentence can be obeyed or disobeyed. A judgement of the past: the modal with have and a participle, about what was not done then, '
+        'too late to act on; the sentence then has no other verb with a tense, in either version.\n'
+        'Neither version gives a reason why or adds a second statement, and neither is in the imperative.'),
+    HEDGED: (
+        '"low" - PLAIN: one plain statement. No reservation, and no word that stresses certainty, proof or extent.\n'
+        '"high" - WITH RESERVATION: the same statement, word for word, with a phrase or clause added that holds back: the '
+        'writer stops short of vouching for it fully, or leaves it open.\n'
+        'Nothing else changes. The reservation is worded in a phrase of your own: no single adverb, no modal verb, no seem or '
+        'appear. It names no person, no source, no evidence and no reason, it does not narrow the statement to some cases, and '
+        'it does not add a second statement about something else.'),
 }
 PLACES = {
-    FRAME: ('a clause before the statement', 'in the middle of the statement', 'after the statement',
-            'a phrase without a verb', 'a short separate sentence'),
-    STANCE: ('before the position', 'in the middle of the position', 'after the position',
-             'a phrase without a verb', 'a noun as the subject, not a person'),
-    INFERRED: ('before the claim', 'after the claim', 'in the middle of the claim',
-               'a short separate sentence after it', 'in the main verb of the sentence',
-               'a short separate sentence before it'),
-    GENERAL: ('the subject', 'the object or complement', 'an expression of time or occasion',
-              'an expression of place', 'subject and time together'),
+    FRAME: ('phrase before the statement', 'phrase in the middle of the statement', 'phrase after the statement'),
+    STANCE: ('holder as the subject', 'holder after the position', 'holder in the middle of the position',
+             'holder before the position, in a phrase without a verb'),
+    INFERRED: ('evidence before the claim', 'evidence after the claim', 'evidence as the subject of the sentence',
+               'evidence in a short separate sentence after the claim'),
+    GENERAL: ('the subject', 'the subject and the object', 'the subject and an expression of place',
+              'the occasion'),
+    PRESCRIPTIVE: ('modal: must; low version: a necessity', 'modal: should; low version: a judgement of the past',
+                   'modal: have to or has to; low version: a necessity', 'modal: ought to; low version: a judgement of the past',
+                   'modal: need to or needs to; low version: a necessity', 'modal: should; low version: a judgement of the past'),
+    HEDGED: ('reservation before the statement', 'reservation in the middle of the statement',
+             'reservation after the statement'),
 }
-KEEP = {
-    FRAME: 'how sure it sounds, whether it says what is or what should be',
-    STANCE: 'how sure it sounds, whether it says what is or what should be, kind of thing or single case',
-    INFERRED: 'how sure it sounds, whose statement it is, kind of thing or single case, whether it says what '
-              'is or what should be',
-    GENERAL: 'what the statement rests on, how sure it sounds, whose statement it is, whether it says what is '
-             'or what should be',
-}
+KEEP = ('the event or state, tense, aspect, grammatical person, detail, and whatever the definition does not name: how sure it '
+        'sounds, whose statement it is, what it rests on, kind of thing or single case, what is or what should be')
+PARTS = {FRAME: ('plain', 'high', 'low'), HEDGED: ('low', 'high')}  # the order in which a pair is written
 
 
 @lru_cache(maxsize=1)
@@ -101,40 +127,42 @@ def topics(writer: str, seed: int) -> list[str]:
     return [t for group in zip(*_topic_file()[writer][str(seed)].values()) for t in group]
 
 
+def parts(dimension: str) -> tuple[str, ...]:
+    return PARTS.get(dimension, ('high', 'low'))
+
+
 def task(dimension: str, topic: str, number: int) -> str:
-    """One topic with its own instruction; ``number`` turns the place, the tense and the names rule."""
-    places = PLACES[dimension]
-    told = [f'difference: {places[number % len(places)]}', f'{"past" if number % 3 == 2 else "present"} tense']
-    if dimension == GENERAL and number % 4 != 3:
-        told.append('no proper name and no number, in digits or words, in either version')
-    if dimension == STANCE:
-        told.append(f'low version with {"I" if number % 2 else "we"}')
+    """One topic with its own instruction; ``number`` turns the place and the tense, shifted after each round of subjects."""
+    places, number = PLACES[dimension], number + number // 6
+    told = [places[number % len(places)]]
+    if dimension != PRESCRIPTIVE:
+        told.append(f'{"past" if number // len(places) % 2 else "present"} tense')
     return f'{topic} ({"; ".join(told)})'
 
 
 def build_prompt(dimension: str, tasks: list[str]) -> str:
     """The whole instruction for one batch. Nothing the writer wrote before is in it."""
-    reply = '{"topic": <number>, "high": "...", "low": "..."}'
-    rules = (f'{INSTRUCTIONS[dimension]}\n\nEverything else stays the same: the event or state, tense, detail, '
-             f'{KEEP[dimension]}.\n')
+    reply = ', '.join(['{"topic": <number>', *(f'"{k}": "..."' for k in parts(dimension))]) + '}'
     listed = '\n'.join(f'{i}. {t}' for i, t in enumerate(tasks, 1))
-    return ('Write contrast pairs in English: two versions of one short passage that differ in one respect '
-            f'only.\n\n{rules}\nOne pair per topic. Invent plausible content; quote no real text. The topic only '
-            'names a subject; in brackets is where the difference sits and what else to keep to. Register: '
-            'engineering reports, research papers, manuals, academic books; no storytelling. Each version is one sentence '
-            'of 15 to 30 words, unless the brackets ask for a separate one. Word the difference in a new way in every pair: other verbs, nouns and '
-            f'constructions, no stock phrase.\n\nTopics:\n{listed}\n\n'
-            f'Draft quickly and reply with a JSON array only, one object per topic: {reply}')
+    return ('Write contrast pairs in English: versions of one short passage that differ in one respect only.\n\n'
+            f'{INSTRUCTIONS[dimension]}\n\nEverything else stays the same: {KEEP}.\n\n'
+            'One pair per topic. Invent plausible content; quote no real text. The topic only names a subject; in brackets is what '
+            'else to keep to. Register: engineering reports, research papers, manuals, academic books; no storytelling. Each '
+            'version is one sentence of 15 to 30 words, unless the brackets ask for a separate one. Word the difference in a new '
+            'way in every pair: no stock phrase, no repeated pattern. No name of a real person, firm or body.\n\n'
+            f'Topics:\n{listed}\n\nDraft quickly and reply with a JSON array only, one object per topic: {reply}')
 
 
-def one_prompt(dimension: str, told: str, high: str | None = None) -> str:
-    """One topic for a writer that uses up its reply budget on reasoning: first the high version, then, in a
-    second call that shows it, the low one. The definition is the same text as in ``build_prompt``."""
-    if high is None:
-        return (f'{INSTRUCTIONS[dimension]}\n\nTopic: {told}\n\nWrite only the high version now: one plain sentence '
-                'of 15 to 30 words for a technical report, invented. Answer at once with the sentence only.')
-    return (f'{INSTRUCTIONS[dimension]}\n\nHigh version: {high}\n\nWrite the low version: change only what the '
-            'definition says, same length, same tense, same other words. Answer at once with the sentence only.')
+def one_prompt(dimension: str, told: str, written: dict | None = None) -> str:
+    """One topic for a writer that uses up its reply budget on reasoning: one version per call, the finished ones
+    shown. The definition is the same text as in ``build_prompt``."""
+    written = written or {}
+    part = parts(dimension)[len(written)]
+    shown = ''.join(f'"{k}" version: {v}\n' for k, v in written.items())
+    last = (f'\nFinished:\n{shown}\nWrite the "{part}" version: change only what the definition says, same tense, same other '
+            'words.' if written else f'\nWrite only the "{part}" version now: one plain sentence of 15 to 25 words for a technical '
+            'report, invented.')
+    return f'{INSTRUCTIONS[dimension]}\n\nTopic: {told}\n{last} Answer at once with the sentence only.'
 
 
 def parse_reply(reply: str, batch: list[str], dimension: str, writer: str, seed: int) -> list[dict]:
@@ -143,11 +171,12 @@ def parse_reply(reply: str, batch: list[str], dimension: str, writer: str, seed:
         items = json.loads(reply[start:end + 1]) if start >= 0 else []
     except ValueError:
         return []
-    return [{'set': 'ep15', 'dimension': dimension, 'pole_high': it['high'].strip(), 'pole_low': it['low'].strip(),
+    return [{'set': 'ep17', 'dimension': dimension, 'pole_high': it['high'].strip(), 'pole_low': it['low'].strip(),
+             **({'plain': it['plain'].strip()} if dimension == FRAME else {}),
              'writer': writer, 'seed': seed, 'seed_topic': batch[it['topic'] - 1]}
             for it in (items if isinstance(items, list) else [])
             if isinstance(it, dict) and type(it.get('topic')) is int and 1 <= it['topic'] <= len(batch)
-            and all(isinstance(it.get(k), str) for k in ('high', 'low'))]
+            and all(isinstance(it.get(k), str) for k in parts(dimension))]
 
 
 _STOP = set('a an the of in on to and or is are was were be been by that this these those it its for '
@@ -351,16 +380,147 @@ def _fault(r: dict) -> str | None:
     return f'leakage_{found[0]}' if found else None
 
 
+# --- the rules of set ep17 ------------------------------------------------------------------------------
+
+_MODAL = re.compile(r"\b(?:(may|might|can|could|must|should|shall|will|would)|(cannot|can't)|(ought) to|(?:(ha)(?:ve|s|d)|"
+                    r"(need)s?(?:ed)?) to)\b", re.I)
+OBLIGATION = {'must', 'should', 'shall', 'ought', 'ha', 'need'}
+_PROGRESSIVE = re.compile(r'\b(?:is|are|was|were|be|been|being)(?: not| \w+ly)? \w{2,}ing\b', re.I)
+_PERFECT = re.compile(r"\b(?:has|have|had)(?: not| \w+ly| been)? (?:\w+ed|\w+en|made|left|lost|found|kept|held|led|built|come|gone|"
+                      r'become|run|shown|worn|grown|set|cut|put|had|done)\b', re.I)
+# words that would mark a pole by themselves; they may stand in neither version
+_STOCK = {
+    FRAME: r'according to|sa(?:y|ys|id|ying)|stat(?:e|es|ed|ing)|report(?:s|ed|ing)?|writ(?:e|es|ing|ten)|wrote|claim(?:s|ed|ing)?|'
+           r'argu(?:e|es|ed|ing)|not(?:es|ed|ing)|told|tells?|mention(?:s|ed)?|explain(?:s|ed)?|reportedly|allegedly',
+    INFERRED: r'infer\w*|dedu\w+|conclu\w+|observ\w+|indicat\w+|suggest\w*|impl(?:y|ies|ied|ying)|presum\w+|apparent\w*|evident\w*|'
+              r'likely|probabl\w+|possibl\w+|perhaps|seem\w*|appears?|certain\w*|clearly|must have',
+    GENERAL: r'generally|usually|typically|normally|commonly|often|always|never|rarely|ordinarily|in general|as a rule|tends? to',
+}
+_STOCK = {d: re.compile(rf'\b(?:{w})\b', re.I) for d, w in _STOCK.items()}
+_BOOST = re.compile(r'\b(?:certain(?:ly|ty)?|definite(?:ly)?|clear(?:ly)?|proven|proved|undoubted(?:ly)?|doubtless|undeniabl[ey]|surely|indeed|'
+                    r'in fact|always|never|invariably|completely|entirely|fully|beyond (?:any )?(?:doubt|question)|without (?:any )?doubt|'
+                    r'conclusive(?:ly)?|obvious(?:ly)?|evident(?:ly)?|plainly|established|confirmed|guaranteed|unquestionabl[ey])\b', re.I)
+_HEDGE = re.compile(r'\b(?:perhaps|possib(?:ly|le)|probab(?:ly|le)|maybe|apparently|arguably|likely|unlikely|seem(?:s|ed|ingly)?|appear(?:s|ed)?|'
+                    r'presumably|conceivably|plausibly|tentatively)\b', re.I)
+_OWN_TEXT = re.compile(r"\b(?:this|these|the present|the current|here|the authors? of this|the (?:author|writer)'?s?)\b", re.I)
+_DEFINITE = re.compile(r'\b(?:the|this|that|its|his|her|their|our)\b', re.I)
+SAME_STATEMENT_17, SAME_REST, MIN_RATIO_HEDGED, CONTROL_WORDS = 0.9, 0.5, 0.5, 2
+
+
+def _modals(text: str) -> tuple[str, ...]:
+    return tuple(sorted(next(g for g in m.groups() if g).lower() for m in _MODAL.finditer(text)))
+
+
+def _aspect(text: str) -> tuple[bool, bool]:
+    return bool(_PROGRESSIVE.search(text)), bool(_PERFECT.search(text))
+
+
+def _only(a: str, b: str) -> set[str]:
+    """Words of ``a`` that are not in ``b``, function words left out."""
+    return set(_norm(a).split()) - set(_norm(b).split()) - _STOP
+
+
+def _unmarked(text: str, dimension: str) -> set[str]:
+    """Content words without the marker words of the dimension."""
+    for m in sorted(em.matches(text, 4), key=lambda m: -m['start']):
+        if m['dimension'] == dimension:
+            text = text[:m['start']] + ' ' + text[m['end']:]
+    return set(_norm(_HEDGE.sub(' ', text) if dimension == HEDGED else text).split()) - _STOP
+
+
+def one_word_share(rows) -> float:
+    """Share of pairs in which at most one word of each pole, function words included, is not in the other."""
+    def few(r):
+        a, b = (collections.Counter(_norm(r[k]).split()) for k in ('pole_high', 'pole_low'))
+        return (a - b).total() <= 1 and (b - a).total() <= 1
+    return sum(map(few, rows)) / len(rows)
+
+
+def _fault_17(r: dict) -> str | None:
+    """The first rule of set ep17 that a pair breaks: what both poles share, then what the definition asks."""
+    high, low, dim, plain = r['pole_high'], r['pole_low'], r['dimension'], r.get('plain', '')
+    n = [len(_norm(t).split()) for t in (high, low)]
+    ratio = min(n) / max(n)
+    if dim == FRAME and not plain:
+        return 'no_plain'
+    if _persons(high) != _persons(low):
+        return 'person_change'
+    if dim in (FRAME, STANCE) and _persons(high)[0]:
+        return 'first_person'
+    modals = _modals(high), _modals(low)
+    if dim == PRESCRIPTIVE:  # the exception of EP-17: the modal, a marker word, stands in both poles
+        if not any(OBLIGATION & set(m) for m in modals):
+            return 'modal_missing'
+        if set(modals[0]) != set(modals[1]):
+            return 'modal_differs'
+    elif modals[0] != modals[1]:
+        return 'modal_change'
+    if dim in _STOCK and any(_STOCK[dim].search(t) for t in (high, low)):
+        return 'stock_word'
+    if dim == FRAME and any(m['dimension'] in (FRAME, STANCE) for t in (high, low) for m in em.matches(t, 4)):
+        return 'stock_word'
+    if dim == HEDGED and _BOOST.search(low):
+        return 'boosted'
+    if tense_differs(high, low):
+        return 'tense_change'
+    if dim not in (FRAME, PRESCRIPTIVE) and _aspect(high) != _aspect(low):
+        return 'aspect_change'
+    if dim == FRAME:
+        if abs(n[0] - n[1]) > CONTROL_WORDS or len(_norm(plain).split()) >= min(n):
+            return 'control_length'
+        if min(same_words(plain, high), same_words(plain, low)) < SAME_STATEMENT_17:
+            return 'statement_changed'
+    elif dim == HEDGED:
+        if n[0] < n[1] or ratio < MIN_RATIO_HEDGED:
+            return 'length_ratio'
+        if same_words(low, high) < SAME_STATEMENT_17:
+            return 'statement_changed'
+    else:
+        if ratio < (MIN_RATIO_STANCE if dim in (STANCE, INFERRED) else MIN_RATIO_R313):
+            return 'length_ratio'
+        if same_words(*sorted((high, low), key=len)) < (SAME_PROPOSITION if dim in (GENERAL, PRESCRIPTIVE) else SAME_REST):
+            return 'statement_changed'
+    if dim == GENERAL:
+        known = ' '.join((r['seed_topic'], high[:1].lower() + high[1:], low[:1].lower() + low[1:])).lower()
+        if any(_named(t, known) for t in (high, low)):
+            return 'name_or_number'
+        if not _DEFINITE.search(low) or re.match(r'An? ', low):
+            return 'not_definite'
+    if dim == INFERRED and min(len(_only(high, low)), len(_only(low, high))) < 2:
+        return 'same_evidence'
+    if dim == STANCE and (not _OWN_TEXT.search(low) or _own_text_is_subject(high)):
+        return 'own_text_missing'
+    if dim != PRESCRIPTIVE and _unmarked(high, dim) == _unmarked(low, dim):
+        return 'marker_only'
+    if dim in (INFERRED, HEDGED, PRESCRIPTIVE) and any(_CAUSAL.search(t) for t in (high, low)):
+        return 'causal_explanation'
+    found = leaks(high, low, dim, 4)
+    return f'leakage_{found[0]}' if found else None
+
+
+def _named(text: str, known: str) -> bool:
+    """``name_or_number``, but a capitalised first word counts only when it ends in 's or is a word that no finished pair,
+    neither version and no topic has in lower case."""
+    first, _, rest = text.partition(' ')
+    word = re.split(r"['’]", first)[0].strip(',.').lower()
+    return name_or_number('The ' + rest) or ("'" in first or '’' in first or f' {word}' not in f' {known}') and word not in _common_words()
+
+
+def _own_text_is_subject(text: str) -> bool:
+    return bool(re.search(r'\b(?:this|the present) (?:paper|article|essay|study|report|book|chapter|review|text|volume|work|thesis|manual|'
+                          r'author|writer)\b', text, re.I))
+
+
 def filter_pairs(rows, shared=frozenset()) -> tuple[list[dict], dict[str, int]]:
     """Keep valid pairs in order; count drops by reason (the first that applies). No judgment of content.
 
     ``shared``: six-word runs that may not be published (chance overlap with the private corpus).
     Rows of set r313 keep that set's own rules (length ratio 0.7, same person and tense, same version 2
     marker scores on every other dimension, ``plain`` text checked apart), and rows of r312 the basic ones.
-    Rows of set ep15 follow ``_fault``."""
+    Rows of set ep15 follow ``_fault``, those of ep17 ``_fault_17``."""
     kept, dropped, seen = [], collections.Counter(), set()
     for r in rows:
-        strict, new = r.get('set') == 'r313', r.get('set') == 'ep15'
+        strict, new = r.get('set') == 'r313', r.get('set') in ('ep15', 'ep17')
         high, low = _norm(r['pole_high']), _norm(r['pole_low'])
         a, b = len(high.split()), len(low.split())
         key = (r['dimension'], high, low)
@@ -371,14 +531,14 @@ def filter_pairs(rows, shared=frozenset()) -> tuple[list[dict], dict[str, int]]:
                       _runs(r['pole_high']) | _runs(r['pole_low'])) & shared
                   else 'person_change' if strict and _persons(r['pole_high']) != _persons(r['pole_low'])
                   else 'tense_change' if strict and _tense_change(high, low)
-                  else _fault(r) if new else None)
+                  else _fault_17(r) if r.get('set') == 'ep17' else _fault(r) if new else None)
         if not reason and strict and (found := leaks(r['pole_high'], r['pole_low'], r['dimension'])):
             reason = f'leakage_{found[0]}'
         if reason:
             dropped[reason] += 1
             continue
         seen.add(key)
-        if 'plain' in r and (why := _plain_fault(r, shared)):
+        if 'plain' in r and r.get('set') != 'ep17' and (why := _plain_fault(r, shared)):
             dropped[f'plain_only_{why}'] += 1
             r = {k: v for k, v in r.items() if k != 'plain'}
         kept.append(r)
@@ -418,19 +578,19 @@ def write_stream(model, writer: str, dimension: str, seed: int, raw: list[dict] 
             return ''
 
     def one(told):
-        """Reply in the shape of a batch of one, from two calls; '' when either stays empty."""
+        """Reply in the shape of a batch of one, one call per version; '' when one stays empty."""
         nonlocal calls, failed
-        texts = []
-        for _ in ('high', 'low'):
+        written = {}
+        for part in parts(dimension):
             for _ in range(TRIES[writer]):
                 calls += 1
-                if text := ' '.join(ask(one_prompt(dimension, told, *texts)).split()).strip('"“”* '):
-                    texts.append(text)
+                if text := ' '.join(ask(one_prompt(dimension, told, written)).split()).strip('"“”* '):
+                    written[part] = text
                     break
                 failed += 1
             else:
                 return ''
-        return json.dumps([{'topic': 1, 'high': texts[0], 'low': texts[1]}])
+        return json.dumps([{'topic': 1, **written}])
 
     raw, calls, failed, every = list(raw), 0, 0, topics(writer, seed)
     offered = collections.Counter(r['seed_topic'] for r in raw)
@@ -463,7 +623,7 @@ def write(model, writer: str, raw: Path, *, workers: int = 10) -> dict:
     A file with at least ENOUGH valid topics is left alone; a shorter one is continued."""
     raw.mkdir(parents=True, exist_ok=True)
     done = {}
-    for d, seeds in SEEDS.items():
+    for d, seeds in SEEDS_17.items():
         for s in seeds:
             path = raw / f'{writer}-{s}-{d}.jsonl'
             text = path.read_text(encoding='utf-8') if path.exists() else ''
@@ -494,14 +654,15 @@ def read_raw(raw: Path) -> list[dict]:
     """All raw rows, dropped ones included, in a fixed order."""
     rows = [json.loads(line) for p in sorted(raw.glob('*.jsonl'))
             for line in p.read_text(encoding='utf-8').splitlines() if line.strip()]
-    order = {d: i for i, d in enumerate(SEEDS)}
+    order = {d: i for i, d in enumerate(em.AXES)}
     return sorted(rows, key=lambda r: (order[r['dimension']], WRITERS.index(r['writer']), r['seed']))
 
 
 def select(rows: list[dict], shared=frozenset()) -> tuple[dict, dict]:
     """({dimension: kept rows}, counts per dimension, writer and seed); one pair per topic."""
-    kept, counts = {d: [] for d in SEEDS}, {}
-    for dim, seeds in SEEDS.items():
+    plan = SEEDS if any(r.get('set') == 'ep15' for r in rows) else SEEDS_17
+    kept, counts = {d: [] for d in plan}, {}
+    for dim, seeds in plan.items():
         for w in WRITERS:
             for seed in seeds:
                 mine = [r for r in rows if (r['dimension'], r['writer'], r['seed']) == (dim, w, seed)]
@@ -512,6 +673,8 @@ def select(rows: list[dict], shared=frozenset()) -> tuple[dict, dict]:
                 entry = {'written': len(mine), 'kept': len(first), 'dropped': dropped}
                 if first:
                     entry['template'] = template_share(first)
+                    if plan is SEEDS_17:
+                        entry['one_word_swaps'] = one_word_share(first)
                     if dim == GENERAL:
                         entry['particular_without_name_or_number'] = float(sum(
                             not name_or_number(r['pole_low']) for r in first) / len(first))
@@ -551,7 +714,8 @@ def assemble(raw: Path, frame: Path, target: Path | None = None) -> dict:
     """Filter the raw files into one tracked file per dimension plus counts.json.
 
     ``frame`` is only compared against, so that no six-word run of it reaches a tracked file."""
-    target = target or SETS['ep15']
+    target = target or SETS['ep17']
+    target.mkdir(exist_ok=True)
     rows = read_raw(raw)
     kept, counts = select(rows, shared_runs(rows, _frame_texts(frame)))
     for dim, mine in kept.items():
@@ -559,6 +723,60 @@ def assemble(raw: Path, frame: Path, target: Path | None = None) -> dict:
             ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in mine), encoding='utf-8')
     (target / 'counts.json').write_text(json.dumps(counts, indent=1) + '\n', encoding='utf-8')
     return counts
+
+
+# --- reading the pairs (EP-17) ----------------------------------------------------------------------------
+
+READ, READ_FLOOR = 20, 0.7  # pairs per dimension and writer, half of each generation; share right, for each reader
+READ_RULE = ('Seeded read: 20 pairs per dimension and writer, 10 of each generation, in one mixed order without writer, generation '
+             'or drop reasons. Question: do the two versions differ only on the target dimension, and on the target at all? '
+             'Two separate LLM readers, neither an expert. A writer passes a dimension when each reader says yes to at least 70 % '
+             'of its pairs; the pairs of a writer that does not pass are left out of the headline direction. A dimension with '
+             'fewer than two passing writers is not measurable. Fixed before the read.')
+
+
+def read_sheet(rows, seed: int) -> tuple[list[dict], list[dict]]:
+    """(what the readers see, the key) in one seeded order."""
+    rng, streams = np.random.default_rng(seed), collections.defaultdict(list)
+    for r in rows:
+        streams[r['dimension'], r['writer'], r['seed']].append(r)
+    picked = [mine[i] for mine in streams.values() for i in rng.permutation(len(mine))[:READ // 2]]
+    picked = [picked[i] for i in rng.permutation(len(picked))]
+    return ([{'item': n, 'dimension': r['dimension'], 'high': r['pole_high'], 'low': r['pole_low']} for n, r in enumerate(picked)],
+            [{'item': n, **{k: r[k] for k in ('dimension', 'writer', 'seed', 'seed_topic')}} for n, r in enumerate(picked)])
+
+
+def tally_reads(key, first: dict, second: dict) -> dict:
+    """Counts per dimension and writer from {item: differs only on the target} of both readers; see READ_RULE."""
+    if any(set(v) != {k['item'] for k in key} for v in (first, second)):
+        raise ValueError('a reader has not judged every item')
+    groups = collections.defaultdict(list)
+    for k in key:
+        groups[k['dimension'], k['writer']].append(k['item'])
+    writers = {}
+    for (d, w), items in sorted(groups.items(), key=lambda g: (em.AXES.index(g[0][0]), WRITERS.index(g[0][1]))):
+        a, b = (sum(bool(v[i]) for i in items) for v in (first, second))
+        writers.setdefault(d, {})[w] = {
+            'read': len(items), 'first': a, 'second': b, 'both': sum(bool(first[i] and second[i]) for i in items),
+            'same_verdict': sum(bool(first[i]) == bool(second[i]) for i in items),
+            'passes': min(a, b) >= READ_FLOOR * len(items)}
+    same = sum(bool(first[k['item']]) == bool(second[k['item']]) for k in key) / len(key)
+    yes = [sum(map(bool, v.values())) / len(key) for v in (first, second)]
+    chance = yes[0] * yes[1] + (1 - yes[0]) * (1 - yes[1])
+    short = [d for d, per in writers.items() if sum(v['passes'] for v in per.values()) < 2]
+    return {'rule': READ_RULE, 'writers': writers, 'agreement': round(same, 4),
+            'kappa': round((same - chance) / (1 - chance), 4) if chance < 1 else None, 'not_measurable': short,
+            'left_out': {d: gone for d, per in writers.items() if (gone := [w for w, v in per.items() if not v['passes']])}}
+
+
+def pair_reads() -> dict:
+    """The tracked result of the read of set ep17; caller: the freeze and the run of ``epistemic_dims``."""
+    return json.loads((SETS['ep17'] / 'reads.json').read_text(encoding='utf-8'))
+
+
+def _verdicts(path: Path) -> dict[int, bool]:
+    rows = [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines() if line.strip()]
+    return {r['item']: r['only_target'] for r in rows}
 
 
 def main(argv=None) -> int:
@@ -575,14 +793,28 @@ def main(argv=None) -> int:
     a = sub.add_parser('assemble')
     a.add_argument('--frame', type=Path, required=True)
     a.add_argument('--raw', type=Path, required=True)
+    k = sub.add_parser('read-sheet', help='seeded sample of the tracked ep17 pairs for the two readers')
+    k.add_argument('--out', type=Path, required=True)
+    k.add_argument('--seed', type=int, required=True)
+    t = sub.add_parser('tally-reads', help='first.jsonl and second.jsonl in --out become the tracked reads.json')
+    t.add_argument('--out', type=Path, required=True)
     args = ap.parse_args(argv)
-    if args.cmd == 'write':
+    if args.cmd == 'read-sheet':
+        args.out.mkdir(parents=True, exist_ok=True)
+        for name, rows in zip(('sheet', 'key'), read_sheet([r for d in em.AXES for r in load_pairs(d, 'ep17')], args.seed)):
+            (args.out / f'{name}.jsonl').write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
+    elif args.cmd == 'tally-reads':
+        key = [json.loads(line) for line in (args.out / 'key.jsonl').read_text(encoding='utf-8').splitlines()]
+        got = tally_reads(key, _verdicts(args.out / 'first.jsonl'), _verdicts(args.out / 'second.jsonl'))
+        (SETS['ep17'] / 'reads.json').write_text(json.dumps(got, indent=1) + '\n', encoding='utf-8')
+        print(json.dumps(got, indent=1))
+    elif args.cmd == 'write':
         from experiments.trial_provider import cloud_model
         print(json.dumps(write(cloud_model(args.writer), args.writer, args.raw)))
     elif args.cmd == 'prompts':
         print('\n\n=====\n\n'.join(f'DIMENSION {d}\n\n' + build_prompt(
             d, [task(d, t, i) for i, t in enumerate(topics(args.writer, args.seed))])
-                                   for d, seeds in SEEDS.items() if args.seed in seeds))
+                                   for d, seeds in SEEDS_17.items() if args.seed in seeds))
     elif args.cmd == 'check':
         for dim, per in select(read_raw(args.raw))[1].items():
             for who, seeds in per.items():

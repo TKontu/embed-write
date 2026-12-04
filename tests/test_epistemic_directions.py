@@ -245,7 +245,7 @@ class Ep15PairTests(unittest.TestCase):
             calls.append(prompt)
             names = [x.partition('. ')[2].partition(' (')[0].replace(':', '') for x in
                      prompt[prompt.index('Topics:'):].splitlines() if x[:1].isdigit()]
-            low = 'This {} pair is red.' if len(calls) > 12 else 'This {} pair should be red.'
+            low = 'This {} pair is red.' if len(calls) > 12 else 'This {} pair should be red.'  # a modal in one pole
             return json.dumps([{'topic': i, 'high': f'Any {n} pair is red.', 'low': low.format(n)}
                                for i, n in enumerate(names, 1)])
 
@@ -254,7 +254,7 @@ class Ep15PairTests(unittest.TestCase):
         self.assertFalse(any('pair is red' in c for c in calls))
         kept, counts = ep.select(raw)
         self.assertEqual(len(kept[ep.GENERAL]), 72)
-        self.assertEqual(counts[ep.GENERAL]['deepseek']['1']['dropped'], {'leakage_prescriptive_descriptive': 72})
+        self.assertEqual(counts[ep.GENERAL]['deepseek']['1']['dropped'], {'modal_change': 72})
 
     def test_one_topic_at_a_time_writes_high_then_low(self):
         calls = []
@@ -263,9 +263,9 @@ class Ep15PairTests(unittest.TestCase):
             calls.append(prompt)
             if len(calls) % 5 == 1:
                 raise ValueError('empty')
-            if 'High version: ' not in prompt:
+            if 'Finished:' not in prompt:
                 return f'"Any {prompt.partition("Topic: ")[2].partition(" (")[0]} pair is red."'
-            return 'This ' + prompt.partition('High version: Any ')[2].partition(chr(10))[0]
+            return 'This ' + prompt.partition('"high" version: Any ')[2].partition(chr(10))[0]
 
         raw, report = ep.write_stream(model, 'minimax', ep.GENERAL, 1)
         self.assertEqual((len(raw), report['calls'] - report['empty_replies']), (72, 144))
