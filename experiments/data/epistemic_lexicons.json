@@ -1,8 +1,8 @@
 {
-  "version": 1,
+  "version": 2,
   "language": "English only",
   "built_by": "LLM-built from the named literature; no corpus text was used",
-  "note": "words: case-insensitive whole words or phrases. regex: matched case-sensitively as written.",
+  "note": "words: case-insensitive whole words or phrases. regex: matched case-sensitively as written. Version 2 (EP-09) uses families; version 1 (EP-01) is families without \"since\": 2 plus retired.",
   "families": [
     {"id": "reporting_verbs", "dimension": "attributed_own", "pole": "high",
      "source": "Hyland 1999 and Thompson & Ye 1991 reporting verbs; first-person subjects excluded",
@@ -39,9 +39,9 @@
      "source": "Quirk et al. 1985 time-position adjuncts: calendar dates and clock times",
      "regex": ["\\b(?:January|February|March|April|May|June|July|August|September|October|November|December),? \\d{1,4}\\b", "\\b\\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December)\\b", "\\b\\d{1,2}:\\d\\d(?::\\d\\d)?\\b", "\\b\\d{1,2} ?[ap]\\.?m\\b", "\\b[Ii]n (?:1[6-9]|20)\\d\\d\\b"]},
 
-    {"id": "universal_quantifiers", "dimension": "general_particular", "pole": "high",
-     "source": "Quirk et al. 1985 universal determiners and pronouns",
-     "words": ["all", "every", "any", "each", "no one", "everyone", "everything", "anyone", "anything", "nobody", "always", "never", "whenever", "whoever", "whatever"]},
+    {"id": "quantificational_adverbs", "dimension": "general_particular", "pole": "high", "since": 2,
+     "source": "Lewis 1975 and Krifka et al. 1995 adverbs of quantification over cases; they make a sentence characterising",
+     "words": ["always", "never", "whenever", "wherever", "invariably", "in all cases", "in every case", "in each case", "no matter", "regardless of whether"]},
     {"id": "generic_plurals", "dimension": "general_particular", "pole": "high",
      "source": "Carlson 1977 and Krifka et al. 1995 bare plural subject with a present verb",
      "regex": ["^(?:[A-Z][a-z]+ )?[A-Z]?[a-z]+(?<![sui])s (?:(?:often|usually|generally|typically|always|rarely|never|also|only) )?(?:are|have|do|can|will|tend|need|make|take|give|show|become|occur|exist|contain|depend|require|move|grow|expand|produce|use|form|act|follow|vary|differ|live|behave|seek|change|lead|cause|provide)\\b"]},
@@ -75,7 +75,19 @@
      "source": "Hyland 2005 hedges list, reduced to epistemic items",
      "words": ["might", "could", "perhaps", "possibly", "possible", "probably", "probable", "likely", "maybe", "seem", "seems", "seemed", "seemingly", "appear to", "appears to", "appeared to", "apparently", "arguably", "presumably", "plausible", "plausibly", "roughly", "somewhat", "to some extent", "in some cases", "uncertain", "unclear", "tentatively", "conceivably"],
      "regex": ["\\bmay\\b(?! not be used)", "^May (?=[a-z])"]},
+    {"id": "factive_certainty", "dimension": "hedged_asserted", "pole": "low", "since": 2,
+     "source": "Kiparsky & Kiparsky 1970 and Karttunen 1971 factive predicates; the predicate part of Hyland 2005 boosters",
+     "words": ["the fact that", "know that", "knows that", "knew that", "known that", "is known to", "are known to"],
+     "regex": ["\\b(?:[Ss]how(?:s|ed|n)?|[Dd]emonstrate[sd]?|[Pp]rove(?:s|d|n)?|[Ee]stablish(?:es|ed)?|[Cc]onfirm(?:s|ed)?) that\\b"]}
+  ],
+  "retired": [
+    {"id": "universal_quantifiers", "dimension": "general_particular", "pole": "high",
+     "reason": "Retired after audit 1 (fired on 12.5 % of sentences, AUC 0.43 against unmarked text, the wrong side): universal determiners range over a contextually given set and are as common in episodic sentences (von Fintel 1994), and generics are not universal statements (Krifka et al. 1995)",
+     "source": "Quirk et al. 1985 universal determiners and pronouns",
+     "words": ["all", "every", "any", "each", "no one", "everyone", "everything", "anyone", "anything", "nobody", "always", "never", "whenever", "whoever", "whatever"]},
+
     {"id": "boosters", "dimension": "hedged_asserted", "pole": "low",
+     "reason": "Retired after audit 1 (more hedged than unmarked text, AUC 0.59, the wrong side): certainty adverbs mark that certainty is at issue and are weaker than the plain assertion (Halliday 1985; Karttunen 1972)",
      "source": "Hyland 2005 boosters list",
      "words": ["clearly", "certainly", "definitely", "obviously", "undoubtedly", "undeniably", "of course", "in fact", "indeed", "surely", "no doubt", "without doubt", "beyond doubt", "doubtless", "conclusively", "unquestionably", "plainly", "demonstrates", "demonstrated", "proves", "proved", "establishes that", "certain that", "absolutely"]}
   ]

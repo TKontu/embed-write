@@ -8,6 +8,10 @@ dimension, let H and L be the number of non-overlapping matches of the families 
 low pole. The score is ``(H - L) / (H + L + 1)``: signed, inside (-1, 1), 0 when nothing fired or
 the poles balance, and moving towards a pole as more markers point to it. Each match counts once;
 families carry no weights. A unit with no match on a dimension is "not measurable by M" there.
+
+The evidence for each pole is also given alone, as ``H / (H + 1)`` and ``L / (L + 1)`` (0 when that
+pole's families did not fire), because one pole can be measurable when the other is not (EP-09).
+Lexicon version 1 is kept beside version 2, so that iteration 1 can be scored by the same code.
 """
 from __future__ import annotations
 
@@ -26,10 +30,20 @@ def lexicon() -> dict:
     return json.loads(LEXICON.read_text(encoding='utf-8'))
 
 
-@lru_cache(maxsize=1)
-def _compiled():
+def families(version: int = 2) -> list[dict]:
+    """The families of one lexicon version; version 1 is iteration 1's (EP-01)."""
+    lex = lexicon()
+    if version == 2:
+        return lex['families']
+    if version == 1:
+        return [f for f in lex['families'] if f.get('since', 1) == 1] + lex['retired']
+    raise ValueError(f'unknown lexicon version {version}')
+
+
+@lru_cache(maxsize=2)
+def _compiled(version):
     out = []
-    for f in lexicon()['families']:
+    for f in families(version):
         parts = []
         if f.get('words'):
             words = sorted(f['words'], key=lambda w: (-len(w), w))
@@ -40,13 +54,14 @@ def _compiled():
     return out
 
 
-def score(text: str) -> dict[str, dict]:
-    """{dimension: {'score': float, 'hits': ['family: matched text', ...]}} for one unit."""
+def score(text: str, version: int = 2) -> dict[str, dict]:
+    """{dimension: {'score': signed, 'high': float, 'low': float, 'hits': ['family: text', ...]}}."""
     counts = {d: [0, 0] for d in DIMENSIONS}
     hits = {d: [] for d in DIMENSIONS}
-    for name, dim, high, pattern in _compiled():
+    for name, dim, high, pattern in _compiled(version):
         for m in pattern.finditer(text):
             counts[dim][0 if high else 1] += 1
             hits[dim].append(f'{name}: {m[0].strip()}')
-    return {d: {'score': (h - low) / (h + low + 1), 'hits': hits[d]}
+    return {d: {'score': (h - low) / (h + low + 1), 'high': h / (h + 1), 'low': low / (low + 1),
+                'hits': hits[d]}
             for d, (h, low) in counts.items()}
