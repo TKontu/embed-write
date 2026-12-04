@@ -41,8 +41,8 @@ covered by `docmodel/test/schema-coverage.test.js` (each type occurs in some rou
 | mark | link | `[t](href "title")` or `[t][ref]` + definition | href, title, ref | P "inline link…", "reference link resolves href and keeps ref label"; RT reference-links.md |
 | mark | em | `*x*` / `_x_` | marker | P "em marker * vs _"; RT nested-emphasis.md |
 | mark | strong | `**x**` / `__x__` | marker | P "strong marker ** vs __" |
-| mark | code | `` `x` `` (may carry em and strong; excludes link and footnote_reference) | — | P "code mark" |
-| mark | footnote_reference | `[^label]` (text = label, repeated for adjacent references; may carry em and strong; excludes link and code) | label | P "footnote_definition and footnote_reference mark" |
+| mark | code | `` `x` `` (may carry link, em and strong; excludes footnote_reference) | — | P "code mark" |
+| mark | footnote_reference | `[^label]` (text = label, one text node per reference; may carry link, em and strong; excludes code; not inclusive: text typed after it is plain) | label, again (alternates over adjacent references with one label, never written) | P "footnote_definition and footnote_reference mark" |
 <!-- schema-table:end -->
 
 Link/image reference `definition`s are not nodes: `parse.js` `blockChildren` drops them and folds

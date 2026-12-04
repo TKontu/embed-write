@@ -22,7 +22,10 @@ import { parseUnsettled } from './parse.js'; // used only at call time (parse.js
 export function serializeMarkdown(doc, opts = {}) {
   /** @type {Map<string, {href: string, title: string|null}>} */
   const defs = new Map();
-  const ctx = { opts, defs };
+  // A label with `|` is written `\|` in a table cell, and all uses of a label must be spelled alike.
+  let pipes = false;
+  doc.descendants((n) => { if (n.type.name === 'table') pipes = true; return !pipes && !n.isTextblock; });
+  const ctx = { opts, defs, pipes };
   const parts = children(doc, ctx);
   // FM-07: a leading thematic break keeps its source marker, but a leading `---` would reopen as
   // YAML front matter if a later line closed it (DM-04 fuzz finding), so that case uses `***`.
@@ -32,7 +35,7 @@ export function serializeMarkdown(doc, opts = {}) {
     parts[0] = marker === '---' && /^---[ \t]*$/m.test(parts.slice(1).join('\n\n')) ? '***' : marker;
   }
   if (defs.size) {
-    parts.push([...defs].map(([ref, d]) => `[${ref}]: ${destination(d.href)}${titlePart(d.title)}`).join('\n'));
+    parts.push([...defs].map(([ref, d]) => `[${refLabel(ref, pipes)}]: ${destination(d.href)}${titlePart(d.title)}`).join('\n'));
   }
   return parts.length ? parts.join('\n\n') + '\n' : '';
 }
@@ -168,6 +171,7 @@ const RELAXED_NO_TILDE = [/[\\`*[\]_]/g, /[\\`*[\]]|(?<![\p{L}\p{N}])_|_(?![\p{L
 
 const TILDE = '\uE000';
 const PUNCT = /[\p{P}\p{S}]/u, SPACE = /\s/u;
+const WORD_END = /[^\p{P}\p{S}\s\u0000]$/u; // \u0000 is BREAK
 
 /**
  * Offsets (in `parent`'s content) of `~` that can neither open nor close strikethrough: in a run
@@ -226,6 +230,16 @@ function destination(href) {
   // A backslash before ASCII punctuation would be read back as an escape (DM-03 corpus finding).
   const h = href.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\');
   return /[\s<>]|^$/.test(h) || /[()]/.test(h) ? `<${h.replace(/[<>]/g, '\\$&')}>` : h;
+}
+
+/**
+ * A reference label is stored unescaped; bare, a bracket in it would end the label (DM-08: the label
+ * of a shortcut reference around a code span is the span). Callers: the references and definitions.
+ * @param {string} ref @param {boolean} pipes also write `|` as `\|`
+ */
+function refLabel(ref, pipes) {
+  const s = ref.replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\').replace(/[[\]]/g, '\\$&').replace(/&(?=#?\w+;)/g, '\\&');
+  return cellPipes(s, pipes);
 }
 
 /** @param {string|null} title */
@@ -313,7 +327,7 @@ const verified = new WeakMap();
 export function relaxedOk(node) {
   let ok = verified.get(node);
   if (ok !== undefined) return ok;
-  const ctx = { opts: {}, defs: new Map() };
+  const ctx = { opts: {}, defs: new Map(), pipes: node.type.name === 'table_cell' };
   const loose = render(node, ctx, true), strict = render(node, ctx, false);
   ok = false;
   // Blocks past MAX_VERIFY keep the strict form: remark's own parse can be superlinear on long tokens.
@@ -323,7 +337,7 @@ export function relaxedOk(node) {
     // a block that base itself does not round-trip gets no new difference.
     // In the second case the reparsed block must render to the same text, so the next save is stable.
     ok = got != null && (got.eq(node.content) || (!hasLiteral(node) && got.eq(reparse(node, strict, ctx.defs) ?? node.content) &&
-      render(node.copy(got), { opts: {}, defs: new Map() }, true) === loose));
+      render(node.copy(got), { ...ctx, defs: new Map() }, true) === loose));
   }
   verified.set(node, ok);
   return ok;
@@ -346,7 +360,7 @@ function reparse(node, md, defs) {
   let src = cell ? `| ${md} |\n| --- |` : md;
   const notes = new Set();
   node.forEach((k) => { const f = k.marks.find((m) => m.type.name === 'footnote_reference'); if (f) notes.add(f.attrs.label); });
-  for (const [ref, d] of defs) src += `\n\n[${ref}]: ${destination(d.href)}${titlePart(d.title)}`;
+  for (const [ref, d] of defs) src += `\n\n[${refLabel(ref, cell)}]: ${destination(d.href)}${titlePart(d.title)}`;
   for (const label of notes) src += `\n\n[^${label}]: x`;
   let doc;
   try { doc = parseUnsettled(src + '\n'); } catch { return null; }
@@ -370,14 +384,14 @@ function close(m, ctx, inTable) {
   const { href, title, ref } = m.attrs;
   if (ref != null) {
     if (!ctx.defs.has(ref)) ctx.defs.set(ref, { href, title });
-    return `][${ref}]`;
+    return `][${refLabel(ref, ctx.pipes)}]`;
   }
   return `](${cellPipes(destination(href) + titlePart(title), inTable)})`;
 }
 
 /**
  * GFM splits table cells on `|` before inline parsing, also inside link destinations and titles;
- * `\|` keeps one cell and reads back as `|`. Caller: close, inline (images).
+ * `\|` keeps one cell and reads back as `|`. Callers: close, write (images), refLabel.
  * @param {string} s @param {boolean} [inTable]
  */
 function cellPipes(s, inTable) {
@@ -416,6 +430,20 @@ function inline(parent, ctx, inTable, relaxed) {
     }
     segs = joinCode(segs);
   }
+}
+
+/**
+ * True when `mark`, opening at `at`, must stand outside `inner`: it goes on after `inner` ends, and
+ * cut there its delimiters would stand next to a space (`[*x*](u)* y*`), where they are text (DM-08).
+ * Walks at most to the end of either mark. Caller: write.
+ * @param {Seg[]} segs @param {number} at @param {PMMark} inner @param {PMMark} mark
+ */
+function outlives(segs, at, inner, mark) {
+  let end = at;
+  for (; segs[end] && inner.isInSet(segs[end].marks); end++) if (!mark.isInSet(segs[end].marks)) return false;
+  const last = segs[end - 1], next = segs[end];
+  return next !== undefined && mark.isInSet(next.marks) &&
+    ((!isSpan(last) && /\s$/.test(last.node.text ?? '')) || (!isSpan(next) && /^\s/.test(next.node.text ?? '')));
 }
 
 /** Text with its leading and trailing spaces as segments of their own. @param {Seg} seg @returns {Seg[]} */
@@ -497,6 +525,24 @@ function write(segs, ctx, inTable, relaxed, bare) {
     }
     const add = keep.filter((m) => !m.isInSet(stack))
       .sort((a, b) => ORDER.indexOf(a.type.name) - ORDER.indexOf(b.type.name));
+    // A mark that outlives the open link: close the link here and open it again inside the mark.
+    const l = add.length ? stack.findIndex((m) => m.type.name === 'link') : -1;
+    if (l >= 0 && add.some((m) => outlives(segs, at, stack[l], m))) {
+      const link = stack[l];
+      while (stack.length > l) {
+        const mark = /** @type {PMMark} */ (stack.pop());
+        out += close(mark, ctx, inTable);
+        if (mark !== link) add.push(mark);
+      }
+      add.unshift(link);
+    }
+    // ORDER, except that a mark goes outside one it outlives; after a letter only a link can open.
+    for (let k = 1; k < add.length; k++) {
+      for (let j = k; j > 0 && outlives(segs, at, add[j - 1], add[j]); j--) {
+        if (add[j - 1].type.name === 'link' && WORD_END.test(out.slice(-2))) break;
+        [add[j - 1], add[j]] = [add[j], add[j - 1]];
+      }
+    }
     for (const mark of add) {
       if (mark.type.name !== 'link' && isSpan(segs[at])) edges.push({ mark, i: at, step: 1, at: out.length - 1 });
       out += open(mark);
@@ -524,7 +570,7 @@ function write(segs, ctx, inTable, relaxed, bare) {
       const a = (relaxed ? escapeText : escapeStrict)(alt ?? '', inTable);
       if (ref != null) {
         if (!ctx.defs.has(ref)) ctx.defs.set(ref, { href: src, title });
-        out += `![${a}][${ref}]`;
+        out += `![${a}][${refLabel(ref, ctx.pipes)}]`;
       } else out += `![${a}](${cellPipes(destination(src) + titlePart(title), inTable)})`;
     } else {
       throw new Error(`serializeMarkdown: unknown inline node ${node.type.name}`);

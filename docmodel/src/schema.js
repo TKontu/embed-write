@@ -51,8 +51,12 @@ export const schema = new Schema({
     },
     em: { attrs: { marker: { default: '*' } } },
     strong: { attrs: { marker: { default: '*' } } },
-    // DM-07: em and strong may cover a code span or a reference; a link and each other may not.
-    code: { excludes: 'link code footnote_reference' },
-    footnote_reference: { excludes: 'link code footnote_reference', attrs: { label: {} } },
+    // DM-07, DM-08: em, strong and link may cover a code span or a reference; each other may not.
+    code: { excludes: 'code footnote_reference' },
+    // DM-09: text typed after a reference is plain. `again` alternates over adjacent references with
+    // one label, so each is its own text node and text can also be typed between them.
+    footnote_reference: {
+      inclusive: false, excludes: 'code footnote_reference', attrs: { label: {}, again: { default: false } },
+    },
   },
 });

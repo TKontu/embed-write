@@ -35,6 +35,22 @@ export function genMarkdown(r) {
   const word = () => (r.chance(0.12) ? r.pick(SPECIALS) : r.pick(WORDS));
   const words = (lo, hi) => Array.from({ length: r.range(lo, hi) }, word).join(' ');
 
+  const codeSpan = (inTable) => '`' + r.pick(['code', 'a*b', 'x_y', '[z]', '# h', 'a\\b', inTable ? 'p' : 'p|q', '<t>']) + '`';
+  const note = () => {
+    const label = `n${fnCount++}`;
+    footnotes.push(`[^${label}]: ${words(2, 5)}`);
+    return `[^${label}]`.repeat(r.chance(0.2) ? 2 : 1);
+  };
+  // DM-08: link text may hold code spans and references, bare or emphasised, alone or among words.
+  const linkText = (inTable) => {
+    if (r.chance(0.4)) return words(1, 2);
+    const one = () => {
+      const s = r.chance(0.6) ? codeSpan(inTable) : note();
+      const m = r.pick(['', '', '*', '_', '**']);
+      return m + s + m;
+    };
+    return r.pick([() => one(), () => `${words(1, 1)} ${one()}`, () => `${one()} ${words(1, 1)}`, () => `${words(1, 1)} ${one()} ${words(1, 1)}`, () => `${one()} ${one()}`])();
+  };
   /** @param {number} depth @param {boolean} inTable */
   const inlineSpan = (depth, inTable) => {
     const k = r.int(depth > 2 ? 2 : 11);
@@ -42,19 +58,17 @@ export function genMarkdown(r) {
       case 0: case 1: return words(1, 3);
       case 2: { const m = r.pick(['*', '_']); return `${m}${words(1, 2)}${depth < 2 && r.chance(0.4) ? ' ' + strongSpan(depth + 1, inTable, true) : ''}${m}`; }
       case 3: return strongSpan(depth, inTable);
-      case 4: return '`' + r.pick(['code', 'a*b', 'x_y', '[z]', '# h', 'a\\b', inTable ? 'p' : 'p|q', '<t>']) + '`';
-      case 5: return `[${words(1, 2)}](${r.pick(['http://e.com/a', '/rel/path', 'b.md#s', '<a b>'])}${r.chance(0.3) ? ' "T"' : ''})`;
+      case 4: return codeSpan(inTable);
+      case 5: return `[${linkText(inTable)}](${r.pick(['http://e.com/a', '/rel/path', 'b.md#s', '<a b>'])}${r.chance(0.3) ? ' "T"' : ''})`;
       case 6: {
         const label = r.pick(['r1', 'ref two', 'R3']);
         if (!refs.has(label.toLowerCase())) refs.set(label.toLowerCase(), `[${label}]: http://ref.example/${refs.size}${r.chance(0.3) ? ' "Ref"' : ''}`);
-        return `[${words(1, 2)}][${label}]`;
+        return `[${linkText(inTable)}][${label}]`;
       }
       case 7: return `![${r.chance(0.8) ? words(1, 2) : ''}](${r.pick(['img.png', '/a/b.jpg'])}${r.chance(0.3) ? ' "I"' : ''})`;
       case 8: {
         if (inTable) return words(1, 2);
-        const label = `n${fnCount++}`;
-        footnotes.push(`[^${label}]: ${words(2, 5)}`);
-        return `${words(1, 2)}[^${label}]`;
+        return `${words(1, 2)}${note()}`;
       }
       case 9: if (r.chance(0.5)) { const label = r.pick(['r1', 'ref two', 'R3']); if (!refs.has(label.toLowerCase())) refs.set(label.toLowerCase(), `[${label}]: http://ref.example/i${refs.size}`); return `![${words(1, 1)}][${label}]`; } return words(1, 2);
       default: return words(1, 3);
@@ -140,6 +154,20 @@ export function genDoc(r) {
   const s = schema;
   const m = s.marks;
   const txt = (marks = []) => s.text(Array.from({ length: r.range(1, 3) }, () => r.pick([...WORDS, '*', '_', '#', '[', ']', '`', '<', '\\', '|', '!', '&amp;', '1.', '-', '+', '>', '~'])).join(' '), marks);
+  let notes = 0;
+  const link = () => m.link.create({ href: r.pick(['http://e.com', '/p q', 'a(b)']), title: r.pick([null, 'T', 'q"t']), ref: r.pick([null, null, 'rx']) });
+  // DM-08: one link over words, code spans and references.
+  const linked = () => {
+    const l = link();
+    return Array.from({ length: r.range(1, 3) }, () => {
+      const em = r.chance(0.2) ? [m.em.create()] : [];
+      switch (r.int(3)) {
+        case 0: return s.text(r.pick(['code', 'a`b', 'x|y', '* z']), [l, ...em, m.code.create()]);
+        case 1: { const label = `n${notes++}`; return s.text(label, [l, ...em, m.footnote_reference.create({ label })]); }
+        default: return s.text(r.pick(WORDS), [l]);
+      }
+    });
+  };
   const inlines = (inTable = false) => {
     const out = [];
     for (let i = 0; i < r.range(1, 4); i++) {
@@ -148,7 +176,7 @@ export function genDoc(r) {
         case 0: out.push(txt([m.em.create({ marker: r.pick(['*', '_']) })])); break;
         case 1: out.push(txt([m.strong.create({ marker: r.pick(['*', '_']) })])); break;
         case 2: out.push(s.text(r.pick(['code', 'a`b', 'x|y', '* z']), [m.code.create()])); break;
-        case 3: out.push(txt([m.link.create({ href: r.pick(['http://e.com', '/p q', 'a(b)']), title: r.pick([null, 'T', 'q"t']), ref: r.pick([null, null, 'rx']) })])); break;
+        case 3: if (r.chance(0.5)) out.push(...linked()); else out.push(txt([link()])); break;
         case 4: out.push(s.nodes.image.create({ src: r.pick(['i.png', 'a b.png']), alt: r.pick([null, 'alt', 'a*b']), title: r.pick([null, 'I']) })); break;
         case 5: if (!inTable) { out.push(txt()); out.push(s.nodes.hard_break.create()); } out.push(txt()); break;
         default: out.push(txt());
@@ -186,5 +214,6 @@ export function genDoc(r) {
   const blocks = [];
   if (r.chance(0.2)) blocks.push(s.nodes.front_matter.create({ value: 'title: t' }));
   for (let i = 0; i < r.range(1, 5); i++) blocks.push(block(0));
+  for (let i = 0; i < notes; i++) blocks.push(s.nodes.footnote_definition.create({ label: `n${i}` }, [s.nodes.paragraph.create(null, [s.text('note')])]));
   return s.nodes.doc.create(null, blocks);
 }
