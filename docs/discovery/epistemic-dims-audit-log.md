@@ -351,3 +351,106 @@ seed per cell (cells next to a threshold could move one step).
 - Not checked by this audit: line-by-line code correctness (the review of PR #819 has it); gap gain
   and stability baselines outside the document variant; clause and window units; a second embedding
   model.
+
+## Audit 2: pilot iteration 2, EP-09, run R313 (2026-12-04)
+
+Result set: `docs/discovery/epistemic-dims-pilot-r313.md` (PR #820, merge b28a3e2, head e4df1e7).
+Auditor: Fable, read-only, own measurements on the stored vectors. LLM-built; no expert judgment.
+
+**Verdict: not yet, close. 4 material, 8 minor.** The record is honest and its figures reproduce.
+The high poles of prescriptive and hedged hold under every variation tried. The shapes of the other
+three depend on the rule and on overlapping marker lists; the attributed and inferred pair sets do
+not each measure one thing.
+
+Basis of both tables: 37,401 deduplicated sentences of 65 documents, r313 directions, lexicon
+version 2, 300-draw document bootstrap. Table A: AUC against marker-free units, in brackets inside
+documents; margin = own Spearman minus the largest cross agreement, in brackets the lower bound.
+
+| Dimension | High pole AUC | Low pole AUC | Margin as frozen | Margin, general markers without names and numerals | Row margin (its markers, other directions) | Lowest correlation between two single generations |
+|---|---|---|---|---|---|---|
+| attributed_own | 0.763 (0.745) | 0.601 (0.490) | +0.024 (-0.070) | +0.193 (+0.115) | +0.189 (+0.119) | 0.17 |
+| inferred_observed | 0.621 (0.634) | 0.660 (0.624) | -0.003 (-0.045) | +0.049 (+0.024) | +0.073 (+0.054) | -0.09 |
+| general_particular | 0.706 (0.704) | 0.655 (0.647) | +0.154 (+0.122) | +0.121 (+0.096) | +0.034 (-0.035) | 0.59 |
+| prescriptive_descriptive | 0.902 (0.921) | 0.501 (0.498) | +0.189 (+0.138) | same | +0.217 (+0.180) | 0.88 |
+| hedged_asserted | 0.812 (0.822) | 0.506 (0.465) | +0.273 (+0.227) | +0.276 (+0.251) | +0.166 (+0.146) | 0.50 |
+
+Table B: gap closed = 200 seeded marked sentences per pole with the fired markers deleted and
+re-embedded, in brackets the same number of random words deleted. Fit = the auditor's blind reading
+of 20 top-decile and 20 bottom-decile non-debris sentences (seed 313, 240 characters); iteration 1
+by the same reader and standard. Example groups were read unblinded.
+
+| Dimension | High gap closed (random) | Agreement, direction from marker-free pairs (full) | Agreement left after document, length, 20 components | Fit top / bottom, iteration 2 | Fit top / bottom, iteration 1 | Marker-free top-decile fit | Example groups, high / low of 5 |
+|---|---|---|---|---|---|---|---|
+| attributed_own | 48 % (25 %) | 0.219 (0.282) | 0.214 | 11 / 19 (3 explicit own) | 11 / 18 | 3 of 10 | 0 / 5 (none explicit) |
+| inferred_observed | 21 % (0 %) | 0.197 (0.210) | 0.046 | 8 / 9 | 8 / 15 | 6 of 18 | 1 / 2 |
+| general_particular | 45 % (13 %) | 0.160 (0.292) | 0.001 | 15 / 20 | 18 / 20 | 11 of 15 | 4 / 5 |
+| prescriptive_descriptive | 66 % (3 %) | 0.297 (0.295) | 0.208 | 16 / 19 | 12 / 20 | 7 of 8 | 3 / 5 |
+| hedged_asserted | 67 % (0 %) | 0.292 (0.328) | 0.289 | 12 / 18 | 11 / 15 | 5 of 11 | 4 / 5 |
+
+Bottom fit is lenient for own, descriptive and asserted: a plain unmarked sentence counts.
+
+### Material findings (audit 2)
+
+1. **"Distinct" is decided by overlapping marker lists, not by the directions.** Marker scores of
+   inferred and general correlate 0.31; 3,838 of 3,930 sentences hit by the measurement and date
+   families are also hit by "numerals". The attributed direction's -0.258 against general markers
+   comes from proper names and numerals (-0.089 without them). Without those two families attributed
+   and inferred pass the margin; in the row view general fails. So "attributed is not distinct" and
+   "general is two-sided" are not robust; prescriptive and hedged (high) are. Leaving out any one
+   writer keeps every verdict; generation 2 alone would pass inferred. Repair: marker lists disjoint
+   at span level, both margin views, distinctness also from score correlation and pair leakage.
+2. **Attributed vs own is two measurements, split by writer.** Own is the bare statement in 94 to
+   99 % of DeepSeek's pairs, 85 to 97 % of MiniMax's and 1 to 4 % of Claude's, which keep a
+   length-matched first-person stance; MiniMax often wrote a source reporting "we" (72 to 97 %).
+   The direction from bare pairs puts own-marked sentences on the wrong side inside documents (0.45),
+   from stance pairs 0.61. The outlier is Claude generation 1, not Claude as a whole. The high pole
+   is a usable detector of attribution frames; own is not measured. Repair: two pair sets, (a) frame
+   against none, declared one-sided, (b) another's stance against the writer's, both framed and
+   length-matched, all writers; ban a source reporting "we".
+3. **Inferred vs observed is still three contrasts; two generations sample templates.** DeepSeek's
+   generations use different contrasts (the -0.090: generation 2 agrees 0.07 with the markers);
+   MiniMax swaps cue verbs that are marker words. Likely mechanism (not tested): a writer is shown
+   its last four pairs and settles on a template. "Still present" is right, but overlap with general
+   is no longer the main reason. Repair: one written definition (how the claim is known, not why it
+   holds), no feedback of earlier pairs, at least three generations; provisional, out of EP-05.
+4. **The universal-quantifier row is "family removed, pole thinly measured", not "repaired".**
+   1,917 sentences left the general-marked group and 1,792 now sit in the marker-free reference
+   group (13.6 % of it); 10 of 20 read as general. The pole rests on 1,085 sentences (2.9 %).
+   Agreement fell because the old figure was inflated by tense (agreement with the past-word family
+   alone 0.549 then, 0.258 now; without it 0.275 then, 0.242 now). New shared cue: 29 % of the new
+   particular poles carry a proper name. Reading supports the direction; the marker list is the weak
+   side. Repair: rebuild the general markers; half of the particular poles without names or numbers.
+
+### Minor findings (audit 2)
+
+1. The asserted pole flips by writer (0.427 to 0.542); "not measured" is robust and the factive
+   family adds nothing.
+2. Own inside documents is 0.490 (0.466 to 0.502); the record's caveat is right.
+3. Three documents hold 55 % of the attributed top decile and 30 % of the sentences; 11 have none.
+4. High poles are longer in the pairs; scores correlate 0.19 to 0.40 with length.
+5. The tense filter let at least one tense change through.
+6. About 10 of 440 sentences read were conversion debris that passed the filter.
+7. 8 of 20 hedged top-decile sentences read as plainly asserted.
+8. Document minima rest on few documents (9 for the general pole, 5 for the asserted pole).
+
+### What reproduced, and what was not checked
+
+- Reproduced: freeze hashes; all 30 sentence-level pole AUCs of both iterations, group sizes, own
+  agreements, both margin views, generation minima, entanglement. Not exact: inferred high pole
+  0.621 against 0.622; two margin lower bounds (other seed, 300 draws). Writer-level minima were not
+  recomputed by the audit (the review of PR #820 did: 0.397 and 0.622 exact).
+- Not checked: clause and window units, nulls, position, coherence, a second embedding model,
+  paraphrase robustness, the rendered page. The tallies are one model reader with one seed.
+
+### For planning (audit 2)
+
+1. EP-15 before EP-11's freeze: new attributed and inferred pairs, disjoint marker spans, both margin
+   views, rebuilt general markers.
+2. EP-11: frame and embedding do not depend on the pairs and can start. Use r313 pairs for
+   prescriptive, hedged and general; do not pool general with r312 (that brings tense back).
+3. EP-14 part 2 may proceed as method work on r313 directions, decided per dimension, inferred
+   provisional. EP-13 may proceed, but must not print "not distinct" for attributed until the margin
+   is repaired. EP-05 waits or is re-scoped to the hedged, prescriptive and attribution-frame high
+   poles. EP-06 waits.
+4. Can be dropped: the unit-type comparison until EP-11, the two candidate splits, the factive
+   family, further tuning of the leakage filter, split-half stability as a headline.
