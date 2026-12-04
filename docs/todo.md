@@ -32,7 +32,7 @@ Track E can start today. Track R decides whether the project continues.
 
 | Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |
 |---|---|---|---|---|---|---|
-| `todo-01-experiments.md` | Gates G-01 to G-12 | 68 | 37 | 17 | 14 | 1 |
+| `todo-01-experiments.md` | Gates G-01 to G-12 | 70 | 39 | 17 | 14 | 2 |
 | `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 20 |
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 24 | 24 | 0 | 0 | 20 |
 | `todo-04-analysis.md` | Pattern model, two-layer analysis | 47 | 45 | 0 | 2 | 18 |
@@ -41,7 +41,7 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
 | `todo-09-corpus.md` | Reference corpus, annotation, source items | 41 | 28 | 11 | 2 | 6 |
-| **Total** | | **342** | **285** | **39** | **18** | **61** |
+| **Total** | | **344** | **287** | **39** | **18** | **62** |
 
 The 39 `[H]` tasks are the critical path.
 
@@ -98,7 +98,7 @@ measure five graded epistemic dimensions per unit (attributed vs own; inferred v
 recorded; general vs particular; prescriptive vs descriptive; hedged vs asserted) two independent
 ways, linguistic markers and BGE-M3 concept directions from model-written contrast pairs, across
 all 65 documents; compare clause, sentence and 2 or 3 sentence windows; check structure after
-topic removal; validate without human labels. Rows EP-01 to EP-06 in `todo-01-experiments.md`.
+topic removal; validate without human labels. Rows EP-01 to EP-09 in `todo-01-experiments.md`.
 Results and a few rule-chosen extreme examples per dimension reach the operator only after a
 strong-model audit (D-023) and the loop manager's check. No lane prepares human labelling of the
 epistemic layer; the class drafts 5 to 9 and the calibration page are history. G-02 uses the
@@ -109,6 +109,15 @@ folders/runs (CO-16), and in-genre sitting re-preparation. G-12 is queued, depen
 What the expert writes and its reference corpus remain open but do not block epistemic work.
 The dated planning orders below are historical where superseded by this paragraph, including
 the R306 architecture-edit hold and R299 in-genre sitting order.
+
+**Strategic round (R313, 2026-12-04, D-014; first round after the usage-limit halt):**
+
+- **Observed at takeoff (main a49ec99):** no gate has run; `experiments/results/` holds no G-file; Phase 0 is open. The loop stood still from 2026-12-02 23:43 UTC to 2026-12-04 14:13 UTC: the weekly usage limit stopped the planner and the R312/A1 executor, the supervisor took the limit screen for an approval dialog, recycled three rounds and halted (cause `recycled`, no fault in the round; LP-01). The loop manager restarted it. R312/A1 had finished its frozen run before the limit; the lane was resumed in its own tab only to write the record and open the PR.
+- **R312, part 2, closed (2026-12-04):** A1 (EP-01, PR #808, merge 436d557, reviewed head 2c79704; Claude lane, D-023; review-lens ready with nits, figures recomputed; planner gate at the head 2535 OK skipped=4): the first measurement of the five dimensions on all 65 documents exists. seen: the frozen run, private outputs, freeze hashes equal the head. Experiment code only, no product behaviour change. Marker and direction scores agree weakly (Spearman 0.26 to 0.47 on 37,420 sentences, LLM-built, no human labels); the pre-fixed rule does not separate the unit types. **Audit 1 (Fable): not yet, close, 5 material and 7 minor** (`docs/discovery/epistemic-dims-audit-log.md`). Planner page check on the real results: the page tool refuses the file (a `null` it does not accept) and the page is not ready (EP-08). Nothing was shown to the operator.
+- **What the audit changes:** the risk named in R312 (agreement only because both count the same words) is mostly ruled out: directions built from pairs without any marker word keep the agreement. The audit found a different weakness: what is measured is narrower than the names. Inferred vs observed is largely general vs particular again (score correlation 0.65; three writers wrote three different contrasts); three low poles (descriptive, asserted, and part of general) are not measured at all, so those dimensions are one-sided as built; and the rule-chosen examples are exactly the cases the markers decide, so they would have convinced the operator for the wrong reason (marker-free top-decile sentences fit their pole in 1 of 8 to 9 of 11 cases).
+- **Priority check and re-rank:** D-009 item 1 still gives the earliest real feedback, and the R312 order holds with one insertion: (a) EP-09, pilot iteration 2 from the audit's work list, reusing the stored vectors; (b) audit 2 (EP-07), repeat until nothing material; (c) EP-08, the page reads without a statistician and accepts the real file, then the results-version-2 page; (d) the loop manager's check, then the operator's sanity check; (e) EP-04 structure check, started now as method work on the current vectors because it does not depend on the repaired pairs (topic by document or area centroids); (f) EP-05 only after EP-09 (it leans on the weak dimension and the unmeasured poles); (g) EP-06 threshold proposal from an audited iteration, using the audit's three candidate figures. The thin demo stays behind (a) to (d). Rounds do not end `wait` on the operator before (d). LP-01 (supervisor) runs beside these: it is the cheapest protection of the loop's running time and touches no shared file.
+- **Biggest risk the loop can reduce now:** that the scores do not mean what their names say, and that the page would hide it: an operator shown only marker-decided extremes would approve dimensions whose low poles and whose inferred axis are not measured, and G-01 thresholds would then be set on figures (a tie-laden Spearman, a null that is a floor) that cannot fail. EP-09 attacks it directly: per-pole evidence, a discriminant check between dimensions, marker-free examples, and a record that says for each audit finding whether it is repaired.
+- **Owed to the operator (not blocking; raised as `d026-dimension-shape`):** if iteration 2 confirms that prescriptive and hedged have no measurable low pole, or that inferred only works when split or made orthogonal to general, the five-dimension set of D-026 changes shape (one-sided dimensions, a split or a dropped dimension). The loop measures and reports; the choice is the operator's.
 
 **Strategic round (R312, 2026-12-02, D-014, after the operator's ruling D-026):**
 
