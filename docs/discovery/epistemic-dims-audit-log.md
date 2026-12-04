@@ -648,3 +648,67 @@ the page, a second embedding model. Pair and marker reads were not blind; 8 to 1
 **Planner reading (2026-12-04):** no ruling is owed on stance. D-026 already lets a dimension be split or
 dropped by a rule fixed before the run. EP-11 reports it as "first person"; EP-17 rebuilds it with the
 person held equal in both poles, or drops it when those pairs fail their read.
+
+## Anchor audit 1: outside anchor, EP-16, run anchor-r313 (2026-12-04)
+
+Result set: `docs/discovery/epistemic-anchor-r313.md`, PR #831, head d73ee4f5eb9bea08b31e532707b8dd5882f8568b.
+Auditor: Fable, read-only, own code on the stored vectors; 24 masked texts embedded again (cosine 1.000000).
+LLM-built. Readings are by an LLM evaluator, not an expert (one reader, seeds 4242, 4243). 40,830 sentences.
+
+**Verdict: not yet, close. 1 material, 5 minor.** Every figure reproduces and the order of the freeze holds.
+The position result is what the record calls it. The support result is true as counted, but the test could
+hardly have said anything else, and the record and its proposal read it as a failure of the scores.
+
+### Material finding (anchor audit 1)
+
+1. **"A dimension does not help" was the only reachable answer: a limit of the label, not of the scores.**
+   A probe trained on the authors' marks themselves (30 components of the masked vectors, documents held
+   out) reaches a matched AUC of 0.598 (0.558 to 0.638); 0.579 with 10 or 100. Added to the baseline it gains
+   +0.024 (-0.009 to 0.065), within documents +0.009: it fails the frozen "helps" rule too. A planted score
+   needs an AUC of its own near 0.57 to gain 0.02. The run had the precision (gain interval 0.005 each way),
+   but the sentence holds next to nothing for a line through this space to find. With the mark left in the
+   probe reaches 0.814: masking was needed. Repair, no new freeze: the probe as a ceiling row; result line 4
+   and proposal line 1 say "cannot be told from this label".
+
+### Minor findings (anchor audit 1)
+
+1. The prescriptive trend lies between sections and in the outer fifths: mean score per heading 0.262,
+   inside a heading 0.033; the middle three fifths alone 0.032 (-0.006 to 0.074), 34 of 61 documents. It
+   fits the expectation, and front and back matter by heading do not make it (0.113 without them).
+2. Random directions are a weak floor. The second within-document component follows position by -0.128, the
+   only one of 50 as far as prescriptive; all five directions lean on it (cosine -0.23 to -0.39). Without it
+   prescriptive keeps 0.074 (50 of 64). 10 of the 50 are as far as hedged (0.041): "says little" is right.
+3. The label mixes two things: 195 of 791 pairs carry only a pointer to the document's own tables or
+   sections; 5 of 60 comparison sentences read name their source in the prose. The baseline is length (alone
+   0.596; position alone 0.423, area 0.496). The name-and-year rule alone shuts out 204, 118 plain dates.
+4. Masking: 58 of 60 marks read are real (record: 94 of 100). 2 are false and delete a number of the
+   content, 1 leaves a note number (such a number in 21 of 1,541 note sentences), 3 change punctuation. No
+   missed mark in 60 comparison sentences. About 5 of 60 in each group are fragments or garbled text.
+5. Order by file times: commit 20:48:01, sample 20:48:07, verdicts 20:49:03, freeze 20:49:35, first masked
+   vector 20:49:48. The read of 100 took under a minute. Work in memory before the freeze leaves no file.
+
+### What holds
+
+- Reproduced with own code: freeze hashes equal the head (10 code files) and the stored inputs; counts
+  2,400, 36,178 and 2,252; both samples (hash equal); the ten position rows (intervals within 0.003 on
+  another seed); five matched AUCs and ten group rows; baseline 0.609 and 0.601, headline 0.604 and 0.599,
+  gain -0.005 (-0.009 to -0.001), and -0.004 to 0.000 on ten other fold seeds.
+- Prescriptive and position: 0.122, 56 of 64; not length (0.118), not one area (0.101 to 0.142 leaving one
+  out), not the other four scores (0.085, 52 of 64); a block null gives -0.031 to 0.028. The marker score,
+  with no model in it, gives 0.055 (46 of 64). Matching is tight (mean gaps 0.019 log words, 0.014 place).
+
+### For G-02 and EP-05
+
+- May be said: the r313 prescriptive score follows a fact no model made, in the direction written before,
+  small and between sections. Neither headline score goes with the authors' marks (beyond about 0.06 AUC for
+  hedged, 0.04 for prescriptive). Attributed is a lead only: 0.531, and 0.612 at numbered citations.
+- May not be said: that a dimension cannot help the critic, or that this run keeps hedged and prescriptive
+  out of the flag rule. Whether a dimension helps flag a claim without support is still open.
+- Next step: proposal line 3 ("in reach") is sound and comes first. Line 2 is no rule: about 92 % of the
+  sentences in documents that use marks carry none. Line 5 returns the same "no" while the label stays.
+
+**Not checked:** tests and code conformance (other reviewer), the model files and the 64 rows of the freeze
+check, per-area intervals, other units, a second embedding model, ep15 directions, marks lost in conversion.
+
+**Planner reading (2026-12-04):** the merged record keeps its wording until EP-19 repairs it. Until then "a
+dimension does not help" is not to be quoted: the test could not tell. EP-05 stays open.
