@@ -1,4 +1,4 @@
-"""EP-01 pilot method D: concept directions from contrast pairs.
+"""Method D of the epistemic dimensions: concept directions from contrast pairs (EP-01, EP-09).
 
 Caller: ``python -m experiments.epistemic_dims`` (experiment code, not product code).
 
@@ -43,6 +43,26 @@ def _flip(n, seed):
 
 def shuffled_direction(diffs, seed: int) -> np.ndarray:
     return direction(diffs * _flip(len(diffs), seed))
+
+
+def shuffled_directions(diffs, draws: int) -> np.ndarray:
+    """``draws`` directions, each with the poles of a random half of the pairs swapped."""
+    return np.stack([shuffled_direction(diffs, s) for s in range(draws)])
+
+
+def random_directions(dims: int, draws: int, seed: int) -> np.ndarray:
+    """``draws`` unit vectors, uniform on the sphere."""
+    v = np.random.default_rng(seed).normal(size=(draws, dims))
+    return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+
+def leakage_matrix(diffs: dict) -> list[list[float]]:
+    """Row: pairs of one dimension; column: direction of one dimension.
+
+    Share of the pairs whose high text projects above the low text. 0.5 is no leak, 0 and 1 a full
+    one; the diagonal is in-sample."""
+    directions = [direction(d) for d in diffs.values()]
+    return [[float((pairs @ d > 0).mean()) for d in directions] for pairs in diffs.values()]
 
 
 def held_out(high, low, writers) -> dict[str, float]:

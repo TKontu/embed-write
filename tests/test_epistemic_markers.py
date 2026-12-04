@@ -16,7 +16,7 @@ CASES = {
     'perception_record_verbs': ('The crew observed a crack.', 'The crew obeyed.'),
     'measurements': ('The crack was 12 mm wide.', 'The crack was wide.'),
     'dates_times': ('It opened on 4 March 1987.', 'It opened quietly.'),
-    'universal_quantifiers': ('All bridges move.', 'This bridge moved.'),
+    'quantificational_adverbs': ('A bridge always moves.', 'All of the bridges moved.'),
     'generic_plurals': ('Bridges expand in heat.', 'The bridge expanded.'),
     'present_habitual': ('A bridge usually moves.', 'The bridge moved.'),
     'proper_names': ('The bridge at Marlow moved.', 'The bridge moved.'),
@@ -27,7 +27,7 @@ CASES = {
     'imperatives': ('Check the beam.', 'The check is done.'),
     'descriptive_predicates': ('The bridge consists of six spans.', 'Build six spans.'),
     'hedges': ('Perhaps the bridge moved.', 'The bridge moved.'),
-    'boosters': ('The bridge clearly moved.', 'The bridge moved.'),
+    'factive_certainty': ('The test showed that the bridge moved.', 'The bridge clearly moved.'),
 }
 
 
@@ -57,8 +57,25 @@ class MarkerTests(unittest.TestCase):
                     ('Perhaps it moved.', 'Perhaps it possibly moved.'))
         self.assertAlmostEqual(one, 1 / 2)
         self.assertAlmostEqual(two, 2 / 3)
-        self.assertAlmostEqual(em.score('It clearly moved.')[d]['score'], -1 / 2)
-        self.assertEqual(em.score('It moved.')[d], {'score': 0.0, 'hits': []})
+        self.assertAlmostEqual(em.score('We know that it moved.')[d]['score'], -1 / 2)
+        self.assertEqual(em.score('It moved.')[d], {'score': 0.0, 'high': 0.0, 'low': 0.0, 'hits': []})
+
+    def test_each_pole_is_scored_alone(self):
+        got = em.score('Perhaps it possibly moved, and we know that it fell.')['hedged_asserted']
+        self.assertAlmostEqual(got['high'], 2 / 3)
+        self.assertAlmostEqual(got['low'], 1 / 2)
+        self.assertAlmostEqual(got['score'], 1 / 4)
+        balanced = em.score('Perhaps we know that it fell.')['hedged_asserted']
+        self.assertEqual(balanced['score'], 0)
+        self.assertGreater(min(balanced['high'], balanced['low']), 0)  # not the same as marker-free
+
+    def test_retired_families_fire_in_version_1_only_and_give_a_reason(self):
+        retired = em.lexicon()['retired']
+        self.assertEqual({f['id'] for f in retired}, {'universal_quantifiers', 'boosters'})
+        self.assertTrue(all(f['reason'].strip() and f['source'].strip() for f in retired))
+        for text, d in (('All bridges moved.', 'general_particular'), ('It clearly moved.', 'hedged_asserted')):
+            self.assertNotEqual(em.score(text, 1)[d]['score'], em.score(text)[d]['score'])
+        self.assertNotIn('factive_certainty', {f['id'] for f in em.families(1)})
 
     def test_first_person_reporting_is_own_not_attributed(self):
         got = em.score('We argue that the bridge is safe.')['attributed_own']

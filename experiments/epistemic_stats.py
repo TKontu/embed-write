@@ -1,4 +1,4 @@
-"""EP-01 pilot statistics in plain numpy; caller ``python -m experiments.epistemic_dims``."""
+"""Statistics of the epistemic dimensions pilot in plain numpy (EP-01, EP-09); caller ``python -m experiments.epistemic_dims``."""
 from __future__ import annotations
 
 import numpy as np
@@ -60,8 +60,76 @@ def bootstrap_mean(x, doc, draws) -> np.ndarray:
 
 
 def interval(values) -> tuple[float, float]:
+    if np.isnan(values).all():
+        return float('nan'), float('nan')
     lo, hi = np.nanpercentile(values, [2.5, 97.5])
     return float(lo), float(hi)
+
+
+def spearman_columns(x, y) -> np.ndarray:
+    """Spearman of every column of ``x`` (rows of the result) with every column of ``y``."""
+    def unit(a):
+        r = np.column_stack([ranks(c) for c in np.asarray(a).T])
+        r -= r.mean(axis=0)
+        norm = np.sqrt((r * r).sum(axis=0))
+        return r / np.where(norm > 0, norm, np.nan)
+    return unit(x).T @ unit(y)
+
+
+def signed_summary(values) -> dict:
+    """Mean and 2.5 / 97.5 percentiles of a signed null or floor, and its mean absolute value."""
+    low, high = interval(values)
+    return {'mean': float(np.mean(values)), 'low': low, 'high': high,
+            'mean_abs': float(np.mean(np.abs(values))), 'draws': len(values)}
+
+
+def _wins(x, pos, neg, doc, n_docs):
+    """Per pair of documents (a, b): how often a ``pos`` unit of a scores above a ``neg`` unit of b."""
+    p, dp, wins = x[pos], doc[pos], np.zeros((n_docs, n_docs))
+    for b in np.unique(doc[neg]):
+        ref = np.sort(x[neg & (doc == b)])
+        above = (np.searchsorted(ref, p, 'left') + np.searchsorted(ref, p, 'right')) / 2
+        wins[:, b] = np.bincount(dp, weights=above, minlength=n_docs)
+    return wins
+
+
+def auc_report(x, pos, neg, doc, area, draws, least: int = 30) -> tuple[dict, np.ndarray]:
+    """Probability that a ``pos`` unit scores above a ``neg`` unit (ties half), and its bootstrap draws.
+
+    ``area``: area number per document. The interval resamples whole documents. The lowest area and
+    document are taken where both groups have at least ``least`` units; nan when there is none.
+    ``within_document`` compares only units of the same document, pooled over documents."""
+    n_docs = len(area)
+    wins = _wins(x, pos, neg, doc, n_docs)
+    p, n = (np.bincount(doc[g], minlength=n_docs).astype(float) for g in (pos, neg))
+    with np.errstate(invalid='ignore', divide='ignore'):
+        c = np.stack([np.bincount(d, minlength=n_docs) for d in draws]).astype(float)
+        boot = ((c @ wins) * c).sum(axis=1) / ((c @ p) * (c @ n))
+        pairs = p * n
+        each = np.diag(wins) / pairs
+        big = (p >= least) & (n >= least)
+        areas = {}
+        for a in np.unique(area):
+            at = area == a
+            if p[at].sum() >= least and n[at].sum() >= least:
+                areas[int(a)] = float(wins[np.ix_(at, at)].sum() / (p[at].sum() * n[at].sum()))
+        report = {'auc': float(wins.sum() / (p.sum() * n.sum())), 'ci': interval(boot),
+                  'n': int(p.sum()), 'n_reference': int(n.sum()),
+                  'lowest_area': min(areas.values(), default=float('nan')), 'areas_counted': len(areas),
+                  'lowest_document': float(each[big].min()) if big.any() else float('nan'),
+                  'documents_counted': int(big.sum()),
+                  'within_document': float(np.diag(wins).sum() / pairs.sum())}
+    return report, boot
+
+
+def residual(x, covariates, doc) -> np.ndarray:
+    """What is left of ``x`` after least squares on the covariates and one constant per document."""
+    count = np.bincount(doc)
+    def centre(v):
+        return v - (np.bincount(doc, weights=v) / np.maximum(count, 1))[doc]
+    y = centre(np.asarray(x, float))
+    A = np.column_stack([centre(np.asarray(c, float)) for c in np.asarray(covariates).T])
+    return y - A @ np.linalg.lstsq(A, y, rcond=None)[0]
 
 
 def per_document(x, y, doc) -> np.ndarray:

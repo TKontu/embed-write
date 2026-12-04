@@ -1,0 +1,369 @@
+{
+ "attributed_own": {
+  "deepseek": {
+   "1": {
+    "written": 111,
+    "kept": 71,
+    "dropped": {
+     "leakage_inferred_observed": 18,
+     "person_change": 7,
+     "length_ratio": 5,
+     "leakage_hedged_asserted": 2,
+     "tense_change": 2,
+     "leakage_prescriptive_descriptive": 2,
+     "leakage_general_particular": 4
+    }
+   },
+   "2": {
+    "written": 104,
+    "kept": 72,
+    "dropped": {
+     "person_change": 6,
+     "leakage_inferred_observed": 21,
+     "length_ratio": 2,
+     "tense_change": 2,
+     "leakage_prescriptive_descriptive": 1
+    }
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 145,
+    "kept": 67,
+    "dropped": {
+     "person_change": 18,
+     "leakage_general_particular": 14,
+     "length_ratio": 10,
+     "leakage_hedged_asserted": 2,
+     "leakage_inferred_observed": 26,
+     "tense_change": 8
+    }
+   },
+   "2": {
+    "written": 151,
+    "kept": 70,
+    "dropped": {
+     "leakage_general_particular": 7,
+     "person_change": 12,
+     "length_ratio": 24,
+     "tense_change": 5,
+     "leakage_inferred_observed": 28,
+     "leakage_prescriptive_descriptive": 1,
+     "leakage_hedged_asserted": 4
+    }
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 88,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 3,
+     "tense_change": 4,
+     "leakage_hedged_asserted": 1,
+     "leakage_inferred_observed": 1,
+     "leakage_prescriptive_descriptive": 1,
+     "second_pair_for_topic": 6
+    }
+   },
+   "2": {
+    "written": 100,
+    "kept": 71,
+    "dropped": {
+     "leakage_prescriptive_descriptive": 2,
+     "tense_change": 6,
+     "leakage_general_particular": 11,
+     "leakage_inferred_observed": 3,
+     "leakage_hedged_asserted": 1,
+     "second_pair_for_topic": 6
+    }
+   }
+  }
+ },
+ "inferred_observed": {
+  "deepseek": {
+   "1": {
+    "written": 118,
+    "kept": 72,
+    "dropped": {
+     "plain_only_leakage": 9,
+     "leakage_prescriptive_descriptive": 2,
+     "length_ratio": 23,
+     "tense_change": 13,
+     "leakage_general_particular": 5,
+     "leakage_attributed_own": 2,
+     "leakage_hedged_asserted": 1
+    }
+   },
+   "2": {
+    "written": 87,
+    "kept": 72,
+    "dropped": {
+     "tense_change": 10,
+     "leakage_hedged_asserted": 1,
+     "plain_only_leakage": 14,
+     "leakage_prescriptive_descriptive": 2,
+     "length_ratio": 2
+    }
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 73,
+    "kept": 72,
+    "dropped": {
+     "plain_only_leakage": 7,
+     "tense_change": 1
+    }
+   },
+   "2": {
+    "written": 79,
+    "kept": 72,
+    "dropped": {
+     "leakage_hedged_asserted": 2,
+     "tense_change": 4,
+     "plain_only_leakage": 4,
+     "plain_only_length_ratio": 4,
+     "leakage_attributed_own": 1
+    }
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 132,
+    "kept": 66,
+    "dropped": {
+     "tense_change": 25,
+     "plain_only_leakage": 14,
+     "leakage_general_particular": 15,
+     "leakage_prescriptive_descriptive": 4,
+     "leakage_hedged_asserted": 3,
+     "leakage_attributed_own": 9,
+     "second_pair_for_topic": 10
+    }
+   },
+   "2": {
+    "written": 124,
+    "kept": 68,
+    "dropped": {
+     "leakage_prescriptive_descriptive": 6,
+     "plain_only_leakage": 22,
+     "leakage_hedged_asserted": 5,
+     "tense_change": 13,
+     "person_change": 2,
+     "leakage_general_particular": 8,
+     "leakage_attributed_own": 11,
+     "second_pair_for_topic": 11
+    }
+   }
+  }
+ },
+ "general_particular": {
+  "deepseek": {
+   "1": {
+    "written": 101,
+    "kept": 72,
+    "dropped": {
+     "tense_change": 23,
+     "person_change": 1,
+     "leakage_inferred_observed": 3,
+     "length_ratio": 1,
+     "leakage_prescriptive_descriptive": 1
+    }
+   },
+   "2": {
+    "written": 100,
+    "kept": 72,
+    "dropped": {
+     "length_ratio": 2,
+     "tense_change": 26
+    }
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 79,
+    "kept": 72,
+    "dropped": {
+     "tense_change": 1,
+     "leakage_inferred_observed": 5,
+     "leakage_attributed_own": 1
+    }
+   },
+   "2": {
+    "written": 77,
+    "kept": 72,
+    "dropped": {
+     "length_ratio": 1,
+     "leakage_prescriptive_descriptive": 1,
+     "leakage_inferred_observed": 2,
+     "tense_change": 1
+    }
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 84,
+    "kept": 72,
+    "dropped": {
+     "tense_change": 4,
+     "leakage_attributed_own": 1,
+     "leakage_inferred_observed": 1,
+     "leakage_prescriptive_descriptive": 1,
+     "second_pair_for_topic": 5
+    }
+   },
+   "2": {
+    "written": 96,
+    "kept": 72,
+    "dropped": {
+     "person_change": 8,
+     "leakage_attributed_own": 2,
+     "tense_change": 4,
+     "second_pair_for_topic": 10
+    }
+   }
+  }
+ },
+ "prescriptive_descriptive": {
+  "deepseek": {
+   "1": {
+    "written": 75,
+    "kept": 72,
+    "dropped": {
+     "leakage_hedged_asserted": 2,
+     "leakage_attributed_own": 1
+    }
+   },
+   "2": {
+    "written": 76,
+    "kept": 72,
+    "dropped": {
+     "tense_change": 2,
+     "leakage_inferred_observed": 2
+    }
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 145,
+    "kept": 69,
+    "dropped": {
+     "leakage_general_particular": 75,
+     "person_change": 1
+    }
+   },
+   "2": {
+    "written": 187,
+    "kept": 66,
+    "dropped": {
+     "leakage_general_particular": 121
+    }
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 106,
+    "kept": 70,
+    "dropped": {
+     "leakage_general_particular": 16,
+     "leakage_inferred_observed": 3,
+     "leakage_hedged_asserted": 2,
+     "tense_change": 2,
+     "same_poles": 1,
+     "second_pair_for_topic": 12
+    }
+   },
+   "2": {
+    "written": 116,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 15,
+     "leakage_hedged_asserted": 4,
+     "leakage_attributed_own": 5,
+     "tense_change": 4,
+     "leakage_inferred_observed": 2,
+     "person_change": 1,
+     "second_pair_for_topic": 13
+    }
+   }
+  }
+ },
+ "hedged_asserted": {
+  "deepseek": {
+   "1": {
+    "written": 93,
+    "kept": 72,
+    "dropped": {
+     "leakage_inferred_observed": 9,
+     "length_ratio": 2,
+     "tense_change": 5,
+     "leakage_general_particular": 2,
+     "person_change": 1,
+     "leakage_attributed_own": 2
+    }
+   },
+   "2": {
+    "written": 108,
+    "kept": 71,
+    "dropped": {
+     "leakage_inferred_observed": 29,
+     "tense_change": 4,
+     "leakage_general_particular": 2,
+     "person_change": 2
+    }
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 281,
+    "kept": 66,
+    "dropped": {
+     "leakage_inferred_observed": 126,
+     "tense_change": 37,
+     "leakage_attributed_own": 39,
+     "leakage_general_particular": 13
+    }
+   },
+   "2": {
+    "written": 184,
+    "kept": 69,
+    "dropped": {
+     "leakage_inferred_observed": 60,
+     "tense_change": 29,
+     "leakage_general_particular": 11,
+     "leakage_attributed_own": 14,
+     "same_poles": 1
+    }
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 108,
+    "kept": 71,
+    "dropped": {
+     "leakage_general_particular": 11,
+     "tense_change": 6,
+     "leakage_inferred_observed": 4,
+     "leakage_attributed_own": 1,
+     "leakage_prescriptive_descriptive": 3,
+     "second_pair_for_topic": 12
+    }
+   },
+   "2": {
+    "written": 104,
+    "kept": 70,
+    "dropped": {
+     "tense_change": 7,
+     "person_change": 3,
+     "leakage_inferred_observed": 5,
+     "leakage_general_particular": 5,
+     "corpus_overlap": 1,
+     "leakage_prescriptive_descriptive": 1,
+     "leakage_attributed_own": 3,
+     "second_pair_for_topic": 9
+    }
+   }
+  }
+ }
+}
