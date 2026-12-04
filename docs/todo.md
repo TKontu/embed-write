@@ -98,11 +98,17 @@ measure five graded epistemic dimensions per unit (attributed vs own; inferred v
 recorded; general vs particular; prescriptive vs descriptive; hedged vs asserted) two independent
 ways, linguistic markers and BGE-M3 concept directions from model-written contrast pairs, across
 all 65 documents; compare clause, sentence and 2 or 3 sentence windows; check structure after
-topic removal; validate without human labels. Rows EP-01 to EP-15 in `todo-01-experiments.md`.
+topic removal; validate without human labels. Rows EP-01 to EP-17 in `todo-01-experiments.md`.
 Results and a few rule-chosen extreme examples per dimension reach the operator only after a
 strong-model audit (D-023) and the loop manager's check. No lane prepares human labelling of the
 epistemic layer; the class drafts 5 to 9 and the calibration page are history. G-02 uses the
 dimensions first (a claim without support); category style comes later.
+
+**Order from 2026-12-04 (D-027, operator):** (1) the epistemic layer only: EP-11, the next pilot run,
+on the version-2 frame and its vectors; then EP-17, better contrast pairs and markers narrowed by
+precision per family; (2) editor and document-model work is paused: no new lane for the rows of
+`todo-03` and `todo-06` (AP-09 and AP-10 included), running work may finish; (3) EP-16, an outside
+anchor, beside (1).
 
 **Parked until the category layer is taken up:** candidate-genre work (CO-15), per-genre
 folders/runs (CO-16), and in-genre sitting re-preparation. G-12 is queued, dependent on G-01.
@@ -125,6 +131,7 @@ the R306 architecture-edit hold and R299 in-genre sitting order.
 - **R313, part 4 (2026-12-04, supervised round 8; the round stays open for A11, A12 and the A6 ledger item):** A5 (EP-09, PR #820, merge b28a3e2, reviewed head e4df1e7) merged after an independent review with 0 material findings; planner gate on main b28a3e2 2661 OK skipped=21. Experiment code only, no product behaviour change. **Audit 2 (Fable): not yet, close, 4 material and 8 minor**: the prescriptive and hedged high poles hold under every variation; the other three need better pairs and marker lists (EP-15). Nothing was shown to the operator. Started: A12 (LP-02, Claude lane because Codex was at its usage limit, D-008). Still running: A11 (EP-14 part 1). Order from here: EP-15, then audit 3; EP-11's re-embedding and EP-13 beside it.
 - **R313, part 5 (2026-12-04, same session; the round stays open for A11, A13 and the A6 ledger item):** A12 (LP-02, PR #822, merge 5db655a, reviewed head 73f2faa; Fable review, D-014, ready with nits) merged. Behaviour change: the supervisor no longer takes text that mentions usage limits, or a warning, for a limit screen, and a wait without a known reset is bounded; the running supervisor holds the old code until its next restart. Nits → LP-03. Started: A13 (EP-15, Claude lane, D-023).
 - **R313, part 6 (2026-12-04, supervised round 9; the round stays open for A13, A14, A16 and the A6 ledger item):** A11 (EP-14 part 1, PR #825, merge 2133db1, reviewed head b89a843) merged after an independent review with 0 material findings. **Structure audit 2 (Fable): nothing material, 8 minor.** Experiment code and record only, no product behaviour change. Started: A14 (EP-11, vectors of the rebuilt frame) and A15 (DM-08 with DM-09), both Claude lanes (A14 reads private data, D-023; Codex at its usage limit, D-008). A15 delivered PR #826, was reviewed ready with nits and was cancelled for a contradiction in its packet; A16 continues from its commit. EP-13 waits for EP-15, which changes the shape of the results file the page reads. Order from here: EP-15 and audit 3, then EP-13 and EP-11's freeze and run; EP-14 part 2 after EP-15.
+- **R313, part 7 (2026-12-04, supervised round 10; the round stays open for A14, A18, A19 and the A6 ledger item):** the operator set new priorities (D-027): the epistemic layer first, editor and document-model work paused, an outside anchor soon. Merged, each after an independent review with 0 material findings: PR #826 and A16 (DM-08 with DM-09, PR #828, merge 8c99172), A13 (EP-15, PR #829, merge cd37ff7). Planner gate on main bae7a07 2680 OK skipped=21. Behaviour change: links around code spans and references keep their target, and text typed at a reference is not lost. **Audit 3 (Fable): not yet, 3 material and 6 minor**; prescriptive and general hold. Nothing was shown to the operator. A17 (AP-09 with AP-10) was cancelled before it started, because of the pause. Started: A18 (EP-16, outside anchor) and A19 (EP-11, the run on the version-2 frame), both Claude lanes (D-023). Order from here: EP-11 and its audit, EP-17, the anchor re-run on the new directions; EP-13 and EP-14 part 2 after EP-11.
 
 **Strategic round (R312, 2026-12-02, D-014, after the operator's ruling D-026):**
 

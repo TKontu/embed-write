@@ -533,3 +533,118 @@ dimension) lie below every row. To fix before the part-2 rule is frozen:
    cannot see them at any sample size; mixture fits and the shape scan cannot tell a mixture from one
    skewed or flat cloud without the marker anchor. The frozen table says so if it stays true.
 8. Split "inconclusive" into "seen by one figure only" and "figures disagree".
+
+## Audit 3: pilot iteration ep15, EP-15 (2026-12-04)
+
+Result set: `docs/discovery/epistemic-dims-pilot-ep15.md` (PR #829, head 4f219b8), private run `ep15`.
+Auditor: Fable, read-only, own measurements on the stored vectors; nothing embedded again. LLM-built. Every
+reading is by an LLM evaluator, not an expert: one reader, seed 1515, 240 characters a sentence. Basis:
+37,401 deduplicated sentences of 65 documents, ep15 directions, lexicon version 3. AUC = a marked group
+against the marker-free sentences of its dimension; "inside" = only sentences of the same document.
+
+**Verdict: not yet. 3 material, 6 minor.** The record is honest and its figures reproduce. Prescriptive
+(high) and general hold. The stance score measures the first person, the pairs are further from "only the
+target differs" than the record says, and inferred vs observed reads hedging as well as inference.
+
+### Material findings (audit 3)
+
+1. **stance_other_own measures the first person, not whose stance it is.** About 4,100 sentences with a
+   first-person word and no stance marker score like the 293 own-marked ones (AUC between them 0.505, inside
+   0.516) and far from sentences without one (0.862, inside 0.779). Such a word is in 60 % of the bottom
+   tenth, 0.6 % of the top tenth, 11.8 % of all. The 163 sentences marked as another's stance stand at 0.613
+   inside on their own direction, 0.663 on the frame direction, 0.548 with the frame score removed. "Own
+   pole measured (0.763)" is true by the rule and wrong as a reading. Repair: say "first person"; new pairs.
+2. **The pairs are further from the operator's standard than the record says** ("a few pairs miss the
+   contrast"). Of 144 new pairs read, 55 differ only on the target (69 with the first person allowed for
+   stance). Over all pairs: 167 of MiniMax's 215 inferred pairs swap "inferred" for "observed" over the same
+   evidence; 135 of its 144 frames use "according to" or a stock reporting verb (DeepSeek 58, Claude 18); 3
+   pairs carry words of the instruction. No shape hangs on MiniMax, so the figures stand. Repair: new pairs.
+3. **inferred_observed reads hedging at least as well as inference; its markers are the weakest.** On its
+   direction hedge-marked sentences stand at 0.734 inside, its own inferred-marked ones at 0.717: the failed
+   column margin (-0.049), in a form that coverage cannot cause. Its marked groups are 590 and 213 sentences; three of its four
+   families fall under 0.70 in my read. New: hedged and general owe their small row margins to this
+   direction alone (hedged 0.025 with it, 0.123 without; general 0.113 and 0.136). Repair: pairs equally
+   sure in both poles; narrowed markers; margins shown with and without a direction that fails itself.
+
+### Minor findings (audit 3)
+
+1. Hedged is one-sided by a hair: row margin lower bound 0.011; without one writer-generation stream (9
+   cases, 300 draws) -0.000 to +0.027. Rule 6 lets a lowest 0.497 pass; values set with r313 known (record).
+2. Frame and length: the high pole is longer in 431 of 431 pairs. Word count alone separates frame-marked
+   sentences at 0.667 inside; the frame score at 0.733, and 0.676 with length and document removed.
+3. 9,232 of 11,755 particular-marked sentences carry only a past auxiliary (0.573 inside). The direction
+   does not follow `indefinite_subject` (0.546 inside): 20 of MiniMax's particular poles start "A ...".
+4. Hedged: 5 of Claude's 8 pairs read have a boosted low pole ("proven", "certain"). 3,376 marker-free
+   sentences with may, might, could or the like score 0.796 above the rest (pole AUC 0.762; 0.791 without).
+5. Example groups, read unblinded: marker-free high groups fit in 12 of 30 (frame 2, stance 1, inferred 3,
+   general 3, prescriptive 2, hedged 1 of 5). Non-sentences pass the debris filter (3 of 5 in one group).
+6. Marker reads: 213 of 276 hits right (0.77; published 539 of 681, 0.79), but 5 of 23 families fall under
+   the floor on the fresh seed (12 hits each, about +-0.25); re-reading until pass favours such families.
+
+### State of the audit-2 findings
+
+1. Overlapping marker lists: **repaired, true** (0 overlapping spans in 30,849 matches; largest -0.100).
+2. Attributed split by writer: **split repaired, true** (lowest between-writer 0.803 and 0.822); "own pole
+   measured" is material 1. The 0.671 of frame and stance scores is 0.525 with length and document removed.
+3. Inferred: **still present, true** (lowest between generations 0.525; margins -0.049 and +0.023).
+4. General pole thinly marked: **still present, true** (1,306 sentences). Not material now: the reading fits.
+
+### What holds
+
+- Reproduced: freeze hashes equal the head (21 files); both freezes give the same 4,845 values; both 6 x 6
+  matrices; all pole AUCs; both margins (lower bounds within 0.005 on two other seeds); stability minima.
+- Prescriptive high: 0.932 inside, 0.902 with length and document removed, every leave-out, 11 of 14 read.
+- General high: 0.780 inside; not tense (0.768 against marker-free sentences without a past cue), not length
+  (0.744). Hedged high reads 10 of 14. Frame fails only on its twin (row margin 0.167 without stance).
+- Robustness as the record says: general fails only without all of Claude's pairs (+0.014 to +0.069 over
+  the 9 streams), hedged without DeepSeek or generation 2; frame, stance and inferred never pass.
+- Shared cues, topic, length, templates: MiniMax's pairs carry lexicon words (frame 89 %), no shape needs
+  them; every AUC here is inside documents; length explains part of frame only; one template, MiniMax's.
+
+### Blind reading: 14 top-tenth, 14 bottom-tenth, 8 middle per dimension, labelled before the key
+
+| Dimension | Top read as high pole | of the marker-free top | Bottom read as low pole | Middle: high / low |
+|---|---|---|---|---|
+| attribution_frame | 6 of 14 | 3 of 10 | 13 of 14 (no frame; lenient) | 0 / 8 |
+| stance_other_own | 2 of 14 | 2 of 14 | 5 of 14; a first-person word in 8 (top 0, middle 0) | 0 / 0 |
+| inferred_observed | 7 of 14 | 7 of 14 | 7 of 14, all marker-free | 1 / 2 |
+| general_particular | 10 of 14 | 7 of 9 | 11 of 14; 5 of 8 marker-free | 2 / 6 |
+| prescriptive_descriptive | 11 of 14 | 3 of 6 | 13 of 14 (lenient) | 0 / 7 |
+| hedged_asserted | 10 of 14 | 7 of 9 | 12 of 14 (lenient) | 0 / 7 |
+
+### Pair quality: pairs read that differ only on the target (same tense, person, content; no stock marker word)
+
+| Set (pairs read per writer) | DeepSeek | MiniMax | Claude | Typical failure |
+|---|---|---|---|---|
+| attribution_frame (12) | 6 | 0 | 9 | "according to", "stated that"; invented names and years |
+| stance_other_own (12); in brackets: person set aside | 0 (3) | 0 (1) | 0 (10) | no stance in 11 of 36 |
+| inferred_observed (12) | 7 | 0 | 12 | one-word swap; the same evidence in both poles |
+| general_particular (12) | 9 | 4 | 8 | "generally" added; "A ..." still generic; names, clock times |
+| prescriptive_descriptive, r313 (8) | 4 | 1 | 5 | the modal is the marker ("should", "must") |
+| hedged_asserted, r313 (8) | 3 | 4 | 5 | "seems", "might"; boosted low pole; a changed clause |
+
+**Marker families** (right of 12 hits, seed 1515; published right of 30). Under 0.70: `evidential_verbs` 6
+(25), `others_stance` 7 (22), `perception_record_verbs` 7 (22), `deontic_modals` 7 (22),
+`inferential_connectives` 8 (24); the other 18: 9 to 12. Narrow: "indicates that" (a document that says),
+"observed that" (a remark), "regard", "think of", "must" of necessity, "which means that", reference lines
+and titles as citations or quotations. Drop as a pole: `descriptive_predicates` (AUC 0.504 inside).
+
+### Work list
+
+- EP-11 (version-2 frame): (1) these pairs only for prescriptive, hedged, general and frame; stance reported
+  as first person, inferred provisional, MiniMax's frame and inferred pairs left out or shown apart. (2) The
+  coverage-free table beside the margins. (3) Every pole AUC also with length and document removed. (4) The
+  blind reading inside the run. (5) The narrowing above, one read on a fresh seed. (6) A non-sentence filter.
+- New pairs: (1) the operator's standard as a seeded read per set and writer, floor fixed before. (2) Stance:
+  drop it, or hold the person equal ("the panel holds" against "the panel reports"); the operator decides.
+  (3) Frame: no lexicon word; a control set with a neutral phrase of the same length. (4) Inferred: different
+  evidence named in each pole (Claude's form), equal sureness, no "inferred", "observed", "indicate". (5)
+  General: a definite single thing without name, number or clock time; no "generally"; same tense and aspect.
+  (6) Hedged: a plain low pole, nothing else changed. (7) A writer that only swaps one word is replaced.
+
+**Not checked:** clause and window units, nulls and floors, the deletion check, the 20-component figures,
+the page, a second embedding model. Pair and marker reads were not blind; 8 to 14 items a cell: rough shares.
+
+**Planner reading (2026-12-04):** no ruling is owed on stance. D-026 already lets a dimension be split or
+dropped by a rule fixed before the run. EP-11 reports it as "first person"; EP-17 rebuilds it with the
+person held equal in both poles, or drops it when those pairs fail their read.
