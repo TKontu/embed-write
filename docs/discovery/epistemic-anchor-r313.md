@@ -6,6 +6,8 @@ no threshold for either. No corpus text is in this file.
 **Edited after anchor audit 1 (R313/A20, EP-19).** Changed wording is marked "(after the audit)". No table and no
 figure of the frozen run was changed. Figures called "the audit's" come from `epistemic-dims-audit-log.md`, anchor audit 1.
 
+**Edited again after anchor audit 2 (R313/A23, EP-20).** That wording is marked "(after audit 2)". Again no table and no figure changed.
+
 ## Result
 
 - **Position: prescriptive follows it as expected.** Sentences later in a document score more prescriptive:
@@ -13,18 +15,23 @@ figure of the frozen run was changed. Figures called "the audit's" come from `ep
   length removed, and no one of 200 random directions is as far from 0. It is a small effect. It is clear in
   computing, engineering and top10, rests on 5 documents in essays, is weaker in social-science, and is absent
   in biology and physics. (After the audit) The trend is between sections, not inside them: the audit's figures are 0.262
-  for the mean score per heading and 0.033 inside a heading.
+  for the mean score per heading and 0.033 inside a heading. (After audit 2) Random directions are a weak floor here: by audit
+  1 the second within-document component follows position by -0.128, as far as prescriptive, and all five directions
+  lean on it; without it prescriptive keeps 0.074 (50 of 64 documents).
 - **Position: hedged shows a very small trend that nobody predicted.** 0.041 (0.014 to 0.068), positive in 39
   of 64 documents. 14.5 % of random directions are as far from 0, so it says little about hedging. Among the
   areas only engineering shows it.
 - **Support: neither headline score goes with the author's marks.** With the marks taken out of the text, the
   matched AUC is 0.480 (0.444 to 0.514) for hedged and 0.488 (0.464 to 0.509) for prescriptive; 0.5 is no
   relation. The other three dimensions also include 0.5.
-- **Whether a dimension helps cannot be told from this label** (after the audit). The headline scores change the
+- **Whether a dimension helps cannot be told from the whole label** (after the audit; narrowed after audit 2). The headline scores change the
   held-out AUC of the baseline from 0.609 to 0.604: gain -0.005 (-0.010 to -0.001), and do no better than random
   directions or marker scores, so the frozen rule is not met. But a probe trained on the marks themselves does not
   meet it either (the audit's figures: matched AUC 0.598, gain +0.024, -0.009 to 0.065). The "no" is a limit of
-  the label and no finding about the scores. The tracked ceiling is in `epistemic-support-r313.md`.
+  the label and no finding about the scores. The tracked ceiling is in `epistemic-support-r313.md`. (After audit 2) This
+  holds for the whole label: citations, notes and pointers together. Citation and note marks alone can, at the edge,
+  show a gain (audit 2, regularised probes). Beside them hedged gains -0.004 (-0.007 to -0.001) and prescriptive 0.001
+  (-0.002 to 0.005): a small real "no" for these two against citation and note marks, and no statement about support.
 
 An unmarked sentence is not proof of an unsupported claim. None of the support figures is critic performance.
 
@@ -65,6 +72,8 @@ pairs equal the r313 freeze.
 
 Memory: texts are streamed. At most 8,192 corpus vectors are held at once, beside the 9,354 pair vectors.
 Scores are held as numbers (40,859 rows, 205 directions). The run embedded 5,277 masked texts on 3 threads.
+
+(After audit 2) Marker scores in this run are those of lexicon version 2: the code named no version and took the default.
 
 ## Definitions as frozen
 
@@ -217,6 +226,9 @@ bootstraps. Some areas hold only 5 to 12 documents, so their intervals are rough
 - The single cells that leave 0.5 are few among 50 (for example attributed at numbered citations, 0.612, and
   hedged at notes glued to a word, 0.317 on 41 pairs). They were not predicted and are not corrected for the
   number of cells, so they are leads at most.
+- (After audit 2) The masking makes errors (audit 1, minor finding 4): of 60 marks read 58 are real; 2 are false and delete a number
+  of the content, 1 leaves a note number and 3 change punctuation. About 5 of 60 sentences in each group are fragments
+  or garbled.
 - General and inferred also rise with position. Both are marked not yet distinct (audit 2).
 
 ## Deviations
@@ -261,9 +273,14 @@ IN="--frame $R/epistemic-corpus-v2/frame.jsonl --units $R/epistemic-corpus-v2/un
 export OMP_NUM_THREADS=3 OPENBLAS_NUM_THREADS=3
 python -m experiments.epistemic_anchor freeze --out $NEW $IN \
   --verdicts $R/epistemic-dims/anchor-r313/verdicts.jsonl \
-  --headline hedged_asserted prescriptive_descriptive --other-note "not yet distinct (audit N)"
+  --lexicon N --headline hedged_asserted prescriptive_descriptive --other-note "not yet distinct (audit N)"
 python -m experiments.epistemic_anchor run --out $NEW
 ```
+
+(After audit 2) `--lexicon` is required: the version of the marker lexicon that belongs to the directions. `freeze` stores it with a
+hash of its families and refuses a headline dimension without a marker score in that version; `run` uses it and refuses
+a freeze without one. So the freeze of this run (made before the version was a setting, scored with version 2) is refused.
+The exact commands for the EP-17 directions stand at the end of `epistemic-support-r313.md`.
 
 Other headline dimensions: name them in `--headline` and give `--expect FILE`, a JSON object
 `{dimension: {"direction": "later" | "earlier" | "none", "reason": "..."}}`. For another frame, run
@@ -275,14 +292,16 @@ This run used the arguments above with `--pairs experiments/data/epistemic_contr
 
 ## Proposal for the rest of EP-05
 
-Lines 1, 2 and 5 were reworded after the audit.
+Lines 1, 2 and 5 were reworded after the audit, lines 1, 3 and 5 after audit 2.
 
-1. This run neither admits nor excludes the hedged or prescriptive score for the flag rule: it cannot be told from this label.
+1. This run neither admits nor excludes the hedged or prescriptive score for the flag rule: it cannot be told from the whole label.
+   Against citation and note marks alone there is a small real "no" for both; that does not exclude them either.
 2. A missing mark is no flag rule by itself: by the audit's count about 92 % of the sentences in documents that use
    marks carry none. The marks can be one input of a rule, not the rule.
-3. Test "in reach" next: does a mark in the same paragraph explain the unmarked sentences?
+3. Marks within two sentences were tested since (EP-19) and tell nothing. By audit 2's count a nearby mark does not explain
+   most unmarked sentences. Marks in the same paragraph stay untested: the paragraphs could not be recovered.
 4. Use the scores only to narrow the candidates (for example, leave out prescriptive sentences), not to rank them.
-5. Running this command on other pairs gives the same "no" while the label stays. Read such a run beside the ceiling;
-   attributed is a lead only (the audit's reading).
+5. On other pairs the whole label is a description and no longer a test of help. Read citations and notes beside the
+   ceiling of `epistemic_support`; attributed is a lead only (the reading of both audits).
 6. Keep the rule out of the critic until a frozen run shows a gain over the baseline and over random directions.
 7. Show the operator rule-chosen examples of flagged and unflagged claims, with the caution above.
