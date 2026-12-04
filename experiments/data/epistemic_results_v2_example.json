@@ -12,9 +12,9 @@
    "sentence": 8
   },
   "pairs": {
-   "writers": 3,
+   "writers": 2,
    "seeds": 2,
-   "per_dimension": 285
+   "per_dimension": 287
   }
  },
  "dimensions": [
@@ -26,7 +26,7 @@
    "definition": "Whether the text passes a statement on as somebody else's. Only this side is measured: a text without a frame has no mark of its own.",
    "markers": "neutral reporting verbs, source phrases, citations, quotations",
    "shape": "one_sided_high",
-   "shape_reason": "high pole measured; low pole not measured; column margin 0.377, lower bound 0.245 (holds); row margin 0.259, lower bound 0.208 (holds); largest score correlation 0.276 with hedged_asserted, upper bound 0.356 (holds); largest pair leakage 0.421 from stance_other_own (holds); lowest between-writer correlation 0.841 (holds); between single generations lowest 0.608, median 0.759 (holds)",
+   "shape_reason": "high pole measured; low pole not measured; column margin 0.380, lower bound 0.248 (holds); row margin 0.237, lower bound 0.136 (holds); largest score correlation -0.341 with inferred_observed, upper bound 0.423 (holds); largest pair leakage 0.385 from stance_other_own (holds); lowest between-writer correlation 0.852 (holds); between single generations lowest 0.613, median 0.769 (holds)",
    "units": {
     "sentence": {
      "n": 334,
@@ -35,50 +35,50 @@
      "marked_low": 0,
      "marker_free": 245,
      "agreement": {
-      "spearman": 0.604,
-      "null": 0.3541,
+      "spearman": 0.6041,
+      "null": 0.3633,
       "docs_positive_share": 1.0,
-      "marked_only": 0.8611,
+      "marked_only": 0.8606,
       "marked_only_ci": [
-       0.8197,
-       0.8759
+       0.8182,
+       0.8757
       ],
       "within_document": 0.538,
       "lowest_area": 0.5573,
       "null_signed": {
-       "mean": -0.0089,
+       "mean": -0.0074,
        "ci": [
-        -0.5418,
-        0.5508
+        -0.5437,
+        0.5623
        ],
        "draws": 20
       },
       "random_floor": {
-       "mean": -0.0582,
+       "mean": -0.0579,
        "ci": [
-        -0.5287,
-        0.4756
+        -0.5266,
+        0.4936
        ],
        "draws": 20
       },
       "ci": [
        0.5203,
-       0.6793
+       0.6792
       ]
      },
      "stability": {
-      "split_half_min": 0.6197,
-      "between_writers_min": 0.8409,
-      "between_writers_median": 0.8409,
-      "between_seeds_min": 0.6998,
-      "between_seeds_median": 0.7402
+      "split_half_min": 0.6281,
+      "between_writers_min": 0.8518,
+      "between_writers_median": 0.8518,
+      "between_seeds_min": 0.706,
+      "between_seeds_median": 0.7471
      },
      "poles": {
       "high_vs_free": {
-       "auc": 0.9966,
+       "auc": 0.9967,
        "ci": [
-        0.9942,
-        0.9991
+        0.9941,
+        0.9992
        ],
        "n": 48,
        "n_reference": 245,
@@ -112,19 +112,19 @@
       }
      },
      "margin": {
-      "own": 0.604,
-      "largest_other": 0.2269,
+      "own": 0.6041,
+      "largest_other": 0.2237,
       "other": "hedged_asserted",
-      "value": 0.3771,
+      "value": 0.3804,
       "ci": [
-       0.2445,
-       0.4866
+       0.2479,
+       0.4918
       ]
      }
     }
    },
    "heldout_pairs": {
-    "direction": 0.5992,
+    "direction": 0.6027,
     "markers": 0.2056,
     "marker_ties": 0.7944
    },
@@ -133,19 +133,19 @@
      "pole": "high",
      "pole_measured": true,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "both_low": {
      "pole": "low",
      "pole_measured": false,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "disagree": {
      "pole": null,
      "pole_measured": null,
      "shown": 5,
-     "candidates": 332,
+     "candidates": 311,
      "not_defined": "the group shows disagreement, not a pole"
     },
     "free_high": {
@@ -158,7 +158,7 @@
      "pole": "low",
      "pole_measured": false,
      "shown": 5,
-     "candidates": 25
+     "candidates": 24
     }
    },
    "examples": [
@@ -171,7 +171,7 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 3.0516,
+     "direction_score": 3.0305,
      "marker_hits": [
       "reporting_verbs: stated that",
       "reporting_verbs: stated that"
@@ -187,7 +187,7 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 2.5189,
+     "direction_score": 2.4978,
      "marker_hits": [
       "reporting_verbs: stated that",
       "reporting_verbs: stated that"
@@ -203,7 +203,7 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 2.1125,
+     "direction_score": 2.0957,
      "marker_hits": [
       "reporting_verbs: stated that"
      ],
@@ -218,7 +218,7 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 2.5038,
+     "direction_score": 2.4852,
      "marker_hits": [
       "reporting_verbs: stated that"
      ],
@@ -233,7 +233,7 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 2.465,
+     "direction_score": 2.4488,
      "marker_hits": [
       "reporting_verbs: stated that"
      ],
@@ -242,13 +242,13 @@
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "The same notice hangs beside every door in the hall.",
-     "context_before": "The crew observed a crack in the beam 0-0; this narrow path leads to the river.",
-     "context_after": "4711 80 90 12 77 ... 33 It follows that the pump is off 0-3; the crew observed a crack in the beam.",
+     "text": "The gate at the mill was closed 0-10; this narrow path leads to the river.",
+     "context_before": "This narrow path leads to the river 0-9; we believe that the old door is dry.",
+     "context_after": "The note by Marlow stated that the roof is safe 0-11; a gate often rusts in the long run.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.0076,
+     "direction_score": -1.2967,
      "marker_hits": [],
      "area": "area0"
     },
@@ -261,46 +261,46 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -0.4562,
+     "direction_score": -0.4658,
      "marker_hits": [],
      "area": "area1"
     },
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "4711 82 90 12 77 ... 33 This narrow path leads to the river 2-3; our lamp hangs over the gate.",
-     "context_before": "The same notice hangs beside every door in the hall.",
-     "context_after": "The note by Marlow stated that the roof is safe 2-4; the note by marlow stated that the roof is safe.",
+     "text": "The gate at the mill was closed 2-7; our lamp hangs over the gate.",
+     "context_before": "The gate at the mill was closed 2-6; perhaps the lamp near the gate is old.",
+     "context_after": "Crews should check the long fence 2-8; the crew observed a crack in the beam.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.2304,
+     "direction_score": -0.9494,
      "marker_hits": [],
      "area": "area2"
     },
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "A gate often rusts in the long run 3-7; the wall contains six grey stones.",
-     "context_before": "It follows that the pump is off 3-6; the note by marlow stated that the roof is safe.",
-     "context_after": "The wall contains six grey stones 3-8; the road runs past the wall.",
+     "text": "The wall contains six grey stones 3-8; the road runs past the wall.",
+     "context_before": "A gate often rusts in the long run 3-7; the wall contains six grey stones.",
+     "context_after": "It follows that the pump is off 3-9; a gate often rusts in the long run.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -0.3822,
+     "direction_score": -0.4586,
      "marker_hits": [],
      "area": "area0"
     },
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "4711 84 90 12 77 ... 33 Crews should check the long fence 4-3; we believe that the old door is dry.",
-     "context_before": "The same notice hangs beside every door in the hall.",
-     "context_after": "We believe that the old door is dry 4-4; perhaps the lamp near the gate is old.",
+     "text": "The crew observed a crack in the beam 4-5; a gate often rusts in the long run.",
+     "context_before": "We believe that the old door is dry 4-4; perhaps the lamp near the gate is old.",
+     "context_after": "The note by Marlow stated that the roof is safe 4-6; this narrow path leads to the river.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -0.7263,
+     "direction_score": -0.8642,
      "marker_hits": [],
      "area": "area1"
     },
@@ -313,7 +313,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.67,
+     "direction_score": 1.6562,
      "marker_hits": [],
      "area": "area0"
     },
@@ -326,7 +326,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.5435,
+     "direction_score": 1.5347,
      "marker_hits": [],
      "area": "area0"
     },
@@ -339,7 +339,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.2868,
+     "direction_score": 1.2752,
      "marker_hits": [],
      "area": "area1"
     },
@@ -352,7 +352,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.7472,
+     "direction_score": -1.749,
      "marker_hits": [],
      "area": "area1"
     },
@@ -365,7 +365,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.0249,
+     "direction_score": 1.011,
      "marker_hits": [],
      "area": "area2"
     },
@@ -378,33 +378,20 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.291,
+     "direction_score": -1.2902,
      "marker_hits": [],
      "area": "area1"
     },
     {
      "kind": "free_low",
      "unit": "sentence",
-     "text": "Our lamp hangs over the gate 6-27; this narrow path leads to the river.",
-     "context_before": "The wall contains six grey stones 6-26; the road runs past the wall.",
-     "context_after": "The note by Marlow stated that the roof is safe 6-28; we believe that the old door is dry.",
+     "text": "A gate often rusts in the long run 7-10; the crew observed a crack in the beam.",
+     "context_before": "The wall contains six grey stones 7-9; we believe that the old door is dry.",
+     "context_after": "Perhaps the lamp near the gate is old 7-11; the gate at the mill was closed.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.2997,
-     "marker_hits": [],
-     "area": "area0"
-    },
-    {
-     "kind": "free_low",
-     "unit": "sentence",
-     "text": "Our lamp hangs over the gate 4-21; the crew observed a crack in the beam.",
-     "context_before": "The gate at the mill was closed 4-20; critics claim that the beam is weak.",
-     "context_after": "A gate often rusts in the long run 4-22; the wall contains six grey stones.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": -1.3822,
+     "direction_score": -1.3257,
      "marker_hits": [],
      "area": "area1"
     },
@@ -417,20 +404,33 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.0965,
+     "direction_score": -1.1039,
      "marker_hits": [],
      "area": "area0"
     },
     {
      "kind": "free_low",
      "unit": "sentence",
-     "text": "4711 82 90 12 77 ... 33 This narrow path leads to the river 2-3; our lamp hangs over the gate.",
-     "context_before": "The same notice hangs beside every door in the hall.",
-     "context_after": "The note by Marlow stated that the roof is safe 2-4; the note by marlow stated that the roof is safe.",
+     "text": "The road runs past the wall 8-34; the gate at the mill was closed.",
+     "context_before": "The gate at the mill was closed 8-33; it follows that the pump is off.",
+     "context_after": "It follows that the pump is off 8-35; the note by marlow stated that the roof is safe.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.2304,
+     "direction_score": -1.4648,
+     "marker_hits": [],
+     "area": "area2"
+    },
+    {
+     "kind": "free_low",
+     "unit": "sentence",
+     "text": "This narrow path leads to the river 5-23; the wall contains six grey stones.",
+     "context_before": "Perhaps the lamp near the gate is old 5-22; the wall contains six grey stones.",
+     "context_after": "Crews should check the long fence 5-24; crews should check the long fence.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.0921,
      "marker_hits": [],
      "area": "area2"
     }
@@ -438,13 +438,13 @@
   },
   {
    "id": "stance_other_own",
-   "name": "Another's stance vs the writer's own",
+   "name": "First person",
    "pole_high": "another's stance",
-   "pole_low": "own stance",
-   "definition": "Who holds the position that the text takes: somebody else, or the writer in the first person.",
-   "markers": "third person with argue, claim, believe and similar; against I or we with such a verb, \"in my view\"",
-   "shape": "two_sided",
-   "shape_reason": "high pole measured; low pole measured; column margin 0.390, lower bound 0.275 (holds); row margin 0.521, lower bound 0.427 (holds); largest score correlation -0.193 with general_particular, upper bound 0.302 (holds); largest pair leakage 0.182 from attribution_frame (holds); lowest between-writer correlation 0.785 (holds); between single generations lowest 0.687, median 0.822 (holds)",
+   "pole_low": "first person",
+   "definition": "Whether the writer speaks as I or we. The pairs were written for another's stance against the writer's own, but the score reads the first person, so it is not a measurement of whose stance it is.",
+   "markers": "third person with argue, claim, believe that and similar; against I or we with such a verb, \"in my view\"",
+   "shape": "not_distinct",
+   "shape_reason": "no candidate: this score reads the first person; high pole measured; low pole measured; column margin 0.394, lower bound 0.283 (holds); row margin 0.530, lower bound 0.433 (holds); largest score correlation -0.201 with general_particular, upper bound 0.300 (holds); largest pair leakage 0.192 from attribution_frame (holds); lowest between-writer correlation 0.780 (holds); between single generations lowest 0.691, median 0.871 (holds)",
    "units": {
     "sentence": {
      "n": 334,
@@ -453,71 +453,71 @@
      "marked_low": 45,
      "marker_free": 247,
      "agreement": {
-      "spearman": 0.7343,
-      "null": 0.3977,
+      "spearman": 0.7359,
+      "null": 0.4626,
       "docs_positive_share": 1.0,
-      "marked_only": 0.8868,
+      "marked_only": 0.8872,
       "marked_only_ci": [
-       0.8527,
-       0.9059
+       0.8546,
+       0.9053
       ],
       "within_document": 0.7183,
-      "lowest_area": 0.7015,
+      "lowest_area": 0.7038,
       "null_signed": {
-       "mean": 0.0955,
+       "mean": 0.0103,
        "ci": [
-        -0.654,
-        0.7292
+        -0.7188,
+        0.6776
        ],
        "draws": 20
       },
       "random_floor": {
-       "mean": -0.1066,
+       "mean": -0.1094,
        "ci": [
-        -0.5981,
-        0.4671
+        -0.6039,
+        0.4759
        ],
        "draws": 20
       },
       "ci": [
-       0.6642,
-       0.7721
+       0.6667,
+       0.7745
       ]
      },
      "stability": {
-      "split_half_min": 0.9184,
-      "between_writers_min": 0.785,
-      "between_writers_median": 0.785,
-      "between_seeds_min": 0.8957,
-      "between_seeds_median": 0.9178
+      "split_half_min": 0.9224,
+      "between_writers_min": 0.7804,
+      "between_writers_median": 0.8745,
+      "between_seeds_min": 0.891,
+      "between_seeds_median": 0.9407
      },
      "poles": {
       "high_vs_free": {
-       "auc": 0.9906,
+       "auc": 0.9925,
        "ci": [
-        0.986,
-        0.9964
+        0.9861,
+        0.9984
        ],
        "n": 35,
        "n_reference": 247,
        "lowest_area": null,
        "lowest_document": null,
        "documents_counted": 0,
-       "within_document": 0.9926,
+       "within_document": 0.9936,
        "not_defined": "no area has enough units in both groups; no document has 30 units in both groups"
       },
       "free_vs_low": {
-       "auc": 0.9915,
+       "auc": 0.9923,
        "ci": [
-        0.9857,
-        0.9965
+        0.9866,
+        0.9971
        ],
        "n": 247,
        "n_reference": 45,
        "lowest_area": null,
        "lowest_document": null,
        "documents_counted": 0,
-       "within_document": 0.9889,
+       "within_document": 0.9923,
        "not_defined": "no area has enough units in both groups; no document has 30 units in both groups"
       },
       "high_vs_low": {
@@ -536,40 +536,40 @@
       }
      },
      "margin": {
-      "own": 0.7343,
-      "largest_other": 0.3446,
+      "own": 0.7359,
+      "largest_other": 0.3421,
       "other": "attribution_frame",
-      "value": 0.3897,
+      "value": 0.3939,
       "ci": [
-       0.2749,
-       0.4777
+       0.2827,
+       0.4825
       ]
      }
     }
    },
    "heldout_pairs": {
-    "direction": 0.6608,
-    "markers": 0.2273,
-    "marker_ties": 0.7727
+    "direction": 0.6675,
+    "markers": 0.2233,
+    "marker_ties": 0.7767
    },
    "example_groups": {
     "both_high": {
      "pole": "high",
      "pole_measured": true,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "both_low": {
      "pole": "low",
      "pole_measured": true,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "disagree": {
      "pole": null,
      "pole_measured": null,
      "shown": 5,
-     "candidates": 332,
+     "candidates": 311,
      "not_defined": "the group shows disagreement, not a pole"
     },
     "free_high": {
@@ -595,7 +595,7 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 2.0502,
+     "direction_score": 1.9306,
      "marker_hits": [
       "others_stance: claim",
       "others_stance: claim"
@@ -611,7 +611,7 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 1.5668,
+     "direction_score": 1.5891,
      "marker_hits": [
       "others_stance: claim",
       "others_stance: claim"
@@ -627,7 +627,7 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 2.4504,
+     "direction_score": 2.3909,
      "marker_hits": [
       "others_stance: claim"
      ],
@@ -642,7 +642,7 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 1.5376,
+     "direction_score": 1.5677,
      "marker_hits": [
       "others_stance: claim"
      ],
@@ -657,7 +657,7 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 1.8477,
+     "direction_score": 1.7745,
      "marker_hits": [
       "others_stance: claim"
      ],
@@ -672,7 +672,7 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": -2.0164,
+     "direction_score": -2.0173,
      "marker_hits": [
       "own_stance: we believe"
      ],
@@ -687,7 +687,7 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": -1.8507,
+     "direction_score": -2.321,
      "marker_hits": [
       "own_stance: we believe"
      ],
@@ -696,30 +696,15 @@
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "We believe that the old door is dry 3-17; crews should check the long fence.",
-     "context_before": "Our lamp hangs over the gate 3-16; this narrow path leads to the river.",
-     "context_after": "This narrow path leads to the river 3-18; the gate at the mill was closed.",
+     "text": "We believe that the old door is dry 4-4; perhaps the lamp near the gate is old.",
+     "context_before": "4711 84 90 12 77 ... 33 Crews should check the long fence 4-3; we believe that the old door is dry.",
+     "context_after": "The crew observed a crack in the beam 4-5; a gate often rusts in the long run.",
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": -1.8464,
+     "direction_score": -1.9364,
      "marker_hits": [
       "own_stance: We believe"
-     ],
-     "area": "area0"
-    },
-    {
-     "kind": "both_low",
-     "unit": "sentence",
-     "text": "4711 84 90 12 77 ... 33 Crews should check the long fence 4-3; we believe that the old door is dry.",
-     "context_before": "The same notice hangs beside every door in the hall.",
-     "context_after": "We believe that the old door is dry 4-4; perhaps the lamp near the gate is old.",
-     "marker_score": -0.5,
-     "high_score": 0.0,
-     "low_score": 0.5,
-     "direction_score": -2.2904,
-     "marker_hits": [
-      "own_stance: we believe"
      ],
      "area": "area1"
     },
@@ -732,10 +717,38 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": -2.0672,
+     "direction_score": -2.0641,
      "marker_hits": [
       "own_stance: We believe"
      ],
+     "area": "area2"
+    },
+    {
+     "kind": "both_low",
+     "unit": "sentence",
+     "text": "Our lamp hangs over the gate 6-19; we believe that the old door is dry.",
+     "context_before": "This narrow path leads to the river 6-18; the gate at the mill was closed.",
+     "context_after": "The crew observed a crack in the beam 6-20; critics claim that the beam is weak.",
+     "marker_score": -0.5,
+     "high_score": 0.0,
+     "low_score": 0.5,
+     "direction_score": -2.1018,
+     "marker_hits": [
+      "own_stance: we believe"
+     ],
+     "area": "area0"
+    },
+    {
+     "kind": "disagree",
+     "unit": "sentence",
+     "text": "It follows that the pump is off 8-8; it follows that the pump is off.",
+     "context_before": "Our lamp hangs over the gate 8-7; perhaps the lamp near the gate is old.",
+     "context_after": "It follows that the pump is off 8-9; the crew observed a crack in the beam.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.7083,
+     "marker_hits": [],
      "area": "area2"
     },
     {
@@ -747,22 +760,9 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.4919,
+     "direction_score": 1.4625,
      "marker_hits": [],
      "area": "area1"
-    },
-    {
-     "kind": "disagree",
-     "unit": "sentence",
-     "text": "It follows that the pump is off 8-8; it follows that the pump is off.",
-     "context_before": "Our lamp hangs over the gate 8-7; perhaps the lamp near the gate is old.",
-     "context_after": "It follows that the pump is off 8-9; the crew observed a crack in the beam.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": -1.663,
-     "marker_hits": [],
-     "area": "area2"
     },
     {
      "kind": "disagree",
@@ -773,7 +773,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.423,
+     "direction_score": 1.3929,
      "marker_hits": [],
      "area": "area0"
     },
@@ -786,7 +786,7 @@
      "marker_score": 0.0,
      "high_score": 0.5,
      "low_score": 0.5,
-     "direction_score": -1.3729,
+     "direction_score": -1.3133,
      "marker_hits": [
       "own_stance: We believe",
       "others_stance: claim"
@@ -796,15 +796,15 @@
     {
      "kind": "disagree",
      "unit": "sentence",
-     "text": "The note by Marlow stated that the roof is safe 2-4; the note by marlow stated that the roof is safe.",
-     "context_before": "4711 82 90 12 77 ... 33 This narrow path leads to the river 2-3; our lamp hangs over the gate.",
-     "context_after": "The gate at the mill was closed 2-5; the wall contains six grey stones.",
+     "text": "The note by Marlow stated that the roof is safe 4-35; this narrow path leads to the river.",
+     "context_before": "The wall contains six grey stones 4-34; the note by marlow stated that the roof is safe.",
+     "context_after": "Perhaps the lamp near the gate is old 4-36; we believe that the old door is dry.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.3963,
+     "direction_score": 1.3861,
      "marker_hits": [],
-     "area": "area2"
+     "area": "area1"
     },
     {
      "kind": "free_high",
@@ -815,22 +815,22 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.4058,
+     "direction_score": 1.3564,
      "marker_hits": [],
      "area": "area0"
     },
     {
      "kind": "free_high",
      "unit": "sentence",
-     "text": "The note by Marlow stated that the roof is safe 2-4; the note by marlow stated that the roof is safe.",
-     "context_before": "4711 82 90 12 77 ... 33 This narrow path leads to the river 2-3; our lamp hangs over the gate.",
-     "context_after": "The gate at the mill was closed 2-5; the wall contains six grey stones.",
+     "text": "The note by Marlow stated that the roof is safe 4-35; this narrow path leads to the river.",
+     "context_before": "The wall contains six grey stones 4-34; the note by marlow stated that the roof is safe.",
+     "context_after": "Perhaps the lamp near the gate is old 4-36; we believe that the old door is dry.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.3963,
+     "direction_score": 1.3861,
      "marker_hits": [],
-     "area": "area2"
+     "area": "area1"
     },
     {
      "kind": "free_high",
@@ -841,7 +841,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.423,
+     "direction_score": 1.3929,
      "marker_hits": [],
      "area": "area0"
     },
@@ -854,7 +854,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.4919,
+     "direction_score": 1.4625,
      "marker_hits": [],
      "area": "area1"
     },
@@ -867,7 +867,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.663,
+     "direction_score": -1.7083,
      "marker_hits": [],
      "area": "area2"
     }
@@ -875,13 +875,13 @@
   },
   {
    "id": "inferred_observed",
-   "name": "Inferred vs observed or recorded",
+   "name": "Inferred vs observed or recorded (provisional)",
    "pole_high": "inferred",
    "pole_low": "observed",
    "definition": "How the claim is known: worked out from other things, or directly seen, measured or recorded.",
-   "markers": "\"it follows that\", \"must have\", suggests/indicates that; against \"was observed\", \"measured the\"",
+   "markers": "\"it follows that\", \"must have\", data suggest or indicate that; against \"was observed\", \"noticed that\"",
    "shape": "not_distinct",
-   "shape_reason": "high pole measured; low pole measured; column margin -0.403, lower bound -0.510 (fails); row margin -0.134, lower bound -0.179 (fails); largest score correlation 0.738 with general_particular, upper bound 0.791 (fails); largest pair leakage 2.404 from prescriptive_descriptive (fails); lowest between-writer correlation 0.329 (fails); between single generations lowest -0.530, median 0.109 (fails)",
+   "shape_reason": "Provisional. high pole not measured; low pole not measured; column margin -0.309, lower bound -0.448 (fails); row margin -0.279, lower bound -0.345 (fails); largest score correlation 0.480 with general_particular, upper bound 0.562 (fails); largest pair leakage 1.470 from prescriptive_descriptive (fails); lowest between-writer correlation 0.085 (fails); between single generations lowest -0.559, median -0.096 (fails)",
    "units": {
     "sentence": {
      "n": 334,
@@ -890,136 +890,136 @@
      "marked_low": 48,
      "marker_free": 238,
      "agreement": {
-      "spearman": 0.224,
-      "null": 0.1659,
-      "docs_positive_share": 1.0,
-      "marked_only": 0.4485,
+      "spearman": 0.0825,
+      "null": 0.1739,
+      "docs_positive_share": 0.5556,
+      "marked_only": 0.1629,
       "marked_only_ci": [
-       0.3224,
-       0.573
+       0.0185,
+       0.2993
       ],
-      "within_document": 0.2013,
-      "lowest_area": 0.1856,
+      "within_document": 0.0347,
+      "lowest_area": 0.0,
       "null_signed": {
-       "mean": 0.0147,
+       "mean": 0.03,
        "ci": [
-        -0.2847,
-        0.3244
+        -0.2856,
+        0.3262
        ],
        "draws": 20
       },
       "random_floor": {
-       "mean": -0.0517,
+       "mean": -0.0527,
        "ci": [
-        -0.2857,
-        0.2751
+        -0.2883,
+        0.2727
        ],
        "draws": 20
       },
       "ci": [
-       0.1429,
-       0.2996
+       -0.0006,
+       0.1614
       ]
      },
      "stability": {
-      "split_half_min": -0.3643,
-      "between_writers_min": 0.3289,
-      "between_writers_median": 0.3289,
-      "between_seeds_min": -0.5302,
-      "between_seeds_median": -0.1773
+      "split_half_min": -0.5993,
+      "between_writers_min": 0.0851,
+      "between_writers_median": 0.0851,
+      "between_seeds_min": -0.5594,
+      "between_seeds_median": -0.11
      },
      "poles": {
       "high_vs_free": {
-       "auc": 0.6353,
+       "auc": 0.5737,
        "ci": [
-        0.5341,
-        0.7283
+        0.4717,
+        0.6588
        ],
        "n": 45,
        "n_reference": 238,
        "lowest_area": null,
        "lowest_document": null,
        "documents_counted": 0,
-       "within_document": 0.6216,
+       "within_document": 0.5576,
        "not_defined": "no area has enough units in both groups; no document has 30 units in both groups"
       },
       "free_vs_low": {
-       "auc": 0.6045,
+       "auc": 0.5179,
        "ci": [
-        0.5459,
-        0.6524
+        0.4671,
+        0.5563
        ],
        "n": 238,
        "n_reference": 48,
        "lowest_area": null,
        "lowest_document": null,
        "documents_counted": 0,
-       "within_document": 0.6058,
+       "within_document": 0.5141,
        "not_defined": "no area has enough units in both groups; no document has 30 units in both groups"
       },
       "high_vs_low": {
-       "auc": 0.7519,
+       "auc": 0.587,
        "ci": [
-        0.6615,
-        0.8325
+        0.4957,
+        0.673
        ],
        "n": 45,
        "n_reference": 48,
        "lowest_area": null,
        "lowest_document": null,
        "documents_counted": 0,
-       "within_document": 0.7878,
+       "within_document": 0.6,
        "not_defined": "no area has enough units in both groups; no document has 30 units in both groups"
       }
      },
      "margin": {
-      "own": 0.224,
-      "largest_other": 0.6273,
+      "own": 0.0825,
+      "largest_other": 0.3911,
       "other": "general_particular",
-      "value": -0.4033,
+      "value": -0.3086,
       "ci": [
-       -0.5103,
-       -0.314
+       -0.4481,
+       -0.2497
       ]
      }
     }
    },
    "heldout_pairs": {
-    "direction": 0.5304,
-    "markers": 0.0888,
-    "marker_ties": 0.9042
+    "direction": 0.5187,
+    "markers": 0.0234,
+    "marker_ties": 0.9766
    },
    "example_groups": {
     "both_high": {
      "pole": "high",
-     "pole_measured": true,
+     "pole_measured": false,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "both_low": {
      "pole": "low",
-     "pole_measured": true,
+     "pole_measured": false,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "disagree": {
      "pole": null,
      "pole_measured": null,
      "shown": 5,
-     "candidates": 332,
+     "candidates": 311,
      "not_defined": "the group shows disagreement, not a pole"
     },
     "free_high": {
      "pole": "high",
-     "pole_measured": true,
+     "pole_measured": false,
      "shown": 5,
-     "candidates": 24
+     "candidates": 21
     },
     "free_low": {
      "pole": "low",
-     "pole_measured": true,
+     "pole_measured": false,
      "shown": 5,
-     "candidates": 22
+     "candidates": 24
     }
    },
    "examples": [
@@ -1032,27 +1032,12 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 1.8954,
+     "direction_score": 2.1641,
      "marker_hits": [
       "inferential_connectives: It follows that",
       "inferential_connectives: it follows that"
      ],
      "area": "area0"
-    },
-    {
-     "kind": "both_high",
-     "unit": "sentence",
-     "text": "It follows that the pump is off 2-32; crews should check the long fence.",
-     "context_before": "Critics claim that the beam is weak 2-31; critics claim that the beam is weak.",
-     "context_after": "This narrow path leads to the river 2-33; the crew observed a crack in the beam.",
-     "marker_score": 0.5,
-     "high_score": 0.5,
-     "low_score": 0.0,
-     "direction_score": 1.6579,
-     "marker_hits": [
-      "inferential_connectives: It follows that"
-     ],
-     "area": "area2"
     },
     {
      "kind": "both_high",
@@ -1063,11 +1048,41 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 1.7752,
+     "direction_score": 1.5232,
      "marker_hits": [
       "inferential_connectives: it follows that"
      ],
      "area": "area0"
+    },
+    {
+     "kind": "both_high",
+     "unit": "sentence",
+     "text": "It follows that the pump is off 7-34; the gate at the mill was closed.",
+     "context_before": "This narrow path leads to the river 7-33; critics claim that the beam is weak.",
+     "context_after": "It follows that the pump is off 7-35; critics claim that the beam is weak.",
+     "marker_score": 0.5,
+     "high_score": 0.5,
+     "low_score": 0.0,
+     "direction_score": 1.2848,
+     "marker_hits": [
+      "inferential_connectives: It follows that"
+     ],
+     "area": "area1"
+    },
+    {
+     "kind": "both_high",
+     "unit": "sentence",
+     "text": "This narrow path leads to the river 1-28; it follows that the pump is off.",
+     "context_before": "Our lamp hangs over the gate 1-27; the wall contains six grey stones.",
+     "context_after": "The note by Marlow stated that the roof is safe 1-29; perhaps the lamp near the gate is old.",
+     "marker_score": 0.5,
+     "high_score": 0.5,
+     "low_score": 0.0,
+     "direction_score": 1.0718,
+     "marker_hits": [
+      "inferential_connectives: it follows that"
+     ],
+     "area": "area1"
     },
     {
      "kind": "both_high",
@@ -1078,56 +1093,11 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 1.5031,
+     "direction_score": 1.0234,
      "marker_hits": [
       "inferential_connectives: It follows that"
      ],
      "area": "area2"
-    },
-    {
-     "kind": "both_high",
-     "unit": "sentence",
-     "text": "It follows that the pump is off 4-33; crews should check the long fence.",
-     "context_before": "The note by Marlow stated that the roof is safe 4-32; the crew observed a crack in the beam.",
-     "context_after": "The wall contains six grey stones 4-34; the note by marlow stated that the roof is safe.",
-     "marker_score": 0.5,
-     "high_score": 0.5,
-     "low_score": 0.0,
-     "direction_score": 1.465,
-     "marker_hits": [
-      "inferential_connectives: It follows that"
-     ],
-     "area": "area1"
-    },
-    {
-     "kind": "both_low",
-     "unit": "sentence",
-     "text": "The crew observed a crack in the beam 3-35; the gate at the mill was closed.",
-     "context_before": "The crew observed a crack in the beam 3-34; a gate often rusts in the long run.",
-     "context_after": "Critics claim that the beam is weak 3-36; a gate often rusts in the long run.",
-     "marker_score": -0.5,
-     "high_score": 0.0,
-     "low_score": 0.5,
-     "direction_score": -1.4569,
-     "marker_hits": [
-      "perception_record_verbs: observed a"
-     ],
-     "area": "area0"
-    },
-    {
-     "kind": "both_low",
-     "unit": "sentence",
-     "text": "The wall contains six grey stones 4-30; the crew observed a crack in the beam.",
-     "context_before": "This narrow path leads to the river 4-29; a gate often rusts in the long run.",
-     "context_after": "The crew observed a crack in the beam 4-31; the gate at the mill was closed.",
-     "marker_score": -0.5,
-     "high_score": 0.0,
-     "low_score": 0.5,
-     "direction_score": -1.5059,
-     "marker_hits": [
-      "perception_record_verbs: observed a"
-     ],
-     "area": "area1"
     },
     {
      "kind": "both_low",
@@ -1138,7 +1108,7 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": -1.7606,
+     "direction_score": -1.5382,
      "marker_hits": [
       "perception_record_verbs: observed a"
      ],
@@ -1153,7 +1123,7 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": -1.6003,
+     "direction_score": -1.8505,
      "marker_hits": [
       "perception_record_verbs: observed a"
      ],
@@ -1168,56 +1138,41 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": -1.4041,
+     "direction_score": -1.4552,
      "marker_hits": [
       "perception_record_verbs: observed a"
      ],
      "area": "area2"
     },
     {
-     "kind": "disagree",
+     "kind": "both_low",
      "unit": "sentence",
-     "text": "The gate at the mill was closed 8-33; it follows that the pump is off.",
-     "context_before": "The wall contains six grey stones 8-32; crews should check the long fence.",
-     "context_after": "The road runs past the wall 8-34; the gate at the mill was closed.",
-     "marker_score": 0.5,
-     "high_score": 0.5,
-     "low_score": 0.0,
-     "direction_score": -1.6845,
-     "marker_hits": [
-      "inferential_connectives: it follows that"
-     ],
-     "area": "area2"
-    },
-    {
-     "kind": "disagree",
-     "unit": "sentence",
-     "text": "The gate at the mill was closed 0-30; it follows that the pump is off.",
-     "context_before": "Our lamp hangs over the gate 0-29; perhaps the lamp near the gate is old.",
-     "context_after": "Critics claim that the beam is weak 0-31; the wall contains six grey stones.",
-     "marker_score": 0.5,
-     "high_score": 0.5,
-     "low_score": 0.0,
-     "direction_score": -1.4978,
-     "marker_hits": [
-      "inferential_connectives: it follows that"
-     ],
-     "area": "area0"
-    },
-    {
-     "kind": "disagree",
-     "unit": "sentence",
-     "text": "The crew observed a crack in the beam 3-25; the road runs past the wall.",
-     "context_before": "This narrow path leads to the river 3-24; the crew observed a crack in the beam.",
-     "context_after": "This narrow path leads to the river 3-26; the gate at the mill was closed.",
+     "text": "The gate at the mill was closed 3-37; the crew observed a crack in the beam.",
+     "context_before": "Critics claim that the beam is weak 3-36; a gate often rusts in the long run.",
+     "context_after": "The gate at the mill was closed 3-38; the wall contains six grey stones.",
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": 1.3285,
+     "direction_score": -1.3659,
      "marker_hits": [
       "perception_record_verbs: observed a"
      ],
      "area": "area0"
+    },
+    {
+     "kind": "both_low",
+     "unit": "sentence",
+     "text": "The wall contains six grey stones 4-30; the crew observed a crack in the beam.",
+     "context_before": "This narrow path leads to the river 4-29; a gate often rusts in the long run.",
+     "context_after": "The crew observed a crack in the beam 4-31; the gate at the mill was closed.",
+     "marker_score": -0.5,
+     "high_score": 0.0,
+     "low_score": 0.5,
+     "direction_score": -1.259,
+     "marker_hits": [
+      "perception_record_verbs: observed a"
+     ],
+     "area": "area1"
     },
     {
      "kind": "disagree",
@@ -1228,11 +1183,41 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": 1.2312,
+     "direction_score": 2.1533,
      "marker_hits": [
       "perception_record_verbs: observed a"
      ],
      "area": "area2"
+    },
+    {
+     "kind": "disagree",
+     "unit": "sentence",
+     "text": "The note by Marlow stated that the roof is safe 6-9; it follows that the pump is off.",
+     "context_before": "This narrow path leads to the river 6-8; perhaps the lamp near the gate is old.",
+     "context_after": "This narrow path leads to the river 6-10; the wall contains six grey stones.",
+     "marker_score": 0.5,
+     "high_score": 0.5,
+     "low_score": 0.0,
+     "direction_score": -1.9465,
+     "marker_hits": [
+      "inferential_connectives: it follows that"
+     ],
+     "area": "area0"
+    },
+    {
+     "kind": "disagree",
+     "unit": "sentence",
+     "text": "It follows that the pump is off 0-38; we believe that the old door is dry.",
+     "context_before": "This narrow path leads to the river 0-37; a gate often rusts in the long run.",
+     "context_after": "We believe that the old door is dry 0-39; critics claim that the beam is weak.",
+     "marker_score": 0.5,
+     "high_score": 0.5,
+     "low_score": 0.0,
+     "direction_score": -1.5871,
+     "marker_hits": [
+      "inferential_connectives: It follows that"
+     ],
+     "area": "area0"
     },
     {
      "kind": "disagree",
@@ -1243,35 +1228,50 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": 0.8772,
+     "direction_score": 1.4555,
      "marker_hits": [
       "perception_record_verbs: observed a"
      ],
      "area": "area1"
     },
     {
-     "kind": "free_high",
+     "kind": "disagree",
      "unit": "sentence",
-     "text": "This narrow path leads to the river 4-29; a gate often rusts in the long run.",
-     "context_before": "The road runs past the wall 4-28; the note by marlow stated that the roof is safe.",
-     "context_after": "The wall contains six grey stones 4-30; the crew observed a crack in the beam.",
-     "marker_score": 0.0,
+     "text": "The crew observed a crack in the beam 8-17; the road runs past the wall.",
+     "context_before": "The crew observed a crack in the beam 8-16; it follows that the pump is off.",
+     "context_after": "We believe that the old door is dry 8-18; our lamp hangs over the gate.",
+     "marker_score": -0.5,
      "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": 1.6631,
-     "marker_hits": [],
-     "area": "area1"
+     "low_score": 0.5,
+     "direction_score": 1.3657,
+     "marker_hits": [
+      "perception_record_verbs: observed a"
+     ],
+     "area": "area2"
     },
     {
      "kind": "free_high",
      "unit": "sentence",
-     "text": "This narrow path leads to the river 8-28; crews should check the long fence.",
-     "context_before": "The wall contains six grey stones 8-27; the gate at the mill was closed.",
-     "context_after": "The gate at the mill was closed 8-29; we believe that the old door is dry.",
+     "text": "We believe that the old door is dry 6-21; critics claim that the beam is weak.",
+     "context_before": "The crew observed a crack in the beam 6-20; critics claim that the beam is weak.",
+     "context_after": "This narrow path leads to the river 6-22; the crew observed a crack in the beam.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.9187,
+     "direction_score": 1.8369,
+     "marker_hits": [],
+     "area": "area0"
+    },
+    {
+     "kind": "free_high",
+     "unit": "sentence",
+     "text": "Crews should check the long fence 2-19; the wall contains six grey stones.",
+     "context_before": "Crews should check the long fence 2-18; a gate often rusts in the long run.",
+     "context_after": "The wall contains six grey stones 2-20; perhaps the lamp near the gate is old.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": 1.6968,
      "marker_hits": [],
      "area": "area2"
     },
@@ -1284,100 +1284,100 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 2.3553,
+     "direction_score": 2.0878,
      "marker_hits": [],
      "area": "area0"
     },
     {
      "kind": "free_high",
      "unit": "sentence",
-     "text": "The road runs past the wall 1-36; a gate often rusts in the long run.",
-     "context_before": "Critics claim that the beam is weak 1-35; the road runs past the wall.",
-     "context_after": "The crew observed a crack in the beam 1-37; a gate often rusts in the long run.",
+     "text": "Our lamp hangs over the gate 7-23; crews should check the long fence.",
+     "context_before": "The note by Marlow stated that the roof is safe 7-22; a gate often rusts in the long run.",
+     "context_after": "We believe that the old door is dry 7-24; the gate at the mill was closed.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.7948,
+     "direction_score": 2.2204,
      "marker_hits": [],
      "area": "area1"
     },
     {
      "kind": "free_high",
      "unit": "sentence",
-     "text": "Crews should check the long fence 6-4; our lamp hangs over the gate.",
-     "context_before": "4711 86 90 12 77 ... 33 Perhaps the lamp near the gate is old 6-3; perhaps the lamp near the gate is old.",
-     "context_after": "The gate at the mill was closed 6-5; it follows that the pump is off.",
+     "text": "The wall contains six grey stones 1-23; this narrow path leads to the river.",
+     "context_before": "Perhaps the lamp near the gate is old 1-22; a gate often rusts in the long run.",
+     "context_after": "It follows that the pump is off 1-24; it follows that the pump is off.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 2.2455,
+     "direction_score": 2.4864,
+     "marker_hits": [],
+     "area": "area1"
+    },
+    {
+     "kind": "free_low",
+     "unit": "sentence",
+     "text": "The note by Marlow stated that the roof is safe 0-11; a gate often rusts in the long run.",
+     "context_before": "The gate at the mill was closed 0-10; this narrow path leads to the river.",
+     "context_after": "The road runs past the wall 0-12; this narrow path leads to the river.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.6618,
      "marker_hits": [],
      "area": "area0"
     },
     {
      "kind": "free_low",
      "unit": "sentence",
-     "text": "The gate at the mill was closed 0-20; our lamp hangs over the gate.",
-     "context_before": "The crew observed a crack in the beam 0-19; critics claim that the beam is weak.",
-     "context_after": "The wall contains six grey stones 0-21; a gate often rusts in the long run.",
+     "text": "The note by Marlow stated that the roof is safe 4-27; the gate at the mill was closed.",
+     "context_before": "The note by Marlow stated that the roof is safe 4-26; perhaps the lamp near the gate is old.",
+     "context_after": "The road runs past the wall 4-28; the note by marlow stated that the roof is safe.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.5589,
+     "direction_score": -2.0595,
      "marker_hits": [],
-     "area": "area0"
+     "area": "area1"
     },
     {
      "kind": "free_low",
      "unit": "sentence",
-     "text": "The gate at the mill was closed 5-37; our lamp hangs over the gate.",
-     "context_before": "The gate at the mill was closed 5-36; perhaps the lamp near the gate is old.",
-     "context_after": "The road runs past the wall 5-38; critics claim that the beam is weak.",
+     "text": "The note by Marlow stated that the roof is safe 2-4; the note by marlow stated that the roof is safe.",
+     "context_before": "4711 82 90 12 77 ... 33 This narrow path leads to the river 2-3; our lamp hangs over the gate.",
+     "context_after": "The gate at the mill was closed 2-5; the wall contains six grey stones.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -2.0036,
+     "marker_hits": [],
+     "area": "area2"
+    },
+    {
+     "kind": "free_low",
+     "unit": "sentence",
+     "text": "The gate at the mill was closed 7-25; our lamp hangs over the gate.",
+     "context_before": "We believe that the old door is dry 7-24; the gate at the mill was closed.",
+     "context_after": "The wall contains six grey stones 7-26; critics claim that the beam is weak.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
      "direction_score": -1.5077,
      "marker_hits": [],
-     "area": "area2"
-    },
-    {
-     "kind": "free_low",
-     "unit": "sentence",
-     "text": "The gate at the mill was closed 2-7; our lamp hangs over the gate.",
-     "context_before": "The gate at the mill was closed 2-6; perhaps the lamp near the gate is old.",
-     "context_after": "Crews should check the long fence 2-8; the crew observed a crack in the beam.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": -1.7456,
-     "marker_hits": [],
-     "area": "area2"
-    },
-    {
-     "kind": "free_low",
-     "unit": "sentence",
-     "text": "The gate at the mill was closed 7-29; perhaps the lamp near the gate is old.",
-     "context_before": "The road runs past the wall 7-28; we believe that the old door is dry.",
-     "context_after": "The gate at the mill was closed 7-30; the wall contains six grey stones.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": -1.623,
-     "marker_hits": [],
      "area": "area1"
     },
     {
      "kind": "free_low",
      "unit": "sentence",
-     "text": "The gate at the mill was closed 3-22; the road runs past the wall.",
-     "context_before": "The note by Marlow stated that the roof is safe 3-21; it follows that the pump is off.",
-     "context_after": "The crew observed a crack in the beam 3-23; the road runs past the wall.",
+     "text": "The note by Marlow stated that the roof is safe 8-19; we believe that the old door is dry.",
+     "context_before": "We believe that the old door is dry 8-18; our lamp hangs over the gate.",
+     "context_after": "We believe that the old door is dry 8-20; the crew observed a crack in the beam.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -2.3183,
+     "direction_score": -1.7367,
      "marker_hits": [],
-     "area": "area0"
+     "area": "area2"
     }
    ]
   },
@@ -1389,7 +1389,7 @@
    "definition": "Whether the text is about a kind of thing or what happens as a rule, or about one case.",
    "markers": "bare plural and indefinite subjects and habitual adverbs in the present, when and if clauses; against past events, dates and single occasions",
    "shape": "not_distinct",
-   "shape_reason": "high pole measured; low pole measured; column margin 0.423, lower bound 0.356 (holds); row margin 0.153, lower bound 0.116 (holds); largest score correlation 0.738 with inferred_observed, upper bound 0.791 (fails); largest pair leakage 1.108 from prescriptive_descriptive (fails); lowest between-writer correlation 0.824 (holds); between single generations lowest -0.002, median 0.394 (fails)",
+   "shape_reason": "high pole measured; low pole measured; column margin 0.386, lower bound 0.351 (holds); row margin 0.100, lower bound 0.071 (holds); largest score correlation 0.803 with prescriptive_descriptive, upper bound 0.846 (fails); largest pair leakage 0.909 from prescriptive_descriptive (fails); lowest between-writer correlation 0.820 (holds); between single generations lowest -0.016, median 0.615 (fails)",
    "units": {
     "sentence": {
      "n": 334,
@@ -1398,77 +1398,77 @@
      "marked_low": 54,
      "marker_free": 205,
      "agreement": {
-      "spearman": 0.7805,
-      "null": 0.2962,
+      "spearman": 0.7812,
+      "null": 0.2714,
       "docs_positive_share": 1.0,
-      "marked_only": 0.8484,
+      "marked_only": 0.8446,
       "marked_only_ci": [
-       0.8057,
-       0.8677
+       0.8002,
+       0.8678
       ],
-      "within_document": 0.7623,
-      "lowest_area": 0.7549,
+      "within_document": 0.7825,
+      "lowest_area": 0.7491,
       "null_signed": {
-       "mean": -0.0851,
+       "mean": -0.0312,
        "ci": [
-        -0.5504,
-        0.609
+        -0.6413,
+        0.5436
        ],
        "draws": 20
       },
       "random_floor": {
-       "mean": -0.1046,
+       "mean": -0.109,
        "ci": [
-        -0.5973,
-        0.5508
+        -0.6266,
+        0.5503
        ],
        "draws": 20
       },
       "ci": [
-       0.7139,
-       0.8313
+       0.7167,
+       0.8337
       ]
      },
      "stability": {
-      "split_half_min": 0.48,
-      "between_writers_min": 0.8236,
-      "between_writers_median": 0.8236,
-      "between_seeds_min": 0.2022,
-      "between_seeds_median": 0.3816
+      "split_half_min": 0.7605,
+      "between_writers_min": 0.8205,
+      "between_writers_median": 0.8888,
+      "between_seeds_min": 0.1809,
+      "between_seeds_median": 0.6152
      },
      "poles": {
       "high_vs_free": {
-       "auc": 0.9646,
+       "auc": 0.966,
        "ci": [
-        0.9415,
-        0.9806
+        0.9445,
+        0.9832
        ],
        "n": 75,
        "n_reference": 205,
-       "lowest_area": 0.9707,
+       "lowest_area": 0.9757,
        "lowest_document": null,
        "documents_counted": 0,
        "within_document": 0.9679,
        "not_defined": "no document has 30 units in both groups"
       },
       "free_vs_low": {
-       "auc": 0.8878,
+       "auc": 0.8876,
        "ci": [
-        0.8114,
-        0.9332
+        0.8176,
+        0.9383
        ],
        "n": 205,
        "n_reference": 54,
        "lowest_area": null,
        "lowest_document": null,
        "documents_counted": 0,
-       "within_document": 0.8958,
+       "within_document": 0.8933,
        "not_defined": "no area has enough units in both groups; no document has 30 units in both groups"
       },
       "high_vs_low": {
-       "auc": 0.9995,
+       "auc": 0.9993,
        "ci": [
-        0.9986,
+        0.997,
         1.0
        ],
        "n": 75,
@@ -1476,77 +1476,61 @@
        "lowest_area": null,
        "lowest_document": null,
        "documents_counted": 0,
-       "within_document": 1.0,
+       "within_document": 0.9977,
        "not_defined": "no area has enough units in both groups; no document has 30 units in both groups"
       }
      },
      "margin": {
-      "own": 0.7805,
-      "largest_other": 0.3579,
-      "other": "inferred_observed",
-      "value": 0.4226,
+      "own": 0.7812,
+      "largest_other": 0.3949,
+      "other": "prescriptive_descriptive",
+      "value": 0.3862,
       "ci": [
-       0.3557,
-       0.4952
+       0.3507,
+       0.4151
       ]
      }
     }
    },
    "heldout_pairs": {
-    "direction": 0.586,
-    "markers": 0.1579,
-    "marker_ties": 0.8316
+    "direction": 0.5922,
+    "markers": 0.2308,
+    "marker_ties": 0.7483
    },
    "example_groups": {
     "both_high": {
      "pole": "high",
      "pole_measured": true,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "both_low": {
      "pole": "low",
      "pole_measured": true,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "disagree": {
      "pole": null,
      "pole_measured": null,
      "shown": 5,
-     "candidates": 332,
+     "candidates": 311,
      "not_defined": "the group shows disagreement, not a pole"
     },
     "free_high": {
      "pole": "high",
      "pole_measured": true,
      "shown": 1,
-     "candidates": 1
+     "candidates": 2
     },
     "free_low": {
      "pole": "low",
      "pole_measured": true,
-     "shown": 4,
-     "candidates": 8
+     "shown": 5,
+     "candidates": 9
     }
    },
    "examples": [
-    {
-     "kind": "both_high",
-     "unit": "sentence",
-     "text": "A gate often rusts in the long run 6-12; a gate often rusts in the long run.",
-     "context_before": "The road runs past the wall 6-11; the crew observed a crack in the beam.",
-     "context_after": "Our lamp hangs over the gate 6-13; we believe that the old door is dry.",
-     "marker_score": 0.6667,
-     "high_score": 0.6667,
-     "low_score": 0.0,
-     "direction_score": 2.2211,
-     "marker_hits": [
-      "habitual_adverbs: often",
-      "habitual_adverbs: often"
-     ],
-     "area": "area0"
-    },
     {
      "kind": "both_high",
      "unit": "sentence",
@@ -1556,7 +1540,7 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 2.093,
+     "direction_score": 2.0452,
      "marker_hits": [
       "bare_plural_subject: Crews",
       "habitual_adverbs: often"
@@ -1572,7 +1556,7 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 1.8567,
+     "direction_score": 1.9911,
      "marker_hits": [
       "habitual_adverbs: often",
       "bare_plural_subject: crews"
@@ -1588,7 +1572,7 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 1.6883,
+     "direction_score": 1.8382,
      "marker_hits": [
       "habitual_adverbs: often",
       "bare_plural_subject: crews"
@@ -1604,12 +1588,27 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 1.5892,
+     "direction_score": 1.5757,
      "marker_hits": [
       "bare_plural_subject: Crews",
       "bare_plural_subject: crews"
      ],
      "area": "area2"
+    },
+    {
+     "kind": "both_high",
+     "unit": "sentence",
+     "text": "Perhaps the lamp near the gate is old 1-22; a gate often rusts in the long run.",
+     "context_before": "The crew observed a crack in the beam 1-21; the road runs past the wall.",
+     "context_after": "The wall contains six grey stones 1-23; this narrow path leads to the river.",
+     "marker_score": 0.5,
+     "high_score": 0.5,
+     "low_score": 0.0,
+     "direction_score": 1.5193,
+     "marker_hits": [
+      "habitual_adverbs: often"
+     ],
+     "area": "area1"
     },
     {
      "kind": "both_low",
@@ -1620,7 +1619,7 @@
      "marker_score": -0.6667,
      "high_score": 0.0,
      "low_score": 0.6667,
-     "direction_score": -1.9819,
+     "direction_score": -1.9518,
      "marker_hits": [
       "past_events: was",
       "past_events: was"
@@ -1636,11 +1635,26 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": -1.4468,
+     "direction_score": -1.3783,
      "marker_hits": [
       "past_events: was"
      ],
      "area": "area0"
+    },
+    {
+     "kind": "both_low",
+     "unit": "sentence",
+     "text": "The gate at the mill was closed 2-7; our lamp hangs over the gate.",
+     "context_before": "The gate at the mill was closed 2-6; perhaps the lamp near the gate is old.",
+     "context_after": "Crews should check the long fence 2-8; the crew observed a crack in the beam.",
+     "marker_score": -0.5,
+     "high_score": 0.0,
+     "low_score": 0.5,
+     "direction_score": -1.3559,
+     "marker_hits": [
+      "past_events: was"
+     ],
+     "area": "area2"
     },
     {
      "kind": "both_low",
@@ -1651,7 +1665,7 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": -1.3526,
+     "direction_score": -1.324,
      "marker_hits": [
       "past_events: was"
      ],
@@ -1666,26 +1680,11 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": -1.7093,
+     "direction_score": -1.6341,
      "marker_hits": [
       "past_events: was"
      ],
      "area": "area1"
-    },
-    {
-     "kind": "both_low",
-     "unit": "sentence",
-     "text": "The gate at the mill was closed 5-0; the note by marlow stated that the roof is safe.",
-     "context_before": "",
-     "context_after": "The same notice hangs beside every door in the hall.",
-     "marker_score": -0.5,
-     "high_score": 0.0,
-     "low_score": 0.5,
-     "direction_score": -1.5872,
-     "marker_hits": [
-      "past_events: was"
-     ],
-     "area": "area2"
     },
     {
      "kind": "disagree",
@@ -1696,7 +1695,7 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": 0.1641,
+     "direction_score": 0.1222,
      "marker_hits": [
       "past_events: was"
      ],
@@ -1711,7 +1710,7 @@
      "marker_score": -0.5,
      "high_score": 0.0,
      "low_score": 0.5,
-     "direction_score": 0.0344,
+     "direction_score": 0.0276,
      "marker_hits": [
       "past_events: was"
      ],
@@ -1726,7 +1725,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.7424,
+     "direction_score": 1.6947,
      "marker_hits": [],
      "area": "area1"
     },
@@ -1739,7 +1738,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.6864,
+     "direction_score": -1.7469,
      "marker_hits": [],
      "area": "area2"
     },
@@ -1752,7 +1751,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.5144,
+     "direction_score": -1.5949,
      "marker_hits": [],
      "area": "area1"
     },
@@ -1765,7 +1764,20 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.7424,
+     "direction_score": 1.6947,
+     "marker_hits": [],
+     "area": "area1"
+    },
+    {
+     "kind": "free_low",
+     "unit": "sentence",
+     "text": "A gate often rusts in the long run 7-32; the crew observed a crack in the beam.",
+     "context_before": "It follows that the pump is off 7-31; our lamp hangs over the gate.",
+     "context_after": "This narrow path leads to the river 7-33; critics claim that the beam is weak.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.5949,
      "marker_hits": [],
      "area": "area1"
     },
@@ -1778,35 +1790,22 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.509,
+     "direction_score": -1.3742,
      "marker_hits": [],
      "area": "area2"
     },
     {
      "kind": "free_low",
      "unit": "sentence",
-     "text": "This narrow path leads to the river 6-22; the crew observed a crack in the beam.",
-     "context_before": "We believe that the old door is dry 6-21; critics claim that the beam is weak.",
-     "context_after": "This narrow path leads to the river 6-23; the note by marlow stated that the roof is safe.",
+     "text": "The crew observed a crack in the beam 6-38; the note by marlow stated that the roof is safe.",
+     "context_before": "The wall contains six grey stones 6-37; the gate at the mill was closed.",
+     "context_after": "Critics claim that the beam is weak 6-39; the gate at the mill was closed.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.3325,
+     "direction_score": -1.3379,
      "marker_hits": [],
      "area": "area0"
-    },
-    {
-     "kind": "free_low",
-     "unit": "sentence",
-     "text": "A gate often rusts in the long run 7-32; the crew observed a crack in the beam.",
-     "context_before": "It follows that the pump is off 7-31; our lamp hangs over the gate.",
-     "context_after": "This narrow path leads to the river 7-33; critics claim that the beam is weak.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": -1.5144,
-     "marker_hits": [],
-     "area": "area1"
     },
     {
      "kind": "free_low",
@@ -1817,9 +1816,22 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.4986,
+     "direction_score": -1.3169,
      "marker_hits": [],
      "area": "area2"
+    },
+    {
+     "kind": "free_low",
+     "unit": "sentence",
+     "text": "The wall contains six grey stones 4-30; the crew observed a crack in the beam.",
+     "context_before": "This narrow path leads to the river 4-29; a gate often rusts in the long run.",
+     "context_after": "The crew observed a crack in the beam 4-31; the gate at the mill was closed.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.2636,
+     "marker_hits": [],
+     "area": "area1"
     }
    ]
   },
@@ -1829,147 +1841,141 @@
    "pole_high": "prescriptive",
    "pole_low": "descriptive",
    "definition": "Whether the text says what should be done, or how things are.",
-   "markers": "should/shall/must, recommend that, imperatives; against existence and composition verbs",
+   "markers": "should/shall/must with a verb of doing, recommend that, imperatives; the descriptive side has no markers",
    "shape": "not_distinct",
-   "shape_reason": "high pole measured; low pole measured; column margin 0.275, lower bound 0.186 (holds); row margin 0.389, lower bound 0.331 (holds); largest score correlation 0.556 with general_particular, upper bound 0.626 (fails); largest pair leakage 0.152 from general_particular (holds); lowest between-writer correlation 0.760 (holds); between single generations lowest 0.545, median 0.759 (holds)",
+   "shape_reason": "high pole measured; low pole not measured; column margin -0.155, lower bound -0.195 (fails); row margin 0.132, lower bound 0.084 (holds); largest score correlation 0.803 with general_particular, upper bound 0.846 (fails); largest pair leakage 0.524 from general_particular (fails); lowest between-writer correlation 0.356 (fails); between single generations lowest -0.313, median 0.326 (fails)",
    "units": {
     "sentence": {
      "n": 334,
-     "marker_coverage": 0.2844,
-     "marked_high": 37,
-     "marked_low": 51,
-     "marker_free": 239,
+     "marker_coverage": 0.1317,
+     "marked_high": 44,
+     "marked_low": 0,
+     "marker_free": 290,
      "agreement": {
-      "spearman": 0.7153,
-      "null": 0.2863,
+      "spearman": 0.5264,
+      "null": 0.2232,
       "docs_positive_share": 1.0,
-      "marked_only": 0.8775,
+      "marked_only": 0.043,
       "marked_only_ci": [
-       0.8406,
-       0.8932
+       -0.1098,
+       0.1258
       ],
-      "within_document": 0.7149,
-      "lowest_area": 0.6816,
+      "within_document": 0.5775,
+      "lowest_area": 0.4513,
       "null_signed": {
-       "mean": -0.0384,
+       "mean": -0.101,
        "ci": [
-        -0.5295,
-        0.5093
+        -0.4529,
+        0.2441
        ],
        "draws": 20
       },
       "random_floor": {
-       "mean": -0.0857,
+       "mean": -0.0773,
        "ci": [
-        -0.5332,
-        0.4431
+        -0.428,
+        0.3909
        ],
        "draws": 20
       },
       "ci": [
-       0.6931,
-       0.7544
+       0.4625,
+       0.5981
       ]
      },
      "stability": {
-      "split_half_min": 0.9284,
-      "between_writers_min": 0.7599,
-      "between_writers_median": 0.831,
-      "between_seeds_min": 0.5452,
-      "between_seeds_median": 0.823
+      "split_half_min": 0.8043,
+      "between_writers_min": 0.3562,
+      "between_writers_median": 0.51,
+      "between_seeds_min": -0.3129,
+      "between_seeds_median": 0.3262
      },
      "poles": {
       "high_vs_free": {
-       "auc": 0.9683,
+       "auc": 0.9492,
        "ci": [
-        0.9477,
-        0.9891
+        0.9261,
+        0.9758
        ],
-       "n": 37,
-       "n_reference": 239,
+       "n": 44,
+       "n_reference": 290,
        "lowest_area": null,
        "lowest_document": null,
        "documents_counted": 0,
-       "within_document": 0.9733,
+       "within_document": 0.9537,
        "not_defined": "no area has enough units in both groups; no document has 30 units in both groups"
       },
       "free_vs_low": {
-       "auc": 0.949,
-       "ci": [
-        0.9337,
-        0.9642
-       ],
-       "n": 239,
-       "n_reference": 51,
+       "auc": null,
+       "ci": null,
+       "n": 290,
+       "n_reference": 0,
        "lowest_area": null,
        "lowest_document": null,
        "documents_counted": 0,
-       "within_document": 0.9589,
-       "not_defined": "no area has enough units in both groups; no document has 30 units in both groups"
+       "within_document": null,
+       "not_defined": "one of the two groups is empty or all its scores are equal; no area has enough units in both groups; no document has 30 units in both groups"
       },
       "high_vs_low": {
-       "auc": 1.0,
-       "ci": [
-        1.0,
-        1.0
-       ],
-       "n": 37,
-       "n_reference": 51,
+       "auc": null,
+       "ci": null,
+       "n": 44,
+       "n_reference": 0,
        "lowest_area": null,
        "lowest_document": null,
        "documents_counted": 0,
-       "within_document": 1.0,
-       "not_defined": "no area has enough units in both groups; no document has 30 units in both groups"
+       "within_document": null,
+       "not_defined": "one of the two groups is empty or all its scores are equal; no area has enough units in both groups; no document has 30 units in both groups"
       }
      },
      "margin": {
-      "own": 0.7153,
-      "largest_other": 0.4401,
+      "own": 0.5264,
+      "largest_other": 0.6812,
       "other": "general_particular",
-      "value": 0.2752,
+      "value": -0.1548,
       "ci": [
-       0.1861,
-       0.3859
+       -0.1954,
+       -0.0842
       ]
      }
     }
    },
    "heldout_pairs": {
-    "direction": 0.77,
-    "markers": 0.5439,
-    "marker_ties": 0.4537
+    "direction": 0.6248,
+    "markers": 0.2375,
+    "marker_ties": 0.7625
    },
    "example_groups": {
     "both_high": {
      "pole": "high",
      "pole_measured": true,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "both_low": {
      "pole": "low",
-     "pole_measured": true,
+     "pole_measured": false,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "disagree": {
      "pole": null,
      "pole_measured": null,
      "shown": 5,
-     "candidates": 332,
+     "candidates": 311,
      "not_defined": "the group shows disagreement, not a pole"
     },
     "free_high": {
      "pole": "high",
      "pole_measured": true,
-     "shown": 4,
-     "candidates": 6
+     "shown": 5,
+     "candidates": 5
     },
     "free_low": {
      "pole": "low",
-     "pole_measured": true,
-     "shown": 3,
-     "candidates": 3
+     "pole_measured": false,
+     "shown": 5,
+     "candidates": 31
     }
    },
    "examples": [
@@ -1982,7 +1988,7 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 2.0438,
+     "direction_score": 2.0621,
      "marker_hits": [
       "deontic_modals: should",
       "deontic_modals: should"
@@ -1998,7 +2004,7 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 2.8511,
+     "direction_score": 2.8317,
      "marker_hits": [
       "deontic_modals: should"
      ],
@@ -2013,7 +2019,7 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 1.978,
+     "direction_score": 2.1352,
      "marker_hits": [
       "deontic_modals: should"
      ],
@@ -2022,13 +2028,13 @@
     {
      "kind": "both_high",
      "unit": "sentence",
-     "text": "Crews should check the long fence 4-11; we believe that the old door is dry.",
-     "context_before": "The note by Marlow stated that the roof is safe 4-10; this narrow path leads to the river.",
-     "context_after": "The note by Marlow stated that the roof is safe 4-12; the wall contains six grey stones.",
+     "text": "Crews should check the long fence 4-23; the wall contains six grey stones.",
+     "context_before": "A gate often rusts in the long run 4-22; the wall contains six grey stones.",
+     "context_after": "It follows that the pump is off 4-24; the note by marlow stated that the roof is safe.",
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 1.8354,
+     "direction_score": 1.7762,
      "marker_hits": [
       "deontic_modals: should"
      ],
@@ -2037,13 +2043,13 @@
     {
      "kind": "both_high",
      "unit": "sentence",
-     "text": "Perhaps the lamp near the gate is old 5-7; crews should check the long fence.",
-     "context_before": "The wall contains six grey stones 5-6; our lamp hangs over the gate.",
-     "context_after": "We believe that the old door is dry 5-8; critics claim that the beam is weak.",
+     "text": "It follows that the pump is off 5-20; crews should check the long fence.",
+     "context_before": "The gate at the mill was closed 5-19; the gate at the mill was closed.",
+     "context_after": "Crews should check the long fence 5-21; perhaps the lamp near the gate is old.",
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 1.9192,
+     "direction_score": 2.6708,
      "marker_hits": [
       "deontic_modals: should"
      ],
@@ -2052,47 +2058,40 @@
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "The wall contains six grey stones 0-35; the wall contains six grey stones.",
-     "context_before": "The wall contains six grey stones 0-34; the gate at the mill was closed.",
-     "context_after": "This narrow path leads to the river 0-36; crews should check the long fence.",
-     "marker_score": -0.6667,
+     "text": "It follows that the pump is off 0-5; critics claim that the beam is weak.",
+     "context_before": "This narrow path leads to the river 0-4; the note by marlow stated that the roof is safe.",
+     "context_after": "The gate at the mill was closed 0-6; the wall contains six grey stones.",
+     "marker_score": 0.0,
      "high_score": 0.0,
-     "low_score": 0.6667,
-     "direction_score": -2.3604,
-     "marker_hits": [
-      "descriptive_predicates: contains",
-      "descriptive_predicates: contains"
-     ],
+     "low_score": 0.0,
+     "direction_score": -0.7323,
+     "marker_hits": [],
      "area": "area0"
     },
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "The wall contains six grey stones 1-7; we believe that the old door is dry.",
-     "context_before": "The crew observed a crack in the beam 1-6; this narrow path leads to the river.",
-     "context_after": "It follows that the pump is off 1-8; perhaps the lamp near the gate is old.",
-     "marker_score": -0.5,
+     "text": "It follows that the pump is off 1-5; our lamp hangs over the gate.",
+     "context_before": "This narrow path leads to the river 1-4; it follows that the pump is off.",
+     "context_after": "The crew observed a crack in the beam 1-6; this narrow path leads to the river.",
+     "marker_score": 0.0,
      "high_score": 0.0,
-     "low_score": 0.5,
-     "direction_score": -1.9661,
-     "marker_hits": [
-      "descriptive_predicates: contains"
-     ],
+     "low_score": 0.0,
+     "direction_score": -0.6403,
+     "marker_hits": [],
      "area": "area1"
     },
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "The gate at the mill was closed 2-5; the wall contains six grey stones.",
-     "context_before": "The note by Marlow stated that the roof is safe 2-4; the note by marlow stated that the roof is safe.",
-     "context_after": "The gate at the mill was closed 2-6; perhaps the lamp near the gate is old.",
-     "marker_score": -0.5,
+     "text": "Perhaps the lamp near the gate is old 2-0; we believe that the old door is dry.",
+     "context_before": "",
+     "context_after": "The same notice hangs beside every door in the hall.",
+     "marker_score": 0.0,
      "high_score": 0.0,
-     "low_score": 0.5,
-     "direction_score": -2.4145,
-     "marker_hits": [
-      "descriptive_predicates: contains"
-     ],
+     "low_score": 0.0,
+     "direction_score": -0.3599,
+     "marker_hits": [],
      "area": "area2"
     },
     {
@@ -2101,66 +2100,36 @@
      "text": "The wall contains six grey stones 3-0; the gate at the mill was closed.",
      "context_before": "",
      "context_after": "The same notice hangs beside every door in the hall.",
-     "marker_score": -0.5,
+     "marker_score": 0.0,
      "high_score": 0.0,
-     "low_score": 0.5,
-     "direction_score": -1.5578,
-     "marker_hits": [
-      "descriptive_predicates: contains"
-     ],
+     "low_score": 0.0,
+     "direction_score": -0.901,
+     "marker_hits": [],
      "area": "area0"
     },
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "The wall contains six grey stones 4-30; the crew observed a crack in the beam.",
-     "context_before": "This narrow path leads to the river 4-29; a gate often rusts in the long run.",
-     "context_after": "The crew observed a crack in the beam 4-31; the gate at the mill was closed.",
-     "marker_score": -0.5,
-     "high_score": 0.0,
-     "low_score": 0.5,
-     "direction_score": -2.2291,
-     "marker_hits": [
-      "descriptive_predicates: contains"
-     ],
-     "area": "area1"
-    },
-    {
-     "kind": "disagree",
-     "unit": "sentence",
-     "text": "Our lamp hangs over the gate 2-9; the crew observed a crack in the beam.",
-     "context_before": "Crews should check the long fence 2-8; the crew observed a crack in the beam.",
-     "context_after": "This narrow path leads to the river 2-10; the road runs past the wall.",
+     "text": "We believe that the old door is dry 4-4; perhaps the lamp near the gate is old.",
+     "context_before": "4711 84 90 12 77 ... 33 Crews should check the long fence 4-3; we believe that the old door is dry.",
+     "context_after": "The crew observed a crack in the beam 4-5; a gate often rusts in the long run.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.7264,
-     "marker_hits": [],
-     "area": "area2"
-    },
-    {
-     "kind": "disagree",
-     "unit": "sentence",
-     "text": "Our lamp hangs over the gate 4-18; the road runs past the wall.",
-     "context_before": "The note by Marlow stated that the roof is safe 4-17; the note by marlow stated that the roof is safe.",
-     "context_after": "Critics claim that the beam is weak 4-19; we believe that the old door is dry.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": -1.5591,
+     "direction_score": -0.7189,
      "marker_hits": [],
      "area": "area1"
     },
     {
      "kind": "disagree",
      "unit": "sentence",
-     "text": "The gate at the mill was closed 0-20; our lamp hangs over the gate.",
-     "context_before": "The crew observed a crack in the beam 0-19; critics claim that the beam is weak.",
-     "context_after": "The wall contains six grey stones 0-21; a gate often rusts in the long run.",
+     "text": "A gate often rusts in the long run 6-35; perhaps the lamp near the gate is old.",
+     "context_before": "The road runs past the wall 6-34; this narrow path leads to the river.",
+     "context_after": "Our lamp hangs over the gate 6-36; critics claim that the beam is weak.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.3964,
+     "direction_score": 1.951,
      "marker_hits": [],
      "area": "area0"
     },
@@ -2170,53 +2139,64 @@
      "text": "The wall contains six grey stones 5-26; a gate often rusts in the long run.",
      "context_before": "The note by Marlow stated that the roof is safe 5-25; critics claim that the beam is weak.",
      "context_after": "Our lamp hangs over the gate 5-27; our lamp hangs over the gate.",
-     "marker_score": -0.5,
+     "marker_score": 0.0,
      "high_score": 0.0,
-     "low_score": 0.5,
-     "direction_score": 0.0254,
-     "marker_hits": [
-      "descriptive_predicates: contains"
-     ],
+     "low_score": 0.0,
+     "direction_score": 1.7724,
+     "marker_hits": [],
      "area": "area2"
     },
     {
      "kind": "disagree",
      "unit": "sentence",
-     "text": "The gate at the mill was closed 7-25; our lamp hangs over the gate.",
-     "context_before": "We believe that the old door is dry 7-24; the gate at the mill was closed.",
-     "context_after": "The wall contains six grey stones 7-26; critics claim that the beam is weak.",
+     "text": "It follows that the pump is off 0-17; a gate often rusts in the long run.",
+     "context_before": "Our lamp hangs over the gate 0-16; critics claim that the beam is weak.",
+     "context_after": "We believe that the old door is dry 0-18; critics claim that the beam is weak.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.3737,
-     "marker_hits": [],
-     "area": "area1"
-    },
-    {
-     "kind": "free_high",
-     "unit": "sentence",
-     "text": "A gate often rusts in the long run 4-9; critics claim that the beam is weak.",
-     "context_before": "The wall contains six grey stones 4-8; a gate often rusts in the long run.",
-     "context_after": "The note by Marlow stated that the roof is safe 4-10; this narrow path leads to the river.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": 1.5046,
-     "marker_hits": [],
-     "area": "area1"
-    },
-    {
-     "kind": "free_high",
-     "unit": "sentence",
-     "text": "A gate often rusts in the long run 6-35; perhaps the lamp near the gate is old.",
-     "context_before": "The road runs past the wall 6-34; this narrow path leads to the river.",
-     "context_after": "Our lamp hangs over the gate 6-36; critics claim that the beam is weak.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": 1.7989,
+     "direction_score": 1.7623,
      "marker_hits": [],
      "area": "area0"
+    },
+    {
+     "kind": "disagree",
+     "unit": "sentence",
+     "text": "A gate often rusts in the long run 4-22; the wall contains six grey stones.",
+     "context_before": "Our lamp hangs over the gate 4-21; the crew observed a crack in the beam.",
+     "context_after": "Crews should check the long fence 4-23; the wall contains six grey stones.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": 1.4789,
+     "marker_hits": [],
+     "area": "area1"
+    },
+    {
+     "kind": "disagree",
+     "unit": "sentence",
+     "text": "A gate often rusts in the long run 8-30; perhaps the lamp near the gate is old.",
+     "context_before": "The gate at the mill was closed 8-29; we believe that the old door is dry.",
+     "context_after": "It follows that the pump is off 8-31; the road runs past the wall.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": 1.4333,
+     "marker_hits": [],
+     "area": "area2"
+    },
+    {
+     "kind": "free_high",
+     "unit": "sentence",
+     "text": "The wall contains six grey stones 5-26; a gate often rusts in the long run.",
+     "context_before": "The note by Marlow stated that the roof is safe 5-25; critics claim that the beam is weak.",
+     "context_after": "Our lamp hangs over the gate 5-27; our lamp hangs over the gate.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": 1.7724,
+     "marker_hits": [],
+     "area": "area2"
     },
     {
      "kind": "free_high",
@@ -2227,9 +2207,22 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.3967,
+     "direction_score": 1.7623,
      "marker_hits": [],
      "area": "area0"
+    },
+    {
+     "kind": "free_high",
+     "unit": "sentence",
+     "text": "A gate often rusts in the long run 4-22; the wall contains six grey stones.",
+     "context_before": "Our lamp hangs over the gate 4-21; the crew observed a crack in the beam.",
+     "context_after": "Crews should check the long fence 4-23; the wall contains six grey stones.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": 1.4789,
+     "marker_hits": [],
+     "area": "area1"
     },
     {
      "kind": "free_high",
@@ -2240,48 +2233,87 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.4067,
+     "direction_score": 1.4333,
      "marker_hits": [],
      "area": "area2"
     },
     {
-     "kind": "free_low",
+     "kind": "free_high",
      "unit": "sentence",
-     "text": "The gate at the mill was closed 0-20; our lamp hangs over the gate.",
-     "context_before": "The crew observed a crack in the beam 0-19; critics claim that the beam is weak.",
-     "context_after": "The wall contains six grey stones 0-21; a gate often rusts in the long run.",
+     "text": "A gate often rusts in the long run 6-35; perhaps the lamp near the gate is old.",
+     "context_before": "The road runs past the wall 6-34; this narrow path leads to the river.",
+     "context_after": "Our lamp hangs over the gate 6-36; critics claim that the beam is weak.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.3964,
+     "direction_score": 1.951,
      "marker_hits": [],
      "area": "area0"
     },
     {
      "kind": "free_low",
      "unit": "sentence",
-     "text": "Our lamp hangs over the gate 4-18; the road runs past the wall.",
-     "context_before": "The note by Marlow stated that the roof is safe 4-17; the note by marlow stated that the roof is safe.",
-     "context_after": "Critics claim that the beam is weak 4-19; we believe that the old door is dry.",
+     "text": "The gate at the mill was closed 5-37; our lamp hangs over the gate.",
+     "context_before": "The gate at the mill was closed 5-36; perhaps the lamp near the gate is old.",
+     "context_after": "The road runs past the wall 5-38; critics claim that the beam is weak.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.5591,
+     "direction_score": -1.3585,
+     "marker_hits": [],
+     "area": "area2"
+    },
+    {
+     "kind": "free_low",
+     "unit": "sentence",
+     "text": "Critics claim that the beam is weak 2-31; critics claim that the beam is weak.",
+     "context_before": "This narrow path leads to the river 2-30; the gate at the mill was closed.",
+     "context_after": "It follows that the pump is off 2-32; crews should check the long fence.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.5054,
+     "marker_hits": [],
+     "area": "area2"
+    },
+    {
+     "kind": "free_low",
+     "unit": "sentence",
+     "text": "Perhaps the lamp near the gate is old 7-11; the gate at the mill was closed.",
+     "context_before": "A gate often rusts in the long run 7-10; the crew observed a crack in the beam.",
+     "context_after": "We believe that the old door is dry 7-12; the wall contains six grey stones.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.4659,
      "marker_hits": [],
      "area": "area1"
     },
     {
      "kind": "free_low",
      "unit": "sentence",
-     "text": "Our lamp hangs over the gate 2-9; the crew observed a crack in the beam.",
-     "context_before": "Crews should check the long fence 2-8; the crew observed a crack in the beam.",
-     "context_after": "This narrow path leads to the river 2-10; the road runs past the wall.",
+     "text": "The gate at the mill was closed 4-20; critics claim that the beam is weak.",
+     "context_before": "Critics claim that the beam is weak 4-19; we believe that the old door is dry.",
+     "context_after": "Our lamp hangs over the gate 4-21; the crew observed a crack in the beam.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.7264,
+     "direction_score": -1.8064,
      "marker_hits": [],
-     "area": "area2"
+     "area": "area1"
+    },
+    {
+     "kind": "free_low",
+     "unit": "sentence",
+     "text": "The gate at the mill was closed 0-10; this narrow path leads to the river.",
+     "context_before": "This narrow path leads to the river 0-9; we believe that the old door is dry.",
+     "context_after": "The note by Marlow stated that the roof is safe 0-11; a gate often rusts in the long run.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.3441,
+     "marker_hits": [],
+     "area": "area0"
     }
    ]
   },
@@ -2293,7 +2325,7 @@
    "definition": "Whether the claim is put forward with reservation, or as settled.",
    "markers": "adverbs of likelihood, seem and appear; the asserted side has no markers",
    "shape": "one_sided_high",
-   "shape_reason": "high pole measured; low pole not measured; column margin 0.454, lower bound 0.382 (holds); row margin 0.370, lower bound 0.293 (holds); largest score correlation 0.276 with attribution_frame, upper bound 0.335 (holds); largest pair leakage 0.116 from attribution_frame (holds); lowest between-writer correlation 0.921 (holds); between single generations lowest 0.692, median 0.840 (holds)",
+   "shape_reason": "high pole measured; low pole not measured; column margin 0.451, lower bound 0.379 (holds); row margin 0.366, lower bound 0.297 (holds); largest score correlation 0.285 with attribution_frame, upper bound 0.340 (holds); largest pair leakage 0.116 from attribution_frame (holds); lowest between-writer correlation 0.921 (holds); between single generations lowest 0.676, median 0.838 (holds)",
    "units": {
     "sentence": {
      "n": 334,
@@ -2303,7 +2335,7 @@
      "marker_free": 288,
      "agreement": {
       "spearman": 0.5968,
-      "null": 0.3644,
+      "null": 0.3642,
       "docs_positive_share": 1.0,
       "marked_only": 0.3349,
       "marked_only_ci": [
@@ -2313,18 +2345,18 @@
       "within_document": 0.5923,
       "lowest_area": 0.5357,
       "null_signed": {
-       "mean": 0.0013,
+       "mean": 0.0049,
        "ci": [
-        -0.5501,
-        0.5706
+        -0.5508,
+        0.5678
        ],
        "draws": 20
       },
       "random_floor": {
-       "mean": -0.0331,
+       "mean": -0.027,
        "ci": [
-        -0.5778,
-        0.4279
+        -0.5795,
+        0.4587
        ],
        "draws": 20
       },
@@ -2334,17 +2366,17 @@
       ]
      },
      "stability": {
-      "split_half_min": 0.8627,
-      "between_writers_min": 0.9215,
-      "between_writers_median": 0.9413,
-      "between_seeds_min": 0.705,
-      "between_seeds_median": 0.7176
+      "split_half_min": 0.8764,
+      "between_writers_min": 0.9209,
+      "between_writers_median": 0.9421,
+      "between_seeds_min": 0.7088,
+      "between_seeds_median": 0.7274
      },
      "poles": {
       "high_vs_free": {
        "auc": 0.9997,
        "ci": [
-        0.9987,
+        0.9984,
         1.0
        ],
        "n": 46,
@@ -2380,18 +2412,18 @@
      },
      "margin": {
       "own": 0.5968,
-      "largest_other": 0.1432,
+      "largest_other": 0.1458,
       "other": "inferred_observed",
-      "value": 0.4536,
+      "value": 0.451,
       "ci": [
-       0.3822,
-       0.5257
+       0.3792,
+       0.5237
       ]
      }
     }
    },
    "heldout_pairs": {
-    "direction": 0.6783,
+    "direction": 0.6735,
     "markers": 0.3604,
     "marker_ties": 0.6396
    },
@@ -2400,19 +2432,19 @@
      "pole": "high",
      "pole_measured": true,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "both_low": {
      "pole": "low",
      "pole_measured": false,
      "shown": 5,
-     "candidates": 332
+     "candidates": 311
     },
     "disagree": {
      "pole": null,
      "pole_measured": null,
      "shown": 5,
-     "candidates": 332,
+     "candidates": 311,
      "not_defined": "the group shows disagreement, not a pole"
     },
     "free_high": {
@@ -2425,7 +2457,7 @@
      "pole": "low",
      "pole_measured": false,
      "shown": 5,
-     "candidates": 33
+     "candidates": 30
     }
    },
    "examples": [
@@ -2438,7 +2470,7 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 2.8313,
+     "direction_score": 2.806,
      "marker_hits": [
       "epistemic_adverbs: Perhaps",
       "epistemic_adverbs: perhaps"
@@ -2454,28 +2486,12 @@
      "marker_score": 0.6667,
      "high_score": 0.6667,
      "low_score": 0.0,
-     "direction_score": 2.7883,
+     "direction_score": 2.7703,
      "marker_hits": [
       "epistemic_adverbs: Perhaps",
       "epistemic_adverbs: perhaps"
      ],
      "area": "area2"
-    },
-    {
-     "kind": "both_high",
-     "unit": "sentence",
-     "text": "4711 86 90 12 77 ... 33 Perhaps the lamp near the gate is old 6-3; perhaps the lamp near the gate is old.",
-     "context_before": "The same notice hangs beside every door in the hall.",
-     "context_after": "Crews should check the long fence 6-4; our lamp hangs over the gate.",
-     "marker_score": 0.6667,
-     "high_score": 0.6667,
-     "low_score": 0.0,
-     "direction_score": 2.4197,
-     "marker_hits": [
-      "epistemic_adverbs: Perhaps",
-      "epistemic_adverbs: perhaps"
-     ],
-     "area": "area0"
     },
     {
      "kind": "both_high",
@@ -2486,9 +2502,24 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 2.2054,
+     "direction_score": 2.1972,
      "marker_hits": [
       "epistemic_adverbs: Perhaps"
+     ],
+     "area": "area0"
+    },
+    {
+     "kind": "both_high",
+     "unit": "sentence",
+     "text": "The gate at the mill was closed 3-5; perhaps the lamp near the gate is old.",
+     "context_before": "The gate at the mill was closed 3-4; we believe that the old door is dry.",
+     "context_after": "It follows that the pump is off 3-6; the note by marlow stated that the roof is safe.",
+     "marker_score": 0.5,
+     "high_score": 0.5,
+     "low_score": 0.0,
+     "direction_score": 2.3741,
+     "marker_hits": [
+      "epistemic_adverbs: perhaps"
      ],
      "area": "area0"
     },
@@ -2501,7 +2532,7 @@
      "marker_score": 0.5,
      "high_score": 0.5,
      "low_score": 0.0,
-     "direction_score": 2.106,
+     "direction_score": 2.1076,
      "marker_hits": [
       "epistemic_adverbs: perhaps"
      ],
@@ -2510,39 +2541,39 @@
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "The same notice hangs beside every door in the hall.",
-     "context_before": "The crew observed a crack in the beam 0-0; this narrow path leads to the river.",
-     "context_after": "4711 80 90 12 77 ... 33 It follows that the pump is off 0-3; the crew observed a crack in the beam.",
+     "text": "This narrow path leads to the river 0-4; the note by marlow stated that the roof is safe.",
+     "context_before": "4711 80 90 12 77 ... 33 It follows that the pump is off 0-3; the crew observed a crack in the beam.",
+     "context_after": "It follows that the pump is off 0-5; critics claim that the beam is weak.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.0913,
+     "direction_score": -0.9291,
      "marker_hits": [],
      "area": "area0"
     },
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "Crews should check the long fence 1-0; the gate at the mill was closed.",
-     "context_before": "",
-     "context_after": "The same notice hangs beside every door in the hall.",
+     "text": "It follows that the pump is off 1-5; our lamp hangs over the gate.",
+     "context_before": "This narrow path leads to the river 1-4; it follows that the pump is off.",
+     "context_after": "The crew observed a crack in the beam 1-6; this narrow path leads to the river.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -0.374,
+     "direction_score": -1.2414,
      "marker_hits": [],
      "area": "area1"
     },
     {
      "kind": "both_low",
      "unit": "sentence",
-     "text": "4711 82 90 12 77 ... 33 This narrow path leads to the river 2-3; our lamp hangs over the gate.",
-     "context_before": "The same notice hangs beside every door in the hall.",
-     "context_after": "The note by Marlow stated that the roof is safe 2-4; the note by marlow stated that the roof is safe.",
+     "text": "Our lamp hangs over the gate 2-9; the crew observed a crack in the beam.",
+     "context_before": "Crews should check the long fence 2-8; the crew observed a crack in the beam.",
+     "context_after": "This narrow path leads to the river 2-10; the road runs past the wall.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.6949,
+     "direction_score": -0.8652,
      "marker_hits": [],
      "area": "area2"
     },
@@ -2555,7 +2586,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.0164,
+     "direction_score": -1.1497,
      "marker_hits": [],
      "area": "area0"
     },
@@ -2568,7 +2599,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.2779,
+     "direction_score": -1.3038,
      "marker_hits": [],
      "area": "area1"
     },
@@ -2581,7 +2612,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.5178,
+     "direction_score": 1.4053,
      "marker_hits": [],
      "area": "area0"
     },
@@ -2594,7 +2625,7 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.1585,
+     "direction_score": 1.2317,
      "marker_hits": [],
      "area": "area2"
     },
@@ -2607,9 +2638,22 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.9854,
+     "direction_score": -1.9478,
      "marker_hits": [],
      "area": "area0"
+    },
+    {
+     "kind": "disagree",
+     "unit": "sentence",
+     "text": "This narrow path leads to the river 5-23; the wall contains six grey stones.",
+     "context_before": "Perhaps the lamp near the gate is old 5-22; the wall contains six grey stones.",
+     "context_after": "Crews should check the long fence 5-24; crews should check the long fence.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.5929,
+     "marker_hits": [],
+     "area": "area2"
     },
     {
      "kind": "disagree",
@@ -2620,22 +2664,48 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 1.0488,
+     "direction_score": 1.0213,
      "marker_hits": [],
      "area": "area1"
     },
     {
-     "kind": "disagree",
+     "kind": "free_low",
      "unit": "sentence",
-     "text": "We believe that the old door is dry 8-25; it follows that the pump is off.",
-     "context_before": "The wall contains six grey stones 8-24; the road runs past the wall.",
-     "context_after": "Our lamp hangs over the gate 8-26; a gate often rusts in the long run.",
+     "text": "The wall contains six grey stones 8-13; this narrow path leads to the river.",
+     "context_before": "We believe that the old door is dry 8-12; it follows that the pump is off.",
+     "context_after": "Perhaps the lamp near the gate is old 8-14; the road runs past the wall.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": 0.9673,
+     "direction_score": -1.1136,
      "marker_hits": [],
      "area": "area2"
+    },
+    {
+     "kind": "free_low",
+     "unit": "sentence",
+     "text": "Our lamp hangs over the gate 4-21; the crew observed a crack in the beam.",
+     "context_before": "The gate at the mill was closed 4-20; critics claim that the beam is weak.",
+     "context_after": "A gate often rusts in the long run 4-22; the wall contains six grey stones.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.3968,
+     "marker_hits": [],
+     "area": "area1"
+    },
+    {
+     "kind": "free_low",
+     "unit": "sentence",
+     "text": "This narrow path leads to the river 3-18; the gate at the mill was closed.",
+     "context_before": "We believe that the old door is dry 3-17; crews should check the long fence.",
+     "context_after": "Perhaps the lamp near the gate is old 3-19; the note by marlow stated that the roof is safe.",
+     "marker_score": 0.0,
+     "high_score": 0.0,
+     "low_score": 0.0,
+     "direction_score": -1.0602,
+     "marker_hits": [],
+     "area": "area0"
     },
     {
      "kind": "free_low",
@@ -2646,59 +2716,20 @@
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -1.0866,
+     "direction_score": -1.043,
      "marker_hits": [],
      "area": "area0"
     },
     {
      "kind": "free_low",
      "unit": "sentence",
-     "text": "It follows that the pump is off 2-38; a gate often rusts in the long run.",
-     "context_before": "It follows that the pump is off 2-37; the note by marlow stated that the roof is safe.",
-     "context_after": "A gate often rusts in the long run 2-39; this narrow path leads to the river.",
+     "text": "A gate often rusts in the long run 2-36; the wall contains six grey stones.",
+     "context_before": "It follows that the pump is off 2-35; our lamp hangs over the gate.",
+     "context_after": "It follows that the pump is off 2-37; the note by marlow stated that the roof is safe.",
      "marker_score": 0.0,
      "high_score": 0.0,
      "low_score": 0.0,
-     "direction_score": -0.992,
-     "marker_hits": [],
-     "area": "area2"
-    },
-    {
-     "kind": "free_low",
-     "unit": "sentence",
-     "text": "Our lamp hangs over the gate 4-38; the note by marlow stated that the roof is safe.",
-     "context_before": "Perhaps the lamp near the gate is old 4-37; it follows that the pump is off.",
-     "context_after": "A gate often rusts in the long run 4-39; a gate often rusts in the long run.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": -1.379,
-     "marker_hits": [],
-     "area": "area1"
-    },
-    {
-     "kind": "free_low",
-     "unit": "sentence",
-     "text": "The wall contains six grey stones 6-14; the gate at the mill was closed.",
-     "context_before": "Our lamp hangs over the gate 6-13; we believe that the old door is dry.",
-     "context_after": "A gate often rusts in the long run 6-15; the road runs past the wall.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": -1.5642,
-     "marker_hits": [],
-     "area": "area0"
-    },
-    {
-     "kind": "free_low",
-     "unit": "sentence",
-     "text": "This narrow path leads to the river 5-23; the wall contains six grey stones.",
-     "context_before": "Perhaps the lamp near the gate is old 5-22; the wall contains six grey stones.",
-     "context_after": "Crews should check the long fence 5-24; crews should check the long fence.",
-     "marker_score": 0.0,
-     "high_score": 0.0,
-     "low_score": 0.0,
-     "direction_score": -1.1836,
+     "direction_score": -1.4727,
      "marker_hits": [],
      "area": "area2"
     }
@@ -2707,20 +2738,35 @@
  ],
  "provisional_splits": [],
  "unit_comparison": {
-  "favoured": null,
-  "note": "This run covers sentences only; unit types are compared in a later run.",
+  "favoured": "sentence",
+  "note": "Means over 4 dimensions on the 326 sentences that all unit types cover. pole_auc (inside documents) and stability (lowest agreement between two writers) decide; coherence is the share of neighbouring member sentences that do not stand on opposite sides.",
   "rows": [
    {
     "unit": "sentence",
-    "marked_agreement": 0.7095,
-    "pole_auc": 0.8988,
-    "agreement": 0.6091,
-    "stability": 0.3878,
+    "marked_agreement": 0.5155,
+    "pole_auc": 0.9814,
+    "agreement": 0.6254,
+    "stability": 0.738,
     "coherence": null,
-    "not_defined": "not computed in this run"
+    "not_defined": "a sentence has one member"
+   },
+   {
+    "unit": "window2",
+    "marked_agreement": 0.5564,
+    "pole_auc": 0.9154,
+    "agreement": 0.6911,
+    "stability": 0.7419,
+    "coherence": 0.8395
+   },
+   {
+    "unit": "window3",
+    "marked_agreement": 0.5297,
+    "pole_auc": 0.8759,
+    "agreement": 0.71,
+    "stability": 0.7213,
+    "coherence": 0.8416
    }
-  ],
-  "not_defined": "this run covers sentences only"
+  ]
  },
  "dimension_overlap": {
   "ids": [
@@ -2734,100 +2780,100 @@
   "cosine": [
    [
     1.0,
-    0.2769,
-    -0.2395,
-    -0.0335,
-    0.219,
-    0.1975
+    0.2721,
+    -0.3,
+    -0.0492,
+    0.2868,
+    0.1969
    ],
    [
-    0.2769,
+    0.2721,
     1.0,
-    -0.0886,
-    -0.1871,
-    -0.1076,
-    -0.043
+    -0.1152,
+    -0.2028,
+    -0.0707,
+    -0.0455
    ],
    [
-    -0.2395,
-    -0.0886,
+    -0.3,
+    -0.1152,
     1.0,
-    0.4603,
-    0.3637,
-    -0.1266
+    0.2714,
+    0.3521,
+    -0.145
    ],
    [
-    -0.0335,
-    -0.1871,
-    0.4603,
+    -0.0492,
+    -0.2028,
+    0.2714,
     1.0,
-    0.4098,
-    -0.002
+    0.6901,
+    0.0119
    ],
    [
-    0.219,
-    -0.1076,
-    0.3637,
-    0.4098,
+    0.2868,
+    -0.0707,
+    0.3521,
+    0.6901,
     1.0,
-    -0.0429
+    -0.0602
    ],
    [
-    0.1975,
-    -0.043,
-    -0.1266,
-    -0.002,
-    -0.0429,
+    0.1969,
+    -0.0455,
+    -0.145,
+    0.0119,
+    -0.0602,
     1.0
    ]
   ],
   "score_correlation": [
    [
     1.0,
-    0.1477,
-    -0.2096,
-    -0.0343,
-    0.2747,
-    0.2755
+    0.1467,
+    -0.3414,
+    -0.0395,
+    0.2912,
+    0.2851
    ],
    [
-    0.1477,
+    0.1467,
     1.0,
-    -0.076,
-    -0.1933,
-    -0.0747,
-    -0.0792
+    -0.068,
+    -0.201,
+    -0.0552,
+    -0.084
    ],
    [
-    -0.2096,
-    -0.076,
+    -0.3414,
+    -0.068,
     1.0,
-    0.7382,
-    0.5084,
-    -0.1259
+    0.4797,
+    0.4381,
+    -0.2004
    ],
    [
-    -0.0343,
-    -0.1933,
-    0.7382,
+    -0.0395,
+    -0.201,
+    0.4797,
     1.0,
-    0.5559,
-    0.0669
+    0.8033,
+    0.0941
    ],
    [
-    0.2747,
-    -0.0747,
-    0.5084,
-    0.5559,
+    0.2912,
+    -0.0552,
+    0.4381,
+    0.8033,
     1.0,
-    0.0929
+    0.0696
    ],
    [
-    0.2755,
-    -0.0792,
-    -0.1259,
-    0.0669,
-    0.0929,
+    0.2851,
+    -0.084,
+    -0.2004,
+    0.0941,
+    0.0696,
     1.0
    ]
   ]
@@ -2843,51 +2889,51 @@
   ],
   "spearman": [
    [
-    0.604,
-    0.3446,
-    -0.2943,
-    -0.1868,
-    0.1029,
-    -0.0397
+    0.6041,
+    0.3421,
+    -0.3672,
+    -0.2073,
+    0.1183,
+    -0.0382
    ],
    [
-    -0.2134,
-    0.7343,
-    0.0983,
-    -0.0323,
-    -0.0467,
-    0.0049
+    -0.2062,
+    0.7359,
+    0.1249,
+    -0.0195,
+    -0.0432,
+    -0.0041
    ],
    [
-    0.0938,
-    0.0012,
-    0.224,
-    0.3579,
-    0.1714,
-    0.1432
+    0.0952,
+    -0.0071,
+    0.0825,
+    0.3618,
+    0.2758,
+    0.1458
    ],
    [
-    0.0687,
-    -0.0308,
-    0.6273,
-    0.7805,
-    0.4401,
-    -0.0358
+    0.0711,
+    -0.0465,
+    0.3911,
+    0.7812,
+    0.6812,
+    -0.0314
    ],
    [
-    0.146,
-    -0.0765,
-    0.3262,
-    0.287,
-    0.7153,
-    -0.0078
+    0.0988,
+    -0.0579,
+    0.3193,
+    0.3949,
+    0.5264,
+    -0.035
    ],
    [
-    0.2269,
-    -0.0595,
-    -0.1392,
-    0.0357,
-    0.0363,
+    0.2237,
+    -0.0549,
+    -0.2311,
+    0.0443,
+    -0.0531,
     0.5968
    ]
   ]

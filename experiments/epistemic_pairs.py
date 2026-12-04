@@ -520,6 +520,33 @@ def select(rows: list[dict], shared=frozenset()) -> tuple[dict, dict]:
     return kept, counts
 
 
+def topic_account(folders) -> dict:
+    """{dimension: {writer: {generation: what became of each of its topics}}} of the raw folders r313 and ep15.
+
+    A call or a batch is no unit of account here: a topic counts as kept only when a tracked pair has it.
+    ``all_dropped``: pairs were read, none passed the filter; ``no_pair``: never a readable reply."""
+    out = {}
+    for pair_set, folder in zip(('r313', 'ep15'), folders):
+        asked = json.loads((SETS[pair_set] / 'seed_topics.json').read_text(encoding='utf-8'))['topics']
+        dims = [d for d in em.AXES if (d in SEEDS) == (pair_set == 'ep15')]
+        seen = collections.defaultdict(set)
+        for path in sorted(Path(folder).glob('*.jsonl')):
+            for r in map(json.loads, filter(None, path.read_text(encoding='utf-8').splitlines())):
+                seen[r['dimension'], r['writer'], r['seed']].add(r['seed_topic'])
+        for d in dims:
+            kept = collections.defaultdict(set)
+            for r in load_pairs(d, 'ep15'):
+                kept[r['writer'], r['seed']].add(r['seed_topic'])
+            for w in WRITERS:
+                for s in SEEDS.get(d, (1, 2)):
+                    topics_ = {t for group in asked[w][str(s)].values() for t in group}
+                    good, read = kept[w, s] & topics_, (seen[d, w, s] | kept[w, s]) & topics_
+                    out.setdefault(d, {}).setdefault(w, {})[str(s)] = {
+                        'asked': len(topics_), 'kept': len(good), 'all_dropped': len(read - good),
+                        'no_pair': len(topics_ - read)}
+    return out
+
+
 def assemble(raw: Path, frame: Path, target: Path | None = None) -> dict:
     """Filter the raw files into one tracked file per dimension plus counts.json.
 

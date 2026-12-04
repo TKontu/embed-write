@@ -4,10 +4,10 @@ Callers: ``experiments.epistemic_dims.run`` checks what it writes; the operator 
 The real file is private (it holds corpus sentences). ``experiments/data/epistemic_results_v2_example.json``
 has the same shape with synthetic text and stub scores and passes the same ``check``.
 
-EP-15 changed two things, and nothing about the fields: ``dimensions`` may hold six entries instead of
+EP-15 and EP-18 changed nothing about the fields: ``dimensions`` may hold six entries instead of
 five (``attribution_frame`` and ``stance_other_own`` in place of ``attributed_own``), and a run may cover
-only some of the unit types. ``basis.units`` names the ones it covers; every ``units`` object and
-``unit_comparison.rows`` then has exactly these. ``position`` is null where a run did not compute it, and
+only some of the unit types. ``basis.units`` names the ones it covers; every ``units`` object then has
+exactly these, and ``unit_comparison.rows`` at least these (EP-18). ``position`` is null where a run did not compute it, and
 ``provisional_splits`` is empty where a run made none.
 
 Version 2 is version 1 plus the fields marked +. Every AUC is turned so that higher is better and
@@ -46,8 +46,10 @@ says why. Intervals ``ci`` are ``[low, high]`` (95 %, whole documents resampled)
     + provisional_splits[]   empty unless inferred_observed is not_distinct; then the two candidate
                    directions reasoned_conclusion and recorded_observation, if the run made them: id, name, definition,
                    pairs, shape, shape_reason, units (as above; the low pole is not defined)
-    unit_comparison  favoured (unit or null), note, rows[] {unit, + marked_agreement, pole_auc (the two
-                   measures of the rule), agreement, stability, coherence (reported only)}
+    unit_comparison  favoured (unit or null), note, rows[] {unit, + marked_agreement, pole_auc, agreement,
+                   stability, coherence}; ``note`` says which measures decide and on what sentences. Since
+                   EP-18 the rows may name unit types that ``basis.units`` does not: the comparison has its
+                   own sentences, the other figures are over all units of the types in ``basis.units``
     dimension_overlap  ids, cosine (between directions), + score_correlation (Spearman between the
                    direction scores of the sentence units)
     + cross_agreement  ids, spearman: row = marker scores of a dimension, column = direction scores of a
@@ -210,7 +212,9 @@ def check(results: dict) -> None:
         units(s['units'], f'{s["id"]}.units')
     cmp = results['unit_comparison']
     keys(cmp, {'favoured', 'note', 'rows'}, 'unit_comparison')
-    if cmp['favoured'] not in (None, *types) or [r.get('unit') for r in cmp['rows']] != types:
+    compared = [r.get('unit') for r in cmp['rows']]
+    if (cmp['favoured'] not in (None, *compared) or compared != [t for t in TYPES if t in compared]
+            or not set(types) <= set(compared)):
         fail('unit_comparison', 'unknown unit')
     for r in cmp['rows']:
         keys(r, {'unit', 'marked_agreement', 'pole_auc', 'agreement', 'stability', 'coherence'},

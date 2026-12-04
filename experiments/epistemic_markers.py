@@ -18,6 +18,11 @@ stretch of text counts once, for one family of one dimension. Where matches over
 wins, and at equal length the family that comes first in the file. A family may name a pattern
 (``unless``) that cancels its hits in a unit. A named group ``mark`` limits the counted stretch, so that
 a quotation is marked by its opening and not by all the words in it.
+
+Version 4 (EP-18) is version 3 without ``descriptive_predicates`` and with the five families that fell under
+the floor in audit 3's read narrowed and read once; a family below the floor was dropped. A unit of several
+sentences is scored by ``score_members``: the matches of its sentences are added up, so that a pattern
+anchored at the start of a sentence also matches in the second one.
 """
 from __future__ import annotations
 
@@ -29,11 +34,11 @@ import re
 LEXICON = Path(__file__).resolve().parent / 'data' / 'epistemic_lexicons.json'
 DIMENSIONS = ('attributed_own', 'inferred_observed', 'general_particular',
               'prescriptive_descriptive', 'hedged_asserted')
-AXES = ('attribution_frame', 'stance_other_own', *DIMENSIONS[1:])  # version 3
+AXES = ('attribution_frame', 'stance_other_own', *DIMENSIONS[1:])  # versions 3 and 4
 
 
 def dimensions(version: int) -> tuple[str, ...]:
-    return AXES if version == 3 else DIMENSIONS
+    return AXES if version >= 3 else DIMENSIONS
 
 
 @lru_cache(maxsize=1)
@@ -46,6 +51,11 @@ def families(version: int = 2) -> list[dict]:
     lex = lexicon()
     if version == 3:
         return lex['version_3']['families']
+    if version == 4:
+        new = lex['version_4']
+        changed = {f['id']: f for f in new['families']}
+        gone = {f['id'] for f in new['removed'] + new['dropped']}
+        return [changed.get(f['id'], f) for f in lex['version_3']['families'] if f['id'] not in gone]
     if version == 2:
         return lex['families']
     if version == 1:
@@ -53,7 +63,7 @@ def families(version: int = 2) -> list[dict]:
     raise ValueError(f'unknown lexicon version {version}')
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=4)
 def _compiled(version):
     out = []
     for f in families(version):
@@ -87,16 +97,33 @@ def matches(text: str, version: int = 2) -> list[dict]:
             start, end = m.span('mark') if m.groupdict().get('mark') else m.span()
             found.append({'family': name, 'dimension': dim, 'high': high, 'start': start, 'end': end,
                           'order': order})
-    return exclusive(found) if version == 3 else found
+    return exclusive(found) if version >= 3 else found
+
+
+def graded(high, low) -> dict:
+    """Score and evidence per pole from counted matches (numbers or arrays)."""
+    return {'score': (high - low) / (high + low + 1), 'high': high / (high + 1), 'low': low / (low + 1)}
+
+
+def tally(text: str, version: int = 2) -> dict[str, list[int]]:
+    """{dimension: [matches of the high pole, of the low pole]}."""
+    counts = {d: [0, 0] for d in dimensions(version)}
+    for m in matches(text, version):
+        counts[m['dimension']][0 if m['high'] else 1] += 1
+    return counts
+
+
+def score_members(texts, version: int = 2) -> dict[str, dict]:
+    """``score`` of a unit made of these sentences: each is matched alone, the counts are added up."""
+    hits = {d: [] for d in dimensions(version)}
+    counts = {d: [0, 0] for d in hits}
+    for text in texts:
+        for m in matches(text, version):
+            counts[m['dimension']][0 if m['high'] else 1] += 1
+            hits[m['dimension']].append(f"{m['family']}: {text[m['start']:m['end']].strip()}")
+    return {d: {**graded(h, low), 'hits': hits[d]} for d, (h, low) in counts.items()}
 
 
 def score(text: str, version: int = 2) -> dict[str, dict]:
     """{dimension: {'score': signed, 'high': float, 'low': float, 'hits': ['family: text', ...]}}."""
-    counts = {d: [0, 0] for d in dimensions(version)}
-    hits = {d: [] for d in counts}
-    for m in matches(text, version):
-        counts[m['dimension']][0 if m['high'] else 1] += 1
-        hits[m['dimension']].append(f"{m['family']}: {text[m['start']:m['end']].strip()}")
-    return {d: {'score': (h - low) / (h + low + 1), 'high': h / (h + 1), 'low': low / (low + 1),
-                'hits': hits[d]}
-            for d, (h, low) in counts.items()}
+    return score_members([text], version)

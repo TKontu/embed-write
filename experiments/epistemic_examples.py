@@ -4,7 +4,12 @@ Nothing is picked by reading. Five groups of at most five units: ``both_high``, 
 ``disagree`` by the ranks of the marker and the direction score; ``free_high`` and ``free_low`` are a
 seeded random sample of units with no marker of the dimension, from the top and the bottom tenth of
 the direction score. In a group at most one unit comes from a document and two from an area. Exact
-duplicates and conversion debris never enter. Only numbers are held; texts are fetched afterwards.
+duplicates, conversion debris and non-sentences (EP-18) never enter. Only numbers are held; texts are
+fetched afterwards.
+
+The blind reading of EP-18 is here too: ``draw_blind`` picks the sentences, ``tally_blind`` joins the labels
+with the groups. A reader sees only the mixed texts; the groups are drawn again, by the same seed, after the
+labels are complete.
 """
 from __future__ import annotations
 
@@ -13,6 +18,7 @@ import re
 import numpy as np
 
 from experiments import epistemic_stats as es
+from experiments import epistemic_units as eu
 
 KINDS = {'both_high': 'high', 'both_low': 'low', 'disagree': None, 'free_high': 'high', 'free_low': 'low'}
 PER_GROUP, PER_DOCUMENT, PER_AREA = 5, 1, 2
@@ -30,6 +36,27 @@ def is_debris(text: str) -> bool:
             or '�' in text)
 
 
+_END = re.compile(r'[.!?][\"”’\')\]]*(?:\s?\[?\d{1,3}(?:\s?[,–-]\s?\d{1,3})*\]?)?$')
+_START = re.compile(r'[\"“‘\'(]*[A-Z]')
+_CITED = re.compile(r'\bpp?\. ?\d|\bVol\.|\bISBN\b|\bdoi\b|\bReport No\b|\b[A-Z][a-z]+, [A-Z]\.[ ,](?:.*\b(?:1[6-9]|20)\d\d\b)')
+_VERB = re.compile(
+    r'\b(?:[Ii]|[Ww]e|[Yy]ou|[Tt]hey|[Hh]e|[Ss]he|[Ii]t|[Tt]here|[Tt]his|[Ww]ho|which|that) (?:\w+ly |also |not )?[a-z]{2,}'
+    r'|\b[a-z]{2,}(?<![su])s (?:the|an?|that|to|its|their|his|her|our|this|these|those|no|how|whether|why|us|it|them|one|\d)\b'
+    r'|^(?:Please |Also,? |Always |Never )?(?:See|Consider|Let|Suppose|Note|Recall|Assume|Use|Make|Take|Give|Keep|Ensure|Avoid|Develop|'
+    r'Establish|Require|Provide|Include|Identify|Review|Remove|Replace|Inspect|Check|Verify|Conduct|Implement|Revise|Define|Finalize|Publish|'
+    r'Do|Try|Look|Think|Imagine|Compare|Apply|Select|Choose|Install|Maintain|Increase|Reduce|Adopt)\b')
+
+
+def is_non_sentence(text: str) -> bool:
+    """Mechanical: no closing mark, no capital at the start, a bibliography entry, or no sign of a finite verb.
+
+    Strict on purpose, because it only decides what may be shown as an example: some real sentences fall too
+    (a plain present verb that none of the cues knows), and some headings with a full stop pass."""
+    text = ' '.join(text.split())
+    return bool(not _END.search(text) or not _START.match(text) or _CITED.search(text)
+                or not (eu._has_finite(text) or _VERB.search(text)))
+
+
 def _capped(order, doc, area) -> list[int]:
     rows, docs, areas = [], set(), {}
     for i in order:
@@ -45,7 +72,7 @@ def _capped(order, doc, area) -> list[int]:
 def pick(m, d, free, usable, doc, area, seed: int) -> dict[str, dict]:
     """{kind: {'rows': [...], 'candidates': int}}.
 
-    ``m``, ``d``: scores; ``free``: no marker of either pole; ``usable``: not debris; ``area``: per
+    ``m``, ``d``: scores; ``free``: no marker of either pole; ``usable``: neither debris nor a non-sentence; ``area``: per
     unit. Ranks and deciles are over all units given, the choice is among the usable ones."""
     a, b = ((es.ranks(v) - 0.5) / len(v) for v in (m, d))
     keys = {'both_high': -np.minimum(a, b), 'both_low': np.maximum(a, b), 'disagree': -np.abs(a - b)}
@@ -58,3 +85,33 @@ def pick(m, d, free, usable, doc, area, seed: int) -> dict[str, dict]:
         order = np.random.default_rng([seed, n]).permutation(pool)
         out[kind] = {'rows': _capped(order, doc, area), 'candidates': len(pool)}
     return out
+
+
+# --- blind reading (EP-18) ----------------------------------------------------------------------------
+
+BLIND = {'top': 14, 'bottom': 14, 'free_top': 8, 'free_bottom': 8, 'middle': 8}
+LABELS = ('high', 'low', 'neither', 'non_sentence')
+
+
+def draw_blind(d, free, usable, seed: int) -> list[tuple[int, str]]:
+    """[(row, group)] of one dimension in mixed order; no row twice.
+
+    top, bottom: the outer tenths of ``d``; free_top, free_bottom: marker-free rows of these tenths, after the
+    first two groups; middle: ranks between 45 % and 55 %. ``usable``: not debris."""
+    rank, rng, taken, out = (es.ranks(d) - 0.5) / len(d), np.random.default_rng(seed), set(), []
+    pools = {'top': rank >= 0.9, 'bottom': rank <= 0.1, 'free_top': free & (rank >= 0.9),
+             'free_bottom': free & (rank <= 0.1), 'middle': (rank > 0.45) & (rank < 0.55)}
+    for group, count in BLIND.items():
+        order = [int(i) for i in rng.permutation(np.flatnonzero(pools[group] & usable)) if i not in taken][:count]
+        taken |= set(order)
+        out += [(i, group) for i in order]
+    return [out[i] for i in rng.permutation(len(out))]
+
+
+def tally_blind(drawn, labels, free) -> dict:
+    """Counts of the labels per group; ``marker_free_top`` and ``marker_free_bottom`` pool every marker-free
+    row of a tenth, whichever group drew it."""
+    groups = {g: [label for (_, x), label in zip(drawn, labels) if x == g] for g in BLIND}
+    for side in ('top', 'bottom'):
+        groups[f'marker_free_{side}'] = [label for (i, x), label in zip(drawn, labels) if x.endswith(side) and free[i]]
+    return {g: {'read': len(v), **{k: v.count(k) for k in LABELS}} for g, v in groups.items()}
