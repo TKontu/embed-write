@@ -720,14 +720,14 @@ def topic_account(folders, sets=('r313', 'ep15')) -> dict:
     return out
 
 
-def assemble(raw: Path, frame: Path, target: Path | None = None) -> dict:
+def assemble(raw: Path, *frames: Path, target: Path | None = None) -> dict:
     """Filter the raw files into one tracked file per dimension plus counts.json.
 
-    ``frame`` is only compared against, so that no six-word run of it reaches a tracked file."""
+    The frames are only compared against, so that no six-word run of them reaches a tracked file."""
     target = target or SETS['ep17']
     target.mkdir(exist_ok=True)
     rows = read_raw(raw)
-    kept, counts = select(rows, shared_runs(rows, _frame_texts(frame)))
+    kept, counts = select(rows, shared_runs(rows, (t for f in frames for t in _frame_texts(f))))
     for dim, mine in kept.items():
         (target / f'{dim}.jsonl').write_text(
             ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in mine), encoding='utf-8')
@@ -801,21 +801,28 @@ def main(argv=None) -> int:
     c = sub.add_parser('check', help='valid pairs and drop reasons per raw stream; no frame needed')
     c.add_argument('--raw', type=Path, required=True)
     a = sub.add_parser('assemble')
-    a.add_argument('--frame', type=Path, required=True)
+    a.add_argument('--frame', type=Path, nargs='+', required=True, help='every private frame the pairs may not share a run with')
     a.add_argument('--raw', type=Path, required=True)
     k = sub.add_parser('read-sheet', help='seeded sample of the tracked ep17 pairs for the two readers')
     k.add_argument('--out', type=Path, required=True)
     k.add_argument('--seed', type=int, required=True)
-    t = sub.add_parser('tally-reads', help='first.jsonl and second.jsonl in --out become the tracked reads.json')
-    t.add_argument('--out', type=Path, required=True)
+    k.add_argument('--writer', choices=WRITERS_17, nargs='+', default=WRITERS_17, help='a replacement writer gets its own sheet')
+    t = sub.add_parser('tally-reads', help='first.jsonl and second.jsonl of every sheet folder become the tracked reads.json')
+    t.add_argument('--out', type=Path, nargs='+', required=True, help='the sheet of the writers, then that of a replacement writer')
     args = ap.parse_args(argv)
     if args.cmd == 'read-sheet':
         args.out.mkdir(parents=True, exist_ok=True)
-        for name, rows in zip(('sheet', 'key'), read_sheet([r for d in em.AXES for r in load_pairs(d, 'ep17')], args.seed)):
+        for name, rows in zip(('sheet', 'key'), read_sheet(
+                [r for d in em.AXES for r in load_pairs(d, 'ep17') if r['writer'] in args.writer], args.seed)):
             (args.out / f'{name}.jsonl').write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), encoding='utf-8')
     elif args.cmd == 'tally-reads':
-        key = [json.loads(line) for line in (args.out / 'key.jsonl').read_text(encoding='utf-8').splitlines()]
-        got = tally_reads(key, _verdicts(args.out / 'first.jsonl'), _verdicts(args.out / 'second.jsonl'))
+        key, first, second = [], {}, {}
+        for folder in args.out:  # each sheet numbers its items from 0
+            key += [{**(k := json.loads(line)), 'item': (folder.name, k['item'])}
+                    for line in (folder / 'key.jsonl').read_text(encoding='utf-8').splitlines()]
+            for mine, name in ((first, 'first'), (second, 'second')):
+                mine.update({(folder.name, i): v for i, v in _verdicts(folder / f'{name}.jsonl').items()})
+        got = tally_reads(key, first, second)
         (SETS['ep17'] / 'reads.json').write_text(json.dumps(got, indent=1) + '\n', encoding='utf-8')
         print(json.dumps(got, indent=1))
     elif args.cmd == 'write':
@@ -832,7 +839,7 @@ def main(argv=None) -> int:
                     if n['written']:
                         print(dim, who, seed, json.dumps(n))
     else:
-        print(json.dumps(assemble(args.raw, args.frame), indent=1))
+        print(json.dumps(assemble(args.raw, *args.frame), indent=1))
     return 0
 
 
