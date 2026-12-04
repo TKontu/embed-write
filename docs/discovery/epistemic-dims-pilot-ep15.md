@@ -7,6 +7,12 @@ Run `ep15` (R313/A13, item EP-15), 2026-12-04. Basis: the 37,401 deduplicated se
 documents and their stored vectors from run r312, unchanged. Private outputs: `output/epistemic-dims/ep15/`.
 Audit 2 is in `epistemic-dims-audit-log.md`; the run before is `epistemic-dims-pilot-r313.md`.
 
+> **Audit status (planner, 2026-12-04, D-023):** audit 3 reads **not yet** (3 material, 6 minor;
+> `epistemic-dims-audit-log.md`, "Audit 3"). The figures reproduce. `stance_other_own` measures the first
+> person, `inferred_observed` reads hedging as well as inference, and far more than "a few" pairs miss the
+> contrast (55 of 144 read differ only on the target). Prescriptive and general hold. Nothing here is to be
+> shown to the operator as a result.
+
 ## Result in short
 
 - General vs particular is two-sided, and prescriptive and hedged are one-sided (high), by a stricter rule than before.
