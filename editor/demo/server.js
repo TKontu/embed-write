@@ -9,10 +9,11 @@
 //   document's inferred sections; the page shows them as provisional markers (demo/sections.js).
 // No new dependency is used: the import map is generated from the installed module graph.
 import { createServer } from 'node:http';
-import { mkdir, realpath, readFile, readdir, stat } from 'node:fs/promises';
+import { mkdir, realpath, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseSidecar, serializeSidecar, sidecarPath } from 'docmodel';
 import { atomicWrite } from '../src/autosave.js';
 import { checkCorrections } from '../src/corrections.js';
 import { checkSectionCorrection, splitLines } from './sections.js';
@@ -97,6 +98,59 @@ export async function writeSampleText(dir, name, text) {
   checkSampleName(name);
   if (typeof text !== 'string') throw Object.assign(new Error('body must be text'), { status: 400 });
   await atomicWrite(join(dir, name), text);
+}
+
+/**
+ * AP-07: keep a copy of a sidecar that cannot be read before it is replaced: `<sidecar>.bad-N`,
+ * never over an earlier copy. Null when there is no file or it is valid. A file that cannot be read
+ * at all, or a copy that cannot be written, throws, so the caller does not replace it.
+ * @param {string} file @returns {Promise<string | null>} the copy's base name
+ */
+async function keepBadSidecar(file) {
+  let bytes;
+  try { bytes = await readFile(file); } catch (err) {
+    if (/** @type {any} */ (err).code === 'ENOENT') return null;
+    throw err;
+  }
+  try { parseSidecar(bytes.toString('utf8')); return null; } catch { /* keep it */ }
+  for (let n = 1; ; n += 1) {
+    const copy = `${file}.bad-${n}`;
+    try {
+      await writeFile(copy, bytes, { flag: 'wx' });
+      return basename(copy);
+    } catch (err) {
+      if (/** @type {any} */ (err).code !== 'EEXIST') throw err;
+    }
+  }
+}
+
+/**
+ * AP-07: GET/PUT the id sidecar beside Markdown file `doc` (docmodel sidecarPath; not the
+ * `.moves.json` labels). The caller has checked `name`. Production caller: demo/app.js load and save.
+ * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res
+ * @param {string} doc @param {string} name
+ */
+async function handleSidecar(req, res, doc, name) {
+  const file = sidecarPath(doc);
+  if (req.method === 'GET') {
+    try {
+      return send(res, 200, MIME['.json'], await readFile(file));
+    } catch (err) {
+      if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+      // No sidecar yet is the normal first open, so not an error (a browser logs every 404).
+      return existsSync(doc) ? send(res, 204, MIME['.json'], '') : sendError(res, 404, `${name} not found`);
+    }
+  }
+  if (req.method !== 'PUT') return sendError(res, 405, 'method not allowed');
+  const body = await readBody(req);
+  let text;
+  try { text = serializeSidecar(parseSidecar(body)); } catch (err) {
+    return sendError(res, 400, /** @type {Error} */ (err).message);
+  }
+  if (!existsSync(doc)) return sendError(res, 404, `${name} not found`);
+  const kept = await keepBadSidecar(file);
+  await atomicWrite(file, text);
+  return send(res, 200, MIME['.json'], JSON.stringify({ saved: basename(file), kept }));
 }
 
 /**
@@ -515,6 +569,11 @@ async function handle(req, res, ctx) {
     }
     return sendError(res, 405, 'method not allowed');
   }
+  if (ctx.report && pathname.startsWith('/api/sidecar/')) {
+    const name = decodeURIComponent(pathname.slice('/api/sidecar/'.length));
+    checkReportName(ctx.report, name);
+    return handleSidecar(req, res, ctx.report.file, name);
+  }
   if (ctx.report && pathname.startsWith('/api/moves/')) {
     const name = decodeURIComponent(pathname.slice('/api/moves/'.length));
     checkReportName(ctx.report, name);
@@ -582,6 +641,10 @@ async function handle(req, res, ctx) {
       return send(res, 200, MIME['.json'], JSON.stringify({ saved: name, bytes: Buffer.byteLength(text) }));
     }
     return sendError(res, 405, 'method not allowed');
+  }
+  if (pathname.startsWith('/api/sidecar/')) {
+    const name = checkSampleName(decodeURIComponent(pathname.slice('/api/sidecar/'.length)));
+    return handleSidecar(req, res, join(ctx.dir, name), name);
   }
   if (pathname.startsWith('/api/moves/')) {
     const name = decodeURIComponent(pathname.slice('/api/moves/'.length));

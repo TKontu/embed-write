@@ -84,6 +84,31 @@ Expert corrections (IN-05, "Correct label" in the inspector) are stored outside 
 If the folder has no `legend.json`, the demo's provisional legend is used. Without a sidecar the
 report still opens and saves; it simply has no move labels.
 
+## Read-only documents (AP-08)
+
+A report opens read-only when it holds something the document model does not support (for example
+`~~struck~~` text or inline HTML) or when opening and saving it would change it. The line under the
+toolbar gives the reason, Save is off, and no edit, shortcut or paste changes it. An unsupported
+report is shown as plain source text. The file is never written.
+
+## Block ids (AP-07)
+
+Save writes two files: first the Markdown, then `<report>.md.stw.json` beside it, with the id of each
+block (not the `.moves.json` labels). The next open gives the blocks the same ids. Both writes are
+atomic, each on its own.
+
+- **No id file:** the report opens as usual; the first Save writes one.
+- **Second write missing or failed:** the Markdown is saved and the older id file stays. The status
+  line says that the ids were not saved. The next open matches blocks by content, then by place; the
+  next Save writes both.
+- **Damaged or newer-version id file:** the report opens with new ids and a warning. Save first keeps
+  the file as `<report>.md.stw.json.bad-1` (`-2`, ...), then writes a new one. The genre, links and
+  provenance in the damaged file are only in that copy.
+- **Id file that cannot be read at all:** the report opens with a warning; Save writes the Markdown only.
+- **Source view text that cannot be parsed:** Save writes the Markdown only and says so.
+- The file's `genre`, `links` and `provenance` are written back as they were, also an entry whose
+  block is gone. Nothing in the demo reads or moves them yet.
+
 ## Offline modules
 
 `server.js` builds a browser import map from the existing `editor/node_modules` and

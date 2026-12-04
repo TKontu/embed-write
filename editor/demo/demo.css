@@ -31,6 +31,14 @@ body {
   color: #c0504d;
 }
 
+.doc-warning {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid #c0504d;
+  background: #c0504d22;
+  overflow-wrap: anywhere;
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 18rem;
