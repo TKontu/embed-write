@@ -7,6 +7,14 @@ nobody has checked the result. It gives no verdict on G-01 and proposes no thres
 Basis of every corpus figure: 37,420 body sentences of the 65 documents, the BAAI/bge-m3 vectors stored
 by the R312 pilot, and the pilot's five directions (iteration 1). One frozen run, 2026-12-04.
 
+> **Audit status (planner, 2026-12-04, D-023):** the strong-model audit of this record reads
+> **not yet, close** (3 material, 8 minor; `docs/discovery/epistemic-dims-audit-log.md`, "Structure
+> audit 1"). The figures below are correct, but the reading's name claims more than the check can
+> see: it could only have found compact groups that differ on several dimensions at once, the
+> span-of-document-means variant decides nothing, and regions on one or two dimensions are not
+> testable by it below 3 to 4 standard deviations. Nothing here is to be shown to the operator until
+> the repairs of row EP-14 are in and audited.
+
 ## Reading
 
 **By the rule fixed before the run: no structure beyond covariance.** All three ways of removing topic

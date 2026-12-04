@@ -175,3 +175,179 @@ agrees (49 of 50); where they disagree, neither is reliably right.
 Consequence for reading iteration 2 (EP-09): it reuses the version-1 frame, units and vectors, so
 findings 1 to 5 and 8 to 10 still bind on its figures. Its code, pairs and statistics carry over;
 the run that counts is EP-11 on the rebuilt frame.
+
+## Structure audit 1: structure check EP-04, run R313 (2026-12-04)
+
+LLM-built: this audit and every figure in it are model work (Fable, read-only, own measurements on
+the stored sentence vectors; D-023, D-014). No expert judgment, no human labels. Numbers and area
+names only. Nothing here is a G-01 verdict or a threshold. This is the first audit of the structure
+check; "audit 2" of the pilot (EP-09's iteration 2) is a separate entry still to come.
+
+Result set: `docs/discovery/epistemic-structure-r313.md` and `experiments/epistemic_structure.py`,
+PR #819, head 3b97fa1, base bbc5b9d; private outputs `output/epistemic-structure/r313/`. The PR was
+merged (dfd804f) on its code review while this audit ran, as R312/A1 was; the record on main got an
+audit pointer in the R313 part 3 reconcile, and the repairs below are row EP-14.
+
+**Verdict: not yet, close. 3 material, 8 minor.** The figures are correct and the frozen rule was
+applied honestly. The reading's name claims more than the check can see; a wording change and a
+power table settle it.
+
+### What was checked, and how
+
+- Recomputed from the raw vectors (pairs re-embedded locally with BGE-M3, scores rebuilt for all five
+  spaces, a trimmed copy of the pipeline with the same seeds): variance removed and cosines, all 30
+  cells, match to the stored 5 digits; correlation matrices, all five spaces; cluster shares and NMI
+  with document and area, all five spaces; the document variant's headline (silhouette 0.2488 against
+  the highest Gaussian draw 0.2374; gap gain 0.109 against 0.145; stability 0.929 against 0.946;
+  largest dip 0.00110), all exact; silhouette, real and highest Gaussian draw, for raw, subspace and
+  local, exact.
+- Re-read only: gap gain and stability for the other four spaces, the shuffled-pole and
+  random-direction baselines, the per-dimension tables, Hopkins.
+- Freeze: hashes of code and pairs match head 3b97fa1; parameters and rule text in `freeze.json`
+  equal the module's. Frozen 15:14:05 UTC; `metrics.json` written 16:44:57 after a 5,443 s run and
+  carrying the hash of that freeze. The executor's scratch scripts from before the freeze are a
+  synthetic Hopkins probe, a synthetic rule trial and one corpus premise check that does no
+  clustering: consistent with "Hopkins was removed before any corpus clustering", not provable
+  beyond that.
+
+### Is the reading supported under the frozen rule?
+
+Yes. All three deciding variants meet the three conditions of "no structure beyond covariance".
+Rules that could as reasonably have been fixed in advance read differently in places:
+
+- "Above every Gaussian draw on any figure" would make the document variant, and so the whole
+  reading, "inconclusive". It hangs on one sample: over 21 seeded samples the real document
+  silhouette is 0.238 on average (0.230 to 0.251), the stored 0.249 is the second highest, 11 of 21
+  exceed the highest Gaussian draw and none by 0.02. The systematic excess over the Gaussian mean is
+  0.0075 for document and 0.012 for raw, zero for subspace and local.
+- Margin 0.01: "inconclusive", as the record says.
+- The same rule on single dimensions: general vs particular after document centring reads
+  "inconclusive" (silhouette 0.583 against 0.562, gap gain above every draw).
+- No alternative tried reads "structure remains".
+
+### Could the check have found structure?
+
+Only compact clusters that differ on several dimensions at once. Mixtures planted on the real
+document-space scores and on a Gaussian with the same covariance, 37,420 units, the frozen rule with
+20 Gaussian draws; separation in standard deviations of the dimension before planting; one planted
+seed per cell (cells next to a threshold could move one step).
+
+| Planted | Reads "no structure beyond covariance" up to | Reads "structure remains" from |
+|---|---|---|
+| One dimension, 50/50 (prescriptive, or general) | 2 SD | never up to 6 SD ("inconclusive" from 3 SD, by the dip only) |
+| One dimension, 10/90 | 4 SD | 6 SD on the Gaussian base only ("inconclusive" on the real base) |
+| Two dimensions, 50/50 | 2 SD | 4 SD on the Gaussian base; "inconclusive" at 3 to 6 SD on the real base |
+| Two dimensions, 10/90 | 2 SD real base, 3 SD Gaussian base | 4 SD real base, 6 SD Gaussian base |
+| All five along the main axis, 50/50 | 1.5 SD real base, 1 SD Gaussian base | 2 SD real base, 1.5 SD Gaussian base |
+| All five along the main axis, 10/90 | 2 SD real base, 1.5 SD Gaussian base | 3 SD |
+| Two dimensions against the main axis, 50/50 or 10/90 | 2 SD real base, 1.5 to 2 SD Gaussian base | 3 SD |
+
+- Why single-dimension structure is missed: the largest eigenvalue of the score correlation is 2.09
+  (document) and 1.97 (local). Cutting a Gaussian along that axis removes more squared error than a
+  perfect split of any one standardised dimension can, so k = 2 always cuts the main axis, and the
+  silhouette falls as a planted one-dimension split grows (0.242 at 1 SD to 0.225 at 6 SD).
+- The dip against the uniform null gave p 1.000 for a 10 % region 4 SD away.
+- Against regions known to exist: audit 1's marker groups sit 0.4 to 1.8 SD from unmarked text on
+  their own dimension (from its AUC 0.62 to 0.90; re-read). Regions of that size are invisible here.
+- The code reviewer's own synthetic runs agree: a joint two-cluster mixture reads "structure remains"
+  from a Mahalanobis separation of 3 and is missed at 2; one-dimension clusters read "inconclusive"
+  at best.
+
+### Topic removal
+
+- Document centring removes exactly the between-document variance (3.8 to 17.5 %, of which 0.7 to
+  10.5 points are between areas) and keeps the dimensions. Topic drift inside documents stays:
+  lag-1 autocorrelation of the centred scores 0.18 to 0.48, still 0.05 to 0.18 at lag 20.
+- The span of document means is not topic removal: the 64-dimensional centred span holds 30 % of the
+  within-document vector variance (five times a random subspace of that rank) and removes 56 to 89 %
+  of the within-document score variance. Its "no structure" is empty.
+- Local neighbourhood: no leak across documents. Neighbours are the surrounding kept sentences (the
+  frame dropped 49.1 % of source sentences) and cross section boundaries; it leaves an artefact
+  (lag-5 autocorrelation −0.17) and deletes runs of like sentences, which may be epistemic passages
+  as much as topic.
+- NMI 0.000 is correct and nearly forced: recomputed 0.0003 with document and 0.0001 with area, the
+  level of random labels. A balanced two-way cut through clouds centred per document splits every
+  document near the middle. It says nothing about topic within documents.
+
+### Surface cues and the audit-1 concerns
+
+- Length: in document space the main axis correlates 0.40 with log word count; the high cluster has
+  a median of 26 words against 18 (AUC 0.69). Length explains 15 % of the attributed and hedged
+  score variance and 4 to 5 % of the other three. The top eigenvalue falls only from 2.09 to 1.90
+  with length removed.
+- Inferred vs observed still correlates 0.59 to 0.60 with general vs particular (audit 1, finding 1).
+  With three low poles unmeasured a dimension can at most show a tail, not two regions.
+- Hints the check cannot settle: general vs particular is flat-topped after document centring
+  (excess kurtosis −0.41), as flat as two equal regions about 1.8 SD apart and equally a flat single
+  cloud; prescriptive is right-skewed (0.39), as a 10 % region 2 SD away would make it, or a skewed
+  single cloud.
+
+### The only text fit for the operator
+
+> On the first-iteration directions, the 37,420 sentences form no compact groups that differ on
+> several of the five dimensions at once; the cloud looks like one correlated cloud, whichever way
+> document topic is taken out. That is all this run shows. It could not have seen a group that
+> differs on only one or two dimensions unless it lay more than three to four standard deviations
+> away, and the marker groups we already know lie at 0.4 to 1.8. So it says nothing yet about
+> whether, for example, prescriptive or general sentences form a region of their own. Two hints
+> (general vs particular is flatter than one cloud would be; prescriptive has a long upper tail) are
+> compatible with either answer. The directions are iteration 1's, inferred vs observed is still
+> mostly general vs particular, three low poles are unmeasured, and sentences under 40 characters
+> are not in the data. D-026's "classes only if the data shows them" is neither met nor refuted by
+> this run.
+
+### Material findings
+
+1. **The reading's name overstates what the check can see** (the power table). The record admits
+   single-dimension clusters read "inconclusive at best", but the bold reading and the PR headline
+   say "no structure beyond covariance" without that limit, and unequal regions were never tried.
+   Repair: "no compact multi-dimension clusters beyond covariance; regions on one or two dimensions
+   are not testable by this check below 3 to 4 SD", with the power table in the record.
+2. **"All three variants" counts one that deleted the signal** (the span of document means).
+   Repair: "two usable variants (document, local); the span variant removes the dimensions and
+   decides nothing"; demote it in the next frozen rule.
+3. **The one cell that clears the rule's own margin is not in the Reading, and the closest call
+   rests on one sample.** General vs particular alone, after document centring, reads
+   "inconclusive"; the joint document silhouette 0.249 is a high draw of a figure whose sample
+   spread (SD 0.006) is as large as its excess over Gaussian. Repair: state both; in the next rule
+   average the real figure over as many samples as the baselines.
+
+### Minor findings
+
+1. "The clusters are not topic again" is true by construction after centring; topic within
+   documents is not tested.
+2. Sentence length is absent from the record.
+3. "Dip far below the uniform null" reads as strength; the uniform null is the most conservative
+   reference.
+4. Shuffled-pole directions give silhouettes as high as the real ones in subspace and local
+   (highest draws 0.188 and 0.226 against 0.175 and 0.223); the record mentions only random
+   directions.
+5. Real stability is below every Gaussian draw in raw (0.846 against a lowest draw of 0.912) and
+   subspace (0.817 against 0.853); "no more stable" hides that it is less stable. Cause unexamined.
+6. "The rule is conservative" holds only against claiming structure; it is liberal in declaring none.
+7. "What this does not show" lacks: the frame (49.1 % of source sentences dropped, every sentence
+   under 40 characters, damaged text scored); unequal and small regions (clustering fits 5,000
+   units); one-sided dimensions; length; one run with one seed.
+8. The record on main carried the bold reading without an audit pointer (added in the R313 part 3
+   reconcile).
+
+### For planning
+
+- EP-04 stays open: method delivered, reading not yet fit to show. Nothing from the record goes to
+  the operator except the paragraph above.
+- The re-run on EP-09's directions must not reuse this rule unchanged; it would return the same
+  reading whatever the directions hold.
+- Next iteration, in order (EP-14): (1) the record's wording repairs with the power table; (2) a new
+  rule frozen before the re-run: a per-dimension decision, real figures averaged over 20 samples,
+  the span variant reported but not deciding, a planted-mixture power table on the real covariance
+  frozen before any corpus figure; (3) detectors with power for one or two dimensions and unequal
+  sizes: k-means and silhouette on whitened scores, per-dimension dip against Gaussian and matched
+  references, a skew and kurtosis scan of projections against the matched baseline, a two-component
+  mixture fit per dimension and per pair; (4) anchor on what is known: where marker-carrying
+  sentences sit relative to unmarked ones, per dimension; (5) a space with log length regressed out;
+  (6) topic removal by section means where headings exist, with within-document autocorrelation
+  before and after; (7) the run that counts is on the rebuilt frame (EP-10, EP-11), with
+  two-sentence windows completed.
+- Not checked by this audit: line-by-line code correctness (the review of PR #819 has it); gap gain
+  and stability baselines outside the document variant; clause and window units; a second embedding
+  model.
