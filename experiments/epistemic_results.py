@@ -4,6 +4,12 @@ Callers: ``experiments.epistemic_dims.run`` checks what it writes; the operator 
 The real file is private (it holds corpus sentences). ``experiments/data/epistemic_results_v2_example.json``
 has the same shape with synthetic text and stub scores and passes the same ``check``.
 
+EP-15 changed two things, and nothing about the fields: ``dimensions`` may hold six entries instead of
+five (``attribution_frame`` and ``stance_other_own`` in place of ``attributed_own``), and a run may cover
+only some of the unit types. ``basis.units`` names the ones it covers; every ``units`` object and
+``unit_comparison.rows`` then has exactly these. ``position`` is null where a run did not compute it, and
+``provisional_splits`` is empty where a run made none.
+
 Version 2 is version 1 plus the fields marked +. Every AUC is turned so that higher is better and
 0.5 is no separation: "the share of (first, second) unit pairs in which the first scores higher".
 A figure that is not defined is ``null`` and the same object then has a ``not_defined`` string that
@@ -16,7 +22,7 @@ says why. Intervals ``ci`` are ``[low, high]`` (95 %, whole documents resampled)
     dimensions[] id, name, pole_high, pole_low, definition, markers (plain words)
       + shape    two_sided | one_sided_high | one_sided_low | not_distinct  (sentence units)
       + shape_reason   the figures behind it, in words
-      units {clause, sentence, window2, window3}:
+      units {the types in basis.units, of clause, sentence, window2, window3}:
         n, marker_coverage, + marked_high, marked_low, marker_free (counts)
         agreement  spearman, ci, null (mean absolute value over shuffled-pole directions: a floor, not
                    chance), docs_positive_share, + marked_only, marked_only_ci (units with a marker),
@@ -37,8 +43,8 @@ says why. Intervals ``ci`` are ``[low, high]`` (95 %, whole documents resampled)
       examples[]   kind (a key of example_groups), unit, text, context_before, context_after,
                    marker_score, + high_score, low_score (evidence for each pole alone, 0 to 1),
                    direction_score (z), marker_hits, area
-    + provisional_splits[]   empty unless inferred_observed is not_distinct; else the two candidate
-                   directions reasoned_conclusion and recorded_observation: id, name, definition,
+    + provisional_splits[]   empty unless inferred_observed is not_distinct; then the two candidate
+                   directions reasoned_conclusion and recorded_observation, if the run made them: id, name, definition,
                    pairs, shape, shape_reason, units (as above; the low pole is not defined)
     unit_comparison  favoured (unit or null), note, rows[] {unit, + marked_agreement, pole_auc (the two
                    measures of the rule), agreement, stability, coherence (reported only)}
@@ -54,7 +60,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from experiments.epistemic_examples import KINDS, PER_GROUP
-from experiments.epistemic_markers import DIMENSIONS
+from experiments.epistemic_markers import AXES, DIMENSIONS
 from experiments.epistemic_units import TYPES
 
 EXAMPLE = Path(__file__).resolve().parent / 'data' / 'epistemic_results_v2_example.json'
@@ -86,14 +92,14 @@ REASONS = {
 DEFAULT_REASON = 'one of the two groups is empty or all its scores are equal'
 
 
-def explain(node) -> None:
-    """Put a ``not_defined`` reason beside every null, in place."""
+def explain(node, reasons=REASONS) -> None:
+    """Put a ``not_defined`` reason beside every null, in place; ``reasons`` by field name."""
     if isinstance(node, dict):
         empty = [k for k, v in node.items() if v is None]
         if empty:
-            node['not_defined'] = '; '.join(dict.fromkeys(REASONS.get(k, DEFAULT_REASON) for k in empty))
+            node['not_defined'] = '; '.join(dict.fromkeys(reasons.get(k, DEFAULT_REASON) for k in empty))
     for child in node.values() if isinstance(node, dict) else node if isinstance(node, list) else ():
-        explain(child)
+        explain(child, reasons)
 
 
 def check(results: dict) -> None:
@@ -130,8 +136,8 @@ def check(results: dict) -> None:
             fail(path, 'not an interval')
 
     def units(node, path):
-        keys(node, TYPES, path)
-        for t in TYPES:
+        keys(node, types, path)
+        for t in types:
             u, at = node[t], f'{path}.{t}'
             keys(u, _UNIT, at)
             keys(u['agreement'], _AGREEMENT, f'{at}.agreement')
@@ -166,8 +172,12 @@ def check(results: dict) -> None:
     walk(results, 'results')
     keys(results['basis'], {'documents', 'embedder', 'built_by', 'units', 'duplicates_removed', 'pairs'},
          'basis')
+    types = [t for t in TYPES if t in results['basis']['units']]
+    if not types or set(results['basis']['units']) != set(types):
+        fail('basis.units', 'no unit type, or an unknown one')
     keys(results['basis']['pairs'], {'writers', 'seeds', 'per_dimension'}, 'basis.pairs')
-    if [d.get('id') for d in results['dimensions']] != list(DIMENSIONS):
+    ids = [d.get('id') for d in results['dimensions']]
+    if ids not in (list(DIMENSIONS), list(AXES)):
         fail('dimensions', 'ids or order differ')
     for d in results['dimensions']:
         at = d['id']
@@ -187,12 +197,12 @@ def check(results: dict) -> None:
                 fail(here, 'shown differs from the examples')
         for i, e in enumerate(d['examples']):
             keys(e, _EXAMPLE, f'{at}.examples[{i}]')
-            if e['kind'] not in KINDS or e['unit'] not in TYPES or not e['text'].strip():
+            if e['kind'] not in KINDS or e['unit'] not in types or not e['text'].strip():
                 fail(f'{at}.examples[{i}]', 'unknown kind or unit, or no text')
     inferred = next(d for d in results['dimensions'] if d['id'] == 'inferred_observed')
-    want = list(SPLITS) if inferred['shape'] == 'not_distinct' else []
-    if [s.get('id') for s in results['provisional_splits']] != want:
-        fail('provisional_splits', f'expected {want}')
+    made = [s.get('id') for s in results['provisional_splits']]
+    if made and (made != list(SPLITS) or inferred['shape'] != 'not_distinct'):
+        fail('provisional_splits', f'expected none, or {SPLITS} when inferred_observed is not distinct')
     for s in results['provisional_splits']:
         keys(s, {'id', 'name', 'definition', 'pairs', 'shape', 'shape_reason', 'units'}, s['id'])
         if s['shape'] not in SHAPES:
@@ -200,15 +210,17 @@ def check(results: dict) -> None:
         units(s['units'], f'{s["id"]}.units')
     cmp = results['unit_comparison']
     keys(cmp, {'favoured', 'note', 'rows'}, 'unit_comparison')
-    if cmp['favoured'] not in (None, *TYPES) or [r.get('unit') for r in cmp['rows']] != list(TYPES):
+    if cmp['favoured'] not in (None, *types) or [r.get('unit') for r in cmp['rows']] != types:
         fail('unit_comparison', 'unknown unit')
     for r in cmp['rows']:
         keys(r, {'unit', 'marked_agreement', 'pole_auc', 'agreement', 'stability', 'coherence'},
              'unit_comparison.rows')
-    n = len(DIMENSIONS)
+    n = len(ids)
     for name, fields in (('dimension_overlap', ('cosine', 'score_correlation')),
                          ('cross_agreement', ('spearman',))):
         keys(results[name], {'ids', *fields}, name)
+        if results[name]['ids'] != ids:
+            fail(f'{name}.ids', 'differ from the dimensions')
         for f in fields:
             square(results[name][f], f'{name}.{f}', n)
     keys(results['position'], {'r2', 'r2_shuffled'}, 'position')

@@ -11,7 +11,13 @@ families carry no weights. A unit with no match on a dimension is "not measurabl
 
 The evidence for each pole is also given alone, as ``H / (H + 1)`` and ``L / (L + 1)`` (0 when that
 pole's families did not fire), because one pole can be measurable when the other is not (EP-09).
-Lexicon version 1 is kept beside version 2, so that iteration 1 can be scored by the same code.
+Lexicon versions 1 and 2 are kept, so that the earlier iterations can be scored by the same code.
+
+Version 3 (EP-15) has six dimensions (``AXES``; attributed vs own became two) and is exclusive: a
+stretch of text counts once, for one family of one dimension. Where matches overlap the longer one
+wins, and at equal length the family that comes first in the file. A family may name a pattern
+(``unless``) that cancels its hits in a unit. A named group ``mark`` limits the counted stretch, so that
+a quotation is marked by its opening and not by all the words in it.
 """
 from __future__ import annotations
 
@@ -23,6 +29,11 @@ import re
 LEXICON = Path(__file__).resolve().parent / 'data' / 'epistemic_lexicons.json'
 DIMENSIONS = ('attributed_own', 'inferred_observed', 'general_particular',
               'prescriptive_descriptive', 'hedged_asserted')
+AXES = ('attribution_frame', 'stance_other_own', *DIMENSIONS[1:])  # version 3
+
+
+def dimensions(version: int) -> tuple[str, ...]:
+    return AXES if version == 3 else DIMENSIONS
 
 
 @lru_cache(maxsize=1)
@@ -33,6 +44,8 @@ def lexicon() -> dict:
 def families(version: int = 2) -> list[dict]:
     """The families of one lexicon version; version 1 is iteration 1's (EP-01)."""
     lex = lexicon()
+    if version == 3:
+        return lex['version_3']['families']
     if version == 2:
         return lex['families']
     if version == 1:
@@ -40,7 +53,7 @@ def families(version: int = 2) -> list[dict]:
     raise ValueError(f'unknown lexicon version {version}')
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def _compiled(version):
     out = []
     for f in families(version):
@@ -50,18 +63,40 @@ def _compiled(version):
             body = '|'.join(re.escape(w).replace(r'\ ', r'\s+') for w in words)
             parts.append(rf'(?i:\b(?:{body})\b)')
         parts += [f'(?:{r})' for r in f.get('regex', ())]
-        out.append((f['id'], f['dimension'], f['pole'] == 'high', re.compile('|'.join(parts))))
+        unless = re.compile(f['unless']) if f.get('unless') else None
+        out.append((f['id'], f['dimension'], f['pole'] == 'high', re.compile('|'.join(parts)), unless))
     return out
+
+
+def exclusive(found: list[dict]) -> list[dict]:
+    """The matches that stay when no character may count twice: longer first, then family order."""
+    kept = []
+    for m in sorted(found, key=lambda m: (m['start'] - m['end'], m['order'], m['start'])):
+        if all(m['end'] <= k['start'] or k['end'] <= m['start'] for k in kept):
+            kept.append(m)
+    return sorted(kept, key=lambda m: m['start'])
+
+
+def matches(text: str, version: int = 2) -> list[dict]:
+    """Every counted match: family, dimension, high (bool), start, end, order of the family."""
+    found = []
+    for order, (name, dim, high, pattern, unless) in enumerate(_compiled(version)):
+        if unless and unless.search(text):
+            continue
+        for m in pattern.finditer(text):
+            start, end = m.span('mark') if m.groupdict().get('mark') else m.span()
+            found.append({'family': name, 'dimension': dim, 'high': high, 'start': start, 'end': end,
+                          'order': order})
+    return exclusive(found) if version == 3 else found
 
 
 def score(text: str, version: int = 2) -> dict[str, dict]:
     """{dimension: {'score': signed, 'high': float, 'low': float, 'hits': ['family: text', ...]}}."""
-    counts = {d: [0, 0] for d in DIMENSIONS}
-    hits = {d: [] for d in DIMENSIONS}
-    for name, dim, high, pattern in _compiled(version):
-        for m in pattern.finditer(text):
-            counts[dim][0 if high else 1] += 1
-            hits[dim].append(f'{name}: {m[0].strip()}')
+    counts = {d: [0, 0] for d in dimensions(version)}
+    hits = {d: [] for d in counts}
+    for m in matches(text, version):
+        counts[m['dimension']][0 if m['high'] else 1] += 1
+        hits[m['dimension']].append(f"{m['family']}: {text[m['start']:m['end']].strip()}")
     return {d: {'score': (h - low) / (h + low + 1), 'high': h / (h + 1), 'low': low / (low + 1),
                 'hits': hits[d]}
             for d, (h, low) in counts.items()}
