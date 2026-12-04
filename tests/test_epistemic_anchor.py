@@ -1,8 +1,11 @@
 """EP-16 outside anchor on synthetic data and a stub embedder (LLM-built); offline."""
+import contextlib
 import hashlib
+import io
 import json
 from pathlib import Path
 import random
+import shutil
 import tempfile
 import unittest
 
@@ -201,8 +204,8 @@ class Prediction(unittest.TestCase):
         self.assertAlmostEqual(got['auc_draws'][1], wins(a, b) / (len(a) * len(b)))
 
 
-def world(root, docs=20, n=80):
-    """Frame, units, vectors, pairs and a model folder; marked sentences say 'ought' more often."""
+def world(root, docs=20, n=80, other='rests'):
+    """Frame, units, vectors, pairs and a model folder; marked sentences say 'ought' more often, not ``other``."""
     model = root / 'model'
     model.mkdir()
     (model / 'model.onnx').write_text('stub')
@@ -212,7 +215,7 @@ def world(root, docs=20, n=80):
         for i in range(n):
             marked = rng.random() < 0.3
             body = ' '.join(rng.choice('lamp gate wall roof door path stone beam'.split()) for _ in range(rng.randint(9, 14)))
-            body += ' ought' if rng.random() < (0.8 if marked else 0.2) else ' rests'
+            body += ' ought' if rng.random() < (0.8 if marked else 0.2) else f' {other}'
             body += ' perhaps' if rng.random() < i / n else ' here'
             mark = rng.choice([' [4].', ' (Reed, 1999).', ' (see Table 2).', '.12', ', as shown in Table 2.']) if marked else '.'
             doc_id, text = f'area{d % 3}/d{d}.md', f'The {body}{mark}'
@@ -256,7 +259,7 @@ class EndToEnd(unittest.TestCase):
         cls.verdicts = root / 'verdicts.jsonl'
         cls.verdicts.write_text(''.join(json.dumps(
             {'key': r['key'], 'ok': r['family'] != 'citation_number'}) + '\n' for r in sample))
-        cls.frozen = ea.freeze(cls.paths | {'verdicts': cls.verdicts}, cls.out, stub)
+        cls.frozen = ea.freeze(cls.paths | {'verdicts': cls.verdicts}, cls.out, stub, 2)
         cls.result = ea.run(cls.out, stub)
 
     def test_the_read_drops_a_family_under_the_floor(self):
@@ -307,9 +310,88 @@ class EndToEnd(unittest.TestCase):
         mark.write_text(json.dumps(json.loads(before) | {'done': 3}))
         try:
             with self.assertRaisesRegex(SystemExit, 'refused'):
-                ea.freeze(self.paths | {'verdicts': self.verdicts}, self.out / 'other', StubEmbedder())
+                ea.freeze(self.paths | {'verdicts': self.verdicts}, self.out / 'other', StubEmbedder(), 2)
         finally:
             mark.write_text(before)
+
+
+class Lexicon(unittest.TestCase):
+    """The marker baseline names its lexicon version (EP-20)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.root = Path(cls.tmp.name)
+        cls.paths = world(cls.root, other='contains')  # a descriptive marker in version 2, none in version 4
+        pairs = cls.paths['pairs']
+        shutil.copy(pairs / 'extra.jsonl', pairs / 'attribution_frame.jsonl')
+        ea.read_sample(cls.paths, cls.root / 'read')
+        cls.paths['verdicts'] = cls.root / 'verdicts.jsonl'
+        cls.paths['verdicts'].write_text(''.join(
+            json.dumps({'key': json.loads(x)['key'], 'ok': True}) + '\n'
+            for x in (cls.root / 'read' / 'read-sample.jsonl').read_text().splitlines()))
+
+    def made(self, name, *version, **more):
+        out = self.root / name
+        return out, ea.freeze(self.paths, out, StubEmbedder(), *version, **more)
+
+    def test_scores_follow_the_version(self):
+        text, name = ['The box contains a lamp.'], ['prescriptive_descriptive']
+        self.assertLess(ea.marker_scores(text, name, 2)[0, 0], 0)
+        self.assertEqual(ea.marker_scores(text, name, 4)[0, 0], 0)
+        self.assertGreater(ea.marker_scores(['According to Reed, it rained.'], ['attribution_frame'], 4)[0, 0], 0)
+
+    def test_another_version_gives_another_marker_baseline_and_nothing_else(self):
+        got = {}
+        for version in (2, 4):
+            out, frozen = self.made(f'v{version}', version, headline=['prescriptive_descriptive'])
+            self.assertEqual(frozen['lexicon']['version'], version)
+            got[version] = ea.run(out, StubEmbedder())
+            self.assertEqual(got[version]['lexicon'], frozen['lexicon'])
+            self.assertIn(f'Lexicon version {version}', (out / 'tables.md').read_text())
+        old, new = (got[v]['prediction']['models'] for v in (2, 4))
+        self.assertGreater(old['markers']['auc'], new['markers']['auc'] + 0.05)
+        for model in ('baseline', 'headline', 'random'):
+            self.assertEqual(old[model], new[model])
+
+    def test_leaving_the_version_out_fails(self):
+        with self.assertRaises(TypeError):
+            self.made('none')
+        with self.assertRaises(TypeError):
+            ea.marker_scores(['A lamp.'], ['hedged_asserted'])
+        args = ['freeze', '--out', str(self.root / 'none')]
+        for k, v in self.paths.items():
+            args += ['--' + k.replace('_', '-'), str(v)]
+        err = io.StringIO()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
+            ea.main(args)
+        self.assertIn('--lexicon', err.getvalue())
+
+    def test_an_unknown_version_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, 'refused.*lexicon version 99'):
+            self.made('unknown', 99)
+
+    def test_a_headline_dimension_of_the_new_names_keeps_its_marker_baseline(self):
+        out, frozen = self.made('frame', 4, headline=['prescriptive_descriptive', 'attribution_frame'])
+        self.assertEqual(frozen['lexicon']['without_marker_score'], ['extra'])
+        self.assertEqual(ea.run(out, StubEmbedder())['prediction']['markers_of'],
+                         ['prescriptive_descriptive', 'attribution_frame'])
+        self.assertIn('No marker score in this version: extra', (out / 'tables.md').read_text())
+
+    def test_a_headline_dimension_without_a_marker_score_is_an_error(self):
+        with self.assertRaisesRegex(SystemExit, 'refused.*attribution_frame.*version 2'):
+            self.made('missing', 2, headline=['attribution_frame'])
+
+    def test_a_freeze_without_a_version_or_with_another_one_is_refused(self):
+        out, frozen = self.made('changed', 2)
+        path = out / 'freeze.json'
+        path.write_text(json.dumps({k: v for k, v in frozen.items() if k != 'lexicon'}))
+        with self.assertRaisesRegex(SystemExit, 'names no lexicon version.*version 2.*new freeze'):
+            ea.run(out, StubEmbedder())
+        path.write_text(json.dumps(frozen | {'lexicon': frozen['lexicon'] | {'version': 4}}))
+        with self.assertRaisesRegex(SystemExit, 'refused.*lexicon'):
+            ea.run(out, StubEmbedder())
 
 
 if __name__ == '__main__':
