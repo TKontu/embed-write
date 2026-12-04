@@ -107,6 +107,8 @@ A native writing surface over Markdown: the expert sees formatted text, shortcut
 - [ ] **AP-04** `[A]` Settings: models, overlay defaults, theme, performance tier, remote-model opt-in
 - [ ] **AP-05** `[A]` Debug panel: cache statistics, latency, layer disagreement rate, gate statuses
 - [ ] **AP-06** `[A]` Fully functional offline — check: test suite passes with the network disabled
+- [ ] **AP-07** `[A]` Block ids survive a session (SA-01 probe 3, R313: 0 of 17, 0 of 17 and 0 of 18 ids kept after save and reopen, because the open and save path stores Markdown only; `buildSidecar` and `reattachIds` exist and keep every id when called) — check: on save the sidecar is written, on open ids are restored before the first transaction; the R313 id probe gives 17/17, 17/17 and 18/18 through the real open and save path; a Markdown file without a sidecar still opens. May be done inside AP-02.
+- [ ] **AP-08** `[A]` Open through `openMarkdown`, so a document that does not round-trip is read-only with its warning (SA-01 probe 4, R313) — check: the 6 text-changed cases cannot be saved over and the 3 refused cases show the warning instead of an exception. The 2 cases that only lose emphasis open editable and are caught by DM-07, not here.
 
 ### Thin demo on synthetic samples (D-011, operator 2026-11-26)
 
