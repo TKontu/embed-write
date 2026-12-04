@@ -21,6 +21,12 @@ CFG = rs.Config()
 T0 = 1_000_000.0
 
 
+def limit_on_screen(text, now):
+    """Use the same selection and reset parsing as Supervisor.observe."""
+    notice = rs.limit_notice(text)
+    return rs._parse_limit_reset(notice, now) if notice else (False, None)
+
+
 def tracker(**kw):
     return rs.Tracker(**{"round": 4, "started": T0, "last_progress": T0, **kw})
 
@@ -883,20 +889,20 @@ class UsageLimitTests(unittest.TestCase):
                 h.keys.assert_not_called()
                 self.assertEqual(news.call_count, 5)
                 for call in news.call_args_list:
-                    self.assertFalse(rs.limit_on_screen(call.args[1], now)[0])
+                    self.assertFalse(limit_on_screen(call.args[1], now)[0])
 
     def test_new_future_notice_after_nudge_waits_then_recycles(self):
         now = self.stamp('2026-12-04T14:00:10')
         t = tracker(started=now, last_progress=now)
         old = "You've hit your weekly limit · resets Dec 4, 2pm (UTC)"
-        limited, until = rs.limit_on_screen(old, now)
+        limited, until = limit_on_screen(old, now)
         rs.decide(CFG, t, rs.Observation(now, 'blocked', None, now - 600, limited, until))
         a = rs.decide(CFG, t, rs.Observation(now + 120, 'blocked', None, now - 600, limited, until))
         self.assertEqual(a.kind, 'nudge_limit')
         activity = now + 121
         rs.decide(CFG, t, rs.Observation(activity, 'blocked', None, activity, True, until))
         new = old + "\nYou've hit your session limit · resets 7pm (UTC)"
-        limited, until = rs.limit_on_screen(new, activity)
+        limited, until = limit_on_screen(new, activity)
         reset = self.stamp('2026-12-04T19:00:00') + CFG.limit_margin_s
         for stamp in range(int(activity + CFG.poll_s * 5), int(reset), CFG.poll_s):
             a = rs.decide(CFG, t, rs.Observation(stamp, 'blocked', None, activity, limited, until))
@@ -910,7 +916,7 @@ class UsageLimitTests(unittest.TestCase):
         for old in ("You've hit your weekly limit · resets Dec 4, 2pm (UTC)",
                     "You've hit your session limit · resets 3pm (UTC)"):
             screen = old + "\nYou've hit your session limit · resets 8pm (UTC)"
-            limited, until = rs.limit_on_screen(screen, now)
+            limited, until = limit_on_screen(screen, now)
             self.assertEqual((limited, until), (True, self.stamp('2026-12-04T20:00:00')))
             t = tracker(started=now, last_progress=now)
             nudges = 0
@@ -928,7 +934,7 @@ class UsageLimitTests(unittest.TestCase):
     def test_bare_prose_does_not_hide_dialog(self):
         for screen in ('gh: API rate limited', 'recursion limit reached',
                        'Usage limit: waiting until tomorrow', 'Usage limit: wait ended'):
-            limited, until = rs.limit_on_screen(screen, T0)
+            limited, until = limit_on_screen(screen, T0)
             self.assertFalse(limited, screen)
             t = tracker()
             rs.decide(CFG, t, obs(0, status='blocked', activity=T0 - 600,
@@ -948,16 +954,16 @@ class UsageLimitTests(unittest.TestCase):
         for text in ('resets at 2pm (UTC).', 'resets 2pm (UTC) |',
                      'resets Dec 4,\n 2pm (UTC)', 'resets Dec 4,  |\n| 2pm (UTC) |',
                      'resets Dec 4,  │\n│ 2pm (UTC) │'):
-            self.assertEqual(rs.limit_on_screen("You've hit your limit · " + text, now),
+            self.assertEqual(limit_on_screen("You've hit your limit · " + text, now),
                              (True, self.stamp('2026-12-04T14:00:00')))
 
     def test_stale_time_only_falls_back_unless_next_is_close(self):
         screen = "You've hit your limit · resets 3pm"
-        self.assertEqual(rs.limit_on_screen(screen, self.stamp('2026-12-04T16:00:00')),
+        self.assertEqual(limit_on_screen(screen, self.stamp('2026-12-04T16:00:00')),
                          (True, None))
-        self.assertEqual(rs.limit_on_screen(screen, self.stamp('2026-12-04T23:00:00')),
+        self.assertEqual(limit_on_screen(screen, self.stamp('2026-12-04T23:00:00')),
                          (True, self.stamp('2026-12-05T15:00:00')))
-        self.assertEqual(rs.limit_on_screen(screen, self.stamp('2026-12-05T04:00:00')),
+        self.assertEqual(limit_on_screen(screen, self.stamp('2026-12-05T04:00:00')),
                          (True, self.stamp('2026-12-05T15:00:00')))
 
     def test_five_days_stale_blocked_screen_ends_round(self):
@@ -970,7 +976,7 @@ class UsageLimitTests(unittest.TestCase):
         for elapsed in range(0, 5 * 86400, CFG.poll_s):
             if ended is not None:
                 continue  # never poll an ended round
-            limited, until = rs.limit_on_screen(
+            limited, until = limit_on_screen(
                 "You've hit your weekly limit · resets Dec 4, 2pm (UTC)", now + elapsed)
             waiting = t.limited_since is not None
             a = rs.decide(CFG, t, rs.Observation(now + elapsed, 'blocked', None,
@@ -1019,7 +1025,7 @@ class UsageLimitTests(unittest.TestCase):
                         self.assertEqual(str(exc), 'end')
                     message = news.call_args_list[0].args[1]
                     self.assertIn(expected, message)
-                    self.assertFalse(rs.limit_on_screen(message, T0)[0])
+                    self.assertFalse(limit_on_screen(message, T0)[0])
 
     @staticmethod
     def stamp(value):
@@ -1069,7 +1075,7 @@ class UsageLimitTests(unittest.TestCase):
         ]:
             with self.subTest(text=text):
                 stamp = self.stamp(now)
-                self.assertEqual(rs.limit_on_screen('usage limit ' + text, stamp), (True, stamp))
+                self.assertEqual(limit_on_screen('usage limit ' + text, stamp), (True, stamp))
 
     def test_old_limit_line_does_not_recycle_a_resumed_planner(self):
         t = tracker()
@@ -1086,11 +1092,11 @@ class UsageLimitTests(unittest.TestCase):
         now = self.stamp('2026-12-04T12:00:00')
         for suffix in ('', ' │', ' · /upgrade'):
             screen = "elsewhere resets 1pm (UTC)\nordinary prose\nYou've hit your limit · resets 3pm (UTC)" + suffix
-            self.assertEqual(rs.limit_on_screen(screen, now),
+            self.assertEqual(limit_on_screen(screen, now),
                              (True, self.stamp('2026-12-04T15:00:00')))
-        self.assertEqual(rs.limit_on_screen("You've hit your limit\nresets 3pm (UTC)", now),
+        self.assertEqual(limit_on_screen("You've hit your limit\nresets 3pm (UTC)", now),
                          (True, self.stamp('2026-12-04T15:00:00')))
-        self.assertEqual(rs.limit_on_screen('usage limits are discussed here\nother prose\nresets 3pm', now),
+        self.assertEqual(limit_on_screen('usage limits are discussed here\nother prose\nresets 3pm', now),
                          (False, None))
 
     def test_adopted_wait_without_deadline_uses_bounded_fallback(self):
@@ -1121,13 +1127,13 @@ class UsageLimitTests(unittest.TestCase):
             ('usage limit resets 25pm', None),
             ('usage limit resets tomorrow', None),
         ]
-        self.assertTrue(hasattr(rs, 'limit_on_screen'), 'screen parser is missing')
+        self.assertTrue(callable(rs.limit_notice) and callable(rs._parse_limit_reset))
         for screen, expected in cases:
             with self.subTest(screen=screen):
-                self.assertEqual(rs.limit_on_screen(screen, now),
+                self.assertEqual(limit_on_screen(screen, now),
                                  (True, self.stamp(expected) if expected else None))
-        self.assertEqual(rs.limit_on_screen('approval needed', now), (False, None))
-        self.assertEqual(rs.limit_on_screen('usage limit resets Jan 1, 2am (UTC)',
+        self.assertEqual(limit_on_screen('approval needed', now), (False, None))
+        self.assertEqual(limit_on_screen('usage limit resets Jan 1, 2am (UTC)',
                          self.stamp('2026-12-31T12:00:00')),
                          (True, self.stamp('2027-01-01T02:00:00')))
 
@@ -1221,7 +1227,7 @@ class UsageLimitTests(unittest.TestCase):
         now = self.stamp('2026-12-04T12:00:00')
         screen = "You've hit your weekly limit\nresets 3pm (UTC) · see \"help\""
         self.assertIsNotNone(rs.limit_notice(screen))
-        self.assertEqual(rs.limit_on_screen(screen, now),
+        self.assertEqual(limit_on_screen(screen, now),
                          (True, self.stamp('2026-12-04T15:00:00')))
         h = mock.Mock()
         h.agent.return_value = {'agent_status': 'blocked'}
@@ -1244,7 +1250,7 @@ class UsageLimitTests(unittest.TestCase):
                 with self.subTest(form=form, suffix=suffix):
                     screen = form + suffix
                     expected = self.stamp('2026-12-04T15:00:00') if suffix else None
-                    self.assertEqual(rs.limit_on_screen(screen, now), (True, expected))
+                    self.assertEqual(limit_on_screen(screen, now), (True, expected))
                     t = tracker(started=now)
                     action = rs.decide(CFG, t, rs.Observation(
                         now=now, status='blocked', sentinel=None,
@@ -1263,26 +1269,78 @@ class UsageLimitTests(unittest.TestCase):
                                      f'{border} 3pm (UTC)', self.stamp('2026-12-04T15:00:00'))):
                 with self.subTest(border=border, suffix=suffix):
                     screen = f"{border} You've hit your weekly limit{suffix} {border}"
-                    self.assertEqual(rs.limit_on_screen(screen, now), (True, expected))
+                    self.assertEqual(limit_on_screen(screen, now), (True, expected))
 
     def test_codex_usage_limit_suffixes_are_not_planner_limits(self):
         for suffix in ('Upgrade to Pro to continue.', 'try again at 3pm (UTC).',
                        'try again in 2 hours.', 'Visit https://example.invalid/usage.'):
-            for separator in ('. ', ' · ', '\n'):
+            for separator in ('. ', ' · ', '.\n'):
                 with self.subTest(suffix=suffix, separator=separator):
                     screen = "You've hit your usage limit" + separator + suffix
-                    self.assertEqual(rs.limit_on_screen(screen, T0), (False, None))
+                    self.assertEqual(limit_on_screen(screen, T0), (False, None))
         for screen in ("You've hit your weekly limit · resets 3pm (UTC)",
                        "You've hit your session limit", "You've hit your Opus limit",
                        "You've hit your usage limit · resets 3pm (UTC)",
                        "You've hit your usage limit /upgrade for more",
                        "You've hit your usage limit"):
-            self.assertTrue(rs.limit_on_screen(screen, T0)[0], screen)
+            self.assertTrue(limit_on_screen(screen, T0)[0], screen)
 
-    def test_notice_docs_describe_message_row_quote_check(self):
+    def test_codex_alternative_and_narrow_suffixes(self):
+        for suffix in ('Upgrade to Plus to continue', 'To get more access now, upgrade',
+                       'Upgrade to Pro to continue', 'Try again in 2 hours',
+                       'Visit https://example.invalid/usage'):
+            for wrapped in (suffix, suffix.replace(' ', '\n')):
+                for border in ('', '│', '┃', '║', '|'):
+                    rows = ("You've hit your usage limit.\n" + wrapped).splitlines()
+                    screen = '\n'.join(f'{border} {row} {border}' for row in rows)
+                    with self.subTest(screen=screen):
+                        self.assertEqual(limit_on_screen(screen, T0), (False, None))
+            self.assertEqual(limit_on_screen("You've hit your usage limit. " + suffix, T0),
+                             (False, None))
+
+    def test_complete_bare_notice_does_not_consume_unrelated_row(self):
+        for suffix in ('Visit the project page', 'Try again in the test runner',
+                       'Upgrade to Pro for the separate executor'):
+            for border in ('', '│', '┃', '║', '|'):
+                screen = f"{border} You've hit your usage limit {border}\n{border} {suffix} {border}"
+                self.assertEqual(limit_on_screen(screen, T0), (True, None), screen)
+
+    def test_monthly_reset_waits_beyond_eight_days(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        reset = self.stamp('2027-01-01T14:00:00')
+        screen = 'spend limit reached · resets Jan 1, 2pm (UTC)'
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(rs, 'STATE', Path(tmp)), \
+             mock.patch.object(rs, 'newest_activity', return_value=now - 600):
+            sup = self.supervised(tmp, screen, now)
+            for elapsed in (0, 120, 720, 40 * 3600, reset - now - 1):
+                observed = sup.observe(now + elapsed)
+                self.assertEqual(observed.limit_until, reset)
+                action = rs.decide(CFG, sup.t, observed)
+                self.assertEqual((action.kind, action.until), ('wait', reset + CFG.limit_margin_s))
+
+    def test_monthly_date_horizon_keeps_stale_dates_bounded(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        for date, expected in (
+            ('Dec 13, 12pm', '2026-12-13T12:00:00'),
+            ('Jan 4, 12pm', '2027-01-04T12:00:00'),
+            ('Jan 5, 12pm', '2027-01-05T12:00:00'),  # exactly 32 days
+            ('Jan 5, 12:01pm', '2026-12-04T12:00:00'),
+            ('Jun 1, 12pm', '2026-12-04T12:00:00'),
+            ('Dec 3, 12pm', '2026-12-04T12:00:00'),
+            ('Dec 4, 12pm', '2026-12-04T12:00:00'),
+        ):
+            with self.subTest(date=date):
+                self.assertEqual(limit_on_screen('spend limit reached · resets ' + date, now),
+                                 (True, self.stamp(expected)))
+
+    def test_no_test_only_screen_parser_in_production(self):
+        self.assertFalse(hasattr(rs, 'limit_on_screen'))
+
+    def test_notice_docs_have_no_notice_rows(self):
         text = (ROOT / '.agent/supervisor.md').read_text(encoding='utf-8')
-        self.assertIn('the whole message row holds no quotation marks or backticks', text)
-        self.assertIn('Reset continuation rows are not checked again for quotes.', text)
+        for line in text.splitlines():
+            self.assertIsNone(rs.limit_notice(line), line)
 
     def test_sources_in_heavy_and_double_borders_are_not_notices(self):
         for name in ('.agent/supervisor.md', 'scripts/round_supervisor.py'):
@@ -1304,10 +1362,10 @@ class UsageLimitTests(unittest.TestCase):
                               f'{n} {line}', f'+{line}', f'-{line}', f'+ {line}', f'- {line}',
                               f'│ {line} │', f'| {line} |', f'  ⎿  {line}', f'● {line}',
                               f'│ {n:4} + {line} │'):
-                    if rs.limit_on_screen(shown, T0)[0]:
+                    if limit_on_screen(shown, T0)[0]:
                         matched.append(shown)
             self.assertEqual(matched, [], name)
-            self.assertEqual(rs.limit_on_screen(text, T0), (False, None), name)
+            self.assertEqual(limit_on_screen(text, T0), (False, None), name)
 
     def test_notice_is_recognised_by_its_form(self):
         now = self.stamp('2026-12-04T12:00:00')
@@ -1321,16 +1379,16 @@ class UsageLimitTests(unittest.TestCase):
                        "5-hour limit reached ∙ resets 7pm"):
             for shown in (notice, f'  ⎿  {notice}', f'│ {notice} │', f'| {notice} |',
                           f'● {notice}', f'⚠ {notice}', f'{notice} · /upgrade'):
-                self.assertEqual(rs.limit_on_screen(shown, now), (True, reset), shown)
+                self.assertEqual(limit_on_screen(shown, now), (True, reset), shown)
             for shown in (f'"{notice}"', f"'{notice}',", f'{notice}"', f'`{notice}`',
                           f'85:{notice}', f'    85\t{notice}', f'+{notice}', f'- {notice}',
                           f'The screen showed {notice}'):
-                self.assertFalse(rs.limit_on_screen(shown, now)[0], shown)
+                self.assertFalse(limit_on_screen(shown, now)[0], shown)
         for shown in ("You've hit your limit", "Claude usage limit reached.",
                       "Claude usage limit reached. Your limit will reset at 7pm (UTC).",
                       "You're out of extra usage"):
-            self.assertEqual(rs.limit_on_screen(shown, now), (True, None), shown)
-        self.assertFalse(rs.limit_on_screen('usage limit reached and the planner waits', now)[0])
+            self.assertEqual(limit_on_screen(shown, now), (True, None), shown)
+        self.assertFalse(limit_on_screen('usage limit reached and the planner waits', now)[0])
 
     def test_approaching_warning_is_not_a_hard_limit(self):
         # LP-02 item 2
@@ -1342,9 +1400,9 @@ class UsageLimitTests(unittest.TestCase):
                         "You're close to your usage limit · resets 7pm",
                         '90% of usage limit reached · resets 7pm'):
             for shown in (warning, f'│ {warning} │', f'  ⎿  {warning}'):
-                self.assertEqual(rs.limit_on_screen(shown, now), (False, None), shown)
+                self.assertEqual(limit_on_screen(shown, now), (False, None), shown)
                 for screen in (f'{hard}\n{shown}', f'{shown}\n{hard}'):
-                    self.assertEqual(rs.limit_on_screen(screen, now),
+                    self.assertEqual(limit_on_screen(screen, now),
                                      (True, self.stamp('2026-12-04T15:00:00')), screen)
 
     def test_time_only_reset_up_to_18_hours_ahead_is_waited_for(self):
@@ -1359,7 +1417,7 @@ class UsageLimitTests(unittest.TestCase):
         ):
             with self.subTest(text=text, seen=seen):
                 self.assertEqual(
-                    rs.limit_on_screen(f"You've hit your limit · resets {text}", self.stamp(seen)),
+                    limit_on_screen(f"You've hit your limit · resets {text}", self.stamp(seen)),
                     (True, self.stamp(expected) if expected else None))
 
     def supervised(self, tmp, screen, started, status='blocked'):
@@ -1401,7 +1459,7 @@ class UsageLimitTests(unittest.TestCase):
                     self.assertEqual(news.call_count, 2)
                     self.assertIn(expected, message)
                     self.assertEqual('reset reached' in message, expected == 'reset reached')
-                    self.assertFalse(rs.limit_on_screen(message, now)[0])
+                    self.assertFalse(limit_on_screen(message, now)[0])
 
     def test_unknown_reset_with_hourly_writes_cannot_outlast_the_cap(self):
         # LP-02 item 5: each write cancels the wait, and five polls later a new one starts.
