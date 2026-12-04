@@ -142,7 +142,7 @@ LIMIT_RE = re.compile(
 # Only the generic usage-limit wording with these suffixes identifies the executor client.
 CODEX_LIMIT_RE = re.compile(
     _LIMIT_START + r"you(?:['’]ve| have) hit your usage limit[\s.·∙•│┃║|]*"
-    r"(?:upgrade to pro\b|try again (?:at|in)\b|visit\b)", re.I)
+    r"(?:upgrade to (?:pro|plus)\b|to get more access now\b|try again (?:at|in)\b|visit\b)", re.I)
 QUOTED_RE = re.compile(r"""["“”`]|(?<!\w)'|'(?!\w)""")
 
 
@@ -154,7 +154,16 @@ def limit_notice(text: str) -> str | None:
         if QUOTED_RE.search(line) or not (LIMIT_RE.search(line) or PRODUCT_LIMIT_RE.search(line)):
             continue
         following = lines[i + 1] if i + 1 < len(lines) else ""
-        if CODEX_LIMIT_RE.search(line + " " + following):
+        # Only a punctuated sentence can continue into a client-specific suffix on later rows.
+        # An unpunctuated bare row may be Claude followed by unrelated output; keep that notice.
+        candidate = line.strip(" │┃║|\t")
+        if re.search(r"limit[.·∙•](?:\s.*)?$", candidate, re.I):
+            for row in lines[i + 1:i + 6]:
+                row = row.strip(" │┃║|\t")
+                if not row:
+                    break
+                candidate += " " + row
+        if CODEX_LIMIT_RE.search(candidate):
             continue
         if re.search(r"\bresets\b", line, re.I):
             head = line.rstrip(" │┃║|")
@@ -166,14 +175,6 @@ def limit_notice(text: str) -> str | None:
         if PRODUCT_LIMIT_RE.search(line):
             return line
     return None
-
-
-def limit_on_screen(text: str, now: float) -> tuple[bool, float | None]:
-    """Parse the newest product notice at its first observation time, in UTC."""
-    reset_line = limit_notice(text)
-    if reset_line is None:
-        return False, None
-    return _parse_limit_reset(reset_line, now)
 
 
 def _parse_limit_reset(reset_line: str, now: float) -> tuple[bool, float | None]:
@@ -208,13 +209,14 @@ def _parse_limit_reset(reset_line: str, now: float) -> tuple[bool, float | None]
         datetime.datetime(2000, month, day)
     except ValueError:
         return True, None
+    # One monthly cycle plus a day permits month/year rollover, never a near-year stale wait.
     for year in range(current.year, min(current.year + 2, 10000)):
         try:
             reset = datetime.datetime(year, month, day, hour, minute, tzinfo=datetime.timezone.utc)
         except ValueError:
             continue
         if reset > current:
-            return True, reset.timestamp() if reset - current <= datetime.timedelta(days=8) else now
+            return True, reset.timestamp() if reset - current <= datetime.timedelta(days=32) else now
     return True, now
 
 SELF = Path(__file__).resolve()

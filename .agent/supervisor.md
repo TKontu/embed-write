@@ -83,15 +83,22 @@ blocked/approval status, including weekly and session limits. The bottom-most qu
 the reset text: on that line or the next wrapped line (including a wrap after the date's comma).
 A notice is recognised by its form: the message starts its line (only TUI borders, bullets or a
 warning sign may precede it), and is followed by the line's end, a separator or the reset;
-the whole message row holds no quotation marks or backticks (apostrophes within words are allowed).
-Reset continuation rows are not checked again for quotes. Legacy limit phrases require reset text; the product forms "You've hit
+quotation marks or backticks anywhere on the message row disqualify it; word-internal apostrophes
+are allowed. Quotes on reset continuation rows do not disqualify the original message. Legacy limit phrases require reset text; the product forms "You've hit
 your … limit", "usage limit reached", "out of extra usage" and "N-hour limit reached" qualify without
 it. The forms "Usage limit reached again", "Goal paused · usage limit reached" and
 "spend limit reached" also qualify, with the six-hour bound when no reset can be parsed.
 Thin, heavy and double vertical borders are accepted, including around wrapped resets.
-Codex's generic usage-limit wording followed by "Upgrade to Pro", "try again at", "try again in"
-or "Visit" is excluded, on the same row or the next. A bare generic usage-limit message without a
-distinguishing suffix remains ambiguous and is kept as a Claude notice; "/upgrade" also qualifies.
+Codex's generic usage-limit wording followed by "Upgrade to Pro", "Upgrade to Plus",
+"To get more access now", "try again at", "try again in" or "Visit" is excluded on the same row.
+A period or middle-dot separator after the limit permits joining up to five following rows,
+stripping vertical borders, so a suffix can wrap between words. An empty row stops that join.
+Without that punctuation, a complete bare generic message keeps Claude detection even when the
+next row starts with one of those phrases. The exact ambiguous screen consisting of the bare
+"You've hit your usage limit" row followed by "Upgrade to Pro to continue." remains a Claude
+notice: it could be either client output or an unrelated next message. A punctuated generic row
+followed immediately by such unrelated text is indistinguishable from the Codex continuation.
+The "/upgrade" suffix still qualifies as Claude; wraps inside individual words are not joined.
 So text that only mentions a limit (this file, the script or its tests on screen, also with line
 numbers or diff signs), API/recursion prose and supervisor quota news do not qualify, and neither do
 warnings ("Approaching usage limit", "You've used 90% of your weekly limit"), even with a reset
@@ -103,7 +110,11 @@ next occurrence, except within 15 minutes after it, when it is elapsed. The next
 waited for when it is at most 18 hours ahead at first observation; further ahead means that it
 passed less than six hours ago, and the six-hour fallback applies. The selected notice's first
 observation time is retained throughout the round, even if it disappears and returns, including
-before transcript silence. Dated resets more than eight days ahead are elapsed; year search stops at next year. TUI borders (including ASCII pipes),
+before transcript silence. Dated resets up to 32 days ahead are future (one monthly cycle plus a
+day, including year rollover). More distant dates are treated as elapsed rather than rolling a
+stale notice nearly a year forward; year search stops at next year. A stale date whose next
+occurrence is within 32 days is indistinguishable from a monthly reset and can wait that long.
+TUI borders (including ASCII pipes),
 trailing periods, "resets at" and upgrade suffixes are tolerated. Unknown zones or malformed times
 fall back to `limit_max_s` (6 h).
 
