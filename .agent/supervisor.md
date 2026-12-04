@@ -46,9 +46,9 @@ dry run.
 | Transcript silent (subagents included) | 45 min | Nudge |
 | No change in default branch, PR heads or round ledgers | 3 h | Nudge |
 | Approval dialog unanswered | 30 min | Notify, refuse with Esc, tell the agent. Never approves |
-| Usage limit on screen | up to 6 h | Wait, no nudge spent |
+| Usage limit on screen | reset time + 120 s; 6 h if unparseable | Wait before handling dialogs; no nudge, recycle or breaker count |
 | 3 nudges with no outward progress | | Recycle: new session; takeoff rebuilds from Git |
-| Round older than | 12 h | Recycle |
+| Round active time (usage-limit waits excluded) older than | 12 h | Recycle |
 | 2 consecutive recycles, or the default branch unchanged over 3 rounds | | Diagnosing round (below) |
 | A planner's `--outcome halt` | | Diagnosing round (below) |
 | A planner's `--outcome wait --cause C --until T` | up to 12 h (1 h when C names lanes) | Wait for T, or end early when a lane result, lane agent status, PR head or main changes (probed every `fingerprint_s`); then diagnose again |
@@ -75,6 +75,21 @@ cause and when it clears. Only the operator's `stop` and `stop-after-round` halt
 An advance of the default branch resets the cause count; a round ending `continue` without moving it
 does not. A wait whose `until` is still in the future is pending, not unresolved, so a multi-day
 limit waits in 12 h steps without halting; once its time has passed, the same cause escalates.
+
+Planner usage-limit screens take precedence over Herdr's blocked/approval status, including
+weekly and session limits. English reset times with an optional month/day are interpreted in UTC;
+a missing date means the next occurrence of that time, and a missing year means the next occurrence
+of that date. Unknown zone labels or malformed reset times fall back to `limit_max_s` (6 h).
+A parsed deadline overrides both that bound and the round cap. `--set limit_margin_s=SECONDS`
+changes the default 120-second margin. The first deadline is pinned for the wait, so repeated
+screens cannot move a daily reset into tomorrow. It survives supervisor adoption in `current.json`.
+The dashboard and `status` expose the wait deadline; news records its start and end only once.
+
+At the deadline, a surviving planner gets one free nudge. If it is gone, or shows no resumed
+activity within `settle_s` (10 min), its session is recycled. Once activity resumes without a limit
+screen, normal watchdog and dialog rules apply, with time spent waiting excluded from the round
+cap. A round that encountered a usage limit leaves all breaker counters unchanged. Explicit
+operator stop still takes precedence. These rules concern the planner only, not executor limits.
 
 Only outward progress refunds nudges, so a session that merely keeps its transcript busy cannot
 extend a round forever. `run --set KEY=SECONDS` shortens any timer for a trial.
