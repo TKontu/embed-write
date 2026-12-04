@@ -126,17 +126,23 @@ PROJECT_LOGS = Path.home() / ".claude" / "projects" / re.sub(r"[/.]", "-", str(R
 # line number, a diff sign or other words), is unquoted, and then ends, resets or is separated.
 # Text that only mentions a limit, and "approaching" or "used 90%" warnings, lack that form.
 _LIMIT_START = r"^[\s|│\u2500-\u259f⎿⏺●•·∙⚠\ufe0f]*"
-_LIMIT_END = (r"(?=\.?[\s|│]*$|\s*[·∙•]|\|\d|\s*[.,;:(—–-]?\s*resets\b|"
+_LIMIT_END = (r"(?=\.?[\s|│┃║]*$|\s*[·∙•]|\|\d|\s*[.,;:(—–-]?\s*resets\b|"
               r"\.?\s+(?:/|your limit\b|upgrade\b))")
 # The product's own messages qualify even without a reset time; the looser phrases need one.
 PRODUCT_LIMIT_RE = re.compile(
     _LIMIT_START + r"(?:you(?:['’]ve| have) hit your (?:[\w'’-]+ ){0,4}limit(?: for(?: [\w.-]+){1,3})?|"
-    r"(?:claude (?:ai )?)?usage limit reached|(?:you['’]re )?out of extra usage|"
+    r"(?:claude (?:ai )?)?usage limit reached(?: again)?|"
+    r"goal paused\s*[·∙•]\s*usage limit reached|spend limit reached|"
+    r"(?:you['’]re )?out of extra usage|"
     r"\d+-hour limit reached)" + _LIMIT_END, re.I)
 LIMIT_RE = re.compile(
     _LIMIT_START + r"(?:(?:(?:your|claude|opus|sonnet|haiku|fable|weekly|session|daily|monthly) "
     r"(?:[\w.-]+ ){0,3})?limit reached|usage limit|"
     r"(?:you['’]re )?out of usage|rate.limited)" + _LIMIT_END, re.I)
+# Only the generic usage-limit wording with these suffixes identifies the executor client.
+CODEX_LIMIT_RE = re.compile(
+    _LIMIT_START + r"you(?:['’]ve| have) hit your usage limit[\s.·∙•│┃║|]*"
+    r"(?:upgrade to pro\b|try again (?:at|in)\b|visit\b)", re.I)
 QUOTED_RE = re.compile(r"""["“”`]|(?<!\w)'|'(?!\w)""")
 
 
@@ -148,13 +154,15 @@ def limit_notice(text: str) -> str | None:
         if QUOTED_RE.search(line) or not (LIMIT_RE.search(line) or PRODUCT_LIMIT_RE.search(line)):
             continue
         following = lines[i + 1] if i + 1 < len(lines) else ""
+        if CODEX_LIMIT_RE.search(line + " " + following):
+            continue
         if re.search(r"\bresets\b", line, re.I):
-            head = line.rstrip(" │|")
-            return head + " " + following.strip(" │|") if head.endswith(",") else line
-        if re.search(r"^\s*[│|]?\s*resets\b", following, re.I):
+            head = line.rstrip(" │┃║|")
+            return head + " " + following.strip(" │┃║|") if head.endswith(",") else line
+        if re.search(r"^\s*[│┃║|]?\s*resets\b", following, re.I):
             continuation = lines[i + 2] if i + 2 < len(lines) else ""
-            return line.rstrip(" │|") + " " + following.strip(" │|") + (
-                " " + continuation.strip(" │|") if following.rstrip(" │|").endswith(",") else "")
+            return line.rstrip(" │┃║|") + " " + following.strip(" │┃║|") + (
+                " " + continuation.strip(" │┃║|") if following.rstrip(" │┃║|").endswith(",") else "")
         if PRODUCT_LIMIT_RE.search(line):
             return line
     return None
@@ -165,10 +173,15 @@ def limit_on_screen(text: str, now: float) -> tuple[bool, float | None]:
     reset_line = limit_notice(text)
     if reset_line is None:
         return False, None
+    return _parse_limit_reset(reset_line, now)
+
+
+def _parse_limit_reset(reset_line: str, now: float) -> tuple[bool, float | None]:
+    """Parse an already selected notice; only its original message row is quote-checked."""
     match = re.search(
         r"resets\s+(?:at\s+)?(?:(?P<month>[A-Za-z]{3})\s+(?P<day>\d{1,2})(?:,\s*|\s+at\s+|\s+))?"
         r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)"
-        r"(?P<zone>[^│|·∙\n]*)", reset_line or "", re.I,
+        r"(?P<zone>[^│┃║|·∙\n]*)", reset_line or "", re.I,
     )
     if not match or match['zone'].strip().rstrip('.').upper() not in ('', '(UTC)', 'UTC'):
         return True, None
@@ -848,7 +861,7 @@ class Supervisor:
         activity = newest_activity(self.session, self.t.started)
         notice = limit_notice(self.herdr.screen()) if status is not None else None
         first_seen = self.t.limit_first_seen.setdefault(notice, now) if notice else now
-        limited, until = limit_on_screen(notice, first_seen) if notice else (False, None)
+        limited, until = _parse_limit_reset(notice, first_seen) if notice else (False, None)
         return Observation(
             now=now,
             status=status,
