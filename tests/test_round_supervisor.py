@@ -956,7 +956,7 @@ class UsageLimitTests(unittest.TestCase):
         self.assertEqual(rs.limit_on_screen(screen, self.stamp('2026-12-04T16:00:00')),
                          (True, None))
         self.assertEqual(rs.limit_on_screen(screen, self.stamp('2026-12-04T23:00:00')),
-                         (True, None))
+                         (True, self.stamp('2026-12-05T15:00:00')))
         self.assertEqual(rs.limit_on_screen(screen, self.stamp('2026-12-05T04:00:00')),
                          (True, self.stamp('2026-12-05T15:00:00')))
 
@@ -1216,6 +1216,162 @@ class UsageLimitTests(unittest.TestCase):
         t = tracker()
         action = rs.decide(cfg, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True, limit_until=T0 + 100))
         self.assertEqual(action.until, T0 + 400)
+
+    def test_own_sources_on_screen_are_not_notices(self):
+        # LP-02 item 1: the planner reads, greps and diffs these files all the time.
+        for name in ('.agent/supervisor.md', 'scripts/round_supervisor.py',
+                     'tests/test_round_supervisor.py'):
+            text = (ROOT / name).read_text(encoding='utf-8')
+            matched = []
+            for n, line in enumerate(text.splitlines(), 1):
+                for shown in (line, f'{n:6}\t{line}', f'{n}:{line}', f'{name}:{n}:{line}',
+                              f'{n} {line}', f'+{line}', f'-{line}', f'+ {line}', f'- {line}',
+                              f'│ {line} │', f'| {line} |', f'  ⎿  {line}', f'● {line}',
+                              f'│ {n:4} + {line} │'):
+                    if rs.limit_on_screen(shown, T0)[0]:
+                        matched.append(shown)
+            self.assertEqual(matched, [], name)
+            self.assertEqual(rs.limit_on_screen(text, T0), (False, None), name)
+
+    def test_notice_is_recognised_by_its_form(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        reset = self.stamp('2026-12-04T19:00:00')
+        for notice in ("You've hit your weekly limit · resets 7pm (UTC)",
+                       "You’ve hit your limit · resets 7pm",
+                       "You've hit your org's monthly usage limit · resets 7pm",
+                       "You're out of extra usage · resets 7pm",
+                       "Weekly limit reached ∙ resets 7pm",
+                       "Opus 5 limit reached ∙ resets 7pm",
+                       "5-hour limit reached ∙ resets 7pm"):
+            for shown in (notice, f'  ⎿  {notice}', f'│ {notice} │', f'| {notice} |',
+                          f'● {notice}', f'⚠ {notice}', f'{notice} · /upgrade'):
+                self.assertEqual(rs.limit_on_screen(shown, now), (True, reset), shown)
+            for shown in (f'"{notice}"', f"'{notice}',", f'{notice}"', f'`{notice}`',
+                          f'85:{notice}', f'    85\t{notice}', f'+{notice}', f'- {notice}',
+                          f'The screen showed {notice}'):
+                self.assertFalse(rs.limit_on_screen(shown, now)[0], shown)
+        for shown in ("You've hit your limit", "Claude usage limit reached.",
+                      "Claude usage limit reached. Your limit will reset at 7pm (UTC).",
+                      "You're out of extra usage"):
+            self.assertEqual(rs.limit_on_screen(shown, now), (True, None), shown)
+        self.assertFalse(rs.limit_on_screen('usage limit reached and the planner waits', now)[0])
+
+    def test_approaching_warning_is_not_a_hard_limit(self):
+        # LP-02 item 2
+        now = self.stamp('2026-12-04T12:00:00')
+        hard = "You've hit your session limit · resets 3pm (UTC)"
+        for warning in ('Approaching usage limit · resets 7pm',
+                        'Approaching weekly limit · resets Dec 5, 2pm (UTC)',
+                        "You've used 90% of your weekly limit · resets Dec 4, 2pm (UTC)",
+                        "You're close to your usage limit · resets 7pm",
+                        '90% of usage limit reached · resets 7pm'):
+            for shown in (warning, f'│ {warning} │', f'  ⎿  {warning}'):
+                self.assertEqual(rs.limit_on_screen(shown, now), (False, None), shown)
+                for screen in (f'{hard}\n{shown}', f'{shown}\n{hard}'):
+                    self.assertEqual(rs.limit_on_screen(screen, now),
+                                     (True, self.stamp('2026-12-04T15:00:00')), screen)
+
+    def test_time_only_reset_up_to_18_hours_ahead_is_waited_for(self):
+        # LP-02 item 3; the same rule holds when midnight lies between notice and reset.
+        for text, seen, expected in (
+            ('3pm', '2026-12-04T21:00:00', '2026-12-05T15:00:00'),  # 18 h ahead
+            ('3pm', '2026-12-04T20:59:00', None),                   # passed 5 h 59 min ago
+            ('3pm', '2026-12-05T02:00:00', '2026-12-05T15:00:00'),
+            ('11pm', '2026-12-05T01:00:00', None),                  # passed 2 h ago, yesterday
+            ('11pm', '2026-12-05T05:00:00', '2026-12-05T23:00:00'),  # 18 h ahead, same day
+            ('11:55pm', '2026-12-05T00:05:00', '2026-12-05T00:05:00'),  # the 15-minute rule
+        ):
+            with self.subTest(text=text, seen=seen):
+                self.assertEqual(
+                    rs.limit_on_screen(f"You've hit your limit · resets {text}", self.stamp(seen)),
+                    (True, self.stamp(expected) if expected else None))
+
+    def supervised(self, tmp, screen, started, status='blocked'):
+        h = mock.Mock()
+        h.agent.return_value = {'agent_status': status}
+        h.screen.return_value = screen
+        sup = rs.Supervisor(CFG, [], herdr=h)
+        sup.t = tracker(started=started, last_progress=started)
+        rs._dump(Path(tmp) / 'current.json',
+                 {'round': 4, 'session': 's', 'tab': 't', 'started': started})
+        return sup
+
+    def test_wait_end_news_tells_bound_from_reset_across_restart(self):
+        # LP-02 item 4
+        now = self.stamp('2026-12-04T12:00:00')
+        for screen, wait, expected in (
+            ("You've hit your limit", CFG.limit_max_s, 'wait bound expired'),
+            ("You've hit your limit · resets 6pm", CFG.limit_max_s + CFG.limit_margin_s,
+             'reset reached'),
+        ):
+            for restart in (False, True):
+                with self.subTest(screen=screen, restart=restart), \
+                     tempfile.TemporaryDirectory() as tmp, \
+                     mock.patch.object(rs, 'STATE', Path(tmp)), \
+                     mock.patch.object(rs, 'newest_activity', return_value=now - 600), \
+                     mock.patch.object(rs.Supervisor, 'refresh_progress'), \
+                     mock.patch.object(rs, 'news') as news, \
+                     mock.patch.object(rs, 'log'), \
+                     mock.patch.object(rs.time, 'time', return_value=now) as clock:
+                    sup = self.supervised(tmp, screen, now)
+                    sup.step()
+                    if restart:
+                        herdr, sup = sup.herdr, rs.Supervisor(CFG, [], herdr=sup.herdr)
+                        herdr.agent.return_value = {'agent_status': 'blocked'}
+                        self.assertTrue(sup.adopt())
+                    clock.return_value = now + wait
+                    sup.step()
+                    message = news.call_args_list[-1].args[1]
+                    self.assertEqual(news.call_count, 2)
+                    self.assertIn(expected, message)
+                    self.assertEqual('reset reached' in message, expected == 'reset reached')
+                    self.assertFalse(rs.limit_on_screen(message, now)[0])
+
+    def test_unknown_reset_with_hourly_writes_cannot_outlast_the_cap(self):
+        # LP-02 item 5: each write cancels the wait, and five polls later a new one starts.
+        now = self.stamp('2026-12-04T12:00:00')
+        bound = CFG.round_cap_s + CFG.limit_max_s + CFG.settle_s + CFG.poll_s
+        for screen in ("You've hit your limit", "You've hit your limit · resets tomorrow"):
+            for status in ('blocked', 'idle'):
+                for every in (60, 350):
+                    for restart in (False, True):
+                        with self.subTest(screen=screen, status=status, every=every,
+                                          restart=restart), \
+                             tempfile.TemporaryDirectory() as tmp, \
+                             mock.patch.object(rs, 'STATE', Path(tmp)), \
+                             mock.patch.object(rs, 'newest_activity') as activity, \
+                             mock.patch.object(rs.Supervisor, 'refresh_progress'), \
+                             mock.patch.object(rs.Supervisor, 'end_session',
+                                               side_effect=RuntimeError('recycled')), \
+                             mock.patch.object(rs, 'news'), mock.patch.object(rs, 'log'), \
+                             mock.patch.object(rs.time, 'time') as clock:
+                            sup = self.supervised(tmp, screen, now, status)
+                            ended = None
+                            for elapsed in range(0, 2 * 86400, CFG.poll_s):
+                                clock.return_value = now + elapsed
+                                activity.return_value = now + elapsed - elapsed % (every * 60)
+                                if restart and elapsed % 7200 == 3000:
+                                    sup = rs.Supervisor(CFG, [], herdr=sup.herdr)
+                                    self.assertTrue(sup.adopt())
+                                sup.t.last_progress = now + elapsed  # only the cap may end it
+                                try:
+                                    sup.step()
+                                except RuntimeError as exc:
+                                    self.assertEqual(str(exc), 'recycled')
+                                    ended = elapsed
+                                    break
+                            self.assertIsNotNone(ended)
+                            self.assertLessEqual(ended, bound)
+
+    def test_current_json_without_the_new_fields_still_loads(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, 'STATE', Path(tmp)):
+            sup = self.supervised(tmp, '', T0)
+            cur = rs._load(Path(tmp) / 'current.json')
+            cur['usage_limit'] = {'limited_since': T0, 'limit_until': T0 + 100, 'had_limit': True}
+            rs._dump(Path(tmp) / 'current.json', cur)
+            with mock.patch.object(rs, 'log'):
+                self.assertTrue(sup.adopt())
+            self.assertEqual((sup.t.limit_bound_only, sup.t.bound_paused_s), (False, 0.0))
 
 
 if __name__ == "__main__":
