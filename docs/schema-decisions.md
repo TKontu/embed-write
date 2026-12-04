@@ -42,8 +42,15 @@ covered by `docmodel/test/schema-coverage.test.js` (each type occurs in some rou
 | mark | em | `*x*` / `_x_` | marker | P "em marker * vs _"; RT nested-emphasis.md |
 | mark | strong | `**x**` / `__x__` | marker | P "strong marker ** vs __" |
 | mark | code | `` `x` `` (may carry link, em and strong; excludes footnote_reference) | — | P "code mark" |
-| mark | footnote_reference | `[^label]` (text = label, one text node per reference; may carry link, em and strong; excludes code; not inclusive: text typed after it is plain) | label, again (alternates over adjacent references with one label, never written) | P "footnote_definition and footnote_reference mark" |
+| mark | footnote_reference | `[^label]` (text = label, one text node per reference; may carry link, em and strong; excludes code; not inclusive: text typed after it is plain) | label, again (differs between adjacent references with one label: false and true in turn at parse, `'edit'` as a third value after an edit; never written) | P "footnote_definition and footnote_reference mark" |
 <!-- schema-table:end -->
+
+Editing a footnote reference (DM-09, `docmodel/src/references.js`, installed by `createEditor`): the
+serializer writes a reference's label, not its text, so an edit never adds to a reference and never
+divides one. What is typed or pasted inside a label goes directly behind the reference
+(`A[^12]B` with `X` between `1` and `2` is `A[^12]XB`), text that took over a neighbouring reference's
+mark is plain, and two references joined by a deletion stay two. A label the author deletes a part of
+is still the whole reference on save. Test: `docmodel/test/reference-typing.test.js`.
 
 Link/image reference `definition`s are not nodes: `parse.js` `blockChildren` drops them and folds
 `href`/`title`/`ref` into the link mark or image (`collectDefinitions`, `resolveRef`). A reference

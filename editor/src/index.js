@@ -9,7 +9,7 @@ import {
 } from '@milkdown/core';
 import { createTimer } from '@milkdown/ctx';
 import {
-  schema, parseMarkdown, serializeMarkdown, overlayPlugin, idPlugin, openMarkdown, assignIds,
+  schema, parseMarkdown, serializeMarkdown, overlayPlugin, idPlugin, referencePlugin, openMarkdown, assignIds,
   buildSidecar, parseSidecar, reattachIds, serializeSidecar,
 } from 'docmodel';
 import { Plugin } from '@milkdown/prose/state';
@@ -62,6 +62,7 @@ const reasonOf = (err) => (err instanceof Error ? err.message : String(err));
  * to save with the sidecar that describes exactly that text (null plus the reason when none can be
  * made). The sidecar's genre, links and provenance are kept as recorded, also entries whose block
  * is gone: their readers skip an unknown id (docmodel resolveLinks).
+ * DM-09: referencePlugin keeps text typed or pasted inside a footnote reference out of its label.
  * `serialize` is openMarkdown's test seam; no production caller.
  * @typedef {{ markdown: string, sidecar: string | null, sidecarError: string | null }} Snapshot
  * @param {{ root: HTMLElement, markdown: string, sidecar?: string | null, serialize?: (doc: import('prosemirror-model').Node) => string, onRequest?: (req: { from: number, to: number, text: string }) => void, onLinkRequest?: (text: string) => string | null | Promise<string | null> }} opts
@@ -99,7 +100,7 @@ export async function createEditor({ root, markdown, sidecar = null, serialize, 
         ...(readOnly ? [new Plugin({ filterTransaction: (tr) => !tr.docChanged })] : []),
         // FM-06: before every other Backspace binding (including Milkdown's base keymap).
         escapeKeymap({ isRich: () => !srcRef?.isSourceView() }),
-        ...xs, history(), overlayPlugin(), idPlugin(),
+        ...xs, history(), overlayPlugin(), referencePlugin(), idPlugin(),
         formatKeymap({ isRich: () => !srcRef?.isSourceView(), onLinkRequest }),
         headingKeymap({ isRich: () => !srcRef?.isSourceView() }),
         headingInputRule({ isRich: () => !srcRef?.isSourceView() }),

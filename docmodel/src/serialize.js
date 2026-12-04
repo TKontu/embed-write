@@ -478,20 +478,22 @@ function joinCode(segs) {
 }
 
 /**
- * Sets `refs` and drops reference text that writes nothing. Adjacent references with one label are
- * one run of text in the model (`[^1][^1]` is "11"), so a run that repeats the label is that many
- * references, each written where its label starts; any other text (edited inside) is one reference.
+ * Sets `refs` and drops reference text that writes nothing. Text with one mark is one reference, also
+ * when a part of its label was deleted. In a model without `again` (DM-09) adjacent references are one
+ * run (`[^1][^1]` is "11"), so a run that repeats the label is that many references, each written
+ * where its label starts. Other text in the run is not written: referencePlugin keeps it out.
  * @param {Seg[]} segs @returns {Seg[]}
  */
 function references(segs) {
-  const label = (/** @type {Seg} */ s) => s.marks.find((m) => m.type.name === 'footnote_reference')?.attrs.label;
+  const ref = (/** @type {Seg|undefined} */ s) => s?.marks.find((m) => m.type.name === 'footnote_reference');
   /** @type {Seg[]} */
   const out = [];
   for (let i = 0, j; i < segs.length; i = j) {
-    const l = label(segs[i]);
-    if (l === undefined) { out.push(segs[i]); j = i + 1; continue; }
+    const mark = ref(segs[i]);
+    if (!mark) { out.push(segs[i]); j = i + 1; continue; }
+    const l = mark.attrs.label;
     let text = '';
-    for (j = i; j < segs.length && label(segs[j]) === l; j++) text += segs[j].node.text ?? '';
+    for (j = i; j < segs.length && ref(segs[j])?.eq(mark); j++) text += segs[j].node.text ?? '';
     const whole = l !== '' && text === l.repeat(Math.floor(text.length / l.length));
     for (let k = i, at = 0; k < j; k++) {
       const end = at + (segs[k].node.text ?? '').length;

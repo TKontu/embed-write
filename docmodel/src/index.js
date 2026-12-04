@@ -26,6 +26,8 @@ export { createCoalescer } from './coalesce.js';
 export { reattachIds } from './reattach.js';
 // idPlugin/fixIds (NI-04) are unwired by design; ED-01 wires the plugin into the editor.
 export { idPlugin, fixIds } from './idplugin.js';
+// referencePlugin (DM-09): production caller is the editor's createEditor.
+export { referencePlugin } from './references.js';
 // admitResult/filterFresh (PM-02) are unwired by design; ED-01 and the overlay rows wire them.
 export { admitResult, filterFresh } from './stale.js';
 // overlayPlugin/overlayKey/overlayRanges (PM-01) are unwired by design; ED-01 wires the plugin into the editor.
