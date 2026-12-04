@@ -125,26 +125,42 @@ PROJECT_LOGS = Path.home() / ".claude" / "projects" / re.sub(r"[/.]", "-", str(R
 LIMIT_RE = re.compile(r"\b(?:usage limit|limit reached|out of (?:extra )?usage|rate.limited|hit your (?:(?:weekly|session) )?limit)\b", re.I)
 
 
-def limit_on_screen(text: str, now: float) -> tuple[bool, float | None]:
-    """Detect planner limits; parse English reset dates in UTC, never guess named zones."""
+PRODUCT_LIMIT_RE = re.compile(
+    r"\b(?:you've hit your (?:[\w-]+ )?limit|usage limit reached|"
+    r"out of extra usage|\d+-hour limit reached)\b", re.I)
+
+
+def limit_notice(text: str) -> str | None:
+    """The bottom-most qualifying notice, including only its reset continuation."""
     lines = text.splitlines()
-    candidates = [i for i, line in enumerate(lines) if LIMIT_RE.search(line)]
-    if not candidates:
-        return False, None
-    # Prefer the notice's own reset, then an adjacent wrapped line. Never pair
-    # unrelated prose elsewhere on the screen with a reset time.
-    reset_line = next((lines[i] for i in candidates if re.search(r"\bresets\b", lines[i], re.I)), None)
+    for i in range(len(lines) - 1, -1, -1):
+        line = lines[i]
+        if not (LIMIT_RE.search(line) or PRODUCT_LIMIT_RE.search(line)):
+            continue
+        following = lines[i + 1] if i + 1 < len(lines) else ""
+        if re.search(r"\bresets\b", line, re.I):
+            head = line.rstrip(" │|")
+            return head + " " + following.strip(" │|") if head.endswith(",") else line
+        if re.search(r"^\s*[│|]?\s*resets\b", following, re.I):
+            continuation = lines[i + 2] if i + 2 < len(lines) else ""
+            return line.rstrip(" │|") + " " + following.strip(" │|") + (
+                " " + continuation.strip(" │|") if following.rstrip(" │|").endswith(",") else "")
+        if PRODUCT_LIMIT_RE.search(line):
+            return line
+    return None
+
+
+def limit_on_screen(text: str, now: float) -> tuple[bool, float | None]:
+    """Parse the newest product notice at its first observation time, in UTC."""
+    reset_line = limit_notice(text)
     if reset_line is None:
-        reset_line = next((lines[j] for i in candidates for j in (i + 1, i - 1)
-                           if 0 <= j < len(lines) and re.search(r"\bresets\b", lines[j], re.I)), None)
-    if reset_line is None and re.search(r"\bresets\b", text, re.I):
         return False, None
     match = re.search(
-        r"resets\s+(?:(?P<month>[A-Za-z]{3})\s+(?P<day>\d{1,2})(?:,\s*|\s+at\s+|\s+))?"
+        r"resets\s+(?:at\s+)?(?:(?P<month>[A-Za-z]{3})\s+(?P<day>\d{1,2})(?:,\s*|\s+at\s+|\s+))?"
         r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)"
-        r"(?P<zone>[^│·∙\n]*)", reset_line or "", re.I,
+        r"(?P<zone>[^│|·∙\n]*)", reset_line or "", re.I,
     )
-    if not match or match['zone'].strip().upper() not in ('', '(UTC)', 'UTC'):
+    if not match or match['zone'].strip().rstrip('.').upper() not in ('', '(UTC)', 'UTC'):
         return True, None
     hour, minute = int(match['hour']), int(match['minute'] or 0)
     if not 1 <= hour <= 12 or minute > 59:
@@ -157,6 +173,8 @@ def limit_on_screen(text: str, now: float) -> tuple[bool, float | None]:
             return True, now
         if reset < current:
             reset += datetime.timedelta(days=1)
+            if (reset - current).total_seconds() >= 12 * 3600:
+                return True, None
         return True, reset.timestamp()
     months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split()
     if match['month'].lower() not in months:
@@ -320,6 +338,9 @@ class Tracker:
     limited_since: float | None = None
     limit_until: float | None = None
     limit_resumed: float | None = None
+    limit_nudged: bool = False
+    limit_first_seen: dict[str, float] = dataclasses.field(default_factory=dict)
+    limited_recycle: bool = False  # across rounds; refunded only by activity beyond settle_s
     had_limit: bool = False
     paused_s: float = 0.0
     recycles: int = 0
@@ -339,6 +360,7 @@ class Observation:
     activity: float  # newest transcript write, subagents included
     limited: bool = False
     limit_until: float | None = None
+    limit_visible: bool = False
     stop_now: bool = False
     stop_after_round: bool = False
 
@@ -355,9 +377,14 @@ def decide(cfg: Config, t: Tracker, o: Observation) -> Action:
     """The whole policy; mutates only the tracker's timers."""
     if o.stop_now:
         return Action("halt", "operator stop")
+    # The opening prompt and a nudge write the transcript even under a limit; only later
+    # activity shows that the planner really worked.
+    if o.activity > max(t.started, t.last_nudge) + cfg.settle_s:
+        t.limited_recycle = False
     active_wait = t.limited_since is not None
     cancelled = active_wait and (o.sentinel is not None or o.activity > t.limited_since)
     if cancelled:
+        t.paused_s += o.now - t.limited_since
         t.limited_since = t.limit_until = t.limit_resumed = None
         t.had_limit = False
     if o.sentinel is not None:
@@ -377,7 +404,9 @@ def decide(cfg: Config, t: Tracker, o: Observation) -> Action:
         return Action("next", "round complete")
     if o.limited and not cancelled and o.now - o.activity >= cfg.poll_s * 5 and t.limited_since is None and t.limit_resumed is None:
         t.limited_since = o.now
-        t.limit_until = (o.limit_until + cfg.limit_margin_s if o.limit_until is not None
+        t.limit_until = (o.limit_until + cfg.limit_margin_s
+                         if o.limit_until is not None and
+                         (not t.limit_nudged or o.limit_until > o.now)
                          else o.now + cfg.limit_max_s)
         t.had_limit = True
         t.blocked_since = None
@@ -393,6 +422,9 @@ def decide(cfg: Config, t: Tracker, o: Observation) -> Action:
         t.last_nudge = o.now
         if o.status is None:
             return Action("recycle", "usage limit ended; agent is gone")
+        if t.limit_nudged:
+            return Action("recycle", "usage limit persisted after the free nudge")
+        t.limit_nudged = True
         return Action("nudge_limit", "usage limit ended")
     if t.limit_resumed is not None and o.sentinel is None:
         if o.status is None:
@@ -406,7 +438,13 @@ def decide(cfg: Config, t: Tracker, o: Observation) -> Action:
     if o.status is None:
         return Action("recycle", "agent is gone without completing the round")
 
+    # Active chatter must not evade the round cap through the blocked branch.
+    if (t.limit_nudged or t.paused_s or o.limit_visible or o.limited) and o.now - t.started - t.paused_s >= cfg.round_cap_s:
+        return Action("recycle", "round exceeded its time cap")
     if o.status == "blocked":
+        if o.limit_visible or o.limited:
+            t.blocked_since = None
+            return Action("wait", "limit notice awaiting transcript silence")
         t.blocked_since = t.blocked_since or o.now
         if o.now - t.blocked_since >= cfg.blocked_s:
             t.blocked_since = None
@@ -423,6 +461,8 @@ def decide(cfg: Config, t: Tracker, o: Observation) -> Action:
         return Action("wait")
     if o.now - t.last_nudge < cfg.nudge_gap_s:
         return Action("wait", "nudge spacing")
+    if t.limit_nudged:
+        return Action("recycle", "planner stalled after the free limit nudge")
     if t.nudges >= cfg.max_nudges:
         return Action("recycle", f"{t.nudges} nudges without outward progress")
     return Action("nudge_silent" if silent else "nudge_progress")
@@ -432,10 +472,13 @@ def after_round(cfg: Config, t: Tracker, *, recycled: bool, main_sha: str) -> Ac
     """Circuit breaker between rounds: a frozen main or repeated recycles call for a diagnosing
     reconcile round (D-012), never a blind retry. An advance of main resets every counter."""
     advanced = bool(main_sha) and main_sha != t.main_at_start
-    if t.had_limit:
+    exempt = t.had_limit and not t.limited_recycle
+    if t.had_limit and recycled:
+        t.limited_recycle = True
+    if exempt:
         if advanced:
             t.recycles, t.no_advance, t.last_cause, t.repeats = 0, 0, "", 0
-        return None  # a limited round is neither failed nor evidence of unchanged main
+        return None  # only the first limited recycle gets this exemption
     t.no_advance = 0 if advanced else t.no_advance + 1
     t.recycles = t.recycles + 1 if recycled else 0
     if advanced:
@@ -709,7 +752,8 @@ class Supervisor:
         keep.update(
             round=round_no, started=now, last_progress=now, last_nudge=0.0, nudges=0,
             blocked_since=None, done_since=None, limited_since=None, main_at_start=sha,
-            limit_until=None, limit_resumed=None, had_limit=False, paused_s=0.0,
+            limit_until=None, limit_resumed=None, limit_nudged=False,
+            limit_first_seen={}, had_limit=False, paused_s=0.0,
         )  # fmt: skip
         self.t = Tracker(**keep)
         time.sleep(2)  # the new tab's shell must reach its prompt
@@ -752,7 +796,8 @@ class Supervisor:
         self.t = Tracker(round=cur["round"], started=cur["started"], last_progress=now,
                          main_at_start=cur.get("main_at_start", ""))  # fmt: skip
         for key, value in cur.get("usage_limit", {}).items():
-            if key in ("limited_since", "limit_until", "limit_resumed", "had_limit", "paused_s"):
+            if key in ("limited_since", "limit_until", "limit_resumed", "had_limit", "paused_s",
+                       "limit_nudged", "limit_first_seen", "limited_recycle", "last_nudge"):
                 setattr(self.t, key, value)
         log(f"adopted round {cur['round']} session={self.session}")
         return True
@@ -773,13 +818,16 @@ class Supervisor:
         agent = self.herdr.agent()
         status = agent.get("agent_status") if agent else None
         activity = newest_activity(self.session, self.t.started)
-        limited, until = limit_on_screen(self.herdr.screen(), now) if status is not None else (False, None)
+        notice = limit_notice(self.herdr.screen()) if status is not None else None
+        first_seen = self.t.limit_first_seen.setdefault(notice, now) if notice else now
+        limited, until = limit_on_screen(notice, first_seen) if notice else (False, None)
         return Observation(
             now=now,
             status=status,
             sentinel=read_sentinel(self.t.round),
             activity=activity,
             limited=limited and now - activity >= self.cfg.poll_s * 5,
+            limit_visible=limited,
             limit_until=until,
             stop_now=(STATE / "STOP").exists(),
             stop_after_round=stop_requested(),
@@ -859,16 +907,20 @@ class Supervisor:
         now = time.time()
         self.refresh_progress(now)
         waiting = self.t.limited_since is not None
-        action = decide(self.cfg, self.t, self.observe(now))
+        observation = self.observe(now)
+        action = decide(self.cfg, self.t, observation)
         if not waiting and self.t.limited_since is not None:
             end = datetime.datetime.fromtimestamp(self.t.limit_until, datetime.timezone.utc)
-            news("watchdog", f"Usage limit: waiting until {end:%Y-%m-%d %H:%M:%S UTC}")
+            news("watchdog", f"Planner quota: waiting until {end:%Y-%m-%d %H:%M:%S UTC}")
         elif waiting and self.t.limited_since is None:
-            news("watchdog", "Usage limit: wait ended; resuming planner")
+            cause = ("round completed" if observation.sentinel is not None else
+                     "planner active again" if not self.t.had_limit else "reset reached")
+            news("watchdog", f"Planner quota: wait ended; {cause}")
         cur = _load(STATE / "current.json")
         if cur is not None:
             cur["usage_limit"] = {key: getattr(self.t, key) for key in (
-                "limited_since", "limit_until", "limit_resumed", "had_limit", "paused_s")}
+                "limited_since", "limit_until", "limit_resumed", "had_limit", "paused_s",
+                "limit_nudged", "limit_first_seen", "limited_recycle", "last_nudge")}
             _dump(STATE / "current.json", cur)
         if action.kind != "wait" or action.reason != self.print_last:
             log(f"round {self.t.round}: {action.kind} {action.reason}")
@@ -1046,7 +1098,7 @@ def render(view: dict[str, Any], width: int, rows: int, offset: int) -> list[str
     ]
     if view.get("limit_until") is not None:
         end = datetime.datetime.fromtimestamp(view["limit_until"], datetime.timezone.utc)
-        facts.append(f"Usage limit: waiting until {end:%Y-%m-%d %H:%M:%S UTC}")
+        facts.append(f"Planner quota: waiting until {end:%Y-%m-%d %H:%M:%S UTC}")
     stage = next((e["text"] for e in reversed(events) if e["kind"] == "stage"), "")
     if stage:
         facts.append(stage)
