@@ -59,6 +59,24 @@ def bootstrap_mean(x, doc, draws) -> np.ndarray:
     return total[draws].sum(axis=1) / count[draws].sum(axis=1)
 
 
+def bootstrap_cross(columns, doc, draws) -> np.ndarray:
+    """Spearman matrix of all columns per draw of whole documents: (draws, columns, columns).
+
+    The same resample serves every pair of columns, so largest values and differences can be taken inside
+    each draw. Equals ``bootstrap_spearman`` pair by pair; holds one weighted rank matrix at a time."""
+    index = [np.unique(c, return_inverse=True) for c in np.asarray(columns).T]
+    out = np.empty((len(draws), len(index), len(index)))
+    with np.errstate(invalid='ignore', divide='ignore'):
+        for i, drawn in enumerate(draws):
+            w = np.bincount(drawn, minlength=draws.shape[1]).astype(float)[doc]
+            r = np.column_stack([_weighted_ranks(inv, len(v), w) for v, inv in index])
+            r -= w @ r / w.sum()
+            square = (r * w[:, None]).T @ r
+            norm = np.sqrt(np.diag(square))
+            out[i] = square / np.outer(norm, norm)
+    return out
+
+
 def interval(values) -> tuple[float, float]:
     if np.isnan(values).all():
         return float('nan'), float('nan')
@@ -98,7 +116,7 @@ def auc_report(x, pos, neg, doc, area, draws, least: int = 30) -> tuple[dict, np
 
     ``area``: area number per document. The interval resamples whole documents. The lowest area and
     document are taken where both groups have at least ``least`` units; nan when there is none.
-    ``within_document`` compares only units of the same document, pooled over documents."""
+    ``within_document`` compares only units of the same document, pooled over documents, with its interval."""
     n_docs = len(area)
     wins = _wins(x, pos, neg, doc, n_docs)
     p, n = (np.bincount(doc[g], minlength=n_docs).astype(float) for g in (pos, neg))
@@ -118,7 +136,8 @@ def auc_report(x, pos, neg, doc, area, draws, least: int = 30) -> tuple[dict, np
                   'lowest_area': min(areas.values(), default=float('nan')), 'areas_counted': len(areas),
                   'lowest_document': float(each[big].min()) if big.any() else float('nan'),
                   'documents_counted': int(big.sum()),
-                  'within_document': float(np.diag(wins).sum() / pairs.sum())}
+                  'within_document': float(np.diag(wins).sum() / pairs.sum()),
+                  'within_document_ci': interval((c @ np.diag(wins)) / (c @ pairs))}
     return report, boot
 
 

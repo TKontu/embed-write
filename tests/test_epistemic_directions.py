@@ -131,33 +131,6 @@ class PairTests(unittest.TestCase):
         self.assertEqual(['plain' in r for r in kept], [False, True])
         self.assertEqual(dropped, {'plain_only_leakage': 1})
 
-    def test_writer_is_offered_dropped_topics_again(self):
-        calls = []
-
-        def model(prompt, temperature):
-            calls.append(prompt)
-            listed = prompt[prompt.index('Topics:'):].splitlines()[1:]
-            names = [x.partition('. ')[2] for x in listed if x[:1].isdigit()]
-            low = 'The {} is red today.' if len(calls) > 12 else 'The {} should be red.'
-            return json.dumps([{'topic': i, 'high': f'The {n} may be red.', 'low': low.format(n)}
-                               for i, n in enumerate(names, 1)])
-
-        raw, report = ep.write_stream(model, 'deepseek', 'hedged_asserted', 1)
-        self.assertEqual((report['valid'], report['raw'], len(calls)), (72, 144, 24))
-        cut = [r for r in raw if r['seed_topic'] not in (raw[0]['seed_topic'], raw[1]['seed_topic'])]
-        again, report = ep.write_stream(model, 'deepseek', 'hedged_asserted', 1, cut)
-        self.assertEqual((report['calls'], report['valid'], len(again)), (1, 72, 142))
-        kept, counts = ep.select(raw)
-        self.assertEqual(len(kept['hedged_asserted']), 72)
-        self.assertEqual(counts['hedged_asserted']['deepseek']['1']['dropped'],
-                         {'leakage_prescriptive_descriptive': 72})
-
-    def test_overused_cue_words_are_named_to_the_writer(self):
-        rows = [self.rec(f'Lamp {i} may be red.', f'Lamp {i} is red.') for i in range(ep.REPEAT)]
-        self.assertEqual(ep.overused(rows), ['may'])
-        self.assertIn('any of these words again: may.', ep.build_prompt('hedged_asserted', ['t'], rows))
-        self.assertIn('words again: may.', ep.build_prompt('hedged_asserted', ['t', 'u'], rows))
-
     def test_reply_parser_keeps_only_well_formed_items(self):
         reply = 'Sure:\n```json\n' + json.dumps([
             {'topic': 1, 'high': 'A.', 'low': 'B.'}, {'topic': 99, 'high': 'A.', 'low': 'B.'},
@@ -165,11 +138,6 @@ class PairTests(unittest.TestCase):
         got = ep.parse_reply(reply, ['lamps', 'doors'], 'hedged_asserted', 'w', 2)
         self.assertEqual([r['seed_topic'] for r in got], ['lamps'])
         self.assertEqual(ep.parse_reply('no json', ['lamps'], 'hedged_asserted', 'w', 2), [])
-
-    def test_seed_topics_are_disjoint_between_writers_and_generations(self):
-        sets = [set(ep.topics(w, s)) for w in ep.WRITERS for s in ep.SEEDS]
-        self.assertEqual([len(s) for s in sets], [72] * 6)
-        self.assertEqual(len(set.union(*sets)), 432)
 
     def test_tracked_pairs_meet_the_minimum(self):
         for dim in ep.DIMENSIONS:
@@ -182,9 +150,146 @@ class PairTests(unittest.TestCase):
             kept, dropped = ep.filter_pairs(rows)
             self.assertEqual((len(kept), dropped), (len(rows), {}))
             for w in ep.WRITERS:
-                for s in ep.SEEDS:
+                for s in (1, 2):
                     self.assertGreaterEqual(sum((r['writer'], r['seed']) == (w, s) for r in rows), 60,
                                             (dim, w, s))
+
+
+class Ep15PairTests(unittest.TestCase):
+    def rec(self, dim, high, low, topic='t'):
+        return {'set': 'ep15', 'dimension': dim, 'pole_high': high, 'pole_low': low, 'writer': 'w', 'seed': 1,
+                'seed_topic': topic}
+
+    def drops(self, *rows):
+        return ep.filter_pairs([self.rec(*r) for r in rows])[1]
+
+    def test_a_source_that_says_we_is_dropped(self):
+        self.assertEqual(self.drops(
+            (ep.FRAME, 'The crew notes that we find the old red lamp dim.', 'The old red lamp dims in the hall.'),
+            (ep.STANCE, 'The crew holds that our old lamp is too dim.', 'We hold here that the old lamp is too dim.')),
+            {'source_says_we': 2})
+
+    def test_frame_pair_differs_by_the_frame_only(self):
+        good = (ep.FRAME, 'The old red lamp in the long hall, in the eyes of the caretaker, is dim.',
+                'The old red lamp in the long hall is dim.')
+        self.assertEqual(self.drops(good), {})
+        self.assertEqual(self.drops(
+            (ep.FRAME, 'To the caretaker the new green lamp by a wide gate is dim.',
+             'The old red lamp in the long hall is dim.'),
+            (ep.FRAME, 'The old red lamp in the long hall is dim.', good[1] + ' And cold.'),
+            (ep.FRAME, 'To the caretaker the old red lamp in the long hall was dim.', good[2])),
+            {'statement_changed': 1, 'length_ratio': 1, 'tense_change': 1})
+
+    def test_stance_pair_needs_both_frames_and_equal_length(self):
+        self.assertEqual(self.drops(
+            (ep.STANCE, 'To the caretaker the old lamp is too dim.', 'To us the old lamp is plainly too dim.')), {})
+        self.assertEqual(self.drops(
+            (ep.STANCE, 'To the caretaker the old lamp is too dim.', 'The old lamp in the hall is too dim.'),
+            (ep.STANCE, 'To the caretaker of the house by the river the old lamp is dim.', 'To us the old lamp is dim.')),
+            {'own_stance_without_frame': 1, 'length_ratio': 1})
+
+    def test_causal_explanation_is_no_pole_of_inferred(self):
+        self.assertEqual(self.drops(
+            (ep.INFERRED, 'The old lamp is dim, because the wick is short.', 'The old lamp is dim, as anyone in here sees.')),
+            {'causal_explanation': 1})
+
+    def test_repaired_tense_check(self):
+        for now, then in (('Filters misclassify the mail.', 'The filter misclassified the mail.'),
+                          ('The splice creeps when hot.', 'The splice crept when hot.'),
+                          ('The valve drops at night.', 'The valve dropped at night.'),
+                          ('The load is high here.', 'The load was high here.'),
+                          ('Refusals decline in spring.', 'The refusal declined in spring.')):
+            self.assertTrue(ep.tense_differs(now, then) and ep.tense_differs(then, now), (now, then))
+        for a, b in (('Crews polish the lamp.', 'The lamp is polished by the crew.'),
+                     ('The reduced flow reduces wear.', 'This reduced flow reduces wear.'),
+                     ('The valves dropped at night.', 'The valve dropped at night.')):
+            self.assertFalse(ep.tense_differs(a, b), (a, b))
+        # the r313 check let these through
+        self.assertFalse(ep._tense_change('filters misclassify the mail', 'the filter misclassified the mail'))
+
+    def test_names_and_numbers(self):
+        for text in ('The pump at Marlow stops.', 'The pump has 3 blades.', 'The pump has three blades.',
+                     "Karsta's pump stops.", 'The MRI scan is dim.'):
+            self.assertTrue(ep.name_or_number(text), text)
+        for text in ('The pump stops. This one is old.', 'In this hall I see the pump.', 'This pump, the one by the gate, stops.'):
+            self.assertFalse(ep.name_or_number(text), text)
+
+    def test_share_of_particular_poles_without_names_is_counted(self):
+        rows = [self.rec(ep.GENERAL, 'Pumps stop here in winter.', low, t) | {'writer': 'claude'} for low, t in (
+            ('This pump stops in winter.', 'a'), ('The pump stops in winter.', 'b'), ('The Marlow pump stops in winter.', 'c'))]
+        got = ep.select(rows)[1][ep.GENERAL]['claude']['1']
+        self.assertEqual(got['kept'], 3)
+        self.assertAlmostEqual(got['particular_without_name_or_number'], 2 / 3)
+
+    def test_template_check_tells_one_frame_from_many(self):
+        things = ('lamp', 'door', 'gate', 'wall', 'roof', 'pump')
+        same = [self.rec(ep.INFERRED, f'The {t} is old, a conclusion from signs.', f'The {t} is old, a fact from books.')
+                for t in things]
+        other = [self.rec(ep.INFERRED, f'The {t} is old, as {a} {b}.', f'The {t} is old, as {c} {d}.') for t, a, b, c, d in zip(
+            things, 'abcdef', 'ghijkl', 'mnopqr', 'stuvwx')]
+        got = ep.template_share(same)
+        self.assertEqual((got['largest'], got['share'], got['frames']), (1.0, 1.0, 1.0))
+        got = ep.template_share(other)
+        self.assertLessEqual(got['share'], .5)
+        self.assertEqual(got['frames'], 0.0)
+
+    def test_frame_and_stance_are_not_filtered_against_each_other(self):
+        a, b = 'Critics claim that the old lamp is dim.', 'The old lamp is dim.'
+        self.assertEqual(ep.leaks(a, b, ep.FRAME, 3), [])
+        self.assertEqual(ep.leaks(a, b, ep.INFERRED, 3), [ep.STANCE])
+
+    def test_writer_is_offered_dropped_topics_again_and_never_sees_a_pair(self):
+        calls = []
+
+        def model(prompt, temperature):
+            calls.append(prompt)
+            names = [x.partition('. ')[2].partition(' (')[0].replace(':', '') for x in
+                     prompt[prompt.index('Topics:'):].splitlines() if x[:1].isdigit()]
+            low = 'This {} pair is red.' if len(calls) > 12 else 'This {} pair should be red.'
+            return json.dumps([{'topic': i, 'high': f'Any {n} pair is red.', 'low': low.format(n)}
+                               for i, n in enumerate(names, 1)])
+
+        raw, report = ep.write_stream(model, 'deepseek', ep.GENERAL, 1)
+        self.assertEqual((report['valid'], report['raw'], len(calls)), (72, 144, 24))
+        self.assertFalse(any('pair is red' in c for c in calls))
+        kept, counts = ep.select(raw)
+        self.assertEqual(len(kept[ep.GENERAL]), 72)
+        self.assertEqual(counts[ep.GENERAL]['deepseek']['1']['dropped'], {'leakage_prescriptive_descriptive': 72})
+
+    def test_one_topic_at_a_time_writes_high_then_low(self):
+        calls = []
+
+        def model(prompt, temperature):
+            calls.append(prompt)
+            if len(calls) % 5 == 1:
+                raise ValueError('empty')
+            if 'High version: ' not in prompt:
+                return f'"Any {prompt.partition("Topic: ")[2].partition(" (")[0]} pair is red."'
+            return 'This ' + prompt.partition('High version: Any ')[2].partition(chr(10))[0]
+
+        raw, report = ep.write_stream(model, 'minimax', ep.GENERAL, 1)
+        self.assertEqual((len(raw), report['calls'] - report['empty_replies']), (72, 144))
+        self.assertTrue(all(r['pole_high'][:4] == 'Any ' and r['pole_low'][:5] == 'This ' for r in raw))
+
+    def test_seed_topics_are_disjoint_between_writers_and_generations(self):
+        sets = [set(ep.topics(w, s)) for w in ep.WRITERS for s in (1, 2, 3)]
+        self.assertEqual([len(s) for s in sets], [72] * 9)
+        self.assertEqual(len(set.union(*sets)), 648)
+
+    def test_tracked_ep15_pairs_meet_the_packet(self):
+        counts = json.loads((ep.SETS['ep15'] / 'counts.json').read_text())
+        for dim, seeds in ep.SEEDS.items():
+            rows = ep.load_pairs(dim, 'ep15')
+            self.assertEqual(ep.filter_pairs(rows), (rows, {}))
+            for w in ep.WRITERS:
+                for s in seeds:
+                    mine = [r for r in rows if (r['writer'], r['seed']) == (w, s)]
+                    self.assertGreaterEqual(len(mine), 60, (dim, w, s))
+                    self.assertEqual(counts[dim][w][str(s)]['kept'], len(mine))
+                if dim == ep.GENERAL:
+                    mine = [r for r in rows if r['writer'] == w]
+                    self.assertGreaterEqual(sum(not ep.name_or_number(r['pole_low']) for r in mine) / len(mine), .5)
+        self.assertEqual(ep.load_pairs('hedged_asserted', 'ep15'), ep.load_pairs('hedged_asserted', 'r313'))
 
 
 class StatsTests(unittest.TestCase):

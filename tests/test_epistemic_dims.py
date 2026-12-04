@@ -1,4 +1,4 @@
-"""EP-01 and EP-09 end to end on a stub embedder and a synthetic corpus (LLM-built); offline.
+"""EP-01, EP-09 and EP-15 end to end on a stub embedder and a synthetic corpus (LLM-built); offline.
 
 ``python -m tests.test_epistemic_dims write-example`` writes the tracked version 2 example from the
 same synthetic run."""
@@ -11,6 +11,7 @@ import random
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -20,16 +21,16 @@ from experiments import epistemic_examples as ex
 from experiments import epistemic_markers as em
 from experiments import epistemic_pairs as ep
 from experiments import epistemic_results as er
+from experiments import epistemic_stats as es
 from experiments.annotation_sample import document_sentences
 from service.normalize import l2_normalize
 from service.vectors import LevelVector
 
 
 class StubEmbedder:
-    """Coordinate j is the marker score of dimension j plus hashed noise, with two planted faults.
+    """Coordinate j is the version 3 marker score of dimension j plus hashed noise, with a planted overlap.
 
-    attributed_own knows its high pole only, and inferred_observed has no coordinate of its own: it
-    leans on that of general_particular."""
+    inferred_observed has no coordinate of its own: it leans on that of general_particular."""
 
     model_id, model_version, dims = 'stub', '1', 12
 
@@ -38,22 +39,23 @@ class StubEmbedder:
         for t in texts:
             rng = random.Random(t)
             v = [rng.gauss(0, 0.2) for _ in range(self.dims)]
-            m = em.score(t)
-            v[0] += 2 * m['attributed_own']['high']
+            m = em.score(t, 3)
+            v[0] += 2 * m['attribution_frame']['high']
+            v[1] += 2 * m['stance_other_own']['score']
             v[2] += m['general_particular']['score'] + 0.5 * m['inferred_observed']['score']
             v[3] += m['prescriptive_descriptive']['score']
-            v[4] += m['hedged_asserted']['score']
+            v[4] += 2 * m['hedged_asserted']['score']
             v[-1] += 1
             out.append(LevelVector(level, l2_normalize(v)))
         return out
 
 
-PARTS = ('Perhaps the lamp near the gate is old', 'We know that the old door is dry',
+PARTS = ('Perhaps the lamp near the gate is old', 'We believe that the old door is dry',
          'Crews should check the long fence', 'The wall contains six grey stones',
-         'Marlow claims that the roof is safe', 'The crew observed a crack in the beam',
-         'Gates often rust in the long run', 'Therefore the pump has stopped',
-         'The gate at Marlow was closed', 'Our lamp hangs over the gate', 'The road runs past the wall',
-         'A narrow path leads to the river')
+         'The note by Marlow stated that the roof is safe', 'Critics claim that the beam is weak',
+         'The crew observed a crack in the beam', 'It follows that the pump is off', 'A gate often rusts in the long run',
+         'The gate at the mill was closed', 'Our lamp hangs over the gate', 'The road runs past the wall',
+         'This narrow path leads to the river')
 
 
 def corpus(root, docs=9, sentences=40):
@@ -80,24 +82,30 @@ def corpus(root, docs=9, sentences=40):
     return path, len(frame)
 
 
-def synthetic_run(root, draws=100, nulls=20):
-    """(out, reuse, raw, frame, sentence count, metrics, results) of a full stub run under ``root``."""
+def synthetic_run(root, draws=60, nulls=20, deletions=25):
+    """(paths, sentence count, metrics, results) of a full stub run under ``root``."""
     root = Path(root)
-    out, reuse, raw, model = root / 'new', root / 'old', root / 'raw', root / 'model'
-    for path in (raw, model):
+    paths = out, reuse, before, raw, _, model = [root / n for n in ('new', 'old', 'r313', 'raw', 'frame.jsonl', 'model')]
+    for path in (raw, model, before):
         path.mkdir()
     (model / 'model.onnx').write_text('stub')
-    for dim in em.DIMENSIONS:
-        (raw / f'{dim}.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in ep.load_pairs(dim, 'r313')))
-    frame, n = corpus(root)
+    (raw / 'stub.jsonl').write_text('{}\n')
+    paths[4], n = corpus(root)
+    stub = StubEmbedder()
     with contextlib.redirect_stdout(io.StringIO()):
-        meta = ec.build_units(frame, root / 'converted', reuse, 0.5)
-        ec.embed_units(reuse, StubEmbedder())
-        (reuse / 'freeze.json').write_text(json.dumps({'units': meta}))
-        dims.embed_pairs(out, reuse, raw, StubEmbedder())
-        dims.freeze(out, reuse, raw, frame, model)
-        metrics, results = dims.run(out, reuse, raw, frame, draws=draws, nulls=nulls)
-    return out, reuse, raw, frame, n, metrics, results
+        ec.build_units(paths[4], root / 'converted', reuse, 0.5)
+        ec.embed_units(reuse, stub, ('sentence',))
+        dims.store_pairs(before, [r for d in em.DIMENSIONS for r in ep.load_pairs(d, 'r313')], stub)
+        (before / 'metrics.json').write_text(json.dumps(
+            {'shapes': {}, 'units': {'sentence': {}}, 'matrices': {'sentence': {}}}))
+        (before / 'freeze.json').write_text(json.dumps({
+            'reused': {n: ec.sha256(reuse / n) for n in ('units-sentence.jsonl', 'vectors-sentence.npy')},
+            'pair_vectors': {n: ec.sha256(before / n) for n in ('pair-vectors.npy', 'pair-vectors.json')},
+            'model_sha256': dims.model_files(model)}))
+        dims.embed_pairs(out, reuse, stub)
+        dims.freeze(*paths)
+        metrics, results = dims.run(*paths, stub, draws=draws, nulls=nulls, deletions=deletions)
+    return paths, n, metrics, results
 
 
 class PipelineTests(unittest.TestCase):
@@ -105,8 +113,9 @@ class PipelineTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.tmp.cleanup)
-        (cls.out, cls.reuse, cls.raw, cls.frame, cls.n, cls.metrics,
-         cls.results) = synthetic_run(cls.tmp.name)
+        cls.paths, cls.n, cls.metrics, cls.results = synthetic_run(cls.tmp.name)
+        cls.out, cls.reuse, cls.before, cls.raw, cls.frame, cls.model = cls.paths
+        cls.new = cls.metrics['sets']['ep15']
 
     def test_run_and_tracked_example_pass_the_same_checker(self):
         written = json.loads((self.out / 'results.json').read_text())
@@ -115,6 +124,7 @@ class PipelineTests(unittest.TestCase):
         er.check(written)
         er.check(example)
         self.assertEqual(set(written), set(example))
+        self.assertEqual([d['id'] for d in example['dimensions']], list(em.AXES))
 
     def test_checker_refuses_broken_files(self):
         def broken(change):
@@ -123,9 +133,11 @@ class PipelineTests(unittest.TestCase):
             return r
         for name, change in {
                 'version': lambda r: r.update(version=1),
-                'null without reason': lambda r: r['position'].update(r2=None),
+                'null without reason': lambda r: r['position'].pop('not_defined'),
                 'unknown shape': lambda r: r['dimensions'][0].update(shape='good'),
-                'missing field': lambda r: r['dimensions'][0]['units']['clause'].pop('margin'),
+                'dimension left out': lambda r: r['dimensions'].pop(),
+                'unit not in basis': lambda r: r['basis']['units'].update(clause=3),
+                'missing field': lambda r: r['dimensions'][0]['units']['sentence'].pop('margin'),
                 'matrix size': lambda r: r['cross_agreement']['spearman'].pop(),
                 'pole_measured on disagree': lambda r: r['dimensions'][0]['example_groups']['disagree']
                     .update(pole_measured=True),
@@ -134,39 +146,43 @@ class PipelineTests(unittest.TestCase):
                 er.check(broken(change))
 
     def test_duplicates_are_removed_from_the_figures_and_counted(self):
-        got = self.metrics['deduplication']['sentence']
-        self.assertEqual(got['removed'], 8)  # nine documents hold the same sentence
-        self.assertEqual(self.results['basis']['units']['sentence'], self.n - 8)
-        self.assertEqual(self.metrics['units']['sentence']['hedged_asserted']['n'], self.n - 8)
-        nums = dims.load_numbers(self.reuse, 'sentence')
-        texts = [u['text'] for u in ec.read_jsonl(self.reuse / 'units-sentence.jsonl')]
-        same = [i for i, t in enumerate(texts) if t.startswith('The same notice')]
-        self.assertEqual([bool(nums['keep'][i]) for i in same], [True] + [False] * 8)
+        self.assertEqual(self.metrics['deduplication']['removed'], 8)  # nine documents hold the same sentence
+        self.assertEqual(self.results['basis']['units'], {'sentence': self.n - 8})
+        self.assertEqual(self.new['dimensions']['hedged_asserted']['n'], self.n - 8)
 
-    def test_planted_dimension_is_two_sided_and_its_margin_positive(self):
-        got = self.metrics['units']['sentence']['hedged_asserted']
-        self.assertEqual(self.metrics['shapes']['hedged_asserted']['shape'], 'two_sided')
-        self.assertGreater(got['margin']['value'], 0)
-        for pole in er.POLES:
-            self.assertGreater(got['poles'][pole]['ci'][0], 0.5)
-        null = got['agreement']['null_signed']
-        self.assertTrue(null['low'] < null['mean'] < got['agreement']['spearman'])
-        self.assertEqual(null['draws'], 20)
+    def test_planted_dimension_passes_the_distinct_rule(self):
+        got = self.new['dimensions']['hedged_asserted']
+        self.assertEqual(self.new['shapes']['hedged_asserted']['shape'], 'one_sided_high')
+        self.assertIsNone(got['poles']['free_vs_low']['auc'])  # no markers for the asserted pole
+        for m in ('margin', 'row_margin'):
+            self.assertGreater(got[m]['ci'][0], 0)
+        self.assertGreater(got['poles']['high_vs_free']['within_document_ci'][0], 0.5)
 
-    def test_planted_faults_are_reported_and_not_hidden(self):
-        by_id = {d['id']: d for d in self.results['dimensions']}
-        one = by_id['attributed_own']
-        self.assertEqual(one['shape'], 'one_sided_high')
-        low = self.metrics['units']['sentence']['attributed_own']['poles']['free_vs_low']['ci']
-        self.assertLess(low[0], 0.5)
-        groups = one['example_groups']
-        self.assertEqual([groups[k]['pole_measured'] for k in ('both_high', 'both_low', 'free_low')],
-                         [True, False, False])
-        self.assertGreater(groups['both_low']['shown'], 0)
-        mixed = by_id['inferred_observed']
-        self.assertEqual(mixed['shape'], 'not_distinct')
-        self.assertLess(mixed['units']['sentence']['margin']['value'], 0)
-        self.assertEqual([s['id'] for s in self.results['provisional_splits']], list(er.SPLITS))
+    def test_planted_overlap_is_caught_by_more_than_one_condition(self):
+        got = self.new['shapes']['inferred_observed']
+        self.assertEqual(got['shape'], 'not_distinct')
+        self.assertIn('score', got['failed'])
+        self.assertIn('leakage', got['failed'])
+        self.assertIn('general_particular', got['reason'])
+        shown = {d['id']: d for d in self.results['dimensions']}['inferred_observed']
+        self.assertEqual((shown['shape'], self.results['provisional_splits']), ('not_distinct', []))
+
+    def test_three_sets_and_the_left_out_variants_are_reported(self):
+        self.assertEqual(list(self.metrics['sets']), list(dims.COMPARED))
+        self.assertEqual(list(self.metrics['sets']['r313']['dimensions']), list(em.DIMENSIONS))
+        twins = self.metrics['sets']['r313_new_markers']['dimensions']
+        self.assertNotEqual(twins[ep.FRAME]['margin']['other'], ep.STANCE)  # one direction, not compared
+        self.assertEqual(len(self.metrics['left_out']), 6)
+        for got in self.metrics['left_out'].values():
+            self.assertEqual(list(got), list(em.AXES))
+
+    def test_deleting_markers_closes_the_gap_and_random_words_do_not(self):
+        got = self.metrics['deletion']['ep15']
+        self.assertEqual(set(got['hedged_asserted']), {'high'})
+        self.assertEqual(set(got['attribution_frame']), {'high'})
+        for d in ('hedged_asserted', 'attribution_frame'):
+            self.assertGreater(got[d]['high']['closed_by_deletion'], .6)
+            self.assertLess(got[d]['high']['closed_by_random_words'], .4)
 
     def test_example_groups_are_capped_and_marker_free_where_they_say_so(self):
         for d in self.results['dimensions']:
@@ -179,38 +195,48 @@ class PipelineTests(unittest.TestCase):
                 areas = [e['area'] for e in d['examples'] if e['kind'] == kind]
                 self.assertLessEqual(max(map(areas.count, areas), default=0), 2)
 
-    def test_splits_have_no_low_pole(self):
-        for s in er.SPLITS:
-            got = self.metrics['units']['sentence'][s]
-            self.assertEqual(got['marked_low'], 0)
-            self.assertIsNone(got['poles']['free_vs_low']['auc'])
-            self.assertIn(self.metrics['shapes'][s]['shape'], ('one_sided_high', 'not_distinct'))
-
     def test_stored_vectors_are_checked_against_the_model(self):
-        low = self.metrics['pairs']['stored_vectors_lowest_cosine']
-        self.assertGreater(min(low.values()), 0.9999)
+        self.assertGreater(self.metrics['pairs']['stored_vectors_lowest_cosine'], 0.9999)
 
     def test_run_refuses_after_a_change(self):
-        path = self.out / 'freeze.json'
-        saved = path.read_text()
-        changed = json.loads(saved)
-        changed['files']['experiments/data/epistemic_lexicons.json'] = '0' * 64
-        try:
-            path.write_text(json.dumps(changed))
-            with self.assertRaises(SystemExit):
-                dims.run(self.out, self.reuse, self.raw, self.frame)
-        finally:
-            path.write_text(saved)
+        for path, refused in ((self.model / 'model.onnx', 'model_sha256'), (self.raw / 'stub.jsonl', 'raw_pairs'),
+                              (self.out / 'pair-vectors.json', 'pair_vectors'), (self.frame, 'frame_sha256')):
+            saved = path.read_bytes()
+            try:
+                path.write_bytes(saved + b' ')
+                with self.assertRaisesRegex(SystemExit, refused):
+                    dims.check_freeze(*self.paths)
+            finally:
+                path.write_bytes(saved)
+        for path in (self.reuse / 'units-sentence.jsonl', self.before / 'pair-vectors.npy'):
+            saved = path.read_bytes()
+            try:
+                path.write_bytes(saved + b'\n')
+                with self.assertRaisesRegex(SystemExit, 'run r313'):
+                    dims.reused_files(self.reuse, self.before)
+            finally:
+                path.write_bytes(saved)
+        dims.check_freeze(*self.paths)
 
-    def test_changed_unit_file_of_the_reused_run_is_refused(self):
-        path = self.reuse / 'units-clause.jsonl'
-        saved = path.read_bytes()
-        try:
-            path.write_bytes(saved + b'{}\n')
-            with self.assertRaises(SystemExit):
-                dims.reused_files(self.reuse)
-        finally:
-            path.write_bytes(saved)
+    def test_freeze_names_its_files_and_ignores_other_modules(self):
+        names = set(json.loads((self.out / 'freeze.json').read_text())['files'])
+        for n in ('epistemic_dims.py', 'epistemic_markers.py', 'epistemic_pairs.py', 'epistemic_units.py',
+                  'data/epistemic_lexicons.json', 'data/epistemic_contrast/ep15/stance_other_own.jsonl',
+                  'data/epistemic_contrast/r313/hedged_asserted.jsonl'):
+            self.assertIn(f'experiments/{n}', names)
+        self.assertFalse({n for n in names if 'structure' in n or 'frame.py' in n})
+        with mock.patch.object(dims, 'FILES', (Path(self.frame),)), mock.patch.object(dims, 'HERE', self.frame.parent / 'x'):
+            self.assertEqual(list(dims.frozen_files()), ['frame.jsonl'])
+
+    def test_marker_sample_is_seeded_and_bounded(self):
+        hits, free = dims.marker_sample(self.reuse, 5, 4)
+        self.assertEqual((hits, free), dims.marker_sample(self.reuse, 5, 4))
+        self.assertEqual(len(hits['epistemic_adverbs']['sample']), 4)
+        self.assertGreater(hits['epistemic_adverbs']['total'], 4)
+        for e in free['hedged_asserted']['sample']:
+            self.assertEqual(em.score(e['text'], 3)['hedged_asserted']['hits'], [])
+        only, none = dims.marker_sample(self.reuse, 5, 4, ['past_events'])
+        self.assertEqual((list(only), none), (['past_events'], {}))
 
 
 class RuleTests(unittest.TestCase):
@@ -239,17 +265,6 @@ class RuleTests(unittest.TestCase):
             self.assertTrue(ex.is_debris(text), text)
         self.assertFalse(ex.is_debris('The wall near the gate is 12 m long.'))
 
-    def test_shape_rule(self):
-        def report(high=.6, low=.6, margin=.1, writers=.7):
-            return {'poles': {'high_vs_free': {'ci': (high, .9)}, 'free_vs_low': {'ci': (low, .9)}},
-                    'margin': {'value': .2, 'ci': (margin, .3)},
-                    'stability': {'between_writers': {'min': writers}}}
-        self.assertEqual(dims.shape_of(report())[0], 'two_sided')
-        self.assertEqual(dims.shape_of(report(low=.49))[0], 'one_sided_high')
-        self.assertEqual(dims.shape_of(report(high=.3))[0], 'one_sided_low')
-        for bad in ({'high': .4, 'low': .4}, {'margin': -.01}, {'writers': .49}, {'low': float('nan'), 'high': .5}):
-            self.assertEqual(dims.shape_of(report(**bad))[0], 'not_distinct', bad)
-
     def test_coherence_mixed_and_gap(self):
         parts = np.array([2., -2., 0., 0.])
         has, mixed, gap, multi = dims.coherence(
@@ -264,6 +279,72 @@ class RuleTests(unittest.TestCase):
             return {t: m + flat * (i + 1) for i, (t, m) in enumerate(zip(dims.TYPES, means))}
         self.assertEqual(dims.compare_units({'pole_auc': boot(.1, .5, .2, .2)})['favoured'], 'sentence')
         self.assertIsNone(dims.compare_units({'pole_auc': boot(.3, .3, .3, .3)})['favoured'])
+
+    def report(self, **change):
+        def pole(low):
+            return {'ci': (low, .9), 'within_document_ci': (low, .9)}
+        v = {'high': .6, 'low': .6, 'col': .1, 'row': .1, 'score': .4, 'leak': .3, 'writers': .7, 'single': .2,
+             'median': .6} | change
+        return {'poles': {'high_vs_free': pole(v['high']), 'free_vs_low': pole(v['low'])},
+                'margin': {'value': .2, 'ci': (v['col'], .3)}, 'row_margin': {'value': .2, 'ci': (v['row'], .3)},
+                'score_correlation': {'largest_other': .3, 'other': 'x', 'ci': (.1, v['score'])},
+                'pair_leakage': {'largest': v['leak'], 'other': 'x'},
+                'stability': {'between_writers': {'min': v['writers']},
+                              'single_generations': {'min': v['single'], 'median': v['median']}}}
+
+    def test_shape_rule_needs_every_condition(self):
+        shape = lambda skip=(), **k: dims.shape_of(self.report(**k), skip)
+        self.assertEqual(shape()['shape'], 'two_sided')
+        self.assertEqual(shape(low=.49)['shape'], 'one_sided_high')
+        self.assertEqual(shape(high=.3)['shape'], 'one_sided_low')
+        self.assertEqual(shape(high=.4, low=float('nan'))['shape'], 'not_distinct')
+        for k, bad in {'column': {'col': -.01}, 'row': {'row': -.01}, 'score': {'score': .51}, 'leakage': {'leak': .5},
+                       'writers': {'writers': .49}, 'generations': {'single': -.1}}.items():
+            got = shape(**bad)
+            self.assertEqual((got['shape'], got['failed']), ('not_distinct', [k]))
+            self.assertEqual(shape((k,), **bad)['shape'], 'two_sided')
+        self.assertEqual(shape(median=.4)['failed'], ['generations'])
+        self.assertEqual(shape(col=float('nan'))['failed'], ['column'])
+
+    def test_a_pole_must_hold_inside_documents(self):
+        r = self.report()
+        r['poles']['free_vs_low']['within_document_ci'] = (.45, .6)
+        self.assertEqual(dims.shape_of(r)['shape'], 'one_sided_high')
+
+    def test_margins_tell_an_overlapping_marker_list_from_an_overlapping_direction(self):
+        rng = np.random.default_rng(3)
+        a, b, c = rng.normal(size=(3, 3000))
+        noise = lambda s=.5: rng.normal(size=3000) * s
+        axes = {'a': {'m': a + noise()}, 'b': {'m': b + noise()}, 'c': {'m': c + noise()}}
+        full = {'a': a + noise(), 'b': a + .2 * b + noise(), 'c': c + noise()}  # direction b mostly measures a
+        diffs = {'a': np.tile([1., 0, 0], (9, 1)), 'b': np.tile([1., .2, 0], (9, 1)), 'c': np.tile([0, 0, 1.], (9, 1))}
+        doc = np.repeat(np.arange(30), 100)
+        got, matrices = dims.cross_report(axes, full, diffs, doc, es.document_draws(30, 80, 1))
+        self.assertEqual(got['b']['margin']['other'], 'a')
+        self.assertLess(got['b']['margin']['value'], 0)
+        self.assertLess(got['a']['row_margin']['ci'][0], .1)
+        self.assertGreater(got['a']['margin']['ci'][0], .5)
+        self.assertGreater(got['b']['pair_leakage']['largest'], .5)
+        self.assertGreater(got['b']['score_correlation']['ci'][1], .5)
+        for m in ('margin', 'row_margin'):
+            self.assertGreater(got['c'][m]['ci'][0], .5)
+        self.assertLess(got['c']['pair_leakage']['largest'], .1)
+        self.assertEqual(np.shape(matrices['marker_by_marker']), (3, 3))
+
+    def test_cross_bootstrap_equals_the_pairwise_one(self):
+        rng = np.random.default_rng(2)
+        doc, draws = np.repeat(np.arange(8), 40), es.document_draws(8, 25, 4)
+        x, y = np.round(rng.normal(size=320)), rng.normal(size=320)
+        y += x
+        got = es.bootstrap_cross(np.column_stack([x, y]), doc, draws)
+        np.testing.assert_allclose(got[:, 0, 1], es.bootstrap_spearman(x, y, doc, draws))
+
+    def test_deletion_cuts_the_markers_and_the_control_spares_them(self):
+        text = 'Perhaps the old lamp by the gate seems dim.'
+        a, b = dims.deleted_and_control(text, 'hedged_asserted', True, np.random.default_rng(0))
+        self.assertEqual(a, 'the old lamp by the gate dim.')
+        self.assertEqual(len(b.split()), 7)
+        self.assertTrue(b.startswith('Perhaps') and 'seems' in b)
 
 
 if __name__ == '__main__':
