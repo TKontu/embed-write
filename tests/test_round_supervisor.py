@@ -784,6 +784,439 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("merge-round", lines[0])
         self.assertNotIn("merge-round", "".join(lines[1:]))
 
+class UsageLimitTests(unittest.TestCase):
+    def test_blocked_activity_cannot_extend_limited_round_forever(self):
+        t = tracker()
+        rs.decide(CFG, t, obs(0, activity=T0 - 600, limited=True, limit_until=T0))
+        rs.decide(CFG, t, obs(CFG.limit_margin_s, activity=T0 - 600, limited=True))
+        rs.decide(CFG, t, obs(CFG.limit_margin_s + 1, limited=True, status='blocked'))
+        a = rs.decide(CFG, t, obs(CFG.round_cap_s + CFG.limit_margin_s + 1,
+                                 limited=True, status='blocked'))
+        self.assertEqual(a.kind, 'recycle')
+
+    def test_post_recovery_silence_cannot_get_a_second_nudge(self):
+        t = tracker()
+        rs.decide(CFG, t, obs(0, activity=T0 - 600, limited=True, limit_until=T0))
+        rs.decide(CFG, t, obs(CFG.limit_margin_s, activity=T0 - 600, limited=True))
+        resumed = CFG.limit_margin_s + 1
+        rs.decide(CFG, t, obs(resumed))
+        a = rs.decide(CFG, t, obs(resumed + CFG.silence_s, activity=T0 + resumed))
+        self.assertEqual(a.kind, 'recycle')
+
+    def test_transcript_activity_refunds_limited_recycle_exemption(self):
+        t = tracker(had_limit=True)
+        rs.after_round(CFG, t, recycled=True, main_sha='')
+        rs.decide(CFG, t, obs(CFG.settle_s + 1))
+        t.had_limit = True
+        self.assertIsNone(rs.after_round(CFG, t, recycled=True, main_sha=''))
+        self.assertEqual(t.recycles, 0)
+
+    def test_launch_and_nudge_writes_do_not_refund_limited_recycle(self):
+        # A limited session still writes its opening prompt and the nudge, each with
+        # an error reply. Those writes are not work: a stuck screen must reach the breaker.
+        t = tracker()
+        outcomes = []
+        for _ in range(3):
+            t = tracker(recycles=t.recycles, limited_recycle=t.limited_recycle)
+            activity = T0 + 20
+            for elapsed in range(0, 5 * 86400, CFG.poll_s):
+                a = rs.decide(CFG, t, obs(elapsed, status='blocked', activity=activity,
+                                         limited=True, limit_visible=True, limit_until=T0))
+                if a.kind == 'nudge_limit':
+                    activity = T0 + elapsed + 20
+                if a.kind == 'recycle':
+                    break
+            self.assertEqual(a.kind, 'recycle')
+            outcomes.append(rs.after_round(CFG, t, recycled=True, main_sha=''))
+        self.assertEqual(outcomes[:2], [None, None])
+        self.assertEqual((outcomes[2].kind, outcomes[2].cause), ('diagnose', 'recycled'))
+
+    def test_first_seen_time_is_pinned_before_silence_threshold(self):
+        now = self.stamp('2026-12-04T16:00:00')
+        with tempfile.TemporaryDirectory() as tmp:
+            h = mock.Mock()
+            h.agent.return_value = {'agent_status': 'blocked'}
+            h.screen.return_value = "You've hit your limit · resets 3pm"
+            sup = rs.Supervisor(CFG, [], herdr=h)
+            sup.t = tracker(started=now)
+            with mock.patch.object(rs, 'STATE', Path(tmp)), \
+                 mock.patch.object(rs, 'newest_activity', return_value=now):
+                first = sup.observe(now)
+                h.screen.return_value = "ordinary screen"
+                sup.observe(now + 3600)
+                h.screen.return_value = "You've hit your limit · resets 3pm"
+                later = sup.observe(now + 12 * 3600)
+            self.assertTrue(first.limit_visible)
+            self.assertFalse(first.limited)
+            self.assertIsNone(later.limit_until)
+
+    def test_five_day_step_replay_has_at_most_five_news_lines(self):
+        now = self.stamp('2026-12-04T14:00:10')
+        with tempfile.TemporaryDirectory() as tmp:
+            h = mock.Mock()
+            h.agent.return_value = {'agent_status': 'blocked'}
+            h.screen.return_value = "You've hit your weekly limit · resets Dec 4, 2pm (UTC)"
+            sup = rs.Supervisor(CFG, [], herdr=h)
+            sup.t = tracker(started=now, last_progress=now)
+            ended = None
+            with mock.patch.object(rs, 'STATE', Path(tmp)), \
+                 mock.patch.object(rs, 'newest_activity', return_value=now - 600) as activity, \
+                 mock.patch.object(sup, 'refresh_progress'), \
+                 mock.patch.object(sup, 'end_session', side_effect=RuntimeError('recycled')), \
+                 mock.patch.object(rs, 'news') as news, \
+                 mock.patch.object(rs, 'log'), \
+                 mock.patch.object(rs.time, 'time') as clock:
+                for elapsed in range(0, 5 * 86400, CFG.poll_s):
+                    if ended is not None:
+                        continue
+                    clock.return_value = now + elapsed
+                    try:
+                        sup.step()
+                    except RuntimeError as exc:
+                        self.assertEqual(str(exc), 'recycled')
+                        ended = elapsed
+                    if h.prompt.call_count == 1 and activity.return_value < now:
+                        activity.return_value = now + elapsed + 1
+                self.assertIsNotNone(ended)
+                self.assertLessEqual(ended, CFG.limit_max_s + CFG.limit_margin_s + CFG.poll_s * 7)
+                h.prompt.assert_called_once()
+                h.keys.assert_not_called()
+                self.assertEqual(news.call_count, 5)
+                for call in news.call_args_list:
+                    self.assertFalse(rs.limit_on_screen(call.args[1], now)[0])
+
+    def test_new_future_notice_after_nudge_waits_then_recycles(self):
+        now = self.stamp('2026-12-04T14:00:10')
+        t = tracker(started=now, last_progress=now)
+        old = "You've hit your weekly limit · resets Dec 4, 2pm (UTC)"
+        limited, until = rs.limit_on_screen(old, now)
+        rs.decide(CFG, t, rs.Observation(now, 'blocked', None, now - 600, limited, until))
+        a = rs.decide(CFG, t, rs.Observation(now + 120, 'blocked', None, now - 600, limited, until))
+        self.assertEqual(a.kind, 'nudge_limit')
+        activity = now + 121
+        rs.decide(CFG, t, rs.Observation(activity, 'blocked', None, activity, True, until))
+        new = old + "\nYou've hit your session limit · resets 7pm (UTC)"
+        limited, until = rs.limit_on_screen(new, activity)
+        reset = self.stamp('2026-12-04T19:00:00') + CFG.limit_margin_s
+        for stamp in range(int(activity + CFG.poll_s * 5), int(reset), CFG.poll_s):
+            a = rs.decide(CFG, t, rs.Observation(stamp, 'blocked', None, activity, limited, until))
+            self.assertEqual(a.kind, 'wait')
+            self.assertEqual(a.until, reset)
+        a = rs.decide(CFG, t, rs.Observation(reset, 'blocked', None, activity, limited, until))
+        self.assertEqual(a.kind, 'recycle')
+
+    def test_bottom_notice_owns_reset(self):
+        now = self.stamp('2026-12-04T16:00:00')
+        for old in ("You've hit your weekly limit · resets Dec 4, 2pm (UTC)",
+                    "You've hit your session limit · resets 3pm (UTC)"):
+            screen = old + "\nYou've hit your session limit · resets 8pm (UTC)"
+            limited, until = rs.limit_on_screen(screen, now)
+            self.assertEqual((limited, until), (True, self.stamp('2026-12-04T20:00:00')))
+            t = tracker(started=now, last_progress=now)
+            nudges = 0
+            for elapsed in range(0, 5 * 3600, CFG.poll_s):
+                a = rs.decide(CFG, t, rs.Observation(now + elapsed, 'blocked', None,
+                                                   now - 600, limited, until))
+                nudges += a.kind == 'nudge_limit'
+                if elapsed < 4 * 3600 + CFG.limit_margin_s:
+                    self.assertEqual(a.kind, 'wait')
+                if a.kind == 'recycle':
+                    break
+            self.assertEqual(nudges, 1)
+            self.assertEqual(a.kind, 'recycle')
+
+    def test_bare_prose_does_not_hide_dialog(self):
+        for screen in ('gh: API rate limited', 'recursion limit reached',
+                       'Usage limit: waiting until tomorrow', 'Usage limit: wait ended'):
+            limited, until = rs.limit_on_screen(screen, T0)
+            self.assertFalse(limited, screen)
+            t = tracker()
+            rs.decide(CFG, t, obs(0, status='blocked', activity=T0 - 600,
+                                 limited=limited, limit_until=until))
+            self.assertEqual(rs.decide(CFG, t, obs(CFG.blocked_s, status='blocked',
+                             activity=T0 - 600, limited=limited)).kind, 'deny')
+
+    def test_fresh_limit_never_gets_escape(self):
+        cfg = rs.dataclasses.replace(CFG, blocked_s=1)
+        t = tracker()
+        for elapsed in range(0, cfg.poll_s * 5 + 2):
+            a = rs.decide(cfg, t, obs(elapsed, status='blocked', activity=T0, limited=True))
+            self.assertEqual(a.kind, 'wait')
+
+    def test_reset_typography(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        for text in ('resets at 2pm (UTC).', 'resets 2pm (UTC) |',
+                     'resets Dec 4,\n 2pm (UTC)', 'resets Dec 4,  |\n| 2pm (UTC) |',
+                     'resets Dec 4,  │\n│ 2pm (UTC) │'):
+            self.assertEqual(rs.limit_on_screen("You've hit your limit · " + text, now),
+                             (True, self.stamp('2026-12-04T14:00:00')))
+
+    def test_stale_time_only_falls_back_unless_next_is_close(self):
+        screen = "You've hit your limit · resets 3pm"
+        self.assertEqual(rs.limit_on_screen(screen, self.stamp('2026-12-04T16:00:00')),
+                         (True, None))
+        self.assertEqual(rs.limit_on_screen(screen, self.stamp('2026-12-04T23:00:00')),
+                         (True, None))
+        self.assertEqual(rs.limit_on_screen(screen, self.stamp('2026-12-05T04:00:00')),
+                         (True, self.stamp('2026-12-05T15:00:00')))
+
+    def test_five_days_stale_blocked_screen_ends_round(self):
+        # The free nudge writes a transcript; then the same stale screen returns.
+        now = self.stamp('2026-12-04T14:00:10')
+        t = tracker(started=now, last_progress=now)
+        activity = now - 600
+        nudges = transitions = 0
+        ended = None
+        for elapsed in range(0, 5 * 86400, CFG.poll_s):
+            if ended is not None:
+                continue  # never poll an ended round
+            limited, until = rs.limit_on_screen(
+                "You've hit your weekly limit · resets Dec 4, 2pm (UTC)", now + elapsed)
+            waiting = t.limited_since is not None
+            a = rs.decide(CFG, t, rs.Observation(now + elapsed, 'blocked', None,
+                                                activity, limited, until))
+            transitions += waiting != (t.limited_since is not None)
+            if a.kind == 'nudge_limit':
+                nudges += 1
+                activity = now + elapsed + 1
+            if a.kind == 'recycle':
+                ended = elapsed
+        self.assertIsNotNone(ended)
+        self.assertLessEqual(ended, CFG.limit_max_s + CFG.limit_margin_s + CFG.poll_s * 7)
+        self.assertLessEqual(nudges, 1)
+        self.assertLessEqual(transitions, 4)  # at most two start/end news pairs
+
+    def test_repeated_limited_recycles_enter_breaker(self):
+        t = tracker(had_limit=True)
+        self.assertIsNone(rs.after_round(CFG, t, recycled=True, main_sha=''))
+        self.assertEqual(t.recycles, 0)
+        rs.after_round(CFG, t, recycled=True, main_sha='')
+        self.assertEqual(t.recycles, 1)
+        a = rs.after_round(CFG, t, recycled=True, main_sha='')
+        self.assertEqual((a.kind, a.cause), ('diagnose', 'recycled'))
+
+    def test_news_cancellation_names_cause_and_never_matches(self):
+        for sentinel, activity, expected in (({'outcome': 'continue'}, T0, 'round completed'),
+                                             (None, T0 + 1, 'planner active again'),
+                                             (None, T0, 'reset reached')):
+            with tempfile.TemporaryDirectory() as tmp:
+                h = mock.Mock()
+                s = rs.Supervisor(CFG, [], herdr=h)
+                s.t = tracker(limited_since=T0, limit_until=T0 + 10, had_limit=True)
+                o = obs(10, sentinel=sentinel, activity=activity)
+                with mock.patch.object(rs, 'STATE', Path(tmp)), \
+                     mock.patch.object(s, 'observe', return_value=o), \
+                     mock.patch.object(s, 'end_session'), \
+                     mock.patch.object(rs, 'main_sha', return_value=''), \
+                     mock.patch.object(s, 'refresh_progress'), \
+                     mock.patch.object(rs, 'news') as news, \
+                     mock.patch.object(rs, 'log'), \
+                     mock.patch.object(rs.time, 'time', return_value=T0 + 10), \
+                     mock.patch.object(rs, 'after_round', side_effect=RuntimeError('end')):
+                    try:
+                        s.step()
+                    except RuntimeError as exc:
+                        self.assertEqual(str(exc), 'end')
+                    message = news.call_args_list[0].args[1]
+                    self.assertIn(expected, message)
+                    self.assertFalse(rs.limit_on_screen(message, T0)[0])
+
+    @staticmethod
+    def stamp(value):
+        return rs.datetime.datetime.fromisoformat(value + '+00:00').timestamp()
+
+    def test_fresh_screen_mentions_never_start_a_wait(self):
+        screens = ["gh: API rate limited, retrying", "recursion limit reached",
+                   "Usage limit on screen", "Usage limit: waiting until tomorrow",
+                   rs.DIAGNOSE_PROMPT, "You've hit your weekly limit · resets Dec 4, 2pm (UTC)"]
+        for screen in screens:
+            with self.subTest(screen=screen), tempfile.TemporaryDirectory() as tmp:
+                h = mock.Mock()
+                h.agent.return_value = {'agent_status': 'working'}
+                h.screen.return_value = screen
+                sup = rs.Supervisor(CFG, [], herdr=h)
+                sup.t = tracker()
+                with mock.patch.object(rs, 'STATE', Path(tmp)), \
+                     mock.patch.object(rs, 'newest_activity', return_value=T0 + 60):
+                    o = sup.observe(T0 + 60)
+                self.assertFalse(o.limited)
+                rs.decide(CFG, sup.t, o)
+                self.assertIsNone(sup.t.limited_since)
+                self.assertFalse(sup.t.had_limit)
+
+    def test_sentinel_ends_a_limit_wait(self):
+        t = tracker()
+        rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True))
+        action = rs.decide(CFG, t, obs(60, activity=T0, limited=True,
+                                      sentinel={'outcome': 'continue'}))
+        self.assertEqual(action.kind, 'next')
+        self.assertIsNone(t.limited_since)
+        self.assertFalse(t.had_limit)
+
+    def test_activity_cancels_a_false_limit_wait(self):
+        t = tracker()
+        rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True))
+        action = rs.decide(CFG, t, obs(60, limited=True))
+        self.assertNotEqual(action.reason, 'usage limit')
+        self.assertIsNone(t.limited_since)
+        self.assertFalse(t.had_limit)
+
+    def test_elapsed_resets_do_not_roll_far_forward(self):
+        for text, now in [
+            ('resets Dec 4, 2pm (UTC)', '2026-12-04T14:00:10'),
+            ('resets Feb 29, 2pm', '2026-12-04T14:00:10'),
+            ('resets 3pm', '2026-12-04T15:00:10'),
+        ]:
+            with self.subTest(text=text):
+                stamp = self.stamp(now)
+                self.assertEqual(rs.limit_on_screen('usage limit ' + text, stamp), (True, stamp))
+
+    def test_old_limit_line_does_not_recycle_a_resumed_planner(self):
+        t = tracker()
+        rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True))
+        end = CFG.limit_max_s
+        self.assertEqual(rs.decide(CFG, t, obs(end, activity=T0, limited=True)).kind,
+                         'nudge_limit')
+        for elapsed in range(60, int(CFG.settle_s) * 2, 60):
+            action = rs.decide(CFG, t, obs(end + elapsed, limited=True))
+            self.assertEqual(action.kind, 'wait')
+            self.assertNotEqual(action.reason, 'usage limit')
+
+    def test_reset_belongs_to_the_limit_line_and_allows_tui_suffixes(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        for suffix in ('', ' │', ' · /upgrade'):
+            screen = "elsewhere resets 1pm (UTC)\nordinary prose\nYou've hit your limit · resets 3pm (UTC)" + suffix
+            self.assertEqual(rs.limit_on_screen(screen, now),
+                             (True, self.stamp('2026-12-04T15:00:00')))
+        self.assertEqual(rs.limit_on_screen("You've hit your limit\nresets 3pm (UTC)", now),
+                         (True, self.stamp('2026-12-04T15:00:00')))
+        self.assertEqual(rs.limit_on_screen('usage limits are discussed here\nother prose\nresets 3pm', now),
+                         (False, None))
+
+    def test_adopted_wait_without_deadline_uses_bounded_fallback(self):
+        t = tracker(limited_since=T0, had_limit=True)
+        action = rs.decide(CFG, t, obs(60, activity=T0))
+        self.assertEqual((action.kind, action.until), ('wait', T0 + CFG.limit_max_s))
+
+    def test_limited_advancing_round_resets_breaker(self):
+        t = tracker(had_limit=True, main_at_start='a', recycles=1,
+                    no_advance=2, last_cause='recycled', repeats=1)
+        self.assertIsNone(rs.after_round(CFG, t, recycled=False, main_sha='b'))
+        self.assertEqual((t.recycles, t.no_advance, t.last_cause, t.repeats), (0, 0, '', 0))
+
+    def test_detect_and_parse_screens(self):
+        now = self.stamp('2026-12-03T12:00:00')
+        cases = [
+            ("You've hit your weekly limit · resets Dec 4, 2pm (UTC)", '2026-12-04T14:00:00'),
+            ("You've hit your session limit · resets 3pm (UTC)", '2026-12-03T15:00:00'),
+            ('5-hour limit reached ∙ resets 7pm', '2026-12-03T19:00:00'),
+            ('usage limit reached', None), ('out of extra usage', None),
+            ('out of usage resets tomorrow', None), ('rate-limited resets tomorrow', None),
+            ('usage limit resets 2pm (UTC)', '2026-12-03T14:00:00'),
+            ('usage limit resets 2:30pm', '2026-12-03T14:30:00'),
+            ('usage limit resets Dec 4 at 2pm', '2026-12-04T14:00:00'),
+            ('usage limit resets 2pm (PST)', None),
+            ('usage limit resets 2pm PST', None),
+            ('usage limit resets Feb 30, 2pm', None),
+            ('usage limit resets 25pm', None),
+            ('usage limit resets tomorrow', None),
+        ]
+        self.assertTrue(hasattr(rs, 'limit_on_screen'), 'screen parser is missing')
+        for screen, expected in cases:
+            with self.subTest(screen=screen):
+                self.assertEqual(rs.limit_on_screen(screen, now),
+                                 (True, self.stamp(expected) if expected else None))
+        self.assertEqual(rs.limit_on_screen('approval needed', now), (False, None))
+        self.assertEqual(rs.limit_on_screen('usage limit resets Jan 1, 2am (UTC)',
+                         self.stamp('2026-12-31T12:00:00')),
+                         (True, self.stamp('2027-01-01T02:00:00')))
+
+    def test_observed_weekly_limit_replay_and_recovery(self):
+        start = self.stamp('2026-12-02T22:00:00')
+        reset = self.stamp('2026-12-04T14:00:00')
+        for status in ('blocked', 'idle', 'done', 'working'):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+                h = mock.Mock()
+                h.agent.return_value = {'agent_status': status}
+                h.screen.return_value = "You've hit your weekly limit · resets Dec 4, 2pm (UTC)"
+                s = rs.Supervisor(CFG, [], herdr=h)
+                s.t = rs.Tracker(round=5, started=start, last_progress=start,
+                                 recycles=1, no_advance=2, last_cause='recycled', repeats=1)
+                with mock.patch.object(rs, 'STATE', Path(tmp)), \
+                     mock.patch.object(rs, 'newest_activity', return_value=start - CFG.poll_s * 5), \
+                     mock.patch.object(s, 'refresh_progress'), \
+                     mock.patch.object(rs, 'news') as news, \
+                     mock.patch.object(rs, 'log'), \
+                     mock.patch.object(rs.time, 'sleep'), \
+                     mock.patch.object(rs.time, 'time') as clock:
+                    for elapsed in range(0, 40 * 3600 + 1, 60):
+                        clock.return_value = start + elapsed
+                        self.assertTrue(s.step())
+                        h.prompt.assert_not_called()
+                        h.keys.assert_not_called()
+                    h.prompt.assert_not_called()
+                    h.keys.assert_not_called()
+                    self.assertEqual(s.t.nudges, 0)
+                    self.assertEqual(news.call_count, 1)
+                    self.assertIn('Planner quota: waiting until', news.call_args.args[1])
+                    clock.return_value = reset + 120
+                    self.assertTrue(s.step())
+                    h.prompt.assert_called_once()
+                    self.assertEqual(s.t.nudges, 0)
+                    self.assertEqual(news.call_count, 2)
+                    clock.return_value += 60
+                    self.assertTrue(s.step())
+                    h.prompt.assert_called_once()
+                    self.assertIsNone(rs.after_round(CFG, s.t, recycled=True, main_sha=''))
+                    self.assertEqual((s.t.recycles, s.t.no_advance, s.t.repeats), (1, 2, 1))
+                    clock.return_value = reset + 120 + CFG.settle_s
+                    action = rs.decide(CFG, s.t, s.observe(clock.return_value))
+                    self.assertEqual(action.kind, 'recycle')
+
+    def test_unknown_reset_is_bounded_even_when_blocked(self):
+        t = tracker()
+        self.assertEqual(rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True, status='blocked')).reason,
+                         'usage limit')
+        action = rs.decide(CFG, t, obs(CFG.limit_max_s, activity=T0, limited=True, status='blocked'))
+        self.assertEqual(action.kind, 'nudge_limit')
+
+    def test_missing_agent_waits_until_reset_then_recycles(self):
+        t = tracker()
+        self.assertEqual(rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True)).kind, 'wait')
+        self.assertEqual(rs.decide(CFG, t, obs(60, activity=T0, status=None)).kind, 'wait')
+        self.assertEqual(rs.decide(CFG, t, obs(CFG.limit_max_s, activity=T0, status=None)).kind, 'recycle')
+
+    def test_activity_after_free_nudge_returns_to_normal_dialog_rules(self):
+        t = tracker(nudges=2)
+        rs.decide(CFG, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True))
+        end = CFG.limit_max_s
+        self.assertEqual(rs.decide(CFG, t, obs(end, activity=T0, limited=True)).kind, 'nudge_limit')
+        self.assertEqual(t.nudges, 2)
+        self.assertEqual(rs.decide(CFG, t, obs(end + 1, status='blocked')).kind, 'wait')
+        self.assertEqual(rs.decide(CFG, t, obs(end + 1 + CFG.blocked_s,
+                                              status='blocked')).kind, 'deny')
+
+    def test_adoption_preserves_pinned_deadline_even_without_agent(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, 'STATE', Path(tmp)):
+            h = mock.Mock()
+            h.agent.return_value = None
+            rs._dump(Path(tmp) / 'current.json', {
+                'round': 5, 'session': 's', 'tab': 't', 'started': T0,
+                'usage_limit': {'limited_since': T0, 'limit_until': T0 + 100000,
+                                'limit_resumed': None, 'had_limit': True, 'paused_s': 0.0,
+                                'limit_nudged': True, 'limited_recycle': True}})
+            s = rs.Supervisor(CFG, [], herdr=h)
+            self.assertTrue(s.adopt())
+            action = rs.decide(CFG, s.t, obs(50000, activity=T0, status=None))
+            self.assertEqual((action.kind, action.until), ('wait', T0 + 100000))
+            self.assertEqual(rs.decide(CFG, s.t, obs(100000, activity=T0, status=None)).kind, 'recycle')
+
+    def test_margin_is_configurable(self):
+        cfg = rs.with_overrides(CFG, ['limit_margin_s=300'])
+        t = tracker()
+        action = rs.decide(cfg, t, obs(0, activity=T0 - CFG.poll_s * 5, limited=True, limit_until=T0 + 100))
+        self.assertEqual(action.until, T0 + 400)
+
 
 if __name__ == "__main__":
     unittest.main()
