@@ -5,6 +5,12 @@ Caller: ``python -m experiments.epistemic_structure freeze|run --vectors V.npy -
 hashes code, pairs, vectors, units and model and stores the parameters and the reading rule;
 ``run`` refuses when any of them changed and writes numbers only, to ``--out/metrics.json``.
 
+``power|describe ... --frozen RUN --out DIR`` (EP-14 part 1) say what that finished run can and
+cannot show. They never repeat or change it: ``--frozen`` is only read, ``--out`` must lie elsewhere,
+and both refuse when pairs, vectors, units, model, parameters or rule differ from its ``freeze.json``.
+``power`` plants mixtures in the document-centred scores, and in a Gaussian with their covariance, and
+applies the frozen rule to each; ``describe`` writes descriptive figures of the real scores.
+
 Topic is never defined by principal components (audit 1: that deletes the dimensions). Variants:
 ``document`` subtracts the mean vector of the unit's document; ``subspace`` projects out the span of
 all document means (area means lie in it); ``local`` subtracts the mean of the surrounding units,
@@ -25,6 +31,7 @@ if __name__ == '__main__':  # parallel over processes, so one BLAS thread each; 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import nullcontext
+from functools import partial
 import json
 from multiprocessing import get_context
 from pathlib import Path
@@ -545,17 +552,313 @@ def run(args, embedder, params=PARAMS, *, workers: int = 6) -> dict:
     return metrics
 
 
+# --- what the frozen rule can see (EP-14 part 1) ------------------------------------------------
+# No function above this line changed after the R313 freeze (commit 3b97fa1); ``run`` uses nothing
+# from this section.
+
+SEPARATIONS = (1, 1.5, 2, 3, 4, 6)
+NOTHING = 'nothing planted'
+PLANTS = {  # dimensions that move and their signs; None: all five, signs of the main axis
+    'one: prescriptive': {'prescriptive_descriptive': 1},
+    'one: general': {'general_particular': 1},
+    'two: along the axis': {'prescriptive_descriptive': 1, 'general_particular': 1},
+    'two: against the axis': {'prescriptive_descriptive': 1, 'general_particular': -1},
+    'five: main axis': None}
+SHARES = {'50/50': 0.5, '10/90': 0.1}
+CASES = tuple(f'{plant}, {share}' for plant in PLANTS for share in SHARES)
+SHORT = dict(zip(READINGS, ('structure', 'none', 'inc.')))
+
+
+def main_axis(x) -> tuple[float, np.ndarray]:
+    """Largest eigenvalue of the correlation of ``x`` and its vector, turned to a positive sum."""
+    values, vectors = np.linalg.eigh(np.corrcoef(x.T))
+    v = vectors[:, -1]
+    return float(values[-1]), v if v.sum() >= 0 else -v
+
+
+def plant(x, case: str, separation: float, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Move a random group of the rows of ``x`` (standardised) by ``separation`` on each dimension of
+    the case. The group depends on the seed and the share only. Returns the scores and the group."""
+    if case == NOTHING:
+        return x, np.zeros(len(x), bool)
+    name, share = case.rsplit(', ', 1)
+    move = (np.sign(main_axis(x)[1]) if PLANTS[name] is None
+            else np.array([PLANTS[name].get(d, 0) for d in DIMS], float))
+    group = np.zeros(len(x), bool)
+    rng = np.random.default_rng([PARAMS['seed'], 4, seed])
+    group[rng.choice(len(x), round(SHARES[share] * len(x)), replace=False)] = True
+    return x + separation * group[:, None] * move, group
+
+
+def lean_figures(x, doc, P, how='real', draw=0, null=None, k=None) -> dict:
+    """``figures`` without what ``reading`` never looks at; what is computed is the same number.
+
+    Same random streams, so equal to the last digit (tested). Left out, as NaN: Hopkins, the dip of
+    baselines, and gap and stability at every k except the one compared (the best k of the real
+    scores, ``k`` for a baseline)."""
+    rng = np.random.default_rng([P['seed'], 2, draw])
+    if how == 'gaussian':
+        x = rng.multivariate_normal(np.zeros(x.shape[1]), np.atleast_2d(np.cov(x.T)), len(x))
+    elif how == 'matched':
+        x = matched_marginals(x, rng)
+    x = standardise(x)
+    fit = x[rng.choice(len(x), min(P['fit'], len(x)), replace=False)]
+    opts = P['restarts'], P['max_iter']
+    fits = [kmeans(fit, j, j, *opts) for j in range(1, P['k_max'] + 1)]
+    sample = fit[:P['silhouette']]
+    d = distances(sample, sample)
+    sil = [silhouette(d, assign(sample, c)) for c, _ in fits[1:]]
+    best = int(np.argmax(sil)) + 2
+    k = k or best
+    logs = np.empty((P['gap_refs'], 2))
+    for b in range(P['gap_refs']):
+        box = rng.uniform(fit.min(axis=0), fit.max(axis=0), fit.shape)
+        logs[b] = [np.log(kmeans(box, j, j, *opts)[1]) for j in (1, k)]
+    gap, stable = np.full(P['k_max'], np.nan), np.full(P['k_max'] - 1, np.nan)
+    gap[[0, k - 1]] = logs.mean(axis=0) - np.log([fits[0][1], fits[k - 1][1]])
+    rand = np.empty(P['stability_seeds'])
+    for seed in range(P['stability_seeds']):
+        a, b, held = stability_split(doc, seed, P)
+        rand[seed] = adjusted_rand(*(assign(x[held], kmeans(x[rows], k, seed, *opts)[0])
+                                     for rows in (a, b)))
+    stable[k - 2] = rand.mean()
+    out = {'hopkins': float('nan'), 'silhouette_max': max(sil), 'best_k': best, 'gap': gap.tolist(),
+           'stability': stable.tolist(), 'centres': fits[best - 1][0].tolist(),
+           'dip': [float('nan')] * x.shape[1]}
+    if null is not None and how == 'real':
+        out['dip'] = [dip(c) for c in x.T]
+        out['dip_p'] = [dip_p(v, null) for v in out['dip']]
+    return out
+
+
+def lean_mapper(_, tasks) -> list[dict]:
+    """Mapper for ``compare``: same headline and Gaussian baseline at a fraction of the time.
+
+    The rule asks for the matched baseline only when no dimension has two modes and the scores are
+    above every Gaussian draw; otherwise those draws are NaN, which no branch of ``reading`` meets."""
+    real = lean_figures(*tasks[0])
+    k, out = real['best_k'], [real]
+    head, highest = _headline(real, k), dict.fromkeys(STATS, -np.inf)
+    blank = {'hopkins': float('nan'), 'silhouette_max': float('nan'), 'best_k': k, 'centres': [],
+             'gap': [float('nan')] * len(real['gap']), 'stability': [float('nan')] * len(real['stability']),
+             'dip': [float('nan')] * len(real['dip'])}
+    for task in tasks[1:]:
+        if task[3] == 'matched' and (
+                min(real['dip_p']) <= RULE['dip_p']
+                or any(head[s] <= highest[s] for s in STATS if s != 'hopkins')):
+            out.append(blank)
+            continue
+        got = lean_figures(*task, k=k)
+        out.append(got)
+        if task[3] == 'gaussian':
+            highest = {s: max(highest[s], v) for s, v in _headline(got, k).items()}
+    return out
+
+
+def power_cell(x, doc, area, null, P, cell) -> dict:
+    """The frozen rule on one planted data set; ``cell``: (base, case, separation, seed)."""
+    base, case, separation, seed = cell
+    if base == 'gaussian':
+        rng = np.random.default_rng([P['seed'], 5, seed])
+        x = standardise(rng.multivariate_normal(np.zeros(x.shape[1]), np.corrcoef(x.T), len(x)))
+    y = standardise(plant(x, case, separation, seed)[0])
+    got = compare(y, doc, P, None, null, lean_mapper)
+    topic = topic_check(y, got['real']['centres'], doc, area)
+    used = [s for s in STATS if s != 'hopkins']
+    return {'base': base, 'case': case, 'separation': separation, 'seed': seed,
+            'reading': reading(got, topic), 'best_k': got['real']['best_k'],
+            'dip_p_min': min(got['real']['dip_p']), 'corpus_wide': topic['corpus_wide'],
+            'headline': {s: got['headline'][s] for s in used},
+            'gaussian_max': {s: got['baselines']['gaussian'][s]['max'] for s in used},
+            'above': {s: got['above']['gaussian'][s] for s in used}}
+
+
+def power_shares(cells) -> list[dict]:
+    """Share of the seeds per reading, for every case, base and separation."""
+    groups = {}
+    for c in cells:
+        groups.setdefault((c['case'], c['base'], c['separation']), []).append(c['reading'])
+    return [{'case': case, 'base': base, 'separation': sep, 'seeds': len(got),
+             'share': {r: got.count(r) / len(got) for r in READINGS}}
+            for (case, base, sep), got in groups.items()]
+
+
+def power_table(shares) -> str:
+    """Markdown: number of seeds per reading; columns are the planted separations."""
+    seps = sorted({s['separation'] for s in shares})
+    at = {(s['case'], s['base'], s['separation']): s for s in shares}
+
+    def text(s):
+        return ', '.join(f'{SHORT[r]} {round(v * s["seeds"])}' for r, v in s['share'].items() if v) if s else '-'
+    lines = ['| Planted | Base | ' + ' | '.join(f'{s:g} SD' for s in seps) + ' |',
+             '| --- | --- |' + ' --- |' * len(seps)]
+    for case, base in dict.fromkeys((s['case'], s['base']) for s in shares):
+        lines.append(f'| {case} | {base} | '
+                     + ' | '.join(text(at.get((case, base, s))) for s in seps) + ' |')
+    return '\n'.join(lines)
+
+
+def frozen_inputs(args, params) -> dict:
+    """The stored metrics of the run in ``--frozen``; refuses other inputs or an ``--out`` inside it.
+
+    Code hashes are not compared: this module has grown since the freeze."""
+    frozen, out = Path(args['frozen']).resolve(), Path(args['out']).resolve()
+    if frozen == out or frozen in out.parents:
+        raise SystemExit('refused: --out lies in the frozen run')
+    old = json.loads((frozen / 'freeze.json').read_text(encoding='utf-8'))
+    new = frozen_record(args, params)
+    differ = [k for k in new if k != 'code' and new[k] != old.get(k)]
+    if differ:
+        raise SystemExit(f'refused: differs from the frozen run: {", ".join(differ)}')
+    metrics = json.loads((frozen / 'metrics.json').read_text(encoding='utf-8'))
+    if metrics['freeze_sha256'] != ec.sha256(frozen / 'freeze.json'):
+        raise SystemExit('refused: metrics.json belongs to another freeze')
+    return metrics
+
+
+def real_scores(args, embedder, P) -> tuple[dict, dict, dict]:
+    """Units, scores on the five directions per space (read as ``run`` reads them), and removal info."""
+    units, store = load_units(args['units']), np.load(args['vectors'], mmap_mode='r')
+    spaces, info = score_spaces(store, units, pair_directions(embedder, args['pairs_dir'], 0, P['seed']),
+                                P['window'], P['block'])
+    return units, {k: standardise(v) for k, v in spaces.items()}, info
+
+
+def _write(args, name, record) -> dict:
+    record = _rounded(record)
+    Path(args['out']).mkdir(parents=True, exist_ok=True)
+    (Path(args['out']) / name).write_text(json.dumps(record, indent=1, allow_nan=False), encoding='utf-8')
+    return record
+
+
+def power(args, embedder, params=PARAMS, *, seeds: int = 3, workers: int = 4, cases=CASES,
+          separations=SEPARATIONS) -> dict:
+    """Planted mixtures under the frozen rule; numbers only, to ``power.json``."""
+    began, P = time.perf_counter(), params
+    frozen_inputs(args, P)
+    units, spaces, info = real_scores(args, embedder, P)
+    x = spaces['document']
+    null = dip_null(len(x), P['dip_refs'], P['seed'])
+    cells = [('gaussian', NOTHING, 0, s) for s in range(seeds)] + [('real', NOTHING, 0, 0)]
+    cells += [(base, case, sep, s) for case in cases for base in ('gaussian', 'real')
+              for sep in separations for s in range(seeds)]
+    work = partial(power_cell, x, units['doc'], units['area'], null, P)
+    pool = (ProcessPoolExecutor(workers, mp_context=get_context('spawn')) if workers > 1
+            else nullcontext())
+    got = []
+    with pool as active:
+        for c in (active.map if active else map)(work, cells):
+            got.append(c)
+            if len(got) % 20 == 0:
+                print(len(got), 'of', len(cells), round(time.perf_counter() - began), flush=True)
+    shares = power_shares(got)
+    print(power_table(shares), flush=True)
+    return _write(args, 'power.json', {
+        'seeds': seeds, 'units': len(x), 'peak_vectors': info['peak_vectors'],
+        'shares': shares, 'cells': got, 'run_seconds': time.perf_counter() - began})
+
+
+def word_counts(path) -> np.ndarray:
+    """Words per unit (split at white space); texts are not kept."""
+    return np.array([len(u['text'].split()) for u in ec.read_jsonl(path)])
+
+
+def length_figures(x, words) -> dict:
+    """How much of the scores goes with log word count."""
+    length = standardise(np.log(np.maximum(words, 1))[:, None])[:, 0]
+    x = standardise(x)
+    r = x.T @ length / len(x)
+    return {'main_axis_correlation': float(np.corrcoef(x @ main_axis(x)[1], length)[0, 1]),
+            'share_of_variance': (r ** 2).tolist(),
+            'top_eigenvalue_without_length': main_axis(x - length[:, None] * r)[0]}
+
+
+def autocorrelation(x, doc, lag: int) -> list[float]:
+    """Correlation per column between units ``lag`` places apart in the same document."""
+    at = np.flatnonzero(doc[:-lag] == doc[lag:])
+    return [float(np.corrcoef(c[at], c[at + lag])[0, 1]) for c in x.T]
+
+
+def single_reading(result, p: float, topic) -> str:
+    """``reading`` for one dimension alone, whose dip was stored with the joint run.
+
+    The frozen run has no matched baseline there because it would equal the data: never above."""
+    head = result['headline']
+    return reading({**result, 'real': {'dip_p': [p]},
+                    'baselines': {**result['baselines'], 'matched': {s: {'max': v} for s, v in head.items()}},
+                    'above': {**result['above'], 'matched': dict.fromkeys(head, False)}}, topic)
+
+
+def describe(args, embedder, params=PARAMS) -> dict:
+    """Descriptive figures of the real scores beside the frozen run; numbers only, ``describe.json``."""
+    began, P = time.perf_counter(), params
+    old = frozen_inputs(args, P)['spaces']
+    units, spaces, info = real_scores(args, embedder, P)
+    doc, out, worst = units['doc'], {}, 0.0
+    null = dip_null(len(doc), P['dip_refs'], P['seed'])
+    for name, x in spaces.items():
+        joint = old[name]['joint']
+        again = compare(x, doc, P, None, null, lean_mapper)
+        for s in ('silhouette', 'gap_gain', 'stability'):
+            pairs = [(again['headline'][s], joint['headline'][s])]
+            pairs += [(again['baselines']['gaussian'][s][m], joint['baselines']['gaussian'][s][m])
+                      for m in ('mean', 'min', 'max')]
+            worst = max(worst, *(abs(a - b) for a, b in pairs))
+        sil = [lean_silhouette(x, P, s) for s in range(P['draws'] + 1)]
+        base = joint['baselines']['gaussian']
+        out[name] = {
+            'top_eigenvalue': main_axis(x)[0],
+            'silhouette_samples': {'values': sil, 'mean': float(np.mean(sil)), 'sd': float(np.std(sil, ddof=1)),
+                                   'min': min(sil), 'max': max(sil), 'stored': joint['headline']['silhouette'],
+                                   'gaussian_mean': base['silhouette']['mean'],
+                                   'gaussian_max': base['silhouette']['max'],
+                                   'above_gaussian_max': sum(v > base['silhouette']['max'] for v in sil)},
+            'stability': {'real': joint['headline']['stability'], 'gaussian_min': base['stability']['min'],
+                          'gaussian_max': base['stability']['max']}}
+    within = {k: np.array(info['variance_removed'][k]) for k in ('document', 'subspace')}
+    return _write(args, 'describe.json', {
+        'dimensions': list(DIMS), 'largest_difference_from_frozen_run': worst, 'spaces': out,
+        'length_document_space': length_figures(spaces['document'], word_counts(args['units'])),
+        'autocorrelation': {v: {str(lag): autocorrelation(spaces[v], doc, lag) for lag in (1, 5, 20)}
+                            for v in ('document', 'local')},
+        'within_document_variance_removed_by_span':
+            (1 - (1 - within['subspace']) / (1 - within['document'])).tolist(),
+        'single_dimension_reading': {v: {d: single_reading(
+            old[v]['per_dimension'][d], old[v]['joint']['real']['dip_p'][j],
+            topic_check(spaces[v][:, [j]], old[v]['per_dimension'][d]['real']['centres'], doc, units['area']))
+            for j, d in enumerate(DIMS)} for v in VARIANTS},
+        'peak_vectors': info['peak_vectors'], 'run_seconds': time.perf_counter() - began})
+
+
+def lean_silhouette(x, P, draw: int) -> float:
+    """``silhouette_max`` of ``figures`` on the real scores, with the sample of another draw."""
+    x, rng = standardise(x), np.random.default_rng([P['seed'], 2, draw])
+    fit = x[rng.choice(len(x), min(P['fit'], len(x)), replace=False)]
+    sample = fit[:P['silhouette']]
+    d = distances(sample, sample)
+    return max(silhouette(d, assign(sample, kmeans(fit, k, k, P['restarts'], P['max_iter'])[0]))
+               for k in range(2, P['k_max'] + 1))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('cmd', choices=('freeze', 'run'))
+    ap.add_argument('cmd', choices=('freeze', 'run', 'power', 'describe'))
     for name in ('--vectors', '--units', '--pairs-dir', '--out'):
         ap.add_argument(name, type=Path, required=True)
     ap.add_argument('--model-dir', type=Path, default=Path.home() / '.cache/embed-write/models/bge-m3')
     ap.add_argument('--workers', type=int, default=6, help='processes, one thread each')
+    ap.add_argument('--frozen', type=Path, help='directory of the finished run (power, describe)')
+    ap.add_argument('--seeds', type=int, default=3, help='planted seeds per cell (power)')
     ns = vars(ap.parse_args(argv))
-    cmd, workers = ns.pop('cmd'), ns.pop('workers')
+    cmd, workers, seeds = ns.pop('cmd'), ns.pop('workers'), ns.pop('seeds')
+    if cmd in ('power', 'describe') and ns['frozen'] is None:
+        ap.error(f'{cmd} needs --frozen')
     if cmd == 'freeze':
         print(json.dumps(freeze(ns)['code'], indent=1))
+    elif cmd == 'power':
+        power(ns, ec.bge_m3(ns['model_dir'], threads=workers), seeds=seeds, workers=workers)
+    elif cmd == 'describe':
+        print(json.dumps(describe(ns, ec.bge_m3(ns['model_dir'], threads=workers)), indent=1))
     else:
         metrics = run(ns, ec.bge_m3(ns['model_dir'], threads=workers), workers=workers)
         print(json.dumps({'reading': metrics['reading'], 'seconds': metrics['run_seconds']}, indent=1))
