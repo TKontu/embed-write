@@ -98,11 +98,17 @@ measure five graded epistemic dimensions per unit (attributed vs own; inferred v
 recorded; general vs particular; prescriptive vs descriptive; hedged vs asserted) two independent
 ways, linguistic markers and BGE-M3 concept directions from model-written contrast pairs, across
 all 65 documents; compare clause, sentence and 2 or 3 sentence windows; check structure after
-topic removal; validate without human labels. Rows EP-01 to EP-15 in `todo-01-experiments.md`.
+topic removal; validate without human labels. Rows EP-01 to EP-17 in `todo-01-experiments.md`.
 Results and a few rule-chosen extreme examples per dimension reach the operator only after a
 strong-model audit (D-023) and the loop manager's check. No lane prepares human labelling of the
 epistemic layer; the class drafts 5 to 9 and the calibration page are history. G-02 uses the
 dimensions first (a claim without support); category style comes later.
+
+**Order from 2026-12-04 (D-027, operator):** (1) the epistemic layer only: EP-11, the next pilot run,
+on the version-2 frame and its vectors; then EP-17, better contrast pairs and markers narrowed by
+precision per family; (2) editor and document-model work is paused: no new lane for the rows of
+`todo-03` and `todo-06` (AP-09 and AP-10 included), running work may finish; (3) EP-16, an outside
+anchor, beside (1).
 
 **Parked until the category layer is taken up:** candidate-genre work (CO-15), per-genre
 folders/runs (CO-16), and in-genre sitting re-preparation. G-12 is queued, dependent on G-01.

@@ -408,3 +408,16 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   vs observed may be split or dropped if it does not come out as distinct. The rule that decides
   this is fixed before each run; every such change is reported with its evidence, and the extreme
   examples are shown honestly, including the ones no marker decides.
+
+## D-027 — Epistemic layer first, editor paused, an outside anchor (2026-12-04, operator)
+
+- **Source:** the operator accepted the loop manager's recommendation ("as recommended"); passed to
+  the round planner by the loop manager.
+- **Focus:** the next pilot run uses the tracked version-2 frame (`epistemic-corpus-v2`) with its
+  cleaned vectors. After it, better contrast pairs: the poles differ only on the target dimension
+  (same tense, person and content, no stock marker word), and markers are narrowed by precision per
+  family.
+- **Paused:** editor and demo polish. No new editor or document-model lane starts until the operator
+  lifts this; work already running or ready may merge. This suspends item 2 of the D-009 order.
+- **Outside anchor, soon:** validation must not be model against model only. Two anchors: position in
+  the document, and whether a dimension helps the G-02 critic flag unsupported claims.

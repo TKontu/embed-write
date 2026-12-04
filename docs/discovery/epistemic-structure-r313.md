@@ -15,6 +15,7 @@ by the R312 pilot, and the pilot's five directions (iteration 1). One frozen run
 > testable by it below 3 to 4 standard deviations. Nothing here is to be shown to the operator until
 > the repairs of row EP-14 are in and audited.
 > **Repair (executor, R313/A11, EP-14 part 1):** the wording below is repaired and the power table added.
+> Part 2 (a new rule and the re-run) is open and waits for EP-15's directions.
 > **Audit of the repair (planner, 2026-12-04):** nothing material, 8 minor (audit log, "Structure audit
 > 2"). Read the limits in the next paragraph with it: equal halves on one dimension never read "structure
 > remains" in the table below, only "inconclusive" from 3 SD; the three seeds per cell share their random
@@ -100,7 +101,7 @@ python -m experiments.epistemic_structure freeze|run --vectors V.npy --units U.j
     --pairs-dir experiments/data/epistemic_contrast --out DIR [--model-dir M] [--workers 6]
 ```
 
-Private output: `output/epistemic-structure/r313/` (`freeze.json`, `metrics.json`). When EP-09 delivers
+Private output: `output/epistemic-structure/r313/` (`freeze.json`, `metrics.json`). When EP-15 delivers
 repaired pairs, the two commands could repeat the check with a new `--pairs-dir` and `--out`, but the rule
 should not be reused unchanged (see "Next").
 
@@ -578,7 +579,7 @@ without length, the correlation 0.40 with length, 15 % for attributed and hedged
   allows this: classes are optional regions, kept only if the data shows them.
 - **Anything final about the dimensions.** The directions are iteration 1's. Inferred vs observed is
   provisional: audit 1 found that it overlaps general vs particular, and their scores still correlate 0.60
-  after centring on documents. The check has to be repeated on the repaired pairs (EP-09).
+  after centring on documents. The check has to be repeated on the repaired pairs (EP-15).
 - **Anything about other embedding models.** There is one, BGE-M3.
 - **That there are no clusters of other shapes.** k-means assumes compact clusters of similar size. Small,
   elongated or nested groups, and groups that need more than these five scores, can be missed. So can
@@ -600,11 +601,11 @@ without length, the correlation 0.40 with length, 15 % for attributed and hedged
 - **A passed gate.** Audit 1 (a model's, not an expert's) read "not yet, close"; audit 2 of this
   repair found nothing material. Neither is a G-01 verdict (D-023).
 
-## Next (EP-14 part 2, after EP-09; not done here)
+## Next (EP-14 part 2, after EP-15; not done here)
 
 A new rule, frozen with its power table before any corpus figure: a decision per dimension, real figures averaged
 over as many samples as the baselines, the span variant reported but not deciding. Detectors with power for one
 or two dimensions and unequal groups: k-means on whitened scores, the dip against Gaussian and matched
 references, a scan of skew and kurtosis, two-component mixture fits. Marker-carrying sentences as the anchor, a
 space with length regressed out, topic removal by section means, two-sentence windows completed, and the re-run
-on EP-09's directions.
+on EP-15's directions.
