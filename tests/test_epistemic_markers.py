@@ -168,5 +168,72 @@ class Version3Tests(unittest.TestCase):
         self.assertTrue(got['inferred_observed']['hits'] and got['general_particular']['hits'])
 
 
+# version 4 (EP-18): changed family: (fires, do not fire)
+CASES_4 = {
+    'others_stance': (('Critics claim that the bridge is safe.', 'In her view the bridge is safe.'),
+                      ('With regard to the bridge, it is safe.', 'They think of the bridge as old.',
+                       'No doubt the bridge is old.', 'The computers reject the plan.')),
+    'inferential_connectives': (('It follows that the bridge is safe.', 'Therefore, it is likely that a bridge moved.'),
+                                ('This means that the bridge is shut.', 'Thus it was that they met.')),
+    'evidential_verbs': (('The test data indicate that the beam moved.', 'The beam is bent, suggesting that it moved.',
+                          'The panel concludes that the beam moved.'),
+                         ('The manual indicates that the beam is long.', 'A flag is used to indicate that the gate is shut.',
+                          'Marlow suggests a new beam.')),
+    'perception_record_verbs': (('A crack was observed in the beam.', 'The crew noticed that the gate was open.'),
+                                ('Marlow observed that people like bridges.', 'The crew observed a moment of silence.',
+                                 'Wear was measured in terms of mass.', 'It should be noticed that the gate is old.')),
+    'deontic_modals': (('Crews should inspect the beam.', 'The beam must be replaced.', 'The gate needs to be repaired.'),
+                       ('Force must equal mass times acceleration.', 'Why should crews inspect the beam?',
+                        'We shall provide a proof.', 'You have to walk a mile.', 'It should be noted that it is old.')),
+}
+
+
+class Version4Tests(unittest.TestCase):
+    def fired(self, name, text):
+        return [h for v in em.score(text, 4).values() for h in v['hits'] if h.startswith(name + ': ')]
+
+    def test_changed_families_drop_the_wordings_audit_3_named(self):
+        lex = em.lexicon()['version_4']
+        self.assertEqual({f['id'] for f in lex['families'] + lex['dropped']}, set(CASES_4))
+        kept = {f['id'] for f in em.families(4)}
+        for name, (yes, no) in CASES_4.items():
+            for text in yes:
+                self.assertEqual(bool(self.fired(name, text)), name in kept, (name, text))
+            for text in no:
+                self.assertFalse(self.fired(name, text), (name, text))
+
+    def test_version_4_is_version_3_with_named_changes_in_the_same_order(self):
+        old, new = em.families(3), {f['id']: f for f in em.families(4)}
+        changed, gone = set(CASES_4), {'descriptive_predicates'}
+        self.assertFalse(gone & set(new))
+        self.assertEqual([f for f in old if f['id'] not in changed | gone],
+                         [f for f in em.families(4) if f['id'] not in changed])
+        self.assertEqual(list(new), [f['id'] for f in old if f['id'] in new])
+        self.assertEqual(em.score('The wall contains six stones.', 4)['prescriptive_descriptive']['hits'], [])
+        self.assertTrue(em.score('The wall contains six stones.', 3)['prescriptive_descriptive']['hits'])
+
+    def test_every_changed_family_has_one_read_and_the_floor_decides(self):
+        lex = em.lexicon()['version_4']
+        for f, keep in [(f, True) for f in lex['families']] + [(f, False) for f in lex['dropped']]:
+            got = f['read']
+            share = got['right'] / (got['right'] + got['wrong'] + got['unclear'])
+            self.assertEqual((share >= lex['read_rule']['floor'], got['seed']), (keep, lex['read_rule']['seed']), f['id'])
+
+    def test_a_start_anchored_marker_fires_in_the_second_sentence_of_a_window(self):
+        first, second = 'The lamp is on.', 'Inspect the beam.'
+        d = 'prescriptive_descriptive'
+        self.assertTrue(em.score(second, 4)[d]['hits'])
+        self.assertTrue(em.score_members([first, second], 4)[d]['hits'])
+        got = em.score_members(['Crews should inspect the beam.', second, 'It is old.'], 4)[d]
+        self.assertAlmostEqual(got['score'], 2 / 3)
+        self.assertEqual(len(got['hits']), 2)
+
+    def test_a_cancelling_word_counts_in_its_own_sentence_only(self):
+        habit, past = 'The gate often rusts.', 'It was shut.'
+        d = 'general_particular'
+        self.assertEqual(em.score(f'{habit} {past}', 4)[d]['high'], 0)
+        self.assertGreater(em.score_members([habit, past], 4)[d]['high'], 0)
+
+
 if __name__ == '__main__':
     unittest.main()
