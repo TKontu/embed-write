@@ -1,0 +1,95 @@
+{
+ "attributed_own": {
+  "deepseek": {
+   "written": 72,
+   "kept": 72,
+   "dropped": {}
+  },
+  "minimax": {
+   "written": 69,
+   "kept": 68,
+   "dropped": {
+    "corpus_overlap": 1
+   }
+  },
+  "claude": {
+   "written": 72,
+   "kept": 72,
+   "dropped": {}
+  }
+ },
+ "inferred_observed": {
+  "deepseek": {
+   "written": 72,
+   "kept": 72,
+   "dropped": {}
+  },
+  "minimax": {
+   "written": 61,
+   "kept": 61,
+   "dropped": {}
+  },
+  "claude": {
+   "written": 72,
+   "kept": 71,
+   "dropped": {
+    "corpus_overlap": 1
+   }
+  }
+ },
+ "general_particular": {
+  "deepseek": {
+   "written": 72,
+   "kept": 71,
+   "dropped": {
+    "corpus_overlap": 1
+   }
+  },
+  "minimax": {
+   "written": 72,
+   "kept": 72,
+   "dropped": {}
+  },
+  "claude": {
+   "written": 72,
+   "kept": 72,
+   "dropped": {}
+  }
+ },
+ "prescriptive_descriptive": {
+  "deepseek": {
+   "written": 72,
+   "kept": 72,
+   "dropped": {}
+  },
+  "minimax": {
+   "written": 72,
+   "kept": 72,
+   "dropped": {}
+  },
+  "claude": {
+   "written": 72,
+   "kept": 72,
+   "dropped": {}
+  }
+ },
+ "hedged_asserted": {
+  "deepseek": {
+   "written": 72,
+   "kept": 70,
+   "dropped": {
+    "length_ratio": 2
+   }
+  },
+  "minimax": {
+   "written": 72,
+   "kept": 72,
+   "dropped": {}
+  },
+  "claude": {
+   "written": 72,
+   "kept": 72,
+   "dropped": {}
+  }
+ }
+}
