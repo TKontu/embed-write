@@ -22,6 +22,7 @@ const ui = {
   granularity: /** @type {HTMLSelectElement} */ (byId('granularity-select')),
   overlaySelect: /** @type {HTMLSelectElement} */ (byId('overlay-select')),
   status: byId('status'),
+  warning: byId('doc-warning'),
   root: byId('editor'),
   minimap: byId('minimap'),
   legendMount: byId('legend-panel'),
@@ -170,13 +171,41 @@ function toggleOverlay() {
   state.editor.view.focus();
 }
 
+/** AP-07: why this document's stored sidecar must not be replaced, or null. @type {string | null} */
+let sidecarBlocked = null;
+/** The save in progress, if any. @type {Promise<void> | null} */
+let saving = null;
+
+/** AP-08: a read-only document cannot be saved. */
+function updateSaveButton() {
+  ui.save.disabled = saving !== null || state.editor?.readOnly === true;
+}
+
+/**
+ * AP-07: the stored id sidecar; none (404) is normal. Any other failure never blocks the text, but
+ * then a save must not replace a file this page has not seen.
+ * @param {string} name @returns {Promise<{ text: string | null, blocked: string | null }>}
+ */
+async function fetchSidecar(name) {
+  try {
+    const res = await fetch(`/api/sidecar/${encodeURIComponent(name)}`);
+    if (res.ok) return { text: await res.text(), blocked: null };
+    return { text: null, blocked: res.status === 404 ? null : `HTTP ${res.status}` };
+  } catch (err) {
+    return { text: null, blocked: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 /** @param {string} name */
 async function load(name) {
   const token = ++loadToken;
+  if (saving) await saving; // never read the text and the sidecar between a save's two writes
+  if (token !== loadToken) return;
   setStatus(`Loading ${name}…`);
   const sampleRes = await fetch(`/api/sample/${encodeURIComponent(name)}`);
   if (!sampleRes.ok) throw new Error(`cannot load ${name}: HTTP ${sampleRes.status}`);
   const markdown = await sampleRes.text();
+  const idFile = await fetchSidecar(name);
   let sidecar = [];
   const movesRes = await fetch(`/api/moves/${encodeURIComponent(name)}`);
   if (movesRes.ok) sidecar = await movesRes.json();
@@ -198,15 +227,22 @@ async function load(name) {
 
   if (state.editor) await state.editor.destroy();
   state.editor = null;
-  sidecarMoves = sidecar;
-  corrections = corr;
-  moves = applyCorrections(sidecar, corr);
+  ui.warning.hidden = true;
   supportFlags = flags;
   registerFlags = regFlags;
   state.sample = name;
   ui.root.replaceChildren();
-  const editor = await createEditor({ root: ui.root, markdown, onLinkRequest: requestLink });
+  const editor = await createEditor({ root: ui.root, markdown, sidecar: idFile.text, onLinkRequest: requestLink });
   if (token !== loadToken) { await editor.destroy(); return; }
+  // AP-08: a source shown as plain text has no blocks, so no labels or section markers either.
+  sidecarMoves = editor.parsed ? sidecar : [];
+  corrections = editor.parsed ? corr : [];
+  moves = applyCorrections(sidecarMoves, corrections);
+  sidecarBlocked = idFile.blocked;
+  const warnings = [...editor.warnings, ...(idFile.blocked
+    ? [`Block ids could not be read (${idFile.blocked}); a save will not change the stored ones. Reload to try again.`] : [])];
+  ui.warning.textContent = warnings.join(' — ');
+  ui.warning.hidden = warnings.length === 0;
   const plugin = moveOverlayPlugin(() => moves, () => genre, {
     initiallyOn: overlayOn,
     initialGranularity: granularity,
@@ -227,25 +263,28 @@ async function load(name) {
     // IN-05 (D-009 slice): the expert overrules a move label; stored, outranks the sidecar.
     (el, label) => { correctLabel(editor.view, el, label); });
   const current = inspector;
-  const markers = inferred ? sectionMarkers(markdown, inferred) : null;
+  const markers = inferred && editor.parsed ? sectionMarkers(markdown, inferred) : null;
   mountSectionControls(name, markers);
   editor.view.updateState(editor.view.state.reconfigure({
     plugins: [...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
       ...(markers ? [sectionMarkerPlugin(markers)] : [])],
   }));
-  // idPlugin assigns block ids on this transaction; the overlay then has nodes to decorate.
+  // A no-change transaction, so the overlay plugins added above draw.
   editor.view.dispatch(editor.view.state.tr.setMeta('demo:loaded', true));
   state.editor = editor;
+  updateSaveButton();
+  ui.source.disabled = !editor.parsed;
   // OV-02 (D-009 slice): the draft's move order beside the typical order of all demo samples.
   mountComparisonStrip();
   // OV-01/OV-04 minimap (collapsed until toggled) and OV-03 open issues under it.
-  mountIssues(editor);
+  if (editor.parsed) mountIssues(editor);
+  else { ui.minimap.replaceChildren(); issuesMount?.replaceChildren(); }
   ui.samples.value = name;
   updateSourceButton();
   updateOverlayButton(ui.overlay, isMoveOverlayOn(editor.view.state));
   ui.granularity.value = selectedMoveGranularity(editor.view.state);
   ui.overlaySelect.value = selectedMoveOverlaySelection(editor.view.state);
-  setStatus(`Loaded ${name} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}`);
+  setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}`);
 }
 
 /**
@@ -446,28 +485,54 @@ function mountIssues(/** @type {any} */ editor) {
   } });
 }
 
+/** @param {string} url @param {string} type @param {string} body @returns {Promise<any>} */
+async function put(url, type, body) {
+  const res = await fetch(url, { method: 'PUT', headers: { 'content-type': type }, body });
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
 async function save() {
-  if (!state.editor || !state.sample) return;
-  ui.save.disabled = true;
+  if (!state.editor || !state.sample || saving) return;
+  if (state.editor.readOnly) return setStatus(`Not saved: ${state.sample} is read-only`, true);
+  saving = writeBoth(state.editor, state.sample);
+  updateSaveButton();
+  await saving;
+  saving = null;
+  updateSaveButton();
+}
+
+/**
+ * AP-07: one snapshot, two atomic writes, the text first. If the second fails or never happens, the
+ * file holds the new text beside the older sidecar; the next open matches what it can by content
+ * and place, and the next Save writes both. Never rejects.
+ * @param {NonNullable<typeof state.editor>} editor @param {string} sample
+ */
+async function writeBoth(editor, sample) {
+  const name = encodeURIComponent(sample);
+  const blocked = sidecarBlocked;
+  let saved;
+  /** @type {import('../src/index.js').Snapshot} */
+  let snap;
   try {
-    const text = state.editor.getMarkdown();
-    const res = await fetch(`/api/sample/${encodeURIComponent(state.sample)}`, {
-      method: 'PUT',
-      headers: { 'content-type': 'text/markdown; charset=utf-8' },
-      body: text,
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
-    const saved = await res.json();
-    setStatus(`Saved ${saved.saved} (${saved.bytes} bytes)`);
+    snap = editor.snapshot();
+    saved = await put(`/api/sample/${name}`, 'text/markdown; charset=utf-8', snap.markdown);
   } catch (err) {
-    setStatus(`Save failed: ${err instanceof Error ? err.message : String(err)}`, true);
-  } finally {
-    ui.save.disabled = false;
+    return setStatus(`Save failed: ${err instanceof Error ? err.message : String(err)}`, true);
+  }
+  try {
+    if (blocked) throw new Error(`the stored ones could not be read at open: ${blocked}`);
+    if (snap.sidecar === null) throw new Error(snap.sidecarError ?? 'no ids');
+    const ids = await put(`/api/sidecar/${name}`, 'application/json', snap.sidecar);
+    setStatus(`Saved ${saved.saved} (${saved.bytes} bytes)${ids.kept ? `; the unreadable id file is kept as ${ids.kept}` : ''}`);
+  } catch (err) {
+    setStatus(`Text of ${saved.saved} saved (${saved.bytes} bytes), but the block ids were not saved: ${err instanceof Error ? err.message : String(err)}`, true);
   }
 }
 
 function toggleSource() {
   if (!state.editor) return;
+  if (!state.editor.parsed) return setStatus('This document can only be shown as source text', true);
   try {
     if (state.editor.isSourceView()) {
       state.editor.showRich();

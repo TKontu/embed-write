@@ -5,14 +5,18 @@
 import {
   Editor, rootCtx, defaultValueCtx, schemaCtx, nodesCtx, marksCtx, prosePluginsCtx,
   nodeViewCtx, markViewCtx, editorViewCtx, SchemaReady, parserTimerCtx, serializerTimerCtx,
-  editorStateTimerCtx,
+  editorStateTimerCtx, editorViewOptionsCtx,
 } from '@milkdown/core';
 import { createTimer } from '@milkdown/ctx';
-import { schema, parseMarkdown, serializeMarkdown, overlayPlugin, idPlugin } from 'docmodel';
+import {
+  schema, parseMarkdown, serializeMarkdown, overlayPlugin, idPlugin, openMarkdown, assignIds,
+  buildSidecar, parseSidecar, reattachIds, serializeSidecar,
+} from 'docmodel';
+import { Plugin } from '@milkdown/prose/state';
 import { history, undo as pmUndo, closeHistory } from '@milkdown/prose/history';
 import { views } from './render.js';
 import { proposalRequestKeymap } from './request.js';
-import { sourceView } from './source.js';
+import { parseKeepingIds, sourceView } from './source.js';
 import { pastePlugin } from './paste.js';
 import { formatKeymap, headingKeymap, headingInputRule, blockInputRules, inlineInputRules, escapeKeymap } from './format.js';
 
@@ -38,6 +42,9 @@ const docmodelSchema = (ctx) => {
 /** @param {import('orderedmap').default<any>} om @returns {[string, any][]} */
 const entries = (om) => { /** @type {[string, any][]} */ const out = []; om.forEach((k, v) => out.push([k, v])); return out; };
 
+/** @param {unknown} err */
+const reasonOf = (err) => (err instanceof Error ? err.message : String(err));
+
 /**
  * Build a Milkdown editor in `root` holding `markdown`, parsed by docmodel.
  * One document in memory; no corpus loop.
@@ -47,13 +54,35 @@ const entries = (om) => { /** @type {[string, any][]} */ const out = []; om.forE
  * FM-06: Backspace right after an input rule restores the typed text (escapeKeymap).
  * FM-05: paste converts Markdown text / HTML to schema content; plain text stays literal (pastePlugin).
  * UX-03: when `onRequest` is given, Mod-Shift-p on a selection calls it (proposalRequestKeymap).
- * @param {{ root: HTMLElement, markdown: string, onRequest?: (req: { from: number, to: number, text: string }) => void, onLinkRequest?: (text: string) => string | null | Promise<string | null> }} opts
- * @returns {Promise<{ editor: Editor, view: import('prosemirror-view').EditorView, getMarkdown: () => string, destroy: () => Promise<void>, showSource: () => void, showRich: () => void, isSourceView: () => boolean }>}
+ * AP-08: opens through openMarkdown. When `readOnly`, no transaction changes the document and
+ * getMarkdown returns `markdown` itself; `warnings` says why. When the source has no document
+ * (`parsed` false) it is shown as plain read-only text in the source view.
+ * AP-07: `sidecar` is the text of the stored sidecar file; its block ids are in the first state. A
+ * malformed or unsupported one is a warning and the blocks get fresh ids. `snapshot` gives the text
+ * to save with the sidecar that describes exactly that text (null plus the reason when none can be
+ * made). The sidecar's genre, links and provenance are kept as recorded, also entries whose block
+ * is gone: their readers skip an unknown id (docmodel resolveLinks).
+ * `serialize` is openMarkdown's test seam; no production caller.
+ * @typedef {{ markdown: string, sidecar: string | null, sidecarError: string | null }} Snapshot
+ * @param {{ root: HTMLElement, markdown: string, sidecar?: string | null, serialize?: (doc: import('prosemirror-model').Node) => string, onRequest?: (req: { from: number, to: number, text: string }) => void, onLinkRequest?: (text: string) => string | null | Promise<string | null> }} opts
+ * @returns {Promise<{ editor: Editor, view: import('prosemirror-view').EditorView, readOnly: boolean, parsed: boolean, warnings: string[], getMarkdown: () => string, snapshot: () => Snapshot, destroy: () => Promise<void>, showSource: () => void, showRich: () => void, isSourceView: () => boolean }>}
  */
-export async function createEditor({ root, markdown, onRequest, onLinkRequest }) {
+export async function createEditor({ root, markdown, sidecar = null, serialize, onRequest, onLinkRequest }) {
   /** @type {{ isSourceView: () => boolean } | null} */
   let srcRef = null;
-  const doc = parseMarkdown(markdown);
+  const opened = openMarkdown(markdown, { serialize });
+  const { readOnly } = opened;
+  const parsed = opened.doc !== null;
+  const warnings = [...opened.warnings];
+  /** @type {ReturnType<typeof parseSidecar> | null} */
+  let stored = null;
+  if (sidecar !== null) {
+    try { stored = parseSidecar(sidecar); } catch (err) {
+      warnings.push(`Block ids were not restored, the blocks have new ones (${reasonOf(err)})`);
+    }
+  }
+  const blank = opened.doc ?? parseMarkdown('');
+  const doc = stored && parsed ? reattachIds(blank, stored).doc : assignIds(blank);
   const { nodeViews, markViews } = views(root.ownerDocument);
   const editor = await Editor.make()
     .config((ctx) => {
@@ -64,7 +93,10 @@ export async function createEditor({ root, markdown, onRequest, onLinkRequest })
         ctx.update(t, (xs) => [...xs, DocmodelSchemaReady]);
       }
       ctx.set(defaultValueCtx, { type: 'json', value: doc.toJSON() });
+      ctx.update(editorViewOptionsCtx, (o) => ({ ...o, editable: () => !readOnly }));
       ctx.update(prosePluginsCtx, (xs) => [
+        // `editable` stops input events only; commands and other callers dispatch directly.
+        ...(readOnly ? [new Plugin({ filterTransaction: (tr) => !tr.docChanged })] : []),
         // FM-06: before every other Backspace binding (including Milkdown's base keymap).
         escapeKeymap({ isRich: () => !srcRef?.isSourceView() }),
         ...xs, history(), overlayPlugin(), idPlugin(),
@@ -83,12 +115,32 @@ export async function createEditor({ root, markdown, onRequest, onLinkRequest })
     .create();
   const view = editor.ctx.get(editorViewCtx);
   // ED-04: while in source view, getMarkdown returns the textarea text verbatim.
-  const src = sourceView(root, () => editor.ctx.get(editorViewCtx));
+  const src = sourceView(root, () => editor.ctx.get(editorViewCtx), { readOnlyText: readOnly ? markdown : null, parsed });
   srcRef = src;
+  if (!parsed) src.showSource();
+  const getMarkdown = () => (readOnly ? markdown
+    : src.text() ?? serializeMarkdown(editor.ctx.get(editorViewCtx).state.doc));
+  /** @returns {Snapshot} */
+  const snapshot = () => {
+    const text = getMarkdown();
+    if (readOnly) return { markdown: text, sidecar: null, sidecarError: 'the document is read-only' };
+    try {
+      // From the saved text, not the rich document: Markdown drops e.g. an empty paragraph.
+      const saved = src.isSourceView() ? src.read(text)
+        : parseKeepingIds(text, editor.ctx.get(editorViewCtx).state.doc);
+      return { markdown: text, sidecar: serializeSidecar({ ...stored, ...buildSidecar(saved) }), sidecarError: null };
+    } catch (err) {
+      return { markdown: text, sidecar: null, sidecarError: reasonOf(err) };
+    }
+  };
   return {
     editor,
     view,
-    getMarkdown: () => src.text() ?? serializeMarkdown(editor.ctx.get(editorViewCtx).state.doc),
+    readOnly,
+    parsed,
+    warnings,
+    getMarkdown,
+    snapshot,
     showSource: src.showSource,
     showRich: src.showRich,
     isSourceView: src.isSourceView,
@@ -102,9 +154,10 @@ export async function createEditor({ root, markdown, onRequest, onLinkRequest })
  * Unwired by design until UX-02 (accept/reject UI) calls it.
  * @param {{ view: import('prosemirror-view').EditorView }} ed
  * @param {{ from: number, to: number, text: string }} proposal
- * @returns {boolean}
+ * @returns {boolean} false, and no change, for a bad range or a read-only document (AP-08)
  */
 export function acceptProposal({ view }, { from, to, text }) {
+  if (view.editable === false) return false;
   const { state } = view;
   if (!(0 <= from && from <= to && to <= state.doc.content.size)) return false;
   const tr = text ? state.tr.insertText(text, from, to) : state.tr.delete(from, to);
