@@ -910,3 +910,110 @@ embedding model. The surface cues are one set of the auditor's choosing.
 **Planner reading (2026-12-05):** PR #841 was merged with its wording; EP-23 corrects it. Until then "does not
 help" for attributed, general, inferred and the headline scores, and the lead of attributed, are not to be quoted.
 The anchor is not run on the EP-17 directions before EP-23. Nothing is shown.
+
+## Audit 5: pilot run ep17, pairs that differ only on the target, EP-17 (2026-12-05)
+
+Result set: `docs/discovery/epistemic-dims-pilot-ep17.md` (PR #845, head 19dfb01, not merged), private run `ep17`.
+Auditor: Fable, read-only, own code on the stored vectors (marker matcher, AUC, document bootstrap of 200 to 300
+draws, unit control); nothing embedded again. LLM-built. Readings are by an LLM evaluator, not an expert, and of the
+same model family as the run's passing writers and both its readers: one reader, seeds 5505 (pairs) and 5506
+(sentences), writer and group hidden until labelled.
+
+**Verdict: not yet. 2 material, 7 minor.** The record is honest, the order holds and every figure checked reproduces.
+But "no dimension is distinct" is an answer of the rule, the markers and one faulty pair set more than of the
+dimensions. General (high) and the frame detector keep their evidence, stance and inferred cannot pass at all.
+
+### Material findings (audit 5)
+
+1. **The prescriptive pairs are two unrelated contrasts, and the one that carries the figure is tense.** Of 284
+   headline pairs, 143 set the modal against the modal with "have" and a participle, 141 against a necessity; every
+   "should" and "ought to" pair is of the first kind, every "must", "has to" and "needs to" pair of the second. The
+   two half directions have cosine 0.125 and their scores correlate 0.141. Past-judgement half: marked sentences
+   0.810 inside documents, but its agreement with the general markers is 0.464 against 0.136 with its own, and
+   past-auxiliary sentences stand at 0.242. Necessity half: marked 0.626 (0.596 to 0.663), imperatives and directive
+   phrases without a modal 0.630, marker-free "must" 0.468, correlation with the inferred score -0.660. So the 0.795
+   is mostly "not past", and the row margin of general (0.315) and the -0.657 with inferred come from this set. The
+   code leaves the aspect check off for this dimension; the record names the modal exception only. The form came
+   from audit 4's work list, not from the lane. Repair, no freeze: say so; row "audit 3, material 2" is not
+   "repaired" for this set; "may be part of what it reads" becomes "is", with these figures cited as the audit's.
+2. **"No dimension is distinct" and "the pairs cause this, not the markers" hold only as rule output.** (a) Stance
+   and inferred cannot pass whatever the pairs: a direction taken from their own marked sentences (33 documents
+   fitted, 32 judged) gives column margins -0.272 and -0.312; general and hedged pass both margins there. (b) Frame
+   and hedged fail on each other by a hair: 0.474, upper bound 0.513 and 0.523 on my seeds (limit 0.5); hedged's
+   column bound is -0.010 to -0.013. With the pairs of all four writers frame meets all six conditions (0.414, upper
+   bound 0.451; margins 0.151 and 0.149; leakage 0.279; writers 0.605; generations 0.533, median 0.701; high pole
+   0.733); hedged's bound is then 0.002, not callable. (c) General fails only its row margin, and its marker is a past
+   auxiliary (11,327 of 12,620 low hits; audit 3 minor 3, "not addressed"): without that family its agreement with
+   the prescriptive score is 0.018 (own 0.159, hedged 0.133); with the prescriptive direction left out the largest
+   other is stance (-0.156), margin 0.031, bound -0.035. The first sentence is true; the second is true only as "same
+   shapes under lexicon 4". Repair: reword both result lines, and show the all-writer shape.
+
+### Minor findings (audit 5)
+
+1. EP-24: the member-mean figure is missing beside the window agreement (0.224, 0.246; mine for the control 0.225,
+   0.248) and marked-only agreement. The rise from 0.187 is aggregation. The mean hides opposite signs: general
+   0.324 against 0.260 and 0.393 against 0.297, frame 0.237 against 0.271, hedged 0.175 against 0.202.
+2. The replacement is a choice made after the result: by the frozen rule five dimensions were "not measurable" after
+   the first read; the new writer's instructions are dated 13 s later, with notes on form, and the first reader knew
+   the sheet held one writer. It does not flatter the result (finding 2b). The 0.945 to 0.968 is Claude against
+   Claude; headline against cloud-only scores: 0.73 (inferred), 0.81, 0.88, 0.91, 0.95, 0.98 (stance).
+3. Stance now reads a self-reference phrase: 341 sentences with "this" or "the present" before study, paper or
+   report stand at 0.916 on the low side; "present" is in 63 % of the low poles. One cue replaced another.
+4. Hedged is not specific. With length and document removed: own 0.709, own-stance marked 0.692, prescriptive marked
+   0.683. The added phrase is not the cause (cosine 0.238 with the neutral-phrase direction; 0.760 without it).
+5. General: "the" is in the low pole only in 99 % of the pairs, and the low pole is the longer in all. The score
+   correlates -0.309 with the share of the, this, that; high pole 0.683 with that, length and document removed.
+6. Marker reads: 90 verdicts 14 s after the sample, by the pattern writer; hedging modals at 0.73 (floor 0.70).
+7. Second blind pass 17 s after the first (the record says "minutes"; it calls 0.944 an upper limit).
+
+### State words of the record
+
+- Audit 4: material 1 right (minor 1); material 2 right, understated (material 1); minor 1 to 6 right.
+- Audit 3: material 1 half right (minor 3); material 2 right for frame, inferred, general, hedged, **wrong for
+  prescriptive**, stance by a noun swap; material 3 right (0.664 against 0.625); minor 1 to 5 right.
+- Unit "not decided": right. The design cannot favour a window: markers and directions are sentence instruments.
+
+### What holds
+
+- Reproduced: 24 code and data files, 46 raw files, 6 headline files and the pair vectors equal the freeze; all pole
+  AUCs of three sets, also with length and document removed; both margins (bounds within 0.006); both matrices;
+  leakage; stability; the ep11 correlations; the modal table; first person; the wording cap (0.482 of 220); the unit
+  table (0.752, 0.699, 0.676; controls 0.715, 0.699; effects -0.016, -0.022); the blind tally from labels and key.
+- Order by files: definitions and read rule 22:50:39, lexicon without counts 22:53:30, verdicts 22:53:58; first
+  read 00:38:55; pair vectors 01:23:01, freeze 01:23:30, blind items 01:23:56, labels 01:24:35 and 01:24:52, key
+  and figures 01:45:28. The code of the freeze is the code of the head.
+- Shared cues: no frame pair carries a lexicon word; 4 to 28 pairs in four sets; prescriptive 85 of 284.
+
+### Own blind reading (pairs: differ only on the target; sentences: read as the high pole, bottom as the low)
+
+| Dimension | Headline pairs, of 16 | Cloud pairs, of 16 | Top fiftieth, of 5 | Top tenth, of 9 | Run, of 14 | Bottom, of 9 | Marker-free top as high |
+|---|---|---|---|---|---|---|---|
+| attribution_frame | 16 | 9 | 2 | 5 | 5 | 9 | 5 of 12 |
+| stance_other_own | 13 | 6 of 8 | 0 | 1 | 2 | 1 | not counted |
+| inferred_observed | 15 | 1 | 1 | 2 | 2 | 2 | not counted |
+| general_particular | 15 | 3 | 5 | 4 | 8 | 4 (3 as high) | 8 of 12 |
+| prescriptive_descriptive | 4 (14 if the perfect is allowed) | 0 (6) | 3 | 2 | 6 | 8 | 0 of 8 |
+| hedged_asserted | 16 | 4 | 3 | 2 | 5 | 9 | 2 of 8 |
+
+### Work list, in order of value
+
+1. No fourth pair set for six dimensions. By D-026: stance and inferred vs observed are dropped as directions
+   (three runs, three pair designs, no margin ever held; 51 to 324 marked sentences; another's stance stands at 0.894
+   on the frame score and goes there). Obligation and hedging are kept as marker scores: with modal and tense held a
+   direction reads 0.63, and no marker-free top sentence reads as an instruction (0 of 8; run 2 of 18).
+2. The outside anchor (EP-16, EP-23) on what has evidence: general (high), the frame detector, the two marker scores.
+3. Before any next run, one rule change, both reported: margins from the coverage-free table, not from Spearman
+   over markers of 0.9 % to 34.5 % coverage; a particular pole that is not a past auxiliary. 4. EP-21, EP-24.
+
+**For the operator now:** no page, no examples. In words: with stricter pairs one score holds up by reading, general
+statements; attribution works as a detector; obligation and hedging are word lists, the directions add nothing
+shown; whose stance it is and inferred against observed are not measurable this way. The unit is not decided.
+
+**Not checked:** tests and code conformance, nulls and floors, the deletion check, the 20-component figures, the
+topic table, the ep11 rewording beyond its markers, a second model. One reader, 5 to 16 items a cell: rough shares.
+
+**Planner reading (2026-12-05):** three passages of the ep17 record were corrected before the merge (head 86165a9, marked ‡), no
+figure of the run changed; 143 and 141 pairs, 0.125, 0.810 and 0.626, and 0.414, 0.151 and 0.149 were recomputed by the reviewer.
+Work list 1 is followed: no fourth pair set. Stance and inferred against observed leave the set that is judged, as the D-026 reading
+allows; their figures stay published. Keeping obligation and hedging as marker scores alone is not covered by D-026, which asks for two
+measurements that agree: it is a proposal, open (EP-06). Work list 3 goes into EP-21. Nothing is shown.
