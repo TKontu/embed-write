@@ -102,7 +102,7 @@ It reopens a verdict only if its group stands further from the reference than th
 
 - **Ship as a score:** T1, T2 and T3 pass. It enters the G-01 proposal (EP-06) and the operator's page. T4 is
   shown beside it.
-- **Ship as a detector:** T1 and T2 pass, T3 fails. It is used only where a marker fires and the direction
+- **Ship as a detector:** T1 and T2 pass, T3 fails or is still open. It is used only where a marker fires and the direction
   agrees; no claim is made about sentences without a marker.
 - **Marker score only:** T2 fails and the word list passes its precision read (0.70 per family). The word
   list is kept under a plain name ("obligation wording"), outside the G-01 claim. Whether it may stay in the product is the operator's question in EP-06.
