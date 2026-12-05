@@ -1,6 +1,6 @@
 const app=document.getElementById('app'),status=document.getElementById('status');
 const endpoint='/api/answer/'+initial.page,results=initial.results;
-const choices=['fits','does not fit','unsure'],v3=results.version===3,groups=v3?['agrees','disagrees']:results.version===2?['both_high','both_low','disagree','free_high','free_low']:['both_high','both_low','disagree'];
+const choices=['fits','does not fit','unsure'],v3=results.version===3||results.version===4,v4=results.version===4,groups=v3?['agrees','disagrees']:results.version===2?['both_high','both_low','disagree','free_high','free_low']:['both_high','both_low','disagree'];
 const unitNames={clause:'Clause',sentence:'Sentence',window2:'Two sentences',window3:'Three sentences'};
 let answer=fresh(),ready=false,dirty=false,saving=false,active=0;
 const positions=results.dimensions.flatMap((d,i)=>groups.flatMap(g=>d.examples.map((e,j)=>({i,j,e})).filter(p=>p.e.kind===g)));
@@ -8,7 +8,7 @@ const visibleGroup=results.dimensions.map(d=>groups.find(g=>d.examples.some(e=>e
 const selected=results.dimensions.map(d=>groups.map(g=>d.examples.findIndex(e=>e.kind===g)));
 function fresh(){return {version:1,results_sha256:initial.results_sha256,ticks:{},comments:{}};}
 function el(tag,text,parent=app,verbatim=false){const e=document.createElement(tag);if(text!==undefined)e.textContent=verbatim?String(text):String(text).replace(/\b(?:EP|G|D)-\d+\b/g,'').replace(/\(\s*\)/g,'');parent.append(e);return e;}
-function num(n){return n===null?'not defined for this unit':n===undefined?'—':Number(n).toFixed(3);}
+function num(n){if(n===null)return 'not defined for this unit';if(n===undefined)return '—';const s=Number(n).toFixed(3);return v4&&s==='-0.000'?'0.000':s;}
 // Reading aids only; thresholds belong to the operator.
 // Summary rule: prefer sentences, otherwise the first supplied unit; describe coverage,
 // agreement over that unit population, then the lowest between-writer stability.
@@ -50,7 +50,7 @@ function validateResume(a){
 function render(){
  app.replaceChildren();tickButtons.clear();
  const intro=el('section');intro.id='intro';el('h2','What you are checking',intro);
- el('p','Two independent measurements describe each dimension: marker words and a learned direction. There are no human labels. Built by: '+results.basis.built_by,intro);
+ el('p',(v4?'Two separate':'Two independent')+' measurements describe each dimension: marker words and a learned direction. There are no human labels. Built by: '+results.basis.built_by,intro);
  if(v3)introV3(intro);else el('p',results.basis.documents+' documents'+(results.basis.units?' · '+Object.entries(results.basis.units).map(([u,n])=>n+' '+unitNames[u].toLowerCase()).join(' · '):''),intro);
  if(results.basis.embedder)el('small','Text model: '+results.basis.embedder,intro);
  if(results.basis.pairs)el('small','Contrast pairs: '+Object.entries(results.basis.pairs).map(([k,v])=>(k==='writers'?'writers':'pairs per dimension')+' '+v).join(' · '),intro);
@@ -68,7 +68,7 @@ function render(){
  const caveats=el('aside',undefined,intro);caveats.className='caveats';el('h3','What this does not show',caveats);
  (results.caveats||[]).forEach(c=>el('p',c,caveats,v3));
  results.dimensions.forEach((d,i)=>{
-  const section=el('section');section.id='dimension-'+i;el('h2',d.name,section);el('p','High: '+d.pole_high+' · Low: '+d.pole_low,section);el('p',d.definition,section);if(d.markers)el('small','Marker families: '+d.markers,section);
+  const section=el('section');section.id='dimension-'+i;el('h2',d.name,section);el('p',v4?'High pole — '+d.pole_high+' · Low pole — '+d.pole_low:'High: '+d.pole_high+' · Low: '+d.pole_low,section);el('p',d.definition,section);if(d.markers)el('small','Marker families: '+d.markers,section);
   if(v3)dimensionV3(section,d);else{el('p',summaryLine(d),section).className='dimension-summary';
   table(section,['Unit and passages measured','Agreement','Stability','Marker coverage'],Object.entries(d.units).map(([u,s])=>{
    const a=s.agreement||{},st=s.stability||{};
@@ -86,6 +86,7 @@ function render(){
   if(d.outcome&&!v3)el('p','Outcome: '+d.outcome,section);
   if(d.shape)el('p','Shape: '+shapeLabel(d),section);
   const scale=d.examples.reduce((m,e)=>Math.max(m,Math.abs(e.marker_score||0),Math.abs(e.direction_score||0)),0)||1;
+  if(v4)el('p','Example text is shown as converted from the source documents; conversion slips are left as they are.',section);
   const groupRow=el('div',undefined,section);groupRow.className='example-groups';groupRow.setAttribute('aria-label','Example groups');
   groups.forEach((g,gi)=>{
    const count=d.examples.filter(e=>e.kind===g).length;
@@ -103,7 +104,7 @@ function render(){
    if(measured!==undefined)el('p','Pole measured: '+(measured===null?'not applicable':measured?'yes':'no'),box);
    if(measured===false)el('p','The markers do not measure this pole. These examples show only what the scores do here.',box);
    const index=members.findIndex(p=>p.j===selected[i][gi]),p=members[Math.max(0,index)],e=p.e,j=p.j;
-   el('small','Example '+(Math.max(0,index)+1)+' of '+members.length+' · Check pole: '+(g==='both_low'||g==='free_low'?d.pole_low:d.pole_high)+(e.unit?' · '+unitNames[e.unit]:'')+(e.area?' · '+e.area:''),box);
+   el('small','Example '+(Math.max(0,index)+1)+' of '+members.length+(v4?' · Check the high pole — ':' · Check pole: ')+(g==='both_low'||g==='free_low'?d.pole_low:d.pole_high)+(e.unit?' · '+unitNames[e.unit]:'')+(e.area?' · '+e.area:''),box);
    const card=el('div',undefined,box);card.className='example';card.id='example-'+i+'-'+j;
    function context(label,text){if(!text)return;const c=el('div',undefined,card);c.className='context';el('strong',label,c);el('span',text,c,true);}
    context('Context before',e.context_before);el('p',e.text,card,true).className='example-text';context('Context after',e.context_after);
@@ -163,7 +164,7 @@ function dimensionV3(section,d){
  el('p','Outcome: '+d.outcome+(d.outcome_provisional?' (provisional)':'')+'. '+d.outcome_reason,section).className='dimension-summary';
  const t1=d.t1,r=t1.raw,lo=t1.lowest_rival;
  table(section,['Test','Answer','Figure and basis'],[
-  ['T1 holds under controls',t1.pass?'passed':'failed','Separation '+num(r.auc)+' (interval '+r.ci.map(num).join(' to ')+'), '+count(r.n)+' marked sentences against '+count(r.n_reference)+' reference sentences (marker-free, and without a past auxiliary or a negation), inside documents. Lowest under a rival: '+num(lo.auc)+', '+lo.rival+' ('+lo.form+')'],
+  ['T1 holds under controls',t1.pass?(v4?'passed (floor 0.65; at least 0.60 with each rival matched or removed)':'passed'):'failed','Separation '+num(r.auc)+' (interval '+r.ci.map(num).join(' to ')+'), '+count(r.n)+' marked sentences against '+count(r.n_reference)+' reference sentences (marker-free, and without a past auxiliary or a negation), inside documents. Lowest under a rival: '+num(lo.auc)+', '+lo.rival+' ('+lo.form+')'],
   ['T2 distinct',d.t2.pass?'passed':'failed','Rule answer: '+d.t2.answer+(d.t2.not_distinct_in.length?' · not distinct in '+variants(d.t2.not_distinct_in.length):'')+(d.t2.undecided_in.length?' · undecided in '+variants(d.t2.undecided_in.length):'')],
   ['T3 agrees beyond the marker words',d.t3.state,d.t3.basis],
   ['T4 outside check',d.t4.state,d.t4.basis]],true);

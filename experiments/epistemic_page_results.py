@@ -1,7 +1,8 @@
-"""The results file the operator page reads, from the frozen version-3 runs ep30 and ep32 (EP-33; D-023, D-028, D-029).
+"""The results file the operator page reads, from the frozen version-3 runs ep30 and ep32 (EP-33; second write EP-35, results
+version 4; D-023, D-028, D-029).
 LLM-built numbers; no expert judgment.
 
-Caller, its own command line (experiment code, no flag); its file is read by ``service.review_dimensions`` (results version 3)::
+Caller, its own command line (experiment code, no flag); its file is read by ``service.review_dimensions`` (results version 4)::
 
     python -m experiments.epistemic_page_results freeze --root ROOT --out OUT   (writes OUT/freeze.json; refuses if one is there)
     OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 python -m experiments.epistemic_page_results write --root ROOT --out OUT
@@ -45,8 +46,9 @@ from experiments import epistemic_stats as es
 HERE = Path(__file__).resolve().parent
 TESTS = HERE / 'data' / 'epistemic_page_tests_v3.json'
 EXAMPLE = HERE / 'data' / 'epistemic_results_v3_example.json'
-RUN = 'page-r313'
-VERSION = 3
+RUN = 'page-r313-2'  # EP-35, the second write; the first (page-r313, version 3) came from commit ef3c5ec of this file
+VERSION = 4  # results version 3 with T4 "not decided" allowed (service.review_dimensions.V4_TESTS)
+STATES = ('passed', 'failed', 'open', 'not decided')
 SHOWN = (ep.GENERAL, ep.FRAME)
 WORD_LISTS = (ep.PRESCRIPTIVE, ep.HEDGED)
 PARKED = (ep.STANCE, ep.INFERRED)
@@ -63,8 +65,8 @@ DEFINITIONS = {
 SAME = 0.0005  # the point T1 figure from this module's scores must equal ep32's to this
 SEED = 20261206
 LEVEL = {
-    'rule': 'The direction agrees when the sentence\'s score is at or above the median score of the marker-free reference '
-            'sentences of the same document (the one reference of tests T1 and T2). A document without a reference sentence '
+    'rule': 'The direction agrees when the sentence\'s score is at or above the median score of the reference sentences of the '
+            'same document (marker-free and without a past auxiliary or a negation; the one reference of tests T1 and T2). A document without a reference sentence '
             'gives no level; its marked sentences are not in the detector\'s set and are not drawn.',
     'provisional': True, 'confirmed_in': 'EP-06',
     'note': 'Provisional: to be confirmed or changed in EP-06.'}
@@ -76,8 +78,16 @@ SAMPLE = {
             'per_document sentences drawn in the group, and not drawn before on the page. Candidates: kept sentences of the '
             'marked (high) group that are neither conversion debris nor non-sentences (epistemic_examples); "agrees": at or '
             'above the level; "disagrees": below a defined level. Not the extremes: scores play no part in the order.'}
-OUTCOME_REASON = {'detector': 'T1 and T2 pass; T3 is not passed, so it is used only where a marker fires and the direction agrees.',
-                  'score': 'T1, T2 and T3 pass.'}
+READ_AS = {'passed': 'passed', 'failed': 'failed', 'open': 'is open', 'not decided': 'is not decided'}
+
+
+def outcome_reason(res: str, tests: dict) -> str:
+    """The outcome's reason, naming T3 and T4 as they stand in ``tests`` (one dimension of ``tests_input``)."""
+    t4 = f'T4 {READ_AS[tests["t4"]["state"]]}'
+    if res == 'score':
+        return f'T1, T2 and T3 pass; {t4}.'
+    return (f'T1 and T2 pass; T3 {READ_AS[tests["t3"]["state"]]} and {t4}, so it is used only where a marker fires and the '
+            'direction agrees.')
 
 
 # --- pure parts -------------------------------------------------------------------------------------
@@ -165,7 +175,7 @@ def tests_input(path=TESTS) -> dict:
         out[d] = {}
         for t in ('t3', 't4'):
             x = data[d][t]
-            if x['state'] not in ('passed', 'failed', 'open') or not isinstance(x['basis'], str) or not x['basis'].strip():
+            if x['state'] not in STATES or not isinstance(x['basis'], str) or not x['basis'].strip():
                 raise ValueError(f'{d} {t}: state or basis invalid')
             out[d][t] = {'state': x['state'], 'basis': x['basis']}
     return out
@@ -321,7 +331,7 @@ def write(root, out) -> dict:
             examples.append({'kind': kind, **t, 'families': fams, 'marker_hits': em.score(t['text'], dims.LEXICON)[d]['hits'],
                              'direction_score': round(score, 4), 'document_level': round(lvl, 4)})
         dimensions.append({'id': d, 'name': name, 'pole_high': high, 'pole_low': low, 'definition': DEFINITIONS[d],
-                           'outcome': res, 'outcome_provisional': True, 'outcome_reason': OUTCOME_REASON[res],
+                           'outcome': res, 'outcome_provisional': True, 'outcome_reason': outcome_reason(res, tests[d]),
                            **fig, **tests[d], 'fires_on': parts[d]['fires'], 'level_removal': parts[d]['removal'],
                            'candidates': parts[d]['candidates'], 'examples': examples})
     word_lists = [{'id': d, 'name': NAMES[d][0], 'status': 'marker score only (word list), outside the G-01 claim',
@@ -354,8 +364,8 @@ CAVEATS = [
     'Both dimensions are detectors: a sentence counts only where a marker fires and the direction agrees. Nothing is claimed '
     'about sentences without a marker.',
     'The level of "the direction agrees" is provisional; it is to be confirmed or changed in EP-06.',
-    'The separation figures say that marked sentences stand apart from marker-free sentences on the direction, inside '
-    'documents, with each listed rival matched or removed. They do not say how often a marked sentence is the pole.',
+    'The separation figures say that marked sentences stand apart from the reference sentences (marker-free and without '
+    'a past auxiliary or a negation) on the direction, inside documents, with each listed rival matched or removed. They do not say how often a marked sentence is the pole.',
     'No figure for two- or three-sentence windows: the check required beside them failed.',
     'Obligation and hedging are shown as word lists only; stance and inferred vs observed are parked. No other figure is '
     'given for them.',

@@ -121,7 +121,53 @@ class TestsInputTests(unittest.TestCase):
         got = pr.tests_input()
         self.assertEqual(got['general_particular']['t3']['state'], 'open')
         self.assertEqual(got['attribution_frame']['t3']['state'], 'failed')
-        self.assertEqual({got[d]['t4']['state'] for d in got}, {'open'})
+        self.assertEqual({got[d]['t4']['state'] for d in got}, {'not decided'})
+
+    def test_t4_carries_the_ep31_reading_without_a_position_figure(self):
+        got = pr.tests_input()
+        g, f = got['general_particular']['t4']['basis'], got['attribution_frame']['t4']['basis']
+        for basis in (g, f):
+            for s in ('EP-31', 'frame version 2', 'LLM-built', '10 of 10', 'sixteen surface cues', 'full vectors',
+                      'provisional', 'at least 8 of 10', 'description rows are not read'):
+                self.assertIn(s, basis)
+            self.assertNotIn('still running', basis)
+            self.assertNotIn('Spearman', basis)
+        self.assertIn('0.009 to 0.014', g); self.assertIn('0.001 to 0.002', g)
+        self.assertIn('0.010 to 0.016', f); self.assertIn('-0.002 to 0.001', f)
+        self.assertEqual(g.replace('0.009 to 0.014', 'X').replace('0.001 to 0.002', 'Y'),
+                         f.replace('0.010 to 0.016', 'X').replace('-0.002 to 0.001', 'Y'))
+
+    def test_frame_t3_says_who_read_and_on_which_frame(self):
+        basis = pr.tests_input()['attribution_frame']['t3']['basis']
+        self.assertIn('LLM readers', basis); self.assertIn('not the expert', basis); self.assertIn('frame version 2', basis)
+
+    def test_not_decided_is_an_allowed_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = json.loads(pr.TESTS.read_text())
+            data['general_particular']['t4']['state'] = 'unknown'
+            path = Path(tmp) / 't.json'; path.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                pr.tests_input(path)
+
+
+class SecondWriteTextTests(unittest.TestCase):
+    def test_version_and_run(self):
+        self.assertEqual((pr.VERSION, pr.RUN), (4, 'page-r313-2'))
+
+    def test_reason_names_t3_and_t4_as_they_stand(self):
+        t = pr.tests_input()
+        g = pr.outcome_reason('detector', t['general_particular'])
+        f = pr.outcome_reason('detector', t['attribution_frame'])
+        self.assertIn('T3 is open', g); self.assertIn('T3 failed', f)
+        for r in (g, f):
+            self.assertIn('T4 is not decided', r); self.assertIn('T1 and T2 pass', r)
+            self.assertIn('only where a marker fires and the direction agrees', r)
+
+    def test_reference_named_in_full(self):
+        full = 'marker-free and without a past auxiliary or a negation'
+        self.assertIn(full, pr.LEVEL['rule'])
+        self.assertTrue(any(full in c for c in pr.CAVEATS))
+        self.assertFalse(any('marker-free sentences' in c for c in pr.CAVEATS))
 
 
 class ExampleFileTests(unittest.TestCase):
@@ -130,6 +176,10 @@ class ExampleFileTests(unittest.TestCase):
         pr.check(data)
         from service.review_dimensions import _results
         self.assertEqual(_results(pr.EXAMPLE)['version'], 3)
+        v4 = json.loads(json.dumps(data)); v4['version'] = 4
+        for d in v4['dimensions']:
+            d['t4']['state'] = 'not decided'
+        pr.check(v4)
         self.assertIn('synthetic', data['basis']['built_by'].lower())
 
     def test_check_refuses_window_figures_repeats_and_pole_measured(self):

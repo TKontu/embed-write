@@ -164,6 +164,51 @@ for(const s of ['EP-06 is the later task','Source runs (','lexicon 6 (','frame v
                 self.assertEqual(r.returncode,2,r.stderr);self.assertEqual(len(r.stderr.splitlines()),1)
                 self.assertNotIn('Synthetic:',r.stderr+r.stdout)
 
+    def v4(self):
+        self.v3()
+        self.data['version']=4
+        for d in self.data['dimensions']:
+            d['t4']={'state':'not decided','basis':'Synthetic: not decided on 10 of 10 fold-seed pairs.'}
+        self.data['dimensions'][0]['examples'][3]['direction_score']=-0.0001
+        self.data['dimensions'][0]['examples'][3]['document_level']=0.0
+        self.write()
+
+    def test_v4_not_decided_and_page_lines(self):
+        self.v4()
+        self.browser(self.build(), r"""
+const seen=[];const grab=()=>{for(const e of flat(nodes.app)){const t=e.textContent;if(typeof t==='string'&&t)seen.push(t);}};
+grab();for(let n=0;n<positions.length;n++){moveTo(n);grab();}
+const t=seen.join('\n');
+assert.ok(t.includes('Two separate measurements'));assert.ok(!t.includes('Two independent measurements'));
+assert.ok(t.includes('Example text is shown as converted from the source documents; conversion slips are left as they are.'));
+assert.ok(t.includes('not decided'));
+assert.ok(!t.includes('-0.000'),'negative zero');assert.ok(t.includes('0.000'));
+assert.ok(!/Check pole: [^·\n]*:/.test(t),'double colon');assert.ok(!/High: [^·\n]*:/.test(t),'double colon high');assert.ok(t.includes('Check the high pole — general'));
+assert.ok(t.includes('passed (floor 0.65; at least 0.60 with each rival matched or removed)'));
+""")
+
+    def test_v3_page_unchanged_by_v4_lines(self):
+        self.v3()
+        self.browser(self.build(), r"""
+const t=texts();assert.ok(t.includes('Two independent measurements'));assert.ok(!t.includes('Example text is shown as converted'));
+assert.ok(!t.includes('passed (floor'));
+""")
+
+    def test_not_decided_only_in_v4_and_zero_kept_refused(self):
+        def zero(d):
+            d['basis']['sentences_kept']=0
+            for x in d['dimensions']:
+                x['fires_on'].update(kept=0,marked=0);x['t1']['raw']['n']=0
+                for f in x['fires_on']['families']:f['marked']=0
+                for f in [*x['level_removal']['families'],x['level_removal']['all']]:f.update(marked=0,removed=0,removed_share=None)
+        for name,setup,change in [('v3 not decided',self.v3,lambda d:d['dimensions'][0]['t4'].update(state='not decided')),
+                                  ('v3 zero kept',self.v3,zero),('v4 zero kept',self.v4,zero),
+                                  ('v5',self.v4,lambda d:d.update(version=5))]:
+            with self.subTest(name):
+                setup();change(self.data);self.write()
+                r=self.cli('build','--root',str(self.root/'review'),'--page','dimensions','--results',str(self.results))
+                self.assertEqual(r.returncode,2,r.stderr)
+
     def test_v1_and_v2_still_accepted_beside_v3(self):
         self.build()
         self.v2()
@@ -310,7 +355,7 @@ handlers.keydown({key:'ArrowRight',preventDefault(){}});assert.equal(active,1);
         self.data = fixture(False); self.write(); self.build()
 
     def test_validation(self):
-        changes = [('version',lambda d:d.update(version=4)),('definition',lambda d:d['dimensions'][0].pop('definition')),('marker_score',lambda d:d['dimensions'][0]['examples'][0].update(marker_score=float('nan'))),('examples',lambda d:d['dimensions'][0].update(examples=d['dimensions'][0]['examples']*21))]
+        changes = [('version',lambda d:d.update(version=5)),('definition',lambda d:d['dimensions'][0].pop('definition')),('marker_score',lambda d:d['dimensions'][0]['examples'][0].update(marker_score=float('nan'))),('examples',lambda d:d['dimensions'][0].update(examples=d['dimensions'][0]['examples']*21))]
         for field, change in changes:
             with self.subTest(field=field):
                 self.data=fixture();change(self.data);self.write()

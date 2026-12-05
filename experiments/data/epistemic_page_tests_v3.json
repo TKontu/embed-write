@@ -1,11 +1,23 @@
 {
- "about": "Tests T3 and T4 of the stopping rule (D-029) for the two shown dimensions, as recorded; input of experiments/epistemic_page_results.py (EP-33). LLM-built record, no expert judgment.",
+ "about": "Tests T3 and T4 of the stopping rule (D-029) for the two shown dimensions, as recorded; input of experiments/epistemic_page_results.py (EP-33; T4 and the frame T3 basis restated in EP-35 after EP-31). LLM-built record, no expert judgment.",
  "general_particular": {
-  "t3": {"state": "open", "basis": "Not yet read by a reader outside the pair writers' model family, nor by the operator's sanity check."},
-  "t4": {"state": "open", "basis": "The outside check on the anchor is still running (EP-31)."}
+  "t3": {
+   "state": "open",
+   "basis": "Not yet read by a reader outside the pair writers' model family, nor by the operator's sanity check."
+  },
+  "t4": {
+   "state": "not decided",
+   "basis": "On the outside anchor run (EP-31, frame version 2, LLM-built) the score did not show help in predicting where authors put citations and notes beyond length, place, area and sixteen surface cues: \"not decided\" on 10 of 10 fold-seed pairs (gain over the baseline 0.009 to 0.014; added to the cues 0.001 to 0.002). The full vectors did not show it either, so the label may be unable to show a gain. Under the stopping rule (D-029) \"not decided\" leaves the dimension provisional. Reading rule: a row is read from at least 8 of 10 fold-seed pairs on the citations-and-notes label; description rows are not read."
+  }
  },
  "attribution_frame": {
-  "t3": {"state": "failed", "basis": "As recorded: too few of the top marker-free sentences read as attributed (5 of 12, 3 of 10, 3 of 10; floor two in three)."},
-  "t4": {"state": "open", "basis": "The outside check on the anchor is still running (EP-31)."}
+  "t3": {
+   "state": "failed",
+   "basis": "As recorded: read by LLM readers (not the expert) on frame version 2, too few of the top marker-free sentences read as attributed (5 of 12, 3 of 10, 3 of 10; floor two in three)."
+  },
+  "t4": {
+   "state": "not decided",
+   "basis": "On the outside anchor run (EP-31, frame version 2, LLM-built) the score did not show help in predicting where authors put citations and notes beyond length, place, area and sixteen surface cues: \"not decided\" on 10 of 10 fold-seed pairs (gain over the baseline 0.010 to 0.016; added to the cues -0.002 to 0.001). The full vectors did not show it either, so the label may be unable to show a gain. Under the stopping rule (D-029) \"not decided\" leaves the dimension provisional. Reading rule: a row is read from at least 8 of 10 fold-seed pairs on the citations-and-notes label; description rows are not read."
+  }
  }
 }
