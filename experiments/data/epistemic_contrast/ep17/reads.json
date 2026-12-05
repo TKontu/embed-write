@@ -25,6 +25,14 @@
     "both": 20,
     "same_verdict": 20,
     "passes": true
+   },
+   "claude_b": {
+    "read": 20,
+    "first": 20,
+    "second": 18,
+    "both": 18,
+    "same_verdict": 18,
+    "passes": true
    }
   },
   "stance_other_own": {
@@ -77,6 +85,14 @@
     "both": 20,
     "same_verdict": 20,
     "passes": true
+   },
+   "claude_b": {
+    "read": 20,
+    "first": 20,
+    "second": 19,
+    "both": 19,
+    "same_verdict": 19,
+    "passes": true
    }
   },
   "general_particular": {
@@ -102,6 +118,14 @@
     "second": 19,
     "both": 19,
     "same_verdict": 19,
+    "passes": true
+   },
+   "claude_b": {
+    "read": 20,
+    "first": 20,
+    "second": 17,
+    "both": 17,
+    "same_verdict": 17,
     "passes": true
    }
   },
@@ -129,6 +153,14 @@
     "both": 20,
     "same_verdict": 20,
     "passes": true
+   },
+   "claude_b": {
+    "read": 20,
+    "first": 20,
+    "second": 18,
+    "both": 18,
+    "same_verdict": 18,
+    "passes": true
    }
   },
   "hedged_asserted": {
@@ -155,18 +187,20 @@
     "both": 19,
     "same_verdict": 19,
     "passes": true
+   },
+   "claude_b": {
+    "read": 20,
+    "first": 19,
+    "second": 18,
+    "both": 18,
+    "same_verdict": 19,
+    "passes": true
    }
   }
  },
- "agreement": 0.8639,
- "kappa": 0.695,
- "not_measurable": [
-  "attribution_frame",
-  "inferred_observed",
-  "general_particular",
-  "prescriptive_descriptive",
-  "hedged_asserted"
- ],
+ "agreement": 0.8739,
+ "kappa": 0.6825,
+ "not_measurable": [],
  "left_out": {
   "attribution_frame": [
    "deepseek",
