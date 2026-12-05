@@ -507,3 +507,23 @@ proposal gave a recommendation, it is confirmed. Where it gave none, the loop ma
   answers, when given, outrank the stand-in.
 - **Unchanged:** the merge guard and operator-owned paths (D-010); private material stays private;
   the stopping rule (D-029); the quality bar for anything shown to the operator (D-023).
+
+## D-032 — T3 and the level for general, by stand-in read (2026-12-05, planner and loop manager; delegated, D-031)
+
+- **Decided, delegated (D-031):** by one frozen blind read by the two D-019 trial models (MiniMax-M3,
+  deepseek-v4-flash; LLMs, not expert; `docs/discovery/epistemic-t3-read-r313.md`, PR #904, audit
+  passes), with both decision rules fixed before any label:
+  1. **General vs particular passes T3** (D-029): 27 of 30 and 24 of 30 marker-free top-fiftieth
+     sentences read as general, against 16 of 30 and 13 of 30 controls. With T1 and T2 passed (ep32)
+     it is eligible to be read as a score under D-029; T4 is still not decided, so it stays provisional.
+  2. **The attribution frame fails T3** (12 of 30 and 8 of 30) and stays a detector.
+  3. **The level of "agrees" for general is the marker alone** (D-030 item 7 left this to the
+     operator's check): kept sentences read as general only 0.117 and 0.064 more often than
+     removed ones, under the 0.15 fixed beforehand. The attribution frame keeps the median (D-030).
+- **Caution:** the general pass is a lift of 0.367 over controls on 30 against 30 (95 % interval
+  about 0.12 to 0.56); controls read as general about half the time. It is not "nine in ten".
+- **Evidence and limits:** the readers wrote no pair of the headline directions used; one run, 480
+  answers; the audit recomputed every figure. The page and its results file are not changed by this
+  decision; the gate run (EP-41) carries it.
+- **Overturn:** the operator's own page answers, when given, outrank this read (D-031).
+
