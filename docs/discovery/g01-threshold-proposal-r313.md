@@ -229,17 +229,20 @@ size, so it is the operator's choice.
 **General.** The stream audit (private) read each family 30 times: bare plural subject 26, indefinite subject 25,
 restrictive "when" 23, habitual adverbs 21 of 30. Habitual adverbs, the largest family (571), sits exactly at the
 0.70 floor in that read. The ep21 family table (the pattern writer's read, an LLM; 30 hits per family, sentence list
-version 1) reads them 0.70, 0.77, 0.70 and, for habitual adverbs, 0.83 (25 right of 30). The two reads differ most
-on habitual adverbs; all eight figures are at or above 0.70.
+version 1) reads them 0.70, 0.77, 0.70 and, for habitual adverbs, 0.83 (25 right of 30). The two reads differ by 2 to 5
+of 30 per family, most on bare plural subject (26 against 21), then habitual adverbs (21 against 25); all eight
+figures are at or above 0.70.
 
 **Obligation and hedging.** For both, the directions add nothing shown over the words: T2 fails (ep32: not
 distinct in 5 and 4 variants), and marker-free top sentences do not read as the side (0 of 8 and 2 of 8, audit 5).
 D-029 keeps a word list "under a plain name" only if it passes its precision read (of the sentences a family
 fires on, the share that read as the side), 0.70 per family. The ep21 family table holds such a read for every
 family of word list version 6. Obligation: modal words of duty 0.83, directive phrases 0.77, imperatives 0.90.
-Hedging: adverbs 0.77, appearance verbs 0.90, hedging modals 0.73. All six are at or above 0.70. Limits: one LLM
-reader, who also wrote the patterns; 30 hits per family; read on sentence list version 1 or 2, none on version 3;
-no reader outside the pattern writer has read them.
+Hedging: adverbs of likelihood 0.77, appearance verbs 0.90, hedging modals 0.73. All six are at or above 0.70.
+Limits: these figures are by one LLM reader, who also wrote the patterns; 30 hits per family; read on sentence list
+version 1 or 2, none on version 3. The audit log holds smaller reads by LLM auditors (12 hits per family, not
+blind; audits 3 and 4) for five of the six families; hedging modals has no read other than the pattern writer's.
+No reader outside the model family and no expert has read them.
 
 ## 6. What the operator is asked to decide
 
@@ -249,7 +252,7 @@ does not carry one.
 1. **Two detectors only.** G-01 is judged on the general and attribution detectors; obligation and hedging stay
    as word lists outside the claim, each kept only after a precision read of 0.70 per family (D-029). All six
    families read at or above 0.70, by the LLM that wrote the patterns, on sentence list version 1 or 2; none is
-   read on version 3 or by an outside reader (section 5). **Recommended: confirm** (D-029's current reading).
+   read on version 3, by a reader outside the model family or by the expert (section 5). **Recommended: confirm** (D-029's current reading).
 2. **T1 floors.** 0.65 with the interval's low end at 0.60; 0.60 under each rival. **Recommended: confirm**, knowing
    they were set with version-2 figures known and have no reason beyond D-029.
 3. **T2.** EP-27 rule as frozen, no variant "not distinct", at most one "undecided" (general uses it).
@@ -264,11 +267,12 @@ does not carry one.
 7. **Level of "agrees".** General: the operator's sanity check decides between marker alone and the median ((ii)
    is an untested middle close to marker alone). Attribution: the median. **Recommended: confirm.**
 8. **Attribution families.** Keep all four, citations included; reporting verbs stay open with the two conflicting
-   reads named in section 5. **Recommended: keep citations** (no read decides against them, and taking them out
-   moves T1 by under 0.01). **Whether to commission one more read on reporting verbs and citations, and its size:
+   reads named in section 5. **Recommended: keep citations** (the reads conflict, the one read under a frozen rule
+   gives no reading, and taking them out moves T1 by under 0.01). **Whether to commission one more read on reporting verbs and citations, and its size:
    no recommendation, the operator decides.**
-9. **General families.** Keep all four; habitual adverbs read 21 of 30 (at the floor) in one LLM read and 25 of
-   30 in the other. **Recommended: confirm.**
+9. **General families.** Keep all four. Three of them sit exactly at the 0.70 floor (21 of 30) in one of the two
+   LLM reads: habitual adverbs in the stream audit; bare plural subject and restrictive "when" in the ep21 table.
+   None is under it. **Recommended: confirm.**
 10. **T3.** D-029's rule: at least 20 marker-free top sentences, two in three, by a reader outside the pair
     writers' model family or the operator. **Recommended: confirm.**
 11. **T4 reading rule.** D-029's wording ("helps" at least once; "not decided" leaves provisional; "no gain"
@@ -307,7 +311,11 @@ run, freeze, computation or read.
 
 Fable audit 2 at head 4de572b: "not yet", 1 material, 11 minor; all new figures checked true. Material: the record
 said no complete precision read per family existed for the two word lists; the ep21 record holds one for every
-family. Planner repair (document only, figures copied from that record): section 5 and questions 1, 8 and 9 now
-carry those reads with their limits; section 3 names the T4 exception and the structure check. Minors left as they
+family. Planner repair (Claude, document only, figures copied from that record): section 5 and question 1 now
+carry those reads with their limits, question 9 the floor cases, question 8 a reason; section 3 names the T4
+exception and the structure check. Fable audit 3 at head d3c7fed: "not yet", 2 material, both sentences the
+planner repair had added: it said no reader but the pattern writer had read the word-list families (LLM auditors
+read five of the six, 12 hits each), and that the two general reads differ most on habitual adverbs (it is bare
+plural subject). Both corrected by the planner, with questions 1, 8 and 9 reworded to match. Minors left as they
 are (D-029, the loop stops polishing): Q4 and Q6 do not say which figure or reference a floor would sit on; Q7
 holds both detectors; some terms keep their record names (EP-27 rule, top fiftieth, full vectors).
