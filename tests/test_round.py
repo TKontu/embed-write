@@ -524,6 +524,115 @@ class RoundTests(unittest.TestCase):
                 ok=False,
             )
 
+    def command_table(self):
+        return (
+            "## Project Commands\n\n<!-- claude:commands -->\n"
+            "| Key | Command |\n| --- | --- |\n"
+            "| lint | n/a |\n| format | n/a |\n"
+            "| test | python3 -m unittest discover -s tests |\n"
+            "| test-one | python3 -m unittest {arg} |\n"
+            "<!-- /claude:commands -->\n"
+        )
+
+    def resolve_candidate(self, ok=True):
+        return self.cli(
+            "resolve", "R1", "A1", "--outcome", "merged", "--head", self.base,
+            "--merge", self.base, "--evidence", "Independent review", ok=ok,
+        )
+
+    def na_check(self, **changes):
+        check = {"command": ["optional tooling"], "status": "skipped",
+                 "evidence": "configured n/a", "na_keys": ["lint", "format"]}
+        check.update(changes)
+        return check
+
+    def test_na_skips_resolve_and_preserve_result(self):
+        self.start()
+        (self.repo / "CLAUDE.md").write_text(self.command_table())
+        checks = [self.na_check(), {"command": ["test"], "status": "passed",
+                                   "evidence": "test log"}]
+        path = self.submit(checks=checks)
+        self.cli("record", "R1", "--result", str(path))
+        assignment = self.manifest()["assignments"]["A1"]
+        saved = self.repo / ".agent-runs/R1" / assignment["results"][-1]
+        original = saved.read_bytes()
+        self.resolve_candidate()
+        self.assertEqual(self.manifest()["assignments"]["A1"]["not_applicable"], [
+            {"check_index": 0, "command": ["optional tooling"],
+             "na_keys": ["lint", "format"]}
+        ])
+        self.assertEqual(saved.read_bytes(), original)
+
+    def test_na_skips_refuse_unproven_keys_and_bad_statuses(self):
+        self.start()
+        (self.repo / "CLAUDE.md").write_text(self.command_table())
+        missing = self.na_check()
+        del missing["na_keys"]
+        cases = [(missing, "na_keys")]
+        cases.extend((self.na_check(na_keys=keys), reason) for keys, reason in [
+            (["test"], "test"), (["test-one"], "test-one"),
+            (["unknown"], "unknown"), (["lint", "test"], "test"),
+        ])
+        cases.extend((self.na_check(status=status), status)
+                     for status in ("failed", "unavailable"))
+        for check, reason in cases:
+            with self.subTest(check=check):
+                self.cli("record", "R1", "--result", str(self.submit(checks=[check])))
+                before = self.manifest()
+                rejected = self.resolve_candidate(ok=False)
+                self.assertIn("optional tooling", rejected.stderr)
+                self.assertIn(reason, rejected.stderr)
+                self.assertEqual(self.manifest(), before)
+
+    def test_na_skips_require_readable_well_formed_table_at_resolve(self):
+        self.start()
+        table = self.repo / "CLAUDE.md"
+        table.write_text(self.command_table())
+        self.cli("record", "R1", "--result", str(self.submit(checks=[self.na_check()])))
+        table.unlink()
+        cases = [None, "no table", self.command_table().replace("| --- | --- |", "bad"),
+                 self.command_table().replace("<!-- /claude:commands -->", ""),
+                 self.command_table().replace("| lint | n/a |", "| lint | n/a | extra |"),
+                 self.command_table().replace("| lint | n/a |", "| lint | n/a |\n| lint | n/a |"),
+                 self.command_table() + self.command_table()]
+        before = self.manifest()
+        for content in cases:
+            with self.subTest(content=content):
+                if content is not None:
+                    table.write_text(content)
+                rejected = self.resolve_candidate(ok=False)
+                self.assertIn("optional tooling", rejected.stderr)
+                self.assertIn("Project Commands table", rejected.stderr)
+                self.assertEqual(self.manifest(), before)
+        table.unlink()
+        table.mkdir()
+        rejected = self.resolve_candidate(ok=False)
+        self.assertIn("optional tooling", rejected.stderr)
+        self.assertIn("Project Commands table", rejected.stderr)
+
+    def test_na_keys_are_rechecked_after_record(self):
+        self.start()
+        table = self.repo / "CLAUDE.md"
+        table.write_text(self.command_table())
+        self.cli("record", "R1", "--result", str(self.submit(checks=[self.na_check()])))
+        table.write_text(self.command_table().replace("| lint | n/a |", "| lint | lint-tool |"))
+        rejected = self.resolve_candidate(ok=False)
+        self.assertIn("optional tooling", rejected.stderr)
+        self.assertIn("lint", rejected.stderr)
+        self.assertIn("configured", rejected.stderr)
+        table.write_text(self.command_table())
+        self.resolve_candidate()
+
+    def test_record_rejects_malformed_na_keys(self):
+        self.start()
+        for keys in (None, [], "lint", {}, [1], [""], [" "], ["lint", None]):
+            with self.subTest(keys=keys):
+                before = self.manifest()
+                rejected = self.cli("record", "R1", "--result", str(self.submit(
+                    checks=[self.na_check(na_keys=keys)])), ok=False)
+                self.assertIn("na_keys", rejected.stderr)
+                self.assertEqual(self.manifest(), before)
+
     def test_close_rejects_unresolved_work(self):
         self.start()
         self.cli(
