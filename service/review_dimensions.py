@@ -13,6 +13,7 @@ LIMIT = 2 * 1024 * 1024
 UNITS = ('clause', 'sentence', 'window2', 'window3')
 GROUPS = ('both_high', 'both_low', 'disagree', 'free_high', 'free_low')
 CHOICES = ('fits', 'does not fit', 'unsure')
+OUTCOMES = ('detector', 'score', 'marker score only (word list)', 'parked')
 
 
 def _fail(field):
@@ -81,8 +82,15 @@ def _results(path):
     data = _read(path, 'results')
     if isinstance(data, dict) and type(data.get('version')) is int and data['version'] == 2:
         from experiments.epistemic_results import check
+        # Optional per-dimension outcome (D-029). Validated here, not in the frozen v2 checker,
+        # so the code identity of earlier freezes is unchanged.
+        plain = copy.deepcopy(data)
+        for d in plain.get('dimensions', []) if isinstance(plain.get('dimensions'), list) else []:
+            if isinstance(d, dict) and 'outcome' in d:
+                if d.pop('outcome') not in OUTCOMES:
+                    raise Refusal('results: dimension outcome must be one of ' + ', '.join(OUTCOMES))
         try:
-            check(data)
+            check(plain)
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             raise Refusal('results: invalid version 2 file') from None
         # Reuse the page's bounded text/number checks on the shared display fields.

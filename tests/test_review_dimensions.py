@@ -72,22 +72,20 @@ tick('fits');await new Promise(r=>setImmediate(r));assert.ok(Object.keys(saved.t
         self.browser(self.build(), "assert.ok(!/NaN|undefined|\\bnull\\b/.test(texts()));assert.ok(texts().includes('Different seeds, median agreement'));assert.ok(texts().includes('not computed in this run'));")
 
     def test_v2_outcomes_are_optional_and_validated(self):
-        from experiments.epistemic_results import check
         self.v2()
-        check(self.data)
+        self.browser(self.build(), "assert.ok(!texts().includes('Outcome:'));")
         for outcome in ('detector', 'score', 'marker score only (word list)', 'parked'):
             with self.subTest(outcome=outcome):
                 self.data['dimensions'][0]['outcome'] = outcome
-                try:
-                    check(self.data)
-                except ValueError as exc:
-                    self.fail(str(exc))
                 self.write()
                 self.browser(self.build(), "assert.ok(texts().includes('Outcome: " + outcome + "'));")
         for outcome in ('unknown', None, True, []):
-            self.data['dimensions'][0]['outcome'] = outcome
-            with self.assertRaises(ValueError):
-                check(self.data)
+            with self.subTest(outcome=outcome):
+                self.data['dimensions'][0]['outcome'] = outcome
+                self.write()
+                result = self.cli('build','--root',str(self.root/'review'),'--page','dimensions','--results',str(self.results))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('outcome', result.stderr)
 
     def test_attribution_not_distinct_is_withheld(self):
         self.v2()
