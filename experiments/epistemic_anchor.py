@@ -8,14 +8,16 @@ a table, figure, annex or section). Callers, in this order::
     python -m experiments.epistemic_anchor freeze      --out OUT INPUTS --verdicts FILE
     python -m experiments.epistemic_anchor run         --out OUT
 
-INPUTS: ``--frame --units --vectors --pairs --pair-vectors --pair-index --model-dir``, and optionally
-``--headline``, ``--expect`` and ``--other-note``. ``read-sample`` writes 100 seeded marked sentences; a
+INPUTS: ``--frame --units --vectors --pairs --pair-vectors --pair-index --model-dir``; for ``freeze`` also
+``--lexicon VERSION`` (required: the marker lexicon of the baseline, the one the directions are compared with),
+and optionally ``--headline``, ``--expect`` and ``--other-note``. ``read-sample`` writes 100 seeded marked sentences; a
 reader answers them in FILE (JSON lines ``{"key": ..., "ok": true|false}``). ``freeze`` drops the mark
 families under the floor, draws the samples, hashes inputs, model and code, and records the definitions.
 ``run`` takes everything from ``freeze.json`` and refuses when any of it differs. A directory of other
-pairs needs other arguments only: one direction per ``<dimension>.jsonl`` in ``--pairs``.
+pairs needs other arguments only: one direction per ``<dimension>.jsonl`` in ``--pairs``. A freeze without
+a lexicon version (made before EP-20, scored with version 2) is refused; repeat such a run from its own commit.
 
-Unwired by design until EP-11 runs it on the new pairs. Experiment code, no flag. Output is private.
+Unwired by design until EP-16 runs it on the pairs of EP-17. Experiment code, no flag. Output is private.
 
 Memory: unit texts are streamed; only the texts of the two samples are held. Vectors are read from
 memory-mapped files in blocks of ``BLOCK`` (the most vectors of the corpus held at once); the pair
@@ -114,11 +116,17 @@ DEFINITIONS = {
         'folds of whole documents. baseline: log word count, pos, pos squared, area. headline: baseline '
         'and the headline scores. random: baseline and as many random directions, mean of '
         f'{RANDOM_SEEDS} seeds. markers: baseline and the marker scores M of the headline dimensions on the '
-        'masked text. AUC pooled over all held-out sentences; within: only pairs of one document. '
+        'masked text, by the lexicon version in this freeze. AUC pooled over all held-out sentences; within: '
+        'only pairs of one document. '
         'Intervals: document bootstrap of the held-out predictions, the same draws for every model.',
     'helps': f'The headline dimensions help when the pooled gain over the baseline is at least {GAIN}, the '
         'intervals of the pooled gains over baseline, random and markers are all above 0, and the '
-        'interval of the gain over the baseline within documents is above 0.',
+        'interval of the gain over the baseline within documents is above 0. This module applies the rule to the whole '
+        'label (citations, notes and pointers together). That is a description and no longer a test of help (anchor '
+        'audits 1 and 2): epistemic_support reads citations and notes beside a ceiling.',
+    'lexicon': 'The version of the marker lexicon is an argument of freeze and stands in the freeze with a hash of '
+        'its families; run uses that version. Every headline dimension must have a marker score in it. Other '
+        'dimensions without one are listed.',
 }
 
 
@@ -478,6 +486,38 @@ def sample_report(rows) -> dict:
             'sample_sha256': hashlib.sha256(json.dumps([pairs.tolist(), natural.tolist()]).encode()).hexdigest()}
 
 
+# --- marker lexicon ---------------------------------------------------------------------------------
+
+def lexicon_record(version: int, names, headline) -> dict:
+    """What the freeze says about the marker lexicon; refuses a headline dimension without a marker score."""
+    try:
+        families = em.families(version)
+    except ValueError:
+        raise SystemExit(f'refused: there is no lexicon version {version}') from None
+    known = em.dimensions(version)
+    if missing := [n for n in headline if n not in known]:
+        raise SystemExit(f'refused: headline dimension {", ".join(missing)} has no marker score in lexicon '
+                         f'version {version}')
+    return {'version': version, 'sha256': hashlib.sha256(json.dumps(families, sort_keys=True).encode()).hexdigest(),
+            'without_marker_score': [n for n in names if n not in known]}
+
+
+def frozen_lexicon(frozen) -> dict:
+    """The lexicon of a freeze; a freeze from before EP-20 is refused and not read as version 2."""
+    if 'lexicon' not in frozen:
+        raise SystemExit('refused: freeze.json names no lexicon version. It was made before the version was a setting '
+                         '(markers were scored with version 2). Make a new freeze with --lexicon, or repeat that run '
+                         'from its own commit')
+    return frozen['lexicon']
+
+
+def marker_scores(texts, names, version: int) -> np.ndarray:
+    """Marker score M per text (rows) and dimension (columns) by one lexicon version."""
+    texts = list(texts)
+    scored = [em.score(t, version) for t in texts]
+    return np.array([[s[n]['score'] for n in names] for s in scored], float).reshape(len(texts), len(names))
+
+
 # --- support anchor and prediction ------------------------------------------------------------------
 
 def embed_masked(paths, out, rows, embedder, model_sha) -> tuple[np.ndarray, dict[int, str]]:
@@ -534,27 +574,29 @@ def auc_draws(x, y, doc, draws) -> dict:
                 'within_draws': (c @ own) / (c @ (p * q))}
 
 
-def folds(doc):
+def folds(doc, count: int = FOLDS, seed: int = SEED):
     """(training, test) masks; a document is never in both."""
-    docs = np.random.default_rng(SEED).permutation(np.unique(doc))
-    for f in range(FOLDS):
-        test = np.isin(doc, docs[f::FOLDS])
+    docs = np.random.default_rng(seed).permutation(np.unique(doc))
+    for f in range(count):
+        test = np.isin(doc, docs[f::count])
         if test.any():
             yield ~test, test
 
 
-def fit_logistic(X, y) -> np.ndarray:
-    """Ridge logistic regression by Newton steps; column 0 is the constant and is not penalised."""
-    beta, penalty = np.zeros(X.shape[1]), np.full(X.shape[1], RIDGE)
-    penalty[0] = 1e-9
+def fit_logistic(X, y, ridge=RIDGE) -> np.ndarray:
+    """Ridge logistic regression by Newton steps; column 0 is the constant and is not penalised.
+
+    ``ridge``: one penalty, or one per column after the constant."""
+    beta, penalty = np.zeros(X.shape[1]), np.empty(X.shape[1])
+    penalty[0], penalty[1:] = 1e-9, ridge
     for _ in range(50):
         p = 1 / (1 + np.exp(-np.clip(X @ beta, -30, 30)))
         hessian = (X * (p * (1 - p))[:, None]).T @ X + np.diag(penalty)
         step = np.linalg.solve(hessian, X.T @ (y - p) - penalty * beta)
         beta += step
         if np.abs(step).max() < 1e-8:
-            break
-    return beta
+            return beta
+    raise SystemExit('refused: a logistic regression did not converge')
 
 
 def out_of_fold(X, y, doc) -> np.ndarray:
@@ -591,7 +633,8 @@ def helps(y, doc, base, heads, randoms, markers) -> dict:
                           and gain['baseline']['within_ci'][0] > 0)}
 
 
-def support_and_prediction(paths, out, rows, names, status, matrix, floor_matrix, embedder, model_sha, counts):
+def support_and_prediction(paths, out, rows, names, status, matrix, floor_matrix, embedder, model_sha, counts,
+                           version):
     """The support anchor, then the prediction; counts only when the intervals cannot be narrow enough."""
     stop = {'stopped': True, 'coin_width': counts['coin_width'], 'pairs': counts['pairs']}
     if counts['coin_width'] >= WIDTH:
@@ -618,9 +661,8 @@ def support_and_prediction(paths, out, rows, names, status, matrix, floor_matrix
     doc, pos = rows['doc'][natural], rows['pos'][natural]
     area = rows['area'][doc][:, None] == np.unique(rows['area'][doc])[None, :]
     base = np.column_stack([np.log(rows['words'][natural]), pos, pos ** 2, area])
-    marked = [names[j] for j in heads if names[j] in em.DIMENSIONS]
-    scored = [em.score(texts[int(r)]) for r in natural]
-    markers = np.array([[s[n]['score'] for n in marked] for s in scored]).reshape(len(natural), len(marked))
+    marked = [names[j] for j in heads]  # all of them have a marker score: lexicon_record
+    markers = marker_scores((texts[int(r)] for r in natural), marked, version)
     store = np.load(Path(out) / 'masked-vectors.npy', mmap_mode='r')
     draws = ed.random_directions(store.shape[1], RANDOM_SEEDS * len(heads), SEED + 2)
     noise = project(Path(out) / 'masked-vectors.npy', draws)[here].reshape(len(here), RANDOM_SEEDS, len(heads))
@@ -645,20 +687,21 @@ def _state(paths) -> dict:
             'inputs': {k: _hash(paths[k]) for k in (*INPUTS, 'verdicts')}}
 
 
-def freeze(paths, out, embedder, headline=HEADLINE, expect=None, other_note=OTHER_NOTE) -> dict:
+def freeze(paths, out, embedder, lexicon: int, headline=HEADLINE, expect=None, other_note=OTHER_NOTE) -> dict:
     """Write ``freeze.json``: hashes, definitions, expectations, the read and the samples. No score is made."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     paths = {k: str(Path(paths[k]).resolve()) for k in (*INPUTS, 'verdicts')}
-    state = _state(paths)
     names = list(directions(paths))
     if not set(headline) <= set(names):
         raise SystemExit('refused: a headline dimension has no pairs')
+    markers = lexicon_record(lexicon, names, headline)
+    state = _state(paths)
     expect = expect or EXPECTED
     read = read_result(load(paths), paths['verdicts'])
     record = state | {
         'paths': paths, 'lowest_cosine_of_64': check_vectors(paths, state['inputs'], embedder),
-        'headline': list(headline), 'other_note': other_note,
+        'lexicon': markers, 'headline': list(headline), 'other_note': other_note,
         'expected': {h: expect.get(h, NO_EXPECTATION) for h in headline}, 'read': read,
         'samples': sample_report(load(paths, read['dropped'])), 'frozen_at': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
     (out / 'freeze.json').write_text(json.dumps(record, indent=1, ensure_ascii=False), encoding='utf-8')
@@ -676,7 +719,7 @@ def _plain(x):
 def run(out, embedder) -> dict:
     out = Path(out)
     frozen = json.loads((out / 'freeze.json').read_text(encoding='utf-8'))
-    paths = frozen['paths']
+    paths, lexicon = frozen['paths'], frozen_lexicon(frozen)
     changed = [k for k, v in json.loads(json.dumps(_state(paths))).items() if frozen[k] != v]
     if changed:
         raise SystemExit(f'refused: {", ".join(changed)} differ from freeze.json')
@@ -685,17 +728,20 @@ def run(out, embedder) -> dict:
     if counts != frozen['samples']:
         raise SystemExit('refused: the samples differ from freeze.json')
     table = directions(paths)
+    if lexicon != lexicon_record(lexicon['version'], list(table), frozen['headline']):
+        raise SystemExit('refused: the lexicon differs from freeze.json')
     names = frozen['headline'] + [n for n in table if n not in frozen['headline']]
     status = {n: 'headline' if n in frozen['headline'] else frozen['other_note'] for n in names}
     matrix = np.stack([table[n] for n in names])
     floor = ed.random_directions(matrix.shape[1], FLOOR_DRAWS, SEED)
     got = project(paths['vectors'], np.concatenate([matrix, floor]))
     result = {'freeze_sha256': ec.sha256(out / 'freeze.json'), 'caution': DEFINITIONS['caution'],
-              'samples': counts, 'read': frozen['read'],
+              'lexicon': lexicon, 'samples': counts, 'read': frozen['read'],
               'position': position_anchor(got[:, :len(names)], got[:, len(names):], rows, names, status,
                                           frozen['expected'])}
     result['support'], result['prediction'] = support_and_prediction(
-        paths, out, rows, names, status, matrix, floor, embedder, frozen['inputs']['model_dir'], counts)
+        paths, out, rows, names, status, matrix, floor, embedder, frozen['inputs']['model_dir'], counts,
+        lexicon['version'])
     result = _plain(result)
     (out / 'results.json').write_text(json.dumps(result, indent=1), encoding='utf-8')
     (out / 'tables.md').write_text(tables(result), encoding='utf-8')
@@ -716,10 +762,16 @@ def _table(head, body) -> str:
     return '\n'.join('| ' + ' | '.join(map(_f, r)) + ' |' for r in (head, ['---'] * len(head), *body)) + '\n'
 
 
+def lexicon_line(lexicon) -> str:
+    without = lexicon['without_marker_score']
+    return (f'Lexicon version {lexicon["version"]} for every marker score. '
+            + (f'No marker score in this version: {", ".join(without)}.' if without else 'Every dimension has one.') + '\n')
+
+
 def tables(result) -> str:
     """Numbers-only Markdown of one run."""
     areas = result['samples']['by_area']
-    out = ['### Mark precision (LLM evaluator, not expert)\n', _table(
+    out = [lexicon_line(result['lexicon']), '### Mark precision (LLM evaluator, not expert)\n', _table(
         ['Family', 'Read', 'Ok', 'Dropped'],
         [[f, v['read'], v['ok'], 'yes' if f in result['read']['dropped'] else 'no']
          for f, v in result['read']['families'].items()])]
@@ -762,8 +814,9 @@ def tables(result) -> str:
         [[g, v['pairs'], v['documents'], *(_ci(d['groups'][g]['auc'], d['groups'][g]['ci']) for d in dims.values())]
          for g, v in next(iter(dims.values()))['groups'].items()])]
     out += ['### Prediction of the author\'s mark, whole documents held out\n',
-            f'{p["sentences"]:,} sentences, {p["supported"]:,} supported, {p["documents"]} documents. Helps by the '
-            f'frozen rule: {"yes" if p["helps"] else "no"}. Random seeds beaten: {p["random_seeds_beaten"]} of '
+            f'{p["sentences"]:,} sentences, {p["supported"]:,} supported, {p["documents"]} documents. The frozen rule '
+            f'is {"met" if p["helps"] else "not met"} on the whole label (a description, not a test of help). '
+            f'Random seeds beaten: {p["random_seeds_beaten"]} of '
             f'{p["random_seeds"]}.\n',
             _table(['Model', 'AUC (95 %)', 'Within documents (95 %)'],
                    [[n, _ci(m['auc'], m['ci']), _ci(m['within'], m['within_ci'])] for n, m in p['models'].items()]),
@@ -778,6 +831,7 @@ def main(argv=None) -> int:
     ap.add_argument('--out', type=Path, required=True)
     for name in (*INPUTS, 'verdicts', 'expect'):
         ap.add_argument('--' + name.replace('_', '-'), type=Path)
+    ap.add_argument('--lexicon', type=int, help='freeze: version of the marker lexicon (required)')
     ap.add_argument('--headline', nargs='+', default=list(HEADLINE))
     ap.add_argument('--other-note', default=OTHER_NOTE, help='printed beside the dimensions not in --headline')
     args = ap.parse_args(argv)
@@ -786,16 +840,17 @@ def main(argv=None) -> int:
         result = run(args.out, ec.bge_m3(frozen['paths']['model_dir'], THREADS))
         print(json.dumps({'helps': (result['prediction'] or {}).get('helps'), 'stopped': result['support']['stopped']}))
         return 0
-    needed = INPUTS + (('verdicts',) if args.cmd == 'freeze' else ())
+    needed = INPUTS + (('verdicts', 'lexicon') if args.cmd == 'freeze' else ())
     if missing := [n for n in needed if getattr(args, n) is None]:
         ap.error('missing: ' + ', '.join('--' + n.replace('_', '-') for n in missing))
-    paths = {n: getattr(args, n) for n in needed}
+    paths = {n: getattr(args, n) for n in needed if n != 'lexicon'}
     if args.cmd == 'read-sample':
         print(read_sample(paths, args.out))
         return 0
     expect = json.loads(args.expect.read_text(encoding='utf-8')) if args.expect else None
-    record = freeze(paths, args.out, ec.bge_m3(args.model_dir, THREADS), args.headline, expect, args.other_note)
-    print(json.dumps({k: record[k] for k in ('frozen_at', 'lowest_cosine_of_64', 'read', 'samples')}, indent=1))
+    record = freeze(paths, args.out, ec.bge_m3(args.model_dir, THREADS), args.lexicon, args.headline, expect,
+                    args.other_note)
+    print(json.dumps({k: record[k] for k in ('frozen_at', 'lexicon', 'lowest_cosine_of_64', 'read', 'samples')}, indent=1))
     return 0
 
 
