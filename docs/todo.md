@@ -32,16 +32,16 @@ Track E can start today. Track R decides whether the project continues.
 
 | Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |
 |---|---|---|---|---|---|---|
-| `todo-01-experiments.md` | Gates G-01 to G-12 | 77 | 45 | 17 | 15 | 3 |
-| `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 20 |
-| `todo-03-document-model.md` | Markdown round-trip, node identity | 26 | 26 | 0 | 0 | 21 |
+| `todo-01-experiments.md` | Gates G-01 to G-12 | 91 | 59 | 17 | 15 | 16 |
+| `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 22 |
+| `todo-03-document-model.md` | Markdown round-trip, node identity | 27 | 27 | 0 | 0 | 26 |
 | `todo-04-analysis.md` | Pattern model, two-layer analysis | 47 | 45 | 0 | 2 | 18 |
 | `todo-05-visualization.md` | Overlays, legend, inspector | 35 | 30 | 5 | 0 | 0 |
-| `todo-06-editor.md` | Editor, app shell | 41 | 40 | 1 | 0 | 11 |
+| `todo-06-editor.md` | Editor, app shell | 44 | 43 | 1 | 0 | 11 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 42 | 29 | 11 | 2 | 6 |
-| **Total** | | **356** | **298** | **39** | **19** | **66** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 52 | 38 | 11 | 3 | 19 |
+| **Total** | | **399** | **339** | **39** | **21** | **121** |
 
 The 39 `[H]` tasks are the critical path.
 
@@ -105,9 +105,9 @@ epistemic layer; the class drafts 5 to 9 and the calibration page are history. G
 dimensions first (a claim without support); category style comes later.
 
 **Order from 2026-12-04 (D-027, operator):** (1) the epistemic layer only: the pilot run
-on the version-2 frame and its vectors (EP-11, done as EP-18); now EP-17, better contrast pairs and
-markers narrowed by precision per family, then its audit, with EP-23 (the anchor's reading rule; EP-20 is done) beside it and
-EP-21 (quotation marks and length) after it; (2) editor and document-model work is paused: no new lane for the rows of
+on the version-2 frame and its vectors (EP-11, done as EP-18); EP-17, better contrast pairs, is done and
+audit 5 says not yet; now EP-21 (quotation marks, length and the distinctness rule, no new pair set) and its audit,
+with EP-23 (the anchor's reading rule) beside it; (2) editor and document-model work is paused: no new lane for the rows of
 `todo-03` and `todo-06` (AP-09 and AP-10 included), running work may finish; (3) EP-16, an outside
 anchor, beside (1).
 
@@ -138,6 +138,7 @@ the R306 architecture-edit hold and R299 in-genre sitting order.
 - **R313, part 10 (2026-12-04, supervised round 2 after the restart; the round stays open for A21, the EP-20 lane and the A6 ledger item):** merged, each after an independent review with 0 material findings: A22 (LP-03, PR #836, merge 62961ac; Codex lane, usable again; Fable review, D-014) and A20 (EP-19, PR #837, merge 640dbc4). Planner gate on the tree of main 640dbc4 2785 OK skipped=21. Behaviour change: the supervisor recognises more usage-limit screens and no longer takes the logged Codex limit line for its own; the running supervisor holds the old code until its next restart. **Anchor audit 2 (Fable): not yet, close, 1 material and 6 minor**: the whole label (every mark) cannot show help for any score; for citation and note marks it is the frozen probe that fails, not the label, and hedged and prescriptive show no gain there. Nothing was shown to the operator. **Stream audit 2** (Fable, pinned at 605a12a, passed on by the loop manager, private `output/audit_20261204-2/report.md`): most findings of the first audit are fixed or improved; marker coverage is worse (55 % of sentences without any marker). Dispositions: 8 → EP-20; 5, 4 and the rest of 7 → EP-21; 1 to 3 → EP-22; 6 → EP-12; 9 → EP-13; 10 → todo-09 RS-12. Planner decision: the running EP-17 lane is not changed, because its packet and marker rules were fixed before the audit arrived. Order from here: EP-20 beside EP-17; audit 5; EP-21 and its audit; the anchor re-run; EP-13 and EP-14 part 2; EP-22 before the gate run; then the G-01 proposal (EP-06).
 - **R313, part 11 (2026-12-05, supervised round 3 after the restart; the round stays open for A21, the EP-23 lane and the A6 ledger item):** merged, each after an independent review with 0 material findings at the merged head: A25 (EP-12, the agent's half, PR #840, merge 03da1ca; Codex lane), A24 (LP-04, PR #839, merge 80105d3; Codex lane; Fable review, D-014) and A23 (EP-20, PR #841, merge 3f754ba; Claude lane, D-023). Planner gate on main 3f754ba in a clean worktree 2807 OK skipped=21; in the main checkout, seen at 80105d3, one test fails while lane A21 keeps a source copy under `output/` (LP-06). Behaviour change: the supervisor tells more Codex limit lines from its own and waits for a stated reset up to 32 days ahead; the running supervisor holds the old code until its next restart. **Anchor audit 3 (Fable): not yet, close, 2 material and 5 minor**: the ceiling's pass depends on how the documents are split, and plain surface cues predict citation and note marks as well as the vectors do, so the lead of the attributed score is gone; for hedged and prescriptive "no gain" stands, for these marks only. Nothing was shown to the operator. EP-12 is decided (D-028, loop manager): directions learned from sentences may score windows, as the one exception to I2, with the member-sentence mean beside each window figure; code in EP-24, after EP-21. Planned next: EP-23 as a Claude lane (D-023). Order from here: EP-17 and audit 5; EP-23 and a short audit beside it; EP-21; the anchor re-run on the EP-17 directions after EP-17 and EP-23; EP-22 after EP-21; EP-13 and EP-14 part 2 after EP-17; then the G-01 proposal (EP-06).
 - **R313, part 12 (2026-12-05, supervised round 4 after the restart; the round stays open for A21, A26 and the A6 ledger item):** merged after an independent review with 0 material findings: A27 (LP-06, PR #843, merge 173eee3; Codex lane): the draft-status guard no longer reads gitignored folders, so a private source copy under `output/` does not fail it in the main checkout. Test-only, no product behaviour change. Still running and carried: A21 (EP-17) and A26 (EP-23), both Claude lanes (D-023). EP-05 wording corrected to what anchor audit 3 says about the attributed score. No new measurement; nothing was shown to the operator. Order from here as in part 11.
+- **R313, part 13 (2026-12-05, supervised round 5 after the restart; the round stays open for A26, the EP-21 lane and the A6 ledger item):** merged after independent review with 0 material findings: A21 (EP-17, PR #845, merge a211aa8). Experiment code only, no product behaviour change. **Audit 5 (Fable): not yet, 2 material and 7 minor**: with stricter pairs general statements hold by reading and attribution works as a detector; obligation and hedging are word lists to which the directions add nothing shown; whose stance it is and inferred against observed are not measurable this way; the unit is not decided. Planner decisions: no fourth pair set; stance and inferred against observed leave the judged set (D-026 reading); one new distinctness rule beside the old one (EP-21). Open for the operator with EP-06: may obligation and hedging stay as marker scores alone. Nothing was shown to the operator. Order from here: EP-21 and its audit, with EP-23 and its short audit beside it; the anchor re-run on the EP-17 directions after EP-23, for general and the frame detector first; EP-24; EP-13 and EP-14 part 2; EP-22 before the gate run; then the G-01 proposal (EP-06).
 
 **Strategic round (R312, 2026-12-02, D-014, after the operator's ruling D-026):**
 
