@@ -30,9 +30,16 @@ from service.vectors import LevelVector
 class StubEmbedder:
     """Coordinate j is the version 5 marker score of dimension j plus hashed noise, with a planted overlap.
 
-    inferred_observed has no coordinate of its own: it leans on that of general_particular."""
+    inferred_observed has no coordinate of its own: it leans on that of general_particular. The ep17 pairs avoid
+    the marker words, so a pair text gets its pole on the same coordinate."""
 
     model_id, model_version, dims = 'stub', '1', 12
+    AT = {'attribution_frame': (0, 1), 'stance_other_own': (1, 1), 'general_particular': (2, 1), 'inferred_observed': (2, .5),
+          'prescriptive_descriptive': (3, 1), 'hedged_asserted': (4, 1)}
+
+    def __init__(self):
+        self.planted = {r[f'pole_{pole}']: (self.AT[d][0], sign * self.AT[d][1])
+                        for d in em.AXES for r in ep.load_pairs(d, 'ep17') for pole, sign in (('high', 1), ('low', -1))}
 
     def embed(self, texts, level):
         out = []
@@ -45,6 +52,8 @@ class StubEmbedder:
             v[2] += m['general_particular']['score'] + 0.5 * m['inferred_observed']['score']
             v[3] += m['prescriptive_descriptive']['score']
             v[4] += 2 * m['hedged_asserted']['score']
+            at, sign = self.planted.get(t, (0, 0))
+            v[at] += sign
             v[-1] += 1
             out.append(LevelVector(level, l2_normalize(v)))
         return out
