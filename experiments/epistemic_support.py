@@ -1,8 +1,12 @@
-"""Ceiling, label split and marks in reach for the support anchor (EP-19, EP-20, D-027). Figures are LLM-built.
+"""Ceiling, label split and marks in reach for the support anchor (EP-19, EP-20, EP-23, D-027). Figures are LLM-built.
 
 Two ceilings are shown. The main one is a probe on the full masked vectors whose ridge penalty is chosen by inner
 folds of whole documents inside each training part; readings follow it. The older one, on 30 components, stays for
 comparison. Only the label "citations and notes" is read for help; the rest is description.
+
+Anchor audit 3 found that the pass of the main ceiling turns on the fold split, and that surface cues of the text
+reach the same gain. So the reading has three values (helps, no gain, not decided), surface cues are a rival, and the
+readings of ceiling and scores are made on a set of fold seeds that stands in the freeze; a share of them decides.
 
 Anchor audit 1 found that the support test of ``epistemic_anchor`` could hardly have shown help for any
 score. This module adds the missing yardstick: a probe trained on the authors' marks themselves, whole
@@ -10,11 +14,14 @@ documents held out. Where the probe fails the "helps" rule, a "no" for a dimensi
 dimension. It then splits the label (outside source, pointer to the document's own parts) and asks whether a
 mark in reach of a sentence, not in it, goes with the scores. Callers, in this order::
 
-    python -m experiments.epistemic_support freeze --out OUT --anchor DIR --pairs DIR --converted DIR
+    python -m experiments.epistemic_support freeze --out OUT --anchor DIR --pairs DIR --converted DIR \\
+        --expect-readings FILE
     python -m experiments.epistemic_support run    --out OUT
 
 ``--anchor`` is the output of a finished ``epistemic_anchor`` run; its ``freeze.json`` names the other inputs
 and the version of the marker lexicon (an anchor freeze without one is refused).
+``--expect-readings`` is a JSON object ``{row: {"reading": "helps" | "no gain" | "not decided", "reason": "..."}}`` for
+"headline together" and every dimension; a freeze without it is refused.
 ``--pairs`` must hold the same pairs as that run. ``--converted`` is the folder of cleaned documents that the
 frame was made from. ``run`` refuses when anything differs from ``freeze.json``.
 
@@ -25,7 +32,8 @@ Memory: texts are streamed, one document at a time; only the texts of the sample
 are memory-mapped and checked in blocks. The vectors of one sample are held at once (``held`` in the result).
 The main ceiling holds working copies beside them: the training part (0.9 of the sample), the inner training part
 (0.72), its standardised form (0.72) and a weighted form of that (0.72). So at most about five times ``held`` rows,
-counting the two sides of matched pairs before they are joined.
+counting the two sides of matched pairs before they are joined. The fold seeds are worked through one after the other
+and add no vectors. Every fit of the main ceiling is kept in ``fits.json``: a stopped run goes on after the last one.
 """
 from __future__ import annotations
 
@@ -49,33 +57,38 @@ CODE = ('experiments/epistemic_support.py', 'experiments/epistemic_frame.py', 'e
         'experiments/annotation_sample.py', 'service/segment.py')
 MAIN, OLD, COMPONENTS = 'full vectors', 30, (10, 30, 100)
 PENALTIES, INNER, INNER_SEED = (100.0, 300.0, 1000.0, 3000.0, 10000.0, 30000.0, 100000.0), 5, ea.SEED + 3
+# (outer, inner) fold seeds. The known split (16, 19) is not among them: its figure was seen before this rule was made.
+FOLD_SEEDS, SEED_SHARE = tuple((200 + i, 300 + i) for i in range(1, 11)), 0.80
 READ_FOR_HELP = 'citations and notes'
 KNOWN_SHARE, NEAR = 0.90, 2
 GROUP_PAIRS, GROUP_DOCUMENTS, GROUP_WIDTH, GROUP_MARKED = 100, 10, 0.20, 50
 SIZE_CALIPER = 0.20
 OUTSIDE = ('footnote_punct', 'footnote_word', 'citation_number', 'citation_year')
 TOGETHER = 'headline together'
-CANNOT_TELL = 'cannot be told from this label'
 CAUTION = ('**An unmarked sentence is not proof of an unsupported claim. These figures say how well a score goes '
            'with the authors\' marks. This is not critic performance.**')
 
 KNOWN = (
-    'Known before the freeze, so nothing about the labels or the ceilings is blind: every figure of the runs anchor-r313 '
-    'and support-r313, and anchor audits 1 and 2. Audit 2 gives, for citations and notes, full vectors and a penalty '
-    'chosen by inner document folds, a gain of +0.032 (0.002 to 0.062) and +0.027 (0.002 to 0.061) within documents, '
-    'failing the rule by under 0.001 on the interval over random directions; with a fixed penalty of 3,000 or 10,000 it '
-    'passes. The grid, the inner folds, the choice rule and the seed of the main ceiling were written with those '
-    'figures known and before this module had made any figure with them. The sentences and marks of a later run on the '
-    'same frame are the same, so only figures of new directions can be new there.')
+    'Known before the freeze, so nothing about the labels, the ceilings or the r313 directions is blind: every figure of the '
+    'runs anchor-r313 and support-r313 and of their check, and anchor audits 1, 2 and 3. For citations and notes audit 3 '
+    'gives the main ceiling a gain of 0.039 (0.016 to 0.059) on the outer seed 16, 0.019 to 0.034 on 8 other outer seeds, '
+    'with a pass of the rule without cues on 5 of 8; sixteen surface cues of its own 0.042 (0.017 to 0.066); the full vectors '
+    'added to those cues 0.021 (0.003 to 0.038); attributed (r313) added to them 0.001 (-0.011 to 0.012). The cue list, the '
+    'seed set, the share that decides and the three readings were written with those figures known and before this module had '
+    'made any figure with them. On the same frame the sentences, marks, cues and the gains of the ceiling over baseline and '
+    'over cues stay the same from run to run. The gain of the ceiling over markers can change with the lexicon version and '
+    'with the headline set, and its gain over random directions with the number of headline dimensions. So the reading of the '
+    'ceiling can change with them too, and not only figures of new directions can be new.')
 EXPECTED = {
-    'ceiling': 'For citations and notes a gain near +0.03 of the main ceiling, as in audit 2. Whether it passes the rule is '
-        'open: the audit\'s own recipe fell on the edge. The 30 components fail narrowly, as in support-r313.',
-    'split': 'No dimension is expected to help on citations and notes. The other labels are description.',
+    'ceiling': 'For citations and notes a gain of 0.02 to 0.04 over the baseline on most fold seeds, as in audit 3, and a '
+        'smaller one when added to the cues. The rule is expected to be met on some seeds and not on others: not decided. '
+        'The 30 components fail narrowly on the frozen split, as in support-r313.',
+    'split': 'The expected reading of every row that is read stands in "expected_readings". The other labels are description.',
     'reach': 'The old ceiling found nothing and 23 probes of audit 2 failed, so a stop at the ceiling is expected.'}
 DEFINITIONS = {
     'caution': CAUTION.strip('*'),
     'taken_over': 'Sentences, marks, label, masking, matched pairs, natural sample, baseline, folds, penalty, document '
-        'bootstrap, the "helps" rule and the version of the marker lexicon are those of the anchor run, by its code and its '
+        'bootstrap, the surface cues, the "helps" rule, the three readings and the version of the marker lexicon are those of the anchor run, by its code and its '
         'freeze.',
     'same_as_anchor': 'Inputs, rules, settings and definitions must equal the freeze of the anchor run. Other code files '
         'may have changed since; they are listed, and the largest difference between the figures of the whole '
@@ -94,20 +107,35 @@ DEFINITIONS = {
         'No baseline is in it: the pairs are alike in length and place.',
     'ceiling_gain': 'On the natural sample: baseline and vectors (or components) in one probe, against the baseline alone, the '
         'baseline with random directions (as many as headline dimensions) and the baseline with the marker scores '
-        'of the headline dimensions.',
-    'ceiling_passes': 'The main ceiling meets the "helps" rule of the anchor run: pooled gain over the '
-        f'baseline at least {ea.GAIN}; intervals of the pooled gains over baseline, random and markers above 0; '
-        'interval of the gain over the baseline within documents above 0.',
+        'of the headline dimensions; and baseline, cues and vectors against baseline and cues. Cues have the penalty of the '
+        'baseline columns.',
+    'ceiling_passes': f'The main ceiling meets the "helps" rule of the anchor run: pooled gain over the '
+        f'baseline at least {ea.GAIN}; intervals of the pooled gains over baseline, random, markers and cues above 0; '
+        'interval of the gain over the baseline within documents above 0. '
+        f'For {READ_FOR_HELP} the fold seeds decide; for the other labels the frozen split (outer {ea.SEED}, inner '
+        f'{INNER_SEED}).',
+    'fold_seeds': f'{READ_FOR_HELP}: the main ceiling and every row of scores are made again on each pair of seeds in '
+        '"fold_seeds" (outer folds; inner folds of the penalty, which only the ceiling has), and each gets one of the three '
+        f'readings per pair. The reading of the row is the one that at least {SEED_SHARE:.0%} of the pairs give; when none '
+        f'does, it is not decided. The frozen split (outer {ea.SEED}, inner {INNER_SEED}) stands beside the set, for '
+        'comparison with earlier runs, and decides nothing. The bootstrap draws are the same on every pair.',
     'not_a_bound': 'A ceiling is what one linear probe learns from this many marks. No ceiling here is an upper bound: more '
         'data, another penalty or another model may reach more.',
     'read_for_help': f'Only the label "{READ_FOR_HELP}" is read for help. The whole label, the pointers and the marks in '
         'reach (two sentences or paragraph) are shown as description: they are no longer tests of help, whatever '
         'their ceilings do (anchor audit 2).',
     'dimensions': 'By the same rule: the headline dimensions together (as in the anchor run), and every dimension '
-        'alone against as many random directions and its own marker score. A dimension without a marker score in the '
+        'alone against as many random directions, its own marker score and the cues. A dimension without a marker score in the '
         'lexicon version has no gain over markers; its rule leaves that condition out and its reading says so.',
-    'reading': f'For {READ_FOR_HELP}. helps: the rule is met. does not help: it is not met and the main ceiling passes. '
-        f'{CANNOT_TELL}: it is not met and the main ceiling does not pass either.',
+    'reading': f'For {READ_FOR_HELP}, by the fold seeds: helps, no gain or not decided. The ceiling does not change the '
+        'word. "helps" and "not decided" stand as they are, whatever the ceiling does. "no gain" says that the score adds '
+        'less than that to the prediction of these marks, which is so with any ceiling; but beside a ceiling that is not '
+        'decided, or itself shows no gain, it is not known that this label can show a gain, so it says nothing '
+        'against the score in general. Such a row reads "no gain (ceiling: ...)".',
+    'strict': 'A single score meets the rule only if it is about as good as the trained probe (anchor audit 3: the '
+        'label\'s own direction gains 0.017 and fails). Not meeting it is therefore no evidence against a score.',
+    'rows_read': 'The readings are given per row with 95 % intervals and without a correction for the number of rows. The more '
+        'rows, the more likely one of them reads "helps" by chance.',
     'split': f'{READ_FOR_HELP} (called outside in support-r313): at least one citation or note (' + ', '.join(OUTSIDE)
         + '). pointer: only pointers to the '
         'document\'s own tables, figures, annexes or sections. Pairs go with their supported sentence. In the natural '
@@ -170,10 +198,10 @@ def _fit(X, y, base, penalty):
     return lambda V, b: (columns(V, b) - mean) / sd @ beta
 
 
-def choose_penalty(X, y, doc, base=None) -> float:
+def choose_penalty(X, y, doc, base=None, seed=INNER_SEED) -> float:
     """The penalty with the lowest held-out log loss over inner folds of whole documents; ties: the larger."""
     loss = np.zeros(len(PENALTIES))
-    for train, test in ea.folds(doc, INNER, INNER_SEED):
+    for train, test in ea.folds(doc, INNER, seed):
         mine, theirs = (None, None) if base is None else (base[train], base[test])
         for i, penalty in enumerate(PENALTIES):
             score = _fit(X[train], y[train], mine, penalty)(X[test], theirs)
@@ -181,78 +209,131 @@ def choose_penalty(X, y, doc, base=None) -> float:
     return max(p for p, v in zip(PENALTIES, loss) if v == loss.min())
 
 
-def full_probe(X, y, doc, base=None) -> tuple[np.ndarray, list[float]]:
+def full_probe(X, y, doc, base=None, seed=ea.SEED, inner=INNER_SEED) -> tuple[np.ndarray, list[float]]:
     """The main ceiling: held-out scores of the probe on full vectors, and the penalty chosen per fold."""
     out, chosen = np.empty(len(y)), []
-    for train, test in ea.folds(doc):
+    for train, test in ea.folds(doc, ea.FOLDS, seed):
         mine, theirs = (None, None) if base is None else (base[train], base[test])
         part = X[train]
-        chosen.append(choose_penalty(part, y[train], doc[train], mine))
+        chosen.append(choose_penalty(part, y[train], doc[train], mine, inner))
         out[test] = _fit(part, y[train], mine, chosen[-1])(X[test], theirs)
     return out, chosen
 
 
-def ceilings(X, y, doc, base=None) -> dict:
+class Fits:
+    """Results of long fits by name, written after each one, so that a stopped run of the same freeze goes on."""
+
+    def __init__(self, path, freeze_sha):
+        self.path, self.state = Path(path), {'freeze_sha256': freeze_sha, 'fits': {}}
+        if self.path.exists():
+            found = json.loads(self.path.read_text(encoding='utf-8'))
+            self.state = found if found['freeze_sha256'] == freeze_sha else self.state
+
+    def __call__(self, name, make):
+        if name not in self.state['fits']:
+            scores, chosen = make()
+            self.state['fits'][name] = [scores.tolist(), chosen]
+            part = self.path.with_suffix('.part')
+            part.write_text(json.dumps(self.state), encoding='utf-8')
+            part.replace(self.path)
+            print('fitted', name, flush=True)
+        scores, chosen = self.state['fits'][name]
+        return np.array(scores), chosen
+
+
+def _direct(name, make):
+    return make()
+
+
+def ceilings(X, y, doc, base=None, keep=_direct) -> dict:
     """name -> (held-out scores, penalties chosen): the old probes, then the main one."""
-    return {str(k): (probe(X, y, doc, k, base), None) for k in COMPONENTS} | {MAIN: full_probe(X, y, doc, base)}
+    return {str(k): (probe(X, y, doc, k, base), None) for k in COMPONENTS} | {
+        MAIN: keep('frozen split', lambda: full_probe(X, y, doc, base))}
 
 
-def matched_ceiling(marked, plain, doc) -> dict:
+def matched_ceiling(marked, plain, doc, keep=_direct) -> dict:
     """Matched AUC of every held-out probe; row i of both sides is one pair."""
     X, y = np.concatenate([marked, plain]), np.repeat([True, False], len(marked))
     out = {}
-    for name, (got, chosen) in ceilings(X, y, np.tile(doc, 2)).items():
+    for name, (got, chosen) in ceilings(X, y, np.tile(doc, 2), keep=keep).items():
         f = ea.support_figures(got[:len(marked)], got[len(marked):], doc, {}, np.array([0.5]))
         out[name] = f['all'] | {n: f[n] for n in ('documents_of_5', 'documents_above_half')} | (
             {'penalties': chosen} if chosen else {})
     return out
 
 
-def others(y, doc, base, noise, markers) -> dict:
-    """AUC of what a score has to beat: baseline, baseline with random directions, baseline with markers."""
+def _model(y, doc, columns, seed) -> dict:
+    """AUC and its draws of one small regression, held out."""
     doc, draws = ea._resample(doc)
-
-    def model(*extra):
-        return ea.auc_draws(ea.out_of_fold(np.column_stack([base, *extra]), y, doc), y, doc, draws)
-    each = [model(noise[:, s]) for s in range(noise.shape[1])]
-    return {'baseline': model(), 'random': {k: np.mean([m[k] for m in each], axis=0) for k in each[0]},
-            'markers': model(markers)}
+    return ea.auc_draws(ea.out_of_fold(np.column_stack(columns), y, doc, seed), y, doc, draws)
 
 
-def judge(y, doc, best, rivals) -> dict:
-    """Gains of one held-out score over its rivals, and the "helps" rule of the anchor run."""
+def others(y, doc, base, noise, markers, cues, seed=ea.SEED) -> dict:
+    """AUC of what a score has to beat: baseline alone, and with random directions, markers or surface cues."""
+    each = [_model(y, doc, [base, noise[:, s]], seed) for s in range(noise.shape[1])]
+    return {'baseline': _model(y, doc, [base], seed), 'random': {k: np.mean([m[k] for m in each], axis=0) for k in each[0]},
+            'markers': _model(y, doc, [base, markers], seed), 'cues': _model(y, doc, [base, cues], seed)}
+
+
+def judge(y, doc, best, with_cues, rivals) -> dict:
+    """Gains of one held-out score over its rivals, the "helps" rule of the anchor run and the reading.
+
+    ``best``: baseline and score; ``with_cues``: baseline, cues and score. ``without_cues``: the rule as it was before
+    the cues were a rival; ``against_cues``: ``best`` less the cue model. Neither decides anything."""
     doc, draws = ea._resample(doc)
-    best, gain = ea.auc_draws(best, y, doc, draws), {}
-    for name, other in rivals.items():
-        gain[name] = {'value': float(best['auc'] - other['auc']),
-                      'ci': es.interval(best['auc_draws'] - other['auc_draws']),
-                      'within': float(best['within'] - other['within']),
-                      'within_ci': es.interval(best['within_draws'] - other['within_draws'])}
+    best, with_cues = (ea.auc_draws(x, y, doc, draws) for x in (best, with_cues))
+    gain = ea.gains(best, with_cues, rivals)
 
     def short(m):
         return {'auc': float(m['auc']), 'ci': es.interval(m['auc_draws']), 'within': float(m['within']),
                 'within_ci': es.interval(m['within_draws'])}
-    return {'model': short(best), 'baseline': short(rivals['baseline']), 'gain': gain,
-            'helps': bool(gain['baseline']['value'] >= ea.GAIN and all(g['ci'][0] > 0 for g in gain.values())
-                          and gain['baseline']['within_ci'][0] > 0)}
+    return {'model': short(best), 'baseline': short(rivals['baseline']), 'cues': short(rivals['cues']), 'gain': gain,
+            'against_cues': ea.gain_over(best, rivals['cues']), 'helps': ea.rule_met(gain),
+            'without_cues': ea.rule_met(gain, ('baseline', 'random', 'markers')), 'reading': ea.reading(gain)}
 
 
-def predict(y, doc, base, X, noise, markers) -> dict:
-    """Every ceiling on a natural sample."""
-    rivals = others(y, doc, base, noise, markers)
-    return {name: judge(y, doc, got, rivals) | ({'penalties': chosen} if chosen else {})
-            for name, (got, chosen) in ceilings(X, y, doc, base).items()}
+def judge_score(y, doc, base, score, cues, rivals, seed=ea.SEED) -> dict:
+    """``judge`` for columns of scores."""
+    return judge(y, doc, ea.out_of_fold(np.column_stack([base, score]), y, doc, seed),
+                 ea.out_of_fold(np.column_stack([base, cues, score]), y, doc, seed), rivals)
 
 
-def reading(helps: bool, ceiling: bool) -> str:
-    return 'helps' if helps else 'does not help' if ceiling else CANNOT_TELL
+def predict(y, doc, base, X, noise, markers, cues, keep=_direct) -> dict:
+    """Every ceiling on a natural sample, on the frozen split."""
+    rivals = others(y, doc, base, noise, markers, cues)
+    beside = ceilings(X, y, doc, np.column_stack([base, cues]), lambda name, make: keep(name + ', cues', make))
+    return {name: judge(y, doc, got, beside[name][0], rivals) | ({'penalties': chosen} if chosen else {})
+            for name, (got, chosen) in ceilings(X, y, doc, base, keep).items()}
 
 
-def row_reading(group: str, helps: bool, ceiling: bool) -> str:
-    """The reading for the label that is read for help; for the others only whether the rule is met."""
-    if group == READ_FOR_HELP:
-        return reading(helps, ceiling)
-    return f'rule {"met" if helps else "not met"} (description)'
+def over_seeds(each) -> dict:
+    """The reading that at least ``SEED_SHARE`` of the fold seeds give, or not decided; ``share`` that helps."""
+    counts = {r: sum(e['reading'] == r for e in each) for r in ea.READINGS}
+    clear = [r for r, n in counts.items() if n >= SEED_SHARE * len(each)]
+    return {'reading': clear[0] if clear else 'not decided', 'counts': counts, 'share': counts['helps'] / len(each),
+            'each': each}
+
+
+def with_ceiling(reading: str, ceiling: str) -> str:
+    """The reading of a row of scores; a "no gain" names a ceiling that does not pass."""
+    return f'{reading} (ceiling: {ceiling})' if reading == 'no gain' and ceiling != 'helps' else reading
+
+
+def plan(names, expect) -> dict:
+    """What is written down before the run: fold seeds and what decides, the rows read, the expected readings."""
+    rows = [TOGETHER, *names]
+    if not FOLD_SEEDS or len(set(FOLD_SEEDS)) < len(FOLD_SEEDS):
+        raise SystemExit('refused: no fold seeds are named, or one pair twice')
+    if not isinstance(expect, dict) or set(expect) != set(rows) or not all(
+            isinstance(v, dict) and v.get('reading') in ea.READINGS and str(v.get('reason') or '').strip()
+            for v in expect.values()):
+        raise SystemExit('refused: give an expected reading (' + ', '.join(ea.READINGS) + ') and a reason for exactly these '
+                         'rows: ' + ', '.join(rows))
+    return {'fold_seeds': {'pairs': [list(p) for p in FOLD_SEEDS], 'decides':
+                           f'The reading that a share of at least {SEED_SHARE} of the pairs gives; otherwise not decided.'},
+            'rows_read': {'count': len(rows), 'rows': rows, 'label': READ_FOR_HELP,
+                          'correction': 'no correction is made for the number of rows'},
+            'expected_readings': expect}
 
 
 # --- label split and marks in reach -----------------------------------------------------------------
@@ -495,7 +576,7 @@ def _state(paths) -> dict:
     if lexicon != ea.lexicon_record(lexicon['version'], names, frozen['headline']):
         raise SystemExit('refused: the lexicon differs from the freeze of the anchor run')
     now = json.loads(json.dumps(ea._state(inner)))
-    if changed := [k for k, v in now.items() if k != 'files' and frozen[k] != v]:
+    if changed := [k for k, v in now.items() if k != 'files' and frozen.get(k) != v]:
         raise SystemExit(f'refused: {", ".join(changed)} differ from the freeze of the anchor run')
     settings = {k: v for k, v in globals().items() if k.isupper() and k not in ('DEFINITIONS', 'EXPECTED', 'KNOWN', 'CODE')}
     return {'files': now['files'] | {f: ec.sha256(ea.ROOT / f) for f in CODE}, 'anchor_settings': now['settings'],
@@ -503,7 +584,7 @@ def _state(paths) -> dict:
             'files_changed_since_anchor': sorted(f for f, h in now['files'].items() if frozen['files'].get(f) != h),
             'inputs': now['inputs'] | {'converted': _tree(paths['converted'])} | {
                 'anchor/' + f: ec.sha256(anchor / f) for f in ('freeze.json', 'results.json', 'masked-vectors.npy', 'masked-vectors.json')},
-            'lexicon': lexicon, 'headline': frozen['headline'], 'other_note': frozen['other_note'],
+            'cues': now['cues'], 'lexicon': lexicon, 'headline': frozen['headline'], 'other_note': frozen['other_note'],
             'dropped': frozen['read']['dropped']}
 
 
@@ -512,12 +593,18 @@ def _inner(paths) -> dict:
     return frozen['paths'] | {'pairs': paths['pairs']}
 
 
-def freeze(anchor, pairs, converted, out, embedder) -> dict:
-    """Write ``freeze.json`` (and a line in ``freezes.jsonl``). No score is made."""
+def _plan(paths, headline, expect) -> dict:
+    names = [p.stem for p in sorted(Path(paths['pairs']).glob('*.jsonl'))]
+    return plan([*headline, *(n for n in names if n not in headline)], expect)
+
+
+def freeze(anchor, pairs, converted, out, embedder, expect) -> dict:
+    """Write ``freeze.json`` (and a line in ``freezes.jsonl``). ``expect``: the expected readings. No score is made."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     paths = {k: str(Path(v).resolve()) for k, v in (('anchor', anchor), ('pairs', pairs), ('converted', converted))}
     state, inner = _state(paths), _inner(paths)
+    state |= _plan(paths, state['headline'], expect)
     model = state['inputs']['model_dir']
     parts, report = samples(inner, converted, state['dropped'])
     texts = anchor_texts(inner, parts['all'][0], anchor, model)
@@ -534,7 +621,8 @@ def freeze(anchor, pairs, converted, out, embedder) -> dict:
 class _Run:
     """What every part needs: directions, random directions, vectors and their scores, texts."""
 
-    def __init__(self, frozen, inner, texts, store):
+    def __init__(self, frozen, inner, texts, store, fits):
+        self.fits = fits
         table = ea.directions(inner)
         self.heads = frozen['headline']
         self.names = self.heads + [n for n in table if n not in self.heads]
@@ -548,11 +636,15 @@ class _Run:
     def at(self, rows):
         return self.store.index([self.texts[int(r)] for r in rows])
 
-    def matched(self, part, dimensions: bool) -> dict:
+    def keep(self, group):
+        return lambda name, make: self.fits(f'{group}: {name}', make)
+
+    def matched(self, part, dimensions: bool, group: str) -> dict:
         rows, pairs, _ = part
         a, b = (self.at(side) for side in pairs.T)
         doc = rows['doc'][pairs[:, 0]]
-        out = {'ceiling': matched_ceiling(self.store.take(a), self.store.take(b), doc)}
+        out = {'ceiling': matched_ceiling(self.store.take(a), self.store.take(b), doc,
+                                          self.keep(group + ', matched'))}
         self.store.held = max(self.store.held, 2 * len(a))
         return out | (self.matched_dimensions(part) if dimensions else {})
 
@@ -574,28 +666,52 @@ class _Run:
         area = rows['area'][doc][:, None] == np.unique(rows['area'][doc])[None, :]
         size = [np.log(rows['size'][natural])] if 'size' in rows else []
         base = np.column_stack([np.log(rows['words'][natural]), pos, pos ** 2, *size, area])
+        texts = [self.texts[int(r)] for r in natural]
         marked = [n for n in self.names if n in ea.em.dimensions(self.lexicon)]
-        markers = ea.marker_scores((self.texts[int(r)] for r in natural), marked, self.lexicon)
+        markers, cues = ea.marker_scores(texts, marked, self.lexicon), ea.cue_scores(texts)
 
         def marker(names):
             return markers[:, [marked.index(n) for n in names if n in marked]]
         noise = self.noise[at].reshape(len(at), ea.RANDOM_SEEDS, len(self.heads))
-        ceiling = predict(y, doc, base, self.store.take(at), noise, marker(self.heads))
+        X, keep = self.store.take(at), self.keep(group)
+        members = {TOGETHER: self.heads} | {n: [n] for n in self.names}
+
+        def dimensions(seed):
+            """(rivals of the headline dimensions, figures per row of scores) on one split of the documents."""
+            shared = {k: others(y, doc, base, noise[:, :, :k], marker(self.heads[:k]), cues, seed) for k in {1, len(self.heads)}}
+            return shared[len(self.heads)], {name: judge_score(
+                y, doc, base, self.scores[at][:, [self.names.index(n) for n in mine]], cues,
+                shared[len(mine)] | {'markers': _model(y, doc, [base, marker(mine)], seed)}, seed)
+                for name, mine in members.items()}
+        ceiling = predict(y, doc, base, X, noise, marker(self.heads), cues, keep)
         passes = ceiling[MAIN]['helps']
-        out = {'sentences': len(y), 'marked': int(y.sum()), 'documents': len(np.unique(doc)), 'ceiling': ceiling,
-               'ceiling_passes': passes}
+        out = {'sentences': len(y), 'marked': int(y.sum()), 'documents': len(np.unique(doc)), 'ceiling': ceiling}
+        if group == READ_FOR_HELP:
+            made, scores = [], {n: [] for n in members}
+            for seed, inner in FOLD_SEEDS:
+                rivals, figures = dimensions(seed)
+                both = np.column_stack([base, cues])
+                (best, chosen), (beside, chosen_beside) = (
+                    keep(f'seeds {seed} / {inner}{name}', lambda: full_probe(X, y, doc, b, seed, inner))
+                    for name, b in (('', base), (', cues', both)))
+                made.append({'seeds': [seed, inner], 'penalties': chosen, 'penalties_with_cues': chosen_beside}
+                            | judge(y, doc, best, beside, rivals))
+                for n, f in figures.items():
+                    scores[n].append({'seeds': [seed, inner]} | f)
+            out['seeds'] = {'ceiling': over_seeds(made), 'dimensions': {n: over_seeds(v) for n, v in scores.items()}}
+            passes = out['seeds']['ceiling']['reading'] == 'helps'
+        out['ceiling_passes'] = passes
         if not (always or passes):
             return out
-        out['dimensions'] = {}
-        for name, members in ((TOGETHER, self.heads), *((n, [n]) for n in self.names)):
-            score = self.scores[at][:, [self.names.index(n) for n in members]]
-            got = judge(y, doc, ea.out_of_fold(np.column_stack([base, score]), y, doc),
-                        others(y, doc, base, noise[:, :, :len(members)], marker(members)))
-            says = row_reading(group, got['helps'], passes)
-            if not set(members) <= set(marked):  # only a dimension that is not a headline one: lexicon_record
+        out['dimensions'] = dimensions(ea.SEED)[1]
+        for name, got in out['dimensions'].items():
+            if group == READ_FOR_HELP:
+                got['reading'] = with_ceiling(out['seeds']['dimensions'][name]['reading'], out['seeds']['ceiling']['reading'])
+            else:
+                got['reading'] = f'rule {"met" if got["helps"] else "not met"} (description)'
+            if not set(members[name]) <= set(marked):  # only a dimension that is not a headline one: lexicon_record
                 got['gain']['markers'] = None
-                says += ' (no marker score to compare with)'
-            out['dimensions'][name] = got | {'reading': says}
+                got['reading'] += ' (no marker score to compare with)'
         return out
 
 
@@ -614,7 +730,11 @@ def run(out, embedder) -> dict:
     out = Path(out)
     frozen = json.loads((out / 'freeze.json').read_text(encoding='utf-8'))
     paths = frozen['paths']
-    changed = [k for k, v in json.loads(json.dumps(_state(paths))).items() if frozen[k] != v]
+    if missing := [k for k in ('fold_seeds', 'rows_read', 'expected_readings', 'cues') if not frozen.get(k)]:
+        raise SystemExit(f'refused: freeze.json names no {", ".join(missing)}. Make a new freeze')
+    now = _state(paths)
+    now |= _plan(paths, now['headline'], frozen['expected_readings'])
+    changed = [k for k, v in json.loads(json.dumps(now)).items() if frozen.get(k) != v]
     if changed:
         raise SystemExit(f'refused: {", ".join(changed)} differ from freeze.json')
     inner = _inner(paths)
@@ -628,12 +748,13 @@ def run(out, embedder) -> dict:
                                        if name != 'reach' or use_reach]))
     texts = ea.masked_texts(inner, parts['all'][0], chosen)
     store = Vectors(known, list(texts.values()), paths['anchor'], out, embedder, model)
-    r = _Run(frozen, inner, texts, store)
+    r = _Run(frozen, inner, texts, store, Fits(out / 'fits.json', ec.sha256(out / 'freeze.json')))
     result = {'freeze_sha256': ec.sha256(out / 'freeze.json'), 'caution': CAUTION, 'lexicon': frozen['lexicon'],
-              'samples': report, 'groups': {}}
+              'rows_read': frozen['rows_read'], 'fold_seeds': frozen['fold_seeds'],
+              'expected_readings': frozen['expected_readings'], 'samples': report, 'groups': {}}
     for g, c in report['groups'].items():
         result['groups'][g] = {
-            'matched': r.matched(parts[g], True) if c['matched_shown'] else None,
+            'matched': r.matched(parts[g], True, g) if c['matched_shown'] else None,
             'prediction': r.prediction(parts[g], True, g) if c['prediction_shown'] else None}
     whole = result['groups']['all']
     result['difference_from_anchor'] = (difference_from_anchor(paths['anchor'], whole)
@@ -641,7 +762,7 @@ def run(out, embedder) -> dict:
     if use_reach:
         prediction = r.prediction(parts['reach'], False, 'reach')
         result['reach'] = {'stopped': not prediction['ceiling_passes'], 'prediction': prediction,
-                           'matched': r.matched(parts['reach'], prediction['ceiling_passes'])}
+                           'matched': r.matched(parts['reach'], prediction['ceiling_passes'], 'reach')}
         if result['reach']['stopped']:
             result['reach']['reason'] = 'the main ceiling does not pass the rule'
     else:
@@ -672,17 +793,18 @@ def _gain_rows(g, p) -> list:
         gain = v['gain']
         return [g, name, ea._ci(v['model']['auc'], v['model']['ci']), *(
             ea._ci(gain[o]['value'], gain[o]['ci']) if gain[o] else 'no marker score'
-            for o in ('baseline', 'random', 'markers')),
+            for o in ea.RIVALS),
             ea._ci(gain['baseline']['within'], gain['baseline']['within_ci']), last]
-    first = next(iter(p['ceiling'].values()))['baseline']
-    return [[g, 'baseline alone', ea._ci(first['auc'], first['ci']), '', '', '', '', '']] + [
-        row(_ceiling(k), v, ('passes' if v['helps'] else 'fails') + ('' if k == MAIN else ' (beside it)'))
+    first = next(iter(p['ceiling'].values()))
+    return [[g, name, ea._ci(first[k]['auc'], first[k]['ci']), *[''] * 6]
+            for k, name in (('baseline', 'baseline alone'), ('cues', 'baseline and cues'))] + [
+        row(_ceiling(k), v, ('rule met' if v['helps'] else 'rule not met') + (' on the frozen split' if k == MAIN else ' (beside it)'))
         for k, v in p['ceiling'].items()] + [row(n, v, v['reading']) for n, v in p.get('dimensions', {}).items()]
 
 
 _MATCHED = ['Label', 'Score', 'Status', 'AUC (95 %)', 'Pairs', 'Documents', 'Documents above 0.5 (5 or more pairs)',
             'Random directions as far']
-_GAIN = ['Label', 'Score', 'AUC (95 %)', 'Gain over baseline', 'over random', 'over markers',
+_GAIN = ['Label', 'Score', 'AUC (95 %)', 'Gain over baseline', 'over random', 'over markers', 'added to cues',
          'Gain over baseline within documents', 'Rule or reading']
 
 
@@ -692,6 +814,34 @@ def _penalties(result) -> str:
     return ea._table(['Label', 'Figure', 'Penalty per fold'], [
         [g, kind, ', '.join(f'{p:,.0f}' for p in v[kind]['ceiling'][MAIN]['penalties'])]
         for g, v in parts.items() for kind in ('matched', 'prediction') if v[kind]])
+
+
+def _seed_tables(result) -> list[str]:
+    """Readings per row over the fold seeds, then the gains on every pair of seeds."""
+    p = result['groups'][READ_FOR_HELP]['prediction']
+    if not p:
+        return []
+    seeds, read = p['seeds'], result['rows_read']
+    def span(r, rival):
+        values = [e['gain'][rival]['value'] for e in r['each']]
+        return f'{ea._f(min(values))} to {ea._f(max(values))}'
+    rows = [['ceiling, ' + MAIN, seeds['ceiling'], seeds['ceiling']['reading'], '']] + [
+        [n, r, p['dimensions'][n]['reading'], result['expected_readings'][n]['reading']] for n, r in seeds['dimensions'].items()]
+
+    def gains(e):
+        return [ea._ci(e['gain'][o]['value'], e['gain'][o]['ci']) for o in ea.RIVALS] + [
+            ea._ci(e['gain']['baseline']['within'], e['gain']['baseline']['within_ci'])]
+    return [f'### {READ_FOR_HELP.capitalize()}: readings over the fold seeds (AUC)\n', CAUTION + '\n',
+            f'{read["count"]} rows are read; {read["correction"]}. {result["fold_seeds"]["decides"]}\n',
+            ea._table(['Row', *(r.capitalize() for r in ea.READINGS), 'Rule met without the cues', 'Gain over baseline, lowest to highest',
+                       'Added to cues, lowest to highest', 'Reading', 'Expected before the run'],
+                      [[n, *r['counts'].values(), sum(e['without_cues'] for e in r['each']), span(r, 'baseline'), span(r, 'cues'),
+                        says, want] for n, r, says, want in rows]),
+            f'### {READ_FOR_HELP.capitalize()}: main ceiling on every pair of fold seeds (AUC)\n', CAUTION + '\n', ea._table(
+                ['Seeds, outer / inner', 'Gain over baseline', 'over random', 'over markers', 'added to cues',
+                 'Gain over baseline within documents', 'Reading', 'Rule without the cues', 'Penalties'],
+                [[' / '.join(map(str, e['seeds'])), *gains(e), e['reading'], 'met' if e['without_cues'] else 'not met',
+                  ', '.join(f'{x:,.0f}' for x in e['penalties'])] for e in seeds['ceiling']['each']])]
 
 
 def tables(result) -> str:
@@ -707,6 +857,7 @@ def tables(result) -> str:
         _MATCHED, [r for g, v in result['groups'].items() if v['matched'] for r in _matched_rows(g, v['matched'])])]
     out += ['### Label groups: prediction, whole documents held out (AUC)\n', CAUTION + '\n', ea._table(
         _GAIN, [r for g, v in result['groups'].items() if v['prediction'] for r in _gain_rows(g, v['prediction'])])]
+    out += _seed_tables(result)
     areas = reach['by_area']
     names = list(next(iter(areas.values())))
     out += ['### Marks in reach: counts\n', ea._table(
@@ -728,15 +879,16 @@ def tables(result) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('cmd', choices=('freeze', 'run'))
-    for name in ('out', 'anchor', 'pairs', 'converted'):
+    for name in ('out', 'anchor', 'pairs', 'converted', 'expect-readings'):
         ap.add_argument('--' + name, type=Path, required=name == 'out')
     args = ap.parse_args(argv)
     if args.cmd == 'freeze':
-        if not (args.anchor and args.pairs and args.converted):
-            ap.error('freeze needs --anchor, --pairs and --converted')
+        if not (args.anchor and args.pairs and args.converted and args.expect_readings):
+            ap.error('freeze needs --anchor, --pairs, --converted and --expect-readings')
         frozen = json.loads((args.anchor / 'freeze.json').read_text(encoding='utf-8'))
         record = freeze(args.anchor, args.pairs, args.converted, args.out,
-                        ec.bge_m3(frozen['paths']['model_dir'], ea.THREADS))
+                        ec.bge_m3(frozen['paths']['model_dir'], ea.THREADS),
+                        json.loads(args.expect_readings.read_text(encoding='utf-8')))
         print(json.dumps({k: record[k] for k in ('frozen_at', 'lowest_cosine_of_64', 'samples')}, indent=1))
         return 0
     frozen = json.loads((args.out / 'freeze.json').read_text(encoding='utf-8'))
