@@ -469,3 +469,21 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   shipped dimensions, read once). These were D-026 asks; this ruling bounds them.
 - **Next:** the page for the two shipped dimensions, the loop manager's check, then the operator's
   sanity check of extremes.
+
+## D-030 — G-01 thresholds: the twelve EP-06 questions, as recommended (2026-12-05, operator)
+
+The operator answers `docs/discovery/g01-threshold-proposal-r313.md` section 6 "as recommended". Where the
+proposal gave a recommendation, it is confirmed. Where it gave none, the loop manager's recommendation applies.
+
+1. Two detectors only (general, attribution frame); obligation and hedging stay word lists outside the claim. Confirmed.
+2. T1 floors 0.65 (interval low end 0.60), 0.60 under each rival. Confirmed.
+3. T2 as D-029 has it. Confirmed.
+4. Stability: reported only, no floor (0.5 was never meant for G-01).
+5. Stability is measured on sentence list version 3 before the gate run. Confirmed.
+6. Lowest document and area: reported, no floor (no measured reason for one).
+7. Level of "agrees": attribution at the median; general decided by the operator's sanity check between marker alone and the median. Confirmed.
+8. Keep all four attribution families, citations included. No further read of reporting verbs and citations is commissioned.
+9. Keep all four general families. Confirmed.
+10. T3 as D-029 has it. Confirmed.
+11. T4 reading rule: D-029's wording ("helps" at least once); the code's 8-of-10 rule is aligned to it.
+12. Gate reading: G-01 may read only "provisionally passed" while either detector is provisional (T3 or T4 not met); "passed" needs T3 and T4.
