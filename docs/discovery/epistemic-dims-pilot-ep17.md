@@ -6,19 +6,24 @@ corpus text.
 
 Run `ep17` (R313/A21, item EP-17), 2026-12-05. Basis: 40,830 deduplicated sentences of 65 documents
 (version-2 frame) and the vectors of R313/A14, the same as run ep11. Private outputs: `output/epistemic-dims/ep17/`.
-One freeze, one run. No audit of this run exists yet.
+One freeze, one run. Audit 5 (2026-12-05): not yet, 2 material and 7 minor findings (`epistemic-dims-audit-log.md`, "Audit 5").
+Passages marked ‡ were reworded after it by the planner. No figure of the run and no results table of the run changed; figures given as the audit's are not from the run.
 
 ## Result in short
 
 - **No dimension is distinct with the new pairs.** The rule is unchanged from ep11. Under it general was two-sided, obligation wording and
   hedged one-sided (high). All three now fail, and frame, stance and inferred fail as before.
-- The pairs cause this, not the markers: with the ep11 markers the same six shapes come out.
+- ‡ The six shapes are the same with the ep11 markers (lexicon 4), so the new markers did not cause the change. This does not show that the
+  pairs alone cause it, or that the dimensions are not there. Stance and inferred fail in every run. General fails on its row margin, through the
+  prescriptive pairs and a marker that is mostly a past auxiliary. Frame and hedged fail on each other by 0.018 over the limit of 0.5; hedged
+  also fails its column margin. By the audit's figures, frame meets all six conditions with the pairs of all four writers.
 - **The old prescriptive score was the modal word.** With the same modal in both poles the direction has a correlation of 0.016 with the old one.
   Marker-free sentences with "must" fall from 0.961 to 0.694, and those with "should have" or "must have", which prescribe nothing,
   from 0.935 to 0.310. Sentences marked as prescriptive still stand at 0.795.
 - The new prescriptive score is not clean either. It agrees more with the general/particular markers (0.315) than with its own (0.142),
   and goes against the inferred score (-0.657). About half of its pairs set "should do" against "should have done", so a
-  past or finished event may be part of what it reads. This run does not separate the two.
+  past or finished event is part of what it reads. ‡ The audit separated the two halves on the stored vectors: 143 of 284 pairs set the modal against
+  the modal with "have", 141 against a necessity; the two half directions have cosine 0.125, and the marked sentences stand at 0.810 and 0.626.
 - General fails on one condition only, the row margin: its markers agree more with that prescriptive direction (0.315) than with its own (0.187); the
   next largest is stance (-0.156). Frame fails on one condition only: its score
   correlates 0.474 with that of hedged (upper bound 0.518, limit 0.5).
@@ -42,7 +47,7 @@ State words: repaired, still present, not addressed. "Before" is audit 4 on run 
 | Audit 4, minor 5: state words, version-1 reads, fit of the examples | state words **repaired** in the ep11 record; reads **still present**; fit **not addressed** | 17 of 22 families carry version-1 reads; 5 or 6 of 15 marker-free high examples fit | 17 of 23 families still carry them. The example groups were not read |
 | Audit 4, minor 6: single fast passes, no second reader | pairs **repaired**; corpus reads **still present** | No second reader | Pairs: two separate readers, agreement 0.874 (kappa 0.682). Corpus: the same evaluator twice, 0.944 the same (kappa 0.914). That is no second reader |
 | Audit 3, material 1: the stance score measures the first person | pairs **repaired**; **still present**, weaker, in the score | First-person word in 59.9 % of the bottom tenth, 0.7 % of the top, 12.2 % of all | 23.4 %, 3.9 % and 12.2 %. Both margins fail |
-| Audit 3, material 2: the pairs differ in more than the target | **repaired** for the headline pairs, as far as LLM readers can say | 55 of 144 pairs read differ only on the target | Headline writers: both readers yes in 225 of 240. Writers left out: 84 of 220 |
+| Audit 3, material 2: the pairs differ in more than the target | ‡ **repaired** for frame, inferred, general and hedged, as far as LLM readers can say; **still present** for prescriptive (143 of 284 pairs differ in aspect and time by their definition); stance only by a swap of the holder | 55 of 144 pairs read differ only on the target | Headline writers: both readers yes in 225 of 240. Writers left out: 84 of 220 |
 | Audit 3, material 3: inferred reads hedging as well | **still present** | Hedge-marked 0.722, own 0.730; margins -0.068 and +0.001 | Hedge-marked 0.664, own 0.625; margins -0.060 and -0.009. Equal sureness in the pairs did not remove it |
 | Audit 3, minor 1: hedged is one-sided by a hair | **still present**: it now fails | Row margin lower bound 0.022; one-sided (high) | Row margin holds (lower bound 0.046); column margin lower bound -0.011 and score correlation with frame 0.518 fail |
 | Audit 3, minor 2: frame and length | **repaired** by the phrase of equal length | High pole longer in 431 of 431 pairs; score and length correlate 0.459; 0.733, and 0.690 with length and document removed | High pole longer in 0.4 % of 277 pairs; 0.189; 0.735 and 0.709 |
@@ -62,7 +67,8 @@ State words: repaired, still present, not addressed. "Before" is audit 4 on run 
 ## Definitions of the pairs, as every writer got them
 
 Fixed at commit 0fe1e9f before the writers started. The exception to "no marker word as the difference": in prescriptive
-the modal stands in both poles, and the check requires the same modal in both.
+the modal stands in both poles, and the check requires the same modal in both. ‡ A second exception: the aspect check is off for prescriptive,
+because its definition allows "should have done" as the low pole. It is also off for frame.
 
 **attribution_frame**
 
@@ -713,7 +719,7 @@ First-person word, on the stance direction: all 12.2 %, top_tenth 3.9 %, bottom_
 ## What this does not show
 
 - That general, obligation or hedging are no dimensions of the text. It shows that these pairs, this rule and this model do not give a score that is distinct from the other five.
-- What the prescriptive direction now reads. Its low poles mix necessities and judgements of the past, and the past may carry part of the contrast.
+- What the prescriptive direction now reads. Its low poles mix necessities and judgements of the past, and the past carries part of the contrast (‡ audit 5, material 1).
 - That hedged is free of length: its high version is the low one plus a phrase (25.0 against 18.9 words), without a control phrase as frame has one. The score correlates 0.419 with length.
 - That the frame direction rests on more than its own pairs: "framed above phrase in every pair" is measured on the pairs the direction was built from.
 - Agreement between model families. In five dimensions the between-writer stability (0.945 to 0.968) is between two Claude writers. The directions from the failed cloud pairs alone correlate 0.60 to 0.96 with the headline scores.
@@ -735,9 +741,9 @@ IN="--frame $R/epistemic-corpus-v2/frame.jsonl --units $R/epistemic-corpus-v2/un
   --pairs $E/headline-pairs --pair-vectors $E/pair-vectors.npy --pair-index $E/pair-vectors.json \
   --model-dir /home/dev/.cache/embed-write/models/bge-m3"
 python -m experiments.epistemic_anchor freeze --out $NEW $IN \
-  --verdicts $R/epistemic-dims/anchor-r313/verdicts.jsonl \
+  --verdicts $R/epistemic-dims/anchor-r313/verdicts.jsonl --lexicon 5 \
   --headline hedged_asserted prescriptive_descriptive --other-note "not distinct in run ep17"
 python -m experiments.epistemic_anchor run --out $NEW
 ```
 
-`headline-pairs/` holds the pairs of the writers that passed, and is written by `embed-pairs`. No dimension is distinct, so `--headline` names the two of the first anchor run for comparison only.
+‡ `--lexicon` is required since EP-20; EP-23 may add more required arguments. `headline-pairs/` holds the pairs of the writers that passed, and is written by `embed-pairs`. No dimension is distinct, so `--headline` names the two of the first anchor run for comparison only.
