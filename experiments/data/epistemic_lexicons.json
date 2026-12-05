@@ -265,15 +265,29 @@
         "source": "Thompson & Ye 1991 and Hyland 1999: reporting verbs that pass a statement on without taking a side; first-person subjects excluded",
         "regex": [
           "(?<![Ww]e )(?<!I )(?<!to )\\b(?:[Ss]tate[sd] that|[Ss]tated|[Ss]aid|[Ss]ays|[Rr]eported|[Rr]eports that|[Nn]ote[sd] that|[Ww]rites|[Ww]rote|[Tt]old|[Tt]estified|[Aa]nnounced|[Dd]eclare[sd]|[Ee]xplain(?:s|ed) that|[Aa]cknowledge[sd] that|[Aa]dded that|[Rr]emark(?:s|ed) that|[Mm]ention(?:s|ed) that)\\b"
-        ]
+        ],
+        "read": {
+          "seed": 2121,
+          "right": 35,
+          "wrong": 13,
+          "unclear": 2
+        }
       },
       {
         "id": "quotations",
         "dimension": "attribution_frame",
         "pole": "high",
-        "source": "Thompson 1996 direct speech; three or more quoted words so scare quotes do not count; the opening marks it, the quoted words stay free for other families",
+        "source": "Thompson 1996 direct speech, narrowed after the first read (titles, terms and own wording): three or more quoted words after a verb of saying in the same clause, or twelve or more quoted words; the opening marks it, the quoted words stay free for other families",
         "regex": [
-          "(?P<mark>[\"“])[^\"“”\\s]+(?:\\s+[^\"“”\\s]+){2,}[\"”]"
+          "(?:(?<![Ww]e )(?<!I )\\b(?:said|says|saying|state[sd]|stating|ask(?:s|ed|ing)|repl(?:ies|ied|ying)|answered|told|announc(?:es|ed|ing)|wrote|writes|writing|note[sd]|noting|remark(?:s|ed|ing)|comment(?:s|ed|ing)|conclude[sd]|explain(?:s|ed|ing)|declare[sd]|add(?:s|ed)|instruct(?:s|ed|ing)|testified|warn(?:s|ed|ing)|reported|described|recall(?:s|ed)|acknowledge[sd]|argue[sd]|claim(?:s|ed)|quote[sd])\\b[^\\\"“”;]{0,60}(?<![^\\s(\\[])|(?<!e\\.g\\., )(?<!question: )(?<!mean )(?<!means )(?<!titled )(?<!title, )(?<![^\\s(\\[])(?=[\\\"“](?:[^\\\"“”\\s]+\\s+){11}))(?P<mark>[\\\"“])[^\\\"“”\\s]+(?:\\s+[^\\\"“”\\s]+){2,}[\\\"”]"
+        ],
+        "earlier_reads_of_wider_versions": [
+          {
+            "seed": 2121,
+            "right": 28,
+            "wrong": 21,
+            "unclear": 1
+          }
         ]
       },
       {
@@ -284,7 +298,13 @@
         "regex": [
           "\\b(?:[Tt]he|[Tt]his|[Tt]hat) (?:accident|incident|explosion|collision|crash|collapse|fire|flood|earthquake|eruption|disaster|battle|siege|war|hearing|election|meeting|conference|ceremony|expedition|voyage|investigation|inquiry)\\b",
           "\\b(?:[Tt]his|[Tt]hat) (?:flight|mission)\\b(?! (?:crew|path|deck|attendant|control|data|plan|should|must|is)s?\\b)"
-        ]
+        ],
+        "read": {
+          "seed": 2121,
+          "right": 48,
+          "wrong": 1,
+          "unclear": 1
+        }
       }
     ],
     "dropped": []
