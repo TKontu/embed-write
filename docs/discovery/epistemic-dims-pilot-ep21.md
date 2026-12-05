@@ -6,7 +6,8 @@ corpus text.
 
 Run `ep21` (R313/A28, item EP-21), 2026-12-05. Basis: 40,830 deduplicated sentences of 65 documents (version-2 frame), the
 stored vectors of run ep11 and the pairs of run ep17. No new pair, no writer call, nothing embedded again. One freeze, one run.
-Private outputs: `output/epistemic-dims/ep21/`. No audit of this run exists yet.
+Private outputs: `output/epistemic-dims/ep21/`. Audited (audit 6, Fable, LLM-built): not yet, 2 material and 6 minor; repaired
+in this record without a new freeze by EP-26 (R313/A32, section "Repair after audit 6"). No figure of the run was changed.
 
 ## Result in short
 
@@ -15,12 +16,17 @@ coverage-free table of ep17 were known. It was fixed before any ep21 figure.
 
 | Dimension | Old rule (headline) | New rule (headline) | All writers, inside 15 to 30 words | What is measurable | What is not |
 | --- | --- | --- | --- | --- | --- |
-| General vs particular | two-sided | **not distinct**: column margin 0.019 (-0.047 to 0.051) | the same two answers | Both poles: high 0.707, low 0.658 inside documents | That the score is separate from obligation: obligation-marked sentences stand at 0.688 on it |
+| General vs particular | two-sided | **not distinct**: column margin 0.019 (-0.047 to 0.051); passes both margins with one reference for all (EP-26) | the same two answers | Both poles: high 0.707, low 0.658 inside documents | That the score is separate from obligation: obligation-marked sentences stand at 0.688 on it |
 | Attribution frame | **not distinct**: score correlation 0.474 with hedged (upper 0.518, limit 0.5) | not distinct, same condition | one-sided (high) under both rules | High pole 0.745 | Separation from hedged with the headline pairs; the low pole, declared absent |
-| Obligation | **not distinct**: column margin 0.030 (-0.012 to 0.067) | one-sided (high) | the same two answers | High pole 0.795 | Obligation apart from a past perfect: the half without it stands at 0.626 and fails both margins under both rules. The low pole, declared absent |
-| Hedged | **not distinct**: score correlation 0.474 with frame | not distinct, same condition | one-sided (high) under both rules | High pole 0.760; 0.731 on length-matched text | Separation from frame with the headline pairs; the low pole, declared absent |
+| Obligation | **not distinct**: column margin 0.030 (-0.012 to 0.067) | one-sided (high), an answer of this rule's reference groups only: with one reference for all it fails both margins (EP-26) | the same two answers | High pole 0.795; beside it, inside the feature reference of EP-26, past-auxiliary sentences 0.254 and negated ones 0.249 (both on the low side), deletion of the markers closes -2 % of the gap | Obligation apart from a past perfect: the half without it stands at 0.626 and fails both margins under both rules. The low pole, declared absent |
+| Hedged | **not distinct**: score correlation 0.474 with frame | not distinct, same condition | one-sided (high) under both rules | High pole 0.760; 0.731 on length-matched text; beside it, inside the feature reference of EP-26, sentences of 30 words or more 0.712, contrast connectives 0.718, negation 0.668 | Separation from frame with the headline pairs; the low pole, declared absent |
 
 - **The two rules disagree on two of four dimensions, in opposite directions.** The old rule passes general and fails obligation; the new rule does the reverse.
+- **The new rule's answers for general and obligation come from its reference groups** (audit 6, material 1; EP-26). With one reference for all four
+  (19,981 sentences free of all their markers) general passes both margins and obligation fails both; hedged's row margin does not survive
+  length control. The new rule is not a stable instrument and no answer of it is used (variant table under "Repair after audit 6").
+- **Obligation is not measured as a direction.** Cutting its markers closes -2 % of the gap to the marker-free mean (200 sentences; random words
+  2 %); its score follows tense and negation (audit 6, material 2). Hedged follows length and sentence build as much as hedging.
 - **Frame and hedged depend on which pairs are used.** They pass under both rules with all writers, but that set holds pairs that failed the read of ep17. They also pass
   when generation 1 is left out. Which answer is right cannot be told from this run.
 - **The markers changed the old answer of general.** The sets `ep17` and `ep21_any_length` have the same pairs and directions and differ only in the lexicon: general goes from not distinct (row margin -0.128)
@@ -33,12 +39,12 @@ coverage-free table of ep17 were known. It was fixed before any ep21 figure.
 
 ## Findings
 
-State words: repaired, still present, not addressed.
+State words: repaired, dropped, still present, not addressed.
 
 | Finding | State | Before (ep17 or the audit) | Now (ep21, headline set unless said) |
 | --- | --- | --- | --- |
 | Audit 5, material 1: the prescriptive pairs are two unrelated contrasts, and the one that carries the figure is tense | **still present** in the pairs (no new pairs in this assignment); shown apart | 143 and 141 pairs; half directions cosine 0.125, scores 0.141; marked 0.810 and 0.626 | Same pairs, same figures from the run itself. Perfect half: old rule fails (column), new rule one-sided (high). Necessity half: both margins fail under both rules. "must" without a marker 0.750 and 0.468 |
-| Audit 5, material 2a: stance and inferred cannot pass | **repaired** by the judged set: they are reported, not judged, and no rivals | Six dimensions judged | Four judged; the six-dimension answers stand beside them. Stance and inferred still fail there |
+| Audit 5, material 2a: stance and inferred cannot pass | **dropped** from the judged set, not repaired (audit 6, minor 4): they are reported, not judged, and no rivals | Six dimensions judged | Four judged; the six-dimension answers stand beside them. Stance and inferred still fail there |
 | Audit 5, material 2b: frame and hedged fail on each other by a hair; all writers not shown | all-writer sets **repaired** (shown); the close call **still present** | 0.474, upper bound 0.518; all writers 0.414 (upper 0.451 by the audit) | 0.474, upper bound 0.518. All writers inside the length bounds 0.403, upper bound 0.444: frame and hedged one-sided (high) under both rules |
 | Audit 5, material 2c: general fails through a marker that is a past auxiliary | **repaired** in the markers; under the new rule general **still** fails, for another reason | Low marked 12,620; row margin -0.128 (-0.167 to -0.073); low pole 0.583, 0.616 with length and document removed | Low marked 3,624; row margin 0.077 (0.035 to 0.123); low pole 0.658, 0.699. New column margin 0.019 (-0.047 to 0.051): obligation-marked sentences stand at 0.688 on the general direction |
 | Audit 5, minor 1: member-mean figure missing beside the window agreement | **not addressed** (item EP-24) | Missing | Missing |
@@ -51,6 +57,109 @@ State words: repaired, still present, not addressed.
 | Stream audit 2, finding 4: marker coverage is thin and one-sided; `unless` cancels hits | counts **repaired** (published per family); coverage and cancelling **still present** | `unless` cancels in 664 sentences, 393 hits of habitual adverbs (lexicon 4) | 693 sentences (lexicon 6); habitual adverbs: 595 counted, 393 cancelled. Coverage 2.2 % to 12.4 % of the sentences for the four judged. Three of four low poles are declared absent |
 | Stream audit 2, finding 5: half of the frame hits read are wrong | quotations **repaired**; reporting verbs **still present**, at the floor | 25 of 48 frame hits wrong; quotations 1,963 of 4,991 frame hits | Quotations 0.56, narrowed, then 0.82 with 902 hits. Reporting verbs 0.70 (35 of 50), exactly the floor. Source phrases and citations keep version-1 reads (0.73, 0.70) |
 | Stream audit 2, finding 7: the length instruction is unchecked; the pole length differs; pair rules select for what the lexicon cannot see | length check **repaired** at selection; the rest **still present** | Unchecked; framed pole longer in 431 of 431 ep11 pairs | Counted per writer; pairs outside 15 to 30 words are left out. This drops no headline pair of the four judged dimensions. Hedged still correlates 0.419 with length; length-matched 0.731. The selection by pair rules is unchanged |
+
+## Repair after audit 6 (EP-26)
+
+R313/A32, 2026-12-05. No new freeze, no pair, no writer call, nothing embedded again. Every figure in this section comes from
+one read-only command on the stored run (it first checks the ep21 freeze, then refuses if its frozen variant differs from the
+stored margins of `metrics.json`; it did not refuse):
+
+```sh
+OMP_NUM_THREADS=3 OPENBLAS_NUM_THREADS=3 python -m experiments.epistemic_ep21_variants run PATHS --to output/epistemic-dims/ep26
+```
+
+PATHS are those of run ep21 (`--out` is the ep21 folder, only read). Private output `output/epistemic-dims/ep26/variants.json`.
+Population: the 40,830 sentences of the run. Metric: the margins of the new rule (definition `two_rules`), four judged rivals,
+least group 300, the same 1,000 resamples of whole documents (seed 313) as the run. Reference and direction: per variant below.
+LLM-built: directions from the LLM-written pairs, groups from the LLM-written markers; no expert. The figures of the frozen
+variant equal those of the run; the other rows are new. Audit 6 found the same values with its own code and resamples (its bounds differ).
+
+Variants: **frozen**, each marked group against the marker-free sentences of its own dimension (the run); **one reference**, every
+group against the 19,981 sentences free of the markers of all four judged dimensions; **direction's reference**, every group against
+the marker-free sentences of the direction's dimension; **length and document removed**, frozen references, scores after least
+squares on the log word count and one constant per document; **length-matched**, frozen references, pairs of one document and one
+length class only.
+
+### Variant table, headline set (ep21): margin, column then row
+
+| Variant | Frame col | Frame row | General col | General row | Obligation col | Obligation row | Hedged col | Hedged row |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| frozen | 0.066 (0.032 to 0.104) | 0.131 (0.106 to 0.149) | 0.019 (-0.047 to 0.051) | 0.101 (0.029 to 0.135) | 0.102 (0.070 to 0.140) | 0.084 (0.050 to 0.099) | 0.049 (0.012 to 0.105) | 0.067 (0.041 to 0.119) |
+| one reference | 0.047 (0.024 to 0.073) | 0.115 (0.090 to 0.132) | 0.070 (0.008 to 0.093) | 0.091 (0.037 to 0.121) | -0.039 (-0.085 to 0.013) | -0.028 (-0.061 to -0.004) | 0.034 (0.007 to 0.079) | 0.023 (0.005 to 0.072) |
+| direction's reference | 0.052 (0.027 to 0.078) | 0.122 (0.101 to 0.137) | 0.076 (0.015 to 0.103) | 0.030 (0.006 to 0.066) | 0.119 (0.083 to 0.151) | 0.077 (0.042 to 0.096) | 0.043 (0.010 to 0.097) | 0.087 (0.063 to 0.138) |
+| length and document removed | 0.053 (0.008 to 0.105) | 0.170 (0.140 to 0.184) | 0.039 (-0.019 to 0.085) | 0.073 (0.031 to 0.099) | 0.081 (0.048 to 0.117) | 0.105 (0.061 to 0.125) | 0.026 (-0.028 to 0.099) | 0.002 (-0.045 to 0.059) |
+| length-matched | 0.060 (0.028 to 0.098) | 0.175 (0.143 to 0.193) | 0.026 (-0.020 to 0.077) | 0.074 (0.045 to 0.099) | 0.082 (0.049 to 0.114) | 0.099 (0.062 to 0.118) | 0.030 (-0.025 to 0.100) | 0.013 (-0.029 to 0.066) |
+
+### Variant table, all writers inside the length bounds (ep21_all_writers)
+
+| Variant | Frame col | Frame row | General col | General row | Obligation col | Obligation row | Hedged col | Hedged row |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| frozen | 0.057 (0.022 to 0.097) | 0.137 (0.115 to 0.155) | 0.028 (-0.039 to 0.060) | 0.085 (0.002 to 0.111) | 0.118 (0.085 to 0.154) | 0.116 (0.069 to 0.130) | 0.082 (0.044 to 0.138) | 0.060 (0.036 to 0.117) |
+| one reference | 0.039 (0.015 to 0.067) | 0.111 (0.087 to 0.129) | 0.075 (0.008 to 0.098) | 0.094 (0.026 to 0.112) | -0.037 (-0.080 to 0.013) | -0.003 (-0.024 to 0.009) | 0.060 (0.035 to 0.102) | 0.011 (-0.007 to 0.064) |
+| direction's reference | 0.043 (0.016 to 0.072) | 0.128 (0.108 to 0.143) | 0.080 (0.016 to 0.105) | -0.003 (-0.030 to 0.028) | 0.093 (0.062 to 0.142) | 0.103 (0.070 to 0.135) | 0.073 (0.040 to 0.126) | 0.080 (0.058 to 0.135) |
+| length and document removed | 0.042 (-0.006 to 0.096) | 0.179 (0.150 to 0.190) | 0.051 (-0.015 to 0.082) | 0.070 (0.011 to 0.090) | 0.097 (0.062 to 0.132) | 0.124 (0.078 to 0.145) | 0.062 (-0.002 to 0.133) | -0.009 (-0.053 to 0.052) |
+| length-matched | 0.048 (0.015 to 0.088) | 0.183 (0.157 to 0.197) | 0.036 (-0.016 to 0.070) | 0.073 (0.021 to 0.092) | 0.097 (0.064 to 0.130) | 0.127 (0.082 to 0.144) | 0.070 (0.011 to 0.135) | 0.002 (-0.036 to 0.061) |
+
+Read: with one reference for all, general passes both margins and obligation fails both, the reverse of the frozen answer, in both
+sets. Hedged's row margin fails with length and document removed and length-matched, in both sets, and in the headline set its column
+fails there too; with all writers its row also fails with one reference. General's column margin fails in every variant that keeps the frozen references. Frame's margins pass in every
+row of the headline set; with all writers its column fails with length and document removed. The new rule's "one-sided (high)" for
+obligation, and its "not distinct" for general, are answers of the frozen reference choice, not of the dimensions. No answer of
+the new rule is used, in particular not for EP-06; one rule with its variant table is EP-27.
+
+Not computed again here (audit 6 only): six rivals, other least group sizes, dates and hedging modals removed.
+
+### Tense, negation and length beside obligation and hedged
+
+Feature reference: the 27,473 sentences without a marker of any of the four judged dimensions and without a word of the wide
+families of frame, obligation and hedged; general's wide family (the past auxiliaries) is kept, so that tense can be compared.
+Figure: AUC inside documents, on the ep21 direction, of the reference sentences with the feature against those without it
+(above 0.5: higher on the score); beside it the high-marked groups against the whole feature reference. Negation: not, no, never,
+nor, none, cannot, n't. Contrast: but, however, although, though, yet. Same 1,000 resamples.
+
+| Group (sentences) | On obligation | On hedged |
+| --- | ---: | ---: |
+| past auxiliary (7,492) | 0.254 (0.220 to 0.271) | 0.489 (0.471 to 0.499) |
+| negation (4,642) | 0.249 (0.227 to 0.262) | 0.668 (0.653 to 0.681) |
+| contrast connective (2,385) | 0.342 (0.326 to 0.356) | 0.718 (0.700 to 0.734) |
+| 30 words or more (5,730) | 0.537 (0.528 to 0.561) | 0.712 (0.686 to 0.749) |
+| high-marked of the dimension (912; 1,703) | 0.781 (0.761 to 0.798) | 0.775 (0.748 to 0.823) |
+| the same without a past auxiliary (847; 1,239) | 0.804 (0.787 to 0.817) | 0.779 (0.757 to 0.823) |
+
+Read: the plain side of the obligation score is past tense and negation as much as description: past-auxiliary and negated sentences
+stand as far below the rest (0.254, 0.249) as the marked pole stands above it (0.781). Hedged's marked pole (0.775) stands little
+further out than long sentences (0.712) and contrast connectives (0.718). Spearman with the word count is 0.092 for obligation and 0.419
+for hedged (table "Direction scores and length"). Neither is a direction of its name, and neither gets a threshold.
+
+### The new particular family is mostly one noun
+
+`definite_occasions` (1,336 hits over the sentences without duplicates): the commonest wording (first four letters of its first word
+that is no function word, as in the lexicon's wording cap) makes up 0.54 of the hits; the three largest of 29 documents hold 0.62.
+The read gave 48 of 50 right (0.96), but the family is mostly one wording; the wording itself is not written here. Audit 6 found the
+same share (0.54) and 61 % in three documents.
+
+### For the next run: one wording per family
+
+Written for the next run of any marker family, not applied to ep21 (its freeze stands): **no single wording may make up more than
+half of the counted hits of any marker family**, measured as the lexicon's wording cap (version 5) measures it, over the sentences
+without duplicates, and checked by the freeze, which refuses otherwise. Today the cap covers `evidential_verbs` only; the next lexicon
+extends it to every family, `definite_occasions` included (0.54 now, over the cap). A family over the cap is narrowed to a reading
+of more than one wording, split, or dropped, before the run, with the read done again on a fresh seed.
+
+### Check that no ep21 figure changed
+
+Every figure of the record before this repair is still in it, counted:
+
+```sh
+git show b9665df:docs/discovery/epistemic-dims-pilot-ep21.md > /tmp/old.md
+python -m experiments.epistemic_ep21_variants figures /tmp/old.md docs/discovery/epistemic-dims-pilot-ep21.md
+```
+
+It prints `0 figures of OLD missing from NEW`. The edits above the tables only add words and new figures marked EP-26; the state of
+audit 5 material 2a is now "dropped".
+
+Scale: sentence texts streamed twice; vectors memory-mapped and projected in blocks of 8,192; peak resident memory 297 MB; 3 threads,
+CPU only, about 30 s.
 
 ## The two rules
 
