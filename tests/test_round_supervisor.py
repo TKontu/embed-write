@@ -1305,6 +1305,69 @@ class UsageLimitTests(unittest.TestCase):
                 screen = f"{border} You've hit your usage limit {border}\n{border} {suffix} {border}"
                 self.assertEqual(limit_on_screen(screen, T0), (True, None), screen)
 
+    def test_codex_moved_separator_excludes_every_listed_suffix(self):
+        for suffix in ('Upgrade to Pro', 'Upgrade to Plus', 'To get more access now',
+                       'Try again at 3pm', 'Try again in 2 hours', 'Visit the usage page'):
+            for separator in ('\n. ', '\n.\n', ' ·\n', ' ∙\n', ' •\n'):
+                for border in ('', '│', '┃', '║', '|'):
+                    rows = ("You've hit your usage limit" + separator + suffix).splitlines()
+                    screen = '\n'.join(f'{border} {row} {border}' for row in rows)
+                    with self.subTest(screen=screen):
+                        self.assertIsNone(rs.limit_notice(screen))
+
+    def test_bare_notice_ambiguity_covers_every_listed_suffix(self):
+        for suffix in ('Upgrade to Pro', 'Upgrade to Plus', 'To get more access now',
+                       'Try again at 3pm', 'Try again in 2 hours', 'Visit the usage page'):
+            screen = "You've hit your usage limit\n" + suffix
+            self.assertEqual(limit_on_screen(screen, T0), (True, None), screen)
+
+    def test_word_splits_and_repeated_gutters_remain_known_limits(self):
+        for suffix in ('Upgra\nde to Pro', 'To get more ac\ncess now', 'Try ag\nain in 2 hours'):
+            screen = "You've hit your usage limit.\n" + suffix
+            self.assertEqual(limit_on_screen(screen, T0), (True, None), screen)
+        for glyph in ('⎿', '●', '⚠'):
+            screen = f"{glyph} You've hit your usage limit.\n{glyph} Upgrade to Pro"
+            self.assertEqual(limit_on_screen(screen, T0), (True, None), screen)
+
+    def test_repeated_middle_dot_gutters_already_exclude_codex(self):
+        for glyph in ('•', '·', '∙'):
+            screen = f"{glyph} You've hit your usage limit.\n{glyph} Upgrade to Pro"
+            self.assertEqual(limit_on_screen(screen, T0), (False, None), screen)
+
+    def test_unlisted_suffix_depends_on_row_form(self):
+        for separator, expected in (('. ', False), ('.\n', True), (' · ', True), ('\n', True)):
+            screen = "You've hit your usage limit" + separator + "Try again later"
+            self.assertEqual(limit_on_screen(screen, T0), (expected, None), screen)
+
+    def test_long_wait_news_repeats_daily_and_survives_adoption(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        for days, date in ((9, 'Dec 13'), (32, 'Jan 5')):
+            with self.subTest(days=days), tempfile.TemporaryDirectory() as tmp, \
+                 mock.patch.object(rs, 'STATE', Path(tmp)), \
+                 mock.patch.object(rs, 'newest_activity', return_value=now - 600), \
+                 mock.patch.object(rs.Supervisor, 'refresh_progress'), \
+                 mock.patch.object(rs, 'news') as news, \
+                 mock.patch.object(rs, 'log'), \
+                 mock.patch.object(rs.time, 'time', return_value=now) as clock:
+                sup = self.supervised(tmp, f'spend limit reached · resets {date}, 12pm (UTC)', now)
+                deadline = now + days * 86400 + CFG.limit_margin_s
+                for elapsed, count in ((0, 1), (86399, 1), (86400, 2), (86401, 2),
+                                       (172799, 2), (172800, 3)):
+                    clock.return_value = now + elapsed
+                    self.assertTrue(sup.step())
+                    self.assertEqual(news.call_count, count)
+                    self.assertEqual(sup.t.limit_until, deadline)
+                    if elapsed == 86400:
+                        sup = rs.Supervisor(CFG, [], herdr=sup.herdr)
+                        self.assertTrue(sup.adopt())
+                for call in news.call_args_list:
+                    self.assertIn('waiting until', call.args[1])
+                    self.assertFalse(limit_on_screen(call.args[1], now)[0])
+                sup.herdr.keys.assert_not_called()
+                sup.herdr.prompt.assert_not_called()
+                sup.herdr.close_tab.assert_not_called()
+                self.assertEqual((sup.t.nudges, sup.t.recycles), (0, 0))
+
     def test_monthly_reset_waits_beyond_eight_days(self):
         now = self.stamp('2026-12-04T12:00:00')
         reset = self.stamp('2027-01-01T14:00:00')
