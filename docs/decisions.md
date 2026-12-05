@@ -446,3 +446,26 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   figures; if something material changes, the window figure is not used and the exception comes back
   for a decision.
 - **Follow-up:** row EP-24.
+
+## D-029 — Stopping rule for epistemic dimensions; the loop stops polishing (2026-12-05, operator)
+
+- **Ruling:** the operator confirms, as recommended, the draft stopping rule and the plan in
+  `docs/discovery/epistemic-convergence-r313.md` (sections 2 and 3). Each dimension is judged once,
+  on one frozen run, against four tests: T1 holds under the fixed rival list (floor 0.65, at least
+  0.60 with each rival matched or removed); T2 distinct (the EP-27 rule); T3 agrees beyond the
+  marker words (a reader outside the pair writers' model family, or the operator's sanity check);
+  T4 the outside check. The outcomes are ship as a score, ship as a detector, marker score only, or
+  parked, as defined there. At most one repair run per dimension. Audits judge pass or fail against
+  this rule and list anything else as minor.
+- **Current reading:** general vs particular and the attribution frame ship provisionally as
+  detectors; obligation and hedging are kept as marker scores (word lists) under plain names;
+  stance and inferred vs observed are parked for this method.
+- **Method change:** no new pair sets. The fixed surface rivals are controlled in every reported
+  figure (EP-32). Inference and missing support go to a slow-layer critic that reads each claim
+  with its neighbourhood: two models, agreement reported, re-scoped EP-05. This is also the first
+  evidence toward G-02.
+- **Stop doing:** confirmed as listed in section 3, including bounding the unit comparison (beyond
+  the window figures EP-30 reports) and the structure check (one run on real scores for the two
+  shipped dimensions, read once). These were D-026 asks; this ruling bounds them.
+- **Next:** the page for the two shipped dimensions, the loop manager's check, then the operator's
+  sanity check of extremes.
