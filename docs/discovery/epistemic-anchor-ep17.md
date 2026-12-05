@@ -21,9 +21,12 @@ headline (audit 6)". Stance and inferred are not in the pair folder and were not
 - **Support (citations and notes, ten fold-seed pairs).** Neither headline dimension is decided: both read **not decided**
   on 10 of 10 pairs (gain over baseline 0.009 to 0.014 for general, 0.010 to 0.016 for frame, with intervals reaching past
   0.02, so not "no gain"; added to the cues 0.001 to 0.002 and -0.002 to 0.001). The ceiling itself is not decided on 10 of
-  10, so no score could show help on this label here. Obligation and hedged read **no gain** on 10 of 10.
+  10: no score did show help on this label, and a "no gain" here cannot park a dimension. A row is read whatever the
+  ceiling does, so this does not show that help was impossible. Obligation and hedged read **no gain** on 10 of 10.
 - **Against the expectations written before:** frame's position trend and general's "not decided" (expected "no gain")
-  differ from them; the rest agrees.
+  differ from them; the other frozen rows agree (4 of 5 support rows, 1 of 2 position rows). The two further position
+  rows, whose expectations were not frozen, both differ too: hedged shows a trend (none expected), obligation shows none
+  (later expected).
 
 ## Expectations, written before either freeze
 
@@ -142,6 +145,12 @@ On the frozen split (16/19, deciding nothing) the main ceiling gains 0.039 (0.01
 to the cues, as in r313. The other label groups (all marks, pointers, marks in reach) are description only and stand in the
 private `tables.md`; marks in reach stopped at the ceiling again.
 
+One description row is named here so that it is not later taken for a reading: on the pointer label (195 pairs from 29
+documents, the frozen split only, no seed pairs) the frame score meets the full rule, gain over baseline 0.082 (0.037 to
+0.127), added to the cues 0.048 (0.018 to 0.076), while the full-vector ceiling does not. The freeze names this label
+"description only"; it is not among the 5 rows read, is one of many uncorrected rows, and its matched AUC is 0.431 (0.336
+to 0.511), under 0.5: the frame score goes with the absence of a pointer. It is not a "helps" reading.
+
 ## How to read it
 
 - The general direction follows a fact outside the pairs: later sentences score more general, beyond random directions and
@@ -150,8 +159,9 @@ private `tables.md`; marks in reach stopped at the ceiling again.
 - The frame direction also follows position, which nobody predicted; its marker score does not. What the direction picks up
   there is not known from this run.
 - For citations and notes, nothing is decided for the two headline dimensions. The ceiling of the full vectors is itself not
-  decided, so the label cannot show that any score helps; and neither direction adds anything sure to the surface cues.
-- Expected readings agreed on 3 of 5 support rows and on 1 of 2 frozen position rows; they were written with the r313 figures
+  decided, so it is not known that this label can show a gain; no score did, and neither direction adds anything sure to
+  the surface cues.
+- Expected readings agreed on 4 of 5 support rows and on 1 of 2 frozen position rows; they were written with the r313 figures
   known, so the agreement shows little.
 
 ## What this does not show
@@ -184,3 +194,14 @@ Each freeze re-embeds 64 stored texts to check the stored vectors (module design
 - The frame direction's position trend is unexplained.
 - The rows for the marker scores alone are post hoc and were not frozen.
 - Private files: `epistemic-dims/anchor-ep17/`, `epistemic-dims/support-ep17/`.
+
+## Audit and repair
+
+T4 audit (strong model, LLM-built, 2026-12-05, at dfed621): not yet, 2 material, both wording; every table figure, the
+freeze order and the resumes were recomputed or checked and hold. Repaired by the planner in this file only, no figure
+changed: the two sentences that said the label could not show help (the frozen definitions say only that it is not known),
+with the pointer description row named; and the count of agreeing expectations (4 of 5, not 3 of 5). Noted from the audit,
+not changed: the ceiling meets the rule without the cues on 0 of 10 seed pairs here against 9 of 10 in r313, because the
+lexicon-6 marker score is among its rivals (gain over markers 0.008 to 0.022, every interval including 0); the support
+`results.json` field "embedded: 4988" counts texts taken from the reach store, nothing was embedded; the masked file holds
+5,277 rows, 5,276 distinct; the freeze names 3 threads, the run used 2.
