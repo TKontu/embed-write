@@ -1,4 +1,4 @@
-"""EP-01, EP-09, EP-15, EP-18 and EP-17 end to end on a stub embedder and a synthetic corpus (LLM-built); offline.
+"""EP-01, EP-09, EP-15, EP-18, EP-17 and EP-21 end to end on a stub embedder and a synthetic corpus (LLM-built); offline.
 
 ``python -m tests.test_epistemic_dims write-example`` writes the tracked version 2 example from the
 same synthetic run."""
@@ -28,7 +28,7 @@ from service.vectors import LevelVector
 
 
 class StubEmbedder:
-    """Coordinate j is the version 5 marker score of dimension j plus hashed noise, with a planted overlap.
+    """Coordinate j is the version 6 marker score of dimension j plus hashed noise, with a planted overlap.
 
     inferred_observed has no coordinate of its own: it leans on that of general_particular. The ep17 pairs avoid
     the marker words, so a pair text gets its pole on the same coordinate."""
@@ -46,7 +46,7 @@ class StubEmbedder:
         for t in texts:
             rng = random.Random(t)
             v = [rng.gauss(0, 0.2) for _ in range(self.dims)]
-            m = em.score(t, 5)
+            m = em.score(t, 6)
             v[0] += 2 * m['attribution_frame']['high']
             v[1] += 2 * m['stance_other_own']['score']
             v[2] += m['general_particular']['score'] + 0.5 * m['inferred_observed']['score']
@@ -180,14 +180,17 @@ class PipelineTests(unittest.TestCase):
 
     def test_planted_dimension_passes_the_distinct_rule(self):
         got = self.new['dimensions']['hedged_asserted']
-        self.assertEqual(self.new['shapes']['hedged_asserted']['shape'], 'one_sided_high')
+        for rule in ('old_judged', 'old_six'):
+            self.assertEqual(self.new['answers'][rule]['hedged_asserted']['shape'], 'one_sided_high', rule)
+        self.assertLess(got['marked_high'], dims.LEAST_GROUP)  # so the new rule has no group to judge by, and says no
+        self.assertEqual(self.new['answers']['new_judged']['hedged_asserted']['failed'], ['column', 'row'])
         self.assertIsNone(got['poles']['free_vs_low']['auc'])  # no markers for the asserted pole
         for m in ('margin', 'row_margin'):
             self.assertGreater(got[m]['ci'][0], 0)
         self.assertGreater(got['poles']['high_vs_free']['within_document_ci'][0], 0.5)
 
     def test_planted_overlap_is_caught_by_more_than_one_condition(self):
-        got = self.new['shapes']['inferred_observed']
+        got = self.new['answers']['old_six']['inferred_observed']
         self.assertEqual(got['shape'], 'not_distinct')
         self.assertIn('score', got['failed'])
         self.assertIn('leakage', got['failed'])
@@ -196,12 +199,13 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual((shown['shape'], self.results['provisional_splits']), ('not_distinct', []))
 
     def test_three_sets_the_left_out_variants_and_the_writer_apart(self):
-        self.assertEqual(list(self.metrics['sets']), ['ep11', 'ep17_markers4', 'ep17'])
+        self.assertEqual(list(self.metrics['sets']), list(dims.NAMES))
         reads = ep.pair_reads()
         writers = {r['writer'] for rows in dims.pair_rows('ep17').values() for r in rows}
         self.assertEqual(len(self.metrics['left_out']), len(writers) + 2)
         for got in self.metrics['left_out'].values():
             self.assertEqual(list(got), list(em.AXES))
+            self.assertEqual(set(got[ep.HEDGED]) - set(got[ep.STANCE]), {'old_judged', 'new_judged'})
         gone = {d: w for d, w in reads['left_out'].items() if d not in reads['not_measurable']}
         self.assertEqual({d: [x['writer'] for x in v] for d, v in self.metrics['apart'].items()}, gone)
         for d, left in gone.items():
@@ -222,7 +226,24 @@ class PipelineTests(unittest.TestCase):
             self.assertTrue(shown[d]['shape_reason'].startswith('Not measurable'))
             self.assertFalse(any(g['pole_measured'] for g in shown[d]['example_groups'].values()))
             self.assertFalse((self.paths['out'] / 'headline-pairs' / f'{d}.jsonl').exists())
-        self.assertEqual(self.metrics['sets']['ep11']['shapes'][ep.STANCE]['shape'], 'not_distinct')
+        for d in set(em.AXES) - set(dims.JUDGED):
+            self.assertEqual(shown[d]['shape'], 'not_distinct')
+            self.assertTrue(shown[d]['shape_reason'].startswith('Not judged'))
+            self.assertFalse((self.paths['out'] / 'headline-pairs' / f'{d}.jsonl').exists())
+
+    def test_lengths_poles_halves_and_cancelled_hits_are_reported(self):
+        self.assertEqual(self.metrics['pair_length'][ep.HEDGED], ep.length_account(ep.load_pairs(ep.HEDGED, 'ep17')))
+        pairs = {s: v['pairs'] for s, v in self.metrics['sets'].items()}
+        self.assertEqual(pairs['ep21_perfect'][ep.PRESCRIPTIVE] + pairs['ep21_necessity'][ep.PRESCRIPTIVE], pairs['ep21'][ep.PRESCRIPTIVE])
+        self.assertLess(pairs['ep21_all_writers'][ep.HEDGED], pairs['ep21_all_writers_any_length'][ep.HEDGED])
+        self.assertEqual(self.new['poles'][ep.HEDGED]['low']['state'], 'declared absent')
+        self.assertIsNone(self.new['dimensions'][ep.HEDGED]['length_matched']['free_vs_low'])
+        self.assertGreater(self.new['dimensions'][ep.HEDGED]['length_matched']['high_vs_free']['ci'][0], .5)
+        got = self.metrics['marker_families']
+        self.assertEqual(got['sentences'], self.n - 8)
+        self.assertGreater(got['families']['habitual_adverbs']['cancelled'], 0)  # planted beside "was closed"
+        self.assertEqual(set(self.metrics['half_directions']['with_other_scores']), {'ep21_perfect', 'ep21_necessity'})
+        self.assertEqual(len(self.metrics['particular_control']), 3)
 
     def test_modal_table_frame_control_and_both_coverage_tables_are_there(self):
         self.assertEqual(list(self.metrics['modal_table'][ep.PRESCRIPTIVE]['groups']), [*dims.CUES, 'marked high in lexicon 4'])
@@ -256,7 +277,8 @@ class PipelineTests(unittest.TestCase):
         items = [json.loads(x) for x in (self.out / 'blind-items.jsonl').read_text().splitlines()]
         self.assertEqual({tuple(x) for x in items}, {('dimension', 'item', 'text')})
         got = self.metrics['blind']['hedged_asserted']
-        self.assertEqual((got['top']['read'], got['top']['high']), (14, 14))
+        self.assertEqual((got['top']['read'], got['top']['high']), (15, 15))
+        self.assertEqual({x['dimension'] for x in items}, set(dims.JUDGED))
         self.assertEqual(self.metrics['blind_agreement']['all']['share'], 1)
         labels = self.out / 'blind-labels-second.jsonl'
         saved = labels.read_text()
@@ -307,7 +329,7 @@ class PipelineTests(unittest.TestCase):
                               (self.paths['raw'][0] / 'stub.jsonl', 'raw_pairs'),
                               (self.paths['published'] / 'metrics.json', 'published_sha256'),
                               (self.paths['pair_vectors'][1] / 'pair-vectors.json', 'pair vectors of ep15'),
-                              (self.paths['out'] / 'pair-vectors.npy', 'new pair vectors'),
+                              (self.paths['out'] / 'pair-vectors.npy', 'pair vectors of new'),
                               (self.paths['out'] / 'headline-pairs' / 'hedged_asserted.jsonl', 'headline-pairs differs'),
                               (self.paths['units'] / 'units-window2.jsonl', 'window2 units differ'),
                               (self.paths['vectors'] / 'vectors-window3.npy', 'window3 vectors differ')):
@@ -352,9 +374,9 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(hits['epistemic_adverbs']['sample']), 4)
         self.assertGreater(hits['epistemic_adverbs']['total'], 4)
         for e in free['hedged_asserted']['sample']:
-            self.assertEqual(em.score(e['text'], 5)['hedged_asserted']['hits'], [])
-        only, none = dims.marker_sample(self.paths['units'], 5, 4, ['past_events'])
-        self.assertEqual((list(only), none), (['past_events'], {}))
+            self.assertEqual(em.score(e['text'], 6)['hedged_asserted']['hits'], [])
+        only, none = dims.marker_sample(self.paths['units'], 5, 4, ['single_occasions'])
+        self.assertEqual((list(only), none), (['single_occasions'], {}))
 
 
 class RuleTests(unittest.TestCase):
@@ -403,15 +425,13 @@ class RuleTests(unittest.TestCase):
         rows, groups = zip(*got)
         self.assertEqual((len(rows), len(set(rows))), (60, 60))
         self.assertEqual({g: groups.count(g) for g in ex.BLIND}, ex.BLIND)
-        self.assertNotEqual(list(groups[:14]), ['top'] * 14)
+        self.assertNotEqual(list(groups[:15]), ['top'] * 15)
         self.assertTrue(usable[list(rows)].all())
         for i, g in got:
             share = (d < d[i]).mean()
-            self.assertTrue({'top': share >= .9, 'free_top': share >= .9, 'bottom': share <= .1,
-                             'free_bottom': share <= .1, 'middle': .44 < share < .56, 'fiftieth': share >= .98}[g], (g, share))
-            self.assertTrue(free[i] or not g.startswith('free'))
+            self.assertTrue({'top': share >= .9, 'bottom': share <= .1, 'middle': .44 < share < .56, 'fiftieth': share >= .98}[g], (g, share))
         tally = ex.tally_blind(got, ['high' if g.endswith('top') else 'low' for g in groups], free)
-        self.assertEqual((tally['top']['high'], tally['bottom']['low'], tally['middle']['low']), (14, 14, 8))
+        self.assertEqual((tally['top']['high'], tally['bottom']['low'], tally['middle']['low']), (15, 15, 15))
         self.assertEqual(tally['marker_free_top']['read'], sum(free[i] for i, g in got if g.endswith('top')))
 
     def test_only_commonly_covered_sentences_are_compared(self):

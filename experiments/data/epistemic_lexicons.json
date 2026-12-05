@@ -288,7 +288,13 @@
             "wrong": 21,
             "unclear": 1
           }
-        ]
+        ],
+        "read": {
+          "seed": 2122,
+          "right": 41,
+          "wrong": 6,
+          "unclear": 3
+        }
       },
       {
         "id": "definite_occasions",
