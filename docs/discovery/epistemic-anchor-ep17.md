@@ -80,6 +80,9 @@ python -m experiments.epistemic_support run --out $S
 | support freeze | 06:25:56 | `freeze.json` sha256 c1eba6f16afb; 5 rows read, 10 seed pairs (201/301 to 210/310), 16 cues |
 | support run | 06:26:03 to 12:26:35 | stopped twice by the executor's tool time limit (08:32, 10:36); the same `run` given again each time, resuming from `fits.json`; no second freeze |
 
+Module hash: from R313/A62-A65 (PR #902) on, the tracked `experiments/epistemic_support.py` (sha256 8bb734ef705a) no
+longer matches the module sha256 stored in the support-ep17 freeze (frozen: the module at fdf702e, sha256 4c2c182d4c4b).
+
 The support run needed 6 hours of wall time on a host shared with two other lanes (load about 25). Its difference from the
 anchor run on the shared figures is 0.0 (the module's own check).
 

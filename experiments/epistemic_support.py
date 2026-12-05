@@ -317,6 +317,11 @@ def over_seeds(each) -> dict:
 def t4_reading(each) -> str:
     """T4 of the stopping rule (D-029, D-030 item 11): "helps" when at least one fold seed pair helps; otherwise
     the share reading of ``over_seeds`` (no gain or not decided). The share reading still reads the other rows."""
+    if not each:
+        raise ValueError('t4_reading needs at least one fold seed pair')
+    unknown = sorted({str(e['reading']) for e in each if e['reading'] not in ea.READINGS})
+    if unknown:
+        raise ValueError(f'unknown readings {unknown}; expected one of {ea.READINGS}')
     if any(e['reading'] == 'helps' for e in each):
         return 'helps'
     counts = {r: sum(e['reading'] == r for e in each) for r in ea.READINGS}

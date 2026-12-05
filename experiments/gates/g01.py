@@ -275,23 +275,37 @@ run.gate_id = gate_id
 
 
 T4_READINGS = ("helps", "no gain", "not decided")
+# D-030 item 1: the claim is exactly these two detectors (names as experiments/epistemic_page_results.py uses them,
+# epistemic_pairs.GENERAL and epistemic_pairs.FRAME).
+DETECTORS = frozenset({"general_particular", "attribution_frame"})
 
 
-def gate_reading(detectors: Mapping[str, Mapping[str, Any]]) -> str:
+def gate_reading(detectors: Mapping[str, Mapping[str, Any]], *, ceiling: str) -> str:
     """G-01 reading under D-030 item 12, from each detector's D-029 tests.
 
-    ``detectors`` maps name -> {"t1": bool, "t2": bool, "t3": bool, "t4": T4 reading} (T4 as
-    ``experiments.epistemic_support.t4_reading``). "failed" when any detector misses T1 or T2;
-    "provisionally passed" while any detector has T3 unmet or T4 other than "helps"; "passed" only
-    with T3 and T4 met for every detector. A reading, not a gate status: the registry status stays
-    the planner's. Unwired by design until the G-01 run (EP-06) calls it.
+    ``detectors`` maps each name of ``DETECTORS`` (exactly those two) -> {"t1": bool, "t2": bool,
+    "t3": bool, "t4": T4 reading} (T4 as ``experiments.epistemic_support.t4_reading``). ``ceiling``
+    is the ceiling row's T4 reading by the same D-030 item 11 rule ("helps" when at least one fold
+    seed pair helps), one of ``T4_READINGS``. "failed" when any detector misses T1 or T2, or when
+    a detector reads T4 "no gain" beside a ceiling that reads "helps" (D-029 parks that detector,
+    so the two-detector claim is not met); "provisionally passed" while any detector has T3 unmet
+    or T4 other than "helps"; "passed" only with T3 and T4 met for every detector. "failed" for an
+    unmet T1 or T2 and for a parked detector is the planner's reading of D-029 (delegated, D-031),
+    not D-030 item 12's wording. A reading, not a gate status: the registry status stays the
+    planner's. Unwired by design until the G-01 run (EP-06) calls it.
     """
-    if not detectors:
-        raise ValueError("gate_reading needs at least one detector")
+    if not isinstance(detectors, Mapping) or set(detectors) != DETECTORS:
+        raise ValueError(f"gate_reading needs exactly the detectors {sorted(DETECTORS)}")
+    if not isinstance(ceiling, str) or ceiling not in T4_READINGS:
+        raise ValueError(f"ceiling must be one of {T4_READINGS}")
     for name, t in detectors.items():
+        if not isinstance(t, Mapping):
+            raise ValueError(f"detector {name!r}: entry must be a mapping")
         if not all(isinstance(t.get(k), bool) for k in ("t1", "t2", "t3")) or t.get("t4") not in T4_READINGS:
             raise ValueError(f"detector {name!r}: t1-t3 must be bool and t4 one of {T4_READINGS}")
     if not all(t["t1"] and t["t2"] for t in detectors.values()):
+        return "failed"
+    if ceiling == "helps" and any(t["t4"] == "no gain" for t in detectors.values()):
         return "failed"
     if all(t["t3"] and t["t4"] == "helps" for t in detectors.values()):
         return "passed"

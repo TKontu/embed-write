@@ -208,6 +208,11 @@ class FoldSeeds(unittest.TestCase):
             self.assertEqual(sup.t4_reading(each), want)
             self.assertEqual(sup.over_seeds(each)['t4'], want)
 
+    def test_t4_refuses_empty_or_unknown_readings(self):
+        for bad in ([], [{'reading': 'maybe'}], [{'reading': 'helps'}, {'reading': 'great'}]):
+            with self.assertRaises(ValueError):
+                sup.t4_reading(bad)
+
     def test_the_known_split_is_not_in_the_set(self):
         """Its figure was known before the recipe, so it stands beside the set and decides nothing."""
         self.assertNotIn(ea.SEED, [outer for outer, _ in sup.FOLD_SEEDS])
