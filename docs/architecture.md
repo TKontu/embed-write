@@ -90,7 +90,7 @@ its reference corpus remain open; neither blocks the epistemic layer.
 | # | Invariant | Enforced by |
 |---|---|---|
 | I1 | Markdown is the only source of truth for the document. The editor never shows raw syntax; shortcuts inject it | Round-trip test suite |
-| I2 | No embedding comparison across granularity levels | Level-tagged vector types + lint rule |
+| I2 | No embedding comparison across granularity levels. One exception (D-028): a concept direction learned from sentences may score windows of 2 or 3 sentences | Level-tagged vector types + lint rule |
 | I3 | The colour legend is fixed per genre. A move's colour never changes; application to graded epistemic dimensions is open (D-026 does not specify) | Legend stored with the pattern model, not computed |
 | I4 | Every signal carries confidence, a method reference and its layer (provisional or confirmed) | Required fields on the `Signal` type |
 | I5 | No edit is applied without a user action on a visible diff. Automatic drafts are never marked final without expert review | No auto-apply code path; draft status field |

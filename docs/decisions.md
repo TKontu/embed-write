@@ -425,3 +425,23 @@ Operator reply: "other as recommended", against `docs/operator-brief.md`.
   the document, and whether a dimension helps the G-02 critic flag unsupported claims. Planner's
   reading: the first step for the second anchor (EP-16) uses the authors' own marks of support as a
   stand-in; the test with the critic itself stays open in EP-05.
+
+## D-028 — Sentence directions may score windows: one exception to I2 (2026-12-05, loop manager)
+
+- **Source:** a message to the round planner during R313, headed "Loop-manager, on your open question",
+  in answer to the proposal `docs/discovery/epistemic-unit-levels-r313.md` (EP-12, choice B). It is a
+  methods choice inside D-026; the message says the operator does not need to rule on it.
+- **Ruling:** a concept direction learned from sentence pairs may score windows of 2 or 3 sentences.
+  This is the one explicit exception to invariant I2.
+- **Reason:** D-026 asks for every unit to be projected onto the same directions and the units compared.
+  A direction is a measuring axis, not another piece of text, and the BGE-M3 backend gives a text the
+  same numbers whatever its level tag (read from the code, not run).
+- **Limits:** windows only; clauses are dropped from the comparison (EP-11), so the exception does not
+  cover them. Same recorded encoding for direction and window. Still forbidden across levels: similarity
+  between units, retrieval, clustering, averaging of vectors and shared fitted transforms. Scores of
+  different sizes are not proven comparable.
+- **Check kept beside it:** every window figure stands next to the same figure from the mean of the
+  member sentences' own scores, so that the exception can be seen to change nothing material. What
+  counts as material is fixed in the freeze, before the figures. If it does change something material,
+  the window figure is not used and the exception comes back for a decision.
+- **Follow-up:** row EP-24.
