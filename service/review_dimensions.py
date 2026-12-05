@@ -507,7 +507,7 @@ def build(root, page, results, *, lean=False):
         script = script.removesuffix('start();\n') + extension + '\nstart();\n'
     html = shell.replace('/*SCRIPT*/', script).replace('/*DATA*/', 'const initial=' + blob + ';')
     try:
-        _register(root, {page: ('Measured epistemic dimensions', html)})
+        _register(root, {page: ('Measured epistemic dimensions' + (' (lean)' if lean else ''), html)})
     except ValueError:
         raise Refusal('review root: invalid registry or page exceeds 4 MiB') from None
     return len(data['dimensions'])
