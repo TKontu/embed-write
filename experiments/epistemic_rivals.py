@@ -314,18 +314,23 @@ def _f(x) -> str:
     return '-' if x is None else f'{x:.3f}'
 
 
+def _ci(form) -> str:
+    lo, hi = form.get('ci') or (None, None)
+    return '' if lo is None else f' ({lo:.3f} to {hi:.3f})'
+
+
 def table(out) -> str:
     """T1 per dimension and rival as Markdown, then T2 and the verdict."""
     lines = ['| Dimension | Rival | Matched AUC (interval) n | Removed AUC (interval) n | Rival group distance (n) | Own distance | Reopens | Pass |',
              '|---|---|---|---|---|---|---|---|']
     for d, t in out['t1'].items():
         r = t['raw']
-        lines.append(f"| {d} | raw | {_f(r['auc'])} ({_f(r['ci'][0])} to {_f(r['ci'][1])}) {r['n']} | | | "
+        lines.append(f"| {d} | raw | {_f(r['auc'])}{_ci(r)} n {r['n']} | | | "
                      f"{_f(t['own_distance'])} | | {'pass' if 'raw' not in t['failed'] else 'fail'} |")
         for name, x in t['rivals'].items():
             m, v = x['matched'], x['removed']
-            lines.append(f"| {d} | {name} | {_f(m['auc'])} ({_f(m['ci'][0])} to {_f(m['ci'][1])}) {m['n']} | "
-                         f"{_f(v['auc'])} ({_f(v['ci'][0])} to {_f(v['ci'][1])}) {v['n']} | {_f(x['rival_distance'])} ({x['rival_n']}) | "
+            lines.append(f"| {d} | {name} | {_f(m['auc'])}{_ci(m)} n {m['n']} | "
+                         f"{_f(v['auc'])}{_ci(v)} n {v['n']} | {_f(x['rival_distance'])} (n {x['rival_n']}) | "
                          f"{_f(t['own_distance'])} | {'yes' if x['reopens'] else 'no'} | {'pass' if x['pass'] else 'fail'} |")
     lines += ['', '| Dimension | T2 frozen | not distinct in | undecided or too few in | T1 | T2 |', '|---|---|---|---|---|---|']
     for d, t in out['t2'].items():
