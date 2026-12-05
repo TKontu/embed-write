@@ -10,16 +10,17 @@ to confirm** (news item `d029-stopping-rule`), not a ruling.
 ## Verdict
 
 **Converged for two dimensions, not converging for four; the loop has been polishing since audit 3.**
+"Converged" here means the evidence stopped improving, not that it is strong.
 
 - **General statements (high pole)** and the **attribution frame (as a detector)** reached their present
-  evidence by audit 3 and have kept it through three more runs. More iteration of the same kind will not
+  evidence by audit 3 and have not improved through three more runs. More iteration of the same kind will not
   change them much. They are ready to be judged against a fixed rule and shown.
 - **Obligation and hedging** are word lists. The directions add nothing shown to the markers, and three runs
   with three pair designs have not changed that.
 - **Whose stance it is** and **inferred against observed** are not measurable by a direction per sentence.
   They already left the judged set (audit 5).
 - What kept the loop busy after that is the instrument, not the dimensions: rules, reference groups, records,
-  freezes and a frame change that moves 322 of about 40,800 sentences.
+  freezes and a frame change after which 322 of about 40,800 sentences are kept in only one of the two versions.
 
 ## 1. Convergence read
 
@@ -29,7 +30,7 @@ check. Eleven read "not yet"; one (structure audit 2, a record repair) found not
 | Audit | Run | Verdict | Material | The new surface feature it found |
 |---|---|---|---|---|
 | 1 | r312 | not yet, close | 5 | sentence length (correlation up to 0.41); tense; first-person pronouns as the "own" pole |
-| 2 | r313 | not yet, close | 4 | proper names and numerals; tense (past-word family 0.549 of the old agreement) |
+| 2 | r313 | not yet, close | 4 | proper names and numerals; tense (agreement with the past-word family alone was 0.549) |
 | 3 | ep15 | not yet | 3 | first person (stance: 0.505 between marked and merely first-person); stock reporting words; length (frame pole longer in 431 of 431 pairs) |
 | 4 | ep11 | not yet | 2 | the modal word (marker-free "must" at 0.960 on the prescriptive score) |
 | 5 | ep17 | not yet | 2 | tense again (143 of 284 obligation pairs are a perfect-tense contrast); the determiner (in the low pole only in 99 % of general pairs); a self-reference phrase for stance |
@@ -42,18 +43,19 @@ check. Eleven read "not yet"; one (structure audit 2, a record repair) found not
   code (versions 2 and 3).
 - Shared marker words are not the explanation: marker lists are disjoint (0 overlapping spans in 30,849
   matches, audit 3), and directions from pairs without marker words keep the agreement (audit 1).
-- Pair quality: pairs read as differing only on the target rose from 55 of 144 (audit 3) to 79 of 96
-  headline pairs (audit 5).
+- Pair quality: pairs read as differing only on the target rose from 55 of 144 (audit 3, four dimensions) to 79 of 96
+  headline pairs (audit 5, six dimensions).
 - The statistic: from a tie-laden Spearman with a null that was a floor, to pole figures inside documents,
   to one rule with one reference group whose published variants never flip a decided answer (EP-27).
 - Honest naming: one-sided poles, "obligation wording", "first person", "not decided" for the unit.
 
-**What has not moved since audit 3**
+**What has not improved since audit 3** (the directions and the lexicon changed between the columns, so the
+figures are not one series)
 
 | Dimension | Audit 3 | Audit 4 | Audit 6 / EP-27 |
 |---|---|---|---|
 | General, high pole (marked against unmarked, inside documents) | 0.780 | 0.772 | 0.707 (0.680 to 0.724); distinct in 6 of 7 variants |
-| Attribution frame, high pole | 0.76 (audit 2) | 0.733 | 0.745; distinct in 7 of 7 variants |
+| Attribution frame, high pole | 0.733 | not stated (frame unchanged) | 0.745; distinct in 7 of 7 variants |
 | Obligation, top sentences without a marker read as the pole | 3 of 6 | top tenth: 18 % marked, 32 % carry a modal word | 0 of 8 (audit 5); not distinct in 6 of 7 |
 | Hedged, top tenth read as the pole | 10 of 14 | 4 of 14 | 3 of 10; not distinct in 5 of 7 |
 | Inferred, margins | fail | fail | cannot pass even with a direction from its own marked sentences (-0.312) |
@@ -76,7 +78,8 @@ Every audit found a surface feature the scores follow, and every repair replaced
    used the r313 directions, replaced twice since).
 3. **The audits have no fixed bar.** Each audit may name a new rival feature, and each has. Without a list of
    rivals and floors fixed beforehand, "not yet" is always reachable, and each "not yet" made one to three new
-   rows. Of the 22 rows EP-09 to EP-30, seven are measurement runs on the dimensions, four are anchor work,
+   rows. Of the 22 rows EP-09 to EP-30, seven are measurement runs on the dimensions (EP-09, 15, 17, 18, 21,
+   27, 30; EP-11 is counted as its vector step), four are anchor work,
    two the structure check, and nine concern frames, units, records, the page and freezes.
 
 ## 2. Stopping rule (draft D-029, for the operator to confirm or change)
@@ -101,9 +104,10 @@ It reopens a verdict only if its group stands further from the reference than th
   shown beside it.
 - **Ship as a detector:** T1 and T2 pass, T3 fails. It is used only where a marker fires and the direction
   agrees; no claim is made about sentences without a marker.
-- **Marker score only:** T2 fails. The word list is kept under a plain name ("obligation wording"), outside
-  the G-01 claim. Whether it may stay in the product is the operator's question in EP-06.
-- **Parked:** no further run under this method.
+- **Marker score only:** T2 fails and the word list passes its precision read (0.70 per family). The word
+  list is kept under a plain name ("obligation wording"), outside the G-01 claim. Whether it may stay in the product is the operator's question in EP-06.
+- **Parked:** T1 fails, or T2 fails without a usable word list (fewer than 300 marked sentences, or a
+  family under the floor). No further run under this method.
 
 **Budget:** the verdict is read from the first frozen run after confirmation. One repair run per dimension at
 most. Audits judge against this rule and list anything else as minor.
@@ -113,11 +117,11 @@ figures and on the anchor run EP-31, both running):
 
 | Dimension | T1 | T2 | T3 | T4 | Now |
 |---|---|---|---|---|---|
-| General vs particular, high pole only | pass: 0.707 (0.680 to 0.724); 0.744 with length and document removed, 0.683 with determiners removed too; not tense | pass: 6 distinct, 1 undecided | pass at the edge: 8 of 12 (earlier 7 of 9, 11 of 15), same model family | open (EP-31); the r313 score read no gain on citation marks, ceiling not decided | **ship as a score, provisional** |
-| Attribution frame | pass: 0.745; 0.676 with length and document removed | pass: 7 of 7 | fail: 5 of 12, 3 of 10, 3 of 10 | open (EP-31); the r313 score added 0.001 to surface cues | **ship as a detector, provisional** |
-| Obligation | own group 0.683, negation stands further by 0.137 | fail: not distinct in 6 of 7 | fail: 0 of 8 | no gain (r313) | **marker score only; direction parked** |
-| Hedged | fails when length is matched (row) | fail: not distinct in 5, undecided in 2 | fail: 2 of 8 | no gain (r313) | **marker score only; direction parked** |
-| Stance (other vs own) | reads first person, then a self-reference phrase | cannot pass | 2 of 14 | not run | **parked** |
+| General vs particular, high pole only | pass on the rivals measured: 0.707 (0.681 to 0.724), 0.704 (0.676 to 0.720) with length and document removed (ep21); not tense (audit 3); first person, quotation marks and the modal word wait for EP-32 | pass: 6 distinct, 1 undecided | **open**: 8 of 12 top sentences without a marker (audit 5), under the 20 asked for and read by the same model family | open (EP-31); the r313 score read no gain on citation marks, ceiling not decided | **ship as a detector, provisional; as a score only if T3 passes (the operator's sanity check)** |
+| Attribution frame | pass on the rivals measured: 0.745 (0.728 to 0.759), 0.716 (0.692 to 0.734) with length and document removed (ep21); the rest wait for EP-32 | pass: 7 of 7 | fail: 5 of 12, 3 of 10, 3 of 10 | open (EP-31); the r313 score added 0.001 to surface cues | **ship as a detector, provisional** |
+| Obligation | passes the floor on the rivals measured: 0.795, and 0.661 among past-tense sentences (audit 6) | fail: not distinct in 6 of 7; negation stands further than its own group by 0.137 | fail: 0 of 8 | no gain (r313) | **marker score only; direction parked** |
+| Hedged | passes the floor on the rivals measured: 0.760, and 0.709 with length and document removed | fail: not distinct in 5, undecided in 2; the row margin fails when length is matched | fail: 2 of 8 | no gain (r313) | **marker score only; direction parked** |
+| Stance (other vs own) | reads first person, then a self-reference phrase | cannot pass; 51 to 324 marked sentences for stance and inferred | 2 of 14 | not run | **parked** |
 | Inferred vs observed | 51 to 324 marked sentences | cannot pass (-0.272 and -0.312 from its own marked sentences) | 2 of 9 | no gain (r313) | **parked for this method; see 3c** |
 
 The unit (sentence or window) is "not decided" and stays so: the sentence remains the working default.
@@ -149,7 +153,8 @@ d. **Obligation and hedging are accepted as lexical.** No further direction work
    loop manager's check; then the operator's sanity check of extremes. That would be the first result shown
    to the operator since D-026 (2026-12-02). Run the EP-05 pilot beside it.
 
-**Stop doing**
+**Stop doing** (proposed; the unit comparison and the structure check are asked for by D-026, so dropping or
+bounding them waits for the operator's confirmation of the draft rule)
 
 - New pair sets, new distinctness rules, new variants of the reference group.
 - Lanes that only reword a record, each with its own full audit. Fold wording into the next PR.
@@ -170,7 +175,7 @@ R313 has 41 assignments (5 cancelled, 3 running):
 | Class | Lanes | Read |
 |---|---|---|
 | Dimension runs, rules and records | 10 | on priority; the last four (EP-21, EP-26, EP-27, EP-30) refine the instrument |
-| Frame, units, vectors, freezes | 7 | on priority at first (EP-10, EP-11). **Off-priority at the margin:** frame version 3 and the freeze compatibility around it took 5 assignments (A29, A33, A34, A39, A40), 2 of them blocked on hash drift, for 322 changed sentences (0.8 %) |
+| Frame, units, vectors, freezes | 7 | on priority at first (EP-10, EP-11). **Off-priority at the margin:** frame version 3 and the freeze compatibility around it took 5 assignments across two classes of this table (A29, A33, A34, A39, A40), 2 of them blocked on hash drift, for 322 sentences kept in only one version (0.8 %; 127 embedded anew) |
 | Structure check | 4 | required by D-026, but **ahead of its turn**: three audits on directions that have since changed; part 2a works on surrogates only |
 | Outside anchor | 5 with EP-31 | on priority, **late**: "soon" on 2026-12-04, yet the run on the judged directions waited eight records (parts 17 to 24) behind prerequisites and CPU held by the structure check. Started this round as A41 |
 | Operator page | 1 | on priority; the version-2 page (EP-13) has waited since audit 1 |
@@ -188,7 +193,7 @@ dimensions are the remedy.
 - The verdicts in section 2 are the planner's application of a draft rule to version-2 figures. EP-30 and EP-31
   may change them, and the operator may change the rule and its floors.
 - All blind readings are by one model family, the same as most pair writers. T3 for general is therefore open
-  until the operator's own sanity check.
+  until the operator's own sanity check, and general is a detector until then.
 - "Converged" means the evidence stopped moving, not that the two scores mean what their names say. Top-tenth
   sentences on the general score read as general in about half the cases below the very top (7 of 10, then 5
-  of 10); the frame direction alone is right in under half.
+  of 10); of the frame score's top sentences without a marker, under half read as attribution (5 of 12, 3 of 10).
