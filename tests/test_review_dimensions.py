@@ -100,7 +100,14 @@ tick('fits');await new Promise(r=>setImmediate(r));assert.ok(Object.keys(saved.t
         old = self.build()
         html = self.lean_build()
         self.assertEqual((self.root/'review/pages/dimensions.html').read_text(), old)
+        registry=json.loads((self.root/'review/pages.json').read_text()) if (self.root/'review/pages.json').exists() else None
+        self.assertIsNotNone(registry, 'registry file')
+        titles={k:(v if isinstance(v,str) else v.get('title')) for k,v in registry.items()}
+        self.assertEqual(titles['dimensions'],'Measured epistemic dimensions')
+        self.assertEqual(titles['lean'],'Measured epistemic dimensions (lean)')
         self.browser(html, r"""
+const HINT='The tables, provenance and caveats are in “Details” at the bottom.';
+const SAMPLE='The examples are a seeded random sample, not the best cases; this is a sanity check, not labelling.';
 const leafText=()=>flat(nodes.app).map(e=>e.textContent).filter(t=>typeof t==='string'&&t);
 const tokens=lines=>new Set(lines.join(' ').match(/[\p{L}\p{N}]+(?:[.,][0-9]+)*/gu));
 for(let n=0;n<positions.length;n++){
@@ -109,14 +116,18 @@ for(let n=0;n<positions.length;n++){
  assert.equal(details.length,1);assert.ok(!details[0].open);assert.ok(!('open' in details[0].attributes));
  assert.equal(details[0].children[0].textContent,'Details');
  assert.equal(nodes.app.children[0].textContent,'LLM-built, no human labels; detector only');
+ assert.equal(nodes.app.children[1].textContent,HINT);
  for(const [i,d] of results.dimensions.entries()){
   const section=nodes.app.children.find(e=>e.id==='dimension-'+i);
   assert.equal(section.children[0].textContent,d.name);
   assert.equal(section.children[1].textContent,d.definition);
-  assert.ok(section.children[2].textContent.includes('Outcome: detector (provisional)'));
-  assert.ok(section.children[2].textContent.includes(num(d.t1.raw.auc)));
-  assert.equal(section.children[3].className,'example-groups');
-  assert.equal(section.children[4].className,'example-group');
+  const why=[['T1',d.t1.pass?'passed':'failed'],['T2',d.t2.pass?'passed':'failed'],['T3',d.t3.state],['T4',d.t4.state]].filter(([,s])=>s!=='passed').map(([t,s])=>t+' '+s).join(', ');
+  assert.ok(why.length);
+  assert.equal(section.children[2].textContent,'Outcome: '+d.outcome+' (provisional: '+why+') · Separation '+num(d.t1.raw.auc)+' (0.5 means no separation; marked against reference sentences)');
+  let k=3;
+  if(i===0){assert.equal(section.children[3].textContent,SAMPLE);k=4;}
+  assert.equal(section.children[k].className,'example-groups');
+  assert.equal(section.children[k+1].className,'example-group');
   assert.equal(flat(section).filter(e=>e.tagName==='TABLE').length,0);
   for(const choice of choices)assert.ok(flat(section).some(e=>e.textContent?.endsWith('— '+choice)));
  }
@@ -126,7 +137,9 @@ for(let n=0;n<positions.length;n++){
  // Every original text node survives verbatim. Compare vocabulary sets too,
  // allowing only the two new labels and repeated summary fragments.
  for(const t of fullText)assert.ok(leanText.includes(t),'missing text: '+t);
- assert.deepEqual(tokens(leanText),tokens([...fullText,'Details','LLM-built, no human labels; detector only']));
+ assert.deepEqual(tokens(leanText),tokens([...fullText,'Details','LLM-built, no human labels; detector only',HINT,SAMPLE,
+  ...results.dimensions.map(d=>'provisional T1 T2 T3 T4 '+d.t3.state+' '+d.t4.state+' passed failed (0.5 means no separation; marked against reference sentences)')]));
+ for(const t of [HINT,SAMPLE])assert.equal(leanText.filter(x=>x===t).length,1);
  render();
 }
 const details=flat(nodes.app).find(e=>e.tagName==='DETAILS');details.open=true;

@@ -221,6 +221,7 @@ render=function(){
  const original=Array.from(app.children);
  app.replaceChildren();
  el('p','LLM-built, no human labels; detector only');
+ el('p','The tables, provenance and caveats are in “Details” at the bottom.');
  const details=document.createElement('details');details.open=wasOpen;
  el('summary','Details',details);
  for(const section of original){
@@ -231,7 +232,10 @@ render=function(){
   section.replaceChildren();app.append(section);
   section.append(children[0]); // name
   section.append(children[2]); // definition
-  el('p','Outcome: '+d.outcome+(d.outcome_provisional?' (provisional)':'')+' · Separation '+num(d.t1.raw.auc),section).className='dimension-summary';
+  // Why provisional: every test not passed, read from the results file.
+  const why=[['T1',d.t1.pass?'passed':'failed'],['T2',d.t2.pass?'passed':'failed'],['T3',d.t3.state],['T4',d.t4.state]].filter(([,s])=>s!=='passed').map(([t,s])=>t+' '+s).join(', ');
+  el('p','Outcome: '+d.outcome+(d.outcome_provisional?' (provisional'+(why?': '+why:'')+')':'')+' · Separation '+num(d.t1.raw.auc)+' (0.5 means no separation; marked against reference sentences)',section).className='dimension-summary';
+  if(i===0)el('p','The examples are a seeded random sample, not the best cases; this is a sanity check, not labelling.',section);
   for(const node of children.slice(1)){
    if(node===children[2])continue;
    if(['example-groups','example-group','comment-label'].includes(node.className)||node.tagName==='TEXTAREA')section.append(node);
