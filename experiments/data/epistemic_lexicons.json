@@ -227,5 +227,66 @@
       }
     ],
     "dropped": []
+  },
+  "version_6": {
+    "based_on": 5,
+    "changes": "EP-21 (audit 5, stream audit 2). The quotation and the reporting-verb families are read again on the version-2 frame and narrowed or dropped by the rule below. The particular pole is no longer a past auxiliary: past_events is gone, and its words are a wide family of general vs particular, so that such a sentence is neither marked nor marker-free. definite_occasions is new. The other families are those of version 5, unchanged.",
+    "read_rule": {
+      "floor": 0.7,
+      "hits": 50,
+      "seeds": [
+        2121,
+        2122
+      ],
+      "evaluator": "LLM evaluator, not expert",
+      "text": "quotations, reporting_verbs and definite_occasions: 50 hits drawn by the first seed over the version-2 sentences without duplicates, judged on the whole sentence. A family stays as it is when right / (right + wrong + unclear) is at least the floor. Otherwise it is narrowed once, by the kinds of error seen, and read once more, 50 hits by the second seed; below the floor again, it is dropped. If definite_occasions is dropped, the particular pole is declared not measured. Fixed before the first read",
+      "right_means": {
+        "quotations": "the quoted words are passed on as said or written by somebody else than the writer. Wrong: a title, a name, a term or word under discussion, a gloss, irony, the writer's own wording or a made-up example",
+        "reporting_verbs": "the verb passes on what somebody else than the writer, or a document that is not this one, said or wrote. Wrong: the writer's own statement, a setting or recording device, an event reported without its content, a made-up example",
+        "definite_occasions": "the sentence is about one definite case or occasion. Wrong: about a kind, a rule or a made-up case, or the marked noun is no occasion"
+      }
+    },
+    "wide": {
+      "prescriptive_descriptive": "(?i:\\b(?:must|should|shall|ought|(?:have|has|had|having|need|needs|needed) to)\\b)",
+      "hedged_asserted": "\\b(?:may|[Mm]ight|[Cc]ould)\\b|\\bMay (?=[a-z])",
+      "general_particular": "\\b(?:[Ww]as|[Dd]id|[Hh]ad|went|came|took|gave|fell|broke|began|became|[Ww]ere(?! to\\b))\\b"
+    },
+    "removed": [
+      {
+        "id": "past_events",
+        "reason": "a past auxiliary; it is now a wide family (audit 3, minor 3; audit 5, material 2)"
+      }
+    ],
+    "families": [
+      {
+        "id": "reporting_verbs",
+        "dimension": "attribution_frame",
+        "pole": "high",
+        "source": "Thompson & Ye 1991 and Hyland 1999: reporting verbs that pass a statement on without taking a side; first-person subjects excluded",
+        "regex": [
+          "(?<![Ww]e )(?<!I )(?<!to )\\b(?:[Ss]tate[sd] that|[Ss]tated|[Ss]aid|[Ss]ays|[Rr]eported|[Rr]eports that|[Nn]ote[sd] that|[Ww]rites|[Ww]rote|[Tt]old|[Tt]estified|[Aa]nnounced|[Dd]eclare[sd]|[Ee]xplain(?:s|ed) that|[Aa]cknowledge[sd] that|[Aa]dded that|[Rr]emark(?:s|ed) that|[Mm]ention(?:s|ed) that)\\b"
+        ]
+      },
+      {
+        "id": "quotations",
+        "dimension": "attribution_frame",
+        "pole": "high",
+        "source": "Thompson 1996 direct speech; three or more quoted words so scare quotes do not count; the opening marks it, the quoted words stay free for other families",
+        "regex": [
+          "(?P<mark>[\"“])[^\"“”\\s]+(?:\\s+[^\"“”\\s]+){2,}[\"”]"
+        ]
+      },
+      {
+        "id": "definite_occasions",
+        "dimension": "general_particular",
+        "pole": "low",
+        "source": "Grimshaw 1990 event nominals and Hawkins 1978 definite reference: the, this or that with a singular noun that names one occasion, in any tense; nouns that often stand for a kind or an institution (failure, launch, trial, survey, strike) are left out, and flight and mission count only after this and that and without a second noun",
+        "regex": [
+          "\\b(?:[Tt]he|[Tt]his|[Tt]hat) (?:accident|incident|explosion|collision|crash|collapse|fire|flood|earthquake|eruption|disaster|battle|siege|war|hearing|election|meeting|conference|ceremony|expedition|voyage|investigation|inquiry)\\b",
+          "\\b(?:[Tt]his|[Tt]hat) (?:flight|mission)\\b(?! (?:crew|path|deck|attendant|control|data|plan|should|must|is)s?\\b)"
+        ]
+      }
+    ],
+    "dropped": []
   }
 }
