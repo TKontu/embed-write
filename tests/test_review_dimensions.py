@@ -67,6 +67,109 @@ assert.ok(!texts().includes('Outcome:'));
 tick('fits');await new Promise(r=>setImmediate(r));assert.ok(Object.keys(saved.ticks).length);
 """)
 
+    def v3(self):
+        from experiments.epistemic_page_results import EXAMPLE
+        self.data = json.loads(EXAMPLE.read_text())
+        self.write()
+
+    def test_v3_detectors_figures_level_and_groups(self):
+        self.v3()
+        self.browser(self.build(), r"""
+const t=texts();
+assert.deepEqual(groups,['agrees','disagrees']);
+for(const s of ['0.730','0.710 to 0.745','modal word (matched)','Outcome: detector (provisional)','Provisional level','EP-06','frame version 3','lexicon 6',
+ 'LLM-built, no expert judgment','synthetic-a','aaaaaaaaaaaa','bare plural subject','Obligation wording','Hedging wording','parked','Inferred vs observed',
+ 'For comparison','removes','T3','failed','open','seed 20261206'])assert.ok(t.includes(s),s);
+assert.ok(!/Pole measured|Two sentences|Three sentences|NaN|undefined/.test(t));
+for(const kind of ['agreement','stability','heldout'])assert.equal(flat(nodes.app).filter(e=>e.className==='reading-'+kind).length,0);
+assert.ok(flat(nodes.app).some(e=>/changed in EP-06/.test(e.textContent||'')));
+const row=flat(nodes.app).find(e=>e.className==='example-groups');
+assert.equal(row.children.length,2);
+assert.ok(row.children[0].textContent.startsWith('Marker fires and the direction agrees'));
+row.children[1].onclick();
+const box=flat(nodes.app).find(e=>e.className==='example-group');
+assert.ok(flat(box).some(e=>/direction disagrees/.test(e.textContent||'')));
+tick('fits');await new Promise(r=>setImmediate(r));assert.ok(Object.keys(saved.ticks).length);
+""")
+
+    def test_v3_rendered_text_reads_cleanly(self):
+        self.v3()
+        self.data['dimensions'][0]['t2']['undecided_in']=['all_writers']
+        self.data['dimensions'][1]['t2']['not_distinct_in']=['a','b']
+        self.data['dimensions'][0]['t4']['basis']='The outside check is still running (EP-31).'
+        self.write()
+        self.browser(self.build(), r"""
+assert.equal(document.title,'Epistemic dimensions: two provisional detectors');
+const seen=[];
+const check=()=>{for(const e of flat(nodes.app)){const t=e.textContent;if(typeof t!=='string'||!t)continue;seen.push(t);
+ assert.ok(!t.includes('  '),'double space: '+t);assert.ok(!t.includes(' .'),'space dot: '+t);assert.ok(!/\(\s*\)/.test(t),'empty parenthesis: '+t);
+ assert.ok(!t.includes('_'),'underscore: '+t);assert.ok(!/default_rng|per_document|epistemic_examples|numpy/.test(t),'jargon: '+t);}};
+check();for(let n=0;n<positions.length;n++){moveTo(n);check();}
+const t=seen.join('\n');
+assert.ok(t.includes('outside the G-01 claim'));assert.ok(t.includes('is still running (EP-31).'));
+assert.ok(t.includes('at most 2 per document within each group (a document can appear in several groups)'));
+assert.ok(t.includes('The detector can fire on 90 sentences (9 %), the high-pole marked group; 71 (7.1 %) remain after the provisional level. For comparison, 11 % carry a marker of this dimension on either pole and 30 % a marker of any dimension.'));
+assert.ok(!t.includes('to be settled in'));assert.ok(!t.includes('How to read this'));assert.ok(!t.includes('Pole separation'));
+assert.ok(/Separation: /.test(t));
+assert.ok(t.includes('Separation on the learned direction (not used)'));
+assert.ok(t.includes('1,000'));assert.ok(t.includes('undecided in 1 variant'));assert.ok(t.includes('not distinct in 2 variants'));assert.ok(!t.includes('variant(s)'));
+assert.ok(t.includes('Sentences the provisional level removes can still be the pole; this group is there to check.'));
+assert.ok(t.includes('past auxiliary'));
+for(const s of ['EP-06 is the later task','Source runs (','lexicon 6 (','frame version 3 ('])assert.ok(t.includes(s),s);
+""")
+
+    def test_v3_summary_counts_its_groups(self):
+        self.v3()
+        import hashlib
+        digest=hashlib.sha256(json.dumps(self.data,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+        answers=self.root/'answers.json'
+        answers.write_text(json.dumps({'dimensions':dict(version=1,results_sha256=digest,ticks={'0:0':'fits','0:3':'does not fit'},comments={})}))
+        r=self.cli('summary','--answers',str(answers),'--page','dimensions','--results',str(self.results))
+        self.assertEqual(r.returncode,0,r.stderr)
+        g=json.loads(r.stdout)['dimensions'][0]['groups']
+        self.assertEqual(set(g),{'agrees','disagrees'})
+        self.assertEqual(g['agrees']['fits'],1);self.assertEqual(g['disagrees']['does not fit'],1)
+
+    def test_v3_refuses_hostile_and_malformed(self):
+        def ex(d):return d['dimensions'][0]['examples'][0]
+        changes=[('unknown_field',lambda d:d['dimensions'][0].update(window_figures={})),
+                 ('direction_score',lambda d:ex(d).update(direction_score=float('nan'))),
+                 ('repeated',lambda d:d['dimensions'][1]['examples'][0].update(text=ex(d)['text'])),
+                 ('pole_measured',lambda d:ex(d).update(pole_measured=True)),
+                 ('provisional',lambda d:d['level'].update(provisional=False)),
+                 ('outcome',lambda d:d['dimensions'][0].update(outcome='score')),
+                 ('kind',lambda d:ex(d).update(kind='free_high')),
+                 ('freeze_sha256',lambda d:d['basis']['runs'][0].update(freeze_sha256='<script>')),
+                 ('built_by',lambda d:d['basis'].update(built_by='expert')),
+                 ('dimensions',lambda d:d['dimensions'].append(copy.deepcopy(d['dimensions'][0]))),
+                 ('text',lambda d:ex(d).update(text='x'*2001)),
+                 ('families',lambda d:ex(d).update(families=['not_a_family'])),
+                 ('removed',lambda d:d['dimensions'][0]['level_removal']['all'].update(removed=10**6)),
+                 ('removed_share',lambda d:d['dimensions'][0]['level_removal']['families'][0].update(removed_share=.5)),
+                 ('removed_share all',lambda d:d['dimensions'][0]['level_removal']['all'].update(removed_share=.5)),
+                 ('all marked',lambda d:d['dimensions'][0]['level_removal']['all'].update(marked=91,removed_share=round(19/91,4))),
+                 ('family marked',lambda d:d['dimensions'][0]['level_removal']['families'][0].update(marked=41,removed_share=round(4/41,4))),
+                 ('auc outside interval',lambda d:d['dimensions'][0]['t1']['raw'].update(auc=.8)),
+                 ('word list auc outside interval',lambda d:d['word_lists'][0]['t1_raw'].update(auc=.9)),
+                 ('kept above sentences',lambda d:d['basis'].update(sentences_kept=2000)),
+                 ('marked above kept',lambda d:d['dimensions'][0]['fires_on'].update(marked=1001)),
+                 ('kept differs',lambda d:d['dimensions'][0]['fires_on'].update(kept=999)),
+                 ('t1 n',lambda d:d['dimensions'][0]['t1']['raw'].update(n=89)),
+                 ('one run',lambda d:d['basis'].update(runs=d['basis']['runs'][:1])),
+                 ('same run twice',lambda d:d['basis']['runs'][1].update(run=d['basis']['runs'][0]['run']))]
+        for field,change in changes:
+            with self.subTest(field=field):
+                self.v3();change(self.data);self.write()
+                r=self.cli('build','--root',str(self.root/'review'),'--page','dimensions','--results',str(self.results))
+                self.assertEqual(r.returncode,2,r.stderr);self.assertEqual(len(r.stderr.splitlines()),1)
+                self.assertNotIn('Synthetic:',r.stderr+r.stdout)
+
+    def test_v1_and_v2_still_accepted_beside_v3(self):
+        self.build()
+        self.v2()
+        r=self.cli('build','--root',str(self.root/'review2'),'--page','dimensions','--results',str(self.results))
+        self.assertEqual(r.returncode,0,r.stderr)
+
     def test_v2_undefined_figures_and_stability_labels(self):
         self.v2()
         self.browser(self.build(), "assert.ok(!/NaN|undefined|\\bnull\\b/.test(texts()));assert.ok(texts().includes('Different seeds, median agreement'));assert.ok(texts().includes('not computed in this run'));")
@@ -207,7 +310,7 @@ handlers.keydown({key:'ArrowRight',preventDefault(){}});assert.equal(active,1);
         self.data = fixture(False); self.write(); self.build()
 
     def test_validation(self):
-        changes = [('version',lambda d:d.update(version=3)),('definition',lambda d:d['dimensions'][0].pop('definition')),('marker_score',lambda d:d['dimensions'][0]['examples'][0].update(marker_score=float('nan'))),('examples',lambda d:d['dimensions'][0].update(examples=d['dimensions'][0]['examples']*21))]
+        changes = [('version',lambda d:d.update(version=4)),('definition',lambda d:d['dimensions'][0].pop('definition')),('marker_score',lambda d:d['dimensions'][0]['examples'][0].update(marker_score=float('nan'))),('examples',lambda d:d['dimensions'][0].update(examples=d['dimensions'][0]['examples']*21))]
         for field, change in changes:
             with self.subTest(field=field):
                 self.data=fixture();change(self.data);self.write()

@@ -1,0 +1,402 @@
+{
+ "version": 3,
+ "run": "synthetic-v3",
+ "basis": {
+  "built_by": "LLM-built, no expert judgment; synthetic example, invented sentences",
+  "documents": 12,
+  "sentences": 1010,
+  "sentences_kept": 1000,
+  "reference": 400,
+  "frame_version": 3,
+  "lexicon": 6,
+  "runs": [
+   {
+    "run": "synthetic-a",
+    "freeze_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   {
+    "run": "synthetic-b",
+    "freeze_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   }
+  ],
+  "page_freeze_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+ },
+ "level": {
+  "rule": "The direction agrees when the sentence's score is at or above the median score of the marker-free reference sentences of the same document (the one reference of tests T1 and T2). A document without a reference sentence gives no level; its marked sentences are not in the detector's set and are not drawn.",
+  "provisional": true,
+  "confirmed_in": "EP-06",
+  "note": "Provisional: to be confirmed or changed in EP-06."
+ },
+ "sample": {
+  "seed": 20261206,
+  "agrees": 12,
+  "disagrees": 6,
+  "per_document": 2,
+  "rule": "Per shown dimension, in the order general, frame: a seeded random order of the candidates (numpy default_rng with [seed, dimension number, group number]); then rounds over the marker families of the dimension's high pole in lexicon order, each round taking the next candidate that carries that family, from a document with fewer than per_document sentences drawn in the group, and not drawn before on the page. Candidates: kept sentences of the marked (high) group that are neither conversion debris nor non-sentences (epistemic_examples); \"agrees\": at or above the level; \"disagrees\": below a defined level. Not the extremes: scores play no part in the order."
+ },
+ "dimensions": [
+  {
+   "id": "general_particular",
+   "name": "General vs particular",
+   "pole_high": "general: about a kind of thing, or what holds as a rule",
+   "pole_low": "particular: about one occasion or one thing",
+   "definition": "Shown as a detector only: a sentence counts when one of the general marker families fires and the learned direction agrees. Nothing is claimed about sentences without a marker.",
+   "outcome": "detector",
+   "outcome_provisional": true,
+   "outcome_reason": "T1 and T2 pass; T3 is not passed, so it is used only where a marker fires and the direction agrees.",
+   "t1": {
+    "raw": {
+     "auc": 0.73,
+     "ci": [
+      0.71,
+      0.745
+     ],
+     "n": 90,
+     "n_reference": 400
+    },
+    "lowest_rival": {
+     "auc": 0.7,
+     "rival": "modal word",
+     "form": "matched"
+    },
+    "pass": true
+   },
+   "t2": {
+    "pass": true,
+    "answer": "distinct",
+    "not_distinct_in": [],
+    "undecided_in": []
+   },
+   "t3": {
+    "state": "open",
+    "basis": "Synthetic basis."
+   },
+   "t4": {
+    "state": "open",
+    "basis": "Synthetic basis."
+   },
+   "fires_on": {
+    "families": [
+     {
+      "family": "bare_plural_subject",
+      "marked": 40
+     },
+     {
+      "family": "indefinite_subject",
+      "marked": 30
+     },
+     {
+      "family": "habitual_adverbs",
+      "marked": 20
+     },
+     {
+      "family": "restrictive_when",
+      "marked": 10
+     }
+    ],
+    "marked": 90,
+    "kept": 1000,
+    "coverage_dimension": 0.11,
+    "coverage_any": 0.3
+   },
+   "level_removal": {
+    "families": [
+     {
+      "family": "bare_plural_subject",
+      "marked": 40,
+      "removed": 4,
+      "removed_share": 0.1
+     },
+     {
+      "family": "indefinite_subject",
+      "marked": 30,
+      "removed": 6,
+      "removed_share": 0.2
+     },
+     {
+      "family": "habitual_adverbs",
+      "marked": 20,
+      "removed": 5,
+      "removed_share": 0.25
+     },
+     {
+      "family": "restrictive_when",
+      "marked": 10,
+      "removed": 6,
+      "removed_share": 0.6
+     }
+    ],
+    "all": {
+     "marked": 90,
+     "removed": 19,
+     "removed_share": 0.2111
+    },
+    "no_level": 0
+   },
+   "candidates": {
+    "agrees": 70,
+    "disagrees": 19
+   },
+   "examples": [
+    {
+     "kind": "agrees",
+     "text": "Synthetic: Pumps of this kind usually fail at the seal.",
+     "context_before": "Synthetic context before.",
+     "context_after": "Synthetic context after.",
+     "families": [
+      "bare_plural_subject",
+      "habitual_adverbs"
+     ],
+     "marker_hits": [
+      "bare_plural_subject: Pumps",
+      "habitual_adverbs: usually"
+     ],
+     "direction_score": 0.31,
+     "document_level": 0.12
+    },
+    {
+     "kind": "agrees",
+     "text": "Synthetic: A valve that sticks will often leak under load.",
+     "context_before": "Synthetic context before.",
+     "context_after": "Synthetic context after.",
+     "families": [
+      "indefinite_subject"
+     ],
+     "marker_hits": [
+      "indefinite_subject: A valve"
+     ],
+     "direction_score": 0.22,
+     "document_level": 0.1
+    },
+    {
+     "kind": "agrees",
+     "text": "Synthetic: When the tank is cold, the gauge reads low.",
+     "context_before": "Synthetic context before.",
+     "context_after": "Synthetic context after.",
+     "families": [
+      "restrictive_when"
+     ],
+     "marker_hits": [
+      "restrictive_when: When"
+     ],
+     "direction_score": 0.18,
+     "document_level": 0.11
+    },
+    {
+     "kind": "disagrees",
+     "text": "Synthetic: Inspectors generally visited the yard on that Tuesday.",
+     "context_before": "Synthetic context before.",
+     "context_after": "Synthetic context after.",
+     "families": [
+      "habitual_adverbs"
+     ],
+     "marker_hits": [
+      "habitual_adverbs: generally"
+     ],
+     "direction_score": 0.02,
+     "document_level": 0.12
+    }
+   ]
+  },
+  {
+   "id": "attribution_frame",
+   "name": "Attribution frame",
+   "pole_high": "attributed: the statement is framed as coming from a source",
+   "pole_low": "not framed",
+   "definition": "Shown as a detector only: a sentence counts when one of the attribution marker families fires and the learned direction agrees. Nothing is claimed about sentences without a marker.",
+   "outcome": "detector",
+   "outcome_provisional": true,
+   "outcome_reason": "T1 and T2 pass; T3 is not passed, so it is used only where a marker fires and the direction agrees.",
+   "t1": {
+    "raw": {
+     "auc": 0.76,
+     "ci": [
+      0.74,
+      0.775
+     ],
+     "n": 90,
+     "n_reference": 400
+    },
+    "lowest_rival": {
+     "auc": 0.71,
+     "rival": "length",
+     "form": "removed"
+    },
+    "pass": true
+   },
+   "t2": {
+    "pass": true,
+    "answer": "distinct",
+    "not_distinct_in": [],
+    "undecided_in": []
+   },
+   "t3": {
+    "state": "failed",
+    "basis": "Synthetic basis."
+   },
+   "t4": {
+    "state": "open",
+    "basis": "Synthetic basis."
+   },
+   "fires_on": {
+    "families": [
+     {
+      "family": "reporting_verbs",
+      "marked": 40
+     },
+     {
+      "family": "source_phrases",
+      "marked": 30
+     },
+     {
+      "family": "citations",
+      "marked": 20
+     },
+     {
+      "family": "quotations",
+      "marked": 10
+     }
+    ],
+    "marked": 90,
+    "kept": 1000,
+    "coverage_dimension": 0.11,
+    "coverage_any": 0.3
+   },
+   "level_removal": {
+    "families": [
+     {
+      "family": "reporting_verbs",
+      "marked": 40,
+      "removed": 4,
+      "removed_share": 0.1
+     },
+     {
+      "family": "source_phrases",
+      "marked": 30,
+      "removed": 6,
+      "removed_share": 0.2
+     },
+     {
+      "family": "citations",
+      "marked": 20,
+      "removed": 5,
+      "removed_share": 0.25
+     },
+     {
+      "family": "quotations",
+      "marked": 10,
+      "removed": 6,
+      "removed_share": 0.6
+     }
+    ],
+    "all": {
+     "marked": 90,
+     "removed": 19,
+     "removed_share": 0.2111
+    },
+    "no_level": 0
+   },
+   "candidates": {
+    "agrees": 70,
+    "disagrees": 19
+   },
+   "examples": [
+    {
+     "kind": "agrees",
+     "text": "Synthetic: The board reported that the dam was sound.",
+     "context_before": "Synthetic context before.",
+     "context_after": "Synthetic context after.",
+     "families": [
+      "reporting_verbs"
+     ],
+     "marker_hits": [
+      "reporting_verbs: reported"
+     ],
+     "direction_score": 0.4,
+     "document_level": 0.05
+    },
+    {
+     "kind": "agrees",
+     "text": "Synthetic: According to the invented survey, two bridges were closed.",
+     "context_before": "Synthetic context before.",
+     "context_after": "Synthetic context after.",
+     "families": [
+      "source_phrases"
+     ],
+     "marker_hits": [
+      "source_phrases: According to"
+     ],
+     "direction_score": 0.35,
+     "document_level": 0.06
+    },
+    {
+     "kind": "disagrees",
+     "text": "Synthetic: The table in section four lists the invented sites.",
+     "context_before": "Synthetic context before.",
+     "context_after": "Synthetic context after.",
+     "families": [
+      "citations"
+     ],
+     "marker_hits": [
+      "citations: section four"
+     ],
+     "direction_score": -0.01,
+     "document_level": 0.06
+    }
+   ]
+  }
+ ],
+ "word_lists": [
+  {
+   "id": "prescriptive_descriptive",
+   "name": "Obligation wording",
+   "status": "marker score only (word list), outside the G-01 claim",
+   "t1_raw": {
+    "auc": 0.7,
+    "ci": [
+     0.67,
+     0.72
+    ],
+    "n": 50
+   },
+   "t2_pass": false,
+   "t2_answer": "not distinct"
+  },
+  {
+   "id": "hedged_asserted",
+   "name": "Hedging wording",
+   "status": "marker score only (word list), outside the G-01 claim",
+   "t1_raw": {
+    "auc": 0.7,
+    "ci": [
+     0.67,
+     0.72
+    ],
+    "n": 50
+   },
+   "t2_pass": false,
+   "t2_answer": "not distinct"
+  }
+ ],
+ "parked": [
+  {
+   "id": "stance_other_own",
+   "name": "Stance (another's vs own)",
+   "status": "parked for this method"
+  },
+  {
+   "id": "inferred_observed",
+   "name": "Inferred vs observed",
+   "status": "parked for this method"
+  }
+ ],
+ "caveats": [
+  "Synthetic example: every sentence and figure is invented.",
+  "LLM-built, no expert judgment: the marker words, the contrast pairs behind the directions and every figure were built by language models and code. No person has labelled a sentence.",
+  "Both dimensions are detectors: a sentence counts only where a marker fires and the direction agrees. Nothing is claimed about sentences without a marker.",
+  "The level of \"the direction agrees\" is provisional; it is to be confirmed or changed in EP-06.",
+  "The separation figures say that marked sentences stand apart from marker-free sentences on the direction, inside documents, with each listed rival matched or removed. They do not say how often a marked sentence is the pole.",
+  "No figure for two- or three-sentence windows: the check required beside them failed.",
+  "Obligation and hedging are shown as word lists only; stance and inferred vs observed are parked. No other figure is given for them."
+ ]
+}

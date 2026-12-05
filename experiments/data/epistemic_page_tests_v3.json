@@ -1,0 +1,11 @@
+{
+ "about": "Tests T3 and T4 of the stopping rule (D-029) for the two shown dimensions, as recorded; input of experiments/epistemic_page_results.py (EP-33). LLM-built record, no expert judgment.",
+ "general_particular": {
+  "t3": {"state": "open", "basis": "Not yet read by a reader outside the pair writers' model family, nor by the operator's sanity check."},
+  "t4": {"state": "open", "basis": "The outside check on the anchor is still running (EP-31)."}
+ },
+ "attribution_frame": {
+  "t3": {"state": "failed", "basis": "As recorded: too few of the top marker-free sentences read as attributed (5 of 12, 3 of 10, 3 of 10; floor two in three)."},
+  "t4": {"state": "open", "basis": "The outside check on the anchor is still running (EP-31)."}
+ }
+}

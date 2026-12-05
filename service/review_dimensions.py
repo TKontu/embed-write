@@ -14,6 +14,13 @@ UNITS = ('clause', 'sentence', 'window2', 'window3')
 GROUPS = ('both_high', 'both_low', 'disagree', 'free_high', 'free_low')
 CHOICES = ('fits', 'does not fit', 'unsure')
 OUTCOMES = ('detector', 'score', 'marker score only (word list)', 'parked')
+V3_GROUPS = ('agrees', 'disagrees')
+V3_TESTS = ('passed', 'failed', 'open')
+SHA = frozenset('0123456789abcdef')
+
+
+def groups_of(data):
+    return V3_GROUPS if data.get('version') == 3 else GROUPS
 
 
 def _fail(field):
@@ -117,7 +124,234 @@ def _results(path):
             legacy.pop('position')
         _validate(legacy)
         return data
+    if isinstance(data, dict) and type(data.get('version')) is int and data['version'] == 3:
+        return validate_v3(data)
     return _validate(data)
+
+
+def _sha(value, field):
+    if not isinstance(value, str) or len(value) != 64 or not set(value) <= SHA:
+        _fail(field)
+
+
+def _share(value, field, nullable=False):
+    _number(value, field, nullable=nullable)
+    if value is not None and not 0 <= value <= 1:
+        _fail(field)
+
+
+def _count(value, field):
+    _number(value, field, True)
+
+
+def _figure(value, field, keys, required):
+    _object(value, field, keys, required)
+
+
+def validate_v3(data):
+    """Results version 3 (EP-33): two detectors from the frozen version-3 runs. Caller: ``_results``; also
+    ``experiments.epistemic_page_results.check``. Refuses anything else; no window figure, no "pole measured"."""
+    _object(data, 'results', ('version', 'run', 'basis', 'level', 'sample', 'dimensions', 'word_lists', 'parked', 'caveats'),
+            ('version', 'run', 'basis', 'level', 'sample', 'dimensions', 'word_lists', 'parked', 'caveats'))
+    if type(data['version']) is not int or data['version'] != 3:
+        _fail('version')
+    _text(data['run'], 'run')
+    b = data['basis']
+    keys = ('built_by', 'documents', 'sentences', 'sentences_kept', 'reference', 'frame_version', 'lexicon', 'runs', 'page_freeze_sha256')
+    _object(b, 'basis', keys, keys)
+    _text(b['built_by'], 'basis.built_by')
+    if 'LLM-built' not in b['built_by']:
+        _fail('basis.built_by')
+    for k in ('documents', 'sentences', 'sentences_kept', 'reference', 'frame_version', 'lexicon'):
+        _count(b[k], 'basis.' + k)
+    if b['frame_version'] != 3:
+        _fail('basis.frame_version')
+    if b['sentences_kept'] > b['sentences']:
+        _fail('basis.sentences_kept')
+    _sha(b['page_freeze_sha256'], 'basis.page_freeze_sha256')
+    _list(b['runs'], 'basis.runs')
+    if len(b['runs']) != 2:
+        _fail('basis.runs')
+    for r in b['runs']:
+        _object(r, 'basis.runs', ('run', 'freeze_sha256'), ('run', 'freeze_sha256'))
+        _text(r['run'], 'basis.runs.run')
+        _sha(r['freeze_sha256'], 'basis.runs.freeze_sha256')
+    if len({r['run'] for r in b['runs']}) != 2 or len({r['freeze_sha256'] for r in b['runs']}) != 2:
+        _fail('basis.runs')
+    lv = data['level']
+    _object(lv, 'level', ('rule', 'provisional', 'confirmed_in', 'note'), ('rule', 'provisional', 'confirmed_in', 'note'))
+    for k in ('rule', 'confirmed_in', 'note'):
+        _text(lv[k], 'level.' + k)
+    if lv['provisional'] is not True:
+        _fail('level.provisional')
+    sm = data['sample']
+    _object(sm, 'sample', ('seed', 'agrees', 'disagrees', 'per_document', 'rule'), ('seed', 'agrees', 'disagrees', 'per_document', 'rule'))
+    for k in ('seed', 'agrees', 'disagrees', 'per_document'):
+        _count(sm[k], 'sample.' + k)
+    _text(sm['rule'], 'sample.rule')
+    dims = data['dimensions']
+    _list(dims, 'dimensions')
+    if not 1 <= len(dims) <= 2:
+        _fail('dimensions')
+    ids, seen = set(), set()
+    for i, d in enumerate(dims):
+        f = f'dimensions[{i}]'
+        req = ('id', 'name', 'pole_high', 'pole_low', 'definition', 'outcome', 'outcome_provisional', 'outcome_reason', 't1', 't2',
+               't3', 't4', 'fires_on', 'level_removal', 'candidates', 'examples')
+        _object(d, f, req, req)
+        for k in ('id', 'name', 'pole_high', 'pole_low', 'definition', 'outcome_reason'):
+            _text(d[k], f + '.' + k)
+        if d['id'] in ids:
+            _fail(f + '.id')
+        ids.add(d['id'])
+        if d['outcome'] not in OUTCOMES[:2]:
+            _fail(f + '.outcome')
+        if type(d['outcome_provisional']) is not bool:
+            _fail(f + '.outcome_provisional')
+        t1 = d['t1']
+        _object(t1, f + '.t1', ('raw', 'lowest_rival', 'pass'), ('raw', 'lowest_rival', 'pass'))
+        _object(t1['raw'], f + '.t1.raw', ('auc', 'ci', 'n', 'n_reference'), ('auc', 'ci', 'n', 'n_reference'))
+        _share(t1['raw']['auc'], f + '.t1.raw.auc')
+        _list(t1['raw']['ci'], f + '.t1.raw.ci')
+        if len(t1['raw']['ci']) != 2:
+            _fail(f + '.t1.raw.ci')
+        for n in t1['raw']['ci']:
+            _share(n, f + '.t1.raw.ci')
+        if t1['raw']['ci'][0] > t1['raw']['ci'][1]:
+            _fail(f + '.t1.raw.ci')
+        if not t1['raw']['ci'][0] <= t1['raw']['auc'] <= t1['raw']['ci'][1]:
+            _fail(f + '.t1.raw.auc')
+        _count(t1['raw']['n'], f + '.t1.raw.n')
+        _count(t1['raw']['n_reference'], f + '.t1.raw.n_reference')
+        low = t1['lowest_rival']
+        _object(low, f + '.t1.lowest_rival', ('auc', 'rival', 'form'), ('auc', 'rival', 'form'))
+        _share(low['auc'], f + '.t1.lowest_rival.auc')
+        _text(low['rival'], f + '.t1.lowest_rival.rival')
+        if low['form'] not in ('matched', 'removed'):
+            _fail(f + '.t1.lowest_rival.form')
+        if type(t1['pass']) is not bool:
+            _fail(f + '.t1.pass')
+        t2 = d['t2']
+        _object(t2, f + '.t2', ('pass', 'answer', 'not_distinct_in', 'undecided_in'), ('pass', 'answer', 'not_distinct_in', 'undecided_in'))
+        if type(t2['pass']) is not bool:
+            _fail(f + '.t2.pass')
+        _text(t2['answer'], f + '.t2.answer')
+        for k in ('not_distinct_in', 'undecided_in'):
+            _list(t2[k], f + '.t2.' + k)
+            if len(t2[k]) > 12:
+                _fail(f + '.t2.' + k)
+            for x in t2[k]:
+                _text(x, f + '.t2.' + k)
+        for t in ('t3', 't4'):
+            _object(d[t], f + '.' + t, ('state', 'basis'), ('state', 'basis'))
+            if d[t]['state'] not in V3_TESTS:
+                _fail(f + '.' + t + '.state')
+            _text(d[t]['basis'], f + '.' + t + '.basis')
+        if (d['outcome'] == 'score') != (t1['pass'] and t2['pass'] and d['t3']['state'] == 'passed') or not (t1['pass'] and t2['pass']):
+            _fail(f + '.outcome')
+        fo = d['fires_on']
+        keys = ('families', 'marked', 'kept', 'coverage_dimension', 'coverage_any')
+        _object(fo, f + '.fires_on', keys, keys)
+        _count(fo['marked'], f + '.fires_on.marked')
+        _count(fo['kept'], f + '.fires_on.kept')
+        _share(fo['coverage_dimension'], f + '.fires_on.coverage_dimension')
+        _share(fo['coverage_any'], f + '.fires_on.coverage_any')
+        if fo['kept'] != b['sentences_kept']:
+            _fail(f + '.fires_on.kept')
+        if fo['marked'] > fo['kept']:
+            _fail(f + '.fires_on.marked')
+        if t1['raw']['n'] != fo['marked']:
+            _fail(f + '.t1.raw.n')
+        _list(fo['families'], f + '.fires_on.families')
+        if not 1 <= len(fo['families']) <= 12:
+            _fail(f + '.fires_on.families')
+        names = []
+        for x in fo['families']:
+            _object(x, f + '.fires_on.families', ('family', 'marked'), ('family', 'marked'))
+            _text(x['family'], f + '.fires_on.families.family')
+            _count(x['marked'], f + '.fires_on.families.marked')
+            names.append(x['family'])
+        lr = d['level_removal']
+        _object(lr, f + '.level_removal', ('families', 'all', 'no_level'), ('families', 'all', 'no_level'))
+        _count(lr['no_level'], f + '.level_removal.no_level')
+        _list(lr['families'], f + '.level_removal.families')
+        if [x.get('family') if isinstance(x, dict) else None for x in lr['families']] != names:
+            _fail(f + '.level_removal.families')
+        for x in [*lr['families'], lr['all']]:
+            keys = ('family', 'marked', 'removed', 'removed_share') if x is not lr['all'] else ('marked', 'removed', 'removed_share')
+            _object(x, f + '.level_removal', keys, keys)
+            _count(x['marked'], f + '.level_removal.marked')
+            _count(x['removed'], f + '.level_removal.removed')
+            _share(x['removed_share'], f + '.level_removal.removed_share', nullable=True)
+            if x['removed'] > x['marked']:
+                _fail(f + '.level_removal.removed')
+            if x['removed_share'] != (round(x['removed'] / x['marked'], 4) if x['marked'] else None):
+                _fail(f + '.level_removal.removed_share')
+        if lr['all']['marked'] != fo['marked']:
+            _fail(f + '.level_removal.all.marked')
+        if [x['marked'] for x in lr['families']] != [x['marked'] for x in fo['families']]:
+            _fail(f + '.level_removal.families.marked')
+        _numbers(d['candidates'], f + '.candidates', V3_GROUPS, V3_GROUPS)
+        _list(d['examples'], f + '.examples')
+        if len(d['examples']) > 40:
+            _fail(f + '.examples')
+        for j, e in enumerate(d['examples']):
+            p = f + f'.examples[{j}]'
+            keys = ('kind', 'text', 'context_before', 'context_after', 'families', 'marker_hits', 'direction_score', 'document_level')
+            _object(e, p, keys, keys)
+            if e['kind'] not in V3_GROUPS:
+                _fail(p + '.kind')
+            _text(e['text'], p + '.text')
+            if len(e['text']) > 2000:
+                _fail(p + '.text')
+            for k in ('context_before', 'context_after'):
+                _text(e[k], p + '.' + k, False)
+                if len(e[k]) > 4000:
+                    _fail(p + '.' + k)
+            for k in ('families', 'marker_hits'):
+                _list(e[k], p + '.' + k)
+                if not e[k] or len(e[k]) > 20:
+                    _fail(p + '.' + k)
+                for x in e[k]:
+                    _text(x, p + '.' + k)
+            if any(x not in names for x in e['families']):
+                _fail(p + '.families')
+            _number(e['direction_score'], p + '.direction_score')
+            _number(e['document_level'], p + '.document_level')
+            if (e['direction_score'] >= e['document_level']) != (e['kind'] == 'agrees'):
+                _fail(p + '.kind')
+            key = ' '.join(e['text'].split())
+            if key in seen:
+                _fail(p + '.text repeated on the page')
+            seen.add(key)
+    for k, status in (('word_lists', ('t1_raw', 't2_pass', 't2_answer')), ('parked', ())):
+        _list(data[k], k)
+        if len(data[k]) > 6:
+            _fail(k)
+        for x in data[k]:
+            keys = ('id', 'name', 'status', *status)
+            _object(x, k, keys, keys)
+            for t in ('id', 'name', 'status', *(('t2_answer',) if status else ())):
+                _text(x[t], k + '.' + t)
+            if status:
+                _object(x['t1_raw'], k + '.t1_raw', ('auc', 'ci', 'n'), ('auc', 'ci', 'n'))
+                _share(x['t1_raw']['auc'], k + '.t1_raw.auc')
+                _list(x['t1_raw']['ci'], k + '.t1_raw.ci')
+                if len(x['t1_raw']['ci']) != 2:
+                    _fail(k + '.t1_raw.ci')
+                for n in x['t1_raw']['ci']:
+                    _share(n, k + '.t1_raw.ci')
+                if not x['t1_raw']['ci'][0] <= x['t1_raw']['auc'] <= x['t1_raw']['ci'][1]:
+                    _fail(k + '.t1_raw.auc')
+                _count(x['t1_raw']['n'], k + '.t1_raw.n')
+                if type(x['t2_pass']) is not bool:
+                    _fail(k + '.t2_pass')
+    _list(data['caveats'], 'caveats')
+    if len(data['caveats']) > 20:
+        _fail('caveats')
+    for line in data['caveats']:
+        _text(line, 'caveats')
+    return data
 
 
 def _validate(data):
@@ -280,6 +514,7 @@ def summary(answers, page, results):
     if answer and (answer.get('version') != 1 or answer.get('results_sha256') != _fingerprint(data)):
         _fail('answers.results_sha256')
     ticks, comments = answer.get('ticks', {}), answer.get('comments', {})
+    kinds = groups_of(data)
     valid = {f'{i}:{j}' for i, d in enumerate(data['dimensions']) for j, _ in enumerate(d['examples'])}
     if not isinstance(ticks, dict) or any(k not in valid or v not in CHOICES for k, v in ticks.items()):
         _fail('answers.ticks')
@@ -287,7 +522,7 @@ def summary(answers, page, results):
         _fail('answers.comments')
     report = []
     for i, d in enumerate(data['dimensions']):
-        groups = {g: dict.fromkeys((*CHOICES, 'unanswered'), 0) for g in GROUPS}
+        groups = {g: dict.fromkeys((*CHOICES, 'unanswered'), 0) for g in kinds}
         for j, e in enumerate(d['examples']):
             groups[e['kind']][ticks.get(f'{i}:{j}', 'unanswered')] += 1
         report.append(dict(dimension=i + 1, groups=groups, comment_exists=bool(comments.get(str(i), '').strip())))
