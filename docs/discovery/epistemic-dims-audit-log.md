@@ -869,7 +869,7 @@ ceiling reproduces to the last digit. Its pass turns on the fold split, and surf
 | Same, inner seed 101 / 102 | 0.034 (0.014 to 0.054) / 0.033 (0.003 to 0.061) | passes / fails by under 0.001 |
 | Same recipe, 8 other outer seeds | 0.019 to 0.034 | passes on 5 of 8 |
 | Fixed penalty 3,000, the same 8 seeds | 0.026 to 0.038 | passes on 8 of 8 |
-| Penalty chosen by inner AUC, 3 inner seeds | 0.026 to 0.029 | fails 3 of 3 |
+| Penalty chosen by inner AUC instead of log loss, 3 inner seeds | 0.026 to 0.029 | fails 3 of 3 |
 | Grid without 3,000 | 0.011 to 0.026 | passes on 1 of 3 inner seeds |
 | Baseline penalised like the vectors | 0.008 (-0.034 to 0.063) | fails |
 
