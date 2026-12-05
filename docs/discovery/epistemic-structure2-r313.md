@@ -9,8 +9,8 @@ Basis of the surrogates: the 40,830 deduplicated version-2 body sentences of the
 stored BAAI/bge-m3 vectors, and the four ep17 headline directions (general vs particular, attribution frame,
 prescriptive vs descriptive, hedged vs asserted; 284, 277, 284 and 283 pairs). Hashes of units, vectors and headline
 pairs equal `output/epistemic-dims/ep17/freeze.json` (premise checked). Private outputs:
-`output/epistemic-structure/r313-part2a/` (`document/` is the run of this record; `document-run1/` is a superseded
-first run, see "Deviations").
+`output/epistemic-structure/r313-part2a/` (`document-run3/` is the run of this record, master seed 7250;
+`document-run1/` and `document/` are two earlier runs under master seed 3132, see "Deviations").
 
 ## Result in short
 
@@ -18,22 +18,31 @@ first run, see "Deviations").
   four together), one alpha from 2,000 unplanted surrogates (0.0045), four readings: "groups" (a valley and a shape
   figure on the same axis), "figures disagree", "seen by one figure only", "nothing seen"; and with a group mask, an
   anchor reading.
-- **False alarms**: the whole rule fires on 0.049 of the bank and 0.058 of 1,000 fresh unplanted surrogates (bound
+- **False alarms**: the whole rule fires on 0.046 of the bank and 0.051 of 1,000 fresh unplanted surrogates (bound
   0.05, acceptance bound 0.071). On clouds without groups that break the surrogate model the shape figures fire every
-  time; "groups" stays at most 0.03.
-- **Smallest region** (8 of 10 seeds and beyond): "groups" from 1.4 SD for halves on all four dimensions along the
-  main axis (2.3 joint SD) and on two dimensions against their correlation (2.8 joint SD); on one dimension from 2.5 SD for halves and 3 to 6 SD for 2 % to 30 %, never up to 6 SD for
-  1 % or for clumped groups under 30 %. "Seen" (any figure) from 0.7 SD (1.1 to 1.4 joint) on several dimensions and
-  from 1 to 2.5 SD on one dimension for shares of 2 % and more, random layout.
-- **The known marker groups (0.4 to 1.8 SD) are below what the rule can call "groups"**, with and without the anchor.
-  Without it, the shape figures reach into the top of that range, and they also fire on one skewed cloud. With it,
-  the marked units stand apart from 0.4 SD, which a graded tendency in one cloud gives as well.
+  time; "groups" stays at most 0.02. The anchor with a mask drawn without any group (fresh surrogates, 1,000 draws)
+  reads other than "not apart" in 0.04 of them, for random and for clumped masks alike.
+- **Smallest region** (16 of 20 seeds there and at every longer distance; 20 seeds in every cell): "groups" for halves
+  from 1.8 SD on all four dimensions along the main axis (2.9 joint SD) and from 1.4 SD on two dimensions against their
+  correlation (2.8 joint SD); two against, 30 % with its own narrower spread, from 1.0 SD (2.0 joint SD). On one
+  dimension: random layout from 2.5 SD for halves and 3 to 6 SD for 2 % to 30 %, never up to 6 SD for 1 %; clumped
+  under 50 % never up to 6 SD except 6 SD for 30 % on general; own narrower spread from 1.8 SD for 30 %. "Seen" (any
+  figure) from 0.7 to 1 SD (1.1 to 2.0 joint) for 5 % and more on four dimensions or two against, and from 1 to 2.5 SD
+  on one dimension for shares of 2 % and more, random layout.
+- **The known marker groups (0.4 to 1.8 SD)**, one dimension: below what the rule calls "groups" for random and clumped
+  layouts (at most 5 of 20 seeds read "groups" in any such cell up to 1.8 SD; 5 of 20 for hedged, halves, 1.8 SD).
+  At the top edge a large group with its own narrower spread is seen: 30 % at 1.8 SD reads "groups" in 20 of 20 seeds
+  on general and on prescriptive (halves at 1.8 SD: 10 and 2 of 20). With the anchor every moved dimension stands
+  apart from 0.4 SD (0.7 SD for 1 % clumped), which a graded tendency in one cloud gives as well; "apart, with a valley"
+  comes inside the range only at its top edge (1.8 SD: 30 % narrower spread 20 of 20 on general and prescriptive,
+  halves narrower 14 of 20 on general, hedged halves random 10 of 20) and otherwise from 2.5 SD. Shape figures alone
+  ("seen") reach into the top of the range and also fire on one skewed cloud.
 - Nothing here was computed on the corpus beyond the properties above; the rule's false alarm rate on the real
   unplanted scores (audit point 1) belongs to part 2b.
 
 ## What was built
 
-`experiments/epistemic_structure2.py`, called by its own command line; 28 tests in
+`experiments/epistemic_structure2.py`, called by its own command line; 34 tests in
 `tests/test_epistemic_structure2.py` (synthetic data only). `experiments/epistemic_structure.py` is unchanged
 (byte-identical to the start commit); the new module imports its dip, k-means, standardising, rounding and
 autocorrelation. Experiment code, no product code, no flag. `run` is unwired on the corpus by design until EP-14
@@ -44,16 +53,23 @@ P="python -m experiments.epistemic_structure2"; O=output; D=$O/epistemic-structu
 $P directions --pairs-dir $O/epistemic-dims/ep17/headline-pairs --pair-vectors $O/epistemic-dims/ep17 --directions $D/directions.npy
 A="--units $O/epistemic-corpus-v2/units/units-sentence.jsonl --vectors $O/epistemic-dims/v2-vectors/vectors-sentence.npy --directions $D/directions.npy"
 $P properties $A --out $D/document                       # also: --space length, --space section --frame $O/epistemic-corpus-v2/frame.jsonl
-$P tune  --out $D/document --workers 3                   # tuning seeds (family 1)
-$P bank  --out $D/document --workers 3                   # bank (family 3), fresh check (4), clouds (6); writes the rule's alpha
-$P power --out $D/document --workers 3                   # planted groups (family 5); prints the table below; resumable
-$P refit --out $D/document --workers 3                   # six cells read as part 2b would (family 7)
+$P tune  --out $D/document --workers 3                   # tuning seeds (family 1; earlier run, master seed 3132)
+mkdir $D/document-run3 && cp $D/document/properties.json $D/document-run3/   # master seed 7250 from here on
+$P bank  --out $D/document-run3 --workers 3              # bank (family 3), fresh check with null masks (4), clouds (6); alpha
+$P power --out $D/document-run3 --workers 3              # planted groups (family 5), 20 seeds per cell; resumable
+$P refit --out $D/document-run3 --workers 3              # six cells read as part 2b would (family 7)
 # part 2b only:  $P freeze $A --mask MASKS.npy --out DIR ;  $P run $A --mask MASKS.npy --out DIR
 ```
 
-Order of work: tuning on family 1 (detectors chosen), then the rule written into the code, then bank, fresh check and
-power table on families 3, 4 and 5, which no earlier step used. Run times on this host (3 processes, shared): tune
-about 8 minutes (1,395 draws), bank about 7 minutes (3,500 draws), power 1919 s for 9552 planted data sets, refit about 9 minutes (18 data sets, each with its own fit and 300 bank draws).
+Order of work: tuning on family 1 (detectors chosen), then the rule written into the code; then two runs of bank,
+fresh check, clouds, power and refit under master seed 3132 (`document-run1/`, `document/`; see "Deviations"); then the
+run of this record under master seed 7250, never used before, with the rule and bounds unchanged from `document/`
+(decided before this run; nothing was tuned on its table). Tuning (`document/tune.json`, master seed 3132, family 1)
+shares no per-draw seed with the run of this record, since every seed of it starts with 7250. `properties.json` was
+copied from `document/` (the surrogate fit, family 9 under 3132; not a table seed). Run times on this host (3
+processes, shared with other lanes, load average about 75): tune about 8 minutes (1,395 draws, earlier run), bank 526 s
+(3,500 draws, with null masks on the 1,000 fresh ones), power 6,373 s for 16,200 planted data sets, refit about 1,440 s (about 300 s until the
+background limit of the chain stopped it, then 1,138 s resumed; 18 data sets, each with its own fit and 300 bank draws).
 
 **Scale.** Vectors are memory-mapped and read in blocks of 8,192; peak vectors held: 8,192 (plus the four
 directions). After projection only 40,830 x 5 numbers are held.
@@ -127,31 +143,35 @@ Constants: `whole_alarm` 0.05, `agree` 0.8, `anchor_alpha` 0.01, `seen_share` 0.
 
 ## False alarms
 
-Bank (2,000 unplanted surrogates, family 3): alpha = 0.0045; any figure fires in 0.049 of the bank draws
+Bank (2,000 unplanted surrogates, family 3): alpha = 0.0045; any figure fires in 0.046 of the bank draws
 (each ranked against the others). Fresh unplanted surrogates (family 4, 1,000 draws), the rule's false alarm rate:
 
 | Fresh draws | dip:0 | shape:0 | dip:1 | shape:1 | dip:2 | shape:2 | dip:3 | shape:3 | scan | valley | valley_scan | whole rule | two or more | valley and shape | anchor shape | anchor valley |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| rate | 0.007 | 0.003 | 0.007 | 0.003 | 0.006 | 0.001 | 0.004 | 0.009 | 0.003 | 0.002 | 0.014 | 0.058 | 0.001 | 0.001 | 0.012 | 0.016 |
+| rate | 0.003 | 0.008 | 0.003 | 0.002 | 0.004 | 0.005 | 0.002 | 0.006 | 0.004 | 0.009 | 0.006 | 0.051 | 0.001 | 0.000 | 0.012 | 0.010 |
 
-The whole rule lies above its bound of 0.05 on fresh draws, inside 0.05 plus three binomial standard errors (0.071;
-the test's acceptance bound). valley_scan fires about three times alpha (0.014 against 0.0045): its upper tail is less well pinned by 2,000 draws than the others'. Neither was
-tuned away; both are stated.
+The whole rule lies just above its bound of 0.05 on fresh draws, inside 0.05 plus three binomial standard errors
+(0.071; the test's acceptance bound). valley fires about twice alpha (0.009 against 0.0045). Neither was tuned away.
+(The run under master seed 3132 gave 0.058 for the whole rule and 0.014 for valley_scan.)
+
+**Anchor with a null mask** (fresh unplanted surrogates, 1,000 draws; a mask of half of a 10 % group drawn without any
+move, plus 20 % wrong members): any reading other than "not apart" in 0.040 of the draws for random masks and 0.040
+for clumped ones (four dimensions at anchor_alpha 0.01 each).
 
 **Clouds without groups** that break the surrogate model (family 6, 100 draws each), rate per reading element:
 
 | Cloud | any figure | two or more | valley and shape (upper bound of "groups") | anchor shape, random axis | anchor valley, random axis |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| common skewed factor | 1.000 | 1.000 | 0.030 | 0.750 | 0.020 |
-| heavier tails | 1.000 | 1.000 | 0.010 | 0.970 | 0.050 |
-| document spread | 1.000 | 0.960 | 0.030 | 0.940 | 0.010 |
-| no correlation | 0.050 | 0.000 | 0.000 | 0.020 | 0.010 |
-| stronger correlation | 0.520 | 0.120 | 0.000 | 0.020 | 0.000 |
+| common skewed factor | 1.000 | 1.000 | 0.020 | 0.820 | 0.000 |
+| heavier tails | 1.000 | 1.000 | 0.010 | 0.970 | 0.000 |
+| document spread | 1.000 | 0.980 | 0.010 | 0.920 | 0.010 |
+| no correlation | 0.000 | 0.000 | 0.000 | 0.010 | 0.010 |
+| stronger correlation | 0.570 | 0.100 | 0.010 | 0.000 | 0.010 |
 
 So any departure from one Gaussian-copula cloud with the measured autocorrelation (a common skewed factor, heavier
 tails, spread that differs by document by 20 %, stronger correlation with its lagged covariance) makes the shape
 figures fire; the readings "seen by one figure only" and "figures disagree" therefore do not show groups. Only the
-valley figures stay near their rate; "groups" (a valley and a shape figure on agreeing axes) is at most 0.03 on these
+valley figures stay near their rate; "groups" (a valley and a shape figure on agreeing axes) is at most 0.02 on these
 clouds. A skewed cloud without groups is **not** called "groups" by the anchor-free detectors (tested), but it is
 called something.
 
@@ -162,8 +182,8 @@ planting), then centred on documents and standardised again, as part 2b's scores
 of the four); two dimensions, frame and hedged (the most correlated pair), along and against their correlation; all
 four along the main axis. Layouts: `random`; `clumped` (passages of 10 units in documents that hold the group at about
 60 %); `spread` (random members with their own spread 0.5 of the rest's). Anchor mask: half of the group plus 20 %
-wrong members. Each cell: 8 seeds; cells whose 8 seeds were not unanimous on "seen", "groups" or anchor "apart" got
-20. Every seed draws its own surrogate, group, mask, subsample, halves and rotations.
+wrong members. Each cell: 20 seeds (every cell, every row; the Seeds column). Every seed draws its own surrogate,
+group, mask, subsample, halves and rotations.
 
 Cell = seen / groups / apart, in tenths of the seeds: **seen**: any reading other than "nothing seen"; **groups**: the
 whole reading is "groups"; **apart**: the anchor finds every moved dimension apart. Columns: distance in SD per moved
@@ -171,123 +191,124 @@ dimension. Joint SD (Mahalanobis) per 1 SD: one: general_particular 1.06; one: a
 
 | Case | Layout | Share | Seeds | 0.4 | 0.7 | 1 | 1.4 | 1.8 | 2.5 | 3 | 4 | 6 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| one: general_particular | random | 0.01 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 |
-| one: general_particular | random | 0.02 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
-| one: general_particular | random | 0.05 | 8-20 | 2/0/10 | 1/0/10 | 4/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/2/10 | 10/10/10 |
-| one: general_particular | random | 0.1 | 8-20 | 2/0/10 | 1/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| one: general_particular | random | 0.3 | 8-20 | 0/0/10 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: general_particular | random | 0.5 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 6/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: general_particular | clumped | 0.01 | 8-20 | 0/0/6 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 |
-| one: general_particular | clumped | 0.02 | 8-20 | 0/0/8 | 0/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 4/0/10 | 9/0/10 | 10/0/10 | 10/2/10 |
-| one: general_particular | clumped | 0.05 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 4/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/2/10 |
-| one: general_particular | clumped | 0.1 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 5/0/10 | 10/0/10 | 10/0/10 | 10/1/10 |
-| one: general_particular | clumped | 0.3 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 4/0/10 | 7/0/10 | 10/1/10 | 10/10/10 |
-| one: general_particular | clumped | 0.5 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 3/0/10 | 10/0/10 | 10/2/10 | 10/4/10 | 10/10/10 | 10/10/10 |
-| one: general_particular | spread | 0.01 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
-| one: general_particular | spread | 0.02 | 8-20 | 2/0/10 | 1/0/10 | 0/0/10 | 4/0/10 | 9/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| one: general_particular | spread | 0.05 | 8-20 | 6/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| one: general_particular | spread | 0.1 | 8-20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: general_particular | spread | 0.3 | 8-8 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: general_particular | spread | 0.5 | 8-20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/4/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: attribution_frame | random | 0.01 | 8-20 | 0/0/10 | 0/0/10 | 1/0/10 | 2/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/0/10 |
-| one: attribution_frame | random | 0.02 | 8-20 | 0/0/10 | 1/0/10 | 0/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
-| one: attribution_frame | random | 0.05 | 8-20 | 0/0/10 | 0/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
-| one: attribution_frame | random | 0.1 | 8-20 | 2/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| one: attribution_frame | random | 0.3 | 8-20 | 0/0/10 | 2/0/10 | 6/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: attribution_frame | random | 0.5 | 8-20 | 0/0/10 | 0/0/10 | 2/0/10 | 10/0/10 | 10/2/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: prescriptive_descriptive | random | 0.01 | 8-20 | 1/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 4/0/10 | 6/0/10 | 10/0/10 | 10/0/10 |
-| one: prescriptive_descriptive | random | 0.02 | 8-20 | 0/0/10 | 0/0/10 | 2/0/10 | 1/0/10 | 3/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
-| one: prescriptive_descriptive | random | 0.05 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/2/10 | 10/10/10 |
-| one: prescriptive_descriptive | random | 0.1 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 3/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| one: prescriptive_descriptive | random | 0.3 | 8-20 | 0/0/10 | 0/0/10 | 1/0/10 | 4/0/10 | 5/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: prescriptive_descriptive | random | 0.5 | 8-20 | 0/0/10 | 1/0/10 | 0/0/10 | 2/0/10 | 8/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: prescriptive_descriptive | clumped | 0.01 | 8-20 | 0/0/4 | 0/0/9 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 3/0/10 | 4/0/10 | 10/0/10 |
-| one: prescriptive_descriptive | clumped | 0.02 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 6/0/10 | 8/0/10 | 10/2/10 |
-| one: prescriptive_descriptive | clumped | 0.05 | 8-20 | 0/0/10 | 2/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 1/0/10 | 6/0/10 | 10/0/10 | 10/3/10 |
-| one: prescriptive_descriptive | clumped | 0.1 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 3/0/10 | 7/0/10 | 10/0/10 |
-| one: prescriptive_descriptive | clumped | 0.3 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 2/0/10 | 6/0/10 | 10/8/10 |
-| one: prescriptive_descriptive | clumped | 0.5 | 8-20 | 2/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 10/0/10 | 10/2/10 | 10/10/10 | 10/10/10 |
-| one: prescriptive_descriptive | spread | 0.01 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
-| one: prescriptive_descriptive | spread | 0.02 | 8-20 | 0/0/10 | 0/0/10 | 1/0/10 | 4/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| one: prescriptive_descriptive | spread | 0.05 | 8-20 | 6/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| one: prescriptive_descriptive | spread | 0.1 | 8-20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: prescriptive_descriptive | spread | 0.3 | 8-8 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: prescriptive_descriptive | spread | 0.5 | 8-20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: hedged_asserted | random | 0.01 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 |
-| one: hedged_asserted | random | 0.02 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
-| one: hedged_asserted | random | 0.05 | 8-20 | 2/0/10 | 0/0/10 | 5/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
-| one: hedged_asserted | random | 0.1 | 8-20 | 2/0/10 | 0/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| one: hedged_asserted | random | 0.3 | 8-20 | 0/0/10 | 0/0/10 | 9/0/10 | 10/0/10 | 10/0/10 | 10/5/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| one: hedged_asserted | random | 0.5 | 8-20 | 0/0/10 | 0/0/10 | 7/0/10 | 10/0/10 | 10/4/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: along | random | 0.01 | 8-20 | 0/0/10 | 1/0/10 | 0/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/1/10 |
-| two: along | random | 0.02 | 8-20 | 0/0/10 | 0/0/10 | 0/0/10 | 8/0/10 | 10/1/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
-| two: along | random | 0.05 | 8-20 | 0/0/10 | 0/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| two: along | random | 0.1 | 8-20 | 0/0/10 | 0/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| two: along | random | 0.3 | 8-20 | 0/0/10 | 1/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: along | random | 0.5 | 8-20 | 0/0/10 | 1/0/10 | 3/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | random | 0.01 | 8-20 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
-| two: against | random | 0.02 | 8-20 | 0/0/10 | 6/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | random | 0.05 | 8-20 | 1/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | random | 0.1 | 8-20 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | random | 0.3 | 8-20 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | random | 0.5 | 8-20 | 0/0/10 | 10/0/10 | 10/2/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | clumped | 0.01 | 8-20 | 0/0/4 | 1/0/10 | 4/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/4/10 | 10/4/10 |
-| two: against | clumped | 0.02 | 8-20 | 0/0/8 | 2/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/3/10 | 10/10/10 |
-| two: against | clumped | 0.05 | 8-20 | 1/0/10 | 0/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/2/10 | 10/6/10 | 10/8/10 |
-| two: against | clumped | 0.1 | 8-20 | 0/0/10 | 0/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/7/10 | 10/10/10 |
-| two: against | clumped | 0.3 | 8-20 | 0/0/10 | 2/0/10 | 9/0/10 | 10/0/10 | 10/1/10 | 10/6/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | clumped | 0.5 | 8-20 | 1/0/10 | 10/0/10 | 10/0/10 | 10/5/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | spread | 0.01 | 8-20 | 0/0/10 | 2/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | spread | 0.02 | 8-20 | 2/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | spread | 0.05 | 8-20 | 10/0/10 | 10/0/10 | 10/1/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | spread | 0.1 | 8-20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/9/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | spread | 0.3 | 8-20 | 10/0/10 | 10/0/10 | 10/8/10 | 10/9/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| two: against | spread | 0.5 | 8-8 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| four: main axis | random | 0.01 | 8-20 | 0/0/10 | 1/0/10 | 6/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
-| four: main axis | random | 0.02 | 8-20 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/10/10 | 10/10/10 |
-| four: main axis | random | 0.05 | 8-20 | 2/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| four: main axis | random | 0.1 | 8-20 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| four: main axis | random | 0.3 | 8-20 | 1/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/4/10 | 10/8/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| four: main axis | random | 0.5 | 8-20 | 0/0/10 | 4/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| four: main axis | clumped | 0.01 | 8-20 | 0/0/2 | 0/0/8 | 0/0/10 | 4/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/4/10 |
-| four: main axis | clumped | 0.02 | 8-20 | 1/0/6 | 0/0/10 | 2/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/2/10 | 10/4/10 |
-| four: main axis | clumped | 0.05 | 8-20 | 0/0/8 | 0/0/10 | 2/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/8/10 |
-| four: main axis | clumped | 0.1 | 8-20 | 0/0/10 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/9/10 |
-| four: main axis | clumped | 0.3 | 8-20 | 2/0/10 | 1/0/10 | 5/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/0/10 | 10/2/10 | 10/10/10 |
-| four: main axis | clumped | 0.5 | 8-20 | 0/0/10 | 0/0/10 | 10/0/10 | 10/1/10 | 10/4/10 | 10/10/10 | 10/6/10 | 10/10/10 | 10/10/10 |
-| four: main axis | spread | 0.01 | 8-20 | 2/0/10 | 0/0/10 | 1/0/10 | 9/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/10/10 | 10/10/10 |
-| four: main axis | spread | 0.02 | 8-20 | 0/0/10 | 6/0/10 | 5/0/10 | 10/0/10 | 10/0/10 | 10/2/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| four: main axis | spread | 0.05 | 8-20 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| four: main axis | spread | 0.1 | 8-20 | 10/0/10 | 10/0/10 | 10/2/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| four: main axis | spread | 0.3 | 8-8 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
-| four: main axis | spread | 0.5 | 8-20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: general_particular | random | 0.01 | 20 | 0/0/10 | 0/0/10 | 2/0/10 | 0/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 |
+| one: general_particular | random | 0.02 | 20 | 0/0/10 | 0/0/10 | 0/0/10 | 4/0/10 | 9/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
+| one: general_particular | random | 0.05 | 20 | 0/0/10 | 2/0/10 | 2/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/2/10 | 10/10/10 |
+| one: general_particular | random | 0.1 | 20 | 1/0/10 | 0/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
+| one: general_particular | random | 0.3 | 20 | 0/0/10 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: general_particular | random | 0.5 | 20 | 1/0/10 | 0/0/10 | 0/0/10 | 8/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: general_particular | clumped | 0.01 | 20 | 1/0/6 | 1/0/8 | 0/0/10 | 1/0/10 | 2/0/10 | 6/0/10 | 6/0/10 | 10/0/10 | 10/2/10 |
+| one: general_particular | clumped | 0.02 | 20 | 0/0/8 | 0/0/10 | 0/0/10 | 2/0/10 | 1/0/10 | 6/0/10 | 8/0/10 | 10/0/10 | 10/3/10 |
+| one: general_particular | clumped | 0.05 | 20 | 0/0/10 | 0/0/10 | 1/0/10 | 0/0/10 | 2/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/2/10 |
+| one: general_particular | clumped | 0.1 | 20 | 1/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 2/0/10 | 8/0/10 | 9/0/10 | 10/0/10 | 10/2/10 |
+| one: general_particular | clumped | 0.3 | 20 | 0/0/10 | 0/0/10 | 1/0/10 | 0/0/10 | 0/0/10 | 4/0/10 | 10/0/10 | 10/2/10 | 10/10/10 |
+| one: general_particular | clumped | 0.5 | 20 | 0/0/10 | 0/0/10 | 1/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/6/10 | 10/10/10 | 10/10/10 |
+| one: general_particular | spread | 0.01 | 20 | 0/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
+| one: general_particular | spread | 0.02 | 20 | 1/0/10 | 1/0/10 | 4/0/10 | 6/0/10 | 9/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
+| one: general_particular | spread | 0.05 | 20 | 7/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
+| one: general_particular | spread | 0.1 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: general_particular | spread | 0.3 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: general_particular | spread | 0.5 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/5/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: attribution_frame | random | 0.01 | 20 | 1/0/10 | 0/0/10 | 0/0/10 | 3/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 |
+| one: attribution_frame | random | 0.02 | 20 | 1/0/10 | 1/0/10 | 1/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
+| one: attribution_frame | random | 0.05 | 20 | 0/0/10 | 0/0/10 | 3/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
+| one: attribution_frame | random | 0.1 | 20 | 0/0/10 | 0/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/10/10 | 10/10/10 |
+| one: attribution_frame | random | 0.3 | 20 | 0/0/10 | 0/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: attribution_frame | random | 0.5 | 20 | 0/0/10 | 0/0/10 | 0/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: prescriptive_descriptive | random | 0.01 | 20 | 0/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 0/0/10 | 6/0/10 | 8/0/10 | 10/0/10 | 10/0/10 |
+| one: prescriptive_descriptive | random | 0.02 | 20 | 1/0/10 | 0/0/10 | 1/0/10 | 0/0/10 | 3/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
+| one: prescriptive_descriptive | random | 0.05 | 20 | 0/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 9/0/10 | 10/0/10 | 10/0/10 | 10/2/10 | 10/10/10 |
+| one: prescriptive_descriptive | random | 0.1 | 20 | 2/0/10 | 0/0/10 | 2/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
+| one: prescriptive_descriptive | random | 0.3 | 20 | 0/0/10 | 0/0/10 | 1/0/10 | 2/0/10 | 6/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: prescriptive_descriptive | random | 0.5 | 20 | 0/0/10 | 0/0/10 | 1/0/10 | 1/0/10 | 8/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: prescriptive_descriptive | clumped | 0.01 | 20 | 0/0/6 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 2/0/10 | 6/0/10 | 10/0/10 |
+| one: prescriptive_descriptive | clumped | 0.02 | 20 | 0/0/8 | 0/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 2/0/10 | 6/0/10 | 8/0/10 | 10/2/10 |
+| one: prescriptive_descriptive | clumped | 0.05 | 20 | 0/0/10 | 1/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 2/0/10 | 6/0/10 | 9/0/10 | 10/2/10 |
+| one: prescriptive_descriptive | clumped | 0.1 | 20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 4/0/10 | 5/0/10 | 10/0/10 |
+| one: prescriptive_descriptive | clumped | 0.3 | 20 | 0/0/10 | 1/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 2/0/10 | 6/0/10 | 10/8/10 |
+| one: prescriptive_descriptive | clumped | 0.5 | 20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 10/1/10 | 10/2/10 | 10/10/10 | 10/10/10 |
+| one: prescriptive_descriptive | spread | 0.01 | 20 | 0/0/10 | 0/0/10 | 0/0/10 | 0/0/10 | 1/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
+| one: prescriptive_descriptive | spread | 0.02 | 20 | 1/0/10 | 0/0/10 | 2/0/10 | 4/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
+| one: prescriptive_descriptive | spread | 0.05 | 20 | 8/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
+| one: prescriptive_descriptive | spread | 0.1 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: prescriptive_descriptive | spread | 0.3 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: prescriptive_descriptive | spread | 0.5 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: hedged_asserted | random | 0.01 | 20 | 0/0/10 | 2/0/10 | 0/0/10 | 6/0/10 | 9/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 |
+| one: hedged_asserted | random | 0.02 | 20 | 0/0/10 | 0/0/10 | 1/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
+| one: hedged_asserted | random | 0.05 | 20 | 0/0/10 | 0/0/10 | 6/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
+| one: hedged_asserted | random | 0.1 | 20 | 0/0/10 | 1/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
+| one: hedged_asserted | random | 0.3 | 20 | 0/0/10 | 0/0/10 | 6/0/10 | 10/0/10 | 10/0/10 | 10/4/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| one: hedged_asserted | random | 0.5 | 20 | 0/0/10 | 1/0/10 | 6/0/10 | 10/0/10 | 10/2/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: along | random | 0.01 | 20 | 0/0/10 | 0/0/10 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 |
+| two: along | random | 0.02 | 20 | 0/0/10 | 1/0/10 | 0/0/10 | 8/0/10 | 10/1/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
+| two: along | random | 0.05 | 20 | 0/0/10 | 2/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/6/10 | 10/10/10 |
+| two: along | random | 0.1 | 20 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
+| two: along | random | 0.3 | 20 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: along | random | 0.5 | 20 | 0/0/10 | 1/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | random | 0.01 | 20 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
+| two: against | random | 0.02 | 20 | 0/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | random | 0.05 | 20 | 0/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | random | 0.1 | 20 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | random | 0.3 | 20 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | random | 0.5 | 20 | 1/0/10 | 10/0/10 | 10/2/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | clumped | 0.01 | 20 | 0/0/4 | 0/0/8 | 2/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/3/10 | 10/5/10 |
+| two: against | clumped | 0.02 | 20 | 0/0/5 | 1/0/10 | 4/0/10 | 9/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/5/10 | 10/8/10 |
+| two: against | clumped | 0.05 | 20 | 0/0/10 | 2/0/10 | 6/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/5/10 | 10/8/10 |
+| two: against | clumped | 0.1 | 20 | 0/0/10 | 0/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/5/10 | 10/9/10 |
+| two: against | clumped | 0.3 | 20 | 0/0/10 | 0/0/10 | 8/0/10 | 10/0/10 | 10/0/10 | 10/6/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | clumped | 0.5 | 20 | 0/0/10 | 9/0/10 | 10/0/10 | 10/3/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | spread | 0.01 | 20 | 0/0/10 | 1/0/10 | 4/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | spread | 0.02 | 20 | 2/0/10 | 6/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | spread | 0.05 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | spread | 0.1 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/9/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | spread | 0.3 | 20 | 10/0/10 | 10/0/10 | 10/8/10 | 10/9/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| two: against | spread | 0.5 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| four: main axis | random | 0.01 | 20 | 0/0/10 | 0/0/10 | 5/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 |
+| four: main axis | random | 0.02 | 20 | 0/0/10 | 0/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/10/10 | 10/10/10 |
+| four: main axis | random | 0.05 | 20 | 0/0/10 | 8/0/10 | 10/0/10 | 10/1/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| four: main axis | random | 0.1 | 20 | 0/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| four: main axis | random | 0.3 | 20 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/6/10 | 10/8/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| four: main axis | random | 0.5 | 20 | 1/0/10 | 3/0/10 | 10/0/10 | 10/7/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| four: main axis | clumped | 0.01 | 20 | 0/0/3 | 0/0/8 | 2/0/10 | 3/0/10 | 6/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/2/10 |
+| four: main axis | clumped | 0.02 | 20 | 0/0/4 | 0/0/10 | 2/0/10 | 5/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/4/10 | 10/6/10 |
+| four: main axis | clumped | 0.05 | 20 | 0/0/9 | 1/0/10 | 4/0/10 | 7/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/6/10 |
+| four: main axis | clumped | 0.1 | 20 | 0/0/10 | 0/0/10 | 4/0/10 | 9/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/8/10 |
+| four: main axis | clumped | 0.3 | 20 | 0/0/10 | 2/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/1/10 | 10/2/10 | 10/2/10 | 10/10/10 |
+| four: main axis | clumped | 0.5 | 20 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/4/10 | 10/10/10 | 10/5/10 | 10/10/10 | 10/10/10 |
+| four: main axis | spread | 0.01 | 20 | 0/0/10 | 0/0/10 | 2/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 |
+| four: main axis | spread | 0.02 | 20 | 0/0/10 | 4/0/10 | 6/0/10 | 10/1/10 | 10/0/10 | 10/2/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| four: main axis | spread | 0.05 | 20 | 8/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| four: main axis | spread | 0.1 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| four: main axis | spread | 0.3 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
+| four: main axis | spread | 0.5 | 20 | 10/0/10 | 10/0/10 | 10/0/10 | 10/0/10 | 10/9/10 | 10/10/10 | 10/10/10 | 10/10/10 | 10/10/10 |
 
-Groups with their own spread are "seen" from 0.4 SD at shares of 5 % and more: the narrower spread is itself a
+Groups with their own spread are "seen" from 0.4 to 1 SD at shares of 5 % and more: the narrower spread is itself a
 departure from one cloud, which the shape figures see without any distance.
 
-**Where power does not grow with distance** (a drop of more than two standard errors and 0.1 from a shorter distance):
-one: general_particular, spread, share 0.02, 1 SD (seen); four: main axis, clumped, share 0.5, 3 SD (groups); four: main axis, spread, share 0.01, 0.7 SD (seen).
+**Where power does not grow with distance.** Every distance whose rate lies below the highest rate at a shorter distance
+in the same row (90 rows, 8 steps each): seen 41 (8 of them by 0.1 or more), groups 61 (6 by 0.1 or more), apart 0.
+Flagged (a drop of more than two standard errors and 0.1): four: main axis, clumped, share 0.5, 3 SD (groups).
 
 ### Smallest region the rule can see
 
-Per row the shortest distance from which at least 8 of 10 seeds (and at every longer distance) read: seen; groups. In
+Per row the shortest distance from which at least 16 of 20 seeds (and at every longer distance) read: seen; groups. In
 SD per moved dimension (joint SD); "-" never up to 6 SD.
 
 | Case | Layout | 0.01 | 0.02 | 0.05 | 0.1 | 0.3 | 0.5 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | one: general_particular | random | 2.5 (2.7); - | 1.8 (1.9); 6 (6.4) | 1.8 (1.9); 6 (6.4) | 1.4 (1.5); 4 (4.2) | 1.4 (1.5); 3 (3.2) | 1.8 (1.9); 2.5 (2.7) |
-| one: general_particular | clumped | 3 (3.2); - | 3 (3.2); - | 2.5 (2.7); - | 3 (3.2); - | 4 (4.2); 6 (6.4) | 1.8 (1.9); 4 (4.2) |
-| one: general_particular | spread | 2.5 (2.7); 6 (6.4) | 1.8 (1.9); 4 (4.2) | 0.7 (0.7); 4 (4.2) | 0.4 (0.4); 3 (3.2) | 0.4 (0.4); 1.8 (1.9) | 0.4 (0.4); 2.5 (2.7) |
-| one: attribution_frame | random | 1.8 (2.1); - | 1.4 (1.6); 6 (6.9) | 1.4 (1.6); 6 (6.9) | 1 (1.1); 4 (4.6) | 1.4 (1.6); 3 (3.4) | 1.4 (1.6); 2.5 (2.9) |
-| one: prescriptive_descriptive | random | 4 (4.1); - | 2.5 (2.6); 6 (6.1) | 2.5 (2.6); 6 (6.1) | 1.8 (1.8); 4 (4.1) | 2.5 (2.6); 3 (3.1) | 1.8 (1.8); 2.5 (2.6) |
-| one: prescriptive_descriptive | clumped | 6 (6.1); - | 6 (6.1); - | 4 (4.1); - | 6 (6.1); - | 6 (6.1); 6 (6.1) | 2.5 (2.6); 4 (4.1) |
-| one: prescriptive_descriptive | spread | 2.5 (2.6); 6 (6.1) | 2.5 (2.6); 4 (4.1) | 0.7 (0.7); 4 (4.1) | 0.4 (0.4); 3 (3.1) | 0.4 (0.4); 1.8 (1.8) | 0.4 (0.4); 2.5 (2.6) |
-| one: hedged_asserted | random | 1.8 (2.1); - | 1.4 (1.7); 6 (7.1) | 1.4 (1.7); 6 (7.1) | 1.4 (1.7); 4 (4.7) | 1 (1.2); 3 (3.6) | 1.4 (1.7); 2.5 (3.0) |
-| two: along | random | 1.8 (2.2); - | 1.4 (1.7); 6 (7.2) | 1.4 (1.7); 4 (4.8) | 1 (1.2); 4 (4.8) | 1 (1.2); 3 (3.6) | 1.4 (1.7); 2.5 (3.0) |
+| one: general_particular | clumped | 4 (4.2); - | 3 (3.2); - | 3 (3.2); - | 3 (3.2); - | 3 (3.2); 6 (6.4) | 1.8 (1.9); 4 (4.2) |
+| one: general_particular | spread | 2.5 (2.7); 6 (6.4) | 1.8 (1.9); 4 (4.2) | 1 (1.1); 4 (4.2) | 0.4 (0.4); 3 (3.2) | 0.4 (0.4); 1.8 (1.9) | 0.4 (0.4); 2.5 (2.7) |
+| one: attribution_frame | random | 1.8 (2.1); - | 1.8 (2.1); 6 (6.9) | 1.4 (1.6); 6 (6.9) | 1.4 (1.6); 4 (4.6) | 1 (1.1); 3 (3.4) | 1.4 (1.6); 2.5 (2.9) |
+| one: prescriptive_descriptive | random | 4 (4.1); - | 2.5 (2.6); 6 (6.1) | 1.8 (1.8); 6 (6.1) | 1.8 (1.8); 4 (4.1) | 2.5 (2.6); 3 (3.1) | 1.8 (1.8); 2.5 (2.6) |
+| one: prescriptive_descriptive | clumped | 6 (6.1); - | 4 (4.1); - | 4 (4.1); - | 6 (6.1); - | 6 (6.1); - | 2.5 (2.6); 4 (4.1) |
+| one: prescriptive_descriptive | spread | 2.5 (2.6); 6 (6.1) | 1.8 (1.8); 4 (4.1) | 0.4 (0.4); 4 (4.1) | 0.4 (0.4); 3 (3.1) | 0.4 (0.4); 1.8 (1.8) | 0.4 (0.4); 2.5 (2.6) |
+| one: hedged_asserted | random | 1.8 (2.1); - | 1.8 (2.1); 6 (7.1) | 1.4 (1.7); 6 (7.1) | 1.4 (1.7); 4 (4.7) | 1.4 (1.7); 3 (3.6) | 1.4 (1.7); 2.5 (3.0) |
+| two: along | random | 1.8 (2.2); - | 1.4 (1.7); 6 (7.2) | 1.4 (1.7); 6 (7.2) | 1 (1.2); 4 (4.8) | 1 (1.2); 3 (3.6) | 1.4 (1.7); 2.5 (3.0) |
 | two: against | random | 1 (2.0); 4 (8.0) | 1 (2.0); 3 (6.0) | 0.7 (1.4); 2.5 (5.0) | 0.7 (1.4); 2.5 (5.0) | 0.7 (1.4); 1.8 (3.6) | 0.7 (1.4); 1.4 (2.8) |
 | two: against | clumped | 1.8 (3.6); - | 1.4 (2.8); 6 (12.0) | 1.4 (2.8); 6 (12.0) | 1.4 (2.8); 6 (12.0) | 1 (2.0); 3 (6.0) | 0.7 (1.4); 1.8 (3.6) |
 | two: against | spread | 1.4 (2.8); 3 (6.0) | 1 (2.0); 2.5 (5.0) | 0.4 (0.8); 1.8 (3.6) | 0.4 (0.8); 1.4 (2.8) | 0.4 (0.8); 1 (2.0) | 0.4 (0.8); 1.8 (3.6) |
-| four: main axis | random | 1.4 (2.3); 6 (9.7) | 1 (1.6); 4 (6.5) | 1 (1.6); 3 (4.9) | 0.7 (1.1); 2.5 (4.0) | 0.7 (1.1); 2.5 (4.0) | 1 (1.6); 1.4 (2.3) |
+| four: main axis | random | 1.4 (2.3); 6 (9.7) | 1 (1.6); 4 (6.5) | 1 (1.6); 3 (4.9) | 0.7 (1.1); 2.5 (4.0) | 0.7 (1.1); 2.5 (4.0) | 1 (1.6); 1.8 (2.9) |
 | four: main axis | clumped | 2.5 (4.0); - | 1.8 (2.9); - | 1.8 (2.9); - | 1.4 (2.3); 6 (9.7) | 1.4 (2.3); 6 (9.7) | 1 (1.6); 4 (6.5) |
 | four: main axis | spread | 1.4 (2.3); 4 (6.5) | 1.4 (2.3); 3 (4.9) | 0.4 (0.6); 2.5 (4.0) | 0.4 (0.6); 1.8 (2.9) | 0.4 (0.6); 1.8 (2.9) | 0.4 (0.6); 1.8 (2.9) |
 
@@ -295,38 +316,51 @@ With the anchor: apart; apart with shape or valley; apart with a valley (SD per 
 
 | Case | Layout | 0.01 | 0.02 | 0.05 | 0.1 | 0.3 | 0.5 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| one: general_particular | random | 0.4; 2.5; 6 | 0.4; 2.5; 6 | 0.4; 1.8; 4 | 0.4; 1.8; 4 | 0.4; 1.8; 3 | 0.4; 1.8; 2.5 |
-| one: general_particular | clumped | 0.7; 4; - | 0.4; 4; - | 0.4; 4; - | 0.4; 6; - | 0.4; 4; 6 | 0.4; 2.5; 4 |
-| one: general_particular | spread | 0.4; 2.5; 6 | 0.4; 2.5; 4 | 0.4; 2.5; 4 | 0.4; 1.8; 3 | 0.4; 1; 1.8 | 0.4; 1; 2.5 |
-| one: attribution_frame | random | 0.4; 1.8; 6 | 0.4; 1.4; 6 | 0.4; 1.4; 4 | 0.4; 1; 4 | 0.4; 1.4; 3 | 0.4; 1.4; 2.5 |
+| one: general_particular | random | 0.4; 2.5; 6 | 0.4; 2.5; 6 | 0.4; 1.8; 4 | 0.4; 1.4; 4 | 0.4; 1.8; 3 | 0.4; 1.8; 2.5 |
+| one: general_particular | clumped | 0.7; 4; - | 0.4; 4; - | 0.4; 3; - | 0.4; 4; - | 0.4; 4; 6 | 0.4; 2.5; 4 |
+| one: general_particular | spread | 0.4; 2.5; 6 | 0.4; 2.5; 4 | 0.4; 2.5; 4 | 0.4; 1.8; 3 | 0.4; 1.4; 1.8 | 0.4; 0.4; 2.5 |
+| one: attribution_frame | random | 0.4; 1.8; 6 | 0.4; 1.8; 6 | 0.4; 1.4; 4 | 0.4; 1.4; 4 | 0.4; 1; 3 | 0.4; 1.4; 2.5 |
 | one: prescriptive_descriptive | random | 0.4; -; - | 0.4; 6; 6 | 0.4; 4; 6 | 0.4; 4; 4 | 0.4; 3; 3 | 0.4; 2.5; 2.5 |
-| one: prescriptive_descriptive | clumped | 0.7; -; - | 0.4; 6; - | 0.4; 6; - | 0.4; -; - | 0.4; 6; 6 | 0.4; 4; 4 |
+| one: prescriptive_descriptive | clumped | 0.7; -; - | 0.4; -; - | 0.4; -; - | 0.4; -; - | 0.4; 6; 6 | 0.4; 4; 4 |
 | one: prescriptive_descriptive | spread | 0.4; 6; 6 | 0.4; 4; 4 | 0.4; 3; 4 | 0.4; 3; 3 | 0.4; 1.8; 1.8 | 0.4; 2.5; 2.5 |
-| one: hedged_asserted | random | 0.4; 1.8; 6 | 0.4; 1.4; 6 | 0.4; 1.4; 4 | 0.4; 1.4; 4 | 0.4; 1; 2.5 | 0.4; 1.4; 2.5 |
+| one: hedged_asserted | random | 0.4; 1.8; 6 | 0.4; 1.8; 6 | 0.4; 1.4; 4 | 0.4; 1.4; 4 | 0.4; 1.4; 2.5 | 0.4; 1.4; 2.5 |
 | two: along | random | 0.4; 1.8; 6 | 0.4; 1.4; 6 | 0.4; 1.4; 4 | 0.4; 1; 4 | 0.4; 1; 2.5 | 0.4; 1.4; 2.5 |
 | two: against | random | 0.4; 1; 4 | 0.4; 0.7; 3 | 0.4; 0.7; 2.5 | 0.4; 0.7; 2.5 | 0.4; 0.7; 1.8 | 0.4; 0.7; 1.4 |
-| two: against | clumped | 0.7; 1.4; - | 0.4; 1.4; 6 | 0.4; 1.4; 6 | 0.4; 1; 4 | 0.4; 1; 3 | 0.4; 0.7; 1.8 |
-| two: against | spread | 0.4; 1.4; 2.5 | 0.4; 1; 2.5 | 0.4; 0.7; 1.8 | 0.4; 0.4; 1.4 | 0.4; 0.4; 1 | 0.4; 0.4; 1 |
-| four: main axis | random | 0.4; 1; 4 | 0.4; 1; 4 | 0.4; 0.7; 3 | 0.4; 0.7; 2.5 | 0.4; 0.7; 2.5 | 0.4; 0.7; 1.8 |
-| four: main axis | clumped | 1; 1.8; - | 0.7; 1.8; - | 0.4; 1.4; 6 | 0.4; 1.4; 6 | 0.4; 1.4; 4 | 0.4; 1; 2.5 |
+| two: against | clumped | 0.7; 1.4; - | 0.7; 1.4; 6 | 0.4; 1; 6 | 0.4; 1; 4 | 0.4; 1; 3 | 0.4; 0.7; 1.8 |
+| two: against | spread | 0.4; 1.4; 2.5 | 0.4; 1; 2.5 | 0.4; 0.4; 1.8 | 0.4; 0.4; 1.4 | 0.4; 0.4; 1 | 0.4; 0.4; 1 |
+| four: main axis | random | 0.4; 1; 4 | 0.4; 1; 4 | 0.4; 0.7; 3 | 0.4; 0.7; 2.5 | 0.4; 0.7; 1.8 | 0.4; 0.7; 1.8 |
+| four: main axis | clumped | 0.7; 2.5; - | 0.7; 1.8; - | 0.4; 1.4; 6 | 0.4; 1.4; 6 | 0.4; 1.4; 4 | 0.4; 1; 2.5 |
 | four: main axis | spread | 0.4; 1.4; 3 | 0.4; 1.4; 2.5 | 0.4; 0.7; 2.5 | 0.4; 0.4; 1.8 | 0.4; 0.4; 1 | 0.4; 0.4; 1.4 |
 
 **The known marker groups** (0.4 to 1.8 SD from unmarked text on their own dimension; audit 1's figure, iteration-1
-directions) are **below what the rule can call "groups"** in every row on one dimension (from 2.5 SD for halves, 3 to
-6 SD for 2 % to 30 %, never up to 6 SD for 1 % or for clumped groups under 30 %). **Without the anchor** "seen" (shape
-figures) reaches into the top of that range: one dimension, random layout, from 1 to 1.8 SD for shares of 2 % and more
-on frame, hedged and general, 1.8 to 2.5 SD on prescriptive, 1.8 to 6 SD when clumped; and "seen" does not say
-"groups" (clouds above).
-**With the anchor** every moved dimension stands apart from 0.4 SD in every random row, and from 0.4 to 1 SD in the
-clumped ones; but a mask drawn from one cloud with a probability that rises with the score stands apart too (tested),
-so "apart" shows a shift of the marked units, not a group. "Apart, with a valley" comes from 2.5 to 6 SD.
+directions), one dimension:
+- **Random and clumped layouts: below what the rule calls "groups".** No such cell up to 1.8 SD reads "groups" in more
+  than 5 of 20 seeds (that one: hedged, halves, random, 1.8 SD); the rows reach 16 of 20 from 2.5 SD for halves, 3 to
+  6 SD for 2 % to 30 %, never up to 6 SD for 1 % or (except general, 30 %, 6 SD) for clumped groups under 50 %.
+- **At the top edge a large group with its own narrower spread is seen**: 30 % at 1.8 SD reads "groups" in 20 of 20
+  seeds on general and on prescriptive; halves narrower at 1.8 SD in 10 and 2 of 20; 5 % and 10 % narrower at most 1 of
+  20 up to 1.8 SD.
+- **Without the anchor** "seen" (shape figures) reaches into the top of the range: random layout from 1 to 1.8 SD for
+  shares of 2 % and more on frame, hedged and general, 1.8 to 2.5 SD on prescriptive, 1.8 to 6 SD when clumped; narrower
+  groups of 5 % and more from 0.4 to 1 SD. "Seen" alone does not say "groups" (clouds above).
+- **With the anchor** every moved dimension stands apart from 0.4 SD in every random and spread row and from 0.4 to
+  0.7 SD in the clumped ones; but a mask drawn from one cloud with a probability that rises with the score stands apart
+  too (tested), so "apart" shows a shift of the marked units, not a group. "Apart, with a valley" in 16 of 20 seeds
+  comes inside the range only at its top edge, for narrower groups (1.8 SD: 30 % on general and prescriptive, 20 of
+  20); otherwise from 2.5 SD (general and frame halves, random) or later. Below 16 of 20: hedged halves, random, 1.8 SD,
+  10 of 20; general halves narrower, 1.8 SD, 14 of 20.
+
+Two dimensions against their correlation (2.0 joint SD per SD) reach "groups" inside the same per-dimension range:
+halves from 1.4 SD (2.8 joint SD; 20 of 20), 30 % narrower from 1.0 SD (2.0 joint SD; 16 of 20), 10 % narrower from
+1.4 SD (18 of 20). Four dimensions along the main axis: halves from 1.8 SD (2.9 joint SD).
 
 ### Read again as part 2b would (refit)
 
 Six cells, 3 seeds each: properties fitted again to the planted scores, a bank of 300 own draws and its own alpha,
 as part 2b would do on real scores that hold such a group. The reading with the refitted bank equals the reading with
-the fixed bank in 18 of 18 data sets ("groups" in 15, "figures disagree" in 3 for all four dimensions, clumped, 30 %,
-1.8 SD). Fewer figures fired with the refitted bank in 4 of 18 (valley_scan twice, shape figures twice). So the
+the fixed bank in 17 of 18 data sets ("groups" in 15; all four dimensions, clumped, 30 %, 1.8 SD: "figures disagree"
+with the fixed bank in 3, with the refitted bank in 2 and "seen by one figure only" in 1). Fewer figures fired with the
+refitted bank in 4 of 18 (shape figures in the three clumped data sets, dip:0 once), more in none. So the
 fixed bank does not make the table look better at these points; at 300 draws the refit check is coarse.
 
 ## Space options for part 2b
@@ -355,7 +389,9 @@ Both spaces have their own `properties.json` (bounds met: table above). Part 2a 
 `freeze` records the hashes of the four code files, the rule and its text, the bounds, the parameters, the seeds
 (master and families), the space, `properties.json`, `bank.jsonl`, `calibration.json`, `power.json`, the directions,
 units, vectors, group masks and frame, and refuses when properties, bank, calibration and power table do not belong
-to each other or to the inputs. `run` refuses without `freeze.json` and names every part that differs. It reads the
+to each other or to the inputs, when the surrogate fit in `properties.json` is outside its bounds, and when `run`
+has already been made in that directory (`metrics.json`: no second freeze after run). `calibration.json` carries the
+code hashes, and `power` refuses a calibration made with other code. `run` refuses without `freeze.json` and names every part that differs. It reads the
 real scores 20 times with independent subsample, halves and rotations, decides on the median p of each figure, and
 gives the anchor reading for every row of `--mask` (one mask per dimension, for EP-21's markers). Built and tested on
 synthetic files only; not run on the corpus.
@@ -370,31 +406,41 @@ also depend on the correlation.
 
 | Point | State | How |
 | --- | --- | --- |
-| 1. Independent randomness per seed; 20 seeds near each threshold; false alarm rate on the unplanted real scores from 20 subsamples | **repaired** for the first two; the real false alarm rate **left to part 2b** | every seed draws its own surrogate, subsample, halves, rotations, group and mask (tested); 20 seeds in each cell that was not unanimous after 8; `run` reads the real scores with 20 seeds. On the real scores nothing was computed here, by design |
+| 1. Independent randomness per seed; 20 seeds near each threshold; false alarm rate on the unplanted real scores from 20 subsamples | **repaired** for the first two; the real false alarm rate **left to part 2b** | every seed draws its own surrogate, subsample, halves, rotations, group and mask (tested); 20 seeds in every power cell (810 cells, so at and away from each threshold), on master seed 7250 that no earlier step used; `run` reads the real scores with 20 seeds. On the real scores nothing was computed here, by design. Not met in part 2a: the refit check has 3 seeds per cell, not 20 |
 | 2. Calibrated rank among many draws; false alarm rate per figure and for the whole rule | **repaired** | rank among 2,000 bank draws; one alpha; rates per figure and whole rule on 1,000 fresh draws and on 5 clouds |
-| 3. Power grows with distance, or the table flags it | **repaired** | flagged places listed; the bank is not refitted per data set, and the refit check shows what refitting changes |
+| 3. Power grows with distance, or the table flags it | **repaired** | flagged places listed, and every drop below an earlier maximum counted (all, and by 0.1 or more); the bank is not refitted per data set, and the refit check shows what refitting changes |
 | 4. Joint SD beside SD per dimension | **repaired** | in every table |
 | 5. Grid with 2.5 SD and shares of 1, 2, 5, 30 % | **repaired** | 0.4 to 6 SD (9 distances), shares 1 to 50 % |
 | 6. Groups that clump in documents and passages, and groups with their own spread | **repaired**, for 4 of the 7 cases | `clumped` and `spread` rows |
-| 7. Detectors aimed at 0.4 to 1.8 SD; say if halves under 2 SD on one dimension stay invisible and if shape figures cannot tell a mixture from one skewed cloud | **repaired** (stated) | "groups" on one dimension from 2.5 SD for halves; shape figures fire on every cloud that is not one Gaussian copula; the anchor sees 0.4 SD shifts, not groups |
+| 7. Detectors aimed at 0.4 to 1.8 SD; say if halves under 2 SD on one dimension stay invisible and if shape figures cannot tell a mixture from one skewed cloud | **repaired** (stated) | "groups" on one dimension from 2.5 SD for halves in random layout, at most 5 of 20 seeds up to 1.8 SD for random and clumped groups, 20 of 20 at 1.8 SD for a 30 % group with its own narrower spread; shape figures fire on every cloud that is not one Gaussian copula; the anchor sees 0.4 SD shifts, not groups |
 | 8. "Inconclusive" split into "seen by one figure only" and "figures disagree" | **repaired** | four readings, per dimension and together |
 
 ## Deviations
 
-- **A first run was superseded.** Bank and power table were first computed with a twelfth figure, `kmeans` (the
-  spread k-means takes out). The tracked tuning showed it never saw what the scan did not, and the packet says such a
-  detector is dropped, so it was taken out of the rule (its axis stays, for valley) and bank, power table and refit
-  were computed again. The first run (`document-run1/`, alpha 0.004, fresh whole-rule rate 0.057) is kept private and
-  not used. The decision was taken on the
-  tuning figures, not on the first table.
+- **Two earlier runs, both under master seed 3132, were superseded.** (1) `document-run1/`: bank, power table and
+  refit with a twelfth figure, `kmeans` (the spread k-means takes out). The tracked tuning showed it never saw what the
+  scan did not, and the packet says such a detector is dropped, so it was taken out of the rule (its axis stays, for
+  valley); the decision was taken on the tuning figures, not on that table (alpha 0.004, fresh whole-rule rate 0.057).
+  (2) `document/`: the same with the eleven-figure rule, 8 seeds per cell and 20 only where the first 8 were not
+  unanimous (9,552 data sets, 1,919 s). It reused run 1's per-cell seeds (same master seed, same cell keys), so its table
+  was not on seeds that no earlier step used, and its seed counts depended on its own first results (audit of PR #863,
+  points M2 and M3). (3) `document-run3/`, this record: master seed 7250, which no earlier step used; rule, bounds,
+  parameters and grid as in run 2 except the seed count (20 in every cell) and the master seed; four checks added to
+  `freeze`/`power` and the null-mask line (code changes below) do not change any figure of the rule. Both earlier runs
+  are kept private and not used.
 - `tune.json` was written by the code before valley_scan entered the rule and kmeans left it (its header holds that
   code's hash); the figures it compares are computed by the same functions.
-- Seeds: 8 per cell, 20 where the first 8 were not unanimous on seen, groups or anchor apart (256 of 810 cells). The
-  choice to add seeds depends on the first 8, a small bias towards the middle in those cells. Unanimous cells next to
-  a threshold have 8 seeds, not 20.
-- `clumped` and `spread` rows only for 4 of the 7 cases (time); 9,552 planted data sets in 1,919 s.
-- The whole rule's fresh false alarm rate (0.058) is above its nominal 0.05; valley_scan alone fires 0.014 against an
+- Seeds: 20 in every cell of the power table (810 cells); 18 refit data sets (3 per cell).
+- `clumped` and `spread` rows only for 4 of the 7 cases (time); 16,200 planted data sets in 6,373 s.
+- The whole rule's fresh false alarm rate (0.051) is just above its nominal 0.05; valley alone fires 0.009 against an
   alpha of 0.0045. Not tuned away.
+- Code changes after the audit (tests first, seen failing): `PARAMS['seeds']` 20 for every cell (replacing
+  `first_seeds`/`near_seeds`); `drops` counts every fall below an earlier maximum; `calibration.json` carries the code
+  hashes and `power` refuses a calibration of other code; `freeze` refuses a surrogate fit outside its bounds and a
+  second freeze after `run` (`metrics.json` present); the fresh check draws null masks. The synthetic test fixture of
+  the file tests now gives a smooth log length and 20 fit draws so that its fit is inside the bounds `freeze` now
+  demands; one anchor test reads 12 clouds instead of one (a single draw at alpha 0.01 against a bank of 200 is too
+  coarse).
 - The dip is computed on every 8th order statistic (error at most about 1e-4, against bank spreads of about 1e-3).
 - The anchor mask has a fixed recall of 0.5 and 20 % wrong members; other shares are not tabled.
 - The known marker range (0.4 to 1.8 SD) is audit 1's, from the iteration-1 directions, not from the ep17 or EP-21 ones.

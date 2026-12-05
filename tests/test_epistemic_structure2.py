@@ -168,6 +168,15 @@ class Rule(Base):
         self.assertEqual(s2.falls([0.4, 1, 2], [0.0, 0.5, 1.0], [20, 20, 20]), [])
         self.assertEqual(s2.falls([0.4, 1, 2], [0.0, 1.0, 0.4], [20, 20, 20]), [2])
 
+    def test_every_drop_below_an_earlier_maximum_is_counted(self):
+        self.assertEqual(s2.drops([0.0, 0.5, 0.45, 1.0, 0.8, 0.95]), {'all': 3, 'at_least_0.1': 1})
+        self.assertEqual(s2.drops([0.0, 0.5, 1.0]), {'all': 0, 'at_least_0.1': 0})
+
+    def test_the_master_seed_is_new(self):
+        self.assertNotEqual(s2.PARAMS['seed'], 3132)  # used by document-run1 and document
+        self.assertEqual(s2.PARAMS['seeds'], 20)
+        self.assertNotIn('first_seeds', s2.PARAMS)
+
 
 class Anchor(Base):
     def test_marks_at_random_stand_apart_no_more_often_than_stated(self):
@@ -191,11 +200,14 @@ class Anchor(Base):
 
     def test_graded_marks_in_one_cloud_stand_apart_too(self):
         """The anchor sees a shift, not a group: a limit that the record names."""
-        x = self.scores(3)
-        mask = np.random.default_rng(1).uniform(size=len(x)) < 1 / (1 + np.exp(2.5 - x[:, 1]))
-        got = self.read(x, 3, mask)['anchor']
-        self.assertIn(s2.DIMS[1], got['apart'])
-        self.assertNotEqual(got['reading'], s2.APART_VALLEY)
+        valley = 0
+        for s in range(12):  # one draw alone is too coarse at alpha 0.01 against a bank of 200
+            x = self.scores(s)
+            mask = np.random.default_rng([1, s]).uniform(size=len(x)) < 1 / (1 + np.exp(2.5 - x[:, 1]))
+            got = self.read(x, s, mask)['anchor']
+            self.assertIn(s2.DIMS[1], got['apart'])
+            valley += got['reading'] == s2.APART_VALLEY
+        self.assertLessEqual(valley, 1)
 
 
 class Spaces(unittest.TestCase):
@@ -246,12 +258,12 @@ class Files(unittest.TestCase):
         np.save(d / 'vectors.npy', store)
         np.save(d / 'directions.npy', np.eye(16)[:4])
         np.save(d / 'mask.npy', rng.uniform(size=(4, len(DOC))) < 0.1)
-        words = np.maximum(np.round(v[:, 4] * 10), 1).astype(int)
+        words = np.round(400 * np.exp(st.standardise(v[:, 4]) / 3)).astype(int)  # smooth log length
         with (d / 'units.jsonl').open('w') as fh, (d / 'frame.jsonl').open('w') as fr:
             for i, k in enumerate(DOC):
                 fh.write(json.dumps({'doc': int(k), 'members': [str(i)], 'text': f's{i} ' + 'w ' * int(words[i] - 1)}) + '\n')
                 fr.write(json.dumps({'sentence_id': str(i), 'doc_id': str(k), 'context': {'heading': str(POS[i] // 30)}}) + '\n')
-        cls.params = dict(P, bank_draws=60, check_draws=4, first_seeds=2, near_seeds=3, run_seeds=2)
+        cls.params = dict(P, bank_draws=60, check_draws=4, seeds=3, run_seeds=2, fit_draws=20)  # fit within bounds
         cls.grid = {'cases': ['four: main axis'], 'shares': [0.5], 'distances': [1.0, 4.0], 'layouts': ['random']}
         cls.args = {k: d / f for k, f in (('units', 'units.jsonl'), ('vectors', 'vectors.npy'), ('frame', 'frame.jsonl'),
                                           ('directions', 'directions.npy'), ('mask', 'mask.npy'))}
@@ -266,6 +278,7 @@ class Files(unittest.TestCase):
         cls.tmp.cleanup()
 
     def frozen(self):
+        (self.dir / 'out/metrics.json').unlink(missing_ok=True)
         s2.freeze(self.args, self.params)
 
     def run_(self, **change):
@@ -275,7 +288,9 @@ class Files(unittest.TestCase):
     def test_power_table_counts_seeds_and_grows(self):
         table = json.loads((self.dir / 'out/power.json').read_text())
         near, far = (next(r for r in table['cells'] if r['distance'] == d) for d in (1.0, 4.0))
-        self.assertGreaterEqual(near['seeds'], 2)
+        self.assertEqual({r['seeds'] for r in table['cells']}, {3})
+        self.assertIn('drops', table)
+        self.assertEqual(set(table['drops']), {'seen', 'groups', 'apart'})
         self.assertEqual(far['whole'][s2.GROUPS], 1.0)
         self.assertLess(near['whole'][s2.GROUPS], 1.0)
         self.assertGreater(far['joint_distance'], far['distance'])
@@ -331,6 +346,42 @@ class Files(unittest.TestCase):
         with self.changed(self.args['directions']):
             with self.assertRaisesRegex(SystemExit, 'refused'):
                 self.frozen()
+
+    def test_calibration_carries_the_code_hash_and_power_checks_it(self):
+        calib = json.loads((self.dir / 'out/calibration.json').read_text())
+        self.assertEqual(calib['code'], s2.code_hashes())
+        path = self.dir / 'out/calibration.json'
+        old = path.read_bytes()
+        try:
+            path.write_text(json.dumps(dict(calib, code={'x': 'y'})))
+            with self.assertRaisesRegex(SystemExit, 'code'):
+                s2.power(self.args, self.params, self.grid, workers=1)
+        finally:
+            path.write_bytes(old)
+
+    def test_null_mask_anchor_rate_on_fresh_surrogates(self):
+        calib = json.loads((self.dir / 'out/calibration.json').read_text())
+        for kind in ('random', 'clumped'):
+            rate = calib['check']['null_mask_anchor'][kind]
+            self.assertGreaterEqual(rate, 0.0)
+            self.assertLessEqual(rate, 1.0)
+
+    def test_freeze_refuses_a_surrogate_fit_outside_its_bounds(self):
+        path = self.dir / 'out/properties.json'
+        old = path.read_bytes()
+        try:
+            path.write_text(json.dumps(dict(json.loads(old), within_bounds=False)))
+            with self.assertRaisesRegex(SystemExit, 'bounds'):
+                self.frozen()
+        finally:
+            path.write_bytes(old)
+
+    def test_a_second_freeze_after_run_is_refused(self):
+        self.frozen()
+        self.run_()
+        with self.assertRaisesRegex(SystemExit, 'after run'):
+            s2.freeze(self.args, self.params)
+        (self.dir / 'out/metrics.json').unlink()
 
     def test_properties_hold_no_score_and_no_text(self):
         text = (self.dir / 'out/properties.json').read_text()

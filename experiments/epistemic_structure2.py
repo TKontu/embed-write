@@ -58,9 +58,9 @@ LAGS = (1, 2, 3, 5, 10, 20)
 PHI = (0.0, 0.5, 0.8, 0.95, 0.99)  # AR(1) parts of the surrogate process; 0 is the white part
 FAMILY = {'tune': 1, 'tune_data': 2, 'bank': 3, 'check': 4, 'power': 5, 'clouds': 6, 'refit': 7, 'run': 8, 'fit': 9}
 PARAMS = {
-    'seed': 3132, 'block': 8192, 'subsample': 10000, 'restarts': 3, 'max_iter': 60, 'directions': 2000,
+    'seed': 7250, 'block': 8192, 'subsample': 10000, 'restarts': 3, 'max_iter': 60, 'directions': 2000,
     'thin': 8, 'rotations': 999, 'bank_draws': 2000, 'check_draws': 1000, 'cloud_draws': 100, 'fit_draws': 6,
-    'first_seeds': 8, 'near_seeds': 20, 'run_seeds': 20, 'spread': 0.5, 'recall': 0.5, 'wrong': 0.2,
+    'seeds': 20, 'run_seeds': 20, 'spread': 0.5, 'recall': 0.5, 'wrong': 0.2,
     'section_least': 5}
 BOUNDS = {'correlation': 0.03, 'autocorrelation': 0.03, 'quantile': 0.06}
 NOTHING, ONE, DISAGREE, GROUPS = 'nothing seen', 'seen by one figure only', 'figures disagree', 'groups'
@@ -454,11 +454,28 @@ def figures(x, doc, seed: int, P, mask=None, tune: bool = False) -> tuple[dict, 
         u = pick['axis']
         out['axis_shape'], out['axis_dip'] = float(jarque_bera(u, mom, n)[0]), dip(R @ u, P['thin'])
     else:
-        mask = np.asarray(mask, bool)
-        a = _unit(Z[mask].mean(0) - Z[~mask].mean(0))
-        b = _unit(R[mask].mean(0) - R[~mask].mean(0))
-        out['axis_shape'], out['axis_dip'] = float(jarque_bera(a, mom, n)[0]), dip(R @ b, P['thin'])
+        out |= _mask_axis(Z, R, mom, mask, P)
     return out, ax
+
+
+def _mask_axis(Z, R, mom, mask, P) -> dict:
+    """Anchor shape and valley along the whitened axis from unmarked to marked units."""
+    mask = np.asarray(mask, bool)
+    a = _unit(Z[mask].mean(0) - Z[~mask].mean(0))
+    b = _unit(R[mask].mean(0) - R[~mask].mean(0))
+    return {'axis_shape': float(jarque_bera(a, mom, len(Z))[0]), 'axis_dip': dip(R @ b, P['thin'])}
+
+
+def null_anchor(x, doc, seed: int, P, rng) -> dict:
+    """Anchor figures for masks drawn without any group (``random`` and ``clumped`` rows, share 0.1 with
+    the stated recall and wrong members): p of the shift per dimension and the axis figures, unranked."""
+    x = st.standardise(np.asarray(x, float)[:, :M])
+    Z, R = whiten(normal_scores(x))[0], whiten(x)[0]
+    mom, out = moments(Z), {}
+    for kind in ('random', 'clumped'):
+        mask = marks(group_rows(doc, 0.1, kind, rng), rng, P['recall'], P['wrong'])
+        out[kind] = {'p_shift': shift(x, doc, mask, seed, P)[1].tolist()} | _mask_axis(Z, R, mom, mask, P)
+    return out
 
 
 _EDGE = np.linspace(-6, 6, 241)
@@ -588,6 +605,13 @@ def falls(distances, rates, seeds) -> list[int]:
         if rates[k] - rates[i] > max(2 * se, 1e-9) and rates[k] - rates[i] > 0.1:
             out.append(i)
     return out
+
+
+def drops(rates) -> dict:
+    """Every distance whose rate lies below the highest rate at a shorter distance: all of them, and those
+    0.1 or more below it."""
+    gaps = [max(rates[:i]) - rates[i] for i in range(1, len(rates))]
+    return {'all': sum(g > 1e-9 for g in gaps), 'at_least_0.1': sum(g >= 0.1 - 1e-9 for g in gaps)}
 
 
 # --- spaces for part 2b ---------------------------------------------------------------------------------
@@ -764,8 +788,14 @@ def bank_command(args, P=PARAMS, workers: int = 3) -> dict:
              + [{'key': f'{c} {i}', 'kind': c, 'i': i} for c in CLOUDS for i in range(P['cloud_draws'])])
 
     def work(t):
-        if t['kind'] in ('bank', 'check'):
+        if t['kind'] == 'bank':
             return {'key': t['key'], 'values': bank_draw(props, P, t['i'], t['kind'])}
+        if t['kind'] == 'check':
+            rng = np.random.default_rng([P['seed'], FAMILY['check'], t['i']])
+            x = surrogate(props, rng)[:, :M]
+            doc = layout(props['doc_sizes'])[0]
+            return {'key': t['key'], 'values': figures(x, doc, 100000 * FAMILY['check'] + t['i'], P)[0],
+                    'null_anchor': null_anchor(x, doc, 100000 * FAMILY['check'] + t['i'], P, rng)}
         rng = np.random.default_rng([P['seed'], FAMILY['clouds'], CLOUDS.index(t['kind']), t['i']])
         x = cloud(t['kind'], props, rng)
         return {'key': t['key'], 'values': figures(x, layout(props['doc_sizes'])[0], 600000 + t['i'], P)[0]}
@@ -794,8 +824,18 @@ def bank_command(args, P=PARAMS, workers: int = 3) -> dict:
                 'two_or_more': float(np.mean([len(g['fired']) >= 2 for g in reads])),
                 'valley_and_shape': float(np.mean([any(f in VALLEYS for f in g['fired'])
                                                    and any(f not in VALLEYS for f in g['fired']) for g in reads]))}
+    got = [r for r in rows if r['key'].startswith('check ')]
+
+    def null_rate(kind):
+        return float(np.mean([anchor_reading(r['null_anchor'][kind]['p_shift'],
+                                             rank(r['null_anchor'][kind]['axis_shape'], bank['axis_shape']),
+                                             rank(r['null_anchor'][kind]['axis_dip'], bank['axis_dip']))['reading']
+                              != NOT_APART for r in got]))
+    check = rates('check')
+    if check is not None:
+        check['null_mask_anchor'] = {k: null_rate(k) for k in ('random', 'clumped')}
     record = rule | {'bank_sha256': ec.sha256(out / 'bank.jsonl'), 'properties_sha256': header['properties'],
-                     'check': rates('check'), 'clouds': {c: rates(c) for c in CLOUDS}, 'params': P,
+                     'check': check, 'code': header['code'], 'clouds': {c: rates(c) for c in CLOUDS}, 'params': P,
                      'note': 'check and clouds: "groups" needs agreeing axes, which bank rows do not store; '
                              'valley_and_shape is its upper bound there.'}
     return _dump(out / 'calibration.json', record, rounded=False)
@@ -850,16 +890,14 @@ def _summary(cell, rows, props) -> dict:
             'apart': float(np.mean([x['apart_moved'] for x in rows]))}
 
 
-def _near(s) -> bool:
-    return any(0 < v < 1 for v in (s['seen'], s['whole'][GROUPS], s['apart']))
-
-
 def power(args, P=PARAMS, grid=GRID, workers: int = 3) -> dict:
     began, out = time.perf_counter(), _out(args)
     props, calib = _load(args, 'properties.json'), _load(args, 'calibration.json')
     bank_rows = [json.loads(line) for line in (out / 'bank.jsonl').read_text(encoding='utf-8').splitlines()[1:]]
     if calib['bank_sha256'] != ec.sha256(out / 'bank.jsonl') or calib['params'] != P:
         raise SystemExit('refused: the bank, its calibration or the parameters do not belong together')
+    if calib.get('code') != code_hashes():
+        raise SystemExit('refused: the calibration was made with other code')
     bank = _bank_from(bank_rows)
     header = {'calibration': ec.sha256(out / 'calibration.json'), 'params': P, 'code': code_hashes(), 'rule': RULE,
               'grid': grid}
@@ -867,27 +905,22 @@ def power(args, P=PARAMS, grid=GRID, workers: int = 3) -> dict:
 
     def work(t):
         return power_cell(props, bank, calib, P, t)
-    first = _spread([_task(c, s) for c in cells for s in range(P['first_seeds'])], work, out / 'power-cells.jsonl',
-                    header, workers)
-    by = {}
-    for t, r in zip([_task(c, s) for c in cells for s in range(P['first_seeds'])], first):
-        by.setdefault((t['case'], t['layout'], t['share'], t['distance']), []).append(r)
-    near = [c for c in cells if _near(_summary(c, by[c], props))]
-    tasks = [_task(c, s) for c in cells for s in range(P['first_seeds'])]
-    tasks += [_task(c, s) for c in near for s in range(P['first_seeds'], P['near_seeds'])]
+    tasks = [_task(c, s) for c in cells for s in range(P['seeds'])]
     rows = _spread(tasks, work, out / 'power-cells.jsonl', header, workers)
     by = {}
     for t, r in zip(tasks, rows):
         by.setdefault((t['case'], t['layout'], t['share'], t['distance']), []).append(r)
     summary = [_summary(c, by[c], props) for c in cells]
-    flags = []
+    flags, drop = [], {}
     for case, kind, share in dict.fromkeys((c[0], c[1], c[2]) for c in cells):
         row = [s for s in summary if (s['case'], s['layout'], s['share']) == (case, kind, share)]
         for what, get in (('seen', lambda s: s['seen']), ('groups', lambda s: s['whole'][GROUPS]),
                           ('apart', lambda s: s['apart'])):
+            d = drops([get(s) for s in row])
+            drop[what] = {k: drop.get(what, {}).get(k, 0) + v for k, v in d.items()}
             for i in falls([s['distance'] for s in row], [get(s) for s in row], [s['seeds'] for s in row]):
                 flags.append({'case': case, 'layout': kind, 'share': share, 'distance': row[i]['distance'], 'rate': what})
-    record = {'cells': summary, 'falls': flags, 'header': header, 'calibration_sha256': header['calibration'],
+    record = {'cells': summary, 'falls': flags, 'drops': drop, 'header': header, 'calibration_sha256': header['calibration'],
               'code': header['code'], 'params': P, 'grid': grid, 'datasets': len(rows),
               'smallest': smallest(summary), 'seconds': time.perf_counter() - began}
     _dump(out / 'power.json', record)
@@ -924,7 +957,7 @@ def table(summary) -> str:
         rows.setdefault((s['case'], s['layout'], s['share']), {})[s['distance']] = s
     for (case, kind, share), at in rows.items():
         seeds = sorted({s['seeds'] for s in at.values()})
-        lines.append(f'| {case} | {kind} | {share:g} | {seeds[0]}-{seeds[-1]} | ' + ' | '.join(
+        lines.append(f'| {case} | {kind} | {share:g} | {"-".join(map(str, dict.fromkeys(seeds[::len(seeds) - 1 or 1])))} | ' + ' | '.join(
             f"{_t(at[d]['seen'])}/{_t(at[d]['whole'][GROUPS])}/{_t(at[d]['apart'])}" if d in at else '-'
             for d in dists) + ' |')
     return '\n'.join(lines)
@@ -1030,6 +1063,8 @@ def _belong(args, P) -> list[str]:
         return [str(e)]
     if props['inputs'] != _inputs(args) or props['space'] != args.get('space', 'document'):
         wrong.append('the properties come from other inputs or another space')
+    if props.get('within_bounds') is not True:
+        wrong.append('the surrogate fit is outside its bounds')
     if calib['properties_sha256'] != sha(out / 'properties.json') or calib['bank_sha256'] != sha(out / 'bank.jsonl'):
         wrong.append('the calibration belongs to another bank or other properties')
     if table_['calibration_sha256'] != sha(out / 'calibration.json'):
@@ -1040,6 +1075,8 @@ def _belong(args, P) -> list[str]:
 
 
 def freeze(args, P=PARAMS) -> dict:
+    if (Path(args['out']) / 'metrics.json').exists():
+        raise SystemExit('refused: a second freeze after run (metrics.json exists)')
     wrong = _belong(args, P)
     if wrong:
         raise SystemExit('refused: ' + '; '.join(wrong))
