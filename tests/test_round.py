@@ -546,6 +546,33 @@ class RoundTests(unittest.TestCase):
         check.update(changes)
         return check
 
+    def test_only_na_checks_cannot_resolve_as_merged(self):
+        self.start()
+        (self.repo / "CLAUDE.md").write_text(self.command_table())
+        checks = [self.na_check(command=["python3", "-m", "unittest"],
+                                na_keys=["lint"])]
+        self.cli("record", "R1", "--result", str(self.submit(checks=checks)))
+        before = self.manifest()
+        assignment = before["assignments"]["A1"]
+        saved = self.repo / ".agent-runs/R1" / assignment["results"][-1]
+        original = saved.read_bytes()
+        rejected = self.resolve_candidate(ok=False)
+        self.assertIn("at least one passed check is required", rejected.stderr)
+        self.assertEqual(self.manifest(), before)
+        self.assertEqual(saved.read_bytes(), original)
+        self.cli("resolve", "R1", "A1", "--outcome", "cancelled",
+                 "--evidence", "Worker stopped")
+        self.assertEqual(self.manifest()["assignments"]["A1"]["state"], "cancelled")
+
+    def test_all_passed_checks_resolve_without_command_table(self):
+        self.start()
+        self.cli("record", "R1", "--result", str(self.submit()))
+        self.assertFalse((self.repo / "CLAUDE.md").exists())
+        self.resolve_candidate()
+        assignment = self.manifest()["assignments"]["A1"]
+        self.assertEqual(assignment["state"], "merged")
+        self.assertNotIn("not_applicable", assignment)
+
     def test_na_skips_resolve_and_preserve_result(self):
         self.start()
         (self.repo / "CLAUDE.md").write_text(self.command_table())
@@ -614,7 +641,9 @@ class RoundTests(unittest.TestCase):
         self.start()
         table = self.repo / "CLAUDE.md"
         table.write_text(self.command_table())
-        self.cli("record", "R1", "--result", str(self.submit(checks=[self.na_check()])))
+        self.cli("record", "R1", "--result", str(self.submit(checks=[
+            self.na_check(), {"command": ["test"], "status": "passed", "evidence": "test log"}
+        ])))
         table.write_text(self.command_table().replace("| lint | n/a |", "| lint | lint-tool |"))
         rejected = self.resolve_candidate(ok=False)
         self.assertIn("optional tooling", rejected.stderr)

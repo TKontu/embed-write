@@ -310,6 +310,10 @@ def resolve(repo, root, manifest, args):
         )
         not_applicable = not_applicable_checks(repo, result["checks"])
         require(
+            any(check["status"] == "passed" for check in result["checks"]),
+            "Merged resolution: at least one passed check is required",
+        )
+        require(
             args.merge and FULL_SHA.fullmatch(args.merge),
             "Supply the actual full merge SHA",
         )
