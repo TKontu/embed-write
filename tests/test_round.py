@@ -399,6 +399,73 @@ class RoundTests(unittest.TestCase):
         packet.write_text("changed scope")
         self.cli("record", "R1", "--result", str(result), ok=False)
 
+    def test_equal_base_preserves_existing_result_and_ledger_shape(self):
+        self.start()
+        path = self.submit()
+        submitted = json.loads(path.read_text())
+        self.cli("record", "R1", "--result", str(path))
+        before = self.manifest()
+        status = json.loads(self.cli("status", "R1").stdout)
+        self.assertEqual(status, before)
+        self.assertEqual(self.manifest(), before)
+        assignment = status["assignments"]["A1"]
+        self.assertNotIn("lane_base_sha", assignment)
+        saved = self.repo / ".agent-runs/R1" / assignment["results"][-1]
+        self.assertEqual(json.loads(saved.read_text()), submitted)
+
+    def test_descendant_base_is_recorded_visible_and_resolvable(self):
+        self.start()
+        self.git("commit", "--allow-empty", "-qm", "lane base")
+        lane_base = self.git("rev-parse", "HEAD")
+        path = self.submit(base_sha=lane_base, head_sha=lane_base)
+        self.cli("record", "R1", "--result", str(path))
+        status = json.loads(self.cli("status", "R1").stdout)
+        self.assertEqual(status["base_sha"], self.base)
+        assignment = status["assignments"]["A1"]
+        self.assertEqual(assignment["lane_base_sha"], lane_base)
+        saved = self.repo / ".agent-runs/R1" / assignment["results"][-1]
+        self.assertEqual(json.loads(saved.read_text())["base_sha"], lane_base)
+        self.cli(
+            "resolve", "R1", "A1", "--outcome", "merged", "--head", lane_base,
+            "--merge", lane_base, "--evidence", "Independent review",
+        )
+
+    def test_new_equal_base_result_clears_previous_lane_base(self):
+        self.start()
+        self.git("commit", "--allow-empty", "-qm", "lane base")
+        lane_base = self.git("rev-parse", "HEAD")
+        self.cli("record", "R1", "--result", str(self.submit(base_sha=lane_base)))
+        self.cli("record", "R1", "--result", str(self.submit()))
+        status = json.loads(self.cli("status", "R1").stdout)
+        self.assertNotIn("lane_base_sha", status["assignments"]["A1"])
+
+    def test_sibling_base_is_refused_without_changing_ledger(self):
+        parent = self.base
+        self.git("commit", "--allow-empty", "-qm", "packet base")
+        self.base = self.git("rev-parse", "HEAD")
+        self.start()
+        self.git("checkout", "-qb", "sibling", parent)
+        self.git("commit", "--allow-empty", "-qm", "sibling base")
+        sibling = self.git("rev-parse", "HEAD")
+        before = self.manifest()
+        rejected = self.cli(
+            "record", "R1", "--result", str(self.submit(base_sha=sibling)), ok=False
+        )
+        self.assertIn("Result base mismatch", rejected.stderr)
+        self.assertEqual(self.manifest(), before)
+        self.assertFalse((self.repo / ".agent-runs/R1/results").exists())
+
+    def test_unresolvable_base_is_refused_without_traceback(self):
+        self.start()
+        before = self.manifest()
+        rejected = self.cli(
+            "record", "R1", "--result", str(self.submit(base_sha="f" * 40)), ok=False
+        )
+        self.assertIn("Result base mismatch", rejected.stderr)
+        self.assertNotIn("Traceback", rejected.stderr)
+        self.assertEqual(self.manifest(), before)
+        self.assertFalse((self.repo / ".agent-runs/R1/results").exists())
+
     def test_wrong_result_identity_is_rejected(self):
         self.start()
         for changes in [
