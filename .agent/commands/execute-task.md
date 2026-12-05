@@ -26,7 +26,8 @@ resolution the ledger reads the marked Project Commands table in the `--repo` ch
 `CLAUDE.md`: every named key must exist and equal `n/a`. Configured, unknown or unproven
 skips, failed checks and unavailable checks still prevent resolution. Accepted skips remain
 unchanged in the stored result; the assignment's `not_applicable` records their zero-based
-check indexes, commands and keys. Results containing only passed checks need no table.
+check indexes, commands and keys. Results containing only passed checks need no table. A merged resolution also needs at
+least one `passed` check (LP-10).
 
 Review the diff for defects, secrets and private material. Commit/push/open a PR when the assignment
 or user authorizes publication. Return [result metadata](../../templates/result.json), including the

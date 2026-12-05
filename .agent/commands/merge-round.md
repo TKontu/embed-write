@@ -16,7 +16,8 @@ python3 scripts/round.py resolve ROUND A1 --outcome merged --head FULL_REVIEWED_
 The CLI checks the result head and supplied check statuses; it does not call the PR host or independently
 prove review/merge correctness. That verification belongs to this phase. A skipped check is accepted as not applicable only with explicit
 `na_keys` that all read `n/a` in the resolving repository's current marked Project Commands table
-in `CLAUDE.md`; the assignment records those checks and keys without rewriting the result.
+in `CLAUDE.md`; the assignment records those checks and keys without rewriting the result. A merged
+resolution needs at least one `passed` check.
 If work is abandoned, confirm
 its worker has stopped and resource access ended, then record cancellation with an explanation:
 
