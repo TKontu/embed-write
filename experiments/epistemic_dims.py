@@ -302,7 +302,7 @@ def _state(paths) -> dict:
     units, vectors, pairs = Path(paths['units']), Path(paths['vectors']), [Path(p) for p in paths['pair_vectors']]
     version, stats = _frame(paths)
     return _version_state(version, paths) | {
-            'files': frozen_files(), 'definitions': DEFINITIONS, 'frame_builder_sha256': ec.sha256(BUILDER if version == 2 else BUILDERS[version]),
+            'files': frozen_files(), 'definitions': definitions(version), 'frame_builder_sha256': ec.sha256(BUILDER if version == 2 else BUILDERS[version]),
             'bounds_sha256': ec.sha256(paths['bounds']), 'frame_sha256': ec.sha256(paths['frame']),
             'frame_stats': {k: v for k, v in stats.items() if k in ('rules', 'code_sha256', 'frame_sha256', 'kept')},
             'units': json.loads((units / 'units.json').read_text()),
@@ -315,6 +315,13 @@ def _state(paths) -> dict:
             'published_sha256': ec.sha256(Path(paths['published']) / 'metrics.json'),
             'raw_pairs': {p.name: ec.sha256(p) for d in paths['raw'] for p in sorted(Path(d).glob('*.jsonl'))},
             'model_sha256': model_files(paths['model_dir'])}
+
+
+def definitions(version: int) -> dict:
+    """``DEFINITIONS`` with ``units`` naming the frame version used; version 2 keeps the text of the old freezes."""
+    if version == 2:
+        return DEFINITIONS
+    return DEFINITIONS | {'units': DEFINITIONS['units'].replace('Version-2 sentences', f'Version-{version} sentences', 1)}
 
 
 def _version_state(version, paths) -> dict:
