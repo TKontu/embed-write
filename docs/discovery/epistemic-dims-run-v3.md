@@ -46,6 +46,7 @@ anything below differs from it.
     distinct).
   - Poles: every judged pole AUC inside documents is within 0.01 of ep21.
   - Windows: each window pole AUC is within the bound of its member mean, as in ep21.
+    This clause was an error in the frozen expectation: ep21's own figures were already past the bound in four cells (see the reading below).
   - Window agreement and marked-only agreement beside their member means: no expectation, because they are measured here for
     the first time.
 
@@ -89,6 +90,11 @@ recorded `definitions` still match.
 | Inferred (reported, not judged) | high / low | 273 / ‑ | 0.625 / 0.567 | | 0.625 / 0.569 | 0.000 / -0.002 |
 
 Frame, obligation and hedged have no low pole: it was declared absent, as in ep21.
+
+Documents that hold both groups, and so count in each within-document figure (`documents_counted` in run.json): frame 18,
+general 15, obligation 7, hedged 12.
+
+Beside the obligation and hedged pole figures (audit 6, material 2): obligation stands at 0.795 against its own marker-free sentences but at 0.689 (0.660 to 0.714) against the one reference of the rule, and negation stands further out on its direction than its own group (audit 7); hedged stands at 0.759, and at 0.709 with length and document removed. Neither 0.795 nor 0.759 is to be quoted without these.
 
 ### The ep27 rule on version 3 (frozen variant): margin (interval), and the change against ep27
 
@@ -143,7 +149,7 @@ What the windows show:
 
 - **16 of the 24 window figures differ materially from their member mean.** All of them belong to frame, general or hedged.
   By D-028 and EP-24, each of those window figures is unusable until a new decision.
-- Obligation stays within the bound for all six of its window figures.
+- Obligation stays within the bound for all six of its window figures, but that is a threshold outcome only (see the reading below).
 - For frame and hedged, the member mean is higher than the window score on every figure. For general, the window is higher
   on both agreements and lower on pole AUC.
 - **Against ep21:**
@@ -160,8 +166,17 @@ What the windows show:
 | Obligation | as expected | as expected | as expected |
 | Hedged | as expected | as expected | **not** (window2 and window3) |
 
-The window pole expectation was wrong for three of the four judged dimensions. ep21 already showed differences of up to 0.012
-on window2 for general, but not past the bound. The window-of-three type and hedged's window-of-two go past it.
+The window pole expectation was wrong for three of the four judged dimensions. The expectation "within the bound, as in
+ep21" was wrong when it was written. ep21's own stored figures already had the window pole figure further than 0.02 from its
+member-sentence mean in four cells: hedged, window of two, 0.032; hedged, window of three, 0.043; frame, window of three,
+0.024; general, window of three, 0.022 (ep30: 0.033, 0.043, 0.023, 0.022). Version 3 did not cause the failure; ep30
+reproduces ep21's window figures to within 0.006.
+
+Consequence, stated plainly: the check kept beside the D-028 exception has failed since ep21, so the exception as a whole
+goes back for a decision. Until then no window figure of this run is to be quoted, obligation's included (all 8 window pole
+figures lie below their member mean and all 8 resample intervals exclude 0, obligation's -0.014 to -0.005 and -0.019 to
+-0.008, audit 7; its "within the bound" is a threshold outcome, not evidence that window scores compare). Sentence figures
+are not affected.
 
 ## Change against ep21 and ep27, per judged dimension
 
@@ -188,7 +203,7 @@ This run does not separate the effect of the new sentences from the effect of th
   them.
 - That window scores are comparable with sentence scores. The material differences say the opposite for frame, general and
   hedged.
-- Which of the version-3 frame changes moved any figure. The changes are below 0.003 and are not attributed.
+- Which of the version-3 frame changes moved any figure. The changes are at most 0.003 (values; interval ends moved by up to 0.004, audit 7) and are not attributed.
 
 ## Deviations and residuals
 
@@ -201,4 +216,4 @@ This run does not separate the effect of the new sentences from the effect of th
   changed pair row. ep30 hashes the rows themselves. The ep27 freeze is unchanged.
 - **Drift lists.** The code-derived drift of ep17 (the `definitions` entries and the headline comparison) is a constant
   measured at `28e1024`. File drift is checked with git at run time.
-- **Window figures.** They are unusable for frame, general and hedged until a decision (D-028).
+- **Window figures.** They are unusable, obligation's included, until a decision on the D-028 exception as a whole.
