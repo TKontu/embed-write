@@ -480,7 +480,7 @@ def _fingerprint(data):
     return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
 
 
-def build(root, page, results):
+def build(root, page, results, *, lean=False):
     """Operator CLI: validate, embed, atomically register; never manage the server."""
     root = Path(root).resolve()
     _root(root, 'review root')
@@ -491,11 +491,20 @@ def build(root, page, results):
             _fail('answers')
         if page in saved:
             raise Refusal('answers: saved answers already exist; use a new page name')
+    if lean and (root / 'pages' / (page + '.html')).exists():
+        raise Refusal('lean: use a new page name; existing pages are preserved')
     data = _results(results)
+    if lean and data['version'] not in (3, 4):
+        raise Refusal('lean: requires results version 3 or 4')
     blob = json.dumps(dict(results=data, results_sha256=_fingerprint(data), page=page), ensure_ascii=False)
     blob = blob.replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e')
     shell = (ASSETS / 'dimensions.html').read_text()
     script = (ASSETS / 'dimensions.js').read_text()
+    # Keep the original page bytes stable: the opt-in extension is never embedded
+    # in the existing layout. Both variants use the same validated results/ticks.
+    script, _, extension = script.partition('// EP-36 lean extension\n')
+    if lean:
+        script = script.removesuffix('start();\n') + extension + '\nstart();\n'
     html = shell.replace('/*SCRIPT*/', script).replace('/*DATA*/', 'const initial=' + blob + ';')
     try:
         _register(root, {page: ('Measured epistemic dimensions', html)})
@@ -537,13 +546,15 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     for name in ('build','summary'):
         p = commands.add_parser(name)
+        if name == 'build':
+            p.add_argument('--lean', action='store_true', help='fold details on a new detector page')
         p.add_argument('--page', required=True)
         p.add_argument('--results', required=True)
         p.add_argument('--root' if name == 'build' else '--answers', required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == 'build':
-            print(f'dimensions: {build(args.root, args.page, args.results)}')
+            print(f'dimensions: {build(args.root, args.page, args.results, lean=args.lean)}')
         else:
             print(json.dumps(summary(args.answers, args.page, args.results)))
     except Refusal as exc:

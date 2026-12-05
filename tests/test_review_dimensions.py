@@ -72,6 +72,85 @@ tick('fits');await new Promise(r=>setImmediate(r));assert.ok(Object.keys(saved.t
         self.data = json.loads(EXAMPLE.read_text())
         self.write()
 
+    def lean_build(self):
+        r = self.cli('build', '--root', str(self.root/'review'), '--page', 'lean',
+                     '--results', str(self.results), '--lean')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return (self.root/'review/pages/lean.html').read_text()
+
+    def test_original_build_bytes_unchanged(self):
+        import hashlib
+        hashes = ['2d1af55e264ce7e539c1fd0dc3ed7a7f81c5f7d23e90cc98b1429dcc9c0c37a8',
+                  '387fa4bd37383700dbfb2db08005903c5d322fd5dcb0f5e6944781ad09abdead',
+                  'f75bc516f6302350bc6a7f3be534cfbc8580db14833a0ff1e9cf8dfd7d91ac62',
+                  '754bbad21a46a8d334963b7494c1f8100cbda056f9f3b7b20d613cdc5d77b733']
+        # Captured at c46dcf0, before EP-36, with these same synthetic fixtures.
+        for version, digest in enumerate(hashes, 1):
+            if version == 2: self.v2()
+            if version == 3: self.v3()
+            if version == 4:
+                self.data['version'] = 4
+                self.write()
+            self.assertEqual(hashlib.sha256(self.build().encode()).hexdigest(), digest)
+
+    def test_lean_order_closed_details_and_all_text_retained(self):
+        self.v3()
+        self.data['version'] = 4
+        self.write()
+        old = self.build()
+        html = self.lean_build()
+        self.assertEqual((self.root/'review/pages/dimensions.html').read_text(), old)
+        self.browser(html, r"""
+const leafText=()=>flat(nodes.app).map(e=>e.textContent).filter(t=>typeof t==='string'&&t);
+const tokens=lines=>new Set(lines.join(' ').match(/[\p{L}\p{N}]+(?:[.,][0-9]+)*/gu));
+for(let n=0;n<positions.length;n++){
+ moveTo(n);
+ const leanText=leafText(),details=flat(nodes.app).filter(e=>e.tagName==='DETAILS');
+ assert.equal(details.length,1);assert.ok(!details[0].open);assert.ok(!('open' in details[0].attributes));
+ assert.equal(details[0].children[0].textContent,'Details');
+ assert.equal(nodes.app.children[0].textContent,'LLM-built, no human labels; detector only');
+ for(const [i,d] of results.dimensions.entries()){
+  const section=nodes.app.children.find(e=>e.id==='dimension-'+i);
+  assert.equal(section.children[0].textContent,d.name);
+  assert.equal(section.children[1].textContent,d.definition);
+  assert.ok(section.children[2].textContent.includes('Outcome: detector (provisional)'));
+  assert.ok(section.children[2].textContent.includes(num(d.t1.raw.auc)));
+  assert.equal(section.children[3].className,'example-groups');
+  assert.equal(section.children[4].className,'example-group');
+  assert.equal(flat(section).filter(e=>e.tagName==='TABLE').length,0);
+  for(const choice of choices)assert.ok(flat(section).some(e=>e.textContent?.endsWith('— '+choice)));
+ }
+ assert.ok(flat(details[0]).some(e=>e.textContent==='T4 outside check'));
+ assert.ok(flat(details[0]).some(e=>e.textContent==='Marker family'));
+ renderFull();const fullText=leafText();
+ // Every original text node survives verbatim. Compare vocabulary sets too,
+ // allowing only the two new labels and repeated summary fragments.
+ for(const t of fullText)assert.ok(leanText.includes(t),'missing text: '+t);
+ assert.deepEqual(tokens(leanText),tokens([...fullText,'Details','LLM-built, no human labels; detector only']));
+ render();
+}
+const details=flat(nodes.app).find(e=>e.tagName==='DETAILS');details.open=true;
+moveTo(0);assert.equal(flat(nodes.app).find(e=>e.tagName==='DETAILS').open,true);
+const button=flat(nodes.app).find(e=>e.textContent==='1 — fits');button.onclick();
+await new Promise(r=>setImmediate(r));assert.equal(saved.ticks['0:0'],'fits');
+assert.equal(requests.at(-1).url,'/api/answer/lean');
+answer=fresh();await start();assert.equal(answer.ticks['0:0'],'fits');
+""")
+
+    def test_lean_requires_new_address_and_detector_results(self):
+        self.v3();self.build()
+        before=(self.root/'review/pages/dimensions.html').read_bytes()
+        r=self.cli('build','--root',str(self.root/'review'),'--page','dimensions',
+                   '--results',str(self.results),'--lean')
+        self.assertEqual(r.returncode,2)
+        self.assertIn('new page name',r.stderr)
+        self.assertEqual((self.root/'review/pages/dimensions.html').read_bytes(),before)
+        self.data=fixture();self.write()
+        r=self.cli('build','--root',str(self.root/'review'),'--page','lean',
+                   '--results',str(self.results),'--lean')
+        self.assertEqual(r.returncode,2)
+        self.assertIn('version 3 or 4',r.stderr)
+
     def test_v3_detectors_figures_level_and_groups(self):
         self.v3()
         self.browser(self.build(), r"""
@@ -375,7 +454,7 @@ handlers.keydown({key:'ArrowRight',preventDefault(){}});assert.equal(active,1);
         harness=r'''
 const assert=require('node:assert/strict'),vm=require('node:vm');
 const nodes={},handlers={};
-function element(tag){return {tagName:tag.toUpperCase(),children:[],style:{},append(e){this.children.push(e)},replaceChildren(){this.children=[]},attributes:{},setAttribute(k,v){this.attributes[k]=v},scrollIntoView(){},focus(){},classList:{toggle(){}}};}
+function element(tag){return {tagName:tag.toUpperCase(),children:[],style:{},append(e){if(e.parentNode)e.parentNode.children=e.parentNode.children.filter(c=>c!==e);e.parentNode=this;this.children.push(e)},replaceChildren(){this.children=[]},attributes:{},setAttribute(k,v){this.attributes[k]=v},scrollIntoView(){},focus(){},classList:{toggle(){}}};}
 global.document={getElementById(id){return nodes[id]??=element('div')},createElement:element,addEventListener(k,f){handlers[k]=f}};
 global.window={addEventListener(){}};
 let requests=[],saved=null;

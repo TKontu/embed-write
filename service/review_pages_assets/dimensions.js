@@ -211,3 +211,32 @@ async function start(){
  finally{clearTimeout(timer);}
 }
 start();
+// EP-36 lean extension
+// Included only by build --lean. Reuse the complete renderer and its event handlers;
+// move existing nodes so every figure, caveat and original text remains available.
+const renderFull=render;
+render=function(){
+ const wasOpen=Array.from(app.children).find(e=>e.tagName==='DETAILS')?.open||false;
+ renderFull();
+ const original=Array.from(app.children);
+ app.replaceChildren();
+ el('p','LLM-built, no human labels; detector only');
+ const details=document.createElement('details');details.open=wasOpen;
+ el('summary','Details',details);
+ for(const section of original){
+  const i=results.dimensions.findIndex((d,i)=>section.id==='dimension-'+i);
+  if(i<0){details.append(section);continue;}
+  const d=results.dimensions[i],children=Array.from(section.children);
+  const folded=el('section',undefined,details);el('h2',d.name,folded);
+  section.replaceChildren();app.append(section);
+  section.append(children[0]); // name
+  section.append(children[2]); // definition
+  el('p','Outcome: '+d.outcome+(d.outcome_provisional?' (provisional)':'')+' · Separation '+num(d.t1.raw.auc),section).className='dimension-summary';
+  for(const node of children.slice(1)){
+   if(node===children[2])continue;
+   if(['example-groups','example-group','comment-label'].includes(node.className)||node.tagName==='TEXTAREA')section.append(node);
+   else folded.append(node);
+  }
+ }
+ app.append(details);
+};
