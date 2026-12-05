@@ -45,11 +45,11 @@ class LevelTests(unittest.TestCase):
     def test_level_is_the_median_of_the_documents_own_reference(self):
         score = np.array([1., 2., 3., 10., 0., 5., 4.])
         reference = np.array([True, True, True, False, False, False, False])
-        doc = np.array([0, 0, 0, 0, 0, 1, 1])
+        doc = np.array([5, 5, 5, 5, 5, 8, 8])
         agree, level = pr.agrees(score, reference, doc)
         self.assertEqual(level[3], 2.0)
         self.assertEqual(agree.tolist(), [False, True, True, True, False, False, False])
-        self.assertTrue(np.isnan(level[5]))  # no reference sentence in document 1: never in the detector's set
+        self.assertTrue(np.isnan(level[5]))  # no reference sentence in document 8: never in the detector's set
 
     def test_family_table_counts_marked_and_removed(self):
         fam = np.array([[1, 0], [1, 1], [0, 1], [0, 1], [0, 0]], bool)
