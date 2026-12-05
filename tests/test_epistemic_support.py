@@ -1,4 +1,6 @@
 """EP-19 support ceiling, label split and marks in reach, on synthetic data and a stub embedder; offline."""
+import contextlib
+import io
 import json
 from pathlib import Path
 import random
@@ -11,6 +13,17 @@ import numpy as np
 from experiments import epistemic_anchor as ea
 from experiments import epistemic_support as sup
 from tests.test_epistemic_anchor import StubEmbedder, world
+
+
+SEEDS = ((31, 41), (32, 42), (33, 43))
+
+
+def cue_columns(n, seed=11):
+    return np.random.default_rng(seed).normal(size=(n, 3))
+
+
+def expected(*names):
+    return {n: {'reading': 'not decided', 'reason': 'Synthetic.'} for n in (sup.TOGETHER, *names)}
 
 
 def planted(strength, docs=30, n=80, dims=40, seed=5):
@@ -27,7 +40,7 @@ def planted(strength, docs=30, n=80, dims=40, seed=5):
 class Ceiling(unittest.TestCase):
     def ceiling(self, strength):
         X, y, doc, base, noise, markers = planted(strength)
-        return sup.predict(y, doc, base, X, noise, markers)
+        return sup.predict(y, doc, base, X, noise, markers, cue_columns(len(y)))
 
     def test_a_planted_signal_passes_the_rule_and_noise_does_not(self):
         good = self.ceiling(4.0)
@@ -39,16 +52,22 @@ class Ceiling(unittest.TestCase):
         passed = {'old': 0, 'main': 0}
         for seed in range(10):
             X, y, doc, base, noise, markers = planted(0.0, seed=seed)
-            rivals = sup.others(y, doc, base, noise, markers)
-            passed['old'] += sup.judge(y, doc, sup.probe(X, y, doc, sup.OLD, base), rivals)['helps']
+            cues = cue_columns(len(y))
+            rivals, both = sup.others(y, doc, base, noise, markers, cues), np.column_stack([base, cues])
+            passed['old'] += sup.judge(y, doc, sup.probe(X, y, doc, sup.OLD, base),
+                                       sup.probe(X, y, doc, sup.OLD, both), rivals)['helps']
             if seed < 5:
-                passed['main'] += sup.judge(y, doc, sup.full_probe(X, y, doc, base)[0], rivals)['helps']
+                passed['main'] += sup.judge(y, doc, sup.full_probe(X, y, doc, base)[0],
+                                            sup.full_probe(X, y, doc, both)[0], rivals)['helps']
         self.assertEqual(passed, {'old': 0, 'main': 0})
 
     def test_the_main_ceiling_finds_a_signal_on_other_seeds(self):
         for seed in range(3):
             X, y, doc, base, noise, markers = planted(4.0, seed=seed)
-            got = sup.judge(y, doc, sup.full_probe(X, y, doc, base)[0], sup.others(y, doc, base, noise, markers))
+            cues = cue_columns(len(y))
+            got = sup.judge(y, doc, sup.full_probe(X, y, doc, base)[0],
+                            sup.full_probe(X, y, doc, np.column_stack([base, cues]))[0],
+                            sup.others(y, doc, base, noise, markers, cues))
             self.assertTrue(got['helps'], seed)
 
     def test_a_very_strong_penalty_leads_back_to_the_baseline(self):
@@ -108,41 +127,164 @@ class Ceiling(unittest.TestCase):
     def test_the_rule_is_the_one_of_the_anchor_run(self):
         _, y, doc, base, noise, markers = planted(0.0)
         heads = np.random.default_rng(9).normal(size=(len(y), 2)) + 0.5 * y[:, None]
-        theirs = ea.helps(y, doc, base, heads, [noise[:, s] for s in range(noise.shape[1])], markers)
-        ours = sup.judge(y, doc, ea.out_of_fold(np.column_stack([base, heads]), y, doc),
-                         sup.others(y, doc, base, noise, markers))
+        cues = cue_columns(len(y))
+        theirs = ea.helps(y, doc, base, heads, [noise[:, s] for s in range(noise.shape[1])], markers, cues)
+        ours = sup.judge_score(y, doc, base, heads, cues, sup.others(y, doc, base, noise, markers, cues))
         self.assertEqual(ours['helps'], theirs['helps'])
         self.assertEqual(ours['gain'], theirs['gain'])
         self.assertEqual(ours['model']['auc'], theirs['models']['headline']['auc'])
 
 
+class SurfaceCue(unittest.TestCase):
+    """A label that follows a surface cue; a score that only knows the cue, and one that knows more."""
+
+    def reading(self, own, n_docs=40, each=80, seed=3):
+        rng = np.random.default_rng(seed)
+        n = n_docs * each
+        doc, base, cues = np.repeat(np.arange(n_docs), each), rng.normal(size=(n, 2)), rng.normal(size=(n, 3))
+        more = rng.normal(size=n)
+        y = rng.random(n) < 1 / (1 + np.exp(1 - 0.4 * base[:, 0] - 1.0 * cues[:, 0] - own * more))
+        score = (cues[:, 0] + 0.2 * rng.normal(size=n) + own * more)[:, None]
+        noise, markers = rng.normal(size=(n, ea.RANDOM_SEEDS, 1)), rng.normal(size=(n, 1))
+        return sup.judge_score(y, doc, base, score, cues, sup.others(y, doc, base, noise, markers, cues))
+
+    def test_a_surface_cue_alone_does_not_read_helps(self):
+        got = self.reading(0.0)
+        self.assertTrue(got['without_cues'])  # the rule of before EP-23 is met
+        self.assertGreater(got['gain']['baseline']['value'], 0.05)
+        self.assertFalse(got['helps'])
+        self.assertEqual(got['reading'], 'not decided')
+
+    def test_a_signal_beyond_the_cues_reads_helps(self):
+        got = self.reading(1.0)
+        self.assertEqual((got['helps'], got['reading']), (True, 'helps'))
+
+    def test_the_full_vectors_are_held_to_the_cues_too(self):
+        for beyond in (False, True):
+            rng = np.random.default_rng(8)
+            doc, base, cues = np.repeat(np.arange(30), 80), rng.normal(size=(2400, 2)), rng.normal(size=(2400, 3))
+            X = rng.normal(size=(2400, 20))
+            X[:, 0] += 5 * cues[:, 0]
+            signal = cues[:, 0] + beyond * X[:, 1]
+            y = rng.random(2400) < 1 / (1 + np.exp(1 - 0.4 * base[:, 0] - signal))
+            got = sup.predict(y, doc, base, X, rng.normal(size=(2400, ea.RANDOM_SEEDS, 2)),
+                              rng.normal(size=(2400, 2)), cues)[sup.MAIN]
+            self.assertTrue(got['without_cues'])
+            self.assertEqual(got['helps'], beyond)
+
+    def test_an_interval_that_is_wide_or_narrow_is_read_as_such(self):
+        for docs, each, want in ((8, 40, 'not decided'), (40, 100, 'no gain')):
+            rng = np.random.default_rng(6)
+            n = docs * each
+            doc, base, cues = np.repeat(np.arange(docs), each), rng.normal(size=(n, 2)), rng.normal(size=(n, 3))
+            y = rng.random(n) < 1 / (1 + np.exp(1 - 0.5 * base[:, 0]))
+            # the small sample: a score that goes with the label in some documents and against it in others
+            sign = np.where(doc % 2 == 0, 1, -1) if docs == 8 else 0
+            score = rng.normal(size=(n, 1)) + (0.8 * sign * (y - y.mean()) + 0.35 * (docs == 8) * y)[:, None]
+            rivals = sup.others(y, doc, base, rng.normal(size=(n, ea.RANDOM_SEEDS, 1)), rng.normal(size=(n, 1)), cues)
+            got = sup.judge_score(y, doc, base, score, cues, rivals)
+            self.assertEqual(got['reading'], want, got['gain']['baseline'])
+
+
+class FoldSeeds(unittest.TestCase):
+    def test_the_share_decides_and_the_rest_is_not_decided(self):
+        for readings, want in ((['helps'] * 8 + ['not decided'] * 2, 'helps'),
+                               (['helps'] * 7 + ['not decided'] * 3, 'not decided'),
+                               (['no gain'] * 9 + ['not decided'], 'no gain'),
+                               (['helps'] * 5 + ['no gain'] * 5, 'not decided')):
+            got = sup.over_seeds([{'reading': r} for r in readings])
+            self.assertEqual(got['reading'], want)
+            self.assertEqual(got['share'], readings.count('helps') / 10)
+
+    def test_the_known_split_is_not_in_the_set(self):
+        """Its figure was known before the recipe, so it stands beside the set and decides nothing."""
+        self.assertNotIn(ea.SEED, [outer for outer, _ in sup.FOLD_SEEDS])
+        self.assertNotIn(sup.INNER_SEED, [inner for _, inner in sup.FOLD_SEEDS])
+        self.assertEqual(len({s for pair in sup.FOLD_SEEDS for s in pair}), 2 * len(sup.FOLD_SEEDS))
+
+    def test_the_seeds_change_the_folds_of_probe_and_penalty(self):
+        X, y, doc, base, *_ = planted(1.0)
+        with mock.patch.object(sup, 'PENALTIES', (10.0, 100.0)):
+            one, other, inner = (sup.full_probe(X, y, doc, base, *s)[0] for s in ((1, 2), (3, 2), (1, 2)))
+        np.testing.assert_array_equal(one, inner)
+        self.assertFalse(np.allclose(one, other))
+        with mock.patch.object(ea, 'folds', wraps=ea.folds) as folds, mock.patch.object(sup, 'PENALTIES', (10.0,)):
+            sup.full_probe(X, y, doc, base, 5, 7)
+        self.assertEqual({c.args[1:] for c in folds.call_args_list}, {(ea.FOLDS, 5), (sup.INNER, 7)})
+
+    def test_a_stopped_run_goes_on_after_the_last_fit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, calls = Path(tmp) / 'fits.json', []
+
+            def make():
+                calls.append(1)
+                return np.array([0.1, 1 / 3]), [10.0]
+            first = sup.Fits(path, 'a')('x', make)
+            again = sup.Fits(path, 'a')('x', make)
+            np.testing.assert_array_equal(first[0], again[0])
+            self.assertEqual((again[1], len(calls)), ([10.0], 1))
+            sup.Fits(path, 'another freeze')('x', make)
+            self.assertEqual(len(calls), 2)
+
+
+class Plan(unittest.TestCase):
+    """What has to be written before the run."""
+
+    def test_the_rows_and_the_missing_correction_are_stated(self):
+        got = sup.plan(['b', 'a'], expected('a', 'b'))
+        self.assertEqual(got['rows_read']['count'], 3)
+        self.assertEqual(got['rows_read']['rows'], [sup.TOGETHER, 'b', 'a'])
+        self.assertIn('no correction', got['rows_read']['correction'])
+        self.assertEqual(got['fold_seeds']['pairs'], [list(p) for p in sup.FOLD_SEEDS])
+        self.assertIn('share', got['fold_seeds']['decides'])
+
+    def test_expected_readings_must_be_complete(self):
+        good = expected('a')
+        for bad in (None, {}, {'a': good['a']}, good | {'other': good['a']}, good | {'a': {'reading': 'helps'}},
+                    good | {'a': {'reading': 'maybe', 'reason': 'x'}}, good | {'a': {'reading': 'helps', 'reason': ' '}}):
+            with self.assertRaisesRegex(SystemExit, 'refused.*expected reading'):
+                sup.plan(['a'], bad)
+
+    def test_no_fold_seeds_or_repeated_ones_are_refused(self):
+        for bad in ((), ((1, 2), (1, 2))):
+            with mock.patch.object(sup, 'FOLD_SEEDS', bad), self.assertRaisesRegex(SystemExit, 'refused.*fold seed'):
+                sup.plan(['a'], expected('a'))
+
+
 class Reading(unittest.TestCase):
-    def test_a_no_is_read_by_the_ceiling(self):
-        self.assertEqual(sup.reading(False, ceiling=False), 'cannot be told from this label')
-        self.assertEqual(sup.reading(False, ceiling=True), 'does not help')
-        self.assertEqual(sup.reading(True, ceiling=True), 'helps')
+    def setUp(self):
+        small = mock.patch.object(sup, 'FOLD_SEEDS', SEEDS)
+        small.start()
+        self.addCleanup(small.stop)
+
+    def test_a_no_gain_names_a_ceiling_that_does_not_pass(self):
+        self.assertEqual(sup.with_ceiling('no gain', 'helps'), 'no gain')
+        self.assertEqual(sup.with_ceiling('no gain', 'not decided'), 'no gain (ceiling: not decided)')
+        for ceiling in ea.READINGS:
+            self.assertEqual(sup.with_ceiling('helps', ceiling), 'helps')
+            self.assertEqual(sup.with_ceiling('not decided', ceiling), 'not decided')
 
     def test_only_citations_and_notes_are_read_for_help(self):
-        self.assertEqual(sup.row_reading(sup.READ_FOR_HELP, False, True), 'does not help')
         for group in ('all', 'pointer', 'reach'):
-            for helps in (True, False):
-                got = sup.row_reading(group, helps, True)
-                self.assertIn('description', got)
-                self.assertNotIn('help', got)
+            got = self.run_of().prediction(self.part, True, group)
+            self.assertNotIn('seeds', got)
+            for row in got['dimensions'].values():
+                self.assertIn('description', row['reading'])
+                self.assertNotIn('help', row['reading'])
 
-    def test_the_reading_follows_the_new_main_ceiling(self):
-        for main in (True, False):
-            made = {str(k): {'helps': not main} for k in sup.COMPONENTS} | {sup.MAIN: {'helps': main}}
+    def test_the_seed_set_decides_and_not_the_frozen_split(self):
+        for frozen in (True, False):
+            made = {str(k): {'helps': frozen} for k in sup.COMPONENTS} | {sup.MAIN: {'helps': frozen}}
             with mock.patch.object(sup, 'predict', return_value=made):
                 got = self.run_of().prediction(self.part, True, sup.READ_FOR_HELP)
-            self.assertEqual(got['ceiling_passes'], main)
-            self.assertEqual({d['reading'].split(' (')[0] for d in got['dimensions'].values()},
-                             {'does not help' if main else sup.CANNOT_TELL})
+            self.assertFalse(got['ceiling_passes'])  # the vectors are noise on every seed pair
+            self.assertEqual([s['seeds'] for s in got['seeds']['ceiling']['each']], [list(p) for p in SEEDS])
+            for name, row in got['dimensions'].items():
+                self.assertEqual(len(got['seeds']['dimensions'][name]['each']), len(SEEDS))
+                self.assertIn(row['reading'].split(' (')[0], ('no gain', 'not decided'))
 
     def test_a_dimension_without_a_marker_score_says_so(self):
-        made = {str(k): {'helps': True} for k in (*sup.COMPONENTS, sup.MAIN)}
-        with mock.patch.object(sup, 'predict', return_value=made):
-            got = self.run_of().prediction(self.part, True, sup.READ_FOR_HELP)['dimensions']
+        got = self.run_of().prediction(self.part, True, sup.READ_FOR_HELP)['dimensions']
         self.assertIsNone(got['extra']['gain']['markers'])
         self.assertIn('no marker score', got['extra']['reading'])
         self.assertIsNotNone(got['attribution_frame']['gain']['markers'])
@@ -160,6 +302,8 @@ class Reading(unittest.TestCase):
         r.texts = {i: rng.choice(['According to Reed, it rained.', 'It rained.']) for i in range(n)}
         r.scores, r.noise = rng.normal(size=(n, 2)), rng.normal(size=(n, ea.RANDOM_SEEDS))
         r.at, r.store = lambda rows: np.arange(len(rows)), mock.Mock()
+        r.store.take.return_value = rng.normal(size=(n, 6)).astype(np.float32)
+        r.fits = lambda name, make: make()
         return r
 
 
@@ -275,13 +419,16 @@ def world_with_documents(root, reach_word):
     return paths, anchor, converted
 
 
+EXPECT = expected('prescriptive_descriptive', 'hedged_asserted', 'extra')
+
+
 class EndToEnd(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.tmp.cleanup)
         cls.made = {}
-        small = mock.patch.multiple(sup, COMPONENTS=(2, 4, 6), OLD=4, INNER=3, PENALTIES=(10.0, 1000.0))
+        small = mock.patch.multiple(sup, COMPONENTS=(2, 4, 6), OLD=4, INNER=3, PENALTIES=(10.0, 1000.0), FOLD_SEEDS=SEEDS)
         small.start()
         cls.addClassCleanup(small.stop)
         for name, word in (('planted', True), ('noise', False)):
@@ -289,7 +436,7 @@ class EndToEnd(unittest.TestCase):
             root.mkdir()
             paths, anchor, converted = world_with_documents(root, word)
             out = root / 'out'
-            frozen = sup.freeze(anchor, paths['pairs'], converted, out, StubEmbedder())
+            frozen = sup.freeze(anchor, paths['pairs'], converted, out, StubEmbedder(), EXPECT)
             cls.made[name] = (paths, anchor, converted, out, frozen, sup.run(out, StubEmbedder()))
 
     def test_paragraphs_are_used_when_they_can_be_recovered(self):
@@ -328,7 +475,7 @@ class EndToEnd(unittest.TestCase):
         path.write_text(json.dumps({k: v for k, v in json.loads(before).items() if k != 'lexicon'}))
         try:
             with self.assertRaisesRegex(SystemExit, 'names no lexicon version'):
-                sup.freeze(anchor, paths['pairs'], converted, Path(self.tmp.name) / 'old', StubEmbedder())
+                sup.freeze(anchor, paths['pairs'], converted, Path(self.tmp.name) / 'old', StubEmbedder(), EXPECT)
         finally:
             path.write_text(before)
 
@@ -340,6 +487,51 @@ class EndToEnd(unittest.TestCase):
         self.assertIn('no regularisation', definitions['probe_old'])
         self.assertIn('upper bound', definitions['not_a_bound'])
         self.assertIn('no longer', definitions['read_for_help'])
+
+    def test_what_was_written_before_the_run_stands_in_the_freeze_and_beside_the_figures(self):
+        *_, out, frozen, result = self.made['planted']
+        self.assertEqual(frozen['expected_readings'], EXPECT)
+        self.assertEqual(frozen['rows_read']['count'], 4)
+        self.assertEqual(frozen['fold_seeds']['pairs'], [list(p) for p in SEEDS])
+        self.assertEqual(frozen['cues'], ea.CUES)
+        self.assertIn('lexicon', frozen['known'])
+        got = result['groups'][sup.READ_FOR_HELP]['prediction']
+        self.assertEqual(len(got['seeds']['ceiling']['each']), len(SEEDS))
+        tables = (out / 'tables.md').read_text()
+        self.assertIn('4 rows are read', tables)
+        self.assertIn('Expected before the run', tables)
+        self.assertIn('31 / 41', tables)
+
+    def test_a_planted_word_is_read_beside_the_cues_on_every_seed(self):
+        # the word that goes with a mark in this world; in the other one it also goes with a mark nearby
+        got = self.made['noise'][5]['groups'][sup.READ_FOR_HELP]['prediction']['seeds']['dimensions']
+        self.assertEqual(got['prescriptive_descriptive']['reading'], 'helps')
+        self.assertNotEqual(got['extra']['reading'], 'helps')
+
+    def test_a_freeze_without_seeds_expected_readings_or_rows_is_refused(self):
+        paths, anchor, converted, out, frozen, _ = self.made['noise']
+        with self.assertRaises(TypeError):
+            sup.freeze(anchor, paths['pairs'], converted, out, StubEmbedder())
+        path = out / 'freeze.json'
+        before = path.read_text()
+        try:
+            for key in ('fold_seeds', 'expected_readings', 'rows_read', 'cues'):
+                path.write_text(json.dumps({k: v for k, v in json.loads(before).items() if k != key}))
+                with self.assertRaisesRegex(SystemExit, f'refused.*{key}'):
+                    sup.run(out, StubEmbedder())
+            path.write_text(before)
+            with mock.patch.object(sup, 'FOLD_SEEDS', SEEDS[:2]), self.assertRaisesRegex(SystemExit, 'refused.*fold_seeds'):
+                sup.run(out, StubEmbedder())
+            with mock.patch.dict(ea.CUES, {'question marks': r'[?]'}), self.assertRaisesRegex(SystemExit, 'refused.*cues'):
+                sup.run(out, StubEmbedder())
+        finally:
+            path.write_text(before)
+
+    def test_the_command_needs_expected_readings(self):
+        err = io.StringIO()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(err):
+            sup.main(['freeze', '--out', 'x', '--anchor', 'a', '--pairs', 'p', '--converted', 'c'])
+        self.assertIn('--expect-readings', err.getvalue())
 
     def test_every_figure_carries_the_caution(self):
         for name in self.made:
@@ -378,7 +570,7 @@ class EndToEnd(unittest.TestCase):
         np.save(path, np.roll(np.load(path), 1, axis=0))
         try:
             with self.assertRaisesRegex(SystemExit, 'refused'):
-                sup.freeze(anchor, paths['pairs'], converted, Path(self.tmp.name) / 'other', StubEmbedder())
+                sup.freeze(anchor, paths['pairs'], converted, Path(self.tmp.name) / 'other', StubEmbedder(), EXPECT)
         finally:
             path.write_bytes(before)
 

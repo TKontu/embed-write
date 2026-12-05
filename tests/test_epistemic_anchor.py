@@ -8,6 +8,7 @@ import random
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -172,11 +173,11 @@ class Prediction(unittest.TestCase):
         base = np.column_stack([rng.normal(size=2400), doc % 3 == 0])
         y = rng.random(2400) < 1 / (1 + np.exp(1.5 - 0.4 * base[:, 0] - (1.0 * z[:, 0] if useful else 0)))
         randoms = [rng.normal(size=(2400, 2)) for _ in range(5)]
-        return ea.helps(y, doc, base, z, randoms, rng.normal(size=(2400, 2)))
+        return ea.helps(y, doc, base, z, randoms, rng.normal(size=(2400, 2)), rng.normal(size=(2400, 3)))
 
     def test_a_useful_dimension_shows_a_gain_and_a_random_one_does_not(self):
         good, bad = self.data(True), self.data(False)
-        for other in ('baseline', 'random', 'markers'):
+        for other in ea.RIVALS:
             self.assertGreater(good['gain'][other]['ci'][0], 0.02, other)
         self.assertTrue(good['helps'])
         self.assertLess(abs(bad['gain']['baseline']['value']), 0.02)
@@ -202,6 +203,66 @@ class Prediction(unittest.TestCase):
         twice = np.concatenate([np.flatnonzero(doc == d) for d in (1, 1, 2)])
         a, b = x[twice][y[twice]], x[twice][~y[twice]]
         self.assertAlmostEqual(got['auc_draws'][1], wins(a, b) / (len(a) * len(b)))
+
+
+class Cues(unittest.TestCase):
+    """Surface cues of the masked text as a rival (EP-23)."""
+
+    def test_cues_are_counts_per_word_of_the_masked_text(self):
+        names = list(ea.CUES)
+        got = dict(zip(names, ea.cue_scores(['Old lamps, 12 of them, were lit in 1999.'])[0]))
+        self.assertAlmostEqual(got['numbers'], 2 / 9)
+        self.assertAlmostEqual(got['years'], 1 / 9)
+        self.assertAlmostEqual(got['commas'], 2 / 9)
+        self.assertAlmostEqual(got['letters'], 23 / 9)
+        self.assertEqual(got['no end mark'], 0)
+        self.assertAlmostEqual(dict(zip(names, ea.cue_scores(['No end mark'])[0]))['no end mark'], 1 / 3)
+        self.assertEqual(ea.cue_scores([]).shape, (0, len(names)))
+
+    def test_no_cue_is_a_word_of_the_marker_lexicon(self):
+        for word in ('may', 'must', 'according', 'generally', 'suggests', 'observed'):
+            same = 'x' * len(word)
+            np.testing.assert_array_equal(ea.cue_scores([f'It {word} fall.']), ea.cue_scores([f'It {same} fall.']))
+
+    def test_the_cue_model_sees_no_held_out_document(self):
+        rng = np.random.default_rng(2)
+        X, doc = rng.normal(size=(900, 3)), np.repeat(np.arange(30), 30)
+        y = rng.random(900) < 0.4
+        train, test = next(ea.folds(doc))
+        before, odd = ea.out_of_fold(X, y, doc), doc == doc[test][0]
+        changed, rest = np.where(odd[:, None], 90 * X + 7, X), test & ~odd
+        after = ea.out_of_fold(changed, np.where(odd, ~y, y), doc)
+        np.testing.assert_allclose(after[rest], before[rest])
+        self.assertFalse(np.allclose(after[train & ~odd], before[train & ~odd]))
+
+
+class ReadingRule(unittest.TestCase):
+    """helps, no gain, not decided (EP-23)."""
+
+    @staticmethod
+    def gain(low, high, within=None, cues=(0.01, 0.05)):
+        def g(lo, hi, w=None):
+            return {'value': (lo + hi) / 2, 'ci': (lo, hi), 'within': 0, 'within_ci': w or (lo, hi)}
+        return {'baseline': g(low, high, within), 'random': g(low, high), 'markers': g(low, high), 'cues': g(*cues)}
+
+    def test_the_three_readings(self):
+        self.assertEqual(ea.reading(self.gain(0.01, 0.05)), 'helps')
+        self.assertEqual(ea.reading(self.gain(0.01, 0.05, cues=(-0.01, 0.05))), 'not decided')
+        self.assertEqual(ea.reading(self.gain(-0.02, 0.05)), 'not decided')
+        self.assertEqual(ea.reading(self.gain(-0.004, 0.005)), 'no gain')
+        self.assertEqual(ea.reading(self.gain(0.002, 0.019)), 'no gain')
+        self.assertEqual(ea.reading(self.gain(0.002, ea.NO_GAIN)), 'not decided')
+        self.assertEqual(ea.reading(self.gain(-0.004, 0.005, within=(-0.01, 0.03))), 'not decided')
+
+    def test_the_rule_and_the_cues_stand_in_the_freeze(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = world(Path(tmp))
+            state = ea._state(paths | {'verdicts': paths['frame']})
+            self.assertEqual(state['cues'], ea.CUES)
+            self.assertEqual(state['settings']['NO_GAIN'], 0.02)
+            self.assertIn('not decided', state['definitions']['three_readings'])
+            with mock.patch.dict(ea.CUES, {'question marks': r'[?]'}):
+                self.assertNotEqual(ea._state(paths | {'verdicts': paths['frame']})['cues'], state['cues'])
 
 
 def world(root, docs=20, n=80, other='rests'):
@@ -303,6 +364,10 @@ class EndToEnd(unittest.TestCase):
                 ea.run(self.out, StubEmbedder())
         finally:
             path.write_bytes(before)
+
+    def test_another_cue_list_is_refused(self):
+        with mock.patch.dict(ea.CUES, {'question marks': r'[?]'}), self.assertRaisesRegex(SystemExit, 'refused: cues'):
+            ea.run(self.out, StubEmbedder())
 
     def test_vectors_that_do_not_belong_to_the_units_are_refused(self):
         mark = Path(self.paths['vectors']).with_suffix('.json')

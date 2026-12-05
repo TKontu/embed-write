@@ -2,7 +2,8 @@
 
 Tests direction scores against two facts that no model produced: where a sentence stands in its
 document, and whether the author attached a mark of support to it (a citation, a note, or a pointer to
-a table, figure, annex or section). Callers, in this order::
+a table, figure, annex or section). The rivals of a score and the three readings (helps, no gain, not decided) stand
+here too; ``epistemic_support`` uses them. Callers, in this order::
 
     python -m experiments.epistemic_anchor read-sample --out OUT INPUTS
     python -m experiments.epistemic_anchor freeze      --out OUT INPUTS --verdicts FILE
@@ -52,8 +53,32 @@ FLOOR_DRAWS, LEAST = 200, 30  # random directions; smallest document (position) 
 READ, PRECISION, LEAST_READ = 100, 0.80, 10
 LENGTH_CALIPER, POSITION_CALIPER, PER_DOCUMENT, WIDTH = 0.20, 0.10, 60, 0.10
 NATURAL, USES_MARKS, FOLDS, RANDOM_SEEDS, GAIN, RIDGE = 200, 10, 10, 20, 0.02, 1.0
+NO_GAIN = 0.02  # "no gain" only when the gain intervals end below it (the proposal of anchor audit 3)
 LEAST_WORDS = 4
 SUPPORTED, PLAIN, EXCLUDED = 1, 0, -1
+
+RIVALS = ('baseline', 'random', 'markers', 'cues')
+READINGS = ('helps', 'no gain', 'not decided')
+# Surface cues of the masked text: matches of each pattern per word. No model, and no word of a dimension.
+CUES = {
+    'letters': r'[^\W\d_]',  # mean word length
+    'long words': r'\b[^\W\d_]{8,}\b',
+    'short words': r'\b[^\W\d_]{1,3}\b',
+    'numbers': r'\d+(?:[.,]\d+)*',
+    'years': r'\b(?:1[6-9]|20)\d\d\b',
+    'capitalised words': r'(?<!^)\b[A-Z][a-z]',  # not the first word
+    'acronyms': r'\b[A-Z]{2,}',
+    'commas': r',',
+    'colons and semicolons': r'[:;]',
+    'brackets': r'[()\[\]]',
+    'quotation marks': r'[“”"„«»]',
+    'hyphens and dashes': r'[-–—]',
+    'other symbols': r'[%/&$€£=+<>*#°§]',
+    'full stops inside': r'\.(?!\Z)',
+    # what masking may leave behind
+    'no end mark': r'(?<![.!?:;)\]”"’])\Z',
+    'odd punctuation': r'\s[.,;:]|[.,;:]{2,}|\(\s*\)|\[\s*\]',
+}
 
 HEADLINE = ('hedged_asserted', 'prescriptive_descriptive')
 OTHER_NOTE = 'not yet distinct (audit 2)'
@@ -116,14 +141,22 @@ DEFINITIONS = {
         'folds of whole documents. baseline: log word count, pos, pos squared, area. headline: baseline '
         'and the headline scores. random: baseline and as many random directions, mean of '
         f'{RANDOM_SEEDS} seeds. markers: baseline and the marker scores M of the headline dimensions on the '
-        'masked text, by the lexicon version in this freeze. AUC pooled over all held-out sentences; within: '
+        'masked text, by the lexicon version in this freeze. cues: baseline and the surface cues. AUC pooled over all held-out sentences; within: '
         'only pairs of one document. '
         'Intervals: document bootstrap of the held-out predictions, the same draws for every model.',
     'helps': f'The headline dimensions help when the pooled gain over the baseline is at least {GAIN}, the '
-        'intervals of the pooled gains over baseline, random and markers are all above 0, and the '
-        'interval of the gain over the baseline within documents is above 0. This module applies the rule to the whole '
+        'intervals of the pooled gains over baseline, random, markers and cues are all above 0, and the '
+        'interval of the gain over the baseline within documents is above 0. (The condition on the cues is new since '
+        'anchor audit 3.) This module applies the rule to the whole '
         'label (citations, notes and pointers together). That is a description and no longer a test of help (anchor '
         'audits 1 and 2): epistemic_support reads citations and notes beside a ceiling.',
+    'cues': 'Surface cues of the masked text, the patterns in "cues" of this freeze: the number of matches per word. They '
+        'join the baseline in the same regression, fitted on the training documents. Over baseline, random and '
+        'markers the gain is the AUC with the scores less the AUC of the rival. Over the cues it is what the scores '
+        'add to them: baseline, cues and scores, less baseline and cues. So a score that only repeats a cue '
+        'gains nothing, and one that knows something else need not beat all cues alone.',
+    'three_readings': f'helps: the rule "helps" is met. no gain: it is not met, and the interval of the gain over the '
+        f'baseline ends below {NO_GAIN}, pooled and within documents. not decided: everything else.',
     'lexicon': 'The version of the marker lexicon is an argument of freeze and stands in the freeze with a hash of '
         'its families; run uses that version. Every headline dimension must have a marker score in it. Other '
         'dimensions without one are listed.',
@@ -518,6 +551,13 @@ def marker_scores(texts, names, version: int) -> np.ndarray:
     return np.array([[s[n]['score'] for n in names] for s in scored], float).reshape(len(texts), len(names))
 
 
+def cue_scores(texts) -> np.ndarray:
+    """Surface cues ``CUES`` per masked text (rows): matches per word."""
+    patterns = [re.compile(p) for p in CUES.values()]
+    return np.array([[sum(1 for _ in p.finditer(t)) / max(1, len(t.split())) for p in patterns] for t in texts],
+                    float).reshape(-1, len(patterns))
+
+
 # --- support anchor and prediction ------------------------------------------------------------------
 
 def embed_masked(paths, out, rows, embedder, model_sha) -> tuple[np.ndarray, dict[int, str]]:
@@ -599,38 +639,57 @@ def fit_logistic(X, y, ridge=RIDGE) -> np.ndarray:
     raise SystemExit('refused: a logistic regression did not converge')
 
 
-def out_of_fold(X, y, doc) -> np.ndarray:
+def out_of_fold(X, y, doc, seed: int = SEED) -> np.ndarray:
     out = np.empty(len(y))
-    for train, test in folds(doc):
+    for train, test in folds(doc, FOLDS, seed):
         mean, sd = X[train].mean(axis=0), X[train].std(axis=0)
         Z = np.column_stack([np.ones(len(X)), (X - mean) / np.where(sd > 0, sd, 1)])
         out[test] = Z[test] @ fit_logistic(Z[train], y[train].astype(float))
     return out
 
 
-def helps(y, doc, base, heads, randoms, markers) -> dict:
-    """Gain of the headline scores over the baseline, over random directions and over marker scores."""
+def gain_over(best, other) -> dict:
+    return {'value': float(best['auc'] - other['auc']), 'ci': es.interval(best['auc_draws'] - other['auc_draws']),
+            'within': float(best['within'] - other['within']),
+            'within_ci': es.interval(best['within_draws'] - other['within_draws'])}
+
+
+def gains(best, with_cues, rivals) -> dict:
+    """Gain per rival; over the cues it is what the score adds to them (``with_cues``: cues and score)."""
+    return {n: gain_over(with_cues if n == 'cues' else best, rivals[n]) for n in RIVALS}
+
+
+def rule_met(gain, rivals=RIVALS) -> bool:
+    """The rule "helps"."""
+    return bool(gain['baseline']['value'] >= GAIN and all(gain[n]['ci'][0] > 0 for n in rivals)
+                and gain['baseline']['within_ci'][0] > 0)
+
+
+def reading(gain) -> str:
+    """helps, no gain or not decided (``three_readings`` in the definitions)."""
+    if rule_met(gain):
+        return 'helps'
+    over = gain['baseline']
+    return 'no gain' if max(over['ci'][1], over['within_ci'][1]) < NO_GAIN else 'not decided'
+
+
+def helps(y, doc, base, heads, randoms, markers, cues) -> dict:
+    """Gain of the headline scores over the baseline, random directions, marker scores and surface cues."""
     doc, draws = _resample(doc)
 
     def model(*extra):
         return auc_draws(out_of_fold(np.column_stack([base, *extra]), y, doc), y, doc, draws)
     each = [model(r) for r in randoms]
     models = {'baseline': model(), 'headline': model(heads),
-              'random': {k: np.mean([m[k] for m in each], axis=0) for k in each[0]}, 'markers': model(markers)}
-    best, gain = models['headline'], {}
-    for name in ('baseline', 'random', 'markers'):
-        other = models[name]
-        gain[name] = {'value': float(best['auc'] - other['auc']),
-                      'ci': es.interval(best['auc_draws'] - other['auc_draws']),
-                      'within': float(best['within'] - other['within']),
-                      'within_ci': es.interval(best['within_draws'] - other['within_draws'])}
+              'random': {k: np.mean([m[k] for m in each], axis=0) for k in each[0]}, 'markers': model(markers),
+              'cues': model(cues), 'cues and headline': model(cues, heads)}
+    best = models['headline']
+    gain = gains(best, models['cues and headline'], models)
     return {'sentences': len(y), 'supported': int(y.sum()), 'documents': draws.shape[1],
             'models': {n: {'auc': float(m['auc']), 'ci': es.interval(m['auc_draws']), 'within': float(m['within']),
                            'within_ci': es.interval(m['within_draws'])} for n, m in models.items()},
             'gain': gain, 'random_seeds_beaten': int(sum(best['auc'] > m['auc'] for m in each)),
-            'random_seeds': len(each),
-            'helps': bool(gain['baseline']['value'] >= GAIN and all(g['ci'][0] > 0 for g in gain.values())
-                          and gain['baseline']['within_ci'][0] > 0)}
+            'random_seeds': len(each), 'helps': rule_met(gain)}
 
 
 def support_and_prediction(paths, out, rows, names, status, matrix, floor_matrix, embedder, model_sha, counts,
@@ -663,11 +722,12 @@ def support_and_prediction(paths, out, rows, names, status, matrix, floor_matrix
     base = np.column_stack([np.log(rows['words'][natural]), pos, pos ** 2, area])
     marked = [names[j] for j in heads]  # all of them have a marker score: lexicon_record
     markers = marker_scores((texts[int(r)] for r in natural), marked, version)
+    cues = cue_scores(texts[int(r)] for r in natural)
     store = np.load(Path(out) / 'masked-vectors.npy', mmap_mode='r')
     draws = ed.random_directions(store.shape[1], RANDOM_SEEDS * len(heads), SEED + 2)
     noise = project(Path(out) / 'masked-vectors.npy', draws)[here].reshape(len(here), RANDOM_SEEDS, len(heads))
     prediction = helps(rows['label'][natural] == SUPPORTED, doc, base, got[here][:, heads],
-                       [noise[:, s] for s in range(RANDOM_SEEDS)], markers)
+                       [noise[:, s] for s in range(RANDOM_SEEDS)], markers, cues)
     return support, prediction | {'headline': [names[j] for j in heads], 'markers_of': marked}
 
 
@@ -683,7 +743,7 @@ def _hash(path):
 def _state(paths) -> dict:
     settings = {k: v for k, v in globals().items() if k.isupper() and isinstance(v, (int, float))}
     return {'files': {f: ec.sha256(ROOT / f) for f in CODE}, 'settings': settings, 'definitions': DEFINITIONS,
-            'rules': {f: p.pattern for f, p in _PATTERNS.items()} | {'residue': _RESIDUE.pattern},
+            'cues': dict(CUES), 'rules': {f: p.pattern for f, p in _PATTERNS.items()} | {'residue': _RESIDUE.pattern},
             'inputs': {k: _hash(paths[k]) for k in (*INPUTS, 'verdicts')}}
 
 
@@ -720,7 +780,7 @@ def run(out, embedder) -> dict:
     out = Path(out)
     frozen = json.loads((out / 'freeze.json').read_text(encoding='utf-8'))
     paths, lexicon = frozen['paths'], frozen_lexicon(frozen)
-    changed = [k for k, v in json.loads(json.dumps(_state(paths))).items() if frozen[k] != v]
+    changed = [k for k, v in json.loads(json.dumps(_state(paths))).items() if frozen.get(k) != v]
     if changed:
         raise SystemExit(f'refused: {", ".join(changed)} differ from freeze.json')
     rows = load(paths, frozen['read']['dropped'])
@@ -821,7 +881,7 @@ def tables(result) -> str:
             _table(['Model', 'AUC (95 %)', 'Within documents (95 %)'],
                    [[n, _ci(m['auc'], m['ci']), _ci(m['within'], m['within_ci'])] for n, m in p['models'].items()]),
             _table(['Gain of headline over', 'AUC (95 %)', 'Within documents (95 %)'],
-                   [[n, _ci(g['value'], g['ci']), _ci(g['within'], g['within_ci'])] for n, g in p['gain'].items()])]
+                   [[n + ' (added to them)' * (n == 'cues'), _ci(g['value'], g['ci']), _ci(g['within'], g['within_ci'])] for n, g in p['gain'].items()])]
     return '\n'.join(out)
 
 

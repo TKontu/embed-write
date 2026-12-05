@@ -7,6 +7,10 @@ no threshold for either. No corpus text is in this file.
 figure of the frozen run was changed. Figures called "the audit's" come from `epistemic-dims-audit-log.md`, anchor audit
 2 unless audit 1 is named. The section "Check and new ceiling" was also made after the audit.
 
+**Edited again after anchor audit 3 (R313/A26, EP-23).** That wording is marked "(after audit 3)", and its figures are that audit's.
+Again no table row and no figure of the frozen run or of the first check was changed. The columns "Rule or reading" show what the
+rules printed then; where audit 3 takes a reading back, the text below the table says so. The section "Second check" is new.
+
 ## Result
 
 **An unmarked sentence is not proof of an unsupported claim. None of these figures is critic performance.**
@@ -20,9 +24,29 @@ figure of the frozen run was changed. Figures called "the audit's" come from `ep
   0.078). The pooled conditions are met; the interval of the gain within documents, 0.036 (-0.001 to 0.077), is not
   above 0. By the frozen rule this is a fail, and no dimension meets the rule. But 30 components with penalty 1 are in
   effect unregularised. The audit's probes on the full vectors with a fixed ridge penalty pass the rule; with a penalty
-  chosen by inner document folds they fail by under 0.001 on one interval. So this label can, at the edge, show a gain.
-  Beside that, hedged gains -0.004 (-0.007 to -0.001) and prescriptive 0.001 (-0.002 to 0.005): a small real "no" for
-  these two against citation and note marks, which is no statement about support.
+  chosen by inner document folds they fail by under 0.001 on one interval.
+- **Whether citation and note marks can show a gain at all is not decided** (after audit 3). This module's own later check (section
+  "Check and new ceiling") passes the rule with a nested penalty: gain 0.039 (0.016 to 0.059). But the pass turns on the
+  fold split: by audit 3 the same recipe gains 0.019 to 0.034 on 8 other outer seeds and passes on 5 of them. And sixteen surface
+  cues of the masked text, with no model in them, gain as much: 0.042 (0.017 to 0.066).
+
+  | Variant (citations and notes; figures of audit 3) | Gain over baseline | "Helps" rule |
+  | --- | --- | --- |
+  | Recipe of the check, outer seed 16, inner seed 19 | 0.039 (0.016 to 0.059) | passes |
+  | Same, inner seed 101 / 102 | 0.034 (0.014 to 0.054) / 0.033 (0.003 to 0.061) | passes / fails by under 0.001 |
+  | Same recipe, 8 other outer seeds | 0.019 to 0.034 | passes on 5 of 8 |
+  | Fixed penalty 3,000 (chosen after the figures), the same 8 seeds | 0.026 to 0.038 | passes on 8 of 8 |
+  | Sixteen surface cues, no vectors | 0.042 (0.017 to 0.066) | passes on 7 of 9 fold seeds |
+  | Full vectors less the surface cues | -0.003 (-0.035 to 0.027) | |
+  | Vectors and cues together, over the cues | 0.021 (0.003 to 0.038) | |
+  | Attributed, over the surface cues | 0.001 (-0.011 to 0.012) | |
+
+- **The dimensions beside citation and note marks** (after audit 3). Hedged gains -0.004 (-0.007 to -0.001) and prescriptive 0.001
+  (-0.002 to 0.005): **no gain**, that is none above 0.005, in predicting citation and note marks in these 22 documents. This
+  says nothing about support, about the critic or about other directions. **Not decided** for attributed, general, inferred and
+  the headline scores together. The lead that attributed seemed to have is withdrawn: beside surface cues it adds nothing.
+- **Not meeting the rule is weak evidence** (after audit 3). A single score meets it only if it is about as good as the trained probe:
+  the label's own direction gains 0.017 and fails.
 - **Pointers to the document's own parts: too few to say more.** Matched AUC 0.615 (0.558 to 0.686) on 195 pairs; gain
   0.075 (-0.033 to 0.167) on 76 marked sentences. The ceiling fails.
 - **Marks in reach: stopped at the ceiling.** Matched AUC 0.497 (0.468 to 0.523), gain 0.015 (-0.011 to 0.042). The probe
@@ -185,8 +209,8 @@ not part of the frozen run; the first row is the frozen probe.
 
 (After audit 2) **The six readings in the "outside" rows** above are what the frozen rule printed. They follow the frozen probe and are
 not to be quoted as a property of citation and note marks. Read beside the audit's probes: for hedged and prescriptive a
-small real "no" against these marks; for attributed a lead; for the headline scores together, general and inferred
-no gain was found, and the audit draws no conclusion of its own.
+small real "no" against these marks. (After audit 3) For attributed, general, inferred and the headline scores together the reading
+is "not decided". Audit 2 called attributed a lead; audit 3 withdraws that.
 
 ### Marks in reach: counts
 
@@ -246,9 +270,12 @@ An unmarked sentence is not proof of an unsupported claim; nothing here is criti
   a larger probe learns noise. The ceiling is therefore also a limit of the sample, not only of the space.
 - (After audit 2) **These probes are hardly regularised.** Penalty 1 is in effect no regularisation, so "a limit of the
   sample" is said of these probes and not of every probe.
-- **Attributed with citations and notes is a lead, no result** (name after audit 2)**.** Its gain over the baseline is 0.026 (0.002 to 0.049), within
+- **Attributed with citations and notes: not decided, and no lead** (after audit 3)**.** Its gain over the baseline is 0.026 (0.002 to 0.049), within
   documents 0.020 (0.007 to 0.034), but over its own marker score 0.013 (-0.013 to 0.035), and its matched AUC
-  includes 0.5. It is one of 18 prediction rows for dimensions, not corrected for their number.
+  includes 0.5. It is one of 18 prediction rows for dimensions, not corrected for their number. Added to the sixteen surface cues
+  of audit 3 it gains 0.001 (-0.011 to 0.012): what it knows about these marks is in the surface of the text.
+- (After audit 3) **Surface cues.** Mean word length alone gains 0.034, mostly between documents. What masking leaves behind gains
+  nothing alone, so the mark does not leak. The cues are one set of the auditor's choosing.
 - **In reach.** The expectation of a ceiling above 0.5 was wrong for the matched figure. (After audit 2) The audit tried 23 probes
   there and all fail. By its count 17.0 % of the plain sentences in the 22 documents that use marks have a mark within
   two sentences (12.8 % over all documents), so a nearby mark does not explain most unmarked sentences.
@@ -284,16 +311,16 @@ An unmarked sentence is not proof of an unsupported claim; nothing here is criti
 
 ## What it means for EP-05
 
-Lines 1 and 3 were reworded after audit 2.
+Lines 1 and 3 were reworded after audit 2, lines 1, 3 and 4 after audit 3.
 
-1. No dimension is admitted to the flag rule or excluded from it by the authors' marks. The whole label cannot tell. Citation and
-   note marks can, at the edge, and show a small real "no" for hedged and prescriptive against these marks; a missing
-   mark is not a missing support, so this does not exclude them either.
+1. No dimension is admitted to the flag rule or excluded from it by the authors' marks. The whole label cannot tell. For
+   citation and note marks it is not decided whether they can; hedged and prescriptive show no gain in predicting them in these 22
+   documents. A missing mark is not a missing support, so this does not exclude them either.
 2. Marks within two sentences cannot either: the probe finds nothing there.
-3. If marks are used again, use citations and notes only, beside a ceiling with a penalty chosen by inner document folds and fixed
-   beforehand, and read it for attributed, the only dimension with a lead (the audit's recommendation). Whether more
+3. If marks are used again, use citations and notes only, beside a ceiling with a penalty chosen by inner document folds, on a set of
+   fold seeds, with surface cues as a rival, all fixed beforehand. No dimension has a lead there. Whether more
    marked documents would help is a guess; it was not tested.
-4. A run on new directions should show the ceiling beside every "no".
+4. A run on new directions should show the ceiling beside every "no", and say "no gain" only when the interval ends below 0.02.
 5. The open question needs another label: the test with the critic itself (D-027).
 
 ## Check and new ceiling (made after audit 2; a check, not a result)
@@ -333,7 +360,10 @@ dimension figures of the three label groups, and the reach part). The readings d
 The chosen penalty is 3,000 in nine outer folds and 1,000 in one, so it is nearly the audit's fixed 3,000 (gain +0.039, 0.017 to
 0.059), which the audit chose after the figures. Two nested recipes, one just failing and one passing, say that this label can
 show a gain at the edge. The audit log does not give its grid, choice rule or penalty on the baseline, so the cause
-of the difference was not traced. Other fold seeds were not tried here.
+of the difference was not traced. Other fold seeds were not tried here. (After audit 3) Audit 3 tried them: another inner split
+is enough to explain the difference (not proven), and the recipe passes on 5 of 8 other outer seeds. So the heading above is true of
+one split only, and whether this ceiling passes is not decided. Audit 3 saw no sign of tuning, and it cannot be
+excluded: the grid is centred on 3,000, a value known to pass.
 
 Prediction, whole documents held out (AUC). The dimension rows have the same figures as the "outside" rows above; only the reading is new:
 
@@ -351,9 +381,10 @@ Prediction, whole documents held out (AUC). The dimension rows have the same fig
 | citations and notes | general_particular | 0.623 (0.556 to 0.676) | -0.001 (-0.015 to 0.009) | -0.003 (-0.018 to 0.008) | -0.001 (-0.029 to 0.022) | 0.002 (-0.007 to 0.010) | does not help |
 | citations and notes | inferred_observed | 0.622 (0.563 to 0.672) | -0.002 (-0.008 to 0.005) | -0.004 (-0.011 to 0.002) | -0.000 (-0.007 to 0.007) | -0.000 (-0.007 to 0.009) | does not help |
 
-"Does not help" means that the rule is not met beside a ceiling that meets it. It is said of this label, these 22 documents and the
-r313 directions, and not of claims without support. For attributed it is a weak "no": its gain over the baseline is as far
-above 0 as before, and it fails on the intervals over random directions and over its own markers. It stays a lead.
+(After audit 3) **The last column is not to be quoted.** Its six "does not help" followed from the pass of the ceiling on this one split,
+and the rule had no "not decided". Read instead: hedged and prescriptive no gain, in predicting citation and note marks
+in these 22 documents with the r313 directions; attributed, general, inferred and the headline scores together not
+decided. Attributed is no lead (see Result).
 
 The new ceiling on the labels that are description only (no test of help any more):
 
@@ -384,25 +415,88 @@ python -m experiments.epistemic_support freeze --out $R/epistemic-dims/support-r
 python -m experiments.epistemic_support run --out $R/epistemic-dims/support-r313
 ```
 
+## Second check: three readings, surface cues, fold seeds (made after audit 3; a check, not a result)
+
+Made by R313/A26 (EP-23) for the next run. LLM-built. **An unmarked sentence is not proof of an unsupported claim. None of these
+figures is critic performance.** It is no new freeze of r313 and replaces no figure above. **Not blind:** every figure of audit 3 was
+known, among them the fold-seed table, the gain of sixteen surface cues and that attributed adds nothing to them. The recipe was
+committed before this code made any figure on the corpus (commit 87122ec, 01:45:24 UTC, 2026-12-05; freezes 01:45:50 and 01:47:01)
+and was not changed after. One freeze of each module, one run.
+
+**What changed in the code.**
+
+- Three readings, in `epistemic_anchor` and used by both modules: **helps**, the rule met (as before, and now also a gain over the
+  surface cues); **no gain**, the rule not met and the interval of the gain over the baseline ending below 0.02, pooled and within
+  documents (the within condition is added here; the 0.02 is audit 3's proposal and was kept); **not decided**, everything else.
+- Surface cues: 16 regular expressions of the masked text, counted per word (word length, long and short words, numbers, years,
+  capitals, acronyms, commas, colons, brackets, quotation marks, dashes, symbols, inner full stops, and what masking may leave: no
+  end mark, odd punctuation). No model and no word of a dimension. They are listed in both freezes; another list is refused.
+  They join the baseline in the regression fitted on the training documents. The gain over them is what a score, or the ceiling,
+  adds to baseline and cues, so a score that only repeats a cue gains nothing.
+- Fold seeds: ten pairs (outer 201 to 210, inner 301 to 310), named in the freeze. The known split (16, 19) stands beside them and
+  decides nothing. For citations and notes the main ceiling and every row of scores get a reading on each pair; the row reads what
+  at least 80 % of the pairs give, otherwise not decided. Decided before the run.
+- The ceiling does not change the word of a row: "no gain" beside a ceiling that does not pass reads "no gain (ceiling: ...)": the
+  score adds nothing to the prediction of these marks, but it is not known that the label can show a gain.
+- The freeze holds the number of rows read (6 here: the headline scores together and five dimensions), with no correction for it, and
+  an expected reading for each row, required at `freeze`. Each fit of the ceiling is kept, so a stopped run goes on.
+
+**Reproduction.** Lexicon 2, r313 directions, 3 threads: largest absolute difference 0.0 against anchor-r313 (1,120 numbers),
+support-r313 (1,192) and the first check (1,121 and 1,421). The readings differ by design and were not compared. At another number of
+threads figures differ by about 1e-7.
+
+**Ceiling and readings, citations and notes** (4,036 sentences, 258 marked, 22 documents). Baseline 0.624; baseline and the 16 cues
+0.674 (0.623 to 0.721). On the known split the ceiling gains 0.039 over the baseline, as before, and adds 0.005 (-0.007 to 0.017) to
+the cues: the rule is not met.
+
+| Row | Helps / no gain / not decided of 10 | Rule met without the cues | Gain over baseline, range over seeds | Added to cues, range | Reading | Expected before |
+| --- | --- | --- | --- | --- | --- | --- |
+| ceiling, full vectors | 0 / 0 / 10 | 9 of 10 | 0.026 to 0.044 | -0.004 to 0.015 | not decided | |
+| headline together | 0 / 10 / 0 | 0 | -0.007 to -0.000 | -0.006 to -0.001 | no gain (ceiling: not decided) | no gain |
+| hedged_asserted | 0 / 10 / 0 | 0 | -0.007 to -0.001 | -0.004 to -0.001 | no gain (ceiling: not decided) | no gain |
+| prescriptive_descriptive | 0 / 10 / 0 | 0 | -0.001 to 0.002 | -0.002 to -0.000 | no gain (ceiling: not decided) | no gain |
+| attributed_own | 0 / 0 / 10 | 0 | 0.022 to 0.035 | -0.002 to 0.003 | not decided | not decided |
+| general_particular | 0 / 10 / 0 | 0 | 0.001 to 0.006 | -0.002 to 0.001 | no gain (ceiling: not decided) | no gain |
+| inferred_observed | 0 / 10 / 0 | 0 | -0.010 to -0.001 | -0.007 to -0.001 | no gain (ceiling: not decided) | no gain |
+
+The expected readings were written with the figures of the known split in view, so the agreement shows nothing.
+
+How to read it: the vectors beat baseline, random directions and markers on 9 of 10 splits, but add nothing sure to cheap surface
+cues on any. This agrees with audit 3. That general, inferred and the headline scores together read "no gain" here, where this
+record says "not decided", comes from the new rule on intervals that were always narrow; the old "does not help" hung on the ceiling.
+This is a check of the code on known data, not a reading of r313: the record keeps audit 3's wording until an audit says otherwise.
+
+**Scale.** Texts are streamed, corpus vectors read in blocks of 8,192; the probes hold at most 5,696 distinct masked vectors, about
+five times that with working copies. Peak memory 1.5 GB. CPU, 3 threads, on a shared host: the support run took 96 minutes with all
+fold seeds (32 fits of the full-vector probe), the anchor run under a minute. Private files: `epistemic-dims/anchor-check2-r313/`;
+freezes `anchor` cebe5c5c61d2, `support` a6812acc4d11.
+
 ## Commands for the run on the EP-17 directions
 
-(Added after audit 2) **Not run: EP-17 is not finished.** To be run at a main commit that holds EP-17, both modules at the same commit. Three things are
-assumed, after the names of the earlier runs, and have to be checked when EP-17 is merged: the pairs stand in
-`experiments/data/epistemic_contrast/ep17`, their vectors in `epistemic-dims/ep17/pair-vectors.npy` and `.json`, and its
-lexicon is version 5 (otherwise change `LEX`).
+(Added after audit 2, brought up to date after audit 3) **Not run: EP-17 is not finished.** To be run at a main commit that holds EP-17 and
+EP-23, both modules at the same commit. Three things are assumed, after the names of the earlier runs, and have to be checked when EP-17 is
+merged: the pairs stand in `experiments/data/epistemic_contrast/ep17`, their vectors in `epistemic-dims/ep17/pair-vectors.npy`
+and `.json`, and its lexicon is version 5 (otherwise change `LEX`).
 
 - `PAIRS` must hold every dimension that is to be scored, and no control set: each `.jsonl` there becomes a direction. The ep15 folder
   holds four of six dimensions; if ep17 is like it, put the pair files together in one folder first.
 - `HEADS` are the dimensions that the EP-17 record calls distinct, fixed before the freeze. Each needs a marker score in the lexicon
-  (`freeze` refuses otherwise). For others than the two below, add `--expect FILE` to the first `freeze`, with the expected direction.
+  (`freeze` refuses otherwise). For others than the two below, add `--expect FILE` to the first `freeze`, with the expected direction
+  of position. Without it the directions written for r313 are used, and "none" for any other dimension.
+- `EXPECT` is written before the second `freeze`, which refuses without it: the expected reading of every row that is read, with a
+  reason, `{"headline together": {"reading": "no gain", "reason": "..."}, "<dimension>": ...}`, for every `.jsonl` in `PAIRS`.
+  Readings: `helps`, `no gain`, `not decided`. The freeze stores it with the number of rows, the fold seeds and the cue list.
 - The frame is the same, so the read of 100 marks is used again, and so are the masked vectors, if the texts and the model are the same.
+- The second `run` is the long one. It keeps every fit in `fits.json`: after a stop, give the same `run` command again, not a new `freeze`.
 
 ```sh
 set -e
 R=/work/embed-write/output; D=$R/epistemic-dims; LEX=5
 PAIRS=experiments/data/epistemic_contrast/ep17; HEADS="hedged_asserted prescriptive_descriptive"
+EXPECT=$D/support-ep17/expected-readings.json
 export OMP_NUM_THREADS=3 OPENBLAS_NUM_THREADS=3
 mkdir -p $D/anchor-ep17 $D/support-ep17
+test -f $EXPECT  # written by hand first
 cp $D/anchor-r313/masked-vectors.npy $D/anchor-r313/masked-vectors.json $D/anchor-ep17/
 cp $D/support-r313/reach-vectors.npy $D/support-r313/reach-vectors.json $D/support-ep17/
 python -m experiments.epistemic_anchor freeze --out $D/anchor-ep17 --lexicon $LEX \
@@ -413,6 +507,6 @@ python -m experiments.epistemic_anchor freeze --out $D/anchor-ep17 --lexicon $LE
   --headline $HEADS --other-note "not distinct (EP-17)"
 python -m experiments.epistemic_anchor run --out $D/anchor-ep17
 python -m experiments.epistemic_support freeze --out $D/support-ep17 --anchor $D/anchor-ep17 --pairs $PAIRS \
-  --converted $R/epistemic-corpus-v2/converted
+  --converted $R/epistemic-corpus-v2/converted --expect-readings $EXPECT
 python -m experiments.epistemic_support run --out $D/support-ep17
 ```
