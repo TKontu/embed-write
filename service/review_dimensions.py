@@ -1,5 +1,6 @@
 """Bounded private dimensions pages; production callers are the operator build/summary CLIs."""
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -10,7 +11,7 @@ from service.review_pages import ASSETS, _register
 
 LIMIT = 2 * 1024 * 1024
 UNITS = ('clause', 'sentence', 'window2', 'window3')
-GROUPS = ('both_high', 'both_low', 'disagree')
+GROUPS = ('both_high', 'both_low', 'disagree', 'free_high', 'free_low')
 CHOICES = ('fits', 'does not fit', 'unsure')
 
 
@@ -78,6 +79,40 @@ def _list(value, field):
 
 def _results(path):
     data = _read(path, 'results')
+    if isinstance(data, dict) and type(data.get('version')) is int and data['version'] == 2:
+        from experiments.epistemic_results import check
+        try:
+            check(data)
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            raise Refusal('results: invalid version 2 file') from None
+        # Reuse the page's bounded text/number checks on the shared display fields.
+        # The complete v2 file is still embedded and fingerprinted unchanged.
+        legacy = copy.deepcopy(data)
+        def keep(node, fields):
+            return {k: v for k, v in node.items() if k in fields}
+        legacy = keep(legacy, ('run', 'basis', 'dimensions', 'unit_comparison', 'dimension_overlap', 'position', 'caveats'))
+        legacy['version'] = 1
+        legacy['basis'] = keep(legacy['basis'], ('documents', 'built_by', 'embedder', 'units', 'pairs'))
+        legacy['basis']['pairs'] = keep(legacy['basis']['pairs'], ('writers', 'per_dimension'))
+        for d in legacy['dimensions']:
+            for k in ('shape', 'shape_reason', 'example_groups', 'outcome', 'not_defined'):
+                d.pop(k, None)
+            for unit, stats in d['units'].items():
+                d['units'][unit] = keep(stats, ('n', 'marker_coverage', 'agreement', 'stability'))
+                d['units'][unit]['agreement'] = keep(stats['agreement'], ('spearman', 'ci', 'null', 'docs_positive_share'))
+                d['units'][unit]['stability'] = keep(stats['stability'], ('split_half_min', 'between_writers_min'))
+            d['examples'] = [keep(e, ('kind', 'unit', 'text', 'context_before', 'context_after', 'marker_score', 'direction_score', 'marker_hits', 'area')) for e in d['examples']]
+        legacy['unit_comparison'] = keep(legacy['unit_comparison'], ('favoured', 'rows', 'note'))
+        legacy['unit_comparison']['rows'] = [keep(r, ('unit', 'agreement', 'stability', 'coherence')) for r in legacy['unit_comparison']['rows']]
+        legacy['dimension_overlap'] = keep(legacy['dimension_overlap'], ('ids', 'cosine'))
+        if any(v is None for v in legacy['position'].values()):
+            legacy.pop('position')
+        _validate(legacy)
+        return data
+    return _validate(data)
+
+
+def _validate(data):
     _object(data, 'results', ('version','run','basis','dimensions','unit_comparison','dimension_overlap','position','caveats'), ('version','run','basis','dimensions'))
     if type(data['version']) is not int or data['version'] != 1:
         _fail('version')

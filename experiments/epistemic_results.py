@@ -21,6 +21,7 @@ says why. Intervals ``ci`` are ``[low, high]`` (95 %, whole documents resampled)
                  + duplicates_removed {unit: count}, pairs {writers, + seeds, per_dimension (fewest)}
     dimensions[] id, name, pole_high, pole_low, definition, markers (plain words)
       + shape    two_sided | one_sided_high | one_sided_low | not_distinct  (sentence units)
+      + outcome   optional: detector | score | marker score only (word list) | parked
       + shape_reason   the figures behind it, in words
       units {the types in basis.units, of clause, sentence, window2, window3}:
         n, marker_coverage, + marked_high, marked_low, marker_free (counts)
@@ -184,7 +185,9 @@ def check(results: dict) -> None:
     for d in results['dimensions']:
         at = d['id']
         keys(d, {'id', 'name', 'pole_high', 'pole_low', 'definition', 'markers', 'shape', 'shape_reason',
-                 'units', 'heldout_pairs', 'example_groups', 'examples'}, at)
+                 'units', 'heldout_pairs', 'example_groups', 'examples'} | ({'outcome'} if 'outcome' in d else set()), at)
+        if 'outcome' in d and d['outcome'] not in ('detector', 'score', 'marker score only (word list)', 'parked'):
+            fail(f'{at}.outcome', 'unknown value')
         if d['shape'] not in SHAPES:
             fail(f'{at}.shape', 'unknown value')
         units(d['units'], f'{at}.units')

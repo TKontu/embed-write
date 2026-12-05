@@ -42,6 +42,64 @@ class DimensionsTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         return (self.root/'review/pages/dimensions.html').read_text()
 
+    def v2(self):
+        from experiments.epistemic_results import EXAMPLE
+        self.data = json.loads(EXAMPLE.read_text())
+        self.write()
+
+    def test_v2_example_groups_figures_and_shape(self):
+        self.v2()
+        self.browser(self.build(), r"""
+assert.equal(groups.length,5);
+assert.ok(texts().includes('High vs marker-free'));
+assert.ok(texts().includes('Marker-free vs low'));
+assert.ok(texts().includes('High vs low'));
+assert.ok(texts().includes('Shape: one-sided (high)'));
+assert.ok(texts().includes('Shape: not distinct'));
+assert.ok(!/EP-\d+|G-\d+|D-\d+/.test(texts()));
+for(const kind of ['agreement','coverage','heldout'])assert.equal(flat(nodes.app).filter(e=>e.className==='reading-'+kind).length,1);
+const row=flat(nodes.app).find(e=>e.className==='example-groups');row.children[4].onclick();
+const box=flat(nodes.app).find(e=>e.className==='example-group');
+assert.ok(flat(box).some(e=>e.textContent==='Pole measured: no'));
+assert.ok(flat(box).some(e=>e.textContent==='The markers do not measure this pole. These examples show only what the scores do here.'));
+assert.ok(!flat(box).some(e=>/Both say/.test(e.textContent||'')));
+assert.ok(!texts().includes('Outcome:'));
+tick('fits');await new Promise(r=>setImmediate(r));assert.ok(Object.keys(saved.ticks).length);
+""")
+
+    def test_v2_undefined_figures_and_stability_labels(self):
+        self.v2()
+        self.browser(self.build(), "assert.ok(!/NaN|undefined|\\bnull\\b/.test(texts()));assert.ok(texts().includes('Different seeds, median agreement'));assert.ok(texts().includes('not computed in this run'));")
+
+    def test_v2_outcomes_are_optional_and_validated(self):
+        from experiments.epistemic_results import check
+        self.v2()
+        check(self.data)
+        for outcome in ('detector', 'score', 'marker score only (word list)', 'parked'):
+            with self.subTest(outcome=outcome):
+                self.data['dimensions'][0]['outcome'] = outcome
+                try:
+                    check(self.data)
+                except ValueError as exc:
+                    self.fail(str(exc))
+                self.write()
+                self.browser(self.build(), "assert.ok(texts().includes('Outcome: " + outcome + "'));")
+        for outcome in ('unknown', None, True, []):
+            self.data['dimensions'][0]['outcome'] = outcome
+            with self.assertRaises(ValueError):
+                check(self.data)
+
+    def test_attribution_not_distinct_is_withheld(self):
+        self.v2()
+        self.data['dimensions'][0]['shape'] = 'not_distinct'
+        self.write()
+        self.browser(self.build(), "const section=nodes.app.children.find(e=>e.id==='dimension-0');assert.ok(!flat(section).some(e=>(e.textContent||'').includes('not distinct')));assert.ok(flat(section).some(e=>e.textContent==='Shape: not reported for attribution'));")
+
+    def test_bars_scale_to_largest_absolute_example_score(self):
+        self.data['dimensions'][0]['examples'][0].update(marker_score=1, direction_score=-3.5)
+        self.write()
+        self.browser(self.build(), "const fills=flat(nodes.app).filter(e=>e.className==='bar-fill');assert.equal(fills[1].style.width,'50%');assert.equal(fills[1].style.left,'0%');assert.ok(Math.abs(parseFloat(fills[0].style.width)-50/3.5)<1e-8);")
+
     def test_null_clause_coherence_builds(self):
         self.data['unit_comparison']['rows'][0].update(unit='clause', coherence=None)
         self.write()
@@ -79,7 +137,7 @@ for(const [kind,words] of Object.entries({agreement:'what shuffled directions gi
  const nodesOfKind=flat(nodes.app).filter(e=>e.className==='reading-'+kind);
  assert.ok(nodesOfKind.length,kind);assert.ok(nodesOfKind.some(e=>e.textContent.includes(words)),kind);
 }
-assert.ok(texts().includes('net of that: 0.680'));
+assert.ok(!texts().includes('net of'));assert.ok(texts().includes('floor: 0.020'));
 for(const share of ['50 %','80 %','70 %','10 %'])assert.ok(texts().includes(share),share);
 assert.ok(texts().includes('two random halves of the example pairs'));
 assert.ok(texts().includes('writers understood the contrast differently'));
@@ -120,7 +178,7 @@ assert.ok(section.children.some(e=>e.tagName==='TEXTAREA'&&e.id===label.htmlFor)
 const bars=flat(nodes.app).filter(e=>e.className==='signed-bar');assert.equal(bars.length,2);
 assert.ok(bars.every(e=>e.children.some(c=>c.className==='bar-centre')));
 assert.equal(bars[0].children.find(e=>e.className==='bar-fill').style.left,'50%');
-assert.equal(bars[1].children.find(e=>e.className==='bar-fill').style.left,'40%');
+assert.equal(bars[1].children.find(e=>e.className==='bar-fill').style.left,'30%');
 assert.ok(flat(nodes.app).some(e=>e.className==='bar-poles'&&e.children.map(c=>c.textContent).join('|')==='own|attributed'));
 row.children[1].onclick();
 assert.deepEqual(flat(nodes.app).find(e=>e.className==='example-groups').children.map(e=>e.attributes['aria-pressed']),['false','true','false']);
@@ -151,7 +209,7 @@ handlers.keydown({key:'ArrowRight',preventDefault(){}});assert.equal(active,1);
         self.data = fixture(False); self.write(); self.build()
 
     def test_validation(self):
-        changes = [('version',lambda d:d.update(version=2)),('definition',lambda d:d['dimensions'][0].pop('definition')),('marker_score',lambda d:d['dimensions'][0]['examples'][0].update(marker_score=float('nan'))),('examples',lambda d:d['dimensions'][0].update(examples=d['dimensions'][0]['examples']*21))]
+        changes = [('version',lambda d:d.update(version=3)),('definition',lambda d:d['dimensions'][0].pop('definition')),('marker_score',lambda d:d['dimensions'][0]['examples'][0].update(marker_score=float('nan'))),('examples',lambda d:d['dimensions'][0].update(examples=d['dimensions'][0]['examples']*21))]
         for field, change in changes:
             with self.subTest(field=field):
                 self.data=fixture();change(self.data);self.write()
