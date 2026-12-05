@@ -849,3 +849,64 @@ paragraphs before cleaning, the content of notes, areas, other units, a second e
 
 **Planner reading (2026-12-04):** the merged records keep their wording until EP-20 corrects them. Until then
 "cannot be told from this label" is not to be quoted for citation and note marks. Nothing is shown.
+
+## Anchor audit 3: reworded records, new main ceiling, next-run commands, EP-20 (2026-12-05)
+
+Result set: `docs/discovery/epistemic-support-r313.md` and `epistemic-anchor-r313.md`, PR #841, head
+46e754fa190638b370e8d2ff730bd926aada1707. Auditor: Fable, read-only, own ridge fits on the stored private files.
+LLM-built; no expert judged anything. Sample: 4,036 sentences, 258 marked, 22 documents.
+
+**Verdict: not yet, close. 2 material, 5 minor.** The seven repairs of anchor audit 2 are all made and the new
+ceiling reproduces to the last digit. Its pass turns on the fold split, and surface cues reach the same gain.
+
+### Material findings (anchor audit 3)
+
+1. **The pass of the new ceiling depends on the fold split, so "does not help" hangs on a seed.**
+
+| Variant (citations and notes) | Gain over baseline | "Helps" rule |
+|---|---|---|
+| Frozen recipe, outer seed 16, inner seed 19 | 0.039 (0.016 to 0.059) | passes |
+| Same, inner seed 101 / 102 | 0.034 (0.014 to 0.054) / 0.033 (0.003 to 0.061) | passes / fails by under 0.001 |
+| Same recipe, 8 other outer seeds | 0.019 to 0.034 | passes on 5 of 8 |
+| Fixed penalty 3,000, the same 8 seeds | 0.026 to 0.038 | passes on 8 of 8 |
+| Penalty chosen by inner AUC instead of log loss, 3 inner seeds | 0.026 to 0.029 | fails 3 of 3 |
+| Grid without 3,000 | 0.011 to 0.026 | passes on 1 of 3 inner seeds |
+| Baseline penalised like the vectors | 0.008 (-0.034 to 0.063) | fails |
+
+   The rule has no "not decided" reading: attributed gets "does not help" with a gain of 0.026 (0.002 to 0.049).
+   "Does not help" is to be taken back for attributed, general, inferred and the headline scores together. For
+   the next run: "no gain" only when the upper end of the interval is under 0.02, otherwise "not decided", and
+   the ceiling over fold seeds named beforehand. → EP-23.
+2. **Surface cues with no model in them reach the ceiling, and the attributed lead disappears beside them.**
+   Sixteen cues of the masked text (word length, digits, years, capitals, punctuation, masking residue), written
+   once, gain 0.042 (0.017 to 0.066), within documents 0.039 (0.010 to 0.068), and pass on 7 of 9 fold seeds. Mean
+   word length alone gains 0.034, mostly between documents; the masking residue alone gains nothing, so the mark
+   does not leak. The full vectors over the surface model gain -0.003 (-0.035 to 0.027); vectors and cues together
+   over the cues 0.021 (0.003 to 0.038). Attributed over the surface model gains 0.001 (-0.011 to 0.012). A
+   surface-cue model, fixed in the freeze, becomes a rival in the next run. → EP-23.
+
+### Minor findings (anchor audit 3)
+
+1. Another inner split is enough to explain the difference from audit 2's nested figure; not proven. 2. No sign of
+tuning, and it cannot be excluded: the grid is centred on the value known to pass. 3. A single score passes the
+rule only if it is about as good as the trained probe (the label's own direction gains 0.017 and fails); the
+record should say so. 4. The support record's Result section ends at the audit's probe and not at its own check;
+the anchor record's proposal line 4 proposes a use no run tested, and line 6 names the weak random floor. 5. Next
+run: the `known` text overlooks that the ceiling's gain over markers changes with lexicon 5; six or seven rows are
+read without a correction for their number; no expected reading per dimension.
+
+### What holds
+
+- The recipe is sound: the penalty is chosen inside the training documents only.
+- Hedged, -0.004 (-0.007 to -0.001), and prescriptive, 0.001 (-0.002 to 0.005): no gain above 0.005 in predicting
+  citation and note marks in these 22 documents. This says nothing about support, the critic or other directions.
+- The ceiling's gain is not one document or one area. No claim of help, of critic performance or of missing support
+  was found in either record.
+
+**Not checked:** tests and code conformance, whole-label, pointer and reach ceilings beyond the stored files,
+matched AUCs, topic within a document, the content of notes, model files, anything of EP-17 or lexicon 5, a second
+embedding model. The surface cues are one set of the auditor's choosing.
+
+**Planner reading (2026-12-05):** PR #841 was merged with its wording; EP-23 corrects it. Until then "does not
+help" for attributed, general, inferred and the headline scores, and the lead of attributed, are not to be quoted.
+The anchor is not run on the EP-17 directions before EP-23. Nothing is shown.
