@@ -487,3 +487,23 @@ proposal gave a recommendation, it is confirmed. Where it gave none, the loop ma
 10. T3 as D-029 has it. Confirmed.
 11. T4 reading rule: D-029's wording ("helps" at least once); the code's 8-of-10 rule is aligned to it.
 12. Gate reading: G-01 may read only "provisionally passed" while either detector is provisional (T3 or T4 not met); "passed" needs T3 and T4.
+
+## D-031 — Standing delegation: proceed independently, decide as recommended (2026-12-05, operator)
+
+- **Ruling:** "Proceed independent development. Decisions as recommended, unless my feedback is
+  absolutely required." From now on, an open question the loop would put to the operator is settled
+  by its own recommendation, by the planner and the loop manager together, recorded as a decision
+  with "delegated (D-031)" and the evidence, and the work continues. The operator may overturn any of
+  them later.
+- **Absolutely required means only:** a ruling no evidence in the repository can settle and that
+  changes the project's goal or scope (for example, what the expert writes, or the reference
+  corpus); anything outward-facing or hard to reverse (publishing, deleting data, spending beyond
+  the configured trial models); or a question whose only valid answer is the operator's own
+  judgement as an expert reader, with no independent stand-in. Even then, the loop keeps working on
+  everything else.
+- **Stand-ins for operator reading:** where D-029 accepts "a reader outside the pair writers' model
+  family", the D-019 trial models (MiniMax, DeepSeek) serve as that reader, so T3 need not wait for
+  the operator. The dims page stays available for the operator's optional sanity check; its
+  answers, when given, outrank the stand-in.
+- **Unchanged:** the merge guard and operator-owned paths (D-010); private material stays private;
+  the stopping rule (D-029); the quality bar for anything shown to the operator (D-023).
