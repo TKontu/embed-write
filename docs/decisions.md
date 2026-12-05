@@ -527,3 +527,26 @@ proposal gave a recommendation, it is confirmed. Where it gave none, the loop ma
   decision; the gate run (EP-41) carries it.
 - **Overturn:** the operator's own page answers, when given, outrank this read (D-031).
 
+
+## D-033 — The level of "agrees" does not change the T1 and T2 population (2026-12-05, planner; the loop manager's concurrence is owed; delegated, D-031)
+
+- **Question:** EP-41 part 1 (PR #909) read D-030 item 7 as "T1, T1 under each rival and T2 are computed on
+  the marked sentences kept at the detector's level". For the attribution frame (level: median) no frozen run
+  holds such figures, so its rehearsal refuses; the lane proposed a new rivals run at the median level.
+- **Decided, delegated (D-031):** T1, T1 under each rival and T2 are read for both detectors from the frozen
+  run ep32, on the marked group at the marker alone, as D-029 defines them and as the threshold proposal
+  (section 3: "both detectors pass now on ep32") presents them. The level of D-030 item 7 and D-032 item 3
+  fixes what the detector counts; in the gate run it governs the reported coverage and the statement of the
+  detector's level, not the population of T1 and T2. No rivals run at the median level is commissioned.
+- **Reason:** the level keeps a marked sentence when its direction score is at or above the median of the
+  reference sentences of its document. T1 is the within-document AUC of that same score against that same
+  reference. On the kept group it is therefore raised by construction: a direction with no information
+  (marked and reference scores from one distribution) would read about 0.75, above the floor of 0.65. Such a
+  figure cannot fail and is not a test. The same holds for every rival form computed on that group. This is
+  an argument from the definitions (`experiments/epistemic_level_table.levels`,
+  `experiments/epistemic_rivals.RULE`); no figure was computed on private data for it.
+- **Consequence for the gate run:** the preregistration record states this rule with D-033 as its source;
+  the result states that T1 and T2 test the direction on all marked sentences and that the level-kept group
+  was not tested separately. D-030's floors, D-032 and the reading rule are unchanged.
+- **Overturn:** the operator may overturn this (D-031); a T1 at a level would then need a test that does not
+  select on the score it measures.
