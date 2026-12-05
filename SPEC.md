@@ -48,7 +48,9 @@ Initialization requires a clean checkout and ignored runtime directory.
 `check-handoff PATH` applies close's handoff shape checks (timestamp, full Main-SHA, nonempty
 sections, size) without touching any round; it does not check that Main-SHA is the final main.
 The CLI creates a self-contained packet and binds its exact UTF-8 bytes with one SHA-256. The packet
-contains the round, assignment, base and branch; results repeat the packet digest and base. It checks
+contains the round, assignment, base and branch; results repeat the packet digest and use the packet
+base or a descendant commit, retaining the packet base and exposing a differing `lane_base_sha`
+on the assignment in `status`. It checks
 those identities on import and retains each submitted result separately. Checks describe the candidate
 head at the top of the result; RED history belongs in linked evidence, not the candidate's final gates.
 
