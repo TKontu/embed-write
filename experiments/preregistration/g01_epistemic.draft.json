@@ -1,6 +1,6 @@
 {
   "gate": "g01_epistemic",
-  "threshold": "per detector: T1 AUC >= 0.65 with 95 % interval low end >= 0.60 and >= 0.60 under every form of every rival; T2 the EP-27 rule (no variant not distinct, at most one undecided); T3 by the D-032 stand-in read; T4 'helps' on at least one fold seed pair; reading by gate_reading (D-030 item 12)",
+  "threshold": "per detector: T1 AUC >= 0.65 with 95 % interval low end >= 0.60 and >= 0.60 under every form of every rival; T2 the EP-27 rule (frozen answer distinct, no variant not distinct, at most one undecided or too few); T3 by the D-032 stand-in read; T4 'helps' on at least one fold seed pair; reading by gate_reading (D-030 item 12); T1 and T2 on the marked group at the marker alone for both detectors (D-033)",
   "metric": "T1: within-document AUC of marked against reference sentences (ep32); T2: EP-27 rule answers; T3: stand-in reader rates (D-032); T4 and ceiling: fold-seed readings (EP-31 under EP-38)",
   "confirmed_by": "",
   "confirmed_at": "",
@@ -17,14 +17,29 @@
       "point_min": 0.65,
       "ci_low_min": 0.6,
       "rival_min": 0.6,
-      "rival_rule": "the lowest AUC over both forms (matched, removed) of every rival",
-      "source": "D-029; D-030 item 2"
+      "rival_rule": "each of the eight rivals of epistemic_rivals.RIVALS: at least one form (matched, removed) defined and every defined form at least rival_min; a rival with no defined form fails",
+      "rivals": [
+        "document",
+        "length",
+        "past tense",
+        "negation",
+        "first person",
+        "quotation marks",
+        "determiner share",
+        "modal word"
+      ],
+      "population": {
+        "rule": "T1, T1 under each rival and T2 are read for both detectors from ep32 on the marked group at the marker alone",
+        "source": "D-033"
+      },
+      "source": "D-029; D-030 item 2; epistemic_rivals.t1_table"
     },
     "t2": {
       "not_distinct_max": 0,
       "undecided_max": 1,
       "frozen_answer": "distinct",
-      "source": "D-029; D-030 item 3 (the EP-27 rule, run on version 3 in ep32)"
+      "rule": "frozen answer distinct, no variant not distinct, at most one variant undecided or too few",
+      "source": "D-029; D-030 item 3 (the EP-27 rule, run on version 3 in ep32; epistemic_rivals.t2_read)"
     },
     "t3": {
       "pass_reading": "PASS",
@@ -46,7 +61,11 @@
     "levels": {
       "general_particular": "none",
       "attribution_frame": "median",
-      "source": "D-030 item 7 (attribution: median); D-032 item 3 (general: marker alone)"
+      "source": "D-030 item 7 (attribution: median); D-032 item 3 (general: marker alone)",
+      "applies_to": {
+        "rule": "what the detector counts: the reported coverage and the stated level of each detector, not the T1 and T2 population",
+        "source": "D-033"
+      }
     },
     "reported_only": {
       "figures": [

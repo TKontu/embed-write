@@ -4,12 +4,15 @@ LLM-built synthetic fixtures; no corpus text, no real run file, no expert data. 
 fields the gate reads, shaped like the frozen runs ep32, t3-read-r313, support-ep17, stability-v3-r313,
 level-table-r313 and ep30.
 """
+import contextlib
 import copy
 import hashlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from experiments.gates import g01_epistemic as ge
 from experiments.preregistration import PreregistrationError
@@ -17,14 +20,18 @@ from scripts.lint_result import lint
 
 GEN, ATT = 'general_particular', 'attribution_frame'
 SENTINEL = 'PRIVATE-SENTENCE-TEXT-SENTINEL'
+RIVALS = ('document', 'length', 'past tense', 'negation', 'first person', 'quotation marks', 'determiner share',
+          'modal word')
 
 
 def rivals_run(t1=0.72, ci_low=0.70, rival_low=0.70, undecided=(), not_distinct=()):
     def det(n):
         rivals = {name: {'matched': {'auc': rival_low + 0.01, 'ci': [0.6, 0.8], 'n': n},
                          'removed': {'auc': rival_low, 'ci': [0.6, 0.8], 'n': n}, 'pass': True}
-                  for name in ('document', 'length', 'modal word')}
-        return {'raw': {'auc': t1, 'ci': [ci_low, t1 + 0.02], 'n': n, 'n_reference': 1000}, 'rivals': rivals}
+                  for name in RIVALS}
+        passed = t1 >= 0.65 and ci_low >= 0.60 and rival_low >= 0.60
+        return {'raw': {'auc': t1, 'ci': [ci_low, max(t1, ci_low) + 0.02], 'n': n, 'n_reference': 1000}, 'rivals': rivals,
+                'pass': passed, 'failed': [] if passed else ['raw']}
     t2 = {d: {'pass': not not_distinct and len(undecided) <= 1, 'frozen': 'distinct',
               'not_distinct': list(not_distinct), 'undecided_or_too_few': list(undecided)}
           for d in (GEN, ATT)}
@@ -77,7 +84,7 @@ FILES = {'rivals': rivals_run, 't3_read': t3_results, 'support': support_results
 class Fixture:
     """A synthetic output root and a preregistration root with a synthetic (test-only) confirmation."""
 
-    def __init__(self, tmp, contents=None, confirmed=True, levels=None, complete=True):
+    def __init__(self, tmp, contents=None, confirmed=True):
         self.out, self.prereg = Path(tmp, 'out'), Path(tmp, 'prereg')
         self.prereg.mkdir()
         contents = {**{k: f() for k, f in FILES.items()}, **(contents or {})}
@@ -88,10 +95,6 @@ class Fixture:
             path.write_text(json.dumps(contents[role]), encoding='utf-8')
             inputs[role] = {'path': rel, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
         record = ge.draft_record(inputs)
-        # complete: a synthetic record whose attribution level is the one the synthetic rivals run was made at;
-        # otherwise the real levels (attribution at the median), which the marker-alone rivals run cannot supply.
-        levels = {**({ATT: 'none'} if complete else {}), **(levels or {})}
-        record['rules']['levels'] = {**record['rules']['levels'], **levels}
         if confirmed:  # synthetic test fixture only; never an expert or operator confirmation of the real gate
             record.update(confirmed_by='synthetic-test-fixture', confirmed_at='2026-01-01T00:00:00Z')
         self.record = record
@@ -120,7 +123,7 @@ class ReadingThroughCommand(unittest.TestCase):
         self.assertEqual(res['detectors'][GEN]['tests']['t3']['pass'], True)
         self.assertEqual(res['detectors'][ATT]['tests']['t3']['pass'], False)
         self.assertEqual(res['detectors'][GEN]['level'], 'none')
-        self.assertEqual(res['detectors'][ATT]['level'], 'none')  # synthetic; the real record says median
+        self.assertEqual(res['detectors'][ATT]['level'], 'median')  # D-030 item 7; T1/T2 at the marker alone (D-033)
         self.assertEqual(res['built_by'], 'LLM-built, no expert judgment')
 
     def test_passed_needs_t3_and_t4_for_both(self):
@@ -166,7 +169,7 @@ class ReadingThroughCommand(unittest.TestCase):
     def test_odd_state_flagged(self):
         res = self.reading(contents={'support': support_results(gen='helps', ceiling='not decided')})
         self.assertTrue(res['odd_state'])
-        self.assertIn('a detector helps while the ceiling does not', ge.render(res))
+        self.assertIn('a detector helps while the ceiling does not', ge.render(res, revision='0123456789ab'))
 
     def test_every_figure_has_basis(self):
         res = self.reading()
@@ -233,55 +236,14 @@ class Refusals(unittest.TestCase):
             fx.run()
         self.assertTrue(any(m['detector'] == ATT and m['figure'] == 't1' for m in ctx.exception.missing))
 
-    def test_refuses_on_level_never_produced(self):
-        # The real ep32 run is at the marker alone only; the median level for attribution was never produced.
-        fx = with_fixture(self, complete=False)
-        with self.assertRaises(ge.MissingInputs) as ctx:
-            fx.run()
-        missing = ctx.exception.missing
-        self.assertTrue(any(m['detector'] == ATT and m['level'] == 'median' and m['figure'] == 't1'
-                            for m in missing))
-        self.assertTrue(all(m['would_supply'] for m in missing))
-
     def test_refuses_when_general_level_disagrees_with_d032_read(self):
         fx = with_fixture(self, contents={'t3_read': t3_results(level='MEDIAN')})
         with self.assertRaises(ge.GateInputError):
             fx.run()
 
-    def test_refuses_unknown_detector_in_record(self):
-        fx = with_fixture(self, levels={'stance_other_own': 'none'})
-        with self.assertRaises(ge.GateInputError):
-            fx.run()
-
-
-class SecondRivalsInput(unittest.TestCase):
-    def test_median_rivals_run_supplies_attribution(self):
-        fx = with_fixture(self, complete=False)
-        rel = 'epistemic-dims/rivals-median/run.json'
-        path = fx.out / rel
-        path.parent.mkdir(parents=True)
-        run = rivals_run(t1=0.80)
-        run['t1'][ATT]['raw']['n'] = 170  # the synthetic level table's median count
-        path.write_text(json.dumps(run), encoding='utf-8')
-        fx.record['inputs']['rivals@median'] = {'path': rel, 'level': 'median',
-                                                'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
-        fx.write_record()
-        res = fx.run()['result']
-        self.assertEqual(res['detectors'][ATT]['tests']['t1']['figures'][0]['value'], 0.80)
-        self.assertEqual(res['detectors'][GEN]['tests']['t1']['figures'][0]['value'], 0.72)
-        self.assertEqual(res['reading'], 'provisionally passed')
-
-    def test_extra_rivals_role_must_name_its_level(self):
-        fx = with_fixture(self)
-        fx.record['inputs']['rivals@median'] = {'path': 'x.json', 'level': 'none', 'sha256': '0' * 64}
-        fx.write_record()
-        with self.assertRaises(ge.GateInputError):
-            fx.run()
-
-
 class Renderer(unittest.TestCase):
     def render(self, **kw):
-        return ge.render(with_fixture(self, **kw).run()['result'])
+        return ge.render(with_fixture(self, **kw).run()['result'], revision='0123456789ab')
 
     def test_each_reading_renders_and_lints(self):
         cases = {'provisionally passed': {},
@@ -302,32 +264,19 @@ class Renderer(unittest.TestCase):
         text = self.render(contents={'support': support_results(gen='no gain', ceiling='helps')})
         self.assertIn('**failed**', text)
         self.assertIn('parked', text)
+        self.assertIn('architecture', text)
+        self.assertIn('stop and rethink the premise', text)
+        self.assertIn('planner', text)
 
     def test_result_structure_holds_no_private_text(self):
         res = with_fixture(self).run()['result']
         self.assertNotIn(SENTINEL, json.dumps(res))
 
 
-class Rehearsal(unittest.TestCase):
-    def test_rehearsal_reads_unconfirmed_record_and_reports_missing(self):
-        fx = with_fixture(self, confirmed=False, complete=False)
-        rep = ge.rehearse(fx.out, fx.record)
-        self.assertEqual(rep['label'], 'rehearsal, not the gate run')
-        self.assertIn('median', json.dumps(rep['missing']))
-        self.assertIsNone(rep['reading'])
-        self.assertEqual(sorted(rep['inputs_found']), sorted(ge.INPUT_PATHS))
-
-    def test_rehearsal_gives_reading_when_complete(self):
-        fx = with_fixture(self, confirmed=False)
-        rep = ge.rehearse(fx.out, fx.record)
-        self.assertEqual(rep['missing'], [])
-        self.assertEqual(rep['reading'], 'provisionally passed')
-
-
 class DraftRecord(unittest.TestCase):
     def test_draft_levels_follow_d030_and_d032(self):
         rec = ge.draft_record({r: {'path': p, 'sha256': '0' * 64} for r, p in ge.INPUT_PATHS.items()})
-        self.assertEqual({k: v for k, v in rec['rules']['levels'].items() if k != 'source'}, {GEN: 'none', ATT: 'median'})
+        self.assertEqual({k: v for k, v in rec['rules']['levels'].items() if k not in ('source', 'applies_to')}, {GEN: 'none', ATT: 'median'})
         self.assertEqual(rec['inputs']['rivals']['level'], 'none')
 
     def test_rivals_level_checked_against_level_table(self):
@@ -350,6 +299,275 @@ class DraftRecord(unittest.TestCase):
         self.assertEqual(tracked['confirmed_by'], '')
         self.assertEqual(tracked, ge.draft_record(tracked['inputs']))
         self.assertEqual(sorted(tracked['inputs']), sorted(ge.INPUT_PATHS))
+        self.assertNotIn('rivals@', json.dumps(tracked))
+        self.assertIn('D-033', json.dumps(tracked))
+
+
+class Rehearsal(unittest.TestCase):
+    def test_rehearsal_gives_reading_under_unconfirmed_record(self):
+        fx = with_fixture(self, confirmed=False)
+        rep = ge.rehearse(fx.out, fx.record)
+        self.assertEqual(rep['label'], 'rehearsal, not the gate run')
+        self.assertEqual(rep['missing'], [])
+        self.assertEqual(sorted(rep['inputs_found']), sorted(ge.INPUT_PATHS))
+        self.assertEqual(rep['reading'], 'provisionally passed')
+
+    def test_rehearsal_reports_missing_file(self):
+        fx = with_fixture(self, confirmed=False)
+        (fx.out / ge.INPUT_PATHS['support']).unlink()
+        rep = ge.rehearse(fx.out, fx.record)
+        self.assertIn('support', json.dumps(rep['missing']))
+        self.assertIsNone(rep['reading'])
+
+
+class DraftWording(unittest.TestCase):
+    def draft(self):
+        return ge.draft_record({r: {'path': p, 'sha256': '0' * 64} for r, p in ge.INPUT_PATHS.items()})
+
+    def test_draft_wording_follows_frozen_t2_rule(self):  # minor 11
+        self.assertIn('at most one undecided or too few', self.draft()['threshold'])
+
+    def test_draft_states_d033(self):
+        rec = self.draft()
+        self.assertIn('D-033', rec['rules']['t1']['population']['source'])
+        self.assertIn('D-033', rec['rules']['levels']['applies_to']['source'])
+        self.assertEqual(rec['rules']['levels'][ATT], 'median')
+        self.assertEqual(rec['rules']['levels'][GEN], 'none')
+
+
+class D033(unittest.TestCase):
+    def test_t1_t2_read_at_marker_alone_for_both(self):
+        res = with_fixture(self).run()['result']
+        fig = res['detectors'][ATT]['tests']['t1']['figures'][0]
+        self.assertEqual(fig['n'], 200)  # the level table's "none" count, not the median one (170)
+        self.assertIn('marker alone', fig['population'])
+        joined = ' '.join(res['cautions'])
+        self.assertIn('D-033', joined)
+        self.assertIn('not tested separately', joined)
+        self.assertIn('D-033', res['t1_t2_population'])
+        self.assertIn('not tested separately', ge.render(res, revision='0123456789ab'))
+
+    def test_coverage_at_level_beside_marker_alone(self):
+        res = with_fixture(self).run()['result']
+        cov = {f['figure']: f for f in res['reported_only'][ATT] if f['figure'].startswith('coverage')}
+        self.assertEqual(cov["coverage at the detector's level"]['n'], 170)
+        self.assertEqual(cov['coverage at the marker alone']['n'], 200)
+
+    def test_refuses_extra_rivals_input(self):
+        fx = with_fixture(self)
+        fx.record['inputs']['rivals@median'] = {'path': 'x.json', 'level': 'median', 'sha256': '0' * 64}
+        fx.write_record()
+        with self.assertRaises(ge.GateInputError):
+            fx.run()
+
+
+def _rivals_with(mutate):
+    run = rivals_run()
+    mutate(run)
+    return run
+
+
+class M1RivalRule(unittest.TestCase):
+    def run_with(self, mutate):
+        return with_fixture(self, contents={'rivals': _rivals_with(mutate)}).run()['result']
+
+    def test_rival_with_no_defined_form_fails_t1(self):
+        def m(run):
+            for form in ('matched', 'removed'):
+                run['t1'][ATT]['rivals']['negation'][form]['auc'] = None
+            run['t1'][ATT]['pass'] = False
+            run['t1'][ATT]['failed'] = ['negation']
+        res = self.run_with(m)
+        self.assertFalse(res['detectors'][ATT]['tests']['t1']['pass'])
+        self.assertEqual(res['reading'], 'failed')
+
+    def test_one_undefined_form_still_tested_on_the_other(self):
+        def m(run):
+            run['t1'][ATT]['rivals']['negation']['removed']['auc'] = None
+        self.assertTrue(self.run_with(m)['detectors'][ATT]['tests']['t1']['pass'])
+
+    def test_refuses_missing_or_extra_rival(self):
+        for mutate in (lambda r: r['t1'][GEN]['rivals'].pop('negation'),
+                       lambda r: r['t1'][GEN]['rivals'].__setitem__('extra', r['t1'][GEN]['rivals']['length'])):
+            with self.assertRaises(ge.GateInputError):
+                self.run_with(mutate)
+
+    def test_refuses_when_own_pass_differs_from_run(self):
+        def m(run):
+            run['t1'][GEN]['pass'] = False
+        with self.assertRaisesRegex(ge.GateInputError, 'differ'):
+            self.run_with(m)
+
+    def test_refuses_non_finite_or_malformed(self):  # minor 10: null / NaN AUC and interval ends
+        bad = [lambda r: r['t1'][GEN]['raw'].__setitem__('auc', float('nan')),
+               lambda r: r['t1'][GEN]['raw'].__setitem__('auc', None),
+               lambda r: r['t1'][GEN]['raw'].__setitem__('ci', [float('-inf'), 0.8]),
+               lambda r: r['t1'][GEN]['raw'].__setitem__('ci', [None, 0.8]),
+               lambda r: r['t1'][GEN]['raw'].__setitem__('ci', [0.7, float('nan')]),
+               lambda r: r['t1'][GEN]['raw'].__setitem__('ci', [0.7]),
+               lambda r: r['t1'][GEN]['rivals']['length']['matched'].__setitem__('auc', float('inf')),
+               lambda r: r['t1'][GEN]['rivals']['length']['matched'].__setitem__('auc', float('nan')),
+               lambda r: r['t1'][GEN]['rivals']['length']['matched'].__setitem__('auc', 'high')]
+        for i, mutate in enumerate(bad):
+            with self.assertRaises(ge.GateInputError, msg=i):
+                self.run_with(mutate)
+
+    def test_lowest_form_named(self):
+        def m(run):
+            run['t1'][GEN]['rivals']['modal word']['removed']['auc'] = 0.61
+        fig = self.run_with(m)['detectors'][GEN]['tests']['t1']['figures'][1]
+        self.assertEqual(fig['value'], 0.61)
+        self.assertIn("'modal word' removed", fig['metric'])
+
+
+class M2T2NoDefaults(unittest.TestCase):
+    def test_refuses_missing_t2_keys(self):
+        for key in ('frozen', 'not_distinct', 'undecided_or_too_few', 'pass'):
+            def m(run, key=key):
+                del run['t2'][GEN][key]
+            with self.assertRaises(ge.GateInputError, msg=key):
+                with_fixture(self, contents={'rivals': _rivals_with(m)}).run()
+
+    def test_refuses_wrong_types(self):
+        def m(run):
+            run['t2'][GEN]['not_distinct'] = 'a'
+        with self.assertRaises(ge.GateInputError):
+            with_fixture(self, contents={'rivals': _rivals_with(m)}).run()
+
+    def test_refuses_when_own_t2_differs_from_run(self):
+        def m(run):
+            run['t2'][GEN]['pass'] = False
+        with self.assertRaisesRegex(ge.GateInputError, 'differ'):
+            with_fixture(self, contents={'rivals': _rivals_with(m)}).run()
+
+
+class M3RecordBound(unittest.TestCase):
+    def refuses(self, change, name):
+        fx = with_fixture(self)
+        change(fx.record)
+        fx.write_record()
+        with self.assertRaisesRegex(ge.GateInputError, name):
+            fx.run()
+
+    def test_other_floors_refuse(self):
+        self.refuses(lambda r: r['rules']['t1'].update(point_min=0.5), 'point_min')
+        self.refuses(lambda r: r['rules']['t1'].update(rival_min=0.4), 'rival_min')
+        self.refuses(lambda r: r['rules']['t2'].update(undecided_max=3), 'undecided_max')
+
+    def test_other_levels_or_detectors_refuse(self):
+        self.refuses(lambda r: r['rules']['levels'].update({ATT: 'none'}), 'levels')
+        self.refuses(lambda r: r['rules']['detectors'].update(value=[GEN]), 'detectors')
+
+    def test_missing_rule_refuses_without_key_error(self):
+        for key in ('t3', 't4', 'reading', 't2', 'ceiling'):
+            self.refuses(lambda r, key=key: r['rules'].pop(key), key)
+
+    def test_altered_text_refuses(self):
+        self.refuses(lambda r: r['rules']['t4'].update(rule='helps always'), 't4')
+        self.refuses(lambda r: r.update(threshold='other'), 'threshold')
+
+    def test_malformed_record_refuses(self):
+        for change in (lambda r: r.update(rules=[]), lambda r: r['inputs'].update(rivals='x'),
+                       lambda r: r['rules'].update(t1=None)):
+            fx = with_fixture(self)
+            change(fx.record)
+            fx.write_record()
+            with self.assertRaises(ge.GateInputError):
+                fx.run()
+
+    def test_minor7_cross_checks_refuse_when_key_absent(self):
+        lt = level_table()
+        del lt['tables'][GEN]['none']
+        with self.assertRaises(ge.GateInputError):
+            with_fixture(self, contents={'levels': lt}).run()
+        t3 = t3_results()
+        del t3['level']['reading']
+        with self.assertRaises(ge.GateInputError):
+            with_fixture(self, contents={'t3_read': t3}).run()
+
+
+class RenderDetails(unittest.TestCase):
+    def test_method_threshold_and_d032_wording(self):
+        res = with_fixture(self).run()['result']
+        text = ge.render(res, revision='0123456789abcdef')
+        self.assertIn('0123456789abcdef', text)
+        self.assertIn(ge.INPUT_PATHS['rivals'], text)
+        self.assertIn('synthetic-test-fixture', text)
+        self.assertIn('2026-01-01T00:00:00Z', text)
+        joined = ' '.join(res['cautions'])
+        for words in ('0.367', '30 against 30', '0.12 to 0.56', 'about half the time', 'nine in ten'):
+            self.assertIn(words, joined)
+        self.assertEqual(lint(text), [])
+
+
+class Main(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.fx = Fixture(tmp.name)
+        for patcher in (mock.patch.object(ge, 'PREREG_ROOT', self.fx.prereg, create=True),
+                        mock.patch.object(ge, '_revision', return_value='0123456789ab', create=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.js, self.md = self.tmp / 'res' / 'result.json', self.tmp / 'G-01.md'
+
+    def main(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                return ge.main(list(argv))
+            except SystemExit as stop:
+                return stop.code
+
+    def run_cmd(self, *extra):
+        return self.main('run', '--root', str(self.fx.out), '--json', str(self.js), '--markdown', str(self.md), *extra)
+
+    def test_run_writes_both(self):
+        self.assertEqual(self.run_cmd(), 0)
+        self.assertEqual(json.loads(self.js.read_text())['result']['reading'], 'provisionally passed')
+        self.assertIn('0123456789ab', self.md.read_text())
+
+    def test_run_has_no_prereg_root(self):  # minor 4
+        self.assertNotEqual(self.run_cmd('--prereg-root', str(self.fx.prereg)), 0)
+        self.assertFalse(self.js.exists())
+
+    def test_run_refuses_existing_targets(self):  # minor 5
+        for target, other in ((self.js, self.md), (self.md, self.js)):
+            for p in (self.js, self.md):
+                if p.exists():
+                    p.unlink()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('old', encoding='utf-8')
+            self.assertNotEqual(self.run_cmd(), 0)
+            self.assertEqual(target.read_text(), 'old')
+            self.assertFalse(other.exists())
+
+    def test_run_refuses_dirty_checkout(self):  # minor 8
+        with mock.patch.object(ge, '_revision', side_effect=ge.GateInputError('dirty checkout')):
+            self.assertNotEqual(self.run_cmd(), 0)
+        self.assertFalse(self.js.exists() or self.md.exists())
+
+    def test_run_refuses_unconfirmed(self):
+        self.fx.record.update(confirmed_by='', confirmed_at='')
+        self.fx.write_record()
+        with self.assertRaises(PreregistrationError):
+            self.run_cmd()
+        self.assertFalse(self.js.exists() or self.md.exists())
+
+    def test_rehearse_writes_outside_repo(self):
+        rec = self.tmp / 'draft.json'
+        rec.write_text(json.dumps({**self.fx.record, 'confirmed_by': '', 'confirmed_at': ''}), encoding='utf-8')
+        out = self.tmp / 'reh.json'
+        self.assertEqual(self.main('rehearse', '--root', str(self.fx.out), '--record', str(rec), '--json', str(out)), 0)
+        self.assertEqual(json.loads(out.read_text())['reading'], 'provisionally passed')
+
+    def test_rehearse_refuses_json_in_repo(self):  # minor 6
+        rec = self.tmp / 'draft.json'
+        rec.write_text(json.dumps(self.fx.record), encoding='utf-8')
+        inside = Path(ge.__file__).resolve().parents[2] / 'experiments' / 'results' / 'rehearsal-should-not-exist.json'
+        self.assertNotEqual(self.main('rehearse', '--root', str(self.fx.out), '--record', str(rec),
+                                      '--json', str(inside)), 0)
+        self.assertFalse(inside.exists())
 
 
 if __name__ == '__main__':

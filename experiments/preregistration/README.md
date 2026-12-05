@@ -48,5 +48,11 @@ part 2. The thresholds were confirmed by the operator in D-030 and, where D-030 
 (delegated, D-031). The draft is **unconfirmed**: `confirmed_by` and `confirmed_at` are empty and `load` never
 reads a `.draft.json`. What is owed: the person entitled to confirm copies it to `g01_epistemic.json`, fills
 `confirmed_by` and `confirmed_at` (ISO 8601 UTC) by hand (the `confirm` command cannot write the `rules` and
-`inputs` fields) and changes nothing else. A frozen rivals run at another level is pinned as an extra
-`rivals@<level>` input.
+`inputs` fields) and changes nothing else. The gate refuses a record that differs from
+`draft_record` of its pinned inputs in any field other than `confirmed_by` and `confirmed_at` (floors, levels,
+detectors, rule texts), and checks each pinned sha256 against its file. There are exactly six inputs, no
+`rivals@<level>` input: T1, T1 under each rival and T2 are read for both detectors from ep32 on the marked group
+at the marker alone (D-033); the levels (general: marker alone; attribution: median) govern only the reported
+coverage and the stated level of each detector. The `run` command always reads the record from this directory
+and refuses if its result files already exist or the checkout is dirty; `rehearse` writes its report outside
+the repository only.
