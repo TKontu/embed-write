@@ -1,0 +1,1034 @@
+{
+ "attribution_frame": {
+  "deepseek": {
+   "1": {
+    "written": 145,
+    "kept": 72,
+    "dropped": {
+     "stock_word": 49,
+     "control_length": 22,
+     "statement_changed": 2
+    },
+    "template": {
+     "cues": [
+      "high assessment",
+      "high survey",
+      "high records"
+     ],
+     "largest": 0.1527777777777778,
+     "share": 0.38888888888888884,
+     "frames": 0.041666666666666664
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 150,
+    "kept": 69,
+    "dropped": {
+     "stock_word": 60,
+     "control_length": 21
+    },
+    "template": {
+     "cues": [
+      "high review",
+      "high survey",
+      "low during"
+     ],
+     "largest": 0.14492753623188404,
+     "share": 0.3913043478260869,
+     "frames": 0.028985507246376812
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 111,
+    "kept": 68,
+    "dropped": {
+     "stock_word": 43
+    },
+    "template": {
+     "cues": [
+      "high assessment",
+      "low during",
+      "low settings"
+     ],
+     "largest": 0.20588235294117652,
+     "share": 0.4558823529411765,
+     "frames": 0.029411764705882353
+    },
+    "one_word_swaps": 0.014705882352941176
+   },
+   "2": {
+    "written": 111,
+    "kept": 65,
+    "dropped": {
+     "stock_word": 44,
+     "corpus_overlap": 1,
+     "leakage_general_particular": 1
+    },
+    "template": {
+     "cues": [
+      "high assessment",
+      "low during",
+      "high conclusion"
+     ],
+     "largest": 0.18461538461538463,
+     "share": 0.4307692307692308,
+     "frames": 0.06153846153846154
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 78,
+    "kept": 71,
+    "dropped": {
+     "stock_word": 6,
+     "leakage_general_particular": 1
+    },
+    "template": {
+     "cues": [
+      "high view",
+      "low along",
+      "low small"
+     ],
+     "largest": 0.07042253521126762,
+     "share": 0.18309859154929575,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 75,
+    "kept": 72,
+    "dropped": {
+     "stock_word": 3
+    },
+    "template": {
+     "cues": [
+      "high own",
+      "low quiet",
+      "high them"
+     ],
+     "largest": 0.05555555555555558,
+     "share": 0.1527777777777778,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "claude_b": {
+   "1": {
+    "written": 72,
+    "kept": 65,
+    "dropped": {
+     "modal_change": 2,
+     "corpus_overlap": 1,
+     "stock_word": 4
+    },
+    "template": {
+     "cues": [
+      "high own",
+      "low shallow",
+      "low above"
+     ],
+     "largest": 0.06153846153846154,
+     "share": 0.16923076923076918,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 72,
+    "kept": 69,
+    "dropped": {
+     "stock_word": 2,
+     "corpus_overlap": 1
+    },
+    "template": {
+     "cues": [
+      "low along",
+      "low during",
+      "low behind"
+     ],
+     "largest": 0.07246376811594202,
+     "share": 0.2028985507246377,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   }
+  }
+ },
+ "stance_other_own": {
+  "deepseek": {
+   "1": {
+    "written": 78,
+    "kept": 72,
+    "dropped": {
+     "tense_change": 4,
+     "own_text_missing": 1,
+     "length_ratio": 1
+    },
+    "template": {
+     "cues": [
+      "low present",
+      "low pages",
+      "low chapter"
+     ],
+     "largest": 0.20833333333333337,
+     "share": 0.5277777777777778,
+     "frames": 0.7777777777777778
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 77,
+    "kept": 72,
+    "dropped": {
+     "length_ratio": 1,
+     "tense_change": 1,
+     "own_text_missing": 3
+    },
+    "template": {
+     "cues": [
+      "low present",
+      "low author",
+      "low chapter"
+     ],
+     "largest": 0.23611111111111116,
+     "share": 0.6111111111111112,
+     "frames": 0.6944444444444444
+    },
+    "one_word_swaps": 0.013888888888888888
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 75,
+    "kept": 72,
+    "dropped": {
+     "own_text_missing": 1,
+     "length_ratio": 2
+    },
+    "template": {
+     "cues": [
+      "low present",
+      "low author",
+      "high readers"
+     ],
+     "largest": 0.75,
+     "share": 1.0,
+     "frames": 0.9166666666666666
+    },
+    "one_word_swaps": 0.013888888888888888
+   },
+   "2": {
+    "written": 75,
+    "kept": 72,
+    "dropped": {
+     "length_ratio": 2,
+     "own_text_missing": 1
+    },
+    "template": {
+     "cues": [
+      "low present",
+      "low author",
+      "high century"
+     ],
+     "largest": 0.875,
+     "share": 0.9861111111111112,
+     "frames": 0.9166666666666666
+    },
+    "one_word_swaps": 0.013888888888888888
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 77,
+    "kept": 72,
+    "dropped": {
+     "own_text_missing": 5
+    },
+    "template": {
+     "cues": [
+      "low present",
+      "low author",
+      "low writer"
+     ],
+     "largest": 0.36111111111111116,
+     "share": 0.7083333333333333,
+     "frames": 0.027777777777777776
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 73,
+    "kept": 72,
+    "dropped": {
+     "own_text_missing": 1
+    },
+    "template": {
+     "cues": [
+      "low present",
+      "low author",
+      "high federation"
+     ],
+     "largest": 0.5416666666666667,
+     "share": 0.7916666666666666,
+     "frames": 0.05555555555555555
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "claude_b": {
+   "1": {
+    "written": 0,
+    "kept": 0,
+    "dropped": {}
+   },
+   "2": {
+    "written": 0,
+    "kept": 0,
+    "dropped": {}
+   }
+  }
+ },
+ "inferred_observed": {
+  "deepseek": {
+   "1": {
+    "written": 151,
+    "kept": 68,
+    "dropped": {
+     "stock_word": 6,
+     "statement_changed": 35,
+     "leakage_attribution_frame": 6,
+     "aspect_change": 4,
+     "length_ratio": 9,
+     "causal_explanation": 4,
+     "tense_change": 11,
+     "leakage_general_particular": 7,
+     "same_evidence": 1
+    },
+    "template": {
+     "cues": [
+      "low each",
+      "low logged",
+      "low recorded"
+     ],
+     "largest": 0.2647058823529411,
+     "share": 0.47058823529411764,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 167,
+    "kept": 68,
+    "dropped": {
+     "length_ratio": 13,
+     "leakage_attribution_frame": 8,
+     "tense_change": 18,
+     "statement_changed": 29,
+     "causal_explanation": 4,
+     "same_poles": 2,
+     "stock_word": 7,
+     "leakage_general_particular": 12,
+     "same_evidence": 3,
+     "aspect_change": 3
+    },
+    "template": {
+     "cues": [
+      "low each",
+      "high after",
+      "low taken"
+     ],
+     "largest": 0.3970588235294118,
+     "share": 0.5735294117647058,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 182,
+    "kept": 63,
+    "dropped": {
+     "same_evidence": 67,
+     "statement_changed": 4,
+     "leakage_attribution_frame": 2,
+     "stock_word": 18,
+     "length_ratio": 19,
+     "aspect_change": 3,
+     "tense_change": 3,
+     "leakage_general_particular": 3
+    },
+    "template": {
+     "cues": [
+      "low direct",
+      "high calculated",
+      "high recorded"
+     ],
+     "largest": 0.2063492063492064,
+     "share": 0.4285714285714286,
+     "frames": 0.031746031746031744
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 151,
+    "kept": 65,
+    "dropped": {
+     "stock_word": 16,
+     "same_evidence": 40,
+     "leakage_attribution_frame": 2,
+     "length_ratio": 15,
+     "leakage_general_particular": 6,
+     "causal_explanation": 3,
+     "statement_changed": 1,
+     "tense_change": 2,
+     "aspect_change": 1
+    },
+    "template": {
+     "cues": [
+      "high calculated",
+      "low direct",
+      "low during"
+     ],
+     "largest": 0.18461538461538463,
+     "share": 0.4461538461538461,
+     "frames": 0.03076923076923077
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 74,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 1,
+     "same_evidence": 1
+    },
+    "template": {
+     "cues": [
+      "low film",
+      "low count",
+      "low camera"
+     ],
+     "largest": 0.11111111111111116,
+     "share": 0.29166666666666663,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 73,
+    "kept": 72,
+    "dropped": {
+     "causal_explanation": 1
+    },
+    "template": {
+     "cues": [
+      "low each",
+      "low cameras",
+      "low daily"
+     ],
+     "largest": 0.09722222222222221,
+     "share": 0.23611111111111116,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "claude_b": {
+   "1": {
+    "written": 82,
+    "kept": 67,
+    "dropped": {
+     "leakage_general_particular": 9,
+     "leakage_attribution_frame": 4,
+     "stock_word": 1,
+     "tense_change": 1
+    },
+    "template": {
+     "cues": [
+      "low each",
+      "low beside",
+      "low film"
+     ],
+     "largest": 0.20895522388059706,
+     "share": 0.4029850746268657,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 72,
+    "kept": 64,
+    "dropped": {
+     "aspect_change": 5,
+     "statement_changed": 1,
+     "leakage_general_particular": 1,
+     "modal_change": 1
+    },
+    "template": {
+     "cues": [
+      "low each",
+      "low count",
+      "low both"
+     ],
+     "largest": 0.15625,
+     "share": 0.328125,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   }
+  }
+ },
+ "general_particular": {
+  "deepseek": {
+   "1": {
+    "written": 100,
+    "kept": 72,
+    "dropped": {
+     "tense_change": 13,
+     "name_or_number": 1,
+     "length_ratio": 4,
+     "statement_changed": 2,
+     "marker_only": 7,
+     "stock_word": 1
+    },
+    "template": {
+     "cues": [
+      "high teams",
+      "low one",
+      "high bearings"
+     ],
+     "largest": 0.05555555555555558,
+     "share": 0.13888888888888884,
+     "frames": 0.027777777777777776
+    },
+    "one_word_swaps": 0.013888888888888888,
+    "particular_without_name_or_number": 1.0
+   },
+   "2": {
+    "written": 104,
+    "kept": 72,
+    "dropped": {
+     "length_ratio": 7,
+     "tense_change": 17,
+     "marker_only": 4,
+     "statement_changed": 1,
+     "stock_word": 1,
+     "aspect_change": 1,
+     "name_or_number": 1
+    },
+    "template": {
+     "cues": [
+      "high lose",
+      "high teams",
+      "low district"
+     ],
+     "largest": 0.05555555555555558,
+     "share": 0.16666666666666663,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0,
+    "particular_without_name_or_number": 1.0
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 84,
+    "kept": 72,
+    "dropped": {
+     "leakage_attribution_frame": 1,
+     "marker_only": 8,
+     "name_or_number": 2,
+     "same_poles": 1
+    },
+    "template": {
+     "cues": [
+      "high regions",
+      "high exhibit",
+      "high change"
+     ],
+     "largest": 0.08333333333333337,
+     "share": 0.20833333333333337,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0,
+    "particular_without_name_or_number": 1.0
+   },
+   "2": {
+    "written": 83,
+    "kept": 72,
+    "dropped": {
+     "marker_only": 6,
+     "name_or_number": 3,
+     "not_definite": 1,
+     "stock_word": 1
+    },
+    "template": {
+     "cues": [
+      "high exhibit",
+      "high teams",
+      "high fail"
+     ],
+     "largest": 0.11111111111111116,
+     "share": 0.20833333333333337,
+     "frames": 0.027777777777777776
+    },
+    "one_word_swaps": 0.013888888888888888,
+    "particular_without_name_or_number": 1.0
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 108,
+    "kept": 71,
+    "dropped": {
+     "name_or_number": 1,
+     "length_ratio": 36
+    },
+    "template": {
+     "cues": [
+      "high lose",
+      "low here",
+      "high cells"
+     ],
+     "largest": 0.07042253521126762,
+     "share": 0.16901408450704225,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0,
+    "particular_without_name_or_number": 0.9295774647887324
+   },
+   "2": {
+    "written": 105,
+    "kept": 72,
+    "dropped": {
+     "length_ratio": 32,
+     "name_or_number": 1
+    },
+    "template": {
+     "cues": [
+      "low behind",
+      "high lose",
+      "high small"
+     ],
+     "largest": 0.06944444444444442,
+     "share": 0.18055555555555558,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0,
+    "particular_without_name_or_number": 1.0
+   }
+  },
+  "claude_b": {
+   "1": {
+    "written": 72,
+    "kept": 71,
+    "dropped": {
+     "corpus_overlap": 1
+    },
+    "template": {
+     "cues": [
+      "high very",
+      "high long",
+      "high large"
+     ],
+     "largest": 0.14084507042253525,
+     "share": 0.295774647887324,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0,
+    "particular_without_name_or_number": 1.0
+   },
+   "2": {
+    "written": 72,
+    "kept": 70,
+    "dropped": {
+     "name_or_number": 1,
+     "tense_change": 1
+    },
+    "template": {
+     "cues": [
+      "high without",
+      "high large",
+      "low above"
+     ],
+     "largest": 0.08571428571428574,
+     "share": 0.19999999999999996,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0,
+    "particular_without_name_or_number": 1.0
+   }
+  }
+ },
+ "prescriptive_descriptive": {
+  "deepseek": {
+   "1": {
+    "written": 275,
+    "kept": 64,
+    "dropped": {
+     "statement_changed": 66,
+     "leakage_general_particular": 34,
+     "modal_differs": 41,
+     "tense_change": 28,
+     "length_ratio": 13,
+     "causal_explanation": 23,
+     "leakage_attribution_frame": 3,
+     "same_poles": 2,
+     "person_change": 1
+    },
+    "template": {
+     "cues": [
+      "low since",
+      "low but",
+      "high every"
+     ],
+     "largest": 0.1875,
+     "share": 0.390625,
+     "frames": 0.03125
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 291,
+    "kept": 61,
+    "dropped": {
+     "statement_changed": 80,
+     "modal_differs": 34,
+     "tense_change": 30,
+     "causal_explanation": 15,
+     "leakage_general_particular": 46,
+     "length_ratio": 18,
+     "leakage_attribution_frame": 4,
+     "leakage_inferred_observed": 2,
+     "person_change": 1
+    },
+    "template": {
+     "cues": [
+      "high before",
+      "low since",
+      "high inspect"
+     ],
+     "largest": 0.21311475409836067,
+     "share": 0.47540983606557374,
+     "frames": 0.03278688524590164
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 119,
+    "kept": 72,
+    "dropped": {
+     "leakage_general_particular": 14,
+     "tense_change": 23,
+     "causal_explanation": 7,
+     "modal_differs": 3
+    },
+    "template": {
+     "cues": [
+      "high compare",
+      "high inspect",
+      "high verify"
+     ],
+     "largest": 0.125,
+     "share": 0.26388888888888884,
+     "frames": 0.4305555555555556
+    },
+    "one_word_swaps": 0.027777777777777776
+   },
+   "2": {
+    "written": 121,
+    "kept": 71,
+    "dropped": {
+     "causal_explanation": 3,
+     "tense_change": 29,
+     "same_poles": 2,
+     "leakage_general_particular": 12,
+     "modal_differs": 3,
+     "length_ratio": 1
+    },
+    "template": {
+     "cues": [
+      "high compare",
+      "high inspect",
+      "high monitor"
+     ],
+     "largest": 0.11267605633802813,
+     "share": 0.2535211267605634,
+     "frames": 0.4507042253521127
+    },
+    "one_word_swaps": 0.028169014084507043
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 90,
+    "kept": 71,
+    "dropped": {
+     "tense_change": 18,
+     "corpus_overlap": 1
+    },
+    "template": {
+     "cues": [
+      "high measure",
+      "high record",
+      "high compare"
+     ],
+     "largest": 0.08450704225352113,
+     "share": 0.21126760563380287,
+     "frames": 0.19718309859154928
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 72,
+    "kept": 72,
+    "dropped": {},
+    "template": {
+     "cues": [
+      "low fall",
+      "low rise",
+      "low lie"
+     ],
+     "largest": 0.08333333333333337,
+     "share": 0.18055555555555558,
+     "frames": 0.2361111111111111
+    },
+    "one_word_swaps": 0.027777777777777776
+   }
+  },
+  "claude_b": {
+   "1": {
+    "written": 86,
+    "kept": 71,
+    "dropped": {
+     "leakage_attribution_frame": 1,
+     "tense_change": 1,
+     "leakage_general_particular": 2,
+     "statement_changed": 11
+    },
+    "template": {
+     "cues": [
+      "high beside",
+      "high each",
+      "high keep"
+     ],
+     "largest": 0.11267605633802813,
+     "share": 0.23943661971830987,
+     "frames": 0.15492957746478872
+    },
+    "one_word_swaps": 0.04225352112676056
+   },
+   "2": {
+    "written": 72,
+    "kept": 70,
+    "dropped": {
+     "causal_explanation": 1,
+     "leakage_attribution_frame": 1
+    },
+    "template": {
+     "cues": [
+      "low equal",
+      "low increase",
+      "high after"
+     ],
+     "largest": 0.05714285714285716,
+     "share": 0.12857142857142856,
+     "frames": 0.2857142857142857
+    },
+    "one_word_swaps": 0.0
+   }
+  }
+ },
+ "hedged_asserted": {
+  "deepseek": {
+   "1": {
+    "written": 94,
+    "kept": 72,
+    "dropped": {
+     "person_change": 5,
+     "modal_change": 13,
+     "aspect_change": 1,
+     "leakage_general_particular": 2,
+     "causal_explanation": 1
+    },
+    "template": {
+     "cues": [
+      "high without",
+      "high far",
+      "high though"
+     ],
+     "largest": 0.16666666666666663,
+     "share": 0.41666666666666663,
+     "frames": 0.06944444444444445
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 119,
+    "kept": 71,
+    "dropped": {
+     "modal_change": 26,
+     "aspect_change": 2,
+     "person_change": 7,
+     "leakage_general_particular": 3,
+     "length_ratio": 7,
+     "causal_explanation": 1,
+     "corpus_overlap": 1,
+     "leakage_attribution_frame": 1
+    },
+    "template": {
+     "cues": [
+      "high far",
+      "high reading",
+      "high without"
+     ],
+     "largest": 0.2535211267605634,
+     "share": 0.47887323943661975,
+     "frames": 0.028169014084507043
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "minimax": {
+   "1": {
+    "written": 81,
+    "kept": 72,
+    "dropped": {
+     "modal_change": 1,
+     "marker_only": 1,
+     "statement_changed": 1,
+     "leakage_general_particular": 3,
+     "causal_explanation": 3
+    },
+    "template": {
+     "cues": [
+      "high open",
+      "high extent",
+      "high without"
+     ],
+     "largest": 0.5138888888888888,
+     "share": 0.8055555555555556,
+     "frames": 0.06944444444444445
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 86,
+    "kept": 72,
+    "dropped": {
+     "modal_change": 1,
+     "leakage_general_particular": 11,
+     "boosted": 1,
+     "causal_explanation": 1
+    },
+    "template": {
+     "cues": [
+      "high extent",
+      "high open",
+      "high without"
+     ],
+     "largest": 0.4305555555555556,
+     "share": 0.7361111111111112,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "claude": {
+   "1": {
+    "written": 87,
+    "kept": 71,
+    "dropped": {
+     "leakage_general_particular": 10,
+     "aspect_change": 3,
+     "causal_explanation": 1,
+     "boosted": 1,
+     "corpus_overlap": 1
+    },
+    "template": {
+     "cues": [
+      "high if",
+      "high though",
+      "high error"
+     ],
+     "largest": 0.08450704225352113,
+     "share": 0.22535211267605637,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 79,
+    "kept": 71,
+    "dropped": {
+     "leakage_general_particular": 2,
+     "aspect_change": 5,
+     "corpus_overlap": 1
+    },
+    "template": {
+     "cues": [
+      "high if",
+      "high all",
+      "high doubt"
+     ],
+     "largest": 0.09859154929577463,
+     "share": 0.21126760563380287,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   }
+  },
+  "claude_b": {
+   "1": {
+    "written": 72,
+    "kept": 70,
+    "dropped": {
+     "corpus_overlap": 1,
+     "causal_explanation": 1
+    },
+    "template": {
+     "cues": [
+      "high if",
+      "high statement",
+      "high error"
+     ],
+     "largest": 0.08571428571428574,
+     "share": 0.22857142857142854,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   },
+   "2": {
+    "written": 72,
+    "kept": 71,
+    "dropped": {
+     "corpus_overlap": 1
+    },
+    "template": {
+     "cues": [
+      "high but",
+      "high so",
+      "high being"
+     ],
+     "largest": 0.07042253521126762,
+     "share": 0.19718309859154926,
+     "frames": 0.0
+    },
+    "one_word_swaps": 0.0
+   }
+  }
+ }
+}

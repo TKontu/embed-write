@@ -1,4 +1,4 @@
-"""EP-01, EP-09, EP-15 and EP-18 end to end on a stub embedder and a synthetic corpus (LLM-built); offline.
+"""EP-01, EP-09, EP-15, EP-18 and EP-17 end to end on a stub embedder and a synthetic corpus (LLM-built); offline.
 
 ``python -m tests.test_epistemic_dims write-example`` writes the tracked version 2 example from the
 same synthetic run."""
@@ -28,23 +28,32 @@ from service.vectors import LevelVector
 
 
 class StubEmbedder:
-    """Coordinate j is the version 4 marker score of dimension j plus hashed noise, with a planted overlap.
+    """Coordinate j is the version 5 marker score of dimension j plus hashed noise, with a planted overlap.
 
-    inferred_observed has no coordinate of its own: it leans on that of general_particular."""
+    inferred_observed has no coordinate of its own: it leans on that of general_particular. The ep17 pairs avoid
+    the marker words, so a pair text gets its pole on the same coordinate."""
 
     model_id, model_version, dims = 'stub', '1', 12
+    AT = {'attribution_frame': (0, 1), 'stance_other_own': (1, 1), 'general_particular': (2, 1), 'inferred_observed': (2, .5),
+          'prescriptive_descriptive': (3, 1), 'hedged_asserted': (4, 1)}
+
+    def __init__(self):
+        self.planted = {r[f'pole_{pole}']: (self.AT[d][0], sign * self.AT[d][1])
+                        for d in em.AXES for r in ep.load_pairs(d, 'ep17') for pole, sign in (('high', 1), ('low', -1))}
 
     def embed(self, texts, level):
         out = []
         for t in texts:
             rng = random.Random(t)
             v = [rng.gauss(0, 0.2) for _ in range(self.dims)]
-            m = em.score(t, 4)
+            m = em.score(t, 5)
             v[0] += 2 * m['attribution_frame']['high']
             v[1] += 2 * m['stance_other_own']['score']
             v[2] += m['general_particular']['score'] + 0.5 * m['inferred_observed']['score']
             v[3] += m['prescriptive_descriptive']['score']
             v[4] += 2 * m['hedged_asserted']['score']
+            at, sign = self.planted.get(t, (0, 0))
+            v[at] += sign
             v[-1] += 1
             out.append(LevelVector(level, l2_normalize(v)))
         return out
@@ -83,10 +92,10 @@ def corpus(root, docs=9, sentences=40):
 
 
 def label_all(out, label='high'):
-    rows = [json.loads(x) for x in (out / 'blind-items.jsonl').read_text().splitlines()]
-    (out / 'blind-labels.jsonl').write_text(''.join(
-        json.dumps({'dimension': r['dimension'], 'item': r['item'], 'label': label}) + '\n' for r in rows))
-    return rows
+    for name in ('', '-second'):
+        rows = [json.loads(x) for x in (out / f'blind-items{name}.jsonl').read_text().splitlines()]
+        (out / f'blind-labels{name}.jsonl').write_text(''.join(
+            json.dumps({'dimension': r['dimension'], 'item': r['item'], 'label': label}) + '\n' for r in rows))
 
 
 def synthetic_run(root, draws=60, nulls=20, deletions=25):
@@ -103,8 +112,8 @@ def synthetic_run(root, draws=60, nulls=20, deletions=25):
     (root / 'stats.json').write_text(json.dumps({'rules': 'v2', 'kept': n, 'code_sha256': ec.sha256(dims.BUILDER),
                                                  'frame_sha256': ec.sha256(frame)}))
     paths = {'out': root / 'new', 'units': root / 'units', 'vectors': root / 'units', 'frame': frame,
-             'bounds': root / 'bounds.json', 'published': root / 'ep15', 'pair_vectors': [root / 'r313', root / 'ep15'],
-             'raw': [root / 'r313' / 'raw', root / 'ep15' / 'raw'], 'model_dir': model}
+             'bounds': root / 'bounds.json', 'published': root / 'ep15',
+             'pair_vectors': [root / 'r313', root / 'ep15', root / 'new'], 'raw': [root / 'ep15' / 'raw'], 'model_dir': model}
     (root / 'ep15' / 'metrics.json').write_text('{"sets": {}}')
     with contextlib.redirect_stdout(io.StringIO()):
         ec.build_units(frame, root / 'converted', root / 'units')
@@ -117,6 +126,8 @@ def synthetic_run(root, draws=60, nulls=20, deletions=25):
             dims.store_pairs(root / s, [r for d in names for r in ep.load_pairs(d, s)], stub)
             (root / s / 'freeze.json').write_text(json.dumps({'model_sha256': dims.model_files(model), 'pair_vectors': {
                 x: ec.sha256(root / s / x) for x in ('pair-vectors.npy', 'pair-vectors.json')}}))
+        dims.store_pairs(paths['out'], [r for d in em.AXES for r in ep.load_pairs(d, 'ep17')], stub, dims.model_files(model))
+        dims.write_headline_pairs(paths['out'])
         dims.freeze(paths)
         dims.draw(paths)
         label_all(paths['out'])
@@ -185,22 +196,46 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual((shown['shape'], self.results['provisional_splits']), ('not_distinct', []))
 
     def test_three_sets_the_left_out_variants_and_the_writer_apart(self):
-        self.assertEqual(list(self.metrics['sets']), ['v2_ep15', 'v2_markers', 'ep11'])
-        self.assertEqual(len(self.metrics['left_out']), 6)
+        self.assertEqual(list(self.metrics['sets']), ['ep11', 'ep17_markers4', 'ep17'])
+        reads = ep.pair_reads()
+        writers = {r['writer'] for rows in dims.pair_rows('ep17').values() for r in rows}
+        self.assertEqual(len(self.metrics['left_out']), len(writers) + 2)
         for got in self.metrics['left_out'].values():
             self.assertEqual(list(got), list(em.AXES))
-        self.assertEqual({d: v['writer'] for d, v in self.metrics['apart'].items()}, dims.APART)
-        for d in dims.APART:
-            self.assertNotIn('writer:minimax', ' '.join(self.new['dimensions'][d]['stability']['between_writers']))
-            self.assertIn('minimax', ' '.join(self.metrics['sets']['v2_ep15']['dimensions'][d]['stability']['between_writers']))
-        self.assertIn('untested', self.metrics['left_out']['without writer deepseek'][ep.FRAME]['reason'])
+        gone = {d: w for d, w in reads['left_out'].items() if d not in reads['not_measurable']}
+        self.assertEqual({d: [x['writer'] for x in v] for d, v in self.metrics['apart'].items()}, gone)
+        for d, left in gone.items():
+            for w in left:
+                self.assertNotIn(f'writer:{w}', ' '.join(self.new['dimensions'][d]['stability']['between_writers']))
 
-    def test_stance_is_first_person_and_never_distinct_and_inferred_is_provisional(self):
-        shown = {d['id']: d for d in self.results['dimensions']}
-        self.assertEqual((shown[ep.STANCE]['name'], shown[ep.STANCE]['shape']), ('First person', 'not_distinct'))
-        self.assertIn('no candidate', shown[ep.STANCE]['shape_reason'])
-        self.assertTrue(self.new['dimensions'][ep.STANCE]['fails_itself'])
-        self.assertTrue(shown[ep.INFERRED]['shape_reason'].startswith('Provisional'))
+    def test_a_dimension_whose_pairs_failed_their_read_gets_no_shape(self):
+        shown, gone = {d['id']: d for d in self.results['dimensions']}, ep.pair_reads()['not_measurable']
+        self.assertEqual(self.metrics['not_measurable'], gone)
+        with mock.patch.object(ep, 'pair_reads', lambda: {'not_measurable': [ep.STANCE], 'left_out': {ep.STANCE: ['minimax'], ep.FRAME: ['minimax']}}):
+            self.assertEqual((dims.noncandidates('ep17'), dims.noncandidates('ep15')), ((ep.STANCE,), (ep.STANCE,)))
+            self.assertEqual(dims.left_out_writers('ep17'), {ep.FRAME: ['minimax']})
+            rows = dims.pair_rows('ep17')
+            self.assertEqual(rows[ep.STANCE], ep.load_pairs(ep.STANCE, 'ep17'))
+            self.assertNotIn('minimax', {r['writer'] for r in rows[ep.FRAME]})
+        for d in gone:
+            self.assertEqual(shown[d]['shape'], 'not_distinct')
+            self.assertTrue(shown[d]['shape_reason'].startswith('Not measurable'))
+            self.assertFalse(any(g['pole_measured'] for g in shown[d]['example_groups'].values()))
+            self.assertFalse((self.paths['out'] / 'headline-pairs' / f'{d}.jsonl').exists())
+        self.assertEqual(self.metrics['sets']['ep11']['shapes'][ep.STANCE]['shape'], 'not_distinct')
+
+    def test_modal_table_frame_control_and_both_coverage_tables_are_there(self):
+        self.assertEqual(list(self.metrics['modal_table'][ep.PRESCRIPTIVE]['groups']), [*dims.CUES, 'marked high in lexicon 4'])
+        self.assertEqual({s for g in self.metrics['modal_table'][ep.HEDGED]['groups'].values() for s in g} - {'n'}, set(dims.NAMES))
+        self.assertGreater(self.metrics['frame_control']['pairs'], 100)
+        self.assertEqual([self.new[k][ep.FRAME]['least'] for k in ('coverage_free', 'coverage_free_30')], [300, 30])
+
+    def test_every_window_figure_has_its_control(self):
+        got = self.metrics['unit_comparison']['measures']
+        for m in ('pole_auc', 'stability'):
+            self.assertEqual(got[m]['sentence']['effect'], 0)
+            self.assertNotEqual(got[m]['window2']['control'], got[m]['window2']['value'])
+        self.assertIn('favoured', self.metrics['unit_comparison']['rule_of_ep11'])
 
     def test_every_pole_has_a_figure_without_length_and_document(self):
         got = self.new['dimensions']['hedged_asserted']['poles']['high_vs_free']['removed']
@@ -222,7 +257,8 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual({tuple(x) for x in items}, {('dimension', 'item', 'text')})
         got = self.metrics['blind']['hedged_asserted']
         self.assertEqual((got['top']['read'], got['top']['high']), (14, 14))
-        labels = self.out / 'blind-labels.jsonl'
+        self.assertEqual(self.metrics['blind_agreement']['all']['share'], 1)
+        labels = self.out / 'blind-labels-second.jsonl'
         saved = labels.read_text()
         try:
             for bad in (saved.split('\n', 1)[1], saved.replace('"high"', '"good"', 1), saved + saved.split('\n')[0] + '\n'):
@@ -245,6 +281,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(set(got), set(em.AXES))
         for per in got.values():
             for seeds in per.values():
+                self.assertEqual(set(seeds), {'1', '2'})
                 for v in seeds.values():
                     self.assertEqual(v['asked'], v['kept'] + v['all_dropped'] + v['no_pair'])
                     self.assertEqual(v['asked'], 72)
@@ -270,6 +307,8 @@ class PipelineTests(unittest.TestCase):
                               (self.paths['raw'][0] / 'stub.jsonl', 'raw_pairs'),
                               (self.paths['published'] / 'metrics.json', 'published_sha256'),
                               (self.paths['pair_vectors'][1] / 'pair-vectors.json', 'pair vectors of ep15'),
+                              (self.paths['out'] / 'pair-vectors.npy', 'new pair vectors'),
+                              (self.paths['out'] / 'headline-pairs' / 'hedged_asserted.jsonl', 'headline-pairs differs'),
                               (self.paths['units'] / 'units-window2.jsonl', 'window2 units differ'),
                               (self.paths['vectors'] / 'vectors-window3.npy', 'window3 vectors differ')):
             saved = path.read_bytes()
@@ -302,7 +341,8 @@ class PipelineTests(unittest.TestCase):
         names = set(json.loads((self.out / 'freeze.json').read_text())['files'])
         for n in ('epistemic_dims.py', 'epistemic_markers.py', 'epistemic_pairs.py', 'epistemic_units.py',
                   'data/epistemic_lexicons.json', 'data/epistemic_contrast/ep15/stance_other_own.jsonl',
-                  'data/epistemic_contrast/r313/hedged_asserted.jsonl'):
+                  'data/epistemic_contrast/r313/hedged_asserted.jsonl',
+                  'data/epistemic_contrast/ep17/hedged_asserted.jsonl', 'data/epistemic_contrast/ep17/reads.json'):
             self.assertIn(f'experiments/{n}', names)
         self.assertFalse({n for n in names if 'structure' in n or 'reuse' in n or 'anchor' in n})
 
@@ -312,7 +352,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(hits['epistemic_adverbs']['sample']), 4)
         self.assertGreater(hits['epistemic_adverbs']['total'], 4)
         for e in free['hedged_asserted']['sample']:
-            self.assertEqual(em.score(e['text'], 4)['hedged_asserted']['hits'], [])
+            self.assertEqual(em.score(e['text'], 5)['hedged_asserted']['hits'], [])
         only, none = dims.marker_sample(self.paths['units'], 5, 4, ['past_events'])
         self.assertEqual((list(only), none), (['past_events'], {}))
 
@@ -361,14 +401,14 @@ class RuleTests(unittest.TestCase):
         got = ex.draw_blind(d, free, usable, 7)
         self.assertEqual(got, ex.draw_blind(d, free, usable, 7))
         rows, groups = zip(*got)
-        self.assertEqual((len(rows), len(set(rows))), (52, 52))
+        self.assertEqual((len(rows), len(set(rows))), (60, 60))
         self.assertEqual({g: groups.count(g) for g in ex.BLIND}, ex.BLIND)
         self.assertNotEqual(list(groups[:14]), ['top'] * 14)
         self.assertTrue(usable[list(rows)].all())
         for i, g in got:
             share = (d < d[i]).mean()
             self.assertTrue({'top': share >= .9, 'free_top': share >= .9, 'bottom': share <= .1,
-                             'free_bottom': share <= .1, 'middle': .44 < share < .56}[g], (g, share))
+                             'free_bottom': share <= .1, 'middle': .44 < share < .56, 'fiftieth': share >= .98}[g], (g, share))
             self.assertTrue(free[i] or not g.startswith('free'))
         tally = ex.tally_blind(got, ['high' if g.endswith('top') else 'low' for g in groups], free)
         self.assertEqual((tally['top']['high'], tally['bottom']['low'], tally['middle']['low']), (14, 14, 8))
@@ -489,7 +529,7 @@ class RuleTests(unittest.TestCase):
         got, _ = dims.cross_report(axes, full, diffs, doc, draws, ())
         for m in ('margin', 'row_margin'):
             self.assertGreater(got['a'][m]['ci'][0], 0)
-        table = dims.coverage_free(axes, full, doc, draws)
+        table = dims.coverage_free(axes, full, doc, draws, least=30)
         self.assertEqual((table['a']['reads'], table['a']['other']), ('another', 'b high'))
         self.assertEqual(table['b']['reads'], 'own')
         self.assertGreater(table['a']['groups']['b high']['auc'], table['a']['groups']['a high']['auc'] + .1)

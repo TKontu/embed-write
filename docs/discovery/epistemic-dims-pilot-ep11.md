@@ -5,22 +5,36 @@ expert and no human label was used. This is not a G-01 result and it proposes no
 
 Run `ep11` (R313/A19, item EP-18, split from EP-11), 2026-12-04. Basis: 40,830 deduplicated
 sentences of 65 documents (version-2 frame, 40,859 before 29 duplicates) and the vectors of R313/A14. Private outputs:
-`output/epistemic-dims/ep11/`. One freeze, one run. No audit of this run exists yet.
+`output/epistemic-dims/ep11/`. One freeze, one run. Audit 4 reads it: **not yet, 2 material, 6 minor** (`epistemic-dims-audit-log.md`).
+
+> **Wording changed after audit 4 (R313/A21, row EP-17, 2026-12-04).** Passages that were reworded or added after the audit are marked
+> **†**. There was no new freeze and no new run: no figure and no results table of this record changed, and the findings table has
+> other state words in two rows only. Figures given as "audit 4" were measured by the auditor, not by this run.
+> "Prescriptive" in the tables and in every unmarked line is to be read as **"obligation wording"**: the score follows a modal of
+> obligation or necessity, whether or not the sentence prescribes anything.
 
 ## Result in short
 
 - The frame did not change the picture. With the same pairs and markers, every pole figure inside documents moves by at most
   0.009 between version 1 and version 2, and every shape is the same.
-- The final markers did not change a shape either. Prescriptive stays one-sided (high), hedged one-sided (high), general
+- † The final markers did not change a shape either. Obligation wording (the dimension `prescriptive_descriptive`) stays one-sided (high), hedged one-sided (high), general
   two-sided. Frame, first person and inferred are not distinct.
-- Only prescriptive clearly reads its own marked sentences more than those of any other dimension, among the candidates for
-  distinct. For frame, inferred, general and hedged the coverage-free comparison is unclear: the interval covers 0.
+- † Only obligation wording clearly reads its own marked sentences more than those of any other dimension, among the candidates
+  for distinct. For frame, inferred, general and hedged the coverage-free comparison is unclear: the interval covers 0. For hedged
+  and frame that result hangs on one group of 51 sentences (another's stance). Audit 4, with other groups of 300 or more only: hedged
+  reads its own, 0.158 (0.057 to 0.192); general 0.075 (0.001 to 0.113); frame stays unclear, 0.026 (-0.028 to 0.055).
+- † The obligation-wording score reads the modal word. Audit 4: marker-free sentences with "must" stand at 0.960 inside documents
+  (571 sentences), with "should" or "shall" at 0.929 (1,005), with "have to" or "need to" at 0.888 (622), and with "should have" or "must
+  have", which prescribe nothing, at 0.935 (148). Many of the "marker-free" sentences of this record carry such a word, so
+  "marker-free" does not mean "found without a cue" here.
 - Inferred got no better. Hedge-marked sentences stand at 0.722 on its direction, its own inferred-marked ones at 0.730. Both
   margins fail, and the observed pole is no longer measured (0.544 inside documents, 83 marked sentences).
-- The blind reading is weaker than the scores suggest: the top tenth shows the high pole in 9 of 14 for general, 8 for
-  prescriptive, 6 for hedged, 4 for frame and 4 for inferred. Audit 3 read 10, 11, 10, 6 and 7 of 14 on version 1.
-- The sentence is favoured over windows by the rule fixed before the run. The rule leans towards the sentence; see "What
-  this does not show".
+- † The blind reading, one fast pass by one LLM reader, is weaker than the scores suggest: the top tenth shows the high pole in 9 of 14 for general, 8 for
+  obligation wording, 6 for hedged, 4 for frame and 4 for inferred. Audit 3 read 10, 11, 10, 6 and 7 of 14 on version 1.
+- † The unit is **not decided**. The rule fixed before the run names the sentence, but that result comes from the construction: a
+  window is marked when one of its sentences is. Audit 4 took the mean of the member sentences' own scores as a control, with no
+  window vector in it: 0.760 (two) and 0.734 (three) against 0.805 for the sentence. Of the falls of 0.059 and 0.089 it explains 0.045 and
+  0.071; 0.014 and 0.018 are left, under the 0.02 of the rule.
 
 ## Findings
 
@@ -38,8 +52,8 @@ State words: repaired, still present, not addressed. "Before" is audit 3 or the 
 | Audit 3, minor 5: non-sentences in the example groups | **repaired** for the non-sentences; the fit was not read again | 3 of 5 in one group | The filter removes 5,090 sentences beside the 1,666 of the debris rule; 34,074 are left. It is strict: in a development read about 14 of 40 removed ones were sentences, and all 40 kept ones were |
 | Audit 3, minor 6: five families under the floor on a fresh seed | **repaired** by one read | 6, 7, 7, 7 and 8 of 12 right | 0.77, 0.77, 0.90, 0.83 and 0.83 of 29 or 30 hits (evidential, others' stance, perception, deontic, inferential). None dropped, none read twice. The reader also wrote the patterns |
 | Stream audit 4: unit types cover different sentences | **repaired** | 75.9 % of neighbours form a window of two; clauses covered 15,314 of 37,420 | Compared only on the 36,273 sentences that all three types cover |
-| Stream audit 5: the clause split fails | **repaired** by leaving the clause out | 79.2 % uncut; 55 of 241 with a fault | A14's read (PR #832, `epistemic-reembed-v2-r313.md`): 64 of 100 cuts right, floor 80. No clause vectors, no clause figures |
-| Stream audit 8: a third of the marker hits do not signal the pole | **repaired** by the floor, by model reads only | 535 of 795 hits right (67 %) | Lexicon 4: 522 of 650 read hits right (80 %), every one of the 22 families at 0.70 or more. Equal numbers per family, so this is not the share over all corpus hits |
+| Stream audit 5: the clause split fails | **dropped** † (D-026 names the clause; the split was not repaired, the clause was left out) | 79.2 % uncut; 55 of 241 with a fault | A14's read (PR #832, `epistemic-reembed-v2-r313.md`): 64 of 100 cuts right, floor 80. No clause vectors, no clause figures |
+| Stream audit 8: a third of the marker hits do not signal the pole | **repaired** by the floor, by model reads only; † 17 of the 22 families carry their version-1 reads, only the 5 narrowed ones were read on version 2 | 535 of 795 hits right (67 %) | Lexicon 4: 522 of 650 read hits right (80 %), every one of the 22 families at 0.70 or more. Equal numbers per family, so this is not the share over all corpus hits |
 | Stream audit 9: start-anchored patterns lost in windows | **repaired** | 1.6 % of windows of two and 3.0 % of three lost a hit | A window has the added matches of its member sentences, so none can be lost this way (tested) |
 | Stream audit 10: sentence coherence high by construction | **repaired** | 0.975 with units of one member counted | Only units with two or more members: 11.4 % (two) and 11.8 % (three) of the member pairs stand on opposite sides, random pairs of one document 17.1 %. A sentence has no figure |
 | Stream audit 11: writer batches, missing topics | **repaired** | A batch counted as done with one parsed pair; missing topics not counted | Per topic: 2,808 asked in 39 writer generations, 2,773 with a kept pair, 35 with dropped pairs only, 0 never answered readably |
@@ -52,9 +66,11 @@ Source count: the independent path gives 73,560, version 2 counts 73,716, and A1
 
 - **Frame** (same pairs and markers): largest change of a pole figure inside documents 0.009; of a margin 0.013. No shape changes; the row
   margin of inferred passes by 0.002.
-- **Markers**: prescriptive marked sentences fall from 2,639 to 912 and its agreement from 0.274 to 0.225, because the family
+- **Markers**: † obligation-wording marked sentences fall from 2,639 to 912 and its agreement from 0.274 to 0.225, because the family
   of modal verbs was narrowed; its pole figure rises from 0.933 to 0.942. Its sentences with an unlisted verb after a modal now count as
-  marker-free. The row margin falls from 0.203 to 0.106. Inferred: 618 to 429 high, 230 to 83 low; high pole
+  marker-free. † Audit 4: the 1,760 sentences that left the marked group stand at 0.917 inside documents and make up 4.4 % of the reference group.
+  † The observed pole is "no longer measured" for the same reason: the 149 sentences the narrowing dropped stand at 0.719, the 81 kept
+  at 0.547 (audit 4). The row margin falls from 0.203 to 0.106. Inferred: 618 to 429 high, 230 to 83 low; high pole
   0.710 to 0.757, low pole 0.683 to 0.598. Another's stance: 165 to 51 sentences, too few for a narrow interval.
 - **Pairs left out**: frame hardly moves. Inferred loses on both poles and gains agreement between the writers.
   MiniMax's inferred pairs alone read better than the headline (high pole 0.773, low 0.717, own-direction difference 0.061). They
@@ -316,6 +332,8 @@ Random pairs of sentences of one document stand on opposite sides in 17.1 %.
 | pole_auc | window2 minus window3 | 0.024 to 0.034 |
 | stability | window2 minus window3 | 0.006 to 0.016 |
 
+† The line below is the output of the frozen rule; after audit 4 it is not a result: the unit is not decided.
+
 Better than: {'sentence': ['window2', 'window3'], 'window2': ['window3'], 'window3': []}. Favoured: sentence.
 
 | Dimension | sentence: pole_auc | sentence: stability | window2: pole_auc | window2: stability | window3: pole_auc | window3: stability |
@@ -475,12 +493,17 @@ of one deletion check. Per unit only numbers and the sentence ids are held. Peak
 - That any score measures what its name says. Markers, pairs, labels and code are built by language models. No expert has judged a sentence.
 - That frame is a dimension of its own. Its score correlates 0.665 with the first-person score (0.527 without length and document). Without failing
   directions its shape would be one-sided (high); that view does not decide.
-- That the sentence is the better unit for a use. Both deciding measures favour it, but a window is marked when one of its
-  sentences is, so unmarked neighbours dilute its score by construction. Over all units the plain agreement rises with the
+- † Which unit is better. The unit is not decided: both deciding measures of the frozen rule name the sentence, but a window is marked
+  when one of its sentences is, so unmarked neighbours dilute its score by construction, and a control for that leaves less than
+  the rule asks for (audit 4). Over all units the plain agreement rises with the
   window, because more units are marked. Stability differs by dimension: for general the window of three is the steadier one.
 - Much about rare poles: 51 sentences of another's stance, 83 observed, 324 own stance, 429 inferred. No or few documents hold 30.
 - That the asserted, descriptive or unframed side is measured. These poles have no markers. The low labels of the blind
   reading are lenient there, since a plain sentence counts.
+- † That a sentence with a high `prescriptive_descriptive` score prescribes something. The score is called obligation wording until pairs hold the modal
+  in both poles (row EP-17).
+- † How far the marker reads reach. They are single fast passes by the LLM that wrote the patterns, without a second reader; 17 of 22
+  families were last read on the version-1 frame; 263 of the 382 hits of the evidential family are one wording (audit 4).
 - Precise shares from 14 or 8 sentences a cell. The fall against audit 3 may come from the reader, the draw or the frame.
 - That results hold without topic: 20 components explain 68 to 88 % of the direction scores, and the agreement left for general after components,
   length and document is 0.034.

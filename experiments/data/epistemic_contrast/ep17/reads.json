@@ -1,0 +1,229 @@
+{
+ "rule": "Seeded read: 20 pairs per dimension and writer, 10 of each generation, in one mixed order without writer, generation or drop reasons. Question: do the two versions differ only on the target dimension, and on the target at all? Two separate LLM readers, neither an expert. A writer passes a dimension when each reader says yes to at least 70 % of its pairs; the pairs of a writer that does not pass are left out of the headline direction. A dimension with fewer than two passing writers is not measurable. Fixed before the read.",
+ "writers": {
+  "attribution_frame": {
+   "deepseek": {
+    "read": 20,
+    "first": 18,
+    "second": 7,
+    "both": 7,
+    "same_verdict": 9,
+    "passes": false
+   },
+   "minimax": {
+    "read": 20,
+    "first": 13,
+    "second": 13,
+    "both": 12,
+    "same_verdict": 18,
+    "passes": false
+   },
+   "claude": {
+    "read": 20,
+    "first": 20,
+    "second": 20,
+    "both": 20,
+    "same_verdict": 20,
+    "passes": true
+   },
+   "claude_b": {
+    "read": 20,
+    "first": 20,
+    "second": 18,
+    "both": 18,
+    "same_verdict": 18,
+    "passes": true
+   }
+  },
+  "stance_other_own": {
+   "deepseek": {
+    "read": 20,
+    "first": 17,
+    "second": 13,
+    "both": 13,
+    "same_verdict": 16,
+    "passes": false
+   },
+   "minimax": {
+    "read": 20,
+    "first": 20,
+    "second": 17,
+    "both": 17,
+    "same_verdict": 17,
+    "passes": true
+   },
+   "claude": {
+    "read": 20,
+    "first": 20,
+    "second": 20,
+    "both": 20,
+    "same_verdict": 20,
+    "passes": true
+   }
+  },
+  "inferred_observed": {
+   "deepseek": {
+    "read": 20,
+    "first": 12,
+    "second": 10,
+    "both": 10,
+    "same_verdict": 18,
+    "passes": false
+   },
+   "minimax": {
+    "read": 20,
+    "first": 9,
+    "second": 7,
+    "both": 7,
+    "same_verdict": 18,
+    "passes": false
+   },
+   "claude": {
+    "read": 20,
+    "first": 20,
+    "second": 20,
+    "both": 20,
+    "same_verdict": 20,
+    "passes": true
+   },
+   "claude_b": {
+    "read": 20,
+    "first": 20,
+    "second": 19,
+    "both": 19,
+    "same_verdict": 19,
+    "passes": true
+   }
+  },
+  "general_particular": {
+   "deepseek": {
+    "read": 20,
+    "first": 12,
+    "second": 7,
+    "both": 7,
+    "same_verdict": 15,
+    "passes": false
+   },
+   "minimax": {
+    "read": 20,
+    "first": 9,
+    "second": 4,
+    "both": 4,
+    "same_verdict": 15,
+    "passes": false
+   },
+   "claude": {
+    "read": 20,
+    "first": 20,
+    "second": 19,
+    "both": 19,
+    "same_verdict": 19,
+    "passes": true
+   },
+   "claude_b": {
+    "read": 20,
+    "first": 20,
+    "second": 17,
+    "both": 17,
+    "same_verdict": 17,
+    "passes": true
+   }
+  },
+  "prescriptive_descriptive": {
+   "deepseek": {
+    "read": 20,
+    "first": 6,
+    "second": 5,
+    "both": 5,
+    "same_verdict": 19,
+    "passes": false
+   },
+   "minimax": {
+    "read": 20,
+    "first": 13,
+    "second": 13,
+    "both": 13,
+    "same_verdict": 20,
+    "passes": false
+   },
+   "claude": {
+    "read": 20,
+    "first": 20,
+    "second": 20,
+    "both": 20,
+    "same_verdict": 20,
+    "passes": true
+   },
+   "claude_b": {
+    "read": 20,
+    "first": 20,
+    "second": 18,
+    "both": 18,
+    "same_verdict": 18,
+    "passes": true
+   }
+  },
+  "hedged_asserted": {
+   "deepseek": {
+    "read": 20,
+    "first": 16,
+    "second": 5,
+    "both": 5,
+    "same_verdict": 9,
+    "passes": false
+   },
+   "minimax": {
+    "read": 20,
+    "first": 2,
+    "second": 1,
+    "both": 1,
+    "same_verdict": 19,
+    "passes": false
+   },
+   "claude": {
+    "read": 20,
+    "first": 20,
+    "second": 19,
+    "both": 19,
+    "same_verdict": 19,
+    "passes": true
+   },
+   "claude_b": {
+    "read": 20,
+    "first": 19,
+    "second": 18,
+    "both": 18,
+    "same_verdict": 19,
+    "passes": true
+   }
+  }
+ },
+ "agreement": 0.8739,
+ "kappa": 0.6825,
+ "not_measurable": [],
+ "left_out": {
+  "attribution_frame": [
+   "deepseek",
+   "minimax"
+  ],
+  "stance_other_own": [
+   "deepseek"
+  ],
+  "inferred_observed": [
+   "deepseek",
+   "minimax"
+  ],
+  "general_particular": [
+   "deepseek",
+   "minimax"
+  ],
+  "prescriptive_descriptive": [
+   "deepseek",
+   "minimax"
+  ],
+  "hedged_asserted": [
+   "deepseek",
+   "minimax"
+  ]
+ }
+}
