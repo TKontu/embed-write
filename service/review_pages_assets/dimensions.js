@@ -1,6 +1,6 @@
 const app=document.getElementById('app'),status=document.getElementById('status');
 const endpoint='/api/answer/'+initial.page,results=initial.results;
-const choices=['fits','does not fit','unsure'],groups=results.version===2?['both_high','both_low','disagree','free_high','free_low']:['both_high','both_low','disagree'];
+const choices=['fits','does not fit','unsure'],v3=results.version===3,groups=v3?['agrees','disagrees']:results.version===2?['both_high','both_low','disagree','free_high','free_low']:['both_high','both_low','disagree'];
 const unitNames={clause:'Clause',sentence:'Sentence',window2:'Two sentences',window3:'Three sentences'};
 let answer=fresh(),ready=false,dirty=false,saving=false,active=0;
 const positions=results.dimensions.flatMap((d,i)=>groups.flatMap(g=>d.examples.map((e,j)=>({i,j,e})).filter(p=>p.e.kind===g)));
@@ -35,6 +35,7 @@ function shapeLabel(d){
  return {two_sided:'two-sided',one_sided_high:'one-sided (high)',one_sided_low:'one-sided (low)',not_distinct:'not distinct'}[d.shape];
 }
 function groupLabel(d,g){
+ if(v3)return {agrees:'Marker fires and the direction agrees (the detector’s set)',disagrees:'Marker fires, the direction disagrees (outside the detector’s set)'}[g];
  return {both_high:'High scores: '+d.pole_high,both_low:'Low scores: '+d.pole_low,disagree:'The measurements disagree',free_high:'Marker-free, high direction: '+d.pole_high,free_low:'Marker-free, low direction: '+d.pole_low}[g];
 }
 const tickButtons=new Map();
@@ -50,24 +51,26 @@ function render(){
  app.replaceChildren();tickButtons.clear();
  const intro=el('section');intro.id='intro';el('h2','What you are checking',intro);
  el('p','Two independent measurements describe each dimension: marker words and a learned direction. There are no human labels. Built by: '+results.basis.built_by,intro);
- el('p',results.basis.documents+' documents'+(results.basis.units?' · '+Object.entries(results.basis.units).map(([u,n])=>n+' '+unitNames[u].toLowerCase()).join(' · '):''),intro);
+ if(v3)introV3(intro);else el('p',results.basis.documents+' documents'+(results.basis.units?' · '+Object.entries(results.basis.units).map(([u,n])=>n+' '+unitNames[u].toLowerCase()).join(' · '):''),intro);
  if(results.basis.embedder)el('small','Text model: '+results.basis.embedder,intro);
  if(results.basis.pairs)el('small','Contrast pairs: '+Object.entries(results.basis.pairs).map(([k,v])=>(k==='writers'?'writers':'pairs per dimension')+' '+v).join(' · '),intro);
- el('p','Look at each example and tick whether it fits the pole shown. For disagreements, check the high pole named on the example. This is a sanity check, not ground-truth labelling.',intro);
+ el('p',v3?'Look at each example and tick whether it reads as the high pole of its dimension. The examples are a seeded random sample, not the best cases. This is a sanity check, not ground-truth labelling.':'Look at each example and tick whether it fits the pole shown. For disagreements, check the high pole named on the example. This is a sanity check, not ground-truth labelling.',intro);
  el('p','1 = fits · 2 = does not fit · 3 = unsure. Left/right arrow keys or j/k move between examples. Each dimension shows one example at a time; use the group buttons to see the rest.',intro);
  const note=el('details',undefined,intro);el('summary','How to read this',note);
+if(!v3){
  el('p',`Reading aids: strongly ≥ ${READING.strong}; moderately ≥ ${READING.moderate}; weakly ≥ ${READING.weak}; not at all below ${READING.weak}, including negative values. These are reading aids, not acceptance thresholds. Bars share a scale set by the largest absolute example score in each dimension, with zero at the centre; the exact number is beside each bar. Higher scores mean the high pole, not better writing.`,note);
  reading(note,'agreement','Agreement measures whether markers and directions rank the same passages alike; higher is better, while a weak figure limits trust in a shared signal. The interval shows uncertainty across documents: wider means less certainty. The floor is what shuffled directions give, shown separately; it is not subtracted. The percentage of documents with positive agreement shows how widely the pattern holds; higher is better, but barely positive still counts.');
  reading(note,'stability',"Stability checks the same direction built from two random halves of the example pairs, and built from different writers’ pairs; higher is better, and the lowest agreement is shown. A low between-writer figure means the writers understood the contrast differently.");
  reading(note,'coverage','Marker coverage is the percentage of passages with a marker; higher means wider coverage, not better accuracy, and no marker does not prove the low pole.');
   reading(note,'heldout','These scores show how often the high pole scores above the low pole on example pairs: higher is better, but success on constructed pairs does not prove accuracy on corpus passages. The learned direction uses unseen example pairs; markers are checked on all pairs. Marker ties are pairs the markers cannot distinguish; fewer ties is better.');
+ }
  reading(note,'poles','Pole separation is the share of pairs where the first group scores above the second: 0.5 means no separation, higher means more separation. Groups measured gives their passage counts. The interval resamples whole documents; lowest-document figures use documents with at least 30 passages in each group.');
  const nav=el('nav',undefined,intro);results.dimensions.forEach((d,i)=>{const a=el('a',d.name,nav);a.href='#dimension-'+i;});
  const caveats=el('aside',undefined,intro);caveats.className='caveats';el('h3','What this does not show',caveats);
- (results.caveats||[]).forEach(c=>el('p',c,caveats));
+ (results.caveats||[]).forEach(c=>el('p',c,caveats,v3));
  results.dimensions.forEach((d,i)=>{
   const section=el('section');section.id='dimension-'+i;el('h2',d.name,section);el('p','High: '+d.pole_high+' · Low: '+d.pole_low,section);el('p',d.definition,section);if(d.markers)el('small','Marker families: '+d.markers,section);
-  el('p',summaryLine(d),section).className='dimension-summary';
+  if(v3)dimensionV3(section,d);else{el('p',summaryLine(d),section).className='dimension-summary';
   table(section,['Unit and passages measured','Agreement','Stability','Marker coverage'],Object.entries(d.units).map(([u,s])=>{
    const a=s.agreement||{},st=s.stability||{};
    return [unitNames[u]+(s.n!==undefined?' ('+s.n+' passages)':''),agreementText(a),Object.entries(st).filter(([k])=>k!=='not_defined').map(([k,v])=>({split_half_min:'Random halves, lowest agreement',between_writers_min:'Different writers, lowest agreement',between_writers_median:'Different writers, median agreement',between_seeds_min:'Different seeds, lowest agreement',between_seeds_median:'Different seeds, median agreement'}[k])+': '+num(v)).join(' · ')||'—',pct(s.marker_coverage)];
@@ -80,7 +83,8 @@ function render(){
   if(d.heldout_pairs){
    el('small','Pair checks: '+Object.entries(d.heldout_pairs).filter(([k])=>k!=='not_defined').map(([k,v])=>({direction:'learned direction (held out)',markers:'markers (all pairs)',marker_ties:'marker ties'}[k])+': '+pct(v)).join(' · '),section);
   }
-  if(d.outcome)el('p','Outcome: '+d.outcome,section);
+  }
+  if(d.outcome&&!v3)el('p','Outcome: '+d.outcome,section);
   if(d.shape)el('p','Shape: '+shapeLabel(d),section);
   const scale=d.examples.reduce((m,e)=>Math.max(m,Math.abs(e.marker_score||0),Math.abs(e.direction_score||0)),0)||1;
   const groupRow=el('div',undefined,section);groupRow.className='example-groups';groupRow.setAttribute('aria-label','Example groups');
@@ -105,13 +109,14 @@ function render(){
    context('Context before',e.context_before);el('p',e.text,card,true).className='example-text';context('Context after',e.context_after);
    const bars=el('div',undefined,card);bars.className='bars';
    ['marker_score','direction_score'].forEach(k=>{
-    if(e[k]===undefined)return;
+    if(e[k]===undefined||v3)return;
     const item=el('div',undefined,bars);el('span',(k==='marker_score'?'Markers':'Learned direction')+' '+num(e[k]),item);
     const poles=el('div',undefined,item);poles.className='bar-poles';el('span',d.pole_low,poles);el('span',d.pole_high,poles);
     const bar=el('div',undefined,item);bar.className='signed-bar';bar.setAttribute('role','img');bar.setAttribute('aria-label',d.pole_low+' to '+d.pole_high+', score '+num(e[k])+', centre zero');
     const value=e[k]/scale,fill=el('span',undefined,bar);fill.className='bar-fill';fill.style.left=(50+Math.min(0,value)*50)+'%';fill.style.width=(Math.abs(value)*50)+'%';
     el('span',undefined,bar).className='bar-centre';
    });
+   if(v3){el('small','Marker families: '+e.families.map(plain).join(', '),card);el('small','Direction score '+num(e.direction_score)+(e.direction_score>=e.document_level?' at or above':' below')+' the level of its document ('+num(e.document_level)+')',card);}
    if(e.marker_hits)el('small','Marker words: '+(e.marker_hits.join(', ')||'none'),card);
    const key=i+':'+j;tickButtons.set(key,[]);
    choices.forEach((choice,c)=>{const b=el('button',(c+1)+' — '+choice,box);b.disabled=!ready;tickButtons.get(key).push([choice,b]);b.pressed=answer.ticks[key]===choice;b.setAttribute('aria-pressed',String(b.pressed));b.onclick=()=>{active=positions.findIndex(p=>p.i===i&&p.j===j);tick(choice);};});
@@ -119,6 +124,7 @@ function render(){
   });
   const label=el('label','Comment on this dimension (optional)',section);label.className='comment-label';label.htmlFor='comment-'+i;const comment=el('textarea',undefined,section);comment.id=label.htmlFor;comment.maxLength=4000;comment.value=answer.comments[i]||'';comment.disabled=!ready;comment.oninput=()=>{answer.comments[i]=comment.value;changed();};
  });
+ if(v3){listsV3();return;}
  const last=el('section');el('h2','Comparing the measurements',last);
  if(results.unit_comparison){
   const c=results.unit_comparison;el('p',c.favoured?'Favoured unit: '+unitNames[c.favoured]:'The figures do not separate the units',last);
@@ -140,6 +146,39 @@ function render(){
   Object.entries(results.position).filter(([k])=>k!=='not_defined').forEach(([k,v])=>el('p',(k==='r2'?'Position prediction':'Prediction after shuffling positions')+': '+num(v),last));
  }
 
+}
+const plain=f=>String(f).replace(/_/g,' ');
+function introV3(intro){
+ const b=results.basis;
+ el('p',b.documents+' documents · '+b.sentences+' sentences ('+b.sentences_kept+' after exact duplicates) · frame version '+b.frame_version+' · lexicon '+b.lexicon,intro);
+ el('small','Runs: '+b.runs.map(r=>r.run+' (freeze '+r.freeze_sha256.slice(0,12)+')').join(' · ')+' · this file’s freeze '+b.page_freeze_sha256.slice(0,12),intro);
+ const l=el('div',undefined,intro);l.className='caveats';el('h3','Provisional level: when “the direction agrees”',l);
+ el('p',results.level.rule,l);el('p',results.level.note+' (to be settled in '+results.level.confirmed_in+')',l,true);
+ const s=results.sample;el('small','Examples: Seed '+s.seed+' · up to '+s.agrees+' where the direction agrees and '+s.disagrees+' where it disagrees, per dimension · at most '+s.per_document+' per document · no sentence twice. '+s.rule,intro);
+}
+function dimensionV3(section,d){
+ el('p','Outcome: '+d.outcome+(d.outcome_provisional?' (provisional)':'')+'. '+d.outcome_reason,section).className='dimension-summary';
+ const t1=d.t1,r=t1.raw,lo=t1.lowest_rival;
+ table(section,['Test','Answer','Figure and basis'],[
+  ['T1 holds under controls',t1.pass?'passed':'failed','Separation '+num(r.auc)+' (interval '+r.ci.map(num).join(' to ')+'), '+r.n+' marked sentences against '+r.n_reference+' marker-free reference sentences, inside documents. Lowest under a rival: '+num(lo.auc)+', '+lo.rival+' ('+lo.form+')'],
+  ['T2 distinct',d.t2.pass?'passed':'failed','Rule answer: '+d.t2.answer+(d.t2.not_distinct_in.length?' · not distinct in '+d.t2.not_distinct_in.length+' variants':'')+(d.t2.undecided_in.length?' · undecided in '+d.t2.undecided_in.length+' variant(s)':'')],
+  ['T3 agrees beyond the marker words',d.t3.state,d.t3.basis],
+  ['T4 outside check',d.t4.state,d.t4.basis]]);
+ const f=d.fires_on;
+ el('h3','What the detector fires on',section);
+ el('p','Coverage: '+pct(f.coverage_dimension)+' of the '+f.kept+' kept sentences carry a marker of this dimension (either pole); '+pct(f.coverage_any)+' carry a marker of any dimension. '+f.marked+' sentences are in the marked group (high pole), the group the detector and the figures above use.',section);
+ const lr=d.level_removal;
+ table(section,['Marker family','Marked sentences','The provisional level removes'],[
+  ...lr.families.map(x=>[plain(x.family),x.marked,x.removed+' ('+pct(x.removed_share)+')']),
+  ['All marked sentences',lr.all.marked,lr.all.removed+' ('+pct(lr.all.removed_share)+')'+(lr.no_level?' · '+lr.no_level+' in documents without a level':'')]]);
+ el('small','A sentence may carry more than one family. Candidates for the examples: '+d.candidates.agrees+' agree, '+d.candidates.disagrees+' disagree.',section);
+}
+function listsV3(){
+ const last=el('section');el('h2','Not shown as detectors',last);
+ el('h3','Word lists (marker score only, outside the G-01 claim)',last,true);
+ table(last,['Name','Status','Recorded figures'],results.word_lists.map(w=>[w.name,w.status,'Separation '+num(w.t1_raw.auc)+' (interval '+w.t1_raw.ci.map(num).join(' to ')+', '+w.t1_raw.n+' marked) · distinctness test '+(w.t2_pass?'passed':'failed')+' ('+w.t2_answer+')']));
+ el('h3','Parked',last);
+ results.parked.forEach(p=>el('p',p.name+': '+p.status,last));
 }
 function moveTo(n){if(n<0||n>=positions.length)return;active=n;const p=positions[n];visibleGroup[p.i]=p.e.kind;selected[p.i][groups.indexOf(p.e.kind)]=p.j;render();document.getElementById('example-'+p.i+'-'+p.j).scrollIntoView({block:'center'});}
 function tick(choice){if(!ready||!positions[active])return;const p=positions[active];const key=p.i+':'+p.j;answer.ticks[key]=choice;updateTick(key);changed();}
