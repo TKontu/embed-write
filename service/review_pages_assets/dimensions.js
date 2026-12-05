@@ -1,15 +1,15 @@
 const app=document.getElementById('app'),status=document.getElementById('status');
 const endpoint='/api/answer/'+initial.page,results=initial.results;
-const choices=['fits','does not fit','unsure'],groups=['both_high','both_low','disagree'];
+const choices=['fits','does not fit','unsure'],groups=results.version===2?['both_high','both_low','disagree','free_high','free_low']:['both_high','both_low','disagree'];
 const unitNames={clause:'Clause',sentence:'Sentence',window2:'Two sentences',window3:'Three sentences'};
 let answer=fresh(),ready=false,dirty=false,saving=false,active=0;
 const positions=results.dimensions.flatMap((d,i)=>groups.flatMap(g=>d.examples.map((e,j)=>({i,j,e})).filter(p=>p.e.kind===g)));
 const visibleGroup=results.dimensions.map(d=>groups.find(g=>d.examples.some(e=>e.kind===g)));
 const selected=results.dimensions.map(d=>groups.map(g=>d.examples.findIndex(e=>e.kind===g)));
 function fresh(){return {version:1,results_sha256:initial.results_sha256,ticks:{},comments:{}};}
-function el(tag,text,parent=app){const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);parent.append(e);return e;}
+function el(tag,text,parent=app,verbatim=false){const e=document.createElement(tag);if(text!==undefined)e.textContent=verbatim?String(text):String(text).replace(/\b(?:EP|G|D)-\d+\b/g,'').replace(/\(\s*\)/g,'');parent.append(e);return e;}
 function num(n){return n===null?'not defined for this unit':n===undefined?'—':Number(n).toFixed(3);}
-// Reading aids only, NOT gate thresholds: G-01 thresholds belong to the operator (EP-06).
+// Reading aids only; thresholds belong to the operator.
 // Summary rule: prefer sentences, otherwise the first supplied unit; describe coverage,
 // agreement over that unit population, then the lowest between-writer stability.
 const READING={strong:.7,moderate:.4,weak:.2};
@@ -27,8 +27,15 @@ function summaryLine(d){
 }
 function agreementText(a){
  return agree(a.spearman)+(a.ci!==undefined?' · uncertainty interval: '+(Array.isArray(a.ci)?a.ci.map(num).join(' to '):num(a.ci)):'')+
-  (a.null!==undefined?' · what shuffled directions give: '+num(a.null)+' (average size, ignoring sign); net of that: '+(defined(a.spearman)&&defined(a.null)?num(a.spearman-a.null):'not defined for this unit'):'')+
+  (a.null!==undefined?' · shuffled floor: '+num(a.null)+' (average size, ignoring sign)':'')+
   (a.docs_positive_share!==undefined?' · documents with positive agreement: '+pct(a.docs_positive_share):'');
+}
+function shapeLabel(d){
+ if(d.shape==='not_distinct'&&['attributed_own','attribution_frame'].includes(d.id))return 'not reported for attribution';
+ return {two_sided:'two-sided',one_sided_high:'one-sided (high)',one_sided_low:'one-sided (low)',not_distinct:'not distinct'}[d.shape];
+}
+function groupLabel(d,g){
+ return {both_high:'High scores: '+d.pole_high,both_low:'Low scores: '+d.pole_low,disagree:'The measurements disagree',free_high:'Marker-free, high direction: '+d.pole_high,free_low:'Marker-free, low direction: '+d.pole_low}[g];
 }
 const tickButtons=new Map();
 function updateTick(key){for(const [choice,b] of tickButtons.get(key)||[]){b.pressed=answer.ticks[key]===choice;b.setAttribute('aria-pressed',String(b.pressed));}}
@@ -49,47 +56,60 @@ function render(){
  el('p','Look at each example and tick whether it fits the pole shown. For disagreements, check the high pole named on the example. This is a sanity check, not ground-truth labelling.',intro);
  el('p','1 = fits · 2 = does not fit · 3 = unsure. Left/right arrow keys or j/k move between examples. Each dimension shows one example at a time; use the group buttons to see the rest.',intro);
  const note=el('details',undefined,intro);el('summary','How to read this',note);
- el('p',`Reading aids: strongly ≥ ${READING.strong}; moderately ≥ ${READING.moderate}; weakly ≥ ${READING.weak}; not at all below ${READING.weak}, including negative values. These are not gate thresholds; the operator sets G-01 thresholds (EP-06). Bars show scores clipped to −1 to +1, with zero at the centre; the exact number is beside each bar. Higher scores mean the high pole, not better writing.`,note);
+ el('p',`Reading aids: strongly ≥ ${READING.strong}; moderately ≥ ${READING.moderate}; weakly ≥ ${READING.weak}; not at all below ${READING.weak}, including negative values. These are reading aids, not acceptance thresholds. Bars share a scale set by the largest absolute example score in each dimension, with zero at the centre; the exact number is beside each bar. Higher scores mean the high pole, not better writing.`,note);
+ reading(note,'agreement','Agreement measures whether markers and directions rank the same passages alike; higher is better, while a weak figure limits trust in a shared signal. The interval shows uncertainty across documents: wider means less certainty. The floor is what shuffled directions give, shown separately; it is not subtracted. The percentage of documents with positive agreement shows how widely the pattern holds; higher is better, but barely positive still counts.');
+ reading(note,'stability',"Stability checks the same direction built from two random halves of the example pairs, and built from different writers’ pairs; higher is better, and the lowest agreement is shown. A low between-writer figure means the writers understood the contrast differently.");
+ reading(note,'coverage','Marker coverage is the percentage of passages with a marker; higher means wider coverage, not better accuracy, and no marker does not prove the low pole.');
+  reading(note,'heldout','These scores show how often the high pole scores above the low pole on example pairs: higher is better, but success on constructed pairs does not prove accuracy on corpus passages. The learned direction uses unseen example pairs; markers are checked on all pairs. Marker ties are pairs the markers cannot distinguish; fewer ties is better.');
+ reading(note,'poles','Pole separation is the share of pairs where the first group scores above the second: 0.5 means no separation, higher means more separation. Groups measured gives their passage counts. The interval resamples whole documents; lowest-document figures use documents with at least 30 passages in each group.');
  const nav=el('nav',undefined,intro);results.dimensions.forEach((d,i)=>{const a=el('a',d.name,nav);a.href='#dimension-'+i;});
  const caveats=el('aside',undefined,intro);caveats.className='caveats';el('h3','What this does not show',caveats);
  (results.caveats||[]).forEach(c=>el('p',c,caveats));
  results.dimensions.forEach((d,i)=>{
   const section=el('section');section.id='dimension-'+i;el('h2',d.name,section);el('p','High: '+d.pole_high+' · Low: '+d.pole_low,section);el('p',d.definition,section);if(d.markers)el('small','Marker families: '+d.markers,section);
   el('p',summaryLine(d),section).className='dimension-summary';
-  reading(section,'agreement','Agreement measures whether markers and directions rank the same passages alike; higher is better, while a weak figure limits trust in a shared signal. The interval shows uncertainty across documents: wider means less certainty. The baseline is what shuffled directions give; the net figure subtracts that average size, not a significance test. The percentage of documents with positive agreement shows how widely the pattern holds; higher is better, but barely positive still counts.');
-  reading(section,'stability',"Stability checks the same direction built from two random halves of the example pairs, and built from different writers’ pairs; higher is better, and the lowest agreement is shown. A low between-writer figure means the writers understood the contrast differently.");
-  reading(section,'coverage','Marker coverage is the percentage of passages with a marker; higher means wider coverage, not better accuracy, and no marker does not prove the low pole.');
   table(section,['Unit and passages measured','Agreement','Stability','Marker coverage'],Object.entries(d.units).map(([u,s])=>{
    const a=s.agreement||{},st=s.stability||{};
-   return [unitNames[u]+(s.n!==undefined?' ('+s.n+' passages)':''),agreementText(a),Object.entries(st).map(([k,v])=>(k==='split_half_min'?'Random halves, lowest agreement':'Different writers, lowest agreement')+': '+num(v)).join(' · ')||'—',pct(s.marker_coverage)];
+   return [unitNames[u]+(s.n!==undefined?' ('+s.n+' passages)':''),agreementText(a),Object.entries(st).filter(([k])=>k!=='not_defined').map(([k,v])=>({split_half_min:'Random halves, lowest agreement',between_writers_min:'Different writers, lowest agreement',between_writers_median:'Different writers, median agreement',between_seeds_min:'Different seeds, lowest agreement',between_seeds_median:'Different seeds, median agreement'}[k])+': '+num(v)).join(' · ')||'—',pct(s.marker_coverage)];
   }));
-  if(d.heldout_pairs){
-   reading(section,'heldout','These scores show how often the high pole scores above the low pole on example pairs: higher is better, but success on constructed pairs does not prove accuracy on corpus passages. The learned direction uses unseen example pairs; markers are checked on all pairs. Marker ties are pairs the markers cannot distinguish; fewer ties is better.');
-   el('small','Pair checks: '+Object.entries(d.heldout_pairs).map(([k,v])=>({direction:'learned direction (held out)',markers:'markers (all pairs)',marker_ties:'marker ties'}[k])+': '+pct(v)).join(' · '),section);
+  if(results.version===2){
+   table(section,['Unit','Pole comparison','Separation','Uncertainty interval','Groups measured','Lowest area','Lowest document','Within document'],Object.entries(d.units).flatMap(([u,s])=>Object.entries(s.poles).map(([k,p])=>[
+    unitNames[u],{high_vs_free:'High vs marker-free',free_vs_low:'Marker-free vs low',high_vs_low:'High vs low'}[k],num(p.auc),Array.isArray(p.ci)?p.ci.map(num).join(' to '):num(p.ci),p.n+' vs '+p.n_reference,num(p.lowest_area),num(p.lowest_document),num(p.within_document)+(p.not_defined?' · '+p.not_defined:'')
+   ])));
   }
+  if(d.heldout_pairs){
+   el('small','Pair checks: '+Object.entries(d.heldout_pairs).filter(([k])=>k!=='not_defined').map(([k,v])=>({direction:'learned direction (held out)',markers:'markers (all pairs)',marker_ties:'marker ties'}[k])+': '+pct(v)).join(' · '),section);
+  }
+  if(d.outcome)el('p','Outcome: '+d.outcome,section);
+  if(d.shape)el('p','Shape: '+shapeLabel(d),section);
+  const scale=d.examples.reduce((m,e)=>Math.max(m,Math.abs(e.marker_score||0),Math.abs(e.direction_score||0)),0)||1;
   const groupRow=el('div',undefined,section);groupRow.className='example-groups';groupRow.setAttribute('aria-label','Example groups');
   groups.forEach((g,gi)=>{
    const count=d.examples.filter(e=>e.kind===g).length;
-   const b=el('button',(g==='both_high'?'Both high: '+d.pole_high:g==='both_low'?'Both low: '+d.pole_low:'The measurements disagree')+' ('+count+')',groupRow);
+   const b=el('button',groupLabel(d,g)+' ('+count+')',groupRow);
    b.setAttribute('aria-pressed',String(visibleGroup[i]===g));b.disabled=!count;
    b.onclick=()=>moveTo(positions.findIndex(p=>p.i===i&&p.j===selected[i][gi]));
   });
   groups.forEach((g,gi)=>{
    const members=d.examples.map((e,j)=>({e,j})).filter(p=>p.e.kind===g);if(!members.length)return;
    if(visibleGroup[i]!==g)return;
-   const box=el('div',undefined,section);box.className='example-group';el('h3',g==='both_high'?'Both measurements say '+d.pole_high:g==='both_low'?'Both say '+d.pole_low:'The measurements disagree',box);
+   const box=el('div',undefined,section);box.className='example-group';el('h3',groupLabel(d,g),box);
+   if(d.shape)el('p','Shape: '+shapeLabel(d),box);
+   const measured=d.example_groups?.[g]?.pole_measured;
+   if(measured!==undefined)el('p','Pole measured: '+(measured===null?'not applicable':measured?'yes':'no'),box);
+   if(measured===false)el('p','The markers do not measure this pole. These examples show only what the scores do here.',box);
    const index=members.findIndex(p=>p.j===selected[i][gi]),p=members[Math.max(0,index)],e=p.e,j=p.j;
-   el('small','Example '+(Math.max(0,index)+1)+' of '+members.length+' · Check pole: '+(g==='both_low'?d.pole_low:d.pole_high)+(e.unit?' · '+unitNames[e.unit]:'')+(e.area?' · '+e.area:''),box);
+   el('small','Example '+(Math.max(0,index)+1)+' of '+members.length+' · Check pole: '+(g==='both_low'||g==='free_low'?d.pole_low:d.pole_high)+(e.unit?' · '+unitNames[e.unit]:'')+(e.area?' · '+e.area:''),box);
    const card=el('div',undefined,box);card.className='example';card.id='example-'+i+'-'+j;
-   function context(label,text){if(!text)return;const c=el('div',undefined,card);c.className='context';el('strong',label,c);el('span',text,c);}
-   context('Context before',e.context_before);el('p',e.text,card).className='example-text';context('Context after',e.context_after);
+   function context(label,text){if(!text)return;const c=el('div',undefined,card);c.className='context';el('strong',label,c);el('span',text,c,true);}
+   context('Context before',e.context_before);el('p',e.text,card,true).className='example-text';context('Context after',e.context_after);
    const bars=el('div',undefined,card);bars.className='bars';
    ['marker_score','direction_score'].forEach(k=>{
     if(e[k]===undefined)return;
     const item=el('div',undefined,bars);el('span',(k==='marker_score'?'Markers':'Learned direction')+' '+num(e[k]),item);
     const poles=el('div',undefined,item);poles.className='bar-poles';el('span',d.pole_low,poles);el('span',d.pole_high,poles);
     const bar=el('div',undefined,item);bar.className='signed-bar';bar.setAttribute('role','img');bar.setAttribute('aria-label',d.pole_low+' to '+d.pole_high+', score '+num(e[k])+', centre zero');
-    const value=Math.max(-1,Math.min(1,e[k])),fill=el('span',undefined,bar);fill.className='bar-fill';fill.style.left=(50+Math.min(0,value)*50)+'%';fill.style.width=(Math.abs(value)*50)+'%';
+    const value=e[k]/scale,fill=el('span',undefined,bar);fill.className='bar-fill';fill.style.left=(50+Math.min(0,value)*50)+'%';fill.style.width=(Math.abs(value)*50)+'%';
     el('span',undefined,bar).className='bar-centre';
    });
    if(e.marker_hits)el('small','Marker words: '+(e.marker_hits.join(', ')||'none'),card);
@@ -102,8 +122,8 @@ function render(){
  const last=el('section');el('h2','Comparing the measurements',last);
  if(results.unit_comparison){
   const c=results.unit_comparison;el('p',c.favoured?'Favoured unit: '+unitNames[c.favoured]:'The figures do not separate the units',last);
-  reading(last,'agreement','Unit agreement averages marker–direction agreement across dimensions; higher is better, but a high average can hide a weak dimension.');
-  reading(last,'stability','Unit stability averages each dimension’s lower stability figure; higher is better, but inspect the individual dimensions before trusting the average.');
+  reading(last,'unit-agreement','Unit agreement averages marker–direction agreement across dimensions; higher is better, but a high average can hide a weak dimension.');
+  reading(last,'unit-stability','Unit stability averages each dimension’s lower stability figure; higher is better, but inspect the individual dimensions before trusting the average.');
   reading(last,'coherence','Coherence is the percentage of sampled units whose smaller members do not span opposing poles, averaged across dimensions; higher means less mixing, not necessarily better measurement.');
   if(c.rows)table(last,['Unit','Agreement','Stability','Coherence'],c.rows.map(r=>[unitNames[r.unit],num(r.agreement),num(r.stability),pct(r.coherence)+(r.coherence===null&&r.unit==='clause'?' — a clause has no smaller member':'')]));
   if(c.note)el('p',c.note,last);
@@ -116,7 +136,8 @@ function render(){
  if(results.position){
   el('h3','Position in the document',last);
   reading(last,'position','These figures measure how well dimension scores predict document position in held-out documents; higher is better, 1 is perfect, 0 gives no improvement over the mean, and negative is worse. Compare with shuffled positions: a small advantage gives little evidence of document structure.');
-  Object.entries(results.position).forEach(([k,v])=>el('p',(k==='r2'?'Position prediction':'Prediction after shuffling positions')+': '+num(v),last));
+  if(results.position.not_defined)el('p',results.position.not_defined,last);
+  Object.entries(results.position).filter(([k])=>k!=='not_defined').forEach(([k,v])=>el('p',(k==='r2'?'Position prediction':'Prediction after shuffling positions')+': '+num(v),last));
  }
 
 }
