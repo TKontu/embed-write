@@ -53,6 +53,11 @@ class FreezeV3Tests(unittest.TestCase):
         self.assertEqual(record['frame_builder_sha256'], ec.sha256(dims.BUILDERS[3]))
         self.assertEqual(dims.frame_version(dims.check_freeze(self.paths)), 3)
 
+    def test_units_definition_names_the_frame_version_used(self):  # EP-29 residual, EP-30
+        self.assertTrue(self.record()['definitions']['units'].startswith('Version-3 sentences'))
+        self.assertTrue(self.record(self.old)['definitions']['units'].startswith('Version-2 sentences'))
+        self.assertEqual(self.record(self.old)['definitions'], dims.DEFINITIONS)  # version-2 freezes keep their text
+
     def test_changed_splitter_or_reader_is_refused(self):
         for name in dims.FRAME_CODE:
             copy = self.root / f'changed-{Path(name).name}'
