@@ -201,8 +201,9 @@ basis.
   the citations-and-notes label; description rows not read); no position figure. The packet's figures equal the record's.
 - b. Outcome "detector (provisional)"; reason now "T1 and T2 pass; T3 is open (general) / failed (frame) and T4 is not
   decided, so it is used only where a marker fires and the direction agrees", built from the states.
-- c. Frame T3: "read by LLM readers (not the expert) on frame version 2". Source: `epistemic-convergence-r313.md`
-  section 2 ("evidence on frame version 2"; "all blind readings are by one model family").
+- c. Frame T3: "read by LLM readers (not the expert)". Corrected by the third write (below): this write also said all
+  three reads were "on frame version 2", which is untrue; per the audit log, 5 of 12 is audit 5 (ep17, frame version 2)
+  and both 3 of 10 are on frame version 1 (audit 3, ep15; audit 2, r313, the older direction).
 - d. Level rule and the separation caveat give the reference in full (marker-free and without a past auxiliary or a
   negation). Only one caveat said "marker-free"; section 7's "two caveats" was one caveat and the level rule.
 - e. Intro "Two separate measurements" (version 4 only).
@@ -227,7 +228,8 @@ frame 2,438 and 441).
 
 Nothing untrue or stale found in the cells and notes; the T4 cells agree with the EP-31 record. Conversion debris: heavy in
 2 frame "agrees" examples (context of both, text of one), lesser slips in 12 more (footnote or page numbers, formula markup,
-misspellings, a split parenthesis), 2 of them in the sentence text.
+misspellings, a split parenthesis), 3 of them in the sentence text (corrected from 2 by the third write: frame
+"agrees" 9 and 10, frame "disagrees" 4).
 
 **Unit gate** at `c26b050`: 3,078 tests OK, 21 skipped. **Privacy:** counts only here.
 
@@ -236,3 +238,38 @@ misspellings, a split parenthesis), 2 of them in the sentence text.
 - The T4 cell keeps terms a non-statistician may not know ("fold-seed pairs", "baseline") and names D-029 and EP-31 verbatim.
 - Section 7's two module nits (freeze hashes copied without assertion; kinds decided before rounding) are not repaired.
 - The page is not published (D-023); the audit and the loop manager's check follow.
+
+### Third write (EP-35 repair, R313/A54)
+
+**LLM-built. No expert judgment.** Why: the Fable audit of PR #890 at `34cab6c` (not yet, 1 material) found the frame T3
+cell untrue: it said all three reads were on frame version 2. Checked in `epistemic-dims-audit-log.md`: 5 of 12 is audit 5
+(run ep17, frame version 2); one 3 of 10 is audit 3 (run ep15, 37,401 sentences, frame version 1, ep15 directions); the
+other 3 of 10 is audit 2 (run r313, same basis, the older attributed_own direction). The tracked input
+`experiments/data/epistemic_page_tests_v3.json` now gives, for `attribution_frame.t3.basis`: "As recorded: read by LLM
+readers (not the expert), too few of the top marker-free sentences read as attributed: 5 of 12 on frame version 2, and 3 of
+10 twice on frame version 1 with earlier forms of the direction (floor two in three). None of these reads is on frame
+version 3." No test pinned the old string; no code changed; results version stays 4.
+
+| Step | Command | Time (UTC) | Result |
+|---|---|---|---|
+| Freeze | `python -m experiments.epistemic_page_results freeze --root ROOT --out ROOT/epistemic-dims/page-r313-3` | 13:17:35 | `freeze.json` SHA-256 `f271da55d6065f1e75fa1a6f23598fd74890eb5772c3b31547339ed31dcf34a9` |
+| Write (once) | `python -m experiments.epistemic_page_results write --root ROOT --out ROOT/epistemic-dims/page-r313-3` | 13:17:38 to 13:18:04 | `results.json` SHA-256 `9219ec8b623dc1423fbc72094661da63f66a7dbb13f61030d44fe90ff618e6eb` |
+| Build | `python -m service.review_dimensions build --root SCRATCH --page p3 --results …/page-r313-3/results.json` | 13:18:19 | 2 dimensions; `SCRATCH` under `/tmp`; no server touched |
+
+All under `nice -n 15`, 2 threads, foreground. A first write attempt at 13:17:35 did not start (a missing timing wrapper);
+nothing was written by it.
+
+| Write | Freeze SHA-256 | Results SHA-256 |
+|---|---|---|
+| `page-r313/` (first) | `c35832cd1c3ab9ebe6997af1293b9b4b3344e036496d0577e03aac3c948b1efb` | `8bc3ef811bdbc738254d27a33ea5ce172d358464d9c9578c2cceb9c0400b379a` |
+| `page-r313-2/` (second) | `4da9fe2c07212bfcc677baeffda999b73cb6308beaa6f1f532810df8f147079e` | `184443dba1e9eba9c8a66f77d099552eb2d5cffc1d4a2da56cf12edb6b345dde` |
+| `page-r313-3/` (third) | `f271da55d6065f1e75fa1a6f23598fd74890eb5772c3b31547339ed31dcf34a9` | `9219ec8b623dc1423fbc72094661da63f66a7dbb13f61030d44fe90ff618e6eb` |
+
+The first two folders are unchanged (hashes taken after the third write).
+
+**Diff proof** (structural, leaf by leaf, second file against third): exactly 2 leaves differ, `basis.page_freeze_sha256`
+and `dimensions[1].t3.basis`; `run` is equal. The 36 example records (SHA-256 of each whole record) are identical and in
+the same order. The rendered page shows the new frame T3 cell and both outcome lines ("T3 is open and T4 is not decided";
+"T3 failed and T4 is not decided").
+
+**`page-r313-3/results.json` is the file the page is to be built from.** The page is not published (D-023).
