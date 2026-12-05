@@ -91,14 +91,21 @@ it. The forms "Usage limit reached again", "Goal paused · usage limit reached" 
 Thin, heavy and double vertical borders are accepted, including around wrapped resets.
 Codex's generic usage-limit wording followed by "Upgrade to Pro", "Upgrade to Plus",
 "To get more access now", "try again at", "try again in" or "Visit" is excluded on the same row.
-A period or middle-dot separator after the limit permits joining up to five following rows,
-stripping vertical borders, so a suffix can wrap between words. An empty row stops that join.
-Without that punctuation, a complete bare generic message keeps Claude detection even when the
-next row starts with one of those phrases. The exact ambiguous screen consisting of the bare
-"You've hit your usage limit" row followed by "Upgrade to Pro to continue." remains a Claude
-notice: it could be either client output or an unrelated next message. A punctuated generic row
-followed immediately by such unrelated text is indistinguishable from the Codex continuation.
-The "/upgrade" suffix still qualifies as Claude; wraps inside individual words are not joined.
+A period (including one wrapped to the next row) or middle-dot separator after the limit permits
+joining up to five following rows, stripping vertical borders, so a suffix can wrap between words.
+Spaces before a middle dot are accepted. An empty row stops that join.
+Without that punctuation, a complete bare generic message keeps Claude detection for every listed
+suffix on the next row: "Upgrade to Pro", "Upgrade to Plus", "To get more access now",
+"try again at", "try again in" and "Visit". Each could be either client output or an unrelated
+next message. A punctuated generic row followed immediately by such unrelated text is
+indistinguishable from the Codex continuation. The "/upgrade" suffix still qualifies as Claude.
+Known limits: wraps inside individual words are not joined, and a gutter glyph on each row
+(such as ⎿, ● or ⚠) is not stripped from continuation rows. These can retain a Codex notice
+as Claude's. Removing word boundaries or repeated bullets could consume unrelated output.
+Repeated •, · and ∙ glyphs already work because they are accepted as Codex separators.
+Unlisted suffixes are not excluded by the Codex rule: "Try again later" on a separate row or
+after a middle dot retains the notice. On the same row after a period it already fails the
+planner notice form and is ignored. No broader client classification is inferred from that text.
 So text that only mentions a limit (this file, the script or its tests on screen, also with line
 numbers or diff signs), API/recursion prose and supervisor quota news do not qualify, and neither do
 warnings ("Approaching usage limit", "You've used 90% of your weekly limit"), even with a reset
@@ -114,6 +121,9 @@ before transcript silence. Dated resets up to 32 days ahead are future (one mont
 day, including year rollover). More distant dates are treated as elapsed rather than rolling a
 stale notice nearly a year forward; year search stops at next year. A stale date whose next
 occurrence is within 32 days is indistinguishable from a monthly reset and can wait that long.
+For waits longer than eight days, the supervisor repeats its deadline news at the first poll at least 24 hours
+after the previous line. The reminder time survives adoption; older saved waits use their start
+time until the first reminder. Reminders do not nudge, recycle, halt or change the deadline.
 TUI borders (including ASCII pipes),
 trailing periods, "resets at" and upgrade suffixes are tolerated. Unknown zones or malformed times
 fall back to `limit_max_s` (6 h).

@@ -157,7 +157,9 @@ def limit_notice(text: str) -> str | None:
         # Only a punctuated sentence can continue into a client-specific suffix on later rows.
         # An unpunctuated bare row may be Claude followed by unrelated output; keep that notice.
         candidate = line.strip(" │┃║|\t")
-        if re.search(r"limit[.·∙•](?:\s.*)?$", candidate, re.I):
+        if (re.search(r"limit\s*[.·∙•](?:\s.*)?$", candidate, re.I)
+                or (re.search(r"limit$", candidate, re.I)
+                    and re.match(r"^\.(?:\s|$)", following.strip(" │┃║|\t")))):
             for row in lines[i + 1:i + 6]:
                 row = row.strip(" │┃║|\t")
                 if not row:
@@ -362,6 +364,7 @@ class Tracker:
     done_since: float | None = None
     limited_since: float | None = None
     limit_until: float | None = None
+    limit_news_at: float | None = None
     limit_resumed: float | None = None
     limit_bound_only: bool = False  # the wait ends at the fallback bound, not at a stated reset
     bound_paused_s: float = 0.0  # the part of paused_s from such waits; at most limit_max_s a round
@@ -795,7 +798,7 @@ class Supervisor:
             blocked_since=None, done_since=None, limited_since=None, main_at_start=sha,
             limit_until=None, limit_resumed=None, limit_nudged=False,
             limit_first_seen={}, had_limit=False, paused_s=0.0,
-            limit_bound_only=False, bound_paused_s=0.0,
+            limit_bound_only=False, bound_paused_s=0.0, limit_news_at=None,
         )  # fmt: skip
         self.t = Tracker(**keep)
         time.sleep(2)  # the new tab's shell must reach its prompt
@@ -840,7 +843,7 @@ class Supervisor:
         for key, value in cur.get("usage_limit", {}).items():
             if key in ("limited_since", "limit_until", "limit_resumed", "had_limit", "paused_s",
                        "limit_nudged", "limit_first_seen", "limited_recycle", "last_nudge",
-                       "limit_bound_only", "bound_paused_s"):
+                       "limit_bound_only", "bound_paused_s", "limit_news_at"):
                 setattr(self.t, key, value)
         log(f"adopted round {cur['round']} session={self.session}")
         return True
@@ -952,9 +955,14 @@ class Supervisor:
         waiting = self.t.limited_since is not None
         observation = self.observe(now)
         action = decide(self.cfg, self.t, observation)
-        if not waiting and self.t.limited_since is not None:
+        last_news = (self.t.limit_news_at if self.t.limit_news_at is not None
+                     else self.t.limited_since)
+        if self.t.limited_since is not None and (
+                not waiting or (self.t.limit_until - self.t.limited_since > 8 * 86400
+                                and now - last_news >= 86400)):
             end = datetime.datetime.fromtimestamp(self.t.limit_until, datetime.timezone.utc)
             news("watchdog", f"Planner quota: waiting until {end:%Y-%m-%d %H:%M:%S UTC}")
+            self.t.limit_news_at = now
         elif waiting and self.t.limited_since is None:
             cause = ("round completed" if observation.sentinel is not None else
                      "planner active again" if not self.t.had_limit else
@@ -966,7 +974,7 @@ class Supervisor:
             cur["usage_limit"] = {key: getattr(self.t, key) for key in (
                 "limited_since", "limit_until", "limit_resumed", "had_limit", "paused_s",
                 "limit_nudged", "limit_first_seen", "limited_recycle", "last_nudge",
-                "limit_bound_only", "bound_paused_s")}
+                "limit_bound_only", "bound_paused_s", "limit_news_at")}
             _dump(STATE / "current.json", cur)
         if action.kind != "wait" or action.reason != self.print_last:
             log(f"round {self.t.round}: {action.kind} {action.reason}")
