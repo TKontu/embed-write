@@ -30,7 +30,8 @@ any citation hit in the group 668; the group 3,296; reporting verbs alone 1,561;
 family word 19,610. Sample: 100, 30, 30; documents 28, 17, 20; at most 10, 3, 3 per document (the 10 % cap).
 
 Question (version 1): "does the sentence attribute a claim to a source: yes / no / unsure", sentence shown with one
-sentence before and after (same document), items shuffled together, the group never shown, temperature 0.
+sentence before and after (same document), items shuffled together, the group never shown, temperature 0. The frozen
+prompt also carries a one-line gloss for each of yes, no and unsure.
 
 ## Read
 
@@ -71,12 +72,17 @@ The (a) figure was first computed in the premise check, before the freeze; it do
 
 On version 3 with lexicon 6, 556 of the frame's 3,296 marked sentences (17 %) are marked by citations alone. The two
 LLM readers read about three in four of them as attributing a claim, but they read the reporting-verb control at only
-0.615, so on this read they do not separate a known attribution family from the citation family.
+0.615, so the frozen control condition is not met and the rule gives no reading of the citation family; the
+reporting-verb family alone read below the 0.70 floor here (16 of 26).
 
 ## What this does not show
 
-- It is not an expert judgment; both readers are LLMs, and the controls show they do not apply the question as the
-  audit's evaluator did (the audit read reporting verbs 22 of 30; here 16 of 26 agreed).
+- It is not an expert judgment; both readers are LLMs. The reporting-verb control read 16 of 26 agreed items (the
+  audit: 22 of 30); with this few items the two figures are not distinguishable, and this run cannot tell whether the
+  control failed because the readers read differently or because sentences marked by reporting verbs alone are
+  themselves attribution less often than 0.70. The 30-item control was too small to test a 0.70 bar against an
+  expected 0.75. The frozen reading string "readers do not separate" is the rule's name for the unmet control
+  condition, not a finding about the readers.
 - It does not decide keep or drop; the rule withholds a recommendation. A second read would need a new freeze, which
   D-029's one-repair budget and this assignment exclude here.
 - 30 items per control: the reporting-verb rate rests on 26 agreed items.
