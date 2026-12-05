@@ -166,14 +166,18 @@ def validate_v3(data):
         _count(b[k], 'basis.' + k)
     if b['frame_version'] != 3:
         _fail('basis.frame_version')
+    if b['sentences_kept'] > b['sentences']:
+        _fail('basis.sentences_kept')
     _sha(b['page_freeze_sha256'], 'basis.page_freeze_sha256')
     _list(b['runs'], 'basis.runs')
-    if not 1 <= len(b['runs']) <= 4:
+    if len(b['runs']) != 2:
         _fail('basis.runs')
     for r in b['runs']:
         _object(r, 'basis.runs', ('run', 'freeze_sha256'), ('run', 'freeze_sha256'))
         _text(r['run'], 'basis.runs.run')
         _sha(r['freeze_sha256'], 'basis.runs.freeze_sha256')
+    if len({r['run'] for r in b['runs']}) != 2 or len({r['freeze_sha256'] for r in b['runs']}) != 2:
+        _fail('basis.runs')
     lv = data['level']
     _object(lv, 'level', ('rule', 'provisional', 'confirmed_in', 'note'), ('rule', 'provisional', 'confirmed_in', 'note'))
     for k in ('rule', 'confirmed_in', 'note'):
@@ -215,6 +219,8 @@ def validate_v3(data):
             _share(n, f + '.t1.raw.ci')
         if t1['raw']['ci'][0] > t1['raw']['ci'][1]:
             _fail(f + '.t1.raw.ci')
+        if not t1['raw']['ci'][0] <= t1['raw']['auc'] <= t1['raw']['ci'][1]:
+            _fail(f + '.t1.raw.auc')
         _count(t1['raw']['n'], f + '.t1.raw.n')
         _count(t1['raw']['n_reference'], f + '.t1.raw.n_reference')
         low = t1['lowest_rival']
@@ -250,6 +256,12 @@ def validate_v3(data):
         _count(fo['kept'], f + '.fires_on.kept')
         _share(fo['coverage_dimension'], f + '.fires_on.coverage_dimension')
         _share(fo['coverage_any'], f + '.fires_on.coverage_any')
+        if fo['kept'] != b['sentences_kept']:
+            _fail(f + '.fires_on.kept')
+        if fo['marked'] > fo['kept']:
+            _fail(f + '.fires_on.marked')
+        if t1['raw']['n'] != fo['marked']:
+            _fail(f + '.t1.raw.n')
         _list(fo['families'], f + '.fires_on.families')
         if not 1 <= len(fo['families']) <= 12:
             _fail(f + '.fires_on.families')
@@ -273,6 +285,12 @@ def validate_v3(data):
             _share(x['removed_share'], f + '.level_removal.removed_share', nullable=True)
             if x['removed'] > x['marked']:
                 _fail(f + '.level_removal.removed')
+            if x['removed_share'] != (round(x['removed'] / x['marked'], 4) if x['marked'] else None):
+                _fail(f + '.level_removal.removed_share')
+        if lr['all']['marked'] != fo['marked']:
+            _fail(f + '.level_removal.all.marked')
+        if [x['marked'] for x in lr['families']] != [x['marked'] for x in fo['families']]:
+            _fail(f + '.level_removal.families.marked')
         _numbers(d['candidates'], f + '.candidates', V3_GROUPS, V3_GROUPS)
         _list(d['examples'], f + '.examples')
         if len(d['examples']) > 40:
@@ -323,6 +341,8 @@ def validate_v3(data):
                     _fail(k + '.t1_raw.ci')
                 for n in x['t1_raw']['ci']:
                     _share(n, k + '.t1_raw.ci')
+                if not x['t1_raw']['ci'][0] <= x['t1_raw']['auc'] <= x['t1_raw']['ci'][1]:
+                    _fail(k + '.t1_raw.auc')
                 _count(x['t1_raw']['n'], k + '.t1_raw.n')
                 if type(x['t2_pass']) is not bool:
                     _fail(k + '.t2_pass')

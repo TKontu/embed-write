@@ -79,7 +79,7 @@ const t=texts();
 assert.deepEqual(groups,['agrees','disagrees']);
 for(const s of ['0.730','0.710 to 0.745','modal word (matched)','Outcome: detector (provisional)','Provisional level','EP-06','frame version 3','lexicon 6',
  'LLM-built, no expert judgment','synthetic-a','aaaaaaaaaaaa','bare plural subject','Obligation wording','Hedging wording','parked','Inferred vs observed',
- 'Coverage','removes','T3','failed','open','Seed 20261206'])assert.ok(t.includes(s),s);
+ 'For comparison','removes','T3','failed','open','seed 20261206'])assert.ok(t.includes(s),s);
 assert.ok(!/Pole measured|Two sentences|Three sentences|NaN|undefined/.test(t));
 for(const kind of ['agreement','stability','heldout'])assert.equal(flat(nodes.app).filter(e=>e.className==='reading-'+kind).length,0);
 assert.ok(flat(nodes.app).some(e=>/changed in EP-06/.test(e.textContent||'')));
@@ -90,6 +90,32 @@ row.children[1].onclick();
 const box=flat(nodes.app).find(e=>e.className==='example-group');
 assert.ok(flat(box).some(e=>/direction disagrees/.test(e.textContent||'')));
 tick('fits');await new Promise(r=>setImmediate(r));assert.ok(Object.keys(saved.ticks).length);
+""")
+
+    def test_v3_rendered_text_reads_cleanly(self):
+        self.v3()
+        self.data['dimensions'][0]['t2']['undecided_in']=['all_writers']
+        self.data['dimensions'][1]['t2']['not_distinct_in']=['a','b']
+        self.data['dimensions'][0]['t4']['basis']='The outside check is still running (EP-31).'
+        self.write()
+        self.browser(self.build(), r"""
+assert.equal(document.title,'Epistemic dimensions: two provisional detectors');
+const seen=[];
+const check=()=>{for(const e of flat(nodes.app)){const t=e.textContent;if(typeof t!=='string'||!t)continue;seen.push(t);
+ assert.ok(!t.includes('  '),'double space: '+t);assert.ok(!t.includes(' .'),'space dot: '+t);assert.ok(!/\(\s*\)/.test(t),'empty parenthesis: '+t);
+ assert.ok(!t.includes('_'),'underscore: '+t);assert.ok(!/default_rng|per_document|epistemic_examples|numpy/.test(t),'jargon: '+t);}};
+check();for(let n=0;n<positions.length;n++){moveTo(n);check();}
+const t=seen.join('\n');
+assert.ok(t.includes('outside the G-01 claim'));assert.ok(t.includes('is still running (EP-31).'));
+assert.ok(t.includes('at most 2 per document within each group (a document can appear in several groups)'));
+assert.ok(t.includes('The detector can fire on 90 sentences (9 %), the high-pole marked group; 71 (7.1 %) remain after the provisional level. For comparison, 11 % carry a marker of this dimension on either pole and 30 % a marker of any dimension.'));
+assert.ok(!t.includes('to be settled in'));assert.ok(!t.includes('How to read this'));assert.ok(!t.includes('Pole separation'));
+assert.ok(/Separation: /.test(t));
+assert.ok(t.includes('Separation on the learned direction (not used)'));
+assert.ok(t.includes('1,000'));assert.ok(t.includes('undecided in 1 variant'));assert.ok(t.includes('not distinct in 2 variants'));assert.ok(!t.includes('variant(s)'));
+assert.ok(t.includes('Sentences the provisional level removes can still be the pole; this group is there to check.'));
+assert.ok(t.includes('past auxiliary'));
+for(const s of ['EP-06 is the later task','Source runs (','lexicon 6 (','frame version 3 ('])assert.ok(t.includes(s),s);
 """)
 
     def test_v3_summary_counts_its_groups(self):
@@ -118,7 +144,19 @@ tick('fits');await new Promise(r=>setImmediate(r));assert.ok(Object.keys(saved.t
                  ('dimensions',lambda d:d['dimensions'].append(copy.deepcopy(d['dimensions'][0]))),
                  ('text',lambda d:ex(d).update(text='x'*2001)),
                  ('families',lambda d:ex(d).update(families=['not_a_family'])),
-                 ('removed',lambda d:d['dimensions'][0]['level_removal']['all'].update(removed=10**6))]
+                 ('removed',lambda d:d['dimensions'][0]['level_removal']['all'].update(removed=10**6)),
+                 ('removed_share',lambda d:d['dimensions'][0]['level_removal']['families'][0].update(removed_share=.5)),
+                 ('removed_share all',lambda d:d['dimensions'][0]['level_removal']['all'].update(removed_share=.5)),
+                 ('all marked',lambda d:d['dimensions'][0]['level_removal']['all'].update(marked=91,removed_share=round(19/91,4))),
+                 ('family marked',lambda d:d['dimensions'][0]['level_removal']['families'][0].update(marked=41,removed_share=round(4/41,4))),
+                 ('auc outside interval',lambda d:d['dimensions'][0]['t1']['raw'].update(auc=.8)),
+                 ('word list auc outside interval',lambda d:d['word_lists'][0]['t1_raw'].update(auc=.9)),
+                 ('kept above sentences',lambda d:d['basis'].update(sentences_kept=2000)),
+                 ('marked above kept',lambda d:d['dimensions'][0]['fires_on'].update(marked=1001)),
+                 ('kept differs',lambda d:d['dimensions'][0]['fires_on'].update(kept=999)),
+                 ('t1 n',lambda d:d['dimensions'][0]['t1']['raw'].update(n=89)),
+                 ('one run',lambda d:d['basis'].update(runs=d['basis']['runs'][:1])),
+                 ('same run twice',lambda d:d['basis']['runs'][1].update(run=d['basis']['runs'][0]['run']))]
         for field,change in changes:
             with self.subTest(field=field):
                 self.v3();change(self.data);self.write()

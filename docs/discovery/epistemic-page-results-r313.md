@@ -36,8 +36,8 @@ reference size, AUC to 0.0005). It passed: the groups and scores are those of ep
 
 ## 3. Figures shown (copied, never recomputed)
 
-Basis for every T1 figure: per dimension, the high marked group (lexicon 6) against one marker-free reference of
-17,134 kept sentences, on the dimension's direction (ep17 pairs, selection ep21), AUC with pairs only inside one
+Basis for every T1 figure: per dimension, the high marked group (lexicon 6) against one reference of 17,134 kept
+sentences (marker-free, and also without a past auxiliary or a negation; the page names this in the T1 cell), on the dimension's direction (ep17 pairs, selection ep21), AUC with pairs only inside one
 document; interval 2.5 to 97.5 percentiles over document resamples. 65 documents, 40,791 sentences, 40,766 after exact
 duplicates, frame version 3, lexicon 6. Built by: LLM-built, no expert judgment.
 
@@ -54,8 +54,10 @@ anywhere: the D-028 check beside them failed in ep30 (16 of 24 material).
 
 ## 4. What the detectors fire on, and the provisional level
 
-Coverage (kept sentences, 40,766): a marker of the dimension, either pole: general 12.5 %, frame 8.2 %; a marker of any
-of the six dimensions: 25.9 %.
+What the detector can fire on (kept sentences, 40,766): the high-pole marked group, general 1,443 (3.5 %), 1,141
+(2.8 %) after the provisional level; frame 3,296 (8.1 %), 2,772 (6.8 %) after the level. For comparison only: a
+marker of the dimension on either pole, general 12.5 %, frame 8.2 %; a marker of any of the six dimensions 25.9 %.
+The page computes the detector's shares in the renderer from fields of the file (marked, removed, kept).
 
 **Level (provisional, to be confirmed or changed in EP-06), fixed in the freeze before any example was drawn:** the
 direction agrees when the sentence's score is at or above the median score of the marker-free reference sentences of
@@ -80,8 +82,9 @@ A sentence can carry several families, so the family rows do not add up to the "
 ## 5. Examples and the read
 
 Sample (rule and seed in the freeze and the file): seed 20261206; per dimension 12 where a marker fires and the direction
-agrees and 6 where it disagrees; seeded random order, rounds over the high-pole families, at most 2 per document, no
-sentence twice on the page; no score enters the order (not the extremes). Families drawn: general agrees 3 per family,
+agrees and 6 where it disagrees; seeded random order, rounds over the high-pole families, at most 2 per document within each
+group (the cap holds per group only: one document supplies 3 examples in general, 4 in frame and 5 on the page; the 36
+examples come from 22 documents; audit 1 counts, the file carries no document id), no sentence twice on the page; no score enters the order (not the extremes). Families drawn: general agrees 3 per family,
 disagrees 2, 2, 1, 1; frame agrees reporting verbs 4, source phrases 3, citations 3, quotations 5 (a sentence may
 carry two), disagrees 2, 2, 1, 1. No marker-free group is kept.
 
@@ -102,8 +105,9 @@ What could mislead the operator:
 - Both frame misses in the detector's set are "according to" hits of the source-phrase family alone that are not
   attribution; two of the three "no" in the frame "disagrees" group are the same kind. The citation family hits once on
   a bare reference in "disagrees" (read unsure).
-- One frame example shows conversion debris from the source (broken bracket, odd capitals inside a quoted transcript).
-- The marker words line shows the family id with underscores (for example `bare_plural_subject: …`).
+- Conversion debris from the source is in two frame "agrees" examples (in the context of both, in the text of one),
+  with lesser slips in the context of three more examples (corrected after audit 1; first given here as one example).
+- The marker words line showed the family id with underscores; repaired on the page (section 8).
 
 ## 6. The page (results version 3)
 
@@ -116,7 +120,42 @@ score only, consistent with the tests), what it fires on and what the level remo
 tests table, the family tables, the word lists and the parked dimensions, and drops the version 1 and 2 reading aids
 on a version-3 page. Tracked synthetic example: `experiments/data/epistemic_results_v3_example.json`.
 
-## 7. What this does not show
+## 7. Residuals
+
+- `write` copies the ep30 and ep32 freeze hashes into the file without asserting them against the stored freeze files
+  (audit 1 checked them equal). Example kinds are decided before the scores are rounded to 4 places. Both are review
+  nits in `experiments/epistemic_page_results.py`, which is inside the page freeze and is not changed.
+- The level rule and two caveats are file text and say "marker-free reference"; the reference also excludes sentences
+  with a past auxiliary or a negation. The page states the full definition in the T1 cell; the file is not rewritten.
+- Corpus sentences shown on the page keep their conversion debris (a stray " ." and an underscore in three card texts);
+  the examples are not changed.
+
+## 8. Audit 1 and repair (R313/A51)
+
+Audit 1 (strong model, LLM-built) at head 86fd2d1: "not yet, 3 material"; code review: "needs-fix". Every figure, the
+freeze order and the sample were confirmed. No new freeze, no second write; `results.json` is byte-identical
+(SHA-256 `8bc3ef81…379a` before and after) and is accepted by the repaired builder.
+
+- M1, per-document cap: the page and section 5 now say "at most 2 per document within each group (a document can
+  appear in several groups)" and give 3, 4 and 5 examples from one document (general, frame, page) and 22 documents
+  for 36 examples.
+- M2, coverage: the page leads with the detector's own share (general 1,443, 3.5 %; 1,141, 2.8 % after the level;
+  frame 3,296, 8.1 %; 2,772, 6.8 %), computed in the renderer; either-pole and any-dimension coverage follow "for
+  comparison". Section 4 mirrors it.
+- M3, broken cell text: version-3 tables render verbatim (versions 1 and 2 unchanged), so the four cells read
+  "outside the G-01 claim" and "still running (EP-31)."; the doubled level note is gone. A render test on the tracked
+  example refuses any double space, " .", empty parenthesis or underscore in any rendered text.
+- Validator (code review): `validate_v3` now refuses a removal share that does not equal round(removed / marked, 4),
+  an "all" marked count or family marked counts that differ between the two tables, a T1 figure outside its interval
+  (also for word lists), kept above sentences, marked above kept, kept unlike the basis, T1 n unlike marked, and runs
+  other than two distinct runs. One refusal test each (12). The real file passes all of them.
+- Minors (page only): one plain line defines "Separation" in place of the version-2 reading paragraph; family names in
+  plain words; word-list figures labelled "separation on the learned direction (not used)"; thousands separators;
+  "1 variant" / "n variants"; the sample shown as seed, group sizes and one sentence (the full rule stays in the file
+  and section 5); a half-line gloss for EP-06, the source runs, lexicon 6 and frame version 3; one line under the
+  "disagrees" group; page title "Epistemic dimensions: two provisional detectors" set by the renderer for version 3.
+
+## 9. What this does not show
 
 - Whether a marked sentence is the pole in general: the read is 36 sentences by one Claude reader. T3 stays open
   (general) and failed (frame); T4 is open for both.

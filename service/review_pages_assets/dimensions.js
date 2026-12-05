@@ -40,7 +40,7 @@ function groupLabel(d,g){
 }
 const tickButtons=new Map();
 function updateTick(key){for(const [choice,b] of tickButtons.get(key)||[]){b.pressed=answer.ticks[key]===choice;b.setAttribute('aria-pressed',String(b.pressed));}}
-function table(parent,headers,rows){const wrap=el('div',undefined,parent);wrap.className='table-wrap';const t=el('table',undefined,wrap),h=el('tr',undefined,t);headers.forEach(x=>el('th',x,h));rows.forEach(row=>{const tr=el('tr',undefined,t);row.forEach(x=>el('td',x,tr));});}
+function table(parent,headers,rows,verbatim=false){const wrap=el('div',undefined,parent);wrap.className='table-wrap';const t=el('table',undefined,wrap),h=el('tr',undefined,t);headers.forEach(x=>el('th',x,h,verbatim));rows.forEach(row=>{const tr=el('tr',undefined,t);row.forEach(x=>el('td',x,tr,verbatim));});}
 function validateResume(a){
  if(!a||a.version!==1||a.results_sha256!==initial.results_sha256||!a.ticks||typeof a.ticks!=='object'||Array.isArray(a.ticks)||!a.comments||typeof a.comments!=='object'||Array.isArray(a.comments))throw Error('Mismatch');
  const ids=new Set(positions.map(p=>p.i+':'+p.j));
@@ -56,15 +56,14 @@ function render(){
  if(results.basis.pairs)el('small','Contrast pairs: '+Object.entries(results.basis.pairs).map(([k,v])=>(k==='writers'?'writers':'pairs per dimension')+' '+v).join(' · '),intro);
  el('p',v3?'Look at each example and tick whether it reads as the high pole of its dimension. The examples are a seeded random sample, not the best cases. This is a sanity check, not ground-truth labelling.':'Look at each example and tick whether it fits the pole shown. For disagreements, check the high pole named on the example. This is a sanity check, not ground-truth labelling.',intro);
  el('p','1 = fits · 2 = does not fit · 3 = unsure. Left/right arrow keys or j/k move between examples. Each dimension shows one example at a time; use the group buttons to see the rest.',intro);
- const note=el('details',undefined,intro);el('summary','How to read this',note);
-if(!v3){
+ if(v3)el('p','Separation: the chance that a marked sentence scores higher on the learned direction than a reference sentence of the same document; 0.5 means no separation, 1 means complete separation.',intro);
+ else{const note=el('details',undefined,intro);el('summary','How to read this',note);
  el('p',`Reading aids: strongly ≥ ${READING.strong}; moderately ≥ ${READING.moderate}; weakly ≥ ${READING.weak}; not at all below ${READING.weak}, including negative values. These are reading aids, not acceptance thresholds. Bars share a scale set by the largest absolute example score in each dimension, with zero at the centre; the exact number is beside each bar. Higher scores mean the high pole, not better writing.`,note);
  reading(note,'agreement','Agreement measures whether markers and directions rank the same passages alike; higher is better, while a weak figure limits trust in a shared signal. The interval shows uncertainty across documents: wider means less certainty. The floor is what shuffled directions give, shown separately; it is not subtracted. The percentage of documents with positive agreement shows how widely the pattern holds; higher is better, but barely positive still counts.');
  reading(note,'stability',"Stability checks the same direction built from two random halves of the example pairs, and built from different writers’ pairs; higher is better, and the lowest agreement is shown. A low between-writer figure means the writers understood the contrast differently.");
  reading(note,'coverage','Marker coverage is the percentage of passages with a marker; higher means wider coverage, not better accuracy, and no marker does not prove the low pole.');
   reading(note,'heldout','These scores show how often the high pole scores above the low pole on example pairs: higher is better, but success on constructed pairs does not prove accuracy on corpus passages. The learned direction uses unseen example pairs; markers are checked on all pairs. Marker ties are pairs the markers cannot distinguish; fewer ties is better.');
- }
- reading(note,'poles','Pole separation is the share of pairs where the first group scores above the second: 0.5 means no separation, higher means more separation. Groups measured gives their passage counts. The interval resamples whole documents; lowest-document figures use documents with at least 30 passages in each group.');
+ reading(note,'poles','Pole separation is the share of pairs where the first group scores above the second: 0.5 means no separation, higher means more separation. Groups measured gives their passage counts. The interval resamples whole documents; lowest-document figures use documents with at least 30 passages in each group.');}
  const nav=el('nav',undefined,intro);results.dimensions.forEach((d,i)=>{const a=el('a',d.name,nav);a.href='#dimension-'+i;});
  const caveats=el('aside',undefined,intro);caveats.className='caveats';el('h3','What this does not show',caveats);
  (results.caveats||[]).forEach(c=>el('p',c,caveats,v3));
@@ -99,6 +98,7 @@ if(!v3){
    if(visibleGroup[i]!==g)return;
    const box=el('div',undefined,section);box.className='example-group';el('h3',groupLabel(d,g),box);
    if(d.shape)el('p','Shape: '+shapeLabel(d),box);
+   if(v3&&g==='disagrees')el('p','Sentences the provisional level removes can still be the pole; this group is there to check.',box);
    const measured=d.example_groups?.[g]?.pole_measured;
    if(measured!==undefined)el('p','Pole measured: '+(measured===null?'not applicable':measured?'yes':'no'),box);
    if(measured===false)el('p','The markers do not measure this pole. These examples show only what the scores do here.',box);
@@ -117,7 +117,7 @@ if(!v3){
     el('span',undefined,bar).className='bar-centre';
    });
    if(v3){el('small','Marker families: '+e.families.map(plain).join(', '),card);el('small','Direction score '+num(e.direction_score)+(e.direction_score>=e.document_level?' at or above':' below')+' the level of its document ('+num(e.document_level)+')',card);}
-   if(e.marker_hits)el('small','Marker words: '+(e.marker_hits.join(', ')||'none'),card);
+   if(e.marker_hits)el('small','Marker words: '+(e.marker_hits.map(h=>v3?String(h).replace(/^([a-z_]+):/,(m,f)=>plain(f)+':'):h).join(', ')||'none'),card);
    const key=i+':'+j;tickButtons.set(key,[]);
    choices.forEach((choice,c)=>{const b=el('button',(c+1)+' — '+choice,box);b.disabled=!ready;tickButtons.get(key).push([choice,b]);b.pressed=answer.ticks[key]===choice;b.setAttribute('aria-pressed',String(b.pressed));b.onclick=()=>{active=positions.findIndex(p=>p.i===i&&p.j===j);tick(choice);};});
    members.forEach((p,n)=>{const b=el('button',String(n+1),box);b.setAttribute('aria-label','Show example '+(n+1));b.onclick=()=>moveTo(positions.findIndex(q=>q.i===i&&q.j===p.j));});
@@ -148,35 +148,38 @@ if(!v3){
 
 }
 const plain=f=>String(f).replace(/_/g,' ');
+const count=n=>String(n).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+const variants=n=>n+(n===1?' variant':' variants');
+if(v3)document.title='Epistemic dimensions: two provisional detectors';
 function introV3(intro){
- const b=results.basis;
- el('p',b.documents+' documents · '+b.sentences+' sentences ('+b.sentences_kept+' after exact duplicates) · frame version '+b.frame_version+' · lexicon '+b.lexicon,intro);
- el('small','Runs: '+b.runs.map(r=>r.run+' (freeze '+r.freeze_sha256.slice(0,12)+')').join(' · ')+' · this file’s freeze '+b.page_freeze_sha256.slice(0,12),intro);
+ const b=results.basis,h=document.querySelector?.('h1');if(h)h.textContent=document.title;
+ el('p',count(b.documents)+' documents · '+count(b.sentences)+' sentences ('+count(b.sentences_kept)+' after exact duplicates) · frame version '+b.frame_version+' (the version of the corpus split into sentences) · lexicon '+b.lexicon+' (the version of the marker word lists)',intro);
+ el('small','Source runs (the two frozen experiment runs the figures are copied from): '+b.runs.map(r=>r.run+' (freeze '+r.freeze_sha256.slice(0,12)+')').join(' · ')+' · this file’s freeze '+b.page_freeze_sha256.slice(0,12),intro,true);
  const l=el('div',undefined,intro);l.className='caveats';el('h3','Provisional level: when “the direction agrees”',l);
- el('p',results.level.rule,l);el('p',results.level.note+' (to be settled in '+results.level.confirmed_in+')',l,true);
- const s=results.sample;el('small','Examples: Seed '+s.seed+' · up to '+s.agrees+' where the direction agrees and '+s.disagrees+' where it disagrees, per dimension · at most '+s.per_document+' per document · no sentence twice. '+s.rule,intro);
+ el('p',results.level.rule,l);el('p',results.level.note,l,true);el('small',results.level.confirmed_in+' is the later task in the plan that settles this level.',l,true);
+ const s=results.sample;el('small','Examples: seed '+s.seed+' · per dimension up to '+s.agrees+' where the direction agrees and '+s.disagrees+' where it disagrees · at most '+s.per_document+' per document within each group (a document can appear in several groups) · no sentence twice. A seeded random order spread over the marker families; scores play no part in the choice, so these are not the best cases.',intro);
 }
 function dimensionV3(section,d){
  el('p','Outcome: '+d.outcome+(d.outcome_provisional?' (provisional)':'')+'. '+d.outcome_reason,section).className='dimension-summary';
  const t1=d.t1,r=t1.raw,lo=t1.lowest_rival;
  table(section,['Test','Answer','Figure and basis'],[
-  ['T1 holds under controls',t1.pass?'passed':'failed','Separation '+num(r.auc)+' (interval '+r.ci.map(num).join(' to ')+'), '+r.n+' marked sentences against '+r.n_reference+' marker-free reference sentences, inside documents. Lowest under a rival: '+num(lo.auc)+', '+lo.rival+' ('+lo.form+')'],
-  ['T2 distinct',d.t2.pass?'passed':'failed','Rule answer: '+d.t2.answer+(d.t2.not_distinct_in.length?' · not distinct in '+d.t2.not_distinct_in.length+' variants':'')+(d.t2.undecided_in.length?' · undecided in '+d.t2.undecided_in.length+' variant(s)':'')],
+  ['T1 holds under controls',t1.pass?'passed':'failed','Separation '+num(r.auc)+' (interval '+r.ci.map(num).join(' to ')+'), '+count(r.n)+' marked sentences against '+count(r.n_reference)+' reference sentences (marker-free, and without a past auxiliary or a negation), inside documents. Lowest under a rival: '+num(lo.auc)+', '+lo.rival+' ('+lo.form+')'],
+  ['T2 distinct',d.t2.pass?'passed':'failed','Rule answer: '+d.t2.answer+(d.t2.not_distinct_in.length?' · not distinct in '+variants(d.t2.not_distinct_in.length):'')+(d.t2.undecided_in.length?' · undecided in '+variants(d.t2.undecided_in.length):'')],
   ['T3 agrees beyond the marker words',d.t3.state,d.t3.basis],
-  ['T4 outside check',d.t4.state,d.t4.basis]]);
+  ['T4 outside check',d.t4.state,d.t4.basis]],true);
  const f=d.fires_on;
  el('h3','What the detector fires on',section);
- el('p','Coverage: '+pct(f.coverage_dimension)+' of the '+f.kept+' kept sentences carry a marker of this dimension (either pole); '+pct(f.coverage_any)+' carry a marker of any dimension. '+f.marked+' sentences are in the marked group (high pole), the group the detector and the figures above use.',section);
- const lr=d.level_removal;
+ const lr=d.level_removal,left=f.marked-lr.all.removed;
+ el('p','The detector can fire on '+count(f.marked)+' sentences ('+pct(f.marked/f.kept)+'), the high-pole marked group; '+count(left)+' ('+pct(left/f.kept)+') remain after the provisional level. For comparison, '+pct(f.coverage_dimension)+' carry a marker of this dimension on either pole and '+pct(f.coverage_any)+' a marker of any dimension. Shares are of the '+count(f.kept)+' kept sentences.',section);
  table(section,['Marker family','Marked sentences','The provisional level removes'],[
-  ...lr.families.map(x=>[plain(x.family),x.marked,x.removed+' ('+pct(x.removed_share)+')']),
-  ['All marked sentences',lr.all.marked,lr.all.removed+' ('+pct(lr.all.removed_share)+')'+(lr.no_level?' · '+lr.no_level+' in documents without a level':'')]]);
- el('small','A sentence may carry more than one family. Candidates for the examples: '+d.candidates.agrees+' agree, '+d.candidates.disagrees+' disagree.',section);
+  ...lr.families.map(x=>[plain(x.family),count(x.marked),count(x.removed)+' ('+pct(x.removed_share)+')']),
+  ['All marked sentences',count(lr.all.marked),count(lr.all.removed)+' ('+pct(lr.all.removed_share)+')'+(lr.no_level?' · '+count(lr.no_level)+' in documents without a level':'')]],true);
+ el('small','A sentence may carry more than one family. Candidates for the examples: '+count(d.candidates.agrees)+' agree, '+count(d.candidates.disagrees)+' disagree.',section);
 }
 function listsV3(){
  const last=el('section');el('h2','Not shown as detectors',last);
  el('h3','Word lists (marker score only, outside the G-01 claim)',last,true);
- table(last,['Name','Status','Recorded figures'],results.word_lists.map(w=>[w.name,w.status,'Separation '+num(w.t1_raw.auc)+' (interval '+w.t1_raw.ci.map(num).join(' to ')+', '+w.t1_raw.n+' marked) · distinctness test '+(w.t2_pass?'passed':'failed')+' ('+w.t2_answer+')']));
+ table(last,['Name','Status','Recorded figures'],results.word_lists.map(w=>[w.name,w.status,'Separation on the learned direction (not used): '+num(w.t1_raw.auc)+' (interval '+w.t1_raw.ci.map(num).join(' to ')+', '+count(w.t1_raw.n)+' marked) · distinctness test '+(w.t2_pass?'passed':'failed')+' ('+w.t2_answer+')']),true);
  el('h3','Parked',last);
  results.parked.forEach(p=>el('p',p.name+': '+p.status,last));
 }
