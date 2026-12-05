@@ -115,6 +115,11 @@ most. Audits judge against this rule and list anything else as minor.
 **Each dimension against it now** (evidence on frame version 2; to be read again once on EP-30's version-3
 figures and on the anchor run EP-31, both running):
 
+*Correction (planner, R313 part 37, after the page audit on PR #890):* "evidence on frame version 2" is too wide for
+the blind reads. Of the attribution frame's T3 reads, 5 of 12 is on frame version 2 (audit 5, run ep17); both 3 of 10
+are on frame version 1 with earlier forms of the direction (audit 3, run ep15; audit 2, run r313). No read is on
+frame version 3. The states in the table are unchanged.
+
 | Dimension | T1 | T2 | T3 | T4 | Now |
 |---|---|---|---|---|---|
 | General vs particular, high pole only | pass on the rivals measured: 0.707 (0.681 to 0.724), 0.704 (0.676 to 0.720) with length and document removed (ep21); not tense (audit 3); first person, quotation marks and the modal word wait for EP-32 | pass: 6 distinct, 1 undecided | **open**: 8 of 12 top sentences without a marker (audit 5), under the 20 asked for and read by the same model family | open (EP-31); the r313 score read no gain on citation marks, ceiling not decided | **ship as a detector, provisional; as a score only if T3 passes (the operator's sanity check)** |
