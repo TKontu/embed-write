@@ -1107,3 +1107,21 @@ nulls and floors (read only), stance, inferred, windows, a second embedding mode
 **Planner reading (2026-12-05):** merged after review with 0 material findings (the record is honest about its figures); the audit's
 repairs are work list 1 as row EP-26 (record only) and work list 3 as row EP-27; work list 2 goes into EP-06; work list 4 into EP-26
 and the anchor re-run. Nothing is shown to the operator.
+
+## Structure audit 3: part 2a on surrogates, EP-25 (2026-12-05)
+
+LLM-built audit (Fable), read-only, of PR #863 at head aab82b6; no expert judgment. **Verdict: not yet, close, 3 material, 7 minor.**
+What holds: no detector figure on the real scores; tuning seeds disjoint from final seeds apart from M2; whole-rule false alarm rate
+0.043 on 1,000 fresh surrogates (record 0.058); freeze and run refusals; memory; privacy of the diff.
+
+- M1: the record says the marker groups (0.4 to 1.8 SD) are below "groups" in every one-dimension row; its own table shows a 30 % group
+  with a narrower spread at 1.8 SD read "groups" (20 of 20 on fresh seeds), and two-against, spread, 30 % at 1.0 SD in 16 of 20.
+- M2: the final table reused the per-cell seeds of an earlier run (same master seed) after the rule changed; "not used before" is false.
+- M3: most cells, including threshold cells, have 8 seeds, not 20; halves on all four dimensions at 1.4 SD is 8 of 8 in the record and
+  14 of 20 on fresh seeds.
+- Minor: power drops filtered before flagging (91 drops, 25 of at least 0.1, 3 flagged); freeze does not check the surrogate fit or tie
+  the bank to the code hash; a second freeze is not refused; null-mask anchor rate (0.028) not in the record; small items.
+
+**Planner reading (2026-12-05):** the code is sound; the repair is a rerun under a new master seed with 20 seeds per cell, the
+rewording of M1 to what the new table shows, and the minor freeze checks, as R313/A38 on the same PR. Rule and bounds stay as
+decided. Nothing is shown to the operator.
