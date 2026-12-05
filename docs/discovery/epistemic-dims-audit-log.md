@@ -1125,3 +1125,73 @@ What holds: no detector figure on the real scores; tuning seeds disjoint from fi
 **Planner reading (2026-12-05):** the code is sound; the repair is a rerun under a new master seed with 20 seeds per cell, the
 rewording of M1 to what the new table shows, and the minor freeze checks, as R313/A38 on the same PR. Rule and bounds stay as
 decided. Nothing is shown to the operator.
+
+## Audit 7: run ep30, the frozen dimension run on frame version 3, EP-30 (2026-12-05)
+
+Result set: `docs/discovery/epistemic-dims-run-v3.md` (PR #869, audited head f091767, merged head 8a656c4), private run
+`ep30`. Auditor: Fable, read-only, own code on the stored version-3 vectors (D-023, D-014). LLM-built audit, one model reader, no
+expert judgment; nothing was read by an evaluator and nothing embedded. Numbers only.
+
+**Verdict: not yet, close. 1 material, 5 minor.** Every figure recomputed matches to four decimals, the freeze and the order hold,
+and nothing moved against ep21 and ep27 beyond what 322 changed sentences can cause. The one material point is how the record
+explained the failed window expectation.
+
+### Material finding (audit 7)
+
+1. **The window expectation was already false on ep21's own figures; the record said the opposite.** Window pole figure against
+   the member-sentence mean, ep21 then ep30: hedged, window of two, 0.032 and 0.032; frame, window of three, 0.024 and 0.023;
+   general, window of three, 0.022 and 0.022; hedged, window of three, 0.043 and 0.043 (bound 0.02). Version 3 did not cause the
+   failure. All 8 window pole figures lie below their member mean and all 8 resample intervals exclude 0, obligation's included
+   (-0.014 to -0.005 and -0.019 to -0.008): its "within the bound" is a threshold outcome. **Consequence for D-028:** the check
+   kept beside the exception has failed since ep21, so the exception as a whole comes back for a decision, not only the 16
+   flagged figures. Sentence figures are untouched. Repair, record only, no new freeze: made before the merge (head 8a656c4).
+
+### Minor findings (audit 7)
+
+1. Obligation and hedged poles stood without their rival figures: obligation 0.795 against its own marker-free sentences, 0.689
+   (0.660 to 0.714) against the one reference, negation at -0.320 on its direction against the group's own 0.183; hedged 0.759,
+   and 0.709 (0.660 to 0.767) with length and document removed, Spearman with word count 0.419. Added to the record before the
+   merge.
+2. Four of the eight pole "material" flags are not settled by their interval (frame -0.024 to -0.016 and -0.029 to -0.020;
+   general -0.023 to -0.000 and -0.038 to -0.005); hedged is settled as material, obligation as not material.
+3. General's "undecided" with all writers is seed-fragile: row lower end -0.002 with seed 313, +0.002 with the auditor's seed.
+4. "No margin moved by more than 0.003" holds for the values (largest 0.0030); interval ends moved by up to 0.004.
+5. The record does not print the version-3 group sizes: reference 17,232 to 17,134; past auxiliary 11,350 to 11,376; negation
+   7,475 to 7,501; frame 3,305 to 3,296; hedged 1,703 to 1,707.
+
+### What holds
+
+- Freeze: all 31 code hashes equal the head; vectors, units, frame, pair vectors and the old-run files equal their hashes; the
+  rule equals ep27's. Order: code commit 06:19:05, freeze 06:19:09, run output 06:20:02, record commit 06:29:58; expected
+  readings inside the freeze.
+- Poles reproduce: frame 0.743, general 0.706 (low 0.658), obligation 0.795, hedged 0.759. Rule: all 7 variants by 4 dimensions
+  reproduce and match ep27 in all 28 cells. Windows: all 24 figures and member means reproduce; 16 material.
+- Change against ep21 and ep27: poles at most 0.002, margins 0.003, window figures 0.006.
+- Surface cues and topic (auditor's own): frame among quotation-mark sentences only 0.674 (0.650 to 0.707); without the three
+  largest documents frame 0.745, general 0.710, obligation 0.684, hedged 0.802.
+
+### T1 and T2 of the draft stopping rule on version 3 (a reading for the planner, not a G-01 verdict)
+
+The rule is `docs/discovery/epistemic-convergence-r313.md` section 2, a draft the operator has not confirmed. T1: the high group
+against the one reference, inside documents; "all matched" = length, past, negation, first person, quotation marks,
+determiner-share class and modal word at once.
+
+| Dimension | T1 | T1 figures | T2 | T2 figures |
+|---|---|---|---|---|
+| Frame | pass, on the rivals measured | 0.759 (0.738 to 0.773); lowest single rival 0.714; all matched 0.720 | pass | 7 of 7 distinct |
+| General, high | pass, on the rivals measured | 0.726 (0.704 to 0.741); lowest single rival 0.709 (determiner share); all matched 0.649 | pass, by a hair | 6 distinct, 1 undecided (-0.002) |
+| Obligation | pass, narrowly | 0.689 (0.660 to 0.714); lowest single rival 0.672; all matched 0.731 | fail | 6 not distinct, 1 undecided; column -0.137 |
+| Hedged | pass | 0.791 (0.764 to 0.834); lowest single rival 0.717 (0.660 to 0.780); all matched 0.759 | fail | 5 not distinct, 2 undecided; row -0.059 |
+
+Limits: the modal word cannot be matched (the reference holds no such sentence), only removed; past tense cannot be told for
+general (1 marked sentence); quotation and determiner share use the auditor's own crude patterns.
+
+**Not checked:** ep21 and ep27 values (re-read), stance and inferred (re-read), tests and mutations (the PR review ran the
+targeted tests: 33 OK), the frame and vector builds. A run deleted before the freeze would leave no trace.
+
+**Planner reading (2026-12-05):** the record was repaired by a fixer before the merge and re-reviewed with 0 material findings.
+Left as residuals of the merged record: its line "ep30: 0.033" for hedged, window of two, should read 0.032; the 0.689 figure
+should carry "audit 7; not in run.json" directly beside it; one bullet still names only three dimensions for unusable window
+figures. No window figure is quoted anywhere until D-028 is decided again (news item `d028-window-check`). The T1 and T2
+reading agrees with the strategic record: frame and general pass both on the rivals measured, obligation and hedged fail T2.
+Nothing is shown to the operator.
