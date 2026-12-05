@@ -1339,6 +1339,71 @@ class UsageLimitTests(unittest.TestCase):
             screen = "You've hit your usage limit" + separator + "Try again later"
             self.assertEqual(limit_on_screen(screen, T0), (expected, None), screen)
 
+    def test_wrapped_separator_boundaries_remain_known_limits(self):
+        for suffix in ('Upgrade to Pro', 'Upgrade to Plus', 'To get more access now',
+                       'Try again at 3pm', 'Try again in 2 hours', 'Visit the usage page'):
+            for separator, expected in (('\n· ', True), ('\n·\n', True),
+                                        ('\n.', True), ('\n. ', False), ('\n.\n', False)):
+                for border in ('', '│', '┃', '║', '|'):
+                    rows = ("You've hit your usage limit" + separator + suffix).splitlines()
+                    screen = '\n'.join(f'{border} {row} {border}' for row in rows)
+                    with self.subTest(screen=screen):
+                        self.assertEqual(limit_on_screen(screen, T0), (expected, None))
+
+    def test_separator_gutters_need_a_same_row_period(self):
+        for glyph in ('•', '·', '∙'):
+            for separator, expected in (('.\n', False), ('\n', True), ('\n. ', False),
+                                        (f'\n{glyph} . ', True)):
+                screen = (f"{glyph} You've hit your usage limit" + separator
+                          + f'{glyph} Upgrade to Pro')
+                self.assertEqual(limit_on_screen(screen, T0), (expected, None), screen)
+
+    def test_eight_day_reset_includes_margin_and_can_remind_just_before_end(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(rs, 'STATE', Path(tmp)), \
+             mock.patch.object(rs, 'newest_activity', return_value=now - 600), \
+             mock.patch.object(rs.Supervisor, 'refresh_progress'), \
+             mock.patch.object(rs, 'news') as news, \
+             mock.patch.object(rs, 'log'), \
+             mock.patch.object(rs.time, 'time', return_value=now) as clock:
+            sup = self.supervised(tmp, 'spend limit reached · resets Dec 12, 12pm (UTC)', now)
+            deadline = now + 8 * 86400 + CFG.limit_margin_s
+            for day in range(9):
+                clock.return_value = now + day * 86400
+                self.assertTrue(sup.step())
+                self.assertEqual(news.call_count, day + 1)
+                self.assertIn('waiting until', news.call_args.args[1])
+                self.assertEqual(sup.t.limit_until, deadline)
+            self.assertEqual(deadline - clock.return_value, 120)
+            sup.herdr.prompt.assert_not_called()
+            sup.herdr.keys.assert_not_called()
+            sup.herdr.close_tab.assert_not_called()
+            clock.return_value = deadline
+            self.assertTrue(sup.step())
+            self.assertEqual(news.call_count, 10)
+            self.assertIn('wait ended; reset reached', news.call_args.args[1])
+            sup.herdr.prompt.assert_called_once()
+            clock.return_value += CFG.poll_s
+            self.assertTrue(sup.step())
+            self.assertEqual(news.call_count, 10)
+
+    def test_changed_screen_date_does_not_move_active_wait_deadline(self):
+        now = self.stamp('2026-12-04T12:00:00')
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(rs, 'STATE', Path(tmp)), \
+             mock.patch.object(rs, 'newest_activity', return_value=now - 600):
+            sup = self.supervised(tmp, 'spend limit reached · resets Dec 13, 12pm (UTC)', now)
+            deadline = now + 9 * 86400 + CFG.limit_margin_s
+            action = rs.decide(CFG, sup.t, sup.observe(now))
+            self.assertEqual((action.kind, action.until), ('wait', deadline))
+            for day in (12, 14):
+                sup.herdr.screen.return_value = f'spend limit reached · resets Dec {day}, 12pm (UTC)'
+                observed = sup.observe(now + 600)
+                self.assertEqual(observed.limit_until, now + (day - 4) * 86400)
+                action = rs.decide(CFG, sup.t, observed)
+                self.assertEqual((action.kind, action.until), ('wait', deadline))
+
     def test_long_wait_news_repeats_daily_and_survives_adoption(self):
         now = self.stamp('2026-12-04T12:00:00')
         for days, date in ((9, 'Dec 13'), (32, 'Jan 5')):
