@@ -111,6 +111,13 @@ def validate_result(repo, data, manifest, assignment):
             "Unknown check status",
         )
         require(text(check["evidence"]), "Check needs an evidence reference or summary")
+        if "na_keys" in check:
+            require(
+                isinstance(check["na_keys"], list)
+                and check["na_keys"]
+                and all(text(key) for key in check["na_keys"]),
+                f"Check {check['command']!r}: na_keys must be a non-empty list of strings",
+            )
     return status
 
 
@@ -233,6 +240,58 @@ def record(repo, root, manifest, args):
     assignment["state"] = status
 
 
+def project_commands(repo):
+    """Read the marked Project Commands table for resolve's n/a proof."""
+    try:
+        source = (repo / "CLAUDE.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        raise ValueError(f"Project Commands table unreadable: {error}") from None
+    opening, closing = "<!-- claude:commands -->", "<!-- /claude:commands -->"
+    require(source.count(opening) == source.count(closing) == 1,
+            "Project Commands table missing or ambiguous markers")
+    start, end = source.index(opening) + len(opening), source.index(closing)
+    require(start < end, "Project Commands table markers out of order")
+    lines = [line.strip() for line in source[start:end].splitlines() if line.strip()]
+    rows = []
+    for line in lines:
+        cells = [cell.strip() for cell in line.split("|")]
+        require(len(cells) == 4 and cells[0] == cells[-1] == "",
+                "Project Commands table malformed row")
+        rows.append(cells[1:3])
+    require(len(rows) >= 3 and rows[0] == ["Key", "Command"]
+            and all(re.fullmatch(r":?-{3,}:?", cell) for cell in rows[1]),
+            "Project Commands table malformed header or separator")
+    commands = {}
+    for key, command in rows[2:]:
+        require(re.fullmatch(r"[a-z][a-z0-9-]*", key) and command and key not in commands,
+                "Project Commands table malformed or duplicate key")
+        commands[key] = command
+    return commands
+
+
+def not_applicable_checks(repo, checks):
+    """Resolve calls this before recording a merge; no submitted result is changed."""
+    accepted = []
+    commands = None
+    for index, check in enumerate(checks):
+        if check["status"] == "passed":
+            continue
+        label = f"Check {index} {check['command']!r}"
+        require(check["status"] == "skipped", f"{label}: status {check['status']} is refused")
+        require("na_keys" in check, f"{label}: skipped without na_keys")
+        if commands is None:
+            try:
+                commands = project_commands(repo)
+            except ValueError as error:
+                raise ValueError(f"{label}: {error}") from None
+        for key in check["na_keys"]:
+            require(key in commands, f"{label}: unknown Project Commands key {key!r}")
+            require(commands[key] == "n/a", f"{label}: key {key!r} has a configured command")
+        accepted.append({"check_index": index, "command": check["command"],
+                         "na_keys": check["na_keys"]})
+    return accepted
+
+
 def resolve(repo, root, manifest, args):
     assignment = manifest["assignments"][args.assignment]
     require(
@@ -249,16 +308,15 @@ def resolve(repo, root, manifest, args):
             args.head == result["head_sha"],
             "Review does not match the current result head",
         )
-        require(
-            all(c["status"] == "passed" for c in result["checks"]),
-            "Not all checks passed",
-        )
+        not_applicable = not_applicable_checks(repo, result["checks"])
         require(
             args.merge and FULL_SHA.fullmatch(args.merge),
             "Supply the actual full merge SHA",
         )
         assignment["merge_sha"] = commit(repo, args.merge)
         assignment["reviewed_head"] = args.head
+        if not_applicable:
+            assignment["not_applicable"] = not_applicable
     assignment["state"] = args.outcome
     assignment["resolution"] = args.evidence
 

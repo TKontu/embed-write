@@ -18,6 +18,16 @@ residual. Gitignored data and configuration are absent from a fresh checkout: a 
 for lack of them is reported as skipped, never as passed. Run the assigned verification in its safe environment; record
 skips/failures honestly. Update only records explicitly assigned to you.
 
+For a step skipped because its Project Commands key is `n/a`, report `status: "skipped"`
+and `na_keys: ["lint", "format"]` (only the keys that step represents), alongside its
+`command` argv and `evidence`. `na_keys` is optional, but when present must be a non-empty
+list of nonblank strings. Evidence prose alone cannot establish non-applicability. At merge
+resolution the ledger reads the marked Project Commands table in the `--repo` checkout's
+`CLAUDE.md`: every named key must exist and equal `n/a`. Configured, unknown or unproven
+skips, failed checks and unavailable checks still prevent resolution. Accepted skips remain
+unchanged in the stored result; the assignment's `not_applicable` records their zero-based
+check indexes, commands and keys. Results containing only passed checks need no table.
+
 Review the diff for defects, secrets and private material. Commit/push/open a PR when the assignment
 or user authorizes publication. Return [result metadata](../../templates/result.json), including the
 actual head, packet digest, PR and command evidence. Required acceptance evidence stays in the PR or
