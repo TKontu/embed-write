@@ -16,11 +16,12 @@ CHOICES = ('fits', 'does not fit', 'unsure')
 OUTCOMES = ('detector', 'score', 'marker score only (word list)', 'parked')
 V3_GROUPS = ('agrees', 'disagrees')
 V3_TESTS = ('passed', 'failed', 'open')
+V4_TESTS = (*V3_TESTS, 'not decided')  # EP-35: version 4 is version 3 with T4 "not decided" (EP-31's reading)
 SHA = frozenset('0123456789abcdef')
 
 
 def groups_of(data):
-    return V3_GROUPS if data.get('version') == 3 else GROUPS
+    return V3_GROUPS if data.get('version') in (3, 4) else GROUPS
 
 
 def _fail(field):
@@ -124,7 +125,7 @@ def _results(path):
             legacy.pop('position')
         _validate(legacy)
         return data
-    if isinstance(data, dict) and type(data.get('version')) is int and data['version'] == 3:
+    if isinstance(data, dict) and type(data.get('version')) is int and data['version'] in (3, 4):
         return validate_v3(data)
     return _validate(data)
 
@@ -149,12 +150,14 @@ def _figure(value, field, keys, required):
 
 
 def validate_v3(data):
-    """Results version 3 (EP-33): two detectors from the frozen version-3 runs. Caller: ``_results``; also
-    ``experiments.epistemic_page_results.check``. Refuses anything else; no window figure, no "pole measured"."""
+    """Results versions 3 (EP-33) and 4 (EP-35; the same fields, T3 and T4 may also read "not decided"): two detectors
+    from the frozen version-3 runs. Caller: ``_results``; also ``experiments.epistemic_page_results.check``. Refuses
+    anything else; no window figure, no "pole measured", no file without kept sentences."""
     _object(data, 'results', ('version', 'run', 'basis', 'level', 'sample', 'dimensions', 'word_lists', 'parked', 'caveats'),
             ('version', 'run', 'basis', 'level', 'sample', 'dimensions', 'word_lists', 'parked', 'caveats'))
-    if type(data['version']) is not int or data['version'] != 3:
+    if type(data['version']) is not int or data['version'] not in (3, 4):
         _fail('version')
+    states = V4_TESTS if data['version'] == 4 else V3_TESTS
     _text(data['run'], 'run')
     b = data['basis']
     keys = ('built_by', 'documents', 'sentences', 'sentences_kept', 'reference', 'frame_version', 'lexicon', 'runs', 'page_freeze_sha256')
@@ -166,7 +169,7 @@ def validate_v3(data):
         _count(b[k], 'basis.' + k)
     if b['frame_version'] != 3:
         _fail('basis.frame_version')
-    if b['sentences_kept'] > b['sentences']:
+    if not 0 < b['sentences_kept'] <= b['sentences']:
         _fail('basis.sentences_kept')
     _sha(b['page_freeze_sha256'], 'basis.page_freeze_sha256')
     _list(b['runs'], 'basis.runs')
@@ -244,7 +247,7 @@ def validate_v3(data):
                 _text(x, f + '.t2.' + k)
         for t in ('t3', 't4'):
             _object(d[t], f + '.' + t, ('state', 'basis'), ('state', 'basis'))
-            if d[t]['state'] not in V3_TESTS:
+            if d[t]['state'] not in states:
                 _fail(f + '.' + t + '.state')
             _text(d[t]['basis'], f + '.' + t + '.basis')
         if (d['outcome'] == 'score') != (t1['pass'] and t2['pass'] and d['t3']['state'] == 'passed') or not (t1['pass'] and t2['pass']):
