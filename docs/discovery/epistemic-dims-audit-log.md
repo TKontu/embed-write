@@ -1017,3 +1017,93 @@ figure of the run changed; 143 and 141 pairs, 0.125, 0.810 and 0.626, and 0.414,
 Work list 1 is followed: no fourth pair set. Stance and inferred against observed leave the set that is judged, as the D-026 reading
 allows; their figures stay published. Keeping obligation and hedging as marker scores alone is not covered by D-026, which asks for two
 measurements that agree: it is a proposal, open (EP-06). Work list 3 goes into EP-21. Nothing is shown.
+
+## Audit 6: pilot run ep21, two rules and a judged set of four, EP-21 (2026-12-05)
+
+Result set: `docs/discovery/epistemic-dims-pilot-ep21.md` (PR #850, head 4386b8b, merge d0a7377), private run `ep21`.
+Auditor: Fable, read-only, at the pinned head before the merge (D-023, D-014). LLM-built. Own code on the stored vectors for
+directions, AUC inside documents, margins and a document bootstrap (400 draws, seed 6606; 300 draws, seeds 6607 to 6609, for
+correlations); nothing embedded again; the marker matcher and the pair selection are the head's own. Readings by one LLM evaluator,
+not an expert, of the same model family as the run's writers and readers: seed 6611 (blind sentences) and 6612 (marker hits).
+
+**Verdict: not yet. 2 material, 6 minor.** The record is honest, the order holds, every figure checked reproduces, and the negative
+result is stated plainly. The new rule is not a stable instrument: two of its four headline answers flip under an equally reasonable
+reference group. Obligation and hedged do not measure what their names say. General (high pole) and the frame detector keep their
+evidence.
+
+### Material findings (audit 6)
+
+1. **The new rule's answers for general and obligation come from its reference groups; hedged's do not survive length control.**
+   Each marked group is set against the marker-free sentences of its own dimension: on the general direction, general's group against
+   26,250 sentences, obligation's against 37,740, the difference mostly the 11,350 past-auxiliary sentences lexicon 6 took out of
+   general's reference. Marker-free past-auxiliary sentences stand at 0.274 (0.241 to 0.294) on the obligation score. Margins
+   (column / row, bounds in brackets), headline set, four rivals, least group 300:
+
+   | Variant | General col | General row | Obligation col | Obligation row | Hedged col | Hedged row |
+   |---|---|---|---|---|---|---|
+   | Frozen rule (reproduced) | 0.019 (-0.044 to 0.053) | 0.101 (0.033 to 0.136) | 0.102 (0.069 to 0.151) | 0.084 (0.054 to 0.100) | 0.049 (0.010 to 0.103) | 0.067 (0.039 to 0.116) |
+   | One reference for all (19,981 free of all four) | 0.070 (0.015 to 0.093) | 0.091 (0.032 to 0.124) | -0.039 (-0.081 to 0.013) | -0.028 (-0.058 to -0.004) | 0.034 (0.005 to 0.077) | 0.023 (0.003 to 0.076) |
+   | Reference = marker-free of the direction's dimension | 0.076 (0.020 to 0.107) | 0.030 (0.008 to 0.068) | 0.119 (0.083 to 0.159) | 0.077 (0.044 to 0.097) | 0.043 (0.007 to 0.094) | 0.087 (0.058 to 0.136) |
+   | Length and document removed | 0.039 (-0.015 to 0.090) | 0.073 (0.032 to 0.099) | 0.081 (0.048 to 0.127) | 0.105 (0.068 to 0.125) | 0.026 (-0.035 to 0.091) | 0.002 (-0.050 to 0.061) |
+   | Length-matched | 0.026 (-0.013 to 0.086) | 0.074 (0.047 to 0.096) | 0.082 (0.051 to 0.121) | 0.099 (0.062 to 0.119) | 0.030 (-0.031 to 0.096) | 0.014 (-0.032 to 0.067) |
+
+   With one reference, general passes and obligation fails both margins, the reverse of the frozen answer; frame passes in every
+   variant. All writers: hedged's row fails with length and document removed (-0.057 to 0.057) and length-matched (-0.042 to 0.064).
+   Six rivals: the bound of 300 lies between groups of 273 and 324; at 200 and 300 frame and hedged fail the column, at 350 and 500
+   both pass. Removing dates and times makes general's row fail; removing hedging modals makes hedged's column fail. The rule also
+   penalises real co-occurrence: 12 of 20 obligation-marked sentences read as statements about a kind or a rule. Shaped by ep17? File
+   order holds (code 02:31:11, freeze 02:31:29, blind items 02:31:46, figures 02:45), but the ep17 record had printed the column
+   figures of general and obligation; no sign of tuning toward a good figure (the outcome is negative). Repair, no new freeze: the
+   variant table in the record; obligation's "separate" and "one-sided (high)" reworded as answers of this reference choice. Blocks
+   any use of the new rule for EP-06.
+2. **Obligation and hedged are not measured as directions; their pole figures are tense, negation and sentence build.** Still present
+   from audit 5 (material 1, minor 4). Obligation read as the pole: top fiftieth 2 of 10, top tenth 3 of 10, middle 0 of 8; high pole
+   0.795 against all marker-free, 0.728 (0.705 to 0.749) without past auxiliaries, 0.661 among past-auxiliary sentences only; in the
+   19,981 sentences free of all markers: negation 0.283, but/however/although 0.350, because/therefore 0.388; cutting the marker
+   closes -2 % of the gap. Hedged read as the pole: 4 of 10, 3 of 10, 0 of 8; long sentences 0.726, but/however 0.736, if/whether
+   0.706, "that" 0.700, negation 0.692 against a marked pole of 0.760 (0.709 with length and document removed); Spearman with word
+   count 0.419; hedge words outside the lexicon 0.786 (1,090 sentences), so some hedging, not apart from sentence build. Repair: no
+   threshold for either as a direction; the "measurable" cells reworded with the tense and length figures beside them.
+
+### Minor findings (audit 6)
+
+1. The new particular family is mostly one noun (0.54 of 1,336 hits; 61 % in three documents); precision 19 of 20; the cue is the
+   determiner (topic word alone 0.510); the score against the share of the, this, that is -0.327 (-0.364 with length and document
+   removed).
+2. Frame against hedged still decided by a hair: 0.474, upper bounds 0.517 and 0.524 (limit 0.5); 0.436 with length and document
+   removed; all writers 0.403.
+3. Reporting verbs at the floor: 22 right, 6 wrong, 2 unclear of 30; narrowed quotations 18, 1, 1 of 20.
+4. Audit 5 material 2a is "dropped from the judged set", not "repaired"; the length check removes none of the headline pairs.
+5. General grades weakly below the very top: 7 of 10, 5 of 10, middle 3 of 8; bottom as particular 5 of 8.
+6. Reads fast and by the pattern writer (49 s and 39 s for marker verdicts, 20 s for 240 blind labels, 13 s to the second pass).
+
+### State of the audit 5 findings
+
+Material 1 still present (tense, as material 2 above); 2a dropped from judging, not repaired; 2b shown, close call still present and
+not length-robust for hedged with all writers; 2c marker repair right, the new failure made by the reference groups. Minor 1 and 3 not
+addressed, 2, 6 and 7 still present, 4 still present and wider, 5 still present. Stream audit 2 findings 4, 5 and 7: as recorded,
+with minor 4.
+
+### What holds
+
+The 24 frozen files equal the head; group sizes, the coverage-free table, both rules' margins and the blind tally reproduce.
+General, high pole 0.707 (0.680 to 0.724), lowest of 15 documents 0.620, 0.692 without the three largest. Frame, high pole 0.745,
+lowest of 18 documents 0.571; bottom read as the plain side 8 of 8. Document share of score variance 6 % to 14 %.
+
+### Work list (audit 6)
+
+1. Record, no new freeze: the variant table; tense and length figures beside obligation and hedged; obligation's deletion figure in
+   the result lines; "dropped" for 2a; the one-noun share.
+2. EP-06 proposes figures only for what has evidence: the general high pole and the frame detector. Obligation and hedging as marker
+   scores outside the G-01 claim, or left out: the operator's decision.
+3. Before any distinctness figure is used: one rule on the stored vectors, fixed before the run, published with its variant table;
+   one reference group for all; past tense, negation and length as named rival groups or strata; the rival's group without sentences
+   marked on the judged dimension.
+4. A cap on one wording for every marker family; the outside anchor (EP-16, EP-23) for general and frame before anything is shown.
+
+Not done by the auditor: tests and code conformance (the PR review did that), the synthetic tests, unit comparison, deletion check,
+nulls and floors (read only), stance, inferred, windows, a second embedding model. One reader, 8 to 30 items a cell.
+
+**Planner reading (2026-12-05):** merged after review with 0 material findings (the record is honest about its figures); the audit's
+repairs are work list 1 as row EP-26 (record only) and work list 3 as row EP-27; work list 2 goes into EP-06; work list 4 into EP-26
+and the anchor re-run. Nothing is shown to the operator.
