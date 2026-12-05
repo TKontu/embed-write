@@ -528,7 +528,7 @@ proposal gave a recommendation, it is confirmed. Where it gave none, the loop ma
 - **Overturn:** the operator's own page answers, when given, outrank this read (D-031).
 
 
-## D-033 — The level of "agrees" does not change the T1 and T2 population (2026-12-05, planner; delegated, D-031)
+## D-033 — The level of "agrees" does not change the T1 and T2 population (2026-12-05, planner; the loop manager's concurrence is owed; delegated, D-031)
 
 - **Question:** EP-41 part 1 (PR #909) read D-030 item 7 as "T1, T1 under each rival and T2 are computed on
   the marked sentences kept at the detector's level". For the attribution frame (level: median) no frozen run
