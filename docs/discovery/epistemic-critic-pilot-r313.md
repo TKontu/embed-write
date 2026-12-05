@@ -6,7 +6,7 @@ expert read any label. Counts only: no sentence, heading, title or document name
 
 ## Result
 
-- **The two critics agree moderately, less than expected.** On all 400 items: raw agreement 0.608 (0.557 to 0.660),
+- **The two critics agree only fairly, less than expected.** On all 400 items: raw agreement 0.608 (0.557 to 0.660),
   Cohen's kappa 0.345 (0.278 to 0.415). Expected before any label: raw 0.65, kappa 0.40. Both observed values sit
   just under the expectation, and the expected values lie inside or at the edge of the intervals.
 - **They disagree mostly in one direction.** In 102 items MiniMax-M3 says grounds given and deepseek-v4-flash says
@@ -18,6 +18,22 @@ expert read any label. Counts only: no sentence, heading, title or document name
   So this label can show a gain, unlike the citation-mark label of EP-23 (ceiling not decided there).
 - **No single score of the four helps.** Obligation (word list) and hedged (word list): **no gain**. General vs
   particular and attribution frame: **not decided**.
+
+## What this means under the stopping rule (D-029)
+
+Planner's reading, added after audit 1 of this record; no figure changed.
+
+- **This is not the T4 reading.** D-029 reads test T4 on the anchor run with the surface-cue rival (EP-31, still
+  running). This pilot is a second outside label of a different kind: the agreement of two LLM critics (kappa
+  0.345) on 218 items. It is shown beside T4 and does not replace it.
+- **General vs particular and the attribution frame stay provisional detectors.** "Not decided" neither passes
+  nor fails them on this label. The ceiling's "helps" is a statement about the label and the full vectors; it is
+  not a pass for any dimension.
+- **Obligation and hedging (word lists).** Under T4's wording, "no gain" beside a ceiling that helps would park a
+  dimension. Both are already kept as marker scores only, with their directions parked and outside the G-01
+  claim, so no outcome changes. For EP-06 the pilot adds one fact: on this label the two word lists do not help
+  to tell a claim whose grounds are missing. Whether they stay in the product remains the operator's question in
+  EP-06; this record does not answer it.
 
 ## Freeze and commands
 
@@ -49,8 +65,8 @@ Peak memory of sample and report: about 90 MB.
 
 828 calls in all, under the cap of 900: 2 smoke calls before the freeze, 826 by `label`. deepseek-v4-flash: 400
 calls, 400 replies, no failure. MiniMax-M3: 426 calls, 400 replies, 26 failed attempts (17 transport failures, 9
-truncated or empty replies), retried within the bound of 3 attempts per item; one item failed all 3 and was answered
-on the resumed run. Every reply parsed to one label; none unparsed. Every reply ended with finish reason "stop".
+truncated or empty replies), retried within the bound of 3 attempts per item and run; one item failed all 3 and was answered
+on the resumed run, 5 attempts in all for that item (inside the 426). Every reply parsed to one label; none unparsed. Every reply ended with finish reason "stop".
 
 ## Agreement
 
@@ -78,7 +94,7 @@ two LLM critics.
 ## EP-23 reading on the agreed items (in the shape of "Second check")
 
 Population: the 218 items both critics give the same verdict on a claim (59 grounds not given, 159 grounds given;
-34 documents). Metric: held-out AUC for "grounds not given", folds of whole documents, gains with 95 % document
+34 documents); the 25 items both call not_a_claim are left out, as the freeze defines. Metric: held-out AUC for "grounds not given", folds of whole documents, gains with 95 % document
 bootstrap intervals, the three readings of `epistemic_anchor` per fold-seed pair, a row reads what 80 % of the 10
 pairs give. Reference: the baseline (log words of the masked text, place and its square, area) and baseline with
 the sixteen surface cues; also random directions and marker scores. Built by: label LLM-built (two critics),
@@ -143,6 +159,7 @@ expected.
 - `label` was resumed once to answer the one item that had failed all three attempts (2 more calls).
 - Word-list rows: the marker rival is replaced by the baseline (above).
 - Neighbourhood by heading, not paragraph (above).
-- `report` ran in three parts under a 10-minute command limit; the fits of earlier parts were reused from
+- `report` ran in three parts under a 10-minute command limit (decided during the run, after the labels; no
+  setting changed); the fits of earlier parts were reused from
   `fits.json` of the same freeze.
 - Connection: `experiments/epistemic_critic.py` is unwired by design (EP-05 pilot); row EP-05 wires any follow-up.
