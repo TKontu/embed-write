@@ -15,8 +15,10 @@ vectors) and ``epistemic_pairs`` (contrast pairs)::
 
 Everything but ``--out`` is read only. ``embed-pairs`` embeds the ep17 pairs; it and ``headline-pairs`` write ``headline-pairs/``, the pairs that the
 judged headline directions use (for ``experiments.epistemic_anchor``). ``freeze`` hashes the code, the frame builder, its bounds file,
-frame, units, vectors, pair vectors, pairs, the pair reads and the model; ``draw`` and ``run`` refuse when any of them changed, or
-when the model is not the one recorded beside the vectors. Results stay in the private ``--out``; their shape is in
+frame, units, vectors, pair vectors, pairs, the pair reads and the model, and for frame version 3 (EP-29) the frame version, splitter,
+Markdown reader and word list; ``draw`` and ``run`` refuse when any of them changed, when the frame version differs (a freeze without
+one is of version 2), or when the model is not the one recorded beside the vectors. Version-3 vectors come from
+``experiments.epistemic_vectors_v3``. Results stay in the private ``--out``; their shape is in
 ``experiments.epistemic_results``. Experiment code, no flag. Earlier runs are reproduced from their own commits
 (ep15: 4f219b8, ep11: efaf449, ep17: 996dacd).
 
@@ -76,6 +78,11 @@ DETERMINER = re.compile(r'\b(?:[Tt]he|[Tt]his|[Tt]hat)\b')
 CODE = ('corpus', 'dims', 'directions', 'examples', 'markers', 'pairs', 'results', 'stats', 'units')
 FIRST_PERSON = re.compile(r'\b(?:I|[Ww]e|[Oo]urs?|[Uu]s|[Mm]y|[Mm]ine|[Mm]e)\b')
 BUILDER = HERE / 'epistemic_frame.py'
+BUILDERS = {2: BUILDER, 3: HERE / 'epistemic_frame_v3.py'}  # frame version -> builder; ``rules`` of its stats.json
+# Splitter and Markdown reader of frame version 3, beside the builder in its stats.json (EP-22 part 2). A version-2
+# freeze has neither, nor a frame version or word list: absent fields mean version 2.
+FRAME_CODE = {'service/segment.py': HERE.parent / 'service' / 'segment.py',
+              'experiments/annotation_sample.py': HERE / 'annotation_sample.py'}
 FILES = (em.LEXICON, *(HERE / f'epistemic_{n}.py' for n in CODE),
          *(ep.SETS['r313'] / f'{d}.jsonl' for d in (ep.PRESCRIPTIVE, ep.HEDGED)),
          *(ep.SETS['ep15'] / f'{d}.jsonl' for d in ep.SEEDS), ep.SETS['ep15'] / 'seed_topics.json',
@@ -277,12 +284,27 @@ def _new(folder, paths) -> bool:
     return Path(folder).resolve() == Path(paths['out']).resolve()
 
 
+def frame_version(record: dict) -> int:
+    """The frame version of a freeze record; a record without one is of version 2."""
+    return record.get('frame_version', 2)
+
+
+def _frame(paths) -> tuple[int, dict]:
+    """(frame version, stats.json) of the frame beside ``paths['frame']``."""
+    stats = json.loads((Path(paths['frame']).parent / 'stats.json').read_text())
+    version = {'v2': 2, 'v3': 3}.get(stats.get('rules'))
+    if version is None:
+        raise SystemExit(f'refused: unknown frame rules {stats.get("rules")!r}')
+    return version, stats
+
+
 def _state(paths) -> dict:
     units, vectors, pairs = Path(paths['units']), Path(paths['vectors']), [Path(p) for p in paths['pair_vectors']]
-    return {'files': frozen_files(), 'definitions': DEFINITIONS, 'frame_builder_sha256': ec.sha256(BUILDER),
+    version, stats = _frame(paths)
+    return _version_state(version, paths) | {
+            'files': frozen_files(), 'definitions': DEFINITIONS, 'frame_builder_sha256': ec.sha256(BUILDER if version == 2 else BUILDERS[version]),
             'bounds_sha256': ec.sha256(paths['bounds']), 'frame_sha256': ec.sha256(paths['frame']),
-            'frame_stats': {k: v for k, v in json.loads((Path(paths['frame']).parent / 'stats.json').read_text()).items()
-                            if k in ('rules', 'code_sha256', 'frame_sha256', 'kept')},
+            'frame_stats': {k: v for k, v in stats.items() if k in ('rules', 'code_sha256', 'frame_sha256', 'kept')},
             'units': json.loads((units / 'units.json').read_text()),
             'unit_files': {k: ec.sha256(units / f'units-{k}.jsonl') for k in KINDS},
             'vectors': {k: ec.sha256(vectors / f'vectors-{k}.npy') for k in KINDS},
@@ -295,9 +317,24 @@ def _state(paths) -> dict:
             'model_sha256': model_files(paths['model_dir'])}
 
 
+def _version_state(version, paths) -> dict:
+    """Fields of frame version 3 and later: the version, the splitter and reader, the word list beside the frame."""
+    if version == 2:
+        return {}
+    return {'frame_version': version, 'frame_code': {name: ec.sha256(path) for name, path in FRAME_CODE.items()},
+            'word_list_sha256': ec.sha256(Path(paths['frame']).parent / 'words.txt')}
+
+
 def _faults(state, paths) -> list[str]:
     """What does not belong together among the inputs; every record is compared with the file it describes."""
-    out = [f'the {what} differs from its record' for what, a, b in (
+    if 'frame_version' in state:
+        _, stats = _frame(paths)
+        built = stats.get('files_sha256', {})
+        out = [f'{name} differs from the frame build' for name, sha in state['frame_code'].items() if built.get(name) != sha]
+        out += ['the word list differs from the frame build'] * (stats.get('inputs_sha256', {}).get('words') != state['word_list_sha256'])
+    else:
+        out = []
+    out += [f'the {what} differs from its record' for what, a, b in (
         ('frame builder', state['frame_builder_sha256'], state['frame_stats']['code_sha256']),
         ('frame', state['frame_sha256'], state['frame_stats']['frame_sha256']),
         ('frame of the units', state['frame_sha256'], state['units']['frame_sha256'])) if a != b]
@@ -338,7 +375,10 @@ def freeze(paths) -> dict:
 
 def check_freeze(paths) -> dict:
     record, state = json.loads((Path(paths['out']) / 'freeze.json').read_text(encoding='utf-8')), _state(paths)
-    wrong = [f'{k} differs from freeze.json' for k, v in state.items() if record.get(k) != v] + _faults(state, paths)
+    if frame_version(record) != frame_version(state):
+        raise SystemExit(f'refused: frame version {frame_version(record)} in freeze.json, {frame_version(state)} here')
+    keys = [*state, *(k for k in record if k not in state and k != 'frozen_at')]  # a field only one of them has differs too
+    wrong = [f'{k} differs from freeze.json' for k in keys if record.get(k) != state.get(k)] + _faults(state, paths)
     if wrong:
         raise SystemExit(f'refused: {"; ".join(wrong)}')
     return record

@@ -1,6 +1,7 @@
-# Epistemic sentence frame: rules version 3 (R313/A29, EP-22 part 1): counts only
+# Epistemic sentence frame: rules version 3 (R313/A29, EP-22 part 1; R313/A34, EP-29 = part 2)
 
-LLM-built by the executor (Claude). Nobody has checked it. Nothing was embedded or scored.
+LLM-built by the executors (Claude). Nobody has checked it. Part 1 counts; part 2 embedded the changed units
+and wired version 3 into the freeze of the dimension run. Nothing was scored.
 
 ## Result
 
@@ -12,7 +13,8 @@ LLM-built by the executor (Claude). Nobody has checked it. Nothing was embedded 
   its word list changed. The lower-case rule and the short-sentence test are narrowed.
 - Each of the 73,560 source sentences is accounted for. Counted before any rule, the total no longer depends on
   the rules.
-- Part 2 has to embed 127 sentences, 147 windows of 2 and 136 windows of 3.
+- Part 2 embedded 127 sentences, 147 windows of 2 and 136 windows of 3, and reused the stored version-2 vectors
+  for all other units.
 
 ## The three audit findings
 
@@ -102,8 +104,12 @@ Decisions, by the rules above:
 
 The cleaning of lines is that of version 2; a test compares the two.
 
-Known cost: a short instruction of the form "Think of ..." is dropped as a label. Verbless labels without "of"
-or "on" stay.
+Known cost (reworded for EP-28): the rule does not find labels, it finds short sentences whose verb it does not
+know. Any sentence under 40 characters with "of" or "on" after one to three words is dropped when none of its
+words matches the finite-verb cues of `epistemic_units` and `epistemic_frame` and it has no subject pronoun.
+So a short full sentence whose verb is not in the cue list is dropped as a label as well, not only an
+instruction of the form "Think of ...". The rule dropped 54 sentences in the corpus; how many of them were prose
+was not read. Verbless labels without "of" or "on" stay.
 
 ### The word list
 
@@ -218,6 +224,37 @@ python -m experiments.epistemic_frame_v3 sample --group ocr|fragment|short-old|n
 The build reads one document at a time: 52 MB peak resident, 5 min 41 s on one thread. The module's other commands peak
 at 54 MB or less; the units command was not measured.
 
+## Part 2: vectors and the freeze (R313/A34, EP-29)
+
+Vectors: `python -m experiments.epistemic_vectors_v3 embed|check --units V3/units --old-units V2/units
+--old-vectors V2VEC --out VEC --model-dir M --threads 3`. A unit whose exact text is a version-2 sentence or
+window gets the stored version-2 vector, copied byte for byte; the others are embedded with the local BGE-M3
+model. Clause units are not embedded.
+
+| Unit type | Units | Reused | Embedded | Vectors SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| sentence | 40,791 | 40,664 | 127 | `5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d` |
+| window of 2 | 33,307 | 33,160 | 147 | `a92c8f3006856a6408c0f151ef961b5323ae5e239abd515844a4375ace43a176` |
+| window of 3 | 28,171 | 28,035 | 136 | `b592324b07efb47c4ae20ed95ddbdd5e575a9ab95805d06cafbab1358828b387` |
+
+No text was embedded twice (0 repeated). The embedded counts are those of the table above. The reused
+version-2 vector files have the hashes in their own marks (sentence `58337dd6…`, window of 2 `2da80d13…`, window
+of 3 `f13260b3…`), and the vector marks name the units, the model files and these hashes. The check: every row
+of unit length, every reused row equal to its version-2 row (0 differing in each type), 64 reused and 64
+embedded rows per type embedded again, lowest cosine 1.0. Batches of 32 texts; at most 2,048 copied and 256
+embedded vectors held; old vectors memory-mapped; 2 min 18 s on 3 threads, 2.6 GB peak resident (mostly the
+model).
+
+Freeze of `experiments/epistemic_dims.py`: the frame version comes from `rules` in the frame's `stats.json`
+(`v2` or `v3`; anything else is refused). For version 3 the freeze records `frame_version`, `frame_code` (the
+splitter `service/segment.py` and the Markdown reader `experiments/annotation_sample.py`) and
+`word_list_sha256` (`words.txt` beside the frame), compares the builder with `epistemic_frame_v3.py`, and refuses
+when the splitter, reader or word list differ from the hashes in the build's `stats.json`. A check refuses a
+freeze of another frame version, and any field that only the freeze or only the inputs have. A freeze without
+these fields is of version 2, and on a version-2 frame none of them is computed; the version-2 freezes ep17 and
+ep21 are read as version 2. The units definition text of the run still says version 2; the gate run on version
+3 is to reword it, which changes the frozen `definitions`.
+
 ## Deviations
 
 - Read 3 is an addition to the assignment. The audit's read gave a share, but a rule needs sentences to look at.
@@ -230,8 +267,7 @@ at 54 MB or less; the units command was not measured.
 
 ## Residuals
 
-- EP-22 part 2: wire version 3 into the freeze of `epistemic_dims.py`, which still compares the builder hash with
-  `epistemic_frame.py`, and embed the 410 texts.
+- EP-22 part 2 is done (above). A version-2 freeze still records no splitter, reader or word list.
 - The `ocr` rule still drops readable prose. A larger read would have to decide it.
 - The lower-case rule still drops prose whose first auxiliary comes late or that has none.
 
@@ -242,4 +278,4 @@ at 54 MB or less; the units command was not measured.
 - Reads 3 and 5 are different samples of different groups. The fall from 28 to 19 no is within what two samples
   of 100 can differ by chance; that the removed sentences were mostly not prose rests on read 3 alone, which the
   rules were made from.
-- Nothing is said about the dimensions: nothing was embedded or scored.
+- Nothing is said about the dimensions: nothing was scored, and no dimension run is frozen on version 3.

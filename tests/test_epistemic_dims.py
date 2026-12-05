@@ -100,6 +100,16 @@ def label_all(out, label='high'):
 
 def synthetic_run(root, draws=60, nulls=20, deletions=25):
     """(paths, sentence count, metrics, results) of a full stub run under ``root``."""
+    paths, n, stub = synthetic_freeze(root)
+    with contextlib.redirect_stdout(io.StringIO()):
+        dims.draw(paths)
+        label_all(paths['out'])
+        metrics, results = dims.run(paths, stub, draws=draws, nulls=nulls, deletions=deletions)
+    return paths, n, metrics, results
+
+
+def synthetic_freeze(root, stats=None):
+    """(paths, sentence count, stub) of a frozen stub run under ``root``; ``stats(root, frame, n)`` gives stats.json."""
     root = Path(root)
     model, stub = root / 'model', StubEmbedder()
     for path in (model, root / 'new', root / 'ep15', root / 'ep15' / 'raw', root / 'r313', root / 'r313' / 'raw'):
@@ -109,8 +119,8 @@ def synthetic_run(root, draws=60, nulls=20, deletions=25):
         (root / s / 'raw' / 'stub.jsonl').write_text('')
     frame, n = corpus(root)
     (root / 'bounds.json').write_text('{}')
-    (root / 'stats.json').write_text(json.dumps({'rules': 'v2', 'kept': n, 'code_sha256': ec.sha256(dims.BUILDER),
-                                                 'frame_sha256': ec.sha256(frame)}))
+    (root / 'stats.json').write_text(json.dumps(stats(root, frame, n) if stats else {
+        'rules': 'v2', 'kept': n, 'code_sha256': ec.sha256(dims.BUILDER), 'frame_sha256': ec.sha256(frame)}))
     paths = {'out': root / 'new', 'units': root / 'units', 'vectors': root / 'units', 'frame': frame,
              'bounds': root / 'bounds.json', 'published': root / 'ep15',
              'pair_vectors': [root / 'r313', root / 'ep15', root / 'new'], 'raw': [root / 'ep15' / 'raw'], 'model_dir': model}
@@ -129,10 +139,7 @@ def synthetic_run(root, draws=60, nulls=20, deletions=25):
         dims.store_pairs(paths['out'], [r for d in em.AXES for r in ep.load_pairs(d, 'ep17')], stub, dims.model_files(model))
         dims.write_headline_pairs(paths['out'])
         dims.freeze(paths)
-        dims.draw(paths)
-        label_all(paths['out'])
-        metrics, results = dims.run(paths, stub, draws=draws, nulls=nulls, deletions=deletions)
-    return paths, n, metrics, results
+    return paths, n, stub
 
 
 class PipelineTests(unittest.TestCase):
