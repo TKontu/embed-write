@@ -32,7 +32,7 @@ Track E can start today. Track R decides whether the project continues.
 
 | Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |
 |---|---|---|---|---|---|---|
-| `todo-01-experiments.md` | Gates G-01 to G-12 | 96 | 64 | 17 | 15 | 17 |
+| `todo-01-experiments.md` | Gates G-01 to G-12 | 98 | 66 | 17 | 15 | 17 |
 | `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 22 |
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 27 | 27 | 0 | 0 | 26 |
 | `todo-04-analysis.md` | Pattern model, two-layer analysis | 47 | 45 | 0 | 2 | 18 |
@@ -41,7 +41,7 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
 | `todo-09-corpus.md` | Reference corpus, annotation, source items | 52 | 38 | 11 | 3 | 19 |
-| **Total** | | **404** | **344** | **39** | **21** | **122** |
+| **Total** | | **406** | **346** | **39** | **21** | **122** |
 
 The 39 `[H]` tasks are the critical path.
 
@@ -159,6 +159,7 @@ the R306 architecture-edit hold and R299 in-genre sitting order.
 - **R313, part 31 (2026-12-05, supervised round 6; the round stays open for A41, A46 and the A6 ledger item):** taken over and merged: A45 (EP-13, the results page for version 2; PR #877, merge 34a0db7, reviewed head db50caf; review-lens ready with nits, 0 material; executor gate 2974 OK skipped=21). Behaviour change: the operator page reads version-2 results files. The planner built the page from the tracked synthetic example and checked its content. The structure2 module tests on cbbcdde: 34 OK. Started: A46 (EP-14 part 2b, ledger item EP-14-2b: the one run of the frozen structure rule on real scores, calibration of part 2a, read once under D-029; Claude lane, D-023). Next: take over A41 and A46; EP-06 for general and frame (after A41); the EP-05 critic packet.
 - **R313, part 32 (2026-12-05, supervised round 7; the round stays open for A41, A47 and the A6 ledger item):** A46 (EP-14 part 2b) returned blocked before any figure: the part-2a calibration was made without a mask and under older statistics code, so the freeze refused it. Cancelled in the ledger. Started: A47 (EP-14 part 2c: recalibrate the same rule under current code with the mask, then the one real-score run, read once; Claude lane, D-023). Next: take over A41 and A47; EP-06 for general and frame (after A41); the EP-05 critic packet.
 - **R313, part 33 (2026-12-05, supervised round 8; the round stays open for A41, A47, A48 and the A6 ledger item):** nothing to take over: A41 (EP-31) and A47 (EP-14 part 2c) still running, no result. Started A48 (EP-05 critic pilot, ledger item EP-05-critic: two D-019 trial models label whether grounds are given in reach for a seeded sample of 400 claims, agreement reported, then the EP-23 rule on agreed items; Claude lane, D-023). No merge of work, no new measurement; nothing was shown to the operator. Next: take over A41, A47, A48; EP-06 for general and frame (after A41).
+- **R313, part 34 (2026-12-05, supervised round 10, a diagnosing round, D-012; the round stays open for A41, A47, A49, A50 and the A6 ledger item):** Diagnosis: no fault, cause class other (healthy long lanes), as in parts 2 and 3. Round 9 ended waiting on A41, A47 and A48; A48 delivered at 10:44 UTC and ended the wait; A41 (fold-seed pair 6 of 10 at 10:44) and A47 (power table) were writing output. Taken over and merged: A48 (EP-05, the critic pilot; PR #881, merge 0b4dcee, reviewed head b29fb0e) after an independent review with 0 material findings. **Critic audit 1 (Fable): not yet, 1 material and 4 minor; after a document-only repair by the planner, audit 2: passes.** Planner gate at the head 3041 OK skipped=21. Experiment code and record only, no product behaviour change; nothing was shown to the operator. Two LLM critics agree only fairly on whether a claim's grounds are given (kappa 0.345, LLM-built, 400 sampled units); on the 218 agreed items no single score helps, the full vectors do. **Stream audit 3 (Fable, read-only, pinned at ba51403; passed on by the loop manager; private report `output/audit_20261205-3/report.md`):** the T1 and T2 figures of both detectors reproduce independently (general 0.726, frame 0.759, Measured) and no finding changes a T1 or T2 answer; three findings stand before the operator page. Dispositions: findings 1 and 2 → EP-33 (lane A49, started); 3 → EP-06 (the level of "agrees" per detector); 5 → EP-34 (lane A50, started); 6 → no window figure on the page or in EP-06, `d028-window-check` stays with the loop manager; 8 → the T4 audit of EP-31 states its reading rule; 4 and 7 are minor under D-029 and stay in the report; the unmeasured table is not taken up (D-029: the loop stops polishing). Next: take over A41, A47, A49, A50; EP-06 for general and frame (after A41), with the level; the page on the real file, its audit, the loop manager's check.
 
 **Strategic round (R312, 2026-12-02, D-014, after the operator's ruling D-026):**
 
