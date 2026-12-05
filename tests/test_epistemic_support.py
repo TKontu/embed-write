@@ -196,6 +196,18 @@ class FoldSeeds(unittest.TestCase):
             self.assertEqual(got['reading'], want)
             self.assertEqual(got['share'], readings.count('helps') / 10)
 
+    def test_t4_reads_helps_at_least_once(self):
+        """D-030 item 11: T4 uses D-029's wording, not the 8-of-10 share."""
+        for readings, want in ((['helps'] + ['not decided'] * 9, 'helps'),
+                               (['helps'] + ['no gain'] * 9, 'helps'),
+                               (['helps'] * 7 + ['not decided'] * 3, 'helps'),
+                               (['not decided'] * 10, 'not decided'),
+                               (['no gain'] * 10, 'no gain'),
+                               (['no gain'] * 7 + ['not decided'] * 3, 'not decided')):
+            each = [{'reading': r} for r in readings]
+            self.assertEqual(sup.t4_reading(each), want)
+            self.assertEqual(sup.over_seeds(each)['t4'], want)
+
     def test_the_known_split_is_not_in_the_set(self):
         """Its figure was known before the recipe, so it stands beside the set and decides nothing."""
         self.assertNotIn(ea.SEED, [outer for outer, _ in sup.FOLD_SEEDS])

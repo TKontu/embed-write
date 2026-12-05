@@ -205,3 +205,23 @@ not changed: the ceiling meets the rule without the cues on 0 of 10 seed pairs h
 lexicon-6 marker score is among its rivals (gain over markers 0.008 to 0.022, every interval including 0); the support
 `results.json` field "embedded: 4988" counts texts taken from the reach store, nothing was embedded; the masked file holds
 5,277 rows, 5,276 distinct; the freeze names 3 threads, the run used 2.
+
+## T4 re-read under D-030 item 11 (EP-38, R313/A62)
+
+D-030 item 11 aligns the T4 reading rule to D-029's wording: a row helps when **at least one** of the ten fold-seed pairs
+reads "helps" (`experiments.epistemic_support.t4_reading`; `over_seeds` now also returns it as `t4`). Without a pair that
+helps, "no gain" still needs 8 of 10 pairs and anything else is "not decided". The 8-of-10 share still reads the other rows.
+Re-read from the frozen results of this run (`output/epistemic-dims/support-ep17/results.json`, private), citations-and-notes
+label, by the executor (LLM-built, no expert judgment):
+
+| Row | Helps / no gain / not decided of 10 | Old reading (8 of 10) | T4 under D-030 |
+| --- | --- | --- | --- |
+| ceiling, full vectors | 0 / 0 / 10 | not decided | not decided |
+| headline together | 0 / 0 / 10 | not decided | not decided |
+| general_particular | 0 / 0 / 10 | not decided | not decided |
+| attribution_frame | 0 / 0 / 10 | not decided | not decided |
+| hedged_asserted | 0 / 10 / 0 | no gain | no gain |
+| prescriptive_descriptive | 0 / 10 / 0 | no gain | no gain |
+
+No row changes: no pair helps anywhere. Both detectors stay provisional, so under D-030 item 12
+(`experiments.gates.g01.gate_reading`) G-01 can read at most "provisionally passed".

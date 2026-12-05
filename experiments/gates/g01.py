@@ -272,3 +272,27 @@ def run(rng: random.Random, config: Mapping[str, Any]) -> dict:
 
 
 run.gate_id = gate_id
+
+
+T4_READINGS = ("helps", "no gain", "not decided")
+
+
+def gate_reading(detectors: Mapping[str, Mapping[str, Any]]) -> str:
+    """G-01 reading under D-030 item 12, from each detector's D-029 tests.
+
+    ``detectors`` maps name -> {"t1": bool, "t2": bool, "t3": bool, "t4": T4 reading} (T4 as
+    ``experiments.epistemic_support.t4_reading``). "failed" when any detector misses T1 or T2;
+    "provisionally passed" while any detector has T3 unmet or T4 other than "helps"; "passed" only
+    with T3 and T4 met for every detector. A reading, not a gate status: the registry status stays
+    the planner's. Unwired by design until the G-01 run (EP-06) calls it.
+    """
+    if not detectors:
+        raise ValueError("gate_reading needs at least one detector")
+    for name, t in detectors.items():
+        if not all(isinstance(t.get(k), bool) for k in ("t1", "t2", "t3")) or t.get("t4") not in T4_READINGS:
+            raise ValueError(f"detector {name!r}: t1-t3 must be bool and t4 one of {T4_READINGS}")
+    if not all(t["t1"] and t["t2"] for t in detectors.values()):
+        return "failed"
+    if all(t["t3"] and t["t4"] == "helps" for t in detectors.values()):
+        return "passed"
+    return "provisionally passed"
