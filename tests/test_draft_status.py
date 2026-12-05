@@ -1,7 +1,9 @@
 """AD-07: draft status stays "draft" until an explicit expert ReviewAction (I5). Synthetic text."""
 
 import dataclasses
+import os
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,17 +22,24 @@ _PATTERNS = (
 
 def find_reviewed_assignments(root: Path) -> list[str]:
     """Return relative paths of *.py files under top-level package dirs assigning status reviewed."""
+    # Git errors propagate: an unavailable inventory must not silently disable I5.
+    inventory = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        check=True, capture_output=True,
+    ).stdout
     hits = []
-    for top in sorted(p for p in root.iterdir() if p.is_dir()):
-        if top.name in _EXCLUDE or top.name.startswith("."):
+    for name in sorted(set(inventory.split(b"\0")) - {b""}):
+        rel = Path(os.fsdecode(name))
+        if len(rel.parts) < 2 or rel.parts[0].startswith("."):
             continue
-        for path in sorted(top.rglob("*.py")):
-            rel = path.relative_to(root)
-            if any(part in _EXCLUDE for part in rel.parts):
-                continue
-            text = path.read_text(encoding="utf-8", errors="replace")
-            if any(p.search(text) for p in _PATTERNS):
-                hits.append(str(rel))
+        if rel.suffix != ".py" or any(part in _EXCLUDE for part in rel.parts):
+            continue
+        path = root / rel
+        if not path.exists():  # Tracked files can be deleted in the working tree.
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if any(p.search(text) for p in _PATTERNS):
+            hits.append(str(rel))
     return hits
 
 
@@ -82,9 +91,30 @@ class StaticGuardTest(unittest.TestCase):
     def test_only_draft_status_assigns_reviewed(self):
         self.assertEqual(find_reviewed_assignments(REPO), [str(ALLOWED)])
 
+    def test_scanner_skips_ignored_but_guards_tracked_and_untracked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            (root / ".gitignore").write_text("private-output/\n")
+            for name in ("private-output/copy.py", "service/tracked.py", "service/new.py"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('status="reviewed"\n')
+            subprocess.run(["git", "-C", str(root), "add", "service/tracked.py"], check=True)
+            self.assertEqual(
+                find_reviewed_assignments(root),
+                ["service/new.py", "service/tracked.py"],
+            )
+
+    def test_scanner_fails_outside_git_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(subprocess.CalledProcessError):
+                find_reviewed_assignments(Path(tmp))
+
     def test_scanner_detects_planted_assignment(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
             for d in ("service", "editlog", "tests", ".venv"):
                 (root / d).mkdir()
             (root / "service" / "ok.py").write_text('status = "draft"\n')
