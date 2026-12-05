@@ -8,6 +8,9 @@ figure of the frozen run was changed. Figures called "the audit's" come from `ep
 
 **Edited again after anchor audit 2 (R313/A23, EP-20).** That wording is marked "(after audit 2)". Again no table and no figure changed.
 
+**Edited a third time after anchor audit 3 (R313/A26, EP-23).** That wording is marked "(after audit 3)", its figures are that audit's. Again
+no table and no figure changed.
+
 ## Result
 
 - **Position: prescriptive follows it as expected.** Sentences later in a document score more prescriptive:
@@ -29,9 +32,14 @@ figure of the frozen run was changed. Figures called "the audit's" come from `ep
   directions or marker scores, so the frozen rule is not met. But a probe trained on the marks themselves does not
   meet it either (the audit's figures: matched AUC 0.598, gain +0.024, -0.009 to 0.065). The "no" is a limit of
   the label and no finding about the scores. The tracked ceiling is in `epistemic-support-r313.md`. (After audit 2) This
-  holds for the whole label: citations, notes and pointers together. Citation and note marks alone can, at the edge,
-  show a gain (audit 2, regularised probes). Beside them hedged gains -0.004 (-0.007 to -0.001) and prescriptive 0.001
-  (-0.002 to 0.005): a small real "no" for these two against citation and note marks, and no statement about support.
+  holds for the whole label: citations, notes and pointers together. (After audit 3) Whether citation and
+  note marks alone can show a gain is not decided: a regularised probe passes the rule on one fold split (gain 0.039) and on 5 of
+  8 others (0.019 to 0.034), and sixteen surface cues of the masked text, with no model in them, gain as much: 0.042 (0.017 to
+  0.066). Hedged gains -0.004 (-0.007 to -0.001) and prescriptive 0.001 (-0.002 to 0.005): no gain in predicting citation
+  and note marks in these 22 documents, and no statement about support, the critic or other directions. For attributed,
+  general, inferred and the headline scores together it is not decided. The fold-seed table is in `epistemic-support-r313.md`.
+- **A score that does not meet the rule may still hold something** (after audit 3). A single score meets it only if it is about as good
+  as the probe trained on the marks: the label's own direction gains 0.017 and fails.
 
 An unmarked sentence is not proof of an unsupported claim. None of the support figures is critic performance.
 
@@ -225,7 +233,8 @@ bootstraps. Some areas hold only 5 to 12 documents, so their intervals are rough
   audit) It is mostly length: the audit's figures are 0.596 for length alone, 0.423 for position and 0.496 for area.
 - The single cells that leave 0.5 are few among 50 (for example attributed at numbered citations, 0.612, and
   hedged at notes glued to a word, 0.317 on 41 pairs). They were not predicted and are not corrected for the
-  number of cells, so they are leads at most.
+  number of cells, so they are leads at most. (After audit 3) The one for attributed is withdrawn: for citation and note
+  marks it adds 0.001 (-0.011 to 0.012) to surface cues of the text.
 - (After audit 2) The masking makes errors (audit 1, minor finding 4): of 60 marks read 58 are real; 2 are false and delete a number
   of the content, 1 leaves a note number and 3 change punctuation. About 5 of 60 sentences in each group are fragments
   or garbled.
@@ -280,6 +289,8 @@ python -m experiments.epistemic_anchor run --out $NEW
 (After audit 2) `--lexicon` is required: the version of the marker lexicon that belongs to the directions. `freeze` stores it with a
 hash of its families and refuses a headline dimension without a marker score in that version; `run` uses it and refuses
 a freeze without one. So the freeze of this run (made before the version was a setting, scored with version 2) is refused.
+(After audit 3) The freeze also
+holds the list of surface cues, which are a rival in the prediction, so a freeze made before EP-23 is refused as well.
 The exact commands for the EP-17 directions stand at the end of `epistemic-support-r313.md`.
 
 Other headline dimensions: name them in `--headline` and give `--expect FILE`, a JSON object
@@ -292,16 +303,18 @@ This run used the arguments above with `--pairs experiments/data/epistemic_contr
 
 ## Proposal for the rest of EP-05
 
-Lines 1, 2 and 5 were reworded after the audit, lines 1, 3 and 5 after audit 2.
+Lines 1, 2 and 5 were reworded after the audit, lines 1, 3 and 5 after audit 2, lines 1, 4, 5 and 6 after audit 3.
 
 1. This run neither admits nor excludes the hedged or prescriptive score for the flag rule: it cannot be told from the whole label.
-   Against citation and note marks alone there is a small real "no" for both; that does not exclude them either.
+   For both there is no gain in predicting citation and note marks in these 22 documents; that does not exclude them either.
 2. A missing mark is no flag rule by itself: by the audit's count about 92 % of the sentences in documents that use
    marks carry none. The marks can be one input of a rule, not the rule.
 3. Marks within two sentences were tested since (EP-19) and tell nothing. By audit 2's count a nearby mark does not explain
    most unmarked sentences. Marks in the same paragraph stay untested: the paragraphs could not be recovered.
-4. Use the scores only to narrow the candidates (for example, leave out prescriptive sentences), not to rank them.
+4. No use of the scores in the flag rule is proposed. An earlier version proposed to narrow the candidates with them (for
+   example, to leave out prescriptive sentences); no run has tested that, so it is an idea to test with the critic's own label.
 5. On other pairs the whole label is a description and no longer a test of help. Read citations and notes beside the
-   ceiling of `epistemic_support`; attributed is a lead only (the reading of both audits).
-6. Keep the rule out of the critic until a frozen run shows a gain over the baseline and over random directions.
+   ceiling of `epistemic_support`, on its set of fold seeds and with surface cues as a rival. Attributed is not decided and no lead.
+6. Keep the rule out of the critic until a frozen run shows a gain over the baseline, over marker scores and over surface cues of
+   the text. A gain over random directions is needed too, but they are a weak floor and not enough.
 7. Show the operator rule-chosen examples of flagged and unflagged claims, with the caution above.
