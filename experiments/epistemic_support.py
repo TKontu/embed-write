@@ -311,7 +311,21 @@ def over_seeds(each) -> dict:
     counts = {r: sum(e['reading'] == r for e in each) for r in ea.READINGS}
     clear = [r for r, n in counts.items() if n >= SEED_SHARE * len(each)]
     return {'reading': clear[0] if clear else 'not decided', 'counts': counts, 'share': counts['helps'] / len(each),
-            'each': each}
+            't4': t4_reading(each), 'each': each}
+
+
+def t4_reading(each) -> str:
+    """T4 of the stopping rule (D-029, D-030 item 11): "helps" when at least one fold seed pair helps; otherwise
+    the share reading of ``over_seeds`` (no gain or not decided). The share reading still reads the other rows."""
+    if not each:
+        raise ValueError('t4_reading needs at least one fold seed pair')
+    unknown = sorted({str(e['reading']) for e in each if e['reading'] not in ea.READINGS})
+    if unknown:
+        raise ValueError(f'unknown readings {unknown}; expected one of {ea.READINGS}')
+    if any(e['reading'] == 'helps' for e in each):
+        return 'helps'
+    counts = {r: sum(e['reading'] == r for e in each) for r in ea.READINGS}
+    return 'no gain' if counts['no gain'] >= SEED_SHARE * len(each) else 'not decided'
 
 
 def with_ceiling(reading: str, ceiling: str) -> str:
