@@ -735,6 +735,40 @@ def assemble(raw: Path, *frames: Path, target: Path | None = None) -> dict:
     return counts
 
 
+# --- length and kind of the finished pairs (EP-21) --------------------------------------------------------
+
+WORDS = (15, 30)  # what ``build_prompt`` asks for; nothing checked it when the pairs came back
+_HAVE_DONE = re.compile(r'\b(?:must|should|shall|ought(?: not| never)? to|(?:ha(?:ve|s|d)|need(?:s|ed)?) to)(?: not| never| also| \w+ly)? have '
+                        r'(?!(?:an?|the|its|no|some|more|less|at) )(?:not |never |\w+ly )?(?:been )?\w+', re.I)
+
+
+def word_count(text: str) -> int:
+    """Words between white space that hold a letter or a digit."""
+    return sum(any(c.isalnum() for c in w) for w in text.split())
+
+
+def within_length(r: dict) -> bool:
+    """Whether both poles have 15 to 30 words; caller: ``epistemic_dims.pair_rows``."""
+    return all(WORDS[0] <= word_count(r[k]) <= WORDS[1] for k in ('pole_high', 'pole_low'))
+
+
+def length_account(rows) -> dict[str, dict[str, int]]:
+    """{writer: pairs inside and outside the bounds}; a pair can have one pole under and the other over."""
+    out = {}
+    for r in rows:
+        n = [word_count(r[k]) for k in ('pole_high', 'pole_low')]
+        c = out.setdefault(r['writer'], dict.fromkeys(('pairs', 'inside', 'outside', 'a_pole_under', 'a_pole_over'), 0))
+        inside = within_length(r)
+        for k, v in (('pairs', 1), ('inside', inside), ('outside', not inside), ('a_pole_under', min(n) < WORDS[0]), ('a_pole_over', max(n) > WORDS[1])):
+            c[k] += int(v)
+    return out
+
+
+def low_kind(r: dict) -> str:
+    """Of a prescriptive pair: whether its low pole is a judgement of the past (modal, have, participle) or a necessity."""
+    return 'perfect' if _HAVE_DONE.search(r['pole_low']) else 'necessity'
+
+
 # --- reading the pairs (EP-17) ----------------------------------------------------------------------------
 
 READ, READ_FLOOR = 20, 0.7  # pairs per dimension and writer, half of each generation; share right, for each reader

@@ -1,31 +1,33 @@
-"""Freeze, then score every sentence two ways and compare (D-026, D-027; EP-01, EP-09, EP-15, EP-18, EP-17).
+"""Freeze, then score every sentence two ways and compare (D-026, D-027; EP-01, EP-09, EP-15, EP-18, EP-17, EP-21).
 
 LLM-built numbers. Callers, in this order, after ``epistemic_frame`` (frame), ``epistemic_corpus`` (units and
 vectors) and ``epistemic_pairs`` (contrast pairs)::
 
     python -m experiments.epistemic_dims read-markers --out OUT --units UNITS --seed N [--families F ...]
-    python -m experiments.epistemic_dims embed-pairs  --out OUT --model-dir M
+    python -m experiments.epistemic_dims embed-pairs  --out OUT --model-dir M   (only for new pairs; not used by run ep21)
+    python -m experiments.epistemic_dims headline-pairs --out OUT
     python -m experiments.epistemic_dims freeze       PATHS
     python -m experiments.epistemic_dims draw         PATHS   (blind-items.jsonl and, reshuffled, blind-items-second.jsonl)
     python -m experiments.epistemic_dims run          PATHS   (refuses without blind-labels.jsonl and blind-labels-second.jsonl)
 
-    PATHS: --out OUT --units UNITS --vectors VECTORS --frame FRAME --bounds BOUNDS --published EP11
-           --pair-vectors R313 EP15 OUT --raw RAW --model-dir M
+    PATHS: --out OUT --units UNITS --vectors VECTORS --frame FRAME --bounds BOUNDS --published EP17
+           --pair-vectors EP17 --raw RAW --model-dir M
 
-Everything but ``--out`` is read only. ``embed-pairs`` embeds the ep17 pairs and writes ``headline-pairs/``, the pairs that the
-headline directions use (for ``experiments.epistemic_anchor``). ``freeze`` hashes the code, the frame builder, its bounds file,
+Everything but ``--out`` is read only. ``embed-pairs`` embeds the ep17 pairs; it and ``headline-pairs`` write ``headline-pairs/``, the pairs that the
+judged headline directions use (for ``experiments.epistemic_anchor``). ``freeze`` hashes the code, the frame builder, its bounds file,
 frame, units, vectors, pair vectors, pairs, the pair reads and the model; ``draw`` and ``run`` refuse when any of them changed, or
 when the model is not the one recorded beside the vectors. Results stay in the private ``--out``; their shape is in
 ``experiments.epistemic_results``. Experiment code, no flag. Earlier runs are reproduced from their own commits
-(ep15: 4f219b8, ep11: efaf449).
+(ep15: 4f219b8, ep11: efaf449, ep17: 996dacd).
 
-Three sets are compared on the same sentences, so that the effect of the pairs and of the markers can be told apart: the ep11 set as
-it was published (``ep11``, computed again and held against the published figures), the ep17 pairs with lexicon 4 (``ep17_markers4``),
-and the headline set (``ep17``), the same pairs with lexicon 5. Which pairs a set uses follows from the tracked reads of the pairs.
+The sets of ``NAMES`` are compared on the same sentences, so that pairs, writers, pair length and markers can be told apart. ``ep17`` is the
+headline set of run ep17, computed again and held against the published figures; ``ep21`` is the headline set of this run. Four dimensions
+are judged (``JUDGED``); the other two are computed and reported, and are no rivals of the four. Every set has two answers: the old rule,
+with margins from rank correlations, and the rule of EP-21, with margins from the coverage-free table (``answers``).
 
 Memory: unit texts are streamed; vectors are read from the memory-mapped file in blocks of 8192, the most held
 at once; per unit only numbers are held (at most 40,859 sentences with one 32-bit score per direction) and
-the sentence ids. Pair vectors (about eighteen thousand) and the texts and vectors of the deletion check (at
+the sentence ids. Pair vectors (about seven thousand) and the texts and vectors of the deletion check (at
 most 400 per pole) are held.
 """
 from __future__ import annotations
@@ -49,23 +51,28 @@ from experiments import epistemic_results as er
 from experiments import epistemic_stats as es
 
 HERE = Path(__file__).resolve().parent
-RUN, LEXICON, UNIT = 'ep17', 5, 'sentence'
+RUN, LEXICON, UNIT = 'ep21', 6, 'sentence'
 DIMS = em.AXES
 KINDS = ('sentence', 'window2', 'window3')  # the clause split failed its read (R313/A14): under 80 of 100 right
 BLOCK, DRAWS, NULLS, BOOT_SEED, MIXED_Z = 8192, 1000, 200, 313, 0.5
 WRITER_FLOOR, SCORE_CEILING, LEAK_CEILING = 0.5, 0.5, 0.5
-UNIT_MARGIN, BLIND_SEED, CHECKED = 0.02, 1918, 64
+UNIT_MARGIN, BLIND_SEED, CHECKED = 0.02, 2118, 64
 COMPONENTS, LEAST, DELETIONS, THREADS = 20, 30, 200, 4
-LEAST_GROUP, SECOND_SEED = 300, 2717  # smallest group that counts in the coverage-free table; order of the second pass
-CANDIDATES = (ep.FRAME, ep.GENERAL, ep.PRESCRIPTIVE, ep.HEDGED)  # of the unit comparison, if measurable
+LEAST_GROUP, SECOND_SEED = 300, 2117  # smallest group that counts in the coverage-free table; order of the second pass
+JUDGED = CANDIDATES = (ep.FRAME, ep.GENERAL, ep.PRESCRIPTIVE, ep.HEDGED)  # judged, and compared over unit types
+LENGTH_STEP = 1.1  # a length class: word counts within a factor of 1.1
 APART = {ep.FRAME: ['minimax'], ep.INFERRED: ['minimax']}  # writers left out of the ep11 headline directions
-NAMES = {'ep11': ('ep15', 4), 'ep17_markers4': ('ep17', 4), RUN: ('ep17', LEXICON)}  # set: (pairs, lexicon)
+NAMES = {  # set: (lexicon, which of the ep17 pairs, as in ``pair_rows``)
+    'ep17': (5, {}), 'ep17_all_writers': (5, {'writers': 'all'}), 'ep21_any_length': (LEXICON, {}), RUN: (LEXICON, {'length': True}),
+    'ep21_all_writers': (LEXICON, {'length': True, 'writers': 'all'}), 'ep21_all_writers_any_length': (LEXICON, {'writers': 'all'}),
+    'ep21_perfect': (LEXICON, {'length': True, 'low': 'perfect'}), 'ep21_necessity': (LEXICON, {'length': True, 'low': 'necessity'})}
 # sentences without a marker of lexicon 4 that carry one of these, on the prescriptive score (audit 4)
 _HAVE = r"(?: not| \w+ly)? have\b"
 CUES = {'must': rf'\b[Mm]ust\b(?!{_HAVE})', 'should or shall': rf'\b[Ss](?:hould|hall)\b(?!{_HAVE})',
         'have to or need to': r'\b(?:[Hh]ave|[Hh]as|[Hh]ad|[Nn]eeds?|[Nn]eeded) to\b',
         'should have or must have': rf'\b(?:[Ss]hould|[Mm]ust){_HAVE}'}
 CUES = {k: re.compile(v) for k, v in CUES.items()}
+DETERMINER = re.compile(r'\b(?:[Tt]he|[Tt]his|[Tt]hat)\b')
 CODE = ('corpus', 'dims', 'directions', 'examples', 'markers', 'pairs', 'results', 'stats', 'units')
 FIRST_PERSON = re.compile(r'\b(?:I|[Ww]e|[Oo]urs?|[Uu]s|[Mm]y|[Mm]ine|[Mm]e)\b')
 BUILDER = HERE / 'epistemic_frame.py'
@@ -78,19 +85,49 @@ PATHS = ('out', 'units', 'vectors', 'frame', 'bounds', 'published', 'pair_vector
 DEFINITIONS = {
     'units': 'Version-2 sentences, and windows of two and three neighbours. Exact duplicates (same text after '
         'joining white space) are removed per unit type from all statistics and examples; the first stays.',
-    'sets': 'ep11: the ep11 headline set as published (ep15 and r313 pairs, MiniMax left out of frame and inferred, lexicon 4), computed '
-        'again. ep17_markers4: the ep17 pairs, lexicon 4. ep17, the headline set: the ep17 pairs, lexicon 5. In both ep17 sets '
-        'the pairs of a writer that did not pass the read of a dimension are left out; they are shown apart.',
+    'sets': 'All sets use the tracked ep17 pairs and their stored vectors. ep17: the headline set of run ep17 (writers that passed the '
+        'read of a dimension, pairs of any length, lexicon 5), computed again. ep17_all_writers: the same with every writer. ep21_any_length: '
+        'as ep17, lexicon 6. ep21, the headline set: as ep21_any_length, only pairs with 15 to 30 words in both poles. '
+        'ep21_all_writers and ep21_all_writers_any_length: the same two with every writer. ep21_perfect and ep21_necessity: as '
+        'ep21, but the prescriptive pairs only those whose low pole has a modal with have and a participle, or only the others.',
+    'judged': 'Judged: attribution_frame, general_particular, prescriptive_descriptive, hedged_asserted. stance_other_own and '
+        'inferred_observed are computed and reported, get no shape of their own, and are no rivals in the deciding margins, score '
+        'correlations and leakage. A sentence with the high marker of stance still is not marker-free for frame, because it is a frame as well.',
+    'two_rules': 'Both are reported for every set, each with the four judged dimensions as rivals (old_judged, new_judged) and beside it with all six '
+        '(old_six, new_six). Old rule: the six conditions of ``distinct``, unchanged. New rule: the same six conditions, but the '
+        'column and the row margin come from the coverage-free table instead of Spearman over all sentences. Distance: the AUC inside documents of a '
+        'marked group against the marker-free sentences of its dimension, on one direction, minus 0.5; for the own groups of the '
+        'dimension, on its own direction, turned so that the right side is positive; for every other combination its absolute value. Own: the '
+        'largest distance of an own group of 300 or more sentences. New column margin: own minus the largest distance, on the same direction, of a '
+        'group of 300 or more of another rival. New row margin: own minus the largest distance of an own group of 300 or more on the '
+        'direction of another rival. Both largest values are taken again in each of the same 1000 document resamples. Bound: the whole 95 % '
+        'interval above 0. Without an own group and another group of 300 the margins do not hold. Score correlation (0.5), leakage '
+        '(0.5), writers (0.5), generations (median 0.5, lowest above 0) and the pole rule are those of the old rule. The new rule was '
+        'written when the ep17 figures were known, so it is not blind to them.',
+    'length': 'A pole is inside when it has 15 to 30 words between white space (a word holds a letter or a digit), the instruction the '
+        'writers had. A pair with a pole outside is counted and left out of ep21; the tracked files are unchanged.',
+    'length_matched': 'The pole AUC over pairs of sentences of the same document and the same length class only, pooled; a length class is the '
+        'floor of log(words) / log(1.1), so word counts within a factor of 1.1. Same 1000 resamples. matched: share of the marked sentences that have a '
+        'marker-free partner. Beside it the median word counts of both groups. Not in either rule.',
+    'half_directions': 'ep21_perfect and ep21_necessity give the two half directions of the prescriptive pairs. Cosine and Spearman of their scores, '
+        'and each half as a full set of its own.',
+    'poles': 'Per dimension and pole: measured (marker families, and the pole rule of ``shape`` holds), not measured (families, but the rule does not '
+        'hold), or declared absent (no marker family: the plain side of frame, prescriptive and hedged).',
+    'particular_control': 'The particular groups of lexicon 6 on the general direction, inside documents. Groups: all low-marked; those without a past '
+        'auxiliary; sentences with a past auxiliary and no marker. References: marker-free sentences; those of them with the, this or that, because '
+        'the low version of the pairs and the new marker family share these words. Above 0.5 is the particular side.',
+    'cancelled_hits': 'Per family of lexicon 6 over the sentences without duplicates: counted hits, matches that its unless pattern cancels '
+        '(before overlaps are settled), and sentences with such a match.',
     'status': 'A dimension whose pairs did not pass the read (fewer than two writers passed) is not measurable: it is no candidate for '
-        'distinct and gets no shape. Its direction, from all its pairs, still stands in the comparison with the others, so that '
-        'the distinct rule compares all six as before. In the set ep11 stance_other_own is no candidate, as published.',
+        'distinct and gets no shape. None of the six is in this state by the tracked reads.',
     'marker_score': 'M = (H - L) / (H + L + 1) over counted matches of the high and low pole families. A stretch of '
         'text counts once; of overlapping matches the longer counts, at equal length the family that comes first. A '
         'window has the added matches of its member sentences, each matched alone. High evidence H / (H + 1), low '
         'evidence L / (L + 1).',
     'groups': 'High-marked: M above 0. Low-marked: M below 0. Marker-free: no match of either pole; for '
-        'attribution_frame also no match of the high pole of stance_other_own; in lexicon 5 for prescriptive_descriptive also no '
-        'must, should, shall, ought, have to or need to in any use, and for hedged_asserted no may, might or could. Units whose '
+        'attribution_frame also no match of the high pole of stance_other_own; from lexicon 5 on for prescriptive_descriptive also no '
+        'must, should, shall, ought, have to or need to in any use, and for hedged_asserted no may, might or could; in lexicon 6 for '
+        'general_particular also no past auxiliary, which marked the particular pole before. Units whose '
         'poles balance are in no group.',
     'direction_score': 'D = projection of the unit vector on the normalised mean of (high - low) over all pairs of '
         'the dimension in the set. As a z value: minus the mean, divided by the standard deviation.',
@@ -114,7 +151,7 @@ DEFINITIONS = {
         'other: the largest distance from 0.5 of its own groups on the right side, minus the largest absolute distance of a '
         'group of another dimension, taken again in each resample. reads: own (whole interval above 0), another (whole interval '
         'below 0), unclear, or too few (no own group, or no other group, of 300). The same with groups of 30, the ep11 rule, is '
-        'given beside it. Shown beside the shape, not in the rule.',
+        'given beside it. This table over all six is beside the shape; the margins of the new rule are in two_rules.',
     'score_correlation': 'The largest absolute Spearman of the D of the dimension with the D of another; the '
         'interval takes the largest again in each resample.',
     'pair_leakage': 'How far the contrast of another dimension moves this score: the absolute mean projection of the '
@@ -122,19 +159,19 @@ DEFINITIONS = {
         'largest over the others.',
     'stability': 'Spearman of the D scores of the same sentences under directions from disjoint pairs. Writers: '
         'each two writers, generations pooled. Single generations: each two of all single generations of all writers.',
-    'distinct': 'All six must hold, with all six dimensions compared. (1) The whole interval of the column margin is '
+    'distinct': 'The old rule. All six must hold. (1) The whole interval of the column margin is '
         'above 0. (2) The same for the row margin. (3) The whole interval of the largest score correlation is below '
         '0.5. (4) The largest pair leakage is below 0.5. (5) The lowest between-writer correlation is at least 0.5; '
         'with one writer left this cannot be tested and is named as untested. (6) Of the correlations between two '
-        'single generations the median is at least 0.5 and the lowest above 0. Unchanged from run ep11. The 0.5 '
+        'single generations the median is at least 0.5 and the lowest above 0. Unchanged from run ep11, but for the rivals (two_rules). The 0.5 '
         'values are working rules, not proposed G-01 thresholds.',
     'shape': 'A pole is measured when the whole intervals of its AUC against marker-free units are above 0.5 both '
         'over all units and inside documents. A pole without marker families is not measurable. not_distinct: not '
         'distinct, or no pole measured; two_sided, one_sided_high, one_sided_low: distinct with these poles. Beside '
         'it, not deciding: the shape by the same rule without failing directions.',
-    'left_out': 'The shape of the headline set again, each time with all directions built without one writer or '
-        'without one generation number, and with the column or the row margin left out of the rule.',
-    'unit_comparison': 'Sentence, window of two, window of three. Only sentences covered by every type, without duplicates, and only '
+    'left_out': 'The answers of the headline set again, each time with all directions built without one writer or '
+        'without one generation number, and the old rule with the column or the row margin left out.',
+    'unit_comparison': 'As in run ep17. Sentence, window of two, window of three. Only sentences covered by every type, without duplicates, and only '
         'units made of such sentences (repeated until both hold). Two measures, each a mean over frame, general, prescriptive and '
         'hedged of the headline set, as far as measurable: pole_auc (high-marked against marker-free, inside documents) and '
         'stability (lowest between-writer Spearman). Control: each window gets the mean of the scores of its member sentences, '
@@ -147,16 +184,14 @@ DEFINITIONS = {
         'sides (one z above 0.5, the other below -0.5, z of the sentence scores), beside the share for random pairs '
         'of sentences of one document; and the mean distance, in those z units, of the unit score from the mean of '
         'its members. A sentence has one member and no coherence.',
-    'blind_reading': 'Per dimension 14 sentences of the top tenth of D, 14 of the bottom tenth, 8 marker-free ones '
-        'of each, 8 between the ranks 45 % and 55 %, and 8 more of the top fiftieth, drawn by seed and mixed; debris is left out, '
+    'blind_reading': 'Per judged dimension 15 sentences of the top tenth of D, 15 of the bottom tenth, 15 between the ranks '
+        '45 % and 55 %, and 15 more of the top fiftieth, drawn by seed and mixed; debris is left out, '
         'non-sentences are not. Labelled by an LLM evaluator, not an expert, before any score of this run was opened: '
         'high, low, neither, non_sentence. The same evaluator labels all items a second time in another order, with other numbers '
         'and without the first labels: a second pass, not a second reader. The first pass gives the counts; the second is given '
         'beside it with the share of equal labels and kappa. The program draws the groups again and joins them with the labels.',
     'blind_question': 'What does this sentence do, read alone? attribution_frame: high = passes a statement on as '
-        'somebody else\'s; low = the writer states it, no source. stance_other_own: high = another person or body '
-        'holds a position; low = the writer holds one and says so, in the first person or as the text itself. inferred_observed: high = '
-        'known by working it out; low = seen, measured or recorded. general_particular: high = about a kind or '
+        'somebody else\'s; low = the writer states it, no source. general_particular: high = about a kind or '
         'what happens as a rule; low = about one case or occasion. prescriptive_descriptive: high = says what should '
         'be done; low = says how things are or were. hedged_asserted: high = with reservation; low = put as settled. '
         'neither = not clearly one of the two. The low side of frame, prescriptive and hedged is the plain sentence, '
@@ -174,7 +209,7 @@ DEFINITIONS = {
         'held by the three largest documents.',
     'topics': 'Per dimension, writer and generation of the ep17 pairs: topics asked for, topics with a kept pair, topics whose pairs were '
         'all dropped, topics without a readable pair.',
-    'modal_table': 'Sentences without a match of either prescriptive pole in lexicon 4 that carry a modal of obligation: must; should '
+    'modal_table': 'Sentences without a match of either prescriptive pole in lexicon 4 that carry a modal of obligation (the groups of run ep17): must; should '
         'or shall; have, has, had, need, needs or needed to; should have or must have. Each group against the sentences '
         'without such a match and without any of these words, inside documents, on the prescriptive direction of each set. The '
         'groups and the reference are the same for all sets. Beside them the high-marked sentences of lexicon 4, '
@@ -196,7 +231,7 @@ CARDS = {
     'attribution_frame': ('Attribution frame', 'attributed', 'no frame',
         'Whether the text passes a statement on as somebody else\'s. Only this side is measured: a text without a '
         'frame has no mark of its own.',
-        'neutral reporting verbs, source phrases, citations, quotations'),
+        'neutral reporting verbs, source phrases, citations, quotations after a verb of saying or of twelve words or more'),
     'stance_other_own': ("Another's stance vs the writer's own", "another's stance", "the writer's own stance",
         'Whether a position is held by somebody else or by the writer, with both named in the third person in the pairs.',
         'third person with argue, claim, believe that and similar; against I or we with such a verb, "in my view"'),
@@ -205,9 +240,9 @@ CARDS = {
         '"it follows that", "must have", data suggest or indicate that; against "was observed", "was measured", "noticed that"'),
     'general_particular': ('General vs particular', 'general', 'particular',
         'Whether the text is about a kind of thing or what happens as a rule, or about one case.',
-        'bare plural and indefinite subjects and habitual adverbs in the present, when and if clauses; against past '
-        'events, dates and single occasions'),
-    'prescriptive_descriptive': ('Prescriptive vs descriptive', 'prescriptive', 'descriptive',
+        'bare plural and indefinite subjects and habitual adverbs in the present, when and if clauses; against '
+        'dates, single occasions and one definite event (the accident, this meeting)'),
+    'prescriptive_descriptive': ('Obligation wording', 'prescriptive', 'descriptive',
         'Whether the text says what should be done, or how things are.',
         'should/shall/must with a verb of doing, recommend that, imperatives; the descriptive side has no markers'),
     'hedged_asserted': ('Hedged vs asserted', 'hedged', 'asserted',
@@ -238,7 +273,7 @@ def model_files(model_dir) -> dict[str, str]:
 
 
 def _new(folder, paths) -> bool:
-    """The pair vectors of this run have no freeze of their own; their own file names the model and their hash."""
+    """Pair vectors made in this run have no freeze of their own; their own file names the model and their hash."""
     return Path(folder).resolve() == Path(paths['out']).resolve()
 
 
@@ -275,18 +310,19 @@ def _faults(state, paths) -> list[str]:
             ('vectors differ from their mark', mark['vectors_sha256'], state['vectors'][k]),
             ('vectors come from another model', mark['model_sha256'], state['model_sha256'])) if a != b]
     for p in map(Path, paths['pair_vectors']):
+        mark = json.loads((p / 'pair-vectors.json').read_text())
+        if mark.get('model_sha256') and (mark['model_sha256'], mark['vectors_sha256']) != (
+                state['model_sha256'], state['pair_vectors'][f'{p.name} pair-vectors.npy']):
+            out.append(f'the pair vectors of {p.name} differ from their record, or come from another model')
         if _new(p, paths):
-            mark = json.loads((p / 'pair-vectors.json').read_text())
-            if (mark['model_sha256'], mark['vectors_sha256']) != (state['model_sha256'], state['pair_vectors'][f'{p.name} pair-vectors.npy']):
-                out.append('the new pair vectors differ from their record, or come from another model')
-            if state['headline_pairs'] != {f'{d}.jsonl': _key(_lines(r)) for d, r in pair_rows('ep17').items()
-                                           if d not in ep.pair_reads()['not_measurable']}:
-                out.append('headline-pairs differs from the pairs that passed their read')
             continue
         old = json.loads((p / 'freeze.json').read_text())
-        if any(old['pair_vectors'][n] != state['pair_vectors'][f'{p.name} {n}']
+        recorded = {n.removeprefix(f'{p.name} '): v for n, v in old['pair_vectors'].items()}
+        if any(recorded[n] != state['pair_vectors'][f'{p.name} {n}']
                for n in ('pair-vectors.npy', 'pair-vectors.json')) or old['model_sha256'] != state['model_sha256']:
             out.append(f'the pair vectors of {p.name} differ from its freeze, or come from another model')
+    if state['headline_pairs'] != {f'{d}.jsonl': _key(_lines(r)) for d, r in headline_rows().items()}:
+        out.append('headline-pairs differs from the pairs that the judged directions use')
     return out
 
 
@@ -333,10 +369,19 @@ def noncandidates(pair_set: str) -> tuple[str, ...]:
     return (ep.STANCE,) if pair_set != 'ep17' else tuple(ep.pair_reads()['not_measurable'])
 
 
-def pair_rows(pair_set: str) -> dict[str, list[dict]]:
-    """{dimension: the pairs its direction is built from}."""
-    gone = left_out_writers(pair_set)
-    return {d: [r for r in ep.load_pairs(d, pair_set) if r['writer'] not in gone.get(d, ())] for d in DIMS}
+def pair_rows(pair_set: str, writers: str = 'headline', length: bool = False, low: str | None = None) -> dict[str, list[dict]]:
+    """{dimension: the pairs its direction is built from}.
+
+    ``writers``: headline (those that passed the read) or all; ``length``: only pairs inside the bounds; ``low``: only the
+    prescriptive pairs with this kind of low pole."""
+    gone = left_out_writers(pair_set) if writers == 'headline' else {}
+    return {d: [r for r in ep.load_pairs(d, pair_set) if r['writer'] not in gone.get(d, ()) and (not length or ep.within_length(r))
+                and (low is None or d != ep.PRESCRIPTIVE or ep.low_kind(r) == low)] for d in DIMS}
+
+
+def headline_rows() -> dict[str, list[dict]]:
+    """The pairs behind the judged headline directions."""
+    return {d: r for d, r in pair_rows('ep17', length=True).items() if d in JUDGED and d not in noncandidates('ep17')}
 
 
 def store_pairs(out, rows, embedder, model_sha256=None) -> dict:
@@ -353,12 +398,12 @@ def store_pairs(out, rows, embedder, model_sha256=None) -> dict:
 
 
 def write_headline_pairs(out) -> dict[str, int]:
-    """The pairs behind the measurable headline directions, one file per dimension, for ``epistemic_anchor --pairs``."""
-    folder, gone = Path(out) / 'headline-pairs', ep.pair_reads()['not_measurable']
+    """The pairs behind the judged headline directions, one file per dimension, for ``epistemic_anchor --pairs``."""
+    folder = Path(out) / 'headline-pairs'
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob('*.jsonl'):
         old.unlink()
-    rows = {d: r for d, r in pair_rows('ep17').items() if d not in gone}
+    rows = headline_rows()
     for d, r in rows.items():
         (folder / f'{d}.jsonl').write_text(_lines(r), encoding='utf-8')
     return {d: len(r) for d, r in rows.items()}
@@ -449,14 +494,14 @@ def pair_report(dim, rows, diffs, version) -> dict:
 def load_numbers(units, versions=(LEXICON,)) -> dict:
     """Streamed numbers per sentence. ``keep``: first occurrence of its text; ``area``: number per document;
     ``row``: {sentence id: row}; ``counts``: matches per dimension, [0] high and [1] low pole; ``wide``: a word of its wide
-    family; ``cues``: the modals of ``CUES``."""
+    family; ``cues``: the modals of ``CUES``; ``definite``: the, this or that."""
     meta = json.loads((Path(units) / 'units.json').read_text())
     n = meta['units'][UNIT]
     counts = {v: np.zeros((2, n, len(em.dimensions(v))), np.float32) for v in versions}
     wide = {v: np.zeros((n, len(em.dimensions(v))), bool) for v in versions}
     cues = np.zeros((n, len(CUES)), bool)
     doc, words, pos = np.zeros(n, int), np.zeros(n, int), np.zeros(n)
-    keep, usable, sentence, first = (np.zeros(n, bool) for _ in range(4))
+    keep, usable, sentence, first, definite = (np.zeros(n, bool) for _ in range(5))
     seen, areas, area, row = set(), {}, np.zeros(meta['documents'], int), {}
     for i, u in enumerate(ec.read_jsonl(Path(units) / f'units-{UNIT}.jsonl')):
         text = u['text']
@@ -471,10 +516,10 @@ def load_numbers(units, versions=(LEXICON,)) -> dict:
         seen.add(key)
         row[u['members'][0]] = i
         doc[i], pos[i], words[i], usable[i] = u['doc'], u['pos'], len(text.split()), not ex.is_debris(text)
-        sentence[i], first[i] = not ex.is_non_sentence(text), bool(FIRST_PERSON.search(text))
+        sentence[i], first[i], definite[i] = not ex.is_non_sentence(text), bool(FIRST_PERSON.search(text)), bool(DETERMINER.search(text))
         area[u['doc']] = areas.setdefault(u['area'], len(areas))
     return {'counts': counts, 'wide': wide, 'cues': cues, 'doc': doc, 'pos': pos, 'words': words, 'keep': keep, 'usable': usable,
-            'sentence': sentence, 'first_person': first, 'area': area, 'row': row, 'members': np.arange(n)[:, None]}
+            'sentence': sentence, 'first_person': first, 'definite': definite, 'area': area, 'row': row, 'members': np.arange(n)[:, None]}
 
 
 def load_windows(units, kind, nums) -> dict:
@@ -521,7 +566,7 @@ def components(vectors, kind, keep, count: int = COMPONENTS) -> np.ndarray:
 
 def wordings(units, version: int = LEXICON) -> dict[str, list[str]]:
     """{capped family: its marked stretches over the sentences without exact duplicates}."""
-    names = em.lexicon()[f'version_{version}']['wording_cap']['families']
+    names = em.wording_cap(version)['families']
     seen, out = set(), {f: [] for f in names}
     for u in ec.read_jsonl(Path(units) / f'units-{UNIT}.jsonl'):
         text = ' '.join(u['text'].split())
@@ -532,6 +577,26 @@ def wordings(units, version: int = LEXICON) -> dict[str, list[str]]:
                 if m['family'] in out:
                     out[m['family']].append(text[m['start']:m['end']])
     return out
+
+
+def family_account(units, version: int = LEXICON) -> dict:
+    """See the definition ``cancelled_hits``; one pass over the sentences, only counts are held."""
+    out = {f['id']: {'hits': 0, 'cancelled': 0, 'sentences_with_cancelled': 0} for f in em.families(version)}
+    seen, touched = set(), 0
+    for u in ec.read_jsonl(Path(units) / f'units-{UNIT}.jsonl'):
+        text = ' '.join(u['text'].split())
+        key = hashlib.sha256(text.encode()).digest()[:16]
+        if key in seen:
+            continue
+        seen.add(key)
+        for m in em.matches(text, version):
+            out[m['family']]['hits'] += 1
+        gone = em.cancelled(text, version)
+        touched += bool(gone)
+        for f, n in gone.items():
+            out[f]['cancelled'] += n
+            out[f]['sentences_with_cancelled'] += 1
+    return {'sentences': len(seen), 'sentences_with_cancelled': touched, 'families': out}
 
 
 # --- reading the markers ----------------------------------------------------------------------------
@@ -635,6 +700,61 @@ def pole_report(axis, d, nums, draws) -> dict:
     return out
 
 
+def length_class(words) -> np.ndarray:
+    return np.floor(np.log(np.maximum(words, 1)) / np.log(LENGTH_STEP)).astype(int)
+
+
+def length_matched(axis, d, nums, draws) -> dict:
+    """See the definition of the same name."""
+    doc, words, out = nums['doc'][nums['keep']], nums['words'][nums['keep']], {}
+    cell = length_class(words)
+    for k, (a, b) in {'high_vs_free': ('high', 'free'), 'free_vs_low': ('free', 'low')}.items():
+        marked, pos, neg = axis['high' if k == 'high_vs_free' else 'low'], axis[a], axis[b]
+        if not marked.any():
+            out[k] = None
+            continue
+        value, boot = es.within_auc(d, pos, neg, doc, draws, cell)
+        place = doc.astype(np.int64) * 1000 + cell
+        out[k] = {'auc': value, 'ci': es.interval(boot), 'n': int(marked.sum()),
+                  'matched': float(np.isin(place[marked], place[axis['free']]).mean()),
+                  'median_words_marked': float(np.median(words[marked])), 'median_words_free': float(np.median(words[axis['free']]))}
+    return out
+
+
+def group_table(axes, full, doc, draws) -> dict[str, dict]:
+    """{direction: {(dimension, pole): AUC inside documents against the marker-free of that dimension, with draws and size}}."""
+    out = {}
+    for d in full:
+        out[d] = {}
+        for o, axis in axes.items():
+            for pole in ('high', 'low'):
+                if (n := int(axis[pole].sum())) >= LEAST:
+                    value, boot = es.within_auc(full[d], axis[pole], axis['free'], doc, draws)
+                    out[d][o, pole] = {'auc': value, 'boot': boot, 'n': n}
+    return out
+
+
+def coverage_margins(table, rivals, least: int = LEAST_GROUP) -> dict[str, dict | None]:
+    """{dimension: the column and the row margin of the definition ``two_rules``}; None without groups of ``least``."""
+    out = {}
+    for d in rivals:
+        mine = [(g, 1 if g[1] == 'high' else -1) for g, v in table[d].items() if g[0] == d and v['n'] >= least]
+        column = [(g[0], table[d][g]) for g, v in table[d].items() if g[0] != d and g[0] in rivals and v['n'] >= least]
+        row = [(o, table[o][g]) for o in rivals if o != d for g, _ in mine]
+        if not mine or not column:
+            out[d] = None
+            continue
+        own = max(sign * (table[d][g]['auc'] - .5) for g, sign in mine)
+        own_boot = np.max([sign * (table[d][g]['boot'] - .5) for g, sign in mine], axis=0)
+        out[d] = {}
+        for name, others in (('margin', column), ('row_margin', row)):
+            other, worst = max(others, key=lambda x: abs(x[1]['auc'] - .5))
+            most = np.max([np.abs(v['boot'] - .5) for _, v in others], axis=0)
+            out[d][name] = {'own': float(own), 'largest_other': float(worst['auc'] - .5), 'other': other,
+                            'value': float(own - abs(worst['auc'] - .5)), 'ci': es.interval(own_boot - most)}
+    return out
+
+
 def coverage_free(axes, full, doc, draws, own=None, least: int = LEAST_GROUP) -> dict[str, dict]:
     """{direction: groups of every dimension inside documents, and whether its own or another's stand further out}.
 
@@ -673,9 +793,10 @@ def stability_report(scores) -> dict:
     return out
 
 
-def cross_report(axes, full, diffs, doc, draws, noncandidates=(ep.STANCE,)) -> tuple[dict, dict]:
+def cross_report(axes, full, diffs, doc, draws, noncandidates=(ep.STANCE,), judged=JUDGED) -> tuple[dict, dict]:
     """({dimension: both margins, score correlation, pair leakage, and all four without failing directions},
-    the matrices behind them). See the definitions ``margins`` and ``fails_itself``."""
+    the matrices behind them). See the definitions ``margins`` and ``fails_itself``. A judged dimension also has ``judged_only``: the
+    four with only the other judged ones as rivals."""
     names, k = list(axes), len(axes)
     columns = np.column_stack([*(axes[d]['m'] for d in names), *(full[d] for d in names)])
     point = es.spearman_columns(columns, columns)
@@ -706,8 +827,10 @@ def cross_report(axes, full, diffs, doc, draws, noncandidates=(ep.STANCE,)) -> t
                or not (out[d]['margin']['ci'][0] > 0 and out[d]['row_margin']['ci'][0] > 0)]
     for i, d in enumerate(names):
         rest = [j for j, o in enumerate(names) if j != i and o not in failing]
+        rivals = [j for j, o in enumerate(names) if j != i and o in judged and d in judged]
         out[d] |= {'agreement': {'spearman': float(point[i, k + i]), 'ci': es.interval(boot[:, i, k + i])},
-                   'fails_itself': d in failing, 'without_failing': against(i, rest) if rest else None}
+                   'fails_itself': d in failing, 'without_failing': against(i, rest) if rest else None,
+                   'judged_only': against(i, rivals) if rivals else None}
     return out, {'ids': names, 'failing': failing, 'marker_by_direction': point[:k, k:].tolist(),
                  'score_correlation': point[k:, k:].tolist(), 'marker_by_marker': point[:k, :k].tolist(),
                  'pair_leakage_ratio': ratio, 'pair_leakage_share': ed.leakage_matrix(diffs)}
@@ -755,6 +878,30 @@ def shapes_of(reports, skip=(), gone=()) -> dict[str, dict]:
     return {d: shape_of(r, skip, d not in gone) for d, r in reports.items()}
 
 
+UNTESTED = {'value': float('nan'), 'ci': (float('nan'), float('nan')), 'own': float('nan'), 'largest_other': float('nan'), 'other': 'none'}
+
+
+def answers(reports, table, gone=(), judged=JUDGED) -> dict[str, dict]:
+    """The shapes by both rules, with the judged dimensions and with all as rivals; see the definition ``two_rules``."""
+    def new(base, rivals):
+        found = coverage_margins(table, rivals)
+        return {d: r | (found[d] or {'margin': UNTESTED, 'row_margin': UNTESTED}) for d, r in base.items()}
+    four = {d: reports[d] | reports[d]['judged_only'] for d in judged}
+    return {'old_judged': shapes_of(four, gone=gone), 'new_judged': shapes_of(new(four, judged), gone=gone),
+            'old_six': shapes_of(reports, gone=gone), 'new_six': shapes_of(new(reports, tuple(reports)), gone=gone)}
+
+
+def pole_states(poles) -> dict[str, dict]:
+    """{dimension: {pole: its marker families and state}}; see the definition ``poles``. ``poles``: {dimension: pole report}."""
+    out = {}
+    for d, p in poles.items():
+        out[d] = {}
+        for pole, k in (('high', 'high_vs_free'), ('low', 'free_vs_low')):
+            names = [f['id'] for f in em.families(LEXICON) if (f['dimension'], f['pole']) == (d, pole)]
+            out[d][pole] = {'families': names, 'state': 'declared absent' if not names else 'measured' if pole_measured(p[k]) else 'not measured'}
+    return out
+
+
 def judge(vectors, nums, axes, rows, diffs, draws, gone=(), halves=True) -> tuple[dict, dict, dict, dict]:
     """({dimension: what the rule needs}, matrices, {dimension: D per direction}, {dimension: directions})."""
     names = list(axes)
@@ -768,7 +915,8 @@ def judge(vectors, nums, axes, rows, diffs, draws, gone=(), halves=True) -> tupl
     full = {d: scores[d]['full'].astype(float) for d in names}
     reports, matrices = cross_report(axes, full, diffs, nums['doc'][nums['keep']], draws, gone)
     for d in names:
-        reports[d] |= {'poles': pole_report(axes[d], full[d], nums, draws), 'stability': stability_report(scores[d])}
+        reports[d] |= {'poles': pole_report(axes[d], full[d], nums, draws), 'length_matched': length_matched(axes[d], full[d], nums, draws),
+                       'stability': stability_report(scores[d])}
     return reports, matrices, scores, tables
 
 
@@ -779,12 +927,12 @@ def left_out(vectors, nums, axes, rows, diffs, draws, gone=()) -> dict[str, dict
     for field, value in cases:
         mask = {d: np.array([r[field] != value for r in rows[d]]) for d in axes}
         part = {d: [r for r, k in zip(rows[d], mask[d]) if k] for d in axes}
-        got = judge(vectors, nums, axes, part, {d: diffs[d][mask[d]] for d in axes}, draws, gone, halves=False)[0]
-        shapes = shapes_of(got, gone=gone)
+        got, _, scores, _ = judge(vectors, nums, axes, part, {d: diffs[d][mask[d]] for d in axes}, draws, gone, halves=False)
+        table = group_table(axes, {d: scores[d]['full'].astype(float) for d in axes}, nums['doc'][nums['keep']], draws)
+        shapes = answers(got, table, gone)
         out[f'without {"generation" if field == "seed" else "writer"} {value}'] = {
-            d: shapes[d] | {'margins': [got[d]['margin']['value'], got[d]['row_margin']['value']],
-                                   'pole_auc': [got[d]['poles'][p]['auc'] for p in ('high_vs_free', 'free_vs_low')]}
-            for d in axes}
+            d: {rule: per[d] for rule, per in shapes.items() if d in per}
+               | {'pole_auc': [got[d]['poles'][p]['auc'] for p in ('high_vs_free', 'free_vs_low')]} for d in axes}
     return out
 
 
@@ -988,7 +1136,7 @@ def unit_comparison(paths, sentence, rows, diffs, draws, gone=()) -> dict:
 
 def headline(paths, nums) -> tuple[dict, dict, dict, dict, PairVectors]:
     """(axes, full scores, rows, pair differences, pair vectors) of the headline set."""
-    pv, rows = PairVectors(*paths['pair_vectors']), pair_rows('ep17')
+    pv, rows = PairVectors(*paths['pair_vectors']), pair_rows('ep17', length=True)
     diffs = {d: pv.diffs(r) for d, r in rows.items()}
     got = project(paths['vectors'], UNIT, np.stack([ed.direction(diffs[d]) for d in DIMS]), nums['keep']).astype(float)
     return axes_of(nums, LEXICON), dict(zip(DIMS, got.T)), rows, diffs, pv
@@ -997,7 +1145,7 @@ def headline(paths, nums) -> tuple[dict, dict, dict, dict, PairVectors]:
 def blind_groups(nums, axes, full) -> dict[str, list[tuple[int, str]]]:
     """The seeded draw per dimension; rows count over the kept sentences."""
     return {d: ex.draw_blind(full[d], axes[d]['free'], nums['usable'][nums['keep']], BLIND_SEED + i)
-            for i, d in enumerate(DIMS)}
+            for i, d in enumerate(DIMS) if d in JUDGED}
 
 
 def draw(paths) -> int:
@@ -1108,18 +1256,23 @@ REASONS = er.REASONS | {
 
 def build_results(m, examples, embedder_id) -> dict:
     """The version 2 results file of the headline set from the metrics and the example records."""
-    units, shapes, gone = m['sets'][RUN]['dimensions'], m['sets'][RUN]['shapes'], m['not_measurable']
+    units, both, gone = m['sets'][RUN]['dimensions'], m['sets'][RUN]['answers'], m['not_measurable']
+    old, shapes = both['old_six'], both['new_judged']
     dims = []
     for dim in DIMS:
         name, high, low, definition, markers = CARDS[dim]
         p, (groups, rows) = m['pairs'][RUN][dim], examples[dim]
-        if dim == ep.PRESCRIPTIVE and dim in gone:
-            name = 'Obligation wording'
-        measured = {'high': shapes[dim]['high'] and dim not in gone, 'low': shapes[dim]['low'] and dim not in gone, None: None}
+        judged = dim in shapes
+        measured = {'high': old[dim]['high'] and judged, 'low': old[dim]['low'] and judged, None: None}
+        if judged:
+            shape, why = shapes[dim]['shape'], (f"Rule of EP-21 (margins from the coverage-free table): {shapes[dim]['reason']}. Old rule, same rivals: "
+                                                f"{both['old_judged'][dim]['shape']}. Old rule, all six: {old[dim]['shape']}.")
+        else:
+            shape, why = 'not_distinct', f"Not judged in this run. Old rule, all six: {old[dim]['reason']}"
         dims.append({
             'id': dim, 'name': name, 'pole_high': high, 'pole_low': low, 'definition': definition,
-            'markers': markers, 'shape': shapes[dim]['shape'], 
-            'shape_reason': ('Not measurable: the pairs did not pass their read. ' if dim in gone else '') + shapes[dim]['reason'],
+            'markers': markers, 'shape': shape,
+            'shape_reason': ('Not measurable: the pairs did not pass their read. ' if dim in gone else '') + why,
             'units': {UNIT: _page_unit(units[dim])},
             'heldout_pairs': {'direction': p['held_out_direction']['mean'],
                               'markers': p['markers_on_pairs']['wins'],
@@ -1157,7 +1310,7 @@ def apart(paths, nums, axes, full, pv, draws) -> dict[str, list[dict]]:
     doc, out = nums['doc'][nums['keep']], {}
     for d, writers in left_out_writers('ep17').items():
         for writer in writers:
-            diffs = pv.diffs([r for r in ep.load_pairs(d, 'ep17') if r['writer'] == writer])
+            diffs = pv.diffs([r for r in ep.load_pairs(d, 'ep17') if r['writer'] == writer and ep.within_length(r)])
             score = project(paths['vectors'], UNIT, ed.direction(diffs)[None], nums['keep'])[:, 0].astype(float)
             out.setdefault(d, []).append({
                 'writer': writer, 'pairs': len(diffs), 'correlation_with_headline': es.spearman(score, full[d]),
@@ -1186,6 +1339,29 @@ def modal_table(nums, scores, draws) -> dict:
     return out
 
 
+def particular_control(nums, axis, score, draws) -> dict:
+    """See the definition of the same name. ``axis``, ``score``: marker side and D of general_particular."""
+    keep, at = nums['keep'], DIMS.index(ep.GENERAL)
+    doc, past, definite = nums['doc'][keep], nums['wide'][LEXICON][keep, at], nums['definite'][keep]
+    groups = {'all low-marked': axis['low'], 'low-marked without a past auxiliary': axis['low'] & ~past, 'past auxiliary, no marker': past & ~axis['marked']}
+    out = {}
+    for name, group in groups.items():
+        out[name] = {'n': int(group.sum())}
+        for ref, rest in (('marker-free', axis['free']), ('marker-free with the, this or that', axis['free'] & definite)):
+            value, boot = es.within_auc(-score, group, rest, doc, draws)
+            out[name][ref] = {'auc': value, 'ci': es.interval(boot), 'n': int(rest.sum())}
+    return out
+
+
+def half_directions(full, tables) -> dict:
+    """See the definition of the same name. ``full``: {set: {dimension: D}}; ``tables``: {set: {dimension: unit vector}}."""
+    a, b = (f'ep21_{k}' for k in ('perfect', 'necessity'))
+    d = ep.PRESCRIPTIVE
+    return {'cosine': float(tables[a][d] @ tables[b][d]), 'score_correlation': es.spearman(full[a][d], full[b][d]),
+            'with_headline': {s: es.spearman(full[s][d], full[RUN][d]) for s in (a, b)},
+            'with_other_scores': {s: {o: es.spearman(full[s][d], full[RUN][o]) for o in DIMS if o != d} for s in (a, b)}}
+
+
 def frame_control(paths, nums, axes, full, rows, pv, draws) -> dict:
     """See the definition of the same name."""
     mine = rows[ep.FRAME]
@@ -1209,7 +1385,7 @@ def same_labels(first, second) -> dict:
 
 
 def against_published(reports, published) -> dict:
-    """Largest difference between the figures computed again for ep11 and the published ones."""
+    """Largest difference between the figures computed again for a published set and the published ones, and its marker counts."""
     if not published:
         return {}
     gaps = [abs(reports[d][m]['value'] - published['dimensions'][d][m]['value']) for d in reports for m in ('margin', 'row_margin')]
@@ -1217,14 +1393,16 @@ def against_published(reports, published) -> dict:
         for k, p in reports[d]['poles'].items():
             old = published['dimensions'][d]['poles'][k]
             gaps += [abs(p[f] - old[f]) for f in ('auc', 'within_document') if old[f] is not None]
-    return {'figures': len(gaps), 'largest_difference': float(max(gaps))}
+    counts = [(reports[d][k], published['dimensions'][d][k]) for d in reports for k in ('marked_high', 'marked_low', 'marker_free')]
+    return {'figures': len(gaps), 'largest_difference': float(max(gaps)), 'marker_counts': len(counts),
+            'marker_counts_equal': sum(a == b for a, b in counts)}
 
 
 def run(paths, embedder, *, draws: int = DRAWS, nulls: int = NULLS, deletions: int = DELETIONS) -> tuple[dict, dict]:
     """One frozen run; writes ``metrics.json`` (numbers) and ``results.json`` (operator page)."""
     began, out, vectors = time.perf_counter(), Path(paths['out']), paths['vectors']
     record = check_freeze(paths)
-    nums = load_numbers(paths['units'], (4, LEXICON))
+    nums = load_numbers(paths['units'], (4, 5, LEXICON))
     keep, sample = nums['keep'], es.document_draws(record['units']['documents'], draws, BOOT_SEED)
     axes, full, rows, diffs, pv = headline(paths, nums)
     groups = blind_groups(nums, axes, full)
@@ -1243,14 +1421,16 @@ def run(paths, embedder, *, draws: int = DRAWS, nulls: int = NULLS, deletions: i
                            'non_sentences_beside_debris': int((nums['usable'] & ~nums['sentence'])[keep].sum())},
         'pairs': {RUN: {d: pair_report(d, rows[d], diffs[d], LEXICON) for d in rows}, 'cosine': (unit @ unit.T).tolist()},
         'topics': ep.topic_account(paths['raw'], ('ep17',)),
-        'published_ep11': {k: published['sets'].get('ep11', {}).get(k) for k in ('dimensions', 'shapes', 'matrices', 'coverage_free')}
-                          | {'unit_comparison': published.get('unit_comparison')}, 'sets': {}}
-    by_set = {}
-    for s, (pair_set, version) in NAMES.items():
-        axes_s, rows_s, out_s = axes_of(nums, version), pair_rows(pair_set), noncandidates(pair_set)
+        'pair_length': {d: ep.length_account(ep.load_pairs(d, 'ep17')) for d in DIMS},
+        'pair_kinds': {d: {k: sum(ep.low_kind(r) == k for r in rows[d]) for k in ('perfect', 'necessity')} for d in (ep.PRESCRIPTIVE,)},
+        'marker_families': family_account(paths['units']), 'sets': {}}
+    by_set, ways = {}, {}
+    for s, (version, which) in NAMES.items():
+        axes_s, rows_s, out_s = axes_of(nums, version), pair_rows('ep17', **which), noncandidates('ep17')
         diffs_s = {d: pv.diffs(r) for d, r in rows_s.items()}
         reports, matrices, scores, tables = judge(vectors, nums, axes_s, rows_s, diffs_s, sample, out_s)
         scores = by_set[s] = {d: v['full'].astype(float) for d, v in scores.items()}
+        ways[s], table = {d: t['full'] for d, t in tables.items()}, group_table(axes_s, scores, doc, sample)
         for d in axes_s:
             got = project(vectors, UNIT, ed.shuffled_directions(diffs_s[d], nulls), keep)
             more = analyse_axis(axes_s[d], {'full': scores[d]}, got, floor, nums, sample)
@@ -1258,25 +1438,29 @@ def run(paths, embedder, *, draws: int = DRAWS, nulls: int = NULLS, deletions: i
         left = np.column_stack([without_length(v, nums) for v in scores.values()])
         metrics['sets'][s] = {
             'dimensions': reports, 'matrices': matrices | {'score_correlation_removed': es.spearman_columns(left, left).tolist()},
-            'shapes': shapes_of(reports, gone=out_s),
+            'pairs': {d: len(r) for d, r in rows_s.items()}, 'answers': answers(reports, table, out_s),
+            'coverage_margins': {'judged': coverage_margins(table, JUDGED), 'six': coverage_margins(table, DIMS)},
+            'poles': pole_states({d: r['poles'] for d, r in reports.items()}) if version == LEXICON else None,
             'shapes_without_failing': shapes_of({d: r | (r['without_failing'] or {}) for d, r in reports.items()}, gone=out_s),
             'without_column_margin': shapes_of(reports, ('column',), out_s), 'without_row_margin': shapes_of(reports, ('row',), out_s),
             'coverage_free': coverage_free(axes_s, scores, doc, sample),
             'coverage_free_30': coverage_free(axes_s, scores, doc, sample, least=LEAST),
             'entanglement': entanglement(vectors, UNIT, nums, axes_s, scores)}
         print(s, 'analysed', round(time.perf_counter() - began), flush=True)
-    metrics['ep11_again'] = against_published(metrics['sets']['ep11']['dimensions'], published['sets'].get('ep11'))
+    metrics['ep17_again'] = against_published(metrics['sets']['ep17']['dimensions'], published['sets'].get('ep17'))
     metrics['modal_table'] = modal_table(nums, by_set, sample)
     metrics['frame_control'] = frame_control(paths, nums, axes, full, rows, pv, sample)
-    metrics['direction_correlation_with_ep11'] = {d: es.spearman(by_set['ep11'][d], full[d]) for d in DIMS}
+    metrics['direction_correlation_with_ep17'] = {s: {d: es.spearman(by_set['ep17'][d], v[d]) for d in DIMS} for s, v in by_set.items()}
+    metrics['half_directions'] = half_directions(by_set, ways)
+    metrics['particular_control'] = particular_control(nums, axes[ep.GENERAL], full[ep.GENERAL], sample)
     metrics['apart'] = apart(paths, nums, axes, full, pv, sample)
     metrics['left_out'] = left_out(vectors, nums, axes, rows, diffs, sample, gone)
     print('left out', round(time.perf_counter() - began), flush=True)
     metrics['unit_comparison'] = unit_comparison(paths, nums, rows, diffs, sample, gone)
-    metrics['deletion'] = deletion_check(paths, nums, axes, {RUN: {d: tables[d]['full'] for d in DIMS}}, embedder, deletions)
+    metrics['deletion'] = deletion_check(paths, nums, axes, {RUN: ways[RUN]}, embedder, deletions)
     for name, given in (('blind', labels), ('blind_second', again)):
         metrics[name] = {d: ex.tally_blind(g, given[d], axes[d]['free']) for d, g in groups.items()}
-    metrics['blind_agreement'] = {d: same_labels(labels[d], again[d]) for d in DIMS} | {
+    metrics['blind_agreement'] = {d: same_labels(labels[d], again[d]) for d in groups} | {
         'all': same_labels(sum(labels.values(), []), sum(again.values(), []))}
     kept = np.flatnonzero(keep)
     (out / 'blind-key.jsonl').write_text(_lines(
@@ -1299,14 +1483,14 @@ def run(paths, embedder, *, draws: int = DRAWS, nulls: int = NULLS, deletions: i
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=('read-markers', 'embed-pairs', 'freeze', 'draw', 'run'))
+    ap.add_argument('cmd', choices=('read-markers', 'embed-pairs', 'headline-pairs', 'freeze', 'draw', 'run'))
     for name in PATHS:
         several = name in ('pair_vectors', 'raw')
         ap.add_argument(f'--{name.replace("_", "-")}', type=Path, required=name == 'out', **({'nargs': '+'} if several else {}))
     ap.add_argument('--seed', type=int, help='read-markers: the seed of the samples')
     ap.add_argument('--families', nargs='+', help='read-markers: only these families, and no marker-free units')
     args = ap.parse_args(argv)
-    need = {'read-markers': ('units', 'seed'), 'embed-pairs': ('model_dir',)}.get(args.cmd, PATHS)
+    need = {'read-markers': ('units', 'seed'), 'embed-pairs': ('model_dir',), 'headline-pairs': ()}.get(args.cmd, PATHS)
     if any(getattr(args, n) is None for n in need):
         ap.error(f'{args.cmd} needs {", ".join(need)}')
     paths = {n: getattr(args, n) for n in PATHS}
@@ -1320,13 +1504,15 @@ def main(argv=None) -> int:
         rows = [r for d in DIMS for r in ep.load_pairs(d, 'ep17')]
         got = store_pairs(args.out, rows, ec.bge_m3(args.model_dir, THREADS), model_files(args.model_dir))
         print(json.dumps(got | {'headline': write_headline_pairs(args.out)}, indent=1))
+    elif args.cmd == 'headline-pairs':
+        print(json.dumps(write_headline_pairs(args.out), indent=1))
     elif args.cmd == 'freeze':
         print(json.dumps(freeze(paths)['files'], indent=1))
     elif args.cmd == 'draw':
         print(draw(paths), 'sentences to label in blind-items.jsonl')
     else:
         metrics, _ = run(paths, ec.bge_m3(args.model_dir, THREADS))
-        print(json.dumps({s: {d: v['shape'] for d, v in got['shapes'].items()} for s, got in metrics['sets'].items()}
+        print(json.dumps({s: {rule: {d: v['shape'] for d, v in per.items()} for rule, per in got['answers'].items()} for s, got in metrics['sets'].items()}
                          | {'seconds': metrics['run_seconds']}, indent=1))
     return 0
 
