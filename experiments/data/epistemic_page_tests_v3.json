@@ -13,7 +13,7 @@
  "attribution_frame": {
   "t3": {
    "state": "failed",
-   "basis": "As recorded: read by LLM readers (not the expert) on frame version 2, too few of the top marker-free sentences read as attributed (5 of 12, 3 of 10, 3 of 10; floor two in three)."
+   "basis": "As recorded: read by LLM readers (not the expert), too few of the top marker-free sentences read as attributed: 5 of 12 on frame version 2, and 3 of 10 twice on frame version 1 with earlier forms of the direction (floor two in three). None of these reads is on frame version 3."
   },
   "t4": {
    "state": "not decided",
