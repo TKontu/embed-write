@@ -139,8 +139,11 @@ it. The anchor code reads a row only where at least 8 of 10 seed pairs agree, wh
 
 - **Conditions of the gate:** T1 and T1 under each rival, T2 (both detectors pass now on ep32); the level of
   "agrees" fixed before the run; the marker families as confirmed.
-- **Only reported:** coverage; T3 and T4 (D-029 lets a detector ship with them open); stability and the lowest
-  document and area unless the operator sets a floor in Q4 or Q6.
+- **Only reported:** coverage; T3 and T4 (D-029 lets a detector ship with them open, with one exception: "no
+  gain" on T4 beside a ceiling that passes parks the detector); stability and the lowest document and area unless
+  the operator sets a floor in Q4 or Q6.
+- **Not covered here:** the structure check, which architecture names as G-01 evidence. D-029 bounds it to one run
+  on real scores for the two detectors, read once; this proposal sets no threshold for it.
 - With T3 open (general) or failed (attribution) and T4 "not decided", both stay **provisional detectors** under
   D-029, whatever the gate run reads.
 - Whether the gate run may read "passed" for two provisional detectors, or only once T3 and T4 are met, is Q12.
@@ -213,7 +216,10 @@ sample (37 and 18 items; 6 and 6). No reader in these lanes read anything.
 **Attribution.** Citations: the frozen read of EP-34 (`docs/discovery/epistemic-citation-family-r313.md`; two
 D-019 trial models, LLM readers) reads "not decided": its citation rate is 66 of 85 agreed items (0.776), but its
 reporting-verb control read only 16 of 26 (0.615), under the 0.70 floor, so the rule gives no reading. The stream
-audit (private, Claude readers) read citations 12 of 30. The two reads conflict. Taking the family out moves the
+audit (private, Claude readers) read citations 12 of 30. The two reads conflict. A third, earlier read is in the
+family table of the ep21 record ("Every marker family of lexicon 6"; one LLM reader, who also wrote the patterns):
+citations 21 right, 4 wrong, 5 unclear of 30 (0.70, sentence list version 1); reporting verbs 35 right of 50 (0.70,
+version 2); source phrases 0.73 (version 1); quotations 0.82 (version 2). Taking the family out moves the
 T1 figure by under 0.01 (0.759 as frozen; 0.767 without citation-only sentences; 0.765 without any citation-marked
 sentence; EP-34 record). Reporting verbs: 16 of 26 in EP-34's control against 22 of 30 in the stream audit. A read
 that would settle both: one blind read by readers outside the pair writers' model family, with its sample size and
@@ -222,13 +228,18 @@ size, so it is the operator's choice.
 
 **General.** The stream audit (private) read each family 30 times: bare plural subject 26, indefinite subject 25,
 restrictive "when" 23, habitual adverbs 21 of 30. Habitual adverbs, the largest family (571), sits exactly at the
-0.70 floor.
+0.70 floor in that read. The ep21 family table (the pattern writer's read, an LLM; 30 hits per family, sentence list
+version 1) reads them 0.70, 0.77, 0.70 and, for habitual adverbs, 0.83 (25 right of 30). The two reads differ most
+on habitual adverbs; all eight figures are at or above 0.70.
 
 **Obligation and hedging.** For both, the directions add nothing shown over the words: T2 fails (ep32: not
 distinct in 5 and 4 variants), and marker-free top sentences do not read as the side (0 of 8 and 2 of 8, audit 5).
-D-029 keeps a word list "under a plain name" only if it passes its precision read, 0.70 per family. The only such
-read in the records is audit 5's: hedging modals 0.73, read by the pattern writer (an LLM). No complete read per
-family for the two lists is recorded.
+D-029 keeps a word list "under a plain name" only if it passes its precision read (of the sentences a family
+fires on, the share that read as the side), 0.70 per family. The ep21 family table holds such a read for every
+family of word list version 6. Obligation: modal words of duty 0.83, directive phrases 0.77, imperatives 0.90.
+Hedging: adverbs 0.77, appearance verbs 0.90, hedging modals 0.73. All six are at or above 0.70. Limits: one LLM
+reader, who also wrote the patterns; 30 hits per family; read on sentence list version 1 or 2, none on version 3;
+no reader outside the pattern writer has read them.
 
 ## 6. What the operator is asked to decide
 
@@ -236,8 +247,9 @@ One decision each. "Confirm" or "change"; the recommendation is given, or "no re
 does not carry one.
 
 1. **Two detectors only.** G-01 is judged on the general and attribution detectors; obligation and hedging stay
-   as word lists outside the claim, each kept only after a precision read of 0.70 per family (D-029), which is not
-   yet complete. **Recommended: confirm** (D-029's current reading).
+   as word lists outside the claim, each kept only after a precision read of 0.70 per family (D-029). All six
+   families read at or above 0.70, by the LLM that wrote the patterns, on sentence list version 1 or 2; none is
+   read on version 3 or by an outside reader (section 5). **Recommended: confirm** (D-029's current reading).
 2. **T1 floors.** 0.65 with the interval's low end at 0.60; 0.60 under each rival. **Recommended: confirm**, knowing
    they were set with version-2 figures known and have no reason beyond D-029.
 3. **T2.** EP-27 rule as frozen, no variant "not distinct", at most one "undecided" (general uses it).
@@ -252,9 +264,11 @@ does not carry one.
 7. **Level of "agrees".** General: the operator's sanity check decides between marker alone and the median ((ii)
    is an untested middle close to marker alone). Attribution: the median. **Recommended: confirm.**
 8. **Attribution families.** Keep all four, citations included; reporting verbs stay open with the two conflicting
-   reads named in section 5. **Recommended: keep citations; for a read on reporting verbs and citations, no
-   recommendation: the operator decides its size.**
-9. **General families.** Keep all four; habitual adverbs at the floor (21 of 30). **Recommended: confirm.**
+   reads named in section 5. **Recommended: keep citations** (no read decides against them, and taking them out
+   moves T1 by under 0.01). **Whether to commission one more read on reporting verbs and citations, and its size:
+   no recommendation, the operator decides.**
+9. **General families.** Keep all four; habitual adverbs read 21 of 30 (at the floor) in one LLM read and 25 of
+   30 in the other. **Recommended: confirm.**
 10. **T3.** D-029's rule: at least 20 marker-free top sentences, two in three, by a reader outside the pair
     writers' model family or the operator. **Recommended: confirm.**
 11. **T4 reading rule.** D-029's wording ("helps" at least once; "not decided" leaves provisional; "no gain"
@@ -290,3 +304,10 @@ reads named with their audits and versions (L3); kept against removed reads and 
 left to the operator's sanity check (M1); section 3 and twelve one-decision questions (M3); minors 1 to 14, L4 and
 L5 ("four of ten runs" removed: no source states it). Not changed: the code, the level table, any figure. No new
 run, freeze, computation or read.
+
+Fable audit 2 at head 4de572b: "not yet", 1 material, 11 minor; all new figures checked true. Material: the record
+said no complete precision read per family existed for the two word lists; the ep21 record holds one for every
+family. Planner repair (document only, figures copied from that record): section 5 and questions 1, 8 and 9 now
+carry those reads with their limits; section 3 names the T4 exception and the structure check. Minors left as they
+are (D-029, the loop stops polishing): Q4 and Q6 do not say which figure or reference a floor would sit on; Q7
+holds both detectors; some terms keep their record names (EP-27 rule, top fiftieth, full vectors).
