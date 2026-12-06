@@ -1,13 +1,13 @@
 {
   "gate": "probe_epistemic",
-  "threshold": "per dimension (general, attribution frame, prescriptive, hedged), on fresh no-hit sentences: at least 60 agreed positives and at least 60 positives on each model alone; probe AUC >= 0.80 with 95 % low end >= 0.70 (agreed labels); probe minus direction >= 0.05 with low end > 0; AUC >= 0.65 with each of EP-32's eight rivals removed and with each other probe score removed; each model alone AUC >= 0.75, low end >= 0.65, gain low end > 0; cross-trained AUC >= 0.70 both directions. FAIL if agreed AUC < 0.70, or agreed gain <= 0, or either model alone < 0.65; else NOT DECIDED with the reason",
+  "threshold": "per dimension (general, attribution frame, prescriptive, hedged), on fresh no-hit sentences: at least 60 agreed positives and at least 60 positives on each model alone; probe AUC >= 0.80 with 95 % low end >= 0.70 (agreed labels); probe minus direction >= 0.05 with low end > 0; AUC >= 0.65 with each of EP-32's eight rivals removed and with each other probe score removed; each model alone AUC >= 0.75, low end >= 0.65, gain low end > 0; cross-trained AUC >= 0.70 both directions. FAIL if agreed AUC < 0.70, or agreed gain <= 0, or either model alone AUC < 0.65; else NOT DECIDED with the reason",
   "metric": "unweighted Mann-Whitney AUC (ties 0.5) of document-held-out probe scores on LLM-built labels; 95 % intervals from 2,000 document resamples; removed form = score residualised on the rival within the fresh sentences",
   "confirmed_by": "PR #940 review (Fable, D-014, D-034), per D-026/D-029/D-034/D-036/D-038 and the EP-50 note",
   "confirmed_at": "2026-12-06T12:51:56Z",
   "confirmation_basis": "EP-50 design note (docs/discovery/probe-gate-design-r313.md), choices 1 to 9 as recommended; D-034 (review-gated record); D-036 item 1, D-038 items 2 to 4. Not a G-01 record; no D-030 threshold and no G-01 reading changes",
   "rules": {
     "claim": {
-      "value": "the probe reproduces each trial LLM reader's marking of the dimension on fresh sentences without a word-list hit, beyond the direction and the fixed rivals; a distilled slow-layer reading, not one of D-026's two measurements; labels LLM-built, no expert",
+      "value": "the probe ranks fresh sentences without a word-list hit the way each trial LLM reader marks them for the dimension, beyond the direction and the fixed rivals; a distilled slow-layer reading, not one of D-026's two measurements; labels LLM-built, no expert",
       "source": "EP-50 item 1, reading (b)"
     },
     "dimensions": {
@@ -20,7 +20,7 @@
       "source": "D-038 item 1"
     },
     "population": {
-      "rule": "kept version-3 sentences with no lexicon-6 hit for the dimension, not in EP-45's or EP-48's sample for that dimension (a sentence drawn for another dimension stays eligible: it was never labelled or trained on for this one, and every probe scores it with its document's fold held out), not an ep17 length-bounded pair text; epistemic_critic.draw of 600 (general) or 1,500 (others), seed 5021 + 10 x dimension number (dimensions numbered 0 to 3 in the order of the dimensions field), at most 5 % per document; reads no vector or score",
+      "rule": "kept version-3 sentences with no lexicon-6 hit for the dimension, not in EP-45's or EP-48's sample for that dimension (a sentence drawn for another dimension stays eligible: it was never labelled or trained on for this one, and every probe scores it with its document's fold held out), not an ep17 length-bounded pair text; epistemic_critic.draw of 600 (general) or 1,500 (others), seed 5021 + 10 x dimension number (dimensions numbered 0 to 3 in the order of the dimensions field), at most 5 % per document (epistemic_critic.draw: at most int(0.05 x draw size) sentences of one document; it refuses rather than draws fewer); reads no vector or score",
       "beside": "hit stratum, 300 for general and attribution frame only, same exclusions, seed 5021 + 10 x dimension number + 5, reported, deciding nothing",
       "source": "EP-50 items 2 and 4"
     },
@@ -29,7 +29,7 @@
       "source": "EP-45; EP-50 item 3"
     },
     "probe": {
-      "rule": "epistemic_support._fit, unweighted, on EP-45 and EP-48 agreed labels of the dimension; penalty by epistemic_support.choose_penalty (5 inner document folds) from 10, 30, 100, 300, 1,000, 3,000, 10,000, 30,000, 100,000; 10 folds of whole documents over all 65 documents (epistemic_anchor.folds, 10, seed 16), a fresh sentence scored by the probe trained without its document's fold; single-model probes the same on that model's EP-45 and EP-48 labels",
+      "rule": "epistemic_support._fit, unweighted, on EP-45 and EP-48 agreed labels of the dimension; penalty by epistemic_support.choose_penalty (5 inner document folds) from 10, 30, 100, 300, 1,000, 3,000, 10,000, 30,000, 100,000 (the function's own grid starts at 100: the run passes this grid in its place and changes nothing else of the function; its inner seed and its tie rule stay as coded); 10 folds of whole documents over all 65 documents (epistemic_anchor.folds, 10, seed 16), a fresh sentence scored by the probe trained without its document's fold; single-model probes the same on that model's EP-45 and EP-48 labels",
       "source": "EP-50 item 4"
     },
     "read_on": {
@@ -87,12 +87,12 @@
       "source": "EP-50 item 6"
     },
     "reading": {
-      "rule": "in this order per dimension: FAIL if agreed AUC < 0.70, or agreed gain (agreed-label probe minus direction on the agreed labels) <= 0, or either model alone < 0.65, whatever the positives; else NOT DECIDED with the reason if fewer than 60 agreed positives, fewer than 60 positives on either model alone, or any threshold missed (a miss on a rival, t2 or cross alone is NOT DECIDED, never FAIL); else PASS; no second run; no change after merge (D-034)",
+      "rule": "in this order per dimension: FAIL if agreed AUC < 0.70, or agreed gain (agreed-label probe minus direction on the agreed labels) <= 0, or either model alone AUC < 0.65, whatever the positives; else NOT DECIDED with the reason if fewer than 60 agreed positives, fewer than 60 positives on either model alone, or any threshold missed (a miss on a rival, t2 or cross alone is NOT DECIDED, never FAIL); else PASS; no second run; no change after merge (D-034)",
       "source": "EP-50 items 5 and 7"
     },
     "outcomes": {
       "pass": "probe may be wired behind flag epistemic_probe (removed by G-04); architecture wording of EP-50 item 7 by a new decision",
-      "fail": "probe dropped for the dimension",
+      "fail": "probe dropped for the dimension; no new probe run for it without a new decision",
       "not_decided": "candidate, unwired; new run only by a new decision on fresh data",
       "source": "EP-50 item 7"
     },
