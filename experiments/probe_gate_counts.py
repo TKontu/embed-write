@@ -24,7 +24,7 @@ Z = 1.959964
 
 
 def auc_half_width(auc: float, pos: int, neg: int) -> float:
-    """95 % half-width of an AUC by Hanley and McNeil (1982), independent sentences (a lower bound under clustering)."""
+    """95 % half-width of an AUC by Hanley and McNeil (1982), independent sentences (not a bound under clustering)."""
     if pos <= 0 or neg <= 0:
         return float('nan')
     q1, q2 = auc / (2 - auc), 2 * auc * auc / (1 + auc)

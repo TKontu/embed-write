@@ -34,15 +34,18 @@ for k in sys.argv[1].split('.'): v=v[k]
 print(v)" "$1"; }
 ```
 
-`c D.no_hit.fresh` means `c general_particular.no_hit.fresh` (and so on per dimension D). `r48 D.minimax_alone.auc_probe`
-reads EP-48's stored figure. Short names: G = general_particular, F = attribution_frame, P = prescriptive_descriptive,
+In every command below `D.` stands for `dimensions.<dimension name>.`: `c D.no_hit.fresh` is typed
+`c dimensions.general_particular.no_hit.fresh` (and so on per dimension), and `r48 D.minimax_alone.auc_probe` is typed
+`r48 dimensions.general_particular.minimax_alone.auc_probe` and reads EP-48's stored figure. Short names: G = general_particular, F = attribution_frame, P = prescriptive_descriptive,
 H = hedged_asserted. The script ran once (exit 0, peak memory 61 MB; `c peak_rss_mb`).
 
 ## Premises
 
 1. **Holds, with one gap.** EP-45's and EP-48's private folders hold the sample (ids, document, hit flag for EP-45), each
    model's label and the results. EP-48's sample has no hit flag; every EP-48 sentence is no-hit by its frozen draw rule
-   (`pool_of`), so the gap does not matter (`c D.ep48_hit_flag_in_sample` gives False and the draw pool is no-hit only).
+   (`pool_of`), so the gap does not matter. The evidence is EP-48's freeze (`rules.draw`: "no lexicon-6 hit for the
+   dimension"; `sample.<dimension>.no_hit_population`), not the script's `ep48_hit_flag_in_sample`, which is False for
+   want of the field and proves nothing.
 2. **Holds.** The version-3 frame gives hit and no-hit counts per dimension and their documents: 40,766 kept sentences in
    65 documents (`c kept`, `c documents`), streamed through EP-45's `_numbers`.
 3. **Holds.** `experiments/preregistration/g01_epistemic.json` is confirmed (PR #915, D-034); its fields are the
@@ -114,6 +117,15 @@ decides nothing.** Figures: `r48 D.minimax_alone.auc_probe`, `.ci_probe`, `.ci_g
 | prescriptive | 0.914 (0.895), 0.158 | 0.915 (0.881), 0.135 | 0.891 | holds | holds |
 | hedged | 0.788 (0.755), 0.024 | 0.824 (0.778), 0.039 | 0.739 | holds, by 0.038 | holds, by 0.039 |
 
+Said plainly about this table. The margins shown are on the AUC; hedged's narrowest margin under (A) is its gain low end
+on MiniMax's labels, 0.024 above the line. The floor 0.75 for (A) was chosen in this note after EP-48's single-model
+figures were known (lowest 0.788); EP-48's own rule had no single-model floor. (B) tests the AUC only. The gain of the
+cross-trained probe over the direction is reported beside it and decides nothing: on EP-48 it was above 0 at its low
+end in seven of the eight readings, and for hedged trained on deepseek and read on MiniMax it was +0.009 (−0.042 to
+0.060; `r48 D.cross_deepseek_to_minimax.gain`, `.ci_gain`). With a gain condition on (B), hedged would have read not
+decided on EP-48. It is left out because (B) asks whether the score survives a change of label source; the gain claim
+is carried by the agreed labels and by (A).
+
 **Recommendation: (A) and (B), no third reader.** The headline stays on agreed labels (comparable with EP-48); a pass also
 needs each model alone and the cross reading.
 
@@ -145,7 +157,7 @@ EP-48's agreed labels together. Then EP-48's sentences are training data and nev
 
 Commands: `c D.hit.ep45_labels`, `c D.no_hit.ep45_labels`, `c D.no_hit.ep48_labels` (agreed_pos, agreed_neg).
 
-**Recommendation: (ii).** It gives the probe four to five times the no-hit positives it had, in the population it is
+**Recommendation: (ii).** It gives the probe 2.8 to 5.8 times the no-hit positives it had, in the population it is
 tested on. It also means the run tests a probe that was never read before, not EP-48's probe again. **Hold-out:** 10
 folds of whole documents over all 65 documents (fixed seed); a fresh sentence is scored by the probe trained without its
 document's fold, so no test document is ever in training. **Penalty grid:** in EP-48 the chosen ridge penalty was the
@@ -153,15 +165,18 @@ grid's smallest (100) in 113 of 132 fits; the grid is widened downward to 10 and
 folds, before any test label is read). Single-model probes (item 5, stability) use that model's labels of EP-45 and EP-48.
 
 **Sample sizes.** Expected positives use EP-48's rates on drawn sentences; half-widths are Hanley–McNeil at EP-48's AUC,
-scaled by EP-48's ratio of bootstrap to Hanley–McNeil width (document clustering), computed with
-`experiments.probe_gate_counts.auc_half_width` (tested in `tests/test_probe_gate_counts.py`).
+scaled by EP-48's ratio of bootstrap to Hanley–McNeil width, computed with
+`experiments.probe_gate_counts.auc_half_width` (tested in `tests/test_probe_gate_counts.py`) from
+`r48 D.headline.positives`, `.negatives`, `.auc_probe`, `.ci_probe` and `.ci_gain`. That ratio was 1.15 for general and
+0.80 to 0.88 for the other three: EP-48's document resampling gave narrower intervals than the formula there, so the
+formula is not a floor and the expected widths are rough.
 
 | Dimension | Draw (no hit) | Expected agreed pos / neg | Expected yes: MiniMax / deepseek | AUC half-width (EP-48 / expected) | Gain half-width (EP-48 / expected) |
 | --- | --- | --- | --- | --- | --- |
 | general | 600 | 215 / 270 | 231 / 290 | 0.027 / 0.027 | 0.050 / 0.050 |
-| attribution frame | 1,500 | 145 / 1,168 | 265 / 176 | 0.038 / 0.034 | 0.040 / 0.035 |
-| prescriptive | 1,500 | 125 / 1,214 | 204 / 154 | 0.024 / 0.022 | 0.050 / 0.044 |
-| hedged | 1,500 | 98 / 1,188 | 254 / 115 | 0.044 / 0.040 | 0.049 / 0.043 |
+| attribution frame | 1,500 | 145 / 1,168 | 265 / 176 | 0.037 / 0.033 | 0.039 / 0.035 |
+| prescriptive | 1,500 | 125 / 1,214 | 204 / 154 | 0.025 / 0.022 | 0.049 / 0.044 |
+| hedged | 1,500 | 98 / 1,188 | 254 / 115 | 0.044 / 0.040 | 0.048 / 0.043 |
 
 Rates: agreed positives 215/600, 116/1,200, 100/1,200, 78/1,200; MiniMax yes 231/600, 212/1,200, 163/1,200, 203/1,200;
 deepseek yes 290/600, 141/1,200, 123/1,200, 92/1,200 (`c D.no_hit.ep48_labels`). Gain half-widths scale EP-48's by
@@ -182,9 +197,20 @@ hedged from 78 to about 98 expected positives and keeps the call count under the
 | T3 | no meaning here | — | T3 asks whether a direction agrees beyond the marker words by a reader outside the pair writers' family. The probe has no pair writers, and the no-hit population is beyond the marker words by construction; the readers are the labels | — |
 | T4 | not run | — | D-035 item 5 stopped T4 on citation marks; the claim (item 1) does not include the outside anchor | — |
 
-**Reading per dimension.** PASS if at least 60 agreed positives and at least 60 positives on each model alone, and every
-threshold above holds. FAIL if the agreed AUC is under 0.70, or the gain over the direction is 0 or less, or either model
-alone reads under 0.65. Otherwise NOT DECIDED, with the reason.
+**What each line is read on.** The headline, the gain, the rivals and T2 use the probe trained on agreed labels, read
+on the fresh no-hit sentences of the dimension that both models labelled alike; a rival or another probe's score is
+removed by residualising within those same sentences (as EP-48). The other probes' scores in T2 are the agreed-label
+probes of the other three dimensions, each scoring the sentence with its document's fold held out. "Each model alone"
+is the same agreed-label probe, read against that model's own yes or no on every fresh no-hit sentence it answered;
+its gain is against the direction on the same labels. The cross reading is the only one that uses a single-model
+probe: trained on one model's EP-45 and EP-48 labels, read against the other model's fresh labels.
+
+**Reading per dimension, in this order.** (1) FAIL if the agreed AUC is under 0.70, or the gain over the direction is 0
+or less, or either model alone reads under 0.65; this is checked first, whatever the number of positives (EP-48's
+order). (2) Otherwise NOT DECIDED, with the reason, if there are fewer than 60 agreed positives or fewer than 60
+positives on either model alone, or if any threshold of the table is missed; a miss on a rival, on T2 or on the cross
+reading alone therefore gives NOT DECIDED, never FAIL. (3) Otherwise PASS. The FAIL lines (0.70, 0.65) are ones
+EP-48's figures could not have reached (lowest 0.856 and 0.788): they mark a collapse; the tests are the PASS lines.
 
 ## 6. Hedged
 
@@ -217,6 +243,9 @@ fast layer is close enough to the slow layer is exactly what a distilled head mu
   Proposed: "Markers + direction projections (epistemic dimensions); a distilled probe for dimensions that passed its run".
 - 5.6, Epistemic dimensions / Fast layer: "Linguistic markers + concept-direction projections".
   Proposed: "Linguistic markers + concept-direction projections; distilled probe (passed dimensions, no-hit sentences)".
+- Two more lines say the same thing and would follow the new decision's wording: the layer paragraph "Epistemic
+  dimensions use markers and projections in the fast layer; their slow-layer role is open (D-026 does not specify)", and
+  the stack table's Epistemic scorers row, "D-026 measurement; a later classifier head is open (D-026 does not specify)".
 
 ## 8. Cost and order
 
@@ -228,7 +257,8 @@ fast layer is close enough to the slow layer is exactly what a distilled head mu
 - **Peak memory:** EP-48 225 MB. Vectors read only for the training and test rows (at most about 3,700 × 1,024 float32 per
   dimension, 15 MB). **Bound: 1 GB.**
 - **Rows that follow (proposed texts):**
-  1. *Promotion.* "`[A]` Promote the EP-50 draft to `experiments/preregistration/probe_epistemic.json` unchanged, in a PR
+  1. *Promotion.* "`[A]` Promote the EP-50 draft to `experiments/preregistration/probe_epistemic.json`, unchanged but for
+     `confirmed_by` and `confirmed_at`, in a PR
      that changes only the record; strong-model (Fable) review item by item against D-026, D-029, D-034, D-036, D-038 and
      the EP-50 note; merged by merge_guard before any fresh label. — check: the record equals the draft; review comment."
   2. *Run.* "`[A]` One run of the confirmed record: `experiments/probe_gate_run.py` (`freeze`, `run`; one-shot, tests for
@@ -269,9 +299,10 @@ fast layer is close enough to the slow layer is exactly what a distilled head mu
   "rules": {
     "claim": {"value": "the probe reproduces each trial LLM reader's marking of the dimension on fresh sentences without a word-list hit, beyond the direction and the fixed rivals; a distilled slow-layer reading, not one of D-026's two measurements; labels LLM-built, no expert", "source": "EP-50 item 1, reading (b)"},
     "dimensions": {"value": ["general_particular", "attribution_frame", "prescriptive_descriptive", "hedged_asserted"], "source": "D-038 item 1"},
-    "population": {"rule": "kept version-3 sentences with no lexicon-6 hit for the dimension, not in EP-45's or EP-48's sample, not an ep17 length-bounded pair text; epistemic_critic.draw of 600 (general) or 1,500 (others), new seed fixed in the freeze, at most 5 % per document; reads no vector or score", "beside": "hit stratum, 300 for general and attribution frame only, reported, deciding nothing", "source": "EP-50 items 2 and 4"},
-    "labels": {"rule": "EP-45 prompt version 1, both D-019 trial models, 5 sentences per call, temperature 0, 3 attempts; agreed = both yes or both no; each model alone = that model's yes or no", "source": "EP-45; EP-50 item 3"},
-    "probe": {"rule": "epistemic_support._fit, unweighted, on EP-45 and EP-48 agreed labels of the dimension; penalty by epistemic_support.choose_penalty (5 inner document folds) from 10, 30, 100, 300, 1,000, 3,000, 10,000, 30,000, 100,000; 10 folds of whole documents over all 65 documents, a fresh sentence scored by the probe trained without its document's fold; single-model probes the same on that model's labels", "source": "EP-50 item 4"},
+    "population": {"rule": "kept version-3 sentences with no lexicon-6 hit for the dimension, not in EP-45's or EP-48's sample for that dimension (a sentence drawn for another dimension stays eligible: it was never labelled or trained on for this one, and every probe scores it with its document's fold held out), not an ep17 length-bounded pair text; epistemic_critic.draw of 600 (general) or 1,500 (others), seed 5021 + 10 x dimension number (dimensions numbered 0 to 3 in the order of the dimensions field), at most 5 % per document; reads no vector or score", "beside": "hit stratum, 300 for general and attribution frame only, same exclusions, seed 5021 + 10 x dimension number + 5, reported, deciding nothing", "source": "EP-50 items 2 and 4"},
+    "labels": {"rule": "EP-45 prompt version 1, both D-019 trial models (MiniMax-M3 and deepseek-v4-flash; provider keys minimax and deepseek; prompts sha256 b00601cf1ef01b0415db9045d58cab391b5b123918392bdc0cebc7d590103608), 5 sentences of one dimension per call, batch order by seed 5021, temperature 0, 3 attempts, 4 call workers; agreed = both yes or both no; each model alone = that model's yes or no on every sentence it answered", "source": "EP-45; EP-50 item 3"},
+    "probe": {"rule": "epistemic_support._fit, unweighted, on EP-45 and EP-48 agreed labels of the dimension; penalty by epistemic_support.choose_penalty (5 inner document folds) from 10, 30, 100, 300, 1,000, 3,000, 10,000, 30,000, 100,000; 10 folds of whole documents over all 65 documents (epistemic_anchor.folds, 10, seed 16), a fresh sentence scored by the probe trained without its document's fold; single-model probes the same on that model's EP-45 and EP-48 labels", "source": "EP-50 item 4"},
+    "read_on": {"rule": "headline, gain, rivals and t2: the agreed-label probe on the fresh no-hit sentences of the dimension both models labelled alike, a rival or other probe score removed by residualising within those sentences; other probe scores in t2 are the agreed-label probes of the other three dimensions with the sentence's document fold held out; each model alone: the same agreed-label probe against that model's own labels, gain against the direction on the same labels; cross: the single-model probe of one model against the other model's fresh labels, AUC only, its gain reported and deciding nothing; intervals: epistemic_probe_vs_direction.gains, 2,000 document resamples, seed 4514", "source": "EP-50 item 5; EP-48"},
     "t1": {"point_min": 0.80, "ci_low_min": 0.70, "gain_min": 0.05, "gain_ci_low_above": 0.0, "least_positives": 60, "source": "EP-48 rule values; EP-50 item 5"},
     "rivals": {"rival_min": 0.65, "rivals": ["document", "length", "past tense", "negation", "first person", "quotation marks", "determiner share", "modal word"], "form": "removed only", "source": "EP-32 list; EP-48; EP-50 item 5"},
     "t2": {"rule": "AUC of each probe with each of the other three probe scores removed", "min": 0.65, "source": "EP-50 item 5, stated equivalent of the EP-27 rule"},
@@ -279,16 +310,25 @@ fast layer is close enough to the slow layer is exactly what a distilled head mu
     "stability": {"cross_min": 0.70, "rule": "probe trained on one model's labels read on the other model's fresh labels, both directions", "reported_only": "Spearman of the two single-model probe scores on all fresh sentences", "source": "EP-50 items 3 (B) and 5; D-030 item 4 for reported-only"},
     "t3_t4": {"value": "not part of this run", "source": "EP-50 item 5; D-035 item 5"},
     "hedged": {"value": "same rule; NOT DECIDED stated in advance as a likely outcome; no rule added after the run", "source": "EP-50 item 6"},
-    "reading": {"rule": "PASS / FAIL / NOT DECIDED per dimension as in threshold; no second run; no change after merge (D-034)", "source": "EP-50 items 5 and 7"},
+    "reading": {"rule": "in this order per dimension: FAIL if agreed AUC < 0.70, or gain <= 0, or either model alone < 0.65, whatever the positives; else NOT DECIDED with the reason if fewer than 60 agreed positives, fewer than 60 positives on either model alone, or any threshold missed (a miss on a rival, t2 or cross alone is NOT DECIDED, never FAIL); else PASS; no second run; no change after merge (D-034)", "source": "EP-50 items 5 and 7"},
     "outcomes": {"pass": "probe may be wired behind flag epistemic_probe (removed by G-04); architecture wording of EP-50 item 7 by a new decision", "fail": "probe dropped for the dimension", "not_decided": "candidate, unwired; new run only by a new decision on fresh data", "source": "EP-50 item 7"},
     "calls": {"max": 3000, "planned": 2280, "source": "EP-50 item 8"}
   },
   "inputs": {
     "ep45": {"path": "epistemic-dims/probe-r313/freeze.json", "sha256": "6ef1d9c207dc64b8af967c0d108d39fa234eb881e8ad5a835ace1fa00248ba96"},
     "ep48": {"path": "epistemic-dims/probe-confirm-r313/freeze.json", "sha256": "769e022f41785cf0821a6472daac5e5c61ad44c69aa6823a9262f9cd80579947"},
-    "labels and samples": "sha256 of probe-r313 and probe-confirm-r313 labels.jsonl and sample.jsonl, frame, units and vectors pinned by the run lane's freeze"
+    "ep45 labels.jsonl": "19639a35c65b305a655bf629b6e9df6e377485ed845c08dbcba32f23171d3980",
+    "ep45 sample.jsonl": "4e6767b17c09760f734f4c7a800e1d3bcc1544bcaec8157f6fd36176bf5452b3",
+    "ep48 labels.jsonl": "a45c406b401f836c435b5bbab518ae26fc5c9a3b076ea3c1b105061d636e4625",
+    "ep48 sample.jsonl": "b8dca2f1cd37f664dc97058f423d2341a247dd88bb1fcbf28b00c13167eb1d32",
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "units-sentence.jsonl": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef",
+    "vectors-sentence.npy": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "ep17 pair-vectors.npy": "5ca9d6d904374f559641c2e9ef5649de64b34ca61a9baf4f22ce993be4c4011c",
+    "ep30 freeze.json": "7fb62d60aad21d3c22d710256d47ad6b3f1fdae39a7f2b9f6907c88629409a83",
+    "note": "the last five as pinned in EP-48's freeze; the run's freeze checks every hash here and stops if one differs. The run script does not exist yet: its sha256 and those of the modules it imports are recorded in its freeze before the first fresh label, the one thing this record cannot pin"
   },
-  "part_2_command": "to be fixed by the run row: OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.probe_gate_run run --root /work/embed-write/output --out /work/embed-write/output/epistemic-dims/probe-gate-run"
+  "part_2_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.probe_gate_run run --root /work/embed-write/output --out /work/embed-write/output/epistemic-dims/probe-gate-run"
 }
 ```
 
@@ -298,6 +338,7 @@ fast layer is close enough to the slow layer is exactly what a distilled head mu
 - The T2 equivalent and the Spearman figure have no yardstick in the stored outputs; their behaviour is unknown before the run.
 - Hanley–McNeil half-widths assume independent sentences; the clustering ratio is borrowed from EP-48 and is a guess.
 - Whether the widened penalty grid changes the probe much: not tested (no vector was read).
-- The run script, its freeze and the exact input hashes: written by the run row, not here.
+- The run script and its freeze: written by the run row, not here. The record fixes the seeds, the models, the input
+  hashes and the command; the script's own hash is recorded in its freeze before the first fresh label.
 - The hit stratum: no claim is made there for any dimension.
 - Whether a pass should change D-026's wording: this note proposes only 5.5 and 5.6 lines, under a new decision.
