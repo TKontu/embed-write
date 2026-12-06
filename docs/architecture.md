@@ -35,7 +35,7 @@ Nothing here reports a measurement or a gate result.
 
 ### What changed in revision 4
 
-D-039 (operator) and D-040 refocus the work; where revision 3 differs, it is history.
+D-039 (operator) and D-040 refocus the work; where revision 3 differs, it is history. Revision 4 aligns sections 2, 5.4, 5.6, 5.7 and the gate rows G-01, G-05, G-12 (row AR-01); in the sections not yet aligned (1, 4, 5.1, 5.5 and the G-02 row), D-039 still outranks this document.
 Nothing here reports a measurement or a gate result.
 
 | Area | Revision 3 | Revision 4 |
@@ -84,8 +84,8 @@ reader alone, in one review-gated run (D-034; rows MV-10 and its run). Measured,
 (D-026); D-023's quality bar applies to results shown to the operator.
 
 The **epistemic dimensions** of D-026 (attributed vs own, inferred vs observed, general vs
-particular, prescriptive vs descriptive, hedged vs asserted; the probe for four of them confirmed by
-EP-52) are kept as **features** of moves, not the product, and serve as a rival in the recovery test.
+particular, prescriptive vs descriptive, hedged vs asserted; the probe for four of them passed EP-52,
+LLM-built labels, not a gate result) are kept as **features** of moves, not the product, and serve as a rival in the recovery test.
 Their measurement rules (markers and concept directions that must agree) stand as written in D-026.
 
 The **grounds flag** ("this claim has no stated grounds") is kept as a planned feature and resumes
@@ -193,11 +193,11 @@ Local service with a content-hash cache. The unit is chosen by the D-026 compari
 
 Built in D-039's order; each part is made to work before the next is relied on:
 
-1. **Move assignment.** LLM readers given the inventory and a probe on the stored sentence embeddings trained on their agreed labels (D-040). The probe is the fast path; the readers are the second instrument. Paragraph and section moves are built from sentence membership (rows MV-08, MV-11).
-2. **Epistemic dimension scorers (features).** The marker scorer and the BGE-M3 concept-direction projections of D-026, used as features of moves and as a rival in the recovery test.
-3. **Structure model.** Typical sequences and mixtures of moves inside paragraphs and sections and per kind of document. Starts simple (transition statistics, `analysis/transitions.py`, and the detectors) so its judgments are explainable; patterns, not one role per paragraph. Its rows are written after the recovery test.
+1. **Move assignment.** LLM readers given the inventory and a probe on the stored sentence embeddings trained on their agreed labels (D-040). These are the two instruments of the recovery test; their roles in the fast and slow layers are open (D-040 does not specify). Rows MV-08 and MV-11 give each sentence its paragraph and section; how a paragraph or section gets a move is open.
+2. **Epistemic dimension scorers (features).** The marker scorer and the BGE-M3 concept-direction projections of D-026, stay as D-026 defines them; the four EP-52 probe scores serve as features of moves and as the rival in the recovery test (D-040).
+3. **Structure model.** Typical sequences and mixtures of moves inside paragraphs and sections and per kind of document. Starts simple (transition statistics, `analysis/transitions.py`, and the detectors) so its judgments are explainable; patterns, not one role per paragraph. Its rows are written when MV-08 and MV-09 are merged; the work follows the MV-10 run (D-040).
 4. **Placement.** Whether a sentence fits its paragraph better than another, first tested by perturbation (a sentence moved to another paragraph of the same document) against a rival that uses topical similarity alone.
-5. **Exemplar index and register profile (later).** Retrieval by move first; category-specific matching and the register profile belong to the later category layer (G-12).
+5. **Exemplar index and register profile (later).** The matching rule is open (D-040 does not specify); category-specific matching and the register profile belong to the later category layer (G-12).
 
 → `todo-04-analysis.md`, `todo-09-corpus.md` (MV rows)
 
@@ -229,9 +229,9 @@ Rules:
 
 | Signal | Fast layer | Slow layer | Gate |
 |---|---|---|---|
-| **Move** | Probe on sentence embeddings | LLM readers given the inventory | MV-10 run, G-04 |
+| **Move** | open (D-040 does not specify; the embedding probe is a recovery-test instrument) | open (the LLM readers are the other instrument) | recovery test MV-10 (not a gate), G-04 |
 | **Structure fit** | Structure model over move labels | LLM review of section structure | G-05 |
-| **Placement** | Fit of a sentence to its paragraph against the others | open (rows written after MV-10) | — |
+| **Placement** | Fit of a sentence to its paragraph against the others | open (D-040 does not specify; rows written when MV-08 and MV-09 are merged, the work follows the MV-10 run) | none yet |
 | **Epistemic dimensions** (features of moves) | Linguistic markers + concept-direction projections | open (D-026 does not specify) | G-01, G-04 |
 | **Register fit (later category layer)** | Style distance to the genre profile | LLM names the off-register feature | G-06 |
 | **Support** (grounds flag; resumes after the primary focus, D-039) | Retrieve candidate evidence for a conclusion | Entailment check | G-07 |
@@ -244,7 +244,7 @@ None of these is a quality score. Each is named for what it measures.
 
 Colour is the expert's main channel.
 
-- **Colour = move.** Each move of the inventory has a fixed colour (I3). Epistemic dimensions are features shown in the inspector; their mapping to colour is open (D-026 does not specify).
+- **Colour = move.** Each move of the inventory has a fixed colour (I3). Colour per move follows I3 and the original plan; D-039 and D-040 do not state it, so it is provisional. How epistemic features are shown is open.
 - **Second channel = fit.** Underline or saturation marks out-of-place sentences (placement) and breaks in move structure; off-register and unsupported passages follow with their later layers.
 - **Provisional vs confirmed.** Fast-layer results render lighter or outlined; confirmed results render solid.
 - **Granularity toggle.** Section: margin ribbon showing the move sequence, with markers for missing or misplaced moves. Paragraph and sentence: move tint; a paragraph shows its mixture of moves, not one role.
@@ -323,7 +323,7 @@ Thresholds are proposals. Confirm or change each one before its run; after that 
 | **G-02** | Do exemplars + critic steer output using epistemic dimensions first (including flagging a claim without support), category style later? | Expert prefers steered over baseline in ≥ 70 % of blind pairs | Fine-tuning becomes the only route; stage 1 continues as data collection |
 | G-03 | Which embedding model and chunking strategy? | Beats baseline on move classification and exemplar retrieval | Use the best general-purpose model |
 | G-04 | Is the fast layer close enough to the slow layer? | Disagreement ≤ 10 %: show provisional. Above 30 %: hide until confirmed | Slow layer only for that signal |
-| G-05 | Does the structure model find missing and misplaced moves? (Primary since D-039, after the MV-10 run; no longer deferred to the category layer) | Precision ≥ 0.7 at recall ≥ 0.5 on perturbed reports; ≤ 1 false flag per good report | Sequence fit from the slow layer only |
+| G-05 | Does the structure model find missing and misplaced moves? (Primary since D-039, after the MV-10 run; no longer deferred to the category layer) | Precision ≥ 0.7 at recall ≥ 0.5 on perturbed reports; ≤ 1 false flag per good report | Structure fit from the slow layer only |
 | G-06 | Does register fit separate genre text from default LLM text? | AUC ≥ 0.8 on content-controlled pairs | Register from the slow layer only |
 | G-07 | Does support mapping find the evidence for a conclusion? | Recall@5 ≥ 0.8; unsupported-conclusion precision ≥ 0.6 | Manual linking only |
 | G-08 | Does meaning-preservation checking agree with the expert? | Agreement ≥ 0.6; silent filter at ≥ 0.95 precision | Show every candidate, filter nothing |
@@ -332,7 +332,7 @@ Thresholds are proposals. Confirm or change each one before its run; after that 
 | G-11 | (Optional) Does a topic overlay add anything? | ≥ 3 findings the expert did not already know | Leave the overlay out |
 | G-12 (queued) | Can publication-category style and register be identified reliably for style matching? (Move structure is primary, G-05; D-039) | Expert to define | Expert to decide; does not replace G-01 |
 
-G-01 and G-02 are fatal gates. Neither needs an editor. Thresholds are unchanged by D-039.
+G-01 and G-02 are fatal gates. Neither needs an editor. G-12 depends on G-01 passing. Thresholds are unchanged by D-039.
 G-02's critic work (the grounds flag) is paused until the primary focus works (D-039). Move
 structure (G-05) follows the MV-10 recovery run; category register (G-06) belongs to the later
 layer with G-12, whose detailed relationship remains to be specified when category work is taken up.
