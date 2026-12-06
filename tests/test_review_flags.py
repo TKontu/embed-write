@@ -165,7 +165,7 @@ class FlagPageTest(unittest.TestCase):
         html = (self.root / 'pages' / f'{rf.PAGE}.html').read_text()
         data = json.loads(html.split('const initial=', 1)[1].split(';\n', 1)[0])
         self.assertEqual((data['wording'], data['question'], data['choices']),
-                         (frozen['wording'], frozen['question'], frozen['choices']))
+                         (rf.LABEL, frozen['question'], frozen['choices']))
         self.assertEqual(data['title'], 'A given title')
         self.assertLessEqual(len(data['intro']), 6)
         text = ' '.join(data['intro'])
