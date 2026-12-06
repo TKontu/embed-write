@@ -1,0 +1,195 @@
+{
+  "gate": "moves_zones",
+  "threshold": "read in this order on the first reading, the first match is the verdict (steps 2 and 3 checked together): (1) INSTRUMENT UNSTEADY, no verdict, if either reader leaves more than 10 % of main-draw paragraphs or sentences unanswered after 3 attempts, or the zones are unsteady (high end of the MiniMax re-read zone kappa interval below the cross-model zone kappa on the same re-read items, or fewer than half of the re-read paragraphs answered in both MiniMax readings); (2) FAIL (zones killed) if overall zone kappa Kz < 0.40 on the point estimate; (3) FAIL (zones are only headings) if in fewer than 25 % of main-draw sections with at least 2 agreed paragraphs the agreed zones take 2 or more values (holds if no section has 2 agreed paragraphs), or the heading rival's leave-one-out kappa against the agreed zones is >= Kz - 0.05 on point estimates; both named when both hold; (4) PASS if Kz >= 0.60 with interval low end >= 0.40, move kappa Km >= 0.55 with low end >= 0.40, the reader zone kappa and the reader move kappa each beyond every rival, and the moves not unsteady; (5) WEAK otherwise, the weak parts named ('heading not excluded' when the heading rival is not beaten; 'WEAK: moves do not hold on whole sections' if Km < 0.40). The probe line is reported beside the verdict and never changes it",
+  "metric": "Cohen's kappa between the two MV-09 LLM readers (MiniMax-M3, deepseek-v4-flash): Kz over main-draw paragraphs both answered, Km over main-draw sentences both answered; a kappa that cannot be computed counts as 0; 95 % percentile intervals from 2,000 document resamples (seed 10103), stored predictions not refit inside a resample, every kappa difference taken within each resample; rival and probe kappas on agreed items; AMI with the permutation-model expectation subtracted, descriptive",
+  "confirmed_by": "PR #960 review (Fable, D-034), per D-043/D-040/D-029 and the MV-10 design note (PR #958, reviewed head 9d8c53f)",
+  "confirmed_at": "2026-12-06T20:33:27Z",
+  "confirmation_basis": "MV-10 design note docs/discovery/moves-zones-design-r313.md (PR #958, reviewed head 9d8c53f), sections 1 to 10, every rule written out below so that this record alone binds the run; MV-12 record docs/discovery/structure-repair-r313.md (PR #959); D-034 (review-gated record), D-043 item 3 (scope and kill), D-040, D-029 (one repair at most). Entered at promotion, re-derived by the promoting lane (R313/A98) with a throwaway untracked script from the stored MV-12 membership and the MV-09 freeze: every eligibility count equals the note's design-time count (3,021 / 2,109 / 479 sections in 38 documents, the same documents per area) and the floors hold. Planner rulings for this promotion, which win over the note where they differ: (a) the wholeness counts are descriptions, not criteria; 'sections with source sentences missing from the frame' is promoted as 293 under the definition stated in rules.wholeness; the note's 291 was a design-time spot count by the reviewer under an unrecorded definition, not reproduced under any stated definition (the promoting lanes tried four; none gives 291); (b) the EP-52 per-sentence scores are not stored for the corpus; rules.rivals.ep52_scores pins the deterministic refit by which the run computes them; (c) the review's four minor items applied: N1 the converted source files are a hash-checked input (manifest sha256), N2 repair confusions counted on the first reading before any merge and a zone with no confusion with a non-'other' zone folded into 'other', N3 paragraph length counts frame sentences and paragraph index counts zoned paragraphs, N4 the first-reading zone file is the instrument handed to OP-01 and the repaired list is reported only. No threshold weakened, added or dropped. Everything a model produces in the run is LLM-built; no expert judges anything; nothing here is G-01 or G-02 evidence",
+  "rules": {
+    "claim": {
+      "value": "on contiguous whole sections the two MV-09 LLM readers agree on a zone for each paragraph (its role: why the paragraph exists; it may coincide with a section heading) and on a move for each sentence from the frozen MV-09 inventory (a sentence role, not a section heading), each beyond every rival (position, heading, document, subject area, length, the four EP-52 scores); agreement between two LLM readers is not recovery by the embeddings; the embedding probe is read second, reported, deciding nothing; a pass says the sequences are steady enough to feed SQ-01 and OP-01, not that an expert would agree",
+      "source": "note section 1; D-043 items 1 and 3"
+    },
+    "unit": {
+      "rule": "a section of the MV-12 rebuilt membership (inputs.membership), keyed by (doc_id, section_key): the text under one heading, child sections excluded; its paragraphs are source paragraphs; only mapped rows count (paragraph and section_key both set, as experiments.membership.read_membership yields them); unmapped rows (184, reason not_found) are left out and reported; sections sorted by doc_id, then section_key",
+      "source": "note 2.1; MV-12"
+    },
+    "eligibility": {
+      "rule": "a section is eligible if it holds no sentence of MV-09 draws 1, 2 or 3 (inputs.mv09_freeze, field draws; disjointness at section level, since the three draws touch all 65 documents) and has 10 to 40 mapped sentences and at least 3 distinct paragraphs",
+      "promoted_counts": {
+        "sections_with_mapped_sentences": 3021,
+        "sections_free_of_mv09_draws_1_to_3": 2109,
+        "eligible_sections": 479,
+        "eligible_documents": 38,
+        "eligible_documents_per_area": {"engineering": 9, "social-science": 9, "computing": 7, "biology": 4, "top10": 4, "physics": 3, "essays": 2},
+        "documents_with_one_eligible_section": 11,
+        "eligible_sections_in_the_8_largest_documents": 414,
+        "mapped_sentences": 40607,
+        "unmapped_sentences": 184,
+        "sentences_per_eligible_section": "quartiles 12 / 15 / 21, mean 17.5",
+        "paragraphs_per_eligible_section": "quartiles 4 / 6 / 9, mean 7.2"
+      },
+      "design_time_counts": "479 eligible sections in 38 documents, per area engineering 9, social-science 9, computing 7, biology 4, top10 4, physics 3, essays 2; 3,021 / 2,109; equal to the promoted counts",
+      "freeze_check": "freeze 1 re-derives every promoted count above and stops, with no call, if one differs",
+      "source": "note 2.1; packet entry at promotion"
+    },
+    "wholeness": {
+      "status": "descriptions, not criteria: no filter on them; freeze 1 reports the same three counts for the drawn sections",
+      "paragraph_index_gaps": {"count": 264, "definition": "eligible sections whose distinct mapped paragraph indices are not consecutive (max - min + 1 > number of distinct paragraphs)"},
+      "source_sentences_missing_from_frame": {"count": 293, "definition": "eligible sections with any mapped paragraph whose paragraph_size_source exceeds paragraph_size_frame", "note": "the design note's 291 was a reviewer's spot count under an unrecorded definition (planner ruling)"},
+      "parents_of_subsections": {"count": 11, "definition": "eligible sections whose source_section_index appears in the source_section_path of any mapped row of the same document"},
+      "strictly_whole": "101 sections in 17 documents at design time, too few for the 30-document floor; reported only",
+      "source": "note 2.1; planner ruling (1)"
+    },
+    "held_out": {
+      "rule": "the MV-10 move and zone probes are trained only inside the run, whole documents held out per fold, a test item's document never in its probe's training fold; the EP-52 scores are a rival trained on sentences of these same documents (conservative for the claim; each sentence's own document fold is held out, as in EP-52, other main-draw documents are in training), stated as a residual",
+      "source": "note 2.2"
+    },
+    "draws": {
+      "rng": "one numpy.random.default_rng(10101) for every choice in the draws, in the order below; documents and sections sorted by doc_id, then section_key, before each choice; uniform choice = rng.choice without replacement; weighted choice = rng.choice(p=weights normalised to sum 1, replace=False)",
+      "development": "10 sections from 8 documents, for zone consolidation only: areas with at least 4 eligible documents, ordered by eligible-document count, largest first, ties by area name; the first three give 2 documents each, every other 1, drawn uniformly within the area, areas taken in that order; at the promoted counts the quotas are engineering 2, social-science 2, computing 2, biology 1, top10 1; one eligible section per development document, drawn uniformly; then 2 development documents drawn weighted by their eligible-section count among those with 2 or more, each giving a second section drawn uniformly from its remaining eligible sections",
+      "main": "40 sections: every remaining eligible document gives one section drawn uniformly (at the promoted counts 30 documents: engineering 7, social-science 7, computing 5, biology 3, top10 3, physics 3, essays 2); then 40 minus the number of main documents (10) further documents drawn weighted by eligible-section count among those with 2 or more, each giving one more section drawn uniformly from its remaining eligible sections",
+      "barrier": "development and main draws share no document",
+      "conditions": "checked at freeze 1 before any call: eligibility counts equal rules.eligibility.promoted_counts; main draw at least 30 documents, all 7 areas, at least 38 sections; development draw 10 sections; if any fails, no call, no redraw, the lane stops and reports and the planner decides",
+      "floors_at_promotion": "hold: 30 main documents (floor 30, no margin), all 7 areas, 40 main sections (floor 38)",
+      "expected": "about 740 sentences and about 250 paragraphs in the main draw (213 to 290 in the review's simulation), about 185 sentences and 62 paragraphs in the development draw; expectations only, the frozen draw states its own counts",
+      "reread": "10 main-draw sections drawn uniformly with numpy.random.default_rng(10102) from the main sections sorted as above",
+      "source": "note 2.3, 3.3"
+    },
+    "readers": {
+      "rule": "MiniMax-M3 and deepseek-v4-flash through trial_provider (provider keys minimax and deepseek), with MV-09's last settings (D-041: timeout 300 s, reply budget 4,096 tokens for MiniMax), 3 attempts; one section per call; MiniMax at most 5 labelled sentences or 6 zoned paragraphs per call (D-042), DeepSeek at most 10 sentences or 12 paragraphs; a longer section is split into consecutive chunks, each carrying the whole section as context with the items to label numbered; a malformed reply or a label not in the frozen list is a failed attempt",
+      "what_readers_see": "the section's full source text in reading order with its heading and paragraph breaks; frame sentences numbered and labelled; source sentences not in the frame shown as context, no label; every source paragraph with at least one frame sentence gets a zone, a paragraph with none is context; child sections not shown; within a call sentences keep reading order; freeze 1 reports how many drawn sections have non-frame sentences, non-frame paragraphs or child sections",
+      "source": "note 3.1"
+    },
+    "moves": {
+      "rule": "the frozen inventory (inputs.inventory), eight moves and 'other', with its decision procedure, and MV-09's part-3 label prompt (inputs.mv09_freeze field prompts.check, text sha256 cae8301eb60399fd753a4263e86c8916947b05343d7d0bc750b7b490baf7d2d4) with one frozen, stated change only: the context is the full section in reading order with paragraph breaks and heading, not the heading plus the sentence before and after; no other wording change; no repair of moves",
+      "source": "note 3.1, 6.4"
+    },
+    "zones": {
+      "open_labels": "development draw only: each reader gets each development section with heading and numbered paragraphs and says in at most 12 words why each paragraph exists",
+      "consolidation": "by the run lane (an executor model, LLM-built) from both readers' development phrases alone: at most 6 zones plus 'other', each with a name, a one-sentence definition, a 'not' line and an ordered decision procedure for the hard boundaries; a zone may coincide with a heading; a zone matching one move's definition is merged or rewritten and the zone file says which; generic role words only, no corpus text, heading or document name",
+      "freeze_2": "zones_freeze.json holds the zone file, its sha256 and the zone-assignment prompt with the list filled in, before any main-draw call; same per-section format, one zone per paragraph from the list",
+      "barrier": "consolidation sees only development phrases; no main-draw call before freeze 2; no main-draw output read before the agreement reading; the list is never revised after freeze 2 except by rules.repair",
+      "source": "note 3.2"
+    },
+    "readings": {
+      "zones": "Kz overall and one zone against the rest, over main-draw paragraphs both answered; each reader's share per zone; kill on the point estimate, the interval reported and a kill whose interval reaches 0.40 labelled so; beside it, deciding nothing, the same kappa on paragraphs of 2 or more frame sentences",
+      "moves": "Km overall and per move over main-draw sentences both answered, read against MV-09's 0.652 [0.612, 0.695] on scattered sentences; the difference reported with its interval (main draw resampled by document, MV-09's interval from its own record), described, not tested",
+      "reread": "MiniMax re-reads the 10 re-read sections (moves and zones) in a separate session; re-read kappas read against the cross-model kappas on the same items; a floor check for gross failure only",
+      "probe": "vectors inputs.vectors (version-3 BGE-M3), a sentence = its vector minus its document mean, a paragraph = mean of its sentences' centred vectors; agreed labels only; the move probe also trains on MV-09 draw 2's 416 agreed sentences, excluded from any fold whose test set holds their document; multinomial logistic regression (numpy, L2 0.01, 400 steps, as in PL-01), untuned; 5 folds by document over main-draw documents, sorted by doc_id, shuffled with numpy.random.default_rng(10104), dealt round-robin; each item scored by the fold that did not train on its document; reading: kappa against the agreed label and each reader alone, and the paired difference probe kappa minus best rival kappa with its interval; 'above chance' = low end of the probe kappa interval above 0; line: 'probe recovers zones / moves' (beyond every rival), 'probe partial' (above chance, not beyond every rival) or 'probe does not recover'",
+      "source": "note 4"
+    },
+    "rivals": {
+      "variables": {
+        "position": "one rival, both parts jointly: sentences = ordinal in the section as a fifth (5 bins) and document position pos in 10 bins; paragraphs = paragraph index in the section as a third (first, middle, last), counting zoned paragraphs only (N3), and document position in 10 bins",
+        "heading": "the section, by its MV-12 section_key",
+        "document": "doc_id",
+        "subject_area": "area (7)",
+        "length": "sentences: characters in quintiles over the main draw; paragraphs: frame sentences in the paragraph (N3): 1, 2, 3-4, 5 or more",
+        "ep52_scores": "sentences: each of the four scores in quintiles; paragraphs: the paragraph mean of each score in quintiles; the four together form one rival"
+      },
+      "ep52_scores": {
+        "rule": "not stored for the corpus; the run computes them for the drawn sentences by the EP-52 code's own deterministic procedure: for each dimension of probe_epistemic.json rules.dimensions (general_particular, attribution_frame, prescriptive_descriptive, hedged_asserted) the agreed-label probe, as experiments.probe_gate_run.run builds it: training rows = EP-45 and EP-48 sample items of that dimension whose two models (minimax, deepseek) both answered yes or both no (epistemic_probe_vs_direction.read_labels), label = yes; features = epistemic_probe_vs_direction.stored_scores rows of the version-3 sentence vectors; folds = probe_gate_run.fold_of over epistemic_probe_vs_direction._numbers(root)['doc'] (epistemic_anchor.folds, 10, seed 16); penalty grid = probe_gate_run.GRID (10 to 100,000, set by probe_gate_run.use_grid); scores = probe_gate_run.heldout_scores (epistemic_support.choose_penalty, 5 inner document folds, inner seed and tie rule as coded, then epistemic_support._fit unweighted), each drawn sentence scored by the probe trained without its document's fold; drawn sentences mapped to store rows by sentence_id through units-sentence.jsonl, document number taken from the sentence's store row; no EP-52 fresh label enters training. A drawn sentence without a store row gets no score and is counted",
+        "files": {
+          "ep45 freeze.json": {"path": "epistemic-dims/probe-r313/freeze.json", "sha256": "6ef1d9c207dc64b8af967c0d108d39fa234eb881e8ad5a835ace1fa00248ba96"},
+          "ep45 labels.jsonl": {"path": "epistemic-dims/probe-r313/labels.jsonl", "sha256": "19639a35c65b305a655bf629b6e9df6e377485ed845c08dbcba32f23171d3980"},
+          "ep45 sample.jsonl": {"path": "epistemic-dims/probe-r313/sample.jsonl", "sha256": "4e6767b17c09760f734f4c7a800e1d3bcc1544bcaec8157f6fd36176bf5452b3"},
+          "ep48 freeze.json": {"path": "epistemic-dims/probe-confirm-r313/freeze.json", "sha256": "769e022f41785cf0821a6472daac5e5c61ad44c69aa6823a9262f9cd80579947"},
+          "ep48 labels.jsonl": {"path": "epistemic-dims/probe-confirm-r313/labels.jsonl", "sha256": "a45c406b401f836c435b5bbab518ae26fc5c9a3b076ea3c1b105061d636e4625"},
+          "ep48 sample.jsonl": {"path": "epistemic-dims/probe-confirm-r313/sample.jsonl", "sha256": "b8dca2f1cd37f664dc97058f423d2341a247dd88bb1fcbf28b00c13167eb1d32"},
+          "units-sentence.jsonl": {"path": "epistemic-corpus-v3/units/units-sentence.jsonl", "sha256": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef"},
+          "ep17 pair-vectors.npy": {"path": "epistemic-dims/ep17/pair-vectors.npy", "sha256": "5ca9d6d904374f559641c2e9ef5649de64b34ca61a9baf4f22ce993be4c4011c"},
+          "ep30 freeze.json": {"path": "epistemic-dims/ep30/freeze.json", "sha256": "7fb62d60aad21d3c22d710256d47ad6b3f1fdae39a7f2b9f6907c88629409a83"},
+          "ep52 freeze.json": {"path": "epistemic-dims/probe-gate-run/freeze.json", "sha256": "165d1df9aa69213a854a96c2dba538f87d0035a553240ad06dabae906e1f4224", "use": "its grid and code_sha256 are the reference; not read for labels"},
+          "probe_epistemic.json": {"path": "experiments/preregistration/probe_epistemic.json", "base": "repository (tracked)", "sha256": "1f55d57c06311a92b40931a46d9a29bb59f87560112b827c4830f70bdccb9cc3"},
+          "code at promotion": {"experiments/probe_gate_run.py": "7cb8386cdb6ec0faf1e63bb0923a42095e7d94739565f95e2e921b07f7d9c1c2", "experiments/epistemic_support.py": "8bb734ef705a11fc798d05495682d3d99416c31f531dae1f105827ba1463c359", "experiments/epistemic_anchor.py": "d37faec173856594081ad79c13ded12468b85ff1349be34d9a42221ebe0e5b0a", "experiments/epistemic_probe_vs_direction.py": "847e1ef0da06f4d89999192d73c1b713da93862d112457b27e58077dba58d418", "experiments/epistemic_dims.py": "5970256ca76381b18586f933f025951170b55d3b25b6a0399ee1adc1a80e6209"}
+        },
+        "source": "planner ruling (2); EP-52 (experiments/probe_gate_run.py, record probe_epistemic.json rules.probe)"
+      },
+      "statistics": {
+        "ami": "adjusted mutual information between the agreed label and each rival variable, permutation-model expectation subtracted; descriptive",
+        "rival_kappa": "Cohen's kappa of the rival's prediction against the agreed label: position, area, length, EP-52 scores = multinomial logistic regression on the rival's bins (two position parts one rival, four EP scores one rival) with the probe's document folds; document = leave-one-out majority agreed label of the item's own document; heading = the same within the item's own section; ties or no other agreed item in the unit = the most frequent agreed label among all other main-draw items, ties to the label first in the frozen list; the leave-one-out majority decides; the in-sample majority (item included), the upper bound, is reported beside it for heading and document and decides nothing",
+        "item_sets": "rival and probe kappas on agreed items; Kz and Km on items both readers answered; a reader-minus-rival difference is across these two item sets, taken within each resample",
+        "beyond": "probe: probe kappa minus rival kappa positive with its interval excluding 0; readers: reader kappa above the rival kappa with the interval of the difference excluding 0",
+        "source": "note 5.2"
+      },
+      "source": "note 5.1"
+    },
+    "only_headings": {
+      "rule": "'zones are only headings' when (a) in fewer than 25 % of main-draw sections with at least 2 agreed paragraphs do the agreed zones take 2 or more values (if no section has 2 agreed paragraphs, (a) holds), or (b) the heading rival's leave-one-out kappa against the agreed zones is at least Kz - 0.05, on point estimates; when neither holds but the interval of Kz minus the heading kappa includes 0, the heading is a rival not beaten: at most WEAK, 'heading not excluded'",
+      "a_share_min": 0.25,
+      "b_margin": 0.05,
+      "source": "note 5.3"
+    },
+    "definitions": {
+      "unanswered_max": 0.10,
+      "attempts": 3,
+      "unsteady": "for zones and moves separately: high end of the MiniMax re-read kappa interval below the cross-model kappa on the same re-read items, or fewer than half of the re-read items of that level answered in both MiniMax readings",
+      "uncomputable_kappa": 0,
+      "point_estimates": "thresholds on Kz and Km are on point estimates unless the low end is named",
+      "source": "note 6.1"
+    },
+    "reading": {
+      "kz_kill": 0.40,
+      "kz_pass": 0.60,
+      "kz_pass_ci_low_min": 0.40,
+      "km_pass": 0.55,
+      "km_pass_ci_low_min": 0.40,
+      "km_not_hold": 0.40,
+      "rule": "as in threshold: unsteady, FAIL, PASS or WEAK, exactly one; unsteady moves never give 'instrument unsteady' by themselves, they are named beside a FAIL and turn a PASS into WEAK; applied to the first reading and that verdict stands; no second run; no change after merge (D-034)",
+      "kills": "Kz < 0.40 or zones only headings: the zone level is dropped from SQ-01 and OP-01, SQ-01 runs on moves alone; instrument unsteady: no verdict, a new decision before any rerun, which must be on fresh sections; Km < 0.40: moves reported as not steady in context, SQ-01 needs a new decision",
+      "source": "note 6.2, 6.3"
+    },
+    "repair": {
+      "trigger": "the first reading is neither FAIL nor instrument unsteady, and a zone other than 'other' has a one-against-rest kappa under 0.30, or a share under 3 % with both readers",
+      "kappa_min": 0.30,
+      "share_min": 0.03,
+      "rule": "mandatory, once, no free choice (D-029): all triggered zones in one step, low-share zones first, then the others in list order; a zone with share under 3 % with both readers is folded into 'other'; any other triggered zone is merged into the zone it is most confused with: the zone, 'other' excluded, with the most main-draw paragraphs where one reader gave the one and the other reader the other, confusions counted on the first reading before any merge (N2), ties to the zone first in the frozen list; a zone with no confusion with any non-'other' zone is folded into 'other' (N2); the merged zone keeps the name of the zone with the larger share and carries both definitions; the list is refrozen as zones_freeze-2.json before its calls; both readers re-assign zones on the main draw and MiniMax's re-read zones are redone with the new list; move labels kept",
+      "reading": "both readings reported; the second labelled 'after repair, same sections', at most WEAK, cannot raise the verdict; the first reading alone decides FAIL and instrument unsteady and its verdict is the verdict",
+      "instrument": "the first-reading zone file (zones_freeze.json) is the instrument handed to OP-01; the repaired list is reported only (N4)",
+      "source": "note 6.4; N2, N4"
+    },
+    "calls": {
+      "max": 700,
+      "planned_first_attempts_max": 500,
+      "planned_at_expected_sizes": "MiniMax 307 (dev open zones 15, main moves 170, main zones 60, re-read 57, smoke and probe 5), DeepSeek 150 (10, 95, 40, 0, 5); 457 first attempts + about 70 retries + at most 130 for the repair = 657",
+      "rule": "every attempt counts, failed ones included, smoke and repair included; freeze 1 computes the planned first attempts from the frozen draw and stops before any call if over 500; reaching the cap stops the run and what is unanswered counts under rules.definitions; a cap reached during the repair leaves the first reading standing and the repair reported as not completed",
+      "bounds": "under 2 hours, peak memory under 1 GB, vectors memory-mapped and read for drawn rows only",
+      "source": "note 7"
+    },
+    "hand_offs": {
+      "sq01": "private output/moves/zones-r313/sequences.jsonl with its sha256: one line per main-draw section with doc_key (sha256 of doc_id), section_key (sha256 of doc_id and the MV-12 section_key; plain keys in a private map), area, paragraph_sizes (frame sentences per zoned paragraph, in order), gaps (per paragraph the count of non-frame source sentences; the count of non-frame paragraphs; whether the section has child sections), and for minimax, deepseek and agreed: moves (one per frame sentence in reading order) and zones (one per zoned paragraph); null = unanswered, for agreed null = a reader did not answer and 'disagree' = readers differ; zones of the first reading, zones_repaired the second if a repair ran; zone file sha256 and inventory sha256 in the header line; SQ-01 holds out by doc_key; this run applies the instrument to no more sections",
+      "op01": "the frozen instrument: the first-reading zone file (tracked, model-written), the move and zone-assignment prompts, the inventory hash and the reader settings; the per-zone and per-move kappas; OP-01 chooses its report, the run does not",
+      "source": "note 8; N4"
+    },
+    "steps": {
+      "1_inputs": "hash-check every entry of inputs and rules.rivals.ep52_scores.files before anything else; any mismatch stops the run",
+      "2_freeze_1": "freeze.json before the first call: eligibility and the conditions of rules.draws (stop with no call if counts differ from the promoted counts or a floor fails); the development and main draws (seed 10101), the re-read draw (10102), the bootstrap seed (10103), the fold seed (10104) and the fold assignment; reader settings and batch sizes; the full texts and sha256 of the three prompts (move, open-zone, zone-assignment with a slot for the zone list); the counts of drawn sections with non-frame sentences, non-frame paragraphs or child sections; the planned first attempts (stop if over 500); the thresholds and rules of this record (only_headings, definitions, reading, repair); the cap of 700; the code sha256s; this record's sha256",
+      "3_development_calls": "open zone labels for the 10 development sections, both readers",
+      "4_freeze_2": "zones_freeze.json before any main-draw call (rules.zones.freeze_2)",
+      "5_main_calls": "moves and zones for the main sections, both readers; MiniMax re-reads the 10 re-read sections in a separate session",
+      "6_reading": "once: readings and rivals, then rules.reading in its order; that verdict stands; if rules.repair.trigger holds, the one repair, refrozen as zones_freeze-2.json before its calls, reported 'after repair, same sections', at most WEAK",
+      "7_outputs": "private output/moves/zones-r313/ holds the freezes, the replies, results.json and sequences.jsonl; the record docs/discovery/moves-zones-run-r313.md has counts, figures and the zone file only, no corpus text, heading or document name; strong-model audit (D-023)",
+      "source": "note 10 items 1 to 7"
+    },
+    "not_allowed": {
+      "value": "a second run; a change to any threshold, rule or draw after freeze 1; a zone change after freeze 2 except the one rule-based repair; a redraw when a condition fails; a main-draw output read before the reading; a deviation this record does not allow is reported, not repaired",
+      "source": "note 10 item 8"
+    }
+  },
+  "inputs": {
+    "frame.jsonl": {"path": "epistemic-corpus-v3/frame.jsonl", "sha256": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab"},
+    "vectors": {"path": "epistemic-dims/v3-vectors/vectors-sentence.npy", "sha256": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d"},
+    "membership": {"path": "moves/paragraphs-r313-v2/membership.jsonl", "sha256": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01", "key": "(doc_id, section_key)"},
+    "mv09_freeze": {"path": "moves/inventory-r313/freeze.json", "sha256": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300", "use": "draws 1 to 3 (600 each) and prompts.check"},
+    "inventory": {"path": "moves/inventory-r313/inventory.json", "sha256": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca"},
+    "mv09_results": {"path": "moves/inventory-r313/results-1.json", "sha256": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69", "use": "MV-09's Km 0.652 [0.612, 0.695]"},
+    "mv09_labels": {"path": "moves/inventory-r313/check-1.jsonl", "sha256": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea", "use": "draw 2 agreed sentences (both models the same move; main pass, not the reread, read as experiments.moves_inventory.read_labels reads it (the later reply of a key wins); 416 expected, counted)"},
+    "converted_sources": {"path": "/work/embed-write-worktrees/r261-a1-out/converted", "base": "absolute (outside the output root)", "files": 65, "manifest_sha256": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f", "manifest_rule": "sha256 over the concatenation, in order of relative path, of one line per *.md file: '<relative path>\\0<file sha256>\\n' (the rule of experiments/moves_paragraphs.build, equal to epistemic-corpus-v3/stats.json sources_sha256)", "source": "N1"},
+    "ep52_scores": "computed, not stored: rules.rivals.ep52_scores, its files hash-checked as inputs",
+    "note": "paths relative to the output root /work/embed-write/output unless stated. The run script does not exist yet: its sha256 and those of the modules it imports go in freeze 1 before the first call, the one thing this record cannot pin"
+  },
+  "part_1_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.moves_zones freeze --root /work/embed-write/output --out /work/embed-write/output/moves/zones-r313",
+  "commands_note": "stage names provisional (the harness of PR #961 has stages freeze, dev, freeze-zones, main, read); the record's rules bind whatever the commands are called",
+  "part_2_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.moves_zones dev --root /work/embed-write/output --out /work/embed-write/output/moves/zones-r313"
+}
