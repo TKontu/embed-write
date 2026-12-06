@@ -49,3 +49,39 @@ the 30 (32 hits; 12 passages have no word-list hit); one identical wording on ev
 - A single LLM critic; the two EP-43 critics are never combined. Controls are claims the critic did not flag, not
   random sentences.
 - The page is not served: a strong-model audit and the loop manager's check come first (D-023).
+
+## Repair after audit 1 (2026-12-06, R313/A79)
+
+The D-023 strong-model audit 1 of the built page read FAIL with four material findings (F1 to F4). This repair
+changes display and wording only: no critic call, the freeze, labels, frozen wording, question and choices are
+unchanged (a test asserts them against the freeze values). LLM-built, no expert judgment; a single LLM critic.
+
+- **F1 display cleaning.** The page now shows cleaned text; the critic saw the raw unit. Rule-based, each rule
+  with a synthetic test, none keyed to this document; highlights are computed on the displayed text. Items of the
+  rebuilt 30 that each rule touched: inline math as plain text 6; leading list-marker or stray-symbol debris 7;
+  a unit ending in an abbreviation joined with its continuation 2 (only when the next unit starts lower-case or
+  with a digit; where the frame lost the continuation nothing is glued); running page header dropped as heading,
+  falling back to the previous real heading 1; stray leading punctuation of a heading 3.
+- **Amendment (planner ruling, delegated D-031; recorded before any answer existed).** `OUT/amend.json` lists one
+  unit whose marked text is truncated in the frame itself (reason "unit truncated in the frame"); sha256
+  `e596cf9dcfc3d5a442e568c52dc4bda081ea17b0a3dd614bf70357f739906bf7`, recorded in the key. `pick` skips amended
+  rows and fills from the next positions of the same seeded permutation of that kind, so the other 29 chosen units
+  are unchanged; 1 unit replaced by amendment.
+- **F2.** `build --title TEXT` (private page only); without it the page shows no document line. The private build
+  passed the report's title read from the converted file's title page.
+- **F3.** The intro is six plain lines: what the items are (most flagged by the LLM, some not, unmarked), what
+  useful and not useful mean, unsure and the optional note, size and saving, shared passages, the box and the
+  highlights. `page_sha256` now covers title and intro.
+- **F4 and minors.** The sticky status always shows the count and says plainly when all are answered; a closing
+  line lists unanswered item numbers. Notes save while typing (short delay); saved marks from a different page
+  hash are ignored on resume; the internal row id comment is gone.
+- Rebuilt page `flags-r313-b` in the private folder `flags-r313-b/` (not served): page data hash
+  `47482bff234f51536743bc0e96e706904665b9850bebc7ab120fb7ffd4985a39`; 20 flags, 10 controls; build peak memory
+  39 MiB (one document held).
+- **Seen** in headless Chromium at 1280 and 390 px through a loopback server on port 8799: 30 items, each boxed;
+  answer and typed note saved and survived reload; the status read "Saved · 1 of 30 answered", then "29 of 30"
+  with the closing line naming the one unanswered item, then the all-answered text; no page errors, no horizontal
+  overflow. Test answers and history were then deleted.
+- **Left on the page** (display, counts by position): two context units end cut off after an abbreviation because
+  the frame lost their continuation (items 3 and 24); one context unit keeps a garbled OCR quantity after math
+  cleaning (item 25); OCR misspellings in a heading and some words remain (not cleaned by design).
