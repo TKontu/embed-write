@@ -15,9 +15,9 @@ class MembershipTest(unittest.TestCase):
         rows, c = membership('d', RAW, _rows('Alpha is first.', 'Beta is second.', 'Gamma stands alone.',
                                              'Delta * ends here.'))
         self.assertEqual([r['paragraph'] for r in rows], [0, 0, 1, 2])
-        self.assertEqual([r['section'] for r in rows], [1, 1, 1, 2])
+        self.assertEqual([r['source_section_index'] for r in rows], [1, 1, 1, 2])
         self.assertEqual([r['ordinal'] for r in rows], [0, 1, 0, 0])
-        self.assertEqual([r['paragraph_size'] for r in rows], [2, 2, 1, 1])
+        self.assertEqual([r['paragraph_size_frame'] for r in rows], [2, 2, 1, 1])
         self.assertEqual((c['mapped'], c['mapped_twice'], c['hash_unequal']), (4, 0, 0))
 
     def test_order_repeated_text_maps_forward_not_twice(self):

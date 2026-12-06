@@ -14,8 +14,13 @@ previous match, so a sentence is never mapped twice and order is kept. A sentenc
 its match starts; ``spans`` counts the paragraph breaks the match crosses (a sentence split across a break). The
 sha256 of the matched stream slice is checked against the sha256 of the normalised frame text.
 
-Fields: ``section``, ``paragraph`` (index of the raw paragraph in the document, all counted), ``ordinal`` and
-``paragraph_size`` (frame sentences only), ``spans``. A sentence not found gets ``paragraph: null`` and
+Fields: ``section_key`` and ``section_level`` (MV-12, derived as ``experiments.membership`` states: ``<doc_id>#``
+plus a hash of the own heading text and its occurrence; the same key as MV-08's file, so join on it, never on an index),
+``source_section_index`` (section index of ``_sections`` in the *raw* source; numbered differently from MV-08's
+``cleaned_section_index``) and ``source_section_path`` (indices of its enclosing sections), ``paragraph`` (index of
+the raw paragraph in the document, all counted), ``ordinal`` and ``paragraph_size_frame`` (frame sentences only, the
+meaning of MV-11's ``paragraph_size``), ``paragraph_size_source`` (every sentence ``segment_sentences`` finds in the
+raw paragraph), ``spans``. A sentence not found gets ``paragraph: null`` and
 ``reason: not_found``.
 
 Memory: one document at a time; the frame is streamed.
@@ -34,13 +39,11 @@ import time
 
 from experiments import epistemic_frame as ef
 from experiments.annotation_sample import _sections
+from experiments.membership import norm, section_outline
+from service.segment import segment_sentences
 
 FRAME = 'epistemic-corpus-v3'
 KILL_SHARE = 0.02
-
-
-def norm(text: str) -> str:
-    return ' '.join(ef.unescape(text).split())
 
 
 def _digest(text: str) -> str:
@@ -49,7 +52,10 @@ def _digest(text: str) -> str:
 
 def membership(doc_id: str, raw: str, frame_rows: list[dict]):
     """(rows, counts) for the frame rows of one document against its raw source Markdown."""
-    paras = [(index, norm(text)) for _, _, index, text in _sections(raw, {})]
+    source = list(_sections(raw, {}))
+    paras = [(index, norm(text)) for _, _, index, text in source]
+    source_sizes = [len(segment_sentences(text)) for *_, text in source]
+    outline = section_outline(doc_id, raw)
     starts, pieces, at = [], [], 0
     for _, text in paras:
         starts.append(at)
@@ -58,8 +64,9 @@ def membership(doc_id: str, raw: str, frame_rows: list[dict]):
     stream = ' '.join(pieces)
     rows, cursor, hash_unequal, crossing = [], 0, 0, 0
     for r in frame_rows:
-        row = {'sentence_id': r['sentence_id'], 'doc_id': doc_id, 'section': None, 'paragraph': None,
-               'ordinal': None, 'paragraph_size': None, 'spans': 0}
+        row = {'sentence_id': r['sentence_id'], 'doc_id': doc_id, 'section_key': None, 'section_level': None,
+               'source_section_index': None, 'source_section_path': None, 'paragraph': None,
+               'ordinal': None, 'paragraph_size_frame': None, 'paragraph_size_source': None, 'spans': 0}
         want = norm(r['text'])
         k = stream.find(want, cursor) if want else -1
         if k < 0:
@@ -68,7 +75,11 @@ def membership(doc_id: str, raw: str, frame_rows: list[dict]):
             end = k + len(want)
             first, last = bisect_right(starts, k) - 1, bisect_right(starts, max(end - 1, k)) - 1
             hash_unequal += _digest(stream[k:end]) != _digest(want)
-            row['section'], row['paragraph'], row['spans'] = paras[first][0], first, last - first
+            index = paras[first][0]
+            o = outline[index]
+            row.update(section_key=o['section_key'], section_level=o['section_level'], source_section_index=index,
+                       source_section_path=o['section_path'], paragraph=first, spans=last - first,
+                       paragraph_size_source=source_sizes[first])
             crossing += last > first
             cursor = end
         rows.append(row)
@@ -76,12 +87,14 @@ def membership(doc_id: str, raw: str, frame_rows: list[dict]):
     seen = Counter()
     for row in rows:
         if row['paragraph'] is not None:
-            row['ordinal'], row['paragraph_size'] = seen[row['paragraph']], sizes[row['paragraph']]
+            row['ordinal'], row['paragraph_size_frame'] = seen[row['paragraph']], sizes[row['paragraph']]
             seen[row['paragraph']] += 1
     ids = Counter(r['sentence_id'] for r in rows if r['paragraph'] is not None)
     counts = {'frame': len(frame_rows), 'mapped': sum(sizes.values()),
               'mapped_twice': sum(n - 1 for n in ids.values() if n > 1), 'hash_unequal': hash_unequal,
-              'spanning': crossing, 'paragraphs_in_source': len(paras), 'paragraph_sizes': list(sizes.values())}
+              'spanning': crossing, 'paragraphs_in_source': len(paras), 'paragraph_sizes': list(sizes.values()),
+              'section_levels': Counter(o['section_level'] for o in outline.values()),
+              'sizes_differ': sum(n != source_sizes[p] for p, n in sizes.items())}
     return rows, counts
 
 
@@ -96,7 +109,7 @@ def build(root, out, converted) -> dict:
     if sources.hexdigest() != stats['sources_sha256']:
         raise ValueError('the source documents differ from the ones the frame was built from')
     out.mkdir(parents=True, exist_ok=True)
-    total, sizes, documents = Counter(), [], 0
+    total, sizes, documents, levels = Counter(), [], 0, Counter()
     with open(out / 'membership.jsonl', 'w', encoding='utf-8') as fh:
         for doc_id, frame_rows in ef._documents(frame):
             rows, c = membership(doc_id, (converted / doc_id).read_text('utf-8'), frame_rows)
@@ -106,11 +119,13 @@ def build(root, out, converted) -> dict:
                                             'paragraphs_in_source')})
             total['paragraphs'] += len(c['paragraph_sizes'])
             sizes += c['paragraph_sizes']
+            levels.update(c['section_levels'])
+            total['paragraphs_sizes_differ'] += c['sizes_differ']
             documents += 1
     total['documents'] = documents
     unmapped = total['frame'] - total['mapped']
     summary = {
-        'counts': dict(total), 'unmapped': unmapped, 'unmapped_share': unmapped / max(total['frame'], 1),
+        'counts': dict(total), 'sections_per_level': {str(k): v for k, v in sorted(levels.items())}, 'unmapped': unmapped, 'unmapped_share': unmapped / max(total['frame'], 1),
         'sentences_per_paragraph_quartiles': quantiles(sizes, n=4) if len(sizes) > 1 else sizes,
         'paragraphs_of_one_sentence': sum(s == 1 for s in sizes),
         'share_one_sentence': sum(s == 1 for s in sizes) / max(len(sizes), 1),
