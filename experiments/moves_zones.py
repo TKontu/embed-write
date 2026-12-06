@@ -1199,9 +1199,10 @@ def section_views(root, record, secs, keys) -> dict:
 
 
 def jobs_for(view, key, provider, task, n_items, kind):
-    """(job key, provider, chunk) per chunk of one section for one task."""
+    """(job key, provider, chunk) per chunk of one section for one task. The key names the reader: both readers'
+    chunks can start at the same item, and a resumed stage skips jobs by key."""
     lim = LIMITS[provider][0 if task == 'moves' else 1]
-    return [(f'{kind}:{task}:{key[0]}#{key[1]}:{c[0]}', provider, task, key, c) for c in chunks(n_items, lim)]
+    return [(f'{kind}:{task}:{provider}:{key[0]}#{key[1]}:{c[0]}', provider, task, key, c) for c in chunks(n_items, lim)]
 
 
 def run_jobs(out, logname, jobs, make_prompt, parse, counter, model_factory=None) -> dict:
@@ -1638,7 +1639,7 @@ def read_stage(root, out, record_root=None) -> dict:
            'draw2_agreed_training_rows': r['extra_n'],
            'only_headings': r['only_headings'], 'reread': strip(r['rereads']), 'figures': r['figures'], 'verdict': v,
            'repair': {'trigger': trig, 'plan': plan, 'due': plan is not None}, 'at': _now()}
-    _write(out, 'results.json', res)
+    # one write, after the hand-off: a failed hand-off must not leave a results.json that refuses the re-run
     res['sequences_sha256'] = hand_off(record, root, out, secs, main, paths, zf['zone_sha256'])
     _write(out, 'results.json', res)
     return res
@@ -1721,6 +1722,7 @@ def main(argv=None) -> int:
         print(json.dumps(dev_stage(a.root, a.out, a.record_root)))
     elif a.cmd == 'freeze-zones':
         record_spec(load_record(a.record_root), a.root)
+        _frozen(a.out, a.record_root)
         got = freeze_zones(a.out, a.zones)
         print(json.dumps({'zone_sha256': got['zone_sha256'], 'zones': got['zones']}))
     elif a.cmd == 'main':

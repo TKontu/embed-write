@@ -350,6 +350,27 @@ class CallsTest(unittest.TestCase):
             mz.run_jobs(t, 'main.jsonl', jobs, lambda j: 'p', lambda j, r, k: None, c, lambda p: Fake([]))
             self.assertEqual(mz.calls_so_far(t), 1)
 
+    def test_resume_does_not_skip_the_other_reader(self):
+        """Both readers share chunk start 0: one reader's stored outcome must not mark the other reader's job done."""
+        with tempfile.TemporaryDirectory() as t:
+            parse = lambda j, r, k: mz.parse_labels(r, k, ['intro'])  # noqa: E731
+            first = mz.jobs_for(VIEW, ('d', 'k'), 'minimax', 'zones', 2, 'main')
+            both = first + mz.jobs_for(VIEW, ('d', 'k'), 'deepseek', 'zones', 2, 'main')
+            self.assertEqual(len({j[0] for j in both}), len(both))
+            c = mz.CallCounter(cap=10)
+            mz.run_jobs(t, 'main.jsonl', first, lambda j: 'p', parse, c, lambda p: Fake(['1: intro\n2: other']))
+            called = []
+
+            def factory(p):
+                called.append(p)
+                return Fake(['1: intro\n2: intro'])
+            mz.run_jobs(t, 'main.jsonl', both, lambda j: 'p', parse, c, factory)
+            self.assertEqual(called, ['deepseek'])
+            got = mz.outcomes(t, 'main.jsonl')
+            self.assertEqual(got[('main', 'zones', 'deepseek', ('d', 'k'))], {0: ['intro', 'intro']})
+            self.assertEqual(got[('main', 'zones', 'minimax', ('d', 'k'))], {0: ['intro', 'other']})
+            self.assertEqual(mz.calls_so_far(t), 2)
+
 
 ZONES = {'zones': [{'name': 'setup', 'definition': 'd1', 'not': 'n1'},
                    {'name': 'evidence', 'definition': 'd2', 'not': 'n2'}],
@@ -367,6 +388,17 @@ class ZoneFreezeTest(unittest.TestCase):
         for z in bad:
             with self.assertRaises(SystemExit):
                 mz.validate_zone_file(z)
+
+    def test_freeze_zones_command_refuses_a_stale_freeze(self):
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t) / 'out'
+            out.mkdir()
+            (out / 'freeze.json').write_text(json.dumps({'harness_sha256': 'not this script'}))
+            (Path(t) / 'z.json').write_text(json.dumps(ZONES))
+            with self.assertRaises(SystemExit) as cm:
+                mz.main(['freeze-zones', '--root', t, '--out', str(out), '--zones', str(Path(t) / 'z.json')])
+            self.assertIn('differs from the freeze', str(cm.exception))
+            self.assertFalse((out / 'zones_freeze.json').exists())
 
     def test_main_calls_refused_before_freeze_two_and_after_a_change(self):
         with tempfile.TemporaryDirectory() as t:
