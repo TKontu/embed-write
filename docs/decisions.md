@@ -656,8 +656,8 @@ models; no expert judged anything; not gate evidence.
 - **Read.** On fresh sentences without a word-list hit, the probe trained on EP-45's labels (test document held
   out) reads CONFIRMED under the frozen rule for all four dimensions: general AUC 0.936 (gain over the direction
   +0.192, 215 positives), attribution frame 0.870 (+0.154, 116), prescriptive 0.948 (+0.192, 100), hedged 0.856
-  (+0.101 with a low end of 0.051, 78). Hedged passes by the narrowest margin and would read not decided on one
-  model's labels alone. The two models agree less on the fresh sentences (kappa 0.43 to 0.66) than in EP-45, and
+  (+0.101 with a low end of 0.051, 78). Hedged passes by the narrowest margin and would read not decided on
+  MiniMax's labels alone. The two models agree less on the fresh sentences (kappa 0.43 to 0.66) than in EP-45, and
   the figures are for the sentences both read alike.
 - **Decided, delegated (D-031):**
   1. **The probe is confirmed as the candidate** embedding-side score for general, attribution frame, prescriptive
@@ -666,7 +666,7 @@ models; no expert judged anything; not gate evidence.
   2. **Not yet evidence for a gate, and nothing is wired.** EP-48 was fixed by a freeze file, not by a reviewed
      and merged preregistration (D-034); it read only no-hit sentences, only labels on which two LLMs agreed, and
      a probe trained on about 520 to 545 labels. The probe stays unwired.
-  3. **What G-01 needs for the probe:** one run on fresh data whose claim, population, labels, tests and
+  3. **What a gate run of the probe needs:** one run on fresh data whose claim, population, labels, tests and
      thresholds are fixed by an independent review and merge before it starts (D-034). EP-50 prepares it: a design
      note ending in a preregistration draft, with counts from the stored outputs and no provider call. The planner
      then promotes the draft in a PR that changes only the record, with a strong-model review, and one lane runs
@@ -676,8 +676,8 @@ models; no expert judged anything; not gate evidence.
      `docs/architecture.md` 5.5 says a supervised epistemic head on labels is not part of D-026, and a probe on
      LLM labels is such a head. EP-50 states how a pass would sit with D-026's two measurements that must agree
      and proposes the wording; until the run reads, 5.5 and 5.6 stay as they are.
-- **Biggest risk it addresses:** that a score trained on two models' easy agreed cases is taken for a measurement
-  of the dimension. The run's guards on labels (each model alone, or a third reader), its whole-frame population
+- **Biggest risk it addresses:** that a score trained on two models' agreed, possibly easier, cases is taken for a measurement
+  of the dimension. The run's guards on labels (each model alone, or a third reader), its population
   and its stability check are what EP-50 has to make concrete.
 - **Not asked of the operator.** No ruling is owed: this is a methods choice inside D-026, as D-036 item 1 was.
   The operator's own items are unchanged (merge of PR #917; the flag page, EP-46).
