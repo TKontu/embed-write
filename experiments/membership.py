@@ -59,7 +59,8 @@ class MembershipReader:
     """Iterate the mapped rows of a membership file (``paragraph`` and ``section_key`` both set).
 
     Rows left out are counted, never dropped silently: ``unmapped`` holds ``paragraph:<reason>`` for a null
-    paragraph and ``section`` for a mapped paragraph without a section key; ``rows`` counts every row read. Files
+    paragraph, ``section`` for a mapped paragraph without a section key and ``paragraph_size_frame`` for a mapped
+    row without its frame size (a reader would otherwise fail on it); ``rows`` counts every row read. Files
     from before MV-12 (field ``section``, ``paragraph_size``) are read with ``section_key`` taken from ``section``.
     Streamed: one row at a time.
     """
@@ -77,6 +78,8 @@ class MembershipReader:
                 self.unmapped[f"paragraph:{r.get('reason', 'unknown')}"] += 1
             elif r.get('section_key') is None:
                 self.unmapped['section'] += 1
+            elif r.get('paragraph_size_frame') is None:
+                self.unmapped['paragraph_size_frame'] += 1
             else:
                 yield r
 

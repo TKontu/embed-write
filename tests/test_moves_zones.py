@@ -1,0 +1,601 @@
+"""MV-10 harness: synthetic data only; no provider call, no corpus text."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from experiments import moves_inventory as mi
+from experiments import moves_zones as mz
+from experiments.trial_provider import TrialProviderError
+
+
+def _record(root: Path, inputs=None, counts=None):
+    rec = {'gate': 'moves_zones', 'threshold': 't', 'metric': 'm', 'confirmed_by': 'synthetic test record',
+           'confirmed_at': '2026-12-06T00:00:00Z', 'inputs': inputs or {}}
+    if counts is not None:
+        rec['promoted_counts'] = counts
+    root.mkdir(parents=True, exist_ok=True)
+    (root / 'moves_zones.json').write_text(json.dumps(rec))
+    return rec
+
+
+def _rows(doc, key, sizes, start=0, index=1, path=()):
+    """Membership rows: one section with paragraphs of the given frame sizes."""
+    out, n = [], start
+    for p, size in enumerate(sizes):
+        for o in range(size):
+            out.append({'sentence_id': f'{doc}:{key}{p}{o}', 'doc_id': doc, 'section_key': f'{doc}#{key}',
+                        'paragraph': 10 * index + p, 'ordinal': o, 'paragraph_size_frame': size,
+                        'paragraph_size_source': size, 'source_section_index': index,
+                        'source_section_path': list(path)})
+            n += 1
+    return out
+
+
+class RecordTest(unittest.TestCase):
+    def test_every_stage_refuses_without_the_record(self):
+        with tempfile.TemporaryDirectory() as t:
+            empty = Path(t) / 'records'
+            empty.mkdir()
+            for cmd in (['freeze'], ['dev'], ['freeze-zones', '--zones', 'z.json'], ['main'], ['read']):
+                with self.assertRaises(SystemExit) as cm:
+                    mz.main(cmd + ['--root', t, '--out', str(Path(t) / 'out'), '--record-root', str(empty)])
+                self.assertIn('refused', str(cm.exception.code))
+            self.assertFalse((Path(t) / 'out').exists())
+
+    def test_input_hash_checked_and_absent_entry_fails_closed(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            (root / 'f.txt').write_text('x')
+            good = {'path': 'f.txt', 'sha256': mi.ec.sha256(root / 'f.txt')}
+            self.assertEqual(mz.check_inputs({'inputs': {'membership': good}}, root, ['membership']),
+                             {'membership': root / 'f.txt'})
+            with self.assertRaises(SystemExit):
+                mz.check_inputs({'inputs': {'membership': dict(good, sha256='0' * 64)}}, root, ['membership'])
+            with self.assertRaises(SystemExit):
+                mz.check_inputs({'inputs': {}}, root, ['membership'])
+            with self.assertRaises(SystemExit):  # a bare hash needs a standard path; membership has none
+                mz.record_input({'inputs': {'membership': good['sha256']}}, 'membership', root)
+            self.assertEqual(mz.record_input({'inputs': {'frame.jsonl': 'ab'}}, 'frame.jsonl', root),
+                             (root / 'epistemic-corpus-v3/frame.jsonl', 'ab'))
+
+    def test_folder_manifest_hash(self):
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / 'a').mkdir()
+            (Path(t) / 'a' / 'x.md').write_text('1')
+            h = mz.tree_sha256(t)
+            (Path(t) / 'a' / 'x.md').write_text('2')
+            self.assertNotEqual(h, mz.tree_sha256(t))
+
+    def test_promoted_counts_read_from_record_never_hard_coded(self):
+        self.assertEqual(mz.promoted_counts({'promoted_counts': {'sections': 5, 'documents': 2}})['sections'], 5)
+        self.assertEqual(mz.promoted_counts({'rules': {'population': {'promoted_counts':
+                                                                      {'sections': 7, 'documents': 3}}}})['documents'], 3)
+        with self.assertRaises(SystemExit):
+            mz.promoted_counts({'rules': {}})
+
+
+class EligibilityTest(unittest.TestCase):
+    def setUp(self):
+        self.rows = (_rows('d1', 'a', [4, 3, 3])            # 10 sentences, 3 paragraphs: eligible
+                     + _rows('d1', 'b', [5, 4], index=2)     # 2 paragraphs: out
+                     + _rows('d1', 'c', [3, 3, 2], index=3)  # 8 sentences: out
+                     + _rows('d2', 'a', [14, 14, 13])        # 41 sentences: out
+                     + _rows('d2', 'b', [14, 13, 13], index=2)  # 40: eligible
+                     + _rows('d3', 'a', [4, 4, 4]))          # touched by MV-09: out
+        self.secs = mz.sections_of(self.rows, excluded={'d3:a00'})
+
+    def test_limits_and_mv09_exclusion(self):
+        self.assertEqual(mz.eligible(self.secs), [('d1', 'd1#a'), ('d2', 'd2#b')])
+
+    def test_counts_must_equal_promoted(self):
+        keys = mz.eligible(self.secs)
+        self.assertEqual(mz.check_counts(keys, {'sections': 2, 'documents': 2}), {'sections': 2, 'documents': 2})
+        with self.assertRaises(SystemExit):
+            mz.check_counts(keys, {'sections': 2, 'documents': 3})
+
+    def test_parent_gaps_and_wholeness(self):
+        rows = _rows('d', 'p', [2, 2, 2], index=1) + _rows('d', 'c', [3, 3, 3, 1], index=2, path=[1])
+        rows[0]['paragraph_size_source'] = 4  # paragraph 10 has 2 source sentences not in the frame
+        rows = [r for r in rows if r['paragraph'] != 21]  # paragraph index gap in section c
+        secs = mz.sections_of(rows)
+        self.assertTrue(secs[('d', 'd#p')]['parent'])
+        self.assertFalse(secs[('d', 'd#c')]['parent'])
+        self.assertEqual(mz.gaps(secs[('d', 'd#p')]), {'non_frame_sentences': [2, 0, 0], 'non_frame_paragraphs': 0,
+                                                       'child_sections': True})
+        self.assertEqual(mz.gaps(secs[('d', 'd#c')])['non_frame_paragraphs'], 1)
+        self.assertEqual(mz.wholeness(secs, list(secs)), {'non_frame_sentences': 1, 'non_frame_paragraphs': 1,
+                                                          'child_sections': 1})
+
+    def test_conditions(self):
+        area = {f'x{i}': f'a{i % 7}' for i in range(40)}
+        main = [(f'x{i}', 's') for i in range(30)] + [('x0', 't'), ('x1', 't'), ('x2', 't'), ('x3', 't'),
+                                                      ('x4', 't'), ('x5', 't'), ('x6', 't'), ('x7', 't')]
+        dev = [(f'x{30 + i % 8}', f's{i}') for i in range(10)]
+        self.assertEqual(mz.conditions(dev, main, area), [])
+        self.assertEqual(len(mz.conditions(dev[:9], main[:37], area)), 2)
+        self.assertTrue(any('share' in f for f in mz.conditions(dev, main + [('x30', 'u')], area)))
+
+
+def _population(seed=0):
+    """Synthetic eligible keys: 7 areas, 38 documents, 479 sections (the design-time shape)."""
+    per_area = {'engineering': 9, 'social-science': 9, 'computing': 7, 'biology': 4, 'top10': 4, 'physics': 3,
+                'essays': 2}
+    area_of, docs = {}, []
+    for a, n in per_area.items():
+        for i in range(n):
+            d = f'{a}/doc{i:02d}'
+            area_of[d] = a
+            docs.append(d)
+    rng = np.random.default_rng(seed)
+    counts = [1] * 11 + [3] * 19 + [53] * 8
+    rng.shuffle(counts)
+    keys = [(d, f'{d}#{j:03d}') for d, c in zip(sorted(docs), counts) for j in range(c)]
+    return keys, area_of
+
+
+class DrawTest(unittest.TestCase):
+    def test_draws_follow_the_quota_and_are_disjoint_and_reproducible(self):
+        keys, area_of = _population()
+        dev, main = mz.draw(keys, area_of)
+        self.assertEqual((dev, main), mz.draw(list(reversed(keys)), area_of))  # input order does not matter
+        dev_docs = {d for d, _ in dev}
+        self.assertEqual(len(dev), 10)
+        self.assertEqual(len(dev_docs), 8)
+        quota = {a: sum(area_of[d] == a for d in dev_docs) for a in set(area_of.values())}
+        self.assertEqual(quota, {'engineering': 2, 'social-science': 2, 'computing': 2, 'biology': 1, 'top10': 1,
+                                 'physics': 0, 'essays': 0})
+        main_docs = {d for d, _ in main}
+        self.assertFalse(dev_docs & main_docs)
+        self.assertEqual(len(main_docs), 30)
+        self.assertEqual(len(main), 40)
+        self.assertEqual(len(set(main)), 40)
+        self.assertEqual(mz.conditions(dev, main, area_of), [])
+        self.assertEqual(main, sorted(main))
+
+    def test_first_dev_choice_is_the_stated_rng_sequence(self):
+        keys, area_of = _population()
+        rng = np.random.default_rng(10101)
+        eng = sorted(d for d in area_of if area_of[d] == 'engineering')
+        want = sorted(eng[i] for i in rng.choice(len(eng), size=2, replace=False))
+        dev, _ = mz.draw(keys, area_of)
+        self.assertEqual(sorted({d for d, _ in dev} & set(eng)), want)
+
+    def test_short_population_fails_the_floors_not_the_draw(self):
+        keys, area_of = _population()
+        keys = [k for k in keys if area_of[k[0]] != 'essays']
+        dev, main = mz.draw(keys, area_of)
+        self.assertTrue(mz.conditions(dev, main, area_of))
+
+    def test_reread_and_folds(self):
+        keys, area_of = _population()
+        _, main = mz.draw(keys, area_of)
+        rr = mz.reread_draw(main)
+        self.assertEqual(len(rr), 10)
+        self.assertTrue(set(rr) <= set(main))
+        want = sorted(main)
+        idx = np.random.default_rng(10102).choice(len(want), size=10, replace=False)
+        self.assertEqual(rr, [want[i] for i in sorted(idx)])
+        folds = mz.fold_of_documents(d for d, _ in main)
+        self.assertEqual(sorted(set(folds.values())), [0, 1, 2, 3, 4])
+        self.assertEqual(folds, mz.fold_of_documents(sorted({d for d, _ in main}, reverse=True)))
+
+    def test_planned_calls_and_the_500_stop(self):
+        plan = mz.planned_calls([(12, 4)], [(11, 7), (5, 3)], [(11, 7)])
+        self.assertEqual(plan['dev_zones'], {'minimax': 1, 'deepseek': 1})
+        self.assertEqual(plan['main_moves'], {'minimax': 3 + 1, 'deepseek': 2 + 1})
+        self.assertEqual(plan['main_zones'], {'minimax': 2 + 1, 'deepseek': 1 + 1})
+        self.assertEqual(plan['reread'], {'minimax': 3 + 2, 'deepseek': 0})
+        self.assertEqual(plan['total'], 2 + 7 + 5 + 5 + 10)
+        mz.check_plan(500)
+        with self.assertRaises(SystemExit):
+            mz.check_plan(501)
+
+
+VIEW = {'heading': 'H', 'paragraphs': [
+    {'text': 'Alpha one. Ctx two. Alpha three.', 'frame': ['Alpha one.', 'Alpha three.']},
+    {'text': 'Only context here.', 'frame': []},
+    {'text': 'Beta one. Beta two.', 'frame': ['Beta one.', 'Beta two.']}]}
+
+
+class ReadersSeeTest(unittest.TestCase):
+    def test_pieces_keep_order_and_show_unmatched_frame_text(self):
+        self.assertEqual(mz.paragraph_pieces('A b. C d. E f.', ['A b.', 'E f.']),
+                         [('frame', 0), ('context', 'C d.'), ('frame', 1)])
+        self.assertEqual(mz.paragraph_pieces('A b.', ['A b.', 'Crossing.']), [('frame', 0), ('frame', 1)])
+
+    def test_move_chunk_numbers_only_its_sentences_and_shows_all_text(self):
+        text = mz.render_section(VIEW, 'moves', (1, 3))
+        self.assertIn('Alpha one.', text)
+        self.assertNotIn('[1] Alpha one.', text)
+        self.assertIn('Ctx two.', text)
+        self.assertIn('[1] Alpha three.', text)
+        self.assertIn('Only context here.', text)
+        self.assertIn('[2] Beta one.', text)
+        self.assertNotIn('[3]', text)
+        self.assertLess(text.index('Alpha three'), text.index('Only context'))
+
+    def test_zone_chunk_numbers_zoned_paragraphs_only(self):
+        text = mz.render_section(VIEW, 'zones', (0, 2))
+        self.assertIn('[1] Alpha one.', text)
+        self.assertIn('[2] Beta one.', text)
+        self.assertNotIn('[1] Only', text)
+        self.assertIn('Only context here.', text)
+
+    def test_move_prompt_has_one_stated_change(self):
+        self.assertEqual(mz.PROMPT_MOVE.replace(mz.SECTION_CONTEXT, mi._CONTEXT), mi.PROMPT_CHECK)
+        self.assertNotEqual(mz.PROMPT_MOVE, mi.PROMPT_CHECK)
+        p = mz.section_prompt(mz.PROMPT_ZONE, VIEW, 'zones', (0, 2), 'ZONE LIST')
+        self.assertIn('ZONE LIST', p)
+        self.assertNotIn('{items}', p)
+        self.assertIn('12 words', mz.PROMPT_OPEN_ZONE)
+
+    def test_chunks_respect_limits(self):
+        self.assertEqual(mz.chunks(11, 5), [(0, 5), (5, 10), (10, 11)])
+        jobs = mz.jobs_for(VIEW, ('d', 'k'), 'minimax', 'zones', 13, 'main')
+        self.assertEqual([j[4] for j in jobs], [(0, 6), (6, 12), (12, 13)])
+
+
+class Fake:
+    def __init__(self, replies):
+        self.replies, self.prompts = list(replies), []
+
+    def __call__(self, prompt):
+        self.prompts.append(prompt)
+        r = self.replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+
+class CallsTest(unittest.TestCase):
+    def test_off_list_label_is_a_failed_attempt_and_every_attempt_counts(self):
+        c = mz.CallCounter(cap=10)
+        parse = (lambda r, n: mz.parse_labels(r, n, ['intro', 'claim']))
+        f = Fake(['1: intro\n2: banana', 'garbage', '1: intro\n2: claim'])
+        got, tries = mz.call_with_retries(f, 'p', parse, 2, c, sleep=lambda s: None)
+        self.assertEqual((got, tries, c.used), (['intro', 'claim'], 3, 3))
+
+    def test_last_attempt_keeps_its_parsed_labels(self):
+        c = mz.CallCounter(cap=10)
+        parse = (lambda r, n: mz.parse_labels(r, n, ['intro']))
+        got, tries = mz.call_with_retries(Fake(['x', 'y', '1: intro\n2: nope']), 'p', parse, 2, c,
+                                          sleep=lambda s: None)
+        self.assertEqual((got, tries), (['intro', None], 3))
+
+    def test_cap_stops_and_errors_count(self):
+        c = mz.CallCounter(cap=2)
+        parse = (lambda r, n: mz.parse_labels(r, n, ['intro']))
+        f = Fake([TrialProviderError('t'), '1: intro'])
+        got, _ = mz.call_with_retries(f, 'p', parse, 1, c, sleep=lambda s: None)
+        self.assertEqual((got, c.used), (['intro'], 2))
+        got, tries = mz.call_with_retries(Fake(['1: intro']), 'p', parse, 1, c, sleep=lambda s: None)
+        self.assertEqual((got, tries, c.capped), ([None], 0, True))
+        c2 = mz.CallCounter(cap=9)
+        got, tries = mz.call_with_retries(Fake([TrialProviderError('no', retryable=False)]), 'p', parse, 1, c2)
+        self.assertEqual((got, tries), ([None], 1))
+
+    def test_run_jobs_logs_and_resumes(self):
+        with tempfile.TemporaryDirectory() as t:
+            jobs = mz.jobs_for(VIEW, ('d', 'k'), 'deepseek', 'zones', 2, 'main')
+            c = mz.CallCounter(cap=10)
+            fake = Fake(['1: intro\n2: other'])
+            res = mz.run_jobs(t, 'main.jsonl', jobs, lambda j: 'p',
+                              lambda j, r, k: mz.parse_labels(r, k, ['intro']), c, lambda p: fake)
+            self.assertEqual(res['calls_total'], 1)
+            self.assertEqual(mz.outcomes(t, 'main.jsonl'), {('main', 'zones', 'deepseek', ('d', 'k')):
+                                                            ['intro', 'other']})
+            self.assertEqual(mz.calls_so_far(t), 1)
+            mz.run_jobs(t, 'main.jsonl', jobs, lambda j: 'p', lambda j, r, k: None, c, lambda p: Fake([]))
+            self.assertEqual(mz.calls_so_far(t), 1)
+
+
+ZONES = {'zones': [{'name': 'setup', 'definition': 'd1', 'not': 'n1'},
+                   {'name': 'evidence', 'definition': 'd2', 'not': 'n2'}],
+         'other': 'anything else', 'procedure': ['Is it setup?', 'Is it evidence?']}
+
+
+class ZoneFreezeTest(unittest.TestCase):
+    def test_shape_validation(self):
+        self.assertEqual(mz.validate_zone_file(ZONES), ['setup', 'evidence'])
+        bad = [dict(ZONES, zones=[dict(ZONES['zones'][0], name=f'z{i}') for i in range(7)]),
+               dict(ZONES, zones=[{'name': 'x', 'definition': 'd'}]),
+               dict(ZONES, zones=[dict(ZONES['zones'][0], name='Other')]),
+               dict(ZONES, zones=[ZONES['zones'][0], ZONES['zones'][0]]),
+               dict(ZONES, procedure=[]), {k: v for k, v in ZONES.items() if k != 'other'}]
+        for z in bad:
+            with self.assertRaises(SystemExit):
+                mz.validate_zone_file(z)
+
+    def test_main_calls_refused_before_freeze_two_and_after_a_change(self):
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t)
+            with self.assertRaises(SystemExit):
+                mz.require_zones_freeze(out)
+            zp = out / 'zones.json'
+            zp.write_text(json.dumps(ZONES))
+            with self.assertRaises(SystemExit):  # no freeze 1 yet
+                mz.freeze_zones(out, zp)
+            (out / 'freeze.json').write_text('{}')
+            rec = mz.freeze_zones(out, zp)
+            self.assertIn('setup: d1 Not: n1', rec['prompt_zone'])
+            self.assertEqual(mz.require_zones_freeze(out)[1], ZONES)
+            with self.assertRaises(SystemExit):
+                mz.freeze_zones(out, zp)
+            zp.write_text(json.dumps(dict(ZONES, other='changed')))
+            with self.assertRaises(SystemExit):
+                mz.require_zones_freeze(out)
+
+
+class StatsTest(unittest.TestCase):
+    def test_kappa_not_computable_counts_zero(self):
+        C = mz.resample_counts(2, draws=50)
+        r = mz.kappa_with_ci(['a', 'a'], ['a', 'a'], [0, 1], C)
+        self.assertEqual(r['kappa'], 0.0)
+        self.assertEqual(mz.k0(float('nan')), 0.0)
+
+    def test_agreement_intervals_and_paired_difference(self):
+        rng = np.random.default_rng(1)
+        a = list(rng.choice(['x', 'y', 'z'], 300))
+        b = [v if rng.random() < 0.8 else 'x' for v in a]
+        doc = list(np.repeat(np.arange(30), 10))
+        C = mz.resample_counts(30, draws=200)
+        g = mz.agreement(a, b, doc, ['x', 'y', 'z'], C)
+        self.assertLessEqual(g['ci'][0], g['kappa'])
+        self.assertGreaterEqual(g['ci'][1], g['kappa'])
+        self.assertAlmostEqual(g['kappa'], mi.kappa(a, b))
+        same = mz.diff_ci(g, g)
+        self.assertEqual((same['point'], same['ci']), (0.0, [0.0, 0.0]))
+        np.testing.assert_array_equal(mz.resample_counts(30, draws=5)[0],
+                                      np.bincount(mi.es.document_draws(30, 5, 10103)[0], minlength=30))
+
+    def test_ami_is_zero_at_chance_and_one_when_identical(self):
+        rng = np.random.default_rng(0)
+        x = rng.integers(0, 4, 400)
+        self.assertAlmostEqual(mz.ami(x, x), 1.0, places=6)
+        self.assertLess(abs(mz.ami(x, rng.integers(0, 30, 400))), 0.03)
+        self.assertLess(abs(mz.ami(x, np.arange(400))), 1e-6)  # one item per level is no information
+
+    def test_leave_one_out_majority_tie_and_single_rule(self):
+        order = ['a', 'b', 'c']
+        y = ['a', 'a', 'b', 'c', 'b', 'b']
+        unit = [1, 1, 1, 2, 3, 3]
+        # item0: others in unit1 = a, b -> tie -> global others (a1 b3 c1) -> b
+        # item1: same -> b ; item2: others a, a -> a ; item3: alone -> global others a2 b3 -> b
+        # item4: other b -> b ; item5: other b -> b
+        self.assertEqual(mz.loo_majority(y, unit, order), ['b', 'b', 'a', 'b', 'b', 'b'])
+        self.assertEqual(mz.insample_majority(y, unit, order), ['a', 'a', 'a', 'c', 'b', 'b'])
+        self.assertEqual(mz.loo_majority(['a', 'b'], [1, 2], ['b', 'a']), ['b', 'a'])  # tie -> list order
+
+    def test_fold_probe_holds_out_documents_and_extra_rows(self):
+        rng = np.random.default_rng(0)
+        doc = [f'd{i // 6}' for i in range(60)]
+        y = ['p' if i % 2 else 'q' for i in range(60)]
+        X = np.array([[1.0, 0] if v == 'p' else [0, 1.0] for v in y]) + 0.05 * rng.normal(size=(60, 2))
+        folds = mz.fold_of_documents(doc)
+        pred = mz.fold_predict(X, y, doc, folds, ['p', 'q'])
+        self.assertEqual(pred, y)
+        # extra rows in a test document would teach the wrong answer; they must be left out for that fold
+        ex = (np.array([[1.0, 0]] * 50), ['q'] * 50, ['d0'] * 50)
+        pred2 = mz.fold_predict(X, y, doc, folds, ['p', 'q'], extra=ex)
+        self.assertEqual(pred2[:6], y[:6])
+
+    def test_bins(self):
+        self.assertEqual(mz.quantile_bins(list(range(10))), [0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
+        self.assertEqual([mz.ordinal_bin(i, 3, 3) for i in range(3)], [0, 1, 2])
+        self.assertEqual([mz.paragraph_length_bin(n) for n in (1, 2, 3, 4, 5, 9)], ['1', '2', '3-4', '3-4', '5+', '5+'])
+
+    def test_only_headings(self):
+        sec = ['s1', 's1', 's2', 's2', 's3', 's3', 's4', 's4', 's5']
+        flat = ['a', 'a', 'b', 'b', 'a', 'a', 'b', 'b', 'a']
+        self.assertTrue(mz.only_headings(sec, flat, 0.7, 0.1)['a'])  # no section varies
+        vary = ['a', 'b', 'b', 'b', 'a', 'a', 'b', 'b', 'a']  # 1 of 4 counted sections varies: 25 %, not under
+        r = mz.only_headings(sec, vary, 0.7, 0.64)
+        self.assertEqual((r['a'], r['b'], r['holds']), (False, False, False))
+        self.assertTrue(mz.only_headings(sec, vary, 0.7, 0.65)['b'])
+        self.assertTrue(mz.only_headings(['s1', 's2'], ['a', 'b'], 0.7, 0.0)['a'])  # no section with 2 agreed
+
+    def test_reread_unsteady_and_not_readable(self):
+        C = mz.resample_counts(4, draws=100)
+        doc = [i % 4 for i in range(40)]
+        first = ['a', 'b'] * 20
+        same = mz.reread_reading(first, list(first), list(first), doc, ['a', 'b'], C)
+        self.assertTrue(same['readable'])
+        self.assertFalse(same['unsteady'])
+        noisy = ['a'] * 40
+        bad = mz.reread_reading(first, noisy, list(first), doc, ['a', 'b'], C)
+        self.assertTrue(bad['unsteady'])
+        half = mz.reread_reading(first, [None] * 21 + first[21:], list(first), doc, ['a', 'b'], C)
+        self.assertFalse(half['readable'])
+        self.assertTrue(half['unsteady'])
+
+    def test_level_readings_on_synthetic_items(self):
+        rng = np.random.default_rng(3)
+        n, labels = 240, ['x', 'y', 'other']
+        truth = list(rng.choice(['x', 'y', 'other'], n))
+        a = list(truth)
+        b = [t if rng.random() < 0.85 else 'other' for t in truth]
+        a[0] = None
+        doc_id = [f'd{i % 12}' for i in range(n)]
+        dense = {d: i for i, d in enumerate(sorted(set(doc_id)))}
+        items = {'a': a, 'b': b, 'doc': [dense[d] for d in doc_id], 'doc_id': doc_id,
+                 'section': [f's{i // 6}' for i in range(n)]}
+        rivals = {'position': [[i % 5 for i in range(n)], [i % 10 for i in range(n)]],
+                  'area': [['ar'] * n], 'length': [mz.quantile_bins(rng.random(n))]}
+        X = np.array([[t == 'x', t == 'y', t == 'other'] for t in truth], float) + 0.1 * rng.normal(size=(n, 3))
+        C = mz.resample_counts(12, draws=100)
+        res = mz.level_readings(items, labels, C, mz.fold_of_documents(doc_id), rivals, probe_X=X)
+        self.assertEqual(res['both_answered'], n - 1)
+        self.assertGreater(res['readers']['kappa'], 0.6)
+        self.assertEqual(set(res['reader_beyond_rival']), {'position', 'area', 'length', 'heading', 'document'})
+        self.assertEqual(res['rivals_not_beaten'], [])
+        self.assertIn('heading_insample', res['rivals'])
+        self.assertEqual(res['probe']['line'], 'probe recovers')
+        self.assertAlmostEqual(res['unanswered_share']['minimax'], 1 / n)
+        json.dumps(mz.strip(res))
+
+
+BASE = {'unanswered_max': 0.0, 'zones_unsteady': False, 'moves_unsteady': False, 'kz': 0.70, 'kz_lo': 0.50,
+        'km': 0.65, 'km_lo': 0.50, 'only_headings': False, 'zone_rivals_not_beaten': [],
+        'move_rivals_not_beaten': []}
+
+
+class ReadingRuleTest(unittest.TestCase):
+    def case(self, **kw):
+        return mz.reading_rule(dict(BASE, **kw))
+
+    def test_table(self):
+        table = [
+            ({}, 'PASS', []),
+            ({'unanswered_max': 0.10}, 'PASS', []),
+            ({'unanswered_max': 0.101}, 'instrument unsteady', ['more than 10 % unanswered']),
+            ({'zones_unsteady': True, 'kz': 0.1}, 'instrument unsteady', ['zones unsteady']),
+            ({'zones_unsteady': True, 'unanswered_max': 0.5}, 'instrument unsteady',
+             ['more than 10 % unanswered', 'zones unsteady']),
+            ({'kz': 0.3999}, 'FAIL', ['zones killed']),
+            ({'kz': 0.40, 'kz_lo': 0.30}, 'WEAK', ['Kz under 0.60', 'Kz low end under 0.40']),
+            ({'only_headings': True}, 'FAIL', ['zones are only headings']),
+            ({'kz': 0.2, 'only_headings': True}, 'FAIL', ['zones killed', 'zones are only headings']),
+            ({'kz': 0.2, 'moves_unsteady': True}, 'FAIL', ['zones killed', 'moves unsteady']),
+            ({'kz': 0.60, 'kz_lo': 0.40}, 'PASS', []),
+            ({'kz': 0.5999}, 'WEAK', ['Kz under 0.60']),
+            ({'kz_lo': 0.3999}, 'WEAK', ['Kz low end under 0.40']),
+            ({'km': 0.55, 'km_lo': 0.40}, 'PASS', []),
+            ({'km': 0.5499}, 'WEAK', ['Km under 0.55']),
+            ({'km_lo': 0.3999}, 'WEAK', ['Km low end under 0.40']),
+            ({'moves_unsteady': True}, 'WEAK', ['moves unsteady']),
+            ({'zone_rivals_not_beaten': ['heading']}, 'WEAK', ['heading not excluded']),
+            ({'zone_rivals_not_beaten': ['area', 'heading']}, 'WEAK',
+             ['heading not excluded', 'zone rivals not beaten: area']),
+            ({'move_rivals_not_beaten': ['position']}, 'WEAK', ['move rivals not beaten: position']),
+        ]
+        for kw, verdict, parts in table:
+            with self.subTest(kw=kw):
+                got = self.case(**kw)
+                self.assertEqual((got['verdict'], got['parts']), (verdict, parts))
+
+    def test_moves_do_not_hold_line_and_its_boundary(self):
+        self.assertTrue(self.case(km=0.3999).get('line').startswith('WEAK: moves do not hold on whole sections'))
+        self.assertTrue(self.case(km=0.40).get('line').startswith('WEAK ('))
+        self.assertEqual(self.case(km=0.2, moves_unsteady=True)['verdict'], 'WEAK')
+
+    def test_unsteady_moves_alone_never_give_instrument_unsteady(self):
+        for kw in ({}, {'kz': 0.2}, {'only_headings': True}, {'kz': 0.5}):
+            self.assertNotEqual(self.case(moves_unsteady=True, **kw)['verdict'], 'instrument unsteady')
+
+
+class RepairTest(unittest.TestCase):
+    Z = ['setup', 'method', 'result', 'aside']
+
+    def test_trigger_only_after_a_reading_that_is_not_fail_or_unsteady(self):
+        k = {'setup': 0.7, 'method': 0.2, 'result': 0.5, 'aside': 0.6}
+        sa = {'setup': 0.3, 'method': 0.2, 'result': 0.3, 'aside': 0.02}
+        sb = {'setup': 0.3, 'method': 0.2, 'result': 0.3, 'aside': 0.029}
+        self.assertEqual(mz.repair_trigger('WEAK', k, sa, sb, self.Z), {'low_share': ['aside'],
+                                                                       'low_kappa': ['method']})
+        self.assertEqual(mz.repair_trigger('PASS', dict(k, method=0.30), sa, dict(sb, aside=0.03), self.Z),
+                         {'low_share': [], 'low_kappa': []})
+        for v in ('FAIL', 'instrument unsteady'):
+            self.assertEqual(mz.repair_trigger(v, k, sa, sb, self.Z), {'low_share': [], 'low_kappa': []})
+
+    def test_plan_merges_into_most_confused_non_other_zone(self):
+        a = ['method', 'method', 'method', 'setup', 'method', 'aside', None]
+        b = ['result', 'result', 'setup', 'setup', 'other', 'method', 'setup']
+        conf = mz.confusions(a, b, self.Z)
+        self.assertEqual(conf[('method', 'result')], 2)
+        self.assertEqual(conf[('method', 'other')], 1)
+        share = {'setup': 0.6, 'method': 0.5, 'result': 0.4, 'aside': 0.01}
+        plan = mz.repair_plan(self.Z, {'low_share': ['aside'], 'low_kappa': ['method']}, conf, share)
+        self.assertEqual(plan, {'setup': 'setup', 'method': 'method', 'result': 'method', 'aside': 'other'})
+        # larger share keeps the name
+        plan = mz.repair_plan(self.Z, {'low_share': [], 'low_kappa': ['method']}, conf, dict(share, result=0.9))
+        self.assertEqual(plan['method'], 'result')
+
+    def test_tie_goes_to_list_order_and_other_only_folds(self):
+        conf = mz.confusions(['aside', 'aside', 'method'], ['result', 'setup', 'other'], self.Z)
+        share = dict.fromkeys(self.Z, 0.25)
+        plan = mz.repair_plan(self.Z, {'low_share': [], 'low_kappa': ['aside']}, conf, share)
+        self.assertEqual(plan['aside'], 'setup')  # setup and result tie at 1: setup first in the list
+        plan = mz.repair_plan(self.Z, {'low_share': [], 'low_kappa': ['method']}, conf, share)
+        self.assertEqual(plan['method'], 'other')  # confused only with other
+
+    def test_confusions_counted_before_any_merge(self):
+        # setup<->method 3, method<->result 2; both triggered: method merges first? no - list order: setup first
+        conf = mz.confusions(['setup'] * 3 + ['method'] * 2, ['method'] * 3 + ['result'] * 2, self.Z)
+        share = {'setup': 0.5, 'method': 0.2, 'result': 0.3, 'aside': 0.1}
+        plan = mz.repair_plan(self.Z, {'low_share': [], 'low_kappa': ['setup', 'method']}, conf, share)
+        self.assertEqual(plan['setup'], 'setup')
+        self.assertEqual(plan['method'], 'setup')
+        self.assertEqual(plan['result'], 'setup')  # method (now in setup's group) merges with result by first counts
+
+    def test_repaired_file_and_cap(self):
+        z = {'zones': [{'name': n, 'definition': f'def {n}', 'not': f'not {n}'} for n in self.Z],
+             'other': 'o', 'procedure': ['q']}
+        plan = {'setup': 'setup', 'method': 'method', 'result': 'method', 'aside': 'other'}
+        new = mz.repaired_zone_file(z, plan)
+        self.assertEqual([e['name'] for e in new['zones']], ['setup', 'method'])
+        self.assertEqual(new['zones'][1]['merged'], ['method', 'result'])
+        self.assertIn('def result', new['zones'][1]['definition'])
+        self.assertEqual(new['repair']['folded_into_other'], ['aside'])
+        mz.validate_zone_file(new)
+        self.assertEqual([mz.cap_repaired(v) for v in ('PASS', 'WEAK')], ['WEAK', 'WEAK'])
+
+
+class HandOffTest(unittest.TestCase):
+    def test_sequence_line_and_writer(self):
+        rows = _rows('area/doc.md', 'k', [2, 1])
+        rows[0]['paragraph_size_source'] = 3
+        sec = mz.sections_of(rows)[('area/doc.md', 'area/doc.md#k')]
+        moves = {'minimax': ['a', 'b', None], 'deepseek': ['a', 'c', 'b']}
+        zones = {'minimax': ['z', 'y'], 'deepseek': ['z', None]}
+        line = mz.sequence_line(sec, 'area', moves, zones)
+        self.assertEqual(line['agreed'], {'moves': ['a', 'disagree', None], 'zones': ['z', None]})
+        self.assertEqual(line['paragraph_sizes'], [2, 1])
+        self.assertEqual(line['gaps']['non_frame_sentences'], [1, 0])
+        self.assertNotIn('area/doc.md', json.dumps(line))
+        self.assertEqual(len(line['doc_key']), 64)
+        self.assertNotIn('zones_repaired', line)
+        rep = mz.sequence_line(sec, 'area', moves, zones, {'minimax': ['z', 'z'], 'deepseek': ['z', 'y']})
+        self.assertEqual(rep['zones_repaired']['agreed'], ['z', 'disagree'])
+        with tempfile.TemporaryDirectory() as t:
+            h = mz.write_sequences(t, {'zone_sha256': 'z', 'inventory_sha256': 'i'}, [line],
+                                   {line['section_key']: ['area/doc.md', 'area/doc.md#k']})
+            got = (Path(t) / 'sequences.jsonl').read_text().splitlines()
+            self.assertEqual(json.loads(got[0])['header']['zone_sha256'], 'z')
+            self.assertEqual(len(got), 2)
+            self.assertEqual(h, mi.ec.sha256(Path(t) / 'sequences.jsonl'))
+
+
+class FreezeStageTest(unittest.TestCase):
+    def test_freeze_stops_on_counts_differing_from_the_record(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            frame = root / 'epistemic-corpus-v3' / 'frame.jsonl'
+            frame.parent.mkdir(parents=True)
+            rows = _rows('a/d1', 'x', [4, 3, 3])
+            frame.write_text(''.join(json.dumps({'sentence_id': r['sentence_id'], 'doc_id': r['doc_id'],
+                                                 'area': 'a', 'pos': 0.0}) + '\n' for r in rows))
+            (root / 'm.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+            (root / 'f.json').write_text(json.dumps({'draws': {'1': [], '2': [], '3': []}}))
+            (root / 'inv.json').write_text('{}')
+            inputs = {n: {'path': p, 'sha256': mi.ec.sha256(root / p)} for n, p in
+                      (('frame.jsonl', 'epistemic-corpus-v3/frame.jsonl'), ('membership', 'm.jsonl'),
+                       ('mv09 freeze.json', 'f.json'), ('inventory.json', 'inv.json'))}
+            _record(root / 'rec', inputs, {'sections': 2, 'documents': 1})
+            with self.assertRaises(SystemExit) as cm:
+                mz.freeze(root, root / 'out', root / 'rec')
+            self.assertIn('differ from the promoted counts', str(cm.exception.code))
+            _record(root / 'rec', inputs, {'sections': 1, 'documents': 1})
+            with self.assertRaises(SystemExit) as cm:  # counts agree; the floors fail; nothing written
+                mz.freeze(root, root / 'out', root / 'rec')
+            self.assertIn('main documents', str(cm.exception.code))
+            _record(root / 'rec', inputs)
+            with self.assertRaises(SystemExit):
+                mz.freeze(root, root / 'out', root / 'rec')
+            self.assertFalse((root / 'out').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -94,6 +94,17 @@ class LoaderTest(unittest.TestCase):
             self.assertEqual(m.unmapped, {'paragraph:not_found': 2, 'section': 1})
             self.assertEqual(m.rows, 4)
 
+    def test_mapped_row_without_frame_size_is_left_out_with_reason(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'm.jsonl'
+            rows = [{'sentence_id': 'a', 'paragraph': 0, 'section_key': 'd#x', 'paragraph_size_frame': 3},
+                    {'sentence_id': 'b', 'paragraph': 0, 'section_key': 'd#x'},
+                    {'sentence_id': 'c', 'paragraph': 0, 'section_key': 'd#x', 'paragraph_size_frame': None}]
+            p.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+            m = read_membership(p)
+            self.assertEqual([r['sentence_id'] for r in m], ['a'])
+            self.assertEqual(m.unmapped, {'paragraph_size_frame': 2})
+
 
 if __name__ == '__main__':
     unittest.main()
