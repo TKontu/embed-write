@@ -158,7 +158,8 @@ The corpus defines what "good" means for a genre. The selection is the single mo
 - [x] **AR-01** `[A]` Align `docs/architecture.md` with D-039 (D-040 item 6): sections 2, 5.4, 5.6 and 5.7 and the gate rows G-01, G-05 and G-12 of section 6 still carry the wording of D-024 to D-026. One PR that changes only the architecture, by the planner, with a strong-model review; it states roles, structure and placement as the primary target, the epistemic dimensions as features, and the grounds flag as kept and later. — check: the review reads every changed sentence against D-039 and D-040.
   - done (planner, PR #949, merge ddd98da, reviewed head b2fc124; strong-model review needs-fix then ready-with-nits): revision 4. Left for AR-02: sections 1, 4, 5.1, 5.5 and the G-02 row, and `docs/todo.md` line 55.
 - [x] **AR-02** `[A]` Align the rest of `docs/architecture.md` with D-039: sections 1, 4, 5.1, 5.5, the G-02 row, and the stale line in `docs/todo.md` ("Epistemic classifier and exemplars first"). Planner PR, strong-model review; D-039 outranks those sections until merged. Also two nits from #949 review (line 197 comma, "a rival").
-  - done (planner, R313 supervised round 14; this PR, strong-model review): sections 1, 4, 5.1, 5.5 and the G-02 row aligned with D-039; `docs/todo.md` phase 1 row; both nits.
+  - done (planner, R313 supervised round 14; PR #952, strong-model review needs-fix then fixed): sections 1, 4, 5.1, 5.5 and the G-02 row aligned with D-039; `docs/todo.md` phase 1 row; both nits.
+- [ ] **AR-03** `[A]` Align the rest of `docs/architecture.md` with D-039: sections 5.9 (exemplars and "move preserved" by epistemic dimensions), 7 and 9 (phase 0 "epistemic G-02" as a fatal gate; phase 1 "Epistemic dimension scorers and exemplars first", G-05 as later category work); the `docs/todo.md` phase-1 exit criterion (expert labels, against D-026). Planner PR, strong-model review; D-039 outranks those sections until merged.
 ---
 
 ## Annotation

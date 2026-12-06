@@ -1,6 +1,6 @@
 # Architecture — Semantic Text Workbench
 
-**Status:** design, pre-implementation · revision 4, aligned with D-039 and D-040 throughout (2026-12-06, rows AR-01 and AR-02; revision 3: D-026)
+**Status:** design, pre-implementation · revision 4, aligned with D-039 and D-040 in sections 1, 2, 4, 5.1, 5.4 to 5.7 and section 6 (2026-12-06, rows AR-01 and AR-02; revision 3: D-026)
 **Companion docs:** `todo.md` (master tracker), `todo-*.md` (per subsystem)
 
 ---
@@ -35,7 +35,7 @@ Nothing here reports a measurement or a gate result.
 
 ### What changed in revision 4
 
-D-039 (operator) and D-040 refocus the work; where revision 3 differs, it is history. Revision 4 aligns sections 2, 5.4, 5.6, 5.7 and the gate rows G-01, G-05, G-12 (row AR-01), then sections 1, 4, 5.1, 5.5 and the G-02 row (row AR-02).
+D-039 (operator) and D-040 refocus the work; where revision 3 differs, it is history. Revision 4 aligns sections 2, 5.4, 5.6, 5.7 and the gate rows G-01, G-05, G-12 (row AR-01), then sections 1, 4, 5.1, 5.5 and the G-02 row (row AR-02); in sections 5.9 onward, 7 and 9 (row AR-03), D-039 still outranks this document.
 Nothing here reports a measurement or a gate result.
 
 | Area | Revision 3 | Revision 4 |
@@ -141,8 +141,8 @@ register stay a later layer (G-12).
 │  ANALYSIS SERVICE (local)                                      │
 │                                                                │
 │  FAST LAYER (every edit)        SLOW LAYER (in parallel)       │
-│  move probe · features          LLM section review             │
-│  structure · placement          move roles open (D-040)        │
+│  markers + projections          LLM section review             │
+│  features · similarity          move roles open (D-040)        │
 │  · register · support           · entailment checks            │
 │        │   provisional                 │   confirmed           │
 │        └──────────────┬────────────────┘                       │
@@ -159,8 +159,8 @@ register stay a later layer (G-12).
 ```
 
 Which instrument of the recovery test (the LLM readers or the embedding probe) serves the fast
-layer and which the slow layer is open (D-040 does not specify). The critic in the generation
-path and the grounds flag resume after the primary focus works (D-039). Colour and legend are
+layer and which the slow layer is open (D-040 does not specify). The grounds flag resumes after the primary focus works;
+no new critic work until then (D-039). Colour and legend are
 detailed in section 5.7.
 
 ---
@@ -172,9 +172,9 @@ detailed in section 5.7.
 Moves are discovered and measured across the whole corpus of 65 documents (D-039, D-040); they do not wait for a genre split. Selection of good reference writing for a publication category belongs to the later style layer; the expert's writing target and reference corpus remain open.
 
 - **Ingestion** converts reports to Markdown with the same document model the editor uses.
-- **Membership.** Each sentence carries its document, section and source paragraph (rows MV-08, MV-11), so moves can be read per paragraph and section.
-- **Moves** are an abstract, cross-genre inventory found by clustering and LLM readers (MV-09, a kill test) and shown recovered reliably only by the review-gated MV-10 run (D-040): LLM readers and an embedding probe agree on fresh sentences from held-out documents beyond every rival. LLM-built, measured, not human-labelled (D-026).
-- **Epistemic dimensions** follow D-026 and serve as features of moves: graded scores from linguistic markers and concept directions. Their measurement evidence for G-01 is stability, marker/direction agreement and a structure check after topic removal. The operator sanity-checks extremes; results shown must meet D-023. Product use remains gated by G-01.
+- **Membership.** Nearly every sentence carries its document, section and source paragraph (rows MV-08, MV-11; 0.45 % unmapped), so moves can be read per paragraph and section.
+- **Moves** are an abstract, cross-genre inventory found by clustering and LLM readers (MV-09, a kill test) and shown recovered reliably only by the review-gated MV-10 run (D-040): LLM readers and an embedding probe give the same move on fresh sentences from held-out documents, and the probe beats every rival. LLM-built, measured, not human-labelled (D-026).
+- **Epistemic dimensions** follow D-026 and serve as features of moves: graded scores from linguistic markers and concept directions. Optional class regions are kept only if the data shows them. Their measurement evidence for G-01 is stability, marker/direction agreement and downstream usefulness without human ground truth, plus a structure check after topic removal. The operator sanity-checks extremes; results shown must meet D-023. Product use remains gated by G-01.
 - **Source items** are stored as first-class objects. Text spans link to the items they rest on.
 
 → `todo-09-corpus.md`
@@ -212,7 +212,7 @@ fast layer from markers and projections. Which move instrument runs in which lay
 
 | | Fast layer | Slow layer |
 |---|---|---|
-| Method | Embedding probe for moves (if MV-10 recovers them); markers + direction projections (features) | LLM with section context; move role open (D-040 does not specify) |
+| Method | Markers + direction projections (features); move instrument open (D-040 does not specify) | LLM with section context; move role open (D-040 does not specify) |
 | Latency | Milliseconds | Seconds |
 | Trigger | Every edit, changed units (sentence working default) | In parallel, edited section + uncertain units; routing open (D-040 does not specify) |
 | Output status | Provisional | Confirmed |
@@ -220,11 +220,11 @@ fast layer from markers and projections. Which move instrument runs in which lay
 
 Rules:
 
-- **Division of labour.** The fast layer computes features, similarity and, once recovered, a provisional move. The slow layer owns judgments and explanations; whether it confirms moves is open (D-040 does not specify). The slow layer mostly adds flags to a stable picture.
+- **Division of labour.** The fast layer computes features and similarity; whether it also gives a provisional move is open (D-040 does not specify). The slow layer owns judgments and explanations; whether it confirms moves is open (D-040 does not specify). The slow layer mostly adds flags to a stable picture.
 - **Triage.** Only uncertain units and edited sections go to the slow layer; what makes a unit uncertain is open (D-040 does not specify).
 - **Staleness.** A slow result for text that has since changed is discarded.
-- **Distillation.** The embedding probe of D-040, trained on the readers' agreed move labels, is the first distilled head; nothing else is distilled until the MV-10 run reads.
-- **Visibility policy** is set by the measured disagreement rate (gate G-04): low disagreement shows provisional results immediately; high disagreement hides them until confirmed. For moves, disagreement is between the probe's and the readers' move; for graded epistemic scores it is open (D-026 does not specify).
+- **Distillation.** Whether the embedding probe of D-040 (trained on the readers' agreed move labels) serves as a distilled head in the product is open (D-040 does not specify).
+- **Visibility policy** is set by the measured disagreement rate (gate G-04): low disagreement shows provisional results immediately; high disagreement hides them until confirmed. What disagreement means for moves (D-040 does not specify) and for graded epistemic scores (D-026 does not specify) is open.
 
 → `todo-04-analysis.md`
 
