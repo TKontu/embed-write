@@ -82,5 +82,24 @@ class Reading(unittest.TestCase):
         self.assertEqual(pr.reading(.6, (.01, .1), .04), 'no placement signal')
 
 
+
+
+class MembershipReportTest(unittest.TestCase):
+    def test_unmapped_rows_counted_not_dropped_silently(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        rows = [{'sentence_id': 'a', 'paragraph': 0, 'section_key': 'd#k', 'paragraph_size_frame': 3},
+                {'sentence_id': 'b', 'paragraph': 1, 'section_key': 'd#k', 'paragraph_size_frame': 1},
+                {'sentence_id': 'c', 'paragraph': None, 'section_key': None, 'reason': 'not_found'}]
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'm.jsonl'
+            p.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+            report = {}
+            keep = pr._membership(p, report)
+        self.assertEqual(keep, {'a': ('d#k', 0)})
+        self.assertEqual(report, {'rows': 3, 'unmapped': {'paragraph:not_found': 1}, 'unmapped_total': 1})
+
+
 if __name__ == '__main__':
     unittest.main()

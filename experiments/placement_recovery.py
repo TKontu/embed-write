@@ -43,6 +43,7 @@ import time
 import numpy as np
 
 from experiments import epistemic_corpus as ec
+from experiments.membership import read_membership
 from experiments.moves_inventory import _paths
 
 MIN_SIZE = 3
@@ -193,11 +194,14 @@ def reading(top1_best: float, diff_ci: tuple, diff_point: float) -> str:
 
 # --- run -----------------------------------------------------------------------------------------------------------
 
-def _membership(path) -> dict:
-    keep = {}
-    for r in ec.read_jsonl(path):
-        if r.get('paragraph') is not None and r['paragraph_size'] >= MIN_SIZE:
-            keep[r['sentence_id']] = (r['section'], r['paragraph'])
+def _membership(path, report=None) -> dict:
+    """Population membership; ``report`` (a dict) receives the rows read and the unmapped rows by reason (MV-12)."""
+    keep, m = {}, read_membership(path)
+    for r in m:
+        if r['paragraph_size_frame'] >= MIN_SIZE:
+            keep[r['sentence_id']] = (r['section_key'], r['paragraph'])
+    if report is not None:
+        report.update(rows=m.rows, unmapped=dict(m.unmapped), unmapped_total=sum(m.unmapped.values()))
     return keep
 
 
@@ -226,7 +230,8 @@ def _paragraphs(rows, member):
 def run(root, membership, out) -> dict:
     t0 = time.time()
     p = _paths(root)
-    member = _membership(membership)
+    membership_report = {}
+    member = _membership(membership, membership_report)
     X = np.load(p['vectors'], mmap_mode='r')
     # pass 1: document frequencies over population paragraphs
     df, n_par = Counter(), 0
@@ -323,7 +328,7 @@ def run(root, membership, out) -> dict:
         'code_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         'population': {'frame_sentences': rows_seen, 'population_sentences': len(member),
                        'population_paragraphs': n_par, 'documents_scored': len(docs),
-                       'documents_skipped_single_paragraph': skipped},
+                       'documents_skipped_single_paragraph': skipped, 'membership': membership_report},
         'readings': readings, 'best_vector_arm': best, 'difference_over_tfidf': diffs, 'companion': companion,
         'kill': {'top1_a_interior_best': main, 'difference': diffs['a_interior']},
         'reading': reading(main, tuple(diffs['a_interior']['ci95']), diffs['a_interior']['point']),

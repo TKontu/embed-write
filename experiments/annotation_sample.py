@@ -155,8 +155,12 @@ def _fence_left(line, fence):
     return bool(col and rest.strip() and rest[:col] != ' ' * col)
 
 
-def _sections(markdown, headings, inferred=None):
+def _sections(markdown, headings, inferred=None, outline=None):
     """Yield (section_type, heading_text, section_index, paragraph) per blank-line paragraph.
+
+    ``outline``: optional dict, filled with ``section_index -> (heading level, heading text)`` at
+    every heading (Markdown depth: ATX ``#`` count, setext 1 or 2); callers MV-08 and MV-11
+    (experiments/moves_frame.py, experiments/moves_paragraphs.py, via experiments/membership.py).
 
     ``inferred``: sorted boundary line numbers (full line list); a paragraph whose first line
     is at or after the next boundary opens an ``inferred`` section. Callers pass it only for
@@ -216,6 +220,8 @@ def _sections(markdown, headings, inferred=None):
                     mapped.append((level, section))
                 current = mapped[-1][1] if mapped else UNKNOWN
                 index += 1
+                if outline is not None:
+                    outline[index] = (level, text)
         else:
             if not para and nb < len(bounds) and bounds[nb] <= lineno:
                 while nb < len(bounds) and bounds[nb] <= lineno:

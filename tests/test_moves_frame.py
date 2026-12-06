@@ -20,18 +20,18 @@ def frame_rows(skip=()):
 class MembershipTest(unittest.TestCase):
     def test_mapping_and_order(self):
         rows, counts = membership('d', DOC, frame_rows())
-        got = [(r['section'], r['paragraph'], r['ordinal'], r['paragraph_size']) for r in rows]
+        got = [(r['cleaned_section_index'], r['paragraph'], r['ordinal'], r['paragraph_size_frame']) for r in rows]
         self.assertEqual(got, [(0, 0, 0, 2), (0, 0, 1, 2), (1, 1, 0, 3), (1, 1, 1, 3), (1, 1, 2, 3),
                                (1, 2, 0, 1), (2, 3, 0, 2), (2, 3, 1, 2)])
         self.assertEqual(counts['mapped'], 8)
 
     def test_text_before_first_heading_is_section_zero(self):
         rows, _ = membership('d', DOC, frame_rows())
-        self.assertEqual({r['section'] for r in rows[:2]}, {0})
+        self.assertEqual({r['cleaned_section_index'] for r in rows[:2]}, {0})
 
     def test_dropped_sentence_leaves_ordinals_over_frame(self):
         rows, _ = membership('d', DOC, frame_rows(skip={3}))
-        self.assertEqual([(r['ordinal'], r['paragraph_size']) for r in rows[2:4]], [(0, 2), (1, 2)])
+        self.assertEqual([(r['ordinal'], r['paragraph_size_frame']) for r in rows[2:4]], [(0, 2), (1, 2)])
 
     def test_differently_split_sentence_gets_null_and_reason(self):
         rows = frame_rows()
