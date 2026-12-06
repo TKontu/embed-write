@@ -42,7 +42,9 @@ SPLIT_FRACTION, SPLIT_SEED = 0.5, 0  # the G-02 chain's document split (g02_note
 CHOICES = ('useful', 'not useful', 'unsure')
 MIN_ANSWERED_FLAGS, MIN_ANSWERED_CONTROLS = 16, 8
 PAGE = 'flags-r313'
-WORDING = 'flagged: a claim whose grounds are not given'
+WORDING = 'flagged: a claim whose grounds are not given'  # frozen record (freeze.json); never shown
+# Shown on every item, controls included: the frozen WORDING was false on controls (loop-manager check, R314).
+LABEL = 'Possible gap: are the grounds for the boxed claim given?'
 QUESTION = 'Is this flag useful to you as the writer or reviewer?'
 INTRO = [
     'Each item is a sentence shown in its passage. An LLM flagged most of them as a claim whose grounds are not given '
@@ -401,7 +403,7 @@ def page_data(page, title, units, chosen, touched=None) -> dict:
     title = title or ''
     shown = {'title': title, 'intro': INTRO, 'items': items}
     return {'page': page, 'page_sha256': _sha(json.dumps(shown, sort_keys=True, ensure_ascii=False)), 'title': title,
-            'intro': INTRO, 'wording': WORDING, 'question': QUESTION, 'choices': list(CHOICES), 'items': items}
+            'intro': INTRO, 'wording': LABEL, 'question': QUESTION, 'choices': list(CHOICES), 'items': items}
 
 
 def render_page(data) -> str:
