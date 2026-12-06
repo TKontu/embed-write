@@ -1,6 +1,6 @@
 # Architecture — Semantic Text Workbench
 
-**Status:** design, pre-implementation · revision 3, updated for D-026 (2026-12-02)
+**Status:** design, pre-implementation · revision 4, aligned with D-039 and D-040 (2026-12-06; revision 3: D-026)
 **Companion docs:** `todo.md` (master tracker), `todo-*.md` (per subsystem)
 
 ---
@@ -33,6 +33,19 @@ Nothing here reports a measurement or a gate result.
 | G-01 | Reliability of classes against the expert | Stable, consistent measurability across the corpus |
 | Expert's role in this layer | Labelling | Sanity-check a few extreme examples per dimension; D-023 still governs what is shown |
 
+### What changed in revision 4
+
+D-039 (operator) and D-040 refocus the work; where revision 3 differs, it is history.
+Nothing here reports a measurement or a gate result.
+
+| Area | Revision 3 | Revision 4 |
+|---|---|---|
+| Primary target | Graded epistemic dimensions; the grounds critic in practice | Moves (the role of a sentence, paragraph and section), then structure, then placement |
+| Move | A position on the epistemic dimensions | An abstract, cross-genre role discovered across the corpus: "why does this sentence exist" |
+| Epistemic dimensions | The layer itself | Features of moves, and a rival in the recovery test |
+| Sequences | Deferred to the later category layer | Structure of moves inside paragraphs and sections is primary; category style stays later |
+| Grounds flag | Via the G-02 critic | Kept; resumes after the primary focus works |
+
 ---
 
 ## 1. Goal
@@ -47,37 +60,43 @@ Stage 1 is a goal in itself and also the data source for stage 2: every expert c
 
 ## 2. Core concepts
 
-D-026 defines the epistemic layer as graded dimensions per unit, measured across
-**all 65 documents**, regardless of genre. The starting dimensions are **attributed vs own**;
-**inferred vs observed or recorded**; **general vs particular**; **prescriptive vs descriptive**;
-and **hedged vs asserted**. Classes are optional regions in this space, kept only if the data
-shows them, rather than forced single-class choices.
+D-039 sets the primary target as **moves**, in three steps, made to work reliably in this order:
 
-Two independent measurements must agree:
+1. **Role.** Each sentence (and paragraph, section) is assigned to abstract, cross-genre move
+   categories discovered across **all 65 documents**: "why does this sentence exist" (for example
+   topic description, theoretical background, detailed problem statement).
+2. **Structure.** How moves sequence and mix inside paragraphs and sections, and which patterns a
+   kind of document follows. Good writing blends roles, so the model describes patterns, never a
+   rule of one role per paragraph.
+3. **Placement.** Whether a sentence sits in the right paragraph, or would fit better in another.
 
-- Transparent linguistic markers: reporting verbs and citations, deontic modals, hedges,
-  tense and specificity, causal connectives.
-- Concept directions in local BGE-M3 embedding space, built from model-written contrast pairs
-  with the same content at both poles, not human-labelled; every unit is projected onto them.
+The same machinery must carry other kinds of writing later; the first target is the report corpus.
 
-The structure check removes topic directions, then tests whether natural clusters remain on
-these dimensions across the whole corpus. The unit is chosen empirically by comparing clauses,
-sentences and windows of 2 or 3 sentences, keeping the most stable and coherent scores.
-Validation uses no human ground truth: stability across models and seeds; agreement between
-markers and directions; downstream usefulness in predicting document position and helping the
-G-02 critic flag a claim without support. The operator only sanity-checks a few extreme examples
-per dimension. D-023's iterate-and-audit bar applies to results shown to the operator.
+D-040 fixes the method. The inventory is discovered first (at most eight moves and `other`; a move is
+a role, not an epistemic class, a topic or a section heading; boundaries get a decision procedure),
+from two sources compared with each other: label-free clusters of sentence vectors with the
+document's mean removed, and LLM readers' free answers to "why does this sentence exist" (row
+MV-09). A move counts as **recovered reliably** when, on fresh sentences from held-out documents,
+two independent instruments give the same move: LLM readers given the inventory, and a probe on the
+stored embeddings trained on their agreed labels, which must beat every rival (position, heading,
+document, subject area, length and the epistemic probe scores), per move and overall and on each
+reader alone, in one review-gated run (D-034; rows MV-10 and its run). Measured, not human-labelled
+(D-026); D-023's quality bar applies to results shown to the operator.
 
-D-025's two-layer order remains: establish epistemic reliability through G-01 first, then take
-up publication-category structure, typical sequences and style (later gate G-12). G-02 uses the
-epistemic dimensions first and adds category style when available. What the expert writes and
-its reference corpus remain open; neither blocks the epistemic layer.
+The **epistemic dimensions** of D-026 (attributed vs own, inferred vs observed, general vs
+particular, prescriptive vs descriptive, hedged vs asserted; the probe for four of them confirmed by
+EP-52) are kept as **features** of moves, not the product, and serve as a rival in the recovery test.
+Their measurement rules (markers and concept directions that must agree) stand as written in D-026.
+
+The **grounds flag** ("this claim has no stated grounds") is kept as a planned feature and resumes
+after the primary focus works; until then no new critic or G-02 lane. Publication-category style and
+register stay a later layer (G-12).
 
 | Term | Meaning |
 |---|---|
-| **Genre** | A publication category whose structure, typical sequences and style form the later layer |
-| **Move** | A unit's position on the graded epistemic dimensions (D-026), across the whole corpus and independent of genre; a class only if the data supports that region |
-| **Pattern model** | Universal epistemic dimension scorers first; later category structure, typical sequences, exemplars and register profile |
+| **Genre** | A publication category; its register and category-specific style form the later layer (G-12) |
+| **Move** | An abstract, cross-genre role of a sentence, paragraph or section, discovered across the corpus (D-039, D-040): why the unit exists |
+| **Pattern model** | Move assignment first, then move structure and placement; epistemic dimension scorers as features; later exemplars by category and register profile |
 | **Fast layer** | Linguistic markers and embedding direction projections for epistemic dimensions. Milliseconds, runs on every edit |
 | **Slow layer** | An LLM reviewing a section. Seconds, runs in parallel; its role for epistemic dimensions is open (D-026 does not specify) |
 | **Source item** | A piece of input material (a measurement, a finding, a photo note) that report text can be traced to |
@@ -172,14 +191,15 @@ Local service with a content-hash cache. The unit is chosen by the D-026 compari
 
 ### 5.4 Pattern model
 
-The epistemic dimension scorers are first. Category-specific structure, typical sequences and style follow only after G-01 establishes reliability (D-025; queued G-12):
+Built in D-039's order; each part is made to work before the next is relied on:
 
-1. **Epistemic dimension scorers.** A transparent marker scorer and projection onto BGE-M3 concept directions built from model-written contrast pairs. Their measurements must agree. A supervised head trained on labels is not part of D-026; whether a classifier head is trained later is open (D-026 does not specify).
-2. **Sequence model (later category layer).** Typical sequences and structure per publication category. Starts simple (transition statistics) so its judgments are explainable.
-3. **Exemplar index.** Retrieve by epistemic dimensions first; the matching rule is open (D-026 does not specify); category style adds category-specific matching later.
-4. **Register profile (later category layer).** What the category sounds like, measured with style embeddings against the corpus and against default LLM output.
+1. **Move assignment.** LLM readers given the inventory and a probe on the stored sentence embeddings trained on their agreed labels (D-040). The probe is the fast path; the readers are the second instrument. Paragraph and section moves are built from sentence membership (rows MV-08, MV-11).
+2. **Epistemic dimension scorers (features).** The marker scorer and the BGE-M3 concept-direction projections of D-026, used as features of moves and as a rival in the recovery test.
+3. **Structure model.** Typical sequences and mixtures of moves inside paragraphs and sections and per kind of document. Starts simple (transition statistics, `analysis/transitions.py`, and the detectors) so its judgments are explainable; patterns, not one role per paragraph. Its rows are written after the recovery test.
+4. **Placement.** Whether a sentence fits its paragraph better than another, first tested by perturbation (a sentence moved to another paragraph of the same document) against a rival that uses topical similarity alone.
+5. **Exemplar index and register profile (later).** Retrieval by move first; category-specific matching and the register profile belong to the later category layer (G-12).
 
-→ `todo-04-analysis.md`
+→ `todo-04-analysis.md`, `todo-09-corpus.md` (MV rows)
 
 ### 5.5 Fast/slow analysis
 
@@ -209,10 +229,12 @@ Rules:
 
 | Signal | Fast layer | Slow layer | Gate |
 |---|---|---|---|
-| **Epistemic dimensions** | Linguistic markers + concept-direction projections | open (D-026 does not specify) | G-01, G-04 |
-| **Sequence fit (later category layer)** | Sequence model over move labels | LLM review of section structure | G-05 |
+| **Move** | Probe on sentence embeddings | LLM readers given the inventory | MV-10 run, G-04 |
+| **Structure fit** | Structure model over move labels | LLM review of section structure | G-05 |
+| **Placement** | Fit of a sentence to its paragraph against the others | open (rows written after MV-10) | — |
+| **Epistemic dimensions** (features of moves) | Linguistic markers + concept-direction projections | open (D-026 does not specify) | G-01, G-04 |
 | **Register fit (later category layer)** | Style distance to the genre profile | LLM names the off-register feature | G-06 |
-| **Support** | Retrieve candidate evidence for a conclusion | Entailment check | G-07 |
+| **Support** (grounds flag; resumes after the primary focus, D-039) | Retrieve candidate evidence for a conclusion | Entailment check | G-07 |
 | **Redundancy** | Within-level similarity, across sections | LLM separates repetition from intentional recap | G-04 |
 | **Topic** (optional overlay) | Within-level clusters | — | G-11 |
 
@@ -222,10 +244,10 @@ None of these is a quality score. Each is named for what it measures.
 
 Colour is the expert's main channel.
 
-- **Epistemic dimensions to colour:** open (D-026 does not specify). How I3's fixed per-genre legend applies to graded dimensions is also open (D-026 does not specify).
-- **Second channel = fit.** Underline or saturation marks off-register, unsupported or out-of-place passages.
+- **Colour = move.** Each move of the inventory has a fixed colour (I3). Epistemic dimensions are features shown in the inspector; their mapping to colour is open (D-026 does not specify).
+- **Second channel = fit.** Underline or saturation marks out-of-place sentences (placement) and breaks in move structure; off-register and unsupported passages follow with their later layers.
 - **Provisional vs confirmed.** Fast-layer results render lighter or outlined; confirmed results render solid.
-- **Granularity toggle.** Section: margin ribbon showing the move sequence, with markers for missing or misplaced moves. Paragraph and sentence: epistemic tint mapping is open (D-026 does not specify).
+- **Granularity toggle.** Section: margin ribbon showing the move sequence, with markers for missing or misplaced moves. Paragraph and sentence: move tint; a paragraph shows its mixture of moves, not one role.
 - **Inspector.** Hovering any mark explains what it means, how confident the system is and which layer produced it.
 - **Off** is a first-class state.
 
@@ -297,22 +319,23 @@ Thresholds are proposals. Confirm or change each one before its run; after that 
 
 | ID | Question | Proposed threshold | If it fails |
 |---|---|---|---|
-| **G-01** | Are the epistemic dimensions measurable stably and consistently across the corpus? | to be proposed from the first pilot and confirmed by the operator before the gate run (D-026 gives none) | stop and rethink the premise |
+| **G-01** | Are the epistemic dimensions measurable stably and consistently across the corpus? (Since D-039 they are features of moves; whether moves are recovered reliably is the MV-10 run, D-040) | to be proposed from the first pilot and confirmed by the operator before the gate run (D-026 gives none) | stop and rethink the premise |
 | **G-02** | Do exemplars + critic steer output using epistemic dimensions first (including flagging a claim without support), category style later? | Expert prefers steered over baseline in ≥ 70 % of blind pairs | Fine-tuning becomes the only route; stage 1 continues as data collection |
 | G-03 | Which embedding model and chunking strategy? | Beats baseline on move classification and exemplar retrieval | Use the best general-purpose model |
 | G-04 | Is the fast layer close enough to the slow layer? | Disagreement ≤ 10 %: show provisional. Above 30 %: hide until confirmed | Slow layer only for that signal |
-| G-05 | Does the sequence model find missing and misplaced moves? | Precision ≥ 0.7 at recall ≥ 0.5 on perturbed reports; ≤ 1 false flag per good report | Sequence fit from the slow layer only |
+| G-05 | Does the structure model find missing and misplaced moves? (Primary since D-039, after the MV-10 run; no longer deferred to the category layer) | Precision ≥ 0.7 at recall ≥ 0.5 on perturbed reports; ≤ 1 false flag per good report | Sequence fit from the slow layer only |
 | G-06 | Does register fit separate genre text from default LLM text? | AUC ≥ 0.8 on content-controlled pairs | Register from the slow layer only |
 | G-07 | Does support mapping find the evidence for a conclusion? | Recall@5 ≥ 0.8; unsupported-conclusion precision ≥ 0.6 | Manual linking only |
 | G-08 | Does meaning-preservation checking agree with the expert? | Agreement ≥ 0.6; silent filter at ≥ 0.95 precision | Show every candidate, filter nothing |
 | G-09 | Is the overlay legible and learnable? | Legend recall ≥ 90 % after one session; no significant reading penalty; colour-blind safe | Margin-only rendering |
 | G-10 | Does fine-tuning on the edit log beat exemplars + critic? | Expert prefers it in blind pairs; no verbatim corpus leakage | Stay with exemplars + critic |
 | G-11 | (Optional) Does a topic overlay add anything? | ≥ 3 findings the expert did not already know | Leave the overlay out |
-| G-12 (queued) | Can publication-category structure, typical sequences and style be identified reliably for style matching? | Expert to define | Expert to decide; does not replace G-01 |
+| G-12 (queued) | Can publication-category style and register be identified reliably for style matching? (Move structure is primary, G-05; D-039) | Expert to define | Expert to decide; does not replace G-01 |
 
-G-01 and G-02 are fatal gates. Neither needs an editor. G-12 depends on G-01 passing;
-category sequence/register work (G-05/G-06) belongs to that later layer. Its detailed
-relationship to G-12 remains to be specified when category work is taken up.
+G-01 and G-02 are fatal gates. Neither needs an editor. Thresholds are unchanged by D-039.
+G-02's critic work (the grounds flag) is paused until the primary focus works (D-039). Move
+structure (G-05) follows the MV-10 recovery run; category register (G-06) belongs to the later
+layer with G-12, whose detailed relationship remains to be specified when category work is taken up.
 
 For graded epistemic scores, what G-04's "disagreement" means is open (D-026 does not specify);
 the existing policy above does not define a graded-score metric.
