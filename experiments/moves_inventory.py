@@ -436,11 +436,27 @@ def freeze(root, out, prior_calls: int) -> dict:
     return record
 
 
+def deviation(out):
+    """D-041 (R313): deviation-1.json, if present, holds MiniMax's part-3 settings and this script's new hash."""
+    path = Path(out) / 'deviation-1.json'
+    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
+
+
 def _frozen(out):
     f = _load(out, 'freeze.json')
-    if f['code_sha256'].get('experiments/moves_inventory.py') != ec.sha256(Path(__file__).resolve()):
-        raise SystemExit('refused: this script differs from the freeze')
+    mine = ec.sha256(Path(__file__).resolve())
+    dev = deviation(out)
+    if mine != f['code_sha256'].get('experiments/moves_inventory.py') and (dev is None or mine != dev['code_sha256']):
+        raise SystemExit('refused: this script differs from the freeze and from deviation-1.json')
     return f
+
+
+def _settings(out, logname, p):
+    """(cloud_model kwargs, earliest reply time counted) for provider p under the stored deviation."""
+    dev = deviation(out)
+    if dev and logname.startswith('check-') and p in dev['providers']:
+        return dev['providers'][p], dev['at']
+    return {}, ''
 
 
 # --- part 1 -----------------------------------------------------------------------------------------
@@ -512,9 +528,10 @@ def run_calls(out, logname, jobs, make_prompt, parse) -> dict:
     """jobs: [(key, provider, batch)]; resumes jobs that have a reply; stops at the cap."""
     from experiments import trial_provider as tp
     path = Path(out) / logname
-    done = {(r['key'], r['provider']) for r in _log(path) if r.get('event') == 'reply'}
+    sets = {p: _settings(out, logname, p) for p in MODELS}
+    done = {(r['key'], r['provider']) for r in _replies(out, logname)}
     state = {'calls': calls_so_far(out), 'failed': 0, 'capped': False}
-    models = {p: tp.cloud_model(p) for p in MODELS}
+    models = {p: tp.cloud_model(p, **sets[p][0]) for p in MODELS}
     lock = threading.Lock()
     fh = path.open('a', encoding='utf-8')
 
@@ -556,14 +573,26 @@ def run_calls(out, logname, jobs, make_prompt, parse) -> dict:
     if state['capped']:
         print('stopped at the call cap', flush=True)
     return {'calls_total': calls_so_far(out), 'failed_jobs': state['failed'], 'capped': state['capped'],
-            'jobs': len(jobs), 'replied': len({(r['key'], r['provider']) for r in _log(path) if r.get('event') == 'reply'})}
+            'jobs': len(jobs), 'replied': len({(r['key'], r['provider']) for r in _replies(out, logname)})}
+
+
+def _replies(out, logname):
+    """Replies that count: under a deviation, a provider's replies before its time are history, not used."""
+    since = {}
+    for r in _log(Path(out) / logname):
+        if r.get('event') == 'reply':
+            p = r['provider']
+            if p not in since:
+                since[p] = _settings(out, logname, p)[1]
+            if r.get('at', '') >= since[p]:
+                yield r
 
 
 def read_labels(out, logname) -> dict:
     """{(key prefix, provider, sentence_id): label} from replies; key prefix 'main' or 'reread'."""
     got = {}
-    for r in _log(Path(out) / logname):
-        if r.get('event') == 'reply':
+    for r in _replies(out, logname):
+        if True:
             kind = r['key'].split(':')[0]
             for sid, lab in zip(r['ids'], r['labels']):
                 got[(kind, r['provider'], sid)] = lab

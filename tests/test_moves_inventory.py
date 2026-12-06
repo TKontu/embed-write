@@ -157,3 +157,27 @@ class ParseTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DeviationTests(unittest.TestCase):
+    """D-041: deviation-1.json sets MiniMax's part-3 transport; its earlier part-3 replies are history."""
+
+    def test_settings_and_history(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(mi._settings(d, 'check-1.jsonl', 'minimax'), ({}, ''))
+            Path(d, 'deviation-1.json').write_text(json.dumps({
+                'providers': {'minimax': {'timeout': 300.0, 'max_tokens': 4096}},
+                'at': '2026-12-06T18:00:00+0000', 'code_sha256': 'x'}))
+            self.assertEqual(mi._settings(d, 'check-1.jsonl', 'minimax')[0], {'timeout': 300.0, 'max_tokens': 4096})
+            self.assertEqual(mi._settings(d, 'check-1.jsonl', 'deepseek'), ({}, ''))
+            self.assertEqual(mi._settings(d, 'names.jsonl', 'minimax'), ({}, ''))
+            rows = [{'event': 'reply', 'key': 'main:0', 'provider': p, 'at': t, 'ids': [p + t], 'labels': ['x']}
+                    for p, t in (('minimax', '2026-12-06T17:00:00+0000'), ('deepseek', '2026-12-06T17:00:00+0000'),
+                                 ('minimax', '2026-12-06T18:05:00+0000'))]
+            Path(d, 'check-1.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+            got = mi.read_labels(d, 'check-1.jsonl')
+            self.assertEqual(sorted(k[1:] for k in got), [('deepseek', 'deepseek2026-12-06T17:00:00+0000'),
+                                                          ('minimax', 'minimax2026-12-06T18:05:00+0000')])
