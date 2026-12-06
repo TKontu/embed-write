@@ -63,9 +63,10 @@ RUNS = {
 SUPPORT_LABEL = "citations and notes"
 # Every reading experiments.epistemic_t3_read.decide_t3 can write (frozen, D-032); anything else refuses (H4).
 T3_READINGS = ("PASS", "FAIL", "NOT DECIDED", "CANNOT BE READ")
-# The D-032 caution's figures for the general T3 pass. The lift is checked against the T3 input (pooled yes over
-# usable answers of both readers, top minus control). The interval "about 0.12 to 0.56" is not held by the frozen
-# t3-read-r313 results (it stores no interval for the general lift), so it stays the literal D-032 states.
+# D-032 lift is cross-checked against the frozen reader counts. Its approximate interval
+# is transcribed from the decision into a separately hash-pinned, tracked caution input.
+D032_CAUTION_PATH = Path(__file__).with_name("g01_d032_caution.json")
+D032_CAUTION_SHA256 = "f423103306aaa50a25a9b0dfed06472166373e609067cb8e004e0f6fc1d2a71a"
 D032_LIFT = 0.367
 D032_ROUNDING = 0.0005
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -277,7 +278,7 @@ def _t1_t2(det, data, rules, missing):
     if not isinstance(by_rival, Mapping) or set(by_rival) != set(RIVALS):
         raise GateInputError(f"{det}: T1 needs exactly the rivals {list(RIVALS)}, got "
                              f"{sorted(by_rival) if isinstance(by_rival, Mapping) else by_rival!r}")
-    forms, failed = [], []
+    forms, failed, form_figures = [], [], []
     for name in RIVALS:
         defined = []
         for form in ("matched", "removed"):
@@ -286,6 +287,11 @@ def _t1_t2(det, data, rules, missing):
                 raise GateInputError(f"{det}: rival {name!r} needs its {form} form as an object with an 'auc' "
                                      f"(null when undefined), got {entry!r}")
             value = _number(entry["auc"], f"{det} rival {name!r} {form}")
+            form_figures.append(_fig(f"T1 rival {name} {form}", value if value is not None else "undefined",
+                                     n=_need(entry, "rivals", "n"),
+                                     population="marked sentences in this rival form, sentence list version 3",
+                                     metric="AUC of marked against reference sentences; undefined means not tested",
+                                     source=supply))
             if value is not None:
                 defined.append((value, name, form, _get(by_rival[name], form, "n")))
         if not defined or min(defined)[0] < t1r["rival_min"]:
@@ -295,8 +301,11 @@ def _t1_t2(det, data, rules, missing):
     if t1.get("pass") is not t1_pass:
         raise GateInputError(f"{det}: the gate's T1 pass ({t1_pass}) and the run's own t1.pass "
                              f"({t1.get('pass')!r}) differ")
-    kept = rivals.get("kept")
-    population = (f"sentence list version 3, {kept} kept sentences; {raw.get('n')} marked sentences at the marker "
+    kept = _need(rivals, "rivals", "kept")
+    rows_read = _need(rivals, "rivals", "rows_read")
+    dropped = rows_read - kept
+    population = (f"sentence list version 3, {rows_read} rows read, {dropped} exact duplicate rows removed, "
+                  f"{kept} kept sentences; {raw.get('n')} marked sentences at the marker "
                   f"alone (D-033) against {raw.get('n_reference')} reference sentences")
     metric = "AUC of marked against reference sentences, pairs inside the same document; 95 % document interval"
     src = RUNS["rivals"]
@@ -309,7 +318,7 @@ def _t1_t2(det, data, rules, missing):
         _fig("T1 separation", auc, ci=ci, n=raw.get("n"), population=population, metric=metric,
              source=src, floor=t1r["point_min"], ci_floor=t1r["ci_low_min"]),
         _fig("T1 lowest under any rival form", low[0], n=low[3], population=population, metric=low_metric,
-             source=src, floor=t1r["rival_min"])]}
+             source=src, floor=t1r["rival_min"])] + form_figures}
     for key, kind in (("frozen", str), ("not_distinct", list), ("undecided_or_too_few", list), ("pass", bool)):
         if not isinstance(t2.get(key), kind):
             raise GateInputError(f"{det}: t2.{key} must be present as {kind.__name__}")
@@ -319,8 +328,9 @@ def _t1_t2(det, data, rules, missing):
     if t2["pass"] is not t2_pass:
         raise GateInputError(f"{det}: the gate's T2 pass ({t2_pass}) and the run's own t2.pass ({t2['pass']}) differ")
     t2_out = {"pass": t2_pass, "figures": [
-        _fig("T2 distinct (EP-27 rule)", t2["frozen"],
-             population=(f"as T1; {len(not_distinct)} variants not distinct, {len(undecided)} undecided or too "
+        _fig("T2 distinct (EP-27 rule)", t2["frozen"], n=kept,
+             population=(f"all {kept} kept sentences, sentence list version 3; {dropped} exact duplicate rows removed; "
+                         f"{len(not_distinct)} variants not distinct, {len(undecided)} undecided or too "
                          "few"),
              metric="EP-27 rule: frozen answer and its published variants", source=src,
              not_distinct=not_distinct, undecided=undecided, run_pass=t2["pass"])]}
@@ -342,13 +352,14 @@ def _t3(det, data, rules, missing):
     for group in ("top", "control"):
         for reader in ("minimax", "deepseek"):
             r = _get(t3, "groups", f"{det}/{group}", reader)
-            if isinstance(r, Mapping):
-                figs.append(_fig(f"T3 {group} rate, {reader}", r.get("rate"), n=r.get("usable"),
-                                 population=(f"{'top fiftieth' if group == 'top' else 'control'} marker-free "
-                                             f"sentences, version 3; {_get(t3, 'groups', f'{det}/{group}', 'items')} "
-                                             "drawn"),
-                                 metric="share read as the pole among usable answers (blind; LLM reader, not expert)",
-                                 source=RUNS["t3_read"]))
+            if not isinstance(r, Mapping):
+                raise GateInputError(f"T3 {det}/{group}: missing reader {reader}")
+            figs.append(_fig(f"T3 {group} rate, {reader}", r.get("rate"), n=r.get("usable"),
+                             population=(f"{'top fiftieth' if group == 'top' else 'control'} marker-free "
+                                         f"sentences, version 3; {_get(t3, 'groups', f'{det}/{group}', 'items')} "
+                                         "drawn"),
+                             metric="share read as the pole among usable answers (blind; LLM reader, not expert)",
+                             source=RUNS["t3_read"]))
     return {"pass": reading == rules["t3"].get("pass_reading", "PASS"), "reading": reading, "figures": figs}
 
 
@@ -458,9 +469,20 @@ def _cautions(data):
     lift = _d032_lift(t3)
     if abs(lift - D032_LIFT) > D032_ROUNDING:
         raise GateInputError(f"the D-032 caution's lift {D032_LIFT} disagrees with the T3 input's {lift:.4f}")
+    try:
+        raw = D032_CAUTION_PATH.read_bytes()
+    except OSError as error:
+        raise GateInputError("missing D-032 frozen caution input") from error
+    if hashlib.sha256(raw).hexdigest() != D032_CAUTION_SHA256:
+        raise InputHashError("D-032 caution input differs from its pinned sha256")
+    caution = json.loads(raw)
+    low, high = caution["interval"]
     out.append(f"D-032 caution on the general T3 pass: the pass is a lift of {D032_LIFT} over controls on 30 against 30 "
-               "(95 % interval about 0.12 to 0.56); controls read as general about half the time. It is not "
+               f"(95 % interval about {low} to {high}); controls read as general about half the time. It is not "
                "'nine in ten' (" + "; ".join(lifts) + "); two LLM stand-in readers (D-031), one read.")
+    out.append(f"D-032 interval source: {caution['source']}; {caution['basis']}; "
+               f"frozen input {D032_CAUTION_PATH.name}, sha256 {D032_CAUTION_SHA256}. "
+               "Pinned separately by the runner; the confirmed preregistration is unchanged.")
     out.append(D033_POPULATION)
     stab = data.get("stability") or {}
     allw = {d: _get(stab, "stability", "ep21_all_writers", d, "between_writers", "min") for d in sorted(DETECTORS)}
@@ -613,18 +635,21 @@ def render(result: Mapping[str, Any], *, revision: str) -> str:
              "only; nothing is recomputed. Inputs, paths relative to the output root, sha256 pinned in the "
              "preregistration: " + "; ".join(f"{i['path']}, {i['run']} ({i['sha256'][:12]})"
                                              for i in result["inputs"]) + ".",
-             result["t1_t2_population"], "",
+             result["t1_t2_population"],
+             "The 16 forms hold about 14 distinct tests: document-matched repeats raw T1, and the "
+             "negation matched and removed forms use the same pairs because the reference has no negation. Forms are not independent replications.", "",
              "## Numbers"]
     for det in sorted(result["detectors"]):
         d = result["detectors"][det]
         lines.append(f"### {det} (level: {d['level_rule']}; outcome: {d['outcome']})")
         for name, t in d["tests"].items():
-            state = t.get("reading") if name == "t4" else ("pass" if t["pass"] else "not met")
+            state = t.get("reading") if name in ("t3", "t4") else ("pass" if t["pass"] else "not met")
             lines.append(f"- **{name.upper()}: {state}**")
             lines.extend("  " + _line(f) for f in t["figures"])
         lines.append("")
     c = result["ceiling"]
-    lines += [f"Ceiling (full vectors): {c['reading']}, n={c['n']} seed pairs ({c['counts']}); population: "
+    counts = ", ".join(f"{c['counts'][reading]} {reading}" for reading in ("helps", "no gain", "not decided"))
+    lines += [f"Ceiling (full vectors): {c['reading']}, n={c['n']} seed pairs ({counts}); population: "
               f"{c['population']}; source: {c['source']}.", "",
               f"Basis: population: sentence list version 3 (T1 to T3), version 2 (T4), counts per line above; "
               f"metric: as named per line; reference: the reference sentences of ep32 (T1, T2), controls (T3), the "

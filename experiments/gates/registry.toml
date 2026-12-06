@@ -4,7 +4,7 @@
 
 [[gate]]
 id = "G-01"
-title = "Can the genre's moves be recovered?"
+title = "Are the epistemic dimensions measurable stably and consistently across the corpus?"
 status = "pending"
 result_doc = "experiments/results/G-01.md"
 flags_unlocked = []
