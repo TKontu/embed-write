@@ -52,7 +52,7 @@ The 39 `[H]` tasks are the critical path.
 | Phase | Track R | Track E | Exit criterion | Status |
 |---|---|---|---|---|
 | **0** | Corpus-wide dimension measurements, unit comparison, structure check, validation, sanity check of extremes (D-026), **G-01**, epistemic **G-02** | Harness, ingestion, annotation tool, document model, embedding service, editor start | Both fatal gates pass, or stop | ☐ |
-| **1** | G-03, then G-05 (D-039); later G-12, G-06 | Moves (inventory, recovery test), then structure and placement (D-039); category sequence/register later | Pattern model reproduces expert labels on held-out reports | ☐ |
+| **1** | G-03, then G-05 (D-039); later G-12, G-06 | Moves (inventory, recovery test), then structure and placement (D-039); category sequence/register later | Structure model finds missing and misplaced moves (G-05; measured, not expert labels, D-026) | ☐ |
 | **2** | G-09 | Editor complete, overlays, legend, inspector | Expert reads a report's structure from the overlay | ☐ |
 | **3** | G-04 | Two-layer live analysis, distillation | Live overlay stable and trusted | ☐ |
 | **4** | G-07, G-08 | Proposals, verification panel, edit log | **Stage 1 in daily use** | ☐ |
@@ -85,7 +85,7 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 
 ## Critical path
 
-**Current order (D-039, operator 2026-12-06; D-040):** the primary focus is moves (the role of a sentence, paragraph and section: "why does this sentence exist"), then structure (how moves follow and mix in paragraphs and sections, as patterns), then placement ("would this sentence fit better in another paragraph"). New lanes come, in this order, from: (1) MV-08 (paragraph and section membership) and MV-09 (the cross-genre inventory, a kill test); (2) MV-10, the review-gated recovery test, and its one run; (3) structure; (4) placement; (5) the thin demo. The epistemic dimensions are features of moves: EP-53 records the probe's run, nothing else is planned on them. The grounds flag is kept and resumes after the primary focus works: no new critic or G-02 lane, PR #922 stays parked, nothing waits on the flag page. `docs/architecture.md` is aligned with D-039 except sections 5.9 onward, 7 and 9 (row AR-03), where D-039 outranks it. The orders below (D-009, D-025, D-026, D-027) are history where they differ; the editor pause of D-027 stands.
+**Current order (D-039, operator 2026-12-06; D-040):** the primary focus is moves (the role of a sentence, paragraph and section: "why does this sentence exist"), then structure (how moves follow and mix in paragraphs and sections, as patterns), then placement ("would this sentence fit better in another paragraph"). New lanes come, in this order, from: (1) MV-08 (paragraph and section membership) and MV-09 (the cross-genre inventory, a kill test); (2) MV-10, the review-gated recovery test, and its one run; (3) structure; (4) placement; (5) the thin demo. The epistemic dimensions are features of moves: EP-53 records the probe's run, nothing else is planned on them. The grounds flag is kept and resumes after the primary focus works: no new critic or G-02 lane, PR #922 stays parked, nothing waits on the flag page. `docs/architecture.md` is aligned with D-039 (rows AR-01 to AR-03). The orders below (D-009, D-025, D-026, D-027) are history where they differ; the editor pause of D-027 stands.
 
 **Planning order (D-009, updated by D-025, operator 2026-12-02):** until G-01 and G-02 have actual result files, lanes come only from, in this order:
 
