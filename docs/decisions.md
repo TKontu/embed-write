@@ -550,3 +550,20 @@ proposal gave a recommendation, it is confirmed. Where it gave none, the loop ma
   was not tested separately. D-030's floors, D-032 and the reading rule are unchanged.
 - **Overturn:** the operator may overturn this (D-031); a T1 at a level would then need a test that does not
   select on the score it measures.
+
+## D-034 — Preregistrations are review-gated contracts, not hand signatures (2026-12-06, operator)
+
+- **Ruling:** the operator rejected a hand-signed JSON preregistration ("iknos is prime example how
+  things should work"). As in iknos (`docs/trials/*_preregistration.md`), a preregistration is
+  fixed by an **independent review and merge before the run**. The merge commit, which comes before
+  the result commit in git history, is the proof that the thresholds came first. No operator name,
+  hand copy or hand-filled field is required.
+- **How:** the planner promotes the draft to the confirmed record in a PR that changes nothing but
+  the record. It gets a Fable review checking it item by item against D-030, D-032 and D-033, and is
+  merged by merge_guard. `confirmed_by` names the reviewing PR and decisions (for example
+  "PR #N review, per D-030/D-032/D-033"); `confirmed_at` is the merge time. The record may not
+  change after merge. Any change needs a new decision and runs only on fresh data.
+- **Supersedes:** the hand-confirmation step in `docs/expert-run-sheet.md` (B4) and
+  EP-41-confirm in `docs/todo-01-experiments.md`. Update both to point here.
+- **Unchanged:** the operator still merges G-* result files (D-010); D-030 item 12 (at most
+  "provisionally passed" until T3 and T4 are met).
