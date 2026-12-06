@@ -6,7 +6,7 @@ The operator's marks are the result; this module never marks an item. Commands, 
 
     python -m service.review_flags freeze  --out OUT --corpus V3
     python -m service.review_flags label   --out OUT --corpus V3 [--document DOC_ID]   (resumable)
-    python -m service.review_flags build   --out OUT --corpus V3 --root ROOT [--page ID] [--document DOC_ID]
+    python -m service.review_flags build   --out OUT --corpus V3 --root ROOT [--page ID] [--document DOC_ID] [--title TEXT]
     python -m service.review_flags summary --out OUT --answers ROOT/answers.json [--page ID]
 
 Caller: its own command line (the planner runs ``build`` into the served root after the D-023 audit). OUT and ROOT
@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import time
 
@@ -44,14 +45,22 @@ PAGE = 'flags-r313'
 WORDING = 'flagged: a claim whose grounds are not given'
 QUESTION = 'Is this flag useful to you as the writer or reviewer?'
 INTRO = [
-    'Each item below is a sentence an LLM marked as a claim whose grounds are not given in the text around it.',
-    'Some items are deliberate controls, so not every flag is expected to hold.',
-    'Read the marked sentence in its passage and say whether the flag is useful to you as the writer or reviewer.',
-    'Answer useful, not useful or unsure; a short note is optional.',
+    'Each item is a sentence shown in its passage. An LLM flagged most of them as a claim whose grounds are not given '
+    'in the surrounding text; some were not flagged by the LLM at all and are mixed in as a check; nothing marks which.',
+    'Useful = you would want this pointed out: the text would be better if the grounds were stated, or a reviewer '
+    'should ask for them. Not useful = the grounds are there, are not needed, or it is not a claim.',
+    'If you cannot tell, answer unsure. A short note is optional.',
     '30 items, about 20 minutes. Answers save as you go; you can stop and come back later.',
-    'Highlighted words come from fixed word lists and are shown only to help reading.',
+    'Several items share a passage with a different sentence boxed; that is intended.',
+    'The sentence to judge is boxed. Highlighted words come from fixed word lists and can be ignored.',
 ]
-LEGEND = 'Marked sentence: boxed. Highlighted: words from fixed word lists (hedges, sources, evidence and the like).'
+# Display cleaning (repair after audit 1): applied only to the text shown; the critic saw the raw unit.
+ABBREVIATIONS = ('approx.', 'e.g.', 'i.e.', 'cf.', 'vs.', 'ca.', 'resp.', 'fig.', 'no.', 'eq.', 'ref.', 'sect.')
+RULES = ('math', 'debris', 'joined', 'header', 'heading_punct')
+_MATH = re.compile(r'\$([^$]*)(?:\$|$)')
+_LEAD = re.compile(r'^[^\w"“‘\'(\[]+')
+_MARKER = re.compile(r'^(?:\d{1,2}|[A-Za-z])\)\s+(?=\S)')
+_HEADER = re.compile(r'\bpage\s+\d+\s*$', re.I)
 # The EP-43 documents to avoid when possible: the pilot's and the fresh sample's items, by version-2 unit number.
 EP43_SAMPLES = ('/work/embed-write/output/epistemic-critic/r313-pilot/sample.jsonl',
                 '/work/embed-write/output/epistemic-critic/r313-2/sample.jsonl')
@@ -147,14 +156,17 @@ def passages(units) -> dict:
     return out
 
 
-def title_of(corpus, doc_id) -> str:
-    try:
-        for line in (Path(corpus) / 'converted' / doc_id).read_text(encoding='utf-8').splitlines():
-            if line.startswith('# ') and line[2:].strip():
-                return line[2:].strip()
-    except OSError:
-        pass
-    return doc_id
+def read_amendment(out) -> tuple[list[int], str | None]:
+    """OUT/amend.json: [{row, reason}], a recorded planner amendment; returns (rows, sha256) or ([], None)."""
+    path = Path(out) / 'amend.json'
+    if not path.exists():
+        return [], None
+    got = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(got, list) or any(not isinstance(a, dict) or not isinstance(a.get('row'), int)
+                                        or not isinstance(a.get('reason'), str) or not a['reason'].strip()
+                                        for a in got):
+        raise Refusal('amend.json: expected a list of {row, reason}')
+    return [a['row'] for a in got], ec.file_sha(path)
 
 
 # --- freeze and label -------------------------------------------------------------------------------
@@ -246,31 +258,150 @@ def highlights(text: str) -> list[list[int]]:
     return [[m['start'], m['end']] for m in em.matches(text, LEXICON)]
 
 
-def pick(labels, units, seed=SEED):
-    """Seeded flags and controls, then one seeded shuffled order: [(row, kind)]."""
+def _plain_math(m) -> str:
+    body = re.sub(r'\\[A-Za-z]+', ' ', m.group(1))
+    body = re.sub(r'[{}~_^\\]', ' ', body)
+    out = []
+    for tok in body.split():
+        if out and tok.isalnum() and out[-1].isalnum():
+            out[-1] += tok  # OCR math spaces each glyph: "H _ { 0 }" -> "H0", "3 9" -> "39"
+        else:
+            out.append(tok)
+    return ' '.join(out)
+
+
+def clean_math(text: str) -> str:
+    """Simple inline TeX math as plain text; an unclosed $ runs to the end."""
+    return _MATH.sub(_plain_math, text) if '$' in text else text
+
+
+def strip_debris(text: str) -> str:
+    """Leading stray symbols, brackets or punctuation, then a short list marker such as '0) ' or 'e) '."""
+    text = _LEAD.sub('', text)
+    return _MARKER.sub('', text)
+
+
+def clean_unit(text: str) -> tuple[str, set]:
+    rules = set()
+    got = clean_math(text)
+    if got != text:
+        rules.add('math')
+    stripped = strip_debris(got)
+    if stripped != got:
+        rules.add('debris')
+    return ' '.join(stripped.split()), rules
+
+
+def ends_in_abbreviation(text: str) -> bool:
+    words = text.rstrip().split()
+    return bool(words) and words[-1].lower() in ABBREVIATIONS
+
+
+def continues(before: str, after: str) -> bool:
+    """``after`` reads as the rest of ``before``: it ends in an abbreviation and ``after`` starts lower-case or a digit."""
+    first = after.lstrip()[:1]
+    return ends_in_abbreviation(before) and bool(first) and (first.islower() or first.isdigit())
+
+
+def clean_heading(heading) -> tuple[str | None, set]:
+    """None for a running page header ('... page 9'); else the heading without stray leading punctuation."""
+    if not heading:
+        return None, set()
+    if _HEADER.search(heading):
+        return None, {'header'}
+    got = _LEAD.sub('', heading).strip()
+    return got or None, ({'heading_punct'} if got != heading.strip() else set())
+
+
+def display_heading(units, k) -> tuple[str, set]:
+    """The heading shown for units[k]: a running header falls back to the previous real heading of the document."""
+    got, rules = clean_heading(units[k]['heading'])
+    if 'header' not in rules:
+        return got or '', rules
+    for j in range(k - 1, -1, -1):
+        prev, r = clean_heading(units[j]['heading'])
+        if prev and 'header' not in r:
+            return prev, rules
+    return '', rules
+
+
+def display_item(units, index, rows, at) -> tuple[list[str], int, str, set]:
+    """Cleaned texts of a passage, the marked position in them, the heading, the rules that touched it.
+
+    A unit ending in an abbreviation is joined with its continuation (the next unit of the document, even past
+    the passage's end) when the continuation starts lower-case or with a digit; a first unit that continues such a
+    unit outside the passage gets that unit prepended."""
+    k = index[rows[0]]
+    rows = list(rows)
+    rules = set()
+    if k > 0 and units[k - 1]['row'] == rows[0] - 1 and continues(units[k - 1]['text'], units[k]['text']):
+        rows.insert(0, rows[0] - 1)
+        at += 1
+    last = index[rows[-1]]
+    if last + 1 < len(units) and continues(units[last]['text'], units[last + 1]['text']):
+        rows.append(units[last + 1]['row'])
+    groups, new_at = [], 0
+    for j, r in enumerate(rows):
+        joined = bool(groups) and continues(units[index[rows[j - 1]]]['text'], units[index[r]]['text'])
+        if joined:
+            groups[-1].append(r)
+            rules.add('joined')
+        else:
+            groups.append([r])
+        if j == at:
+            new_at = len(groups) - 1
+    texts = []
+    for g in groups:
+        parts = []
+        for r in g:
+            t, rr = clean_unit(units[index[r]]['text'])
+            rules |= rr
+            parts.append(t)
+        texts.append(' '.join(parts))
+    heading, hr = display_heading(units, index[rows[at]])
+    return texts, new_at, heading, rules | hr
+
+
+def pick(labels, units, seed=SEED, exclude=()):
+    """Seeded flags and controls, then one seeded shuffled order: [(row, kind)].
+
+    ``exclude`` (amended rows) are skipped; each kind fills from the next positions of the same permutation."""
     lab = lambda u: (labels.get((f"u{u['row']}", PROVIDER, 'full')) or {}).get('label')
     flagged = [u['row'] for u in units if lab(u) == 'grounds_not_given']
     given = [u['row'] for u in units if lab(u) == 'grounds_given']
-    if len(flagged) < FLAGS or len(given) < CONTROLS:
-        raise Refusal(f'refused: {len(flagged)} flags and {len(given)} controls; need {FLAGS} and {CONTROLS}')
-    f = [flagged[i] for i in sorted(np.random.default_rng([seed, 1]).permutation(len(flagged))[:FLAGS])]
-    c = [given[i] for i in sorted(np.random.default_rng([seed, 2]).permutation(len(given))[:CONTROLS])]
+    exclude = set(exclude)
+
+    def take(rows, n, stream):
+        perm = [i for i in np.random.default_rng([seed, stream]).permutation(len(rows)) if rows[i] not in exclude]
+        if len(perm) < n:
+            raise Refusal(f'refused: {len(flagged)} flags and {len(given)} controls; need {FLAGS} and {CONTROLS}')
+        return [rows[i] for i in sorted(perm[:n])]
+
+    f, c = take(flagged, FLAGS, 1), take(given, CONTROLS, 2)
     both = [(r, 'flag') for r in f] + [(r, 'control') for r in c]
     return [both[i] for i in np.random.default_rng([seed, 3]).permutation(len(both))]
 
 
-def page_data(page, title, units, chosen) -> dict:
-    """What the page embeds: identical fields per item, no kind, no label, no critic reply."""
+def page_data(page, title, units, chosen, touched=None) -> dict:
+    """What the page embeds: identical fields per item, no kind, no label, no critic reply. Text is display-cleaned;
+    ``touched`` (optional dict) receives rule -> number of items it touched."""
     near = passages(units)
-    by = {u['row']: u for u in units}
+    index = {u['row']: k for k, u in enumerate(units)}
     items = []
+    counts = {r: 0 for r in RULES}
     for k, (row, _kind) in enumerate(chosen):
         rows, at = near[row]
-        items.append({'id': f'i{k + 1:02d}', 'heading': by[row]['heading'] or '', 'at': at,
-                      'units': [{'text': by[r]['text'], 'marks': highlights(by[r]['text'])} for r in rows]})
-    return {'page': page, 'page_sha256': _sha(json.dumps(items, sort_keys=True, ensure_ascii=False)), 'title': title,
-            'intro': INTRO, 'legend': LEGEND, 'wording': WORDING,
-            'question': QUESTION, 'choices': list(CHOICES), 'items': items}
+        texts, at, heading, rules = display_item(units, index, rows, at)
+        for r in rules:
+            counts[r] += 1
+        items.append({'id': f'i{k + 1:02d}', 'heading': heading, 'at': at,
+                      'units': [{'text': t, 'marks': highlights(t)} for t in texts]})
+    if touched is not None:
+        touched.update(counts)
+    title = title or ''
+    shown = {'title': title, 'intro': INTRO, 'items': items}
+    return {'page': page, 'page_sha256': _sha(json.dumps(shown, sort_keys=True, ensure_ascii=False)), 'title': title,
+            'intro': INTRO, 'wording': WORDING, 'question': QUESTION, 'choices': list(CHOICES), 'items': items}
 
 
 def render_page(data) -> str:
@@ -280,8 +411,9 @@ def render_page(data) -> str:
     return shell.replace('/*SCRIPT*/', script, 1).replace('/*DATA*/', 'const initial=' + blob + ';', 1)
 
 
-def build(out, corpus, root, page=PAGE, document=None) -> dict:
-    """Build and register one private page; the key goes to OUT/key-<page>.json."""
+def build(out, corpus, root, page=PAGE, document=None, title=None) -> dict:
+    """Build and register one private page; the key goes to OUT/key-<page>.json. Without ``title`` the page shows
+    no document line; OUT/amend.json, if present, excludes its rows from the pick (its sha256 goes into the key)."""
     out, root = Path(out), Path(root).resolve()
     _page_name(page)
     _root(out, 'output directory')
@@ -298,12 +430,14 @@ def build(out, corpus, root, page=PAGE, document=None) -> dict:
         if isinstance(saved, dict) and page in saved:
             raise Refusal(f'saved answers already exist for page {page}; use a new page name')
     units = units_of(corpus, document)
-    chosen = pick(ec2.replies(out / 'labels.jsonl', frozen['prompt_sha256']), units)
-    data = page_data(page, title_of(corpus, document), units, chosen)
+    amended, amend_sha = read_amendment(out)
+    chosen = pick(ec2.replies(out / 'labels.jsonl', frozen['prompt_sha256']), units, exclude=amended)
+    touched = {}
+    data = page_data(page, title, units, chosen, touched)
     html = render_page(data)
     data_sha = data['page_sha256']
     key = {'page': page, 'document': document, 'page_sha256': data_sha,
-           'freeze_sha256': ec.file_sha(out / 'freeze.json'),
+           'freeze_sha256': ec.file_sha(out / 'freeze.json'), 'amend_sha256': amend_sha, 'amended_rows': len(amended),
            'items': {f'i{k + 1:02d}': {'kind': kind, 'row': row} for k, (row, kind) in enumerate(chosen)}}
     try:
         _register(root, {page: ('Flag usefulness', html)})
@@ -312,7 +446,7 @@ def build(out, corpus, root, page=PAGE, document=None) -> dict:
     (out / f'key-{page}.json').write_text(json.dumps(key, indent=1, ensure_ascii=False), encoding='utf-8')
     return {'items': len(chosen), 'flags': sum(k == 'flag' for _, k in chosen),
             'controls': sum(k == 'control' for _, k in chosen), 'page_bytes': len(html.encode()),
-            'page_sha256': data_sha}
+            'page_sha256': data_sha, 'amended': len(amended), 'amend_sha256': amend_sha, 'cleaned_items': touched}
 
 
 # --- summary ----------------------------------------------------------------------------------------
@@ -374,6 +508,7 @@ def main(argv=None) -> int:
         q.add_argument('--document')
     b.add_argument('--root', required=True)
     b.add_argument('--page', default=PAGE)
+    b.add_argument('--title', help='document title shown on the page (private page only); omitted: no document line')
     s = sub.add_parser('summary')
     s.add_argument('--out', required=True)
     s.add_argument('--answers', required=True)
@@ -387,7 +522,7 @@ def main(argv=None) -> int:
         elif a.cmd == 'label':
             print(json.dumps(label(a.out, a.corpus, a.document)))
         elif a.cmd == 'build':
-            print(json.dumps(build(a.out, a.corpus, a.root, a.page, a.document)))
+            print(json.dumps(build(a.out, a.corpus, a.root, a.page, a.document, a.title)))
         else:
             print(json.dumps(summary(a.out, a.answers, a.page)))
     except Refusal as exc:

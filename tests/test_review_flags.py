@@ -108,7 +108,10 @@ class FlagPageTest(unittest.TestCase):
         self.assertFalse(list(self.root.rglob('key*')))
         self.assertTrue(all(u['marks'] for i in data['items'] for u in i['units']))
         self.assertLessEqual(len(data['intro']), 6)
-        self.assertIn('Synthetic title', data['title'])
+        self.assertEqual(data['title'], '')  # no --title: no document line
+        self.assertNotIn('Synthetic title', html)
+        self.assertNotIn('amend', html)
+        self.assertNotIn('EP-46', html)  # no internal row id on the page
         with self.assertRaises(Refusal):  # answers exist: new page name needed
             (self.root / 'answers.json').write_text(json.dumps({rf.PAGE: {'marks': {}}}))
             rf.build(self.out, self.corpus, self.root)
@@ -152,6 +155,100 @@ class FlagPageTest(unittest.TestCase):
         answers.write_text(json.dumps({rf.PAGE: {'page_sha256': 'other', 'marks': marks}}))
         with self.assertRaises(Refusal):
             rf.summary(self.out, answers)
+
+    def test_frozen_wording_question_choices_unchanged(self):
+        frozen = json.loads((self.out / 'freeze.json').read_text())
+        self.assertEqual((rf.WORDING, rf.QUESTION, list(rf.CHOICES)),
+                         (frozen['wording'], frozen['question'], frozen['choices']))
+        self.labelled()
+        rf.build(self.out, self.corpus, self.root, title='A given title')
+        html = (self.root / 'pages' / f'{rf.PAGE}.html').read_text()
+        data = json.loads(html.split('const initial=', 1)[1].split(';\n', 1)[0])
+        self.assertEqual((data['wording'], data['question'], data['choices']),
+                         (frozen['wording'], frozen['question'], frozen['choices']))
+        self.assertEqual(data['title'], 'A given title')
+        self.assertLessEqual(len(data['intro']), 6)
+        text = ' '.join(data['intro'])
+        for need in ('Useful =', 'Not useful =', 'unsure', '30 items', 'about 20 minutes', 'Highlighted words',
+                     'boxed', 'share a passage'):
+            self.assertIn(need, text)
+
+    def test_page_hash_covers_title_and_intro(self):
+        units = [{'row': r, 'text': f'Sentence {r}. It may hold.', 'heading': 'Part'} for r in range(5)]
+        chosen = [(2, 'flag')]
+        a = rf.page_data('p', 'One', units, chosen)['page_sha256']
+        self.assertNotEqual(a, rf.page_data('p', 'Two', units, chosen)['page_sha256'])
+        old = rf.INTRO
+        try:
+            rf.INTRO = old[:-1]
+            self.assertNotEqual(a, rf.page_data('p', 'One', units, chosen)['page_sha256'])
+        finally:
+            rf.INTRO = old
+
+    def test_amendment_keeps_other_picks(self):
+        self.labelled()
+        rf.build(self.out, self.corpus, self.root, page='before')
+        before = json.loads((self.out / 'key-before.json').read_text())
+        self.assertIsNone(before['amend_sha256'])
+        gone = {k: v for k, v in before['items'].items()}
+        drop = [v['row'] for v in gone.values() if v['kind'] == 'control'][0]
+        (self.out / 'amend.json').write_text(json.dumps([{'row': drop, 'reason': 'unit truncated in the frame'}]))
+        got = rf.build(self.out, self.corpus, self.root, page='after')
+        after = json.loads((self.out / 'key-after.json').read_text())
+        old = {(v['row'], v['kind']) for v in before['items'].values()}
+        new = {(v['row'], v['kind']) for v in after['items'].values()}
+        self.assertEqual(old - new, {(drop, 'control')})
+        self.assertEqual(len(new - old), 1)
+        self.assertEqual(next(iter(new - old))[1], 'control')
+        self.assertEqual(after['amend_sha256'], rf.ec.file_sha(self.out / 'amend.json'))
+        self.assertEqual((got['flags'], got['controls'], got['amended']), (20, 10, 1))
+        html = (self.root / 'pages' / 'after.html').read_text()
+        for word in ('"kind"', '"control"', '"row"', 'truncated', 'amend'):
+            self.assertNotIn(word, html)
+        (self.out / 'amend.json').write_text(json.dumps([{'row': 'x'}]))
+        with self.assertRaises(Refusal):
+            rf.build(self.out, self.corpus, self.root, page='bad')
+
+
+class DisplayCleaningTest(unittest.TestCase):
+    def test_math_as_plain_text(self):
+        self.assertEqual(rf.clean_unit(r'at about $\mathrm { \bf ~ T } _ { 0 } + 4 2$ s.')[0], 'at about T0 + 42 s.')
+        self.assertEqual(rf.clean_unit(r'from $\mathbf { X } _ { \mathbf { a } } + 1 5$ on')[0], 'from Xa + 15 on')
+        self.assertEqual(rf.clean_unit(r'unclosed $\mathtt { Y _ { 1 } } + 7 .')[0], 'unclosed Y1 + 7 .')
+        self.assertEqual(rf.clean_unit('no math here.'), ('no math here.', set()))
+
+    def test_leading_debris_and_list_markers(self):
+        for raw in ('∴3) The thing held.', ') The thing held.', ':-The thing held.', 'b) The thing held.',
+                    '• The thing held.'):
+            self.assertEqual(rf.clean_unit(raw), ('The thing held.', {'debris'}), raw)
+        for keep in ('0.5 units later it held.', '"Quoted" it held.', '(Aside) it held.', '12 items held.'):
+            self.assertEqual(rf.clean_unit(keep)[0], keep)
+
+    def test_heading_rules(self):
+        self.assertEqual(rf.clean_heading('. 3.2 SOME PART'), ('3.2 SOME PART', {'heading_punct'}))
+        self.assertEqual(rf.clean_heading('A running header page 12'), (None, {'header'}))
+        self.assertEqual(rf.clean_heading('2. Results'), ('2. Results', set()))
+        units = [{'row': 0, 'text': 'a', 'heading': '1. Real'}, {'row': 1, 'text': 'b', 'heading': 'Doc page 3'}]
+        self.assertEqual(rf.display_heading(units, 1), ('1. Real', {'header'}))
+        self.assertEqual(rf.display_heading(units[1:], 0), ('', {'header'}))
+
+    def test_abbreviation_join_and_highlights_on_shown_text(self):
+        units = [{'row': r, 'text': t, 'heading': 'H'} for r, t in enumerate(
+            ['It ran for approx.', '9 hours after start.', 'This may suggest wear.', 'It ends e.g.',
+             'here and now.', 'Last one.'])]
+        index = {u['row']: k for k, u in enumerate(units)}
+        texts, at, heading, rules = rf.display_item(units, index, [0, 1, 2, 3], 2)
+        self.assertEqual(texts, ['It ran for approx. 9 hours after start.', 'This may suggest wear.',
+                                 'It ends e.g. here and now.'])
+        self.assertEqual((at, heading, rules), (1, 'H', {'joined'}))
+        texts, at, _, _ = rf.display_item(units, index, [1, 2], 1)  # orphan first unit gets its start back
+        self.assertEqual((texts[0], at), ('It ran for approx. 9 hours after start.', 1))
+        units[4]['text'] = 'Here a new sentence.'  # not a continuation: the frame lost it; never glued
+        texts, _, _, rules = rf.display_item(units, index, [2, 3, 4], 1)
+        self.assertEqual((texts[1:], rules), (['It ends e.g.', 'Here a new sentence.'], set()))
+        data = rf.page_data('p', '', units, [(2, 'flag')])
+        for u in data['items'][0]['units']:
+            self.assertEqual(u['marks'], rf.highlights(u['text']))
 
 
 if __name__ == '__main__':
