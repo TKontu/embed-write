@@ -482,8 +482,9 @@ def call_with_retries(model, prompt: str, parse, n: int, counter: CallCounter, a
                       sleep=time.sleep):
     """One job: up to ``attempts`` attempts; a malformed reply or any off-list label is a failed attempt.
 
-    Returns (labels, attempts made). After the last attempt the labels that parsed in its reply are kept and the rest
-    are unanswered (None); a transport failure or the cap leaves all unanswered."""
+    Returns (labels, attempts made). After ``attempts`` failed attempts every label of the job is unanswered (None),
+    including any that parsed in the last reply (rules.readers: a malformed reply is a failed attempt; s6.1); a
+    transport failure or the cap leaves all unanswered."""
     from experiments.trial_provider import TrialProviderError
     log = log or (lambda rec: None)
     got = [None] * n
@@ -505,7 +506,7 @@ def call_with_retries(model, prompt: str, parse, n: int, counter: CallCounter, a
         log({'event': 'reply' if ok else 'failed', 'attempt': a, 'reply': reply, 'labels': got, 'at': _now()})
         if ok:
             return got, a
-    return got, attempts
+    return [None] * n, attempts
 
 
 # --- 4. freeze 2 ----------------------------------------------------------------------------------------------------
@@ -1225,13 +1226,24 @@ def calls_so_far(out) -> int:
 
 
 def outcomes(out, logname) -> dict:
-    """{(kind, task, provider, section key): labels in section order}, from the outcome lines."""
+    """{(kind, task, provider, section key): {chunk start: labels}}, from the outcome lines."""
     got = defaultdict(dict)
     for r in _log(Path(out) / logname):
         if r.get('event') == 'outcome':
             kind = r['key'].split(':')[0]
-            got[(kind, r['task'], r['provider'], tuple(r['section']))][r['chunk'][0]] = r['labels']
-    return {k: [x for s in sorted(v) for x in v[s]] for k, v in got.items()}
+            got[(kind, r['task'], r['provider'], tuple(r['section']))][int(r['chunk'][0])] = r['labels']
+    return dict(got)
+
+
+def section_labels(chunks_by_start, n: int) -> list:
+    """The section's n labels: each chunk's labels placed at its start, so a missing chunk leaves its items None and
+    cannot shift later labels; labels past n are dropped."""
+    out = [None] * n
+    for start, labels in (chunks_by_start or {}).items():
+        for j, x in enumerate(labels):
+            if 0 <= start + j < n:
+                out[start + j] = x
+    return out
 
 
 def _stage_setup(root, out, record_root):
@@ -1466,7 +1478,7 @@ def read_stage(root, out, record_root=None) -> dict:
     vec = centred_vectors(paths['vectors'], paths['frame.jsonl'], wanted | set(extra_ids))
     ep, ep_counts = ep52_scores(record, root, sorted(wanted))
     def lab(kind, task, p, k, n):
-        return got.get((kind, task, p, k)) or [None] * n
+        return section_labels(got.get((kind, task, p, k)), n)
 
     M = defaultdict(list)
     Z = defaultdict(list)
@@ -1519,7 +1531,7 @@ def read_stage(root, out, record_root=None) -> dict:
         for k in rr:
             n = len(secs[k]['sentences' if task == 'moves' else 'paragraphs'])
             first += lab('main', task, 'minimax', k, n)
-            second += again.get(('reread', task, 'minimax', k)) or [None] * n
+            second += section_labels(again.get(('reread', task, 'minimax', k)), n)
             other += lab('main', task, 'deepseek', k, n)
             dd += [dense[k[0]]] * n
         rereads[task] = reread_reading(first, second, other, dd, labels, C)

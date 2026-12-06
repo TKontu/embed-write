@@ -302,12 +302,25 @@ class CallsTest(unittest.TestCase):
         got, tries = mz.call_with_retries(f, 'p', parse, 2, c, sleep=lambda s: None)
         self.assertEqual((got, tries, c.used), (['intro', 'claim'], 3, 3))
 
-    def test_last_attempt_keeps_its_parsed_labels(self):
+    def test_three_failed_attempts_leave_every_label_unanswered(self):
         c = mz.CallCounter(cap=10)
         parse = (lambda r, n: mz.parse_labels(r, n, ['intro']))
         got, tries = mz.call_with_retries(Fake(['x', 'y', '1: intro\n2: nope']), 'p', parse, 2, c,
                                           sleep=lambda s: None)
-        self.assertEqual((got, tries), (['intro', None], 3))
+        self.assertEqual((got, tries, c.used), ([None, None], 3, 3))
+
+    def test_outcomes_padded_by_chunk_start(self):
+        self.assertEqual(mz.section_labels({5: ['c', 'd'], 0: ['a', 'b']}, 8),
+                         ['a', 'b', None, None, None, 'c', 'd', None])
+        self.assertEqual(mz.section_labels(None, 2), [None, None])
+        with tempfile.TemporaryDirectory() as t:
+            with open(Path(t) / 'main.jsonl', 'w') as fh:
+                for start, labels in ((10, ['z']), (5, ['y', 'y', 'y', 'y', 'y'])):  # chunk 0 missing
+                    fh.write(json.dumps({'event': 'outcome', 'key': f'main:moves:d#k:{start}', 'provider': 'minimax',
+                                         'task': 'moves', 'section': ['d', 'k'], 'chunk': [start, start + len(labels)],
+                                         'labels': labels}) + '\n')
+            raw = mz.outcomes(t, 'main.jsonl')[('main', 'moves', 'minimax', ('d', 'k'))]
+            self.assertEqual(mz.section_labels(raw, 11), [None] * 5 + ['y'] * 5 + ['z'])
 
     def test_cap_stops_and_errors_count(self):
         c = mz.CallCounter(cap=2)
@@ -330,7 +343,7 @@ class CallsTest(unittest.TestCase):
                               lambda j, r, k: mz.parse_labels(r, k, ['intro']), c, lambda p: fake)
             self.assertEqual(res['calls_total'], 1)
             self.assertEqual(mz.outcomes(t, 'main.jsonl'), {('main', 'zones', 'deepseek', ('d', 'k')):
-                                                            ['intro', 'other']})
+                                                            {0: ['intro', 'other']}})
             self.assertEqual(mz.calls_so_far(t), 1)
             mz.run_jobs(t, 'main.jsonl', jobs, lambda j: 'p', lambda j, r, k: None, c, lambda p: Fake([]))
             self.assertEqual(mz.calls_so_far(t), 1)
