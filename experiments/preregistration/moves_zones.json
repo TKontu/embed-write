@@ -184,12 +184,12 @@
     "mv09_freeze": {"path": "moves/inventory-r313/freeze.json", "sha256": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300", "use": "draws 1 to 3 (600 each) and prompts.check"},
     "inventory": {"path": "moves/inventory-r313/inventory.json", "sha256": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca"},
     "mv09_results": {"path": "moves/inventory-r313/results-1.json", "sha256": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69", "use": "MV-09's Km 0.652 [0.612, 0.695]"},
-    "mv09_labels": {"path": "moves/inventory-r313/check-1.jsonl", "sha256": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea", "use": "draw 2 agreed sentences (both models the same move, first reading; 416 expected, counted)"},
+    "mv09_labels": {"path": "moves/inventory-r313/check-1.jsonl", "sha256": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea", "use": "draw 2 agreed sentences (both models the same move; main pass, not the reread, read as experiments.moves_inventory.read_labels reads it (the later reply of a key wins); 416 expected, counted)"},
     "converted_sources": {"path": "/work/embed-write-worktrees/r261-a1-out/converted", "base": "absolute (outside the output root)", "files": 65, "manifest_sha256": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f", "manifest_rule": "sha256 over the concatenation, in order of relative path, of one line per *.md file: '<relative path>\\0<file sha256>\\n' (the rule of experiments/moves_paragraphs.build, equal to epistemic-corpus-v3/stats.json sources_sha256)", "source": "N1"},
     "ep52_scores": "computed, not stored: rules.rivals.ep52_scores, its files hash-checked as inputs",
     "note": "paths relative to the output root /work/embed-write/output unless stated. The run script does not exist yet: its sha256 and those of the modules it imports go in freeze 1 before the first call, the one thing this record cannot pin"
   },
   "part_1_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.moves_zones freeze --root /work/embed-write/output --out /work/embed-write/output/moves/zones-r313",
   "commands_note": "stage names provisional (the harness of PR #961 has stages freeze, dev, freeze-zones, main, read); the record's rules bind whatever the commands are called",
-  "part_2_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.moves_zones run --root /work/embed-write/output --out /work/embed-write/output/moves/zones-r313"
+  "part_2_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.moves_zones dev --root /work/embed-write/output --out /work/embed-write/output/moves/zones-r313"
 }
