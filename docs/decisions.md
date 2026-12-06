@@ -708,3 +708,61 @@ models; no expert judged anything; not gate evidence.
   (`flags-r313-c`) are kept. The operator may still mark it; nothing waits on it.
 - **Unchanged:** measured, not human-labelled (D-026); decide as recommended (D-031);
   review-gated preregistrations (D-034); the quality bar (D-023).
+
+## D-040 — After D-039: the order of work and the first decisive test that moves can be recovered (2026-12-06, planner, diagnosing round on the strong model; delegated, D-031; the loop manager's concurrence is owed)
+
+Basis: D-039 and what the repository already holds. All earlier figures below are LLM-built or automatic; no
+expert judged anything; none is gate evidence.
+
+- **Read.**
+  - Label-free clusters of raw BGE-M3 sentence vectors cut across subject areas (NMI 0.089, 2,600 of 73,560
+    sentences, k = 8, R261) and barely track position in the document (NMI 0.029, R275). Their steadiness across
+    seeds was never measured at sentence level, and the topic of the document was never removed.
+  - Role inventories have been tried on one candidate genre only. Drafts 1 to 4 (ten section-role moves) reached a
+    mean kappa of 0.63 between LLM readers and the operator rejected draft 4 (D-024: too generic, overlapping, no
+    plain description class). The epistemic classes of drafts 5 to 9 reached 0.69 to 0.73 between three LLM readers.
+  - The structure check on four or five graded scores found no separated groups (EP-14 part 2c). Moves will not be
+    found in the epistemic scores alone; they need the full vectors or labels.
+  - One path has worked end to end today: labels on which two LLM readers agree, a probe on the full vectors with
+    documents held out, rivals removed, each reader alone, fixed by a review-gated record (EP-45 to EP-52).
+  - The version-3 frame (40,791 sentences, 65 documents) carries no paragraph or section membership.
+  - Built and unwired, waiting for labels: `analysis/transitions.py`, `expected_moves.py`, `detectors.py`,
+    `perturb.py`, `analysis/aggregate.py`, `experiments/gates/g05.py`.
+- **Decided, delegated (D-031):**
+  1. **What "recovered reliably" means** (D-026, no human labels): on fresh sentences, from documents neither
+     instrument was fitted on, two independent instruments give the same move: (a) LLM readers who are given the
+     inventory (the two D-019 trial models; their agreement with each other, read against each model's agreement
+     with its own re-read, D-036), and (b) a probe on the stored embeddings trained on the readers' agreed labels.
+     The probe must beat every rival: position in the document, heading, document, subject area, length, and the
+     four epistemic probe scores (if a move is an epistemic dimension renamed, the run says so). Read per move and
+     overall, also on each reader's labels alone. This is the first decisive test. It runs on fresh data, so its
+     claim, population, thresholds and reading rule are fixed by review and merge before it starts (D-034): row
+     MV-10 designs it, a later row runs it once.
+  2. **The inventory comes first, by one cheap kill test** (D-035): row MV-09. It is discovered across all 65
+     documents, not inside one candidate genre, from two sources that are then compared: label-free clusters of
+     sentence vectors with the document's mean removed, and the readers' own free answer to "why does this
+     sentence exist". At most eight moves and `other`; a move is a role, not an epistemic class, a topic or a
+     section heading; the boundaries get a decision procedure (D-024's lesson). Kill criteria are fixed in the row.
+  3. **Enabler** (row MV-08): paragraph and section membership for every sentence of the version-3 frame.
+     Structure and placement cannot be measured without it.
+  4. **Structure and placement follow the recovery test.** Structure reuses the transition statistics and the
+     detectors; placement is first tested by perturbation (a sentence moved to another paragraph of the same
+     document: is it noticed, and is its home paragraph ranked first, against a rival that uses topical similarity
+     alone). Their rows are written when MV-08 and MV-09 are merged, so that they name real inputs.
+  5. **The epistemic layer.** PR #942 is finished as it is and EP-53 records its reading; the probe scores then
+     serve as features and as a rival in MV-10. No new critic or G-02 lane; PR #922 stays parked; the flag page
+     and its code are kept and nothing waits on its marking. PR #917 (the G-01 result) stays the operator's to
+     merge.
+  6. **The architecture is out of step with D-039 and is not changed in this round.** Sections 2, 5.4, 5.6 and 5.7 and
+     the gate rows G-01, G-05 and G-12 were written to D-024 to D-026 (a move as a position on the epistemic
+     dimensions; sequences deferred to the category layer). Row AR-01 aligns them with D-039 in a PR of its own
+     with a strong-model review; until then D-039 outranks the architecture where they differ.
+  7. **Planning order.** D-039 replaces the order of D-009, D-025, D-026 and D-027 for new lanes: (1) MV-08,
+     MV-09; (2) MV-10 and its one run; (3) structure; (4) placement; (5) the thin demo that shows moves on one
+     real report. The editor pause (D-027) is not lifted by the loop.
+- **Biggest risk it addresses:** readers who agree on a move because it follows the topic, the heading or an
+  epistemic class, and a ceiling near the earlier agreement figures (0.63 to 0.73). The rivals, the held-out
+  documents and the re-read control are there to show either.
+- **Not asked of the operator.** D-039 set the goal; this is the method inside it.
+- **Overturn:** the operator may overturn any item (D-031). Nothing here changes a gate threshold or the
+  reference corpus.
