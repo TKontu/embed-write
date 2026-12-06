@@ -50,6 +50,9 @@ more, document NMI 0.15 or less), so **part 1 is not killed**. Best k = 6.
 
 ## The inventory (LLM-built by lane A87 from the two models' phrases on draw 1 and the part 1 summary)
 
+Shortened; the exact wording the models saw is in the sealed inventory.json (sha256
+fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca, private).
+
 | Move | Definition | Not |
 | --- | --- | --- |
 | apparatus | Text that serves the document as an object rather than its argument: titles, author and affiliation lines, credits and thanks, navigation, captions, list lead-ins, references and notices. | A sentence that announces or frames the content that follows (orient). |
@@ -84,7 +87,8 @@ explain? → report? → describe? → otherwise other.
 | other | 0.422 | −0.005–0.664 | 0.008 | 0.015 |
 
 - Re-read control (MiniMax reading 150 sentences twice, in separate sessions, both answered):
-  kappa 0.745 [0.668, 0.813]. On the same sentences, the cross-model kappa is 0.655. The top of the
+  kappa 0.745 [0.668, 0.813] on 138 sentences. The cross-model kappa is 0.655 on 148 sentences
+  (0.655 also on the common 138). The top of the
   re-read interval (0.813) is not below 0.655, so the instrument is not unsteady.
 - NMI of the agreed move (n = 416) against:
 
@@ -95,14 +99,15 @@ explain? → report? → describe? → otherwise other.
   | subject area | 0.094 | 0.086–0.167 |
   | position | 0.077 | 0.087–0.149 |
 
-  NMI on 416 sentences is biased upward under resampling. The position point estimate falls just
-  below its interval for that reason.
+  NMI on 416 sentences is biased upward, in the point estimates as well as under resampling. The
+  position point estimate falls just below its interval for that reason.
 
 ## Kill, revision and reading (the row's words)
 
 - Kill for the inventory (overall kappa under 0.40): **not killed** (0.652).
 - Revision condition (any move with kappa under 0.30, or a share under 3 % with both models):
-  **no move meets it**, so there was no revision and draw 3 was not used.
+  **no move meets it** (`other` is excluded by the frozen criteria in freeze.json, frozen before
+  the first call), so there was no revision and draw 3 was not used.
 - **Reading: "goes to MV-10"**. Overall kappa is 0.60 or more, and every kept move is 0.40 or more
   (the lowest is support at 0.447). "Instrument unsteady" does not apply.
 
@@ -129,7 +134,8 @@ ran 13 minutes.
   judgment.
 - Two model readers agreeing is not recovery. MV-10 tests that.
 - The result rests on one draw of 600 sentences.
-- The agreed move follows the document more than the clusters do (NMI 0.24 against 0.12). That is
-  worth watching as a rival in MV-10.
-- MiniMax's part-3 batch (5) differs from DeepSeek's (10), under D-042. MiniMax's transport still
-  failed on about one call in five.
+- Raw NMI is not corrected for chance and is not comparable across rivals with different numbers of
+  levels (document 61, clusters 6); a reviewer's rough shuffle baseline puts every rival above
+  chance and the document not ahead of the clusters. The document stays a rival for MV-10.
+- MiniMax's part-3 batch (5) differs from DeepSeek's (10), under D-042. In A91, 30 of 186 calls failed
+  in transport (about one in six; all errors 40 of 186).
