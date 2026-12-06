@@ -41,7 +41,7 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
 | `todo-09-corpus.md` | Reference corpus, annotation, source items | 52 | 38 | 11 | 3 | 19 |
-| **Total** | | **408** | **347** | **39** | **22** | **124** |
+| **Total** | | **410** | **349** | **39** | **22** | **124** |
 
 The 39 `[H]` tasks are the critical path.
 

@@ -616,7 +616,7 @@ Basis: EP-45 (PR #931), EP-47 (PR #927), EP-43 (PR #924) and the loop manager's 
      Direction work stops: no new directions, pair sets or direction repairs. This is not the frozen kill of D-035
      item 3 (no dimension met it); it is this round's ruling on the question EP-45 left to it. The two detectors and
      the G-01 result (PR #917) stand as measured. A probe is a supervised head on LLM labels, which D-026 leaves
-     open: it is allowed as a candidate only, unwired, and is confirmed or dropped by one frozen run on fresh
+     open: it is allowed as a candidate only, unwired, it does not replace D-026's two measurements that must agree, and it is confirmed or dropped by one frozen run on fresh
      sentences without a word-list hit (EP-48). `docs/architecture.md` changes only if EP-48 confirms, by its own
      decision.
   2. **G-02.** Choosing among drafts by the critic is dropped. One further spike (EP-49) changes the mechanism and
