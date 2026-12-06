@@ -101,5 +101,53 @@ class MembershipReportTest(unittest.TestCase):
         self.assertEqual(report, {'rows': 3, 'unmapped': {'paragraph:not_found': 1}, 'unmapped_total': 1})
 
 
+class TieIsMissTest(unittest.TestCase):
+    def test_tie_with_a_rival_counts_as_a_miss(self):
+        v = np.array([[1.0, 0.0], [1.0, 0.0], [1.0, 0.0]])
+        paras = [v.copy(), v.copy()]
+        self.assertFalse(pr.top1_paragraph(paras, 0).any())
+        toks = [[['a'], ['a']], [['a'], ['a']]]
+        self.assertFalse(pr.tfidf_top1(toks, 0, {'a': 1.0}).any())
+
+
+class RunTest(unittest.TestCase):
+    def test_run_on_a_tiny_synthetic_input(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        rng = np.random.default_rng(0)
+        frame, member, vecs = [], [], []
+        for d in range(6):
+            doc = f'area/d{d}.md'
+            for par in range(3):
+                centre = rng.normal(size=8)
+                for o in range(3):
+                    sid = f'{doc}:{par}{o}'
+                    frame.append({'sentence_id': sid, 'doc_id': doc, 'area': 'area', 'text': f'w{par} x{o} y{d}',
+                                  'context': {}, 'pos': (par * 3 + o) / 9})
+                    member.append({'sentence_id': sid, 'doc_id': doc, 'section_key': f'{doc}#s', 'paragraph': par,
+                                   'ordinal': o, 'paragraph_size_frame': 3})
+                    vecs.append(centre + 0.01 * rng.normal(size=8))
+        member.append({'sentence_id': 'gone', 'doc_id': 'area/d0.md', 'paragraph': None, 'reason': 'not_found'})
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            c = root / 'epistemic-corpus-v3'
+            v = root / 'epistemic-dims' / 'v3-vectors'
+            c.mkdir(parents=True)
+            v.mkdir(parents=True)
+            (c / 'frame.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in frame))
+            (root / 'm.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in member))
+            np.save(v / 'vectors-sentence.npy', np.array(vecs, np.float32))
+            res = pr.run(root, root / 'm.jsonl', root / 'out')
+            self.assertTrue((root / 'out' / 'results.json').exists())
+        self.assertEqual(res['population']['population_sentences'], 54)
+        self.assertEqual(res['population']['population_paragraphs'], 18)
+        self.assertEqual(res['population']['membership']['unmapped'], {'paragraph:not_found': 1})
+        # well separated paragraphs: every interior sentence finds its own paragraph
+        self.assertEqual(res['readings']['a_interior']['arms']['raw']['top1'], 1.0)
+        self.assertEqual(res['readings']['a_interior']['sentences'], 18)
+        self.assertIn(res['reading'], ('placement signal', 'no placement signal'))
+
+
 if __name__ == '__main__':
     unittest.main()
