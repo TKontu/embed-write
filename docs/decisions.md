@@ -796,3 +796,15 @@ expert judged anything; none is gate evidence.
   6. Alignment and record-only PRs are frozen: records fold into the work PR they belong to. AR-04 is folded into the next work PR that touches `docs/todo.md`.
 - **Why:** PL-01 decides in minutes and without provider calls whether embeddings carry paragraph membership, the base of placement; an MV-10 on scattered sentences gives no sequences and its outcome changes nothing that is built next.
 - **Overturn:** the operator may overturn it (D-031).
+
+## D-044 — MV-10 ended instrument unsteady: the faults are in the instrument; a rerun is prepared, not yet run (2026-12-06, planner, supervised round 26, diagnosing round; delegated, D-031)
+
+- **Observed:** the one MV-10 run (PR #963, record `docs/discovery/moves-zones-run-r313.md`) spent its 700 attempts in the main draw and ended "instrument unsteady": no verdict on moves or zones. The strong-model audit (D-023) found the record sound with caveats and two causes in the harness and the provider, not in the readers' judgment: the harness shows items as `[n]` and its parser refuses replies numbered `[n]:` (70 of 76 refused DeepSeek replies; without them DeepSeek leaves about 5 % of sentences unanswered, not 30 %), and MiniMax failed 334 of 483 attempts before a usable reply (two thirds of its first attempts on moves jobs). The development draw showed neither: 25 of 25 replies parsed.
+- **Decision:**
+  1. No figure of the run is read as a pass or a fail, and none feeds SQ-01 or OP-01. Kz 0.60 and Km 0.44 are described figures on the items both readers answered (222 of 266 paragraphs, 234 of 773 sentences).
+  2. A rerun is intended, on fresh sections, under a new review-gated record (D-034). It is not started until row MV-13 has shown, with a counted probe of at most 40 MiniMax attempts on development sections, a call shape at which MiniMax answers reliably, and the display and parser agree under test.
+  3. The rerun's harness sends the re-read before retries can use up the cap, and begins with a counted smoke step in which one real reply of each task must parse.
+  4. If MiniMax cannot be made to answer, replacing a reader is not the planner's to decide (D-019): it becomes an owed item for the operator with the probe's evidence.
+  5. SQ-01 and OP-01 wait for a steady instrument. PL-01's placement result does not depend on MV-10 and stands.
+- **Why not rerun at once with a larger cap:** at the observed rates a larger cap buys failed attempts; the lesson of the run is that the development draw was too small to show either fault.
+- **Overturn:** the operator may overturn any item (D-031).

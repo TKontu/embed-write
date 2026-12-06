@@ -1,0 +1,212 @@
+# MV-13: why MV-10 failed, a MiniMax probe, and the rerun design (R313/A101)
+
+## Recommendation
+
+**Do not start the MV-10 rerun yet.** Two things stand in the way, and neither is fixed by a larger cap:
+
+1. **No call shape tested here makes MiniMax answer reliably.** The probe answered 25 of 40 attempts (62.5 %). The
+   best arm answered 6 of 8 and the worst 4 of 8. Smaller calls, a doubled reply budget and one worker against
+   four all leave a failure rate of roughly one call in three. So D-044 item 2 (a call shape at which MiniMax
+   answers reliably) is **not met**. The one cause the evidence clearly shows is the reply budget: MiniMax's
+   reasoning tokens count against `max_tokens`. The other cause, "request failed" after about 25 seconds, cannot
+   be diagnosed, because the client throws away the provider's answer. The next step is a small diagnostic change
+   to `experiments/trial_provider.py` (outside this lane, so it needs its own row). It would record the finish
+   reason, the token counts and the provider's error code on a failed call too. Then one more counted probe. If
+   MiniMax still cannot answer reliably after that, replacing it as reader a and re-reader is the operator's
+   decision (D-019, D-044 item 4), not the planner's.
+2. **The record's fresh-section rule can no longer meet its own floors.** With the 50 distinct sections of MV-10's
+   draws excluded, 429 eligible sections remain, but they come from only **25 documents**. The 30-document floor
+   cannot be met, so a new record has to change the floor or the eligibility rule (D-034).
+
+Fix the display and the parser together, whatever happens to the reader: show items as `n.` (as MV-09 did) and let
+the parser also accept `[n]`.
+
+All labels and replies here are **LLM-built**. No expert judged anything. Figures are machine-computed from private
+logs. The probe is a test of transport and reply shape only: no label was read for agreement.
+
+## 1. What failed in MV-10: the run's logs (no provider call)
+
+Source: the private `main.jsonl` and `dev.jsonl` of the run, analysed by `experiments/minimax_log_analysis.py`. It
+pairs each `sent` line with its result line and re-renders every main-draw prompt with the harness's own
+`section_prompt` at freeze 1 and freeze 2. The membership, inventory and zone freeze were all available, so nothing
+was skipped.
+
+**Failure share** (a failure is any attempt without a parsed reply):
+
+| | MiniMax moves | MiniMax zones | DeepSeek moves | DeepSeek zones |
+| --- | --- | --- | --- | --- |
+| All attempts | 318 / 395 (80.5 %) | 37 / 88 (42.0 %) | 76 / 146 (52.1 %) | 6 / 46 (13.0 %) |
+| Attempt 1 | 122 / 171 (71.3 %) | 19 / 58 (32.8 %) | 29 / 94 (30.9 %) | 4 / 41 (9.8 %) |
+| Attempt 2 | 104 / 122 (85.2 %) | 11 / 19 (57.9 %) | 24 / 28 (85.7 %) | 1 / 4 |
+| Attempt 3 | 92 / 102 (90.2 %) | 7 / 11 (63.6 %) | 23 / 24 (95.8 %) | 1 / 1 |
+
+- **Kinds.** MiniMax: 184 "request failed", 150 "reply truncated or empty", 21 replies refused by the parser, and
+  128 answered. DeepSeek: 76 refused (70 of them for `[n]:` numbering, see the run record), 6 "truncated or empty",
+  and 110 answered.
+- **Retries get worse, not better.** A job that failed once fails again more often than a first attempt does
+  (MiniMax moves: 71 % on attempt 1, then 85 % and 90 %). The failures stick to the job, so retries are not
+  independent draws. A retry allowance worked out from the first-attempt rate alone would be too small.
+- **Items per call.** MiniMax moves calls with 5 sentences failed 250 of 317 times (78.9 %). Calls with 1
+  sentence, which only happen at the tail end of a section, failed 32 of 33 times (23 of the 32 truncated or
+  empty). Smaller calls were not better in the run. Zones calls failed 22 to 75 % of the time, with no trend by
+  size.
+- **Prompt length.** The MiniMax prompt quartiles were 6,057, 7,130 and 8,515 characters. The moves failure share
+  by quartile was 75.5 %, 77.7 %, 85.1 % and 84.0 %: a little higher for longer prompts, not a step. Zones showed
+  no trend (48 %, 25 %, 56 %, 30 %).
+- **Time through the run.** In ten-minute bins, MiniMax failed 69.9 %, 69.3 %, 69.5 %, 80.5 %, 78.3 % and 75.0 %
+  of attempts. That is a steady rate with a mild rise, not one bad hour at the provider. DeepSeek ranged from 23 %
+  to 53 %, all of it parser refusals.
+- **Time per call** (seconds, from the log's whole-second timestamps). MiniMax: answered median 12.5 (max 53);
+  refused median 19; "truncated or empty" median 36 (max 78; 107 of 150 have an end time); "request failed" median
+  25 (max 41; 132 of 184 have an end time). For an error the end time is estimated as the job's next `sent` minus
+  the harness backoff, so errors on a job's last attempt have none. DeepSeek answered in a median of 1 second.
+  **The MiniMax "request failed" calls ended well before the 300-second timeout.** In the run they were not
+  timeouts.
+- **Development draw.** 14 of 14 MiniMax and 11 of 11 DeepSeek open-zone calls answered. The development draw made
+  no moves calls, so it could not have shown either fault.
+
+**What the client knows** (`experiments/trial_provider.py`, `cloud_model`):
+
+- `"<provider> trial request failed: HTTP <code>"`: the server answered with an HTTP error status. A 401 or 403 is
+  not retried. **No run attempt had this form**, so MiniMax never returned an HTTP error status.
+- `"<provider> trial request failed"` with no code: any other exception during the call. That covers a socket
+  timeout (here 300 s), a connection error or reset, a body that is not JSON, a JSON body without `choices[0]
+  .message.content` (for example an error object sent with HTTP 200), or content that is not a string. The client
+  drops the body on purpose (so no credential can leak), so the log cannot tell these apart.
+- `"<provider> trial reply truncated or empty"`: `finish_reason == "length"`, or a reply that is empty once
+  `<think>` blocks are stripped. The finish reason and token counts are kept only on success (`last_reply_meta`).
+  On this failure they are lost.
+- **Reasoning and the budget.** MiniMax is sent `reasoning_split: true`, so its reasoning arrives outside
+  `content`, but the reasoning tokens count in `completion_tokens`. In the probe, answered replies of 39 to 59
+  characters used up to 3,676 completion tokens at `max_tokens` 4096, and up to 7,145 at 8192. So the thinking can
+  use up `max_tokens` and leave the reply truncated or empty. That fits the run's 150 truncated replies, which took
+  longer than answered ones (median 36 s against 12.5 s). `trial_provider` documents no off switch for MiniMax's
+  reasoning.
+
+## 2. The MiniMax probe (40 of 40 attempts)
+
+Script: `experiments/minimax_probe.py`, unwired by design and tested in `tests/test_minimax_probe.py`. It calls
+MiniMax only, through `trial_provider.cloud_model`, and uses only sections of MV-10's development draw (already
+spent). It uses the MV-10 moves prompt and inventory with items shown as `n.`. Each job gets one attempt and no
+retry. A file-backed counter refuses attempt 41. Each arm takes the first chunk of each of the first 8 development
+sections, so the arms see the same sections. Log: private
+`output/moves/minimax-probe-r313/attempts.jsonl`, sha256
+`ad4c095a74c8a9d3358d3dae39f3c83ff2a7b412751c8a2564e6d66e3af0e109`, 40 lines. Counter: 40 of 40.
+
+Before their first call, arms D and E were chosen like this. D doubles `max_tokens` to 8192, because part 1 points
+to the reasoning budget for the truncated replies. E was the reserve: the run's settings at the run's 4 workers, to
+test whether concurrency added failures, after arm A with 1 worker still failed half its calls.
+
+| Arm | Shape | Attempts | Answered (parsed) | Failure kinds | Median elapsed (s), all / answered |
+| --- | --- | --- | --- | --- | --- |
+| A | 5 sentences, 4096 tokens, 300 s, 1 worker (run settings) | 8 | 4 | 3 truncated or empty, 1 request failed | 28.4 / 26.7 |
+| B | 2 sentences, otherwise A | 8 | 6 | 2 truncated or empty | 16.0 / 8.3 |
+| C | 1 sentence, otherwise A | 8 | 5 | 3 request failed | 17.8 / 5.5 |
+| D | 5 sentences, max_tokens 8192, 1 worker | 8 | 5 | 2 truncated or empty, 1 unparsed (4 lines for 5 items) | 23.9 / 10.8 |
+| E | 5 sentences, run settings, 4 workers | 8 | 5 | 3 truncated or empty | 30.6 / 12.4 |
+| **All** | | **40** | **25** | 10 truncated or empty, 4 request failed, 1 unparsed | |
+
+- No authentication or quota error and no HTTP status error came up. Of the 4 "request failed", three ended after
+  24 to 27 s and one after 316 s (the 300 s timeout).
+- With 1 worker, arm A failed as often as arm E with 4 workers, so concurrency is not the main cause.
+- Doubling the budget (D) did not remove truncation: the same two sections that truncated in A and B truncated in
+  D. Reasoning can grow past 7,000 tokens on a 5-item call.
+- Smaller calls (B, C) answer faster when they answer, but they still fail about 1 in 4 or 3 in 8 times. They also
+  multiply the calls: a main draw at 2 sentences a call needs 395 moves jobs, against 171 at 5.
+- All 26 replies (25 answered, 1 unparsed) numbered every line `n:`. With the `n.` display, no reply used
+  brackets.
+
+Eight calls per arm is small. Each arm's answered share is accurate only to within about ±30 points, so the arms do
+not differ beyond noise. The safe reading is that no tested arm shows reliable answers.
+
+## 3. The display and the parser
+
+**Recommend:** show the items as `n.` (MV-09's display, which `render_dot` in the probe copies) **and** extend
+`experiments/moves_inventory._LINE` so that a line may also open with `[n]`, for example
+`^\s*\[?(\d+)\]?\s*[:.)\-]?\s*(.+?)\s*$`, with care so that a bare `[n] text` still counts as numbered. Doing both
+removes the cause twice: the reader is no longer shown brackets, and a reply in brackets is no longer refused.
+
+Tests that would pin it:
+
+- `render_section` for moves contains `1. ` and no `[1]`.
+- `parse_labels` accepts `1: x`, `1. x`, `[1]: x`, `[1] x` and `[1]. x`, and still returns None for a doubled,
+  missing or unknown item.
+- A round-trip test: a fake reader that echoes the displayed numbering in each form must parse for every task.
+
+This is a harness change, so it belongs to the rerun's own record and freeze, not to this lane.
+
+## 4. Can MiniMax stay as reader a and re-reader?
+
+Not on the present evidence. At the probe's rate of about 60 % answered per attempt, and with failures sticking to
+the job as in the run, a rerun with the same draw sizes at 5 sentences a call would need about this many MiniMax
+calls:
+
+- **First attempts:** 171 moves and 58 zones jobs on the main draw, plus 46 moves and 19 zones jobs on the re-read.
+  That is 294 first attempts (the re-read alone 65).
+- **Retry allowance:** at least 2 more attempts per job and plausibly all of them, so about 300 to 590 more
+  attempts. If retries were independent, about 6 % of jobs would still end unanswered. At the run's job-bound
+  retry rates it is near 40 % for moves, far above the 10 % limit.
+- **Order:** the re-read's 65 first attempts go out before any retry of the main draw, so a retry budget cannot
+  starve them. In MV-10 the re-read was refused at the cap.
+- **Smoke step:** before the main draw, one counted real reply of each task (moves and zones) per reader must
+  parse, about 4 to 12 attempts. The run stops if it does not.
+
+That only works if the per-attempt rate is brought near the DeepSeek zones rate (90 % or more). The diagnostic
+change to `trial_provider` and one more probe are needed to find out whether a shape gets there. The candidates to
+probe next are a higher `max_tokens` still (16384), a reasoning control if MiniMax's API offers one (not known
+from this repository), and logging of the provider error code.
+
+## 5. If MiniMax cannot answer reliably: options, not a recommendation
+
+D-019 names the trial models, so replacing a reader is a decision above this lane. The options and their costs:
+
+- **Keep MiniMax, accept its rate, raise the cap.** About 900 or more attempts, with a high risk of more than 10 %
+  unanswered. D-044 already gives the reason against this.
+- **Use another cloud model as reader a and re-reader.** This needs an operator decision under D-019, a new
+  provider entry in `trial_provider`, a new development probe and MV-09-style anchoring (MV-09's Km reference was
+  measured between MiniMax and DeepSeek).
+- **Use DeepSeek as reader a and re-reader, with a second DeepSeek-family or other reader.** A same-model re-read
+  is cheap (DeepSeek answered in about 1 s, and 87 to 90 % of its zones attempts answered). Cross-model agreement
+  would then need another second reader: the same D-019 decision.
+- **Re-read with MiniMax only at its best shape, with the main readings done by others.** This still depends on
+  MiniMax's rate for the re-read's steadiness reading.
+
+## 6. Fresh sections
+
+Recomputed with the harness's own `sections_of` and `eligible` (no call, `remaining()` in the analysis script).
+MV-10's development, main and re-read draws list 60 sections, but the re-read is drawn from the main draw, so only
+**50 distinct sections** are spent.
+
+- Eligible before: 479. Left after excluding the 50: **429 sections in 25 documents**. 5 documents have one
+  section left. 399 sections lie in the 8 documents with the most sections left.
+- Per area (sections / documents): biology 1 / 1, computing 10 / 5, engineering 292 / 8, essays 1 / 1, physics
+  3 / 1, social-science 12 / 7, top10 110 / 2.
+- **Floors.** The 7-area floor can still be met in name, but biology, essays and physics have one document each.
+  **The 30-document floor cannot be met (25 left)**, nor can the 38-section main floor if it is drawn spread across
+  documents as before. A new record has to lower the document floor, widen eligibility (for example the 10 to
+  40-sentence window, or MV-09-touched sections), or allow sections of MV-10's development draw. That is a design
+  choice for the record (D-034).
+
+## 7. The new record
+
+It must restate:
+
+- the fresh-section rule and floors that the remaining population can meet
+- the display and the parser
+- the readers and their settings (call shape, `max_tokens`, timeout, workers)
+- the cap and plan: the smoke step, the re-read before retries, and a retry allowance based on job-bound rates
+- the seeds and the draw
+- the development draw, which must include moves calls so that it can show a parsing or transport fault
+
+It may keep, unchanged and cited: the inventory (MV-09), the reading rule and thresholds (s6), the rivals, the
+probe line, the repair rule, the only-headings check, MV-09's Km reference and the EP-52 refit. The zone file
+frozen as `zones_freeze.json` may be kept as a frozen input if the planner chooses, since it was built from
+development phrases only, or rebuilt in the new development stage.
+
+## Residuals
+
+- Failure finish reasons and token counts are not observable through `cloud_model`, which keeps them only on
+  success. The probe could not log them for failed calls, and that is the reason for the diagnostic change
+  recommended above.
+- Elapsed times in part 1 have whole-second resolution and are estimates for errors.
+- Eight calls per arm: arm differences are within noise.
