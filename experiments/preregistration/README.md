@@ -43,7 +43,7 @@ unwired until the G-01 run (todo-01, X-00); these checks do not mark any gate pa
 
 `g01_epistemic.draft.json` is the prepared record for the epistemic G-01 run
 (`experiments/gates/g01_epistemic.py`; the old annotation-kappa gate keeps the id `g01`). It holds every rule
-with its source (D-029, D-030 items, D-032), the sha256 of each frozen input it reads and the exact command of
+with its source (D-029, D-030 items, D-032, D-033), the sha256 of each frozen input it reads and the exact command of
 part 2. The thresholds were confirmed by the operator in D-030 and, where D-030 left a choice, by D-032
 (delegated, D-031). The draft is **unconfirmed**: `confirmed_by` and `confirmed_at` are empty and `load` never
 reads a `.draft.json`. What is owed: the person entitled to confirm copies it to `g01_epistemic.json`, fills
@@ -54,5 +54,7 @@ detectors, rule texts), and checks each pinned sha256 against its file. There ar
 `rivals@<level>` input: T1, T1 under each rival and T2 are read for both detectors from ep32 on the marked group
 at the marker alone (D-033); the levels (general: marker alone; attribution: median) govern only the reported
 coverage and the stated level of each detector. The `run` command always reads the record from this directory
-and refuses if its result files already exist or the checkout is dirty; `rehearse` writes its report outside
-the repository only.
+and refuses if its result files already exist, the checkout is dirty, `confirmed_at` is not before the run's
+start, `--markdown` is not `experiments/results/G-01.md` of the checkout it runs in, or `--json` is not the path
+the record's command gives; it writes both files only together. `rehearse`
+writes its report outside every git checkout only.

@@ -23,9 +23,11 @@ in ``experiments/gates/g01.py`` (gate id ``g01``) is unchanged; this gate has it
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import math
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -59,6 +61,13 @@ RUNS = {
     "documents": "ep30 (EP-30, private run file)",
 }
 SUPPORT_LABEL = "citations and notes"
+# Every reading experiments.epistemic_t3_read.decide_t3 can write (frozen, D-032); anything else refuses (H4).
+T3_READINGS = ("PASS", "FAIL", "NOT DECIDED", "CANNOT BE READ")
+# The D-032 caution's figures for the general T3 pass. The lift is checked against the T3 input (pooled yes over
+# usable answers of both readers, top minus control). The interval "about 0.12 to 0.56" is not held by the frozen
+# t3-read-r313 results (it stores no interval for the general lift), so it stays the literal D-032 states.
+D032_LIFT = 0.367
+D032_ROUNDING = 0.0005
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PREREG_ROOT = DEFAULT_ROOT  # the tracked experiments/preregistration directory; the run command has no other
 CONFIRMATION_FIELDS = ("confirmed_by", "confirmed_at")
@@ -238,8 +247,8 @@ def _t1_t2(det, data, rules, missing):
     """T1, T1 under each rival and T2 from ep32, marked group at the marker alone, for either detector (D-033)."""
     t1r, t2r = rules["t1"], rules["t2"]
     rivals = data.get("rivals")
-    if rivals is None:
-        return None, None  # the file itself is missing and already listed
+    if rivals is None or data.get("levels") is None:
+        return None, None  # a file itself is missing and already listed
     supply = RUNS["rivals"]
     t1, t2 = _get(rivals, "t1", det), _get(rivals, "t2", det)
     if not isinstance(t1, Mapping):
@@ -272,7 +281,11 @@ def _t1_t2(det, data, rules, missing):
     for name in RIVALS:
         defined = []
         for form in ("matched", "removed"):
-            value = _number(_get(by_rival[name], form, "auc"), f"{det} rival {name!r} {form}")
+            entry = _get(by_rival[name], form)
+            if not isinstance(entry, Mapping) or "auc" not in entry:
+                raise GateInputError(f"{det}: rival {name!r} needs its {form} form as an object with an 'auc' "
+                                     f"(null when undefined), got {entry!r}")
+            value = _number(entry["auc"], f"{det} rival {name!r} {form}")
             if value is not None:
                 defined.append((value, name, form, _get(by_rival[name], form, "n")))
         if not defined or min(defined)[0] < t1r["rival_min"]:
@@ -323,6 +336,8 @@ def _t3(det, data, rules, missing):
         missing.append({"detector": det, "figure": "t3", "level": "marker-free sentences",
                         "would_supply": RUNS["t3_read"]})
         return None
+    if reading not in T3_READINGS:
+        raise GateInputError(f"{det}: T3 reading {reading!r} is not one the frozen T3 read writes {T3_READINGS}")
     figs = []
     for group in ("top", "control"):
         for reader in ("minimax", "deepseek"):
@@ -341,6 +356,9 @@ def _seeds(support, *path):
     each = _get(support, "groups", SUPPORT_LABEL, "prediction", "seeds", *path, "each")
     if not isinstance(each, list) or not each:
         return None
+    bad = [e for e in each if not isinstance(e, Mapping)]
+    if bad:
+        raise GateInputError(f"T4 seed readings at {'/'.join(path)}: entries must be objects, got {bad[0]!r}")
     from experiments.epistemic_support import t4_reading  # EP-38's rule; imported here to keep numpy out of import
     return t4_reading(each), {r: sum(e.get("reading") == r for e in each) for r in T4_READINGS}, len(each)
 
@@ -366,36 +384,65 @@ def _t4(det, data, missing):
                     f"{counts['not decided']} (label: {SUPPORT_LABEL})", source=RUNS["support"], counts=counts)]}
 
 
+def _need(obj, role, *keys):
+    """A reported-only figure D-030 items 4 to 6 ask for: refuse when its key is absent or null (H5)."""
+    value = _get(obj, *keys)
+    if value is None:
+        raise GateInputError(f"input {role!r} has no {'.'.join(keys)}; D-030 items 4 to 6 report it")
+    return value
+
+
 def _reported(det, level, data):
     out = []
     stab = data.get("stability")
+    kept = _need(stab, "stability", "kept")
     for key, who in (("ep21", "headline writers (one model family)"), ("ep21_all_writers", "all four writers")):
         for kind, label in (("between_writers", "between writers"), ("single_generations", "between batches")):
-            v = _get(stab, "stability", key, det, kind, "min")
-            if v is not None:
-                out.append(_fig(f"stability {label}, {who}", v, floor=None,
-                                population=f"sentence list version 3, {_get(stab, 'kept')} kept sentences",
-                                metric="Spearman correlation of order, lowest over compared direction pairs",
-                                source=RUNS["stability"]))
+            v = _number(_need(stab, "stability", "stability", key, det, kind, "min"), f"{det} stability {key} {kind}")
+            out.append(_fig(f"stability {label}, {who}", v, floor=None,
+                            population=f"sentence list version 3, {kept} kept sentences",
+                            metric="Spearman correlation of order, lowest over compared direction pairs",
+                            source=RUNS["stability"]))
+    levels_kept = _need(data.get("levels"), "levels", "kept")
     for figure, at in (("coverage at the detector's level", level), ("coverage at the marker alone", "none")):
         row = _get(data.get("levels"), "tables", det, at)
         if not isinstance(row, Mapping):
             raise GateInputError(f"{det}: the level table has no row for level {at!r}")
-        out.append(_fig(figure, row.get("coverage_after"), n=row.get("kept_after"), floor=None,
-                        population=(f"{_get(data.get('levels'), 'kept')} kept sentences, version 3, level {at} "
+        cov = _number(_need(row, "levels", "coverage_after"), f"{det} coverage at {at}")
+        out.append(_fig(figure, cov, n=_need(row, "levels", "kept_after"), floor=None,
+                        population=(f"{levels_kept} kept sentences, version 3, level {at} "
                                     f"({LEVEL_NAMES[at]})"),
                         metric="share of kept sentences the detector counts (D-030 item 7, D-032 item 3)",
                         source=RUNS["levels"]))
     pole = _get(data.get("documents"), "poles", det, "high_vs_free")
-    if isinstance(pole, Mapping):
-        for name, key, count in (("lowest document", "lowest_document", "documents_counted"),
-                                 ("lowest area", "lowest_area", "areas_counted")):
-            out.append(_fig(name, pole.get(key), n=pole.get(count), floor=None,
-                            population=(f"{pole.get(count)} counted (both groups at least 30 sentences); reference: "
-                                        f"the dimension's own marker-free sentences ({pole.get('n_reference')}), "
-                                        "not the T1 reference"),
-                            metric="AUC, marked against marker-free sentences", source=RUNS["documents"]))
+    if not isinstance(pole, Mapping):
+        raise GateInputError(f"input 'documents' has no poles.{det}.high_vs_free; D-030 item 6 reports it")
+    n_ref = _need(pole, "documents", "n_reference")
+    for name, key, count in (("lowest document", "lowest_document", "documents_counted"),
+                             ("lowest area", "lowest_area", "areas_counted")):
+        value = _number(_need(pole, "documents", key), f"{det} {name}")
+        n = _need(pole, "documents", count)
+        out.append(_fig(name, value, n=n, floor=None,
+                        population=(f"{n} counted (both groups at least 30 sentences); reference: "
+                                    f"the dimension's own marker-free sentences ({n_ref}), "
+                                    "not the T1 reference"),
+                        metric="AUC, marked against marker-free sentences", source=RUNS["documents"]))
     return out
+
+
+def _d032_lift(t3):
+    """The general T3 lift D-032 quotes: pooled yes over usable answers of both readers, top minus control."""
+    rate = {}
+    for group in ("top", "control"):
+        yes = usable = 0
+        for reader in ("minimax", "deepseek"):
+            r = _get(t3, "groups", f"general_particular/{group}", reader)
+            y, u = _get(r, "yes"), _get(r, "usable")
+            if isinstance(y, bool) or isinstance(u, bool) or not isinstance(y, int) or not isinstance(u, int) or u <= 0:
+                raise GateInputError(f"the D-032 lift needs yes and usable counts for {reader} at general/{group}")
+            yes, usable = yes + y, usable + u
+        rate[group] = yes / usable
+    return rate["top"] - rate["control"]
 
 
 def _cautions(data):
@@ -408,7 +455,10 @@ def _cautions(data):
         ctl = _get(t3, "groups", "general_particular/control", reader, "rate")
         if isinstance(top, (int, float)) and isinstance(ctl, (int, float)):
             lifts.append(f"{reader} {top:.3f} against controls {ctl:.3f}, lift {top - ctl:.3f}")
-    out.append("D-032 caution on the general T3 pass: the pass is a lift of 0.367 over controls on 30 against 30 "
+    lift = _d032_lift(t3)
+    if abs(lift - D032_LIFT) > D032_ROUNDING:
+        raise GateInputError(f"the D-032 caution's lift {D032_LIFT} disagrees with the T3 input's {lift:.4f}")
+    out.append(f"D-032 caution on the general T3 pass: the pass is a lift of {D032_LIFT} over controls on 30 against 30 "
                "(95 % interval about 0.12 to 0.56); controls read as general about half the time. It is not "
                "'nine in ten' (" + "; ".join(lifts) + "); two LLM stand-in readers (D-031), one read.")
     out.append(D033_POPULATION)
@@ -485,6 +535,11 @@ def _outcome(f, ceiling):
 
 def _gate(rng, config: Mapping[str, Any]) -> dict:
     record = require_confirmed(gate_id, root=config["preregistration_root"])
+    started = datetime.datetime.fromisoformat(config["started_at"])
+    confirmed = datetime.datetime.fromisoformat(record["confirmed_at"].replace("Z", "+00:00"))
+    if not confirmed < started:
+        raise GateInputError(f"the record's confirmed_at {record['confirmed_at']} is not before the run's start "
+                             f"{config['started_at']}")
     return evaluate(config["output_root"], record)
 
 
@@ -496,7 +551,9 @@ def run(output_root, *, preregistration_root=None) -> dict:
 
     ``preregistration_root`` is for tests; the command always uses the tracked directory (PREREG_ROOT)."""
     preregistration_root = PREREG_ROOT if preregistration_root is None else preregistration_root
-    config = {"output_root": str(output_root), "preregistration_root": str(preregistration_root)}
+    started = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    config = {"output_root": str(output_root), "preregistration_root": str(preregistration_root),
+              "started_at": started}
     return run_gate(_gate, seed=0, config=config, preregistration_root=preregistration_root)
 
 
@@ -608,8 +665,38 @@ def _revision() -> str:
     return head
 
 
-def _inside_repo(path: Path) -> bool:
-    return Path(path).resolve().is_relative_to(REPO_ROOT)
+def _in_checkout(path: Path) -> bool:
+    """True when the resolved path lies under any directory holding a ``.git`` entry (file or directory)."""
+    resolved = Path(path).resolve()
+    return any((parent / ".git").exists() for parent in resolved.parents)
+
+
+def _record_json_path() -> Path:
+    """The private --json path the record's part 2 command gives (under the gitignored output root; the record is
+    frozen, so the run binds --json to this path rather than to experiments/results/)."""
+    words = PART_2_COMMAND.split()
+    return Path(words[words.index("--json") + 1]).resolve()
+
+
+def _write_both(pairs) -> None:
+    """Write each (target, text) to a temporary name beside it; rename only after all are written (H7)."""
+    temps, done = [], []
+    try:
+        for target, text in pairs:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+            temps.append(tmp)
+            tmp.write_text(text, encoding="utf-8")
+        for (target, _), tmp in zip(pairs, temps):
+            if target.exists():
+                raise FileExistsError(f"{target} already exists; the gate runs once")
+        for (target, _), tmp in zip(pairs, temps):
+            os.replace(tmp, target)
+            done.append(target)
+    except BaseException:
+        for path in temps + done:
+            path.unlink(missing_ok=True)
+        raise
 
 
 def main(argv=None) -> int:
@@ -617,21 +704,27 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     p_run = sub.add_parser("run", help="the gate run (part 2; needs the confirmed tracked g01_epistemic record)")
     p_run.add_argument("--root", required=True, type=Path)
-    p_run.add_argument("--json", required=True, type=Path, help="private result file; must not exist")
+    p_run.add_argument("--json", required=True, type=Path,
+                       help="private result file, the path the record's command gives; must not exist")
     p_run.add_argument("--markdown", required=True, type=Path, help="experiments/results/G-01.md; must not exist")
     p_reh = sub.add_parser("rehearse", help="rehearsal under the unconfirmed draft record; writes only --json")
     p_reh.add_argument("--root", required=True, type=Path)
     p_reh.add_argument("--record", required=True, type=Path)
-    p_reh.add_argument("--json", required=True, type=Path, help="private file outside the repository")
+    p_reh.add_argument("--json", required=True, type=Path, help="private file outside every git checkout")
     args = parser.parse_args(argv)
     if args.command == "rehearse":
-        if _inside_repo(args.json):
-            parser.error(f"--json {args.json} is inside the repository; a rehearsal writes outside it only")
+        if _in_checkout(args.json):
+            parser.error(f"--json {args.json} is inside a git checkout; a rehearsal writes outside every checkout")
         rep = rehearse(args.root, json.loads(args.record.read_text(encoding="utf-8")))
         args.json.write_text(json.dumps(rep, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"rehearsal, not the gate run: found {rep['inputs_found']}; missing {len(rep['missing'])}; "
               f"reading {rep['reading']}")
         return 0
+    results = (REPO_ROOT / "experiments" / "results").resolve()
+    if args.markdown.resolve() != results / "G-01.md":
+        parser.error(f"--markdown must be {results / 'G-01.md'} (experiments/results/ of this checkout)")
+    if args.json.resolve() != _record_json_path():
+        parser.error(f"--json must be {_record_json_path()}, as the record's part 2 command gives")
     for target in (args.json, args.markdown):
         if target.exists():
             parser.error(f"{target} already exists; the gate runs once")
@@ -642,9 +735,7 @@ def main(argv=None) -> int:
     out = run(args.root)
     text = render(out["result"], revision=revision)
     body = serialize({**out, "code_revision": revision}) + "\n"
-    args.json.parent.mkdir(parents=True, exist_ok=True)
-    args.json.write_text(body, encoding="utf-8")
-    args.markdown.write_text(text, encoding="utf-8")
+    _write_both([(args.json, body), (args.markdown, text)])
     print(f"G-01 reading: {out['result']['reading']}")
     return 0
 
