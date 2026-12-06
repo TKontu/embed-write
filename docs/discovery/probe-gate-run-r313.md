@@ -10,14 +10,16 @@ below comes from the private outputs in `output/epistemic-dims/probe-gate-run/` 
 
 - **Reading: PASS for all four dimensions** (general, attribution frame, prescriptive, hedged). The reason stored for each
   is "every condition met". Applying the record's rule to the stored figures by hand gives the same reading.
-- **What a PASS means here: the probe agrees with two LLM readers, who agree with each other only moderately** (kappa
-  between MiniMax and deepseek 0.646, 0.561, 0.638 and 0.517). No person judged a sentence.
+- **What a PASS means here: the probe agrees with two LLM readers, who agree with each other only in part** (kappa
+  between MiniMax and deepseek 0.646, 0.561, 0.638 and 0.517, over yes, no and unsure, on the sentences both answered). No person judged a sentence.
 - **Against each reader alone, on every sentence that reader answered**, the probe's AUC is: general 0.925 (MiniMax) and
   0.943 (deepseek); attribution frame 0.827 and 0.871; prescriptive 0.919 and 0.922; hedged 0.806 and 0.865. These are
-  the figures to quote first. They leave no sentence out for disagreement.
-- The agreed headline (0.976, 0.907, 0.948, 0.877) is higher because it is read only where both readers gave the same
-  answer. Of the drawn no-hit sentences, 19.0 %, 12.7 %, 9.4 % and 13.4 % are outside it (114 of 600; 191, 141 and 201
-  of 1,500): the readers disagreed, or MiniMax did not answer.
+  the figures to quote first. They leave no sentence out for disagreement; each leaves out only that reader's own
+  "unsure" answers (deepseek 27, 20, 35 and 64; MiniMax 1, 3, 1 and 1) and the sentences MiniMax did not answer.
+- The agreed headline (0.976, 0.907, 0.948, 0.877) is higher because it is read only where both readers said yes or both said
+  no. Of the drawn no-hit sentences, 19.0 %, 12.7 %, 9.4 % and 13.4 % are outside it (114 of 600; 191, 141 and 201
+  of 1,500): the readers did not both say yes or both say no (a yes or no conflict: 84, 148, 101 and 132; one or both
+  "unsure": 28, 20, 35 and 64), or MiniMax did not answer (2, 23, 5 and 5).
 - Hedged passed with the least room. Its narrowest margin is the agreed gain: 0.089 against the floor of 0.05 (+0.039),
   and its three gain low ends are 0.047 to 0.050 against 0.
 - Under D-039 and D-040, the epistemic dimensions are features of moves, not the product.
