@@ -1,0 +1,127 @@
+{
+  "gate": "probe_epistemic",
+  "threshold": "per dimension (general, attribution frame, prescriptive, hedged), on fresh no-hit sentences: at least 60 agreed positives and at least 60 positives on each model alone; probe AUC >= 0.80 with 95 % low end >= 0.70 (agreed labels); probe minus direction >= 0.05 with low end > 0; AUC >= 0.65 with each of EP-32's eight rivals removed and with each other probe score removed; each model alone AUC >= 0.75, low end >= 0.65, gain low end > 0; cross-trained AUC >= 0.70 both directions. FAIL if agreed AUC < 0.70, or agreed gain <= 0, or either model alone AUC < 0.65; else NOT DECIDED with the reason",
+  "metric": "unweighted Mann-Whitney AUC (ties 0.5) of document-held-out probe scores on LLM-built labels; 95 % intervals from 2,000 document resamples; removed form = score residualised on the rival within the fresh sentences",
+  "confirmed_by": "PR #940 review (Fable, D-014, D-034), per D-026/D-029/D-034/D-036/D-038 and the EP-50 note",
+  "confirmed_at": "2026-12-06T12:51:56Z",
+  "confirmation_basis": "EP-50 design note (docs/discovery/probe-gate-design-r313.md), choices 1 to 9 as recommended; D-034 (review-gated record); D-036 item 1, D-038 items 2 to 4. Not a G-01 record; no D-030 threshold and no G-01 reading changes",
+  "rules": {
+    "claim": {
+      "value": "the probe ranks fresh sentences without a word-list hit the way each trial LLM reader marks them for the dimension, beyond the direction and the fixed rivals; a distilled slow-layer reading, not one of D-026's two measurements; labels LLM-built, no expert",
+      "source": "EP-50 item 1, reading (b)"
+    },
+    "dimensions": {
+      "value": [
+        "general_particular",
+        "attribution_frame",
+        "prescriptive_descriptive",
+        "hedged_asserted"
+      ],
+      "source": "D-038 item 1"
+    },
+    "population": {
+      "rule": "kept version-3 sentences with no lexicon-6 hit for the dimension, not in EP-45's or EP-48's sample for that dimension (a sentence drawn for another dimension stays eligible: it was never labelled or trained on for this one, and every probe scores it with its document's fold held out), not an ep17 length-bounded pair text; epistemic_critic.draw of 600 (general) or 1,500 (others), seed 5021 + 10 x dimension number (dimensions numbered 0 to 3 in the order of the dimensions field), at most 5 % per document (epistemic_critic.draw: at most int(0.05 x draw size) sentences of one document; it refuses rather than draws fewer); reads no vector or score",
+      "beside": "hit stratum, 300 for general and attribution frame only, same exclusions, seed 5021 + 10 x dimension number + 5, reported, deciding nothing",
+      "source": "EP-50 items 2 and 4"
+    },
+    "labels": {
+      "rule": "EP-45 prompt version 1, both D-019 trial models (MiniMax-M3 and deepseek-v4-flash; provider keys minimax and deepseek; prompts sha256 b00601cf1ef01b0415db9045d58cab391b5b123918392bdc0cebc7d590103608), 5 sentences of one dimension per call, batch order by seed 5021, temperature 0, 3 attempts, 4 call workers; agreed = both yes or both no; each model alone = that model's yes or no on every sentence it answered",
+      "source": "EP-45; EP-50 item 3"
+    },
+    "probe": {
+      "rule": "epistemic_support._fit, unweighted, on EP-45 and EP-48 agreed labels of the dimension; penalty by epistemic_support.choose_penalty (5 inner document folds) from 10, 30, 100, 300, 1,000, 3,000, 10,000, 30,000, 100,000 (the function's own grid starts at 100: the run passes this grid in its place and changes nothing else of the function; its inner seed and its tie rule stay as coded); 10 folds of whole documents over all 65 documents (epistemic_anchor.folds, 10, seed 16), a fresh sentence scored by the probe trained without its document's fold; single-model probes the same on that model's EP-45 and EP-48 labels",
+      "source": "EP-50 item 4"
+    },
+    "read_on": {
+      "rule": "headline, gain, rivals and t2: the agreed-label probe on the fresh no-hit sentences of the dimension both models labelled alike, a rival or other probe score removed by residualising within those sentences; other probe scores in t2 are the agreed-label probes of the other three dimensions with the sentence's document fold held out; each model alone: the same agreed-label probe against that model's own labels, gain against the direction on the same labels; cross: the single-model probe of one model against the other model's fresh labels, AUC only, its gain reported and deciding nothing; intervals: epistemic_probe_vs_direction.gains, 2,000 document resamples, seed 4514",
+      "source": "EP-50 item 5; EP-48",
+      "figures": "as EP-48's freeze rules.figures: direction = the stored version-3 vector projected as in EP-45; removed form = the probe score residualised on the rival within the sentences read (epistemic_stats.residual: document = one constant per document; any other rival, and another probe's score, = least squares on it and one constant; length = log words; binary cues 0/1; determiner share as is; cues by epistemic_rivals.cues) and its AUC"
+    },
+    "t1": {
+      "point_min": 0.8,
+      "ci_low_min": 0.7,
+      "gain_min": 0.05,
+      "gain_ci_low_above": 0.0,
+      "least_positives": 60,
+      "source": "EP-48 rule values; EP-50 item 5"
+    },
+    "rivals": {
+      "rival_min": 0.65,
+      "rivals": [
+        "document",
+        "length",
+        "past tense",
+        "negation",
+        "first person",
+        "quotation marks",
+        "determiner share",
+        "modal word"
+      ],
+      "form": "removed only",
+      "source": "EP-32 list; EP-48; EP-50 item 5"
+    },
+    "t2": {
+      "rule": "AUC of each probe with each of the other three probe scores removed",
+      "min": 0.65,
+      "source": "EP-50 item 5, stated equivalent of the EP-27 rule"
+    },
+    "labels_guard": {
+      "each_model_point_min": 0.75,
+      "each_model_ci_low_min": 0.65,
+      "each_model_gain_ci_low_above": 0.0,
+      "least_positives": 60,
+      "source": "EP-50 item 3 (A)"
+    },
+    "stability": {
+      "cross_min": 0.7,
+      "rule": "probe trained on one model's labels read on the other model's fresh labels, both directions",
+      "reported_only": "Spearman of the two single-model probe scores on all fresh sentences",
+      "source": "EP-50 items 3 (B) and 5; D-030 item 4 for reported-only"
+    },
+    "t3_t4": {
+      "value": "not part of this run",
+      "source": "EP-50 item 5; D-035 item 5"
+    },
+    "hedged": {
+      "value": "same rule; NOT DECIDED stated in advance as a likely outcome; no rule added after the run",
+      "source": "EP-50 item 6"
+    },
+    "reading": {
+      "rule": "in this order per dimension: FAIL if agreed AUC < 0.70, or agreed gain (agreed-label probe minus direction on the agreed labels) <= 0, or either model alone AUC < 0.65, whatever the positives; else NOT DECIDED with the reason if fewer than 60 agreed positives, fewer than 60 positives on either model alone, or any threshold missed (a miss on a rival, t2 or cross alone is NOT DECIDED, never FAIL); else PASS; no second run; no change after merge (D-034)",
+      "source": "EP-50 items 5 and 7"
+    },
+    "outcomes": {
+      "pass": "probe may be wired behind flag epistemic_probe (removed by G-04); architecture wording of EP-50 item 7 by a new decision",
+      "fail": "probe dropped for the dimension; no new probe run for it without a new decision",
+      "not_decided": "candidate, unwired; new run only by a new decision on fresh data",
+      "source": "EP-50 item 7"
+    },
+    "calls": {
+      "max": 3000,
+      "planned": 2280,
+      "source": "EP-50 item 8"
+    }
+  },
+  "inputs": {
+    "ep45": {
+      "path": "epistemic-dims/probe-r313/freeze.json",
+      "sha256": "6ef1d9c207dc64b8af967c0d108d39fa234eb881e8ad5a835ace1fa00248ba96"
+    },
+    "ep48": {
+      "path": "epistemic-dims/probe-confirm-r313/freeze.json",
+      "sha256": "769e022f41785cf0821a6472daac5e5c61ad44c69aa6823a9262f9cd80579947"
+    },
+    "ep45 labels.jsonl": "19639a35c65b305a655bf629b6e9df6e377485ed845c08dbcba32f23171d3980",
+    "ep45 sample.jsonl": "4e6767b17c09760f734f4c7a800e1d3bcc1544bcaec8157f6fd36176bf5452b3",
+    "ep48 labels.jsonl": "a45c406b401f836c435b5bbab518ae26fc5c9a3b076ea3c1b105061d636e4625",
+    "ep48 sample.jsonl": "b8dca2f1cd37f664dc97058f423d2341a247dd88bb1fcbf28b00c13167eb1d32",
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "units-sentence.jsonl": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef",
+    "vectors-sentence.npy": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "ep17 pair-vectors.npy": "5ca9d6d904374f559641c2e9ef5649de64b34ca61a9baf4f22ce993be4c4011c",
+    "ep30 freeze.json": "7fb62d60aad21d3c22d710256d47ad6b3f1fdae39a7f2b9f6907c88629409a83",
+    "note": "the last five as pinned in EP-48's freeze; the run's freeze checks every hash here and stops if one differs. The run script does not exist yet: its sha256 and those of the modules it imports are recorded in its freeze before the first fresh label, the one thing this record cannot pin"
+  },
+  "part_2_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.probe_gate_run run --root /work/embed-write/output --out /work/embed-write/output/epistemic-dims/probe-gate-run",
+  "part_1_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.probe_gate_run freeze --root /work/embed-write/output --out /work/embed-write/output/epistemic-dims/probe-gate-run --prior-calls N (N = the smoke calls made before the freeze; they count toward the cap of 3,000)"
+}
