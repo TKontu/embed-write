@@ -18,6 +18,8 @@ from experiments.gates import g01_epistemic as ge
 from experiments.preregistration import PreregistrationError
 from scripts.lint_result import lint
 
+DRAFT_SHA = '266c25c50aca70838dd6236f23523e2592c0a7c0fdb0b7601d0d9027199ed286'  # draft_record at 5918c31 (A68 hard limit)
+REAL_RECORD_JSON_PATH = ge._record_json_path
 GEN, ATT = 'general_particular', 'attribution_frame'
 SENTINEL = 'PRIVATE-SENTENCE-TEXT-SENTINEL'
 RIVALS = ('document', 'length', 'past tense', 'negation', 'first person', 'quotation marks', 'determiner share',
@@ -42,7 +44,7 @@ def t3_results(gen='PASS', att='FAIL', level='MARKER ALONE'):
     def reader(rate):
         return {'usable': 30, 'rate': rate, 'yes': round(rate * 30), 'text': SENTINEL}
     groups = {f'{d}/{g}': {'items': 30, 'minimax': reader(r), 'deepseek': reader(r - 0.1)}
-              for d, top in ((GEN, 0.9), (ATT, 0.4)) for g, r in (('top', top), ('control', 0.5 if d == GEN else 0.2))}
+              for d, top in ((GEN, 0.9), (ATT, 0.4)) for g, r in (('top', top), ('control', 16 / 30 if d == GEN else 0.2))}
     return {'groups': groups, 't3': {GEN: {'reading': gen}, ATT: {'reading': att}},
             'level': {'reading': level, 'pooled': {'gap': 0.09, 'ci': [0.01, 0.18]}}}
 
@@ -500,7 +502,7 @@ class RenderDetails(unittest.TestCase):
         self.assertEqual(lint(text), [])
 
 
-class Main(unittest.TestCase):
+class _MainSetup(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -510,7 +512,15 @@ class Main(unittest.TestCase):
                         mock.patch.object(ge, '_revision', return_value='0123456789ab', create=True)):
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.js, self.md = self.tmp / 'res' / 'result.json', self.tmp / 'G-01.md'
+        self.repo = self.tmp / 'repo'  # stands in for the checkout the run is made in (H6)
+        (self.repo / 'experiments' / 'results').mkdir(parents=True)
+        (self.repo / '.git').mkdir()
+        self.js = self.tmp / 'res' / 'result.json'
+        for patcher in (mock.patch.object(ge, 'REPO_ROOT', self.repo),
+                        mock.patch.object(ge, '_record_json_path', return_value=self.js.resolve())):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.md = self.repo / 'experiments' / 'results' / 'G-01.md'
 
     def main(self, *argv):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -522,6 +532,8 @@ class Main(unittest.TestCase):
     def run_cmd(self, *extra):
         return self.main('run', '--root', str(self.fx.out), '--json', str(self.js), '--markdown', str(self.md), *extra)
 
+
+class Main(_MainSetup):
     def test_run_writes_both(self):
         self.assertEqual(self.run_cmd(), 0)
         self.assertEqual(json.loads(self.js.read_text())['result']['reading'], 'provisionally passed')
@@ -568,6 +580,166 @@ class Main(unittest.TestCase):
         self.assertNotEqual(self.main('rehearse', '--root', str(self.fx.out), '--record', str(rec),
                                       '--json', str(inside)), 0)
         self.assertFalse(inside.exists())
+
+
+# --- EP-41 part 2: hardening H1 to H8 (minors 1 to 8 of the second strong-model review on PR #909) ---------------
+
+class H1MissingLevelTable(unittest.TestCase):
+    def test_rehearse_lists_missing_level_table(self):
+        fx = with_fixture(self, confirmed=False)
+        (fx.out / ge.INPUT_PATHS['levels']).unlink()
+        rep = ge.rehearse(fx.out, fx.record)
+        self.assertIn('levels', [m['figure'] for m in rep['missing']])
+        self.assertIsNone(rep['reading'])
+
+
+class H2RivalForms(unittest.TestCase):
+    def run_with(self, mutate):
+        return with_fixture(self, contents={'rivals': _rivals_with(mutate)}).run()['result']
+
+    def test_absent_or_non_object_form_refuses(self):
+        for i, mutate in enumerate((lambda r: r['t1'][GEN]['rivals']['length'].pop('removed'),
+                                    lambda r: r['t1'][GEN]['rivals']['length'].__setitem__('matched', None),
+                                    lambda r: r['t1'][GEN]['rivals']['length'].__setitem__('matched', 0.7),
+                                    lambda r: r['t1'][GEN]['rivals'].__setitem__('length', [0.7, 0.7]),
+                                    lambda r: r['t1'][GEN]['rivals']['length']['matched'].pop('auc'))):
+            with self.assertRaises(ge.GateInputError, msg=i):
+                self.run_with(mutate)
+
+    def test_null_auc_in_present_form_stays_undefined(self):
+        def m(run):
+            run['t1'][GEN]['rivals']['length']['matched']['auc'] = None
+        self.assertTrue(self.run_with(m)['detectors'][GEN]['tests']['t1']['pass'])
+
+
+class H3T4Entries(unittest.TestCase):
+    def test_non_object_each_entry_refuses(self):
+        for bad in ('helps', None, 3, ['helps']):
+            sup = support_results()
+            sup['groups']['citations and notes']['prediction']['seeds']['dimensions'][GEN]['each'][0] = bad
+            with self.assertRaises(ge.GateInputError, msg=repr(bad)):
+                with_fixture(self, contents={'support': sup}).run()
+        sup = support_results()
+        sup['groups']['citations and notes']['prediction']['seeds']['ceiling']['each'][2] = 'x'
+        with self.assertRaises(ge.GateInputError):
+            with_fixture(self, contents={'support': sup}).run()
+
+
+class H4T3Readings(unittest.TestCase):
+    def test_known_readings_accepted_only_pass_meets(self):
+        for reading in ('FAIL', 'NOT DECIDED', 'CANNOT BE READ'):
+            res = with_fixture(self, contents={'t3_read': t3_results(att=reading)}).run()['result']
+            self.assertFalse(res['detectors'][ATT]['tests']['t3']['pass'])
+            self.assertEqual(res['detectors'][ATT]['tests']['t3']['reading'], reading)
+
+    def test_unknown_reading_refuses(self):
+        for reading in ('pass', 'PASSED', 'MAYBE', ''):
+            with self.assertRaises(ge.GateInputError, msg=reading):
+                with_fixture(self, contents={'t3_read': t3_results(gen=reading)}).run()
+
+
+class H5ReportedOnly(unittest.TestCase):
+    def refuses(self, role, mutate):
+        content = FILES[role]()
+        mutate(content)
+        with self.assertRaises(ge.GateInputError):
+            with_fixture(self, contents={role: content}).run()
+
+    def test_absent_stability_keys_refuse(self):
+        self.refuses('stability', lambda s: s['stability']['ep21'][GEN]['between_writers'].pop('min'))
+        self.refuses('stability', lambda s: s['stability']['ep21_all_writers'].pop(ATT))
+        self.refuses('stability', lambda s: s.pop('kept'))
+
+    def test_absent_pole_keys_refuse(self):
+        self.refuses('documents', lambda d: d['poles'][ATT].pop('high_vs_free'))
+        for key in ('lowest_document', 'documents_counted', 'lowest_area', 'areas_counted', 'n_reference'):
+            self.refuses('documents', lambda d, key=key: d['poles'][GEN]['high_vs_free'].pop(key))
+
+    def test_absent_coverage_keys_refuse(self):
+        self.refuses('levels', lambda t: t['tables'][ATT]['median'].pop('coverage_after'))
+        self.refuses('levels', lambda t: t['tables'][ATT]['median'].pop('kept_after'))
+        self.refuses('levels', lambda t: t.pop('kept'))
+
+    def test_no_none_rendered(self):
+        res = with_fixture(self).run()['result']
+        for det in (GEN, ATT):
+            self.assertEqual(len(res['reported_only'][det]), 8)
+            for f in res['reported_only'][det]:
+                self.assertIsNotNone(f['value'], f['figure'])
+
+
+class H6Paths(_MainSetup):
+    def test_rehearse_refuses_json_under_any_checkout(self):
+        other = self.tmp / 'other-checkout'
+        (other / 'deep').mkdir(parents=True)
+        (other / '.git').write_text('gitdir: /elsewhere\n', encoding='utf-8')  # a worktree's .git file
+        rec = self.tmp / 'draft.json'
+        rec.write_text(json.dumps(self.fx.record), encoding='utf-8')
+        target = other / 'deep' / 'reh.json'
+        self.assertNotEqual(self.main('rehearse', '--root', str(self.fx.out), '--record', str(rec),
+                                      '--json', str(target)), 0)
+        self.assertFalse(target.exists())
+
+    def test_run_refuses_markdown_outside_results(self):
+        self.md = self.tmp / 'G-01.md'
+        self.assertNotEqual(self.run_cmd(), 0)
+        self.assertFalse(self.md.exists() or self.js.exists())
+
+    def test_run_refuses_json_other_than_record_command(self):
+        for other in (self.repo / 'experiments' / 'results' / 'result.json', self.tmp / 'elsewhere' / 'result.json'):
+            self.js = other
+            self.assertNotEqual(self.run_cmd(), 0)
+            self.assertFalse(self.md.exists() or self.js.exists())
+
+    def test_record_json_path_is_the_part_2_command_path(self):
+        want = Path('/work/embed-write/output/epistemic-dims/g01-run/result.json').resolve()
+        self.assertEqual(REAL_RECORD_JSON_PATH(), want)
+        self.assertIn(f'--json {want} ', ge.PART_2_COMMAND)
+
+
+class H7AtomicWrites(_MainSetup):
+    def test_markdown_parent_created(self):
+        import shutil
+        shutil.rmtree(self.repo / 'experiments' / 'results')
+        self.assertEqual(self.run_cmd(), 0)
+        self.assertTrue(self.md.exists() and self.js.exists())
+
+    def test_failed_write_leaves_neither_target(self):
+        real = Path.write_text
+
+        def failing(path, text, *a, **kw):
+            if path.name.startswith('.G-01.md'):
+                raise OSError('disk full')
+            return real(path, text, *a, **kw)
+        with mock.patch.object(Path, 'write_text', failing):
+            with self.assertRaises(OSError):
+                self.run_cmd()
+        self.assertFalse(self.js.exists() or self.md.exists())
+        self.assertEqual([p for p in self.js.parent.iterdir()] if self.js.parent.exists() else [], [])
+        self.assertEqual(list(self.md.parent.iterdir()), [])
+
+
+class H8Caution(unittest.TestCase):
+    def test_lift_checked_against_t3_input(self):
+        t3 = t3_results()
+        t3['groups'][f'{GEN}/control']['minimax'].update(yes=10, rate=10 / 30)
+        with self.assertRaisesRegex(ge.GateInputError, 'D-032'):
+            with_fixture(self, contents={'t3_read': t3}).run()
+
+    def test_confirmed_after_run_start_refuses(self):
+        fx = with_fixture(self)
+        fx.record['confirmed_at'] = '2999-01-01T00:00:00Z'
+        fx.write_record()
+        with self.assertRaisesRegex(ge.GateInputError, 'confirmed_at'):
+            fx.run()
+
+
+class DraftRecordUnchanged(unittest.TestCase):
+    def test_draft_record_output_frozen(self):
+        # sha256 of draft_record at 5918c31 for fixed hashes; the hardening must not change the record (A68).
+        inputs = {role: {'path': p, 'sha256': str(i) * 64} for i, (role, p) in enumerate(ge.INPUT_PATHS.items())}
+        body = json.dumps(ge.draft_record(inputs), sort_keys=True).encode('utf-8')
+        self.assertEqual(hashlib.sha256(body).hexdigest(), DRAFT_SHA)
 
 
 if __name__ == '__main__':
