@@ -5,16 +5,17 @@
 **Instrument unsteady: more than 10 % unanswered; zones unsteady.** No verdict follows (record s6.2 step 1).
 
 This is the record's verdict for the one MV-10 run. It is a completed run, not a pass and not a fail. In the record's
-words (s6.3), "instrument unsteady: no verdict. A new decision is needed before any rerun, which must be on fresh
-sections." For **SQ-01** and **OP-01** this means that MV-10 gives them no frozen, checked instrument yet: neither
+words (`rules.reading`; the s numbers here are sections of the design note, which the record cites), "instrument
+unsteady: no verdict, a new decision before any rerun, which must be on fresh sections". For **SQ-01** and **OP-01** this means that MV-10 gives them no frozen, checked instrument yet: neither
 the zone level nor the move level is shown to hold or to fail on whole sections. Whether SQ-01 and OP-01 go ahead
 on this instrument, wait for a rerun on fresh sections, or change, is for the planner to decide (D-034, D-043).
 
 Why it came out this way, in short: the hard cap of 700 provider attempts ran out during the main draw, so the
 MiniMax re-read (65 jobs) was never sent. With no re-read the re-read is "not readable", which makes both levels
 "unsteady" by definition (s6.1). Independently, MiniMax left 52.9 % of main-draw sentences without a move and
-DeepSeek 30.0 %, well over the 10 % limit. Most of the spent attempts went on MiniMax transport failures and on
-DeepSeek move replies that the harness's parser refused (see Deviations). The figures below are still reported as
+DeepSeek 30.0 %, well over the 10 % limit; MiniMax's zone share (10.5 %) is over it too. Most of the spent attempts
+went on MiniMax attempts that failed before a usable reply and on DeepSeek move replies that the harness's parser
+refused (see Deviations). The figures below are still reported as
 the record asks; none of them is read as a pass or a fail.
 
 All labels are **LLM-built** (two trial readers, MiniMax and DeepSeek). The zone file is **LLM-built** (written by
@@ -60,8 +61,9 @@ this executor lane). No expert judged anything. One draw. Figures are machine-co
 | **All** | 497 | 203 | **700 of 700** |
 
 Of the 675 main-draw attempts: 238 replies accepted; MiniMax 184 "request failed" and 150 "reply truncated or
-empty"; DeepSeek 6 "truncated or empty"; 97 replies refused by the parser (MiniMax 21, DeepSeek 76). 366 jobs
-finished (with an answer or after 3 failed attempts); 5 main jobs were refused at the cap.
+empty"; DeepSeek 6 "truncated or empty"; 97 replies refused by the parser (MiniMax 21, DeepSeek 76). Of the 366
+main jobs, 361 finished (with an answer or after 3 failed attempts); 5 were stopped at the cap (2 never sent, 3 cut
+after 1 or 2 attempts).
 
 ## Unanswered shares (main draw)
 
@@ -77,6 +79,9 @@ finished (with an answer or after 3 failed attempts); 5 main jobs were refused a
 - **Km** (moves, over the 234 sentences both answered): **0.444 [0.357, 0.525]**; 124 agreed.
 - Km minus MV-09 (MV-09 Km 0.652 [0.612, 0.695] on 590 sentences of its draw 2): point −0.208, main-resampled
   interval [−0.295, −0.127]. Described, not tested.
+- **Basis:** Km covers 234 of 773 sentences (30 %) and Kz 222 of 266 paragraphs (83 %): the items for which both
+  readers' calls happened to succeed, in whole calls, not a random part of the draw. The comparison with MV-09 and
+  the rivals below, most of all for moves, are indicative only.
 
 Per-zone kappa (one zone against the rest; same population): frame 0.72 [0.60, 0.85], grounding 0.58 [0.31, 0.76],
 method 0.50 [0.29, 0.69], findings 0.56 [0.35, 0.77], reasoning 0.67 [0.55, 0.79], verdict 0.57 [0.34, 0.77],
@@ -136,16 +141,20 @@ printed `"repair": false` (trigger lists empty, plan null). No calls were left f
 
 ## Deviations (reported, not repaired)
 
-1. **The cap ran out before the re-read.** The record's budget (s7) planned about 466 first attempts plus about 70
-   retries; the run spent 675 attempts on the main draw alone. The 65 re-read jobs and 5 main jobs were refused at
+1. **The cap ran out before the re-read.** The freeze planned 466 first attempts (the record's own estimate at
+   expected sizes: 457, plus about 70 retries); the run spent 675 attempts on the main draw alone. The 65 re-read jobs and 5 main jobs were refused at
    the cap. This alone forces "zones unsteady".
-2. **MiniMax transport.** 334 of 483 MiniMax main-draw attempts failed in transport (184 request failures, 150
-   truncated or empty replies), much worse than MV-09's about 1 in 6.
-3. **DeepSeek move replies refused by the parser.** 76 DeepSeek attempts were refused; the refused replies seen
-   (format only) number their lines as `[n]: label` with brackets, which the harness parser does not accept. Each
-   such job burned all 3 attempts. Under the record a malformed reply is a failed attempt (s6.1), so this is
-   counted, not corrected; it is the main cause of DeepSeek's 30 % unanswered moves and of part of the spent cap.
-   Whether the prompt or the parser is at fault is for the planner.
+2. **MiniMax failures.** 334 of 483 MiniMax main-draw attempts failed before a usable reply (184 request failures,
+   150 truncated or empty replies; the log holds only the error line, so the 150 are not shown to be transport).
+3. **DeepSeek move replies refused by the parser.** 76 DeepSeek attempts were refused. 70 of them (format only)
+   number their lines `[n]: label` with brackets: the harness shows the items to the reader as `[n] text` (MV-09
+   showed `n.`), and the parser needs a line that starts with a bare number. The other 6 failed otherwise. 29 jobs
+   met a bracketed refusal: 19 spent all 3 attempts on brackets, 6 recovered on a retry, the rest failed in mixed
+   ways or were cut by the cap. About 200 of DeepSeek's 232 unanswered sentences come from these jobs (the D-023
+   audit counts 195, the planner's recount 205; they differ on the job cut by the cap); without them DeepSeek would
+   be near 5 % unanswered. The development draw gave no warning: all 25 replies parsed first time. Under the record
+   a malformed reply is a failed attempt (s6.1), so this is counted, not corrected. The cause is in the harness (the
+   display and the parser disagree), found by the planner's audit after the run.
 4. The development draw holds no physics or essays document (known in the design note), so the zones were
    consolidated without those areas.
 
@@ -154,5 +163,6 @@ No harness file, record or output file was changed after freeze 1; every stage r
 ## Bounds observed
 
 - Times (UTC): freeze 21:49; dev 21:49 to 21:50 (25 calls); freeze-zones 21:51; main 21:51 to 22:49 (58 min);
-  read 22:49 to 22:58 (9 min, EP-52 refit). Peak memory not measured.
+  read 22:49 to 22:58 (9 min, EP-52 refit). Peak memory not measured: the lane's first `read` command, wrapped
+  in a timing tool, failed before Python started (exit 127, the tool is not installed), so `read` still ran once.
 - Run under `OMP_NUM_THREADS=2 nice -n 15`.
