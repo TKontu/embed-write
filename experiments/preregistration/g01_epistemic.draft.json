@@ -1,0 +1,108 @@
+{
+  "gate": "g01_epistemic",
+  "threshold": "per detector: T1 AUC >= 0.65 with 95 % interval low end >= 0.60 and >= 0.60 under every form of every rival; T2 the EP-27 rule (frozen answer distinct, no variant not distinct, at most one undecided or too few); T3 by the D-032 stand-in read; T4 'helps' on at least one fold seed pair; reading by gate_reading (D-030 item 12); T1 and T2 on the marked group at the marker alone for both detectors (D-033)",
+  "metric": "T1: within-document AUC of marked against reference sentences (ep32); T2: EP-27 rule answers; T3: stand-in reader rates (D-032); T4 and ceiling: fold-seed readings (EP-31 under EP-38)",
+  "confirmed_by": "",
+  "confirmed_at": "",
+  "confirmation_basis": "Thresholds confirmed by the operator in D-030 (2026-12-05, 'as recommended'); where D-030 left a choice (the level for general, T3 by stand-in readers) by D-032, delegated (D-031). Not a new operator ruling. The record itself still needs the [H] confirmation step of experiments/preregistration.",
+  "rules": {
+    "detectors": {
+      "value": [
+        "attribution_frame",
+        "general_particular"
+      ],
+      "source": "D-030 item 1"
+    },
+    "t1": {
+      "point_min": 0.65,
+      "ci_low_min": 0.6,
+      "rival_min": 0.6,
+      "rival_rule": "each of the eight rivals of epistemic_rivals.RIVALS: at least one form (matched, removed) defined and every defined form at least rival_min; a rival with no defined form fails",
+      "rivals": [
+        "document",
+        "length",
+        "past tense",
+        "negation",
+        "first person",
+        "quotation marks",
+        "determiner share",
+        "modal word"
+      ],
+      "population": {
+        "rule": "T1, T1 under each rival and T2 are read for both detectors from ep32 on the marked group at the marker alone",
+        "source": "D-033"
+      },
+      "source": "D-029; D-030 item 2; epistemic_rivals.t1_table"
+    },
+    "t2": {
+      "not_distinct_max": 0,
+      "undecided_max": 1,
+      "frozen_answer": "distinct",
+      "rule": "frozen answer distinct, no variant not distinct, at most one variant undecided or too few",
+      "source": "D-029; D-030 item 3 (the EP-27 rule, run on version 3 in ep32; epistemic_rivals.t2_read)"
+    },
+    "t3": {
+      "pass_reading": "PASS",
+      "source": "D-029; D-030 item 10; D-031 stand-in readers; D-032 items 1-2"
+    },
+    "t4": {
+      "rule": "helps when at least one fold seed pair helps; else no gain with 8 of 10, else not decided",
+      "label": "citations and notes",
+      "source": "D-029; D-030 item 11; EP-38 (epistemic_support.t4_reading)"
+    },
+    "ceiling": {
+      "rule": "the same T4 rule on the ceiling row (full vectors)",
+      "source": "D-030 item 11; EP-38"
+    },
+    "reading": {
+      "rule": "experiments.gates.g01.gate_reading",
+      "source": "D-030 item 12; EP-38"
+    },
+    "levels": {
+      "general_particular": "none",
+      "attribution_frame": "median",
+      "source": "D-030 item 7 (attribution: median); D-032 item 3 (general: marker alone)",
+      "applies_to": {
+        "rule": "what the detector counts: the reported coverage and the stated level of each detector, not the T1 and T2 population",
+        "source": "D-033"
+      }
+    },
+    "reported_only": {
+      "figures": [
+        "stability on sentence list version 3",
+        "coverage",
+        "lowest document",
+        "lowest area"
+      ],
+      "source": "D-030 items 4, 5 and 6: no floors"
+    }
+  },
+  "inputs": {
+    "rivals": {
+      "path": "epistemic-dims/ep32/run.json",
+      "sha256": "f49980c04bcaa75ac04f7e578acce0e4a455c796835b5577d1ca7a02ff1cb6a1",
+      "level": "none"
+    },
+    "t3_read": {
+      "path": "epistemic-dims/t3-read-r313/results.json",
+      "sha256": "7fcc9e63741217d6d468fd4bf425d9d484c679fd7f09a5718ad8b116c21e0467"
+    },
+    "support": {
+      "path": "epistemic-dims/support-ep17/results.json",
+      "sha256": "2b4f20ba4427d5a283f3763fffa41f4dbb86dee5f3780c435cd066db30f86571"
+    },
+    "stability": {
+      "path": "epistemic-dims/stability-v3-r313/run.json",
+      "sha256": "182e1d46bd5349538ab9ab2fdb9728b4343014f8bba95c692ff558889824d48f"
+    },
+    "levels": {
+      "path": "epistemic-dims/level-table-r313/table.json",
+      "sha256": "fef255e66996b9f8c9f72ce3355f152eea38886ba57acbfc119632a510a91802"
+    },
+    "documents": {
+      "path": "epistemic-dims/ep30/run.json",
+      "sha256": "7bb971eb1d7649e11afed0e830ccdbb74880c3591913c2eadbff073fbf010d49"
+    }
+  },
+  "part_2_command": "OMP_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.gates.g01_epistemic run --root /work/embed-write/output --json /work/embed-write/output/epistemic-dims/g01-run/result.json --markdown experiments/results/G-01.md"
+}
