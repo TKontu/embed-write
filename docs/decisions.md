@@ -768,3 +768,11 @@ expert judged anything; none is gate evidence.
 - **Not asked of the operator.** D-039 set the goal; this is the method inside it.
 - **Overturn:** the operator may overturn any item (D-031). Nothing here changes a gate threshold or the
   reference corpus.
+
+## D-041 — MV-09 part 3: a recorded deviation for MiniMax's timeout and reply budget (2026-12-06, planner, supervised round 12; routine, D-031)
+
+- **Observed:** lane R313/A87 froze MV-09 and ran parts 1 and 2; in part 3, MiniMax answered 9 of 75 calls (prompt with the inventory, 10 sentences; 214 failed requests, 35 truncated replies) at trial_provider's 120 s timeout and 1,024-token budget; DeepSeek answered all 60; a short probe answered in 0.6 s, so not an outage. The packet forbids the lane to change the frozen instrument.
+- **Decision:** for part 3 and any revision, MiniMax uses timeout 300 s and max_tokens 4096; batch stays 10; DeepSeek and every frozen draw, prompt and the inventory are unchanged. All 75 MiniMax part-3 jobs are asked again; the 9 earlier replies are kept as history, not used. A `deviation-1.json` with the new code hash is written before the first new call; the 1,000-call cap counts A87's 537 calls. Lane R313/A89 carries it out; the record and the PR name the deviation.
+- **Why not reassign or shrink:** the settings change only how long a reply may take and how long it may be, not what is asked; batch 5 would add about 75 calls to a tight cap. A smaller draw would break the row.
+- **Overturn:** the operator may overturn it (D-031).
+
