@@ -470,15 +470,23 @@ class StatsTest(unittest.TestCase):
                   'area': [['ar'] * n], 'length': [mz.quantile_bins(rng.random(n))]}
         X = np.array([[t == 'x', t == 'y', t == 'other'] for t in truth], float) + 0.1 * rng.normal(size=(n, 3))
         C = mz.resample_counts(12, draws=100)
-        res = mz.level_readings(items, labels, C, mz.fold_of_documents(doc_id), rivals, probe_X=X)
+        res = mz.level_readings(items, labels, C, mz.fold_of_documents(doc_id), rivals, probe_X=X, level='moves')
         self.assertEqual(res['both_answered'], n - 1)
         self.assertGreater(res['readers']['kappa'], 0.6)
         self.assertEqual(set(res['reader_beyond_rival']), {'position', 'area', 'length', 'heading', 'document'})
         self.assertEqual(res['rivals_not_beaten'], [])
         self.assertIn('heading_insample', res['rivals'])
-        self.assertEqual(res['probe']['line'], 'probe recovers')
+        self.assertEqual(res['probe']['line'], 'probe recovers moves')
         self.assertAlmostEqual(res['unanswered_share']['minimax'], 1 / n)
         json.dumps(mz.strip(res))
+
+    def test_probe_line_names_its_level(self):
+        self.assertEqual(mz.probe_line(0.1, True, 'zones'), 'probe recovers zones')
+        self.assertEqual(mz.probe_line(0.1, True, 'moves'), 'probe recovers moves')
+        self.assertEqual(mz.probe_line(0.1, False, 'zones'), 'probe partial')
+        self.assertEqual(mz.probe_line(-0.1, True, 'moves'), 'probe does not recover')
+        with self.assertRaises(ValueError):
+            mz.probe_line(0.1, True, 'sections')
 
 
 BASE = {'unanswered_max': 0.0, 'zones_unsteady': False, 'moves_unsteady': False, 'kz': 0.70, 'kz_lo': 0.50,

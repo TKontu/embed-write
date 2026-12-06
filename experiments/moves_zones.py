@@ -785,7 +785,8 @@ def rival_kappas(y, doc, C, preds: dict, extra_bounds: dict) -> dict:
     return out
 
 
-def level_readings(items: dict, labels, C, fold_of: dict, rivals: dict, probe_X=None, probe_extra=None) -> dict:
+def level_readings(items: dict, labels, C, fold_of: dict, rivals: dict, probe_X=None, probe_extra=None,
+                   level='zones') -> dict:
     """Readings of one level (zones or moves) on the main draw.
 
     ``items``: lists aligned per item: ``a``, ``b`` (reader labels or None), ``doc`` (dense index into ``C``),
@@ -837,14 +838,18 @@ def level_readings(items: dict, labels, C, fold_of: dict, rivals: dict, probe_X=
         gaps_ = {k: diff_ci(pk, rk[k]) for k in preds}
         res['probe'] = {'kappa': pk['kappa'], 'ci': pk['ci'], 'per_reader': per_reader, 'best_rival': best,
                         'minus_best_rival': gaps_[best],
-                        'line': probe_line(pk['ci'][0], all(g['point'] > 0 and g['ci'][0] > 0 for g in gaps_.values()))}
+                        'line': probe_line(pk['ci'][0], all(g['point'] > 0 and g['ci'][0] > 0 for g in gaps_.values()),
+                                         level)}
     return res
 
 
-def probe_line(lo: float, beyond_every_rival: bool) -> str:
-    """s6.2: reported beside the verdict, never changes it."""
+def probe_line(lo: float, beyond_every_rival: bool, level: str) -> str:
+    """rules.readings.probe: 'probe recovers zones' / 'probe recovers moves' (beyond every rival), 'probe partial'
+    (above chance only) or 'probe does not recover'; reported beside the verdict, never changes it."""
+    if level not in ('zones', 'moves'):
+        raise ValueError(f'unknown level {level}')
     if lo > 0 and beyond_every_rival:
-        return 'probe recovers'
+        return f'probe recovers {level}'
     return 'probe partial' if lo > 0 else 'probe does not recover'
 
 
@@ -1498,8 +1503,9 @@ def read_stage(root, out, record_root=None) -> dict:
     folds = {str(k): v for k, v in f['folds'].items()}
     extra = (np.array([vec[i] for i in extra_ids]), [extra_lab[i] for i in extra_ids],
              [i.rsplit(':', 1)[0] for i in extra_ids])
-    moves = level_readings(M, move_labels, C, folds, m_rivals, probe_X=M['X'], probe_extra=extra)
-    zones = level_readings(Z, zone_labels, C, folds, z_rivals, probe_X=Z['X'])
+    moves = level_readings(M, move_labels, C, folds, m_rivals, probe_X=M['X'], probe_extra=extra,
+                           level='moves')
+    zones = level_readings(Z, zone_labels, C, folds, z_rivals, probe_X=Z['X'], level='zones')
     big = [i for i, s in enumerate(Z['size']) if s >= 2]
     zb2 = [i for i in big if Z['a'][i] is not None and Z['b'][i] is not None]
     zones['kappa_paragraphs_2plus'] = strip(kappa_with_ci([Z['a'][i] for i in zb2], [Z['b'][i] for i in zb2],
