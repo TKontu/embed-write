@@ -181,3 +181,36 @@ class DeviationTests(unittest.TestCase):
             got = mi.read_labels(d, 'check-1.jsonl')
             self.assertEqual(sorted(k[1:] for k in got), [('deepseek', 'deepseek2026-12-06T17:00:00+0000'),
                                                           ('minimax', 'minimax2026-12-06T18:05:00+0000')])
+
+
+class TestDeviation2(unittest.TestCase):
+    """D-042: deviation-2.json gives MiniMax 5 sentences to a part-3 call, same order; DeepSeek keeps 10."""
+
+    def test_batch_from_deviation_2(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        items = [{'sentence_id': f's{i}'} for i in range(23)]
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'deviation-1.json').write_text(json.dumps({
+                'providers': {'minimax': {'timeout': 300.0, 'max_tokens': 4096}},
+                'at': '2026-12-06T16:00:00+0000', 'code_sha256': 'x'}))
+            self.assertEqual(mi.batch_size(d, 'check-1.jsonl', 'minimax'), 10)
+            jobs = mi._jobs(items, 7, [('main', mi.MODELS, items, 7)], d, 'check-1.jsonl')
+            self.assertEqual({j[0] for j in jobs if j[1] == 'minimax'}, {'main:0', 'main:1', 'main:2'})
+            Path(d, 'deviation-2.json').write_text(json.dumps({
+                'providers': {'minimax': {'timeout': 300.0, 'max_tokens': 4096, 'batch': 5}},
+                'at': '2026-12-06T18:00:00+0000', 'code_sha256': 'y'}))
+            self.assertEqual(mi.batch_size(d, 'check-1.jsonl', 'minimax'), 5)
+            self.assertEqual(mi.batch_size(d, 'check-1.jsonl', 'deepseek'), 10)
+            self.assertEqual(mi.batch_size(d, 'names.jsonl', 'minimax'), 10)
+            self.assertEqual(mi._settings(d, 'check-1.jsonl', 'minimax'),
+                             ({'timeout': 300.0, 'max_tokens': 4096}, '2026-12-06T18:00:00+0000'))
+            jobs = mi._jobs(items, 7, [('main', mi.MODELS, items, 7)], d, 'check-1.jsonl')
+            ds = [j for j in jobs if j[1] == 'deepseek']
+            mm = [j for j in jobs if j[1] == 'minimax']
+            self.assertEqual([j[0] for j in ds], ['main:0', 'main:1', 'main:2'])
+            self.assertEqual([len(j[2]) for j in mm], [5, 5, 5, 5, 3])
+            self.assertEqual(mm[0][0], 'main:b5-0')
+            flat = lambda js: [it['sentence_id'] for j in js for it in j[2]]
+            self.assertEqual(flat(mm), flat(ds))

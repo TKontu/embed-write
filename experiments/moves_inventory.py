@@ -436,10 +436,16 @@ def freeze(root, out, prior_calls: int) -> dict:
     return record
 
 
+DEVIATIONS = ('deviation-1.json', 'deviation-2.json')
+
+
 def deviation(out):
-    """D-041 (R313): deviation-1.json, if present, holds MiniMax's part-3 settings and this script's new hash."""
-    path = Path(out) / 'deviation-1.json'
-    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
+    """D-041/D-042 (R313): the latest stored deviation (deviation-2.json over deviation-1.json), if any."""
+    for name in reversed(DEVIATIONS):
+        path = Path(out) / name
+        if path.exists():
+            return json.loads(path.read_text(encoding='utf-8'))
+    return None
 
 
 def _frozen(out):
@@ -447,7 +453,7 @@ def _frozen(out):
     mine = ec.sha256(Path(__file__).resolve())
     dev = deviation(out)
     if mine != f['code_sha256'].get('experiments/moves_inventory.py') and (dev is None or mine != dev['code_sha256']):
-        raise SystemExit('refused: this script differs from the freeze and from deviation-1.json')
+        raise SystemExit('refused: this script differs from the freeze and from the latest deviation')
     return f
 
 
@@ -455,8 +461,16 @@ def _settings(out, logname, p):
     """(cloud_model kwargs, earliest reply time counted) for provider p under the stored deviation."""
     dev = deviation(out)
     if dev and logname.startswith('check-') and p in dev['providers']:
-        return dev['providers'][p], dev['at']
+        return {k: v for k, v in dev['providers'][p].items() if k != 'batch'}, dev['at']
     return {}, ''
+
+
+def batch_size(out, logname, p) -> int:
+    """D-042: a provider's part-3 batch from the latest deviation; BATCH otherwise."""
+    dev = deviation(out)
+    if dev and logname.startswith('check-') and p in dev['providers']:
+        return int(dev['providers'][p].get('batch', BATCH))
+    return BATCH
 
 
 # --- part 1 -----------------------------------------------------------------------------------------
@@ -507,7 +521,7 @@ def _log(path):
                 continue
 
 
-LOGS = ('smoke.jsonl', 'names.jsonl', 'check-1.jsonl', 'check-2.jsonl')
+LOGS = ('smoke.jsonl', 'names.jsonl', 'check-1.jsonl', 'check-2.jsonl', 'probe-2.jsonl')
 
 
 def calls_so_far(out) -> int:
@@ -518,10 +532,10 @@ def calls_so_far(out) -> int:
     return n
 
 
-def _batches(items, seed):
+def _batches(items, seed, size=BATCH):
     order = np.random.default_rng(seed).permutation(len(items))
     items = [items[i] for i in order]
-    return [items[i:i + BATCH] for i in range(0, len(items), BATCH)]
+    return [items[i:i + size] for i in range(0, len(items), size)]
 
 
 def run_calls(out, logname, jobs, make_prompt, parse) -> dict:
@@ -599,12 +613,15 @@ def read_labels(out, logname) -> dict:
     return got
 
 
-def _jobs(items, seed, kinds):
+def _jobs(items, seed, kinds, out=None, logname=''):
+    """Same shuffled order for every provider; a provider with a D-042 batch gets keys '{kind}:b{size}-{n}'."""
     jobs = []
     for kind, providers, its, s in kinds:
-        for b, batch in enumerate(_batches(its, s)):
-            for p in providers:
-                jobs.append((f'{kind}:{b}', p, batch))
+        for p in providers:
+            size = batch_size(out, logname, p) if out is not None else BATCH
+            tag = '' if size == BATCH else f'b{size}-'
+            for b, batch in enumerate(_batches(its, s, size)):
+                jobs.append((f'{kind}:{tag}{b}', p, batch))
     return jobs
 
 
@@ -690,7 +707,24 @@ def seal_revision(out) -> dict:
     return rec
 
 
-def check(root, out, revision=False) -> dict:
+def _probe(out, logname, jobs, step, rendered, names, texts) -> dict:
+    """D-042 probe: 'batch' = up to 2 calls on MiniMax's first batch-5 main job (replies kept in the check log);
+    'single' = 1 diagnostic call on one sentence, logged to probe-2.jsonl and never used as a label."""
+    global ATTEMPTS
+    job = next(j for j in jobs if j[1] == 'minimax' and j[0].startswith('main:b'))
+    if step == 'single':
+        job, logname = ('probe:b1-0', 'minimax', job[2][:1]), 'probe-2.jsonl'
+    keep, ATTEMPTS = ATTEMPTS, (2 if step == 'batch' else 1)
+    try:
+        res = run_calls(out, logname, [job], lambda b: prompt_for(PROMPT_CHECK, b, rendered),
+                        lambda r, k: parse_moves(r, k, names))
+    finally:
+        ATTEMPTS = keep
+    res['job'] = job[0]
+    return res
+
+
+def check(root, out, revision=False, probe=None) -> dict:
     out = Path(out)
     f = _frozen(out)
     n = '2' if revision else '1'
@@ -708,8 +742,11 @@ def check(root, out, revision=False) -> dict:
     items = [texts[i] for i in ids]
     re_items = [texts[i] for i in rr]
     seed = ORDER_SEED + (20 if revision else 10)
-    jobs = _jobs(items, seed, [('main', MODELS, items, seed), ('reread', ('minimax',), re_items, seed + 1)])
     logname = f'check-{n}.jsonl'
+    jobs = _jobs(items, seed, [('main', MODELS, items, seed), ('reread', ('minimax',), re_items, seed + 1)],
+                 out, logname)
+    if probe:
+        return _probe(out, logname, jobs, probe, rendered, names, texts)
     calls = run_calls(out, logname, jobs, lambda b: prompt_for(PROMPT_CHECK, b, rendered),
                       lambda r, k: parse_moves(r, k, names))
     got = read_labels(out, logname)
@@ -757,6 +794,7 @@ def main(argv=None) -> int:
     s['name'].add_argument('--seal', action='store_true', help='store inventory.json\'s hash; no call')
     s['check'].add_argument('--revision', action='store_true', help='the one revision, on draw 3')
     s['check'].add_argument('--seal', action='store_true', help='with --revision: store inventory-2.json\'s hash')
+    s['check'].add_argument('--probe', choices=('batch', 'single'), help='D-042 probe; see _probe')
     for c in s.values():
         c.add_argument('--root', required=True)
         c.add_argument('--out', required=True)
@@ -778,7 +816,10 @@ def main(argv=None) -> int:
             got = seal_revision(a.out)
             print(json.dumps({'inventory_sha256': got['inventory_sha256']}))
         else:
-            got = check(a.root, a.out, a.revision)
+            got = check(a.root, a.out, a.revision, a.probe)
+            if a.probe:
+                print(json.dumps(got))
+                return 0
             print(json.dumps({'calls': got['calls'], 'kappa': got['between_models']['kappa'],
                               'verdict': got['verdict']}, default=float))
     return 0
