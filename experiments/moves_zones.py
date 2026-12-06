@@ -1,0 +1,1373 @@
+"""MV-10: moves and zones on contiguous whole sections, the run harness (D-043 item 3, D-040 item 1, D-034, D-029).
+
+The specification is ``docs/discovery/moves-zones-design-r313.md`` (sections cited as "s2.3" etc.); the binding
+contract is the confirmed record ``experiments/preregistration/moves_zones.json``. Every stage refuses without it.
+Everything a reader produces is LLM-built; no expert judges anything; nothing here is gate evidence.
+
+Callers, its own command line (the MV-10 run lane; unwired by design otherwise)::
+
+    python -m experiments.moves_zones freeze       --root ROOT --out OUT
+    python -m experiments.moves_zones dev          --root ROOT --out OUT
+    python -m experiments.moves_zones freeze-zones --root ROOT --out OUT --zones ZONES.json
+    python -m experiments.moves_zones main         --root ROOT --out OUT
+    OMP_NUM_THREADS=2 python -m experiments.moves_zones read --root ROOT --out OUT
+
+``ROOT`` is the private output folder (``epistemic-corpus-v3``, ``epistemic-dims``, ``moves``); ``OUT`` is private
+(``moves/zones-r313``). Input paths and hashes come from the record (``inputs``); a missing entry fails closed.
+
+What the record must carry for this harness (fail closed when absent): ``inputs`` entries named in ``INPUTS`` (each
+``{"path": relative to ROOT, "sha256": ...}``; the frame and vectors may be a bare sha256 at their standard path),
+and the promoted eligibility counts (``promoted_counts`` or ``rules.population.promoted_counts`` with ``sections``
+and ``documents``).
+
+Scale: the membership and the frame are streamed (one row at a time; per section only ids and sizes are kept); source
+texts are read for drawn sections only, one document at a time; the sentence vectors are memory-mapped and read one
+drawn document's rows at a time (the document mean needs all its rows), keeping only drawn and extra training rows
+(about 1,200 x 1,024 float64, under 10 MB). Resampling holds a (2,000 x documents) count matrix and per-item weights
+for one item set at a time (2,000 x about 800 floats). Untested bound: the run's peak memory, stated in its results.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import sys
+import threading
+import time
+
+import numpy as np
+
+from experiments import epistemic_corpus as ec
+from experiments import epistemic_stats as es
+from experiments import moves_inventory as mi
+from experiments import placement_recovery as pr
+from experiments.membership import norm, read_membership
+
+GATE = 'moves_zones'
+HERE = Path(__file__).resolve().parent
+MODELS = mi.MODELS  # ('minimax', 'deepseek'); MiniMax is reader a and the re-reader
+OTHER = mi.OTHER
+
+# s2.1, s2.3, s3.3, s4, s4.3
+MIN_SENT, MAX_SENT, MIN_PARS = 10, 40, 3
+SEED_DRAW, SEED_REREAD, SEED_BOOT, SEED_FOLD = 10101, 10102, 10103, 10104
+DEV_SECTIONS, DEV_AREA_MIN_DOCS, DEV_BIG_AREAS, DEV_SECOND = 10, 4, 3, 2
+MAIN_SECTIONS, REREAD_SECTIONS = 40, 10
+FLOOR_MAIN_DOCS, FLOOR_AREAS, FLOOR_MAIN_SECTIONS = 30, 7, 38
+DRAWS, FOLDS = 2000, 5
+# s3.1: (labelled sentences, zoned paragraphs) per call; MV-09's last settings (D-041, D-042)
+LIMITS = {'minimax': (5, 6), 'deepseek': (10, 12)}
+SETTINGS = {'minimax': {'timeout': 300.0, 'max_tokens': 4096}, 'deepseek': {}}
+# s7
+ATTEMPTS, PLAN_LIMIT, CAP, SMOKE_AND_PROBE = 3, 500, 700, 10
+WORKERS, BACKOFF = 4, 2.0
+# s4.1, s5.3, s6
+KILL, KZ_PASS, KM_PASS, LO_PASS, KM_HOLD = 0.40, 0.60, 0.55, 0.40, 0.40
+HEADING_MARGIN, HEADING_VARY_SHARE = 0.05, 0.25
+UNANSWERED_MAX, REREAD_READABLE = 0.10, 0.5
+REPAIR_KAPPA, REPAIR_SHARE = 0.30, 0.03
+MAX_ZONES = 6
+MV09_KM, MV09_KM_CI = 0.652, (0.612, 0.695)
+EP_DIMENSIONS = 4
+
+# record input name -> default path under ROOT (used only when the record gives a bare sha256)
+INPUTS = {
+    'frame.jsonl': 'epistemic-corpus-v3/frame.jsonl',
+    'vectors-sentence.npy': 'epistemic-dims/v3-vectors/vectors-sentence.npy',
+    'membership': None,
+    'mv09 freeze.json': 'moves/inventory-r313/freeze.json',
+    'inventory.json': 'moves/inventory-r313/inventory.json',
+    'ep52 scores': None,
+    'converted': None,
+}
+FREEZE_INPUTS = ('frame.jsonl', 'membership', 'mv09 freeze.json', 'inventory.json')
+
+
+# --- 1. inputs, hash check, eligibility, conditions ------------------------------------------------------------
+
+def load_record(root=None) -> dict:
+    """The confirmed record; ``experiments.preregistration.require_confirmed`` refuses without it."""
+    from experiments import preregistration
+    try:
+        return preregistration.require_confirmed(GATE) if root is None else \
+            preregistration.require_confirmed(GATE, root=root)
+    except preregistration.PreregistrationError as exc:
+        raise SystemExit(f'refused: {exc}') from exc
+
+
+def record_input(record: dict, name: str, root) -> tuple[Path, str]:
+    """(path, sha256) of one input named in the record; fails closed when the record lacks it."""
+    entry = (record.get('inputs') or {}).get(name)
+    if isinstance(entry, dict) and entry.get('path') and entry.get('sha256'):
+        return Path(root) / entry['path'], entry['sha256']
+    if isinstance(entry, str) and INPUTS.get(name):
+        return Path(root) / INPUTS[name], entry
+    raise SystemExit(f'refused: the record names no path and sha256 for input "{name}"')
+
+
+def tree_sha256(folder) -> str:
+    """sha256 of the sorted lines "relative path, file sha256" over every file of ``folder`` (manifest hash)."""
+    folder = Path(folder)
+    lines = sorted(f'{p.relative_to(folder)}\t{ec.sha256(p)}' for p in folder.rglob('*') if p.is_file())
+    return hashlib.sha256(''.join(line + '\n' for line in lines).encode('utf-8')).hexdigest()
+
+
+def check_inputs(record: dict, root, names) -> dict:
+    """Hash-check each named input against the record; any mismatch stops everything. Returns {name: path}."""
+    got = {}
+    for n in names:
+        path, want = record_input(record, n, root)
+        have = tree_sha256(path) if path.is_dir() else ec.sha256(path) if path.exists() else None
+        if have != want:
+            raise SystemExit(f'refused: input "{n}" differs from the record ({have} != {want})')
+        got[n] = path
+    return got
+
+
+def promoted_counts(record: dict) -> dict:
+    """The eligibility counts written into the record at promotion; never hard-coded here."""
+    for c in (record.get('promoted_counts'), (record.get('rules') or {}).get('population', {}).get('promoted_counts')
+              if isinstance((record.get('rules') or {}).get('population'), dict) else None):
+        if isinstance(c, dict) and isinstance(c.get('sections'), int) and isinstance(c.get('documents'), int):
+            return c
+    raise SystemExit('refused: the record carries no promoted eligibility counts (sections, documents)')
+
+
+def sections_of(rows, excluded=frozenset()) -> dict:
+    """Section table from mapped membership rows (streamed; read_membership's mapped rows, in file order).
+
+    Key ``(doc_id, section_key)``; per section: frame sentence ids in order, its paragraphs in order with their frame
+    and source sizes, ``touched`` (holds an excluded sentence id), its source section index and whether another
+    section of the document lists that index in its path (a parent of subsections)."""
+    out, parents = {}, defaultdict(set)
+    for r in rows:
+        k = (r['doc_id'], r['section_key'])
+        s = out.get(k)
+        if s is None:
+            s = out[k] = {'doc_id': r['doc_id'], 'section_key': r['section_key'], 'sentences': [], 'paragraphs': [],
+                          'frame_size': {}, 'source_size': {}, 'touched': False,
+                          'index': r.get('source_section_index')}
+        s['sentences'].append(r['sentence_id'])
+        p = r['paragraph']
+        if p not in s['frame_size']:
+            s['paragraphs'].append(p)
+            s['frame_size'][p] = int(r['paragraph_size_frame'])
+            s['source_size'][p] = int(r.get('paragraph_size_source') or r['paragraph_size_frame'])
+        s['touched'] |= r['sentence_id'] in excluded
+        for i in r.get('source_section_path') or ():
+            parents[r['doc_id']].add(i)
+    for s in out.values():
+        s['parent'] = s['index'] is not None and s['index'] in parents[s['doc_id']]
+    return out
+
+
+def eligible(sections: dict) -> list:
+    """Sorted keys of sections free of MV-09's draws, 10 to 40 mapped sentences and at least 3 paragraphs (s2.1)."""
+    return sorted(k for k, s in sections.items()
+                  if not s['touched'] and MIN_SENT <= len(s['sentences']) <= MAX_SENT
+                  and len(s['paragraphs']) >= MIN_PARS)
+
+
+def check_counts(keys, promoted: dict) -> dict:
+    """Stop when the eligibility counts differ from the record's promoted counts (s2.1)."""
+    have = {'sections': len(keys), 'documents': len({d for d, _ in keys})}
+    if have['sections'] != promoted['sections'] or have['documents'] != promoted['documents']:
+        raise SystemExit(f'stopped: eligibility counts {have} differ from the promoted counts '
+                         f'{ {k: promoted[k] for k in ("sections", "documents")} }; no call, no redraw')
+    return have
+
+
+def conditions(dev, main, area_of: dict) -> list:
+    """The floors of s2.3 that fail (empty list: all hold)."""
+    failed = []
+    docs = {d for d, _ in main}
+    if len(docs) < FLOOR_MAIN_DOCS:
+        failed.append(f'main documents {len(docs)} < {FLOOR_MAIN_DOCS}')
+    if len({area_of[d] for d in docs}) < FLOOR_AREAS:
+        failed.append(f'main areas {len({area_of[d] for d in docs})} < {FLOOR_AREAS}')
+    if len(main) < FLOOR_MAIN_SECTIONS:
+        failed.append(f'main sections {len(main)} < {FLOOR_MAIN_SECTIONS}')
+    if len(dev) != DEV_SECTIONS:
+        failed.append(f'development sections {len(dev)} != {DEV_SECTIONS}')
+    if docs & {d for d, _ in dev}:
+        failed.append('development and main draws share a document')
+    return failed
+
+
+def wholeness(sections: dict, keys) -> dict:
+    """Counts of drawn sections with non-frame sentences, non-frame paragraphs (index gaps), child sections (s3.1)."""
+    return {'non_frame_sentences': sum(any(s['source_size'][p] > s['frame_size'][p] for p in s['paragraphs'])
+                                       for s in (sections[k] for k in keys)),
+            'non_frame_paragraphs': sum(gaps(sections[k])['non_frame_paragraphs'] > 0 for k in keys),
+            'child_sections': sum(sections[k]['parent'] for k in keys)}
+
+
+def gaps(s: dict) -> dict:
+    """s8 ``gaps``: non-frame source sentences per zoned paragraph, non-frame paragraphs (index gaps), children."""
+    ps = sorted(s['paragraphs'])
+    return {'non_frame_sentences': [max(s['source_size'][p] - s['frame_size'][p], 0) for p in s['paragraphs']],
+            'non_frame_paragraphs': (ps[-1] - ps[0] + 1 - len(ps)) if ps else 0,
+            'child_sections': bool(s['parent'])}
+
+
+# --- 2. draws, freeze 1 ----------------------------------------------------------------------------------------
+
+def _pick(rng, n, k, p=None):
+    k = min(k, n)
+    if k <= 0:
+        return []
+    if p is not None:
+        p = np.asarray(p, float)
+        p = p / p.sum()
+    return sorted(int(i) for i in rng.choice(n, size=k, replace=False, p=p))
+
+
+def draw(keys, area_of: dict) -> tuple[list, list]:
+    """(development, main) section keys, each sorted, by s2.3 with one ``default_rng(10101)`` used in order.
+
+    Uniform choice: ``rng.choice(n, size=k, replace=False)`` over the sorted candidates (also for one item); weighted:
+    the same with ``p`` = eligible-section counts normalised. Documents are taken in sorted order for their section
+    choices. A step short of candidates draws what it can; the floors then decide."""
+    rng = np.random.default_rng(SEED_DRAW)
+    by_doc = defaultdict(list)
+    for d, s in sorted(keys):
+        by_doc[d].append((d, s))
+    docs = sorted(by_doc)
+    areas = Counter(area_of[d] for d in docs)
+    big = sorted((a for a, n in areas.items() if n >= DEV_AREA_MIN_DOCS), key=lambda a: (-areas[a], a))
+    dev_docs = []
+    for i, a in enumerate(big):
+        cands = [d for d in docs if area_of[d] == a]
+        dev_docs += [cands[j] for j in _pick(rng, len(cands), 2 if i < DEV_BIG_AREAS else 1)]
+    dev_docs = sorted(dev_docs)
+    chosen = {d: [by_doc[d][j] for j in _pick(rng, len(by_doc[d]), 1)] for d in dev_docs}
+    two = [d for d in dev_docs if len(by_doc[d]) >= 2]
+    for j in _pick(rng, len(two), DEV_SECOND, [len(by_doc[d]) for d in two]):
+        d = two[j]
+        rest = [k for k in by_doc[d] if k not in chosen[d]]
+        chosen[d] += [rest[i] for i in _pick(rng, len(rest), 1)]
+    dev = sorted(k for v in chosen.values() for k in v)
+    main_docs = [d for d in docs if d not in set(dev_docs)]
+    got = {d: [by_doc[d][j] for j in _pick(rng, len(by_doc[d]), 1)] for d in main_docs}
+    two = [d for d in main_docs if len(by_doc[d]) >= 2]
+    for j in _pick(rng, len(two), MAIN_SECTIONS - len(main_docs), [len(by_doc[d]) for d in two]):
+        d = two[j]
+        rest = [k for k in by_doc[d] if k not in got[d]]
+        got[d] += [rest[i] for i in _pick(rng, len(rest), 1)]
+    return dev, sorted(k for v in got.values() for k in v)
+
+
+def reread_draw(main) -> list:
+    """The 10 MiniMax re-read sections: uniform, ``default_rng(10102)``, over the sorted main sections (s3.3)."""
+    main = sorted(main)
+    return [main[i] for i in _pick(np.random.default_rng(SEED_REREAD), len(main), REREAD_SECTIONS)]
+
+
+def fold_of_documents(docs) -> dict:
+    """Documents sorted, shuffled by ``default_rng(10104)``, dealt round-robin into 5 folds (s4.3)."""
+    names = np.array(sorted(set(docs)), dtype=object)
+    np.random.default_rng(SEED_FOLD).shuffle(names)
+    return {str(d): i % FOLDS for i, d in enumerate(names)}
+
+
+def chunks(n: int, size: int) -> list:
+    """Consecutive (start, end) chunks of at most ``size`` (the last part-filled)."""
+    return [(i, min(i + size, n)) for i in range(0, n, size)]
+
+
+def planned_calls(dev_sizes, main_sizes, reread_sizes) -> dict:
+    """First attempts per part and reader from (sentences, paragraphs) per section (s7)."""
+    def calls(sizes, p, what):
+        lim = LIMITS[p][0 if what == 'moves' else 1]
+        return sum(math.ceil((s if what == 'moves' else q) / lim) for s, q in sizes)
+    parts = {'dev_zones': {p: calls(dev_sizes, p, 'zones') for p in MODELS},
+             'main_moves': {p: calls(main_sizes, p, 'moves') for p in MODELS},
+             'main_zones': {p: calls(main_sizes, p, 'zones') for p in MODELS},
+             'reread': {'minimax': calls(reread_sizes, 'minimax', 'moves') + calls(reread_sizes, 'minimax', 'zones'),
+                        'deepseek': 0},
+             'smoke_and_probe': {p: SMOKE_AND_PROBE // 2 for p in MODELS}}
+    parts['total'] = sum(v for part in parts.values() for v in part.values())
+    return parts
+
+
+def check_plan(planned: int, limit=PLAN_LIMIT):
+    if planned > limit:
+        raise SystemExit(f'stopped: {planned} planned first attempts exceed {limit}; no call')
+
+
+# --- 3. what the readers see, prompts, replies, the cap ----------------------------------------------------------
+
+SECTION_CONTEXT = ('You read one section of a document of one of many kinds: its heading and its full text in reading '
+                   'order, with paragraph breaks. Unnumbered text is context only.')
+# s3.1: MV-09's part-3 label prompt with its one stated change, the context sentence; no other wording changes.
+PROMPT_MOVE = mi.PROMPT_CHECK.replace(mi._CONTEXT, SECTION_CONTEXT)
+
+PROMPT_OPEN_ZONE = SECTION_CONTEXT + '''
+
+For each numbered paragraph, say in one short phrase (at most 12 words) why the paragraph exists: what it is there \
+to do for the reader at that point of the section. Describe its role, not its topic, and not whether it is true or \
+certain.
+
+Reply with one line per paragraph, in the form "<number>: <phrase>", and nothing else.
+
+{items}'''
+
+PROMPT_ZONE = SECTION_CONTEXT + '''
+
+Assign each numbered paragraph exactly one zone from the list below: the role the paragraph plays for the reader at \
+that point of the section. Follow the decision procedure when more than one zone seems to fit.
+
+{zones}
+
+Reply with one line per paragraph, in the form "<number>: <zone name>", using only the zone names above, and \
+nothing else.
+
+{items}'''
+
+
+def paragraph_pieces(text: str, frame_texts) -> list:
+    """Split one source paragraph into ('context', text) and ('frame', i) pieces in reading order.
+
+    Matching as MV-11 (``norm``, in order from the end of the previous match). A frame sentence not found in the
+    paragraph (one crossing a paragraph break) is appended at the end, so every frame sentence is shown once."""
+    para, at, out, missing = norm(text), 0, [], []
+    for i, ft in enumerate(frame_texts):
+        want = norm(ft)
+        k = para.find(want, at) if want else -1
+        if k < 0:
+            missing.append(i)
+            continue
+        if para[at:k].strip():
+            out.append(('context', para[at:k].strip()))
+        out.append(('frame', i))
+        at = k + len(want)
+    if para[at:].strip():
+        out.append(('context', para[at:].strip()))
+    return out + [('frame', i) for i in missing]
+
+
+def render_section(view: dict, task: str, chunk: tuple) -> str:
+    """The section as a reader sees it (s3.1). ``view``: heading, paragraphs [{text, frame: [texts]}] (zoned and
+    context paragraphs in reading order; a paragraph with no frame text is context). ``task`` 'moves' numbers the
+    frame sentences of ``chunk`` (section-wide sentence positions [start, end)) as 1..k; 'zones' numbers the zoned
+    paragraphs of ``chunk`` (zoned-paragraph positions). Everything else is shown unnumbered as context."""
+    lines = [f'Heading: {" ".join(str(view.get("heading") or "(none)").split())}', '']
+    s_pos = z_pos = 0
+    for para in view['paragraphs']:
+        texts = para['frame']
+        zoned = bool(texts)
+        bits = []
+        for kind, x in paragraph_pieces(para['text'], texts):
+            if kind == 'context':
+                bits.append(x)
+                continue
+            pos = s_pos + x
+            label = task == 'moves' and chunk[0] <= pos < chunk[1]
+            bits.append(f'[{pos - chunk[0] + 1}] {norm(texts[x])}' if label else norm(texts[x]))
+        s_pos += len(texts)
+        head = ''
+        if zoned and task == 'zones' and chunk[0] <= z_pos < chunk[1]:
+            head = f'[{z_pos - chunk[0] + 1}] '
+        z_pos += zoned
+        lines += [head + ' '.join(bits), '']
+    return '\n'.join(lines).rstrip() + '\n'
+
+
+def section_prompt(template, view, task, chunk, labels_text=None) -> str:
+    text = template.replace('{inventory}', labels_text or '') if '{inventory}' in template else template
+    text = text.replace('{zones}', labels_text or '') if '{zones}' in text else text
+    return text.replace('{items}', render_section(view, task, chunk))
+
+
+def parse_labels(reply: str, n: int, names) -> list:
+    """Labels 1..n from the frozen list (``other`` always allowed); an unknown, missing or doubled answer is None."""
+    return mi.parse_moves(reply, n, names)
+
+
+def parse_phrases(reply: str, n: int) -> list:
+    return mi.parse_phrases(reply, n)
+
+
+class CallCounter:
+    """Every attempt counts towards the cap, failed attempts included (s7). Thread-safe."""
+
+    def __init__(self, cap=CAP, used=0):
+        self.cap, self.used, self.capped, self._lock = cap, used, False, threading.Lock()
+
+    def take(self) -> bool:
+        with self._lock:
+            if self.used >= self.cap:
+                self.capped = True
+                return False
+            self.used += 1
+            return True
+
+
+def call_with_retries(model, prompt: str, parse, n: int, counter: CallCounter, attempts=ATTEMPTS, log=None,
+                      sleep=time.sleep):
+    """One job: up to ``attempts`` attempts; a malformed reply or any off-list label is a failed attempt.
+
+    Returns (labels, attempts made). After the last attempt the labels that parsed in its reply are kept and the rest
+    are unanswered (None); a transport failure or the cap leaves all unanswered."""
+    from experiments.trial_provider import TrialProviderError
+    log = log or (lambda rec: None)
+    got = [None] * n
+    for a in range(1, attempts + 1):
+        if not counter.take():
+            log({'event': 'capped', 'attempt': a})
+            return [None] * n, a - 1
+        log({'event': 'sent', 'attempt': a, 'at': _now()})
+        try:
+            reply = model(prompt)
+        except TrialProviderError as exc:
+            log({'event': 'error', 'attempt': a, 'error': str(exc)})
+            if not getattr(exc, 'retryable', True):
+                return [None] * n, a
+            sleep(BACKOFF * a)
+            continue
+        got = parse(reply, n)
+        ok = all(g is not None for g in got)
+        log({'event': 'reply' if ok else 'failed', 'attempt': a, 'reply': reply, 'labels': got, 'at': _now()})
+        if ok:
+            return got, a
+    return got, attempts
+
+
+# --- 4. freeze 2 ----------------------------------------------------------------------------------------------------
+
+def validate_zone_file(z: dict) -> list:
+    """Zone names; raises SystemExit unless at most 6 zones plus ``other``, each with name, definition and "not"
+    line, an ``other`` definition and a nonempty ordered decision procedure (s3.2)."""
+    zones = z.get('zones') if isinstance(z, dict) else None
+    if not isinstance(zones, list) or not 1 <= len(zones) <= MAX_ZONES:
+        raise SystemExit(f'refused: the zone file needs 1 to {MAX_ZONES} zones besides other')
+    names = []
+    for e in zones:
+        if not isinstance(e, dict) or not all(isinstance(e.get(f), str) and e[f].strip()
+                                              for f in ('name', 'definition', 'not')):
+            raise SystemExit('refused: every zone needs a name, a definition and a "not" line')
+        if mi._norm(e['name']) == OTHER or mi._norm(e['name']) in {mi._norm(n) for n in names}:
+            raise SystemExit(f'refused: zone name "{e["name"]}" is other or repeated')
+        names.append(e['name'])
+    if not (isinstance(z.get('other'), str) and z['other'].strip()):
+        raise SystemExit('refused: the zone file needs a definition of other')
+    proc = z.get('procedure')
+    if not isinstance(proc, list) or not proc or not all(isinstance(q, str) and q.strip() for q in proc):
+        raise SystemExit('refused: the zone file needs an ordered decision procedure')
+    return names
+
+
+def render_zones(z: dict) -> str:
+    lines = ['Zones (zone name: definition; what it is not):']
+    lines += [f'- {e["name"]}: {e["definition"]} Not: {e["not"]}' for e in z['zones']]
+    lines.append(f'- {OTHER}: {z["other"]}')
+    lines.append('Decision procedure (ask in order; take the first zone whose question is answered yes):')
+    lines += [f'{i}. {q}' for i, q in enumerate(z['procedure'], 1)]
+    return '\n'.join(lines)
+
+
+def freeze_zones(out, zone_path, name='zones_freeze.json') -> dict:
+    """Write the zone file's sha256 and the filled zone-assignment prompt; once only."""
+    out = Path(out)
+    if not (out / 'freeze.json').exists():
+        raise SystemExit('refused: no freeze.json')
+    if (out / name).exists():
+        raise SystemExit(f'refused: {name} exists; the zone list is frozen once')
+    z = json.loads(Path(zone_path).read_text(encoding='utf-8'))
+    names = validate_zone_file(z)
+    rendered = render_zones(z)
+    rec = {'zone_file': str(zone_path), 'zone_sha256': ec.sha256(zone_path), 'zones': names,
+           'prompt_zone': PROMPT_ZONE.replace('{zones}', rendered), 'rendered': rendered,
+           'freeze_sha256': ec.sha256(out / 'freeze.json'), 'at': _now()}
+    _write(out, name, rec)
+    return rec
+
+
+def require_zones_freeze(out, name='zones_freeze.json') -> tuple[dict, dict]:
+    """(freeze record, zone file); refuses any main-draw call before freeze 2 or when the zone file changed."""
+    path = Path(out) / name
+    if not path.exists():
+        raise SystemExit(f'refused: no {name}; no main-draw call before the zone freeze')
+    rec = json.loads(path.read_text(encoding='utf-8'))
+    zp = Path(rec['zone_file'])
+    if not zp.exists() or ec.sha256(zp) != rec['zone_sha256']:
+        raise SystemExit('refused: the zone file differs from its freeze')
+    return rec, json.loads(zp.read_text(encoding='utf-8'))
+
+
+# --- 5. readings ----------------------------------------------------------------------------------------------------
+
+def k0(x) -> float:
+    """A kappa that cannot be computed counts as 0 (s6.1)."""
+    return 0.0 if x is None or (isinstance(x, float) and math.isnan(x)) else float(x)
+
+
+def resample_counts(n_docs: int, draws=DRAWS, seed=SEED_BOOT) -> np.ndarray:
+    """(draws x n_docs) multiplicity of each document in each resample; documents dense over the main draw."""
+    D = es.document_draws(n_docs, draws, seed)
+    return np.stack([np.bincount(d, minlength=n_docs) for d in D]).astype(float)
+
+
+def kappa_with_ci(a, b, doc, C) -> dict:
+    """Cohen kappa (0 when not computable) and its interval; ``doc`` dense indices into the columns of ``C``."""
+    doc = np.asarray(doc, int)
+    vals = np.array([k0(mi.kappa(a, b, C[r, doc])) for r in range(len(C))]) if len(a) else np.zeros(len(C))
+    point = k0(mi.kappa(a, b)) if len(a) else 0.0
+    return {'kappa': point, 'ci': list(es.interval(vals)), 'n': len(a), '_draws': vals}
+
+
+def agreement(a, b, doc, labels, C) -> dict:
+    """Overall and one-against-rest kappas, each reader's share per label, intervals by document resamples."""
+    out = kappa_with_ci(a, b, doc, C)
+    out['per_label'], out['share_a'], out['share_b'] = {}, {}, {}
+    A, B = np.asarray(a, object), np.asarray(b, object)
+    for m in labels:
+        r = kappa_with_ci([x == m for x in a], [x == m for x in b], doc, C)
+        out['per_label'][m] = {'kappa': r['kappa'], 'ci': r['ci']}
+        out['share_a'][m] = float((A == m).mean()) if len(a) else 0.0
+        out['share_b'][m] = float((B == m).mean()) if len(b) else 0.0
+    return out
+
+
+def diff_ci(x: dict, y: dict) -> dict:
+    """Point and interval of x minus y, taken within each resample (both from kappa_with_ci on the same C)."""
+    d = x['_draws'] - y['_draws']
+    return {'point': x['kappa'] - y['kappa'], 'ci': list(es.interval(d))}
+
+
+def strip(o):
+    """Drop resample arrays before writing results."""
+    if isinstance(o, dict):
+        return {k: strip(v) for k, v in o.items() if not str(k).startswith('_')}
+    if isinstance(o, list):
+        return [strip(v) for v in o]
+    return o
+
+
+def ami(a, b) -> float:
+    """Adjusted mutual information (arithmetic normalisation, expected MI under the permutation model)."""
+    _, ai = np.unique(np.asarray(a, object).astype(str), return_inverse=True)
+    _, bi = np.unique(np.asarray(b, object).astype(str), return_inverse=True)
+    n = len(ai)
+    if n == 0:
+        return 0.0
+    T = np.zeros((ai.max() + 1, bi.max() + 1))
+    np.add.at(T, (ai, bi), 1)
+    r, c = T.sum(1), T.sum(0)
+
+    def h(x):
+        p = x[x > 0] / n
+        return float(-(p * np.log(p)).sum())
+
+    nz = T > 0
+    mi_ = float((T[nz] / n * np.log(n * T[nz] / np.outer(r, c)[nz])).sum())
+    emi = 0.0
+    lg = math.lgamma
+    for x in r:
+        for y in c:
+            for k in range(max(1, int(x + y - n)), int(min(x, y)) + 1):
+                logp = (lg(x + 1) + lg(y + 1) + lg(n - x + 1) + lg(n - y + 1) - lg(n + 1) - lg(k + 1)
+                        - lg(x - k + 1) - lg(y - k + 1) - lg(n - x - y + k + 1))
+                emi += k / n * math.log(n * k / (x * y)) * math.exp(logp)
+    hu, hv = h(r), h(c)
+    den = (hu + hv) / 2 - emi
+    if abs(den) < 1e-12:
+        return 0.0 if abs(mi_ - emi) < 1e-12 else 1.0
+    return float((mi_ - emi) / den)
+
+
+def _fallback(y, i, order):
+    """Most frequent agreed label among all other items, ties to the label first in the frozen list."""
+    cnt = Counter(y[:i] + y[i + 1:])
+    if not cnt:
+        return order[0]
+    top = max(cnt.values())
+    return next(m for m in order if cnt.get(m) == top)
+
+
+def loo_majority(y, unit, order) -> list:
+    """Leave-one-out majority of the item's own unit (s5.2); a tie or no other item falls back to ``_fallback``."""
+    y, unit = list(y), list(unit)
+    by = defaultdict(list)
+    for i, u in enumerate(unit):
+        by[u].append(i)
+    out = []
+    for i, u in enumerate(unit):
+        cnt = Counter(y[j] for j in by[u] if j != i)
+        best = cnt.most_common(2)
+        if not best or (len(best) > 1 and best[0][1] == best[1][1]):
+            out.append(_fallback(y, i, order))
+        else:
+            out.append(best[0][0])
+    return out
+
+
+def insample_majority(y, unit, order) -> list:
+    """The unit's most frequent agreed label, the item included (the upper bound; ties to the frozen list order)."""
+    y, unit = list(y), list(unit)
+    cnt = defaultdict(Counter)
+    for lab, u in zip(y, unit):
+        cnt[u][lab] += 1
+    pick = {u: next(m for m in order if c.get(m) == max(c.values())) for u, c in cnt.items()}
+    return [pick[u] for u in unit]
+
+
+def one_hot(columns) -> np.ndarray:
+    """Columns of categorical values to one indicator matrix (the rival's bins entering jointly)."""
+    parts = []
+    for col in columns:
+        vals, inv = np.unique(np.asarray(col, object).astype(str), return_inverse=True)
+        parts.append(np.eye(len(vals))[inv])
+    return np.hstack(parts) if parts else np.zeros((0, 0))
+
+
+def fold_predict(X, y, doc, fold_of: dict, order, extra=None) -> list:
+    """Each item predicted by the multinomial logistic regression (``placement_recovery._fit_softmax``, L2 0.01, 400
+    steps, standardised per fold) trained without its document's fold. ``extra`` (X, y, doc): training-only rows,
+    left out of a fold whose test set holds their document."""
+    X = np.asarray(X, float)
+    idx = {m: i for i, m in enumerate(order)}
+    yi = np.array([idx[m] for m in y], int)
+    f = np.array([fold_of[str(d)] for d in doc])
+    if extra is not None and len(extra[1]):
+        EX, ey, ed = np.asarray(extra[0], float), np.array([idx[m] for m in extra[1]], int), list(extra[2])
+    else:
+        EX, ey, ed = np.zeros((0, X.shape[1])), np.zeros(0, int), []
+    pred = np.empty(len(y), int)
+    for k in range(FOLDS):
+        te = f == k
+        if not te.any():
+            continue
+        test_docs = {str(d) for d, t in zip(doc, te) if t}
+        ek = np.array([str(d) not in test_docs for d in ed], bool)
+        Xt = np.vstack([X[~te], EX[ek]]) if len(ek) else X[~te]
+        yt = np.concatenate([yi[~te], ey[ek]]) if len(ek) else yi[~te]
+        if len(yt) == 0:
+            pred[te] = 0
+            continue
+        mu, sd = Xt.mean(0), Xt.std(0) + 1e-6
+        W, b = pr._fit_softmax((Xt - mu) / sd, yt, classes=len(order))
+        pred[te] = np.argmax(((X[te] - mu) / sd) @ W + b, axis=1)
+    return [order[i] for i in pred]
+
+
+def quantile_bins(x, q=5) -> list:
+    """Quintile bin of each value over the given items (0..q-1)."""
+    x = np.asarray(x, float)
+    if len(x) == 0:
+        return []
+    edges = np.quantile(x, np.linspace(0, 1, q + 1)[1:-1])
+    return np.searchsorted(edges, x, side='right').tolist()
+
+
+def ordinal_bin(i: int, n: int, k: int) -> int:
+    """Position ``i`` of ``n`` as a k-th part (fifths for sentences, thirds for paragraphs)."""
+    return min(int(i * k / max(n, 1)), k - 1)
+
+
+def paragraph_length_bin(frame_sentences: int) -> str:
+    return '1' if frame_sentences <= 1 else '2' if frame_sentences == 2 else '3-4' if frame_sentences <= 4 else '5+'
+
+
+def only_headings(section_of, agreed, kz: float, heading_kappa: float) -> dict:
+    """s5.3 on agreed items: (a) under 25 % of sections with 2+ agreed items take 2+ values (or no such section);
+    (b) heading leave-one-out kappa at least Kz minus 0.05 (point estimates)."""
+    vals = defaultdict(list)
+    for s, z in zip(section_of, agreed):
+        vals[s].append(z)
+    counted = [v for v in vals.values() if len(v) >= 2]
+    share = (sum(len(set(v)) >= 2 for v in counted) / len(counted)) if counted else None
+    a = share is None or share < HEADING_VARY_SHARE
+    b = heading_kappa >= kz - HEADING_MARGIN
+    return {'holds': bool(a or b), 'a': bool(a), 'b': bool(b), 'varying_share': share,
+            'sections_counted': len(counted)}
+
+
+def unanswered_share(labels) -> float:
+    labels = list(labels)
+    return sum(x is None for x in labels) / len(labels) if labels else 0.0
+
+
+def reread_reading(first, second, other, doc, labels, C) -> dict:
+    """MiniMax re-read on the re-read items of one level: re-read kappa (both MiniMax readings answered), the
+    cross-model kappa on the same items, "not readable" (under half answered in both), "unsteady" (s6.1)."""
+    n = len(first)
+    both = [i for i in range(n) if first[i] is not None and second[i] is not None]
+    cross = [i for i in range(n) if first[i] is not None and other[i] is not None]
+    rr = agreement([first[i] for i in both], [second[i] for i in both], [doc[i] for i in both], labels, C)
+    cr = agreement([first[i] for i in cross], [other[i] for i in cross], [doc[i] for i in cross], labels, C)
+    readable = n > 0 and len(both) >= REREAD_READABLE * n
+    unsteady = (not readable) or rr['ci'][1] < cr['kappa']
+    return {'items': n, 'both_minimax': len(both), 'readable': readable, 'reread': rr, 'cross': cr,
+            'unsteady': bool(unsteady)}
+
+
+def rival_kappas(y, doc, C, preds: dict, extra_bounds: dict) -> dict:
+    """Kappa of each rival's prediction against the agreed label, with resample draws for differences."""
+    out = {name: kappa_with_ci(list(p), list(y), doc, C) for name, p in preds.items()}
+    for name, p in extra_bounds.items():
+        out[name] = kappa_with_ci(list(p), list(y), doc, C)
+    return out
+
+
+def level_readings(items: dict, labels, C, fold_of: dict, rivals: dict, probe_X=None, probe_extra=None) -> dict:
+    """Readings of one level (zones or moves) on the main draw.
+
+    ``items``: lists aligned per item: ``a``, ``b`` (reader labels or None), ``doc`` (dense index into ``C``),
+    ``doc_id``, ``section``. ``rivals``: {name: list of feature columns aligned with items} for the logistic
+    rivals (position, area, length, ep52); heading and document are the leave-one-out majorities. ``probe_X``:
+    probe features aligned with items (or None)."""
+    a, b = items['a'], items['b']
+    n = len(a)
+    both = [i for i in range(n) if a[i] is not None and b[i] is not None]
+    agree = [i for i in both if a[i] == b[i]]
+    pick = (lambda xs, ix: [xs[i] for i in ix])
+    main = agreement(pick(a, both), pick(b, both), pick(items['doc'], both), labels, C)
+    y = pick(a, agree)
+    ad, aid, asec = pick(items['doc'], agree), pick(items['doc_id'], agree), pick(items['section'], agree)
+    preds = {}
+    order = list(labels)
+    for name, cols in rivals.items():
+        X = one_hot([pick(c, agree) for c in cols])
+        preds[name] = fold_predict(X, y, aid, fold_of, order) if len(y) else []
+    preds['heading'] = loo_majority(y, asec, order)
+    preds['document'] = loo_majority(y, aid, order)
+    bounds = {'heading_insample': insample_majority(y, asec, order),
+              'document_insample': insample_majority(y, aid, order)}
+    rk = rival_kappas(y, ad, C, preds, bounds)
+    beyond = {}
+    for name in preds:
+        d = diff_ci(main, rk[name])
+        beyond[name] = {**d, 'beaten': bool(d['point'] > 0 and d['ci'][0] > 0)}
+    amis = {name: ami(y, cols[0] if len(cols) == 1 else ['|'.join(map(str, t)) for t in zip(*cols)])
+            for name, cols in ((k, [pick(c, agree) for c in v]) for k, v in rivals.items())}
+    amis['heading'], amis['document'] = ami(y, asec), ami(y, aid)
+    res = {'answered': {'minimax': n - sum(x is None for x in a), 'deepseek': n - sum(x is None for x in b)},
+           'unanswered_share': {'minimax': unanswered_share(a), 'deepseek': unanswered_share(b)},
+           'items': n, 'both_answered': len(both), 'agreed': len(agree), 'readers': main,
+           'rivals': {k: {'kappa': v['kappa'], 'ci': v['ci']} for k, v in rk.items()},
+           'reader_beyond_rival': beyond, 'ami': amis,
+           'rivals_not_beaten': [k for k, v in beyond.items() if not v['beaten']],
+           '_heading': rk['heading']}
+    if probe_X is not None and len(y):
+        Xp = np.asarray(probe_X, float)[agree]
+        pp = fold_predict(Xp, y, aid, fold_of, order, extra=probe_extra)
+        pk = kappa_with_ci(pp, y, ad, C)
+        all_pred = dict(zip(agree, pp))
+        per_reader = {}
+        for r, lab in (('minimax', a), ('deepseek', b)):
+            ix = [i for i in agree if lab[i] is not None]
+            per_reader[r] = k0(mi.kappa([all_pred[i] for i in ix], [lab[i] for i in ix])) if ix else 0.0
+        best = max(preds, key=lambda k: rk[k]['kappa'])
+        gaps_ = {k: diff_ci(pk, rk[k]) for k in preds}
+        res['probe'] = {'kappa': pk['kappa'], 'ci': pk['ci'], 'per_reader': per_reader, 'best_rival': best,
+                        'minus_best_rival': gaps_[best],
+                        'line': probe_line(pk['ci'][0], all(g['point'] > 0 and g['ci'][0] > 0 for g in gaps_.values()))}
+    return res
+
+
+def probe_line(lo: float, beyond_every_rival: bool) -> str:
+    """s6.2: reported beside the verdict, never changes it."""
+    if lo > 0 and beyond_every_rival:
+        return 'probe recovers'
+    return 'probe partial' if lo > 0 else 'probe does not recover'
+
+
+# --- 6. the ordered reading rule ------------------------------------------------------------------------------------
+
+def reading_rule(f: dict) -> dict:
+    """s6.2, the first matching step is the verdict; steps 2 and 3 together. ``f`` keys:
+    ``unanswered_max`` (largest share unanswered of any reader at either level), ``zones_unsteady``,
+    ``moves_unsteady``, ``kz``, ``kz_lo``, ``km``, ``km_lo``, ``only_headings`` (bool), ``zone_rivals_not_beaten``,
+    ``move_rivals_not_beaten`` (lists of rival names). Returns {verdict, parts, line}."""
+    parts = []
+    if f['unanswered_max'] > UNANSWERED_MAX or f['zones_unsteady']:
+        if f['unanswered_max'] > UNANSWERED_MAX:
+            parts.append('more than 10 % unanswered')
+        if f['zones_unsteady']:
+            parts.append('zones unsteady')
+        return {'verdict': 'instrument unsteady', 'parts': parts, 'line': 'instrument unsteady: ' + '; '.join(parts)}
+    killed, headings = f['kz'] < KILL, bool(f['only_headings'])
+    if killed or headings:
+        if killed:
+            parts.append('zones killed')
+        if headings:
+            parts.append('zones are only headings')
+        if f['moves_unsteady']:
+            parts.append('moves unsteady')
+        return {'verdict': 'FAIL', 'parts': parts, 'line': 'FAIL: ' + '; '.join(parts)}
+    if f['kz'] < KZ_PASS:
+        parts.append('Kz under 0.60')
+    if f['kz_lo'] < LO_PASS:
+        parts.append('Kz low end under 0.40')
+    if f['km'] < KM_PASS:
+        parts.append('Km under 0.55')
+    if f['km_lo'] < LO_PASS:
+        parts.append('Km low end under 0.40')
+    zr, mr = list(f['zone_rivals_not_beaten']), list(f['move_rivals_not_beaten'])
+    if 'heading' in zr:
+        parts.append('heading not excluded')
+    if [r for r in zr if r != 'heading']:
+        parts.append('zone rivals not beaten: ' + ', '.join(r for r in zr if r != 'heading'))
+    if mr:
+        parts.append('move rivals not beaten: ' + ', '.join(mr))
+    if f['moves_unsteady']:
+        parts.append('moves unsteady')
+    if not parts:
+        return {'verdict': 'PASS', 'parts': [], 'line': 'PASS'}
+    line = 'WEAK: moves do not hold on whole sections' if f['km'] < KM_HOLD else 'WEAK'
+    return {'verdict': 'WEAK', 'parts': parts, 'line': line + ' (' + '; '.join(parts) + ')'}
+
+
+# --- 7. the one repair ----------------------------------------------------------------------------------------------
+
+def repair_trigger(verdict: str, per_zone_kappa: dict, share_a: dict, share_b: dict, zones) -> dict:
+    """s6.4 trigger on the first reading: {low_share: [...], low_kappa: [...]} in list order; empty unless the
+    verdict is neither FAIL nor instrument unsteady."""
+    if verdict in ('FAIL', 'instrument unsteady'):
+        return {'low_share': [], 'low_kappa': []}
+    low_share = [z for z in zones if share_a.get(z, 0) < REPAIR_SHARE and share_b.get(z, 0) < REPAIR_SHARE]
+    low_kappa = [z for z in zones if z not in low_share and k0(per_zone_kappa.get(z)) < REPAIR_KAPPA]
+    return {'low_share': low_share, 'low_kappa': low_kappa}
+
+
+def confusions(a, b, zones) -> dict:
+    """{(z, w): paragraphs where one reader gave z and the other w}, both answered, on the first reading, z != w."""
+    out = Counter()
+    for x, y in zip(a, b):
+        if x is None or y is None or x == y:
+            continue
+        out[(x, y)] += 1
+        out[(y, x)] += 1
+    return out
+
+
+def repair_plan(zones, trigger: dict, conf: dict, share: dict) -> dict:
+    """Mandatory merge map, no free choice (s6.4 and promotion item N2). Low-share zones fold into ``other``; then
+    each low-kappa zone in list order merges into the non-``other`` zone it is most confused with (counts from the
+    first reading, before any merge; ties to the zone first in the list); a zone confused with no non-``other`` zone
+    folds into ``other``. A merged group keeps the name of the member with the larger share (``share``: the two
+    readers' shares summed; ties to the list order). Returns {zone: final name or 'other'} for every zone."""
+    group = {z: z for z in zones}  # zone -> representative
+
+    def find(z):
+        while group[z] != z:
+            z = group[z]
+        return z
+
+    gshare = {z: share.get(z, 0.0) for z in zones}
+    for z in trigger['low_share']:
+        group[z] = OTHER
+        group.setdefault(OTHER, OTHER)
+    for z in trigger['low_kappa']:
+        if find(z) == OTHER:
+            continue
+        cands = [(conf.get((z, w), 0), -zones.index(w), w) for w in zones if w != z and find(w) != OTHER
+                 and find(w) != find(z)]
+        cands = [c for c in cands if c[0] > 0]
+        if not cands:
+            group[find(z)] = OTHER
+            group.setdefault(OTHER, OTHER)
+            continue
+        w = max(cands)[2]
+        rz, rw = find(z), find(w)
+        keep, drop = (rz, rw) if (gshare[rz], -zones.index(rz)) > (gshare[rw], -zones.index(rw)) else (rw, rz)
+        group[drop] = keep
+        gshare[keep] += gshare[drop]
+    return {z: find(z) for z in zones}
+
+
+def repaired_zone_file(z: dict, plan: dict) -> dict:
+    """The refrozen list: merged zones carry both definitions; folded zones are gone; procedure unchanged."""
+    keep = []
+    for e in z['zones']:
+        if plan[e['name']] != e['name']:
+            continue
+        members = [m for m in z['zones'] if plan[m['name']] == e['name']]
+        if len(members) == 1:
+            keep.append(dict(e))
+        else:
+            keep.append({'name': e['name'], 'definition': ' Or: '.join(m['definition'] for m in members),
+                         'not': ' '.join(m['not'] for m in members),
+                         'merged': [m['name'] for m in members]})
+    folded = [n for n, t in plan.items() if t == OTHER]
+    return {'zones': keep, 'other': z['other'], 'procedure': list(z['procedure']),
+            'repair': {'plan': plan, 'folded_into_other': folded}}
+
+
+def cap_repaired(verdict: str) -> str:
+    """The repaired reading reads at most WEAK; the first reading's verdict stands."""
+    return 'WEAK' if verdict == 'PASS' else verdict
+
+
+# --- 8. hand-off -----------------------------------------------------------------------------------------------------
+
+def doc_key(doc_id: str) -> str:
+    return hashlib.sha256(doc_id.encode('utf-8')).hexdigest()
+
+
+def hashed_section_key(doc_id: str, section_key: str) -> str:
+    return hashlib.sha256(f'{doc_id}\n{section_key}'.encode('utf-8')).hexdigest()
+
+
+def agreed_labels(a, b) -> list:
+    """None when a reader did not answer, ``"disagree"`` when they differ, else the label."""
+    return [None if x is None or y is None else x if x == y else 'disagree' for x, y in zip(a, b)]
+
+
+def sequence_line(section: dict, area: str, moves: dict, zones: dict, zones_repaired=None) -> dict:
+    """One line of ``sequences.jsonl`` (s8). ``moves``/``zones``: {'minimax': [...], 'deepseek': [...]}."""
+    line = {'doc_key': doc_key(section['doc_id']),
+            'section_key': hashed_section_key(section['doc_id'], section['section_key']), 'area': area,
+            'paragraph_sizes': [section['frame_size'][p] for p in section['paragraphs']], 'gaps': gaps(section)}
+    for r in MODELS:
+        line[r] = {'moves': list(moves[r]), 'zones': list(zones[r])}
+    line['agreed'] = {'moves': agreed_labels(moves['minimax'], moves['deepseek']),
+                      'zones': agreed_labels(zones['minimax'], zones['deepseek'])}
+    if zones_repaired is not None:
+        line['zones_repaired'] = {r: list(zones_repaired[r]) for r in MODELS}
+        line['zones_repaired']['agreed'] = agreed_labels(zones_repaired['minimax'], zones_repaired['deepseek'])
+    return line
+
+
+def write_sequences(out, header: dict, lines, key_map) -> str:
+    """Header line then one line per section; the plain keys go to a private map beside it. Returns the sha256."""
+    out = Path(out)
+    path = out / 'sequences.jsonl'
+    with path.open('w', encoding='utf-8') as fh:
+        fh.write(json.dumps({'header': header}, ensure_ascii=False) + '\n')
+        for line in lines:
+            fh.write(json.dumps(line, ensure_ascii=False) + '\n')
+    (out / 'sequences-keys.private.json').write_text(json.dumps(key_map, indent=1), encoding='utf-8')
+    return ec.sha256(path)
+
+
+# --- data and stages --------------------------------------------------------------------------------------------------
+
+def _now():
+    return time.strftime('%Y-%m-%dT%H:%M:%S%z')
+
+
+def _write(out, name, obj):
+    Path(out).mkdir(parents=True, exist_ok=True)
+    (Path(out) / name).write_text(json.dumps(obj, indent=1, ensure_ascii=False, default=float), encoding='utf-8')
+
+
+def _load(out, name):
+    return json.loads((Path(out) / name).read_text(encoding='utf-8'))
+
+
+def areas_of(frame) -> dict:
+    """doc_id -> area, streamed from the frame."""
+    out = {}
+    for r in ec.read_jsonl(frame):
+        out.setdefault(r['doc_id'], r['area'])
+    return out
+
+
+def mv09_excluded(mv09_freeze) -> set:
+    f = json.loads(Path(mv09_freeze).read_text(encoding='utf-8'))
+    return {i for k in ('1', '2', '3') for i in f['draws'][k]}
+
+
+def population(paths: dict) -> tuple[dict, list, dict, dict]:
+    """(sections, eligible keys, area per document, membership left-out counts)."""
+    m = read_membership(paths['membership'])
+    secs = sections_of(m, mv09_excluded(paths['mv09 freeze.json']))
+    return secs, eligible(secs), areas_of(paths['frame.jsonl']), {'rows': m.rows, 'unmapped': dict(m.unmapped)}
+
+
+def _code_hashes() -> dict:
+    mods = [HERE / f for f in ('moves_zones.py', 'moves_inventory.py', 'placement_recovery.py', 'membership.py',
+                               'epistemic_stats.py', 'trial_provider.py', 'annotation_sample.py')]
+    return {str(p.relative_to(HERE.parent)): ec.sha256(p) for p in mods}
+
+
+def freeze(root, out, record_root=None, write=True) -> dict:
+    """Freeze 1 (s2, s10 item 2): checks, draws, plan; writes ``freeze.json`` (``write=False``: counts only)."""
+    record = load_record(record_root)
+    out = Path(out)
+    if write and (out / 'freeze.json').exists():
+        raise SystemExit('refused: a freeze exists; one freeze only')
+    paths = check_inputs(record, root, FREEZE_INPUTS)
+    secs, keys, area_of, left_out = population(paths)
+    have = check_counts(keys, promoted_counts(record))
+    dev, main = draw(keys, area_of)
+    failed = conditions(dev, main, area_of)
+    if failed:
+        raise SystemExit('stopped: ' + '; '.join(failed) + '; no call, no redraw')
+    rr = reread_draw(main)
+    size = (lambda k: (len(secs[k]['sentences']), len(secs[k]['paragraphs'])))
+    plan = planned_calls([size(k) for k in dev], [size(k) for k in main], [size(k) for k in rr])
+    check_plan(plan['total'])
+    rec = {'row': 'MV-10', 'record_sha256': ec.sha256(Path(record_root or HERE / 'preregistration') / f'{GATE}.json'),
+           'eligible': have, 'membership_left_out': left_out,
+           'development': [list(k) for k in dev], 'main': [list(k) for k in main], 'reread': [list(k) for k in rr],
+           'summary': {w: {'sections': len(ks), 'documents': len({d for d, _ in ks}),
+                           'areas': dict(Counter(area_of[d] for d in {d for d, _ in ks})),
+                           'sentences': sum(len(secs[k]['sentences']) for k in ks),
+                           'paragraphs': sum(len(secs[k]['paragraphs']) for k in ks),
+                           'wholeness': wholeness(secs, ks)}
+                       for w, ks in (('development', dev), ('main', main), ('reread', rr))},
+           'folds': fold_of_documents(d for d, _ in main),
+           'seeds': {'draws': SEED_DRAW, 'reread': SEED_REREAD, 'bootstrap': SEED_BOOT, 'folds': SEED_FOLD},
+           'readers': {p: {'settings': SETTINGS[p], 'sentences_per_call': LIMITS[p][0],
+                           'paragraphs_per_call': LIMITS[p][1]} for p in MODELS},
+           'prompts': {'move': PROMPT_MOVE, 'open_zone': PROMPT_OPEN_ZONE, 'zone': PROMPT_ZONE},
+           'prompt_sha256': {k: hashlib.sha256(v.encode()).hexdigest() for k, v in
+                             (('move', PROMPT_MOVE), ('open_zone', PROMPT_OPEN_ZONE), ('zone', PROMPT_ZONE))},
+           'planned_first_attempts': plan, 'plan_limit': PLAN_LIMIT, 'cap': CAP, 'attempts': ATTEMPTS,
+           'thresholds': {'kill': KILL, 'kz_pass': KZ_PASS, 'km_pass': KM_PASS, 'lo_pass': LO_PASS,
+                          'km_hold': KM_HOLD, 'heading_margin': HEADING_MARGIN,
+                          'heading_vary_share': HEADING_VARY_SHARE, 'unanswered_max': UNANSWERED_MAX,
+                          'reread_readable': REREAD_READABLE, 'repair_kappa': REPAIR_KAPPA,
+                          'repair_share': REPAIR_SHARE, 'max_zones': MAX_ZONES},
+           'inputs_sha256': {n: record_input(record, n, root)[1] for n in FREEZE_INPUTS},
+           'code_sha256': _code_hashes(), 'frozen_at': _now()}
+    if write:
+        _write(out, 'freeze.json', rec)
+    return rec
+
+
+def _frozen(out) -> dict:
+    f = _load(out, 'freeze.json')
+    if ec.sha256(Path(__file__).resolve()) != f['code_sha256']['experiments/moves_zones.py']:
+        raise SystemExit('refused: this script differs from the freeze')
+    return f
+
+
+def section_views(root, record, secs, keys) -> dict:
+    """Readers' view per drawn section: heading and source paragraphs (s3.1), one document at a time."""
+    from experiments.annotation_sample import _sections
+    conv, _ = record_input(record, 'converted', root)
+    frame, _ = record_input(record, 'frame.jsonl', root)
+    want = {i for k in keys for i in secs[k]['sentences']}
+    text = {r['sentence_id']: r['text'] for r in ec.read_jsonl(frame) if r['sentence_id'] in want}
+    by_doc = defaultdict(list)
+    for k in keys:
+        by_doc[k[0]].append(k)
+    views = {}
+    for d, ks in sorted(by_doc.items()):
+        paras = list(_sections((Path(conv) / d).read_text(encoding='utf-8'), {}))
+        for k in ks:
+            s = secs[k]
+            frame_by_par = defaultdict(list)  # membership 'paragraph' indexes the _sections paragraphs
+            heading, mine = None, []
+            for pi, (_, head, index, ptext) in enumerate(paras):
+                if index == s['index']:
+                    heading = head if heading is None else heading
+                    mine.append((pi, ptext))
+            sids = iter(s['sentences'])
+            for p in s['paragraphs']:
+                for _ in range(s['frame_size'][p]):
+                    frame_by_par[p].append(text[next(sids)])
+            views[k] = {'heading': heading, 'paragraphs': [{'text': t, 'frame': frame_by_par.get(pi, [])}
+                                                           for pi, t in mine]}
+    return views
+
+
+def jobs_for(view, key, provider, task, n_items, kind):
+    """(job key, provider, chunk) per chunk of one section for one task."""
+    lim = LIMITS[provider][0 if task == 'moves' else 1]
+    return [(f'{kind}:{task}:{key[0]}#{key[1]}:{c[0]}', provider, task, key, c) for c in chunks(n_items, lim)]
+
+
+def run_jobs(out, logname, jobs, make_prompt, parse, counter, model_factory=None) -> dict:
+    """Run jobs (resuming those with a stored outcome) under the shared counter; log every attempt."""
+    path = Path(out) / logname
+    done = {r['key'] for r in _log(path) if r.get('event') == 'outcome'}
+    if model_factory is None:
+        from experiments import trial_provider as tp
+        models = {p: tp.cloud_model(p, **SETTINGS[p]) for p in MODELS}
+        model_factory = (lambda p: (lambda prompt: models[p](prompt, temperature=0)))
+    lock = threading.Lock()
+    fh = path.open('a', encoding='utf-8')
+
+    def write(rec):
+        with lock:
+            fh.write(json.dumps(rec, ensure_ascii=False) + '\n')
+            fh.flush()
+
+    def job(j):
+        key, p, task, sk, c = j
+        n = c[1] - c[0]
+        labels, tries = call_with_retries(model_factory(p), make_prompt(j), lambda r, k: parse(j, r, k), n, counter,
+                                          log=lambda rec: write({'key': key, 'provider': p, **rec}))
+        write({'event': 'outcome', 'key': key, 'provider': p, 'task': task, 'section': list(sk), 'chunk': list(c),
+               'labels': labels, 'attempts': tries})
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        list(pool.map(job, [j for j in jobs if j[0] not in done]))
+    fh.close()
+    return {'calls_total': counter.used, 'capped': counter.capped, 'jobs': len(jobs)}
+
+
+def _log(path):
+    if Path(path).exists():
+        for line in Path(path).read_text(encoding='utf-8').splitlines():
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError:
+                continue
+
+
+LOGS = ('dev.jsonl', 'main.jsonl', 'reread.jsonl', 'repair.jsonl', 'reread-repair.jsonl', 'smoke.jsonl')
+
+
+def calls_so_far(out) -> int:
+    return sum(r.get('event') == 'sent' for n in LOGS for r in _log(Path(out) / n))
+
+
+def outcomes(out, logname) -> dict:
+    """{(kind, task, provider, section key): labels in section order}, from the outcome lines."""
+    got = defaultdict(dict)
+    for r in _log(Path(out) / logname):
+        if r.get('event') == 'outcome':
+            kind = r['key'].split(':')[0]
+            got[(kind, r['task'], r['provider'], tuple(r['section']))][r['chunk'][0]] = r['labels']
+    return {k: [x for s in sorted(v) for x in v[s]] for k, v in got.items()}
+
+
+def _stage_setup(root, out, record_root):
+    record = load_record(record_root)
+    f = _frozen(out)
+    paths = check_inputs(record, root, FREEZE_INPUTS)
+    secs, keys, _, _ = population(paths)
+    return record, f, secs, paths
+
+
+def dev_stage(root, out, record_root=None, model_factory=None) -> dict:
+    """Open zone labels on the development sections from both readers (s3.2 item 1)."""
+    record, f, secs, _ = _stage_setup(root, out, record_root)
+    dev = [tuple(k) for k in f['development']]
+    views = section_views(root, record, secs, dev)
+    jobs = [j for k in dev for p in MODELS for j in jobs_for(views[k], k, p, 'zones', len(secs[k]['paragraphs']),
+                                                            'dev')]
+    counter = CallCounter(CAP, calls_so_far(out))
+    res = run_jobs(out, 'dev.jsonl', jobs, lambda j: section_prompt(PROMPT_OPEN_ZONE, views[j[3]], 'zones', j[4]),
+                   lambda j, r, k: parse_phrases(r, k), counter, model_factory)
+    return res
+
+
+def main_stage(root, out, record_root=None, model_factory=None) -> dict:
+    """Moves and zones for the main sections from both readers, then MiniMax's re-read in its own log (s10 item 5)."""
+    record, f, secs, paths = _stage_setup(root, out, record_root)
+    zf, zones = require_zones_freeze(out)
+    inv = json.loads(paths['inventory.json'].read_text(encoding='utf-8'))
+    move_names, zone_names = [m['name'] for m in inv['moves']], zf['zones']
+    main, rr = [tuple(k) for k in f['main']], [tuple(k) for k in f['reread']]
+    views = section_views(root, record, secs, main)
+    inv_text, zone_text = mi.render_inventory(inv), zf['rendered']
+
+    def prompt(j):
+        tmpl, lab = (PROMPT_MOVE, inv_text) if j[2] == 'moves' else (PROMPT_ZONE, zone_text)
+        return section_prompt(tmpl, views[j[3]], j[2], j[4], lab)
+
+    def parse(j, r, k):
+        return parse_labels(r, k, move_names if j[2] == 'moves' else zone_names)
+
+    def make(keys, providers, kind):
+        return [j for k in keys for p in providers for t, n in (('moves', len(secs[k]['sentences'])),
+                                                                 ('zones', len(secs[k]['paragraphs'])))
+                for j in jobs_for(views[k], k, p, t, n, kind)]
+
+    counter = CallCounter(CAP, calls_so_far(out))
+    res = {'main': run_jobs(out, 'main.jsonl', make(main, MODELS, 'main'), prompt, parse, counter, model_factory)}
+    res['reread'] = run_jobs(out, 'reread.jsonl', make(rr, ('minimax',), 'reread'), prompt, parse, counter,
+                             model_factory)
+    return res
+
+
+def _sentence_meta(frame, wanted: set) -> dict:
+    return {r['sentence_id']: {'row': i, 'pos': float(r['pos']), 'chars': len(r['text']), 'area': r['area']}
+            for i, r in enumerate(ec.read_jsonl(frame)) if r['sentence_id'] in wanted}
+
+
+def centred_vectors(vectors, frame, wanted: set) -> dict:
+    """{sentence id: vector minus its document's mean over all its frame rows}; memory-mapped, one document at a
+    time, only documents holding a wanted id."""
+    X = np.load(vectors, mmap_mode='r')
+    out = {}
+    for d, rows in pr._documents(frame):
+        ids = [r['sentence_id'] for _, r in rows]
+        if not wanted.intersection(ids):
+            continue
+        dX = np.asarray(X[rows[0][0]:rows[-1][0] + 1], dtype=np.float64)
+        mean = dX.mean(0)
+        for j, sid in enumerate(ids):
+            if sid in wanted:
+                out[sid] = dX[j] - mean
+    return out
+
+
+def read_ep52(path, wanted: set) -> dict:
+    """{sentence id: [4 scores]} from the record's EP-52 score file (jsonl: sentence_id, scores)."""
+    out = {}
+    for r in ec.read_jsonl(path):
+        if r['sentence_id'] in wanted:
+            s = r['scores']
+            if len(s) != EP_DIMENSIONS:
+                raise SystemExit('refused: an EP-52 score row does not hold four scores')
+            out[r['sentence_id']] = [float(x) for x in s]
+    return out
+
+
+def read_stage(root, out, record_root=None) -> dict:
+    """Readings once (s4, s5), the rule (s6.2), the repair trigger (s6.4) and the hand-off (s8)."""
+    record, f, secs, paths = _stage_setup(root, out, record_root)
+    out = Path(out)
+    if (out / 'results.json').exists():
+        raise SystemExit('refused: results.json exists; one reading only')
+    zf, _ = require_zones_freeze(out)
+    extra_paths = check_inputs(record, root, ('vectors-sentence.npy', 'ep52 scores'))
+    inv = json.loads(paths['inventory.json'].read_text(encoding='utf-8'))
+    move_labels, zone_labels = [m['name'] for m in inv['moves']] + [OTHER], list(zf['zones']) + [OTHER]
+    main, rr = [tuple(k) for k in f['main']], [tuple(k) for k in f['reread']]
+    got, again = outcomes(out, 'main.jsonl'), outcomes(out, 'reread.jsonl')
+    docs = sorted({d for d, _ in main})
+    dense = {d: i for i, d in enumerate(docs)}
+    C = resample_counts(len(docs))
+    wanted = {i for k in main for i in secs[k]['sentences']}
+    mv09 = json.loads(paths['mv09 freeze.json'].read_text(encoding='utf-8'))
+    mv09_lab = mi.read_labels(paths['mv09 freeze.json'].parent, 'check-1.jsonl')
+    extra_ids = [i for i in mv09['draws']['2'] if mv09_lab.get(('main', 'minimax', i)) is not None
+                 and mv09_lab.get(('main', 'minimax', i)) == mv09_lab.get(('main', 'deepseek', i))]
+    meta = _sentence_meta(paths['frame.jsonl'], wanted | set(extra_ids))
+    vec = centred_vectors(extra_paths['vectors-sentence.npy'], paths['frame.jsonl'], wanted | set(extra_ids))
+    ep = read_ep52(extra_paths['ep52 scores'], wanted)
+    def lab(kind, task, p, k, n):
+        return got.get((kind, task, p, k)) or [None] * n
+
+    M = defaultdict(list)
+    Z = defaultdict(list)
+    for k in main:
+        s = secs[k]
+        ns, npar = len(s['sentences']), len(s['paragraphs'])
+        ma, mb = lab('main', 'moves', 'minimax', k, ns), lab('main', 'moves', 'deepseek', k, ns)
+        za, zb = lab('main', 'zones', 'minimax', k, npar), lab('main', 'zones', 'deepseek', k, npar)
+        for j, sid in enumerate(s['sentences']):
+            m = meta[sid]
+            M['a'].append(ma[j]), M['b'].append(mb[j]), M['doc'].append(dense[k[0]]), M['doc_id'].append(k[0])
+            M['section'].append(k[1]), M['sid'].append(sid)
+            M['position'].append((ordinal_bin(j, ns, 5), min(int(m['pos'] * 10), 9)))
+            M['area'].append(m['area']), M['chars'].append(m['chars']), M['ep'].append(ep[sid])
+            M['X'].append(vec[sid])
+        start = 0
+        for j, p in enumerate(s['paragraphs']):
+            size = s['frame_size'][p]
+            rows = s['sentences'][start:start + size]
+            start += size
+            Z['a'].append(za[j]), Z['b'].append(zb[j]), Z['doc'].append(dense[k[0]]), Z['doc_id'].append(k[0])
+            Z['section'].append(k[1])
+            Z['position'].append((ordinal_bin(j, npar, 3), min(int(np.mean([meta[i]['pos'] for i in rows]) * 10), 9)))
+            Z['area'].append(meta[rows[0]]['area']), Z['length'].append(paragraph_length_bin(size))
+            Z['ep'].append(np.mean([ep[i] for i in rows], axis=0).tolist())
+            Z['X'].append(np.mean([vec[i] for i in rows], axis=0))
+            Z['size'].append(size)
+
+    def ep_cols(rows):
+        return [quantile_bins([r[d] for r in rows]) for d in range(EP_DIMENSIONS)]
+
+    m_rivals = {'position': [[p[0] for p in M['position']], [p[1] for p in M['position']]], 'area': [M['area']],
+                'length': [quantile_bins(M['chars'])], 'ep52': ep_cols(M['ep'])}
+    z_rivals = {'position': [[p[0] for p in Z['position']], [p[1] for p in Z['position']]], 'area': [Z['area']],
+                'length': [Z['length']], 'ep52': ep_cols(Z['ep'])}
+    folds = {str(k): v for k, v in f['folds'].items()}
+    extra = (np.array([vec[i] for i in extra_ids]), [mv09_lab[('main', 'minimax', i)] for i in extra_ids],
+             [i.rsplit(':', 1)[0] for i in extra_ids])
+    moves = level_readings(M, move_labels, C, folds, m_rivals, probe_X=M['X'], probe_extra=extra)
+    zones = level_readings(Z, zone_labels, C, folds, z_rivals, probe_X=Z['X'])
+    big = [i for i, s in enumerate(Z['size']) if s >= 2]
+    zb2 = [i for i in big if Z['a'][i] is not None and Z['b'][i] is not None]
+    zones['kappa_paragraphs_2plus'] = strip(kappa_with_ci([Z['a'][i] for i in zb2], [Z['b'][i] for i in zb2],
+                                                          [Z['doc'][i] for i in zb2], C))
+    agree_z = [i for i in range(len(Z['a'])) if Z['a'][i] is not None and Z['a'][i] == Z['b'][i]]
+    oh = only_headings([Z['section'][i] for i in agree_z], [Z['a'][i] for i in agree_z],
+                       zones['readers']['kappa'], zones['_heading']['kappa'])
+    rereads = {}
+    for task, labels in (('moves', move_labels), ('zones', zone_labels)):
+        first, second, other, dd = [], [], [], []
+        for k in rr:
+            n = len(secs[k]['sentences' if task == 'moves' else 'paragraphs'])
+            first += lab('main', task, 'minimax', k, n)
+            second += again.get(('reread', task, 'minimax', k)) or [None] * n
+            other += lab('main', task, 'deepseek', k, n)
+            dd += [dense[k[0]]] * n
+        rereads[task] = reread_reading(first, second, other, dd, labels, C)
+    figures = {'unanswered_max': max(list(moves['unanswered_share'].values()) + list(zones['unanswered_share'].values())),
+               'zones_unsteady': rereads['zones']['unsteady'], 'moves_unsteady': rereads['moves']['unsteady'],
+               'kz': zones['readers']['kappa'], 'kz_lo': zones['readers']['ci'][0],
+               'km': moves['readers']['kappa'], 'km_lo': moves['readers']['ci'][0], 'only_headings': oh['holds'],
+               'zone_rivals_not_beaten': zones['rivals_not_beaten'],
+               'move_rivals_not_beaten': moves['rivals_not_beaten']}
+    v = reading_rule(figures)
+    if v['verdict'] == 'FAIL' and 'zones killed' in v['parts'] and zones['readers']['ci'][1] >= KILL:
+        v['kill_interval_reaches_0.40'] = True
+    zr = zones['readers']
+    trig = repair_trigger(v['verdict'], {z: zr['per_label'][z]['kappa'] for z in zf['zones']}, zr['share_a'],
+                          zr['share_b'], zf['zones'])
+    za_all = [Z['a'][i] for i in range(len(Z['a']))]
+    zb_all = [Z['b'][i] for i in range(len(Z['b']))]
+    plan = repair_plan(list(zf['zones']), trig, confusions(za_all, zb_all, zf['zones']),
+                       {z: zr['share_a'][z] + zr['share_b'][z] for z in zf['zones']}) \
+        if trig['low_share'] or trig['low_kappa'] else None
+    res = {'row': 'MV-10', 'built_by': 'LLM-built labels (two trial readers); machine-computed figures; no expert',
+           'freeze_sha256': ec.sha256(out / 'freeze.json'), 'zones_freeze_sha256': ec.sha256(out / 'zones_freeze.json'),
+           'calls_total': calls_so_far(out), 'zones': strip(zones), 'moves': strip(moves),
+           'moves_minus_mv09': {'point': moves['readers']['kappa'] - MV09_KM, 'mv09': [MV09_KM, list(MV09_KM_CI)],
+                                'described_not_tested': True},
+           'only_headings': oh, 'reread': strip(rereads), 'figures': figures, 'verdict': v,
+           'repair': {'trigger': trig, 'plan': plan, 'due': plan is not None}, 'at': _now()}
+    _write(out, 'results.json', res)
+    lines, key_map = [], {}
+    for k in main:
+        s = secs[k]
+        ns, npar = len(s['sentences']), len(s['paragraphs'])
+        mv = {p: lab('main', 'moves', p, k, ns) for p in MODELS}
+        zn = {p: lab('main', 'zones', p, k, npar) for p in MODELS}
+        line = sequence_line(s, meta[s['sentences'][0]]['area'], mv, zn)
+        key_map[line['section_key']] = [k[0], k[1]]
+        lines.append(line)
+    header = {'zone_sha256': zf['zone_sha256'], 'inventory_sha256': record_input(record, 'inventory.json', root)[1],
+              'zones_repaired': False}
+    res['sequences_sha256'] = write_sequences(out, header, lines, key_map)
+    _write(out, 'results.json', res)
+    return res
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    sub = p.add_subparsers(dest='cmd', required=True)
+    s = {c: sub.add_parser(c) for c in ('freeze', 'dev', 'freeze-zones', 'main', 'read')}
+    s['freeze-zones'].add_argument('--zones', required=True, help='the zone file written by the run lane')
+    s['freeze'].add_argument('--counts-only', action='store_true', help='check and count; write nothing')
+    for c in s.values():
+        c.add_argument('--root', required=True)
+        c.add_argument('--out', required=True)
+        c.add_argument('--record-root', default=None, help=argparse.SUPPRESS)
+    a = p.parse_args(argv)
+    if a.cmd == 'freeze':
+        got = freeze(a.root, a.out, a.record_root, write=not a.counts_only)
+        print(json.dumps({'eligible': got['eligible'], 'summary': got['summary'],
+                          'planned_first_attempts': got['planned_first_attempts']['total']}))
+    elif a.cmd == 'dev':
+        print(json.dumps(dev_stage(a.root, a.out, a.record_root)))
+    elif a.cmd == 'freeze-zones':
+        load_record(a.record_root)
+        got = freeze_zones(a.out, a.zones)
+        print(json.dumps({'zone_sha256': got['zone_sha256'], 'zones': got['zones']}))
+    elif a.cmd == 'main':
+        print(json.dumps(main_stage(a.root, a.out, a.record_root)))
+    else:
+        got = read_stage(a.root, a.out, a.record_root)
+        print(json.dumps({'verdict': got['verdict'], 'repair': got['repair']['due']}, default=float))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
