@@ -9,14 +9,19 @@ def sec(doc, index=0, units=10, words=200):
 
 
 class DrawTest(unittest.TestCase):
-    def test_excludes_heldout_and_ep47_documents_and_bounds(self):
+    def test_excludes_heldout_and_ep47_sections_and_bounds(self):
         secs = [sec(f'd{i}') for i in range(40)] + [sec('d0', 1), sec('short', words=100),
                                                     sec('few', units=7), sec('long', words=601)]
-        got = s2.draw2(secs, heldout={'d1', 'd2'}, exclude={'d3', 'd4'}, n=20)
+        got = s2.draw2(secs, heldout={'d1', 'd2'}, exclude={'d3#0', 'd4#0'}, n=20)
         docs = [s['doc'] for s in got]
         self.assertEqual(len(docs), 20)
         self.assertEqual(len(set(docs)), 20)
         self.assertFalse(set(docs) & {'d1', 'd2', 'd3', 'd4', 'short', 'few', 'long'})
+
+    def test_ep47_documents_allowed_with_other_sections(self):
+        secs = [sec('a', 0), sec('a', 1), sec('b', 0), sec('b', 1), sec('c', 0)]
+        got = s2.draw2(secs, heldout=set(), exclude={'a#0', 'b#1', 'c#0'}, n=20)
+        self.assertEqual(sorted(f"{s['doc']}#{s['index']}" for s in got), ['a#1', 'b#0'])
 
     def test_seeded(self):
         secs = [sec(f'd{i}') for i in range(40)]

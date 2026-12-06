@@ -14,7 +14,7 @@ Reuses g02_spike (section rule, draw, critic score, critic reads, call counting,
 g02_notes, g02_generate, blind_pair and trial_provider without editing them. The blind read lives only inside
 g02_spike.run, so its few lines are copied here. One-shot code (D-035 item 5): no hardening. Unwired by design:
 called by its own command line; row EP-49. OUT must be private. Memory: the frame is streamed; held are the drawn
-sections and the exemplar pool's fields.
+sections and the exemplar pool's fields. Draw (D-037): no section EP-47 used; EP-47's documents are allowed.
 """
 from __future__ import annotations
 
@@ -74,8 +74,10 @@ READING = ('in this order: KILLED by kill 1 (also saying whether kill 2 fired, w
 # --- pure parts (tested) ----------------------------------------------------------------------------
 
 def draw2(sections, heldout, exclude, *, seed=SEED, n=N_SECTIONS):
-    """EP-47's draw over the training half, with EP-47's documents left out."""
-    return gs.draw(sections, set(heldout) | set(exclude), seed=seed, n=n)
+    """EP-47's draw over the training half, with EP-47's sections (ids doc#index) left out; its documents
+    stay eligible through their other sections (D-037)."""
+    rest = [s for s in sections if f"{s['doc']}#{s['index']}" not in exclude]
+    return gs.draw(rest, set(heldout), seed=seed, n=n)
 
 
 def usable(winners) -> dict:
@@ -134,7 +136,8 @@ def freeze(out, v3, ep47) -> dict:
         raise SystemExit('refused: freeze.json exists; one freeze only')
     if ec2._sha(ec2.PROMPT) != gs.CRITIC_PROMPT_SHA:
         raise SystemExit('refused: critic prompt is not EP-43 version 2')
-    exclude = {r['report_id'] for r in gs.read_jsonl(Path(ep47) / 'sections.jsonl')}
+    exclude = {r['section_id'] for r in gs.read_jsonl(Path(ep47) / 'sections.jsonl')}
+    ep47_docs = {r['report_id'] for r in gs.read_jsonl(Path(ep47) / 'sections.jsonl')}
     v3 = Path(v3)
     ids = sorted(q.relative_to(v3 / 'converted').as_posix() for q in (v3 / 'converted').rglob('*.md'))
     heldout = set(split_documents(ids, gs.TEST_FRACTION, gs.SPLIT_SEED).test_ids)
@@ -150,14 +153,14 @@ def freeze(out, v3, ep47) -> dict:
         ok = s['units'] >= gs.MIN_UNITS and gs.MIN_WORDS <= s['words'] <= gs.MAX_WORDS
         cands.append(s | ({'text': text, 'sentences': texts} if ok else {}))
     eligible = {s['doc'] for s in cands if s['units'] >= gs.MIN_UNITS and gs.MIN_WORDS <= s['words'] <= gs.MAX_WORDS
-                and s['doc'] not in exclude}
+                and f"{s['doc']}#{s['index']}" not in exclude}
     if len(eligible) < N_SECTIONS:
         raise SystemExit(f'blocked: only {len(eligible)} eligible documents (premise 3)')
     chosen = draw2(cands, heldout, exclude)
     sections = [{'section_id': f"{s['doc']}#{s['index']}", 'report_id': s['doc'], 'section_type': gs.SECTION_TYPE,
                  'text': s['text'], 'h_text': ' '.join(s['sentences']), 'units': s['units'], 'words': s['words']}
                 for s in chosen]
-    assert not {s['report_id'] for s in sections} & (exclude | heldout)
+    assert not {s['section_id'] for s in sections} & exclude and not {s['report_id'] for s in sections} & heldout
     gs.write_jsonl(out / 'sections.jsonl', sections)
     gs.write_jsonl(out / 'pool.jsonl', pool)
     frozen = {
@@ -183,7 +186,9 @@ def freeze(out, v3, ep47) -> dict:
         'sections': {'seed': SEED, 'n': N_SECTIONS, 'words': [gs.MIN_WORDS, gs.MAX_WORDS], 'min_units': gs.MIN_UNITS,
                      'definition': 'consecutive version-3 sentence units with the same document and heading',
                      'split': f'split_documents(converted ids, {gs.TEST_FRACTION}, {gs.SPLIT_SEED})',
-                     'excluded_ep47_documents': len(exclude), 'documents': len(ids), 'heldout_documents': len(heldout),
+                     'excluded_ep47_sections': len(exclude),
+                     'ep47_documents_recurring': len({s['report_id'] for s in sections} & ep47_docs),
+                     'exclusion': 'no section EP-47 used; its documents allowed (D-037)', 'documents': len(ids), 'heldout_documents': len(heldout),
                      'eligible_documents': len(eligible), 'drawn': len(sections),
                      'sha256': gs.file_sha(out / 'sections.jsonl')},
         'pool': {'sections': len(pool), 'sha256': gs.file_sha(out / 'pool.jsonl')},
