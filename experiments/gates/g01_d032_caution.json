@@ -1,6 +1,6 @@
 {
   "source": "docs/decisions.md D-032 (2026-12-05)",
-  "basis": "LLM-built; pooled general T3 lift over controls on 30 against 30; approximate 95 % interval quoted by D-032, not recomputed",
+  "basis": "LLM-built; general T3 lift over controls, 0.367 per reader, on 30 against 30; approximate 95 % interval quoted by D-032, not recomputed",
   "interval": [
     0.12,
     0.56

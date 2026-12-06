@@ -66,7 +66,7 @@ T3_READINGS = ("PASS", "FAIL", "NOT DECIDED", "CANNOT BE READ")
 # D-032 lift is cross-checked against the frozen reader counts. Its approximate interval
 # is transcribed from the decision into a separately hash-pinned, tracked caution input.
 D032_CAUTION_PATH = Path(__file__).with_name("g01_d032_caution.json")
-D032_CAUTION_SHA256 = "f423103306aaa50a25a9b0dfed06472166373e609067cb8e004e0f6fc1d2a71a"
+D032_CAUTION_SHA256 = "8a5f98ed455d21a5c18f5fa1994cd655afb4b2a2f3a03586057163698231279b"
 D032_LIFT = 0.367
 D032_ROUNDING = 0.0005
 REPO_ROOT = Path(__file__).resolve().parents[2]
