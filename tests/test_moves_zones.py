@@ -56,18 +56,43 @@ class RecordTest(unittest.TestCase):
                 mz.check_inputs({'inputs': {'membership': dict(good, sha256='0' * 64)}}, root, ['membership'])
             with self.assertRaises(SystemExit):
                 mz.check_inputs({'inputs': {}}, root, ['membership'])
-            with self.assertRaises(SystemExit):  # a bare hash needs a standard path; membership has none
+            with self.assertRaises(SystemExit):  # a bare hash is not an entry
                 mz.record_input({'inputs': {'membership': good['sha256']}}, 'membership', root)
-            self.assertEqual(mz.record_input({'inputs': {'frame.jsonl': 'ab'}}, 'frame.jsonl', root),
-                             (root / 'epistemic-corpus-v3/frame.jsonl', 'ab'))
 
-    def test_folder_manifest_hash(self):
+    def test_record_keys_are_read_as_they_are(self):
+        with self.assertRaises(SystemExit) as cm:  # the old names are not the record's
+            mz.input_names({'inputs': {'mv09 freeze.json': {}, 'inventory.json': {}}})
+        self.assertIn('mv09_freeze', str(cm.exception.code))
+        names = mz.input_names({'inputs': {**{k: {} for k in mz.INPUT_KEYS}, 'ep52_scores': 'prose', 'note': 'n'}})
+        self.assertEqual(sorted(names), sorted(mz.INPUT_KEYS))
+
+    def test_base_absolute_repository_and_default(self):
         with tempfile.TemporaryDirectory() as t:
-            (Path(t) / 'a').mkdir()
-            (Path(t) / 'a' / 'x.md').write_text('1')
-            h = mz.tree_sha256(t)
-            (Path(t) / 'a' / 'x.md').write_text('2')
-            self.assertNotEqual(h, mz.tree_sha256(t))
+            self.assertEqual(mz.entry_path({'path': 'a/b'}, t), Path(t) / 'a/b')
+            self.assertEqual(mz.entry_path({'path': 'x.json', 'base': 'repository (tracked)'}, t), mz.REPO / 'x.json')
+            self.assertEqual(mz.entry_path({'path': t, 'base': 'absolute (outside the output root)'}, '/nowhere'),
+                             Path(t))
+            with self.assertRaises(SystemExit):
+                mz.entry_path({'path': 'rel', 'base': 'absolute'}, t)
+
+    def test_converted_sources_by_the_record_manifest_rule(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as t:
+            conv = Path(t) / 'conv'
+            (conv / 'a').mkdir(parents=True)
+            (conv / 'a' / 'x.md').write_text('1')
+            (conv / 'b.md').write_text('2')
+            (conv / 'skip.txt').write_text('not a source')
+            lines = ''.join(f'{r}\0{mi.ec.sha256(conv / r)}\n' for r in sorted(['a/x.md', 'b.md']))
+            want = hashlib.sha256(lines.encode()).hexdigest()
+            entry = {'path': str(conv), 'base': 'absolute', 'files': 2, 'manifest_sha256': want}
+            rec = {'inputs': {'converted_sources': entry}}
+            self.assertEqual(mz.check_inputs(rec, '/nowhere', ['converted_sources']), {'converted_sources': conv})
+            with self.assertRaises(SystemExit):  # the file count is checked too
+                mz.check_inputs({'inputs': {'converted_sources': dict(entry, files=3)}}, '/x', ['converted_sources'])
+            (conv / 'b.md').write_text('changed')
+            with self.assertRaises(SystemExit):
+                mz.check_inputs(rec, '/nowhere', ['converted_sources'])
 
     def test_promoted_counts_read_from_record_never_hard_coded(self):
         self.assertEqual(mz.promoted_counts({'promoted_counts': {'sections': 5, 'documents': 2}})['sections'], 5)
@@ -580,9 +605,16 @@ class FreezeStageTest(unittest.TestCase):
             (root / 'm.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
             (root / 'f.json').write_text(json.dumps({'draws': {'1': [], '2': [], '3': []}}))
             (root / 'inv.json').write_text('{}')
+            for n in ('v.npy', 'r.json', 'l.jsonl'):
+                (root / n).write_text(n)
+            (root / 'conv').mkdir()
             inputs = {n: {'path': p, 'sha256': mi.ec.sha256(root / p)} for n, p in
                       (('frame.jsonl', 'epistemic-corpus-v3/frame.jsonl'), ('membership', 'm.jsonl'),
-                       ('mv09 freeze.json', 'f.json'), ('inventory.json', 'inv.json'))}
+                       ('mv09_freeze', 'f.json'), ('inventory', 'inv.json'), ('vectors', 'v.npy'),
+                       ('mv09_results', 'r.json'), ('mv09_labels', 'l.jsonl'))}
+            from experiments.moves_paragraphs import sources_manifest
+            inputs['converted_sources'] = {'path': str(root / 'conv'), 'base': 'absolute', 'files': 0,
+                                           'manifest_sha256': sources_manifest(root / 'conv')}
             _record(root / 'rec', inputs, {'sections': 2, 'documents': 1})
             with self.assertRaises(SystemExit) as cm:
                 mz.freeze(root, root / 'out', root / 'rec')

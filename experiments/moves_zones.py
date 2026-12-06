@@ -15,10 +15,9 @@ Callers, its own command line (the MV-10 run lane; unwired by design otherwise):
 ``ROOT`` is the private output folder (``epistemic-corpus-v3``, ``epistemic-dims``, ``moves``); ``OUT`` is private
 (``moves/zones-r313``). Input paths and hashes come from the record (``inputs``); a missing entry fails closed.
 
-What the record must carry for this harness (fail closed when absent): ``inputs`` entries named in ``INPUTS`` (each
-``{"path": relative to ROOT, "sha256": ...}``; the frame and vectors may be a bare sha256 at their standard path),
-and the promoted eligibility counts (``promoted_counts`` or ``rules.population.promoted_counts`` with ``sections``
-and ``documents``).
+What the record must carry for this harness (fail closed when absent): every ``inputs`` key in ``INPUT_KEYS``, each
+``{"path", "sha256"}`` (or ``"manifest_sha256"`` for the converted sources folder), its path read by its ``base``
+(absolute, repository, default the output root ``ROOT``).
 
 Scale: the membership and the frame are streamed (one row at a time; per section only ids and sizes are kept); source
 texts are read for drawn sections only, one document at a time; the sentence vectors are memory-mapped and read one
@@ -75,17 +74,11 @@ MAX_ZONES = 6
 MV09_KM, MV09_KM_CI = 0.652, (0.612, 0.695)
 EP_DIMENSIONS = 4
 
-# record input name -> default path under ROOT (used only when the record gives a bare sha256)
-INPUTS = {
-    'frame.jsonl': 'epistemic-corpus-v3/frame.jsonl',
-    'vectors-sentence.npy': 'epistemic-dims/v3-vectors/vectors-sentence.npy',
-    'membership': None,
-    'mv09 freeze.json': 'moves/inventory-r313/freeze.json',
-    'inventory.json': 'moves/inventory-r313/inventory.json',
-    'ep52 scores': None,
-    'converted': None,
-}
-FREEZE_INPUTS = ('frame.jsonl', 'membership', 'mv09 freeze.json', 'inventory.json')
+REPO = HERE.parent
+# record ``inputs`` keys, exactly as the confirmed record names them (rules.steps.1_inputs: every one hash-checked)
+INPUT_KEYS = ('frame.jsonl', 'vectors', 'membership', 'mv09_freeze', 'inventory', 'mv09_results', 'mv09_labels',
+              'converted_sources')
+NOT_FILES = ('ep52_scores', 'note')  # record ``inputs`` entries that are prose, not files
 
 
 # --- 1. inputs, hash check, eligibility, conditions ------------------------------------------------------------
@@ -100,32 +93,62 @@ def load_record(root=None) -> dict:
         raise SystemExit(f'refused: {exc}') from exc
 
 
+def entry_path(entry: dict, root) -> Path:
+    """An entry's path by its ``base``: 'absolute ...' (the path as written, must be absolute), 'repository ...'
+    (relative to this checkout), else relative to the output root ``root`` (the record's default)."""
+    base, path = str(entry.get('base') or ''), entry['path']
+    if base.startswith('absolute'):
+        if not Path(path).is_absolute():
+            raise SystemExit(f'refused: input path "{path}" has base absolute but is relative')
+        return Path(path)
+    if base.startswith('repository'):
+        return REPO / path
+    return Path(root) / path
+
+
 def record_input(record: dict, name: str, root) -> tuple[Path, str]:
-    """(path, sha256) of one input named in the record; fails closed when the record lacks it."""
+    """(path, sha256 or manifest sha256) of one ``inputs`` entry; fails closed when the record lacks it."""
     entry = (record.get('inputs') or {}).get(name)
-    if isinstance(entry, dict) and entry.get('path') and entry.get('sha256'):
-        return Path(root) / entry['path'], entry['sha256']
-    if isinstance(entry, str) and INPUTS.get(name):
-        return Path(root) / INPUTS[name], entry
+    if isinstance(entry, dict) and entry.get('path') and (entry.get('sha256') or entry.get('manifest_sha256')):
+        return entry_path(entry, root), entry.get('sha256') or entry['manifest_sha256']
     raise SystemExit(f'refused: the record names no path and sha256 for input "{name}"')
 
 
-def tree_sha256(folder) -> str:
-    """sha256 of the sorted lines "relative path, file sha256" over every file of ``folder`` (manifest hash)."""
-    folder = Path(folder)
-    lines = sorted(f'{p.relative_to(folder)}\t{ec.sha256(p)}' for p in folder.rglob('*') if p.is_file())
-    return hashlib.sha256(''.join(line + '\n' for line in lines).encode('utf-8')).hexdigest()
+def input_names(record: dict) -> list:
+    """Every file entry of the record's ``inputs`` (prose entries left out); the harness's keys must all be there."""
+    have = [k for k in (record.get('inputs') or {}) if k not in NOT_FILES]
+    missing = [k for k in INPUT_KEYS if k not in have]
+    if missing:
+        raise SystemExit(f'refused: the record names no input {missing}')
+    return have
 
 
-def check_inputs(record: dict, root, names) -> dict:
-    """Hash-check each named input against the record; any mismatch stops everything. Returns {name: path}."""
+def check_entry(name: str, entry: dict, root) -> Path:
+    """Hash-check one entry: a folder with ``manifest_sha256`` by ``moves_paragraphs.sources_manifest`` (the record's
+    ``manifest_rule``) and its ``files`` count; a file by its sha256. Any mismatch stops everything."""
+    from experiments.moves_paragraphs import sources_manifest
+    path = entry_path(entry, root)
+    if entry.get('manifest_sha256'):
+        if not path.is_dir():
+            raise SystemExit(f'refused: input "{name}" is not a folder at {path}')
+        have, want = sources_manifest(path), entry['manifest_sha256']
+        files = sum(1 for _ in path.rglob('*.md'))
+        if entry.get('files') is not None and files != int(entry['files']):
+            raise SystemExit(f'refused: input "{name}" holds {files} *.md files, the record {entry["files"]}')
+    else:
+        have, want = (ec.sha256(path) if path.is_file() else None), entry.get('sha256')
+    if not want or have != want:
+        raise SystemExit(f'refused: input "{name}" differs from the record ({have} != {want})')
+    return path
+
+
+def check_inputs(record: dict, root, names=None) -> dict:
+    """Hash-check the named ``inputs`` entries (default: every file entry). Returns {name: path}."""
+    names = input_names(record) if names is None else names
     got = {}
     for n in names:
-        path, want = record_input(record, n, root)
-        have = tree_sha256(path) if path.is_dir() else ec.sha256(path) if path.exists() else None
-        if have != want:
-            raise SystemExit(f'refused: input "{n}" differs from the record ({have} != {want})')
-        got[n] = path
+        record_input(record, n, root)  # fail closed on an absent or malformed entry
+        got[n] = check_entry(n, record['inputs'][n], root)
     return got
 
 
@@ -978,7 +1001,7 @@ def mv09_excluded(mv09_freeze) -> set:
 def population(paths: dict) -> tuple[dict, list, dict, dict]:
     """(sections, eligible keys, area per document, membership left-out counts)."""
     m = read_membership(paths['membership'])
-    secs = sections_of(m, mv09_excluded(paths['mv09 freeze.json']))
+    secs = sections_of(m, mv09_excluded(paths['mv09_freeze']))
     return secs, eligible(secs), areas_of(paths['frame.jsonl']), {'rows': m.rows, 'unmapped': dict(m.unmapped)}
 
 
@@ -994,7 +1017,7 @@ def freeze(root, out, record_root=None, write=True) -> dict:
     out = Path(out)
     if write and (out / 'freeze.json').exists():
         raise SystemExit('refused: a freeze exists; one freeze only')
-    paths = check_inputs(record, root, FREEZE_INPUTS)
+    paths = check_inputs(record, root)
     secs, keys, area_of, left_out = population(paths)
     have = check_counts(keys, promoted_counts(record))
     dev, main = draw(keys, area_of)
@@ -1027,7 +1050,7 @@ def freeze(root, out, record_root=None, write=True) -> dict:
                           'heading_vary_share': HEADING_VARY_SHARE, 'unanswered_max': UNANSWERED_MAX,
                           'reread_readable': REREAD_READABLE, 'repair_kappa': REPAIR_KAPPA,
                           'repair_share': REPAIR_SHARE, 'max_zones': MAX_ZONES},
-           'inputs_sha256': {n: record_input(record, n, root)[1] for n in FREEZE_INPUTS},
+           'inputs_sha256': {n: record_input(record, n, root)[1] for n in paths},
            'code_sha256': _code_hashes(), 'frozen_at': _now()}
     if write:
         _write(out, 'freeze.json', rec)
@@ -1044,8 +1067,8 @@ def _frozen(out) -> dict:
 def section_views(root, record, secs, keys) -> dict:
     """Readers' view per drawn section: heading and source paragraphs (s3.1), one document at a time."""
     from experiments.annotation_sample import _sections
-    conv, _ = record_input(record, 'converted', root)
-    frame, _ = record_input(record, 'frame.jsonl', root)
+    conv = entry_path(record['inputs']['converted_sources'], root)
+    frame = entry_path(record['inputs']['frame.jsonl'], root)
     want = {i for k in keys for i in secs[k]['sentences']}
     text = {r['sentence_id']: r['text'] for r in ec.read_jsonl(frame) if r['sentence_id'] in want}
     by_doc = defaultdict(list)
@@ -1136,7 +1159,7 @@ def outcomes(out, logname) -> dict:
 def _stage_setup(root, out, record_root):
     record = load_record(record_root)
     f = _frozen(out)
-    paths = check_inputs(record, root, FREEZE_INPUTS)
+    paths = check_inputs(record, root)
     secs, keys, _, _ = population(paths)
     return record, f, secs, paths
 
@@ -1158,7 +1181,7 @@ def main_stage(root, out, record_root=None, model_factory=None) -> dict:
     """Moves and zones for the main sections from both readers, then MiniMax's re-read in its own log (s10 item 5)."""
     record, f, secs, paths = _stage_setup(root, out, record_root)
     zf, zones = require_zones_freeze(out)
-    inv = json.loads(paths['inventory.json'].read_text(encoding='utf-8'))
+    inv = json.loads(paths['inventory'].read_text(encoding='utf-8'))
     move_names, zone_names = [m['name'] for m in inv['moves']], zf['zones']
     main, rr = [tuple(k) for k in f['main']], [tuple(k) for k in f['reread']]
     views = section_views(root, record, secs, main)
@@ -1224,8 +1247,7 @@ def read_stage(root, out, record_root=None) -> dict:
     if (out / 'results.json').exists():
         raise SystemExit('refused: results.json exists; one reading only')
     zf, _ = require_zones_freeze(out)
-    extra_paths = check_inputs(record, root, ('vectors-sentence.npy', 'ep52 scores'))
-    inv = json.loads(paths['inventory.json'].read_text(encoding='utf-8'))
+    inv = json.loads(paths['inventory'].read_text(encoding='utf-8'))
     move_labels, zone_labels = [m['name'] for m in inv['moves']] + [OTHER], list(zf['zones']) + [OTHER]
     main, rr = [tuple(k) for k in f['main']], [tuple(k) for k in f['reread']]
     got, again = outcomes(out, 'main.jsonl'), outcomes(out, 'reread.jsonl')
@@ -1233,13 +1255,13 @@ def read_stage(root, out, record_root=None) -> dict:
     dense = {d: i for i, d in enumerate(docs)}
     C = resample_counts(len(docs))
     wanted = {i for k in main for i in secs[k]['sentences']}
-    mv09 = json.loads(paths['mv09 freeze.json'].read_text(encoding='utf-8'))
-    mv09_lab = mi.read_labels(paths['mv09 freeze.json'].parent, 'check-1.jsonl')
+    mv09 = json.loads(paths['mv09_freeze'].read_text(encoding='utf-8'))
+    mv09_lab = mi.read_labels(paths['mv09_freeze'].parent, 'check-1.jsonl')
     extra_ids = [i for i in mv09['draws']['2'] if mv09_lab.get(('main', 'minimax', i)) is not None
                  and mv09_lab.get(('main', 'minimax', i)) == mv09_lab.get(('main', 'deepseek', i))]
     meta = _sentence_meta(paths['frame.jsonl'], wanted | set(extra_ids))
-    vec = centred_vectors(extra_paths['vectors-sentence.npy'], paths['frame.jsonl'], wanted | set(extra_ids))
-    ep = read_ep52(extra_paths['ep52 scores'], wanted)
+    vec = centred_vectors(paths['vectors'], paths['frame.jsonl'], wanted | set(extra_ids))
+    ep = read_ep52(None, wanted)
     def lab(kind, task, p, k, n):
         return got.get((kind, task, p, k)) or [None] * n
 
@@ -1333,7 +1355,7 @@ def read_stage(root, out, record_root=None) -> dict:
         line = sequence_line(s, meta[s['sentences'][0]]['area'], mv, zn)
         key_map[line['section_key']] = [k[0], k[1]]
         lines.append(line)
-    header = {'zone_sha256': zf['zone_sha256'], 'inventory_sha256': record_input(record, 'inventory.json', root)[1],
+    header = {'zone_sha256': zf['zone_sha256'], 'inventory_sha256': record_input(record, 'inventory', root)[1],
               'zones_repaired': False}
     res['sequences_sha256'] = write_sequences(out, header, lines, key_map)
     _write(out, 'results.json', res)

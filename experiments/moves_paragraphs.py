@@ -98,15 +98,22 @@ def membership(doc_id: str, raw: str, frame_rows: list[dict]):
     return rows, counts
 
 
+def sources_manifest(converted) -> str:
+    """sha256 over '<relative path>\\0<file sha256>\\n' per *.md file in order of relative path (the frame's
+    ``sources_sha256``). Callers: ``build`` here; ``experiments.moves_zones.check_inputs`` (record input
+    ``converted_sources``, its ``manifest_rule``)."""
+    converted, sources = Path(converted), hashlib.sha256()
+    for p in sorted(converted.rglob('*.md'), key=lambda p: str(p.relative_to(converted))):
+        sources.update(f'{p.relative_to(converted)}\0{ef.sha256(p)}\n'.encode())
+    return sources.hexdigest()
+
+
 def build(root, out, converted) -> dict:
     root, out, converted, start = Path(root), Path(out), Path(converted), time.time()
     frame, stats = root / FRAME / 'frame.jsonl', json.loads((root / FRAME / 'stats.json').read_text('utf-8'))
     if ef.sha256(frame) != stats['frame_sha256']:
         raise ValueError('the frame differs from its build record')
-    sources = hashlib.sha256()
-    for p in sorted(converted.rglob('*.md'), key=lambda p: str(p.relative_to(converted))):
-        sources.update(f'{p.relative_to(converted)}\0{ef.sha256(p)}\n'.encode())
-    if sources.hexdigest() != stats['sources_sha256']:
+    if sources_manifest(converted) != stats['sources_sha256']:
         raise ValueError('the source documents differ from the ones the frame was built from')
     out.mkdir(parents=True, exist_ok=True)
     total, sizes, documents, levels = Counter(), [], 0, Counter()
