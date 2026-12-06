@@ -20,7 +20,7 @@ real module and only flags it accepts.
 | B1 | Corpus ruling and size (`input-causeries`, `corpus-size`): which reports may be used and whether there are enough | operator | a folder of allowed reports exists at `<PRIVATE:REPORTS_DIR>` |
 | B2 | A local LLM on a loopback OpenAI-compatible endpoint (`local-llm`) | operator | `<MODEL_URL>` (e.g. `http://127.0.0.1:PORT/v1`) answers; its name is `<MODEL_NAME>` |
 | B3 | MV-01 seed list of moves in the genre file | expert | `genre_scaffold check` exits 0 (step 0.1) |
-| B4 | G-01.1 and G-02.1 thresholds confirmed | expert | step 0.2 records exist with `confirmed_by` filled |
+| B4 | Gate thresholds preregistered (D-034: review-gated contract, no hand signature) | planner, independent review | the record `experiments/preregistration/<gate>.json` is merged via a reviewed record-only PR before the run (step 0.2) |
 | B5 | Optional: real embedder for move discovery and section inference | operator | `EMBED_WRITE_MODEL_DIR` names a local ONNX model directory (else a development stub is used and intake says so) |
 
 ### 0.0 Name the genres (CO-15, expert)
@@ -73,7 +73,14 @@ real module and only flags it accepts.
   `headings` (the tool never adds them). Merge, rename and delete candidates, paste into
   `section_types`, then run `check`.
 
-### 0.2 Confirm the thresholds (G-01.1, G-02.1, expert)
+### 0.2 Confirm the thresholds (G-01.1, G-02.1)
+
+- **Superseded by D-034 (2026-12-06, operator):** a preregistration is fixed by an independent
+  (Fable) review and merge of a record-only PR before the run; `confirmed_by` names that PR's review
+  and the decisions, `confirmed_at` the merge time; merge_guard merges it, and the record may not change
+  after merge (a change needs a new decision and runs only on fresh data). No expert name or hand step is needed. The
+  epistemic G-01 record `g01_epistemic.json` is promoted in PR #915. The `confirm` command below remains only
+  for records whose fields it can write.
 
 - Decides: the pass line each gate is judged against. Proposed: G-01 expert vs LLM κ ≥ 0.6,
   expert self-agreement κ ≥ 0.7, `other` ≤ 15 %; G-02 see `docs/todo-01-experiments.md` G-02.
