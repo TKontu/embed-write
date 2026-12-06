@@ -11,6 +11,7 @@ Callers, its own command line (the MV-10 run lane; unwired by design otherwise):
     python -m experiments.moves_zones freeze-zones --root ROOT --out OUT --zones ZONES.json
     python -m experiments.moves_zones main         --root ROOT --out OUT
     OMP_NUM_THREADS=2 python -m experiments.moves_zones read --root ROOT --out OUT
+    python -m experiments.moves_zones repair       --root ROOT --out OUT   (only when results.json says due)
 
 ``ROOT`` is the private output folder (``epistemic-corpus-v3``, ``epistemic-dims``, ``moves``); ``OUT`` is private
 (``moves/zones-r313``). Input paths and hashes come from the record (``inputs``); a missing entry fails closed.
@@ -1457,17 +1458,32 @@ def ep52_bins(scores) -> list:
     return cols
 
 
-def read_stage(root, out, record_root=None) -> dict:
-    """Readings once (s4, s5), the rule (s6.2), the repair trigger (s6.4) and the hand-off (s8)."""
-    record, f, secs, paths = _stage_setup(root, out, record_root)
+FIRST = {'zones': ('main.jsonl', 'main'), 'zones_reread': ('reread.jsonl', 'reread')}
+REPAIRED = {'zones': ('repair.jsonl', 'repair'), 'zones_reread': ('reread-repair.jsonl', 'rereadrepair')}
+
+
+def per_section(out, secs, main, area_of: dict, zone_src=FIRST) -> dict:
+    """{section key: moves and zones per reader, padded by chunk start, and its area} for the hand-off."""
+    mv, zn = outcomes(out, 'main.jsonl'), outcomes(out, zone_src['zones'][0])
+    return {k: {'moves': {p: section_labels(mv.get(('main', 'moves', p, k)), len(secs[k]['sentences']))
+                          for p in MODELS},
+                'zones': {p: section_labels(zn.get((zone_src['zones'][1], 'zones', p, k)),
+                                            len(secs[k]['paragraphs'])) for p in MODELS},
+                'area': area_of[k[0]]} for k in main}
+
+
+def reading(record, root, out, f, secs, paths, zone_names, zone_src=FIRST) -> dict:
+    """One reading of the main draw (s4, s5, s6.2): moves from ``main.jsonl`` / ``reread.jsonl``; zones from the logs
+    ``zone_src`` names (the first reading, or the repaired list's calls). Returns figures, the rule's verdict and the
+    per-section labels for the hand-off."""
     out = Path(out)
-    if (out / 'results.json').exists():
-        raise SystemExit('refused: results.json exists; one reading only')
-    zf, _ = require_zones_freeze(out)
     inv = json.loads(paths['inventory'].read_text(encoding='utf-8'))
-    move_labels, zone_labels = [m['name'] for m in inv['moves']] + [OTHER], list(zf['zones']) + [OTHER]
+    move_labels, zone_labels = [m['name'] for m in inv['moves']] + [OTHER], list(zone_names) + [OTHER]
     main, rr = [tuple(k) for k in f['main']], [tuple(k) for k in f['reread']]
-    got, again = outcomes(out, 'main.jsonl'), outcomes(out, 'reread.jsonl')
+    logs = {'moves': outcomes(out, 'main.jsonl'), 'moves_reread': outcomes(out, 'reread.jsonl'),
+            'zones': outcomes(out, zone_src['zones'][0]), 'zones_reread': outcomes(out, zone_src['zones_reread'][0])}
+    kinds = {'moves': 'main', 'moves_reread': 'reread', 'zones': zone_src['zones'][1],
+             'zones_reread': zone_src['zones_reread'][1]}
     docs = sorted({d for d, _ in main})
     dense = {d: i for i, d in enumerate(docs)}
     C = resample_counts(len(docs))
@@ -1477,16 +1493,19 @@ def read_stage(root, out, record_root=None) -> dict:
     meta = _sentence_meta(paths['frame.jsonl'], wanted | set(extra_ids))
     vec = centred_vectors(paths['vectors'], paths['frame.jsonl'], wanted | set(extra_ids))
     ep, ep_counts = ep52_scores(record, root, sorted(wanted))
-    def lab(kind, task, p, k, n):
-        return section_labels(got.get((kind, task, p, k)), n)
+
+    def lab(which, p, k):
+        task = which.split('_')[0]
+        n = len(secs[k]['sentences' if task == 'moves' else 'paragraphs'])
+        return section_labels(logs[which].get((kinds[which], task, p, k)), n)
 
     M = defaultdict(list)
     Z = defaultdict(list)
     for k in main:
         s = secs[k]
         ns, npar = len(s['sentences']), len(s['paragraphs'])
-        ma, mb = lab('main', 'moves', 'minimax', k, ns), lab('main', 'moves', 'deepseek', k, ns)
-        za, zb = lab('main', 'zones', 'minimax', k, npar), lab('main', 'zones', 'deepseek', k, npar)
+        ma, mb = lab('moves', 'minimax', k), lab('moves', 'deepseek', k)
+        za, zb = lab('zones', 'minimax', k), lab('zones', 'deepseek', k)
         for j, sid in enumerate(s['sentences']):
             m = meta[sid]
             M['a'].append(ma[j]), M['b'].append(mb[j]), M['doc'].append(dense[k[0]]), M['doc_id'].append(k[0])
@@ -1529,11 +1548,11 @@ def read_stage(root, out, record_root=None) -> dict:
     for task, labels in (('moves', move_labels), ('zones', zone_labels)):
         first, second, other, dd = [], [], [], []
         for k in rr:
-            n = len(secs[k]['sentences' if task == 'moves' else 'paragraphs'])
-            first += lab('main', task, 'minimax', k, n)
-            second += section_labels(again.get(('reread', task, 'minimax', k)), n)
-            other += lab('main', task, 'deepseek', k, n)
-            dd += [dense[k[0]]] * n
+            a_k = lab(task, 'minimax', k)
+            first += a_k
+            second += lab(f'{task}_reread', 'minimax', k)
+            other += lab(task, 'deepseek', k)
+            dd += [dense[k[0]]] * len(a_k)
         rereads[task] = reread_reading(first, second, other, dd, labels, C)
     figures = {'unanswered_max': max(list(moves['unanswered_share'].values()) + list(zones['unanswered_share'].values())),
                'zones_unsteady': rereads['zones']['unsteady'], 'moves_unsteady': rereads['moves']['unsteady'],
@@ -1544,45 +1563,124 @@ def read_stage(root, out, record_root=None) -> dict:
     v = reading_rule(figures)
     if v['verdict'] == 'FAIL' and 'zones killed' in v['parts'] and zones['readers']['ci'][1] >= KILL:
         v['kill_interval_reaches_0.40'] = True
+    return {'zones': zones, 'moves': moves, 'rereads': rereads, 'only_headings': oh, 'figures': figures,
+            'verdict': v, 'Z': Z, 'ep_counts': ep_counts, 'mv09_ref': mv09_ref, 'extra_n': len(extra_ids)}
+
+
+def hand_off(record, root, out, secs, main, paths, zone_sha256: str, repaired_sha256=None) -> str:
+    """Write ``sequences.jsonl`` (s8): first-reading zones; ``zones_repaired`` (from the repair logs) only when a
+    repair completed (``repaired_sha256`` given), and the header saying so truthfully. Returns its sha256."""
+    area_of = areas_of(paths['frame.jsonl'])
+    first = per_section(out, secs, main, area_of, FIRST)
+    rep = per_section(out, secs, main, area_of, REPAIRED) if repaired_sha256 else None
+    lines, key_map = [], {}
+    for k in main:
+        ps = first[k]
+        line = sequence_line(secs[k], ps['area'], ps['moves'], ps['zones'], rep[k]['zones'] if rep else None)
+        key_map[line['section_key']] = [k[0], k[1]]
+        lines.append(line)
+    header = {'zone_sha256': zone_sha256, 'inventory_sha256': record_input(record, 'inventory', root)[1],
+              'zones_repaired': repaired_sha256 is not None}
+    if repaired_sha256 is not None:
+        header['zones_repaired_sha256'] = repaired_sha256
+    return write_sequences(out, header, lines, key_map)
+
+
+def read_stage(root, out, record_root=None) -> dict:
+    """Readings once (s4, s5), the rule (s6.2), the repair trigger (s6.4) and the hand-off (s8)."""
+    record, f, secs, paths = _stage_setup(root, out, record_root)
+    out = Path(out)
+    if (out / 'results.json').exists():
+        raise SystemExit('refused: results.json exists; one reading only')
+    zf, _ = require_zones_freeze(out)
+    main = [tuple(k) for k in f['main']]
+    r = reading(record, root, out, f, secs, paths, zf['zones'])
+    zones, moves, v, Z, mv09_ref = r['zones'], r['moves'], r['verdict'], r['Z'], r['mv09_ref']
     zr = zones['readers']
     trig = repair_trigger(v['verdict'], {z: zr['per_label'][z]['kappa'] for z in zf['zones']}, zr['share_a'],
                           zr['share_b'], zf['zones'])
-    za_all = [Z['a'][i] for i in range(len(Z['a']))]
-    zb_all = [Z['b'][i] for i in range(len(Z['b']))]
-    plan = repair_plan(list(zf['zones']), trig, confusions(za_all, zb_all, zf['zones']),
+    plan = repair_plan(list(zf['zones']), trig, confusions(Z['a'], Z['b'], zf['zones']),
                        {z: zr['share_a'][z] + zr['share_b'][z] for z in zf['zones']}) \
         if trig['low_share'] or trig['low_kappa'] else None
     res = {'row': 'MV-10', 'built_by': 'LLM-built labels (two trial readers); machine-computed figures; no expert',
            'freeze_sha256': ec.sha256(out / 'freeze.json'), 'zones_freeze_sha256': ec.sha256(out / 'zones_freeze.json'),
-           'calls_total': calls_so_far(out), 'ep52_scores': ep_counts, 'zones': strip(zones), 'moves': strip(moves),
+           'calls_total': calls_so_far(out), 'ep52_scores': r['ep_counts'], 'zones': strip(zones),
+           'moves': strip(moves),
            'moves_minus_mv09': {'point': moves['readers']['kappa'] - mv09_ref['km'],
                                 'ci_main_resampled': list(es.interval(moves['readers']['_draws'] - mv09_ref['km'])),
                                 'km': moves['readers']['kappa'], 'km_ci': moves['readers']['ci'],
                                 'mv09': mv09_ref, 'described_not_tested': True},
-           'draw2_agreed_training_rows': len(extra_ids),
-           'only_headings': oh, 'reread': strip(rereads), 'figures': figures, 'verdict': v,
+           'draw2_agreed_training_rows': r['extra_n'],
+           'only_headings': r['only_headings'], 'reread': strip(r['rereads']), 'figures': r['figures'], 'verdict': v,
            'repair': {'trigger': trig, 'plan': plan, 'due': plan is not None}, 'at': _now()}
     _write(out, 'results.json', res)
-    lines, key_map = [], {}
-    for k in main:
-        s = secs[k]
-        ns, npar = len(s['sentences']), len(s['paragraphs'])
-        mv = {p: lab('main', 'moves', p, k, ns) for p in MODELS}
-        zn = {p: lab('main', 'zones', p, k, npar) for p in MODELS}
-        line = sequence_line(s, meta[s['sentences'][0]]['area'], mv, zn)
-        key_map[line['section_key']] = [k[0], k[1]]
-        lines.append(line)
-    header = {'zone_sha256': zf['zone_sha256'], 'inventory_sha256': record_input(record, 'inventory', root)[1],
-              'zones_repaired': False}
-    res['sequences_sha256'] = write_sequences(out, header, lines, key_map)
+    res['sequences_sha256'] = hand_off(record, root, out, secs, main, paths, zf['zone_sha256'])
     _write(out, 'results.json', res)
+    return res
+
+
+def repair_stage(root, out, record_root=None, model_factory=None) -> dict:
+    """The one repair (rules.repair, s6.4): the merge plan of results.json refrozen as ``zones_freeze-2.json`` before
+    its calls; both readers re-assign zones on the main draw and MiniMax's re-read zones are redone with the new list,
+    through the same call counter and the 700 cap; move labels kept. The second reading is labelled 'after repair,
+    same sections', at most WEAK, and never replaces the first verdict. A cap reached here leaves the repair reported
+    as not completed and the hand-off without ``zones_repaired``."""
+    record, f, secs, paths = _stage_setup(root, out, record_root)
+    out = Path(out)
+    if not (out / 'results.json').exists():
+        raise SystemExit('refused: no results.json; the repair follows the first reading')
+    if (out / 'results-repair.json').exists():
+        raise SystemExit('refused: results-repair.json exists; one repair only')
+    first = _load(out, 'results.json')
+    if not first['repair']['due']:
+        raise SystemExit('refused: the first reading triggers no repair')
+    zf, zone_file = require_zones_freeze(out)
+    if not (out / 'zones_freeze-2.json').exists():
+        new = repaired_zone_file(zone_file, first['repair']['plan'])
+        _write(out, 'zones-repaired.json', new)
+        freeze_zones(out, out / 'zones-repaired.json', name='zones_freeze-2.json')
+    zf2, _ = require_zones_freeze(out, 'zones_freeze-2.json')
+    main, rr = [tuple(k) for k in f['main']], [tuple(k) for k in f['reread']]
+    views = section_views(root, record, secs, main)
+
+    def jobs(keys, providers, kind):
+        return [j for k in keys for p in providers
+                for j in jobs_for(views[k], k, p, 'zones', len(secs[k]['paragraphs']), kind)]
+
+    def prompt(j):
+        return section_prompt(PROMPT_ZONE, views[j[3]], 'zones', j[4], zf2['rendered'])
+
+    def parse(j, r, k):
+        return parse_labels(r, k, zf2['zones'])
+
+    counter = CallCounter(CAP, calls_so_far(out))
+    calls = {'main': run_jobs(out, REPAIRED['zones'][0], jobs(main, MODELS, REPAIRED['zones'][1]), prompt, parse,
+                              counter, model_factory)}
+    calls['reread'] = run_jobs(out, REPAIRED['zones_reread'][0], jobs(rr, ('minimax',), REPAIRED['zones_reread'][1]),
+                               prompt, parse, counter, model_factory)
+    res = {'row': 'MV-10', 'label': 'after repair, same sections', 'first_verdict': first['verdict'],
+           'zones_freeze_2_sha256': ec.sha256(out / 'zones_freeze-2.json'), 'zones': zf2['zones'],
+           'plan': first['repair']['plan'], 'calls': calls, 'calls_total': calls_so_far(out),
+           'completed': not counter.capped, 'at': _now()}
+    if counter.capped:
+        res['note'] = 'the 700 cap was reached during the repair: the first reading stands; repair not completed'
+    else:
+        second = reading(record, root, out, f, secs, paths, zf2['zones'], REPAIRED)
+        v2 = dict(second['verdict'])
+        v2['uncapped'], v2['verdict'] = v2['verdict'], cap_repaired(v2['verdict'])
+        res.update({'zones_reading': strip(second['zones']), 'reread_zones': strip(second['rereads']['zones']),
+                    'only_headings': second['only_headings'], 'figures': second['figures'],
+                    'verdict_after_repair': v2})
+        res['sequences_sha256'] = hand_off(record, root, out, secs, main, paths, zf['zone_sha256'],
+                                           zf2['zone_sha256'])
+    _write(out, 'results-repair.json', res)
     return res
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = p.add_subparsers(dest='cmd', required=True)
-    s = {c: sub.add_parser(c) for c in ('freeze', 'dev', 'freeze-zones', 'main', 'read')}
+    s = {c: sub.add_parser(c) for c in ('freeze', 'dev', 'freeze-zones', 'main', 'read', 'repair')}
     s['freeze-zones'].add_argument('--zones', required=True, help='the zone file written by the run lane')
     s['freeze'].add_argument('--counts-only', action='store_true', help='check and count; write nothing')
     for c in s.values():
@@ -1602,9 +1700,13 @@ def main(argv=None) -> int:
         print(json.dumps({'zone_sha256': got['zone_sha256'], 'zones': got['zones']}))
     elif a.cmd == 'main':
         print(json.dumps(main_stage(a.root, a.out, a.record_root)))
-    else:
+    elif a.cmd == 'read':
         got = read_stage(a.root, a.out, a.record_root)
         print(json.dumps({'verdict': got['verdict'], 'repair': got['repair']['due']}, default=float))
+    else:
+        got = repair_stage(a.root, a.out, a.record_root)
+        print(json.dumps({'completed': got['completed'], 'after_repair': got.get('verdict_after_repair')},
+                         default=float))
     return 0
 
 

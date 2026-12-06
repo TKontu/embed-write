@@ -1,6 +1,8 @@
 """MV-10 harness: synthetic data only; no provider call, no corpus text."""
 import copy
 import json
+import re
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -833,6 +835,94 @@ class FreezeStageTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 mz.check_pinned(rec, '/x')
             self.assertIn('epistemic_support.py', str(cm.exception.code))
+
+
+ZONES3 = {'zones': [{'name': 'setup', 'definition': 'd1', 'not': 'n1'},
+                    {'name': 'evidence', 'definition': 'd2', 'not': 'n2'},
+                    {'name': 'aside', 'definition': 'd3', 'not': 'n3'}],
+          'other': 'anything else', 'procedure': ['Is it setup?', 'Is it evidence?', 'Is it an aside?']}
+NUMBERED = re.compile(r'\[(\d+)\] Sentence number (\d+)\.')
+
+
+def fake_reader(provider):
+    """A deterministic fake reader: moves by sentence number, zones by paragraph (never 'aside'), open phrases."""
+    def model(prompt):
+        found = NUMBERED.findall(prompt)
+        if 'at most 12 words' in prompt:
+            return '\n'.join(f'{k}: says why it is there' for k, _ in found)
+        if 'exactly one zone' in prompt:
+            seen = {}
+            for k, n in found:
+                seen.setdefault(k, int(n))
+            return '\n'.join(f'{k}: {("setup", "evidence")[(n // 4) % 2]}' for k, n in seen.items())
+        return '\n'.join(f'{k}: {("orient", "report", "explain")[int(n) % 3]}' for k, n in found)
+    return model
+
+
+def _fake_views(root):
+    text = {r['sentence_id']: r['text'] for r in mi.ec.read_jsonl(root / 'epistemic-corpus-v3/frame.jsonl')}
+
+    def views(_root, _record, secs, keys):
+        out = {}
+        for k in keys:
+            s, it = secs[k], iter(secs[k]['sentences'])
+            paras = [[text[next(it)] for _ in range(s['frame_size'][p])] for p in s['paragraphs']]
+            out[k] = {'heading': 'Synthetic heading', 'paragraphs': [{'text': ' '.join(t), 'frame': t} for t in paras]}
+        return out
+    return views
+
+
+def _fake_ep52(record, root, ids):
+    rng = np.random.default_rng(7)
+    return {i: rng.normal(size=4).tolist() for i in ids}, {'drawn': len(ids), 'without_store_row': 0}
+
+
+class StagesEndToEndTest(unittest.TestCase):
+    """freeze, dev, freeze-zones, main, read and the repair on the synthetic world with an injected fake reader."""
+
+    def test_repair_stage_refreezes_recalls_under_the_cap_and_writes_zones_repaired(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.multiple(mz, **SMALL):
+            t = Path(t)
+            root, rec_root, record, _ = _world(t)
+            out = t / 'zones-out'
+            with mock.patch.object(mz, 'section_views', _fake_views(root)), \
+                    mock.patch.object(mz, 'ep52_scores', _fake_ep52):
+                mz.freeze(root, out, rec_root)
+                mz.dev_stage(root, out, rec_root, model_factory=fake_reader)
+                (t / 'zones.json').write_text(json.dumps(ZONES3))
+                mz.freeze_zones(out, t / 'zones.json')
+                mz.main_stage(root, out, rec_root, model_factory=fake_reader)
+                res = mz.read_stage(root, out, rec_root)
+                self.assertIn(res['verdict']['verdict'], ('PASS', 'WEAK'))
+                self.assertEqual(res['repair']['trigger']['low_share'], ['aside'])
+                self.assertTrue(res['repair']['due'])
+                head = json.loads((out / 'sequences.jsonl').read_text().splitlines()[0])['header']
+                self.assertFalse(head['zones_repaired'])
+                self.assertTrue(res['moves']['probe']['line'].startswith('probe'))
+                capped = t / 'capped-out'
+                shutil.copytree(out, capped)
+                used = mz.calls_so_far(out)
+                rep = mz.repair_stage(root, out, rec_root, model_factory=fake_reader)
+                self.assertTrue(rep['completed'])
+                self.assertEqual(rep['zones'], ['setup', 'evidence'])
+                self.assertTrue((out / 'zones_freeze-2.json').exists())
+                self.assertEqual(rep['calls_total'], used + rep['calls']['main']['jobs'] + rep['calls']['reread']['jobs'])
+                self.assertNotEqual(rep['verdict_after_repair']['verdict'], 'PASS')
+                self.assertEqual(rep['label'], 'after repair, same sections')
+                lines = [json.loads(x) for x in (out / 'sequences.jsonl').read_text().splitlines()]
+                self.assertTrue(lines[0]['header']['zones_repaired'])
+                self.assertEqual(len(lines), 6)
+                self.assertTrue(all('zones_repaired' in x and None not in x['zones_repaired']['minimax']
+                                    for x in lines[1:]))
+                self.assertEqual(mz._load(out, 'results.json')['verdict'], res['verdict'])  # first verdict stands
+                with self.assertRaises(SystemExit):
+                    mz.repair_stage(root, out, rec_root, model_factory=fake_reader)
+                with mock.patch.object(mz, 'CAP', used + 1):  # the cap reached during the repair
+                    rep = mz.repair_stage(root, capped, rec_root, model_factory=fake_reader)
+                self.assertFalse(rep['completed'])
+                self.assertNotIn('verdict_after_repair', rep)
+                head = json.loads((capped / 'sequences.jsonl').read_text().splitlines()[0])['header']
+                self.assertFalse(head['zones_repaired'])
 
 
 if __name__ == '__main__':
