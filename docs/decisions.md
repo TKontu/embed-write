@@ -783,3 +783,16 @@ expert judged anything; none is gate evidence.
 - **Decision:** for part 3 and any revision, MiniMax gets 5 sentences to a call; D-041's timeout and reply budget stay. DeepSeek keeps batch 10 and its 60 stored replies. The draws, their order, the prompt template and the inventory are unchanged. A `deviation-2.json` with the new code hash is written before the first new call; earlier MiniMax replies are history. Probe first, at most 3 calls: up to 2 on a batch-5 job; if both fail, 1 diagnostic call at batch 1, then stop blocked. Lane R313/A91 carries it out; the record and the PR name D-041 and D-042.
 - **Why:** it changes only how many sentences share one call, not what is asked of each; batch 5 costs about 150 MiniMax calls for part 3 and about 210 for a revision (150 MiniMax, 60 DeepSeek), within the 461 left. A smaller draw would break the row; another provider would change the instrument.
 - **Overturn:** the operator may overturn it (D-031).
+
+## D-043 — Zones, and placement tested first: the loop manager's evaluation adopted (2026-12-06, planner, supervised round 16; delegated, D-031, on the loop manager's instruction)
+
+- **Observed:** a read-only strong-model evaluation of the plan against D-039 (loop manager, 2026-12-06, private `output/eval_20261206-2/report.md`) found the plan sentence-classification first: the MV-09 inventory is sentence-level acts, moves barely track position (NMI 0.077), structure and placement have no rows, and D-040 item 2 ("a move is not a section heading") excludes the operator's own examples (background, problem statement; in fiction, the crime), which are paragraph and section roles. About 9 of 15 PRs that day were records or alignment.
+- **Decision:**
+  1. A **zone** level is added: the role of a paragraph or section ("why does this paragraph exist"), such as background or problem statement. D-040 item 2 is amended: a move is the role of a sentence and is not a section heading; a zone is the role of a paragraph or section and may coincide with one. Sentence moves stay.
+  2. **PL-01 runs first:** own-paragraph recovery with a paragraph-position companion, no provider calls, criteria frozen in the row before the run.
+  3. **MV-10 is re-scoped** to contiguous whole sections (about 40 sections from 30 or more held-out documents), reading sentence moves and a zone for each paragraph, zones consolidated to at most 6; kill: zone kappa under 0.40. The embedding-probe reading becomes secondary. Its design note follows PL-01.
+  4. Then **SQ-01**, sequence regularity of moves and zones. (The id ST-01 is taken in `docs/todo-08-evaluation.md`.)
+  5. Then a 10-minute operator page on one real report: moves, zones and the top 20 "fits better in paragraph X"; the loop manager checks it before the operator sees it.
+  6. Alignment and record-only PRs are frozen: records fold into the work PR they belong to. AR-04 is folded into the next work PR that touches `docs/todo.md`.
+- **Why:** PL-01 decides in minutes and without provider calls whether embeddings carry paragraph membership, the base of placement; an MV-10 on scattered sentences gives no sequences and its outcome changes nothing that is built next.
+- **Overturn:** the operator may overturn it (D-031).
