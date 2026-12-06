@@ -567,3 +567,34 @@ proposal gave a recommendation, it is confirmed. Where it gave none, the loop ma
   EP-41-confirm in `docs/todo-01-experiments.md`. Update both to point here.
 - **Unchanged:** the operator still merges G-* result files (D-010); D-030 item 12 (at most
   "provisionally passed" until T3 and T4 are met).
+
+## D-035 — The G-01 to G-02 turn: cheap kill tests before more hardening (2026-12-06, loop manager and planner; delegated, D-031)
+
+Basis: the loop manager's Fable strategic evaluation (private `output/eval_20261206/report.md`, read-only, LLM-built)
+and the D-023 audit of the G-02 proposal (PR #922, audit 1: not yet, 4 material, 7 minor; every count reproduced).
+The evaluation finds that G-02 as proposed is not ready (EP-43 not binding, A against C does not isolate the critic,
+a summed count is gameable, 30 pairs pass a true 0.70 only 59 % of the time, eight rows before any signal) and that
+the measured signal sits in the full vectors, not in the directions. The planner concurs.
+
+- **Decided, delegated (D-031):**
+  1. **EP-43 binds.** Lane A73 finishes. If its kappa is under 0.40, or Rule B fails for both critics, no later
+     work sums or combines the two critics; a single critic that passes Rule B may still be used alone, said so.
+  2. **PR #922 is parked as it stands.** No draft 2, no rows W1 to W8, nothing put to the operator from it. Instead
+     an unhardened G-02 spike: arm B against arm C on 10 training-half sections (EP-47), with kill criteria fixed
+     here: the critic's ranking of drafts is no steadier than its own re-read, or C is preferred at 0.55 or less.
+     Only if the spike passes do a preregistration and the expert's sitting follow.
+  3. **Probe against direction** (EP-45): on the stored vectors, about 600 LLM-labelled sentences per dimension,
+     documents held out. A gain under 0.05 AUC stops direction work. The planner's reading of "gain", fixed in the
+     lane's freeze before any label: the direction score's AUC over the word-list baseline on the same sentences;
+     the probe's gain on the full vectors is reported beside it as the ceiling. The loop manager may correct this.
+  4. **Flag-usefulness page** (EP-46): critic flags and word-list highlights on one corpus document, 20 flags and
+     10 blind controls, about 20 minutes of the operator's time. Kill: precision under 0.5 or lift under 0.2. The
+     loop manager judges the page before it is shown (D-023).
+  5. **Stopped:** hardening one-shot scripts; rows of minors (EP-42 stays as it is, not scheduled); preregistration
+     on frozen figures (D-034 applies only to runs on fresh data); T4 on citation marks; a reconcile part per merge
+     (one record per round). **Kept:** strong-model audits for gate results and for pages the operator sees;
+     D-014 reviews of high-risk code; the merge guard and D-010.
+- **Order:** EP-45 starts now (it does not need EP-43). EP-46 and EP-47 start when EP-43 reads, since it settles
+  which critic they use.
+- **Overturn:** the operator may overturn any item (D-031). Nothing here changes a gate threshold, the goal or
+  the reference corpus.
