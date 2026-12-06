@@ -1,7 +1,7 @@
 # TODO — Experiments & Gates
 
 **Track:** R (research), with agent-built infrastructure
-**Blocks:** G-01 and G-02 block everything except Track E engineering
+**Blocks:** since D-039/D-040 the primary focus is moves (MV-09, MV-10 in `todo-09-corpus.md`); G-01 stays as written for the dimensions as features; G-02 is kept and resumes after the primary focus
 
 Markers: `[A]` agent-executable with a mechanical check · `[H]` needs the expert's judgment · `[A→H]` agent prepares, human decides.
 
