@@ -718,14 +718,16 @@ expert judged anything; none is gate evidence.
   - Label-free clusters of raw BGE-M3 sentence vectors cut across subject areas (NMI 0.089, 2,600 of 73,560
     sentences, k = 8, R261) and barely track position in the document (NMI 0.029, R275). Their steadiness across
     seeds was never measured at sentence level, and the topic of the document was never removed.
-  - Role inventories have been tried on one candidate genre only. Drafts 1 to 4 (ten section-role moves) reached a
-    mean kappa of 0.63 between LLM readers and the operator rejected draft 4 (D-024: too generic, overlapping, no
-    plain description class). The epistemic classes of drafts 5 to 9 reached 0.69 to 0.73 between three LLM readers.
-  - The structure check on four or five graded scores found no separated groups (EP-14 part 2c). Moves will not be
-    found in the epistemic scores alone; they need the full vectors or labels.
+  - Role inventories have been tried on one candidate genre only. Drafts 1 to 4 proposed ten section-role moves; draft 4
+    reached a mean kappa of 0.63 between LLM readers and the operator rejected it (D-024: too generic, overlapping, no
+    plain description class). The epistemic classes reached 0.69 to 0.73 between three LLM readers (measured for drafts 5 to 7).
+  - The structure check on four or five graded scores found no valley between groups, within its power (EP-14 part 2c;
+    smaller groups are not excluded). The planner's inference: moves are sought in the full vectors or in labels,
+    not in the epistemic scores alone.
   - One path has worked end to end today: labels on which two LLM readers agree, a probe on the full vectors with
     documents held out, rivals removed, each reader alone, fixed by a review-gated record (EP-45 to EP-52).
-  - The version-3 frame (40,791 sentences, 65 documents) carries no paragraph or section membership.
+  - The version-3 frame (40,791 sentences, 65 documents) carries no paragraph or section index (its `section_type`
+    field reads `unknown` for every sentence; a heading is given as context only).
   - Built and unwired, waiting for labels: `analysis/transitions.py`, `expected_moves.py`, `detectors.py`,
     `perturb.py`, `analysis/aggregate.py`, `experiments/gates/g05.py`.
 - **Decided, delegated (D-031):**
@@ -755,7 +757,7 @@ expert judged anything; none is gate evidence.
      merge.
   6. **The architecture is out of step with D-039 and is not changed in this round.** Sections 2, 5.4, 5.6 and 5.7 and
      the gate rows G-01, G-05 and G-12 were written to D-024 to D-026 (a move as a position on the epistemic
-     dimensions; sequences deferred to the category layer). Row AR-01 aligns them with D-039 in a PR of its own
+     dimensions; sequences deferred to the category layer). Row AR-01 (`docs/todo-09-corpus.md`) aligns them with D-039 in a PR of its own
      with a strong-model review; until then D-039 outranks the architecture where they differ.
   7. **Planning order.** D-039 replaces the order of D-009, D-025, D-026 and D-027 for new lanes: (1) MV-08,
      MV-09; (2) MV-10 and its one run; (3) structure; (4) placement; (5) the thin demo that shows moves on one
