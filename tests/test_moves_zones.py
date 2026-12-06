@@ -612,6 +612,52 @@ class HandOffTest(unittest.TestCase):
             self.assertEqual(h, mi.ec.sha256(Path(t) / 'sequences.jsonl'))
 
 
+class EP52Test(unittest.TestCase):
+    def test_store_rows_through_units_members_and_missing_counted_by_caller(self):
+        with tempfile.TemporaryDirectory() as t:
+            u = Path(t) / 'units-sentence.jsonl'
+            u.write_text(''.join(json.dumps(r) + '\n' for r in (
+                {'members': ['d:1'], 'doc': 0}, {'members': ['d:2', 'd:3'], 'doc': 0}, {'members': ['e:1'], 'doc': 4})))
+            self.assertEqual(mz.ep52_store_rows(u, ['d:3', 'e:1', 'x:9']), {'d:3': (1, 0), 'e:1': (2, 4)})
+
+    def test_training_takes_both_yes_or_both_no_only(self):
+        items = [{'src': 'ep45', 'item': 'i0', 'dimension': 'g'}, {'src': 'ep45', 'item': 'i1', 'dimension': 'g'},
+                 {'src': 'ep48', 'item': 'i0', 'dimension': 'g'}, {'src': 'ep48', 'item': 'i1', 'dimension': 'h'}]
+        lab = {('ep45', 'i0', 'minimax'): 'yes', ('ep45', 'i0', 'deepseek'): 'yes',
+               ('ep45', 'i1', 'minimax'): 'yes', ('ep45', 'i1', 'deepseek'): 'no',
+               ('ep48', 'i0', 'minimax'): 'no', ('ep48', 'i0', 'deepseek'): 'no',
+               ('ep48', 'i1', 'minimax'): 'unsure', ('ep48', 'i1', 'deepseek'): 'unsure'}
+        got = mz.ep52_training(items, lab, ('g', 'h'))
+        self.assertEqual(got['g'][0].tolist(), [0, 2])
+        self.assertEqual(got['g'][1].tolist(), [True, False])
+        self.assertEqual(len(got['h'][0]), 0)
+
+    def test_heldout_scores_hold_out_the_drawn_document_fold(self):
+        from experiments import probe_gate_run as pg
+        rng = np.random.default_rng(3)
+        docs = np.repeat(np.arange(30), 12)
+        X = rng.normal(size=(len(docs), 6))
+        y = X[:, 0] + 0.3 * rng.normal(size=len(docs)) > 0
+        dims = ('g', 'h', 'p', 'q')
+        training = {d: (np.arange(len(docs)), y if k % 2 == 0 else ~y) for k, d in enumerate(dims)}
+        fold = pg.fold_of(docs)
+        Xn = rng.normal(size=(40, 6))
+        dn = np.repeat(np.arange(0, 30, 3), 4)
+        with mock.patch.object(pg.su, 'PENALTIES', (1.0, 10.0)):
+            S = mz.ep52_heldout(X, docs, training, Xn, dn, fold, dims)
+        self.assertEqual(S.shape, (40, 4))
+        self.assertTrue(np.isfinite(S).all())
+        self.assertGreater(np.corrcoef(S[:, 0], Xn[:, 0])[0, 1], 0.8)
+        self.assertLess(np.corrcoef(S[:, 1], Xn[:, 0])[0, 1], -0.8)
+        self.assertEqual(mz.ep52_heldout(X, docs, training, Xn[:0], dn[:0], fold, dims).shape, (0, 4))
+
+    def test_bins_give_unscored_items_their_own_bin(self):
+        cols = mz.ep52_bins([[0, 0, 0, 0], None, [1, 1, 1, 1], [2, 2, 2, 2]])
+        self.assertEqual(len(cols), 4)
+        self.assertEqual(cols[0][1], 'none')
+        self.assertEqual(len({cols[0][0], cols[0][2], cols[0][3]}), 3)
+
+
 REAL_RECORD = mz.REPO / 'experiments' / 'preregistration' / 'moves_zones.json'
 SMALL = {'FLOOR_MAIN_DOCS': 1, 'FLOOR_AREAS': 1, 'FLOOR_MAIN_SECTIONS': 1, 'DEV_AREA_MIN_DOCS': 3,
          'DEV_BIG_AREAS': 1, 'DEV_SECOND': 0, 'DEV_SECTIONS': 3, 'MAIN_SECTIONS': 5, 'REREAD_SECTIONS': 2}

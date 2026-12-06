@@ -1299,16 +1299,108 @@ def centred_vectors(vectors, frame, wanted: set) -> dict:
     return out
 
 
-def read_ep52(path, wanted: set) -> dict:
-    """{sentence id: [4 scores]} from the record's EP-52 score file (jsonl: sentence_id, scores)."""
-    out = {}
-    for r in ec.read_jsonl(path):
-        if r['sentence_id'] in wanted:
-            s = r['scores']
-            if len(s) != EP_DIMENSIONS:
-                raise SystemExit('refused: an EP-52 score row does not hold four scores')
-            out[r['sentence_id']] = [float(x) for x in s]
+# --- EP-52 rival scores, computed (rules.rivals.ep52_scores) ------------------------------------------------------
+
+def ep52_store_rows(units, sentence_ids) -> dict:
+    """{sentence id: (store row, document number)} through ``units-sentence.jsonl`` (a unit row lists its frame
+    sentence ids in ``members``; its line number is the store row; the document number is the row's ``doc``)."""
+    want, out = set(sentence_ids), {}
+    for i, u in enumerate(ec.read_jsonl(units)):
+        for m in u.get('members') or ():
+            if m in want and m not in out:
+                out[m] = (i, int(u['doc']))
     return out
+
+
+def ep52_training(items, labels, dims, models=MODELS) -> dict:
+    """{dimension: (item positions, y)}: EP-45 and EP-48 sample items of the dimension whose two models both answered
+    yes or both no (as ``probe_gate_run.run`` builds its agreed probe); y = yes. ``labels``: {(src, item, model)}."""
+    out = {}
+    for d in dims:
+        idx, y = [], []
+        for i, it in enumerate(items):
+            if it['dimension'] != d:
+                continue
+            a, b = (labels.get((it['src'], it['item'], m)) for m in models)
+            if a in ('yes', 'no') and a == b:
+                idx.append(i)
+                y.append(a == 'yes')
+        out[d] = (np.array(idx, int), np.array(y, bool))
+    return out
+
+
+def ep52_heldout(X_old, doc_old, training: dict, X_new, doc_new, fold: dict, dims) -> np.ndarray:
+    """(drawn x dimensions) scores: per dimension ``probe_gate_run.heldout_scores`` (``epistemic_support
+    .choose_penalty`` on the grid in force, then ``_fit`` unweighted), each drawn row scored by the probe trained
+    without its document's fold."""
+    from experiments import probe_gate_run as pg
+    out = np.full((len(doc_new), len(dims)), np.nan)
+    if not len(doc_new):
+        return out
+    for k, d in enumerate(dims):
+        idx, y = training[d]
+        out[:, k], _, _ = pg.heldout_scores(X_old[idx], y, doc_old[idx], X_new, doc_new, fold)
+    return out
+
+
+def ep52_scores(record: dict, root, sentence_ids) -> tuple[dict, dict]:
+    """({sentence id: [four scores]}, counts) by the EP-52 code's own procedure; no EP-52 fresh label enters.
+
+    Files hash-checked first (rules.rivals.ep52_scores.files and the code at promotion); the grid set by
+    ``probe_gate_run.use_grid`` and checked against EP-52's freeze; dimensions in probe_epistemic.json order. A drawn
+    sentence without a store row gets no score and is counted."""
+    from experiments import epistemic_probe_vs_direction as pv
+    from experiments import epistemic_support as su
+    from experiments import probe_gate_run as pg
+    pinned = ep52_files(record)
+    paths = {n: check_entry(n, e, root) for n, e in pinned['files'].items()}
+    for rel, want in pinned['code'].items():
+        if not (REPO / rel).is_file() or ec.sha256(REPO / rel) != want:
+            raise SystemExit(f'refused: {rel} differs from the EP-52 code at promotion')
+    dims = tuple(json.loads(paths['probe_epistemic.json'].read_text(encoding='utf-8'))['rules']['dimensions']['value'])
+    if dims != tuple(pv.DIMENSIONS) or len(dims) != EP_DIMENSIONS:
+        raise SystemExit(f'refused: EP-52 dimensions {dims} differ from the code')
+    pg.use_grid()
+    ep52_freeze = json.loads(paths['ep52 freeze.json'].read_text(encoding='utf-8'))
+    if tuple(float(x) for x in ep52_freeze['grid']) != tuple(su.PENALTIES):
+        raise SystemExit('refused: the penalty grid differs from EP-52 freeze')
+    items, labels = [], {}
+    for src in ('ep45', 'ep48'):
+        folder = paths[f'{src} sample.jsonl'].parent
+        if paths[f'{src} labels.jsonl'].parent != folder:
+            raise SystemExit(f'refused: {src} sample and labels are not in one folder')
+        its = list(ec.read_jsonl(paths[f'{src} sample.jsonl']))
+        for it in its:
+            it['src'] = src
+        items += its
+        labels.update({(src, k[0], k[1]): v for k, v in pv.read_labels(folder).items()})
+    training = ep52_training(items, labels, dims)
+    X_old, _ = pv.stored_scores(root, [it['row'] for it in items])
+    doc_old = np.array([it['doc'] for it in items], int)
+    fold = pg.fold_of(pv._numbers(root)['doc'])
+    ids = list(dict.fromkeys(sentence_ids))
+    rows = ep52_store_rows(paths['units-sentence.jsonl'], ids)
+    have = [i for i in ids if i in rows]
+    X_new = pv.stored_scores(root, [rows[i][0] for i in have])[0] if have else np.zeros((0, X_old.shape[1]))
+    S = ep52_heldout(X_old, doc_old, training, X_new, np.array([rows[i][1] for i in have], int), fold, dims)
+    counts = {'drawn': len(ids), 'scored': len(have), 'without_store_row': len(ids) - len(have),
+              'dimensions': list(dims), 'grid': list(su.PENALTIES),
+              'training': {d: {'labels': int(len(training[d][1])), 'positives': int(training[d][1].sum())}
+                           for d in dims}}
+    return {i: [float(x) for x in S[j]] for j, i in enumerate(have)}, counts
+
+
+def ep52_bins(scores) -> list:
+    """Quintile bins of each of the four scores over the given items; an item with no score (None) gets bin 'none'
+    in every column (a needs-a-decision point: the record counts such sentences but names no bin)."""
+    present = [i for i, r in enumerate(scores) if r is not None]
+    cols = []
+    for d in range(EP_DIMENSIONS):
+        col = ['none'] * len(scores)
+        for i, b in zip(present, quantile_bins([scores[i][d] for i in present])):
+            col[i] = b
+        cols.append(col)
+    return cols
 
 
 def read_stage(root, out, record_root=None) -> dict:
@@ -1332,7 +1424,7 @@ def read_stage(root, out, record_root=None) -> dict:
                  and mv09_lab.get(('main', 'minimax', i)) == mv09_lab.get(('main', 'deepseek', i))]
     meta = _sentence_meta(paths['frame.jsonl'], wanted | set(extra_ids))
     vec = centred_vectors(paths['vectors'], paths['frame.jsonl'], wanted | set(extra_ids))
-    ep = read_ep52(None, wanted)
+    ep, ep_counts = ep52_scores(record, root, sorted(wanted))
     def lab(kind, task, p, k, n):
         return got.get((kind, task, p, k)) or [None] * n
 
@@ -1348,7 +1440,7 @@ def read_stage(root, out, record_root=None) -> dict:
             M['a'].append(ma[j]), M['b'].append(mb[j]), M['doc'].append(dense[k[0]]), M['doc_id'].append(k[0])
             M['section'].append(k[1]), M['sid'].append(sid)
             M['position'].append((ordinal_bin(j, ns, 5), min(int(m['pos'] * 10), 9)))
-            M['area'].append(m['area']), M['chars'].append(m['chars']), M['ep'].append(ep[sid])
+            M['area'].append(m['area']), M['chars'].append(m['chars']), M['ep'].append(ep.get(sid))
             M['X'].append(vec[sid])
         start = 0
         for j, p in enumerate(s['paragraphs']):
@@ -1359,17 +1451,15 @@ def read_stage(root, out, record_root=None) -> dict:
             Z['section'].append(k[1])
             Z['position'].append((ordinal_bin(j, npar, 3), min(int(np.mean([meta[i]['pos'] for i in rows]) * 10), 9)))
             Z['area'].append(meta[rows[0]]['area']), Z['length'].append(paragraph_length_bin(size))
-            Z['ep'].append(np.mean([ep[i] for i in rows], axis=0).tolist())
+            got_ep = [ep[i] for i in rows if i in ep]
+            Z['ep'].append(np.mean(got_ep, axis=0).tolist() if got_ep else None)
             Z['X'].append(np.mean([vec[i] for i in rows], axis=0))
             Z['size'].append(size)
 
-    def ep_cols(rows):
-        return [quantile_bins([r[d] for r in rows]) for d in range(EP_DIMENSIONS)]
-
     m_rivals = {'position': [[p[0] for p in M['position']], [p[1] for p in M['position']]], 'area': [M['area']],
-                'length': [quantile_bins(M['chars'])], 'ep52': ep_cols(M['ep'])}
+                'length': [quantile_bins(M['chars'])], 'ep52': ep52_bins(M['ep'])}
     z_rivals = {'position': [[p[0] for p in Z['position']], [p[1] for p in Z['position']]], 'area': [Z['area']],
-                'length': [Z['length']], 'ep52': ep_cols(Z['ep'])}
+                'length': [Z['length']], 'ep52': ep52_bins(Z['ep'])}
     folds = {str(k): v for k, v in f['folds'].items()}
     extra = (np.array([vec[i] for i in extra_ids]), [mv09_lab[('main', 'minimax', i)] for i in extra_ids],
              [i.rsplit(':', 1)[0] for i in extra_ids])
@@ -1411,7 +1501,7 @@ def read_stage(root, out, record_root=None) -> dict:
         if trig['low_share'] or trig['low_kappa'] else None
     res = {'row': 'MV-10', 'built_by': 'LLM-built labels (two trial readers); machine-computed figures; no expert',
            'freeze_sha256': ec.sha256(out / 'freeze.json'), 'zones_freeze_sha256': ec.sha256(out / 'zones_freeze.json'),
-           'calls_total': calls_so_far(out), 'zones': strip(zones), 'moves': strip(moves),
+           'calls_total': calls_so_far(out), 'ep52_scores': ep_counts, 'zones': strip(zones), 'moves': strip(moves),
            'moves_minus_mv09': {'point': moves['readers']['kappa'] - MV09_KM, 'mv09': [MV09_KM, list(MV09_KM_CI)],
                                 'described_not_tested': True},
            'only_headings': oh, 'reread': strip(rereads), 'figures': figures, 'verdict': v,
