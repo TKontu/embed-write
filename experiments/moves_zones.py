@@ -71,7 +71,6 @@ HEADING_MARGIN, HEADING_VARY_SHARE = 0.05, 0.25
 UNANSWERED_MAX, REREAD_READABLE = 0.10, 0.5
 REPAIR_KAPPA, REPAIR_SHARE = 0.30, 0.03
 MAX_ZONES = 6
-MV09_KM, MV09_KM_CI = 0.652, (0.612, 0.695)
 EP_DIMENSIONS = 4
 
 REPO = HERE.parent
@@ -1083,6 +1082,8 @@ def freeze(root, out, record_root=None, write=True) -> dict:
     secs, keys, area_of, left_out = population(paths)
     derived = derive_counts(secs, keys, area_of, left_out)
     compared = check_counts(derived, promoted)
+    mv09_ref = mv09_reference(record, paths['mv09_results'])
+    draw2 = len(draw2_agreed(record, paths['mv09_labels'], paths['mv09_freeze'])[0])
     dev, main = draw(keys, area_of)
     failed = conditions(dev, main, area_of)
     if failed:
@@ -1093,7 +1094,8 @@ def freeze(root, out, record_root=None, write=True) -> dict:
     check_plan(plan['total'])
     rec = {'row': 'MV-10', 'record_sha256': ec.sha256(record_path(record_root)),
            'harness_sha256': ec.sha256(Path(__file__).resolve()),
-           'eligible': derived, 'eligibility_check': compared, 'membership_left_out': left_out,
+           'eligible': derived, 'eligibility_check': compared, 'mv09_reference': mv09_ref,
+           'draw2_agreed': draw2, 'membership_left_out': left_out,
            'development': [list(k) for k in dev], 'main': [list(k) for k in main], 'reread': [list(k) for k in rr],
            'summary': {w: {'sections': len(ks), 'documents': len({d for d, _ in ks}),
                            'areas': dict(Counter(area_of[d] for d in {d for d, _ in ks})),
@@ -1299,6 +1301,41 @@ def centred_vectors(vectors, frame, wanted: set) -> dict:
     return out
 
 
+# --- MV-09 reference and draw 2 (inputs.mv09_results, inputs.mv09_labels) ----------------------------------------
+
+def _use_numbers(record: dict, name: str) -> list:
+    return [float(x) for x in re.findall(r'\d+(?:\.\d+)?', str(((record.get('inputs') or {}).get(name) or {})
+                                                                  .get('use', '')))]
+
+
+def mv09_reference(record: dict, path) -> dict:
+    """MV-09's Km and interval read from the hashed results file (``between_models``), checked against the figures
+    the record's ``inputs.mv09_results.use`` names (to its 3 decimals); any difference refuses."""
+    bm = json.loads(Path(path).read_text(encoding='utf-8'))['between_models']
+    km, ci = float(bm['kappa']), [float(x) for x in bm['kappa_ci']]
+    named = _use_numbers(record, 'mv09_results')[-3:]
+    if len(named) != 3 or [round(x, 3) for x in (km, *ci)] != named:
+        raise SystemExit(f'refused: MV-09 Km {km:.3f} {ci} differs from the record ({named})')
+    return {'km': km, 'ci': ci, 'n': bm.get('n')}
+
+
+def draw2_agreed(record: dict, labels_path, mv09_freeze) -> tuple[list, dict]:
+    """(sentence ids, {id: move}) of MV-09 draw 2 both models labelled the same, main pass (not the re-read), read as
+    ``moves_inventory.read_labels`` reads it (the later reply of a key wins); the count the record expects
+    (``inputs.mv09_labels.use``, '<n> expected') must hold, else refuse."""
+    expected = re.search(r'(\d+) expected', str(record['inputs']['mv09_labels'].get('use', '')))
+    if not expected:
+        raise SystemExit('refused: the record names no expected count of draw-2 agreed sentences')
+    labels_path = Path(labels_path)
+    lab = mi.read_labels(labels_path.parent, labels_path.name)
+    draw = json.loads(Path(mv09_freeze).read_text(encoding='utf-8'))['draws']['2']
+    ids = [i for i in draw if lab.get(('main', 'minimax', i)) is not None
+           and lab.get(('main', 'minimax', i)) == lab.get(('main', 'deepseek', i))]
+    if len(ids) != int(expected.group(1)):
+        raise SystemExit(f'refused: {len(ids)} draw-2 agreed sentences, the record expects {expected.group(1)}')
+    return ids, {i: lab[('main', 'minimax', i)] for i in ids}
+
+
 # --- EP-52 rival scores, computed (rules.rivals.ep52_scores) ------------------------------------------------------
 
 def ep52_store_rows(units, sentence_ids) -> dict:
@@ -1418,10 +1455,8 @@ def read_stage(root, out, record_root=None) -> dict:
     dense = {d: i for i, d in enumerate(docs)}
     C = resample_counts(len(docs))
     wanted = {i for k in main for i in secs[k]['sentences']}
-    mv09 = json.loads(paths['mv09_freeze'].read_text(encoding='utf-8'))
-    mv09_lab = mi.read_labels(paths['mv09_freeze'].parent, 'check-1.jsonl')
-    extra_ids = [i for i in mv09['draws']['2'] if mv09_lab.get(('main', 'minimax', i)) is not None
-                 and mv09_lab.get(('main', 'minimax', i)) == mv09_lab.get(('main', 'deepseek', i))]
+    extra_ids, extra_lab = draw2_agreed(record, paths['mv09_labels'], paths['mv09_freeze'])
+    mv09_ref = mv09_reference(record, paths['mv09_results'])
     meta = _sentence_meta(paths['frame.jsonl'], wanted | set(extra_ids))
     vec = centred_vectors(paths['vectors'], paths['frame.jsonl'], wanted | set(extra_ids))
     ep, ep_counts = ep52_scores(record, root, sorted(wanted))
@@ -1461,7 +1496,7 @@ def read_stage(root, out, record_root=None) -> dict:
     z_rivals = {'position': [[p[0] for p in Z['position']], [p[1] for p in Z['position']]], 'area': [Z['area']],
                 'length': [Z['length']], 'ep52': ep52_bins(Z['ep'])}
     folds = {str(k): v for k, v in f['folds'].items()}
-    extra = (np.array([vec[i] for i in extra_ids]), [mv09_lab[('main', 'minimax', i)] for i in extra_ids],
+    extra = (np.array([vec[i] for i in extra_ids]), [extra_lab[i] for i in extra_ids],
              [i.rsplit(':', 1)[0] for i in extra_ids])
     moves = level_readings(M, move_labels, C, folds, m_rivals, probe_X=M['X'], probe_extra=extra)
     zones = level_readings(Z, zone_labels, C, folds, z_rivals, probe_X=Z['X'])
@@ -1502,8 +1537,11 @@ def read_stage(root, out, record_root=None) -> dict:
     res = {'row': 'MV-10', 'built_by': 'LLM-built labels (two trial readers); machine-computed figures; no expert',
            'freeze_sha256': ec.sha256(out / 'freeze.json'), 'zones_freeze_sha256': ec.sha256(out / 'zones_freeze.json'),
            'calls_total': calls_so_far(out), 'ep52_scores': ep_counts, 'zones': strip(zones), 'moves': strip(moves),
-           'moves_minus_mv09': {'point': moves['readers']['kappa'] - MV09_KM, 'mv09': [MV09_KM, list(MV09_KM_CI)],
-                                'described_not_tested': True},
+           'moves_minus_mv09': {'point': moves['readers']['kappa'] - mv09_ref['km'],
+                                'ci_main_resampled': list(es.interval(moves['readers']['_draws'] - mv09_ref['km'])),
+                                'km': moves['readers']['kappa'], 'km_ci': moves['readers']['ci'],
+                                'mv09': mv09_ref, 'described_not_tested': True},
+           'draw2_agreed_training_rows': len(extra_ids),
            'only_headings': oh, 'reread': strip(rereads), 'figures': figures, 'verdict': v,
            'repair': {'trigger': trig, 'plan': plan, 'due': plan is not None}, 'at': _now()}
     _write(out, 'results.json', res)

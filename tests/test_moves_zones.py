@@ -700,7 +700,7 @@ def _world(t: Path):
         {'agreed': 8, 'between_models': {'n': 12, 'kappa': 0.6520483593805607,
                                          'kappa_ci': [0.611687966090953, 0.6949720222121303]}}))
     a_lab = ['orient', 'report', 'explain', 'other'] * 3
-    b_lab = a_lab[:8] + ['report'] * 4
+    b_lab = a_lab[:8] + ['explain', 'orient', 'orient', 'orient']
     (root / files['mv09_labels']).write_text(''.join(json.dumps(r) + '\n' for r in (
         {'event': 'reply', 'key': 'main:b5-0', 'provider': 'minimax', 'ids': draw2, 'labels': ['report'] * 12},
         {'event': 'reply', 'key': 'main:b5-0', 'provider': 'minimax', 'ids': draw2, 'labels': a_lab},  # later wins
@@ -714,6 +714,7 @@ def _world(t: Path):
     inputs = record['inputs']
     for k, rel in files.items():
         inputs[k] = dict(inputs[k], path=rel, sha256=mi.ec.sha256(root / rel))
+    inputs['mv09_labels']['use'] = inputs['mv09_labels']['use'].replace('416 expected', '8 expected')
     inputs['converted_sources'] = dict(inputs['converted_sources'], path=str(conv), files=len(docs),
                                        manifest_sha256=sources_manifest(conv))
     for name, e in record['rules']['rivals']['ep52_scores']['files'].items():
@@ -732,6 +733,38 @@ def _world(t: Path):
     record['rules']['eligibility']['promoted_counts'] = mz.derive_counts(secs, keys, area, left)
     write(record)
     return root, rec_root, record, write
+
+
+class MV09InputsTest(unittest.TestCase):
+    def test_km_read_from_the_hashed_results_and_checked_against_the_record(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.multiple(mz, **SMALL):
+            root, _, record, _ = _world(Path(t))
+            path = root / record['inputs']['mv09_results']['path']
+            ref = mz.mv09_reference(record, path)
+            self.assertAlmostEqual(ref['km'], 0.6520483593805607)
+            self.assertEqual([round(x, 3) for x in ref['ci']], [0.612, 0.695])
+            path.write_text(json.dumps({'between_models': {'kappa': 0.70, 'kappa_ci': [0.6, 0.8]}}))
+            with self.assertRaises(SystemExit):
+                mz.mv09_reference(record, path)
+
+    def test_draw2_rows_from_the_labels_file_counted(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.multiple(mz, **SMALL):
+            root, _, record, _ = _world(Path(t))
+            lab, fr = root / record['inputs']['mv09_labels']['path'], root / record['inputs']['mv09_freeze']['path']
+            ids, got = mz.draw2_agreed(record, lab, fr)
+            self.assertEqual(len(ids), 8)  # the later minimax reply wins; the re-read is not used
+            self.assertEqual([got[i] for i in ids[:4]], ['orient', 'report', 'explain', 'other'])
+            rec = copy.deepcopy(record)
+            rec['inputs']['mv09_labels']['use'] = rec['inputs']['mv09_labels']['use'].replace('8 expected',
+                                                                                          '416 expected')
+            with self.assertRaises(SystemExit) as cm:
+                mz.draw2_agreed(rec, lab, fr)
+            self.assertIn('416', str(cm.exception.code))
+
+    def test_the_real_record_names_both_figures(self):
+        rec = json.loads(REAL_RECORD.read_text())
+        self.assertEqual(mz._use_numbers(rec, 'mv09_results')[-3:], [0.652, 0.612, 0.695])
+        self.assertIn('416 expected', rec['inputs']['mv09_labels']['use'])
 
 
 class FreezeStageTest(unittest.TestCase):
