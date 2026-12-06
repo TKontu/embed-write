@@ -77,8 +77,9 @@ real module and only flags it accepts.
 
 - **Superseded by D-034 (2026-12-06, operator):** a preregistration is fixed by an independent
   (Fable) review and merge of a record-only PR before the run; `confirmed_by` names that PR's review
-  and the decisions, `confirmed_at` the confirmation time. No expert name or hand step is needed. The
-  epistemic G-01 record is `g01_epistemic.json` (PR #915). The `confirm` command below remains only
+  and the decisions, `confirmed_at` the merge time; merge_guard merges it, and the record may not change
+  after merge (a change needs a new decision and runs only on fresh data). No expert name or hand step is needed. The
+  epistemic G-01 record `g01_epistemic.json` is promoted in PR #915. The `confirm` command below remains only
   for records whose fields it can write.
 
 - Decides: the pass line each gate is judged against. Proposed: G-01 expert vs LLM κ ≥ 0.6,

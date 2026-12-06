@@ -3,7 +3,7 @@
 > **D-034 (2026-12-06, operator):** a preregistration is a review-gated contract, as in iknos: the
 > planner promotes the record in a PR that changes nothing else, an independent (Fable) review checks it
 > against the decisions, and merge_guard merges it before the run. The merge commit is the proof the
-> thresholds came first. Where this README says only the expert confirms, D-034 supersedes it.
+> thresholds came first; the record may not change after merge. Where this README says only the expert confirms, D-034 supersedes it.
 
 Before a gate runs, save its record as `<gate>.json` in this directory. Only the
 expert fills `confirmed_by`; confirming a threshold is an [H] act. Agents must
