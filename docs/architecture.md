@@ -263,13 +263,13 @@ WYSIWYG Markdown on **Milkdown** (MIT, built on ProseMirror), with overlays as P
 
 ### 5.9 Proposals and verification
 
-**Generate.** For a selected passage: retrieve exemplars by move from the corpus, with the epistemic dimensions as features (matching rule open; D-039 does not specify), give them to the LLM with the passage and its section context, produce several candidates.
+**Generate.** For a selected passage: retrieve exemplars by move from the corpus, with the epistemic dimensions as features (matching rule open; D-040 does not specify), give them to the LLM with the passage and its section context, produce several candidates.
 
 **Verify.** A panel of separate checks, never one score:
 
 | Axis | Method |
 |---|---|
-| Move preserved | Same move before and after (D-039); preservation criterion and slow-layer role open (D-040 does not specify) |
+| Move preserved | The move (D-039) is unchanged; how that is measured and the slow-layer role are open |
 | Meaning preserved | Bidirectional entailment |
 | Support preserved | Numbers, units and source links unchanged or still entailed |
 | Register fit | Distance to the genre profile, before and after |
@@ -310,7 +310,7 @@ A generated sentence that cannot be traced to a source item is flagged, never si
 
 ### 5.12 Evaluation
 
-Two tiers. **Own corpus:** for moves, the review-gated MV-10 recovery run (D-040: LLM readers and an embedding probe agree on fresh sentences from held-out documents, beyond every rival); for the epistemic dimensions as features, D-026 validation (stability, marker/direction agreement and downstream usefulness). Both without human ground truth; the operator sanity-checks extremes. Support links and blind preference judgments remain evidence for the later gates, unchanged. **Public benchmarks:** used only to check that components work at all.
+Two tiers. **Own corpus:** for moves, the review-gated MV-10 recovery run (D-040: LLM readers and an embedding probe give the same move on fresh sentences from held-out documents, and the probe beats every rival); for the epistemic dimensions as features, D-026 validation (stability, marker/direction agreement, downstream usefulness and a structure check) with the operator's sanity check of extremes. Both without human ground truth. Support links and blind preference judgments remain evidence for the later gates, unchanged. **Public benchmarks:** used only to check that components work at all.
 
 → `todo-08-evaluation.md`
 
@@ -350,7 +350,7 @@ the existing policy above does not define a graded-score metric.
 - Whether a classifier head is trained later.
 - The slow layer's role for epistemic dimensions, including routing and confirmation.
 - What G-04 disagreement means for graded scores.
-- Dimension-based exemplar matching and the move-preservation criterion.
+- Exemplar matching (by move, dimensions as features) and the move-preservation criterion.
 - How G-03's existing classification task applies to graded dimensions.
 
 → `todo-01-experiments.md`
@@ -398,9 +398,9 @@ Expert attention remains scarce; expert labelling is not on the critical path: m
 
 ## 9. Phasing
 
-| Phase | Track R (human-gated) | Track E (agents) | Exit criterion |
+| Phase | Track R (review- or human-gated) | Track E (agents) | Exit criterion |
 |---|---|---|---|
-| **0** | Move inventory kill test (MV-09) and the review-gated recovery run (MV-10, D-040); G-01 for the dimensions as features; G-02 kept, resumes after the primary focus (D-039) | Harness, corpus ingestion, membership (MV-08, MV-11), document model, embedding service | Moves recovered reliably (MV-10), or rethink the premise |
+| **0** | Move inventory kill test (MV-09) and the review-gated recovery run (MV-10, D-040); G-01 for the dimensions as features; G-02 kept, resumes after the primary focus (D-039) | Harness, corpus ingestion, membership (MV-08, MV-11), document model, embedding service | MV-10 recovery run read (D-040's first decisive test); G-01 as written |
 | **1** | G-03, then G-05 (D-039); later G-12, G-06 | Moves, then structure and placement (D-039); category register later | Structure model finds missing and misplaced moves (G-05) |
 | **2** | G-09 | Editor, overlays, legend | Expert can read a report's structure from the overlay |
 | **3** | G-04 | Two-layer live analysis; layer roles of the move instruments open (D-040 does not specify) | Live overlay is stable and trusted |
@@ -415,8 +415,8 @@ Expert attention remains scarce; expert labelling is not on the critical path: m
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| Moves cannot be recovered reliably across the corpus | **fatal** | MV-09 kill test, then the review-gated MV-10 run (D-040) |
-| Epistemic dimensions (move features) cannot be measured stably | high | G-01; D-026 validation without human ground truth |
+| Moves cannot be recovered reliably across the corpus | high | MV-09 kill test, then the review-gated MV-10 run, the first decisive test (D-040) |
+| Epistemic dimensions (move features) cannot be measured stably and consistently across the corpus | **fatal** | G-01 as written; D-026 validation without human ground truth |
 | Markers and directions may agree because they share surface cues rather than measure the same thing | high | D-026 stability across models and seeds, topic-removal structure check and downstream usefulness checks |
 | Scores validated without human ground truth may be stable yet not mean what their names say | high | Operator sanity check of extremes, downstream checks and D-023 audits |
 | Publication categories lack reliable style patterns | high | Later G-12; no genre split prerequisite for G-01 |
