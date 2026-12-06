@@ -1,4 +1,4 @@
-# The probe's gate run on fresh sentences (R313/A88, EP-53): record of the reading, counts only
+# The probe's gate run on fresh sentences, LLM-built labels (R313/A88, EP-53): record of the reading, counts only
 
 **LLM-built labels (MiniMax-M3 and deepseek-v4-flash), no expert judgment.** This file records the one run of EP-52
 (PR #942, merge 42cc4c4, script `experiments/probe_gate_run.py`) by the confirmed record
@@ -10,7 +10,16 @@ below comes from the private outputs in `output/epistemic-dims/probe-gate-run/` 
 
 - **Reading: PASS for all four dimensions** (general, attribution frame, prescriptive, hedged). The reason stored for each
   is "every condition met". Applying the record's rule to the stored figures by hand gives the same reading.
-- Hedged passed with the least room. Its narrowest margin is the agreed gain: 0.089 against the floor of 0.05 (+0.039).
+- **What a PASS means here: the probe agrees with two LLM readers, who agree with each other only moderately** (kappa
+  between MiniMax and deepseek 0.646, 0.561, 0.638 and 0.517). No person judged a sentence.
+- **Against each reader alone, on every sentence that reader answered**, the probe's AUC is: general 0.925 (MiniMax) and
+  0.943 (deepseek); attribution frame 0.827 and 0.871; prescriptive 0.919 and 0.922; hedged 0.806 and 0.865. These are
+  the figures to quote first. They leave no sentence out for disagreement.
+- The agreed headline (0.976, 0.907, 0.948, 0.877) is higher because it is read only where both readers gave the same
+  answer. Of the drawn no-hit sentences, 19.0 %, 12.7 %, 9.4 % and 13.4 % are outside it (114 of 600; 191, 141 and 201
+  of 1,500): the readers disagreed, or MiniMax did not answer.
+- Hedged passed with the least room. Its narrowest margin is the agreed gain: 0.089 against the floor of 0.05 (+0.039),
+  and its three gain low ends are 0.047 to 0.050 against 0.
 - Under D-039 and D-040, the epistemic dimensions are features of moves, not the product.
 - A pass wires nothing. The flag `epistemic_probe` and the architecture wording of EP-50 item 7 each need their own decision.
 
