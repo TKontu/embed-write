@@ -776,3 +776,10 @@ expert judged anything; none is gate evidence.
 - **Why not reassign or shrink:** the settings change only how long a reply may take and how long it may be, not what is asked; batch 5 would add about 75 calls to a tight cap. A smaller draw would break the row.
 - **Overturn:** the operator may overturn it (D-031).
 
+
+## D-042 — MV-09 part 3: MiniMax gets 5 sentences to a call (2026-12-06, planner, supervised round 14; routine, D-031)
+
+- **Observed:** under D-041 (timeout 300 s, max_tokens 4096, batch 10), lane R313/A89 probed one real part-3 batch twice; both calls failed in transport at about 24 s, well under the timeout. A short prompt answered earlier (D-041), so the long prompt with 10 sentences is the suspect. 539 of 1,000 calls are used.
+- **Decision:** for part 3 and any revision, MiniMax gets 5 sentences to a call; D-041's timeout and reply budget stay. DeepSeek keeps batch 10 and its 60 stored replies. The draws, their order, the prompt template and the inventory are unchanged. A `deviation-2.json` with the new code hash is written before the first new call; earlier MiniMax replies are history. Probe first, at most 3 calls: up to 2 on a batch-5 job; if both fail, 1 diagnostic call at batch 1, then stop blocked. Lane R313/A91 carries it out; the record and the PR name D-041 and D-042.
+- **Why:** it changes only how many sentences share one call, not what is asked of each; batch 5 costs about 150 MiniMax calls for part 3 and about 210 for a revision (150 MiniMax, 60 DeepSeek), within the 461 left. A smaller draw would break the row; another provider would change the instrument.
+- **Overturn:** the operator may overturn it (D-031).

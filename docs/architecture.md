@@ -1,6 +1,6 @@
 # Architecture — Semantic Text Workbench
 
-**Status:** design, pre-implementation · revision 4, aligned with D-039 and D-040 (2026-12-06; revision 3: D-026)
+**Status:** design, pre-implementation · revision 4, aligned with D-039 and D-040 in sections 1, 2, 4, 5.1, 5.4 to 5.7 and section 6 (2026-12-06, rows AR-01 and AR-02; revision 3: D-026)
 **Companion docs:** `todo.md` (master tracker), `todo-*.md` (per subsystem)
 
 ---
@@ -35,7 +35,7 @@ Nothing here reports a measurement or a gate result.
 
 ### What changed in revision 4
 
-D-039 (operator) and D-040 refocus the work; where revision 3 differs, it is history. Revision 4 aligns sections 2, 5.4, 5.6, 5.7 and the gate rows G-01, G-05, G-12 (row AR-01); in the sections not yet aligned (1, 4, 5.1, 5.5 and the G-02 row), D-039 still outranks this document.
+D-039 (operator) and D-040 refocus the work; where revision 3 differs, it is history. Revision 4 aligns sections 2, 5.4, 5.6, 5.7 and the gate rows G-01, G-05, G-12 (row AR-01), then sections 1, 4, 5.1, 5.5 and the G-02 row (row AR-02); in sections 5.9 onward, 7 and 9 (row AR-03), D-039 still outranks this document.
 Nothing here reports a measurement or a gate result.
 
 | Area | Revision 3 | Revision 4 |
@@ -50,7 +50,7 @@ Nothing here reports a measurement or a gate result.
 
 ## 1. Goal
 
-**Stage 1 — assisted writing.** An expert writes a report in a WYSIWYG Markdown editor. Overlays first show where each passage sits on the epistemic dimensions and flag gaps such as a claim with no reasoning behind it. Expected sequences and off-register passages belong to the later publication-category style layer. Rewrites are proposed on request.
+**Stage 1 — assisted writing.** An expert writes a report in a WYSIWYG Markdown editor. Overlays first show the move each sentence, paragraph and section performs (why it exists), how moves follow and mix inside paragraphs and sections against the patterns found across the corpus, and sentences that would fit better in another paragraph (D-039). The epistemic dimensions are features of moves. The flag for a claim with no stated grounds is kept and resumes after moves, structure and placement work. Off-register passages and category-specific sequences belong to the later publication-category style layer. Rewrites are proposed on request.
 
 **Stage 2 — automatic writing.** Given source material (measurements, findings, observations), the system drafts the report in the genre's patterns. The expert reviews it in the same editor, with the same overlays pointing at the weak spots.
 
@@ -124,10 +124,10 @@ register stay a later layer (G-12).
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
-│  OFFLINE (epistemic first; category style later)                │
-│  Whole corpus ─► markers + BGE-M3 directions ─► Pattern model │
-│  (65 documents)   agreement + stability + structure check      │
-│                   operator sanity check of extremes           │
+│  OFFLINE (moves first; category style later)                   │
+│  Whole corpus ─► move inventory + readers + embedding probe    │
+│  (65 documents)   ─► Pattern model: moves, structure, placement│
+│                   epistemic dimensions as features of moves    │
 └───────────────────────────────┬────────────────────────────────┘
                                 │ pattern model, exemplars, legend
 ┌───────────────────────────────▼────────────────────────────────┐
@@ -141,8 +141,8 @@ register stay a later layer (G-12).
 │  ANALYSIS SERVICE (local)                                      │
 │                                                                │
 │  FAST LAYER (every edit)        SLOW LAYER (in parallel)       │
-│  markers + projections         LLM section review             │
-│  dimensions · sequence         epistemic role open (D-026)    │
+│  markers + projections          LLM section review             │
+│  features · similarity          move roles open (D-040)        │
 │  · register · support           · entailment checks            │
 │        │   provisional                 │   confirmed           │
 │        └──────────────┬────────────────┘                       │
@@ -158,9 +158,10 @@ register stay a later layer (G-12).
 └────────────────────────────────────────────────────────────────┘
 ```
 
-The slow layer's role for epistemic dimensions is open (D-026 does not specify); the
-confirmed output path does not prescribe epistemic confirmation. Epistemic colour and legend
-representation are also open (D-026 does not specify), as detailed in section 5.7.
+Which instrument of the recovery test (the LLM readers or the embedding probe) serves the fast
+layer and which the slow layer is open (D-040 does not specify). The grounds flag resumes after the primary focus works;
+no new critic work until then (D-039). Colour and legend are
+detailed in section 5.7.
 
 ---
 
@@ -168,11 +169,12 @@ representation are also open (D-026 does not specify), as detailed in section 5.
 
 ### 5.1 Reference corpus and source grounding
 
-The universal epistemic layer is defined and measured across the whole corpus of 65 documents (D-026). It does not wait for a genre split. Selection of good reference writing for a publication category belongs to the later style layer; the expert's writing target and reference corpus remain open.
+Moves are discovered and measured across the whole corpus of 65 documents (D-039, D-040); they do not wait for a genre split. Selection of good reference writing for a publication category belongs to the later style layer; the expert's writing target and reference corpus remain open.
 
 - **Ingestion** converts reports to Markdown with the same document model the editor uses.
-- **Epistemic dimensions** follow D-026: graded scores from linguistic markers and concept directions, with optional class regions only if the data shows them.
-- **Measurement evidence** for G-01 is stability, marker/direction agreement and downstream usefulness without human ground truth, plus a structure check after topic removal. The operator sanity-checks extremes; results shown must meet D-023. Product use remains gated by G-01.
+- **Membership.** Nearly every sentence carries its document, section and source paragraph (rows MV-08, MV-11; 0.45 % unmapped), so moves can be read per paragraph and section.
+- **Moves** are an abstract, cross-genre inventory found by clustering and LLM readers (MV-09, a kill test) and shown recovered reliably only by the review-gated MV-10 run (D-040): LLM readers and an embedding probe give the same move on fresh sentences from held-out documents, and the probe beats every rival. LLM-built, measured, not human-labelled (D-026).
+- **Epistemic dimensions** follow D-026 and serve as features of moves: graded scores from linguistic markers and concept directions. Optional class regions are kept only if the data shows them. Their measurement evidence for G-01 is stability, marker/direction agreement and downstream usefulness without human ground truth, plus a structure check after topic removal. The operator sanity-checks extremes; results shown must meet D-023. Product use remains gated by G-01.
 - **Source items** are stored as first-class objects. Text spans link to the items they rest on.
 
 → `todo-09-corpus.md`
@@ -194,7 +196,7 @@ Local service with a content-hash cache. The unit is chosen by the D-026 compari
 Built in D-039's order; each part is made to work before the next is relied on:
 
 1. **Move assignment.** LLM readers given the inventory and a probe on the stored sentence embeddings trained on their agreed labels (D-040). These are the two instruments of the recovery test; their roles in the fast and slow layers are open (D-040 does not specify). Rows MV-08 and MV-11 give each sentence its paragraph and section; how a paragraph or section gets a move is open.
-2. **Epistemic dimension scorers (features).** The marker scorer and the BGE-M3 concept-direction projections of D-026, stay as D-026 defines them; the four EP-52 probe scores serve as features of moves and as the rival in the recovery test (D-040).
+2. **Epistemic dimension scorers (features).** The marker scorer and the BGE-M3 concept-direction projections of D-026 stay as D-026 defines them; the four EP-52 probe scores serve as features of moves and as a rival in the recovery test (D-040).
 3. **Structure model.** Typical sequences and mixtures of moves inside paragraphs and sections and per kind of document. Starts simple (transition statistics, `analysis/transitions.py`, and the detectors) so its judgments are explainable; patterns, not one role per paragraph. Its rows are written when MV-08 and MV-09 are merged; the work follows the MV-10 run (D-040).
 4. **Placement.** Whether a sentence fits its paragraph better than another, first tested by perturbation (a sentence moved to another paragraph of the same document) against a rival that uses topical similarity alone.
 5. **Exemplar index and register profile (later).** The matching rule is open (D-040 does not specify); category-specific matching and the register profile belong to the later category layer (G-12).
@@ -203,25 +205,26 @@ Built in D-039's order; each part is made to work before the next is relied on:
 
 ### 5.5 Fast/slow analysis
 
-These are execution layers, distinct from D-025's epistemic and category-style layers. Epistemic
-dimensions use markers and projections in the fast layer; their slow-layer role is open
-(D-026 does not specify). Category style is not a prerequisite.
+These are execution layers, distinct from D-025's epistemic and category-style layers. Moves,
+structure and placement come first (D-039); the epistemic dimensions are features computed in the
+fast layer from markers and projections. Which move instrument runs in which layer is open
+(D-040 does not specify). Category style is not a prerequisite.
 
 | | Fast layer | Slow layer |
 |---|---|---|
-| Method | Markers + direction projections (epistemic dimensions) | LLM with section context; epistemic role open (D-026 does not specify) |
+| Method | Markers + direction projections (features); move instrument open (D-040 does not specify) | LLM with section context; move role open (D-040 does not specify) |
 | Latency | Milliseconds | Seconds |
-| Trigger | Every edit, changed units (sentence working default) | In parallel, edited section + uncertain units; epistemic routing open (D-026 does not specify) |
+| Trigger | Every edit, changed units (sentence working default) | In parallel, edited section + uncertain units; routing open (D-040 does not specify) |
 | Output status | Provisional | Confirmed |
 | Cached by | Content hash | Content hash + context hash |
 
 Rules:
 
-- **Division of labour.** The fast layer computes epistemic dimensions and similarity. The slow layer owns judgments and explanations for other signals; its role for dimensions is open (D-026 does not specify). The slow layer mostly adds flags to a stable picture.
-- **Triage.** Only uncertain units and edited sections go to the slow layer; whether and how epistemic scores trigger it is open (D-026 does not specify).
+- **Division of labour.** The fast layer computes features and similarity; whether it also gives a provisional move is open (D-040 does not specify). The slow layer owns judgments and explanations; whether it confirms moves is open (D-040 does not specify). The slow layer mostly adds flags to a stable picture.
+- **Triage.** Only uncertain units and edited sections go to the slow layer; what makes a unit uncertain is open (D-040 does not specify).
 - **Staleness.** A slow result for text that has since changed is discarded.
-- **Distillation.** Training a supervised epistemic head on labels is not part of D-026. Whether one is trained later is open (D-026 does not specify).
-- **Visibility policy** is set by the measured disagreement rate (gate G-04): low disagreement shows provisional results immediately; high disagreement hides them until confirmed. What disagreement means for graded epistemic scores is open (D-026 does not specify).
+- **Distillation.** Whether the embedding probe of D-040 (trained on the readers' agreed move labels) serves as a distilled head in the product is open (D-040 does not specify).
+- **Visibility policy** is set by the measured disagreement rate (gate G-04): low disagreement shows provisional results immediately; high disagreement hides them until confirmed. What disagreement means for moves (D-040 does not specify) and for graded epistemic scores (D-026 does not specify) is open.
 
 → `todo-04-analysis.md`
 
@@ -320,7 +323,7 @@ Thresholds are proposals. Confirm or change each one before its run; after that 
 | ID | Question | Proposed threshold | If it fails |
 |---|---|---|---|
 | **G-01** | Are the epistemic dimensions measurable stably and consistently across the corpus? (Since D-039 they are features of moves; whether moves are recovered reliably is the MV-10 run, D-040) | to be proposed from the first pilot and confirmed by the operator before the gate run (D-026 gives none) | stop and rethink the premise |
-| **G-02** | Do exemplars + critic steer output using epistemic dimensions first (including flagging a claim without support), category style later? | Expert prefers steered over baseline in ≥ 70 % of blind pairs | Fine-tuning becomes the only route; stage 1 continues as data collection |
+| **G-02** | Do exemplars + critic steer output using epistemic dimensions first (including flagging a claim without support), category style later? (Kept, resumes after moves, structure and placement work; no new critic or G-02 lane until then, D-039) | Expert prefers steered over baseline in ≥ 70 % of blind pairs | Fine-tuning becomes the only route; stage 1 continues as data collection |
 | G-03 | Which embedding model and chunking strategy? | Beats baseline on move classification and exemplar retrieval | Use the best general-purpose model |
 | G-04 | Is the fast layer close enough to the slow layer? | Disagreement ≤ 10 %: show provisional. Above 30 %: hide until confirmed | Slow layer only for that signal |
 | G-05 | Does the structure model find missing and misplaced moves? (Primary since D-039, after the MV-10 run; no longer deferred to the category layer) | Precision ≥ 0.7 at recall ≥ 0.5 on perturbed reports; ≤ 1 false flag per good report | Structure fit from the slow layer only |
