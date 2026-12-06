@@ -187,6 +187,27 @@ def check_pinned(record: dict, root) -> dict:
     return {'inputs': paths, 'ep52': ep}
 
 
+def record_spec(record: dict, root) -> dict:
+    """Every record key the stages read, parsed before any file is opened (fails closed on key drift): the input
+    entries and their paths by ``base``, the promoted counts, the EP-52 files and code, MV-09's named Km and interval
+    and the expected draw-2 count."""
+    names = input_names(record)
+    paths = {n: record_input(record, n, root)[0] for n in names}
+    promoted = promoted_counts(record)
+    ep = ep52_files(record)
+    if 'probe_epistemic.json' not in ep['files'] or 'ep52 freeze.json' not in ep['files'] or \
+            not all(f'{s} {f}' in ep['files'] for s in ('ep45', 'ep48') for f in ('sample.jsonl', 'labels.jsonl')) or \
+            'units-sentence.jsonl' not in ep['files']:
+        raise SystemExit('refused: rules.rivals.ep52_scores.files lacks an entry the refit reads')
+    ep_paths = {n: entry_path(e, root) for n, e in ep['files'].items()}
+    named = _use_numbers(record, 'mv09_results')[-3:]
+    expected = re.search(r'(\d+) expected', str(record['inputs']['mv09_labels'].get('use', '')))
+    if len(named) != 3 or not expected:
+        raise SystemExit('refused: the record names no MV-09 Km and interval or no expected draw-2 count')
+    return {'inputs': paths, 'promoted_counts': promoted, 'ep52_files': ep_paths, 'ep52_code': ep['code'],
+            'mv09_named': named, 'draw2_expected': int(expected.group(1))}
+
+
 def sections_of(rows, excluded=frozenset()) -> dict:
     """Section table from mapped membership rows (streamed; read_membership's mapped rows, in file order).
 
@@ -1083,6 +1104,7 @@ def freeze(root, out, record_root=None, write=True) -> dict:
     out = Path(out)
     if write and (out / 'freeze.json').exists():
         raise SystemExit('refused: a freeze exists; one freeze only')
+    record_spec(record, root)
     pinned = check_pinned(record, root)
     paths = pinned['inputs']
     promoted = promoted_counts(record)
@@ -1133,6 +1155,8 @@ def freeze(root, out, record_root=None, write=True) -> dict:
 
 def _frozen(out, record_root=None) -> dict:
     """freeze.json; refuses when the harness, any frozen code file or the record differs from the freeze."""
+    if not (Path(out) / 'freeze.json').exists():
+        raise SystemExit('refused: no freeze.json')
     f = _load(out, 'freeze.json')
     if ec.sha256(Path(__file__).resolve()) != f.get('harness_sha256'):
         raise SystemExit('refused: this script differs from the freeze')
@@ -1249,6 +1273,7 @@ def section_labels(chunks_by_start, n: int) -> list:
 
 def _stage_setup(root, out, record_root):
     record = load_record(record_root)
+    record_spec(record, root)
     f = _frozen(out, record_root)
     paths = check_pinned(record, root)['inputs']
     secs, keys, _, _ = population(paths)
@@ -1695,7 +1720,7 @@ def main(argv=None) -> int:
     elif a.cmd == 'dev':
         print(json.dumps(dev_stage(a.root, a.out, a.record_root)))
     elif a.cmd == 'freeze-zones':
-        load_record(a.record_root)
+        record_spec(load_record(a.record_root), a.root)
         got = freeze_zones(a.out, a.zones)
         print(json.dumps({'zone_sha256': got['zone_sha256'], 'zones': got['zones']}))
     elif a.cmd == 'main':

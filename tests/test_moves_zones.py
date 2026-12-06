@@ -925,5 +925,84 @@ class StagesEndToEndTest(unittest.TestCase):
                 self.assertFalse(head['zones_repaired'])
 
 
+def _never_called(provider):
+    def model(prompt):
+        raise AssertionError('a provider call was attempted')
+    return model
+
+
+class RealRecordTest(unittest.TestCase):
+    """The confirmed record from the repository, parsed by every stage up to its first file or call (key drift fails
+    here, in CI, without private data)."""
+
+    def test_record_spec_parses_the_real_record(self):
+        rec = mz.load_record()
+        spec = mz.record_spec(rec, '/work/embed-write/output')
+        self.assertTrue(set(mz.INPUT_KEYS) <= set(spec['inputs']))
+        self.assertEqual(spec['inputs']['converted_sources'], Path(rec['inputs']['converted_sources']['path']))
+        self.assertEqual(spec['ep52_files']['probe_epistemic.json'],
+                         mz.REPO / 'experiments/preregistration/probe_epistemic.json')
+        self.assertEqual(mz.ec.sha256(spec['ep52_files']['probe_epistemic.json']),
+                         rec['rules']['rivals']['ep52_scores']['files']['probe_epistemic.json']['sha256'])
+        for rel, want in spec['ep52_code'].items():  # tracked code still as at promotion
+            self.assertEqual(mz.ec.sha256(mz.REPO / rel), want, rel)
+        self.assertEqual(spec['promoted_counts']['eligible_sections'], 479)
+        self.assertEqual(spec['mv09_named'], [0.652, 0.612, 0.695])
+        self.assertEqual(spec['draw2_expected'], 416)
+
+    def test_key_drift_fails_closed(self):
+        base = json.loads(REAL_RECORD.read_text())
+        for mutate in (lambda r: r['inputs'].update({'mv09 labels': r['inputs'].pop('mv09_labels')}),
+                       lambda r: r['rules']['eligibility'].pop('promoted_counts'),
+                       lambda r: r['rules']['rivals']['ep52_scores']['files'].pop('ep45 labels.jsonl'),
+                       lambda r: r['inputs']['mv09_results'].update({'use': 'Km'}),
+                       lambda r: r['inputs']['converted_sources'].pop('manifest_sha256')):
+            rec = copy.deepcopy(base)
+            mutate(rec)
+            with self.assertRaises(SystemExit):
+                mz.record_spec(rec, '/x')
+
+    def test_every_stage_gets_past_the_record_and_stops_before_any_call(self):
+        prereg = REAL_RECORD.parent
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            with self.assertRaises(SystemExit) as cm:  # parsed; stops at the first hash check
+                mz.freeze(t, t / 'out', prereg)
+            self.assertIn('differs from the record', str(cm.exception.code))
+            for stage in (mz.dev_stage, mz.main_stage, mz.repair_stage):
+                with self.assertRaises(SystemExit) as cm:
+                    stage(t, t / 'out', prereg, model_factory=_never_called)
+                self.assertEqual(cm.exception.code, 'refused: no freeze.json')
+            with self.assertRaises(SystemExit) as cm:
+                mz.read_stage(t, t / 'out', prereg)
+            self.assertEqual(cm.exception.code, 'refused: no freeze.json')
+            with self.assertRaises(SystemExit) as cm:
+                mz.main(['freeze-zones', '--root', str(t), '--out', str(t / 'out'), '--zones', 'z.json',
+                         '--record-root', str(prereg)])
+            self.assertEqual(cm.exception.code, 'refused: no freeze.json')
+            self.assertFalse((t / 'out').exists())
+
+    def test_stages_on_the_real_rules_reach_the_fake_reader(self):
+        """The real record's rules (only inputs, hashes and promoted counts re-pinned to the synthetic world): the
+        first provider call of dev goes to the injected fake factory."""
+        calls = []
+
+        def factory(p):
+            def model(prompt):
+                calls.append(p)
+                return fake_reader(p)(prompt)
+            return model
+        with tempfile.TemporaryDirectory() as t, mock.patch.multiple(mz, **SMALL):
+            t = Path(t)
+            root, rec_root, record, _ = _world(t)
+            self.assertEqual({k: v for k, v in record['rules'].items() if k != 'eligibility'},
+                             {k: v for k, v in json.loads(REAL_RECORD.read_text())['rules'].items()
+                              if k not in ('eligibility', 'rivals')} | {'rivals': record['rules']['rivals']})
+            with mock.patch.object(mz, 'section_views', _fake_views(root)):
+                mz.freeze(root, t / 'out', rec_root)
+                mz.dev_stage(root, t / 'out', rec_root, model_factory=factory)
+            self.assertEqual(set(calls), set(mz.MODELS))
+
+
 if __name__ == '__main__':
     unittest.main()
