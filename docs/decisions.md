@@ -633,3 +633,17 @@ Basis: EP-45 (PR #931), EP-47 (PR #927), EP-43 (PR #924) and the loop manager's 
   more is built on them: that is what EP-49's controls and EP-48's fresh sample do.
 - **Overturn:** the operator may overturn any item (D-031). Nothing here changes a gate threshold, the goal or the
   reference corpus.
+
+## D-037 — EP-49 draw: EP-47's sections are excluded, not its documents (2026-12-06, planner, supervised round; delegated, D-031)
+
+- **Context:** row EP-49 asked for 20 training-half sections, one per document, from none of EP-47's 10 documents.
+  Lane R313/A81 stopped at its premise 3 before any corpus call: only 10 training-half documents outside EP-47's ten
+  have an eligible section, so the draw as written could not give 20.
+- **Decided, delegated (D-031):** the draw takes one section per document from all training-half documents and
+  excludes EP-47's 10 sections, not its documents. The planner's count gave exactly 20 eligible documents, so all are
+  drawn. Thresholds, kills and the reading order of the row are unchanged. A fresh private folder
+  (`g02-spike-2b-r313`); A81 was cancelled and re-planned as R313/A82 on A81's script.
+- **Cost, stated:** 10 of the 20 documents recur from EP-47 (different sections), so the two spikes are not
+  independent at the document level. The record of EP-49 says so.
+- **Overturn:** the operator may overturn it (D-031). Nothing here changes a gate threshold, the goal or the
+  reference corpus.
