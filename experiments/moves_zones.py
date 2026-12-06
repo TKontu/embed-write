@@ -153,12 +153,38 @@ def check_inputs(record: dict, root, names=None) -> dict:
 
 
 def promoted_counts(record: dict) -> dict:
-    """The eligibility counts written into the record at promotion; never hard-coded here."""
-    for c in (record.get('promoted_counts'), (record.get('rules') or {}).get('population', {}).get('promoted_counts')
-              if isinstance((record.get('rules') or {}).get('population'), dict) else None):
-        if isinstance(c, dict) and isinstance(c.get('sections'), int) and isinstance(c.get('documents'), int):
-            return c
-    raise SystemExit('refused: the record carries no promoted eligibility counts (sections, documents)')
+    """``rules.eligibility.promoted_counts`` of the record, never hard-coded here; fails closed without it."""
+    c = ((record.get('rules') or {}).get('eligibility') or {}).get('promoted_counts')
+    if not (isinstance(c, dict) and isinstance(c.get('eligible_sections'), int)
+            and isinstance(c.get('eligible_documents'), int)):
+        raise SystemExit('refused: the record carries no rules.eligibility.promoted_counts '
+                         '(eligible_sections, eligible_documents)')
+    return c
+
+
+def ep52_files(record: dict) -> dict:
+    """``rules.rivals.ep52_scores.files``: {name: entry} for the hashed files and {path: sha256} for the code."""
+    f = (((record.get('rules') or {}).get('rivals') or {}).get('ep52_scores') or {}).get('files')
+    if not isinstance(f, dict) or not f:
+        raise SystemExit('refused: the record names no rules.rivals.ep52_scores.files')
+    files = {k: v for k, v in f.items() if isinstance(v, dict) and 'path' in v}
+    code = f.get('code at promotion')
+    if not isinstance(code, dict) or not code:
+        raise SystemExit('refused: the record names no EP-52 code at promotion')
+    return {'files': files, 'code': code}
+
+
+def check_pinned(record: dict, root) -> dict:
+    """Every pinned hash of the record: each ``inputs`` file entry, each EP-52 file and each EP-52 code file at
+    promotion (rules.steps.1_inputs). Returns {'inputs': {name: path}, 'ep52': {name: path}}."""
+    paths = check_inputs(record, root)
+    pinned = ep52_files(record)
+    ep = {n: check_entry(n, e, root) for n, e in pinned['files'].items()}
+    for rel, want in pinned['code'].items():
+        have = ec.sha256(REPO / rel) if (REPO / rel).is_file() else None
+        if have != want:
+            raise SystemExit(f'refused: {rel} differs from the EP-52 code at promotion ({have} != {want})')
+    return {'inputs': paths, 'ep52': ep}
 
 
 def sections_of(rows, excluded=frozenset()) -> dict:
@@ -196,13 +222,35 @@ def eligible(sections: dict) -> list:
                   and len(s['paragraphs']) >= MIN_PARS)
 
 
-def check_counts(keys, promoted: dict) -> dict:
-    """Stop when the eligibility counts differ from the record's promoted counts (s2.1)."""
-    have = {'sections': len(keys), 'documents': len({d for d, _ in keys})}
-    if have['sections'] != promoted['sections'] or have['documents'] != promoted['documents']:
-        raise SystemExit(f'stopped: eligibility counts {have} differ from the promoted counts '
-                         f'{ {k: promoted[k] for k in ("sections", "documents")} }; no call, no redraw')
-    return have
+def derive_counts(secs: dict, keys, area_of: dict, left_out: dict) -> dict:
+    """Every count of ``rules.eligibility.promoted_counts`` re-derived from the population (freeze_check)."""
+    per_doc = Counter(d for d, _ in keys)
+    sizes = np.array([len(secs[k]['sentences']) for k in keys], float)
+    pars = np.array([len(secs[k]['paragraphs']) for k in keys], float)
+
+    def quart(x):
+        if not len(x):
+            return 'none'
+        q = np.percentile(x, [25, 50, 75])
+        return f'quartiles {q[0]:g} / {q[1]:g} / {q[2]:g}, mean {x.mean():.1f}'
+    return {'sections_with_mapped_sentences': len(secs),
+            'sections_free_of_mv09_draws_1_to_3': sum(not s['touched'] for s in secs.values()),
+            'eligible_sections': len(keys), 'eligible_documents': len(per_doc),
+            'eligible_documents_per_area': dict(Counter(area_of[d] for d in per_doc)),
+            'documents_with_one_eligible_section': sum(n == 1 for n in per_doc.values()),
+            'eligible_sections_in_the_8_largest_documents': sum(sorted(per_doc.values(), reverse=True)[:8]),
+            'mapped_sentences': sum(len(s['sentences']) for s in secs.values()),
+            'unmapped_sentences': sum(left_out.get('unmapped', {}).values()),
+            'sentences_per_eligible_section': quart(sizes), 'paragraphs_per_eligible_section': quart(pars)}
+
+
+def check_counts(have: dict, promoted: dict) -> list:
+    """Stop, no call, when any promoted count (integers, the per-area dict, the quartile lines) differs from the
+    re-derived one; a count the harness does not derive stops too. Returns the compared keys."""
+    diff = {k: {'derived': have.get(k), 'record': want} for k, want in promoted.items() if have.get(k) != want}
+    if diff:
+        raise SystemExit(f'stopped: eligibility counts differ from the promoted counts {diff}; no call, no redraw')
+    return sorted(promoted)
 
 
 def conditions(dev, main, area_of: dict) -> list:
@@ -1005,10 +1053,22 @@ def population(paths: dict) -> tuple[dict, list, dict, dict]:
     return secs, eligible(secs), areas_of(paths['frame.jsonl']), {'rows': m.rows, 'unmapped': dict(m.unmapped)}
 
 
+CODE = ('moves_zones.py', 'moves_inventory.py', 'placement_recovery.py', 'membership.py', 'epistemic_stats.py',
+        'trial_provider.py', 'annotation_sample.py', 'moves_paragraphs.py', 'preregistration.py', 'probe_gate_run.py',
+        'epistemic_support.py', 'epistemic_anchor.py', 'epistemic_probe_vs_direction.py', 'epistemic_dims.py')
+
+
 def _code_hashes() -> dict:
-    mods = [HERE / f for f in ('moves_zones.py', 'moves_inventory.py', 'placement_recovery.py', 'membership.py',
-                               'epistemic_stats.py', 'trial_provider.py', 'annotation_sample.py')]
-    return {str(p.relative_to(HERE.parent)): ec.sha256(p) for p in mods}
+    """sha256 of this harness, the modules it names and every experiments module loaded in this process."""
+    files = {HERE / f for f in CODE}
+    files |= {Path(m.__file__).resolve() for n, m in list(sys.modules.items())
+              if n.startswith('experiments.') and getattr(m, '__file__', None)
+              and Path(m.__file__).resolve().parent == HERE}
+    return {str(p.relative_to(REPO)): ec.sha256(p) for p in sorted(files)}
+
+
+def record_path(record_root=None) -> Path:
+    return Path(record_root or HERE / 'preregistration') / f'{GATE}.json'
 
 
 def freeze(root, out, record_root=None, write=True) -> dict:
@@ -1017,9 +1077,12 @@ def freeze(root, out, record_root=None, write=True) -> dict:
     out = Path(out)
     if write and (out / 'freeze.json').exists():
         raise SystemExit('refused: a freeze exists; one freeze only')
-    paths = check_inputs(record, root)
+    pinned = check_pinned(record, root)
+    paths = pinned['inputs']
+    promoted = promoted_counts(record)
     secs, keys, area_of, left_out = population(paths)
-    have = check_counts(keys, promoted_counts(record))
+    derived = derive_counts(secs, keys, area_of, left_out)
+    compared = check_counts(derived, promoted)
     dev, main = draw(keys, area_of)
     failed = conditions(dev, main, area_of)
     if failed:
@@ -1028,8 +1091,9 @@ def freeze(root, out, record_root=None, write=True) -> dict:
     size = (lambda k: (len(secs[k]['sentences']), len(secs[k]['paragraphs'])))
     plan = planned_calls([size(k) for k in dev], [size(k) for k in main], [size(k) for k in rr])
     check_plan(plan['total'])
-    rec = {'row': 'MV-10', 'record_sha256': ec.sha256(Path(record_root or HERE / 'preregistration') / f'{GATE}.json'),
-           'eligible': have, 'membership_left_out': left_out,
+    rec = {'row': 'MV-10', 'record_sha256': ec.sha256(record_path(record_root)),
+           'harness_sha256': ec.sha256(Path(__file__).resolve()),
+           'eligible': derived, 'eligibility_check': compared, 'membership_left_out': left_out,
            'development': [list(k) for k in dev], 'main': [list(k) for k in main], 'reread': [list(k) for k in rr],
            'summary': {w: {'sections': len(ks), 'documents': len({d for d, _ in ks}),
                            'areas': dict(Counter(area_of[d] for d in {d for d, _ in ks})),
@@ -1051,16 +1115,23 @@ def freeze(root, out, record_root=None, write=True) -> dict:
                           'reread_readable': REREAD_READABLE, 'repair_kappa': REPAIR_KAPPA,
                           'repair_share': REPAIR_SHARE, 'max_zones': MAX_ZONES},
            'inputs_sha256': {n: record_input(record, n, root)[1] for n in paths},
+           'ep52_files_sha256': {n: e['sha256'] for n, e in ep52_files(record)['files'].items()},
            'code_sha256': _code_hashes(), 'frozen_at': _now()}
     if write:
         _write(out, 'freeze.json', rec)
     return rec
 
 
-def _frozen(out) -> dict:
+def _frozen(out, record_root=None) -> dict:
+    """freeze.json; refuses when the harness, any frozen code file or the record differs from the freeze."""
     f = _load(out, 'freeze.json')
-    if ec.sha256(Path(__file__).resolve()) != f['code_sha256']['experiments/moves_zones.py']:
+    if ec.sha256(Path(__file__).resolve()) != f.get('harness_sha256'):
         raise SystemExit('refused: this script differs from the freeze')
+    bad = [k for k, v in f['code_sha256'].items() if not (REPO / k).is_file() or ec.sha256(REPO / k) != v]
+    if bad:
+        raise SystemExit(f'refused: code differs from the freeze: {bad}')
+    if ec.sha256(record_path(record_root)) != f['record_sha256']:
+        raise SystemExit('refused: the record differs from the freeze')
     return f
 
 
@@ -1158,8 +1229,8 @@ def outcomes(out, logname) -> dict:
 
 def _stage_setup(root, out, record_root):
     record = load_record(record_root)
-    f = _frozen(out)
-    paths = check_inputs(record, root)
+    f = _frozen(out, record_root)
+    paths = check_pinned(record, root)['inputs']
     secs, keys, _, _ = population(paths)
     return record, f, secs, paths
 

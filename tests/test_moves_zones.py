@@ -1,8 +1,10 @@
 """MV-10 harness: synthetic data only; no provider call, no corpus text."""
+import copy
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -94,12 +96,13 @@ class RecordTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 mz.check_inputs(rec, '/nowhere', ['converted_sources'])
 
-    def test_promoted_counts_read_from_record_never_hard_coded(self):
-        self.assertEqual(mz.promoted_counts({'promoted_counts': {'sections': 5, 'documents': 2}})['sections'], 5)
-        self.assertEqual(mz.promoted_counts({'rules': {'population': {'promoted_counts':
-                                                                      {'sections': 7, 'documents': 3}}}})['documents'], 3)
-        with self.assertRaises(SystemExit):
-            mz.promoted_counts({'rules': {}})
+    def test_promoted_counts_read_from_the_record_eligibility_rules(self):
+        c = {'eligible_sections': 5, 'eligible_documents': 2}
+        self.assertEqual(mz.promoted_counts({'rules': {'eligibility': {'promoted_counts': c}}}), c)
+        for bad in ({'promoted_counts': {'sections': 5, 'documents': 2}}, {'rules': {}},
+                    {'rules': {'eligibility': {'promoted_counts': {'sections': 5}}}}):
+            with self.assertRaises(SystemExit):
+                mz.promoted_counts(bad)
 
 
 class EligibilityTest(unittest.TestCase):
@@ -115,11 +118,27 @@ class EligibilityTest(unittest.TestCase):
     def test_limits_and_mv09_exclusion(self):
         self.assertEqual(mz.eligible(self.secs), [('d1', 'd1#a'), ('d2', 'd2#b')])
 
-    def test_counts_must_equal_promoted(self):
+    def test_every_promoted_count_re_derived_and_compared(self):
         keys = mz.eligible(self.secs)
-        self.assertEqual(mz.check_counts(keys, {'sections': 2, 'documents': 2}), {'sections': 2, 'documents': 2})
-        with self.assertRaises(SystemExit):
-            mz.check_counts(keys, {'sections': 2, 'documents': 3})
+        area = {'d1': 'x', 'd2': 'y', 'd3': 'x'}
+        have = mz.derive_counts(self.secs, keys, area, {'unmapped': {'paragraph:not_found': 3}})
+        self.assertEqual({k: have[k] for k in ('sections_with_mapped_sentences', 'sections_free_of_mv09_draws_1_to_3',
+                                               'eligible_sections', 'eligible_documents',
+                                               'eligible_documents_per_area', 'documents_with_one_eligible_section',
+                                               'eligible_sections_in_the_8_largest_documents', 'mapped_sentences',
+                                               'unmapped_sentences')},
+                         {'sections_with_mapped_sentences': 6, 'sections_free_of_mv09_draws_1_to_3': 5,
+                          'eligible_sections': 2, 'eligible_documents': 2,
+                          'eligible_documents_per_area': {'x': 1, 'y': 1}, 'documents_with_one_eligible_section': 2,
+                          'eligible_sections_in_the_8_largest_documents': 2, 'mapped_sentences': 120,
+                          'unmapped_sentences': 3})
+        self.assertEqual(have['sentences_per_eligible_section'], 'quartiles 17.5 / 25 / 32.5, mean 25.0')
+        self.assertEqual(mz.check_counts(have, dict(have)), sorted(have))
+        for k, v in (('eligible_documents_per_area', {'x': 2}), ('mapped_sentences', 130),
+                     ('paragraphs_per_eligible_section', 'other text'), ('not_derived_here', 1)):
+            with self.assertRaises(SystemExit) as cm:
+                mz.check_counts(have, dict(have, **{k: v}))
+            self.assertIn(k, str(cm.exception.code))
 
     def test_parent_gaps_and_wholeness(self):
         rows = _rows('d', 'p', [2, 2, 2], index=1) + _rows('d', 'c', [3, 3, 3, 1], index=2, path=[1])
@@ -593,40 +612,127 @@ class HandOffTest(unittest.TestCase):
             self.assertEqual(h, mi.ec.sha256(Path(t) / 'sequences.jsonl'))
 
 
+REAL_RECORD = mz.REPO / 'experiments' / 'preregistration' / 'moves_zones.json'
+SMALL = {'FLOOR_MAIN_DOCS': 1, 'FLOOR_AREAS': 1, 'FLOOR_MAIN_SECTIONS': 1, 'DEV_AREA_MIN_DOCS': 3,
+         'DEV_BIG_AREAS': 1, 'DEV_SECOND': 0, 'DEV_SECTIONS': 3, 'MAIN_SECTIONS': 5, 'REREAD_SECTIONS': 2}
+INVENTORY = {'moves': [{'name': 'orient', 'definition': 'd', 'not': 'n'},
+                       {'name': 'report', 'definition': 'd', 'not': 'n'},
+                       {'name': 'explain', 'definition': 'd', 'not': 'n'}],
+             'other': 'anything else', 'procedure': ['q1', 'q2']}
+
+
+def _world(t: Path):
+    """A synthetic output root and a copy of the real confirmed record re-pinned to it: areas a and b with 3 documents
+    of 2 sections each (3 paragraphs of 4 sentences), document c/x holding MV-09's draw 2 (12 sentences, 8 agreed).
+    No corpus text: sentences are 'Sentence number N.'"""
+    from experiments.moves_paragraphs import sources_manifest
+    root = t / 'out-root'
+    rows, frame = [], []
+    docs = [f'{a}/d{i}.md' for a in 'ab' for i in range(3)] + ['c/x.md']
+    for d in docs:
+        start = len(rows)
+        for j, sec in enumerate('pq' if d != 'c/x.md' else 'p'):
+            rows += _rows(d, sec, [4, 4, 4], index=j + 1)
+        n = len(rows) - start
+        frame += [{'sentence_id': r['sentence_id'], 'doc_id': d, 'area': d.split('/')[0], 'pos': k / n,
+                   'text': f'Sentence number {len(frame) + k}.'} for k, r in enumerate(rows[start:])]
+    files = {'frame.jsonl': 'epistemic-corpus-v3/frame.jsonl', 'membership': 'moves/m/membership.jsonl',
+             'vectors': 'epistemic-dims/v/vectors-sentence.npy', 'mv09_freeze': 'moves/inv/freeze.json',
+             'inventory': 'moves/inv/inventory.json', 'mv09_results': 'moves/inv/results-1.json',
+             'mv09_labels': 'moves/inv/check-1.jsonl'}
+    for rel in files.values():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / files['frame.jsonl']).write_text(''.join(json.dumps(r) + '\n' for r in frame))
+    (root / files['membership']).write_text(''.join(json.dumps(r) + '\n' for r in rows)
+                                            + json.dumps({'sentence_id': 'u', 'doc_id': 'c/x.md', 'paragraph': None,
+                                                          'reason': 'not_found'}) + '\n')
+    np.save(root / files['vectors'], np.random.default_rng(1).normal(size=(len(frame), 8)).astype(np.float32))
+    draw2 = [r['sentence_id'] for r in rows if r['doc_id'] == 'c/x.md']
+    (root / files['mv09_freeze']).write_text(json.dumps({'draws': {'1': [], '2': draw2, '3': []}}))
+    (root / files['inventory']).write_text(json.dumps(INVENTORY))
+    (root / files['mv09_results']).write_text(json.dumps(
+        {'agreed': 8, 'between_models': {'n': 12, 'kappa': 0.6520483593805607,
+                                         'kappa_ci': [0.611687966090953, 0.6949720222121303]}}))
+    a_lab = ['orient', 'report', 'explain', 'other'] * 3
+    b_lab = a_lab[:8] + ['report'] * 4
+    (root / files['mv09_labels']).write_text(''.join(json.dumps(r) + '\n' for r in (
+        {'event': 'reply', 'key': 'main:b5-0', 'provider': 'minimax', 'ids': draw2, 'labels': ['report'] * 12},
+        {'event': 'reply', 'key': 'main:b5-0', 'provider': 'minimax', 'ids': draw2, 'labels': a_lab},  # later wins
+        {'event': 'reply', 'key': 'main:b10-0', 'provider': 'deepseek', 'ids': draw2, 'labels': b_lab},
+        {'event': 'reply', 'key': 'reread:b5-0', 'provider': 'minimax', 'ids': draw2, 'labels': b_lab})))
+    conv = t / 'converted'
+    for d in docs:
+        (conv / d).parent.mkdir(parents=True, exist_ok=True)
+        (conv / d).write_text('# synthetic\n')
+    record = json.loads(REAL_RECORD.read_text())
+    inputs = record['inputs']
+    for k, rel in files.items():
+        inputs[k] = dict(inputs[k], path=rel, sha256=mi.ec.sha256(root / rel))
+    inputs['converted_sources'] = dict(inputs['converted_sources'], path=str(conv), files=len(docs),
+                                       manifest_sha256=sources_manifest(conv))
+    for name, e in record['rules']['rivals']['ep52_scores']['files'].items():
+        if isinstance(e, dict) and 'path' in e and not str(e.get('base', '')).startswith('repository'):
+            (root / e['path']).parent.mkdir(parents=True, exist_ok=True)
+            (root / e['path']).write_text(name)
+            e['sha256'] = mi.ec.sha256(root / e['path'])
+    rec_root = t / 'rec'
+    rec_root.mkdir()
+
+    def write(r):
+        (rec_root / 'moves_zones.json').write_text(json.dumps(r, indent=1))
+    write(record)
+    with mock.patch.multiple(mz, **SMALL):
+        secs, keys, area, left = mz.population(mz.check_inputs(record, root))
+    record['rules']['eligibility']['promoted_counts'] = mz.derive_counts(secs, keys, area, left)
+    write(record)
+    return root, rec_root, record, write
+
+
 class FreezeStageTest(unittest.TestCase):
-    def test_freeze_stops_on_counts_differing_from_the_record(self):
-        with tempfile.TemporaryDirectory() as t:
-            root = Path(t)
-            frame = root / 'epistemic-corpus-v3' / 'frame.jsonl'
-            frame.parent.mkdir(parents=True)
-            rows = _rows('a/d1', 'x', [4, 3, 3])
-            frame.write_text(''.join(json.dumps({'sentence_id': r['sentence_id'], 'doc_id': r['doc_id'],
-                                                 'area': 'a', 'pos': 0.0}) + '\n' for r in rows))
-            (root / 'm.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
-            (root / 'f.json').write_text(json.dumps({'draws': {'1': [], '2': [], '3': []}}))
-            (root / 'inv.json').write_text('{}')
-            for n in ('v.npy', 'r.json', 'l.jsonl'):
-                (root / n).write_text(n)
-            (root / 'conv').mkdir()
-            inputs = {n: {'path': p, 'sha256': mi.ec.sha256(root / p)} for n, p in
-                      (('frame.jsonl', 'epistemic-corpus-v3/frame.jsonl'), ('membership', 'm.jsonl'),
-                       ('mv09_freeze', 'f.json'), ('inventory', 'inv.json'), ('vectors', 'v.npy'),
-                       ('mv09_results', 'r.json'), ('mv09_labels', 'l.jsonl'))}
-            from experiments.moves_paragraphs import sources_manifest
-            inputs['converted_sources'] = {'path': str(root / 'conv'), 'base': 'absolute', 'files': 0,
-                                           'manifest_sha256': sources_manifest(root / 'conv')}
-            _record(root / 'rec', inputs, {'sections': 2, 'documents': 1})
+    def test_freeze_checks_every_count_and_pinned_hash_and_records_both_sha256(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.multiple(mz, **SMALL):
+            t = Path(t)
+            root, rec_root, record, write = _world(t)
+            bad = copy.deepcopy(record)
+            bad['rules']['eligibility']['promoted_counts']['eligible_documents_per_area']['a'] += 1
+            write(bad)
             with self.assertRaises(SystemExit) as cm:
-                mz.freeze(root, root / 'out', root / 'rec')
-            self.assertIn('differ from the promoted counts', str(cm.exception.code))
-            _record(root / 'rec', inputs, {'sections': 1, 'documents': 1})
-            with self.assertRaises(SystemExit) as cm:  # counts agree; the floors fail; nothing written
-                mz.freeze(root, root / 'out', root / 'rec')
-            self.assertIn('main documents', str(cm.exception.code))
-            _record(root / 'rec', inputs)
-            with self.assertRaises(SystemExit):
-                mz.freeze(root, root / 'out', root / 'rec')
-            self.assertFalse((root / 'out').exists())
+                mz.freeze(root, t / 'out', rec_root)
+            self.assertIn('eligible_documents_per_area', str(cm.exception.code))
+            write(record)
+            ep = root / record['rules']['rivals']['ep52_scores']['files']['ep45 labels.jsonl']['path']
+            keep = ep.read_text()
+            ep.write_text('changed')
+            with self.assertRaises(SystemExit) as cm:
+                mz.freeze(root, t / 'out', rec_root)
+            self.assertIn('ep45 labels.jsonl', str(cm.exception.code))
+            ep.write_text(keep)
+            self.assertFalse((t / 'out').exists())
+            f = mz.freeze(root, t / 'out', rec_root)
+            self.assertEqual(f['record_sha256'], mi.ec.sha256(rec_root / 'moves_zones.json'))
+            self.assertEqual(f['harness_sha256'], mi.ec.sha256(Path(mz.__file__)))
+            self.assertEqual(f['eligibility_check'], sorted(record['rules']['eligibility']['promoted_counts']))
+            self.assertIn('experiments/probe_gate_run.py', f['code_sha256'])
+            self.assertEqual(set(f['ep52_files_sha256']),
+                             {k for k, v in record['rules']['rivals']['ep52_scores']['files'].items() if 'path' in v})
+            self.assertEqual((f['summary']['main']['sections'], f['summary']['development']['sections']), (5, 3))
+            mz._frozen(t / 'out', rec_root)
+            write(dict(record, confirmation_basis='edited'))
+            with self.assertRaises(SystemExit) as cm:
+                mz._frozen(t / 'out', rec_root)
+            self.assertIn('record differs', str(cm.exception.code))
+
+    def test_ep52_code_at_promotion_is_checked(self):
+        rec = json.loads(REAL_RECORD.read_text())
+        rec['inputs'] = {}
+        code = rec['rules']['rivals']['ep52_scores']['files']['code at promotion']
+        with mock.patch.object(mz, 'check_inputs', lambda r, root: {}), \
+                mock.patch.object(mz, 'check_entry', lambda n, e, root: Path(e['path'])):
+            self.assertIn('ep52', mz.check_pinned(rec, '/x'))
+            code['experiments/epistemic_support.py'] = '0' * 64
+            with self.assertRaises(SystemExit) as cm:
+                mz.check_pinned(rec, '/x')
+            self.assertIn('epistemic_support.py', str(cm.exception.code))
 
 
 if __name__ == '__main__':
