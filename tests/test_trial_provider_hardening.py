@@ -63,6 +63,18 @@ class HardeningTest(TrialProviderTest):
                 self.assertGreater(body['max_tokens'], 0)
                 self.assertEqual(body[field], value)
 
+    def test_optional_reply_budget_default_unchanged(self):
+        for budget, expected in ((None, trial_provider.MAX_TOKENS), (4096, 4096)):
+            with self.subTest(budget=budget):
+                opener = mock.Mock()
+                opener.open.side_effect = _reply('ok')
+                kwargs = {} if budget is None else {'max_tokens': budget}
+                with mock.patch.dict(os.environ, {ENV['minimax']: SENTINEL}), \
+                        mock.patch('urllib.request.build_opener', return_value=opener):
+                    trial_provider.cloud_model('minimax', **kwargs)('hi')
+                self.assertEqual(json.loads(opener.open.call_args[0][0].data)['max_tokens'], expected)
+        self.assertEqual(trial_provider.MAX_TOKENS, 1024)
+
     def test_think_blocks_are_stripped(self):
         cases = {'<think>alpha? or beta?</think>\nalpha': 'alpha',
                  '<THINK>\nmaybe beta\n</THINK> alpha': 'alpha',

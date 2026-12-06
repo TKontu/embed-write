@@ -70,8 +70,11 @@ def _key(name):
     return value
 
 
-def cloud_model(provider, *, timeout=120.0):
-    """Fixed authenticated transport selected only by the three trial CLIs."""
+def cloud_model(provider, *, timeout=120.0, max_tokens=None):
+    """Fixed authenticated transport selected only by the three trial CLIs.
+
+    ``max_tokens`` (optional, EP-47) overrides the reply budget; ``None`` keeps ``MAX_TOKENS``."""
+    budget = MAX_TOKENS if max_tokens is None else int(max_tokens)
     if provider not in PROVIDERS:
         raise TrialProviderError('unsupported trial provider')
     host, base, model_id, env = PROVIDERS[provider]
@@ -85,7 +88,7 @@ def cloud_model(provider, *, timeout=120.0):
         # Never serialize raw transport exceptions or response bodies into diagnostics.
         try:
             body = json.dumps({'model': model_id, 'temperature': 0 if temperature is None else temperature,
-                               'max_tokens': MAX_TOKENS, **_REASONING_OFF[provider],
+                               'max_tokens': budget, **_REASONING_OFF[provider],
                                'messages': [{'role': 'user', 'content': prompt}]}).encode()
             req = urllib.request.Request(url, data=body, headers={
                 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
