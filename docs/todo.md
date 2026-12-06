@@ -32,7 +32,7 @@ Track E can start today. Track R decides whether the project continues.
 
 | Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |
 |---|---|---|---|---|---|---|
-| `todo-01-experiments.md` | Gates G-01 to G-12 | 100 | 67 | 17 | 16 | 19 |
+| `todo-01-experiments.md` | Gates G-01 to G-12 | 102 | 69 | 17 | 16 | 19 |
 | `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 22 |
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 27 | 27 | 0 | 0 | 26 |
 | `todo-04-analysis.md` | Pattern model, two-layer analysis | 47 | 45 | 0 | 2 | 18 |
@@ -116,6 +116,13 @@ folders/runs (CO-16), and in-genre sitting re-preparation. G-12 is queued, depen
 What the expert writes and its reference corpus remain open but do not block epistemic work.
 The dated planning orders below are historical where superseded by this paragraph, including
 the R306 architecture-edit hold and R299 in-genre sitting order.
+
+**Strategic round (R313 part 55, 2026-12-06, D-014; brought forward by the loop manager, D-031):**
+
+- **Observed on main (97bd3bf):** no gate result is on main. G-01 ran for the two detectors and reads provisionally passed in PR #917, which is the operator's to merge (D-010). G-02 has no run and no agreed design: the proposal is parked (PR #922) and the first spike was killed (EP-47). `experiments/results/` holds no G-file. Blocked on the operator: PR #917 and the flag page (EP-46, about 20 minutes). No lane was running.
+- **Priority check:** D-009 item 1 still gives the earliest real feedback, and the earliest of all is the operator's marking of the flag page: it is the only reading by a person on the G-02 path. Nothing is re-ranked above it. The thin demo stays paused (D-027); the loop does not lift it.
+- **Biggest reducible risk:** every G-02 result so far is one model judging another, and the spike's kill cannot be told from a blind reader or a null steer. Reduced now by EP-49 (controls on the reader and the critic against the authors' own text, then one changed mechanism) and EP-48 (the probe's no-hit figures on enough positives). Decision D-036.
+- **Order:** EP-48 and EP-49 start now, side by side (disjoint files; both call the trial providers). After them: if EP-48 confirms, one decision on the probe as the fast score and what G-01 needs for it on fresh data (D-034); if EP-49 passes, a G-02 design note; otherwise G-02 waits for EP-46.
 
 **Strategic round (R313, 2026-12-04, D-014; first round after the usage-limit halt):**
 

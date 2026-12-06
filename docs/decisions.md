@@ -598,3 +598,38 @@ the measured signal sits in the full vectors, not in the directions. The planner
   which critic they use.
 - **Overturn:** the operator may overturn any item (D-031). Nothing here changes a gate threshold, the goal or
   the reference corpus.
+
+## D-036 — After the G-02 spike: the probe is the candidate fast score; one changed spike with instrument checks (2026-12-06, planner, strategic round; delegated, D-031; the loop manager's concurrence is owed)
+
+Basis: EP-45 (PR #931), EP-47 (PR #927), EP-43 (PR #924) and the loop manager's Fable evaluation (private
+`output/eval_20261206/report.md`). All of it is LLM-built; no expert judged anything; none of it is gate evidence.
+
+- **Read together.** (a) EP-45: the direction adds nothing where the word list fires, and its whole gain sits in
+  the sentences without a word-list hit; a probe on the full vectors is the strongest score in both views (one
+  exception: unweighted hedged), but three of its four no-hit figures rest on 21 to 28 positives. (b) EP-47: choosing
+  one of four drafts by a single LLM critic was not preferred by an LLM reader (9 of 20). The spike could not say
+  why: most claims in every draft were read "grounds not given", the spread among candidates was small (0.133),
+  arm B was never scored, and nothing showed that the reader can tell better-grounded text at all. (c) EP-43: one
+  critic stands alone. (d) The only reading by a person on this path is the flag page (EP-46), owed by the operator.
+- **Decided, delegated (D-031):**
+  1. **Epistemic fast layer.** The probe on the full vectors is the candidate score for the four dimensions.
+     Direction work stops: no new directions, pair sets or direction repairs. This is not the frozen kill of D-035
+     item 3 (no dimension met it); it is this round's ruling on the question EP-45 left to it. The two detectors and
+     the G-01 result (PR #917) stand as measured. A probe is a supervised head on LLM labels, which D-026 leaves
+     open: it is allowed as a candidate only, unwired, and is confirmed or dropped by one frozen run on fresh
+     sentences without a word-list hit (EP-48). `docs/architecture.md` changes only if EP-48 confirms, by its own
+     decision.
+  2. **G-02.** Choosing among drafts by the critic is dropped. One further spike (EP-49) changes the mechanism and
+     first checks the instruments: does the reader prefer the authors' own section over arm B (positive control),
+     and does the critic read the authors' section as better grounded than arm B; then arm R, arm B revised once
+     from the critic's flags and the notes. Kills are fixed in the row. It is the last LLM-read spike on critic
+     steering: a kill, or a reader that fails its control, leaves G-02 to wait for the operator's reading of EP-46.
+     A pass leads to a design note and a preregistration on fresh data (D-034); the expert's sitting also waits for
+     EP-46.
+  3. **Unchanged.** The editor pause (D-027) is not lifted by the loop. PR #922 stays parked. D-035 item 5 (what
+     is stopped and kept) holds. Operator-owed items (PR #917, the EP-46 marking) block neither row.
+- **Biggest risk now:** every result on the G-02 path is one model judging another (D-027 warned of this). The
+  loop cannot replace the operator's reading, but it can test whether its stand-in instruments work at all before
+  more is built on them: that is what EP-49's controls and EP-48's fresh sample do.
+- **Overturn:** the operator may overturn any item (D-031). Nothing here changes a gate threshold, the goal or the
+  reference corpus.
