@@ -1,0 +1,54 @@
+{
+  "built_by": "LLM-built by the MV-10 run lane (R313/A100, an executor model) from both readers' development-draw phrases alone; no expert judged it",
+  "zones": [
+    {
+      "name": "frame",
+      "definition": "The paragraph sets up what the section is for: it opens the topic, poses the problem or question, states the central claim to be argued, or previews how the section will proceed.",
+      "not": "A paragraph whose main work is to give background others established (grounding) or to state the section's closing judgment (verdict)."
+    },
+    {
+      "name": "grounding",
+      "definition": "The paragraph lays down what the section builds on from outside itself: earlier work and its findings, a governing standard, rule or requirement, a cited source, or established background facts.",
+      "not": "The writer's own procedure or set-up (method), or what the writer's own case or investigation showed (findings)."
+    },
+    {
+      "name": "method",
+      "definition": "The paragraph says how the work or case at hand is set up or carried out: materials, set-up, instruments, procedure, working definitions and the assumptions adopted to proceed.",
+      "not": "Why an assumption or choice is justified at length (reasoning), or what the procedure produced (findings)."
+    },
+    {
+      "name": "findings",
+      "definition": "The paragraph presents what the investigation, case or source material showed: observations, measurements, events in sequence, interview or simulation outcomes, and the evidence for a point.",
+      "not": "The interpretation of why those outcomes came about (reasoning) or the writer's overall judgment of them (verdict)."
+    },
+    {
+      "name": "reasoning",
+      "definition": "The paragraph works a point through: it explains a cause or mechanism, justifies a choice, interprets or compares results, or limits and qualifies a claim with caveats, discrepancies or objections.",
+      "not": "A paragraph that only reports outcomes (findings) or that delivers the closing judgment or recommendation (verdict)."
+    },
+    {
+      "name": "verdict",
+      "definition": "The paragraph delivers where the section lands: a conclusion, evaluation, recommendation or call for action that the preceding material leads to.",
+      "not": "An opening statement of a thesis still to be argued (frame), or an interpretation on the way to a conclusion (reasoning)."
+    }
+  ],
+  "other": "A paragraph whose role fits none of the zones above, such as document furniture, a lone quotation lead-in with no role of its own, or text that cannot be read as part of the section's argument.",
+  "procedure": [
+    "Does the paragraph mainly open the section, pose its problem or question, state a claim still to be argued, or preview what follows? Then frame.",
+    "Does it mainly deliver a conclusion, evaluation, recommendation or call for action that earlier material leads to? Then verdict.",
+    "Does it mainly lay down earlier work, a governing standard or rule, a cited source, or established background from outside the writer's own case? Then grounding.",
+    "Does it mainly say how the writer's own work or case was set up or carried out, including working definitions and adopted assumptions? Then method.",
+    "Does it mainly explain, justify, interpret, compare, or qualify a claim with caveats or objections? Then reasoning.",
+    "Does it mainly present what was observed, measured, happened or was found, or give evidence for a point? Then findings.",
+    "Otherwise: other."
+  ],
+  "move_overlap": {
+    "rule": "A zone may not be a sentence move renamed; where a zone's first draft matched one move's definition it was merged or rewritten, as listed here.",
+    "frame": "rewritten from the move 'orient': widened to the paragraph's role of posing the problem or stating the claim to be argued, not only telling the reader where they are",
+    "grounding": "merged: the background part of the move 'describe' with the reference-to-source part of the move 'support', restricted to material from outside the writer's own case",
+    "method": "rewritten from the move 'describe': restricted to how the writer's own work or case was set up or carried out",
+    "findings": "merged: the move 'report' with the evidence part of the move 'support'",
+    "reasoning": "merged: the moves 'explain' and 'qualify', plus interpretation and comparison",
+    "verdict": "rewritten from the move 'conclude': restricted to where the section lands after its material, excluding an opening thesis (frame)"
+  }
+}
