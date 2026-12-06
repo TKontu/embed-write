@@ -683,3 +683,28 @@ models; no expert judged anything; not gate evidence.
   The operator's own items are unchanged (merge of PR #917; the flag page, EP-46).
 - **Overturn:** the operator may overturn any item (D-031). Nothing here changes a gate threshold, the goal or the
   reference corpus.
+
+## D-039 — Refocus: moves, structure and placement first; the grounds flag kept as second (2026-12-06, operator)
+
+- **Finding (operator):** the scope drifted. Through D-024 to D-026 and the critic/G-02 work, "flag
+  a claim with no stated grounds" became the de-facto core. The original plan
+  (`docs/operator-brief.md`) is **moves**: abstract functional roles of sentences, how they
+  cluster and sequence in documents (for example topic description, theoretical background,
+  detailed problem statement), and markers for missing or misplaced moves.
+- **Ruling, primary focus:** make this work reliably first:
+  1. **Role:** assign each sentence (and paragraph, section) to abstract, cross-genre move
+     categories discovered across the corpus: "why does this sentence exist".
+  2. **Structure:** how moves sequence and mix inside paragraphs and sections, and which patterns
+     a kind of document follows. Good writing blends roles naturally, so describe patterns, never
+     a rule of one role per paragraph.
+  3. **Placement:** "is this sentence in the right paragraph; would it fit better in another".
+  The same machinery must carry other kinds of writing later (for example fiction: crime, premise,
+  investigation). The first target remains the report corpus.
+- **The epistemic dimensions** (general, attribution, prescriptive, hedged; probe confirmed by
+  EP-52) are kept as **features** of moves, not the product.
+- **"This claim has no stated grounds" is kept.** The operator judges it insightful and valuable.
+  It is **not removed** and stays a planned feature, resumed **after** the primary focus works
+  reliably. Until then: no new critic or G-02 lanes. Existing code, records and the flag page
+  (`flags-r313-c`) are kept. The operator may still mark it; nothing waits on it.
+- **Unchanged:** measured, not human-labelled (D-026); decide as recommended (D-031);
+  review-gated preregistrations (D-034); the quality bar (D-023).
