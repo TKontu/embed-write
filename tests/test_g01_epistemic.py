@@ -37,7 +37,7 @@ def rivals_run(t1=0.72, ci_low=0.70, rival_low=0.70, undecided=(), not_distinct=
     t2 = {d: {'pass': not not_distinct and len(undecided) <= 1, 'frozen': 'distinct',
               'not_distinct': list(not_distinct), 'undecided_or_too_few': list(undecided)}
           for d in (GEN, ATT)}
-    return {'kept': 5000, 'documents': 10, 'reference': 1000, 't1': {GEN: det(100), ATT: det(200)}, 't2': t2}
+    return {'rows_read': 5025, 'kept': 5000, 'documents': 10, 'reference': 1000, 't1': {GEN: det(100), ATT: det(200)}, 't2': t2}
 
 
 def t3_results(gen='PASS', att='FAIL', level='MARKER ALONE'):
@@ -740,6 +740,73 @@ class DraftRecordUnchanged(unittest.TestCase):
         inputs = {role: {'path': p, 'sha256': str(i) * 64} for i, (role, p) in enumerate(ge.INPUT_PATHS.items())}
         body = json.dumps(ge.draft_record(inputs), sort_keys=True).encode('utf-8')
         self.assertEqual(hashlib.sha256(body).hexdigest(), DRAFT_SHA)
+
+
+class EP42Minors(unittest.TestCase):
+    def rendered(self, **contents):
+        return ge.render(with_fixture(self, contents=contents).run()['result'], revision='synthetic')
+
+    def test_population_explains_drops_and_t2_n(self):
+        run = rivals_run()
+        run['rows_read'] = 5025
+        text = self.rendered(rivals=run)
+        self.assertIn('25 exact duplicate rows removed', text)
+        self.assertIn('T2 distinct (EP-27 rule): distinct, n=5000', text)
+
+    def test_every_rival_form_prints_its_n_even_when_undefined(self):
+        run = rivals_run()
+        run['t1'][GEN]['rivals']['length']['removed'].update(auc=None, n=17)
+        text = self.rendered(rivals=run)
+        for name in RIVALS:
+            for form in ('matched', 'removed'):
+                n = 17 if (name, form) == ('length', 'removed') else 100
+                self.assertRegex(text, rf'T1 rival {name} {form}: [^\n]*n={n}\b')
+        self.assertIn('16 forms hold about 14 distinct tests', text)
+        self.assertIn('negation matched and removed forms use the same pairs', text)
+
+    def test_interval_is_loaded_from_hash_pinned_input(self):
+        text = self.rendered()
+        self.assertIn('g01_d032_caution.json', text)
+        path = Path(ge.__file__).with_name('g01_d032_caution.json')
+        original = path.read_bytes()
+        read_bytes = Path.read_bytes
+        with mock.patch.object(Path, 'read_bytes', autospec=True) as read:
+            read.side_effect = lambda p: original + b' ' if p == path else read_bytes(p)
+            with self.assertRaisesRegex(ge.InputHashError, 'D-032'):
+                self.rendered()
+
+    def test_interval_value_comes_from_frozen_file(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / 'caution.json'
+        path.write_text(json.dumps({'interval': [0.2, 0.6], 'source': 'synthetic', 'basis': 'synthetic'}))
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        with mock.patch.object(ge, 'D032_CAUTION_PATH', path), mock.patch.object(ge, 'D032_CAUTION_SHA256', digest):
+            self.assertIn('interval about 0.2 to 0.6', self.rendered())
+
+    def test_missing_t3_reader_refuses_for_every_group(self):
+        for det in (GEN, ATT):
+            for group in ('top', 'control'):
+                for reader in ('minimax', 'deepseek'):
+                    with self.subTest(det=det, group=group, reader=reader):
+                        t3 = t3_results()
+                        del t3['groups'][f'{det}/{group}'][reader]
+                        with self.assertRaisesRegex(ge.GateInputError, f'{det}/{group}.*{reader}'):
+                            self.rendered(t3_read=t3)
+
+    def test_t3_fail_and_ceiling_counts_are_plain_text(self):
+        text = self.rendered()
+        self.assertIn('**T3: FAIL**', text)
+        self.assertIn('0 helps, 0 no gain, 10 not decided', text)
+        self.assertNotIn("{'", text)
+
+    def test_registry_title_matches_result_and_keeps_status(self):
+        import tomllib
+        registry = tomllib.loads(Path(ge.__file__).with_name('registry.toml').read_text())
+        gate = next(g for g in registry['gate'] if g['id'] == 'G-01')
+        title = self.rendered().splitlines()[0].split(' — ', 1)[1]
+        self.assertEqual(gate['title'], title)
+        self.assertEqual(gate['status'], 'pending')
 
 
 if __name__ == '__main__':
