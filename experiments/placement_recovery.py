@@ -10,7 +10,8 @@ Caller: its own command line; unwired by design (row OP-01 reads its output)::
 Criteria are frozen in row PL-01 of ``docs/todo-09-corpus.md`` (commit b2d1656). Choices this file makes where the
 row is silent, fixed before the run:
 
-* Population: frame sentences mapped by MV-11 to a paragraph with ``paragraph_size >= 3``. Paragraphs are the
+* Population: frame sentences mapped by MV-11 to a paragraph with ``paragraph_size_frame >= 3`` (frame
+  sentences of the paragraph; MV-12 renamed MV-11's ``paragraph_size``). Paragraphs are the
   population paragraphs of a document in source order; "previous and next" and "the same section" mean
   population paragraphs. A document with a single population paragraph has no neighbours and is skipped (counted).
 * Score: cosine of the sentence to each candidate paragraph's centroid; the home centroid leaves the sentence out.
