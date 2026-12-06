@@ -10,8 +10,11 @@ document name of the corpus appears here.
 - **Rule A (agreement): NOT YET, on 362 of the 400 items.** Cohen's kappa over the three labels 0.597 (95 %
   document-bootstrap interval 0.513 to 0.668), raw agreement 0.746 (0.693 to 0.792). The bar for AGREES is kappa
   at least 0.60 with the low end at least 0.50; the low end passes and kappa misses by 0.003. MiniMax-M3 gave no
-  answer for 38 items after the label call cap was reached (below), so the rule's "all 400 items" is not met; the
-  missing 38 could move kappa either side of 0.60. Read plainly: the two critics agree clearly better than in the
+  answer for 38 items (34 failed the frozen three attempts, 4 failed four or five; the label call cap then stopped
+  further retries, below), so the rule's "all 400 items" is not met and, strictly, the rule gives no reading; NOT
+  YET is the reading on the items answered. The missing 38 could move kappa either side of 0.60: 0.633 if all 38
+  agreed, 0.483 if all disagreed (audit 1's bounds). **The reading turns on 3 items**: after the first label pass
+  (359 items) kappa was 0.602, which is AGREES; a resume answered 3 more and moved it to 0.597 (see "Deviations"). Read plainly: the two critics agree clearly better than in the
   pilot (kappa 0.345), at the edge of "agrees", not over it. Expected before any label: kappa 0.55, NOT YET.
 - **The remaining disagreement is one cell.** In 57 items MiniMax-M3 says grounds given and deepseek-v4-flash says
   not given (the reverse: 3). On the two-way question (grounds not given against the rest) kappa is only 0.413
@@ -120,8 +123,9 @@ Peak memory: sample 92 MB, report 90 MB (stored vectors memory-mapped; only samp
 2,057 of the 2,200 in all: smoke 2, development 506 (cap 600 with smoke), label 1,000 (cap 1,000: 400 deepseek,
 600 MiniMax-M3; 238 failed attempts, all MiniMax-M3), part B 549 (cap 600; 335 MiniMax-M3 with 141 failed
 attempts, 214 deepseek). deepseek-v4-flash answered every call. MiniMax-M3 failed on about 4 in 10 attempts,
-mostly a reply with no usable content (its hidden reasoning appears to use up the fixed 1,024-token reply budget of
-`trial_provider`) and some truncated replies; at most 3 attempts per call. It did not fail persistently (most
+by the log's error classes mostly "request failed" (196 of 238 in labelling, 100 of 141 in part B) and otherwise a
+truncated or empty reply (42 and 41); the cause is not established (the fixed 1,024-token reply budget of
+`trial_provider` is a guess, not shown by the log); at most 3 attempts per call within one pass. It did not fail persistently (most
 items were answered), so no stop was called and no model was swapped.
 
 ## What this does not show
@@ -134,9 +138,27 @@ items were answered), so no stop was called and no model was swapped.
 
 ## Deviations and residuals
 
-- **Rule A on 362, not 400 items.** The label cap (1,000) was reached with 38 MiniMax-M3 items unanswered; the cap
-  is frozen, so they stay unanswered. With kappa 0.597 so close to 0.60, this matters: the reading is NOT YET on the
-  items answered.
+- **Rule A on 362, not 400 items, and an interim look (added after audit 1, by the planner from the audit's
+  recomputation and the run's logs).** The first `label` pass ended complete, not at the cap: 990 calls, 41
+  MiniMax-M3 items unanswered after the frozen three attempts each, 359 items answered by both. `results.json` was
+  first written at 07:05:47, between that pass ending (07:05:36) and the resume starting (07:05:54), so a report was
+  run on the 359 items before the resume; what it printed was not kept. On those 359 items kappa recomputes to 0.602
+  (0.521 to 0.672): AGREES by the frozen thresholds. The resume then spent the last 10 calls of the label cap on the
+  first 7 unanswered items in sample order, a fourth or fifth attempt beyond the frozen three; 3 answered, 2 of them
+  disagreements, and kappa moved to 0.597: NOT YET. The resume was not chosen by its effect on the figure in any
+  way the logs show, and it moved the reading against the favourable side; but the freeze did not provide for it,
+  and the reading is knife-edge either way. The 38 left are unanswered because MiniMax-M3 failed every attempt on
+  them, the cap only ended the retries; the cap is frozen, so they stay unanswered.
+- **Part B was not resumed** although 51 calls of its cap were unused; all its unanswered MiniMax-M3 jobs had three
+  attempts. No reading changes by it: over all 108 chosen items MiniMax-M3's share with the named units removed lies
+  between 0.407 and 0.519 whatever the 21 would have answered, so it stays NOT DECIDED and cannot reach 0.60.
+- **What this licenses under D-035 item 1 (planner's reading, delegated D-031; the audit concurs).** Kappa cannot
+  fall under 0.40 under any completion of the 38 items, and neither critic FAILS rule B, so the ban on combining
+  the critics is not triggered; combining is not supported either (AGREES not reached; on the flag question itself
+  kappa is 0.413 with a 57 against 3 asymmetry). deepseek-v4-flash, the only critic that passes rule B, stands
+  alone for EP-46 and EP-47, and any use says "a single critic". Limits on it: 54 of its 177 "grounds given"
+  verdicts (0.305) name only the unit itself and are untested, 16 were left out, and rule B shows dependence on
+  the named units, not correctness.
 - **Part B call order.** Jobs ran MiniMax-M3's first; deepseek-v4-flash was not starved (all 214 answered) but
   MiniMax-M3 has 21 chosen items without an answer, all inside the cap.
 - **MiniMax-M3 reply budget.** A fix (a larger reply budget in `trial_provider`, or a reasoning limit) is outside
