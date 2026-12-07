@@ -55,7 +55,7 @@ was skipped.
   no trend (48 %, 25 %, 56 %, 30 %).
 - **Time through the run.** In ten-minute bins, MiniMax failed 69.9 %, 69.3 %, 69.5 %, 80.5 %, 78.3 % and 75.0 %
   of attempts. That is a steady rate with a mild rise, not one bad hour at the provider. DeepSeek ranged from 23 %
-  to 53 %, all of it parser refusals.
+  to 53 %, almost all of it parser refusals (6 of its 82 failures were truncated or empty).
 - **Time per call** (seconds, from the log's whole-second timestamps). MiniMax: answered median 12.5 (max 53);
   refused median 19; "truncated or empty" median 36 (max 78; 107 of 150 have an end time); "request failed" median
   25 (max 41; 132 of 184 have an end time). For an error the end time is estimated as the job's next `sent` minus
@@ -78,7 +78,7 @@ was skipped.
   On this failure they are lost.
 - **Reasoning and the budget.** MiniMax is sent `reasoning_split: true`, so its reasoning arrives outside
   `content`, but the reasoning tokens count in `completion_tokens`. In the probe, answered replies of 39 to 59
-  characters used up to 3,676 completion tokens at `max_tokens` 4096, and up to 7,145 at 8192. So the thinking can
+  characters used up to 3,751 completion tokens at `max_tokens` 4096, and up to 7,145 at 8192. So the thinking can
   use up `max_tokens` and leave the reply truncated or empty. That fits the run's 150 truncated replies, which took
   longer than answered ones (median 36 s against 12.5 s). `trial_provider` documents no off switch for MiniMax's
   reasoning.
