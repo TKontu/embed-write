@@ -80,3 +80,44 @@ Strong model, LLM-built, one auditor; no expert or operator judgment. Full text:
 
 The operator has not been told. Row DE-08 (`docs/todo-06-editor.md`) takes up the limits; its run is recorded below
 when it exists.
+
+## Part 2: DE-08, findable and plainly worded (R313/A123)
+
+Counts only. The rebuilt report copy and sidecar are private under `/work/embed-write/output/demo-r313-b/`;
+`/work/embed-write/output/demo-r313/` was left as it was. No report is named here; no sentence is quoted.
+
+### Build: `python -m service.demo_placement build --out output/demo-r313-b` (code at `53edfe8`)
+
+Same inputs and pins as above (sha256 checked by the builder), same report rule, same cap.
+
+- **Report:** the same as DE-07's (report copy sha256 `80edaadcf64819a337aa32df26b073c5111986515def9397b4b10354183329fb`).
+  Passed over: 1 (the OP-01 page report, rank 0, skipped by key, not opened).
+- **Candidate rows:** 77.
+- **Showable:** 53.
+- **Dropped:** 24. 13 because the other paragraph fails `eligible_flags`; 4 because the sentence fails
+  `eligible_sentence`; 7 because the sentence's own paragraph fails `eligible_flags` (new, checked last). 0 for a
+  sentence found 0 or several times; 0 for the other paragraph's first sentence.
+- **Over the cap of 10:** 43. **Shown:** 10. Of DE-07's 10, 9 remain; 1 left and the next strongest moved up.
+- **Distance of the 10 shown, as the page counts it:** 9 adjacent ("the paragraph directly above/below"), 1 apart
+  ("N blocks between"), 0 across a heading.
+- **Sidecar sha256:** `f9170a01834379271e0a2a993a91d9a093a1ed9dfc645258dcc536473a96f690`.
+
+### Real-report run (headless Chromium 141.0.7390.37, `--no-sandbox`, viewport 1280 by 900): 8 passed, 0 failed
+
+| Step | Result |
+| --- | --- |
+| P1 page loads with `--placement` | PASS: 0 exceptions |
+| P2 marks and underlines | PASS: 10 marks, 10 underlines, 10 items; the top limits line equals the sidecar's text |
+| P3 mark → inspector → action | PASS: 1 block outlined; the selection is in it |
+| P6 list | PASS: 10 entries for 10 items, numbered "k of 10", at most 8 words each; 0 move controls or legend shown; no provisional-label status; the page's own wording has no "neighbour" and no forbidden word |
+| P7 each entry, then the action | PASS for 10 of 10: the entry selects its sentence; the inspector names it before and after the action; the outline's top lies 61 to 621 px from the top, below the header's bottom edge (53 px) and inside the viewport; each outlined block fits and is wholly in view |
+| P8 limits text after scrolling to the last item | PASS: the side panel's limits text is in view (top 76 px, bottom 322 px of 900) |
+| P4, P5 no-edit saves | PASS: equal with and without `--placement` (894880 bytes each) |
+
+The existing smoke (`npm run smoke:browser`) passed 29 of 29.
+
+**Residual:** DE-07's item 9 is still among the 10 shown; if it is the suggestion whose own paragraph is split by a
+footnote, `eligible_flags` does not reject that paragraph (count: 1). No other filter was added.
+
+**Still owed before the operator is told** (D-023, D-043 item 5): a strong-model audit of the running page on the
+rebuilt sidecar, then the loop manager's look. The demo server answers on localhost only.
