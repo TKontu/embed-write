@@ -121,3 +121,28 @@ footnote, `eligible_flags` does not reject that paragraph (count: 1). No other f
 
 **Still owed before the operator is told** (D-023, D-043 item 5): a strong-model audit of the running page on the
 rebuilt sidecar, then the loop manager's look. The demo server answers on localhost only.
+
+## Part 3: DE-09, side panel in view (R313/A125)
+
+Counts and run results only, on the same private report copy and sidecar as part 2 (no rebuild; sidecar sha256
+`f9170a01834379271e0a2a993a91d9a093a1ed9dfc645258dcc536473a96f690`, checked before the run). No report is named
+here; no sentence is quoted. Code at `b279dc0c36d927b27d94a59e11fb1b0bc8b8be39`.
+
+### Real-report run (headless Chromium 141.0.7390.37, `--no-sandbox`): 16 passed, 0 failed
+
+P1 to P8 (as in part 2) ran at each viewport; P9 is new.
+
+| Step | 1280 by 900 | 1366 by 768 |
+| --- | --- | --- |
+| P1 to P3, P6 to P8 | PASS (6 of 6): 0 exceptions; 10 marks, 10 underlines, 10 entries for 10 items | PASS (6 of 6): the same counts |
+| P9 action button in view, the panel not scrolled | 10 of 10 entries, by choice, by "previous" and by "next" (28 positions) | 28 of 28 |
+| P9 current entry in view in the list | 28 of 28 | 28 of 28 |
+| P9 scroll areas besides the document | 1 (the list) at every position | 1 at every position |
+| P9 limits text | a short line plus a control; opened, the whole text shows inside the panel, equal to the sidecar's word for word; the action button stays in view | the same |
+| P9 marks' labels equal the list's | 10 of 10 | 10 of 10 |
+
+P4, P5 no-edit saves: PASS, equal with and without `--placement` (894880 bytes each; run once, after both viewports).
+The existing smoke (`npm run smoke:browser`) passed 29 of 29.
+
+**Still owed before the operator is told** (D-023): the strong-model audit of the running page, run again, then the
+loop manager's look.
