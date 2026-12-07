@@ -111,6 +111,13 @@ INTRO = [
     'they are the {shown_suggestions} strongest that can be shown whole of {found_suggestions} such suggestions among {scored_sentences} '
     'scored sentences of this report. Some items are checks the machine did not pick out; nothing marks which.',
 ]
+# R313/A111: the top screen is three lines; INTRO[1:] are folded under "How this page was made" (field `made`).
+TOP = [
+    'This page shows one real report from the corpus: {zoned} paragraphs to mark for zones in part 1 and {items} '
+    'placement items in part 2.{short}',
+    'It takes about 15 minutes. Answers save as you go, and you can stop and come back.',
+    'The zones are from two LLM readers, the placement items are machine suggestions, and many will be wrong.',
+]
 # What a grey line counts (select_zoned), named on the top screen only for the kinds this page's lines hold.
 GAP_KINDS = {'filter': 'failed the filter', 'nolabel': 'have no zone label from the readers',
              'long': 'are over 150 words', 'after': 'come after the {n} shown paragraphs'}
@@ -332,11 +339,22 @@ def intro_lines(report, sections, items, frozen, homes, counts=None) -> list[str
                             scored_sentences=counts['scored'])]
 
 
+def top_lines(sections, items) -> list[str]:
+    """The three lines on top (R313/A111); {short} as the former first intro paragraph used it."""
+    zoned = sum(1 for s in sections for b in s['blocks'] if b.get('id'))
+    short = ''
+    if zoned < ZONES_SHOWN:
+        short += f' The rule asks for {ZONES_SHOWN} paragraphs; this report has only {zoned} that pass the filter.'
+    if len(items) < SUGGESTIONS + CONTROLS:
+        short += f' The rule asks for {SUGGESTIONS + CONTROLS} items; this report gives only {len(items)}.'
+    return [TOP[0].format(zoned=zoned, items=len(items), short=short), TOP[1], TOP[2]]
+
+
 def displayed_words(data, repeats=False) -> int:
     """Rule 6 (made exact, repair A108-2): words of the intro, the definitions, the shown paragraphs and the
-    placement items. A text shown twice is counted once: an item's sentence found in its displayed home paragraph
+    placement items; the folded paragraphs (`made`) count as the intro did. A text shown twice is counted once: an item's sentence found in its displayed home paragraph
     is counted in the paragraph only. ``repeats=True`` gives the count with repeats, for the record."""
-    n = sum(words(x) for x in data['intro'])
+    n = sum(words(x) for x in data['intro']) + sum(words(x) for x in data.get('made', []))
     n += sum(words(d['name']) + words(d['definition']) for d in data['definitions'])
     n += sum(words(b['text']) for s in data['sections'] for b in s['blocks'] if b['id'])
     for i in data['placement']:
@@ -389,15 +407,16 @@ def page_data(page, report, arranged, frozen=None) -> dict:
     scored = score_report(report['vectors'], report['sections']) if report['vectors'] else []
     counts = {'shown': sum(kind == 'suggestion' for kind, _e in arranged), 'found': len(find_suggestions(scored)),
               'scored': sum(bool(s['others']) for s in scored)}
-    lines = intro_lines(report, sections, items, frozen or {}, [e['h'] for _k, e in arranged], counts)
+    made = intro_lines(report, sections, items, frozen or {}, [e['h'] for _k, e in arranged], counts)[1:]
+    lines = top_lines(sections, items)
     # the page shows gap lines by text only; their kinds feed the top screen
     sections = [{'heading': s['heading'], 'blocks': [{k: v for k, v in b.items() if k not in ('kinds', 'kind')}
                                                      for b in s['blocks']]} for s in sections]
     defs = zone_definitions()
-    shown = {'intro': lines, 'definitions': defs, 'sections': sections, 'placement': items}
+    shown = {'intro': lines, 'made': made, 'definitions': defs, 'sections': sections, 'placement': items}
     return {'page': page, 'page_sha256': hashlib.sha256(json.dumps(shown, sort_keys=True, ensure_ascii=False)
                                                         .encode()).hexdigest(),
-            'intro': lines, 'reader_note': READER_NOTE, 'definitions': defs,
+            'intro': lines, 'made': made, 'reader_note': READER_NOTE, 'definitions': defs,
             'zone_question': ZONE_QUESTION, 'place_question': PLACE_QUESTION, 'place_choices': PLACE_CHOICES,
             'free_question': FREE_QUESTION, 'sections': sections, 'placement': items, '_zkey': zkey}
 
@@ -731,7 +750,7 @@ def freeze(out, skip=0) -> dict:
               'seed': SEED, 'suggestions': SUGGESTIONS, 'controls': CONTROLS, 'min_size': MIN_SIZE,
               'arm': 'centred (document mean of all frame sentences removed)',
               'reading': 'PL-01 (b): home leave-one-out centroid against every other population paragraph of the section',
-              'wording': {'intro': INTRO, 'reader_note': READER_NOTE, 'zone_question': ZONE_QUESTION,
+              'wording': {'intro': INTRO, 'top': TOP, 'reader_note': READER_NOTE, 'zone_question': ZONE_QUESTION,
                           'zone_choices': "reader A's zone, reader B's zone (one when agreed), neither of these, unsure",
                           'place_question': PLACE_QUESTION, 'place_choices': PLACE_CHOICES,
                           'free_question': FREE_QUESTION},

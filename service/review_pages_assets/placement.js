@@ -44,6 +44,7 @@ function render(){app.replaceChildren();
  const end=el('section','end');end.append(el('h2','',initial.free_question));const t=el('textarea');t.maxLength=2000;t.value=answer.notes.useful||'';let timer=null;
  const keep=()=>{clearTimeout(timer);timer=null;if((answer.notes.useful||'')===t.value)return;answer.notes.useful=t.value;save();};
  t.oninput=()=>{clearTimeout(timer);timer=setTimeout(keep,800);};t.onblur=keep;end.append(t);const e=el('p','');e.id='end';end.append(e);app.append(end);
+ const made=el('details','made');made.append(el('summary','','How this page was made'));for(const line of initial.made)made.append(el('p','',line));app.append(made);
  progress();}
 async function start(){render();
  try{const r=await fetch(endpoint);if(!r.ok)throw Error('Resume');const v=await r.json();
