@@ -808,3 +808,15 @@ expert judged anything; none is gate evidence.
   5. SQ-01 and OP-01 wait for a steady instrument. PL-01's placement result does not depend on MV-10 and stands.
 - **Why not rerun at once with a larger cap:** at the observed rates a larger cap buys failed attempts; the lesson of the run is that the development draw was too small to show either fault.
 - **Overturn:** the operator may overturn any item (D-031).
+
+## D-045 — One more counted MiniMax probe, with failure diagnostics, before the reader question goes to the operator (2026-12-07, planner, supervised round 28, diagnosing round; delegated, D-031)
+
+- **Observed:** MV-13 (PR #964, note `docs/discovery/moves-zones-rerun-design-r313.md`) spent its 40 probe attempts: 25 answered, the best arm 6 of 8. Smaller calls, a doubled reply budget and one worker against four all left about one call in three failing, so D-044 item 2 is not met. The trial client drops the finish reason, the token counts and the provider's error code of a failed call, so neither failure kind could be diagnosed. The note also found that only 25 documents hold the 429 eligible sections left after MV-10's draws, below the confirmed record's 30-document floor.
+- **Decision:**
+  1. Row MV-14: the trial client keeps a whitelisted diagnostic of a failed call (kind, HTTP status, finish reason, token counts, provider error code; never a body, a message or a credential), and one second probe of at most 40 MiniMax attempts on development sections uses it.
+  2. A call shape counts as answering reliably, for D-044 item 2, only if at least 15 of 16 attempts at that shape end in a parsed reply. The criterion is fixed here, before the probe.
+  3. If MV-14 shows such a shape, the planner prepares the rerun's harness change and its new review-gated record (D-034). That record must restate the fresh-section rule with floors the remaining population can meet; lowering the 30-document floor or widening eligibility is decided there, under strong-model review, not here.
+  4. If MV-14 shows none, no third probe is planned: the reader question becomes an owed item for the operator (D-019, D-044 item 4) with both probes' evidence.
+  5. The display and parser fix (show `n.`, accept `[n]`) belongs to the rerun's harness change whatever the reader; it is not started before item 3 or the operator's answer under item 4.
+- **Why one more probe and not the operator now:** the first probe could not tell a reply budget used up by reasoning from a provider-side refusal; each has a different cure, and one of them may cost nothing but a setting. Forty small calls are cheaper than a reader replacement with new anchoring.
+- **Overturn:** the operator may overturn any item (D-031).

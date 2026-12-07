@@ -21,6 +21,9 @@
 Fix the display and the parser together, whatever happens to the reader: show items as `n.` (as MV-09 did) and let
 the parser also accept `[n]`.
 
+**Update 2026-12-07 (MV-14):** the second probe found a call shape that answers reliably (thinking disabled,
+16 of 16); see section 8.
+
 All labels and replies here are **LLM-built**. No expert judged anything. Figures are machine-computed from private
 logs. The probe is a test of transport and reply shape only: no label was read for agreement.
 
@@ -203,10 +206,83 @@ probe line, the repair rule, the only-headings check, MV-09's Km reference and t
 frozen as `zones_freeze.json` may be kept as a frozen input if the planner chooses, since it was built from
 development phrases only, or rebuilt in the new development stage.
 
+## 8. Second probe (MV-14)
+
+**Finding: a shape answers reliably: the run's settings with MiniMax thinking disabled (`thinking: {"type":
+"disabled"}`), 16 of 16.** The criterion of D-045 (at least 15 of 16 attempts at a shape end in a parsed reply)
+was fixed before the first call and is written in the script's docstring and the log header.
+
+**What changed in the client.** `cloud_model` now keeps `last_failure_meta` after a failed call: the kind
+(`http_status`, `timeout`, `connection`, `not_json`, `no_choices`, `invalid_content`, `length`, `empty`, `other`),
+the HTTP status, the exception class name, the normalised finish reason, integer token counts (with
+`reasoning_tokens`), the provider's error code and type and the body's key names only if they match a short safe
+pattern, and character lengths. It never keeps a body, a provider message, headers, the prompt or the credential.
+A keyword-only `extra_body`, off by default, carries a documented request field for the probe only. The
+`_REASONING_OFF` defaults are unchanged.
+
+**The documented control.** MiniMax's OpenAI-compatible API page
+(https://platform.minimax.io/docs/api-reference/text-openai-api) documents `thinking` with `type` `disabled` or
+`adaptive`. For MiniMax-M3, `disabled` skips thinking. The page also says thinking tokens count toward
+`max_tokens`, and that a budget that is too small gives `finish_reason: "length"` with empty content. Its error
+code page (https://platform.minimax.io/docs/api-reference/errorcode) was read for codes, but no provider error code
+came up.
+
+**Cause of each failure kind, as now observed:**
+
+- **"Reply truncated or empty":** the reasoning used up the whole budget. Both cases in arm F had finish reason
+  `length`, completion tokens 4,096 of 4,096, all of them reasoning tokens, about 20,700 reasoning characters and
+  empty content.
+- **"Request failed" after about 29 to 32 s (MV-13 saw about 25 s):** the same cause. Both cases in arm F had finish reason `length`,
+  4,095 to 4,096 reasoning tokens of 4,096, and a message with **no `content` field at all**. The client read that
+  as a malformed reply (`invalid_content`, `KeyError`) and reported a generic request failure. No HTTP error status,
+  provider error code, timeout or connection error came up.
+- MV-13's single 300 s timeout was not reproduced and is still unexplained.
+
+**Per arm** (moves task, MV-10 moves prompt and inventory, items shown as `n.`, 5 sentences a call, 1 worker, one
+attempt per job, no retry, development sections only):
+
+| Arm | Shape | Attempts | Answered (parsed) | Failure kinds and meta | Median elapsed (s), all / answered |
+| --- | --- | --- | --- | --- | --- |
+| F | run settings (max_tokens 4096, timeout 300 s) | 8 | 4 | 2 truncated or empty (`length`, 4,096 reasoning of 4,096 tokens); 2 request failed (`invalid_content`: `length`, 4,095 to 4,096 reasoning tokens, no content field) | 27.6 / 22.5 |
+| G | F + thinking disabled; first chunk of development sections 1 to 8 | 8 | 8 | none | 1.4 / 1.4 |
+| G2 | the same shape; second chunk (sentences 6 to 10) of the same 8 sections | 8 | 8 | none | 1.1 / 1.1 |
+| **All** | | **24 of 40** | **20** | | |
+
+- G's shape: 16 of 16 answered, which meets the criterion. Only 10 development sections exist, so the extension
+  used each section's second chunk instead of "the next 8 sections". The reason was logged before the extension's
+  first call. The 16 attempts are therefore 8 sections read twice, not 16 different sections, so they are less
+  independent than 16 separate sections would be. The 8 first-chunk calls alone were 8 of 8, on the sections where
+  arm F answered 4 of 8.
+- With thinking disabled, completion tokens were 20 to 212 on 15 of 16 calls. One call used 4,001 of 4,096 tokens
+  for a 13,837-character reply that still parsed. A long reply can still come close to the budget at this shape.
+- 16 attempts in reserve were not used.
+- Log: private `output/moves/minimax-probe2-r313/attempts.jsonl`, sha256
+  `9664476b4512b086429dae44db748b43d383628faa1e82d08e798294b261cb12`. It holds 27 lines: 3 arm headers and 24
+  attempts. Counter: 24 of 40. The MV-13 folder was not touched.
+
+**What follows.** A rerun at this shape (5 sentences a call, max_tokens 4096, thinking disabled, MiniMax as reader
+a and re-reader) would need about this many MiniMax calls at section 4's draw sizes:
+
+- **First attempts:** 171 moves and 58 zones jobs on the main draw, and 46 moves and 19 zones jobs on the re-read.
+  That makes 294, with the re-read's 65 sent before any retry.
+- **Smoke step:** one counted real reply of each task (moves and zones) per reader must parse, about 4 to 12
+  attempts.
+- **Retry allowance:** 0 failures in 16 gives an upper bound of about 19 % per attempt (rule of three, 3/16). So
+  about 60 retries (20 % of 294) cover the bound, plus about 10 for retries of retries. Zones calls were not probed at this shape, so the smoke step must
+  show them.
+
+Under D-045 item 3, the rerun's harness change and its new review-gated record come next. Disabling thinking
+changes the reader's settings (and possibly its labels against MV-09's anchoring), so the record must restate it.
+This probe measured transport and reply shape only.
+
 ## Residuals
 
 - Failure finish reasons and token counts are not observable through `cloud_model`, which keeps them only on
   success. The probe could not log them for failed calls, and that is the reason for the diagnostic change
-  recommended above.
+  recommended above. (Resolved by MV-14's `last_failure_meta`, section 8.)
 - Elapsed times in part 1 have whole-second resolution and are estimates for errors.
 - Eight calls per arm: arm differences are within noise.
+- MV-14: `trial_provider.py` is among the MV-10 freeze's code hashes, so since this change the MV-10 harness stages
+  and the MV-13 probe refuse on their finished folders. Both runs are finished; the rerun's record freezes anew.
+- MV-14: zones calls were not probed with thinking disabled. One reply came within 95 tokens of the budget. MV-13's
+  one 300 s timeout is still unexplained. Whether disabled thinking changes label quality was not measured.
