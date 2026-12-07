@@ -96,9 +96,9 @@ def includes_zero(ci) -> bool:
     return ci[0] <= 0 <= ci[1]
 
 
-def _doc_sums(sections, fit_reader, score_reader):
+def _doc_sums(sections, fit_reader, score_reader, perms=PERMS, seed=SEED):
     """Per held-out document: sums of log2-probabilities (all paragraphs and after-first) and counts."""
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(seed)
     docs = []
     for held, train in folds(sections):
         tr = [s[fit_reader]['zones'] for s in train]
@@ -108,7 +108,7 @@ def _doc_sums(sections, fit_reader, score_reader):
         for s in held:
             z = s[score_reader]['zones']
             t, u = score_transition(trans, z), score_unigram(uni, z)
-            perm = np.array([score_transition(trans, p) for p in permutations(z, PERMS, rng)])
+            perm = np.array([score_transition(trans, p) for p in permutations(z, perms, rng)])
             row['t'] += float(t.sum()); row['u'] += float(u.sum())
             row['p'] += float(perm.sum(axis=1).mean()); row['n'] += len(z)
             row['t1'] += float(t[1:].sum()); row['u1'] += float(u[1:].sum())
@@ -117,25 +117,31 @@ def _doc_sums(sections, fit_reader, score_reader):
     return docs
 
 
-def _ci(num, den, idx):
+def ci_key(level) -> str:
+    return 'ci' + format(level, 'g')
+
+
+def _ci(num, den, idx, level=95.0):
     vals = num[idx].sum(axis=1) / den[idx].sum(axis=1)
-    lo, hi = np.percentile(vals, [2.5, 97.5])
+    tail = (100.0 - level) / 2
+    lo, hi = np.percentile(vals, [tail, 100.0 - tail])
     return [float(lo), float(hi)]
 
 
-def figures(docs, after_first=False):
+def figures(docs, after_first=False, draws=DRAWS, seed=SEED, levels=(95.0,)):
+    """Keyword defaults give SQ-01's figures; SQ-02 adds a level (key ci_key(level)) and other counts."""
     sfx = '1' if after_first else ''
     a = lambda k: np.array([d[k + sfx] for d in docs], dtype=float)
     t, u, p, n = a('t'), a('u'), a('p'), a('n')
-    idx = np.random.default_rng(SEED).integers(0, len(docs), size=(DRAWS, len(docs)))
+    idx = np.random.default_rng(SEED).integers(0, len(docs), size=(draws, len(docs)))
     N = n.sum()
     return {
         'documents': len(docs), 'paragraphs': int(N),
         'transition_log2_per_paragraph': float(t.sum() / N),
         'unigram_log2_per_paragraph': float(u.sum() / N),
         'permuted_transition_log2_per_paragraph': float(p.sum() / N),
-        'gain_a': {'value': float((t - u).sum() / N), 'ci95': _ci(t - u, n, idx)},
-        'gain_b': {'value': float((t - p).sum() / N), 'ci95': _ci(t - p, n, idx)},
+        'gain_a': {'value': float((t - u).sum() / N), **{ci_key(v): _ci(t - u, n, idx, v) for v in levels}},
+        'gain_b': {'value': float((t - p).sum() / N), **{ci_key(v): _ci(t - p, n, idx, v) for v in levels}},
     }
 
 
