@@ -910,13 +910,14 @@ def read_stage(root, out, record_root=None, embedder=None, ep52=None, draws=DRAW
     b = [got['deepseek'][x] for x in both]
     halves = f['halves']
     area_of = mz.areas_of(paths['frame.jsonl'])
-    res['kz'] = {'all': mz.k0(mi.kappa(a, b)) if a else 0.0, 'n': len(a),
-                 'per_half': {str(h): mz.k0(mi.kappa(*zip(*[(x, y) for x, y, k in zip(a, b, both)
-                                                         if halves[k[0][0]] == h]))) if a else 0.0 for h in (0, 1)},
-                 'per_kind': {}}
-    for ar in sorted({area_of[k[0][0]] for k in both}):
-        pairs = [(x, y) for x, y, k in zip(a, b, both) if area_of[k[0][0]] == ar]
-        res['kz']['per_kind'][ar] = {'kz': mz.k0(mi.kappa(*zip(*pairs))), 'n': len(pairs)}
+    def kz_of(keep):
+        pairs = [(x, y) for x, y, k in zip(a, b, both) if keep(k)]
+        return {'kz': mz.k0(mi.kappa([x for x, _ in pairs], [y for _, y in pairs])) if pairs else 0.0,
+                'n': len(pairs)}
+    res['kz'] = {**kz_of(lambda k: True),
+                 'per_half': {str(h): kz_of(lambda k, h=h: halves[k[0][0]] == h) for h in (0, 1)},
+                 'per_kind': {ar: kz_of(lambda k, ar=ar: area_of[k[0][0]] == ar)
+                              for ar in sorted({area_of[k[0][0]] for k in both})}}
     res['share_per_zone'] = {p: {z: sum(v == z for v in got[p].values()) / max(1, sum(v is not None for v in
                                                                                      got[p].values()))
                                  for z in zones} for p in MODELS}
