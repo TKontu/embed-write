@@ -362,6 +362,8 @@ class D047PageTest(PageBase):
         got = rp.build(self.out, self.root, report=synthetic_report())
         self.assertEqual(got['marks'], got['zoned'] + got['items'])
         self.assertLessEqual(got['displayed_words'], 2600)
+        self.assertIn('displayed_words_with_repeats', got)
+        self.assertGreater(got['displayed_words_with_repeats'], got['displayed_words'])
         html = (self.root / 'pages' / f'{rp.PAGE}.html').read_text()
         self.assertIn('10 to 12 minutes', html)
         self.assertIn('fixed rule from counts', html)
@@ -443,3 +445,36 @@ class DisplayTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class D047Rule6ExactTest(unittest.TestCase):
+    """Repair A108-2: a text shown twice is counted once (the item's sentence counts in its home paragraph)."""
+
+    @staticmethod
+    def data(sentence, home, other='Other paragraph words here.', pad=0):
+        return {'intro': [' '.join(['w'] * pad)], 'definitions': [], 'sections': [],
+                'placement': [{'sentence': sentence, 'home': {'text': home, 'span': None}, 'other': {'text': other}}]}
+
+    def test_sentence_found_in_home_counted_once(self):
+        s = 'This sentence has exactly seven words.'
+        d = self.data(s, 'Start here. ' + s + ' End.')
+        self.assertEqual(rp.displayed_words(d), 0 + 2 + 6 + 1 + 4)
+        self.assertEqual(rp.displayed_words(d, repeats=True), 0 + 6 + 2 + 6 + 1 + 4)
+
+    def test_sentence_not_in_home_still_counted(self):
+        d = self.data('A sentence absent from home.', 'Home text only.')
+        self.assertEqual(rp.displayed_words(d), 5 + 3 + 4)
+
+    def test_refusal_uses_budget_count_and_2601_refused(self):
+        s = 'One two three four five six seven eight nine ten.'
+        home = s + ' Tail.'
+        for pad, refused in ((2600 - 11 - 4, False), (2601 - 11 - 4, True)):
+            d = self.data(s, home, pad=pad)
+            self.assertEqual(rp.displayed_words(d), pad + 11 + 4)
+            if refused:
+                with self.assertRaises(Refusal) as cm:
+                    rp.check_budget(d)
+                self.assertIn('2601', str(cm.exception))
+            else:
+                got = rp.check_budget(d)
+                self.assertEqual(got, (2600, 2610))

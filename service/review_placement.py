@@ -279,13 +279,27 @@ def intro(zoned, items, left_paragraphs, left_sentences) -> list[str]:
             INTRO[1].format(left_paragraphs=left_paragraphs, left_sentences=left_sentences)] + INTRO[2:]
 
 
-def displayed_words(data) -> int:
-    """Rule 6: words of the intro, the definitions, the shown paragraphs and the placement items."""
+def displayed_words(data, repeats=False) -> int:
+    """Rule 6 (made exact, repair A108-2): words of the intro, the definitions, the shown paragraphs and the
+    placement items. A text shown twice is counted once: an item's sentence found in its displayed home paragraph
+    is counted in the paragraph only. ``repeats=True`` gives the count with repeats, for the record."""
     n = sum(words(x) for x in data['intro'])
     n += sum(words(d['name']) + words(d['definition']) for d in data['definitions'])
     n += sum(words(b['text']) for s in data['sections'] for b in s['blocks'] if b['id'])
-    n += sum(words(i['sentence']) + words(i['home']['text']) + words(i['other']['text']) for i in data['placement'])
+    for i in data['placement']:
+        n += words(i['home']['text']) + words(i['other']['text'])
+        if repeats or i['sentence'] not in i['home']['text']:
+            n += words(i['sentence'])
     return n
+
+
+def check_budget(data) -> tuple[int, int]:
+    """Refuse a page over ``WORD_BUDGET`` on the budget count; return (budget count, count with repeats)."""
+    shown = displayed_words(data)
+    if shown > WORD_BUDGET:
+        raise Refusal(f'refused: the page has {shown} displayed words (budget count; '
+                      f'{displayed_words(data, repeats=True)} with repeats), over the budget of {WORD_BUDGET}')
+    return shown, displayed_words(data, repeats=True)
 
 
 def zone_definitions() -> list[dict]:
@@ -578,9 +592,7 @@ def build(out, root, page=PAGE, report=None) -> dict:
     arranged = arrange(sugg, ctrl, seed)
     data = page_data(page, report, arranged)
     html = render_page(data)
-    shown_words = displayed_words(data)
-    if shown_words > WORD_BUDGET:
-        raise Refusal(f'refused: the page has {shown_words} displayed words, over the budget of {WORD_BUDGET}')
+    shown_words, with_repeats = check_budget(data)
     scored = score_report(report['vectors'], report['sections'])
     key = {'page': page, 'page_sha256': data['page_sha256'], 'freeze_sha256': ec.sha256(path), 'code': code,
            'items': {f'p{n + 1:02d}': {'kind': kind, 'strength': e['strength'], 'h': e['h'], 'i': e['i'], 'x': e['x']}
@@ -604,7 +616,7 @@ def build(out, root, page=PAGE, report=None) -> dict:
             'zoned_eligible': sum(b['kind'] == 'zoned' and b['eligible'] for s in report['zones'] for b in s['blocks']),
             'zoned_all': sum(b['kind'] == 'zoned' for s in report['zones'] for b in s['blocks']),
             'left_out_sentences': report.get('left_out_sentences', 0),
-            'displayed_words': shown_words, 'marks': len(zoned) + len(arranged), 'code_commit': code['commit'],
+            'displayed_words': shown_words, 'displayed_words_with_repeats': with_repeats, 'marks': len(zoned) + len(arranged), 'code_commit': code['commit'],
             'page_bytes': len(html.encode()), 'page_sha256': data['page_sha256']}
 
 
