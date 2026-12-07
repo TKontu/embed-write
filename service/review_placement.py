@@ -88,23 +88,34 @@ PLACE_CHOICES = [{'value': 'yes', 'label': 'yes'}, {'value': 'no', 'label': 'no,
 FREE_QUESTION = 'What would make this useful to you?'
 INTRO = [
     'This page shows one real report from the corpus in two parts: {zoned} paragraphs to mark in part 1 and {items} '
-    'items in part 2. It takes 10 to 12 minutes. Answers save as you go, and you can stop and come back.{short}',
-    'The report was chosen by a fixed rule from counts, before anyone read it. A mechanical filter for footnotes, '
-    'lists and broken fragments left out {left_paragraphs} of the paragraphs of its two sections and '
-    '{left_sentences} sentences from the placement part.',
+    'items in part 2. It takes about 15 minutes. Answers save as you go, and you can stop and come back.{short}',
+    'The report was chosen by a fixed rule from counts, before anyone read it. The rule and its thresholds were set '
+    'after an earlier page, built on another report, had been read and had failed its check. The rule picks the '
+    "candidate with the most whole paragraphs: {eligible} of this report's {zoned_total} zoned paragraphs pass the "
+    'filter and none of the other {other_candidates} candidates has more, so this report is cleaner than a typical '
+    'one. A mechanical filter for footnotes, lists and broken fragments left out {left_paragraphs} of its '
+    '{zoned_total} zoned paragraphs and {left_sentences} of {population_sentences} sentences from the placement part.',
     'Part 1, zones: paragraphs from two sections of the report, each with the zone (the role of the paragraph) '
     'that two LLM readers gave it. Say what you think each paragraph is for.',
+    'A grey line says how many paragraphs are left out at that point.{gap_kinds}',
     'The zone labels are LLM-built and no expert has judged them. The two readers agree only moderately: zone '
-    'agreement Kz 0.515 [0.403, 0.621] over 267 paragraphs (MV-16 run, LLM-built, verdict WEAK).',
+    'agreement Kz 0.515, 95 % interval [0.403, 0.621], over 267 paragraphs (MV-16 run, LLM-built, verdict WEAK).',
     'No regular order of zones was shown: "no zone order shown", on WEAK LLM-built zones (Kz 0.515), 40 sections, '
     'one draw (SQ-01, machine-computed). This page claims nothing about the order of zones.',
     'Part 2, placement: each item shows a sentence highlighted in its own paragraph, and another paragraph X from '
-    'the same section. Say whether the sentence would fit better in X.',
+    'the same section. Say whether the sentence would fit better in X.{repeats}',
     'These items are machine-computed from sentence embeddings, not by an LLM or an expert. How good that measure '
-    'is: within a section it puts a sentence back in its own paragraph 55.9 % of the time [52.8, 58.2], against a '
-    'mean chance of 0.213 (PL-01, reading (b), centred arm, 25,050 sentences, machine-computed). So many items '
-    'will be wrong, and some items are checks the machine did not pick out; nothing marks which.',
+    'is: within a section it puts a sentence back in its own paragraph 55.9 % of the time (95 % interval [52.8, '
+    '58.2]), against a mean chance of 21.3 % (PL-01, reading (b), centred arm, 25,050 sentences, machine-computed). '
+    'So many items will be wrong. For most items the machine scored paragraph X above the sentence\'s own paragraph: '
+    'they are the {shown_suggestions} strongest of {found_suggestions} such suggestions among {scored_sentences} '
+    'scored sentences of this report. Some items are checks the machine did not pick out; nothing marks which.',
 ]
+# What a grey line counts (select_zoned), named on the top screen only for the kinds this page's lines hold.
+GAP_KINDS = {'filter': 'failed the filter', 'nolabel': 'have no zone label from the readers',
+             'long': 'are over 150 words', 'after': 'come after the {n} shown paragraphs'}
+NUMBERS = {2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five', 6: 'Six', 7: 'Seven'}
+FIRST_FREEZE = DATA / 'op01-r313/out/freeze.json'  # the first build's freeze: its report may not be shown again
 
 
 # --- eligibility (D-047 rules 1 and 2) -------------------------------------------------------------------------
@@ -252,31 +263,73 @@ def zone_choices(a, b) -> list[dict]:
 
 def select_zoned(zones, n=ZONES_SHOWN, max_words=MAX_PARA_WORDS) -> list[dict]:
     """D-047 rule 4: the first n eligible zoned paragraphs of max_words or fewer, in reading order over the
-    sections; everything between two shown paragraphs collapses to one gap line with its count."""
+    sections; everything between two shown paragraphs, and after a section's last shown one, collapses to one gap
+    line with its count and the kinds it holds (repair A108-3)."""
     taken, out = 0, []
     for sec in zones:
-        blocks, pending, started = [], 0, False
+        blocks, pending, kinds, started = [], 0, set(), False
+
+        def gap():
+            noun = 'paragraph' if pending == 1 else 'paragraphs'
+            blocks.append({'kind': 'gap', 'text': f'{pending} {noun} not shown', 'n': pending, 'kinds': sorted(kinds)})
+
         for b in sec['blocks']:
             if b['kind'] == 'zoned' and b['eligible'] and b['words'] <= max_words and taken < n:
                 if started and pending:
-                    noun = 'paragraph' if pending == 1 else 'paragraphs'
-                    blocks.append({'kind': 'gap', 'text': f'{pending} {noun} not shown', 'n': pending})
+                    gap()
                 blocks.append(b)
-                taken, started, pending = taken + 1, True, 0
+                taken, started, pending, kinds = taken + 1, True, 0, set()
             elif started:
                 pending += 1
+                kinds.add('nolabel' if b['kind'] != 'zoned' else 'filter' if not b['eligible']
+                          else 'long' if b['words'] > max_words else 'after')
+        if started and pending:
+            gap()
         out.append({'heading': sec.get('heading') or '', 'blocks': blocks})
     return out
 
 
-def intro(zoned, items, left_paragraphs, left_sentences) -> list[str]:
+def _gap_sentence(sections, n=ZONES_SHOWN) -> str:
+    kinds = {k for s in sections for b in s['blocks'] if b.get('kinds') for k in b['kinds']}
+    named = [GAP_KINDS[k].format(n=n) for k in GAP_KINDS if k in kinds]
+    if not named:
+        return ' This page has no such line.'
+    listed = named[0] if len(named) == 1 else ', '.join(named[:-1]) + ' or ' + named[-1]
+    return f' The paragraphs it counts {listed}.'
+
+
+def _repeat_sentence(homes) -> str:
+    many = sorted(c for c in (homes.count(h) for h in set(homes)) if c > 1)
+    if not many:
+        return ''
+    if len(many) == 1:
+        return f' One paragraph appears in {many[0]} items, each time with a different sentence.'
+    counts = ', '.join(map(str, many[:-1])) + f' and {many[-1]}'
+    return (f' {NUMBERS.get(len(many), str(len(many)))} paragraphs each appear in more than one item ({counts} '
+            'items), each time with a different sentence.')
+
+
+def intro_lines(report, sections, items, frozen, homes, counts=None) -> list[str]:
+    """The top screen; every number from the freeze and the build (repair A108-3)."""
+    zoned = sum(1 for s in sections for b in s['blocks'] if b.get('id'))
+    all_z = [b for s in report['zones'] for b in s['blocks'] if b['kind'] == 'zoned']
+    eligible = sum(b['eligible'] for b in all_z)
     short = ''
     if zoned < ZONES_SHOWN:
         short += f' The rule asks for {ZONES_SHOWN} paragraphs; this report has only {zoned} that pass the filter.'
-    if items < SUGGESTIONS + CONTROLS:
-        short += f' The rule asks for {SUGGESTIONS + CONTROLS} items; this report gives only {items}.'
-    return [INTRO[0].format(zoned=zoned, items=items, short=short),
-            INTRO[1].format(left_paragraphs=left_paragraphs, left_sentences=left_sentences)] + INTRO[2:]
+    if len(items) < SUGGESTIONS + CONTROLS:
+        short += f' The rule asks for {SUGGESTIONS + CONTROLS} items; this report gives only {len(items)}.'
+    left = report.get('left_out_sentences', 0)
+    counts = counts or {'shown': 0, 'found': 0, 'scored': 0}
+    return [INTRO[0].format(zoned=zoned, items=len(items), short=short),
+            INTRO[1].format(eligible=eligible, zoned_total=len(all_z),
+                            other_candidates=max(len(frozen.get('candidates') or []) - 1, 0),
+                            left_paragraphs=len(all_z) - eligible, left_sentences=left,
+                            population_sentences=report.get('population_sentences', left)),
+            INTRO[2], INTRO[3].format(gap_kinds=_gap_sentence(sections)), INTRO[4], INTRO[5],
+            INTRO[6].format(repeats=_repeat_sentence(list(homes))),
+            INTRO[7].format(shown_suggestions=counts['shown'], found_suggestions=counts['found'],
+                            scored_sentences=counts['scored'])]
 
 
 def displayed_words(data, repeats=False) -> int:
@@ -308,28 +361,38 @@ def zone_definitions() -> list[dict]:
         {'name': 'other', 'definition': z['other']}]
 
 
-def page_data(page, report, arranged) -> dict:
+def page_sections(report):
     sections, zkey, k = [], {}, 0
     for sec in select_zoned(report['zones']):
         blocks = []
         for b in sec['blocks']:
             if b['kind'] == 'gap':
-                blocks.append({'id': None, 'text': b['text']})
+                blocks.append({'id': None, 'text': b['text'], 'kinds': b['kinds']})
                 continue
             k += 1
             zid = f'z{k:02d}'
             agreed = b['a'] == b['b']
             zkey[zid] = {'agreed': agreed}
-            blocks.append({'id': zid, 'text': b['text'], 'a': b['a'], 'b': b['b'], 'agreed': agreed,
-                           'choices': zone_choices(b['a'], b['b'])})
+            blocks.append({'kind': 'zoned', 'id': zid, 'text': b['text'], 'a': b['a'], 'b': b['b'],
+                           'agreed': agreed, 'choices': zone_choices(b['a'], b['b'])})
         sections.append({'heading': sec.get('heading') or '', 'blocks': blocks})
+    return sections, zkey
+
+
+def page_data(page, report, arranged, frozen=None) -> dict:
+    sections, zkey = page_sections(report)
     items = []
     for n, (_kind, e) in enumerate(arranged):
         home, other = report['paragraphs'][e['h']], report['paragraphs'][e['x']]
         items.append({'id': f'p{n + 1:02d}', 'sentence': home['sentences'][e['i']],
                       'home': {'text': home['text'], 'span': home['spans'][e['i']]}, 'other': {'text': other['text']}})
-    left = sum(b['kind'] == 'zoned' and not b['eligible'] for s in report['zones'] for b in s['blocks'])
-    lines = intro(k, len(items), left, report.get('left_out_sentences', 0))
+    scored = score_report(report['vectors'], report['sections']) if report['vectors'] else []
+    counts = {'shown': sum(kind == 'suggestion' for kind, _e in arranged), 'found': len(find_suggestions(scored)),
+              'scored': sum(bool(s['others']) for s in scored)}
+    lines = intro_lines(report, sections, items, frozen or {}, [e['h'] for _k, e in arranged], counts)
+    # the page shows gap lines by text only; their kinds feed the top screen
+    sections = [{'heading': s['heading'], 'blocks': [{k: v for k, v in b.items() if k not in ('kinds', 'kind')}
+                                                     for b in s['blocks']]} for s in sections]
     defs = zone_definitions()
     shown = {'intro': lines, 'definitions': defs, 'sections': sections, 'placement': items}
     return {'page': page, 'page_sha256': hashlib.sha256(json.dumps(shown, sort_keys=True, ensure_ascii=False)
@@ -383,20 +446,133 @@ _TEX = re.compile(r'\$(?=\S)([^$]*?\S)\$(?!\d)')
 _PRIME = re.compile(r'\^\s*\{\s*\\prime\s*\}|\^\s*\\prime|\\prime')
 
 
+# Repair A108-3: inside a closed math span no symbol is deleted.
+GREEK = dict(zip('alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau '
+                 'upsilon phi chi psi omega'.split(), 'αβγδεζηθικλμνξοπρστυφχψω'))
+GREEK.update({'varepsilon': 'ε', 'vartheta': 'θ', 'varphi': 'φ', 'varrho': 'ρ', 'varsigma': 'ς'})
+GREEK.update(zip('Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega'.split(), 'ΓΔΘΛΞΠΣΥΦΨΩ'))
+SIGNS = {'times': '×', 'cdot': '·', 'pm': '±', 'mp': '∓', 'leq': '≤', 'le': '≤', 'geq': '≥', 'ge': '≥', 'neq': '≠',
+         'ne': '≠', 'approx': '≈', 'sim': '∼', 'simeq': '≃', 'equiv': '≡', 'propto': '∝', 'infty': '∞',
+         'partial': '∂', 'nabla': '∇', 'sum': '∑', 'prod': '∏', 'int': '∫', 'rightarrow': '→', 'to': '→',
+         'leftarrow': '←', 'in': '∈', 'll': '≪', 'gg': '≫', 'circ': '°', 'degree': '°', '%': '%', 'ldots': '…',
+         'cdots': '…', 'dots': '…'}
+FORMAT_ARG = {'mathrm', 'mathbf', 'mathit', 'mathcal', 'mathbb', 'mathsf', 'boldsymbol', 'text', 'textrm', 'textit',
+              'textbf', 'operatorname'}
+FORMAT_DROP = {'rm', 'bf', 'it', 'left', 'right', 'big', 'Big', 'bigg', 'Bigg', 'displaystyle', 'limits', 'nolimits',
+               'quad', 'qquad', ',', ';', ':', '!', ' ', '\\'}
+_TOK = re.compile(r'\\([A-Za-z]+|.)|([{}^_])|(\s+|~)|([^\\{}^_\s~]+)')
+
+
+def _tokens(body):
+    out = []
+    for m in _TOK.finditer(body):
+        if m.group(1) is not None:
+            out.append(('cmd', m.group(1)))
+        elif m.group(2):
+            out.append((m.group(2), m.group(2)))
+        elif m.group(3):
+            out.append(('sp', ' '))
+        else:
+            out.append(('txt', m.group(4)))
+    return out
+
+
+class _Math:
+    """Recursive reading of a TeX token list into pieces ``[text, glue, attach]``: glue joins two alphanumeric
+    neighbours (OCR spaces every glyph); attach joins a piece to its left neighbour (sub- and superscripts)."""
+
+    def __init__(self, toks):
+        self.t, self.k = toks, 0
+
+    def peek(self):
+        while self.k < len(self.t) and self.t[self.k][0] == 'sp':
+            self.k += 1
+        return self.t[self.k] if self.k < len(self.t) else None
+
+    def group(self):
+        """One argument: a braced group or the next single token, as a list of pieces."""
+        tok = self.peek()
+        if tok is None:
+            return []
+        if tok[0] == '{':
+            self.k += 1
+            return self.run(stop='}')
+        return self.atom()
+
+    def atom(self):
+        kind, v = self.t[self.k]
+        self.k += 1
+        if kind == 'txt':
+            return [[v, True, v.startswith("'")]]
+        if kind == '{':
+            return self.run(stop='}')
+        if kind == '}':
+            return []
+        if kind in '^_':
+            arg = self.group()
+            text = _join(arg, sep='')
+            if kind == '_':
+                return [[text, True, True]] if text else []
+            if text == '°':
+                return [['°', False, True]]
+            return [['^' + _wrap(arg, sep=''), False, True]] if text else []
+        if v in GREEK:
+            return [[GREEK[v], True, False]]
+        if v == 'sqrt':
+            arg = self.group()
+            return [['√' + _wrap(arg), False, False]]
+        if v in SIGNS:
+            return [[SIGNS[v], False, False]]
+        if v == 'frac':
+            a, b = self.group(), self.group()
+            return [[_wrap(a) + '/' + _wrap(b), False, False]]
+        if v in FORMAT_ARG:
+            text = _join(self.group(), sep='')
+            word = v not in ('text', 'textrm', 'textit', 'textbf', 'operatorname')
+            return [[text, word, False]] if text else []
+        if v in FORMAT_DROP:
+            if v in ('left', 'right') and self.peek() == ('txt', '.'):
+                self.k += 1
+            return []
+        return [[v, False, False]]  # any other command: its name, never deleted
+
+    def run(self, stop=None):
+        out = []
+        while self.k < len(self.t):
+            if self.t[self.k][0] == 'sp':
+                self.k += 1
+                continue
+            if stop and self.t[self.k][0] == stop:
+                self.k += 1
+                break
+            out.extend(self.atom())
+        return out
+
+
+def _join(pieces, sep=' ') -> str:
+    out = []
+    for text, glue, attach in pieces:
+        if out and (attach or sep == '' or glue and out[-1][1] and text[:1].isalnum() and out[-1][0][-1:].isalnum()):
+            out[-1] = [out[-1][0] + text, glue and out[-1][1]]
+        else:
+            out.append([text, glue])
+    return sep.join(t for t, _g in out)
+
+
+_ONE = re.compile(r"^[^\W_]+(?:[.'][^\W_]*)*$")
+
+
+def _wrap(pieces, sep=' ') -> str:
+    """One token (a single alphanumeric piece, a decimal or a primed symbol) as it is; anything longer in brackets."""
+    text = _join(pieces, sep)
+    return text if len(pieces) == 1 and _ONE.match(text) else f'({text})'
+
+
 def _plain(m) -> str:
     body = m.group(1)
     if not any(c in body for c in '\\{}^_\''):
         return m.group(0)
-    body = _PRIME.sub("'", body)
-    body = re.sub(r'\\[A-Za-z]+', ' ', body)
-    body = re.sub(r'[{}~_^\\]', ' ', body)
-    out = []
-    for tok in body.split():
-        if out and (tok.startswith("'") or tok.isalnum() and out[-1].isalnum()):
-            out[-1] += tok  # OCR math spaces each glyph: "H _ { 0 }" -> "H0"; a prime joins its symbol
-        else:
-            out.append(tok)
-    return ' '.join(out)
+    return _join(_Math(_tokens(_PRIME.sub("'", body))).run())
 
 
 def show(text) -> str:
@@ -472,6 +648,7 @@ def load_report(frozen) -> dict:
         if r['sentence_id'] in pop:
             groups[pop[r['sentence_id']]].append(k)
     gkeys, left = population(groups, flags)
+    population_sentences = sum(len(v) for v in groups.values())
     out_paras, vecs = [], []
     for g in gkeys:
         text = show(paras[g[1]][3])
@@ -479,7 +656,7 @@ def load_report(frozen) -> dict:
         out_paras.append({'text': text, 'sentences': [show(s) for s in sents], 'spans': [_span(text, s) for s in sents]})
         vecs.append(dX[groups[g]] - mean)
     return {'zones': zones, 'paragraphs': out_paras, 'vectors': vecs, 'sections': [g[0] for g in gkeys],
-            'left_out_sentences': left}
+            'left_out_sentences': left, 'population_sentences': population_sentences}
 
 
 def _converted():
@@ -584,13 +761,19 @@ def build(out, root, page=PAGE, report=None) -> dict:
     if code['dirty']:
         raise Refusal('refused: the checkout of this module has uncommitted changes; build at a clean commit')
     frozen = json.loads(path.read_text(encoding='utf-8'))
+    chosen = (frozen.get('report') or {}).get('doc_key')
+    if chosen is not None:  # the top screen says the report is another than the first build's (repair A108-3)
+        if not FIRST_FREEZE.exists():
+            raise Refusal(f'refused: the first build\'s freeze is missing: {FIRST_FREEZE}')
+        if json.loads(FIRST_FREEZE.read_text(encoding='utf-8'))['report']['doc_key'] == chosen:
+            raise Refusal('refused: the frozen report is the one the first build used')
     if report is None:
         _converted()
         report = load_report(frozen)
     sugg, ctrl, seed = choose_items(report, frozen.get('suggestions', SUGGESTIONS),
                                     frozen.get('controls', CONTROLS), frozen.get('seed', SEED))
     arranged = arrange(sugg, ctrl, seed)
-    data = page_data(page, report, arranged)
+    data = page_data(page, report, arranged, frozen)
     html = render_page(data)
     shown_words, with_repeats = check_budget(data)
     scored = score_report(report['vectors'], report['sections'])
@@ -616,6 +799,9 @@ def build(out, root, page=PAGE, report=None) -> dict:
             'zoned_eligible': sum(b['kind'] == 'zoned' and b['eligible'] for s in report['zones'] for b in s['blocks']),
             'zoned_all': sum(b['kind'] == 'zoned' for s in report['zones'] for b in s['blocks']),
             'left_out_sentences': report.get('left_out_sentences', 0),
+            'population_sentences_before_filter': report.get('population_sentences'),
+            'repeated_home_paragraphs': sum(c > 1 for c in (lambda hs: [hs.count(h) for h in set(hs)])(
+                [e['h'] for _k, e in arranged])),
             'displayed_words': shown_words, 'displayed_words_with_repeats': with_repeats, 'marks': len(zoned) + len(arranged), 'code_commit': code['commit'],
             'page_bytes': len(html.encode()), 'page_sha256': data['page_sha256']}
 

@@ -156,7 +156,7 @@ class PageTest(PageBase):
         self.assertIn('control', kinds)
         self.assertIn('suggestion', kinds)
         for word in ('control', 'suggestion', 'strength', '"kind"'):
-            self.assertNotIn(word, html.lower().replace('controls', ''))
+            self.assertNotIn(word, html.lower().replace('controls', '').replace('such suggestions', ''))
         data = rp.page_data(rp.PAGE, self.report, rp.arrange(*rp.choose_items(self.report)))
         fields = {tuple(sorted(i)) for i in data['placement']}
         self.assertEqual(len(fields), 1)  # every item has the same fields
@@ -313,7 +313,7 @@ class D047RuleTest(unittest.TestCase):
         self.assertTrue(all(b['eligible'] and b['words'] <= 150 for b in zoned))
         first = shown[0]['blocks']
         self.assertEqual(first[0]['kind'], 'zoned')
-        self.assertEqual(first[1], {'kind': 'gap', 'text': '3 paragraphs not shown', 'n': 3})
+        self.assertEqual(first[1], {'kind': 'gap', 'text': '3 paragraphs not shown', 'n': 3, 'kinds': ['filter', 'nolabel']})
         # between the 3rd shown (k=3) and 4th (k=5): gap, k=4, gap, the long one? no: long sits after k=3's gap
         self.assertEqual(first[5]['text'], '4 paragraphs not shown')
         self.assertTrue(all(b['kind'] == 'gap' for s in shown for b in s['blocks'][1::2]))
@@ -365,7 +365,7 @@ class D047PageTest(PageBase):
         self.assertIn('displayed_words_with_repeats', got)
         self.assertGreater(got['displayed_words_with_repeats'], got['displayed_words'])
         html = (self.root / 'pages' / f'{rp.PAGE}.html').read_text()
-        self.assertIn('10 to 12 minutes', html)
+        self.assertIn('about 15 minutes', html)  # repair A108-3 item B1
         self.assertIn('fixed rule from counts', html)
 
     def test_build_refuses_over_word_budget(self):
@@ -478,3 +478,175 @@ class D047Rule6ExactTest(unittest.TestCase):
             else:
                 got = rp.check_budget(d)
                 self.assertEqual(got, (2600, 2610))
+
+
+class Repair3DisplayTest(unittest.TestCase):
+    """Repair A108-3, rules A1 to A6: inside a closed math span no symbol is deleted."""
+
+    def test_a1_greek_letters(self):
+        self.assertEqual(rp.show('let $\\alpha$ be'), 'let α be')
+        self.assertEqual(rp.show('so $\\beta _ { 1 }$ and $\\Delta x$ and $\\varepsilon$'), 'so β1 and Δx and ε')
+        self.assertEqual(rp.show('$\\Omega$ $\\omega$ $\\varphi$ $\\Sigma$'), 'Ω ω φ Σ')
+
+    def test_a2_operators(self):
+        self.assertEqual(rp.show('$a \\times b$'), 'a × b')
+        self.assertEqual(rp.show('$p \\leq 0.05$ and $n \\to \\infty$'), 'p ≤ 0.05 and n → ∞')
+        # the converted Markdown escapes TeX's own escapes once (experiments.epistemic_frame.unescape)
+        self.assertEqual(rp.show('$5 \\\\% \\times 2$'), '5 % × 2')
+
+    def test_a3_formatting_dropped_argument_kept_and_joined(self):
+        self.assertEqual(rp.show('the $\\mathrm { G D P }$ rose'), 'the GDP rose')
+        self.assertEqual(rp.show('$\\left( x \\right)$'), '( x )')
+        self.assertEqual(rp.show('$a \\\\, b$'), 'ab')
+
+    def test_a4_fractions(self):
+        self.assertEqual(rp.show('$\\frac{a}{b}$'), 'a/b')
+        self.assertEqual(rp.show('$\\frac{a+b}{c \\cdot d}$'), '(a+b)/(c · d)')
+        self.assertEqual(rp.show('$\\frac{1}{2}$ of it'), '1/2 of it')
+
+    def test_a5_unknown_command_shown_by_name(self):
+        self.assertEqual(rp.show('$\\foo x$'), 'foo x')
+        self.assertEqual(rp.show('$\\log y$'), 'log y')
+
+    def test_a6_exponents(self):
+        self.assertEqual(rp.show('$x^{2}$'), 'x^2')
+        self.assertEqual(rp.show('$x ^ 2$'), 'x^2')
+        self.assertEqual(rp.show('$x^{a+b}$'), 'x^(a+b)')
+        self.assertEqual(rp.show('end.$^{3}$ Next'), 'end.^3 Next')
+        self.assertEqual(rp.show('$H _ { 0 }$'), 'H0')
+        self.assertEqual(rp.show("$f^{\\prime}$"), "f'")
+
+    def test_a7_dollar_amounts_still_untouched(self):
+        for t in ('paid $50 for a_b later', 'costs $5, a_b, and $6 more'):
+            self.assertEqual(rp.show(t), t)
+
+
+class Repair3BoundTest(unittest.TestCase):
+    """The review's gap: the 150-word bound is inclusive, for a zoned and for a placement paragraph."""
+
+    def test_zoned_150_shown_151_not(self):
+        z = [{'heading': 'One', 'blocks': [zb(prose(150), 'a', 'a'), zb(prose(151), 'a', 'a')]}]
+        shown = [b['words'] for s in rp.select_zoned(z) for b in s['blocks'] if b['kind'] == 'zoned']
+        self.assertEqual(shown, [150])
+
+    def test_placement_150_shown_151_not(self):
+        r = synthetic_report()
+        e = {'h': 0, 'i': 1, 'x': 1}
+        r['paragraphs'][1]['text'] = prose(150)
+        self.assertTrue(rp.showable(r, e))
+        r['paragraphs'][1]['text'] = prose(151)
+        self.assertFalse(rp.showable(r, e))
+        r['paragraphs'][1]['text'] = prose(150)
+        home = r['paragraphs'][0]
+        s = home['sentences'][1]
+        home['text'] = prose(150 - len(s.split())) + ' ' + s
+        home['spans'][1] = [home['text'].index(s), len(home['text'])]
+        self.assertEqual(rp.words(home['text']), 150)
+        self.assertTrue(rp.showable(r, e))
+        home['text'] = 'Extra ' + home['text']
+        self.assertFalse(rp.showable(r, e))
+
+
+class Repair3PageTest(PageBase):
+    """Repair A108-3, B1 to B6."""
+
+    def setUp(self):
+        super().setUp()
+        first = Path(self.tmp.name) / 'first-freeze.json'
+        first.write_text(json.dumps({'report': {'doc_key': 'first'}}))
+        patch = mock.patch.object(rp, 'FIRST_FREEZE', first)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def frozen3(self, key='synthetic'):
+        rp.write_freeze(self.out, {'row': 'OP-01', 'seed': rp.SEED, 'report': {'doc_key': key},
+                                   'candidates': [{'eligible': 3}, {'eligible': 2}, {'eligible': 1}]})
+
+    def page(self):
+        return (self.root / 'pages' / f'{rp.PAGE}.html').read_text()
+
+    def test_b1_fifteen_minutes(self):
+        self.frozen3()
+        rp.build(self.out, self.root, report=self.report)
+        self.assertIn('It takes about 15 minutes.', self.page())
+        self.assertNotIn('10 to 12', self.page())
+
+    def test_b2_rule_paragraph_counts(self):
+        r = self.report
+        r['population_sentences'] = 40
+        r['left_out_sentences'] = 8
+        r['zones'][0]['blocks'].append(zb(prose(), 'a', 'a', eligible=False))
+        lines = rp.intro_lines(r, rp.page_sections(r)[0], [], {'candidates': [{}, {}, {}]}, [])
+        want = ('The report was chosen by a fixed rule from counts, before anyone read it. The rule and its thresholds '
+                'were set after an earlier page, built on another report, had been read and had failed its check. The '
+                "rule picks the candidate with the most whole paragraphs: 3 of this report's 4 zoned paragraphs pass "
+                'the filter and none of the other 2 candidates has more, so this report is cleaner than a typical one. '
+                'A mechanical filter for footnotes, lists and broken fragments left out 1 of its 4 zoned paragraphs '
+                'and 8 of 40 sentences from the placement part.')
+        self.assertEqual(lines[1], want)
+
+    def test_b2_refuses_the_first_builds_report(self):
+        self.frozen3(key='first')
+        with self.assertRaises(Refusal) as cm:
+            rp.build(self.out, self.root, report=self.report)
+        self.assertNotIn('first', str(cm.exception).replace('first build', ''))
+        self.assertFalse((self.root / 'pages' / f'{rp.PAGE}.html').exists())
+
+    def test_b3_gap_paragraph_and_trailing_line(self):
+        z = [{'heading': 'One', 'blocks': [zb(prose(), 'a', 'a'), {'kind': 'gap', 'text': 'grey'},
+                                           zb(prose(), 'a', 'b', eligible=False), zb(prose(), 'a', 'a'),
+                                           zb(prose(151), 'a', 'a'), {'kind': 'gap', 'text': 'grey'}]}]
+        blocks = rp.select_zoned(z)[0]['blocks']
+        self.assertEqual([b['kind'] for b in blocks], ['zoned', 'gap', 'zoned', 'gap'])
+        self.assertEqual(blocks[-1]['n'], 2)
+        self.assertEqual(blocks[-1]['text'], '2 paragraphs not shown')
+        r = self.report
+        r['zones'] = z
+        sections, _ = rp.page_sections(r)
+        lines = rp.intro_lines(r, sections, [], {'candidates': [{}]}, [])
+        at = next(k for k, x in enumerate(lines) if x.startswith('Part 1, zones'))
+        self.assertTrue(lines[at + 1].startswith('A grey line says how many paragraphs are left out at that point. '))
+        for kind in ('filter', 'zone label', '150 words'):
+            self.assertIn(kind, lines[at + 1])
+        only_filter = [{'heading': 'One', 'blocks': [zb(prose(), 'a', 'a'), zb(prose(), 'a', 'b', eligible=False),
+                                                     zb(prose(), 'a', 'a')]}]
+        r['zones'] = only_filter
+        lines = rp.intro_lines(r, rp.page_sections(r)[0], [], {'candidates': [{}]}, [])
+        text = lines[at + 1]
+        self.assertIn('filter', text)
+        self.assertNotIn('zone label', text)
+        self.assertNotIn('150 words', text)
+
+    def test_b4_interval_levels_and_chance_percent(self):
+        r = self.report
+        lines = ' '.join(rp.intro_lines(r, rp.page_sections(r)[0], [], {'candidates': [{}]}, []))
+        self.assertIn('Kz 0.515, 95 % interval [0.403, 0.621]', lines)
+        self.assertIn('55.9 % of the time (95 % interval [52.8, 58.2]), against a mean chance of 21.3 %', lines)
+        self.assertNotIn('0.213', lines)
+
+    def test_b5_suggestion_counts(self):
+        r = self.report
+        lines = rp.intro_lines(r, rp.page_sections(r)[0], [], {'candidates': [{}]}, [],
+                               counts={'shown': 5, 'found': 41, 'scored': 300})
+        self.assertTrue(lines[-1].endswith(
+            "So many items will be wrong. For most items the machine scored paragraph X above the sentence's own "
+            'paragraph: they are the 5 strongest of 41 such suggestions among 300 scored sentences of this report. '
+            'Some items are checks the machine did not pick out; nothing marks which.'))
+
+    def test_b6_repeated_home_paragraph(self):
+        r = self.report
+        sec = rp.page_sections(r)[0]
+        part2 = lambda homes: next(x for x in rp.intro_lines(r, sec, [], {'candidates': [{}]}, homes)
+                                   if x.startswith('Part 2, placement'))
+        self.assertNotIn('appears in', part2([0, 1, 2]))
+        self.assertTrue(part2([0, 3, 0, 1, 0]).endswith(
+            ' One paragraph appears in 3 items, each time with a different sentence.'))
+        self.assertIn('Two paragraphs each appear in more than one item (2 and 3 items)',
+                      part2([0, 4, 0, 4, 4]))
+
+    def test_b_build_prints_counts(self):
+        self.frozen3()
+        got = rp.build(self.out, self.root, report=self.report)
+        self.assertIn('It takes about 15 minutes.', self.page())
+        self.assertIn('displayed_words', got)
+        self.assertIn('scored_with_rivals', got)

@@ -24,7 +24,7 @@ function marked(text,span){const p=el('p','para');
  p.append(document.createTextNode(text.slice(0,span[0])),el('mark','',text.slice(span[0],span[1])),document.createTextNode(text.slice(span[1])));return p;}
 function render(){app.replaceChildren();
  const intro=el('section','intro');intro.append(el('h2','','What this is and what to do'));for(const line of initial.intro)intro.append(el('p','',line));app.append(intro);
- const z=el('section');z.append(el('h2','','Part 1: zones'));z.append(el('p','','For each paragraph, answer: '+initial.zone_question+' A grey line between two paragraphs says how many paragraphs of the section are not shown there.'));
+ const z=el('section');z.append(el('h2','','Part 1: zones'));z.append(el('p','','For each paragraph, answer: '+initial.zone_question+' A grey line says how many paragraphs of the section are not shown at that point.'));
  const f1=el('details');f1.append(el('summary','','Which reader is which'),el('p','',initial.reader_note));z.append(f1);
  z.append(el('h3','','The zones and their definitions (frozen zone file)'));const dl=el('dl','defs');
  initial.definitions.forEach(d=>{dl.append(el('dt','',d.name),el('dd','',d.definition));});z.append(dl);
