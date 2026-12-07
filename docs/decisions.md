@@ -866,3 +866,27 @@ expert judged anything; none is gate evidence.
   3. Placement is the one signal that held, and it is D-039's third step. Its open question is whether the signal finds a sentence that is out of place, not only recover one that is in place. Row PL-02 measures that without labels: sentences moved by code into a neighbouring paragraph, then searched for. A planted move is easier than a real misplacement and the source text is assumed well placed; both are limits of the row.
   4. What follows OP-01: the page waits for the loop manager and then the operator; nothing is built on it before its marks. If the operator's marks on the 5 placement items and the 2 controls disagree with PL-02's reading, the marks win, and placement is read again.
 - **Overturn:** the operator may overturn any item (D-031); D-046 item 4 (another reader for sentence moves) stays owed and is not affected.
+
+## D-050 — Editor pause lifted; the analysis layer stays the priority (2026-12-07, operator)
+
+- **Ruling:** "Pause lifted. but epistemics needs to still be a priority." The D-027 editor pause
+  is lifted; D-027 otherwise stands as D-039 left it.
+- **Whose words:** only the quoted sentence is the operator's own. The terms below (what the thin
+  demo shows, one editor lane, the order) are the loop's reading of the ruling, as the loop manager
+  recorded it (D-031).
+- **Terms:** the loop may resume editor work, starting with the thin demo: one real report in the
+  editor with placement suggestions shown in the margin, from precomputed results. Zone tints may
+  be shown beside them only as what the records support (D-046, D-049): LLM-built labels that
+  read WEAK, a description of single paragraphs, with no claim about order or structure and
+  nothing built on them.
+- **Priority unchanged:** the analysis layer stays first: the epistemic dimensions and the D-039
+  focus on moves, structure and placement. Editor work runs **alongside, never instead**:
+  - at most **one editor lane at a time**;
+  - an analysis lane always takes precedence for Codex/Claude capacity;
+  - no editor task may block or delay an analysis task;
+  - nothing the editor shows may claim more than the analysis records support (D-023).
+- **Order:** PL-08 (placement re-read) finishes first; then the thin demo starts as the one editor
+  lane.
+- **Unchanged:** D-039 (primary focus), D-031 (decide as recommended), D-023 (quality bar), the
+  grounds flag kept for later.
+- **Overturn:** the operator may overturn any term (D-031).
