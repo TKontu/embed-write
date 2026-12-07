@@ -1695,14 +1695,23 @@ def dev_stage(root, out, record_root=None, model_factory=None) -> dict:
 
 
 def main_stage(root, out, record_root=None, model_factory=None) -> dict:
-    """MV-15 main stage: refuses unless every reader and task answered at least 90 % of its development first
+    """MV-15 main stage: refuses unless the development stage finished (dev.json, and its logged first attempts match
+    the frozen plan) and every reader and task answered at least 90 % of its development first
     attempts; then main first attempts, the MiniMax re-read's first attempts, and only then the retries (main, then
     re-read), at most 3 attempts per job, under the frozen cap (D-044 item 3). One run: refuses when main lines exist."""
     record, f, secs, paths, zf, inv = _setup_2(root, out, record_root)
     out = Path(out)
     if not _has_lines(out, 'dev.jsonl'):
         raise SystemExit('refused: no development stage; no main-draw call')
-    short = dev_short(dev_report(out))
+    if not (out / 'dev.json').exists():
+        raise SystemExit('refused: the development stage did not finish (no dev.json); no main-draw call')
+    rep = dev_report(out)
+    got = sum(rep[p][t]['attempts'] for p in MODELS for t in SMOKE_TASKS)
+    want = sum(f['planned_first_attempts'][part][p] for part in ('dev_moves', 'dev_zones') for p in MODELS)
+    if got != want:
+        raise SystemExit(f'refused: {got} development first attempts in the log differ from the {want} planned; '
+                         'no main-draw call')
+    short = dev_short(rep)
     if short:
         raise SystemExit(f'refused: under {DEV_BAR:.0%} answered on the development first attempts: '
                          f'{", ".join(short)}'.replace('90%', '90 %'))

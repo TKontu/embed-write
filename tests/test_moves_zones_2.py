@@ -438,6 +438,42 @@ class SmokeDevMainTest(unittest.TestCase):
                 errs = [r for r in mz._log(out / 'dev.jsonl') if r.get('event') == 'error']
                 self.assertTrue(errs and all(r['failure_meta'] == {'kind': 'length'} for r in errs))
 
+    def _dev_done(self, t):
+        root, rec_root, out = _frozen_world(t)
+        calls = []
+        with mock.patch.object(mz, 'section_views', _fake_views(root)):
+            mz.smoke_stage(root, out, rec_root, model_factory=dot_reader)
+            mz.dev_stage(root, out, rec_root, model_factory=dot_reader)
+        return root, rec_root, out, calls
+
+    def _main_refused(self, root, rec_root, out, calls):
+        used = mz.calls_so_far(out)
+        with mock.patch.object(mz, 'section_views', _fake_views(root)):
+            with self.assertRaises(SystemExit) as cm:
+                mz.main_stage(root, out, rec_root, model_factory=lambda p: dot_reader(p, calls))
+        self.assertEqual(calls, [])
+        self.assertEqual(mz.calls_so_far(out), used)
+        self.assertFalse((out / 'main.jsonl').exists() and (out / 'main.jsonl').read_text())
+        return str(cm.exception.code)
+
+    def test_main_refuses_a_development_stage_that_did_not_finish(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.multiple(mz, **SMALL2):
+            root, rec_root, out, calls = self._dev_done(Path(t))
+            replies = [ln for ln in (out / 'dev.jsonl').read_text().splitlines() if '"event": "reply"' in ln]
+            (out / 'dev.jsonl').write_text('\n'.join(replies[:3]) + '\n')
+            (out / 'dev.json').unlink()
+            self.assertIn('did not finish', self._main_refused(root, rec_root, out, calls))
+
+    def test_main_refuses_a_development_log_short_of_the_plan(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.multiple(mz, **SMALL2):
+            root, rec_root, out, calls = self._dev_done(Path(t))
+            lines = (out / 'dev.jsonl').read_text().splitlines()
+            keep = [ln for ln in lines if '"event": "reply"' in ln]
+            self.assertGreater(len(keep), 2)
+            (out / 'dev.jsonl').write_text('\n'.join(keep[:-1]) + '\n')
+            msg = self._main_refused(root, rec_root, out, calls)
+            self.assertIn('development first attempts in the log differ from the', msg)
+
     def test_stages_refuse_a_changed_harness_input_or_record(self):
         with tempfile.TemporaryDirectory() as t, mock.patch.multiple(mz, **SMALL2):
             t = Path(t)
