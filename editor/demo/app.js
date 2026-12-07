@@ -12,7 +12,8 @@ import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, suppo
 import { addCorrection, applyCorrections } from '../src/corrections.js';
 import { sectionMarkerPlugin, sectionMarkers } from './sections.js';
 import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionPayload } from './section-draft.js';
-import { MISMATCH_TEXT, checkPlacement, placementPlugin, renderPlacementInspector, resolvePlacement, showOtherParagraph } from '../src/placement.js';
+import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
+  resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
 
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const ui = {
@@ -29,6 +30,8 @@ const ui = {
   minimap: byId('minimap'),
   legendMount: byId('legend-panel'),
   legendStyle: /** @type {HTMLStyleElement} */ (byId('legend-css')),
+  bar: /** @type {HTMLElement} */ (document.querySelector('header.bar')),
+  aside: /** @type {HTMLElement} */ (document.querySelector('aside.legend')),
 };
 
 /** @type {{ editor: Awaited<ReturnType<typeof createEditor>> | null, sample: string | null }} */
@@ -292,7 +295,8 @@ async function load(name) {
   editor.view.updateState(editor.view.state.reconfigure({
     plugins: [...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
-      ...(shown ? [placementPlugin(shown.items, { onSelect: (item) => showPlacementInspector(editor, item) })] : [])],
+      ...(shown ? [placementPlugin(shown.items, { onSelect: (item) => showPlacementInspector(editor, item),
+        onChange: () => showPlacementInspector(editor, currentPlacement(editor)) })] : [])],
   }));
   // A no-change transaction, so the overlay plugins added above draw.
   editor.view.dispatch(editor.view.state.tr.setMeta('demo:loaded', true));
@@ -309,12 +313,15 @@ async function load(name) {
     if (editor.parsed) mountIssues(editor);
     else { ui.minimap.replaceChildren(); issuesMount?.replaceChildren(); }
   }
+  if (shown) showPlacementInspector(editor, null);
   ui.samples.value = name;
   updateSourceButton();
   updateOverlayButton(ui.overlay, isMoveOverlayOn(editor.view.state));
   ui.granularity.value = selectedMoveGranularity(editor.view.state);
   ui.overlaySelect.value = selectedMoveOverlaySelection(editor.view.state);
-  setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}${shown ? `; ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown` : ''}`);
+  // DE-08: a placement page says only what belongs to it (no provisional labels, overlay or level).
+  if (shown) setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown`);
+  else setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}${shown ? `; ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown` : ''}`);
 }
 
 /** DE-07: the placement panel in the inspector column. @type {HTMLElement | null} */
@@ -330,27 +337,132 @@ function mountPlacement(editor, placement, shown) {
   placementWording = shown ? placement.wording : null;
   ui.limits.hidden = !shown;
   ui.limits.textContent = shown ? placement.wording.limits : '';
+  setMoveUiHidden(Boolean(shown));
   if (!shown) { placementEl?.remove(); placementEl = null; return; }
   if (!placementEl) {
     placementEl = document.createElement('div');
     placementEl.className = 'placement-mount';
     inspectorMount().before(placementEl);
   }
-  showPlacementInspector(editor, null);
+  // DE-08 (4): the limits text again at the top of the side panel, which stays in view.
+  const limits = document.createElement('p');
+  limits.className = 'placement-side-limits';
+  limits.textContent = placement.wording.limits;
+  const nav = document.createElement('div');
+  nav.className = 'placement-nav';
+  const step = (/** @type {string} */ cls, /** @type {string} */ text, /** @type {number} */ by) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.textContent = text;
+    b.addEventListener('click', () => {
+      const list = placementEntries(editor.view.state);
+      const k = list.findIndex((e) => e.item.index === currentPlacement(editor)?.index);
+      const next = list[k < 0 ? 0 : Math.min(list.length - 1, Math.max(0, k + by))];
+      if (next) choosePlacement(editor, next.item.index);
+    });
+    return b;
+  };
+  nav.append(step('placement-prev', 'previous', -1), step('placement-next', 'next', 1));
+  const list = document.createElement('ol');
+  list.className = 'placement-list';
+  const box = document.createElement('div');
+  box.className = 'placement-box';
+  placementEl.replaceChildren(limits, nav, list, box);
 }
 
-/** DE-07: fill the placement panel for the suggestion under the cursor (or a hint). */
+/**
+ * DE-08 (5): on a placement page the move legend, its method texts, the move inspector and the
+ * overlay and granularity controls are not shown; without a sidecar they are.
+ * @param {boolean} hidden
+ */
+function setMoveUiHidden(hidden) {
+  const els = [ui.overlay, ui.granularity.closest('label'), ui.overlaySelect.closest('label'),
+    ...ui.aside.querySelectorAll(':scope > h2, :scope > .provisional, :scope > .note'), ui.legendMount,
+    inspectorEl, methodTextsEl];
+  for (const el of els) if (el) /** @type {HTMLElement} */ (el).hidden = hidden;
+  ui.aside.classList.toggle('placement-side', hidden);
+  ui.aside.setAttribute('aria-label', hidden ? 'Machine suggestions' : 'Provisional move legend');
+}
+
+/** DE-08: the suggestion the panel is about: under the cursor, else the one whose outline is shown. */
+function currentPlacement(/** @type {any} */ editor) {
+  return placementAtSelection(editor.view.state) ?? placementOutlinedFor(editor.view.state);
+}
+
+/**
+ * DE-08 (3): scroll the window so a box's top sits just below the sticky header, when it is not
+ * already wholly in view below it; a box taller than the space keeps its top in view.
+ * @param {{ top: number, bottom: number } | null | undefined} box
+ */
+function revealBelowHeader(box) {
+  if (!box) return;
+  const top = ui.bar.getBoundingClientRect().bottom + 8;
+  const bottom = window.innerHeight - 8;
+  if (box.top >= top && box.bottom <= bottom) return;
+  window.scrollBy?.(0, box.top - top);
+}
+
+/** DE-08 (1): choose one suggestion from the list: select its sentence, open its inspector, scroll to it. */
+function choosePlacement(/** @type {any} */ editor, /** @type {number} */ index) {
+  selectPlacement(editor.view, index);
+  editor.view.focus();
+  const entry = placementEntries(editor.view.state).find((e) => e.item.index === index);
+  if (!entry) return;
+  try {
+    const a = editor.view.coordsAtPos(entry.from), b = editor.view.coordsAtPos(entry.to);
+    revealBelowHeader({ top: a.top, bottom: b.bottom });
+  } catch { /* no layout (jsdom) */ }
+}
+
+/** DE-07/DE-08: fill the placement panel: the list, and the inspector for the current suggestion (or a hint). */
 function showPlacementInspector(/** @type {any} */ editor, /** @type {any} */ item) {
   if (!placementEl || !placementWording) return;
-  if (!item) {
+  const list = /** @type {HTMLElement | null} */ (placementEl.querySelector('.placement-list'));
+  const box = /** @type {HTMLElement | null} */ (placementEl.querySelector('.placement-box'));
+  if (!list || !box) return;
+  const now = item ?? currentPlacement(editor);
+  const entries = placementEntries(editor.view.state);
+  const k = now ? entries.findIndex((e) => e.item.index === now.index) : -1;
+  list.replaceChildren(...entries.map((e, n) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'placement-entry';
+    if (n === k) b.setAttribute('aria-current', 'true');
+    const part = (/** @type {string} */ cls, /** @type {string} */ text) => {
+      const s = document.createElement('span');
+      s.className = cls;
+      s.textContent = text;
+      return s;
+    };
+    b.append(part('entry-label', `${placementWording?.label} ${n + 1} of ${entries.length}`),
+      part('entry-score', `score ${e.item.score.toFixed(3)}`),
+      part('entry-words', `${e.words}${e.more ? '…' : ''}`),
+      ...(e.distance ? [part('entry-distance', e.distance)] : []));
+    b.addEventListener('click', () => choosePlacement(editor, e.item.index));
+    li.append(b);
+    return li;
+  }));
+  const prev = /** @type {HTMLButtonElement | null} */ (placementEl.querySelector('.placement-prev'));
+  const next = /** @type {HTMLButtonElement | null} */ (placementEl.querySelector('.placement-next'));
+  if (prev) prev.disabled = entries.length === 0 || k === 0;
+  if (next) next.disabled = entries.length === 0 || k === entries.length - 1;
+  if (!now || k < 0) {
     const hint = document.createElement('p');
     hint.className = 'placement-hint';
-    hint.textContent = `Click a ◆ mark or a dotted sentence to see its ${placementWording.label}.`;
-    placementEl.replaceChildren(hint);
+    hint.textContent = `Choose one from the list, or click a ◆ mark or a dotted sentence, to see its ${placementWording.label}.`;
+    box.replaceChildren(hint);
     return;
   }
-  placementEl.replaceChildren(renderPlacementInspector(document, item, placementWording,
-    () => { showOtherParagraph(editor.view, item); editor.view.focus(); }));
+  const entry = entries[k];
+  box.replaceChildren(renderPlacementInspector(document, entry.item, placementWording, () => {
+    showOtherParagraph(editor.view, entry.item);
+    editor.view.focus();
+    showPlacementInspector(editor, entry.item);
+    const el = editor.view.dom.querySelector('.placement-other');
+    revealBelowHeader(el?.getBoundingClientRect());
+  }, { nth: k + 1, total: entries.length, distance: entry.distance }));
 }
 
 /**
@@ -521,6 +633,8 @@ async function loadSampleMoves(names) {
 let inspector = null;
 /** @type {HTMLElement | null} */
 let inspectorEl = null;
+/** @type {HTMLElement | null} */
+let methodTextsEl = null;
 
 /** IN-01: the inspector panel and the anchored method texts, at the top of the legend column. */
 function inspectorMount() {
@@ -528,7 +642,8 @@ function inspectorMount() {
     inspectorEl = document.createElement('div');
     inspectorEl.className = 'inspector-mount';
     ui.legendMount.before(inspectorEl);
-    ui.legendMount.after(renderMethodTexts(document, genre));
+    methodTextsEl = renderMethodTexts(document, genre);
+    ui.legendMount.after(methodTextsEl);
   }
   return inspectorEl;
 }

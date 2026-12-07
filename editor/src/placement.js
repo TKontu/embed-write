@@ -4,6 +4,9 @@
 // in its block; the inspector names it a "machine suggestion" with its score and a "show the other
 // paragraph" action that selects and outlines the paragraph it points to. Everything is
 // decorations and widgets in plugin state (IA-02): the document is never changed.
+// DE-08: a list of the suggestions in document order (placementEntries, selectPlacement), where the
+// other paragraph is in fixed plain words (placementDistance), and the suggestion the outline
+// belongs to (placementOutlinedFor), all read from plugin state and the document as shown.
 // Production caller: editor/demo/app.js (`--placement`).
 import { Decoration, DecorationSet } from '@milkdown/prose/view';
 import { Plugin, PluginKey, Selection, TextSelection } from '@milkdown/prose/state';
@@ -126,7 +129,8 @@ function mark(dom, item, nth) {
  * suggestion is: it is made once from the document as opened and from then on only mapped through
  * each change, never rebuilt from the opened positions. `others` holds, per suggestion, a mapped
  * position inside the paragraph it points to. `outlined` is the index of the outlined block now.
- * @typedef {{ decos: DecorationSet, shown: DecorationSet, others: Map<number, number>, outlinedPos: number | null, outlined: number | null }} PlacementState
+ * `outlinedFor` is the index of the suggestion whose action drew the outline.
+ * @typedef {{ decos: DecorationSet, shown: DecorationSet, others: Map<number, number>, outlinedPos: number | null, outlined: number | null, outlinedFor: number | null }} PlacementState
  */
 
 const isLine = (/** @type {any} */ spec) => spec.kind === 'line';
@@ -203,10 +207,11 @@ function blockAround(doc, pos) {
  * @param {Map<number, number>} others @param {number | null} outlinedPos
  * @returns {PlacementState}
  */
-function withOutline(doc, decos, others, outlinedPos) {
+function withOutline(doc, decos, others, outlinedPos, outlinedFor = null) {
   const block = blockAround(doc, outlinedPos);
   const shown = block ? decos.add(doc, [Decoration.node(block.from, block.to, { class: 'placement-other' })]) : decos;
-  return { decos, shown, others, outlinedPos: block ? outlinedPos : null, outlined: block ? block.index : null };
+  return { decos, shown, others, outlinedPos: block ? outlinedPos : null, outlined: block ? block.index : null,
+    outlinedFor: block ? outlinedFor : null };
 }
 
 /**
@@ -251,7 +256,7 @@ export function placementAtSelection(state) {
 
 /**
  * @param {PlacementItem[]} items
- * @param {{ onSelect?: (item: PlacementItem | null) => void }} [opts]
+ * @param {{ onSelect?: (item: PlacementItem | null) => void, onChange?: () => void }} [opts]
  */
 export function placementPlugin(items, opts = {}) {
   return new Plugin({
@@ -259,7 +264,7 @@ export function placementPlugin(items, opts = {}) {
     state: {
       init: (_config, state) => opened(state.doc, items),
       apply: (tr, /** @type {PlacementState} */ value) => {
-        let { decos, others, outlinedPos } = value;
+        let { decos, others, outlinedPos, outlinedFor } = value;
         if (tr.docChanged) {
           decos = syncMarks(tr.doc, decos.map(tr.mapping, tr.doc));
           others = new Map();
@@ -271,9 +276,11 @@ export function placementPlugin(items, opts = {}) {
         }
         // The action: only the outline changes; underlines and marks stay the mapped ones.
         const meta = tr.getMeta(placementKey);
-        if (meta && 'showOther' in meta) outlinedPos = meta.showOther === null ? null : others.get(meta.showOther) ?? null;
-        else if (!tr.docChanged) return value;
-        return withOutline(tr.doc, decos, others, outlinedPos);
+        if (meta && 'showOther' in meta) {
+          outlinedPos = meta.showOther === null ? null : others.get(meta.showOther) ?? null;
+          outlinedFor = meta.showOther;
+        } else if (!tr.docChanged) return value;
+        return withOutline(tr.doc, decos, others, outlinedPos, outlinedFor);
       },
     },
     props: {
@@ -299,7 +306,7 @@ export function placementPlugin(items, opts = {}) {
         if (now !== last) { last = now; opts.onSelect?.(now); }
       };
       tell();
-      return { update: tell };
+      return { update: (_view, prev) => { tell(); if (prev.doc !== view.state.doc) opts.onChange?.(); } };
     },
   });
 }
@@ -324,25 +331,104 @@ export function showOtherParagraph(view, item, dispatch = (tr) => view.dispatch(
 }
 
 /**
- * The inspector for one suggestion: the fixed wording, the score and the action.
- * @param {Document} dom @param {PlacementItem} item @param {PlacementWording} wording @param {() => void} onShow
+ * DE-08: where the other paragraph is, counted over the document's top-level blocks as shown now:
+ * across a heading "in another section, above/below"; else "the paragraph directly above/below"
+ * when no block lies between; else "N block(s) between, above/below". Null once either is gone.
+ * @param {import('@milkdown/prose/state').EditorState} state @param {number} index
+ * @returns {string | null}
  */
-export function renderPlacementInspector(dom, item, wording, onShow) {
+export function placementDistance(state, index) {
+  /** @type {PlacementState | undefined} */
+  const ps = placementKey.getState(state);
+  const line = lineOf(state, index);
+  if (!ps || !line) return null;
+  const own = blockAround(state.doc, line.from);
+  const other = blockAround(state.doc, ps.others.get(index));
+  if (!own || !other) return null;
+  const side = other.index < own.index ? 'above' : 'below';
+  const lo = Math.min(own.index, other.index), hi = Math.max(own.index, other.index);
+  for (let i = lo + 1; i < hi; i += 1) {
+    if (state.doc.child(i).type.name === 'heading') return `in another section, ${side}`;
+  }
+  const n = hi - lo - 1;
+  if (n === 0) return `the paragraph directly ${side}`;
+  return `${n} block${n === 1 ? '' : 's'} between, ${side}`;
+}
+
+/**
+ * DE-08: the suggestions still in the text, in document order, each with up to the first 8 words of
+ * its sentence as the open document shows it now (never from the sidecar).
+ * @param {import('@milkdown/prose/state').EditorState} state
+ * @returns {{ item: PlacementItem, from: number, to: number, words: string, more: boolean, distance: string | null }[]}
+ */
+export function placementEntries(state) {
+  /** @type {PlacementState | undefined} */
+  const ps = placementKey.getState(state);
+  if (!ps) return [];
+  return [...lines(ps.decos).values()].sort((a, b) => a.from - b.from).map(({ from, to, item }) => {
+    // The whole sentence: the first part of a split underline starts it, the last part ends it.
+    const end = Math.max(...ps.decos.find(undefined, undefined, (spec) => isLine(spec) && spec.item.index === item.index).map((d) => d.to));
+    const all = state.doc.textBetween(from, end, ' ').split(/\s+/).filter(Boolean);
+    return { item, from, to: end, words: all.slice(0, 8).join(' '), more: all.length > 8, distance: placementDistance(state, item.index) };
+  });
+}
+
+/**
+ * DE-08: the suggestion whose "show the other paragraph" drew the outline now, or null.
+ * @param {import('@milkdown/prose/state').EditorState} state @returns {PlacementItem | null}
+ */
+export function placementOutlinedFor(state) {
+  /** @type {PlacementState | undefined} */
+  const ps = placementKey.getState(state);
+  if (!ps || ps.outlinedFor === null || ps.outlined === null) return null;
+  return lineOf(state, ps.outlinedFor)?.item ?? null;
+}
+
+/**
+ * DE-08: select one suggestion's sentence (head at its start, so the inspector opens on it), drop any
+ * outline and scroll it into view. Changes no text.
+ * @param {import('@milkdown/prose/view').EditorView} view @param {number} index
+ */
+export function selectPlacement(view, index) {
+  const entry = placementEntries(view.state).find((e) => e.item.index === index);
+  if (!entry) return;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, entry.to, entry.from))
+    .setMeta(placementKey, { showOther: null }).scrollIntoView());
+}
+
+/**
+ * The inspector for one suggestion: the fixed wording, its place in the list, where the other
+ * paragraph is, the score and the action.
+ * @param {Document} dom @param {PlacementItem} item @param {PlacementWording} wording @param {() => void} onShow
+ * @param {{ nth?: number, total?: number, distance?: string | null }} [where]
+ */
+export function renderPlacementInspector(dom, item, wording, onShow, where = {}) {
   const box = dom.createElement('div');
   box.className = 'placement-inspector';
   const label = dom.createElement('p');
   label.className = 'placement-label';
-  label.textContent = wording.label;
+  label.textContent = where.nth && where.total ? `${wording.label} ${where.nth} of ${where.total}` : wording.label;
+  box.append(label);
+  if (where.distance) {
+    const dist = dom.createElement('p');
+    dist.append('The other paragraph: ');
+    const d = dom.createElement('span');
+    d.className = 'placement-distance';
+    d.textContent = where.distance;
+    dist.append(d);
+    box.append(dist);
+  }
   const score = dom.createElement('p');
-  score.textContent = `Score ${fmt(item.score)} on the neighbour list ${item.list ?? 'N'}: how much nearer this `
-    + 'sentence sits to the neighbouring paragraph than to the rest of its own paragraph, computed from sentence vectors.';
+  score.textContent = `Score ${fmt(item.score)} on list ${item.list ?? 'N'}: how much nearer this `
+    + 'sentence sits to the other paragraph than to the rest of its own paragraph, computed from sentence vectors.';
   const limits = dom.createElement('p');
   limits.className = 'placement-note';
   limits.textContent = 'Machine-computed: no person has judged it, and many machine suggestions will be wrong.';
   const button = dom.createElement('button');
   button.type = 'button';
+  button.className = 'placement-show';
   button.textContent = ACTION_TEXT;
   button.addEventListener('click', onShow);
-  box.append(label, score, limits, button);
+  box.append(score, limits, button);
   return box;
 }
