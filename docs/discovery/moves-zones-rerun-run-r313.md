@@ -13,7 +13,15 @@ missed the PASS bar of 0.60. Moves came in at Km 0.292 [0.240, 0.340], under the
 What the record's `rules.reading.kills` says this means:
 - **Moves:** "Km < 0.40: moves reported as not steady in context, SQ-01 needs a new decision."
 - **Zones:** neither zone kill holds (Kz is not under 0.40, the zones are not only headings), so the zone level
-  is not dropped from SQ-01 and OP-01 by the record; it is WEAK, not PASS.
+  is not dropped from SQ-01 and OP-01 by the record; it is WEAK, not PASS. The record calls zones steady enough
+  to feed SQ-01 and OP-01 only on a PASS, so WEAK neither drops nor clears them.
+- **Hand-offs (`rules.hand_offs`):** for SQ-01, the private `sequences.jsonl` named under Freeze (one line per
+  main-draw section; this run applies the instrument to no more sections); for OP-01, the frozen instrument
+  (zone file, prompts, inventory hash, reader settings) and the per-zone and per-move kappas below. OP-01
+  chooses its report; the run does not.
+- The record's phrase "heading not excluded" belongs to the zone level (the interval of Kz minus the heading
+  rival including 0); here that interval excludes 0 (+0.35 [0.17, 0.56]), so the verdict line, which is the
+  harness's own, does not carry it. For moves the heading rival is named among the rivals not beaten.
 - What follows for SQ-01, OP-01 and the readers is for the planner to decide; this lane decides nothing.
 
 All labels are **LLM-built** (two trial readers, MiniMax with thinking disabled, and DeepSeek). The zone list is
@@ -42,12 +50,13 @@ named otherwise, with 95 % intervals from document resampling.
   2,109; 479 before excluding the 50 sections MV-10 spent); 399 eligible sections lie in the 8 documents with the
   most eligible sections; 5 documents have one eligible section. Mapped sentences 40,607, unmapped 184.
 - Development: 10 sections, 8 documents, 191 sentences, 53 paragraphs (MV-10's development sections, pinned).
-- Main: 40 sections, 25 documents, all 7 areas, 733 sentences, 267 paragraphs; 30 non-frame sentences,
-  20 non-frame paragraphs, 1 child section; 5 documents shared with development.
+- Main: 40 sections, 25 documents, all 7 areas, 733 sentences, 267 paragraphs; 30 of the 40 sections
+  have non-frame sentences, 20 have non-frame paragraphs, 1 has child sections; 5 documents shared with development.
 - Re-read: 10 sections, 10 documents, 180 sentences, 61 paragraphs.
 - Planned first attempts 503 (plan limit 520); cap 750; 3 attempts per job (development: first attempts only).
-- The EP-52 refit read MV-09's draw-2 agreed sentences: 416, as the record expects; all 733 drawn sentences had
-  an EP-52 store row.
+- The embedding move probe took MV-09's draw-2 agreed sentences as extra training rows: 416, as the record
+  expects. The EP-52 refit (the EP-52 scores rival) trains on its own agreed items, 1,001 to 1,603 labels per
+  dimension; all 733 drawn sentences had an EP-52 store row and were scored.
 
 ## Smoke
 
@@ -76,8 +85,8 @@ Bar met for every reader and task; the main stage was allowed.
 | repair | — | — | not due |
 | **All** | 352 | 184 | **536 of 750** |
 
-Main draw by task: MiniMax moves 176 attempts for 161 jobs, zones 62 for 60; DeepSeek moves 105 for 91, zones 43
-for 43. Re-read: moves 41 for 40 jobs, zones 14 for 14. The cap was never reached.
+Jobs count every job sent, answered or not; a job left unanswered used 3 attempts. Main draw by task: MiniMax
+moves 176 attempts for 161 jobs, zones 62 for 60; DeepSeek moves 105 for 91, zones 43 for 43. Re-read: moves 41 for 40 jobs, zones 14 for 14. The cap was never reached.
 
 Failure kinds (main draw and re-read, from the log and `last_failure_meta`): 14 MiniMax replies truncated at the
 4,096-token limit (`finish_reason: length`, 0 reasoning tokens; 13 main, 1 re-read); 28 replies refused by the
@@ -92,8 +101,8 @@ parser (MiniMax 7, DeepSeek 21). No request failures.
 
 ## Agreement between the readers
 
-- **Kz** (zones, 267 paragraphs both answered, 159 agreed): **0.515 [0.403, 0.621]**. On paragraphs of sections
-  with 2 or more paragraphs (163): 0.577 [0.482, 0.666].
+- **Kz** (zones, 267 paragraphs both answered, 159 agreed): **0.515 [0.403, 0.621]**. On paragraphs of 2 or more
+  frame sentences (163): 0.577 [0.482, 0.666].
 - **Km** (moves, 654 sentences both answered, 284 agreed): **0.292 [0.240, 0.340]**.
 - Km minus MV-09 (MV-09 Km 0.652 [0.612, 0.695] on 590 sentences of its draw 2, thinking on): point −0.360,
   main-resampled interval [−0.412, −0.312]. Described, not tested.
@@ -108,7 +117,11 @@ Per-move kappa: apparatus 0.38 [0.06, 0.66], orient 0.35 [0.24, 0.47], describe 
 [0.11, 0.32], other −0.00 [−0.01, 0.00]. Shares (MiniMax / DeepSeek): describe 28 / 34 %, report 31 / 24 %,
 explain 15 / 10 %, conclude 7 / 12 %.
 
-## The rivals (leave-one-document-out kappa against the agreed labels)
+## The rivals (held-out kappa against the agreed labels)
+
+Agreed labels: 159 paragraphs (zones), 284 sentences (moves). Position, area, length and EP-52 scores are
+predicted in 5 folds by document; heading and document are leave-one-item-out majorities within the item's own
+section or document.
 
 | Rival | Zones kappa | Kz beyond it | Moves kappa | Km beyond it |
 | --- | --- | --- | --- | --- |
@@ -159,7 +172,7 @@ None was due: the trigger lists are empty (no zone under the kappa or share bar)
 
 1. `freeze.json` and `results.json` carry `"row": "MV-15"` (the harness's row label, from the lane that wrote it);
    the run is MV-16's. Labelling only; no figure depends on it.
-2. 14 MiniMax replies ran into the 4,096-token reply limit with thinking off (smoke 1, main 13, re-read 1); each
+2. 15 MiniMax replies ran into the 4,096-token reply limit with thinking off (smoke 1, main 13, re-read 1); each
    counted as a failed attempt, as the record says.
 
 No harness file, record or output file was changed after the freeze; every stage ran once (none needed a
