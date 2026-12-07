@@ -17,6 +17,10 @@
 // P9 per viewport: for every entry (choice, previous, next) the action button is in view without
 // scrolling the panel, the current entry is in view in the list, at most one scroll area besides the
 // document; the limits text is whole or opens whole, word for word; the marks' labels use the list's numbers.
+// DE-10 adds P10 per viewport, for every item: a choice leaves an empty selection, one typed key leaves
+// the sentence, Ctrl+Z gives the loaded text back (Ctrl+Shift+Z redoes), the current entry is wholly in
+// the list at window scroll 0 and after a resize to the other viewport, and a click on a dotted sentence
+// shuts the opened limits text. Nothing is saved there; P4/P5 load the page anew.
 import { spawn } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -24,7 +28,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { parseMarkdown } from 'docmodel';
 import { DEFAULT_DIR, startServer } from './server.js';
 
-const OVERALL_MS = 240_000;
+const OVERALL_MS = 480_000;
 const SAMPLE = 'synthetic-sample-1.md';
 
 function findChrome() {
@@ -427,7 +431,7 @@ async function placementRun(bin, reportArg, placementArg) {
       if (got.controls.length || got.status) return `shown: ${got.controls.join(', ')}${got.status ? ' status' : ''}`;
       return got.neighbour || got.forbidden ? 'page wording' : null;
     });
-    await step(`${at} P7 every entry selects its sentence; after the action the outline's top is below the header and in view (${n})`, async () => {
+    await step(`${at} P7 every entry puts a collapsed cursor at its sentence's start; after the action the outline's top is below the header and in view (${n})`, async () => {
       let bad = 0;
       for (let k = 0; k < n; k += 1) {
         const chose = await cdp.eval(`(async () => {
@@ -435,11 +439,11 @@ async function placementRun(bin, reportArg, placementArg) {
           document.querySelectorAll('.placement-list .placement-entry')[${k}].click();
           await new Promise((r) => setTimeout(r, 150));
           const v = demoState.editor.view;
-          const { from, to } = v.state.selection;
-          const line = [...document.querySelectorAll('#editor .placement-suggestion')]
-            .filter((e) => { const p = v.posAtDOM(e, 0); return p >= from && p < to; }).map((e) => e.textContent).join('');
+          // DE-10: a collapsed cursor at the start of the chosen sentence's underline, never a range.
+          const { empty, head } = v.state.selection;
           const label = document.querySelector('.placement-inspector .placement-label')?.textContent;
-          return { selected: to > from && v.state.doc.textBetween(from, to) === line, label };
+          const starts = [...document.querySelectorAll('#editor .placement-suggestion')].some((e) => v.posAtDOM(e, 0) === head);
+          return { selected: empty && starts, label };
         })()`);
         await cdp.eval(`document.querySelector('.placement-inspector button.placement-show').click()`);
         await sleep(250);
@@ -456,7 +460,7 @@ async function placementRun(bin, reportArg, placementArg) {
         const ok = m && chose.selected && chose.label === want && m.label === want && m.top >= m.head && m.top < m.vh
           && (!m.fits || m.bottom <= m.vh);
         if (!ok) bad += 1;
-        console.log(`NOTE P7 ${k + 1}: sentence selected ${chose.selected}, inspector before/after ${chose.label === want}/${m?.label === want}, `
+        console.log(`NOTE P7 ${k + 1}: collapsed cursor at the sentence ${chose.selected}, inspector before/after ${chose.label === want}/${m?.label === want}, `
           + `outline top ${m ? Math.round(m.top) : '-'} (header bottom ${m ? Math.round(m.head) : '-'}, viewport ${m?.vh}), fits ${m?.fits}, whole in view ${m ? m.bottom <= m.vh : '-'}`);
       }
       return bad ? `${bad} of ${n} entries failed` : null;
@@ -700,6 +704,85 @@ async function placementRun(bin, reportArg, placementArg) {
       console.log(`NOTE P9 ${at} mark labels equal the list's: ${marks.same} of ${marks.total}`);
       if (marks.same !== n) bad += 1;
       return bad ? `${bad} check(s) failed` : null;
+    });
+    await step(`${at} P10 a choice never puts the text at risk, for every item (${n}): the selection is empty, one typed key leaves the sentence, Ctrl+Z gives the loaded text back, the current entry is wholly in the list at window scroll 0 and after a resize, a click on a dotted sentence shuts the opened limits text`, async () => {
+      await loadPage(cdp, res.server.url);
+      await sleep(500);
+      const loaded = await markdown(cdp);
+      const other = vw === 1280 ? [1366, 768] : [1280, 900];
+      const size = async (w, h) => { await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(300); };
+      const inList = `(() => { const l = document.querySelector('.placement-list').getBoundingClientRect();
+        const c = document.querySelector('.placement-entry[aria-current="true"]')?.getBoundingClientRect();
+        return !!c && c.top >= l.top - 0.5 && c.bottom <= l.bottom + 0.5; })()`;
+      const counts = { empty: 0, kept: 0, undone: 0, top: 0, resized: 0, shut: 0, redo: 'not run' };
+      for (let k = 0; k < n; k += 1) {
+        // A choice; the page keeps the chosen sentence's text (never printed) to look for after a key.
+        const chose = await cdp.eval(`(async () => {
+          const { demoState } = await import('/@app/demo/app.js');
+          document.querySelectorAll('.placement-list .placement-entry')[${k}].click();
+          await new Promise((r) => setTimeout(r, 150));
+          const v = demoState.editor.view;
+          const e = [...document.querySelectorAll('#editor .placement-suggestion')].find((x) => v.posAtDOM(x, 0) === v.state.selection.head);
+          const index = e?.dataset.placement;
+          window.__de10 = [...document.querySelectorAll('#editor .placement-suggestion[data-placement="' + index + '"]')].map((x) => x.textContent).join('');
+          return { empty: v.state.selection.empty && window.getSelection().isCollapsed, has: window.__de10.length > 0,
+            label: document.querySelector('.placement-inspector .placement-label')?.textContent };
+        })()`);
+        const want = `machine suggestion ${k + 1} of ${n}`;
+        if (chose.empty && chose.has && chose.label === want) counts.empty += 1;
+        await press(cdp, 'q');
+        await sleep(100);
+        const kept = await cdp.eval(`(async () => { const { demoState } = await import('/@app/demo/app.js');
+          return demoState.editor.view.state.doc.textContent.includes(window.__de10); })()`);
+        const typed = (await markdown(cdp)) !== loaded;
+        if (kept && typed) counts.kept += 1;
+        if (k === 0) {
+          await press(cdp, 'z', CTRL);
+          await sleep(100);
+          const back = (await markdown(cdp)) === loaded;
+          await press(cdp, 'z', CTRL | SHIFT);
+          await sleep(100);
+          const again = (await markdown(cdp)) !== loaded;
+          counts.redo = `${back && again}`;
+        }
+        await press(cdp, 'z', CTRL);
+        await sleep(150);
+        if ((await markdown(cdp)) === loaded) counts.undone += 1;
+        // Window scroll 0 with the item chosen, then a resize to the other viewport and back.
+        await cdp.eval(`(async () => { window.scrollTo(0, 0); await new Promise((r) => setTimeout(r, 200)); })()`);
+        const top = await cdp.eval(inList);
+        await size(other[0], other[1]);
+        const there = await cdp.eval(inList);
+        await size(vw, vh);
+        const home = await cdp.eval(inList);
+        if (top) counts.top += 1;
+        if (there && home) counts.resized += 1;
+        // The limits text opened, then a real click on the chosen item's dotted sentence.
+        const spot = await cdp.eval(`(async () => {
+          const t = document.querySelector('.placement-limits-toggle');
+          if (!document.querySelector('.placement-upper').classList.contains('open')) t.click();
+          const { demoState } = await import('/@app/demo/app.js');
+          const v = demoState.editor.view;
+          const e = [...document.querySelectorAll('#editor .placement-suggestion')].find((x) => v.posAtDOM(x, 0) === v.state.selection.head);
+          if (!e) return null;
+          e.scrollIntoView({ block: 'center' });
+          await new Promise((r) => setTimeout(r, 150));
+          const r = e.getClientRects()[0];
+          return { x: r.left + Math.min(r.width / 2, 20), y: r.top + r.height / 2, open: document.querySelector('.placement-upper').classList.contains('open') };
+        })()`);
+        if (spot?.open) {
+          await sleep(600); // never a double-click with the last click
+          await click(cdp, spot.x, spot.y);
+          await sleep(150);
+          if (!(await cdp.eval(`document.querySelector('.placement-upper').classList.contains('open')`))) counts.shut += 1;
+        }
+      }
+      const same = (await markdown(cdp)) === loaded;
+      console.log(`NOTE P10 ${at}: selection empty after a choice ${counts.empty} of ${n}, sentence present after one typed key ${counts.kept} of ${n}, `
+        + `Ctrl+Z gives the loaded text back ${counts.undone} of ${n}, Ctrl+Shift+Z redoes (item 1) ${counts.redo}, current entry wholly in the list at window scroll 0 ${counts.top} of ${n}, `
+        + `after a resize to ${other[0]}x${other[1]} and back ${counts.resized} of ${n}, dotted-sentence click shuts the limits text ${counts.shut} of ${n}, text as loaded at the end ${same}`);
+      const ok = [counts.empty, counts.kept, counts.undone, counts.top, counts.resized, counts.shut].every((c) => c === n) && counts.redo === 'true' && same;
+      return ok ? null : 'P10 counts';
     });
   }
   await step('P4 no-edit save with --placement', async () => {

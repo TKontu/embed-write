@@ -107,12 +107,17 @@ test('the first words come from the open document, not from the sidecar', () => 
   assert.ok(!JSON.stringify(side).includes('Gulls circle'), 'the sidecar holds no text');
 });
 
-test('choosing an entry selects its sentence and opens its inspector', async () => {
+// DE-10: a choice leaves a collapsed cursor at the start of the sentence, never a range.
+const atCursor = () => {
+  const { empty, head, $head } = view().state.selection;
+  assert.ok(empty, 'a collapsed cursor');
+  return view().state.doc.textBetween(head, $head.end());
+};
+test('choosing an entry puts the cursor at its sentence and opens its inspector', async () => {
   for (const k of [3, 0, 4]) {
     entries()[k].click();
     await tick();
-    const { from, to } = view().state.selection;
-    assert.equal(view().state.doc.textBetween(from, to), WANT[k].sentence);
+    assert.ok(atCursor().startsWith(WANT[k].sentence));
     const box = inspector();
     assert.ok(box);
     assert.equal(box.querySelector('.placement-label').textContent, `machine suggestion ${k + 1} of 5`);
@@ -127,7 +132,7 @@ test('previous and next step through the suggestions', async () => {
   entries()[1].click();
   await tick();
   next.click(); await tick();
-  assert.equal(view().state.doc.textBetween(view().state.selection.from, view().state.selection.to), WANT[2].sentence);
+  assert.ok(atCursor().startsWith(WANT[2].sentence));
   next.click(); await tick();
   next.click(); await tick();
   assert.equal(inspector().querySelector('.placement-label').textContent, 'machine suggestion 5 of 5');
