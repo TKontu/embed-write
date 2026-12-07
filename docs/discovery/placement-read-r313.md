@@ -34,4 +34,50 @@ judgment. Counts and figures only; the sample, prompt and raw replies are privat
 
 ## Run
 
-(pending)
+- Smoke step: 16 of 24 attempts; parsed 8 of 8 (MiniMax), 8 of 8 (DeepSeek); passed. Main read: 480 of 800
+  attempts, 0 errors, 480 of 480 item-reader pairs answered, cap not reached. Unanswered 0 in every group.
+- results.json sha256 `d6ade7e36f256db22a56ea29a735764e33a025e6aedc4af95b7e48bef41b39e3`.
+
+## Reading
+
+Label for both: LLM-built stand-in read on 60 candidates, one draw; no expert judgment; the operator's marks outrank it.
+
+| Score | Reader | Candidates' rival rate | Controls' rival rate | Difference [95 % CI, 65 documents, 2,000 resamples] |
+| --- | --- | --- | --- | --- |
+| N | MiniMax | 39/60 = 0.650 | 7/60 = 0.117 | 0.533 [0.388, 0.664] |
+| N | DeepSeek | 40/60 = 0.667 | 7/60 = 0.117 | 0.550 [0.411, 0.683] |
+| W | MiniMax | 47/60 = 0.783 | 13/60 = 0.217 | 0.567 [0.397, 0.728] |
+| W | DeepSeek | 42/60 = 0.700 | 11/60 = 0.183 | 0.517 [0.366, 0.660] |
+
+- **The neighbour list (N): readers agree with the list.** Both lower ends are above 0 and both candidate rates are at
+  least 0.25.
+- **The document-wide list (W): readers agree with the list.** Both lower ends are above 0 and both candidate rates are
+  at least 0.25.
+- No resamples dropped. "Cannot tell": 1 (MiniMax, N candidates), 1 (MiniMax, W candidates), otherwise 0.
+
+## Beside it, deciding nothing
+
+- Kappa on the three-way answer (60 both answered per group): N candidates 0.668 [0.469, 0.833]; W candidates 0.726
+  [0.530, 0.887]; N controls 0.797 [0.643, 0.927]; W controls 0.733 [0.585, 0.877].
+- Share of A among answers, MiniMax / DeepSeek: N candidates 0.350 / 0.300; W candidates 0.383 / 0.400; N controls
+  0.450 / 0.417; W controls 0.483 / 0.483.
+- Rival rate when the own paragraph stood first / second, MiniMax; DeepSeek: N candidates 0.800 / 0.500; 0.867 / 0.467.
+  W candidates 0.900 / 0.667; 0.800 / 0.600. N controls 0.167 / 0.067; 0.200 / 0.033. W controls 0.233 / 0.200;
+  0.200 / 0.167. Both readers name the paragraph shown second more often than the one shown first (an order habit).
+- W candidates by whether the best paragraph is a neighbour (8 are, 52 are not): MiniMax 0.750 / 0.788; DeepSeek
+  0.625 / 0.712.
+- Candidates' rival rate in the upper / lower half of drawn scores: N, MiniMax 0.867 / 0.433, DeepSeek 0.833 / 0.500;
+  W, MiniMax 0.733 / 0.833, DeepSeek 0.700 / 0.700.
+- Both readers name the other paragraph: N candidates 35, W candidates 41, N controls 4, W controls 8 (88 in the
+  private `agreed.jsonl`: sentence id, score, other paragraph key; no text).
+
+## Limits (the row's words)
+
+LLM readers, not people, and not shown to judge placement well (no figure of theirs on planted sentences exists;
+reading plants is not part of this row); a reader may prefer the paragraph that still holds a full run of sentences
+over the one with a sentence taken out, which the controls share; the controls are the lower half of the score, an
+easy contrast, so agreement shows that readers see what the score sees and not yet that a sentence is misplaced;
+D-047's filter leaves out most of the corpus and the reading holds for showable sentences only; the lists were
+calibrated on the same vectors the candidates come from; a sentence that fits elsewhere better is not thereby
+misplaced; one draw. Before the reading is reported anywhere, a strong-model audit recomputes it from the private
+replies (D-023).
