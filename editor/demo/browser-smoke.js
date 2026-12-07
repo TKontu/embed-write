@@ -6,10 +6,15 @@
 // `npm test` (CI has no browser). Local only (I9): the page and DevTools are on 127.0.0.1.
 // Markdown is read the way the page exposes it: app.js's exported `demoState.editor.getMarkdown()`
 // (the same call its Save button sends). Samples are a temp copy of examples/demo.
+// DE-07: `npm run smoke:browser -- --report <file.md> --placement <json>` instead runs the
+// placement checks on that report (two temp copies in a folder beside the sidecar, removed after):
+// the page loads with 0 exceptions, the margin marks equal the sidecar's items, the action selects
+// and outlines a block, and a no-edit save equals the same save without --placement. It prints
+// counts only, never the report's text.
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parseMarkdown } from 'docmodel';
 import { DEFAULT_DIR, startServer } from './server.js';
 
@@ -253,20 +258,13 @@ function diffLine(before, after) {
   return 'no change';
 }
 
-async function main() {
-  const bin = findChrome();
-  if (!bin) {
-    console.log('SKIPPED: no Chromium found');
-    return 2;
-  }
-  res.samples = mkdtempSync(join(tmpdir(), 'smoke-samples-'));
-  cpSync(DEFAULT_DIR, res.samples, { recursive: true });
+/**
+ * Launch Chromium on a fresh profile and attach to its page; collect uncaught exceptions,
+ * console.error/assert and error log entries into `errors`.
+ * @param {string} bin @returns {Promise<{ cdp: Cdp, errors: string[] }>}
+ */
+async function connect(bin) {
   res.profile = mkdtempSync(join(tmpdir(), 'smoke-chrome-'));
-  const corrections = join(res.samples, '.corrections');
-  res.server = await startServer({ dir: res.samples, port: 0, correctionsDir: corrections,
-    sectionCorrectionsDir: join(res.samples, '.section-corrections') });
-  const pageUrl = res.server.url;
-
   const { port } = await launchChrome(bin, res.profile);
   const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   console.log(`Chromium: ${version.Browser} (${bin})`);
@@ -289,6 +287,143 @@ async function main() {
   await cdp.send('Runtime.enable');
   await cdp.send('Log.enable');
   await cdp.send('Page.enable');
+  return { cdp, errors };
+}
+
+/** @param {string} flag @returns {string | undefined} */
+function argValue(flag) {
+  const index = process.argv.indexOf(flag);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
+/**
+ * DE-07: the real-report placement run. Counts only; no text of the report is printed.
+ * @param {string} bin @param {string} reportArg @param {string} placementArg
+ */
+async function placementRun(bin, reportArg, placementArg) {
+  const placement = resolve(placementArg);
+  const side = JSON.parse(readFileSync(placement, 'utf8'));
+  const n = side.items.length;
+  res.samples = mkdtempSync(join(dirname(placement), '.smoke-'));
+  const name = basename(reportArg);
+  const copies = { with: join(res.samples, 'with', name), without: join(res.samples, 'without', name) };
+  for (const f of Object.values(copies)) { mkdirSync(dirname(f)); copyFileSync(resolve(reportArg), f); }
+  const built = readFileSync(resolve(reportArg), 'utf8');
+  const serve = (report, withPlacement) => startServer({ report, port: 0, ...(withPlacement ? { placement } : {}),
+    correctionsDir: join(res.samples, '.corrections'), sectionCorrectionsDir: join(res.samples, '.section-corrections') });
+  const { cdp, errors } = await connect(bin);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+  // Report mode serves no corrections/support/register/moves/sections routes; app.js treats their 404 as "none".
+  const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register|placement|corrections)\//;
+  let passed = 0;
+  let failed = 0;
+  /** @param {string} label @param {() => Promise<string | null>} body */
+  const step = async (label, body) => {
+    errors.length = 0;
+    let problem;
+    try { problem = await body(); } catch (err) { problem = `error: ${err instanceof Error ? err.message : String(err)}`; }
+    await sleep(50);
+    const real = errors.filter((e) => !optional.test(e));
+    if (real.length && problem === null) problem = `${real.length} exception(s)/console error(s): ${real.join(' | ')}`;
+    if (problem === null) { passed += 1; console.log(`PASS ${label}`); } else { failed += 1; console.log(`FAIL ${label} — ${problem}`); }
+  };
+  /** Click Save and wait for the status; returns the saved file. @param {string} file */
+  const saveNoEdit = async (file) => {
+    await cdp.eval(`document.getElementById('save-btn').click()`);
+    await waitFor(cdp, () => cdp.eval(`/^(Saved|Text of|Save failed)/.test(document.getElementById('status').textContent)`), 'the save');
+    const status = /** @type {string} */ (await cdp.eval(`document.getElementById('status').textContent`));
+    if (!status.startsWith('Saved')) throw new Error(`save status: ${status.split(' ')[0]}`);
+    return readFileSync(file, 'utf8');
+  };
+
+  res.server = await serve(copies.with, true);
+  let savedWith = '';
+  await step('P1 load with --placement: page loads with 0 exceptions', async () => {
+    await loadPage(cdp, res.server.url);
+    await sleep(500);
+    return null;
+  });
+  await step(`P2 margin marks equal the sidecar's items (${n})`, async () => {
+    const got = await cdp.eval(`({ marks: document.querySelectorAll('#editor .placement-mark').length,
+      lines: document.querySelectorAll('#editor .placement-suggestion').length,
+      limits: !document.getElementById('placement-limits').hidden
+        && document.getElementById('placement-limits').textContent === ${JSON.stringify(side.wording.limits)},
+      warning: !document.getElementById('doc-warning').hidden })`);
+    console.log(`NOTE P2: marks ${got.marks}, underlines ${got.lines}, sidecar items ${n}, limits line shown ${got.limits}`);
+    if (got.marks !== n || got.lines !== n) return `marks ${got.marks}, underlines ${got.lines}, sidecar ${n}`;
+    return got.limits ? null : 'limits line missing or not the sidecar\'s text';
+  });
+  await step('P3 a mark opens the inspector; the action selects and outlines the other block', async () => {
+    const r = await cdp.eval(`(() => {
+      const m = document.querySelector('#editor .placement-mark');
+      m.scrollIntoView({ block: 'center' });
+      const b = m.getBoundingClientRect();
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+    })()`);
+    await click(cdp, r.x, r.y);
+    await sleep(200);
+    const panel = await cdp.eval(`(() => {
+      const p = document.querySelector('.placement-inspector');
+      if (!p) return null;
+      const t = p.textContent;
+      p.querySelector('button').click();
+      return { label: t.startsWith('machine suggestion'), forbidden: /misplaced|error|should/i.test(t) };
+    })()`);
+    if (!panel) return 'no inspector panel after clicking a mark';
+    await sleep(300);
+    const sel = await cdp.eval(`(async () => {
+      const { demoState } = await import('/@app/demo/app.js');
+      const kids = [...document.querySelectorAll('#editor .ProseMirror > *')];
+      const out = document.querySelectorAll('#editor .placement-other');
+      return { outlined: out.length, outlinedAt: kids.indexOf(out[0]), selected: demoState.editor.view.state.selection.$from.index(0) };
+    })()`);
+    console.log(`NOTE P3: label ${panel.label}, forbidden words ${panel.forbidden}, outlined ${sel.outlined}, selected block = outlined block ${sel.selected === sel.outlinedAt}`);
+    if (!panel.label || panel.forbidden) return 'inspector wording';
+    return sel.outlined === 1 && sel.selected === sel.outlinedAt ? null : 'selection or outline';
+  });
+  await step('P4 no-edit save with --placement', async () => {
+    await loadPage(cdp, res.server.url);
+    savedWith = await saveNoEdit(copies.with);
+    return null;
+  });
+  await res.server.close();
+  res.server = await serve(copies.without, false);
+  await step('P5 no-edit save without --placement equals the save with it', async () => {
+    await loadPage(cdp, res.server.url);
+    const marks = await cdp.eval(`document.querySelectorAll('#editor .placement-mark').length`);
+    if (marks !== 0) return `${marks} marks without --placement`;
+    const savedWithout = await saveNoEdit(copies.without);
+    console.log(`NOTE P5: saves equal ${savedWith === savedWithout}; the save equals the file as built ${savedWithout === built}; bytes ${Buffer.byteLength(savedWith)} / ${Buffer.byteLength(savedWithout)}`);
+    return savedWith === savedWithout ? null : 'the two saves differ';
+  });
+  console.log(`${passed} passed, ${failed} failed`);
+  return failed === 0 ? 0 : 1;
+}
+
+async function main() {
+  const bin = findChrome();
+  if (!bin) {
+    console.log('SKIPPED: no Chromium found');
+    return 2;
+  }
+  const reportArg = argValue('--report');
+  const placementArg = argValue('--placement');
+  if (reportArg !== undefined || placementArg !== undefined) {
+    if (reportArg === undefined || placementArg === undefined) {
+      console.log('usage: npm run smoke:browser -- --report <file.md> --placement <placement.json>');
+      return 2;
+    }
+    return placementRun(bin, reportArg, placementArg);
+  }
+  res.samples = mkdtempSync(join(tmpdir(), 'smoke-samples-'));
+  cpSync(DEFAULT_DIR, res.samples, { recursive: true });
+  const corrections = join(res.samples, '.corrections');
+  res.server = await startServer({ dir: res.samples, port: 0, correctionsDir: corrections,
+    sectionCorrectionsDir: join(res.samples, '.section-corrections') });
+  const pageUrl = res.server.url;
+
+  const { cdp, errors } = await connect(bin);
 
   let passed = 0;
   let failed = 0;
@@ -296,7 +431,7 @@ async function main() {
   // app.js probes optional per-sample files and treats 404 as "none" (load()); Chromium logs
   // each such 404 as a network error. Those are allowed (and listed in step 1); anything else
   // logged during a step fails that step.
-  const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register)\//;
+  const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register|placement)\//;
   /**
    * @param {string} name
    * @param {() => Promise<string | null | { skip: string }>} body  null = pass, string = observed, {skip} = skipped

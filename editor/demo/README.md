@@ -58,6 +58,8 @@ document text: nothing is rewritten or saved. The report's entry is the `documen
 ends with. Without `--sections` the page is unchanged; `--sections` without `--report` is a usage
 error. A line that does not start a block marks the next block (residual).
 
+DE-07 (D-050): `python -m service.demo_placement build` (repo root) writes a private report copy and its sidecar; `npm run demo -- --report OUT/report.md --placement OUT/report.placement.json` shows each stored placement suggestion as a "machine suggestion" (dotted underline, margin mark ◆, inspector with score and "show the other paragraph"), the limits line above the editor, no minimap, comparison strip or section badge, the text unchanged; `--placement` without `--report` is a usage error; `npm run smoke:browser -- --report … --placement …` checks it in headless Chromium (counts only).
+
 The legend says "synthetic" only for the shipped `examples/demo` folder; any other `--dir`/`DEMO_DIR`
 folder is labelled "unreviewed placeholders".
 

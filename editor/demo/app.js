@@ -12,6 +12,7 @@ import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, suppo
 import { addCorrection, applyCorrections } from '../src/corrections.js';
 import { sectionMarkerPlugin, sectionMarkers } from './sections.js';
 import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionPayload } from './section-draft.js';
+import { MISMATCH_TEXT, checkPlacement, placementPlugin, renderPlacementInspector, resolvePlacement, showOtherParagraph } from '../src/placement.js';
 
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const ui = {
@@ -23,6 +24,7 @@ const ui = {
   overlaySelect: /** @type {HTMLSelectElement} */ (byId('overlay-select')),
   status: byId('status'),
   warning: byId('doc-warning'),
+  limits: byId('placement-limits'),
   root: byId('editor'),
   minimap: byId('minimap'),
   legendMount: byId('legend-panel'),
@@ -223,6 +225,19 @@ async function load(name) {
   let inferred = null;
   const sectionsRes = await fetch(`/api/sections/${encodeURIComponent(name)}`);
   if (sectionsRes.ok) inferred = await sectionsRes.json();
+  // DE-07 (D-050): stored placement suggestions (only with --report --placement), machine suggestions.
+  let placement = null;
+  let placementProblem = null;
+  // The server answers 409 when the sidecar's report_sha256 is not the served report's: nothing is drawn.
+  let placementMismatch = false;
+  const placementRes = await fetch(`/api/placement/${encodeURIComponent(name)}`);
+  if (placementRes.ok) {
+    try { placement = checkPlacement(await placementRes.json()); } catch (err) {
+      if (/** @type {any} */ (err)?.code === 'PLACEMENT_MISMATCH') placementMismatch = true;
+      else placementProblem = err instanceof Error ? err.message : String(err);
+    }
+  } else if (placementRes.status === 409) placementMismatch = true;
+  else if (placementRes.status !== 404) placementProblem = `HTTP ${placementRes.status}`;
   if (token !== loadToken) return;
 
   if (state.editor) await state.editor.destroy();
@@ -263,28 +278,79 @@ async function load(name) {
     // IN-05 (D-009 slice): the expert overrules a move label; stored, outranks the sidecar.
     (el, label) => { correctLabel(editor.view, el, label); });
   const current = inspector;
-  const markers = inferred && editor.parsed ? sectionMarkers(markdown, inferred) : null;
+  // DE-07: no section badges on a placement report (none has labels the records support).
+  const markers = inferred && editor.parsed && !placement ? sectionMarkers(markdown, inferred) : null;
   mountSectionControls(name, markers);
+  const shown = placement && editor.parsed ? resolvePlacement(markdown, placement, editor.view.state.doc) : null;
+  mountPlacement(editor, placement, shown);
+  if (placementMismatch || placementProblem || (shown && shown.dropped)) {
+    ui.warning.textContent = [ui.warning.textContent, placementMismatch ? MISMATCH_TEXT : placementProblem
+      ? `Placement suggestions could not be read (${placementProblem}).`
+      : `${shown?.dropped} machine suggestion(s) could not be placed in the text as shown and are not drawn.`].filter(Boolean).join(' — ');
+    ui.warning.hidden = false;
+  }
   editor.view.updateState(editor.view.state.reconfigure({
     plugins: [...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
-      ...(markers ? [sectionMarkerPlugin(markers)] : [])],
+      ...(markers ? [sectionMarkerPlugin(markers)] : []),
+      ...(shown ? [placementPlugin(shown.items, { onSelect: (item) => showPlacementInspector(editor, item) })] : [])],
   }));
   // A no-change transaction, so the overlay plugins added above draw.
   editor.view.dispatch(editor.view.state.tr.setMeta('demo:loaded', true));
   state.editor = editor;
   updateSaveButton();
   ui.source.disabled = !editor.parsed;
-  // OV-02 (D-009 slice): the draft's move order beside the typical order of all demo samples.
-  mountComparisonStrip();
-  // OV-01/OV-04 minimap (collapsed until toggled) and OV-03 open issues under it.
-  if (editor.parsed) mountIssues(editor);
-  else { ui.minimap.replaceChildren(); issuesMount?.replaceChildren(); }
+  if (shown) {
+    // DE-07: no minimap, comparison strip or open-issues list on a placement report.
+    ui.minimap.replaceChildren(); issuesMount?.replaceChildren(); comparisonMount?.replaceChildren();
+  } else {
+    // OV-02 (D-009 slice): the draft's move order beside the typical order of all demo samples.
+    mountComparisonStrip();
+    // OV-01/OV-04 minimap (collapsed until toggled) and OV-03 open issues under it.
+    if (editor.parsed) mountIssues(editor);
+    else { ui.minimap.replaceChildren(); issuesMount?.replaceChildren(); }
+  }
   ui.samples.value = name;
   updateSourceButton();
   updateOverlayButton(ui.overlay, isMoveOverlayOn(editor.view.state));
   ui.granularity.value = selectedMoveGranularity(editor.view.state);
   ui.overlaySelect.value = selectedMoveOverlaySelection(editor.view.state);
-  setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}`);
+  setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}${shown ? `; ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown` : ''}`);
+}
+
+/** DE-07: the placement panel in the inspector column. @type {HTMLElement | null} */
+let placementEl = null;
+/** @type {{ label: string, limits: string } | null} */
+let placementWording = null;
+
+/**
+ * DE-07: the limits line above the editor and the placement panel, or neither without a sidecar.
+ * @param {any} editor @param {any} placement @param {{ items: any[], dropped: number } | null} shown
+ */
+function mountPlacement(editor, placement, shown) {
+  placementWording = shown ? placement.wording : null;
+  ui.limits.hidden = !shown;
+  ui.limits.textContent = shown ? placement.wording.limits : '';
+  if (!shown) { placementEl?.remove(); placementEl = null; return; }
+  if (!placementEl) {
+    placementEl = document.createElement('div');
+    placementEl.className = 'placement-mount';
+    inspectorMount().before(placementEl);
+  }
+  showPlacementInspector(editor, null);
+}
+
+/** DE-07: fill the placement panel for the suggestion under the cursor (or a hint). */
+function showPlacementInspector(/** @type {any} */ editor, /** @type {any} */ item) {
+  if (!placementEl || !placementWording) return;
+  if (!item) {
+    const hint = document.createElement('p');
+    hint.className = 'placement-hint';
+    hint.textContent = `Click a ◆ mark or a dotted sentence to see its ${placementWording.label}.`;
+    placementEl.replaceChildren(hint);
+    return;
+  }
+  placementEl.replaceChildren(renderPlacementInspector(document, item, placementWording,
+    () => { showOtherParagraph(editor.view, item); editor.view.focus(); }));
 }
 
 /**
