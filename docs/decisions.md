@@ -870,8 +870,15 @@ expert judged anything; none is gate evidence.
 ## D-050 — Editor pause lifted; the analysis layer stays the priority (2026-12-07, operator)
 
 - **Ruling:** "Pause lifted. but epistemics needs to still be a priority." The D-027 editor pause
-  is lifted. The loop may resume editor work, starting with the thin demo: one real report in the
-  editor with placement suggestions and zone tints shown in the margin, from precomputed results.
+  is lifted; D-027 otherwise stands as D-039 left it.
+- **Whose words:** only the quoted sentence is the operator's own. The terms below (what the thin
+  demo shows, one editor lane, the order) are the loop's reading of the ruling, as the loop manager
+  recorded it (D-031).
+- **Terms:** the loop may resume editor work, starting with the thin demo: one real report in the
+  editor with placement suggestions shown in the margin, from precomputed results. Zone tints may
+  be shown beside them only as what the records support (D-046, D-049): LLM-built labels that
+  read WEAK, a description of single paragraphs, with no claim about order or structure and
+  nothing built on them.
 - **Priority unchanged:** the analysis layer stays first: the epistemic dimensions and the D-039
   focus on moves, structure and placement. Editor work runs **alongside, never instead**:
   - at most **one editor lane at a time**;
@@ -882,3 +889,4 @@ expert judged anything; none is gate evidence.
   lane.
 - **Unchanged:** D-039 (primary focus), D-031 (decide as recommended), D-023 (quality bar), the
   grounds flag kept for later.
+- **Overturn:** the operator may overturn any term (D-031).
