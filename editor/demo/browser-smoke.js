@@ -10,7 +10,10 @@
 // placement checks on that report (two temp copies in a folder beside the sidecar, removed after):
 // the page loads with 0 exceptions, the margin marks equal the sidecar's items, the action selects
 // and outlines a block, and a no-edit save equals the same save without --placement. It prints
-// counts only, never the report's text.
+// counts only, never the report's text. DE-08 adds, at 1280 by 900: the list entries equal the
+// sidecar's items, no move control or legend is shown, every entry selects its sentence and after
+// the action the outline's top lies below the sticky header and in view, and the limits text is in
+// view after scrolling to the last item.
 import { spawn } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -314,6 +317,8 @@ async function placementRun(bin, reportArg, placementArg) {
   const { cdp, errors } = await connect(bin);
   await cdp.send('Network.enable');
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+  // DE-08: the audit's viewport.
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   // Report mode serves no corrections/support/register/moves/sections routes; app.js treats their 404 as "none".
   const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register|placement|corrections)\//;
   let passed = 0;
@@ -381,6 +386,88 @@ async function placementRun(bin, reportArg, placementArg) {
     console.log(`NOTE P3: label ${panel.label}, forbidden words ${panel.forbidden}, outlined ${sel.outlined}, selected block = outlined block ${sel.selected === sel.outlinedAt}`);
     if (!panel.label || panel.forbidden) return 'inspector wording';
     return sel.outlined === 1 && sel.selected === sel.outlinedAt ? null : 'selection or outline';
+  });
+  // DE-08: the list, the distance texts, the scroll after the action and the limits text in view.
+  await step(`P6 list entries equal the sidecar's items (${n}); move controls and legend not shown`, async () => {
+    const got = await cdp.eval(`(() => {
+      const entries = [...document.querySelectorAll('.placement-list .placement-entry')];
+      const shown = (el) => !!el && el.getClientRects().length > 0;
+      const limits = ${JSON.stringify(side.wording.limits)};
+      // The page's own wording: everything shown outside the editor (the report's text is not the page's).
+      const copy = document.body.cloneNode(true);
+      copy.querySelector('#editor')?.remove();
+      for (const el of copy.querySelectorAll('[hidden], script, style')) el.remove();
+      const own = copy.textContent.split(limits).join('');
+      const kinds = { adjacent: 0, apart: 0, heading: 0, none: 0 };
+      for (const e of entries) {
+        const d = e.querySelector('.entry-distance')?.textContent ?? '';
+        if (d.startsWith('the paragraph directly')) kinds.adjacent += 1;
+        else if (d.startsWith('in another section')) kinds.heading += 1;
+        else if (/^\\d+ blocks? between/.test(d)) kinds.apart += 1;
+        else kinds.none += 1;
+      }
+      return { entries: entries.length,
+        numbered: entries.every((e, k) => e.querySelector('.entry-label').textContent === 'machine suggestion ' + (k + 1) + ' of ' + entries.length),
+        words: entries.every((e) => e.querySelector('.entry-words').textContent.replace(/…$/, '').split(/\\s+/).filter(Boolean).length <= 8),
+        kinds,
+        controls: ['overlay-btn', 'granularity-select', 'overlay-select', 'legend-panel'].filter((id) => shown(document.getElementById(id))),
+        status: /provisional|overlay/i.test(document.getElementById('status').textContent),
+        neighbour: /neighbour/i.test(own), forbidden: /misplaced|error|should/i.test(own) };
+    })()`);
+    console.log(`NOTE P6: entries ${got.entries}, sidecar items ${n}, numbered ${got.numbered}, at most 8 words ${got.words}, `
+      + `adjacent ${got.kinds.adjacent}, apart ${got.kinds.apart}, across a heading ${got.kinds.heading}, no distance ${got.kinds.none}, `
+      + `move controls shown ${got.controls.length}, provisional status ${got.status}, "neighbour" in own wording ${got.neighbour}`);
+    if (got.entries !== n || !got.numbered || !got.words) return 'list entries';
+    if (got.controls.length || got.status) return `shown: ${got.controls.join(', ')}${got.status ? ' status' : ''}`;
+    return got.neighbour || got.forbidden ? 'page wording' : null;
+  });
+  await step(`P7 every entry selects its sentence; after the action the outline's top is below the header and in view (${n})`, async () => {
+    let bad = 0;
+    for (let k = 0; k < n; k += 1) {
+      const chose = await cdp.eval(`(async () => {
+        const { demoState } = await import('/@app/demo/app.js');
+        document.querySelectorAll('.placement-list .placement-entry')[${k}].click();
+        await new Promise((r) => setTimeout(r, 150));
+        const v = demoState.editor.view;
+        const { from, to } = v.state.selection;
+        const line = [...document.querySelectorAll('#editor .placement-suggestion')]
+          .filter((e) => { const p = v.posAtDOM(e, 0); return p >= from && p < to; }).map((e) => e.textContent).join('');
+        const label = document.querySelector('.placement-inspector .placement-label')?.textContent;
+        return { selected: to > from && v.state.doc.textBetween(from, to) === line, label };
+      })()`);
+      await cdp.eval(`document.querySelector('.placement-inspector button.placement-show').click()`);
+      await sleep(250);
+      const m = await cdp.eval(`(() => {
+        const o = document.querySelector('#editor .placement-other');
+        const head = document.querySelector('header.bar').getBoundingClientRect().bottom;
+        if (!o) return null;
+        const r = o.getBoundingClientRect();
+        const room = window.innerHeight - head;
+        return { top: r.top, bottom: r.bottom, head, vh: window.innerHeight, fits: r.height <= room,
+          label: document.querySelector('.placement-inspector .placement-label')?.textContent };
+      })()`);
+      const want = `machine suggestion ${k + 1} of ${n}`;
+      const ok = m && chose.selected && chose.label === want && m.label === want && m.top >= m.head && m.top < m.vh
+        && (!m.fits || m.bottom <= m.vh);
+      if (!ok) bad += 1;
+      console.log(`NOTE P7 ${k + 1}: sentence selected ${chose.selected}, inspector before/after ${chose.label === want}/${m?.label === want}, `
+        + `outline top ${m ? Math.round(m.top) : '-'} (header bottom ${m ? Math.round(m.head) : '-'}, viewport ${m?.vh}), fits ${m?.fits}, whole in view ${m ? m.bottom <= m.vh : '-'}`);
+    }
+    return bad ? `${bad} of ${n} entries failed` : null;
+  });
+  await step('P8 the limits text is in view after scrolling to the last item', async () => {
+    const got = await cdp.eval(`(async () => {
+      const entries = document.querySelectorAll('.placement-list .placement-entry');
+      entries[entries.length - 1].click();
+      await new Promise((r) => setTimeout(r, 200));
+      const el = document.querySelector('.placement-side-limits');
+      const r = el.getBoundingClientRect();
+      return { scrollY: Math.round(window.scrollY), top: r.top, bottom: r.bottom, vh: window.innerHeight,
+        text: el.textContent === ${JSON.stringify(side.wording.limits)} };
+    })()`);
+    const inView = got.top >= 0 && got.top < got.vh && got.bottom > 0;
+    console.log(`NOTE P8: window scrolled ${got.scrollY}px, limits text top ${Math.round(got.top)} bottom ${Math.round(got.bottom)} of ${got.vh}, sidecar's text ${got.text}`);
+    return inView && got.text && got.scrollY > 0 ? null : 'limits text not in view';
   });
   await step('P4 no-edit save with --placement', async () => {
     await loadPage(cdp, res.server.url);
