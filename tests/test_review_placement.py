@@ -105,7 +105,7 @@ class RuleTest(unittest.TestCase):
 
     def test_display_keeps_dollar_amounts_and_plains_tex(self):
         self.assertEqual(rp.show('paid $50 million in   fines'), 'paid $50 million in fines')
-        self.assertEqual(rp.show('into $\\mathrm { B P }$ programs'), 'into BP programs')
+        self.assertEqual(rp.show('into $\\mathrm { X Y }$ programs'), 'into XY programs')
 
     def test_zone_question_one_choice_when_agreed_two_when_differing(self):
         same = [c['value'] for c in rp.zone_choices('frame', 'frame')]
