@@ -81,3 +81,28 @@ D-047's filter leaves out most of the corpus and the reading holds for showable 
 calibrated on the same vectors the candidates come from; a sentence that fits elsewhere better is not thereby
 misplaced; one draw. Before the reading is reported anywhere, a strong-model audit recomputes it from the private
 replies (D-023).
+
+## Audit (D-023; added by the planner after the merge of PR #995, R313 part 84)
+
+A strong-model audit, itself LLM-built and no expert judgment, recomputed the reading from the private replies with
+its own parser and resampling: 0 mismatches in the rates, differences, intervals, kappa, attempts and side figures.
+The sample reproduces byte for byte from the committed code; the freeze precedes the first reply; one prompt hash
+throughout. Verdict: pass, with one material finding on what the reading means.
+
+- **Material: the readers follow shared words.** A rule that picks the paragraph sharing more of the sentence's
+  words agrees with each reader on 73 % of the 240 items. Under N the rule nearly equals the group (it favours the
+  other paragraph for 51 of 60 candidates and 8 of 60 controls), so reader judgment and word matching are not
+  separated there. Under W the candidate-minus-control difference persists inside both overlap strata (MiniMax 0.54
+  and 0.44; DeepSeek 0.51 and 0.33). The auditor's own blind read of 18 candidates named the other paragraph on 3,
+  against 13 (MiniMax) and 14 (DeepSeek); on 14 controls 1, against 1 and 3. The auditor's read is one draw and
+  leans the other way: it can see the gap a removed sentence leaves. Read with the reading: two quick readers echo
+  the score's topical signal; that a careful reader would call a candidate misplaced is not shown.
+- Minor: the order habit cannot produce the difference (own first in 30 of 60 of every group; the difference within
+  each order has all 8 lower ends above 0, 0.60 to 0.67 own first, 0.43 to 0.47 own second).
+- Minor: the controls are built as the row says; within the band of rival-to-sentence similarity that candidates
+  and controls share the difference remains. Nothing between the median and the threshold was read.
+- Minor: candidates are more often the first sentence of their paragraph (N 28 of 60 against 14 controls; W 24
+  against 17); the difference holds among interior sentences.
+- Minor: the prompt is blind; the few cues in the texts (a short remaining paragraph in 28 of 240 items) point to
+  the own paragraph and cannot raise the difference.
+- Minor: the two readers' agreement is not independent evidence (both track the same word rule).
