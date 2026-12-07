@@ -347,211 +347,330 @@ async function placementRun(bin, reportArg, placementArg) {
   let savedWith = '';
   // DE-08: the audit's viewport; DE-09 adds 1366 by 768. Every load-time check runs at each.
   for (const [vw, vh] of [[1280, 900], [1366, 768]]) {
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false });
-  console.log(`NOTE viewport ${vw}x${vh}`);
-  await step('P1 load with --placement: page loads with 0 exceptions', async () => {
-    await loadPage(cdp, res.server.url);
-    await sleep(500);
-    return null;
-  });
-  await step(`P2 margin marks equal the sidecar's items (${n})`, async () => {
-    const got = await cdp.eval(`({ marks: document.querySelectorAll('#editor .placement-mark').length,
-      lines: document.querySelectorAll('#editor .placement-suggestion').length,
-      limits: !document.getElementById('placement-limits').hidden
-        && document.getElementById('placement-limits').textContent === ${JSON.stringify(side.wording.limits)},
-      warning: !document.getElementById('doc-warning').hidden })`);
-    console.log(`NOTE P2: marks ${got.marks}, underlines ${got.lines}, sidecar items ${n}, limits line shown ${got.limits}`);
-    if (got.marks !== n || got.lines !== n) return `marks ${got.marks}, underlines ${got.lines}, sidecar ${n}`;
-    return got.limits ? null : 'limits line missing or not the sidecar\'s text';
-  });
-  await step('P3 a mark opens the inspector; the action selects and outlines the other block', async () => {
-    const r = await cdp.eval(`(() => {
-      const m = document.querySelector('#editor .placement-mark');
-      m.scrollIntoView({ block: 'center' });
-      const b = m.getBoundingClientRect();
-      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-    })()`);
-    await click(cdp, r.x, r.y);
-    await sleep(200);
-    const panel = await cdp.eval(`(() => {
-      const p = document.querySelector('.placement-inspector');
-      if (!p) return null;
-      const t = p.textContent;
-      p.querySelector('button').click();
-      return { label: t.startsWith('machine suggestion'), forbidden: /misplaced|error|should/i.test(t) };
-    })()`);
-    if (!panel) return 'no inspector panel after clicking a mark';
-    await sleep(300);
-    const sel = await cdp.eval(`(async () => {
-      const { demoState } = await import('/@app/demo/app.js');
-      const kids = [...document.querySelectorAll('#editor .ProseMirror > *')];
-      const out = document.querySelectorAll('#editor .placement-other');
-      return { outlined: out.length, outlinedAt: kids.indexOf(out[0]), selected: demoState.editor.view.state.selection.$from.index(0) };
-    })()`);
-    console.log(`NOTE P3: label ${panel.label}, forbidden words ${panel.forbidden}, outlined ${sel.outlined}, selected block = outlined block ${sel.selected === sel.outlinedAt}`);
-    if (!panel.label || panel.forbidden) return 'inspector wording';
-    return sel.outlined === 1 && sel.selected === sel.outlinedAt ? null : 'selection or outline';
-  });
-  // DE-08: the list, the distance texts, the scroll after the action and the limits text in view.
-  await step(`P6 list entries equal the sidecar's items (${n}); move controls and legend not shown`, async () => {
-    const got = await cdp.eval(`(() => {
-      const entries = [...document.querySelectorAll('.placement-list .placement-entry')];
-      const shown = (el) => !!el && el.getClientRects().length > 0;
-      const limits = ${JSON.stringify(side.wording.limits)};
-      // The page's own wording: everything shown outside the editor (the report's text is not the page's).
-      const copy = document.body.cloneNode(true);
-      copy.querySelector('#editor')?.remove();
-      for (const el of copy.querySelectorAll('[hidden], script, style')) el.remove();
-      const own = copy.textContent.split(limits).join('');
-      const kinds = { adjacent: 0, apart: 0, heading: 0, none: 0 };
-      for (const e of entries) {
-        const d = e.querySelector('.entry-distance')?.textContent ?? '';
-        if (d.startsWith('the paragraph directly')) kinds.adjacent += 1;
-        else if (d.startsWith('in another section')) kinds.heading += 1;
-        else if (/^\\d+ blocks? between/.test(d)) kinds.apart += 1;
-        else kinds.none += 1;
-      }
-      return { entries: entries.length,
-        numbered: entries.every((e, k) => e.querySelector('.entry-label').textContent === 'machine suggestion ' + (k + 1) + ' of ' + entries.length),
-        words: entries.every((e) => e.querySelector('.entry-words').textContent.replace(/…$/, '').split(/\\s+/).filter(Boolean).length <= 8),
-        kinds,
-        controls: ['overlay-btn', 'granularity-select', 'overlay-select', 'legend-panel'].filter((id) => shown(document.getElementById(id))),
-        status: /provisional|overlay/i.test(document.getElementById('status').textContent),
-        neighbour: /neighbour/i.test(own), forbidden: /misplaced|error|should/i.test(own) };
-    })()`);
-    console.log(`NOTE P6: entries ${got.entries}, sidecar items ${n}, numbered ${got.numbered}, at most 8 words ${got.words}, `
-      + `adjacent ${got.kinds.adjacent}, apart ${got.kinds.apart}, across a heading ${got.kinds.heading}, no distance ${got.kinds.none}, `
-      + `move controls shown ${got.controls.length}, provisional status ${got.status}, "neighbour" in own wording ${got.neighbour}`);
-    if (got.entries !== n || !got.numbered || !got.words) return 'list entries';
-    if (got.controls.length || got.status) return `shown: ${got.controls.join(', ')}${got.status ? ' status' : ''}`;
-    return got.neighbour || got.forbidden ? 'page wording' : null;
-  });
-  await step(`P7 every entry selects its sentence; after the action the outline's top is below the header and in view (${n})`, async () => {
-    let bad = 0;
-    for (let k = 0; k < n; k += 1) {
-      const chose = await cdp.eval(`(async () => {
+    const at = `${vw}x${vh}`;
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false });
+    console.log(`NOTE viewport ${vw}x${vh}`);
+    await step(`${at} P1 load with --placement: page loads with 0 exceptions`, async () => {
+      await loadPage(cdp, res.server.url);
+      await sleep(500);
+      return null;
+    });
+    await step(`${at} P2 margin marks equal the sidecar's items (${n})`, async () => {
+      const got = await cdp.eval(`({ marks: document.querySelectorAll('#editor .placement-mark').length,
+        lines: document.querySelectorAll('#editor .placement-suggestion').length,
+        limits: !document.getElementById('placement-limits').hidden
+          && document.getElementById('placement-limits').textContent === ${JSON.stringify(side.wording.limits)},
+        warning: !document.getElementById('doc-warning').hidden })`);
+      console.log(`NOTE P2: marks ${got.marks}, underlines ${got.lines}, sidecar items ${n}, limits line shown ${got.limits}`);
+      if (got.marks !== n || got.lines !== n) return `marks ${got.marks}, underlines ${got.lines}, sidecar ${n}`;
+      return got.limits ? null : 'limits line missing or not the sidecar\'s text';
+    });
+    await step(`${at} P3 a mark opens the inspector; the action selects and outlines the other block`, async () => {
+      const r = await cdp.eval(`(() => {
+        const m = document.querySelector('#editor .placement-mark');
+        m.scrollIntoView({ block: 'center' });
+        const b = m.getBoundingClientRect();
+        return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+      })()`);
+      await click(cdp, r.x, r.y);
+      await sleep(200);
+      const panel = await cdp.eval(`(() => {
+        const p = document.querySelector('.placement-inspector');
+        if (!p) return null;
+        const t = p.textContent;
+        p.querySelector('button').click();
+        return { label: t.startsWith('machine suggestion'), forbidden: /misplaced|error|should/i.test(t) };
+      })()`);
+      if (!panel) return 'no inspector panel after clicking a mark';
+      await sleep(300);
+      const sel = await cdp.eval(`(async () => {
         const { demoState } = await import('/@app/demo/app.js');
-        document.querySelectorAll('.placement-list .placement-entry')[${k}].click();
-        await new Promise((r) => setTimeout(r, 150));
-        const v = demoState.editor.view;
-        const { from, to } = v.state.selection;
-        const line = [...document.querySelectorAll('#editor .placement-suggestion')]
-          .filter((e) => { const p = v.posAtDOM(e, 0); return p >= from && p < to; }).map((e) => e.textContent).join('');
-        const label = document.querySelector('.placement-inspector .placement-label')?.textContent;
-        return { selected: to > from && v.state.doc.textBetween(from, to) === line, label };
+        const kids = [...document.querySelectorAll('#editor .ProseMirror > *')];
+        const out = document.querySelectorAll('#editor .placement-other');
+        return { outlined: out.length, outlinedAt: kids.indexOf(out[0]), selected: demoState.editor.view.state.selection.$from.index(0) };
       })()`);
-      await cdp.eval(`document.querySelector('.placement-inspector button.placement-show').click()`);
-      await sleep(250);
-      const m = await cdp.eval(`(() => {
-        const o = document.querySelector('#editor .placement-other');
-        const head = document.querySelector('header.bar').getBoundingClientRect().bottom;
-        if (!o) return null;
-        const r = o.getBoundingClientRect();
-        const room = window.innerHeight - head;
-        return { top: r.top, bottom: r.bottom, head, vh: window.innerHeight, fits: r.height <= room,
-          label: document.querySelector('.placement-inspector .placement-label')?.textContent };
+      console.log(`NOTE P3: label ${panel.label}, forbidden words ${panel.forbidden}, outlined ${sel.outlined}, selected block = outlined block ${sel.selected === sel.outlinedAt}`);
+      if (!panel.label || panel.forbidden) return 'inspector wording';
+      return sel.outlined === 1 && sel.selected === sel.outlinedAt ? null : 'selection or outline';
+    });
+    // DE-08: the list, the distance texts, the scroll after the action and the limits text in view.
+    await step(`${at} P6 list entries equal the sidecar's items (${n}); move controls and legend not shown`, async () => {
+      const got = await cdp.eval(`(() => {
+        const entries = [...document.querySelectorAll('.placement-list .placement-entry')];
+        const shown = (el) => !!el && el.getClientRects().length > 0;
+        const limits = ${JSON.stringify(side.wording.limits)};
+        // The page's own wording: everything shown outside the editor (the report's text is not the page's).
+        const copy = document.body.cloneNode(true);
+        copy.querySelector('#editor')?.remove();
+        for (const el of copy.querySelectorAll('[hidden], script, style')) el.remove();
+        const own = copy.textContent.split(limits).join('');
+        const kinds = { adjacent: 0, apart: 0, heading: 0, none: 0 };
+        for (const e of entries) {
+          const d = e.querySelector('.entry-distance')?.textContent ?? '';
+          if (d.startsWith('the paragraph directly')) kinds.adjacent += 1;
+          else if (d.startsWith('in another section')) kinds.heading += 1;
+          else if (/^\\d+ blocks? between/.test(d)) kinds.apart += 1;
+          else kinds.none += 1;
+        }
+        return { entries: entries.length,
+          numbered: entries.every((e, k) => e.querySelector('.entry-label').textContent === 'machine suggestion ' + (k + 1) + ' of ' + entries.length),
+          words: entries.every((e) => e.querySelector('.entry-words').textContent.replace(/…$/, '').split(/\\s+/).filter(Boolean).length <= 8),
+          kinds,
+          controls: ['overlay-btn', 'granularity-select', 'overlay-select', 'legend-panel'].filter((id) => shown(document.getElementById(id))),
+          status: /provisional|overlay/i.test(document.getElementById('status').textContent),
+          neighbour: /neighbour/i.test(own), forbidden: /misplaced|error|should/i.test(own) };
       })()`);
-      const want = `machine suggestion ${k + 1} of ${n}`;
-      const ok = m && chose.selected && chose.label === want && m.label === want && m.top >= m.head && m.top < m.vh
-        && (!m.fits || m.bottom <= m.vh);
-      if (!ok) bad += 1;
-      console.log(`NOTE P7 ${k + 1}: sentence selected ${chose.selected}, inspector before/after ${chose.label === want}/${m?.label === want}, `
-        + `outline top ${m ? Math.round(m.top) : '-'} (header bottom ${m ? Math.round(m.head) : '-'}, viewport ${m?.vh}), fits ${m?.fits}, whole in view ${m ? m.bottom <= m.vh : '-'}`);
-    }
-    return bad ? `${bad} of ${n} entries failed` : null;
-  });
-  await step('P8 the limits text is in view after scrolling to the last item', async () => {
-    const got = await cdp.eval(`(async () => {
-      const entries = document.querySelectorAll('.placement-list .placement-entry');
-      entries[entries.length - 1].click();
-      await new Promise((r) => setTimeout(r, 200));
-      const el = document.querySelector('.placement-side-limits');
-      const r = el.getBoundingClientRect();
-      return { scrollY: Math.round(window.scrollY), top: r.top, bottom: r.bottom, vh: window.innerHeight,
-        text: el.textContent === ${JSON.stringify(side.wording.limits)} };
-    })()`);
-    const inView = got.top >= 0 && got.top < got.vh && got.bottom > 0;
-    console.log(`NOTE P8: window scrolled ${got.scrollY}px, limits text top ${Math.round(got.top)} bottom ${Math.round(got.bottom)} of ${got.vh}, sidecar's text ${got.text}`);
-    return inView && got.text && got.scrollY > 0 ? null : 'limits text not in view';
-  });
-  await step(`P9 ${vw}x${vh}: side panel in view for every entry (${n}): action button in view without panel scroll, current entry in view, limits whole or openable word for word, at most one scroll area besides the document, mark labels use list numbers`, async () => {
-    await loadPage(cdp, res.server.url);
-    await sleep(500);
-    const probe = `(() => {
-      const aside = document.querySelector('aside.legend');
-      const a = aside.getBoundingClientRect();
-      const btn = document.querySelector('.placement-inspector button.placement-show');
-      const b = btn?.getBoundingClientRect();
-      const list = document.querySelector('.placement-list');
-      const l = list.getBoundingClientRect();
-      const cur = document.querySelector('.placement-entry[aria-current="true"]');
-      const c = cur?.getBoundingClientRect();
-      const head = document.querySelector('header.bar').getBoundingClientRect().bottom;
-      // Scroll areas besides the document: shown elements whose overflow lets a user scroll them.
-      const areas = [...document.querySelectorAll('body *')].filter((el) => {
-        if (el.getClientRects().length === 0) return false;
-        const st = getComputedStyle(el);
-        return /(auto|scroll)/.test(st.overflowY + ' ' + st.overflowX);
-      });
-      const scrolled = [...aside.querySelectorAll('*'), aside].filter((el) => el !== list && el.scrollTop > 0).length;
-      return {
-        button: !!b && b.top >= Math.max(a.top, head) && b.bottom <= Math.min(a.bottom, window.innerHeight) && b.height > 0,
-        asideScroll: aside.scrollTop, scrolled,
-        current: !!c && c.top >= l.top - 0.5 && c.bottom <= l.bottom + 0.5,
-        listInView: l.top >= head && l.bottom <= window.innerHeight,
-        areas: areas.length, areaNames: areas.map((e) => e.className || e.tagName).join(','),
-        label: document.querySelector('.placement-inspector .placement-label')?.textContent ?? null,
+      console.log(`NOTE P6: entries ${got.entries}, sidecar items ${n}, numbered ${got.numbered}, at most 8 words ${got.words}, `
+        + `adjacent ${got.kinds.adjacent}, apart ${got.kinds.apart}, across a heading ${got.kinds.heading}, no distance ${got.kinds.none}, `
+        + `move controls shown ${got.controls.length}, provisional status ${got.status}, "neighbour" in own wording ${got.neighbour}`);
+      if (got.entries !== n || !got.numbered || !got.words) return 'list entries';
+      if (got.controls.length || got.status) return `shown: ${got.controls.join(', ')}${got.status ? ' status' : ''}`;
+      return got.neighbour || got.forbidden ? 'page wording' : null;
+    });
+    await step(`${at} P7 every entry selects its sentence; after the action the outline's top is below the header and in view (${n})`, async () => {
+      let bad = 0;
+      for (let k = 0; k < n; k += 1) {
+        const chose = await cdp.eval(`(async () => {
+          const { demoState } = await import('/@app/demo/app.js');
+          document.querySelectorAll('.placement-list .placement-entry')[${k}].click();
+          await new Promise((r) => setTimeout(r, 150));
+          const v = demoState.editor.view;
+          const { from, to } = v.state.selection;
+          const line = [...document.querySelectorAll('#editor .placement-suggestion')]
+            .filter((e) => { const p = v.posAtDOM(e, 0); return p >= from && p < to; }).map((e) => e.textContent).join('');
+          const label = document.querySelector('.placement-inspector .placement-label')?.textContent;
+          return { selected: to > from && v.state.doc.textBetween(from, to) === line, label };
+        })()`);
+        await cdp.eval(`document.querySelector('.placement-inspector button.placement-show').click()`);
+        await sleep(250);
+        const m = await cdp.eval(`(() => {
+          const o = document.querySelector('#editor .placement-other');
+          const head = document.querySelector('header.bar').getBoundingClientRect().bottom;
+          if (!o) return null;
+          const r = o.getBoundingClientRect();
+          const room = window.innerHeight - head;
+          return { top: r.top, bottom: r.bottom, head, vh: window.innerHeight, fits: r.height <= room,
+            label: document.querySelector('.placement-inspector .placement-label')?.textContent };
+        })()`);
+        const want = `machine suggestion ${k + 1} of ${n}`;
+        const ok = m && chose.selected && chose.label === want && m.label === want && m.top >= m.head && m.top < m.vh
+          && (!m.fits || m.bottom <= m.vh);
+        if (!ok) bad += 1;
+        console.log(`NOTE P7 ${k + 1}: sentence selected ${chose.selected}, inspector before/after ${chose.label === want}/${m?.label === want}, `
+          + `outline top ${m ? Math.round(m.top) : '-'} (header bottom ${m ? Math.round(m.head) : '-'}, viewport ${m?.vh}), fits ${m?.fits}, whole in view ${m ? m.bottom <= m.vh : '-'}`);
+      }
+      return bad ? `${bad} of ${n} entries failed` : null;
+    });
+    await step(`${at} P8 the limits text is in view after scrolling to the last item`, async () => {
+      const got = await cdp.eval(`(async () => {
+        const entries = document.querySelectorAll('.placement-list .placement-entry');
+        entries[entries.length - 1].click();
+        await new Promise((r) => setTimeout(r, 200));
+        const el = document.querySelector('.placement-side-limits');
+        const r = el.getBoundingClientRect();
+        return { scrollY: Math.round(window.scrollY), top: r.top, bottom: r.bottom, vh: window.innerHeight,
+          text: el.textContent === ${JSON.stringify(side.wording.limits)} };
+      })()`);
+      const inView = got.top >= 0 && got.top < got.vh && got.bottom > 0;
+      console.log(`NOTE P8: window scrolled ${got.scrollY}px, limits text top ${Math.round(got.top)} bottom ${Math.round(got.bottom)} of ${got.vh}, sidecar's text ${got.text}`);
+      return inView && got.text && got.scrollY > 0 ? null : 'limits text not in view';
+    });
+    await step(`${at} P9 side panel in view for every entry (${n}): action button not covered and in the viewport without panel scroll (also at window scroll 0), current entry in view, limits whole or openable word for word and never over the inspector, at most one scroll area besides the document, mark labels use list numbers`, async () => {
+      await loadPage(cdp, res.server.url);
+      await sleep(500);
+      const limitsText = JSON.stringify(side.wording.limits);
+      // Page-side helpers shared by the probes below.
+      const lib = `
+        const aside = document.querySelector('aside.legend');
+        const head = () => document.querySelector('header.bar').getBoundingClientRect().bottom;
+        // Not covered: the element at the centre of el is el or inside it.
+        const hit = (el) => { if (!el) return false; const r = el.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !!top && (top === el || el.contains(top)); };
+        // The action button: wholly inside the viewport and the panel, below the header, and not covered.
+        const buttonOk = () => { const btn = document.querySelector('.placement-inspector button.placement-show');
+          if (!btn) return false; const b = btn.getBoundingClientRect(), a = aside.getBoundingClientRect();
+          return b.height > 0 && b.top >= Math.max(a.top, head()) && b.bottom <= Math.min(a.bottom, window.innerHeight) && hit(btn); };
+        // Scroll areas besides the document: shown, visible elements whose overflow lets a user scroll them.
+        const areas = () => [...document.querySelectorAll('body *')].filter((el) => {
+          if (el.getClientRects().length === 0) return false;
+          const st = getComputedStyle(el);
+          return st.visibility === 'visible' && /(auto|scroll)/.test(st.overflowY + ' ' + st.overflowX);
+        }).map((e) => String(e.className || e.tagName));
+        const panelScrolled = () => [...aside.querySelectorAll('*'), aside]
+          .filter((el) => !el.matches('.placement-list, .placement-side-limits') && el.scrollTop > 0).length;
+      `;
+      const probe = `(() => { ${lib}
+        const list = document.querySelector('.placement-list');
+        const l = list.getBoundingClientRect();
+        const c = document.querySelector('.placement-entry[aria-current="true"]')?.getBoundingClientRect();
+        const names = areas();
+        return {
+          button: buttonOk(), asideScroll: aside.scrollTop, scrolled: panelScrolled(),
+          current: !!c && c.top >= l.top - 0.5 && c.bottom <= l.bottom + 0.5,
+          listInView: l.top >= head() && l.bottom <= window.innerHeight,
+          areas: names.length, areaNames: names.join(','), onlyList: names.length === 1 && names[0] === 'placement-list',
+          label: document.querySelector('.placement-inspector .placement-label')?.textContent ?? null,
+          scrollY: Math.round(window.scrollY),
+        };
+      })()`;
+      let bad = 0;
+      /** @param {string} how @param {number} k */
+      const check = async (how, k) => {
+        await sleep(250);
+        const g = await cdp.eval(probe);
+        const want = `machine suggestion ${k + 1} of ${n}`;
+        const ok = g.button && g.asideScroll === 0 && g.scrolled === 0 && g.current && g.listInView && g.areas <= 1 && g.onlyList && g.label === want;
+        if (!ok) bad += 1;
+        console.log(`NOTE P9 ${at} ${how} ${k + 1}: window scroll ${g.scrollY}, button in view and not covered ${g.button}, panel scrolled ${g.asideScroll}/${g.scrolled}, `
+          + `current entry in view ${g.current}, list in view ${g.listInView}, scroll areas ${g.areas} (${g.areaNames}), label ${g.label === want}`);
       };
-    })()`;
-    let bad = 0;
-    /** @param {string} how @param {number} k */
-    const check = async (how, k) => {
-      await sleep(250);
-      const g = await cdp.eval(probe);
-      const want = `machine suggestion ${k + 1} of ${n}`;
-      const ok = g.button && g.asideScroll === 0 && g.scrolled === 0 && g.current && g.listInView && g.areas <= 1 && g.label === want;
-      if (!ok) bad += 1;
-      console.log(`NOTE P9 ${vw}x${vh} ${how} ${k + 1}: button in view ${g.button}, panel scrolled ${g.asideScroll}/${g.scrolled}, `
-        + `current entry in view ${g.current}, list in view ${g.listInView}, scroll areas ${g.areas} (${g.areaNames}), label ${g.label === want}`);
-    };
-    for (let k = 0; k < n; k += 1) {
-      await cdp.eval(`document.querySelectorAll('.placement-list .placement-entry')[${k}].click()`);
-      await check('choice', k);
-    }
-    for (let k = n - 2; k >= 0; k -= 1) { await cdp.eval(`document.querySelector('.placement-prev').click()`); await check('previous', k); }
-    for (let k = 1; k < n; k += 1) { await cdp.eval(`document.querySelector('.placement-next').click()`); await check('next', k); }
-    // The limits text: whole as shown, or a control that opens it; then whole and word for word.
-    const lim = await cdp.eval(`(async () => {
-      const el = document.querySelector('.placement-side-limits');
-      const t = document.querySelector('.placement-limits-toggle');
-      const whole = () => el.scrollHeight <= el.clientHeight + 1;
-      const shut = { whole: whole(), toggle: !!t && t.getClientRects().length > 0 };
-      if (!shut.whole && shut.toggle) { t.click(); await new Promise((r) => setTimeout(r, 100)); }
-      const r = el.getBoundingClientRect();
-      const out = { ...shut, openWhole: whole() && r.bottom <= Math.min(window.innerHeight, document.querySelector('aside.legend').getBoundingClientRect().bottom) && r.top >= 0,
-        same: el.innerText.replace(/\\s+/g, ' ').trim() === ${JSON.stringify(side.wording.limits.replace(/\s+/g, ' ').trim())} && el.textContent === ${JSON.stringify(side.wording.limits)},
-        button: (() => { const b = document.querySelector('.placement-inspector button.placement-show')?.getBoundingClientRect();
-          return !!b && b.bottom <= Math.min(document.querySelector('aside.legend').getBoundingClientRect().bottom, window.innerHeight); })() };
-      if (t && el.classList.contains('open')) t.click();
-      return out;
-    })()`);
-    console.log(`NOTE P9 ${vw}x${vh} limits: whole when shut ${lim.whole}, control ${lim.toggle}, whole when open ${lim.openWhole}, word for word ${lim.same}, button in view when open ${lim.button}`);
-    if (!(lim.whole || (lim.toggle && lim.openWhole)) || !lim.same || !lim.button) bad += 1;
-    // The marks' labels use the list's numbers.
-    const marks = await cdp.eval(`(() => {
-      const entries = [...document.querySelectorAll('.placement-list .placement-entry')].map((e) => e.querySelector('.entry-label').textContent);
-      const v = [...document.querySelectorAll('#editor .placement-suggestion')];
-      // The list's order is the document order of the underlines; the mark of item i labels it like the entry of its underline.
-      const order = [];
-      for (const e of v) { const i = e.dataset.placement; if (!order.includes(i)) order.push(i); }
-      let same = 0;
-      order.forEach((i, k) => { const m = document.querySelector('#editor .placement-mark[data-placement="' + i + '"]'); if (m && m.getAttribute('aria-label') === entries[k]) same += 1; });
-      return { same, total: entries.length };
-    })()`);
-    console.log(`NOTE P9 ${vw}x${vh} mark labels equal the list's: ${marks.same} of ${marks.total}`);
-    if (marks.same !== n) bad += 1;
-    return bad ? `${bad} check(s) failed` : null;
-  });
+      /** K2: the same item at window scroll 0 (and on the way there): the button stays inside the viewport. @param {number} k */
+      const atTop = async (k) => {
+        const g = await cdp.eval(`(async () => { ${lib}
+          const wait = () => new Promise((r) => setTimeout(r, 60));
+          const from = window.scrollY;
+          let sweep = 0, sweepOk = 0;
+          for (const y of [from * 0.75, from * 0.5, from * 0.25, 240, 160, 120, 80, 40, 20]) {
+            window.scrollTo(0, y); await wait(); sweep += 1; if (buttonOk() && panelScrolled() === 0 && aside.scrollTop === 0) sweepOk += 1;
+          }
+          window.scrollTo(0, 0); await wait(); await wait();
+          const a = aside.getBoundingClientRect();
+          return { scrollY: window.scrollY, button: buttonOk(), scrolled: panelScrolled() + aside.scrollTop, sweep, sweepOk,
+            panelTop: Math.round(a.top), panelBottom: Math.round(a.bottom), vh: window.innerHeight,
+            label: document.querySelector('.placement-inspector .placement-label')?.textContent ?? null };
+        })()`);
+        const want = `machine suggestion ${k + 1} of ${n}`;
+        const ok = g.scrollY === 0 && g.button && g.scrolled === 0 && g.sweepOk === g.sweep && g.label === want && g.panelBottom <= g.vh;
+        if (!ok) bad += 1;
+        console.log(`NOTE P9 ${at} scroll 0 with item ${k + 1} selected: window scroll ${g.scrollY}, button in view and not covered ${g.button}, `
+          + `panel top ${g.panelTop} bottom ${g.panelBottom} of ${g.vh}, panel scrolled ${g.scrolled}, on the way ${g.sweepOk} of ${g.sweep} positions, label ${g.label === want}`);
+      };
+      /**
+       * The limits text: whole as shown, or a control that opens it; open, it is word for word, stays off the
+       * inspector (first line and action button not covered), is the one scroll area, keeps the controls it
+       * covers out of Tab's reach, and Escape shuts it. @param {string} where
+       */
+      const limitsCheck = async (where) => {
+        const shut = await cdp.eval(`(() => { ${lib}
+          const el = document.querySelector('.placement-side-limits');
+          const t = document.querySelector('.placement-limits-toggle');
+          const st = getComputedStyle(el);
+          const lines = el.clientHeight / parseFloat(st.lineHeight);
+          return { whole: el.scrollHeight <= el.clientHeight + 1, toggle: !!t && t.getClientRects().length > 0 && hit(t),
+            expanded: t?.getAttribute('aria-expanded'), controls: t?.getAttribute('aria-controls') === el.id,
+            lines: Math.round(lines * 100) / 100, padding: st.paddingTop + '/' + st.paddingBottom, button: buttonOk(), areas: areas().join(',') };
+        })()`);
+        // F1: the clamped line is exactly its two lines high, with no padding for a third to show through.
+        const clampOk = shut.whole || (Math.abs(shut.lines - 2) < 0.05 && shut.padding === '0px/0px');
+        if (!shut.whole && shut.toggle) {
+          await cdp.eval(`document.querySelector('.placement-limits-toggle').focus(); document.querySelector('.placement-limits-toggle').click()`);
+          await sleep(150);
+        }
+        const open = await cdp.eval(`(() => { ${lib}
+          const el = document.querySelector('.placement-side-limits');
+          const t = document.querySelector('.placement-limits-toggle');
+          const layer = document.querySelector('.placement-limits-inner').getBoundingClientRect();
+          const upper = document.querySelector('.placement-upper').getBoundingClientRect();
+          const box = document.querySelector('.placement-box').getBoundingClientRect();
+          const first = document.querySelector('.placement-inspector .placement-label');
+          const a = aside.getBoundingClientRect();
+          const names = areas();
+          return { isOpen: el.classList.contains('open'), expanded: t.getAttribute('aria-expanded'),
+            whole: el.scrollHeight <= el.clientHeight + 1, scrolls: el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY),
+            inPanel: layer.top >= Math.max(a.top, head()) - 0.5 && layer.bottom <= Math.min(a.bottom, window.innerHeight) + 0.5,
+            inArea: layer.top >= upper.top - 0.5 && layer.bottom <= upper.bottom + 0.5 && layer.bottom <= box.top + 0.5,
+            layerHeight: Math.round(layer.height),
+            same: el.innerText.replace(/\\s+/g, ' ').trim() === ${JSON.stringify(side.wording.limits.replace(/\s+/g, ' ').trim())} && el.textContent === ${limitsText},
+            firstLine: hit(first), button: buttonOk(), toggle: hit(t),
+            covered: [...document.querySelectorAll('.placement-nav button, .placement-list button')]
+              .filter((b) => !b.closest('[inert]') || getComputedStyle(b).visibility !== 'hidden').length,
+            areas: names.join(','), oneArea: names.length === 0 || (names.length === 1 && names[0].split(' ').includes('placement-side-limits')) };
+        })()`);
+        // Tab from the control: focus never lands on a covered control (previous/next or a list entry).
+        let tabbed = 'not open';
+        if (open.isOpen) {
+          const seen = [];
+          for (let i = 0; i < 3; i += 1) {
+            await press(cdp, 'Tab');
+            await sleep(60);
+            seen.push(await cdp.eval(`(() => { const e = document.activeElement; return e?.closest('.placement-nav, .placement-list') ? 'COVERED' : (e?.className || e?.tagName || 'none'); })()`));
+          }
+          tabbed = seen.join(' > ');
+          await press(cdp, 'Escape');
+          await sleep(150);
+        }
+        const after = await cdp.eval(`(() => { ${lib}
+          const el = document.querySelector('.placement-side-limits');
+          const t = document.querySelector('.placement-limits-toggle');
+          const names = areas();
+          return { isOpen: el.classList.contains('open') || document.querySelector('.placement-upper').classList.contains('open'),
+            expanded: t.getAttribute('aria-expanded'), inert: document.querySelectorAll('.placement-mount [inert]').length,
+            button: buttonOk(), onlyList: names.length === 1 && names[0] === 'placement-list', areas: names.join(',') };
+        })()`);
+        console.log(`NOTE P9 ${at} limits ${where}, shut: whole ${shut.whole}, control ${shut.toggle} (aria-expanded ${shut.expanded}, aria-controls ${shut.controls}), `
+          + `lines shown ${shut.lines}, padding ${shut.padding}, button in view and not covered ${shut.button}, scroll areas (${shut.areas})`);
+        console.log(`NOTE P9 ${at} limits ${where}, open: ${open.isOpen} (aria-expanded ${open.expanded}), whole ${open.whole}, scrolls inside itself ${open.scrolls}, `
+          + `layer ${open.layerHeight}px inside the panel ${open.inPanel} and inside the list's area ${open.inArea}, word for word ${open.same}, `
+          + `inspector's first line not covered ${open.firstLine}, button in view and not covered ${open.button}, covered controls reachable ${open.covered}, `
+          + `scroll areas (${open.areas}), Tab from the control: ${tabbed}`);
+        console.log(`NOTE P9 ${at} limits ${where}, after Escape: open ${after.isOpen} (aria-expanded ${after.expanded}), inert left ${after.inert}, `
+          + `button in view and not covered ${after.button}, scroll areas (${after.areas})`);
+        const shutOk = clampOk && shut.button && shut.controls && shut.expanded === 'false' && shut.areas === 'placement-list';
+        const openOk = shut.whole || (shut.toggle && open.isOpen && open.expanded === 'true' && (open.whole || open.scrolls) && open.inPanel && open.inArea
+          && open.firstLine && open.button && open.toggle && open.covered === 0 && open.oneArea && !tabbed.includes('COVERED'));
+        const afterOk = !after.isOpen && after.expanded === 'false' && after.inert === 0 && after.button && after.onlyList;
+        if (!shutOk || !openOk || !open.same || !afterOk) bad += 1;
+      };
+      for (let k = 0; k < n; k += 1) {
+        await cdp.eval(`document.querySelectorAll('.placement-list .placement-entry')[${k}].click()`);
+        await check('choice', k);
+        if (k === 0 || k === n - 1) await limitsCheck(`with item ${k + 1} selected`);
+        await atTop(k);
+        if (k === 0 || k === n - 1) await limitsCheck(`at window scroll 0 with item ${k + 1} selected`);
+      }
+      for (let k = n - 2; k >= 0; k -= 1) { await cdp.eval(`document.querySelector('.placement-prev').click()`); await check('previous', k); }
+      for (let k = 1; k < n; k += 1) { await cdp.eval(`document.querySelector('.placement-next').click()`); await check('next', k); }
+      // K3: a list scrolled by hand stays where it is on cursor moves and keystrokes in the document. The
+      // typed letter is taken out again and nothing is saved here; P4 loads the page anew.
+      const hand = await cdp.eval(`(async () => {
+        const { demoState } = await import('/@app/demo/app.js');
+        const list = document.querySelector('.placement-list');
+        const room = list.scrollHeight - list.clientHeight;
+        const to = list.scrollTop > room / 2 ? 0 : room;
+        list.scrollTop = to;
+        demoState.editor.view.focus();
+        return { room, to: list.scrollTop, md: demoState.editor.getMarkdown() };
+      })()`);
+      for (let i = 0; i < 3; i += 1) {
+        for (const kind of ['rawKeyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type: kind, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39, nativeVirtualKeyCode: 39 });
+      }
+      await type(cdp, 'x');
+      await sleep(100);
+      const typed = (await markdown(cdp)) !== hand.md;
+      const mid = await cdp.eval(`document.querySelector('.placement-list').scrollTop`);
+      await press(cdp, 'Backspace');
+      await sleep(150);
+      const stayed = await cdp.eval(`document.querySelector('.placement-list').scrollTop`);
+      const restored = (await markdown(cdp)) === hand.md;
+      console.log(`NOTE P9 ${at} list scrolled by hand (room ${hand.room}px): at ${hand.to} before, ${mid} after 3 cursor moves and a typed letter (text changed ${typed}), `
+        + `${stayed} after taking it out again (text as before ${restored})`);
+      if (!typed || !restored || (hand.room > 0 && (mid !== hand.to || stayed !== hand.to))) bad += 1;
+      // The marks' labels use the list's numbers.
+      const marks = await cdp.eval(`(() => {
+        const entries = [...document.querySelectorAll('.placement-list .placement-entry')].map((e) => e.querySelector('.entry-label').textContent);
+        const v = [...document.querySelectorAll('#editor .placement-suggestion')];
+        // The list's order is the document order of the underlines; the mark of item i labels it like the entry of its underline.
+        const order = [];
+        for (const e of v) { const i = e.dataset.placement; if (!order.includes(i)) order.push(i); }
+        let same = 0;
+        order.forEach((i, k) => { const m = document.querySelector('#editor .placement-mark[data-placement="' + i + '"]'); if (m && m.getAttribute('aria-label') === entries[k]) same += 1; });
+        return { same, total: entries.length };
+      })()`);
+      console.log(`NOTE P9 ${at} mark labels equal the list's: ${marks.same} of ${marks.total}`);
+      if (marks.same !== n) bad += 1;
+      return bad ? `${bad} check(s) failed` : null;
+    });
   }
   await step('P4 no-edit save with --placement', async () => {
     await loadPage(cdp, res.server.url);
