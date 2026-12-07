@@ -156,7 +156,7 @@ class PageTest(PageBase):
         self.assertIn('control', kinds)
         self.assertIn('suggestion', kinds)
         for word in ('control', 'suggestion', 'strength', '"kind"'):
-            self.assertNotIn(word, html.lower().replace('controls', '').replace('such suggestions', ''))
+            self.assertNotIn(word, html.lower().replace(rp.TOP[2].lower(), '').replace('controls', '').replace('such suggestions', ''))
         data = rp.page_data(rp.PAGE, self.report, rp.arrange(*rp.choose_items(self.report)))
         fields = {tuple(sorted(i)) for i in data['placement']}
         self.assertEqual(len(fields), 1)  # every item has the same fields
@@ -650,3 +650,69 @@ class Repair3PageTest(PageBase):
         self.assertIn('It takes about 15 minutes.', self.page())
         self.assertIn('displayed_words', got)
         self.assertIn('scored_with_rivals', got)
+
+
+class FoldTest(Repair3PageTest):
+    """R313/A111: three lines on top; the former intro paragraphs 2 to 8 folded at the bottom."""
+
+    def data(self, r, freeze=None):
+        arranged = rp.arrange(*rp.choose_items(r))
+        return rp.page_data(rp.PAGE, r, arranged, freeze or {'candidates': [{}, {}]}), arranged
+
+    def test_three_lines_exact(self):
+        r = self.report
+        data, arranged = self.data(r)
+        zoned = sum(1 for s in data['sections'] for b in s['blocks'] if b.get('id'))
+        items = len(data['placement'])
+        short = ''
+        if zoned < rp.ZONES_SHOWN:
+            short += f' The rule asks for {rp.ZONES_SHOWN} paragraphs; this report has only {zoned} that pass the filter.'
+        if items < rp.SUGGESTIONS + rp.CONTROLS:
+            short += f' The rule asks for {rp.SUGGESTIONS + rp.CONTROLS} items; this report gives only {items}.'
+        self.assertEqual(data['intro'], [
+            f'This page shows one real report from the corpus: {zoned} paragraphs to mark for zones in part 1 and '
+            f'{items} placement items in part 2.{short}',
+            'It takes about 15 minutes. Answers save as you go, and you can stop and come back.',
+            'The zones are from two LLM readers, the placement items are machine suggestions, and many will be wrong.'])
+
+    def test_made_is_former_paragraphs_two_to_eight(self):
+        r = self.report
+        data, arranged = self.data(r)
+        sections, _ = rp.page_sections(r)
+        scored = rp.score_report(r['vectors'], r['sections']) if r['vectors'] else []
+        counts = {'shown': sum(k == 'suggestion' for k, _e in arranged), 'found': len(rp.find_suggestions(scored)),
+                  'scored': sum(bool(s['others']) for s in scored)}
+        former = rp.intro_lines(r, sections, data['placement'], {'candidates': [{}, {}]},
+                                [e['h'] for _k, e in arranged], counts)
+        self.assertEqual(len(former), 8)
+        self.assertEqual(data['made'], former[1:])
+        self.assertEqual(''.join(data['made']), ''.join(former[1:]))
+        self.assertTrue(data['made'][0].startswith('The report was chosen by a fixed rule'))
+        self.assertTrue(data['made'][-1].endswith('nothing marks which.'))
+        page = json.dumps(data, ensure_ascii=False)
+        self.assertNotIn(former[0], page)
+        # budget: the same count as before, apart from the first paragraph's replacement
+        old = dict(data, intro=former)
+        old.pop('made')
+        self.assertEqual(rp.displayed_words(data) - rp.displayed_words(old),
+                         sum(rp.words(x) for x in data['intro']) - rp.words(former[0]))
+
+    def test_fold_last_closed_with_summary(self):
+        js = (rp.ASSETS / 'placement.js').read_text(encoding='utf-8')
+        self.assertIn("'How this page was made'", js)
+        self.assertNotIn('open', js.replace('open.length', '').replace('const open=', ''))
+        render = js[js.index('function render()'):js.index('async function start()')]
+        self.assertGreater(render.index('initial.made'), render.index('app.append(end)'))
+        self.assertLess(render.index('app.append(end)'), render.rindex('app.append(made)'))
+        self.assertEqual(render.count('app.append('), render[:render.rindex('app.append(made)')].count('app.append(') + 1)
+
+    def test_build_from_present_shape_freeze(self):
+        rp.write_freeze(self.out, {'row': 'OP-01', 'seed': rp.SEED, 'report': {'doc_key': 'synthetic'},
+                                   'candidates': [{'eligible': 3}, {'eligible': 2}],
+                                   'wording': {'intro': list(rp.INTRO), 'reader_note': rp.READER_NOTE}})
+        got = rp.build(self.out, self.root, report=self.report)
+        self.assertLessEqual(got['displayed_words'], rp.WORD_BUDGET)
+        self.assertIn('displayed_words_with_repeats', got)
+        page = self.page()
+        self.assertIn('How this page was made', page)
+        self.assertIn('"made": [', page)
