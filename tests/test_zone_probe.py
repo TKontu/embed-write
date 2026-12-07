@@ -400,15 +400,16 @@ def _world(t: Path, count=None):
     rows = []
     for d in range(4):
         for s in range(3):
-            rows += _rows(f'doc{d}', f's{s}', [3, 4, 3], index=s + 1, first=3 * s)
+            rows += _rows(f'doc{d}.md', f's{s}', [3, 4, 3], index=s + 1, first=3 * s)
     (t / 'membership.jsonl').write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
-    frame = [{'sentence_id': r['sentence_id'], 'doc_id': r['doc_id'], 'area': 'engineering', 'text': 'x',
-              'pos': 0.0} for r in rows]
+    frame = [{'sentence_id': r['sentence_id'], 'doc_id': r['doc_id'], 'area': 'engineering',
+              'text': 'Frame sentence %d.' % j, 'pos': j % 27 / 27} for j, r in enumerate(rows)]
     (t / 'frame.jsonl').write_text('\n'.join(json.dumps(r) for r in frame) + '\n')
     np.save(t / 'vectors.npy', np.zeros((len(rows), 4), np.float32))
-    spent = {'development': [['doc0', 'doc0#s0']], 'main': [['doc1', 'doc1#s0']], 'reread': [['doc1', 'doc1#s0']]}
+    spent = {'development': [['doc0.md', 'doc0.md#s0']], 'main': [['doc1.md', 'doc1.md#s0']],
+             'reread': [['doc1.md', 'doc1.md#s0']]}
     (t / 'mv10.json').write_text(json.dumps(spent))
-    (t / 'mv16.json').write_text(json.dumps({**spent, 'main': [['doc2', 'doc2#s0']]}))
+    (t / 'mv16.json').write_text(json.dumps({**spent, 'main': [['doc2.md', 'doc2.md#s0']]}))
     zfile = json.loads((zp.REPO / 'docs/discovery/moves-zones-zone-file-r313.json').read_text())
     (t / 'zones.json').write_text(json.dumps(zfile))
     rendered = mz.render_zones(zfile)
@@ -417,12 +418,15 @@ def _world(t: Path, count=None):
         'prompt_zone': mz.PROMPT_ZONE.replace('{zones}', rendered)}))
     conv = t / 'conv'
     conv.mkdir()
-    (conv / 'doc0.md').write_text('# H\n')
+    for d in range(4):
+        (conv / f'doc{d}.md').write_text(''.join(
+            f'# Heading {s}\n\n' + ''.join(f'Para {s}{p} one. Para {s}{p} two.\n\n' for p in range(3))
+            for s in range(3)))
     files = {'frame.jsonl': 'frame.jsonl', 'vectors': 'vectors.npy', 'membership': 'membership.jsonl',
              'mv10_freeze': 'mv10.json', 'mv16_freeze': 'mv16.json', 'zones_freeze': 'zones_freeze.json'}
     inputs = {k: {'path': str(t / v), 'base': 'absolute', 'sha256': ec.sha256(t / v)} for k, v in files.items()}
     inputs['zone_file'] = {'path': str(t / 'zones.json'), 'base': 'absolute', 'sha256': ec.sha256(t / 'zones.json')}
-    inputs['converted_sources'] = {'path': str(conv), 'base': 'absolute', 'files': 1,
+    inputs['converted_sources'] = {'path': str(conv), 'base': 'absolute', 'files': 4,
                                    'manifest_sha256': sources_manifest(conv)}
     rec = {'gate': 'zone_probe', 'status': 'draft', 'inputs': inputs,
            'rules': {'population': {'count': {'population_paragraphs': count}},
@@ -487,6 +491,50 @@ class FreezeTest(unittest.TestCase):
             (t / 'draft.json').write_text(json.dumps(rec))
             with self.assertRaises(SystemExit):
                 zp.freeze(t, t / 'o', record_file=t / 'draft.json', write=True, flags_of=lambda d: [True] * 9)
+
+
+class _Emb:
+    def embed(self, texts, level):
+        from types import SimpleNamespace
+        return [SimpleNamespace(values=tuple(float(len(t) % (k + 2)) for k in range(4))) for t in texts]
+
+
+class StagesTest(unittest.TestCase):
+    def test_freeze_smoke_label_read_with_a_fake_provider(self):
+        names = mz.validate_zone_file(json.loads((zp.REPO / 'docs/discovery/moves-zones-zone-file-r313.json')
+                                                 .read_text()))
+
+        def factory(provider):
+            def call(prompt):
+                items = prompt.split('Heading:')[-1]
+                got = re.findall(r'^(\d+)\. Para (\d)(\d) ', items, re.M)
+                return '\n'.join(f'{n}: {names[(int(a) * 3 + int(b)) % len(names)]}' for n, a, b in got)
+            call.last_failure_meta = None
+            return call
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            rec = _world(t, count=27)
+            rec.update(threshold='t', metric='m', confirmed_by='synthetic test record',
+                       confirmed_at='2026-12-07T00:00:00Z')
+            plan = zp.freeze(t, t / 'o', record=rec, write=False, flags_of=lambda d: [True] * 9)
+            rec['rules']['calls']['planned_first_attempts'] = plan['planned_first_attempts']['total']
+            rr = t / 'records'
+            rr.mkdir()
+            (rr / 'zone_probe.json').write_text(json.dumps(rec))
+            out = t / 'out'
+            zp.freeze(t, out, write=True, flags_of=lambda d: [True] * 9, record_root=rr)
+            with self.assertRaises(SystemExit):
+                zp.label_stage(t, out, rr, model_factory=factory)  # no smoke yet
+            self.assertTrue(zp.smoke_stage(t, out, rr, model_factory=factory)['passed'])
+            got = zp.label_stage(t, out, rr, model_factory=factory)
+            self.assertTrue(got['completed'])
+            self.assertLessEqual(zp.calls_so_far(out), rec['rules']['calls']['max'])
+            res = zp.read_stage(t, out, rr, embedder=_Emb(), draws=20,
+                                ep52=lambda ids: ({i: [0.1, 0.2, 0.3, 0.4] for i in ids}, {'scored': len(ids)}))
+            self.assertEqual(res['agreed_labels'], 12)
+            self.assertEqual(res['reading']['reading'], 'cannot tell at this size')
+            self.assertTrue((out / 'results.json').exists())
+            self.assertEqual(set(res['probe']['directions'][0]['arms']), {'A', 'B', 'C', 'D', 'E', 'P', 'A+P'})
 
 
 class DraftRecordTest(unittest.TestCase):

@@ -743,7 +743,7 @@ def freeze(root, out, record=None, record_file=None, write=True, flags_of=_eligi
         raise SystemExit(f'refused: the record is not {GATE}')
     cap, target = _rule(record, 'draw', 'per_document_cap'), _rule(record, 'draw', 'target')
     calls_max = _rule(record, 'calls', 'max')
-    if not all(isinstance(x, int) for x in (cap, target, calls_max)):
+    if not all(isinstance(x, int) for x in (cap, target)) or (write and not isinstance(calls_max, int)):
         raise SystemExit('refused: the record lacks rules.draw.per_document_cap, rules.draw.target or '
                          'rules.calls.max')
     connectives = connective_list(record)
@@ -761,7 +761,7 @@ def freeze(root, out, record=None, record_file=None, write=True, flags_of=_eligi
         raise SystemExit(f'stopped: {plan["total"]} planned first attempts differ from the record ({want}); no call')
     if write and not isinstance(want, int):
         raise SystemExit('refused: the record carries no rules.calls.planned_first_attempts')
-    if plan['total'] > calls_max:
+    if isinstance(calls_max, int) and plan['total'] > calls_max:
         raise SystemExit(f'stopped: {plan["total"]} planned first attempts exceed the cap {calls_max}; no call')
     order = draw_order(drawn)
     per_doc = Counter()
@@ -927,30 +927,39 @@ def read_stage(root, out, record_root=None, embedder=None, ep52=None, draws=DRAW
             {'best_kappa': 0.0, 'a_kappa': 0.0, 'diff_ci': [0.0, 0.0], 'best_ci': [0.0, 0.0]}] * 2, **checks})
         mz._write(out, 'results.json', res)
         return res
-    # features of the agreed paragraphs, one document at a time
+    # features: B, D, E and A of the agreed paragraphs; C embedded for every drawn paragraph of a document holding an
+    # agreed one, so its document mean (over the document's drawn paragraphs) does not depend on the labels
     pos_of = {x: i for i, x in enumerate(order)}
-    ids = {x: paragraph_ids(secs[x[0]])[x[1]] for x, _ in agreed}
+    adocs = {x[0][0] for x, _ in agreed}
+    ids = {x: paragraph_ids(secs[x[0]])[x[1]] for x in order if x[0][0] in adocs}
     want = {i for v in ids.values() for i in v}
     meta = {r['sentence_id']: (float(r['pos']), r['text']) for r in ec.read_jsonl(paths['frame.jsonl'])
             if r['sentence_id'] in want}
-    cv = mz.centred_vectors(paths['vectors'], paths['frame.jsonl'], want)
+    agreed_ids = {i for x, _ in agreed for i in ids[x]}
+    cv = mz.centred_vectors(paths['vectors'], paths['frame.jsonl'], agreed_ids)
     views = section_views(paths['converted_sources'], paths['frame.jsonl'], secs,
-                          [(k, v) for k, v in drawn if any(x[0] == k for x, _ in agreed)])
+                          [(k, v) for k, v in drawn if k[0] in adocs])
     connectives = connective_list(record)
     if ep52 is None:
         ep52 = lambda sids: mz.ep52_scores(record, root, sids)  # noqa: E731
-    scores, ep_counts = ep52(sorted(want))
+    scores, ep_counts = ep52(sorted(agreed_ids))
     if embedder is None:
-        md = _rule(record, 'arms', 'C', 'model_dir')
-        embedder = ec.bge_m3(md, 2)
-    items, B, P, E, texts = [], [], [], [], []
+        embedder = ec.bge_m3(_rule(record, 'arms', 'C', 'model_dir'), 2)
+    keys = list(ids)
+    text_of = {x: ' '.join(meta[i][1] for i in ids[x]) for x in keys}
+    Call = paragraph_vectors([text_of[x] for x in keys], embedder)
+    row_of = {x: j for j, x in enumerate(keys)}
+    for d in adocs:
+        rows = [j for j, x in enumerate(keys) if x[0][0] == d]
+        Call[rows] -= Call[rows].mean(0)
+    items, B, P, E, C = [], [], [], [], []
     for x, z in agreed:
         (d, sk), par = x
         s = secs[(d, sk)]
         sids = ids[x]
-        text = ' '.join(meta[i][1] for i in sids)
-        texts.append(text)
+        text = text_of[x]
         B.append(np.mean([cv[i] for i in sids], axis=0))
+        C.append(Call[row_of[x]])
         prof = [scores[i] for i in sids if i in scores]
         P.append(np.mean(prof, axis=0) if prof else np.zeros(mz.EP_DIMENSIONS))
         E.append(connective_counts(text, connectives))
@@ -959,11 +968,7 @@ def read_stage(root, out, record_root=None, embedder=None, ep52=None, draws=DRAW
                       'doc_bin': min(int(np.mean([meta[i][0] for i in sids]) * 10), 9),
                       'heading': views[(d, sk)]['heading'], 'frame_n': len(sids), 'words': len(text.split()),
                       'order': pos_of[x]})
-    Craw = paragraph_vectors(texts, embedder)
-    C = Craw.copy()
-    for d in {it['doc'] for it in items}:  # document mean over its agreed drawn paragraphs' whole-paragraph vectors
-        rows = [i for i, it in enumerate(items) if it['doc'] == d]
-        C[rows] -= Craw[rows].mean(0)
+    C = np.array(C)
     B, P = np.array(B), np.array(P)
     arms = {'B': B, 'C': C, 'D': np.hstack([B, P]), 'E': np.array(E, float), 'P': P}
     res['ep52'] = ep_counts
