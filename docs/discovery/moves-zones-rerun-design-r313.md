@@ -286,3 +286,123 @@ This probe measured transport and reply shape only.
   and the MV-13 probe refuse on their finished folders. Both runs are finished; the rerun's record freezes anew.
 - MV-14: zones calls were not probed with thinking disabled. One reply came within 95 tokens of the budget. MV-13's
   one 300 s timeout is still unexplained. Whether disabled thinking changes label quality was not measured.
+
+## 9. The rerun's harness and draft record (MV-15)
+
+**Ready:** the harness change (in `experiments/moves_zones.py`, `moves_inventory.py` and `trial_provider.py`, tested
+with fake readers only) and the draft record `experiments/preregistration/moves_zones_2.draft.json`. **Still owed:**
+(1) the promotion review: the planner copies the draft to `moves_zones_2.json` in a record-only PR under strong-model
+review (D-034), and (2) after that merge, the one rerun in its own lane. No provider call was made for MV-15. The
+draft is unconfirmed (`confirmed_by` and `confirmed_at` empty), so no stage can run on it. Everything here is
+LLM-built and machine-computed; no expert judged anything.
+
+**How the harness picks the record.** By gate id: the stages run under `moves_zones_2` only (the `--gate` default),
+in the folder `output/moves/zones2-r313`. Every calling or writing stage refuses the confirmed MV-10 record
+(`moves_zones`) and any path through the folder `zones-r313` (tests). The read-only helpers keep their MV-10
+defaults. No test reads the stored MV-10 logs. The one script that does, `experiments/minimax_log_analysis.py`, has
+refused since PR #965, because `trial_provider.py` is among the MV-10 freeze's code hashes. It still refuses, and
+now stops first at the harness hash. That is right for a finished run. The new record's freeze takes its own code
+hashes.
+
+### 9.1 Every difference between `moves_zones.json` and the draft
+
+| Rule | MV-10 (`moves_zones.json`) | Draft (`moves_zones_2`) | Reason |
+| --- | --- | --- | --- |
+| Gate id, folder | `moves_zones`, `moves/zones-r313` | `moves_zones_2`, `moves/zones2-r313` | one run per record (D-034, D-044) |
+| Eligibility | MV-09-free, 10 to 40 mapped sentences, 3 or more paragraphs | the same, and not one of the 50 distinct sections of MV-10's development, main and re-read draws | fresh sections (D-044); the window is kept so that the claim is about the same kind of section |
+| Promoted counts | 479 sections, 38 documents | 429 sections, 25 documents (9.2) | re-derived from the private inputs |
+| Development draw | 10 sections from 8 documents, drawn with seed 10101, for open zone labels | MV-10's 10 development sections again, for the smoke call and the development stage; no figure of the reading | keeps every fresh section for the main draw; the sections are already spent |
+| Development barrier | development and main share no document | none: 5 main documents are development documents | excluding them leaves 20 documents, under the 23-document floor |
+| Main draw | seed 10101; every remaining document 1 section, the rest weighted | seed 10201; the same rule on the fresh sections | new seed (D-045 item 3) |
+| Floors | 30 documents, all 7 areas, 38 sections | 23 documents, every area with a fresh document (7), 38 sections | 25 documents remain; the floor the population can meet |
+| Re-read | 10 main sections, seed 10102 | 10 main sections, seed 10202 | new seed |
+| Bootstrap and fold seeds | 10103, 10104 | unchanged | written in `metric` and `readings.probe`, which are restated verbatim |
+| MiniMax call | 4,096 tokens, 300 s, `reasoning_split` | the same plus `thinking: {"type": "disabled"}` through `extra_body`, every task | MV-14: 16 of 16 answered at this shape (D-045) |
+| Display | items shown as `[n]` | items shown as `n.` (MV-09's display) | section 3: the cause of 70 DeepSeek refusals |
+| Reply forms | `n: x`, `n. x`, `n) x`, `n - x` | the same, plus a line opening with `[n]` (`[n]: x`, `[n] x`, `[n]. x`) | section 3: removes the cause twice |
+| Zone list | built in the run from development open phrases, then frozen | MV-10's frozen `zones_freeze.json` and its zone file, hash-pinned inputs; no open-zone stage | section 7 allows it: built from development phrases only |
+| Smoke step | counted in the plan, not specified | one counted call of each task (moves, zones) per reader must parse within 3 attempts, else the run stops with a named reason | section 4; D-044 |
+| Development stage | open-zone calls only | moves and zones calls to both readers, one attempt per job; main refuses unless every reader and task answered at least 90 % | section 7: development must be able to show a parsing or transport fault |
+| Order under the cap | jobs ran with their retries | all main first attempts, then all re-read first attempts, then retries (main, then re-read) | D-044 item 3: in MV-10 the re-read was refused at the cap |
+| Failure diagnostics | none in the log | a failed call's log line carries `last_failure_meta` | MV-14 |
+| One run | a resumed stage skipped finished jobs | a second `main` on a folder that already holds main lines refuses; smoke and development run once | one run only |
+| Calls | first attempts at most 500, cap 700 | first attempts at most 520, cap 750 (9.3) | recomputed for this draw |
+| Inputs | MV-10's | MV-10's (re-hashed, unchanged) plus MV-10's `freeze.json`, `zones_freeze.json` and the tracked zone file | the spent sections, the development sections and the zone list |
+
+Restated verbatim (a test pins it): `threshold`, `metric`, and the rules claim, unit, held-out, readings, rivals,
+only-headings, definitions, repair, hand-offs and not-allowed. The readers' view (`what_readers_see`), the move
+prompt rule (plus the display) and the wholeness descriptions are kept.
+
+### 9.2 The re-derived population
+
+Computed with the harness's own `sections_of`, `eligible` and `derive_counts_2` from the private membership, the
+MV-09 freeze, the frame and MV-10's freeze. No call was made. It matches section 6.
+
+- Eligible before the exclusion: 479. Distinct spent sections: 50, all eligible. Left: **429 sections in 25
+  documents**. 5 documents have one section left, and 399 sections lie in the 8 documents with the most left.
+- Sentences per section: quartiles 12 / 15 / 20, mean 17.2. Paragraphs per section: quartiles 4 / 7 / 9, mean 7.3.
+
+| Area | Sections | Documents |
+| --- | --- | --- |
+| engineering | 292 | 8 |
+| top10 | 110 | 2 |
+| social-science | 12 | 7 |
+| computing | 10 | 5 |
+| physics | 3 | 1 |
+| biology | 1 | 1 |
+| essays | 1 | 1 |
+
+Biology, essays and physics are left with a single document each. Of the 8 development documents, 5 still have
+fresh sections.
+
+**The dry check** (`freeze --counts-only --record-file` on the draft, against the private inputs, writing nothing):
+every promoted count re-derived; main draw **40 sections from 25 documents in all 7 areas** (floors 38, 23, 7:
+met), 733 sentences and 267 paragraphs. Re-read: 10 sections from 10 documents, 180 sentences and 61 paragraphs.
+Development: 10 sections from 8 documents, 191 sentences and 53 paragraphs. 5 main documents are development
+documents. Wholeness of the main draw: 30 sections with non-frame sentences, 20 with non-frame paragraphs, 1 with
+child sections.
+
+**What the lower document floor costs.** The 2,000 document resamples draw from 25 documents, not 30, so every
+interval is wider. Three areas rest on one document each, so the area rival and the per-area shares there come from
+one document. Engineering and top10 hold 402 of the 429 fresh sections, but the draw takes only 1 to 2 sections from
+most documents, so the main draw is spread more evenly than the population.
+
+### 9.3 The call plan and the cap
+
+The freeze computes the planned first attempts from the frozen draw (dry check):
+
+| Stage | MiniMax | DeepSeek |
+| --- | --- | --- |
+| Smoke (moves, zones) | 2 | 2 |
+| Development moves / zones | 42 / 14 | 23 / 11 |
+| Main moves / zones | 161 / 60 | 91 / 43 |
+| Re-read (moves and zones) | 54 | 0 |
+| **Total** | **333** | **170** |
+
+Together that is 503 first attempts. MiniMax's main draw and re-read come to 275, against section 8's 294 at
+MV-10's draw sizes. The cap: 503 first attempts, plus 8 smoke retries (at most 2 more for each of the 4 smoke jobs),
+plus 101 retries (20 % of 503, which also covers retries of retries), plus at most 130 for the repair. That makes
+742, rounded up to **750**. The freeze stops before any call if the planned first attempts exceed 520. Each stage
+also checks that its jobs equal the frozen plan before its first call.
+
+### 9.4 Open points for the review
+
+1. **`hand_offs.sq01` names `output/moves/zones-r313/sequences.jsonl`.** It is restated verbatim, as the packet
+   asks, but the harness writes the hand-off into its own folder (`zones2-r313`). The review should decide whether
+   the promoted record may change that path.
+2. **`not_allowed` says "a second run".** It is restated verbatim. Under D-044 the rerun is the first and only run
+   of a new record. The review should confirm that reading.
+3. **The development documents in the main draw.** The zone list was built from development phrases. 5 of the 25
+   main documents gave development sections, so their main sections are labelled with a list that saw other
+   sections of the same documents. Dropping that overlap would break the 23-document floor.
+4. **Thinking off and the MV-09 anchoring.** MV-09's Km reference (0.652) and its inventory were built with MiniMax
+   thinking on. Label quality with thinking off was not measured (MV-14 residual). In this run the reference is
+   descriptive only: `moves_minus_mv09` is "described, not tested", and MV-09 draw 2's agreed sentences only add
+   training rows to the embedding probe, which never changes the verdict. The inventory is the label set, so it
+   enters every move label.
+5. **Zones with thinking disabled are unprobed.** The smoke step and the development stage (90 % bar) are the first
+   test.
+6. **Development is first attempts only** (one attempt per job), so its figures are first-attempt shares, as the
+   bar needs. The review may ask for retries there too, at about 18 more calls.
+7. **The wholeness descriptions** in the record are MV-10's 479-section counts, kept as background. The freeze
+   reports the drawn sections' own counts.

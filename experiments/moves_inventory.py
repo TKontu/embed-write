@@ -304,13 +304,17 @@ def check_budget(planned, limit=PLAN_LIMIT):
         raise SystemExit(f'refused: {planned} planned calls exceed {limit}')
 
 
-_LINE = re.compile(r'^\s*(\d+)\s*[:.)\-]\s*(.+?)\s*$', re.M)
+# A numbered reply line: ``n: x``, ``n. x``, ``n) x``, ``n - x``, or (MV-15) one opening with ``[n]`` (``[n]: x``,
+# ``[n] x``, ``[n]. x``). A bare number needs its mark; a bracketed one may stand alone. Callers parse live replies
+# only (MV-09 run_calls; moves_zones.parse_labels/parse_phrases; the spent MV-13/MV-14 probes); stored labels are
+# read from the logs' ``labels`` and never re-parsed.
+_LINE = re.compile(r'^\s*(?:\[(\d+)\]\s*[:.)\-]?|(\d+)\s*[:.)\-])\s*(.+?)\s*$', re.M)
 
 
 def _numbered(reply, n):
     found = {}
-    for num, text in _LINE.findall(reply):
-        found.setdefault(int(num), []).append(text.strip().strip('*').strip())
+    for bracketed, bare, text in _LINE.findall(reply):
+        found.setdefault(int(bracketed or bare), []).append(text.strip().strip('*').strip())
     return [found[i][0] if len(found.get(i, ())) == 1 and found[i][0] else None for i in range(1, n + 1)]
 
 

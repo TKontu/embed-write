@@ -2,7 +2,6 @@
 import copy
 import json
 import re
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -397,7 +396,7 @@ class ZoneFreezeTest(unittest.TestCase):
             (Path(t) / 'z.json').write_text(json.dumps(ZONES))
             with self.assertRaises(SystemExit) as cm:
                 mz.main(['freeze-zones', '--root', t, '--out', str(out), '--zones', str(Path(t) / 'z.json')])
-            self.assertIn('differs from the freeze', str(cm.exception))
+            self.assertIn('MV-10 only', str(cm.exception))  # MV-15: the zone freeze is pinned, not rebuilt
             self.assertFalse((out / 'zones_freeze.json').exists())
 
     def test_main_calls_refused_before_freeze_two_and_after_a_change(self):
@@ -831,18 +830,22 @@ class FreezeStageTest(unittest.TestCase):
             bad['rules']['eligibility']['promoted_counts']['eligible_documents_per_area']['a'] += 1
             write(bad)
             with self.assertRaises(SystemExit) as cm:
-                mz.freeze(root, t / 'out', rec_root)
+                mz.freeze(root, t / 'out', rec_root, write=False)
             self.assertIn('eligible_documents_per_area', str(cm.exception.code))
             write(record)
             ep = root / record['rules']['rivals']['ep52_scores']['files']['ep45 labels.jsonl']['path']
             keep = ep.read_text()
             ep.write_text('changed')
             with self.assertRaises(SystemExit) as cm:
-                mz.freeze(root, t / 'out', rec_root)
+                mz.freeze(root, t / 'out', rec_root, write=False)
             self.assertIn('ep45 labels.jsonl', str(cm.exception.code))
             ep.write_text(keep)
             self.assertFalse((t / 'out').exists())
-            f = mz.freeze(root, t / 'out', rec_root)
+            with self.assertRaises(SystemExit) as cm:  # MV-15: the MV-10 record is closed for writing
+                mz.freeze(root, t / 'out', rec_root)
+            self.assertIn('MV-10 record is closed', str(cm.exception.code))
+            f = mz.freeze(root, t / 'out', rec_root, write=False)
+            self.assertFalse((t / 'out').exists())
             self.assertEqual(f['record_sha256'], mi.ec.sha256(rec_root / 'moves_zones.json'))
             self.assertEqual(f['harness_sha256'], mi.ec.sha256(Path(mz.__file__)))
             self.assertEqual(f['eligibility_check'], sorted(record['rules']['eligibility']['promoted_counts']))
@@ -850,11 +853,6 @@ class FreezeStageTest(unittest.TestCase):
             self.assertEqual(set(f['ep52_files_sha256']),
                              {k for k, v in record['rules']['rivals']['ep52_scores']['files'].items() if 'path' in v})
             self.assertEqual((f['summary']['main']['sections'], f['summary']['development']['sections']), (5, 3))
-            mz._frozen(t / 'out', rec_root)
-            write(dict(record, confirmation_basis='edited'))
-            with self.assertRaises(SystemExit) as cm:
-                mz._frozen(t / 'out', rec_root)
-            self.assertIn('record differs', str(cm.exception.code))
 
     def test_ep52_code_at_promotion_is_checked(self):
         rec = json.loads(REAL_RECORD.read_text())
@@ -873,24 +871,6 @@ ZONES3 = {'zones': [{'name': 'setup', 'definition': 'd1', 'not': 'n1'},
                     {'name': 'evidence', 'definition': 'd2', 'not': 'n2'},
                     {'name': 'aside', 'definition': 'd3', 'not': 'n3'}],
           'other': 'anything else', 'procedure': ['Is it setup?', 'Is it evidence?', 'Is it an aside?']}
-NUMBERED = re.compile(r'\[(\d+)\] Sentence number (\d+)\.')
-
-
-def fake_reader(provider):
-    """A deterministic fake reader: moves by sentence number, zones by paragraph (never 'aside'), open phrases."""
-    def model(prompt):
-        found = NUMBERED.findall(prompt)
-        if 'at most 12 words' in prompt:
-            return '\n'.join(f'{k}: says why it is there' for k, _ in found)
-        if 'exactly one zone' in prompt:
-            seen = {}
-            for k, n in found:
-                seen.setdefault(k, int(n))
-            return '\n'.join(f'{k}: {("setup", "evidence")[(n // 4) % 2]}' for k, n in seen.items())
-        return '\n'.join(f'{k}: {("orient", "report", "explain")[int(n) % 3]}' for k, n in found)
-    return model
-
-
 def _fake_views(root):
     text = {r['sentence_id']: r['text'] for r in mi.ec.read_jsonl(root / 'epistemic-corpus-v3/frame.jsonl')}
 
@@ -907,54 +887,6 @@ def _fake_views(root):
 def _fake_ep52(record, root, ids):
     rng = np.random.default_rng(7)
     return {i: rng.normal(size=4).tolist() for i in ids}, {'drawn': len(ids), 'without_store_row': 0}
-
-
-class StagesEndToEndTest(unittest.TestCase):
-    """freeze, dev, freeze-zones, main, read and the repair on the synthetic world with an injected fake reader."""
-
-    def test_repair_stage_refreezes_recalls_under_the_cap_and_writes_zones_repaired(self):
-        with tempfile.TemporaryDirectory() as t, mock.patch.multiple(mz, **SMALL):
-            t = Path(t)
-            root, rec_root, record, _ = _world(t)
-            out = t / 'zones-out'
-            with mock.patch.object(mz, 'section_views', _fake_views(root)), \
-                    mock.patch.object(mz, 'ep52_scores', _fake_ep52):
-                mz.freeze(root, out, rec_root)
-                mz.dev_stage(root, out, rec_root, model_factory=fake_reader)
-                (t / 'zones.json').write_text(json.dumps(ZONES3))
-                mz.freeze_zones(out, t / 'zones.json')
-                mz.main_stage(root, out, rec_root, model_factory=fake_reader)
-                res = mz.read_stage(root, out, rec_root)
-                self.assertIn(res['verdict']['verdict'], ('PASS', 'WEAK'))
-                self.assertEqual(res['repair']['trigger']['low_share'], ['aside'])
-                self.assertTrue(res['repair']['due'])
-                head = json.loads((out / 'sequences.jsonl').read_text().splitlines()[0])['header']
-                self.assertFalse(head['zones_repaired'])
-                self.assertTrue(res['moves']['probe']['line'].startswith('probe'))
-                capped = t / 'capped-out'
-                shutil.copytree(out, capped)
-                used = mz.calls_so_far(out)
-                rep = mz.repair_stage(root, out, rec_root, model_factory=fake_reader)
-                self.assertTrue(rep['completed'])
-                self.assertEqual(rep['zones'], ['setup', 'evidence'])
-                self.assertTrue((out / 'zones_freeze-2.json').exists())
-                self.assertEqual(rep['calls_total'], used + rep['calls']['main']['jobs'] + rep['calls']['reread']['jobs'])
-                self.assertNotEqual(rep['verdict_after_repair']['verdict'], 'PASS')
-                self.assertEqual(rep['label'], 'after repair, same sections')
-                lines = [json.loads(x) for x in (out / 'sequences.jsonl').read_text().splitlines()]
-                self.assertTrue(lines[0]['header']['zones_repaired'])
-                self.assertEqual(len(lines), 6)
-                self.assertTrue(all('zones_repaired' in x and None not in x['zones_repaired']['minimax']
-                                    for x in lines[1:]))
-                self.assertEqual(mz._load(out, 'results.json')['verdict'], res['verdict'])  # first verdict stands
-                with self.assertRaises(SystemExit):
-                    mz.repair_stage(root, out, rec_root, model_factory=fake_reader)
-                with mock.patch.object(mz, 'CAP', used + 1):  # the cap reached during the repair
-                    rep = mz.repair_stage(root, capped, rec_root, model_factory=fake_reader)
-                self.assertFalse(rep['completed'])
-                self.assertNotIn('verdict_after_repair', rep)
-                head = json.loads((capped / 'sequences.jsonl').read_text().splitlines()[0])['header']
-                self.assertFalse(head['zones_repaired'])
 
 
 def _never_called(provider):
@@ -995,45 +927,23 @@ class RealRecordTest(unittest.TestCase):
                 mz.record_spec(rec, '/x')
 
     def test_every_stage_gets_past_the_record_and_stops_before_any_call(self):
+        """MV-15: the MV-10 record still parses up to its first hash check (counts only); every calling stage now runs
+        under moves_zones_2, which is not confirmed yet, and the MV-10 record is refused for writing."""
         prereg = REAL_RECORD.parent
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
             with self.assertRaises(SystemExit) as cm:  # parsed; stops at the first hash check
-                mz.freeze(t, t / 'out', prereg)
+                mz.freeze(t, t / 'out', prereg, write=False)
             self.assertIn('differs from the record', str(cm.exception.code))
-            for stage in (mz.dev_stage, mz.main_stage, mz.repair_stage):
+            for stage in (mz.smoke_stage, mz.dev_stage, mz.main_stage, mz.repair_stage):
                 with self.assertRaises(SystemExit) as cm:
                     stage(t, t / 'out', prereg, model_factory=_never_called)
-                self.assertEqual(cm.exception.code, 'refused: no freeze.json')
-            with self.assertRaises(SystemExit) as cm:
-                mz.read_stage(t, t / 'out', prereg)
-            self.assertEqual(cm.exception.code, 'refused: no freeze.json')
-            with self.assertRaises(SystemExit) as cm:
-                mz.main(['freeze-zones', '--root', str(t), '--out', str(t / 'out'), '--zones', 'z.json',
-                         '--record-root', str(prereg)])
-            self.assertEqual(cm.exception.code, 'refused: no freeze.json')
+                self.assertIn('moves_zones_2', str(cm.exception.code))
+            for gate in (mz.GATE_2, mz.GATE):
+                with self.assertRaises(SystemExit) as cm:
+                    mz.read_stage(t, t / 'out', prereg, gate=gate)
+                self.assertIn('refused', str(cm.exception.code))
             self.assertFalse((t / 'out').exists())
-
-    def test_stages_on_the_real_rules_reach_the_fake_reader(self):
-        """The real record's rules (only inputs, hashes and promoted counts re-pinned to the synthetic world): the
-        first provider call of dev goes to the injected fake factory."""
-        calls = []
-
-        def factory(p):
-            def model(prompt):
-                calls.append(p)
-                return fake_reader(p)(prompt)
-            return model
-        with tempfile.TemporaryDirectory() as t, mock.patch.multiple(mz, **SMALL):
-            t = Path(t)
-            root, rec_root, record, _ = _world(t)
-            self.assertEqual({k: v for k, v in record['rules'].items() if k != 'eligibility'},
-                             {k: v for k, v in json.loads(REAL_RECORD.read_text())['rules'].items()
-                              if k not in ('eligibility', 'rivals')} | {'rivals': record['rules']['rivals']})
-            with mock.patch.object(mz, 'section_views', _fake_views(root)):
-                mz.freeze(root, t / 'out', rec_root)
-                mz.dev_stage(root, t / 'out', rec_root, model_factory=factory)
-            self.assertEqual(set(calls), set(mz.MODELS))
 
 
 if __name__ == '__main__':

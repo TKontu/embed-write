@@ -74,15 +74,15 @@ def cloud_model(provider, *, timeout=120.0, max_tokens=None, extra_body=None):
     """Fixed authenticated transport selected only by the three trial CLIs.
 
     ``max_tokens`` (optional, EP-47) overrides the reply budget; ``None`` keeps ``MAX_TOKENS``.
-    ``extra_body`` (optional, MV-14, default off): extra documented request fields for one caller (the MV-14
-    probe); it cannot replace the model, messages, budget or temperature.
+    ``extra_body`` (optional, MV-14, default off): accepts only the key 'thinking' (MiniMax's documented
+    ``{"type": "disabled"}``; callers: the MV-14 probe and the MV-15 rerun harness); every other key is refused.
     After each call ``call.last_failure_meta`` is None on success, else a whitelisted dict (see ``_failure_meta``)."""
     budget = MAX_TOKENS if max_tokens is None else int(max_tokens)
     if provider not in PROVIDERS:
         raise TrialProviderError('unsupported trial provider')
     extra = dict(extra_body or {})
-    if set(extra) & {'model', 'messages', 'max_tokens', 'temperature'}:
-        raise TrialProviderError('extra_body may not replace core request fields')
+    if set(extra) - {'thinking'}:
+        raise TrialProviderError("extra_body accepts only the key 'thinking'")
     host, base, model_id, env = PROVIDERS[provider]
     url = base + '/chat/completions'
     check_url(url, NetworkPolicy.allow_remote([host]))
