@@ -232,6 +232,232 @@ class LabellingTest(unittest.TestCase):
         self.assertEqual(got['calls_total'], 7)
 
 
+def _old_labelling(out, views, wins, order, zones, counter, factory, sleep):
+    """The labelling as at 12eb15ef (through ``moves_zones.run_ordered``), for the comparison of outcome lines."""
+    names = [z for z in zones if z != zp.OTHER]
+    w_of = {(k[0], k[1], wi): w for k, wi, w in wins}
+    first = set(order[:zp.FIRST_N])
+
+    def touches(j):
+        return any(((j[3][0], j[3][1]), w_of[j[3]]['drawn'][i]) in first for i in range(*j[4]))
+    prompt = lambda j: zp.window_prompt(views[(j[3][0], j[3][1])], w_of[j[3]], j[4], '\n'.join(zones))  # noqa: E731
+    parse = lambda j, r, n: mz.parse_labels(r, n, names)  # noqa: E731
+    jobs = zp.jobs_of(wins, 'zp')
+    mz.run_ordered(out, [('first.jsonl', [j for j in jobs if touches(j)])], prompt, parse, counter, factory, sleep)
+    got = zp.collect_labels(out, wins)
+    head = order[:zp.FIRST_N]
+    chk = zp.first_checkpoint([got['minimax'].get(x) for x in head], [got['deepseek'].get(x) for x in head])
+    if not (chk['unsteady'] or chk['early_stop']):
+        mz.run_ordered(out, [('rest.jsonl', [j for j in jobs if not touches(j)])], prompt, parse, counter, factory,
+                       sleep)
+
+
+class Paid:
+    """A deterministic fake per job and attempt: the attempt is how often this reader has been sent this prompt
+    (shared across an interrupted and a continued run, as the provider's bill is). Section s: s % 20 == 0 never
+    parses; s % 5 == 1 fails attempt 1; s % 5 == 2 fails attempts 1 and 2; otherwise it answers. From call
+    ``stop_after`` on, every call raises RuntimeError (outside the client's handling) after being sent."""
+
+    def __init__(self, stop_after=None, disagree=False):
+        self.seen, self.calls, self.stop_after, self.disagree = {}, 0, stop_after, disagree
+
+    def factory(self, provider):
+        def call(prompt):
+            self.calls += 1
+            k = (provider, prompt)
+            self.seen[k] = a = self.seen.get(k, 0) + 1
+            if self.stop_after is not None and self.calls > self.stop_after:
+                raise RuntimeError('interrupted')
+            got = re.findall(r'^(\d+)\. P(\d+)x(\d+) ', prompt, re.M)
+            s = int(got[0][1])
+            if s % 20 == 0 or (s % 5 == 1 and a < 2) or (s % 5 == 2 and a < 3):
+                return 'not a zone'
+            pick = (lambda i: ZONES[(i * 3 + 1) % 7]) if self.disagree and provider == 'deepseek' else \
+                (lambda i: ZONES[i % 7])
+            return '\n'.join(f'{n}: {pick(int(i))}' for n, _, i in got)
+        call.last_failure_meta = None
+        return call
+
+
+def _outcomes(out):
+    return sorted((r for n in ('first.jsonl', 'rest.jsonl') for r in mz._log(Path(out) / n)
+                   if r.get('event') == 'outcome'), key=lambda r: r['key'])
+
+
+def _sent(out):
+    return [(r['key'], r['attempt']) for n in zp.LOGS for r in mz._log(Path(out) / n) if r.get('event') == 'sent']
+
+
+class ContinueTest(unittest.TestCase):
+    """Part 1b: ``labelling`` continues one interrupted run from its logs."""
+
+    setup = LabellingTest._setup
+
+    def run_(self, out, paid, cap=10000):
+        views, wins, order = self.setup()
+        Path(out).mkdir(parents=True, exist_ok=True)
+        counter = mz.CallCounter(cap, zp.calls_so_far(out))
+        return zp.labelling(out, views, wins, order, ZONES, counter, model_factory=paid.factory,
+                            sleep=lambda s: None)
+
+    def whole(self, t, cap=10000, disagree=False):
+        out = Path(t) / 'whole'
+        got = self.run_(out, Paid(disagree=disagree), cap)
+        return out, got
+
+    def interrupted_then_continued(self, t, stop_after, cap=10000):
+        out = Path(t) / 'cut'
+        paid = Paid(stop_after)
+        with self.assertRaises(RuntimeError):
+            self.run_(out, paid, cap)
+        paid.stop_after = None
+        mid = {n: (out / n).read_bytes() if (out / n).exists() else None for n in ('early.json',)}
+        got = self.run_(out, paid, cap)
+        return out, got, mid
+
+    def check_same(self, a, b):
+        _, wins, _ = self.setup()
+        self.assertEqual(zp.collect_labels(a, wins), zp.collect_labels(b, wins))
+        keys = lambda o: [r['key'] for r in _outcomes(o)]  # noqa: E731
+        self.assertEqual(keys(a), keys(b))
+        self.assertEqual(len(keys(b)), len(set(keys(b))))  # one outcome line per job
+        for k, n in {k: sum(1 for x, _ in _sent(b) if x == k) for k in keys(b)}.items():
+            self.assertLessEqual(n, zp.ATTEMPTS, k)
+
+    def test_g_uninterrupted_writes_the_outcome_lines_of_12eb15ef(self):
+        for disagree in (False, True):
+            with tempfile.TemporaryDirectory() as t:
+                new, got = self.whole(t, disagree=disagree)
+                old = Path(t) / 'old'
+                old.mkdir()
+                views, wins, order = self.setup()
+                _old_labelling(old, views, wins, order, ZONES, mz.CallCounter(10000), Paid(disagree=disagree).factory,
+                               lambda s: None)
+                self.assertEqual(_outcomes(new), _outcomes(old))
+                self.assertEqual(sorted(_sent(new)), sorted(_sent(old)))
+                self.assertEqual(got['completed'], not disagree)
+
+    def test_a_c_interrupted_in_first_attempts_of_the_first_phase(self):
+        with tempfile.TemporaryDirectory() as t:
+            whole, _ = self.whole(t)
+            out, got, _ = self.interrupted_then_continued(t, 50)
+            self.assertTrue(got['completed'])
+            self.check_same(whole, out)
+
+    def test_b_interrupted_between_first_attempts_and_retries(self):
+        with tempfile.TemporaryDirectory() as t:
+            whole, _ = self.whole(t)
+            views, wins, order = self.setup()
+            n_first = sum(1 for j in zp.jobs_of(wins, 'zp') if j[0] in {r['key'] for r in
+                                                                       mz._log(whole / 'first.jsonl')})
+            out, got, _ = self.interrupted_then_continued(t, n_first)
+            self.assertTrue(got['completed'])
+            self.check_same(whole, out)
+            # the retries cut off were sent without a reply: each counts as attempt 2, the next attempt is 3
+            cut = [r for r in mz._log(out / 'first.jsonl') if r.get('event') == 'outcome' and r['attempts'] == 3]
+            self.assertTrue(cut)
+
+    def test_e_interrupted_inside_the_rest_keeps_early_json(self):
+        with tempfile.TemporaryDirectory() as t:
+            whole, _ = self.whole(t)
+            n = sum(1 for r in mz._log(whole / 'first.jsonl') if r.get('event') == 'sent')
+            out, got, mid = self.interrupted_then_continued(t, n + 20)
+            self.assertIsNotNone(mid['early.json'])
+            self.assertEqual((out / 'early.json').read_bytes(), mid['early.json'])
+            self.assertTrue(got['completed'])
+            self.check_same(whole, out)
+            self.assertEqual(sum(1 for r in mz._log(out / 'first.jsonl') if r.get('event') == 'sent'), n)
+
+    def test_e_a_stored_reading_decides_and_is_not_recomputed(self):
+        with tempfile.TemporaryDirectory() as t:
+            out, got = self.whole(t, disagree=True)
+            self.assertEqual(got['reading'], 'readers do not agree on eligible paragraphs')
+            before = (out / 'early.json').read_bytes()
+            calls = zp.calls_so_far(out)
+            got = self.run_(out, Paid(disagree=True))
+            self.assertEqual(got['reading'], 'readers do not agree on eligible paragraphs')
+            self.assertEqual(zp.calls_so_far(out), calls)
+            self.assertFalse((out / 'rest.jsonl').exists())
+            self.assertEqual((out / 'early.json').read_bytes(), before)
+
+    def test_d_cap_reached_across_the_interruption(self):
+        with tempfile.TemporaryDirectory() as t:
+            out, got, _ = self.interrupted_then_continued(t, 50, cap=150)
+            self.assertEqual(len(_sent(out)), 150)
+            self.assertTrue(got['capped'])
+            got = self.run_(out, Paid(), cap=150)  # at the cap a continuation sends nothing more
+            self.assertEqual(len(_sent(out)), 150)
+
+    def test_b_hand_truncated_logs(self):
+        """A sent line without a reply counts as an attempt made; a job with 3 attempts and no outcome gets its
+        outcome with no call; a job with a good reply and no outcome keeps its labels."""
+        with tempfile.TemporaryDirectory() as t:
+            whole, _ = self.whole(t)
+            out = Path(t) / 'hand'
+            out.mkdir()
+            lines = [r for r in mz._log(whole / 'first.jsonl')]
+            outs = [r for r in lines if r.get('event') == 'outcome']
+            three = next(r['key'] for r in outs if r['attempts'] == 3)
+            good = next(r['key'] for r in outs if r['attempts'] == 1 and all(r['labels']))
+            once = next(r['key'] for r in outs if r['attempts'] == 2)
+            keep = []
+            for r in lines:
+                if r.get('event') == 'outcome' and r['key'] in (three, good, once):
+                    continue
+                if r['key'] == once and r['attempt'] == 2 and r['event'] != 'sent':
+                    continue  # attempt 2 sent, its reply never logged
+                keep.append(r)
+            (out / 'first.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in keep))
+            sent_before = len(_sent(out))
+            paid = Paid()
+            got = self.run_(out, paid)
+            self.assertTrue(got['completed'])
+            o = {r['key']: r for r in _outcomes(out)}
+            w = {r['key']: r for r in _outcomes(whole)}
+            self.assertEqual(o[three]['labels'], [None] * len(o[three]['labels']))
+            self.assertEqual(o[three]['attempts'], 3)
+            self.assertEqual(o[good], w[good])
+            self.assertEqual(o[once]['attempts'], 3)  # attempt 2 was paid; it continued at attempt 3
+            sent = _sent(out)
+            self.assertEqual([a for k, a in sent if k == once], [1, 2, 3])
+            self.assertEqual([a for k, a in sent if k == three], [1, 2, 3])
+            self.assertEqual([a for k, a in sent if k == good], [1])
+            self.assertGreater(len(sent), sent_before)
+
+    def test_e_checkpoint_needs_every_first_phase_outcome(self):
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t) / 'cut'
+            paid = Paid(10)
+            with self.assertRaises(RuntimeError):
+                self.run_(out, paid)
+            self.assertFalse((out / 'early.json').exists())
+
+
+class EarlyRoundingTest(unittest.TestCase):
+    def test_kz_just_under_050_rounds_to_050_and_does_not_stop(self):
+        f = _f(0.5, 0.1, 0.2, early_kz=0.4999999999)
+        self.assertEqual(zp.reading_rule(f)['reading'], 'zones recovered from the vectors')
+        from unittest import mock
+        with mock.patch.object(zp.mz, 'k0', lambda x: 0.4999999999):
+            self.assertFalse(zp.first_checkpoint(['z1', 'z2'], ['z1', 'z2'])['early_stop'])
+        with mock.patch.object(zp.mz, 'k0', lambda x: 0.4999999):
+            self.assertTrue(zp.first_checkpoint(['z1', 'z2'], ['z1', 'z2'])['early_stop'])
+
+
+class ReadRefusalTest(unittest.TestCase):
+    def test_read_refused_without_a_finished_labelling(self):
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t)
+            with self.assertRaises(SystemExit) as cm:
+                zp.read_stage(t, out)
+            self.assertIn('the labelling has not finished', str(cm.exception))
+            (out / 'labelling.json').write_text(json.dumps({'completed': False, 'reading': None}))
+            with self.assertRaises(SystemExit) as cm:
+                zp.read_stage(t, out)
+            self.assertIn('the labelling has not finished', str(cm.exception))
+            self.assertFalse((out / 'results.json').exists())
+
+
 class AgreedTest(unittest.TestCase):
     def test_agreed_only(self):
         a = ['z1', None, 'z2', 'z3', 'other']
@@ -526,8 +752,29 @@ class StagesTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 zp.label_stage(t, out, rr, model_factory=factory)  # no smoke yet
             self.assertTrue(zp.smoke_stage(t, out, rr, model_factory=factory)['passed'])
-            got = zp.label_stage(t, out, rr, model_factory=factory)
+            calls = {'n': 0}
+
+            def cut(provider):  # the labelling interrupted after 3 calls (outside the client's handling)
+                inner = factory(provider)
+
+                def call(prompt):
+                    calls['n'] += 1
+                    if calls['n'] > 3:
+                        raise RuntimeError('interrupted')
+                    return inner(prompt)
+                call.last_failure_meta = None
+                return call
+            with self.assertRaises(RuntimeError):
+                zp.label_stage(t, out, rr, model_factory=cut)
+            self.assertTrue(any(True for _ in mz._log(out / 'first.jsonl')))
+            with self.assertRaises(SystemExit) as cm:  # read refuses an unfinished labelling
+                zp.read_stage(t, out, rr)
+            self.assertIn('not finished', str(cm.exception))
+            got = zp.label_stage(t, out, rr, model_factory=factory)  # first.jsonl has lines: it continues
             self.assertTrue(got['completed'])
+            with self.assertRaises(SystemExit) as cm:
+                zp.label_stage(t, out, rr, model_factory=factory)
+            self.assertIn('one run only', str(cm.exception))
             self.assertLessEqual(zp.calls_so_far(out), rec['rules']['calls']['max'])
             res = zp.read_stage(t, out, rr, embedder=_Emb(), draws=20,
                                 ep52=lambda ids: ({i: [0.1, 0.2, 0.3, 0.4] for i in ids}, {'scored': len(ids)}))

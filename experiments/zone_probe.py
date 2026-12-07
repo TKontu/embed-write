@@ -39,7 +39,9 @@ import math
 from pathlib import Path
 import re
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -325,14 +327,91 @@ def first_checkpoint(a, b) -> dict:
     kz = mz.k0(mi.kappa([x for x, _ in both], [y for _, y in both])) if both else 0.0
     unsteady = any(_r(s) > UNANSWERED_MAX for s in share.values())
     return {'paragraphs': n, 'both_answered': len(both), 'kz': kz, 'unanswered': share, 'unsteady': unsteady,
-            'early_stop': kz < EARLY_KZ}
+            'early_stop': _r(kz) < EARLY_KZ}
+
+
+def logged_jobs(out) -> dict:
+    """{job key: {'outcome': bool, 'sent': attempts logged as sent, 'labels': labels of a parsed reply or None}} from
+    ``first.jsonl`` and ``rest.jsonl``. A sent attempt without a reply line counts: it was paid."""
+    st = defaultdict(lambda: {'outcome': False, 'sent': 0, 'labels': None})
+    for name in ('first.jsonl', 'rest.jsonl'):
+        for r in mz._log(Path(out) / name):
+            e, s = r.get('event'), st[r.get('key')]
+            if e == 'outcome':
+                s['outcome'] = True
+            elif e == 'sent':
+                s['sent'] = max(s['sent'], int(r['attempt']))
+            elif e == 'reply':
+                s['labels'] = r['labels']
+    return st
+
+
+def run_continued(out, name, jobs, make_prompt, parse, counter, model_factory, sleep=time.sleep) -> dict:
+    """``moves_zones.run_ordered`` for one part, continuing from the logs (part 1b). A job with an outcome line is
+    never sent again. A job without one: its attempts logged as sent count as made (also one with no reply line);
+    with a parsed reply logged it gets its outcome with those labels; with 3 attempts made it gets its outcome
+    unanswered; otherwise it goes on at its next attempt. Order as MV-16: the remaining first attempts, then the
+    retries (attempt 2, or the next one, up to 3), in job order. The cap is the caller's counter (from the logs).
+    Same calls, log lines and outcome lines as ``run_ordered`` on an empty log."""
+    st = logged_jobs(out)
+    lock = threading.Lock()
+    fh = (Path(out) / name).open('a', encoding='utf-8')
+    state, done = {}, set()
+
+    def write(rec):
+        with lock:
+            fh.write(json.dumps(rec, ensure_ascii=False) + '\n')
+            fh.flush()
+
+    def outcome(j, labels, made):
+        key, p, task, sk, c = j
+        write({'event': 'outcome', 'key': key, 'provider': p, 'task': task, 'section': list(sk), 'chunk': list(c),
+               'labels': labels, 'attempts': made})
+        done.add(key)
+
+    def job(j, first, last):
+        key, p, task, sk, c = j
+        n = c[1] - c[0]
+        info = {'retryable': True}
+        labels, tries = mz.call_with_retries(model_factory(p), make_prompt(j), lambda r, k: parse(j, r, k), n,
+                                             counter, attempts=last, first=first, sleep=sleep, info=info,
+                                             log=lambda rec: write({'key': key, 'provider': p, **rec}))
+        made = tries if tries >= first else first - 1  # capped before this phase's first attempt
+        state[key] = (labels, made, info['retryable'] and not counter.capped)
+        if all(x is not None for x in labels) or last == ATTEMPTS or not state[key][2]:
+            outcome(j, labels, made)
+
+    try:
+        fresh = []
+        for j in jobs:
+            s = st.get(j[0]) or {'outcome': False, 'sent': 0, 'labels': None}
+            n = j[4][1] - j[4][0]
+            if s['outcome']:
+                done.add(j[0])
+            elif s['labels'] is not None:
+                outcome(j, s['labels'], s['sent'])
+            elif s['sent'] >= ATTEMPTS:
+                outcome(j, [None] * n, s['sent'])
+            elif s['sent'] == 0:
+                fresh.append(j)
+            else:
+                state[j[0]] = ([None] * n, s['sent'], True)
+        with ThreadPoolExecutor(mz.WORKERS) as pool:
+            list(pool.map(lambda j: job(j, 1, 1), fresh))
+            again = [j for j in jobs if j[0] not in done and j[0] in state]
+            list(pool.map(lambda j: job(j, state[j[0]][1] + 1, ATTEMPTS), again))
+    finally:
+        fh.close()
+    return {'calls_total': counter.used, 'capped': counter.capped, 'jobs': len(jobs)}
 
 
 def labelling(out, views, wins, order, zones, counter, model_factory=None, sleep=time.sleep, rendered=None) -> dict:
     """Part 2's calls. ``wins``: [(section key, window index, window)] in draw order; ``order``: draw order of
     paragraphs. First every job touching the first 400 paragraphs (first attempts, then retries, as MV-16), then the
     checkpoint (instrument unsteady before the early stop; only Kz and the unanswered shares are read), then, only if
-    neither holds, the rest. Writes ``first.jsonl``, ``early.json``, ``rest.jsonl``; no resume (one run only)."""
+    neither holds, the rest. Writes ``first.jsonl``, ``early.json``, ``rest.jsonl``. An interrupted run continues
+    from its logs (``run_continued``); ``early.json`` is written once, only when every first-phase job has an
+    outcome, and once written it is loaded, never recomputed, and its reading decides whether the rest runs."""
     out = Path(out)
     rendered = rendered if rendered is not None else '\n'.join(zones)
     names = [z for z in zones if z != OTHER]
@@ -353,15 +432,23 @@ def labelling(out, views, wins, order, zones, counter, model_factory=None, sleep
     one = [j for j in jobs if touches(j)]
     rest = [j for j in jobs if not touches(j)]
     factory = model_factory or mz.fresh_factory(SETTINGS)
-    mz.run_ordered(out, [('first.jsonl', one)], prompt, parse, counter, factory, sleep)
-    got = collect_labels(out, wins)
-    head = order[:FIRST_N]
-    chk = first_checkpoint([got['minimax'].get(x) for x in head], [got['deepseek'].get(x) for x in head])
-    reading = 'instrument unsteady' if chk['unsteady'] else \
-        'readers do not agree on eligible paragraphs' if chk['early_stop'] else None
-    mz._write(out, 'early.json', {**chk, 'reading': reading, 'calls_total': counter.used, 'at': mz._now()})
+    if (out / 'early.json').exists():
+        stored = mz._load(out, 'early.json')
+        reading = stored['reading']
+        chk = {k: v for k, v in stored.items() if k not in ('reading', 'calls_total', 'at')}
+    else:
+        run_continued(out, 'first.jsonl', one, prompt, parse, counter, factory, sleep)
+        st = logged_jobs(out)
+        if not all(st[j[0]]['outcome'] for j in one):
+            raise SystemExit('stopped: a first-phase job has no outcome; no checkpoint')
+        got = collect_labels(out, wins)
+        head = order[:FIRST_N]
+        chk = first_checkpoint([got['minimax'].get(x) for x in head], [got['deepseek'].get(x) for x in head])
+        reading = 'instrument unsteady' if chk['unsteady'] else \
+            'readers do not agree on eligible paragraphs' if chk['early_stop'] else None
+        mz._write(out, 'early.json', {**chk, 'reading': reading, 'calls_total': counter.used, 'at': mz._now()})
     if reading is None:
-        mz.run_ordered(out, [('rest.jsonl', rest)], prompt, parse, counter, factory, sleep)
+        run_continued(out, 'rest.jsonl', rest, prompt, parse, counter, factory, sleep)
     return {'early': chk, 'reading': reading, 'completed': reading is None, 'calls_total': counter.used,
             'capped': counter.capped, 'jobs': {'first': len(one), 'rest': len(rest)}}
 
@@ -591,7 +678,7 @@ def reading_rule(f: dict) -> dict:
     ok = all(passes)
     if f.get('unsteady_first') or f.get('unsteady_end'):
         reading = 'instrument unsteady'
-    elif f.get('early_kz') is not None and f['early_kz'] < EARLY_KZ:
+    elif f.get('early_kz') is not None and _r(f['early_kz']) < EARLY_KZ:
         reading = 'readers do not agree on eligible paragraphs'
     elif ok:
         reading = 'zones recovered from the vectors'
@@ -862,12 +949,13 @@ def smoke_stage(root, out, record_root=None, model_factory=None) -> dict:
 
 
 def label_stage(root, out, record_root=None, model_factory=None) -> dict:
-    """The labelling run (part 2) after a passed smoke step; once only."""
+    """The labelling run (part 2) after a passed smoke step. An interrupted run continues from its logs; a run whose
+    ``labelling.json`` exists (finished, or ended by a reading) is refused: one run only."""
     f, record, paths, zsrc, secs, drawn, wins = _setup(root, out, record_root)
     out = Path(out)
     if not (out / 'smoke.json').exists() or not mz._load(out, 'smoke.json').get('passed'):
         raise SystemExit('refused: no passed smoke step')
-    if any(True for _ in mz._log(out / 'first.jsonl')):
+    if (out / 'labelling.json').exists():
         raise SystemExit('refused: the labelling has run; one run only')
     views = section_views(paths['converted_sources'], paths['frame.jsonl'], secs, drawn)
     counter = mz.CallCounter(f['cap'], calls_so_far(out))
@@ -892,6 +980,10 @@ def read_stage(root, out, record_root=None, embedder=None, ep52=None, draws=DRAW
     """Part 3: agreed labels, the five arms, both directions, the reading, every figure beside it; ``results.json``.
     ``embedder`` defaults to the local BGE-M3 at the record's model folder; ``ep52`` to ``moves_zones.ep52_scores``."""
     t0 = time.time()
+    lab = Path(out) / 'labelling.json'
+    done = json.loads(lab.read_text(encoding='utf-8')) if lab.exists() else {}
+    if not (done.get('completed') is True or done.get('reading') is not None):
+        raise SystemExit('refused: the labelling has not finished')
     f, record, paths, zsrc, secs, drawn, wins = _setup(root, out, record_root)
     out = Path(out)
     early = mz._load(out, 'early.json')
