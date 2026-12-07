@@ -1,0 +1,502 @@
+{
+ "gate": "zone_probe",
+ "threshold": "read in this order, the first match is the reading: (1) instrument unsteady: either reader leaves more than 10 % of the paragraphs sent to it unanswered after 3 attempts, read on the first 400 paragraphs sent (before the early stop) and again at the end; no reading of the probe; (2) readers do not agree on eligible paragraphs: Kz under 0.50 on those of the first 400 paragraphs sent, in draw order, that both readers answered (early stop; the labelling ends there and part 3 does not run); (3) zones recovered from the vectors (pass): in each half read as test, the best embedding arm's kappa is 0.40 or more and its kappa minus arm A's is 0.10 or more, on point estimates; (4) zones not recovered from the vectors (kill): with 1,500 or more agreed labels in all, in each half read as test the best embedding arm is under 0.25 or is not beyond A (the 95 % interval of the paired difference best minus A includes 0 or lies under it); where pass and kill both hold, the reading is the pass, labelled 'interval of the difference to A includes 0'; (5) cannot tell at this size: fewer than 1,500 agreed labels and no pass, or neither pass nor kill (one half killed and the other not reads so). Always labelled 'LLM-built labels, agreed by two readers; no expert judgment; one draw'",
+ "metric": "Cohen's kappa of an arm's prediction against the agreed zone on the test half (the paragraphs both LLM readers, MiniMax-M3 and deepseek-v4-flash, answered with the same zone); 95 % percentile intervals from 2,000 resamples of the test half's documents (numpy.random.default_rng(31303), experiments.moves_zones.resample_counts and kappa_with_ci), differences paired within a resample (moves_zones.diff_ci)",
+ "confirmed_by": "PR #1029 review (Fable, D-034, D-014), per row ZP-01 and D-051 items 1 and 2; promoted by the planner (D-031); no expert or operator judgment",
+ "confirmed_at": "2026-12-07T22:19:33Z",
+ "confirmation_basis": "Confirmed record of the zone probe (ZP-01), promoted by the planner from experiments/preregistration/zone_probe.draft.json (part 1, R313/A132, PR #1025, merge 12eb15e), which stays as it is. Basis: row ZP-01 of docs/todo-09-corpus.md; D-051 items 1 and 2 (the loop manager's ruling of 2026-12-07 under D-031 on an LLM-built evaluation; the pass, kill and early-stop bars are that evaluation's); D-034 (a review-gated record, merged before any call); D-031 (the planner decides as recommended; the operator may overturn). No expert and no operator judged anything in this record: \"confirmed\" means review-gated under D-034, not expert-confirmed. Differences from the draft, all wording, none a rule, bar, draw, list, seed, prompt, reader setting or input hash: (1) status replaced by confirmed_by, confirmed_at and this basis; (2) rules.draw.expected_agreed_labels and the limit that quotes it state the range 1,569 to 1,719 and what 0.913 is (review of PR #1025, item 4); (3) every choice of part 1 is named as adopted by the planner, and part_1_choices lists the operational choices the rules already carried (item 5); (4) rules.what_readers_see.terms says that \"frame sentences\" here are MV-16's \"mapped sentences\" (item 5); (5) rules.continuation says what continuing an interrupted run means, as the harness of part 1b does it (R313/A133, PR #1028), and rules.not_allowed and rules.calls.rule refer to it; (6) rules.arms.E.source_of_the_list states how the list was checked, against the manual itself at this promotion, and that the grouping by class is the lane's and enters no figure (item 6); (7) part_2_commands written out and commands_note added; (8) the draft's key row is dropped, its content carried by this basis (row ZP-01's main line is identical at base 0ad8380 and at 505453d); (9) rules.continuation (h) and (i) and its limit, rules.arms.D.rule, rules.bars.whose and the dry-check bases reworded after the promotion's review (PR #1029, first review at d0c5cc9: two statements untrue as written, the rest minor). The run is bound to the harness by the freeze: freeze.json stores the sha256 of this record and of every code file, and every later stage refuses when either differs.",
+ "rules": {
+  "claim": {
+   "value": "with about ten times MV-16's agreed labels (about five times in each training half), on clean paragraphs, a probe on the stored vectors recovers the zone two LLM readers agree on, and beats what position, heading, length and kind already give",
+   "source": "row ZP-01 Question; D-051 item 1"
+  },
+  "population": {
+   "rule": "source paragraphs of the MV-12 membership (inputs.membership, keyed (doc_id, section_key) and paragraph) with 3 or more frame sentences that pass D-047's filter (service.review_placement.eligible_flags over the document's source paragraphs, as experiments.planted_misplacement._eligible applies it; indexed by the membership's paragraph number; a number beyond the source stops), outside the sections MV-10 and MV-16 spent (the development, main and re-read sections of inputs.mv10_freeze and inputs.mv16_freeze; MV-10's development sections built the zone list)",
+   "count": {
+    "population_paragraphs": 4156,
+    "population_sections": 1464,
+    "population_documents": 65,
+    "population_paragraphs_per_area": {
+     "biology": 102,
+     "computing": 447,
+     "engineering": 1849,
+     "essays": 69,
+     "physics": 199,
+     "social-science": 496,
+     "top10": 994
+    },
+    "mapped_paragraphs": 15433,
+    "paragraphs_under_3_frame_sentences": 9295,
+    "paragraphs_failing_the_filter": 1702,
+    "paragraphs_in_spent_sections": 280,
+    "spent_sections": 90
+   },
+   "count_basis": "computed by code (python -m experiments.zone_probe count, R313/A132; at commit 236bf88 and again at a4ab5d0, identical), never by hand; the freeze re-derives every count above and stops, with no call, if any differs",
+   "source": "row ZP-01 Population"
+  },
+  "halves": {
+   "rule": "the documents are dealt into two halves once, before the draw, by experiments.zone_probe.deal_halves: documents sorted and permuted by numpy.random.default_rng(31301); then kind by kind (areas sorted), by capped population paragraphs (min(paragraphs, per_document_cap)) descending, ties in the permuted order, each given to the half with fewer of that kind's paragraphs so far (a tie to the half with fewer documents of the kind, then half 0); after each kind its two halves are swapped when that lowers the overall difference. No document is in both halves",
+   "why": "balances eligible paragraphs (capped, as the draw can take them) and kinds; deterministic from the seed; dealt without any label",
+   "choice": "part 1's proposal (R313/A132), fixed with the counts in view and before any label exists; adopted by the planner at the promotion (supervised round 29, 2026-12-07; D-031), under strong-model review (D-034, D-014)",
+   "source": "row ZP-01 Halves"
+  },
+  "draw": {
+   "target": 2500,
+   "per_document_cap": 125,
+   "rule": "by whole sections, seeded: the population's sections sorted and permuted by numpy.random.default_rng(31302); walking the permutation, a section is taken whole when its document stays at or under 125 drawn paragraphs and the draw at or under 2,500; otherwise it is passed over, never split (a section of more than 125 population paragraphs is never drawn; none exists). Draw order: sections in the order taken, paragraphs in reading order. Each call shows one section (or one window of it) once",
+   "cap_choice": "125: the smallest cap in steps of 5 at which the seeded draw reaches the 2,500 target (120 gives 2,497; 100 gives 2,327), so the expected agreed count clears the kill's 1,500; at 125 the largest document gives 5.0 % of the draw and the three largest 15.0 % (uncapped, the three largest documents hold 35.4 % of the population, the row's 'over a third')",
+   "counts_at_dry_check": "rules.draw.dry_check",
+   "expected_agreed_labels": "about 1,569 to 1,719. Upper figure: 2,500 drawn x 0.6875 raw agreement (99 of 144 MV-16 paragraphs that pass D-047's filter, D-047 item 5, post hoc; that count is the D-047 auditor's and was not re-derived here; those paragraphs include ones of fewer than 3 sentences, which this population leaves out) = about 1,719, taking every drawn paragraph as answered by both readers (at the zone level MV-16 had 267 of 267 answered by both). Lower figure: a further x 0.913 = about 1,569, where 0.913 is DeepSeek's answered share at the moves level in MV-16 (its largest unanswered share, 8.7 %): a margin, not an observed zone-level rate. The kill's 1,500 can be reached but with a thin margin, stated as a limit",
+   "choice": "part 1's proposal (R313/A132), fixed with the counts in view and before any label exists; adopted by the planner at the promotion (supervised round 29, 2026-12-07; D-031), under strong-model review (D-034, D-014)",
+   "source": "row ZP-01 Draw",
+   "dry_check": {
+    "drawn_paragraphs": 2500,
+    "drawn_sections": 837,
+    "drawn_documents": 65,
+    "paragraphs_per_half": {
+     "0": 1246,
+     "1": 1254
+    },
+    "documents_per_half": {
+     "0": 33,
+     "1": 32
+    },
+    "paragraphs_per_area": {
+     "biology": 101,
+     "computing": 437,
+     "engineering": 866,
+     "essays": 69,
+     "physics": 185,
+     "social-science": 483,
+     "top10": 359
+    },
+    "largest_document_share": 0.05,
+    "top3_share": 0.15,
+    "documents_at_the_cap": 7,
+    "sections_over_the_cap_never_drawn": 0,
+    "drawn_sections_over_the_window": 122,
+    "windows": 1006,
+    "paragraphs_per_area_per_half": {
+     "biology": {
+      "0": 52,
+      "1": 49
+     },
+     "computing": {
+      "0": 223,
+      "1": 214
+     },
+     "engineering": {
+      "0": 412,
+      "1": 454
+     },
+     "essays": {
+      "0": 35,
+      "1": 34
+     },
+     "physics": {
+      "0": 101,
+      "1": 84
+     },
+     "social-science": {
+      "0": 237,
+      "1": 246
+     },
+     "top10": {
+      "0": 186,
+      "1": 173
+     }
+    },
+    "basis": "freeze --counts-only on the draft at commit a4ab5d0 (R313/A132), no call, nothing written; counts only; repeated on this record at the promotion by the planner and by the review, same counts"
+   },
+   "population_sections_over_the_window": 174
+  },
+  "readers": {
+   "rule": "MiniMax-M3 and deepseek-v4-flash through experiments/trial_provider.py (moves_zones.fresh_factory with moves_zones.SETTINGS_2), MV-16's settings unchanged (D-041, D-042, D-045): MiniMax timeout 300 s, reply budget 4,096 tokens, thinking disabled (extra_body thinking = {\"type\": \"disabled\"}), at most 6 zoned paragraphs a call; DeepSeek unchanged, at most 12; temperature 0; 3 attempts a job; a malformed reply or a label not in the frozen list is a failed attempt; first attempts of every job of a phase before any retry (moves_zones.run_ordered); a failed call logs the client's last_failure_meta",
+   "source": "row ZP-01 Readers"
+  },
+  "zones": {
+   "rule": "MV-10's frozen list as MV-16 used it: 6 zones and 'other' (inputs.zone_file, checked against inputs.zones_freeze: same sha256, names, rendered text and filled prompt); its definitions, 'not' lines, decision procedure and moves_zones.PROMPT_ZONE unchanged; no open-zone stage, no repair, no new list",
+   "source": "row ZP-01 Zone list"
+  },
+  "what_readers_see": {
+   "rule": "the section as MV-16 showed it (moves_zones.render_section, display 'n.'): its heading and source paragraphs in reading order; only the drawn eligible paragraphs of the call's chunk are numbered for a zone, every other paragraph (frame sentences or not) shown whole and unnumbered as context",
+   "window_rule": "difference from MV-16: MV-16 showed sections of 10 to 40 frame sentences, always whole. ZP-01 shows a section of at most 40 frame sentences whole, as MV-16 did; a longer section is cut, from the top, into consecutive windows of whole paragraphs of at most 40 frame sentences each (a paragraph of more than 40 is a window alone). A window is shown as MV-16 showed a section: the section's heading, then its source paragraphs from the window's first membership paragraph (from the section's start for the first window) up to the next window's first (to the end for the last); a reader sees no other text of the section. The drawn paragraphs of a window are chunked (6 MiniMax, 12 DeepSeek) inside it; the prompt's wording, which speaks of the section's full text, is unchanged. Both readers see the same windows. The section stays the unit of the draw",
+   "why": "40 is the largest section MV-16 showed whole, so no reader sees more text than MV-16 asked of it; cuts fall only between paragraphs",
+   "choice": "part 1's proposal (R313/A132), fixed with the counts in view and before any label exists; adopted by the planner at the promotion (supervised round 29, 2026-12-07; D-031), under strong-model review (D-034, D-014)",
+   "source": "row ZP-01 What a reader sees",
+   "terms": "\"frame sentences\" in this record are the sentences of the frame that the MV-12 membership maps to a paragraph and a section (rows with paragraph and section_key both set, as experiments.membership.read_membership yields them): what MV-16's record (moves_zones_2.json) calls \"mapped sentences\". The 40 of the window rule and the 3 of the population rule count these; a sentence of the source that is not in the frame is shown as context and never counted"
+  },
+  "labels": {
+   "rule": "a paragraph counts only if both readers answered and gave the same zone ('agreed labels only'); Kz on all paragraphs both answered, per half and per kind, reported with it",
+   "source": "row ZP-01 Labels"
+  },
+  "arms": {
+   "common": "each a multinomial logistic regression as MV-16's probe (placement_recovery._fit_softmax: numpy, L2 0.01, 400 steps, learning rate 0.5), untuned, standardised on the training rows; trained on one half, read on the other, both ways; 7 classes in the zone file's order with other last",
+   "A": {
+    "rule": "baseline: position (paragraph third in its section by its rank among the section's membership paragraphs; document position as the mean frame pos of its sentences in 10 bins), heading (the section's heading words, lowercase letter runs, as a presence bag fitted on the training half), length (frame sentences 3-4 or 5 or more; words of its frame sentences in quintiles, cut points fitted on the training half) and kind of document (area, one-hot over the areas of the training half, 7); any standardisation fitted on the training half"
+   },
+   "B": {
+    "rule": "the mean of the paragraph's frame sentence vectors, each with its document mean removed (inputs.vectors, stored version-3 BGE-M3; moves_zones.centred_vectors)"
+   },
+   "C": {
+    "rule": "the paragraph embedded whole by the same model (the text: its frame sentences joined by one space; experiments.epistemic_corpus.bge_m3, local, no provider), minus its document's mean whole-paragraph vector over every drawn paragraph of the document (all drawn, not only agreed, so the centring does not depend on the labels)",
+    "model_dir": "/home/dev/.cache/embed-write/models/bge-m3",
+    "model_files": {
+     "model.onnx": "97142bef4a6909ffd37adb83c63caa47a8f71f8bf8800f01734f388b98034769",
+     "tokenizer.json": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08",
+     "model.onnx.data": "303112e49a08e26e450d7cf90c3fecf2978983433432db4d1bdc5eb2ecd8e1f0"
+    },
+    "model_note": "found where experiments/epistemic_vectors_v3.py expects them (--model-dir; its model_sha256 check): the three files' sha256 equal the model_sha256 that epistemic-dims/v3-vectors/vectors-sentence.json records for model BAAI/bge-m3; nothing downloaded",
+    "document_mean_choice": "part 1's proposal (R313/A132), fixed with the counts in view and before any label exists; adopted by the planner at the promotion (supervised round 29, 2026-12-07; D-031), under strong-model review (D-034, D-014)"
+   },
+   "D": {
+    "rule": "B joined with the paragraph's epistemic profile: the mean over its frame sentences of the four EP-52 held-out probe scores (moves_zones.ep52_scores's procedure, rules.rivals.ep52_scores; LLM-built scores); a sentence without a store row is left out of the mean, a paragraph with none gets zeros; the sentences without a store row are counted (results ep52.without_store_row); the paragraphs given zeros are not counted by the harness and are counted by part 3's audit"
+   },
+   "E": {
+    "rule": "discourse connectives: per paragraph, the count of each connective below in its frame sentences joined (lowercased, bounded by non-letters; each type counted on its own, so an occurrence inside a longer listed connective counts in both); the classes are for reading only, the features are the per-connective counts",
+    "connectives": {
+     "temporal": [
+      "after",
+      "afterward",
+      "as soon as",
+      "before",
+      "before and after",
+      "by then",
+      "earlier",
+      "finally",
+      "in the end",
+      "later",
+      "meantime",
+      "meanwhile",
+      "next",
+      "now that",
+      "once",
+      "previously",
+      "separately",
+      "simultaneously",
+      "thereafter",
+      "till",
+      "until",
+      "when",
+      "when and if",
+      "if and when",
+      "ultimately",
+      "then"
+     ],
+     "contingency": [
+      "accordingly",
+      "as a result",
+      "as long as",
+      "because",
+      "consequently",
+      "hence",
+      "if",
+      "insofar as",
+      "lest",
+      "so",
+      "so that",
+      "therefore",
+      "thereby",
+      "thus",
+      "unless",
+      "since",
+      "as",
+      "for"
+     ],
+     "comparison": [
+      "although",
+      "as if",
+      "as though",
+      "but",
+      "by comparison",
+      "by contrast",
+      "conversely",
+      "however",
+      "in contrast",
+      "nevertheless",
+      "nonetheless",
+      "on the contrary",
+      "on the other hand",
+      "rather",
+      "regardless",
+      "still",
+      "though",
+      "whereas",
+      "while",
+      "yet",
+      "much as",
+      "except"
+     ],
+     "expansion": [
+      "additionally",
+      "also",
+      "alternatively",
+      "and",
+      "as an alternative",
+      "as well",
+      "besides",
+      "else",
+      "for example",
+      "for instance",
+      "further",
+      "furthermore",
+      "in addition",
+      "in fact",
+      "in other words",
+      "in particular",
+      "in short",
+      "in sum",
+      "in turn",
+      "indeed",
+      "instead",
+      "likewise",
+      "moreover",
+      "nor",
+      "or",
+      "otherwise",
+      "overall",
+      "plus",
+      "similarly",
+      "specifically"
+     ]
+    },
+    "source_of_the_list": "the explicit connective types of the Penn Discourse TreeBank 2.0 (Prasad et al. 2008, LREC; PDTB Research Group 2007, The PDTB 2.0 Annotation Manual, Appendix A, its table of explicit connectives), contiguous types only (the paired ones either..or, if..then, neither..nor, on the one hand..on the other hand left out); grouped by the lane under a PDTB top-level class, for reading only; fixed from the literature, never from this corpus, before any label. Written out by the lane from that source without the manual at hand. How it was checked: 96 types, no duplicate; two model reviewers at the review of PR #1025 found no type outside the inventory, both from memory; at this promotion the strong-model review (LLM-built; no expert or operator judgment) compared the list by code with Appendix A of the manual (version of December 17, 2007; a web-archive copy of the PDF, sha256 5f0052449055f512fad09b24fb1c10e9127ad0f72fa5c42d9e18564194cc55b3; 100 types, 18,459 tokens): the 96 types are exactly the manual's 100 less the four paired ones, none missing, none added. The grouping is not everywhere the class of the type's most frequent sense: by the token counts of Appendix A, finally, in the end and separately (here temporal), unless (here contingency) and as if, rather and except (here comparison) are most often Expansion; now that and if and when (here temporal) are most often Contingency; as (here contingency) and in turn (here expansion) are most often Temporal. The grouping is left as the lane wrote it: it enters no feature and no figure (the features are the per-connective counts) and moving a type would change the list. The list is fixed here before any label whatever its provenance; arm E decides nothing in the reading",
+    "language_mix": "the frame's metadata (fields area, candidate3, context, doc_id, pos, section_type, sentence_id, text) carries no language field, and section_type is 'unknown' on every row, so the corpus's language mix cannot be stated from metadata only; the list is English, as the PDTB is",
+    "choice": "part 1's proposal (R313/A132), fixed with the counts in view and before any label exists; adopted by the planner at the promotion (supervised round 29, 2026-12-07; D-031), under strong-model review (D-034, D-014)"
+   },
+   "source": "row ZP-01 Arms"
+  },
+  "best_embedding_arm": {
+   "rule": "among B, C and D, separately for each direction, the arm with the highest kappa of pooled out-of-fold predictions over 5 folds by document inside the training half (its documents sorted, permuted by numpy.random.default_rng(31304), dealt round-robin), never using the test half; tie rule: kappas equal to 9 decimals go to the earlier of B, C, D (B is MV-16's arm; C and D add a model run or features)",
+   "tie_rule_choice": "part 1's proposal (R313/A132), fixed with the counts in view and before any label exists; adopted by the planner at the promotion (supervised round 29, 2026-12-07; D-031), under strong-model review (D-034, D-014)",
+   "source": "row ZP-01 Arms"
+  },
+  "bars": {
+   "pass_kappa": 0.4,
+   "pass_margin": 0.1,
+   "kill_kappa": 0.25,
+   "kill_min_agreed": 1500,
+   "early_stop_kz": 0.5,
+   "unanswered_max": 0.1,
+   "first_n": 400,
+   "attempts": 3,
+   "whose": "the pass, kill and early-stop bars are the evaluation's, adopted by the loop manager (D-051 item 2); that the 1,500 are agreed labels in all, that the kill needs both halves, the meaning of 'not beyond', reading agreement as kappa, the point of 400, and reading the pass bars on point estimates are the planner's (row ZP-01); the 10 % unanswered bar and its two reading points are the planner's (row ZP-01 Readings)",
+   "comparisons": "at or above for the pass bars, under for the kill (0.25) and the early stop (0.50), over for the unanswered share (0.10); figures compared at 9 decimals"
+  },
+  "pass": {
+   "rule": "in each half read as test, the best embedding arm's kappa is 0.40 or more and its kappa minus arm A's is 0.10 or more, on point estimates; the intervals are reported and a pass whose low end is under the bar is labelled so",
+   "source": "row ZP-01 Pass"
+  },
+  "kill": {
+   "rule": "with 1,500 or more agreed labels in all, in each half read as test the best embedding arm is under 0.25, or is not beyond A (the interval of the paired difference includes 0 or lies under it, i.e. its low end is at or under 0). One half killed and the other not reads 'cannot tell at this size'",
+   "source": "row ZP-01 Kill"
+  },
+  "early_stop": {
+   "rule": "reader agreement on eligible paragraphs under 0.50, read as Kz once on the first 400 drawn paragraphs sent, in draw order, on those of them both readers answered, before the rest is sent",
+   "source": "row ZP-01 Early stop"
+  },
+  "clarifications": {
+   "status": "from the row's review (PR #1023); they narrow the row and change nothing in it",
+   "items": [
+    "instrument unsteady read at the first 400 ends the labelling there, as the early stop does, and is read before it",
+    "the early stop is Kz on those of the first 400 paragraphs sent that both readers answered",
+    "the label 'interval of the difference to A includes 0' applies where pass and kill both hold",
+    "reading the pass bars on point estimates is the planner's"
+   ]
+  },
+  "readings": {
+   "order": [
+    "instrument unsteady",
+    "readers do not agree on eligible paragraphs",
+    "zones recovered from the vectors",
+    "zones not recovered from the vectors",
+    "cannot tell at this size"
+   ],
+   "always": "LLM-built labels, agreed by two readers; no expert judgment; one draw",
+   "pass_and_kill": "interval of the difference to A includes 0",
+   "source": "row ZP-01 Readings"
+  },
+  "beside_deciding_nothing": [
+   "every arm's kappa in each half, E and A among them",
+   "D minus B, paired (the epistemic profile's share; near 0 by construction)",
+   "the profile alone (4 features), and A joined with the profile against A, paired",
+   "the learning curve: the best embedding arm and A trained on the first 125, 250, 500 and all agreed labels of the training half in draw order (and 1,000 if the half holds more), read on the whole test half",
+   "engineering against the rest: each arm's kappa on test paragraphs of engineering documents and on the others, and trained within engineering only",
+   "kappa one zone against the rest (best embedding arm)",
+   "each reader's share per zone",
+   "the confusion table as counts (agreed zone by the best arm's prediction)",
+   "the 5-fold-by-document kappa over all agreed labels (each arm), for comparison with MV-16's 0.06"
+  ],
+  "limits": [
+   "the labels are LLM-built and their agreement is of middling steadiness, so a kappa against agreed labels reads the easy paragraphs (those the readers disagree on are left out)",
+   "eligible paragraphs of 3 or more sentences only",
+   "the zone list was built on MV-10's development sections and never judged by a person",
+   "MiniMax with thinking off",
+   "a window in place of the whole section for long sections (the prompt still speaks of the full text)",
+   "one split, one draw",
+   "a pass does not show order or structure (D-049 stands) and does not show that an expert would give these zones",
+   "arm D's scores come from the same vectors",
+   "each probe is trained on about half the agreed labels, and the 5-fold figure beside the reading uses four fifths",
+   "the early stop is a point estimate near MV-16's Kz, so a stop does not show the readers cannot agree, only that this run did not go on",
+   "the expected count of agreed labels is about 1,569 to 1,719 (rules.draw.expected_agreed_labels; an estimate from MV-16's paragraphs, not a measured rate on this population), a thin margin over the kill's 1,500",
+   "the engineering area gives about a third of the draw (rules.draw.dry_check)",
+   "the connective list is English and the corpus's language mix is not in its metadata"
+  ],
+  "calls": {
+   "max": 2453,
+   "planned_first_attempts": 2041,
+   "rule": "every attempt counts, failed ones included, smoke included; the freeze computes the planned first attempts and stops, with no call, when they differ from planned_first_attempts or exceed max; at the cap no further call is made and the remaining jobs stay unanswered; a continued run counts the attempts of the interrupted pass from the logs (rules.continuation)",
+   "source": "row ZP-01 Parts (1) and (2)",
+   "planned_at_dry_check": "2041 first attempts at the dry check on the draft (R313/A132, freeze --counts-only, no call, nothing written; repeated on this record at the promotion, same counts): MiniMax 1033, DeepSeek 1006 over 1006 windows of 837 sections, smoke 2",
+   "cap_arithmetic": "2041 first attempts + 408 retries (20 % of the 2039 labelling jobs, rounded up; MV-16 used 33 retries over 503 first attempts) + 4 smoke retries (at most 2 more for each of the 2 smoke jobs) = 2453; an early stop at the first 400 spends far fewer",
+   "cap_choice": "part 1's proposal (R313/A132), from freeze --counts-only; adopted by the planner at the promotion (supervised round 29, 2026-12-07; D-031), under strong-model review (D-034, D-014)"
+  },
+  "parts": {
+   "1": "harness and record, no provider call (R313/A132, PR #1025; part 1b R313/A133, PR #1028)",
+   "2": "the labelling run under the merged record only: freeze; one counted smoke call per reader that must parse; the first 400 and the checkpoint (instrument unsteady, then the early stop); then the rest; private output output/moves/zp01-r313/; no label is read by anyone before part 3 except the early-stop Kz",
+   "3": "the probe run and the reading, no provider call: arm C embedded locally; the reading by this record; docs/discovery/zone-probe-r313.md (counts and figures only); a strong-model audit recomputes the reading from the stored replies before it is reported (D-023)"
+  },
+  "not_allowed": {
+   "value": "a second run (continuing an interrupted run from its logs is not one: rules.continuation); a change to any rule, bar, draw, list or seed after the merge (D-034: a change needs a new decision and fresh data); reading any label before part 3 other than the early-stop Kz"
+  },
+  "rivals": {
+   "ep52_scores": {
+    "rule": "not stored for the corpus; the run computes them for the drawn sentences by the EP-52 code's own deterministic procedure: for each dimension of probe_epistemic.json rules.dimensions (general_particular, attribution_frame, prescriptive_descriptive, hedged_asserted) the agreed-label probe, as experiments.probe_gate_run.run builds it: training rows = EP-45 and EP-48 sample items of that dimension whose two models (minimax, deepseek) both answered yes or both no (epistemic_probe_vs_direction.read_labels), label = yes; features = epistemic_probe_vs_direction.stored_scores rows of the version-3 sentence vectors; folds = probe_gate_run.fold_of over epistemic_probe_vs_direction._numbers(root)['doc'] (epistemic_anchor.folds, 10, seed 16); penalty grid = probe_gate_run.GRID (10 to 100,000, set by probe_gate_run.use_grid); scores = probe_gate_run.heldout_scores (epistemic_support.choose_penalty, 5 inner document folds, inner seed and tie rule as coded, then epistemic_support._fit unweighted), each drawn sentence scored by the probe trained without its document's fold; drawn sentences mapped to store rows by sentence_id through units-sentence.jsonl, document number taken from the sentence's store row; no EP-52 fresh label enters training. A drawn sentence without a store row gets no score and is counted",
+    "files": {
+     "ep45 freeze.json": {
+      "path": "epistemic-dims/probe-r313/freeze.json",
+      "sha256": "6ef1d9c207dc64b8af967c0d108d39fa234eb881e8ad5a835ace1fa00248ba96"
+     },
+     "ep45 labels.jsonl": {
+      "path": "epistemic-dims/probe-r313/labels.jsonl",
+      "sha256": "19639a35c65b305a655bf629b6e9df6e377485ed845c08dbcba32f23171d3980"
+     },
+     "ep45 sample.jsonl": {
+      "path": "epistemic-dims/probe-r313/sample.jsonl",
+      "sha256": "4e6767b17c09760f734f4c7a800e1d3bcc1544bcaec8157f6fd36176bf5452b3"
+     },
+     "ep48 freeze.json": {
+      "path": "epistemic-dims/probe-confirm-r313/freeze.json",
+      "sha256": "769e022f41785cf0821a6472daac5e5c61ad44c69aa6823a9262f9cd80579947"
+     },
+     "ep48 labels.jsonl": {
+      "path": "epistemic-dims/probe-confirm-r313/labels.jsonl",
+      "sha256": "a45c406b401f836c435b5bbab518ae26fc5c9a3b076ea3c1b105061d636e4625"
+     },
+     "ep48 sample.jsonl": {
+      "path": "epistemic-dims/probe-confirm-r313/sample.jsonl",
+      "sha256": "b8dca2f1cd37f664dc97058f423d2341a247dd88bb1fcbf28b00c13167eb1d32"
+     },
+     "units-sentence.jsonl": {
+      "path": "epistemic-corpus-v3/units/units-sentence.jsonl",
+      "sha256": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef"
+     },
+     "ep17 pair-vectors.npy": {
+      "path": "epistemic-dims/ep17/pair-vectors.npy",
+      "sha256": "5ca9d6d904374f559641c2e9ef5649de64b34ca61a9baf4f22ce993be4c4011c"
+     },
+     "ep30 freeze.json": {
+      "path": "epistemic-dims/ep30/freeze.json",
+      "sha256": "7fb62d60aad21d3c22d710256d47ad6b3f1fdae39a7f2b9f6907c88629409a83"
+     },
+     "ep52 freeze.json": {
+      "path": "epistemic-dims/probe-gate-run/freeze.json",
+      "sha256": "165d1df9aa69213a854a96c2dba538f87d0035a553240ad06dabae906e1f4224",
+      "use": "its grid and code_sha256 are the reference; not read for labels"
+     },
+     "probe_epistemic.json": {
+      "path": "experiments/preregistration/probe_epistemic.json",
+      "base": "repository (tracked)",
+      "sha256": "1f55d57c06311a92b40931a46d9a29bb59f87560112b827c4830f70bdccb9cc3"
+     },
+     "code at promotion": {
+      "experiments/probe_gate_run.py": "7cb8386cdb6ec0faf1e63bb0923a42095e7d94739565f95e2e921b07f7d9c1c2",
+      "experiments/epistemic_support.py": "8bb734ef705a11fc798d05495682d3d99416c31f531dae1f105827ba1463c359",
+      "experiments/epistemic_anchor.py": "d37faec173856594081ad79c13ded12468b85ff1349be34d9a42221ebe0e5b0a",
+      "experiments/epistemic_probe_vs_direction.py": "847e1ef0da06f4d89999192d73c1b713da93862d112457b27e58077dba58d418",
+      "experiments/epistemic_dims.py": "5970256ca76381b18586f933f025951170b55d3b25b6a0399ee1adc1a80e6209"
+     }
+    },
+    "source": "planner ruling (2); EP-52 (experiments/probe_gate_run.py, record probe_epistemic.json rules.probe)"
+   }
+  },
+  "continuation": {
+   "rule": "one run only: the labelling is one pass over the frozen plan. A run that was interrupted (a crash, a kill, a lost connection) in the label step, after a passed smoke step and before labelling.json was written, is continued by the same label command, from its own logs, under the same freeze (same record, code and input hashes; any difference refuses): (a) a job with an outcome line in first.jsonl or rest.jsonl is never sent again and its stored labels stand; (b) for a job without an outcome line every attempt logged as sent counts as made, also one that has no reply line (it was paid): it counts against the job's 3 attempts and against the call cap; a job whose parsed reply is logged gets its outcome with those labels, a job with 3 attempts made gets its outcome as unanswered, any other goes on at its next attempt; (c) the order is kept within what remains: the remaining first attempts of a phase before its retries; (d) the cap is counted from the logs, so the calls of the interrupted and the continued passes together never exceed rules.calls.max; (e) the first-400 checkpoint is written once: when early.json exists it is loaded, never recomputed or rewritten, and its reading decides whether the rest runs; when it does not exist it is computed only once every first-phase job has an outcome; (f) a run whose labelling.json exists (finished, or ended by a reading) is never continued or repeated; (g) read refuses unless labelling.json carries completed true or a reading; (h) an interruption inside the smoke step is not continued: smoke refuses once smoke.jsonl has a line and label refuses without a passed smoke.json, so no further call is made under this record; (i) before each continuation the operator of part 2 checks, by its last byte only, that first.jsonl and rest.jsonl each end in a newline; where one does not (a kill inside a single write left a partial last line), the operator appends one newline byte to that log, changes nothing else, and reports it in the run's record with the log's name; the partial line is then skipped when the logs are read and no later line is joined to it",
+   "not_a_second_run": "continuing asks no job twice that has an outcome, draws nothing again, changes no rule and reads no label beyond what the checkpoint reads (Kz and the unanswered shares on the first 400); a second run, which rules.not_allowed forbids, would be a new freeze, a new draw or asking again for a job that has its outcome",
+   "limit": "an attempt that failed with an error the client treats as not retryable, logged just before an interruption and before the job's outcome line, is tried again on continuation (the log line does not say whether the error was retryable); it stays within the job's 3 attempts and the cap. A kill inside a single write can leave a log whose last line is partial. Without step (i) the next line appended would be joined to it and both skipped when the logs are read: a lost sent line would leave one paid attempt uncounted; a lost outcome line in the first phase would stop the checkpoint (\"a first-phase job has no outcome\") until the next label writes it again; in the rest phase the labelling would end as completed without that job's outcome, its paragraphs (at most 12) read as never sent although its reply was paid and logged (review of PR #1028, minor, and the promotion's review, reproduced on a fake provider). With step (i) only the partial line itself is lost: a partial sent line means its call was never made (the line is written before the call); a partial reply line loses one paid reply, whose attempt stays counted by its sent line, and the job goes on at its next attempt; a partial outcome line is written again from the logged reply or the attempts made; a partial failure line loses only its failure kind. The harness does not do step (i) itself: it is a hand step of part 2, the planner's choice at the promotion in place of a further harness change, and part 3's audit compares the reply lines with the outcome lines and reports any job with a logged reply and no outcome. An uninterrupted run writes the same calls and outcome lines as MV-16's runner (moves_zones.run_ordered), shown by test on a fake provider",
+   "source": "row ZP-01 part 1b (the planner's, supervised round 27, from the review of PR #1025); experiments.zone_probe.run_continued, logged_jobs, label_stage, read_stage (R313/A133, PR #1028)"
+  }
+ },
+ "inputs": {
+  "frame.jsonl": {
+   "path": "epistemic-corpus-v3/frame.jsonl",
+   "sha256": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab"
+  },
+  "vectors": {
+   "path": "epistemic-dims/v3-vectors/vectors-sentence.npy",
+   "sha256": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d"
+  },
+  "membership": {
+   "path": "moves/paragraphs-r313-v2/membership.jsonl",
+   "sha256": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01"
+  },
+  "mv10_freeze": {
+   "path": "moves/zones-r313/freeze.json",
+   "sha256": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec"
+  },
+  "mv16_freeze": {
+   "path": "moves/zones2-r313/freeze.json",
+   "sha256": "c5ce5e66532ef360b8b46b2ae727d9a126440bd3cebf44ae9d72b3c5d0309b1d"
+  },
+  "zones_freeze": {
+   "path": "moves/zones-r313/zones_freeze.json",
+   "sha256": "0b99fe2c29307873842292f727fc4ccacc6f4c175e83fb93144d7df5798eed18"
+  },
+  "zone_file": {
+   "path": "docs/discovery/moves-zones-zone-file-r313.json",
+   "base": "repository (tracked)",
+   "sha256": "f708df21d87621d6a170e7b16d2568a5474a491b4c525fe62b7f3141e7e565cf"
+  },
+  "converted_sources": {
+   "path": "/work/embed-write-worktrees/r261-a1-out/converted",
+   "base": "absolute (outside the output root)",
+   "files": 65,
+   "manifest_sha256": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f",
+   "manifest_rule": "sha256 over the concatenation, in order of relative path, of one line per *.md file: '<relative path>\\0<file sha256>\\n' (the rule of experiments/moves_paragraphs.build, equal to epistemic-corpus-v3/stats.json sources_sha256)"
+  },
+  "note": "paths relative to the output root /work/embed-write/output unless base says otherwise; every sha256 computed from the private files by R313/A132 (MV-16's record names the same values for the inputs both records share)",
+  "ep52_scores": "computed, not stored: rules.rivals.ep52_scores, its files hash-checked as inputs"
+ },
+ "part_1_choices": {
+  "proposed_by": "R313/A132 (executor); no label existed when they were fixed. Adopted by the planner at the promotion (supervised round 29, 2026-12-07; D-031) under strong-model review (D-034, D-014); the operator may overturn before the run, by a new record",
+  "items": [
+   "population count by code: rules.population.count",
+   "halves: rules.halves",
+   "per-document cap 125: rules.draw.cap_choice",
+   "window rule: rules.what_readers_see.window_rule",
+   "connective list: rules.arms.E",
+   "arm C document mean: rules.arms.C",
+   "best-arm tie rule: rules.best_embedding_arm",
+   "seeds 31301 to 31304",
+   "call cap: rules.calls (from freeze --counts-only)",
+   "input hashes: inputs",
+   "arm A's construction (thirds by rank among the section's membership paragraphs, document position as the mean frame pos in 10 bins, heading words as a presence bag of lowercase letter runs, length classes 3-4 and 5 or more, word quintiles, area one-hot): rules.arms.A",
+   "arm D: a sentence without a store row left out of the mean and counted, zeros for a paragraph with none (counted by part 3's audit, not by the harness): rules.arms.D",
+   "arm E: each connective type counted on its own, bounded by non-letters, lowercased: rules.arms.E",
+   "the draw walk passes over a section that does not fit and never splits one: rules.draw.rule",
+   "the smoke call of each reader is on the first window's first chunk, counted against the cap: rules.parts.2, rules.calls",
+   "the learning curve adds 1,000 only when the training half holds more than 1,000 agreed labels (the row says \"holds them\"; the sizes read are the same, since \"all\" is always read): rules.beside_deciding_nothing",
+   "standardisation on the training rows (mean, and standard deviation plus 1e-6, in zone_probe.fit_predict as placement_recovery.cross_predict does it) and learning rate 0.5 (placement_recovery._fit_softmax's default): rules.arms.common",
+   "what continuing an interrupted run means (part 1b, R313/A133): rules.continuation",
+   "the newline step before a continuation (rules.continuation (i)): the planner's, at the promotion, from the promotion's review"
+  ]
+ },
+ "part_1_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_probe freeze --root /work/embed-write/output --out /work/embed-write/output/moves/zp01-r313 --counts-only --record-file experiments/preregistration/zone_probe.draft.json",
+ "part_2_commands": [
+  "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_probe freeze --root /work/embed-write/output --out /work/embed-write/output/moves/zp01-r313",
+  "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_probe smoke --root /work/embed-write/output --out /work/embed-write/output/moves/zp01-r313",
+  "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_probe label --root /work/embed-write/output --out /work/embed-write/output/moves/zp01-r313"
+ ],
+ "commands_note": "part 2 runs in a clean checkout of main at or after this record's merge commit, with the private inputs and the provider keys linked in; label is given again, unchanged, only to continue an interrupted run (rules.continuation)",
+ "part_3_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_probe read --root /work/embed-write/output --out /work/embed-write/output/moves/zp01-r313"
+}
