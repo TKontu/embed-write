@@ -33,6 +33,7 @@ from experiments import epistemic_corpus as ec
 from experiments.annotation_sample import _sections
 from experiments.membership import norm, read_membership
 from service.review_calibration import Refusal, _page_name, _root
+from service.review_flags import clean_math
 from service.review_pages import ASSETS, _register
 
 PAGE = 'placement-r313'
@@ -232,9 +233,14 @@ def _source_paragraphs(doc_id):
     return list(_sections((CONVERTED / doc_id).read_text(encoding='utf-8'), {}))
 
 
+def show(text) -> str:
+    """Display text: whitespace collapsed and simple inline TeX math as plain text (review_flags.clean_math)."""
+    return ' '.join(clean_math(norm(text)).split())
+
+
 def _span(text, sentence):
-    k = text.find(norm(sentence))
-    return [k, k + len(norm(sentence))] if k >= 0 else None
+    k = text.find(show(sentence))
+    return [k, k + len(show(sentence))] if k >= 0 else None
 
 
 def zones_part(doc_id, section_keys, lines, paras) -> list[dict]:
@@ -264,12 +270,12 @@ def zones_part(doc_id, section_keys, lines, paras) -> list[dict]:
             heading = head if heading is None else heading
             if pi in zi:
                 k = zi[pi]
-                blocks.append({'kind': 'zoned', 'text': norm(text), 'a': za[k], 'b': zb[k]})
+                blocks.append({'kind': 'zoned', 'text': show(text), 'a': za[k], 'b': zb[k]})
             elif lo < pi < hi:
-                blocks.append({'kind': 'gap', 'text': norm(text)})
+                blocks.append({'kind': 'gap', 'text': show(text)})
         if sum(b['kind'] == 'zoned' for b in blocks) != len(m['paragraphs']):
             raise Refusal('zoned paragraphs not found in the source')
-        out.append({'heading': norm(heading or ''), 'blocks': blocks})
+        out.append({'heading': show(heading or ''), 'blocks': blocks})
     return out
 
 
@@ -298,9 +304,9 @@ def load_report(frozen) -> dict:
     gkeys = sorted(groups, key=lambda g: g[1])
     out_paras, vecs = [], []
     for g in gkeys:
-        text = norm(paras[g[1]][3])
+        text = show(paras[g[1]][3])
         sents = [rows[k]['text'] for k in groups[g]]
-        out_paras.append({'text': text, 'sentences': [norm(s) for s in sents], 'spans': [_span(text, s) for s in sents]})
+        out_paras.append({'text': text, 'sentences': [show(s) for s in sents], 'spans': [_span(text, s) for s in sents]})
         vecs.append(dX[groups[g]] - mean)
     return {'zones': zones, 'paragraphs': out_paras, 'vectors': vecs, 'sections': [g[0] for g in gkeys]}
 
@@ -373,7 +379,7 @@ def build(out, root, page=PAGE, report=None) -> dict:
     path = out / 'freeze.json'
     if not path.exists():
         raise Refusal('refused: no freeze.json; freeze before the build')
-    if (root / 'pages' / f'{page}.html').exists() or (out / f'key-{page}.json').exists():
+    if (root / 'pages' / f'{page}.html').exists():
         raise Refusal(f'refused: page {page} exists; use a new page name or a fresh root')
     answers = root / 'answers.json'
     if answers.exists():
