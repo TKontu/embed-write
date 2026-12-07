@@ -88,7 +88,7 @@ Limits that travel with the reading, beside the row's:
    or 2, so the readers may be seeing boundary ambiguity.
 5. 0 hits among the 10 candidates that open their paragraph.
 6. DeepSeek's hits lean to the second position: 7 of 16 with the own paragraph first, 2 of 16 otherwise.
-7. 7 MiniMax attempts ran out of budget (3 candidates, 3 controls); its median reply cost is 534 tokens on candidates
+7. 7 MiniMax attempts ran out of budget, on 3 candidates and 3 controls; its median reply cost is 534 tokens on candidates
    against 282 on controls.
 8. The kappa above is on the letters A/B, so the controls' 0.939 mostly reflects layout; on own/other it is 0.53 for
    candidates.
