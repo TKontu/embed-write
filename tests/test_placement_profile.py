@@ -163,6 +163,14 @@ class TestKeys(unittest.TestCase):
             self.assertEqual(abs(h - q), 1)
 
 
+class TestSpearman(unittest.TestCase):
+    def test_midranks_and_monotone(self):
+        self.assertEqual(list(pp.midranks([3, 1, 3, 2])), [3.5, 1.0, 3.5, 2.0])
+        x = np.arange(10.0)
+        self.assertAlmostEqual(pp.spearman(x, np.exp(x)), 1.0)
+        self.assertAlmostEqual(pp.spearman(x, -x), -1.0)
+
+
 class TestStops(unittest.TestCase):
     def test_rederivation_stop(self):
         pp.check_rederived(dict(pp.EXPECT))

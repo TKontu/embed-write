@@ -46,7 +46,7 @@ Choices this file makes where the row is silent, fixed before the run:
 * Share at threshold: under W+E, the threshold is the 938th largest native held-out value (``pw.count_threshold``, as
   PL-05 set W's); the share of matched plants at or above it, beside W's share at PL-05's centred W threshold
   (``threshold_used``).
-* Rank correlation: Spearman's (``scipy.stats.spearmanr``) of E_own and centred W over natives with an E.
+* Rank correlation: Spearman's (Pearson on mid-ranks, numpy) of E_own and centred W over natives with an E.
 * Eligibility: plants by the receiving host, natives by their host (PL-04's split); W, W+E (the fit on all rows,
   read on the eligible ones) and their paired difference.
 * Re-derivation (stops on any difference): matched centred W sentence AUC 0.7363 to four decimals, 6,007 plants with 1
@@ -205,6 +205,17 @@ def compare(base_p, e_p, dp, base_n, e_n, dn, fold, idx, elig=None):
     return out, boots
 
 
+def midranks(a) -> np.ndarray:
+    a = np.asarray(a, float)
+    _, inv, cnt = np.unique(a, return_inverse=True, return_counts=True)
+    ends = np.cumsum(cnt)
+    return (ends - (cnt - 1) / 2.0)[inv]
+
+
+def spearman(a, b) -> float:
+    return float(np.corrcoef(midranks(a), midranks(b))[0, 1])
+
+
 # --- reading and stops ---------------------------------------------------------------------------------------------
 
 def reading(point: float, lo: float) -> dict:
@@ -263,7 +274,6 @@ def _keys(draws_far, draws_near, structure):
 
 
 def run(root, membership, out, pl06=None, pl05=None, eligible=pm._eligible) -> dict:
-    from scipy.stats import spearmanr
     from experiments import moves_zones as mz
     t0 = time.time()
     p = _paths(root)
@@ -369,8 +379,7 @@ def run(root, membership, out, pl06=None, pl05=None, eligible=pm._eligible) -> d
         beside['one_dimension'][dname] = compare(src['centred']['W'], Ej[1], dp, nat_c['W'], Ej[0], dn, fold,
                                                  idx)[0]
     okn = ~np.isnan(E['ep52'][0])
-    rho = spearmanr(E['ep52'][0][okn], nat_c['W'][okn])
-    beside['spearman_E_W_natives'] = {'rho': float(rho[0]), 'natives': int(okn.sum())}
+    beside['spearman_E_W_natives'] = {'rho': spearman(E['ep52'][0][okn], nat_c['W'][okn]), 'natives': int(okn.sum())}
     cp, cn = mb['values']
     thr = pw.count_threshold(cn)
     w_thr = thresholds['centred']['W']
