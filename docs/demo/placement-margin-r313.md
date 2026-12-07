@@ -126,9 +126,9 @@ rebuilt sidecar, then the loop manager's look. The demo server answers on localh
 
 Counts and run results only, on the same private report copy and sidecar as part 2 (no rebuild; sidecar sha256
 `f9170a01834379271e0a2a993a91d9a093a1ed9dfc645258dcc536473a96f690`, checked before the run). No report is named
-here; no sentence is quoted. Code at `8b6ae321c49f8f9c023ecef4cf812899b7c29323` (the first head, `b279dc0`, plus the
-fixes an independent review of it asked for: the opened limits text, the panel's height above its sticky place, the
-clamped line, the list's scroll, and sharper checks in P9).
+here; no sentence is quoted. Code at `0b36691b83d9a5338e9152b12d76cac37b1c6e00` (the first head, `b279dc0`, plus the fixes two
+independent reviews asked for: the opened limits text, the panel's height above its sticky place and at the
+document's end, the clamped line, the list's scroll, and sharper checks in P9).
 
 ### Real-report run (headless Chromium 141.0.7390.37, `--no-sandbox`): 16 passed, 0 failed
 
@@ -146,10 +146,11 @@ line's) centre is the button (or line) itself.
 | P9 limits text open (items 1 and 10, each at its own scroll and at scroll 0) | 4 of 4: word for word the sidecar's; inside the area of previous/next and the list; the inspector's first line and the button not covered; 1 scroll area (the opened text; the list is not shown); 0 covered controls reachable, Tab goes on to the action button; whole in 2 of 4 (layer 560 px), scrolling inside itself in 2 of 4 (410 px, at scroll 0) | 4 of 4, the same; scrolling inside itself in 4 of 4 (428 px; 278 px at scroll 0) |
 | P9 Escape shuts the opened text | 4 of 4; then 1 scroll area (the list), nothing left inert | 4 of 4 |
 | P9 list scrolled by hand, then 3 cursor moves, a typed letter and its removal in the document (nothing saved) | the list stays where it was | the same |
+| P9 at maximum window scroll, item 10 selected, 20 rounds of scroll events, cursor moves and 2 typed-and-removed letters (nothing saved) | panel top 60.3 px before and after (header bottom 53 px, sticky place 63.75 px), bottom 881.5 px of 900; limits line, control and button not covered | top 60.3 px before and after, bottom 749.5 px of 768; the same |
 | P9 marks' labels equal the list's | 10 of 10 | 10 of 10 |
 
 P4, P5 no-edit saves: PASS, equal with and without `--placement` (894880 bytes each; run once, after both viewports).
-The existing smoke (`npm run smoke:browser`) passed 29 of 29. Editor tests (`npm test`): 432 of 432.
+The existing smoke (`npm run smoke:browser`) passed 29 of 29. Editor tests (`npm test`): 433 of 433.
 
 **Still owed before the operator is told** (D-023): the strong-model audit of the running page, run again, then the
 loop manager's look.
