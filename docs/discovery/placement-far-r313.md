@@ -14,7 +14,7 @@ Command: `OMP_NUM_THREADS=2 nice -n 15 python -m experiments.placement_far run -
 
 No kill applies: far and foreign each clear their bar, and the near kind is stable over 20 draws.
 
-Limits: the plants are planted, not real. Far and foreign plants may differ in topic more than a real misplacement does. There was one draw
+Limits: the plants are planted, not real. Far and foreign plants differ in topic more than a real misplacement may. There was one draw
 each for far and foreign. The kinds are not like for like: near shortens the home, which is a rival of q, and its q may
 have one neighbour, while far and foreign leave every rival unaltered and their q has two. So the reading says whether each kind clears its bar,
 not which kind is easier.
@@ -132,4 +132,8 @@ PL-03's 938 candidates at or above the largest of the 20 thresholds (0.2523): 90
 - Eligibility: near by its home, far and foreign by q. Only hosts are looked up.
 - Re-derivation compares four-decimal figures, PL-02's counts, the hit rate and PL-03's 938 candidates.
 - "PL-03's threshold 0.2488" is draw 0's threshold, unrounded (0.248831). Threshold shares and distance bands use the centred arm.
+- The sentence score is the plant's misfit; the paragraph score is the largest misfit of altered q, and its negative is the native score of q unaltered.
+- The foreign TF-IDF plant is the donor sentence's token list, weighted with PL-02's idf.
+- Hit rate is raw hits over plants (as PL-02's 0.6376).
+- Far plants by distance: the centred sentence AUC is read against all 27,707 natives, point only.
 - Stability reports both arms per draw, including tied plants. The SD is the sample SD (ddof 1). Intervals are given for draw 0 only (near); the other draws are points.
