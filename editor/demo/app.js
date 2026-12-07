@@ -313,7 +313,7 @@ async function load(name) {
     if (editor.parsed) mountIssues(editor);
     else { ui.minimap.replaceChildren(); issuesMount?.replaceChildren(); }
   }
-  if (shown) showPlacementInspector(editor, null);
+  if (shown) { showPlacementInspector(editor, null); keepCurrentInList(); }
   ui.samples.value = name;
   updateSourceButton();
   updateOverlayButton(ui.overlay, isMoveOverlayOn(editor.view.state));
@@ -328,6 +328,24 @@ async function load(name) {
 let placementEl = null;
 /** @type {{ label: string, limits: string } | null} */
 let placementWording = null;
+/** DE-09: opens or shuts the panel's whole limits text; null without a placement panel. @type {((on: boolean) => void) | null} */
+let setLimitsOpen = null;
+
+/**
+ * DE-09: the side panel ends at the window's bottom wherever its top is: lower than its sticky place
+ * until the window has scrolled past the lines above it. The stylesheet takes its height from this.
+ */
+function syncPanelTop() {
+  if (!placementEl) return;
+  // Never above its sticky place: at the document's end the layout's bottom pushes the panel up a little,
+  // and a height taken from that smaller top would push it up again on every call.
+  const sticky = parseFloat(getComputedStyle(ui.aside).top) || 0;
+  ui.aside.style.setProperty('--placement-side-top', `${Math.max(sticky, Math.round(ui.aside.getBoundingClientRect().top))}px`);
+}
+window.addEventListener('scroll', syncPanelTop, { passive: true });
+window.addEventListener('resize', syncPanelTop);
+// DE-09: Escape shuts the opened limits text, from anywhere on the page.
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') setLimitsOpen?.(false); });
 
 /**
  * DE-07: the limits line above the editor and the placement panel, or neither without a sidecar.
@@ -338,7 +356,7 @@ function mountPlacement(editor, placement, shown) {
   ui.limits.hidden = !shown;
   ui.limits.textContent = shown ? placement.wording.limits : '';
   setMoveUiHidden(Boolean(shown));
-  if (!shown) { placementEl?.remove(); placementEl = null; return; }
+  if (!shown) { placementEl?.remove(); placementEl = null; setLimitsOpen = null; return; }
   if (!placementEl) {
     placementEl = document.createElement('div');
     placementEl.className = 'placement-mount';
@@ -347,7 +365,23 @@ function mountPlacement(editor, placement, shown) {
   // DE-08 (4): the limits text again at the top of the side panel, which stays in view.
   const limits = document.createElement('p');
   limits.className = 'placement-side-limits';
+  limits.id = 'placement-side-limits';
   limits.textContent = placement.wording.limits;
+  // DE-09: a short line plus a control that opens the whole text (the same words). Open, the text
+  // fills the area of previous/next and the list (never the inspector's) and scrolls inside itself if
+  // it is longer; what it covers is not shown and inert until it is shut again.
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'placement-limits-toggle';
+  open.setAttribute('aria-controls', limits.id);
+  const wrap = document.createElement('div');
+  wrap.className = 'placement-limits-wrap';
+  const inner = document.createElement('div');
+  inner.className = 'placement-limits-inner';
+  inner.append(limits, open);
+  wrap.append(inner);
+  const upper = document.createElement('div');
+  upper.className = 'placement-upper';
   const nav = document.createElement('div');
   nav.className = 'placement-nav';
   const step = (/** @type {string} */ cls, /** @type {string} */ text, /** @type {number} */ by) => {
@@ -368,7 +402,29 @@ function mountPlacement(editor, placement, shown) {
   list.className = 'placement-list';
   const box = document.createElement('div');
   box.className = 'placement-box';
-  placementEl.replaceChildren(limits, nav, list, box);
+  upper.append(wrap, nav, list);
+  placementEl.replaceChildren(upper, box);
+  const setOpen = (/** @type {boolean} */ on) => {
+    if (on === upper.classList.contains('open') && open.hasAttribute('aria-expanded')) return;
+    // The short line keeps its room while the text lies over it, so the list below does not move.
+    wrap.style.height = on ? `${wrap.offsetHeight}px` : '';
+    limits.classList.toggle('open', on);
+    upper.classList.toggle('open', on);
+    for (const el of [nav, list]) el.toggleAttribute('inert', on);
+    open.setAttribute('aria-expanded', String(on));
+    open.textContent = on ? 'show less' : 'show the whole text';
+    if (!on) limits.scrollTop = 0;
+  };
+  setOpen(false);
+  open.addEventListener('click', () => setOpen(!upper.classList.contains('open')));
+  setLimitsOpen = setOpen;
+  // DE-09: a click on a margin mark is a choice too (the plugin has selected its sentence by now).
+  editor.view.dom.addEventListener('mousedown', (/** @type {MouseEvent} */ event) => {
+    if (!(/** @type {HTMLElement} */ (event.target)).closest?.('.placement-mark')) return;
+    setLimitsOpen?.(false);
+    keepCurrentInList();
+  });
+  syncPanelTop();
 }
 
 /**
@@ -403,9 +459,31 @@ function revealBelowHeader(box) {
   window.scrollBy?.(0, box.top - top);
 }
 
+/**
+ * DE-09: scroll the list (and only the list) so that one entry is wholly in view in it.
+ * @param {HTMLElement} list @param {HTMLElement | null | undefined} el
+ */
+function keepInList(list, el) {
+  if (!el) return;
+  const l = list.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (r.top < l.top) list.scrollTop -= l.top - r.top;
+  else if (r.bottom > l.bottom) list.scrollTop += Math.min(r.bottom - l.bottom, r.top - l.top);
+}
+
+/**
+ * DE-09: bring the current entry into view in the list. Only after previous, next, a choice or the
+ * first load: a list the reader scrolled by hand stays put on any other change.
+ */
+function keepCurrentInList() {
+  const list = /** @type {HTMLElement | null} */ (placementEl?.querySelector('.placement-list'));
+  if (list) keepInList(list, /** @type {HTMLElement | null} */ (list.querySelector('.placement-entry[aria-current="true"]')));
+}
+
 /** DE-08 (1): choose one suggestion from the list: select its sentence, open its inspector, scroll to it. */
 function choosePlacement(/** @type {any} */ editor, /** @type {number} */ index) {
-  selectPlacement(editor.view, index);
+  setLimitsOpen?.(false);
+  // The list follows even where the view cannot scroll to the selection (no layout: jsdom throws there).
+  try { selectPlacement(editor.view, index); } finally { keepCurrentInList(); }
   editor.view.focus();
   const entry = placementEntries(editor.view.state).find((e) => e.item.index === index);
   if (!entry) return;
@@ -444,6 +522,7 @@ function showPlacementInspector(/** @type {any} */ editor, /** @type {any} */ it
     li.append(b);
     return li;
   }));
+  syncPanelTop();
   const prev = /** @type {HTMLButtonElement | null} */ (placementEl.querySelector('.placement-prev'));
   const next = /** @type {HTMLButtonElement | null} */ (placementEl.querySelector('.placement-next'));
   if (prev) prev.disabled = entries.length === 0 || k === 0;

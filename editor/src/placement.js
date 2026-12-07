@@ -111,12 +111,15 @@ export function resolvePlacement(markdown, side, doc) {
 /** @param {number} score */
 const fmt = (score) => score.toFixed(3);
 
-/** @param {Document} dom @param {PlacementItem} item @param {number} nth its place among its block's marks */
-function mark(dom, item, nth) {
+/**
+ * @param {Document} dom @param {PlacementItem} item @param {number} nth its place among its block's marks
+ * @param {number} num its number in the side panel's list (document order) @param {number} total
+ */
+function mark(dom, item, nth, num, total) {
   const el = dom.createElement('span');
   el.className = 'placement-mark';
   el.setAttribute('contenteditable', 'false');
-  el.setAttribute('aria-label', `${PLACEMENT_LABEL} ${item.index + 1}`);
+  el.setAttribute('aria-label', `${PLACEMENT_LABEL} ${num} of ${total}`);
   el.dataset.placement = String(item.index);
   el.style.setProperty('--placement-n', String(nth));
   el.title = `${PLACEMENT_LABEL}, score ${fmt(item.score)} (not in the text)`;
@@ -166,27 +169,31 @@ function lineOf(state, index) {
 function syncMarks(doc, decos) {
   /** @type {Map<number, number>} */
   const perBlock = new Map();
-  /** @type {Map<number, { at: number, nth: number, item: PlacementItem }>} */
+  /** @type {Map<number, { at: number, nth: number, num: number, total: number, item: PlacementItem }>} */
   const want = new Map();
-  for (const [index, line] of [...lines(decos)].sort((a, b) => a[0] - b[0])) {
+  const all = [...lines(decos)];
+  // DE-09: each mark's label uses the list's number (document order of the underlines now).
+  const byPos = all.map(([index, line]) => [index, line.from]).sort((a, b) => a[1] - b[1]).map(([index]) => index);
+  const total = all.length;
+  for (const [index, line] of all.sort((a, b) => a[0] - b[0])) {
     const $from = doc.resolve(line.from);
     if ($from.depth < 1) continue;
     const at = $from.before(1) + 1;
     const nth = perBlock.get(at) ?? 0;
     perBlock.set(at, nth + 1);
-    want.set(index, { at, nth, item: line.item });
+    want.set(index, { at, nth, num: byPos.indexOf(index) + 1, total, item: line.item });
   }
   const stale = [];
   for (const d of decos.find(undefined, undefined, isMark)) {
     const w = want.get(d.spec.item.index);
-    if (w && w.at === d.from && w.nth === d.spec.nth) want.delete(d.spec.item.index);
+    if (w && w.at === d.from && w.nth === d.spec.nth && w.num === d.spec.num && w.total === d.spec.total) want.delete(d.spec.item.index);
     else stale.push(d);
   }
   let next = stale.length ? decos.remove(stale) : decos;
   if (want.size) {
-    next = next.add(doc, [...want.values()].map(({ at, nth, item }) => Decoration.widget(at,
-      (view) => mark(view.dom.ownerDocument, item, nth),
-      { side: -1, ignoreSelection: true, key: `placement-${item.index}-${nth}`, kind: 'mark', nth, item })));
+    next = next.add(doc, [...want.values()].map(({ at, nth, num, total, item }) => Decoration.widget(at,
+      (view) => mark(view.dom.ownerDocument, item, nth, num, total),
+      { side: -1, ignoreSelection: true, key: `placement-${item.index}-${nth}-${num}-${total}`, kind: 'mark', nth, num, total, item })));
   }
   return next;
 }

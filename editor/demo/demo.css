@@ -309,12 +309,28 @@ body {
 .placement-other { outline: 2px dashed #8a6d3b; outline-offset: 4px; }
 .placement-inspector .placement-label { font-weight: 600; margin-bottom: 0.2rem; }
 .placement-inspector .placement-note, .placement-hint { font-size: 0.85rem; color: #555; }
-/* DE-08: on a placement page the side panel holds the limits text, the list and the inspector, and
-   stays in view (sticky, its own scroll); the limits text and the list each keep to a part of it. */
-.legend.placement-side { max-height: calc(100vh - 5.25rem); overflow: auto; box-sizing: border-box; }
-.placement-side-limits { margin: 0 0 0.5rem; padding: 0.4rem 0.5rem; border-left: 3px solid #8a6d3b; background: #fbf7ee; font-size: 0.78rem; max-height: 26vh; overflow: auto; color: #333; }
+/* DE-08/DE-09: on a placement page the side panel holds the limits text, the list and the inspector,
+   and stays in view (sticky). It ends at the window's bottom wherever its top is (--placement-side-top,
+   set by the page: lower than the sticky place until the window has scrolled past the lines above it).
+   It does not scroll itself: the limits text is a short line that opens to the whole text, the
+   inspector keeps its full height, and the list takes the rest. One scroll area besides the document:
+   the list while the limits text is shut; while it is open, the opened text (the list is not shown). */
+.legend.placement-side { height: calc(100vh - var(--placement-side-top, 4.25rem) - 1rem); overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; }
+.placement-side .placement-mount { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.placement-upper { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; position: relative; }
+/* The 2-line clamp sits on the text alone; the padding is the box's, so no third line shows through it. */
+.placement-side-limits { margin: 0; font-size: 0.78rem; color: #333; flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.placement-side-limits.open { display: block; -webkit-line-clamp: unset; line-clamp: none; flex: 0 1 auto; min-height: 0; overflow: auto; }
+.placement-limits-wrap { flex: none; margin-bottom: 0.5rem; }
+.placement-limits-inner { display: flex; flex-direction: column; padding: 0.4rem 0.5rem; border-left: 3px solid #8a6d3b; background: #fbf7ee; box-sizing: border-box; }
+/* Open: the whole text over the area of previous/next and the list, never over the inspector. */
+.placement-upper.open .placement-limits-inner { position: absolute; inset: 0; z-index: 1; box-shadow: 0 2px 6px #0003; }
+.placement-upper.open .placement-list, .placement-upper.open .placement-nav { visibility: hidden; }
+.placement-limits-toggle { align-self: flex-start; flex: none; margin: 0.3rem 0 0; font-size: 0.75rem; }
+.placement-side .placement-nav, .placement-side .placement-box { flex: none; }
+.placement-side .placement-box p { margin: 0.3rem 0; font-size: 0.85rem; }
 .placement-nav { display: flex; gap: 0.5rem; margin-bottom: 0.3rem; }
-.placement-list { list-style: none; margin: 0 0 0.6rem; padding: 0; max-height: 30vh; overflow: auto; }
+.placement-list { list-style: none; margin: 0 0 0.6rem; padding: 0; flex: 1 1 auto; min-height: 3.5rem; overflow: auto; }
 .placement-entry { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.8rem; padding: 0.3rem 0.4rem; margin-bottom: 0.2rem; border: 1px solid #8884; border-radius: 4px; background: none; cursor: pointer; }
 .placement-entry[aria-current="true"] { border-color: #8a6d3b; background: #fbf7ee; }
 .placement-entry span { display: block; }
