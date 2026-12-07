@@ -232,7 +232,7 @@ came up.
 - **"Reply truncated or empty":** the reasoning used up the whole budget. Both cases in arm F had finish reason
   `length`, completion tokens 4,096 of 4,096, all of them reasoning tokens, about 20,700 reasoning characters and
   empty content.
-- **"Request failed" after about 25 to 32 s:** the same cause. Both cases in arm F had finish reason `length`,
+- **"Request failed" after about 29 to 32 s (MV-13 saw about 25 s):** the same cause. Both cases in arm F had finish reason `length`,
   4,095 to 4,096 reasoning tokens of 4,096, and a message with **no `content` field at all**. The client read that
   as a malformed reply (`invalid_content`, `KeyError`) and reported a generic request failure. No HTTP error status,
   provider error code, timeout or connection error came up.
@@ -250,7 +250,9 @@ attempt per job, no retry, development sections only):
 
 - G's shape: 16 of 16 answered, which meets the criterion. Only 10 development sections exist, so the extension
   used each section's second chunk instead of "the next 8 sections". The reason was logged before the extension's
-  first call.
+  first call. The 16 attempts are therefore 8 sections read twice, not 16 different sections, so they are less
+  independent than 16 separate sections would be. The 8 first-chunk calls alone were 8 of 8, on the sections where
+  arm F answered 4 of 8.
 - With thinking disabled, completion tokens were 20 to 212 on 15 of 16 calls. One call used 4,001 of 4,096 tokens
   for a 13,837-character reply that still parsed. A long reply can still come close to the budget at this shape.
 - 16 attempts in reserve were not used.
@@ -266,7 +268,7 @@ a and re-reader) would need about this many MiniMax calls at section 4's draw si
 - **Smoke step:** one counted real reply of each task (moves and zones) per reader must parse, about 4 to 12
   attempts.
 - **Retry allowance:** 0 failures in 16 gives an upper bound of about 19 % per attempt (rule of three, 3/16). So
-  about 60 retries (20 % of 294) cover the bound. Zones calls were not probed at this shape, so the smoke step must
+  about 60 retries (20 % of 294) cover the bound, plus about 10 for retries of retries. Zones calls were not probed at this shape, so the smoke step must
   show them.
 
 Under D-045 item 3, the rerun's harness change and its new review-gated record come next. Disabling thinking
@@ -277,8 +279,10 @@ This probe measured transport and reply shape only.
 
 - Failure finish reasons and token counts are not observable through `cloud_model`, which keeps them only on
   success. The probe could not log them for failed calls, and that is the reason for the diagnostic change
-  recommended above.
+  recommended above. (Resolved by MV-14's `last_failure_meta`, section 8.)
 - Elapsed times in part 1 have whole-second resolution and are estimates for errors.
 - Eight calls per arm: arm differences are within noise.
+- MV-14: `trial_provider.py` is among the MV-10 freeze's code hashes, so since this change the MV-10 harness stages
+  and the MV-13 probe refuse on their finished folders. Both runs are finished; the rerun's record freezes anew.
 - MV-14: zones calls were not probed with thinking disabled. One reply came within 95 tokens of the budget. MV-13's
   one 300 s timeout is still unexplained. Whether disabled thinking changes label quality was not measured.
