@@ -8,7 +8,7 @@ Caller: its own command line; unwired by design (the reading against OP-01's mar
 ``OUT/../pl05-r313/results.json`` unless ``--pl05`` names them; the run stops if that file is absent or its sha256 is
 not PL-05's.
 
-Criteria are frozen in row PL-06 of ``docs/todo-09-corpus.md`` (PR #992). Population, records, scores (own, N, W, O
+Criteria are frozen in row PL-06 of ``docs/todo-09-corpus.md`` (PR #992), as amended before any corpus figure (PR #993). Population, records, scores (own, N, W, O
 per arm), naming, AUC and intervals are ``experiments.placement_wide``'s (``evaluate`` with ``kinds=('far',)``,
 ``reps``, ``score_all``, ``name``, ``_auc``, ``_diff``, ``naming_block``); far candidates and PL-05's far draw
 ``experiments.placement_far``'s; all reused unchanged. Choices this file makes where the row is silent, fixed before
@@ -19,12 +19,20 @@ the run:
   re-derivation and the rank bands; (3) ``pw.evaluate`` on the matched draw, with the native pull computed per
   document on the unaltered record before ``evaluate`` scores that document. The natives of pass (3) are the ones the
   matched figures use (identical to pass (2)'s).
-* Similarity: centroid = mean of the paragraph's centred rows (as ``pw.reps``); unit length by its float64 norm; the
-  matrix is U @ U.T. A tie at a host is counted once (one host with two or more candidates equal to the maximum).
-* The matched draw: ``default_rng(20261212)`` created once; per host with a home, s = ``integers(size of home)``; a
-  host with no candidate does not advance the generator.
-* Native pull per arm: for each host q with a matched plant and each native x of q, ``pw.name`` on
-  ``pw.score_all(x, pw.reps(whole unaltered paragraphs))`` with home = q's matched home (hit strictly above every
+* Similarity for matching: centred rows of the unaltered document as ``pf._records`` yields them; q's centroid is the
+  mean of all its rows, a candidate's the mean of its rows with its drawn sentence deleted (``np.delete``); each made
+  unit length by its float64 norm; similarity = their float64 dot product. First maximum in ascending candidate order
+  (``np.argmax``); a host counts as one tie when two or more candidates equal the maximum exactly.
+* The matched draw: ``default_rng(20261212)`` created once, run over documents in frame order, hosts in source order
+  and each host's far candidates in ascending order; each candidate c draws s_c = ``integers(size of c)`` (a candidate
+  of several hosts draws once per host); the plant is the home's own s_c; a host with no candidate draws nothing.
+  All candidate draws are held (indices only) for the native pull.
+* Whole-centroid similarity S (no sentence left out) is used only for the neighbours, PL-05's far home and the rank
+  bands, as the row words them.
+* Native pull per arm: for each host q with a matched plant and each native x of q, x's own home is the first maximum
+  of q's centroid with x deleted against each candidate's centroid without its drawn s_c (the same draws as the
+  plants; centred arm, for both arms); then ``pw.name`` on ``pw.score_all(x, pw.reps(whole unaltered paragraphs))``
+  with that home (hit strictly above every
   other paragraph than q; a tie with the best counted). Per document the sum of host shares and the host count; rate
   = sum of shares / hosts. Naming gain = matched hit rate - pull rate; interval: per resample of
   ``pm.resample_index(65, 2000, 20261209)`` the difference of the two ratios of resampled sums; a resample with no
@@ -33,8 +41,10 @@ the run:
   each score, paired per resample. No eligibility split (the row asks for none).
 * Thresholds: ``threshold_used`` per arm and score from PL-05's results (centred N is PL-03's 0.248831...); the run
   stops unless the centred ones round to 0.248831, 0.397621, 0.014240. Share of matched plants at or above.
-* Similarity side figures over hosts with a matched plant: median of S[q, home], of S[q, PL-05's far home] (hosts with
-  both), of max(S[q, q-1], S[q, q+1]); share with S[q, home] strictly above both neighbours.
+* Similarity side figures over hosts with a matched plant: median of the matched similarity (home without its drawn
+  sentence), of S[q, PL-05's far home] (hosts with
+  both), of max(S[q, q-1], S[q, q+1]); share with the matched similarity strictly above
+  both neighbours' whole S.
 * Distance bands (``pf.band``) of matched homes: count, centred W AUC (point) and centred naming hit rate.
 * Rank bands of PL-05's far plants: rank = 1 + candidates with strictly greater similarity; top if 3 rank <= n,
   middle if 3 rank <= 2 n, else bottom (n = candidates); count, centred W and O AUC (points), centred hit rate.
@@ -75,10 +85,12 @@ LABEL = pw.LABEL
 LIMITS = ['planted, not real', 'matched plants are copies',
           "the home is matched in the centred arm's own space, which may make detection harder for that arm (own fit "
           'is high) and naming easier (the home is the paragraph nearest q; the native pull rate allows for it only '
-          'as far as natives stand in for a sentence that fits q; the natives are part of the centroid the match was '
-          'made on, the plants are not), and the arms are not like for like',
-          "the home's similarity is read with the later copied sentence in its centroid, and scoring then leaves it out",
-          'the home is fixed per host and only the sentence is drawn, one draw',
+          "as far as natives stand in for a sentence that fits q; a native's home is scored whole and a plant's "
+          'without the planted sentence), and the arms are not like for like',
+          'the home is matched on its other sentences only, so the planted sentence may be unlike the rest of its '
+          'paragraph',
+          'one sentence is drawn per candidate and the home follows from those draws, one draw',
+          "the rank bands of PL-05's far plants read whole centroids, the far home's own sentence included",
           'similarity of centroids stands in for topic and no one has read the pairs',
           'the source is assumed mostly well placed', 'a candidate is not shown to be misplaced']
 WORDS = {'a': 'does not find matched plants', 'b': 'does not name the home beyond the matching',
@@ -93,8 +105,15 @@ def similarity(centred) -> np.ndarray:
     return U @ U.T
 
 
+def _unit(v):
+    v = np.asarray(v, np.float64)
+    return v / np.linalg.norm(v)
+
+
 def match_host(S, q):
-    """(home, tied): the first maximum of S[q, h] over the far candidates in ascending order; (None, False) if none."""
+    """(home, tied): the first maximum of S[q, h] over the far candidates in ascending order; (None, False) if none.
+
+    ``S`` here is any (n, n) similarity; used by the rank bands of PL-05's far plants on whole centroids."""
     cand = pf.far_candidates(q, len(S))
     if not cand:
         return None, False
@@ -103,57 +122,91 @@ def match_host(S, q):
     return cand[int(np.argmax(vals))], int((vals == mx).sum()) > 1
 
 
+def _first_max(sims, cand_draws):
+    vals = np.asarray(sims, np.float64)
+    i = int(np.argmax(vals))
+    return cand_draws[i], int((vals == vals[i]).sum()) > 1, float(vals[i])
+
+
+def match_draws(centred, q, cand_draws, leave_out=None):
+    """((home, s_home), tied): q's unit centroid (with sentence ``leave_out`` of q left out, if given) against each
+    candidate's unit centroid without its own drawn sentence; first maximum in ascending order."""
+    pq = np.asarray(centred[q], np.float64)
+    uq = _unit(pq.mean(axis=0) if leave_out is None else np.delete(pq, leave_out, axis=0).mean(axis=0))
+    sims = [float(uq @ _unit(np.delete(np.asarray(centred[c], np.float64), s, axis=0).mean(axis=0)))
+            for c, s in cand_draws]
+    (h, s), tied, _ = _first_max(sims, cand_draws)
+    return (h, s), tied
+
+
 def rank_band(rank: int, n: int) -> str:
     return 'top' if 3 * rank <= n else 'middle' if 3 * rank <= 2 * n else 'bottom'
 
 
 def draw_matched(docs, far=None) -> dict:
-    """First pass: homes and sentence draws for every document before any scoring, plus similarity side figures."""
+    """First pass: per host every far candidate draws its own sentence (ascending order, one generator); the home is
+    the first maximum of q's whole centroid against each candidate's centroid without its drawn sentence; the plant is
+    the home's own drawn sentence. All fixed before any scoring; similarity side figures alongside."""
     rng = np.random.default_rng(MATCH_SEED)
-    draws, hosts, far_bands = [], [], []
+    draws, cands, hosts, far_bands = [], [], [], []
     skipped = ties = 0
     for k, rec in enumerate(docs):
         paras = rec['centred']
         n = len(paras)
         S = similarity(paras)
-        row = []
+        row, crow = [], []
         for j, q in enumerate(pm.hosts(n)):
-            h, tied = match_host(S, q)
+            cand = pf.far_candidates(q, n)
             fitem = far[k][j] if far is not None else None
             if fitem is not None:
-                cand = pf.far_candidates(q, n)
                 rank = 1 + sum(S[q, c] > S[q, fitem[0]] for c in cand)
                 far_bands.append(rank_band(int(rank), len(cand)))
-            if h is None:
+            if not cand:
                 row.append(None)
+                crow.append(None)
                 skipped += 1
                 continue
+            cd = [(c, int(rng.integers(len(paras[c])))) for c in cand]
+            (h, s), tied = match_draws(paras, q, cd)
             ties += tied
-            row.append((h, int(rng.integers(len(paras[h])))))
+            row.append((h, s))
+            crow.append(cd)
+            uq = _unit(np.asarray(paras[q], np.float64).mean(axis=0))
+            sim_home = float(uq @ _unit(np.delete(np.asarray(paras[h], np.float64), s, axis=0).mean(axis=0)))
             nb = [float(S[q, q - 1]), float(S[q, q + 1])]
-            hosts.append({'doc': k, 'q': q, 'home': h, 'sim_home': float(S[q, h]),
+            hosts.append({'doc': k, 'q': q, 'home': h, 'sim_home': sim_home,
                           'sim_far': float(S[q, fitem[0]]) if fitem is not None else None,
-                          'sim_nb': max(nb), 'above_nb': bool(S[q, h] > max(nb)), 'band': pf.band(abs(h - q))})
+                          'sim_nb': max(nb), 'above_nb': bool(sim_home > max(nb)), 'band': pf.band(abs(h - q))})
         draws.append(row)
-    return {'draws': draws, 'skipped': skipped, 'ties': ties, 'hosts': hosts, 'far_bands': far_bands}
+        cands.append(crow)
+    return {'draws': draws, 'cand': cands, 'skipped': skipped, 'ties': ties, 'hosts': hosts, 'far_bands': far_bands}
 
 
 # --- native pull and evaluation ------------------------------------------------------------------------------------
 
-def native_pull(rec, row, idf) -> dict:
-    """Per arm: (sum of host shares, hosts, ties) on the unaltered document, q's matched home whole."""
+def native_homes(rec, crow) -> list:
+    """Per host (None if no plant): per native x of q, x's own matched home (q's centroid without x)."""
+    out = []
+    for q, cd in zip(pm.hosts(len(rec['centred'])), crow):
+        out.append(None if cd is None else
+                   [match_draws(rec['centred'], q, cd, leave_out=i)[0][0] for i in range(len(rec['centred'][q]))])
+    return out
+
+
+def native_pull(rec, crow, idf) -> dict:
+    """Per arm: (sum of host shares, hosts, ties) on the unaltered document, every paragraph whole."""
+    homes = native_homes(rec, crow)
     out = {}
     for a in ARMS:
         paras = rec[a]
         R = pw.reps(paras, a, idf)
         share = 0.0
         n_hosts = ties = 0
-        for q, item in zip(pm.hosts(len(paras)), row):
-            if item is None:
+        for q, hs in zip(pm.hosts(len(paras)), homes):
+            if hs is None:
                 continue
-            h = item[0]
             hits = 0
-            for x in paras[q]:
+            for x, h in zip(paras[q], hs):
                 nm = pw.name(pw.score_all(x, R, a, idf), q, h)
                 hits += nm['hit']
                 ties += nm['tie']
@@ -163,12 +216,13 @@ def native_pull(rec, row, idf) -> dict:
     return out
 
 
-def evaluate_matched(docs, draws, idf, drop_home=True):
+def evaluate_matched(docs, m, idf, drop_home=True):
+    """``m`` is ``draw_matched``'s output (homes, plant draws and every candidate's draw, all fixed)."""
     pull = {a: {'share_sum': [], 'hosts': [], 'ties': []} for a in ARMS}
 
     def tap():
         for k, rec in enumerate(docs):
-            got = native_pull(rec, draws[k], idf)
+            got = native_pull(rec, m['cand'][k], idf)
             for a in ARMS:
                 s, h, t = got[a]
                 pull[a]['share_sum'].append(s)
@@ -176,7 +230,7 @@ def evaluate_matched(docs, draws, idf, drop_home=True):
                 pull[a]['ties'].append(t)
             yield rec
 
-    u = pw.evaluate(tap(), {'far': draws}, {}, idf, kinds=('far',), drop_home=drop_home)
+    u = pw.evaluate(tap(), {'far': m['draws']}, {}, idf, kinds=('far',), drop_home=drop_home)
     return u, pull
 
 
@@ -328,7 +382,7 @@ def run(root, membership, out, pl05=None, eligible=pm._eligible) -> dict:
     far, _ = pf.draw_far(structure)
     m = draw_matched(pf._records(p, member, X, doc_ids, None), far)
     uf = pw.evaluate(pw._records(p, member, X, doc_ids, eligible), {'far': far}, {}, idf, kinds=('far',))
-    um, pull = evaluate_matched(pw._records(p, member, X, doc_ids, eligible), m['draws'], idf)
+    um, pull = evaluate_matched(pw._records(p, member, X, doc_ids, eligible), m, idf)
     figs = summarise(um, pull, uf, m, len(doc_ids), thresholds=thresholds)
     w = figs['detection']['W']['all']['centred']
     wo = figs['detection']['W_minus_O_centred']

@@ -32,6 +32,27 @@ def _docs(seed, n_docs, mode, n_par=8, size=4, dim=32):
     return docs
 
 
+def _unit(v):
+    return v / np.linalg.norm(v)
+
+
+def _ref_match(d, rng):
+    """Reference: per host, each far candidate draws its own sentence; q whole vs candidate without it; first max."""
+    P = d['centred']
+    out = []
+    for q in pm.hosts(len(P)):
+        cand = pf.far_candidates(q, len(P))
+        if not cand:
+            out.append(None)
+            continue
+        s = {c: int(rng.integers(len(P[c]))) for c in cand}
+        uq = _unit(P[q].mean(axis=0))
+        sims = [float(uq @ _unit(np.delete(P[c], s[c], axis=0).mean(axis=0))) for c in cand]
+        h = cand[sims.index(max(sims))]
+        out.append((h, s[h]))
+    return out
+
+
 def _structure(docs):
     return [[len(p) for p in d['centred']] for d in docs]
 
@@ -39,7 +60,7 @@ def _structure(docs):
 def _all(docs, drop_home=True):
     far, _ = pf.draw_far(_structure(docs))
     m = pmx.draw_matched(iter(docs), far)
-    um, pull = pmx.evaluate_matched(iter(docs), m['draws'], IDF, drop_home=drop_home)
+    um, pull = pmx.evaluate_matched(iter(docs), m, IDF, drop_home=drop_home)
     uf = pw.evaluate(iter(docs), {'far': far}, {}, IDF, kinds=('far',))
     return far, m, um, pull, uf
 
@@ -48,15 +69,26 @@ class TestMatching(unittest.TestCase):
     def test_home_is_far_argmax_lowest_index(self):
         docs = _docs(1, 4, 'one', n_par=9)
         m = pmx.draw_matched(iter(docs))
+        rng = np.random.default_rng(pmx.MATCH_SEED)
         for d, row in zip(docs, m['draws']):
-            S = pmx.similarity(d['centred'])
-            for q, item in zip(pm.hosts(len(d['centred'])), row):
-                h, s = item
+            self.assertEqual(row, _ref_match(d, rng))
+            for q, (h, s) in zip(pm.hosts(len(d['centred'])), row):
                 self.assertNotIn(h, (q - 1, q, q + 1))
-                cand = pf.far_candidates(q, len(d['centred']))
-                best = max(S[q, c] for c in cand)
-                self.assertEqual(h, min(c for c in cand if S[q, c] == best))
                 self.assertTrue(0 <= s < len(d['centred'][h]))
+
+    def test_choice_ignores_drawn_sentence_vectors(self):
+        docs = _docs(13, 6, 'one', n_par=9)
+        m = pmx.draw_matched(iter(docs))
+        rng = np.random.default_rng(99)
+        changed = 0
+        for k, d in enumerate(docs):
+            for j, q in enumerate(pm.hosts(len(d['centred']))):
+                e = copy.deepcopy(d)
+                for c, s in m['cand'][k][j]:            # replace every drawn sentence of q's candidates
+                    e['centred'][c][s] = rng.standard_normal(e['centred'][c].shape[1]) * 50
+                self.assertEqual(pmx.match_draws(e['centred'], q, m['cand'][k][j]), (m['draws'][k][j], False))
+                changed += 1
+        self.assertGreater(changed, 0)
 
     def test_tie_takes_lowest_and_is_counted(self):
         S = np.zeros((6, 6))
@@ -76,6 +108,7 @@ class TestMatching(unittest.TestCase):
         d['centred'] = [r.copy() for r in raw]                          # identical centroids: every candidate tied
         m = pmx.draw_matched(iter([d]))
         self.assertEqual(m['ties'], 3)                                   # hosts 1, 2, 3 each have two tied candidates
+        self.assertEqual([len(c) for c in m['cand'][0]], [2, 2, 2])      # every candidate draws its own sentence
         self.assertEqual([x[0] for x in m['draws'][0]], [3, 0, 0])
 
     def test_similarity_unaltered_unit_dot(self):
@@ -94,7 +127,7 @@ class TestMatching(unittest.TestCase):
         scr = copy.deepcopy(docs)
         for d in scr:                                   # change what scoring reads in the TF-IDF arm
             d['tfidf'] = [[['w0'] for _ in p] for p in d['tfidf']]
-        pmx.evaluate_matched(iter(docs), a['draws'], IDF)
+        pmx.evaluate_matched(iter(docs), a, IDF)
         b = pmx.draw_matched(iter(scr), far)
         self.assertEqual(a['draws'], b['draws'])
         self.assertEqual(a['hosts'], b['hosts'])
@@ -108,7 +141,7 @@ class TestMatching(unittest.TestCase):
         # the generator is not advanced by a host with no candidate
         m2 = pmx.draw_matched(iter(docs[2:]))
         self.assertEqual(m['draws'][2], m2['draws'][0])
-        um, pull = pmx.evaluate_matched(iter(docs), m['draws'], IDF)
+        um, pull = pmx.evaluate_matched(iter(docs), m, IDF)
         self.assertEqual(um['far_skipped'], 2)
         self.assertEqual(len(um['far']['dp']), 4)
 
@@ -127,15 +160,18 @@ class TestScoring(unittest.TestCase):
         docs = _docs(8, 3, 'twin')
         pristine = copy.deepcopy(docs)
         m = pmx.draw_matched(iter(docs))
-        _, pull = pmx.evaluate_matched(iter(docs), m['draws'], IDF)
+        _, pull = pmx.evaluate_matched(iter(docs), m, IDF)
         for k, (d, row) in enumerate(zip(pristine, m['draws'])):
             for a in pw.ARMS:
                 R = pw.reps(d[a], a, IDF)
                 shares, ties = [], 0
-                for q, item in zip(pm.hosts(len(d[a])), row):
-                    h = item[0]
+                P = d['centred']
+                for q, item, cs in zip(pm.hosts(len(d[a])), row, m['cand'][k]):
                     hits = []
-                    for x in d[a][q]:
+                    for i, x in enumerate(d[a][q]):
+                        uq = _unit(np.delete(P[q], i, axis=0).mean(axis=0))
+                        sims = [float(uq @ _unit(np.delete(P[c], s, axis=0).mean(axis=0))) for c, s in cs]
+                        h = cs[sims.index(max(sims))][0]
                         nm = pw.name(pw.score_all(x, R, a, IDF), q, h)
                         hits.append(nm['hit'])
                         ties += nm['tie']
@@ -153,18 +189,35 @@ class TestCalibration(unittest.TestCase):
         self.assertGreater(f['naming']['all']['centred']['hit_rate'], 0.95)
 
     def test_one_topic_half_chance_no_gain(self):
-        docs = _docs(10, 40, 'one')
+        for size in (4, 12):
+            with self.subTest(size=size):
+                docs = _docs(10, 40, 'one', size=size)
+                far, m, um, pull, uf = _all(docs)
+                f = pmx.summarise(um, pull, uf, m, 40, draws=1000, check=False)
+                w = f['detection']['W']['all']['centred']
+                self.assertLess(abs(w['auc'] - 0.5), 0.05)
+                self.assertLessEqual(w['ci95'][0], 0.5)
+                self.assertGreaterEqual(w['ci95'][1], 0.5)
+                nm = f['naming']['all']['centred']
+                self.assertLess(abs(nm['hit_rate'] - nm['mean_chance']), 0.05)
+                chance = nm['mean_chance']
+                self.assertLess(abs(f['native_pull']['centred']['rate'] - chance), 0.02)
+                g = f['naming_gain']['centred']
+                self.assertLessEqual(g['ci95'][0], 0)
+                self.assertGreaterEqual(g['ci95'][1], 0)
+
+    def test_unrelated_sentence_no_gain(self):
+        docs = _docs(14, 40, 'twin')
         far, m, um, pull, uf = _all(docs)
-        f = pmx.summarise(um, pull, uf, m, 40, draws=1000, check=False)
-        w = f['detection']['W']['all']['centred']
-        self.assertLess(abs(w['auc'] - 0.5), 0.07)
-        self.assertLessEqual(w['ci95'][0], 0.5)
-        self.assertGreaterEqual(w['ci95'][1], 0.5)
-        nm = f['naming']['all']['centred']
-        self.assertLess(abs(nm['hit_rate'] - nm['mean_chance']), 0.06)
-        g = f['naming_gain']['centred']
-        self.assertLess(g['point'], 0.05)                  # sentence unrelated to its matched home: gain near 0
-        self.assertLessEqual(g['ci95'][0], 0)
+        rng = np.random.default_rng(5)
+        noisy = copy.deepcopy(docs)
+        for d, row in zip(noisy, m['draws']):            # the drawn sentence becomes unrelated to its home
+            for h, s in row:
+                d['centred'][h][s] = rng.standard_normal(d['centred'][h].shape[1]) * 3
+                d['tfidf'][h][s] = list(rng.choice(VOCAB, 6))
+        um2, pull2 = pmx.evaluate_matched(iter(noisy), m, IDF)   # homes and draws fixed before the change
+        f = pmx.summarise(um2, pull2, uf, m, 40, draws=500, check=False)
+        self.assertLessEqual(f['naming_gain']['centred']['ci95'][0], 0.02)
 
     def test_gain_interval_is_per_resample_difference(self):
         idx = np.array([[0, 1], [0, 0], [1, 1]])
