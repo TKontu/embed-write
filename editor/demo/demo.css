@@ -309,3 +309,15 @@ body {
 .placement-other { outline: 2px dashed #8a6d3b; outline-offset: 4px; }
 .placement-inspector .placement-label { font-weight: 600; margin-bottom: 0.2rem; }
 .placement-inspector .placement-note, .placement-hint { font-size: 0.85rem; color: #555; }
+/* DE-08: on a placement page the side panel holds the limits text, the list and the inspector, and
+   stays in view (sticky, its own scroll); the limits text and the list each keep to a part of it. */
+.legend.placement-side { max-height: calc(100vh - 5.25rem); overflow: auto; box-sizing: border-box; }
+.placement-side-limits { margin: 0 0 0.5rem; padding: 0.4rem 0.5rem; border-left: 3px solid #8a6d3b; background: #fbf7ee; font-size: 0.78rem; max-height: 26vh; overflow: auto; color: #333; }
+.placement-nav { display: flex; gap: 0.5rem; margin-bottom: 0.3rem; }
+.placement-list { list-style: none; margin: 0 0 0.6rem; padding: 0; max-height: 30vh; overflow: auto; }
+.placement-entry { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.8rem; padding: 0.3rem 0.4rem; margin-bottom: 0.2rem; border: 1px solid #8884; border-radius: 4px; background: none; cursor: pointer; }
+.placement-entry[aria-current="true"] { border-color: #8a6d3b; background: #fbf7ee; }
+.placement-entry span { display: block; }
+.placement-entry .entry-label { font-weight: 600; }
+.placement-entry .entry-score, .placement-entry .entry-distance { color: #555; }
+.placement-entry .entry-words { font-style: italic; }

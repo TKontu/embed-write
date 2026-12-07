@@ -133,7 +133,12 @@ test('the inspector shows the wording, the score and the action', () => {
   const text = el.textContent;
   assert.match(text, /^machine suggestion/);
   assert.match(text, /0\.412/);
-  assert.match(text, /neighbour list N/);
+  assert.match(text, /on list N/);
+  assert.doesNotMatch(text, /neighbour/i); // DE-08: the page's own wording does not say "neighbouring"
+  const where = renderPlacementInspector(document, item, sidecar().wording, () => {},
+    { nth: 2, total: 7, distance: '1 block between, below' });
+  assert.match(where.textContent, /^machine suggestion 2 of 7/);
+  assert.equal(where.querySelector('.placement-distance')?.textContent, '1 block between, below');
   assert.match(text, /no person has judged/);
   for (const bad of ['misplaced', 'error', 'should']) assert.doesNotMatch(text.toLowerCase(), new RegExp(bad));
   const button = el.querySelector('button');

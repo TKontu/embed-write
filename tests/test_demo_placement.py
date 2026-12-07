@@ -140,6 +140,24 @@ class Showable(unittest.TestCase):
             self.assertEqual(rec['counts']['found'], 4)
             self.assertEqual(rec['counts']['shown'], 4)
 
+    def test_own_paragraph_failing_eligible_flags_is_dropped_and_counted_last(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            w = World(tmp)
+            for p, other in ((0, 1), (1, 2), (2, 1)):
+                w.cand(2, p, 1, 0.5 - p / 10, other)
+            doc = w.docs[2]
+            md = (w.conv / doc).read_text(encoding='utf-8')
+            last = w.sents[doc][3][-1]
+            # paragraph 3 now ends without sentence punctuation, so paragraph 4 fails eligible_flags' guard
+            (w.conv / doc).write_text(md.replace(last, last + ' and then some words without a stop'), encoding='utf-8')
+            w.cand(2, 4, 1, 0.45, 5)   # own paragraph 4 fails; the other (5) passes
+            w.cand(2, 4, 2, 0.44, 4)   # the other (4) fails too: the earlier reason is the one counted
+            rec = w.build()
+            self.assertEqual(rec['counts']['dropped'], {'own paragraph fails eligible_flags': 1,
+                                                       'other paragraph fails eligible_flags': 1})
+            self.assertEqual(rec['counts']['shown'], 3)
+            self.assertNotIn(4, [it['sentence']['paragraph'] for it in rec['items']])
+
     def test_offsets_point_at_the_sentence_and_the_other_first_sentence(self):
         with tempfile.TemporaryDirectory() as tmp:
             w = World(tmp)
@@ -246,6 +264,15 @@ class Sidecar(unittest.TestCase):
         for bad in ('misplaced', 'error', 'should'):
             self.assertNotIn(bad, text)
         self.assertTrue(dp.LIMITS.endswith(dp.QUOTE))
+
+    def test_the_page_wording_says_the_rule_and_not_neighbouring(self):
+        own = dp.LIMITS.replace(dp.QUOTE, '')
+        self.assertNotIn('neighbour', own.lower())
+        self.assertNotIn('neighbour', dp.QUOTE.lower())
+        self.assertIn(dp.RULE, own)
+        self.assertIn('A suggestion may be no more than words shared with the other paragraph.', own)
+        self.assertEqual(dp.ROW, 'DE-08')
+        self.assertEqual(dp.OUT.name, 'demo-r313-b')
 
     def test_refuses_an_existing_sidecar(self):
         with tempfile.TemporaryDirectory() as tmp:
