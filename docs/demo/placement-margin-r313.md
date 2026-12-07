@@ -126,23 +126,30 @@ rebuilt sidecar, then the loop manager's look. The demo server answers on localh
 
 Counts and run results only, on the same private report copy and sidecar as part 2 (no rebuild; sidecar sha256
 `f9170a01834379271e0a2a993a91d9a093a1ed9dfc645258dcc536473a96f690`, checked before the run). No report is named
-here; no sentence is quoted. Code at `b279dc0c36d927b27d94a59e11fb1b0bc8b8be39`.
+here; no sentence is quoted. Code at `8b6ae321c49f8f9c023ecef4cf812899b7c29323` (the first head, `b279dc0`, plus the
+fixes an independent review of it asked for: the opened limits text, the panel's height above its sticky place, the
+clamped line, the list's scroll, and sharper checks in P9).
 
 ### Real-report run (headless Chromium 141.0.7390.37, `--no-sandbox`): 16 passed, 0 failed
 
-P1 to P8 (as in part 2) ran at each viewport; P9 is new.
+P1 to P8 (as in part 2) ran at each viewport; P9 is DE-09's. "Not covered" means the element at the button's (or
+line's) centre is the button (or line) itself.
 
 | Step | 1280 by 900 | 1366 by 768 |
 | --- | --- | --- |
 | P1 to P3, P6 to P8 | PASS (6 of 6): 0 exceptions; 10 marks, 10 underlines, 10 entries for 10 items | PASS (6 of 6): the same counts |
-| P9 action button in view, the panel not scrolled | 10 of 10 entries, by choice, by "previous" and by "next" (28 positions) | 28 of 28 |
+| P9 action button inside the viewport and not covered, the panel not scrolled | 10 of 10 entries, by choice, by "previous" and by "next" (28 of 28 positions) | 28 of 28 |
+| P9 the same with each item selected and the window scrolled back to 0 | 10 of 10 (panel top 214 px, bottom 885 px of 900), and 9 of 9 window positions on the way there for each | 10 of 10 (top 214 px, bottom 753 px of 768), 9 of 9 each |
 | P9 current entry in view in the list | 28 of 28 | 28 of 28 |
-| P9 scroll areas besides the document | 1 (the list) at every position | 1 at every position |
-| P9 limits text | a short line plus a control; opened, the whole text shows inside the panel, equal to the sidecar's word for word; the action button stays in view | the same |
+| P9 scroll areas besides the document, limits text shut | 1 (the list) at every position | 1 at every position |
+| P9 limits text shut | a 2-line line (no padding of its own) plus a control; the button not covered: 4 of 4 | 4 of 4 |
+| P9 limits text open (items 1 and 10, each at its own scroll and at scroll 0) | 4 of 4: word for word the sidecar's; inside the area of previous/next and the list; the inspector's first line and the button not covered; 1 scroll area (the opened text; the list is not shown); 0 covered controls reachable, Tab goes on to the action button; whole in 2 of 4 (layer 560 px), scrolling inside itself in 2 of 4 (410 px, at scroll 0) | 4 of 4, the same; scrolling inside itself in 4 of 4 (428 px; 278 px at scroll 0) |
+| P9 Escape shuts the opened text | 4 of 4; then 1 scroll area (the list), nothing left inert | 4 of 4 |
+| P9 list scrolled by hand, then 3 cursor moves, a typed letter and its removal in the document (nothing saved) | the list stays where it was | the same |
 | P9 marks' labels equal the list's | 10 of 10 | 10 of 10 |
 
 P4, P5 no-edit saves: PASS, equal with and without `--placement` (894880 bytes each; run once, after both viewports).
-The existing smoke (`npm run smoke:browser`) passed 29 of 29.
+The existing smoke (`npm run smoke:browser`) passed 29 of 29. Editor tests (`npm test`): 432 of 432.
 
 **Still owed before the operator is told** (D-023): the strong-model audit of the running page, run again, then the
 loop manager's look.
