@@ -49,3 +49,34 @@ usable sandbox. The run used two temporary copies beside the sidecar and removed
 
 **Still owed before the operator is told** (DE-07, D-023, D-043 item 5): a strong-model audit of the running demo
 on this report, then the loop manager's look.
+
+## After review: repair and re-run at `b70bf572c3d422395c38c7d7f9a25365122a495c` (planner record, supervised round 17)
+
+- **First review** (review-lens, LLM-built) at `dba42e2`: 2 material defects. After an edit the action redrew the
+  underlines and marks at the positions of the document as opened; the sidecar's `report_sha256` was never compared
+  with the served report. Both repaired on the branch, tests first; the builder did not change, so the sidecar and
+  the counts above stand.
+- **Second review** at `b70bf57`: ready, 0 material.
+- **Checks at `b70bf57`:** Python gate 3696 tests OK (4 skipped); editor tests 410 of 410; existing browser smoke
+  29 of 29; real-report run 5 of 5 (10 marks, 10 underlines, 10 items; equal no-edit saves).
+
+## D-023 audit of the running demo at `b70bf57`: pass with limits
+
+Strong model, LLM-built, one auditor; no expert or operator judgment. Full text: PR #1002, comment 7485200082.
+
+- **Held for all 10 items:** the underline is one whole sentence equal to the stored one, on its own block; the
+  outlined block is the one the sidecar names and is whole prose; the inspector wording, score and action; the
+  limits line (the PL-08 sentence compared by program, word for word); no forbidden word in the page's own text.
+- **Counts recomputed from the inputs:** 0 mismatches (rows 77, showable 60, dropped 13 + 4, shown 10, the 10
+  strongest in order). Not checked: "passed over 1" against the freeze files (from the code, the passed-over report
+  is skipped by key before any report is read).
+- **Limits:** the other paragraph is not adjacent for 2 of 10 (the page says "neighbouring"); 1 suggestion's own
+  paragraph is a fragment split by a footnote; for those 2 the outline is mostly out of view after the scroll;
+  10 small marks in 2,465 blocks are hard to find and the limits line scrolls away. Minor: 1 underline includes a
+  footnote number; unrelated demo controls stay on the page; stacked marks not exercised (10 distinct blocks).
+- **The auditor's own reading of the 10** (LLM-built, one reader, one pass, no person's judgment): 2 fit the other
+  paragraph at least as well as their own, 8 look like shared words only (1 arguable), 0 clearly neither.
+- **No-edit save against the file:** 72 lines differ, all backslash escaping; not visible in the page.
+
+The operator has not been told. Row DE-08 (`docs/todo-06-editor.md`) takes up the limits; its run is recorded below
+when it exists.
