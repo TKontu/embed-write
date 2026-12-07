@@ -7,7 +7,7 @@
 // Markdown is read the way the page exposes it: app.js's exported `demoState.editor.getMarkdown()`
 // (the same call its Save button sends). Samples are a temp copy of examples/demo.
 // DE-07: `npm run smoke:browser -- --report <file.md> --placement <json>` instead runs the
-// placement checks on that report (two temp copies in a folder beside the sidecar, removed after):
+// placement checks on that report (two temp copies in the system temp folder, removed after):
 // the page loads with 0 exceptions, the margin marks equal the sidecar's items, the action selects
 // and outlines a block, and a no-edit save equals the same save without --placement. It prints
 // counts only, never the report's text. DE-08 adds, at 1280 by 900: the list entries equal the
@@ -21,12 +21,18 @@
 // the sentence, Ctrl+Z gives the loaded text back (Ctrl+Shift+Z redoes), the current entry is wholly in
 // the list at window scroll 0 and after a resize to the other viewport, and a click on a dotted sentence
 // shuts the opened limits text. Nothing is saved there; P4/P5 load the page anew.
+// DE-11: `--static [ROOT]` runs P1 to P3 and P6 to P10 on the static page (build-static.js) registered as
+// page demo-placement-r313 in a temp copy of the review-server root ROOT, served by a throwaway
+// `service.review_server serve` on 127.0.0.1; P1 also counts requests (only the page itself), S2 checks
+// no Save control and previous/next through every item; no saves (P4/P5 are not run). P2 checks the one-line banner.
 import { spawn } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseMarkdown } from 'docmodel';
-import { DEFAULT_DIR, startServer } from './server.js';
+import { DEFAULT_DIR, REPO_DIR, startServer } from './server.js';
+import { BANNER_LINE, BANNER_MORE } from './banner.js';
+import { buildStaticPage } from './build-static.js';
 
 const OVERALL_MS = 480_000;
 const SAMPLE = 'synthetic-sample-1.md';
@@ -194,10 +200,11 @@ async function click(cdp, x, y, clicks = 1) {
   }
 }
 
-const MD = `(async () => (await import('/@app/demo/app.js')).demoState.editor.getMarkdown())()`;
+/** The page's app module: served by the demo server, or (DE-11) the static page's import-map key. */
+let APP = '/@app/demo/app.js';
 
 /** @param {Cdp} cdp */
-async function markdown(cdp) { return /** @type {string} */ (await cdp.eval(MD)); }
+async function markdown(cdp) { return /** @type {string} */ (await cdp.eval(`(async () => (await import('${APP}')).demoState.editor.getMarkdown())()`)); }
 
 /** @param {Cdp} cdp @param {() => Promise<boolean>} cond @param {string} what @param {number} [ms] */
 async function waitFor(cdp, cond, what, ms = 15000) {
@@ -310,11 +317,13 @@ function argValue(flag) {
  * DE-07: the real-report placement run. Counts only; no text of the report is printed.
  * @param {string} bin @param {string} reportArg @param {string} placementArg
  */
-async function placementRun(bin, reportArg, placementArg) {
+async function placementRun(bin, reportArg, placementArg, staticRoot) {
   const placement = resolve(placementArg);
   const side = JSON.parse(readFileSync(placement, 'utf8'));
   const n = side.items.length;
-  res.samples = mkdtempSync(join(dirname(placement), '.smoke-'));
+  const isStatic = staticRoot !== undefined;
+  // DE-11: the temp copies live in the system temp folder, never beside the sidecar.
+  res.samples = mkdtempSync(join(tmpdir(), 'smoke-placement-'));
   const name = basename(reportArg);
   const copies = { with: join(res.samples, 'with', name), without: join(res.samples, 'without', name) };
   for (const f of Object.values(copies)) { mkdirSync(dirname(f)); copyFileSync(resolve(reportArg), f); }
@@ -347,7 +356,19 @@ async function placementRun(bin, reportArg, placementArg) {
     return readFileSync(file, 'utf8');
   };
 
-  res.server = await serve(copies.with, true);
+  /** DE-11 (--static): non-data requests the page made since the last load. @type {string[]} */
+  const requests = [];
+  cdp.listeners.push((method, params) => {
+    if (method === 'Network.requestWillBeSent' && !params.request.url.startsWith('data:')) requests.push(params.request.url);
+  });
+  let url;
+  if (isStatic) {
+    APP = '@static/0';
+    url = await registerStatic(resolve(reportArg), placement, staticRoot);
+  } else {
+    res.server = await serve(copies.with, true);
+    url = res.server.url;
+  }
   let savedWith = '';
   // DE-08: the audit's viewport; DE-09 adds 1366 by 768. Every load-time check runs at each.
   for (const [vw, vh] of [[1280, 900], [1366, 768]]) {
@@ -355,15 +376,24 @@ async function placementRun(bin, reportArg, placementArg) {
     await cdp.send('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false });
     console.log(`NOTE viewport ${vw}x${vh}`);
     await step(`${at} P1 load with --placement: page loads with 0 exceptions`, async () => {
-      await loadPage(cdp, res.server.url);
+      requests.length = 0;
+      await loadPage(cdp, url);
       await sleep(500);
+      // DE-11: the static page asks for nothing but itself.
+      if (isStatic && (requests.length !== 1 || requests[0] !== url)) return `${requests.length} request(s) besides data: URLs, want only the page`;
+      if (isStatic) console.log(`NOTE S1 ${at}: requests other than data: URLs ${requests.length} (the page itself)`);
       return null;
     });
     await step(`${at} P2 margin marks equal the sidecar's items (${n})`, async () => {
       const got = await cdp.eval(`({ marks: document.querySelectorAll('#editor .placement-mark').length,
         lines: document.querySelectorAll('#editor .placement-suggestion').length,
+        // DE-11: one line above the text, the limits text folded word for word behind a closed control.
         limits: !document.getElementById('placement-limits').hidden
-          && document.getElementById('placement-limits').textContent === ${JSON.stringify(side.wording.limits)},
+          && document.querySelector('#placement-limits .placement-banner-line')?.textContent === ${JSON.stringify(BANNER_LINE)}
+          && document.querySelector('#placement-limits details > summary')?.textContent === ${JSON.stringify(BANNER_MORE)}
+          && document.querySelector('#placement-limits details')?.open === false
+          && document.querySelector('#placement-limits .placement-banner-more')?.textContent === ${JSON.stringify(side.wording.limits)}
+          && document.getElementById('placement-limits').textContent === ${JSON.stringify(BANNER_LINE + BANNER_MORE + side.wording.limits)},
         warning: !document.getElementById('doc-warning').hidden })`);
       console.log(`NOTE P2: marks ${got.marks}, underlines ${got.lines}, sidecar items ${n}, limits line shown ${got.limits}`);
       if (got.marks !== n || got.lines !== n) return `marks ${got.marks}, underlines ${got.lines}, sidecar ${n}`;
@@ -388,7 +418,7 @@ async function placementRun(bin, reportArg, placementArg) {
       if (!panel) return 'no inspector panel after clicking a mark';
       await sleep(300);
       const sel = await cdp.eval(`(async () => {
-        const { demoState } = await import('/@app/demo/app.js');
+        const { demoState } = await import('${APP}');
         const kids = [...document.querySelectorAll('#editor .ProseMirror > *')];
         const out = document.querySelectorAll('#editor .placement-other');
         return { outlined: out.length, outlinedAt: kids.indexOf(out[0]), selected: demoState.editor.view.state.selection.$from.index(0) };
@@ -435,7 +465,7 @@ async function placementRun(bin, reportArg, placementArg) {
       let bad = 0;
       for (let k = 0; k < n; k += 1) {
         const chose = await cdp.eval(`(async () => {
-          const { demoState } = await import('/@app/demo/app.js');
+          const { demoState } = await import('${APP}');
           document.querySelectorAll('.placement-list .placement-entry')[${k}].click();
           await new Promise((r) => setTimeout(r, 150));
           const v = demoState.editor.view;
@@ -479,8 +509,25 @@ async function placementRun(bin, reportArg, placementArg) {
       console.log(`NOTE P8: window scrolled ${got.scrollY}px, limits text top ${Math.round(got.top)} bottom ${Math.round(got.bottom)} of ${got.vh}, sidecar's text ${got.text}`);
       return inView && got.text && got.scrollY > 0 ? null : 'limits text not in view';
     });
+    if (isStatic) await step(`${at} S2 no Save control; previous and next step through all ${n} suggestions`, async () => {
+      const got = await cdp.eval(`(async () => {
+        const label = () => document.querySelector('.placement-inspector .placement-label')?.textContent;
+        const tick = () => new Promise((r) => setTimeout(r, 120));
+        document.querySelectorAll('.placement-list .placement-entry')[0].click(); await tick();
+        const seen = [label()];
+        for (let k = 1; k < ${n}; k += 1) { document.querySelector('.placement-next').click(); await tick(); seen.push(label()); }
+        const back = [];
+        for (let k = ${n} - 2; k >= 0; k -= 1) { document.querySelector('.placement-prev').click(); await tick(); back.push(label()); }
+        return { save: !!document.getElementById('save-btn') || [...document.querySelectorAll('button')].some((b) => /^Save/.test(b.textContent)), seen, back };
+      })()`);
+      const want = Array.from({ length: n }, (_, k) => `machine suggestion ${k + 1} of ${n}`);
+      const fwd = got.seen.filter((l, k) => l === want[k]).length;
+      const bwd = got.back.filter((l, k) => l === want[n - 2 - k]).length;
+      console.log(`NOTE S2 ${at}: Save control present ${got.save}, next shows ${fwd} of ${n}, previous shows ${bwd} of ${n - 1}`);
+      return !got.save && fwd === n && bwd === n - 1 ? null : 'Save present or previous/next';
+    });
     await step(`${at} P9 side panel in view for every entry (${n}): action button not covered and in the viewport without panel scroll (also at window scroll 0), current entry in view, limits whole or openable word for word and never over the inspector, at most one scroll area besides the document, mark labels use list numbers`, async () => {
-      await loadPage(cdp, res.server.url);
+      await loadPage(cdp, url);
       await sleep(500);
       const limitsText = JSON.stringify(side.wording.limits);
       // Page-side helpers shared by the probes below.
@@ -638,7 +685,7 @@ async function placementRun(bin, reportArg, placementArg) {
       // K3: a list scrolled by hand stays where it is on cursor moves and keystrokes in the document. The
       // typed letter is taken out again and nothing is saved here; P4 loads the page anew.
       const hand = await cdp.eval(`(async () => {
-        const { demoState } = await import('/@app/demo/app.js');
+        const { demoState } = await import('${APP}');
         const list = document.querySelector('.placement-list');
         const room = list.scrollHeight - list.clientHeight;
         const to = list.scrollTop > room / 2 ? 0 : room;
@@ -706,7 +753,7 @@ async function placementRun(bin, reportArg, placementArg) {
       return bad ? `${bad} check(s) failed` : null;
     });
     await step(`${at} P10 a choice never puts the text at risk, for every item (${n}): the selection is empty, one typed key leaves the sentence, Ctrl+Z gives the loaded text back, the current entry is wholly in the list at window scroll 0 and after a resize, a click on a dotted sentence shuts the opened limits text`, async () => {
-      await loadPage(cdp, res.server.url);
+      await loadPage(cdp, url);
       await sleep(500);
       const loaded = await markdown(cdp);
       const other = vw === 1280 ? [1366, 768] : [1280, 900];
@@ -718,7 +765,7 @@ async function placementRun(bin, reportArg, placementArg) {
       for (let k = 0; k < n; k += 1) {
         // A choice; the page keeps the chosen sentence's text (never printed) to look for after a key.
         const chose = await cdp.eval(`(async () => {
-          const { demoState } = await import('/@app/demo/app.js');
+          const { demoState } = await import('${APP}');
           document.querySelectorAll('.placement-list .placement-entry')[${k}].click();
           await new Promise((r) => setTimeout(r, 150));
           const v = demoState.editor.view;
@@ -732,7 +779,7 @@ async function placementRun(bin, reportArg, placementArg) {
         if (chose.empty && chose.has && chose.label === want) counts.empty += 1;
         await press(cdp, 'q');
         await sleep(100);
-        const kept = await cdp.eval(`(async () => { const { demoState } = await import('/@app/demo/app.js');
+        const kept = await cdp.eval(`(async () => { const { demoState } = await import('${APP}');
           return demoState.editor.view.state.doc.textContent.includes(window.__de10); })()`);
         const typed = (await markdown(cdp)) !== loaded;
         if (kept && typed) counts.kept += 1;
@@ -761,7 +808,7 @@ async function placementRun(bin, reportArg, placementArg) {
         const spot = await cdp.eval(`(async () => {
           const t = document.querySelector('.placement-limits-toggle');
           if (!document.querySelector('.placement-upper').classList.contains('open')) t.click();
-          const { demoState } = await import('/@app/demo/app.js');
+          const { demoState } = await import('${APP}');
           const v = demoState.editor.view;
           const e = [...document.querySelectorAll('#editor .placement-suggestion')].find((x) => v.posAtDOM(x, 0) === v.state.selection.head);
           if (!e) return null;
@@ -785,6 +832,10 @@ async function placementRun(bin, reportArg, placementArg) {
       return ok ? null : 'P10 counts';
     });
   }
+  if (isStatic) {
+    console.log(`${passed} passed, ${failed} failed`);
+    return failed === 0 ? 0 : 1;
+  }
   await step('P4 no-edit save with --placement', async () => {
     await loadPage(cdp, res.server.url);
     savedWith = await saveNoEdit(copies.with);
@@ -804,6 +855,34 @@ async function placementRun(bin, reportArg, placementArg) {
   return failed === 0 ? 0 : 1;
 }
 
+/**
+ * DE-11: build the static page and register it as page demo-placement-r313 in a temp copy of a
+ * review-server root (pid and lock files not copied; an empty root when none is given), served by a
+ * throwaway `python3 -m service.review_server serve` on 127.0.0.1. Returns the page's URL.
+ * @param {string} report @param {string} placement @param {string} root
+ */
+async function registerStatic(report, placement, root) {
+  const copy = join(/** @type {string} */ (res.samples), 'review-root');
+  if (root) cpSync(resolve(root), copy, { recursive: true, filter: (src) => !/\.review_server\.(pid|lock)$/.test(src) });
+  else mkdirSync(copy);
+  mkdirSync(join(copy, 'pages'), { recursive: true });
+  writeFileSync(join(copy, 'pages', 'demo-placement-r313.html'), await buildStaticPage({ report, placement }));
+  const pagesFile = join(copy, 'pages.json');
+  const pages = existsSync(pagesFile) ? JSON.parse(readFileSync(pagesFile, 'utf8')) : {};
+  pages['demo-placement-r313'] = 'Machine suggestions in the margin (thin demo)';
+  writeFileSync(pagesFile, JSON.stringify(pages, null, 2) + '\n');
+  const proc = spawn('python3', ['-m', 'service.review_server', 'serve', '--root', copy, '--host', '127.0.0.1', '--port', '0'],
+    { cwd: REPO_DIR, stdio: ['ignore', 'pipe', 'pipe'] });
+  res.server = { close: async () => { proc.kill('SIGTERM'); await new Promise((r) => { if (proc.exitCode !== null) r(null); else proc.once('exit', r); }); } };
+  const base = await new Promise((ok, fail) => {
+    let out = '';
+    proc.stdout.on('data', (d) => { out += d; const m = /on (http:\/\/127\.0\.0\.1:\d+\/)/.exec(out); if (m) ok(m[1]); });
+    proc.once('exit', (c) => fail(new Error(`review server exited ${c}`)));
+  });
+  console.log(`NOTE review server (throwaway, temp root copy) at ${base}`);
+  return `${base}p/demo-placement-r313`;
+}
+
 async function main() {
   const bin = findChrome();
   if (!bin) {
@@ -817,7 +896,10 @@ async function main() {
       console.log('usage: npm run smoke:browser -- --report <file.md> --placement <placement.json>');
       return 2;
     }
-    return placementRun(bin, reportArg, placementArg);
+    // DE-11: `--static [ROOT]` runs the checks on the static page registered in a copy of ROOT.
+    const k = process.argv.indexOf('--static');
+    const root = k < 0 ? undefined : (process.argv[k + 1] && !process.argv[k + 1].startsWith('--') ? process.argv[k + 1] : '');
+    return placementRun(bin, reportArg, placementArg, root);
   }
   res.samples = mkdtempSync(join(tmpdir(), 'smoke-samples-'));
   cpSync(DEFAULT_DIR, res.samples, { recursive: true });
@@ -935,7 +1017,7 @@ async function main() {
 
   await step('5 Ctrl+Shift+M switches rich -> source -> rich', async () => {
     const base = await fresh();
-    const isSource = () => cdp.eval(`(async () => (await import('/@app/demo/app.js')).demoState.editor.isSourceView())()`);
+    const isSource = () => cdp.eval(`(async () => (await import('${APP}')).demoState.editor.isSourceView())()`);
     await caretAtEnd(cdp, 'A team keeps');
     await press(cdp, 'm', CTRL | SHIFT);
     await sleep(150);

@@ -337,3 +337,8 @@ body {
 .placement-entry .entry-label { font-weight: 600; }
 .placement-entry .entry-score, .placement-entry .entry-distance { color: #555; }
 .placement-entry .entry-words { font-style: italic; }
+/* DE-11: one line above the text; the rest folded behind "How good are these?" (closed by default). */
+.placement-banner-fold { display: inline; margin-left: 0.6rem; }
+.placement-banner-fold > summary { display: inline; cursor: pointer; text-decoration: underline; }
+.placement-banner-fold > summary:focus-visible { outline: 2px solid #8a6d3b; outline-offset: 2px; }
+.placement-banner-more { margin: 0.4rem 0 0; }

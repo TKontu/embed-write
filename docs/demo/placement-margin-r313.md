@@ -182,3 +182,39 @@ P4, P5 no-edit saves: PASS, equal with and without `--placement` (894880 bytes e
 
 **Still owed before the operator is told** (D-023): the strong-model audit of the running page, run again, then the
 loop manager's look.
+
+## Part 5: DE-11, reachable by the operator, short banner (R313/A130)
+
+Counts and run results only, on the same private report copy and sidecar as parts 2 to 4 (no rebuild; sidecar
+sha256 `f9170a01834379271e0a2a993a91d9a093a1ed9dfc645258dcc536473a96f690`, checked before the run). No report is
+named here; no sentence is quoted. The built page holds the report's text: it lives only under `output/`.
+
+### Static page on a throwaway review server (headless Chromium 141.0.7390.37): 18 passed, 0 failed
+
+`npm run smoke:browser -- --report OUT/report.md --placement OUT/report.placement.json --static output/review-server`:
+the page built by `editor/demo/build-static.js`, registered as `demo-placement-r313` in a temporary copy of the
+review-server root (pid and lock files not copied), served by `python3 -m service.review_server serve` on 127.0.0.1.
+
+| Step | 1280 by 900 | 1366 by 768 |
+| --- | --- | --- |
+| P1 load, 0 exceptions; requests other than `data:` URLs | PASS; 1 (the page itself) | PASS; 1 |
+| P2 marks and underlines equal the sidecar's items; one-line banner, limits text folded word for word, closed | 10 and 10 of 10 | 10 and 10 of 10 |
+| P3, P6 to P9 | PASS (5 of 5) | PASS (5 of 5) |
+| S2 no Save control; next shows each item, previous back | absent; 10 of 10, 9 of 9 | absent; 10 of 10, 9 of 9 |
+| P10 empty selection, one key keeps the sentence, Ctrl+Z, entry in list at scroll 0 and after resize, dotted click shuts limits | 10 of 10 each; redo true | 10 of 10 each; redo true |
+
+### Demo server run and existing smoke
+
+Real-report run on the demo server (`--report ... --placement ...`, temp copies now in the system temp folder): 18
+passed, 0 failed, P2 now checking the one-line banner; P4, P5 no-edit saves equal (894880 bytes each). Existing smoke
+(`npm run smoke:browser`): 29 of 29.
+
+### Registration
+
+`output/review-server/pages/demo-placement-r313.html` (3192799 bytes) and its `pages.json` entry, after a dated
+backup `pages.json.bak-20261207-de11`; other entries unchanged; the running server was not stopped or restarted.
+`curl http://192.168.0.94:8742/p/demo-placement-r313` from this host: 200, the same bytes as the file; the index lists
+the page id.
+
+**Still owed before the operator is told** (D-023): the strong-model audit of the page, run again, then the loop
+manager's look.

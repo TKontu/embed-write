@@ -250,7 +250,7 @@ function safeJoin(root, rel) {
 }
 
 /** @param {string} nmDir @returns {Promise<{ logical: string, real: string }[]>} */
-async function packageEntries(nmDir) {
+export async function packageEntries(nmDir) {
   /** @type {{ logical: string, real: string }[]} */
   const out = [];
   for (const entry of await readdir(nmDir, { withFileTypes: true })) {
@@ -296,10 +296,10 @@ function fileToUrl(file, packages, editorReal, docmodelReal) {
 }
 
 const SPEC_RE = /\b(?:import|export)\s+(?:[^'"]*?\bfrom\s*)?['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
-const EMPTY_URL = '/@empty.js';
+export const EMPTY_URL = '/@empty.js';
 
 /** @param {string} source @returns {string[]} */
-function specifiers(source) {
+export function specifiers(source) {
   // Drop comments first: JSDoc `import('mdast')` type references are not real browser imports.
   const clean = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   /** @type {string[]} */
@@ -396,7 +396,7 @@ function resolveExistingFile(candidate) {
  * @param {string} importerFile
  * @returns {Promise<string>}
  */
-async function resolveBrowserSpecifier(spec, packageByName, importerFile) {
+export async function resolveBrowserSpecifier(spec, packageByName, importerFile) {
   if (spec === 'docmodel') return join(await realpath(DOCMODEL_DIR), 'src', 'index.js');
   if (spec.startsWith('#')) {
     const { dir, pkg } = await nearestPackage(importerFile);
@@ -496,7 +496,7 @@ export async function buildImportMap() {
  * Node globals is left alone so a broken load is visible rather than silently wrong.
  * @param {string} file @param {string} source @returns {Promise<string | null>}
  */
-async function wrapCommonJs(file, source) {
+export async function wrapCommonJs(file, source) {
   if (!/\.(?:c?js|mjs)$/.test(file)) return null;
   if (!/\bmodule\.exports\b|\bexports\.[A-Za-z_$]/.test(source)) return null;
   if (/\brequire\s*\(|^\s*(?:import|export)\b/m.test(source)) return null;

@@ -117,3 +117,23 @@ atomic, each on its own.
 `docmodel/node_modules`; `docmodel` is pinned to this checkout's source. No network download is
 performed. CommonJS modules that the browser graph needs (for example `extend`, used by `unified`)
 are served through a narrow wrapper for single-file modules that use no `require`.
+
+## Static placement page (DE-11)
+
+`node editor/demo/build-static.js --report R --placement P --out FILE` writes one self-contained HTML
+file of the placement page: every browser module the page imports (as `data:` URLs in its import
+map), the stylesheets, the report and the sidecar are inlined. The page makes no request to any
+address; it has no Save button and no write path, and edits live only in the open page. A sidecar
+whose `report_sha256` is not the report's is refused (exit 2) and nothing is written. The file is
+meant for a page of the review server (`output/review-server/pages/<id>.html` plus its entry in
+`pages.json`); it holds the report's text, so it stays under `output/` and is never committed.
+
+On a placement page the line above the text is one sentence; the sidecar's limits text, word for
+word, is folded behind "How good are these?" (closed by default).
+
+`npm run smoke:browser -- --report R --placement P --static [ROOT]` runs the placement checks on
+that page, registered in a temporary copy of the review-server root ROOT (empty when omitted) and
+served by a throwaway `python3 -m service.review_server serve` on 127.0.0.1; it adds a check that the
+page requests nothing but itself, that there is no Save control and that previous and next step
+through every suggestion. Without `--static` the temporary report copies now live in the system temp
+folder.

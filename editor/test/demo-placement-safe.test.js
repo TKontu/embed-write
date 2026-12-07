@@ -19,9 +19,6 @@ w.Range.prototype.getClientRects = () => [];
 w.Range.prototype.getBoundingClientRect = () => noRect;
 const demoDir = fileURLToPath(new URL('../demo/', import.meta.url));
 const dataDir = fileURLToPath(new URL('../../examples/demo/', import.meta.url));
-const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
-document.head.innerHTML = '<style id="legend-css"></style>';
-document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<script[\s\S]*?<\/script>/g, '');
 
 const source = [
   '# Invented heading',                                                                       // block 0
@@ -53,8 +50,31 @@ const side = {
 };
 const ORDER = [A, B, C, D]; // the list's order
 
+// DE-11: demo-placement-safe-static.test.js runs these same tests on the page build-static.js writes
+// (its markup and inlined data; fetch and XHR fail there, and none may be called).
+const STATIC = globalThis.DEMO_STATIC_PAGE === true;
+const requests = [];
+let html = readFileSync(join(demoDir, 'index.html'), 'utf8');
+if (STATIC) {
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { createHash } = await import('node:crypto');
+  const { buildStaticPage } = await import('../demo/build-static.js');
+  side.report_sha256 = createHash('sha256').update(source).digest('hex');
+  const tmp = mkdtempSync(join(tmpdir(), 'de11-safe-'));
+  writeFileSync(join(tmp, 'report.md'), source);
+  writeFileSync(join(tmp, 'side.json'), JSON.stringify(side));
+  html = await buildStaticPage({ report: join(tmp, 'report.md'), placement: join(tmp, 'side.json') });
+  rmSync(tmp, { recursive: true, force: true });
+}
+document.head.innerHTML = '<style id="legend-css"></style>';
+document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<script(?![^>]*id="demo-static")[\s\S]*?<\/script>/g, '');
+
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-globalThis.fetch = async (url, init) => {
+if (STATIC) {
+  globalThis.fetch = async (url) => { requests.push(String(url)); throw new Error('no network'); };
+  w.XMLHttpRequest.prototype.open = function open(_m, url) { requests.push(String(url)); throw new Error('no network'); };
+} else globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (init?.method === 'PUT') return json({ saved: 'report.md', bytes: 1 });
   if (u === '/api/legend') return json(JSON.parse(readFileSync(join(dataDir, 'legend.json'), 'utf8')));
@@ -258,4 +278,9 @@ test('a click on a dotted sentence shuts the opened limits text', async () => {
 test('the document is as loaded at the end', () => {
   assert.deepEqual(view().state.doc.toJSON(), docAtLoad);
   assert.equal(demoState.editor.getMarkdown(), source);
+});
+
+test('DE-11: on the static page no request was made', { skip: !STATIC }, () => {
+  assert.deepEqual(requests, []);
+  assert.equal(document.getElementById('save-btn'), null);
 });
