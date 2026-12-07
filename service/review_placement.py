@@ -50,7 +50,7 @@ MAX_DIGIT_SHARE = 0.15    # rule 1: at most 15 % of its tokens contain a digit
 SENTENCE_MIN_WORDS = 8    # rule 2: a shown sentence has 8 or more words
 ZONES_SHOWN = 8           # rule 4: the first 8 eligible zoned paragraphs of 150 words or fewer
 MAX_PARA_WORDS = 150      # rules 4 and 5: every shown paragraph 150 words or fewer, never truncated
-WORD_BUDGET = 2600        # rule 6: displayed words of the whole page
+WORD_BUDGET = 2800        # rule 6: displayed words of the whole page
 THRESHOLDS = {'min_words': MIN_WORDS, 'max_digit_share': MAX_DIGIT_SHARE, 'sentence_min_words': SENTENCE_MIN_WORDS,
               'zones_shown': ZONES_SHOWN, 'max_paragraph_words': MAX_PARA_WORDS, 'suggestions': SUGGESTIONS,
               'controls': CONTROLS, 'word_budget': WORD_BUDGET, 'min_size': MIN_SIZE,
@@ -108,7 +108,7 @@ INTRO = [
     'is: within a section it puts a sentence back in its own paragraph 55.9 % of the time (95 % interval [52.8, '
     '58.2]), against a mean chance of 21.3 % (PL-01, reading (b), centred arm, 25,050 sentences, machine-computed). '
     'So many items will be wrong. For most items the machine scored paragraph X above the sentence\'s own paragraph: '
-    'they are the {shown_suggestions} strongest of {found_suggestions} such suggestions among {scored_sentences} '
+    'they are the {shown_suggestions} strongest that can be shown whole of {found_suggestions} such suggestions among {scored_sentences} '
     'scored sentences of this report. Some items are checks the machine did not pick out; nothing marks which.',
 ]
 # What a grey line counts (select_zoned), named on the top screen only for the kinds this page's lines hold.

@@ -361,7 +361,7 @@ class D047PageTest(PageBase):
         self.frozen()
         got = rp.build(self.out, self.root, report=synthetic_report())
         self.assertEqual(got['marks'], got['zoned'] + got['items'])
-        self.assertLessEqual(got['displayed_words'], 2600)
+        self.assertLessEqual(got['displayed_words'], 2800)
         self.assertIn('displayed_words_with_repeats', got)
         self.assertGreater(got['displayed_words_with_repeats'], got['displayed_words'])
         html = (self.root / 'pages' / f'{rp.PAGE}.html').read_text()
@@ -369,7 +369,7 @@ class D047PageTest(PageBase):
         self.assertIn('fixed rule from counts', html)
 
     def test_build_refuses_over_word_budget(self):
-        self.assertEqual(rp.WORD_BUDGET, 2600)
+        self.assertEqual(rp.WORD_BUDGET, 2800)  # repair A108-4: rule 6 amended
         self.frozen()
         with mock.patch.object(rp, 'WORD_BUDGET', 1000), self.assertRaises(Refusal) as cm:
             rp.build(self.out, self.root, report=self.big_report())
@@ -465,19 +465,19 @@ class D047Rule6ExactTest(unittest.TestCase):
         d = self.data('A sentence absent from home.', 'Home text only.')
         self.assertEqual(rp.displayed_words(d), 5 + 3 + 4)
 
-    def test_refusal_uses_budget_count_and_2601_refused(self):
+    def test_refusal_uses_budget_count_and_2801_refused(self):
         s = 'One two three four five six seven eight nine ten.'
         home = s + ' Tail.'
-        for pad, refused in ((2600 - 11 - 4, False), (2601 - 11 - 4, True)):
+        for pad, refused in ((2800 - 11 - 4, False), (2801 - 11 - 4, True)):
             d = self.data(s, home, pad=pad)
             self.assertEqual(rp.displayed_words(d), pad + 11 + 4)
             if refused:
                 with self.assertRaises(Refusal) as cm:
                     rp.check_budget(d)
-                self.assertIn('2601', str(cm.exception))
+                self.assertIn('2801', str(cm.exception))
             else:
                 got = rp.check_budget(d)
-                self.assertEqual(got, (2600, 2610))
+                self.assertEqual(got, (2800, 2810))
 
 
 class Repair3DisplayTest(unittest.TestCase):
@@ -630,7 +630,7 @@ class Repair3PageTest(PageBase):
                                counts={'shown': 5, 'found': 41, 'scored': 300})
         self.assertTrue(lines[-1].endswith(
             "So many items will be wrong. For most items the machine scored paragraph X above the sentence's own "
-            'paragraph: they are the 5 strongest of 41 such suggestions among 300 scored sentences of this report. '
+            'paragraph: they are the 5 strongest that can be shown whole of 41 such suggestions among 300 scored sentences of this report. '
             'Some items are checks the machine did not pick out; nothing marks which.'))
 
     def test_b6_repeated_home_paragraph(self):
