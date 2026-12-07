@@ -98,4 +98,24 @@ not a pass of PL-10; the other paragraph is always the next population paragraph
 paragraph, so a reader may be seeing a paragraph boundary that could sit elsewhere (rates by distance reported, not
 matched); one draw.
 
-The D-023 strong-model audit is owed before this reading is reported.
+## D-023 audit (supervised round 22, 2026-12-07)
+
+Strong model, LLM-built, one auditor, no expert judgment; PR #1014 comment 7492376768. **Pass with limits: 0
+material, 4 minor, 0 mismatches.** The auditor's own parser, bootstrap, label and pooled figure gave every figure
+above; 307 of 307 replies parsed the same; the draw was reproduced; 0 of 1,000 other seeds bring a lower end to 0;
+the label is "weakly" however the unanswered items are counted.
+
+Limits that travel with the reading, beside the row's:
+
+1. Both readers pick the vector's paragraph more for band sentences than for bottom-half sentences; this does not turn PL-10's "not shown" into a pass and shows no sentence misplaced.
+2. No dose-response: band halves 5/39 and 5/39 (MiniMax), 10/39 and 9/39 (DeepSeek), PL-10's top band 0.125 and 0.281: a step between flagged and clearly unflagged, not a graded signal, and the middle was not read.
+3. Paragraph edges: 45 of 78 candidates open or close their paragraph against 30 of 78 controls and hits lean there; on interior sentences only (post hoc) MiniMax 3/33 against 0/48 with lower end 0.000, DeepSeek 5/33 against 1/48 with lower end 0.005.
+4. 8 of 10 and 15 of 19 hits have the other paragraph at distance 1; beyond it the lower ends are 0.000 and −0.05 (25 against 24 items).
+5. TF-IDF misfit is positive for 47 of 78 candidates against 7 of 78 controls, and DeepSeek hits 14/47 against 5/31.
+6. 10 MiniMax candidates hit a budget cut, 6 answered on retry (3 of its 10 hits) and 4 stayed unanswered, counted as non-hits; a retry changing the outcome means temperature 0 is not deterministic.
+7. The readers share 7 hits of 22 (kappa 0.37).
+8. Hits are not concentrated (9 and 15 documents; without the top 3 the lower ends are 0.027 and 0.041).
+9. The pooled DeepSeek candidate rate is 28/110 = 0.255, and pooling decides nothing.
+
+Not checked: that the prompts sent equal the rebuilt ones (hash only); the provider-side model version and
+temperature; the inputs beyond their hashes; the showable rule; whether any sentence is misplaced.
