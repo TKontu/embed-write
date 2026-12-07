@@ -33,7 +33,7 @@ from experiments import epistemic_corpus as ec
 from experiments.annotation_sample import _sections
 from experiments.membership import norm, read_membership
 from service.review_calibration import Refusal, _page_name, _root
-from service.review_flags import clean_math
+from service.review_flags import _MATH, _plain_math
 from service.review_pages import ASSETS, _register
 
 PAGE = 'placement-r313'
@@ -234,8 +234,10 @@ def _source_paragraphs(doc_id):
 
 
 def show(text) -> str:
-    """Display text: whitespace collapsed and simple inline TeX math as plain text (review_flags.clean_math)."""
-    return ' '.join(clean_math(norm(text)).split())
+    """Display text: whitespace collapsed; a $...$ span holding TeX (backslash, brace, ^ or _) as plain text, as
+    review_flags does; a $ without TeX (a dollar amount) is left as written."""
+    tex = lambda m: _plain_math(m) if any(c in m.group(1) for c in '\\{}^_') else m.group(0)
+    return ' '.join(_MATH.sub(tex, norm(text)).split())
 
 
 def _span(text, sentence):
