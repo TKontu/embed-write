@@ -535,13 +535,43 @@ class RealDraftTest(unittest.TestCase):
         old = json.loads((mz.HERE / 'preregistration' / 'moves_zones.json').read_text())
         new = json.loads(DRAFT.read_text())
         self.assertEqual((new['confirmed_by'], new['confirmed_at'], new['gate']), ('', '', mz.GATE_2))
-        self.assertFalse((mz.HERE / 'preregistration' / 'moves_zones_2.json').exists())
         for k in ('threshold', 'metric'):
             self.assertEqual(new[k], old[k], k)
         for k in ('claim', 'unit', 'held_out', 'readings', 'rivals', 'only_headings', 'definitions', 'repair',
                   'hand_offs', 'not_allowed'):
             self.assertEqual(new['rules'][k], old['rules'][k], k)
         self.assertEqual(set(new), set(old))
+
+    def test_confirmed_record_differs_from_the_draft_only_in_confirmation_and_sq01(self):
+        """With no confirmed record (before MV-16) nothing further; with it, confirmed, same gate and keys, and no leaf
+        differs from the draft except the three confirmation fields and rules.hand_offs.sq01 (values not pinned)."""
+        path = mz.HERE / 'preregistration' / 'moves_zones_2.json'
+        if not path.exists():
+            return
+        rec = json.loads(path.read_text())
+        draft = json.loads(DRAFT.read_text())
+        for k in ('confirmed_by', 'confirmed_at', 'confirmation_basis'):
+            self.assertTrue(rec.get(k), k)
+        self.assertEqual(rec['gate'], mz.GATE_2)
+        self.assertEqual(set(rec), set(draft))
+
+        def diffs(a, b, at):
+            if isinstance(a, dict) and isinstance(b, dict):
+                out = set()
+                for k in set(a) | set(b):
+                    sub = f'{at}.{k}' if at else k
+                    out |= diffs(a[k], b[k], sub) if k in a and k in b else {sub}
+                return out
+            if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+                out = set()
+                for i, (x, y) in enumerate(zip(a, b)):
+                    out |= diffs(x, y, f'{at}[{i}]')
+                return out
+            return set() if a == b else {at}
+
+        allowed = {'confirmed_by', 'confirmed_at', 'confirmation_basis', 'rules.hand_offs.sq01'}
+        changed = diffs(rec, draft, '')
+        self.assertTrue(changed <= allowed, sorted(changed - allowed))
 
     def test_draft_rules_reach_the_fake_reader(self):
         """The draft's rules (inputs, hashes and promoted counts re-pinned to the synthetic world): the first call of

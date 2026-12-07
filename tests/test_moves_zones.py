@@ -927,9 +927,18 @@ class RealRecordTest(unittest.TestCase):
                 mz.record_spec(rec, '/x')
 
     def test_every_stage_gets_past_the_record_and_stops_before_any_call(self):
-        """MV-15: the MV-10 record still parses up to its first hash check (counts only); every calling stage now runs
-        under moves_zones_2, which is not confirmed yet, and the MV-10 record is refused for writing."""
+        """MV-15/MV-16: the MV-10 record still parses up to its first hash check (counts only); every calling stage
+        runs under moves_zones_2. Without the confirmed moves_zones_2.json each stage refuses naming it; with it, each
+        passes the record and refuses for the missing freeze.json. In both states no model factory is invoked and no
+        output folder is created; the MV-10 record is refused for writing."""
         prereg = REAL_RECORD.parent
+        confirmed = (prereg / 'moves_zones_2.json').exists()
+        invoked = []
+
+        def factory(provider):
+            invoked.append(provider)
+            return _never_called(provider)
+
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
             with self.assertRaises(SystemExit) as cm:  # parsed; stops at the first hash check
@@ -937,14 +946,18 @@ class RealRecordTest(unittest.TestCase):
             self.assertIn('differs from the record', str(cm.exception.code))
             for stage in (mz.smoke_stage, mz.dev_stage, mz.main_stage, mz.repair_stage):
                 with self.assertRaises(SystemExit) as cm:
-                    stage(t, t / 'out', prereg, model_factory=_never_called)
-                self.assertIn('moves_zones_2', str(cm.exception.code))
+                    stage(t, t / 'out', prereg, model_factory=factory)
+                msg = str(cm.exception.code)
+                if confirmed:
+                    self.assertIn('refused: no freeze.json', msg, stage.__name__)
+                else:
+                    self.assertIn('moves_zones_2', msg, stage.__name__)
+            self.assertEqual(invoked, [])
             for gate in (mz.GATE_2, mz.GATE):
                 with self.assertRaises(SystemExit) as cm:
                     mz.read_stage(t, t / 'out', prereg, gate=gate)
                 self.assertIn('refused', str(cm.exception.code))
             self.assertFalse((t / 'out').exists())
-
 
 if __name__ == '__main__':
     unittest.main()
