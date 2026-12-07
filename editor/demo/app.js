@@ -16,11 +16,44 @@ import { sectionMarkerPlugin, sectionMarkers } from './sections.js';
 import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionPayload } from './section-draft.js';
 import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
   resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
+import { BANNER_LINE, BANNER_MORE } from './banner.js';
 
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+
+/**
+ * DE-11: a page written by build-static.js carries the report, the sidecar, the legend and the genre
+ * file inline; it makes no request and has no write path. Null on a page the demo server serves.
+ * @type {{ name: string, report: string, placement: string | null, legend: any, genre: any } | null}
+ */
+const STATIC = (() => {
+  const el = document.getElementById('demo-static');
+  return el ? JSON.parse(el.textContent ?? '') : null;
+})();
+
+/**
+ * Every request of this page goes through here. On the static page reads are answered from the
+ * inlined data (anything else is 404) and any other method is refused: nothing leaves the page.
+ * @param {string} url @param {RequestInit} [init] @returns {Promise<Response>}
+ */
+export async function pageRequest(url, init) {
+  if (!STATIC) return fetch(url, init);
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') throw new Error('this page has no write path; edits live only in the open page');
+  const json = (/** @type {any} */ body) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  const name = encodeURIComponent(STATIC.name);
+  if (url === '/api/legend') return json(STATIC.legend);
+  if (url === '/api/genre') return json(STATIC.genre);
+  if (url === '/api/samples') return json({ mode: 'report', samples: [STATIC.name] });
+  if (url === `/api/sample/${name}`) return new Response(STATIC.report);
+  if (url === `/api/placement/${name}` && STATIC.placement !== null) {
+    return new Response(STATIC.placement, { headers: { 'content-type': 'application/json' } });
+  }
+  return new Response('not found', { status: 404 });
+}
 const ui = {
   samples: /** @type {HTMLSelectElement} */ (byId('samples')),
-  save: /** @type {HTMLButtonElement} */ (byId('save-btn')),
+  // DE-11: absent on the static page.
+  save: /** @type {HTMLButtonElement | null} */ (byId('save-btn')),
   source: /** @type {HTMLButtonElement} */ (byId('source-btn')),
   overlay: /** @type {HTMLButtonElement} */ (byId('overlay-btn')),
   granularity: /** @type {HTMLSelectElement} */ (byId('granularity-select')),
@@ -122,7 +155,7 @@ function setStatus(message, bad = false) {
 
 /** @param {string} url @returns {Promise<any>} */
 async function getJson(url) {
-  const res = await fetch(url);
+  const res = await pageRequest(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
 }
@@ -185,7 +218,7 @@ let saving = null;
 
 /** AP-08: a read-only document cannot be saved. */
 function updateSaveButton() {
-  ui.save.disabled = saving !== null || state.editor?.readOnly === true;
+  if (ui.save) ui.save.disabled = saving !== null || state.editor?.readOnly === true;
 }
 
 /**
@@ -195,7 +228,7 @@ function updateSaveButton() {
  */
 async function fetchSidecar(name) {
   try {
-    const res = await fetch(`/api/sidecar/${encodeURIComponent(name)}`);
+    const res = await pageRequest(`/api/sidecar/${encodeURIComponent(name)}`);
     if (res.status === 204 || res.status === 404) return { text: null, blocked: null };
     return res.ok ? { text: await res.text(), blocked: null } : { text: null, blocked: `HTTP ${res.status}` };
   } catch (err) {
@@ -209,33 +242,33 @@ async function load(name) {
   if (saving) await saving; // never read the text and the sidecar between a save's two writes
   if (token !== loadToken) return;
   setStatus(`Loading ${name}…`);
-  const sampleRes = await fetch(`/api/sample/${encodeURIComponent(name)}`);
+  const sampleRes = await pageRequest(`/api/sample/${encodeURIComponent(name)}`);
   if (!sampleRes.ok) throw new Error(`cannot load ${name}: HTTP ${sampleRes.status}`);
   const markdown = await sampleRes.text();
   const idFile = await fetchSidecar(name);
   let sidecar = [];
-  const movesRes = await fetch(`/api/moves/${encodeURIComponent(name)}`);
+  const movesRes = await pageRequest(`/api/moves/${encodeURIComponent(name)}`);
   if (movesRes.ok) sidecar = await movesRes.json();
   else if (movesRes.status !== 404) throw new Error(`cannot load labels for ${name}: HTTP ${movesRes.status}`);
   let flags = [];
-  const supportRes = await fetch(`/api/support/${encodeURIComponent(name)}`);
+  const supportRes = await pageRequest(`/api/support/${encodeURIComponent(name)}`);
   if (supportRes.ok) flags = await supportRes.json();
   // IN-05: expert corrections for this sample (GET returns [] when none are stored).
-  const corrRes = await fetch(`/api/corrections/${encodeURIComponent(name)}`);
+  const corrRes = await pageRequest(`/api/corrections/${encodeURIComponent(name)}`);
   const corr = corrRes.ok ? await corrRes.json() : [];
   let regFlags = [];
-  const registerRes = await fetch(`/api/register/${encodeURIComponent(name)}`);
+  const registerRes = await pageRequest(`/api/register/${encodeURIComponent(name)}`);
   if (registerRes.ok) regFlags = await registerRes.json();
   // CO-14 (D-015): inferred sections (only with --report --sections); shown as provisional markers.
   let inferred = null;
-  const sectionsRes = await fetch(`/api/sections/${encodeURIComponent(name)}`);
+  const sectionsRes = await pageRequest(`/api/sections/${encodeURIComponent(name)}`);
   if (sectionsRes.ok) inferred = await sectionsRes.json();
   // DE-07 (D-050): stored placement suggestions (only with --report --placement), machine suggestions.
   let placement = null;
   let placementProblem = null;
   // The server answers 409 when the sidecar's report_sha256 is not the served report's: nothing is drawn.
   let placementMismatch = false;
-  const placementRes = await fetch(`/api/placement/${encodeURIComponent(name)}`);
+  const placementRes = await pageRequest(`/api/placement/${encodeURIComponent(name)}`);
   if (placementRes.ok) {
     try { placement = checkPlacement(await placementRes.json()); } catch (err) {
       if (/** @type {any} */ (err)?.code === 'PLACEMENT_MISMATCH') placementMismatch = true;
@@ -362,7 +395,22 @@ document.addEventListener('keydown', (event) => { if (event.key === 'Escape') se
 function mountPlacement(editor, placement, shown) {
   placementWording = shown ? placement.wording : null;
   ui.limits.hidden = !shown;
-  ui.limits.textContent = shown ? placement.wording.limits : '';
+  ui.limits.replaceChildren();
+  if (shown) {
+    // DE-11: one line above the text; the limits text, word for word, folded behind a control.
+    const line = document.createElement('span');
+    line.className = 'placement-banner-line';
+    line.textContent = BANNER_LINE;
+    const fold = document.createElement('details');
+    fold.className = 'placement-banner-fold';
+    const summary = document.createElement('summary');
+    summary.textContent = BANNER_MORE;
+    const more = document.createElement('p');
+    more.className = 'placement-banner-more';
+    more.textContent = placement.wording.limits;
+    fold.append(summary, more);
+    ui.limits.append(line, fold);
+  }
   setMoveUiHidden(Boolean(shown));
   if (!shown) { placementEl?.remove(); placementEl = null; setLimitsOpen = null; return; }
   if (!placementEl) {
@@ -597,7 +645,7 @@ async function saveSections() {
   if (!sectionDraft) return;
   const { name } = sectionDraft;
   const { sections } = sectionPayload(sectionDraft);
-  const res = await fetch(`/api/section-corrections/${encodeURIComponent(name)}`, {
+  const res = await pageRequest(`/api/section-corrections/${encodeURIComponent(name)}`, {
     method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sections }) });
   if (!res.ok) return setStatus(`Section correction refused: ${(await res.json().catch(() => ({}))).error ?? res.status}`);
   await load(name);
@@ -689,7 +737,7 @@ async function correctLabel(/** @type {any} */ view, /** @type {Element} */ el, 
   try {
     const block = view.state.doc.resolve(view.posAtDOM(el, 0)).index(0);
     const next = addCorrection(corrections, sidecarMoves, block, label);
-    const res = await fetch(`/api/corrections/${encodeURIComponent(sample)}`, {
+    const res = await pageRequest(`/api/corrections/${encodeURIComponent(sample)}`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(next),
@@ -712,7 +760,7 @@ async function correctLabel(/** @type {any} */ view, /** @type {Element} */ el, 
 async function loadSampleMoves(names) {
   const all = [];
   for (const name of names) {
-    const res = await fetch(`/api/moves/${encodeURIComponent(name)}`);
+    const res = await pageRequest(`/api/moves/${encodeURIComponent(name)}`);
     if (res.ok) all.push(await res.json());
   }
   return all;
@@ -756,13 +804,13 @@ function mountIssues(/** @type {any} */ editor) {
 
 /** @param {string} url @param {string} type @param {string} body @returns {Promise<any>} */
 async function put(url, type, body) {
-  const res = await fetch(url, { method: 'PUT', headers: { 'content-type': type }, body });
+  const res = await pageRequest(url, { method: 'PUT', headers: { 'content-type': type }, body });
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
   return res.json();
 }
 
 async function save() {
-  if (!state.editor || !state.sample || saving) return;
+  if (STATIC || !state.editor || !state.sample || saving) return;
   if (state.editor.readOnly) return setStatus(`Not saved: ${state.sample} is read-only`, true);
   saving = writeBoth(state.editor, state.sample);
   updateSaveButton();
@@ -856,7 +904,7 @@ async function init() {
     ui.samples.addEventListener('change', () => {
       load(ui.samples.value).catch((err) => setStatus(`Load failed: ${err.message}`, true));
     });
-    ui.save.addEventListener('click', () => { save(); });
+    ui.save?.addEventListener('click', () => { save(); });
     ui.source.addEventListener('click', toggleSource);
     document.addEventListener('keydown', onSourceShortcut);
     ui.overlay.addEventListener('click', toggleOverlay);
