@@ -49,9 +49,9 @@ Label for both: LLM-built stand-in read on 60 candidates, one draw; no expert ju
 | W | MiniMax | 47/60 = 0.783 | 13/60 = 0.217 | 0.567 [0.397, 0.728] |
 | W | DeepSeek | 42/60 = 0.700 | 11/60 = 0.183 | 0.517 [0.366, 0.660] |
 
-- **The neighbour list (N): readers agree with the list.** Both lower ends are above 0 and both candidate rates are at
+- **The neighbour list (N): readers agree with the list.** (Read with the Audit section below: the readers follow shared words.) Both lower ends are above 0 and both candidate rates are at
   least 0.25.
-- **The document-wide list (W): readers agree with the list.** Both lower ends are above 0 and both candidate rates are
+- **The document-wide list (W): readers agree with the list.** (Read with the Audit section below: the readers follow shared words.) Both lower ends are above 0 and both candidate rates are
   at least 0.25.
 - No resamples dropped. "Cannot tell": 1 (MiniMax, N candidates), 1 (MiniMax, W candidates), otherwise 0.
 
@@ -84,7 +84,8 @@ replies (D-023).
 
 ## Audit (D-023; added by the planner after the merge of PR #995, R313 part 84)
 
-A strong-model audit, itself LLM-built and no expert judgment, recomputed the reading from the private replies with
+A strong-model audit, itself LLM-built and no expert judgment (its report went to the planner's session and is not
+stored; the recomputation can be repeated from the private files), recomputed the reading from the private replies with
 its own parser and resampling: 0 mismatches in the rates, differences, intervals, kappa, attempts and side figures.
 The sample reproduces byte for byte from the committed code; the freeze precedes the first reply; one prompt hash
 throughout. Verdict: pass, with one material finding on what the reading means.
