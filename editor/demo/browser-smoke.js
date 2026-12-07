@@ -13,7 +13,10 @@
 // counts only, never the report's text. DE-08 adds, at 1280 by 900: the list entries equal the
 // sidecar's items, no move control or legend is shown, every entry selects its sentence and after
 // the action the outline's top lies below the sticky header and in view, and the limits text is in
-// view after scrolling to the last item.
+// view after scrolling to the last item. DE-09 runs these at 1280 by 900 and 1366 by 768 and adds
+// P9 per viewport: for every entry (choice, previous, next) the action button is in view without
+// scrolling the panel, the current entry is in view in the list, at most one scroll area besides the
+// document; the limits text is whole or opens whole, word for word; the marks' labels use the list's numbers.
 import { spawn } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -317,8 +320,6 @@ async function placementRun(bin, reportArg, placementArg) {
   const { cdp, errors } = await connect(bin);
   await cdp.send('Network.enable');
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
-  // DE-08: the audit's viewport.
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   // Report mode serves no corrections/support/register/moves/sections routes; app.js treats their 404 as "none".
   const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register|placement|corrections)\//;
   let passed = 0;
@@ -344,6 +345,10 @@ async function placementRun(bin, reportArg, placementArg) {
 
   res.server = await serve(copies.with, true);
   let savedWith = '';
+  // DE-08: the audit's viewport; DE-09 adds 1366 by 768. Every load-time check runs at each.
+  for (const [vw, vh] of [[1280, 900], [1366, 768]]) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false });
+  console.log(`NOTE viewport ${vw}x${vh}`);
   await step('P1 load with --placement: page loads with 0 exceptions', async () => {
     await loadPage(cdp, res.server.url);
     await sleep(500);
@@ -469,6 +474,85 @@ async function placementRun(bin, reportArg, placementArg) {
     console.log(`NOTE P8: window scrolled ${got.scrollY}px, limits text top ${Math.round(got.top)} bottom ${Math.round(got.bottom)} of ${got.vh}, sidecar's text ${got.text}`);
     return inView && got.text && got.scrollY > 0 ? null : 'limits text not in view';
   });
+  await step(`P9 ${vw}x${vh}: side panel in view for every entry (${n}): action button in view without panel scroll, current entry in view, limits whole or openable word for word, at most one scroll area besides the document, mark labels use list numbers`, async () => {
+    await loadPage(cdp, res.server.url);
+    await sleep(500);
+    const probe = `(() => {
+      const aside = document.querySelector('aside.legend');
+      const a = aside.getBoundingClientRect();
+      const btn = document.querySelector('.placement-inspector button.placement-show');
+      const b = btn?.getBoundingClientRect();
+      const list = document.querySelector('.placement-list');
+      const l = list.getBoundingClientRect();
+      const cur = document.querySelector('.placement-entry[aria-current="true"]');
+      const c = cur?.getBoundingClientRect();
+      const head = document.querySelector('header.bar').getBoundingClientRect().bottom;
+      // Scroll areas besides the document: shown elements whose overflow lets a user scroll them.
+      const areas = [...document.querySelectorAll('body *')].filter((el) => {
+        if (el.getClientRects().length === 0) return false;
+        const st = getComputedStyle(el);
+        return /(auto|scroll)/.test(st.overflowY + ' ' + st.overflowX);
+      });
+      const scrolled = [...aside.querySelectorAll('*'), aside].filter((el) => el !== list && el.scrollTop > 0).length;
+      return {
+        button: !!b && b.top >= Math.max(a.top, head) && b.bottom <= Math.min(a.bottom, window.innerHeight) && b.height > 0,
+        asideScroll: aside.scrollTop, scrolled,
+        current: !!c && c.top >= l.top - 0.5 && c.bottom <= l.bottom + 0.5,
+        listInView: l.top >= head && l.bottom <= window.innerHeight,
+        areas: areas.length, areaNames: areas.map((e) => e.className || e.tagName).join(','),
+        label: document.querySelector('.placement-inspector .placement-label')?.textContent ?? null,
+      };
+    })()`;
+    let bad = 0;
+    /** @param {string} how @param {number} k */
+    const check = async (how, k) => {
+      await sleep(250);
+      const g = await cdp.eval(probe);
+      const want = `machine suggestion ${k + 1} of ${n}`;
+      const ok = g.button && g.asideScroll === 0 && g.scrolled === 0 && g.current && g.listInView && g.areas <= 1 && g.label === want;
+      if (!ok) bad += 1;
+      console.log(`NOTE P9 ${vw}x${vh} ${how} ${k + 1}: button in view ${g.button}, panel scrolled ${g.asideScroll}/${g.scrolled}, `
+        + `current entry in view ${g.current}, list in view ${g.listInView}, scroll areas ${g.areas} (${g.areaNames}), label ${g.label === want}`);
+    };
+    for (let k = 0; k < n; k += 1) {
+      await cdp.eval(`document.querySelectorAll('.placement-list .placement-entry')[${k}].click()`);
+      await check('choice', k);
+    }
+    for (let k = n - 2; k >= 0; k -= 1) { await cdp.eval(`document.querySelector('.placement-prev').click()`); await check('previous', k); }
+    for (let k = 1; k < n; k += 1) { await cdp.eval(`document.querySelector('.placement-next').click()`); await check('next', k); }
+    // The limits text: whole as shown, or a control that opens it; then whole and word for word.
+    const lim = await cdp.eval(`(async () => {
+      const el = document.querySelector('.placement-side-limits');
+      const t = document.querySelector('.placement-limits-toggle');
+      const whole = () => el.scrollHeight <= el.clientHeight + 1;
+      const shut = { whole: whole(), toggle: !!t && t.getClientRects().length > 0 };
+      if (!shut.whole && shut.toggle) { t.click(); await new Promise((r) => setTimeout(r, 100)); }
+      const r = el.getBoundingClientRect();
+      const out = { ...shut, openWhole: whole() && r.bottom <= Math.min(window.innerHeight, document.querySelector('aside.legend').getBoundingClientRect().bottom) && r.top >= 0,
+        same: el.innerText.replace(/\\s+/g, ' ').trim() === ${JSON.stringify(side.wording.limits.replace(/\s+/g, ' ').trim())} && el.textContent === ${JSON.stringify(side.wording.limits)},
+        button: (() => { const b = document.querySelector('.placement-inspector button.placement-show')?.getBoundingClientRect();
+          return !!b && b.bottom <= Math.min(document.querySelector('aside.legend').getBoundingClientRect().bottom, window.innerHeight); })() };
+      if (t && el.classList.contains('open')) t.click();
+      return out;
+    })()`);
+    console.log(`NOTE P9 ${vw}x${vh} limits: whole when shut ${lim.whole}, control ${lim.toggle}, whole when open ${lim.openWhole}, word for word ${lim.same}, button in view when open ${lim.button}`);
+    if (!(lim.whole || (lim.toggle && lim.openWhole)) || !lim.same || !lim.button) bad += 1;
+    // The marks' labels use the list's numbers.
+    const marks = await cdp.eval(`(() => {
+      const entries = [...document.querySelectorAll('.placement-list .placement-entry')].map((e) => e.querySelector('.entry-label').textContent);
+      const v = [...document.querySelectorAll('#editor .placement-suggestion')];
+      // The list's order is the document order of the underlines; the mark of item i labels it like the entry of its underline.
+      const order = [];
+      for (const e of v) { const i = e.dataset.placement; if (!order.includes(i)) order.push(i); }
+      let same = 0;
+      order.forEach((i, k) => { const m = document.querySelector('#editor .placement-mark[data-placement="' + i + '"]'); if (m && m.getAttribute('aria-label') === entries[k]) same += 1; });
+      return { same, total: entries.length };
+    })()`);
+    console.log(`NOTE P9 ${vw}x${vh} mark labels equal the list's: ${marks.same} of ${marks.total}`);
+    if (marks.same !== n) bad += 1;
+    return bad ? `${bad} check(s) failed` : null;
+  });
+  }
   await step('P4 no-edit save with --placement', async () => {
     await loadPage(cdp, res.server.url);
     savedWith = await saveNoEdit(copies.with);

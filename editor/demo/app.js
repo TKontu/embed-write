@@ -347,7 +347,29 @@ function mountPlacement(editor, placement, shown) {
   // DE-08 (4): the limits text again at the top of the side panel, which stays in view.
   const limits = document.createElement('p');
   limits.className = 'placement-side-limits';
+  limits.id = 'placement-side-limits';
   limits.textContent = placement.wording.limits;
+  // DE-09: a short line plus a control that opens the whole text (the same words). Open, the text
+  // lies over the list below it, so the inspector and its action keep their place.
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'placement-limits-toggle';
+  open.setAttribute('aria-controls', limits.id);
+  const wrap = document.createElement('div');
+  wrap.className = 'placement-limits-wrap';
+  const inner = document.createElement('div');
+  inner.className = 'placement-limits-inner';
+  inner.append(limits, open);
+  wrap.append(inner);
+  const setOpen = (/** @type {boolean} */ on) => {
+    wrap.style.height = on ? `${wrap.offsetHeight}px` : '';
+    limits.classList.toggle('open', on);
+    wrap.classList.toggle('open', on);
+    open.setAttribute('aria-expanded', String(on));
+    open.textContent = on ? 'show less' : 'show the whole text';
+  };
+  setOpen(false);
+  open.addEventListener('click', () => setOpen(!limits.classList.contains('open')));
   const nav = document.createElement('div');
   nav.className = 'placement-nav';
   const step = (/** @type {string} */ cls, /** @type {string} */ text, /** @type {number} */ by) => {
@@ -368,7 +390,7 @@ function mountPlacement(editor, placement, shown) {
   list.className = 'placement-list';
   const box = document.createElement('div');
   box.className = 'placement-box';
-  placementEl.replaceChildren(limits, nav, list, box);
+  placementEl.replaceChildren(wrap, nav, list, box);
 }
 
 /**
@@ -401,6 +423,17 @@ function revealBelowHeader(box) {
   const bottom = window.innerHeight - 8;
   if (box.top >= top && box.bottom <= bottom) return;
   window.scrollBy?.(0, box.top - top);
+}
+
+/**
+ * DE-09: scroll the list (and only the list) so that one entry is wholly in view in it.
+ * @param {HTMLElement} list @param {HTMLElement | null | undefined} el
+ */
+function keepInList(list, el) {
+  if (!el) return;
+  const l = list.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (r.top < l.top) list.scrollTop -= l.top - r.top;
+  else if (r.bottom > l.bottom) list.scrollTop += Math.min(r.bottom - l.bottom, r.top - l.top);
 }
 
 /** DE-08 (1): choose one suggestion from the list: select its sentence, open its inspector, scroll to it. */
@@ -444,6 +477,8 @@ function showPlacementInspector(/** @type {any} */ editor, /** @type {any} */ it
     li.append(b);
     return li;
   }));
+  // DE-09: the current entry stays in view inside the list (only the list scrolls, never the page).
+  if (k >= 0) keepInList(list, /** @type {HTMLElement} */ (list.children[k]?.firstElementChild));
   const prev = /** @type {HTMLButtonElement | null} */ (placementEl.querySelector('.placement-prev'));
   const next = /** @type {HTMLButtonElement | null} */ (placementEl.querySelector('.placement-next'));
   if (prev) prev.disabled = entries.length === 0 || k === 0;

@@ -201,3 +201,79 @@ test('the document and its Markdown are unchanged by the list, the steps and the
   assert.deepEqual(noIds(plain.view.state.doc.toJSON()), noIds(docAtLoad));
   await plain.destroy();
 });
+
+// DE-09: the side panel in view (DE-08's audit limits).
+test('DE-09: the margin marks\' labels use the list\'s numbers', () => {
+  // Sidecar index of each list entry, in document order (A, B, C, D, E).
+  const ORDER = [3, 4, 2, 1, 0];
+  const marks = [...document.querySelectorAll('#editor .placement-mark')];
+  assert.equal(marks.length, ORDER.length);
+  ORDER.forEach((index, k) => {
+    const mark = document.querySelector(`#editor .placement-mark[data-placement="${index}"]`);
+    assert.equal(mark.getAttribute('aria-label'), `machine suggestion ${k + 1} of ${ORDER.length}`);
+    assert.equal(mark.getAttribute('aria-label'), entries()[k].querySelector('.entry-label').textContent);
+  });
+});
+
+test('DE-09: the list keeps the current entry in view after previous, next or a choice', async () => {
+  // A fake layout: the list shows 2 entries of 50px from y=100; entry n sits at 100 + 50n - scrollTop.
+  const list = document.querySelector('.placement-list');
+  let scroll = 0;
+  Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => scroll, set: (v) => { scroll = Math.max(0, v); } });
+  list.getBoundingClientRect = () => ({ top: 100, bottom: 200, left: 0, right: 100, height: 100, width: 100 });
+  const proto = w.HTMLElement.prototype;
+  const orig = proto.getBoundingClientRect;
+  proto.getBoundingClientRect = function () {
+    if (!this.classList?.contains('placement-entry')) return orig.call(this);
+    const n = entries().indexOf(this);
+    const top = 100 + 50 * n - scroll;
+    return { top, bottom: top + 50, left: 0, right: 100, height: 50, width: 100 };
+  };
+  const inView = () => {
+    const cur = document.querySelector('.placement-entry[aria-current="true"]');
+    assert.ok(cur, 'a current entry');
+    const r = cur.getBoundingClientRect();
+    return r.top >= 100 && r.bottom <= 200;
+  };
+  try {
+    entries()[0].click(); await tick();
+    assert.ok(inView(), 'after choosing the first');
+    const next = document.querySelector('.placement-next');
+    const prev = document.querySelector('.placement-prev');
+    for (let k = 1; k < 5; k += 1) { next.click(); await tick(); assert.ok(inView(), `after next to ${k + 1}`); }
+    for (let k = 3; k >= 0; k -= 1) { prev.click(); await tick(); assert.ok(inView(), `after previous to ${k + 1}`); }
+    entries()[4].click(); await tick();
+    assert.ok(inView(), 'after choosing the last');
+    entries()[1].click(); await tick();
+    assert.ok(inView(), 'after choosing the second');
+  } finally {
+    proto.getBoundingClientRect = orig;
+    delete list.scrollTop;
+    delete list.getBoundingClientRect;
+  }
+});
+
+test('DE-09: the panel\'s limits text is whole word for word, behind a control that opens it', async () => {
+  const side = document.querySelector('.placement-side-limits');
+  const toggle = document.querySelector('.placement-limits-toggle');
+  assert.ok(toggle && visible(toggle), 'a control next to the short line');
+  assert.equal(side.textContent, LIMITS);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(toggle.getAttribute('aria-controls'), side.id);
+  toggle.click(); await tick();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.ok(side.classList.contains('open'));
+  assert.equal(side.textContent, LIMITS);
+  toggle.click(); await tick();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.ok(!side.classList.contains('open'));
+  assert.doesNotMatch(toggle.textContent.toLowerCase(), /misplaced|error|should/);
+});
+
+test('DE-09: on a placement page only the list scrolls inside the side panel', () => {
+  const css = readFileSync(join(demoDir, 'demo.css'), 'utf8');
+  const rule = (sel) => (new RegExp(`(^|\\n)${sel.replace(/[.[\]"]/g, '\\$&')} \\{([^}]*)\\}`).exec(css) ?? [])[2] ?? '';
+  assert.doesNotMatch(rule('.legend.placement-side'), /overflow:\s*(auto|scroll)/);
+  assert.doesNotMatch(rule('.placement-side-limits'), /overflow:\s*(auto|scroll)/);
+  assert.match(rule('.placement-list'), /overflow:\s*auto/);
+});
