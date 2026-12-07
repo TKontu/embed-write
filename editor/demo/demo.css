@@ -304,8 +304,8 @@ body {
 .placement-limits { margin: 0.4rem 1rem; padding: 0.4rem 0.6rem; border-left: 3px solid #8a6d3b; background: #fbf7ee; font-size: 0.85rem; }
 .editor .ProseMirror > * { position: relative; }
 .placement-suggestion { text-decoration: underline dotted #8a6d3b; text-decoration-thickness: 2px; text-underline-offset: 3px; }
-.placement-mark { position: absolute; left: -1.4rem; top: 0.1em; color: #8a6d3b; cursor: pointer; font-size: 0.8rem; user-select: none; }
-.placement-mark + .placement-mark { left: -2.4rem; }
+/* --placement-n: the mark's place among its block's marks (set by the widget), so none covers another. */
+.placement-mark { position: absolute; left: calc(-1.4rem - var(--placement-n, 0) * 1rem); top: 0.1em; color: #8a6d3b; cursor: pointer; font-size: 0.8rem; user-select: none; }
 .placement-other { outline: 2px dashed #8a6d3b; outline-offset: 4px; }
 .placement-inspector .placement-label { font-weight: 600; margin-bottom: 0.2rem; }
 .placement-inspector .placement-note, .placement-hint { font-size: 0.85rem; color: #555; }

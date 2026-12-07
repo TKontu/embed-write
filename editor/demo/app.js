@@ -12,7 +12,7 @@ import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, suppo
 import { addCorrection, applyCorrections } from '../src/corrections.js';
 import { sectionMarkerPlugin, sectionMarkers } from './sections.js';
 import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionPayload } from './section-draft.js';
-import { checkPlacement, placementPlugin, renderPlacementInspector, resolvePlacement, showOtherParagraph } from '../src/placement.js';
+import { MISMATCH_TEXT, checkPlacement, placementPlugin, renderPlacementInspector, resolvePlacement, showOtherParagraph } from '../src/placement.js';
 
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const ui = {
@@ -228,12 +228,16 @@ async function load(name) {
   // DE-07 (D-050): stored placement suggestions (only with --report --placement), machine suggestions.
   let placement = null;
   let placementProblem = null;
+  // The server answers 409 when the sidecar's report_sha256 is not the served report's: nothing is drawn.
+  let placementMismatch = false;
   const placementRes = await fetch(`/api/placement/${encodeURIComponent(name)}`);
   if (placementRes.ok) {
     try { placement = checkPlacement(await placementRes.json()); } catch (err) {
-      placementProblem = err instanceof Error ? err.message : String(err);
+      if (/** @type {any} */ (err)?.code === 'PLACEMENT_MISMATCH') placementMismatch = true;
+      else placementProblem = err instanceof Error ? err.message : String(err);
     }
-  } else if (placementRes.status !== 404) placementProblem = `HTTP ${placementRes.status}`;
+  } else if (placementRes.status === 409) placementMismatch = true;
+  else if (placementRes.status !== 404) placementProblem = `HTTP ${placementRes.status}`;
   if (token !== loadToken) return;
 
   if (state.editor) await state.editor.destroy();
@@ -279,8 +283,8 @@ async function load(name) {
   mountSectionControls(name, markers);
   const shown = placement && editor.parsed ? resolvePlacement(markdown, placement, editor.view.state.doc) : null;
   mountPlacement(editor, placement, shown);
-  if (placementProblem || (shown && shown.dropped)) {
-    ui.warning.textContent = [ui.warning.textContent, placementProblem
+  if (placementMismatch || placementProblem || (shown && shown.dropped)) {
+    ui.warning.textContent = [ui.warning.textContent, placementMismatch ? MISMATCH_TEXT : placementProblem
       ? `Placement suggestions could not be read (${placementProblem}).`
       : `${shown?.dropped} machine suggestion(s) could not be placed in the text as shown and are not drawn.`].filter(Boolean).join(' — ');
     ui.warning.hidden = false;

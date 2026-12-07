@@ -29,7 +29,7 @@ const source = [
 const at = (s) => ({ start: source.indexOf(s), end: source.indexOf(s) + s.length });
 const LIMITS = 'Each machine suggestion is computed from sentence vectors; no person has judged them, and many will be wrong.';
 const side = {
-  schema: 1, row: 'DE-07', list: 'N', wording: { label: 'machine suggestion', limits: LIMITS },
+  schema: 1, row: 'DE-07', list: 'N', report_sha256: 'a'.repeat(64), wording: { label: 'machine suggestion', limits: LIMITS },
   items: [
     { list: 'N', score: 0.41, sentence: { paragraph: 0, ...at('Gulls circle the masts while ropes creak.') }, other: { paragraph: 1, ...at('Bakers knead rye dough in the old town.') } },
     { list: 'N', score: 0.2, sentence: { paragraph: 2, ...at('Boats drift past the sleeping houses slowly.') }, other: { paragraph: 1, ...at('Bakers knead rye dough in the old town.') } },

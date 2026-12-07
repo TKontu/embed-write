@@ -7,9 +7,12 @@
 //   (optionally `--labels`): the one-step swap for a real report (D-011).
 // - DE-07 (D-050): with `--report`, `--placement <json>` serves that placement sidecar
 //   (service/demo_placement.py build) at /api/placement/<name>; shown as machine suggestions.
+//   The sidecar is served only while its `report_sha256` is the sha256 of the report file's bytes
+//   (what the builder hashes): otherwise the start is refused, or the request answers 409.
 // - CO-14 (D-015): with `--report`, `--sections <sections.json>` (intake output) serves that
 //   document's inferred sections; the page shows them as provisional markers (demo/sections.js).
 // No new dependency is used: the import map is generated from the installed module graph.
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, realpath, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -184,6 +187,21 @@ export async function resolvePlacementFile(placementPath) {
   const file = resolve(placementPath);
   if (!(await stat(file)).isFile()) throw new Error(`placement is not a file: ${file}`);
   return file;
+}
+
+export const PLACEMENT_MISMATCH = 'the placement file was built for a different text of this report';
+
+/**
+ * DE-07: the sidecar's text, or null when its `report_sha256` is absent or is not the sha256 of the
+ * report file's bytes as they are now (another report, or the report changed after the build).
+ * @param {string} reportFile @param {string} placementFile @returns {Promise<string | null>}
+ */
+export async function matchingPlacement(reportFile, placementFile) {
+  const text = await readFile(placementFile, 'utf8');
+  let want;
+  try { want = JSON.parse(text)?.report_sha256; } catch { return null; }
+  const have = createHash('sha256').update(await readFile(reportFile)).digest('hex');
+  return typeof want === 'string' && want === have ? text : null;
 }
 
 /** @param {{ name: string }} report @param {unknown} name */
@@ -596,7 +614,9 @@ async function handle(req, res, ctx) {
     const name = decodeURIComponent(pathname.slice('/api/placement/'.length));
     checkReportName(ctx.report, name);
     if (!ctx.report.placement) return sendError(res, 404, `no placement for ${name}`);
-    return send(res, 200, MIME['.json'], await readFile(ctx.report.placement, 'utf8'));
+    const text = await matchingPlacement(ctx.report.file, ctx.report.placement);
+    if (text === null) return sendError(res, 409, PLACEMENT_MISMATCH);
+    return send(res, 200, MIME['.json'], text);
   }
   if (ctx.report && pathname.startsWith('/api/sections/')) {
     const name = decodeURIComponent(pathname.slice('/api/sections/'.length));
@@ -761,6 +781,9 @@ export async function startServer(opts = {}) {
   if (!report && opts.sections !== undefined) throw new Error('--sections needs --report');
   if (!report && opts.placement !== undefined) throw new Error('--placement needs --report');
   if (report) report.placement = opts.placement !== undefined ? await resolvePlacementFile(opts.placement) : null;
+  if (report?.placement && (await matchingPlacement(report.file, report.placement)) === null) {
+    throw Object.assign(new Error(`${PLACEMENT_MISMATCH}: ${report.placement}`), { code: 'PLACEMENT_MISMATCH' });
+  }
   const sections = report && opts.sections !== undefined ? await resolveSections(opts.sections, report.file) : null;
   // In single-report mode the legend/genre lookup uses the report's folder (legend.json/genre.json there, else the demo's).
   const dir = report ? dirname(report.file) : resolve(opts.dir ?? DEFAULT_DIR);
@@ -834,7 +857,12 @@ if (isMain) {
   const placementArg = argValue('--placement');
   const dir = resolve(argValue('--dir') ?? process.env.DEMO_DIR ?? DEFAULT_DIR);
   const port = Number(argValue('--port') ?? process.env.PORT ?? 0);
-  const run = await startServer(reportArg !== undefined ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, port } : { dir, labels, port });
+  const run = await startServer(reportArg !== undefined ? { report: reportArg, labels, sections: sectionsArg, placement: placementArg, port } : { dir, labels, port })
+    .catch((err) => {
+      if (err?.code !== 'PLACEMENT_MISMATCH') throw err;
+      console.error(`not started: ${err.message} (build the placement file again for this report, or leave --placement out)`);
+      process.exit(2);
+    });
   if (run.report) {
     console.log(`Demo report: ${run.report.file}`);
     console.log(`Demo labels: ${run.report.labels ?? '(none)'}`);

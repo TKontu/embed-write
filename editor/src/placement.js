@@ -12,6 +12,8 @@ import { parseMarkdown } from 'docmodel';
 export const PLACEMENT_LABEL = 'machine suggestion';
 export const ACTION_TEXT = 'show the other paragraph';
 const FORBIDDEN = ['misplaced', 'error', 'should'];
+// Shown in the page's warning when the placement file does not belong to the report text served.
+export const MISMATCH_TEXT = 'The placement file was built for a different text of this report, so no machine suggestion is drawn.';
 export const placementKey = new PluginKey('demoPlacement');
 
 /**
@@ -31,6 +33,10 @@ export function checkPlacement(side) {
   const lower = w.limits.toLowerCase();
   const bad = FORBIDDEN.find((f) => lower.includes(f));
   if (bad) throw new Error(`placement limits text has a forbidden word: ${bad}`);
+  // The served report is compared with this hash by the demo server; a sidecar without it is refused.
+  if (typeof side.report_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(side.report_sha256)) {
+    throw Object.assign(new Error('placement report_sha256 missing'), { code: 'PLACEMENT_MISMATCH' });
+  }
   if (!Array.isArray(side.items)) throw new Error('placement items must be a list');
   for (const it of side.items) {
     const ok = (p) => p && Number.isInteger(p.start) && Number.isInteger(p.end) && p.start >= 0 && p.end > p.start;
@@ -102,34 +108,132 @@ export function resolvePlacement(markdown, side, doc) {
 /** @param {number} score */
 const fmt = (score) => score.toFixed(3);
 
-/** @param {Document} dom @param {PlacementItem} item */
-function mark(dom, item) {
+/** @param {Document} dom @param {PlacementItem} item @param {number} nth its place among its block's marks */
+function mark(dom, item, nth) {
   const el = dom.createElement('span');
   el.className = 'placement-mark';
   el.setAttribute('contenteditable', 'false');
   el.setAttribute('aria-label', `${PLACEMENT_LABEL} ${item.index + 1}`);
   el.dataset.placement = String(item.index);
+  el.style.setProperty('--placement-n', String(nth));
   el.title = `${PLACEMENT_LABEL}, score ${fmt(item.score)} (not in the text)`;
   el.textContent = '◆';
   return el;
 }
 
 /**
- * @param {import('@milkdown/prose/model').Node} doc @param {PlacementItem[]} items @param {number | null} outlined
+ * Plugin state. `decos` (underlines and margin marks) is the source of truth for where each
+ * suggestion is: it is made once from the document as opened and from then on only mapped through
+ * each change, never rebuilt from the opened positions. `others` holds, per suggestion, a mapped
+ * position inside the paragraph it points to. `outlined` is the index of the outlined block now.
+ * @typedef {{ decos: DecorationSet, shown: DecorationSet, others: Map<number, number>, outlinedPos: number | null, outlined: number | null }} PlacementState
  */
-function decorate(doc, items, outlined) {
+
+const isLine = (/** @type {any} */ spec) => spec.kind === 'line';
+const isMark = (/** @type {any} */ spec) => spec.kind === 'mark';
+
+/**
+ * The underline of each suggestion still in the text (first part, if marks split it), by index.
+ * @param {DecorationSet} decos @returns {Map<number, { from: number, to: number, item: PlacementItem }>}
+ */
+function lines(decos) {
+  const by = new Map();
+  for (const d of decos.find(undefined, undefined, isLine)) {
+    if (!by.has(d.spec.item.index)) by.set(d.spec.item.index, { from: d.from, to: d.to, item: d.spec.item });
+  }
+  return by;
+}
+
+/**
+ * The underline of one suggestion in the current document, or null once its sentence is gone.
+ * @param {import('@milkdown/prose/state').EditorState} state @param {number} index
+ */
+function lineOf(state, index) {
+  /** @type {PlacementState | undefined} */
+  const ps = placementKey.getState(state);
+  return ps ? lines(ps.decos).get(index) ?? null : null;
+}
+
+/**
+ * Put each margin mark at the start of the block its underline is in now, with its place among that
+ * block's marks; a mark whose underline is gone is removed (the suggestion is dropped).
+ * @param {import('@milkdown/prose/model').Node} doc @param {DecorationSet} decos
+ */
+function syncMarks(doc, decos) {
+  /** @type {Map<number, number>} */
+  const perBlock = new Map();
+  /** @type {Map<number, { at: number, nth: number, item: PlacementItem }>} */
+  const want = new Map();
+  for (const [index, line] of [...lines(decos)].sort((a, b) => a[0] - b[0])) {
+    const $from = doc.resolve(line.from);
+    if ($from.depth < 1) continue;
+    const at = $from.before(1) + 1;
+    const nth = perBlock.get(at) ?? 0;
+    perBlock.set(at, nth + 1);
+    want.set(index, { at, nth, item: line.item });
+  }
+  const stale = [];
+  for (const d of decos.find(undefined, undefined, isMark)) {
+    const w = want.get(d.spec.item.index);
+    if (w && w.at === d.from && w.nth === d.spec.nth) want.delete(d.spec.item.index);
+    else stale.push(d);
+  }
+  let next = stale.length ? decos.remove(stale) : decos;
+  if (want.size) {
+    next = next.add(doc, [...want.values()].map(({ at, nth, item }) => Decoration.widget(at,
+      (view) => mark(view.dom.ownerDocument, item, nth),
+      { side: -1, ignoreSelection: true, key: `placement-${item.index}-${nth}`, kind: 'mark', nth, item })));
+  }
+  return next;
+}
+
+/**
+ * The top-level block around a mapped position inside it, or null.
+ * @param {import('@milkdown/prose/model').Node} doc @param {number | null | undefined} pos
+ */
+function blockAround(doc, pos) {
+  if (pos === null || pos === undefined || pos < 0 || pos > doc.content.size) return null;
+  const $pos = doc.resolve(pos);
+  if ($pos.depth < 1) return null;
+  return { index: $pos.index(0), from: $pos.before(1), to: $pos.after(1) };
+}
+
+/**
+ * @param {import('@milkdown/prose/model').Node} doc @param {DecorationSet} decos
+ * @param {Map<number, number>} others @param {number | null} outlinedPos
+ * @returns {PlacementState}
+ */
+function withOutline(doc, decos, others, outlinedPos) {
+  const block = blockAround(doc, outlinedPos);
+  const shown = block ? decos.add(doc, [Decoration.node(block.from, block.to, { class: 'placement-other' })]) : decos;
+  return { decos, shown, others, outlinedPos: block ? outlinedPos : null, outlined: block ? block.index : null };
+}
+
+/**
+ * The state for the document as opened: the only place the resolved positions are used.
+ * @param {import('@milkdown/prose/model').Node} doc @param {PlacementItem[]} items
+ * @returns {PlacementState}
+ */
+function opened(doc, items) {
   const decos = [];
+  /** @type {Map<number, number>} */
+  const others = new Map();
   for (const item of items) {
+    if (item.from < 0 || item.to > doc.content.size || item.from >= item.to) continue;
     decos.push(Decoration.inline(item.from, item.to,
-      { class: 'placement-suggestion', 'data-placement': String(item.index) }, { item }));
-    decos.push(Decoration.widget(blockStart(doc, item.block) + 1, (view) => mark(view.dom.ownerDocument, item),
-      { side: -1, ignoreSelection: true, key: `placement-${item.index}`, item }));
+      { class: 'placement-suggestion', 'data-placement': String(item.index) }, { kind: 'line', item }));
+    if (item.otherBlock >= 0 && item.otherBlock < doc.childCount) others.set(item.index, blockStart(doc, item.otherBlock) + 1);
   }
-  if (outlined !== null && outlined < doc.childCount) {
-    const at = blockStart(doc, outlined);
-    decos.push(Decoration.node(at, at + doc.child(outlined).nodeSize, { class: 'placement-other' }));
-  }
-  return DecorationSet.create(doc, decos);
+  return withOutline(doc, syncMarks(doc, DecorationSet.create(doc, decos)), others, null);
+}
+
+/**
+ * A position after a change; null when the text on both sides of it was deleted (its block is gone).
+ * @param {import('@milkdown/prose/transform').Mapping} mapping @param {number} pos
+ */
+function mapInside(mapping, pos) {
+  const r = mapping.mapResult(pos, -1);
+  return r.deletedBefore && r.deletedAfter ? null : r.pos;
 }
 
 /**
@@ -141,7 +245,7 @@ export function placementAtSelection(state) {
   const ps = placementKey.getState(state);
   if (!ps) return null;
   const head = state.selection.head;
-  const hit = ps.decos.find(head, head, (/** @type {any} */ spec) => !!spec.item && !spec.ignoreSelection);
+  const hit = ps.decos.find(head, head, isLine);
   return hit.length ? hit[0].spec.item : null;
 }
 
@@ -153,23 +257,36 @@ export function placementPlugin(items, opts = {}) {
   return new Plugin({
     key: placementKey,
     state: {
-      init: (_config, state) => ({ outlined: null, decos: decorate(state.doc, items, null) }),
-      apply: (tr, value, _old, state) => {
+      init: (_config, state) => opened(state.doc, items),
+      apply: (tr, /** @type {PlacementState} */ value) => {
+        let { decos, others, outlinedPos } = value;
+        if (tr.docChanged) {
+          decos = syncMarks(tr.doc, decos.map(tr.mapping, tr.doc));
+          others = new Map();
+          for (const [index, pos] of value.others) {
+            const at = mapInside(tr.mapping, pos);
+            if (at !== null) others.set(index, at);
+          }
+          if (outlinedPos !== null) outlinedPos = mapInside(tr.mapping, outlinedPos);
+        }
+        // The action: only the outline changes; underlines and marks stay the mapped ones.
         const meta = tr.getMeta(placementKey);
-        if (meta && 'outlined' in meta) return { outlined: meta.outlined, decos: decorate(state.doc, items, meta.outlined) };
-        return tr.docChanged ? { outlined: value.outlined, decos: value.decos.map(tr.mapping, tr.doc) } : value;
+        if (meta && 'showOther' in meta) outlinedPos = meta.showOther === null ? null : others.get(meta.showOther) ?? null;
+        else if (!tr.docChanged) return value;
+        return withOutline(tr.doc, decos, others, outlinedPos);
       },
     },
     props: {
-      decorations: (state) => placementKey.getState(state)?.decos,
+      decorations: (state) => placementKey.getState(state)?.shown,
       handleDOMEvents: {
         mousedown: (view, event) => {
           const el = /** @type {HTMLElement | null} */ (/** @type {any} */ (event.target)?.closest?.('.placement-mark'));
           if (!el) return false;
-          const item = items.find((i) => String(i.index) === el.dataset.placement);
-          if (!item) return false;
+          // Where the sentence is now (the mapped underline), never where it was when opened.
+          const line = lineOf(view.state, Number(el.dataset.placement));
+          if (!line) return false;
           event.preventDefault();
-          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, item.from)));
+          view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, line.from)));
           view.focus();
           return true;
         },
@@ -189,16 +306,20 @@ export function placementPlugin(items, opts = {}) {
 
 /**
  * Select the start of the paragraph the suggestion points to, scroll to it and outline it.
- * Changes no text: a selection and plugin state only.
+ * Changes no text: a selection and plugin state only. Does nothing once that paragraph, or the
+ * suggestion's own sentence, has been deleted.
  * @param {import('@milkdown/prose/view').EditorView} view @param {PlacementItem} item
  * @param {(tr: import('@milkdown/prose/state').Transaction) => void} [dispatch]
  */
 export function showOtherParagraph(view, item, dispatch = (tr) => view.dispatch(tr)) {
   const { doc } = view.state;
-  if (item.otherBlock >= doc.childCount) return;
-  const at = blockStart(doc, item.otherBlock);
-  const tr = view.state.tr.setSelection(Selection.near(doc.resolve(at + 1)))
-    .setMeta(placementKey, { outlined: item.otherBlock }).scrollIntoView();
+  /** @type {PlacementState | undefined} */
+  const ps = placementKey.getState(view.state);
+  if (!ps || !lineOf(view.state, item.index)) return;
+  const block = blockAround(doc, ps.others.get(item.index));
+  if (!block) return;
+  const tr = view.state.tr.setSelection(Selection.near(doc.resolve(block.from + 1)))
+    .setMeta(placementKey, { showOther: item.index }).scrollIntoView();
   dispatch(tr);
 }
 
