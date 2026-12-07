@@ -71,5 +71,27 @@ controls may differ in length and kind (|S| reported, not matched); word-silent 
 the reader may still follow words the rule does not count (function words of under 3 letters, TF-IDF weights);
 showable items only; at most 151 candidates, one draw; "not shown" means not shown at this size, not shown absent.
 
-A strong-model audit has to recompute the reading from the private replies before it is reported (D-023). It has not
-been run yet.
+## D-023 audit (supervised round 22, 2026-12-07)
+
+Strong model, LLM-built, one auditor, no expert judgment; PR #1011 comment 7489624191. **Pass with limits: 0
+material, 3 minor, 0 mismatches.** The auditor's own parser, bootstrap and label gave every figure above; 128 of 128
+replies parsed the same; the draw was reproduced; the row is the same at the base and the head.
+
+Limits that travel with the reading, beside the row's:
+
+1. A near miss, not an absence: 13 of 64 candidate answers name the other paragraph against 0 of 64 control answers;
+   DeepSeek alone is above 0.
+2. MiniMax's 4 hits sit in 3 documents; 4.6 % of resamples hold none of them, and 0 of 1,000 other seeds lift the
+   lower end. One of the 4 came on a retry after a budget-cut attempt.
+3. 37 of 151 candidates were showable, from 19 of 43 documents; the 5 not drawn are all from one document.
+4. The other paragraph is the adjacent one for 27 of 32 candidates and 19 of 32 controls; every hit is at distance 1
+   or 2, so the readers may be seeing boundary ambiguity.
+5. 0 hits among the 10 candidates that open their paragraph.
+6. DeepSeek's hits lean to the second position: 7 of 16 with the own paragraph first, 2 of 16 otherwise.
+7. 7 MiniMax attempts ran out of budget, on 3 candidates and 3 controls; its median reply cost is 534 tokens on candidates
+   against 282 on controls.
+8. The kappa above is on the letters A/B, so the controls' 0.939 mostly reflects layout; on own/other it is 0.53 for
+   candidates.
+
+Not checked: that the prompts sent equal the rebuilt ones (hash and token counts only); the provider-side model
+version and temperature; the inputs beyond their hashes; whether any sentence is misplaced.
