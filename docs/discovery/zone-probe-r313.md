@@ -40,3 +40,69 @@ largest holds 733 paragraphs.
   sections are shown in 1,006 windows that hold a drawn paragraph.
 - Planned first attempts: 2,041 (MiniMax 1,033, DeepSeek 1,006, smoke 2). Call cap 2,453 (adds 20 % retries and
   4 smoke retries).
+
+## Part 2: the labelling run (R313/A134)
+
+**Outcome: labelling completed** (`labelling.json`: completed true, no reading, not capped). No probe reading exists
+yet: the reading is part 3's. Every label is LLM-built (MiniMax-M3 and deepseek-v4-flash, MV-16's settings); no expert
+judged anything; one draw. One run under the confirmed record `experiments/preregistration/zone_probe.json`
+(PR #1029), from the worktree at b17d8ef, the three commands of the record's `part_2_commands`, each once.
+Figures below are counts taken from the stages' printed summaries, `early.json`, `labelling.json`, `smoke.json` and
+counts of log lines by event and provider; no label or reply was read.
+
+### Freeze
+
+- Frozen at 2026-12-07T22:46:17Z; `freeze.json` sha256 `6f2e9519f55e227545ae51500efc6cacc8a6f48d7c6e13cc28905a2823967d16`.
+- It binds the record (sha256 a03cb112…6453b144), the harness and the 26 code files by sha256, and every input's
+  sha256; its counts equal the dry check's (population 4,156 / 1,464 / 65; drawn 2,500; halves 1,246 / 1,254;
+  1,006 windows; planned first attempts 2,041).
+
+### Smoke
+
+| Reader | Attempts | Parsed |
+| --- | ---: | --- |
+| MiniMax-M3 | 1 | yes |
+| deepseek-v4-flash | 1 | yes |
+
+Passed; 2 calls.
+
+### First-400 checkpoint
+
+| Figure | Value | Bar |
+| --- | ---: | --- |
+| paragraphs | 400 | |
+| both answered | 389 | |
+| Kz | 0.6117 | early stop under 0.50: not met |
+| MiniMax unanswered | 2.75 % | unsteady over 10 %: not met |
+| DeepSeek unanswered | 0.00 % | unsteady over 10 %: not met |
+
+No stop; the rest was sent. 345 calls had been made at the checkpoint (smoke included).
+
+### Calls
+
+| Phase | MiniMax | DeepSeek | Total |
+| --- | ---: | ---: | ---: |
+| smoke | 1 | 1 | 2 |
+| first 400 | 178 | 165 | 343 |
+| rest | 921 | 879 | 1,800 |
+| **all** | **1,100** | **1,045** | **2,145** |
+
+2,145 of the cap of 2,453 (87.4 %); the cap was not reached. Jobs with an outcome: 327 in the first phase,
+1,712 in the rest.
+
+Failed attempts, as counts by kind: replies that did not parse, MiniMax 15 + 67, DeepSeek 3 + 39 (first + rest);
+client errors, all of kind `length` (reply budget reached): MiniMax 2 + 4, DeepSeek 0 + 9.
+
+### Interruptions, wall time, files
+
+- Interruptions: 0; continuations: 0. Both logs end in a newline (last byte checked); step (i) not needed.
+- Wall time: freeze 22:46:16Z, smoke 22:46:25–22:46:27Z, label 22:46:31–22:56:06Z (9 min 35 s).
+- sha256 (private, `output/moves/zp01-r313/`):
+  - `first.jsonl` a51089e57b368465d74b5b1bb07fd59f7b97fc995375afbddea26e895e0167c2
+  - `early.json` 4d92754042717e88a4d7d3fe49cca8057f1ec7e88fdc7e7cef0bb926385a83d1
+  - `rest.jsonl` 84b5215c2909b9dfcdf5d718d512658a78752ed23eb9c1ff2f040ab42461fcaf
+  - `labelling.json` b8ba2e9f3830f29ba59a22306bbbda3a582b873c79f33a6130818af5e31e41b4
+
+### Deviations
+
+None in the run. The last-byte check used `tail -c 1 | od` in place of `xxd` (absent on this host); same byte.
