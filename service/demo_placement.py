@@ -1,4 +1,4 @@
-"""DE-07: stored neighbour-list placement suggestions for one real report, as a sidecar the thin demo shows.
+"""DE-07/DE-08: stored neighbour-list placement suggestions for one real report, as a sidecar the thin demo shows.
 
 Machine suggestions only: read from PL-03's stored candidate file (the neighbour list N, chosen in DE-07's fill-in
 after PL-08); nothing is scored again, no model is loaded, no provider is called, no network. Command::
@@ -17,7 +17,8 @@ Every candidate passed over is recorded with its reason (doc_key and counts only
 A suggestion is showable when its sentence's text is found exactly once in the report's Markdown, the sentence passes
 ``review_placement.eligible_sentence`` (its span in the one source paragraph that holds it), the paragraph it points
 to passes ``review_placement.eligible_flags``, and that paragraph's first frame sentence is found exactly once in the
-Markdown; checked in that order, the first failure is the reason counted. Source paragraphs are
+Markdown, and (DE-08) the sentence's own paragraph passes ``eligible_flags`` too; checked in that order, the first
+failure is the reason counted (the own-paragraph check comes last, so the earlier counts stay comparable with DE-07's). Source paragraphs are
 ``review_placement._source_paragraphs`` (the index the candidate file's ``neighbour`` uses); both helpers are
 imported, never changed. At most ``CAP`` are shown, strongest first by the list's own score (``misfit``), ties by
 position in the Markdown.
@@ -40,12 +41,12 @@ from experiments import epistemic_corpus as ec
 from service import review_placement as rp
 from service.review_calibration import Refusal, _root
 
-ROW = 'DE-07'
+ROW = 'DE-08'
 LIST = 'N'
 CAP = 10
 MIN_SHOWN = 3
 DATA = rp.DATA
-OUT = DATA / 'demo-r313'
+OUT = DATA / 'demo-r313-b'
 REPORT_NAME = 'report.md'
 SIDECAR_NAME = 'report.placement.json'
 INPUTS = {
@@ -64,8 +65,15 @@ QUOTE = ("In a stand-in re-read by two LLM readers (60 listed sentences against 
          "of the 60 others: most listed sentences were read as belonging where they stand. A rule that only counts "
          "shared words names the other paragraph for 50 of the 60 listed sentences against 7 of the 60 others, and "
          "the readers' choices fell among those 50.")
+# DE-08: which paragraphs list N compares a sentence with, as experiments/placement_candidates.py has it
+# (misfit_vec: ``pl.neighbours(q, len(paras))`` = q - 1 and q + 1 over the population paragraphs, which
+# placement_recovery._membership keeps at paragraph_size_frame >= 3 and _paragraphs orders by paragraph number,
+# with no section test).
+RULE = ('The list compares each sentence only with the paragraph just before and the paragraph just after its own, '
+        'counting only paragraphs of at least 3 sentences, so headings and shorter paragraphs are skipped and the '
+        'other paragraph may lie beyond them or under another heading.')
 LIMITS = ('Each machine suggestion is computed from sentence vectors; no person has judged them, and many will be '
-          'wrong. A suggestion may be no more than words shared with the neighbouring paragraph. ' + QUOTE)
+          'wrong. ' + RULE + ' A suggestion may be no more than words shared with the other paragraph. ' + QUOTE)
 FORBIDDEN = ('misplaced', 'error', 'should')
 QUOTE_BASIS = ("PL-08's outcome in docs/todo-09-corpus.md (LLM-built, D-023 audit pass with limits); list N chosen "
                "in DE-07's fill-in (PR #1000)")
@@ -131,6 +139,9 @@ def showable(markdown, paras, rows, texts):
         if first is None or markdown.count(first) != 1:
             dropped["other paragraph's first sentence not found once in the Markdown"] += 1
             continue
+        if home is None or not flags[home]:
+            dropped['own paragraph fails eligible_flags'] += 1
+            continue
         a, c = markdown.index(s), markdown.index(first)
         found.append({'list': LIST, 'score': float(r['misfit']),
                       'sentence': {'paragraph': home, 'start': utf16(markdown, a), 'end': utf16(markdown, a + len(s))},
@@ -181,7 +192,7 @@ def choose(inputs):
 
 
 def validate(side, markdown) -> None:
-    """Refuse a sidecar that does not hold DE-07's shape, wording, order, cap and in-range offsets."""
+    """Refuse a sidecar that does not hold the row's shape, wording, order, cap and in-range offsets."""
     def need(ok, what):
         if not ok:
             raise Refusal(f'sidecar: {what}')
