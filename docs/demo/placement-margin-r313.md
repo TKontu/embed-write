@@ -154,3 +154,31 @@ The existing smoke (`npm run smoke:browser`) passed 29 of 29. Editor tests (`npm
 
 **Still owed before the operator is told** (D-023): the strong-model audit of the running page, run again, then the
 loop manager's look.
+
+## Part 4: DE-10, a choice never puts the text at risk (R313/A128)
+
+Counts and run results only, on the same private report copy and sidecar as parts 2 and 3 (no rebuild; sidecar
+sha256 `f9170a01834379271e0a2a993a91d9a093a1ed9dfc645258dcc536473a96f690`, checked before the run; the run used a
+temporary copy of both files outside `output/`). No report is named here; no sentence is quoted.
+
+### Real-report run (headless Chromium 141.0.7390.37, `--no-sandbox`): 18 passed, 0 failed
+
+P1 to P9 as in part 3 (P7 now checks a collapsed cursor at the start of the chosen sentence instead of a selected
+sentence); P10 is DE-10's, for every item. Nothing is saved in P10; P4 and P5 load the page anew.
+
+| Step | 1280 by 900 | 1366 by 768 |
+| --- | --- | --- |
+| P1 to P3, P6 to P9 | PASS (7 of 7); P7 collapsed cursor at the sentence 10 of 10; P9 current entry in view 28 of 28 | PASS (7 of 7); the same counts |
+| P10 selection empty after a choice (editor and page selection), inspector names the item | 10 of 10 | 10 of 10 |
+| P10 one typed key after a choice leaves the sentence's text in the document | 10 of 10 | 10 of 10 |
+| P10 Ctrl+Z then gives the document as loaded | 10 of 10; Ctrl+Shift+Z redoes (item 1) | 10 of 10; the same |
+| P10 current entry wholly in the list at window scroll 0 | 10 of 10 | 10 of 10 |
+| P10 current entry wholly in the list after a resize to the other size and back | 10 of 10 | 10 of 10 |
+| P10 a real click on the dotted sentence shuts the opened limits text | 10 of 10 | 10 of 10 |
+| Exceptions | 0 | 0 |
+
+P4, P5 no-edit saves: PASS, equal with and without `--placement` (894880 bytes each). The existing smoke
+(`npm run smoke:browser`) passed 29 of 29. Editor tests (`npm test`): 442 of 442.
+
+**Still owed before the operator is told** (D-023): the strong-model audit of the running page, run again, then the
+loop manager's look.

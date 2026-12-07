@@ -258,7 +258,9 @@ export function placementAtSelection(state) {
   if (!ps) return null;
   const head = state.selection.head;
   const hit = ps.decos.find(head, head, isLine);
-  return hit.length ? hit[0].spec.item : null;
+  // DE-10: where one sentence ends and the next begins, the cursor is in the one that begins there.
+  const inside = hit.find((d) => d.from <= head && head < d.to);
+  return (inside ?? hit[0])?.spec.item ?? null;
 }
 
 /**
@@ -392,14 +394,15 @@ export function placementOutlinedFor(state) {
 }
 
 /**
- * DE-08: select one suggestion's sentence (head at its start, so the inspector opens on it), drop any
- * outline and scroll it into view. Changes no text.
+ * DE-08: put the cursor on one suggestion's sentence, drop any outline and scroll it into view.
+ * DE-10: a collapsed cursor at the sentence's start, never a range, so no key removes the sentence.
+ * Changes no text.
  * @param {import('@milkdown/prose/view').EditorView} view @param {number} index
  */
 export function selectPlacement(view, index) {
   const entry = placementEntries(view.state).find((e) => e.item.index === index);
   if (!entry) return;
-  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, entry.to, entry.from))
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, entry.from))
     .setMeta(placementKey, { showOther: null }).scrollIntoView());
 }
 

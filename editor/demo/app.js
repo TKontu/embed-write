@@ -8,6 +8,8 @@ import { legendCss, renderLegendPanel } from '../src/legend.js';
 import { refreshOverview } from '../src/overview.js';
 import { blockEvidence, moveSequence, mountComparison, transitionStats } from '../src/comparison.js';
 import { Plugin, Selection } from '@milkdown/prose/state';
+import { keymap } from '@milkdown/prose/keymap';
+import { redo, undo } from '@milkdown/prose/history';
 import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, supportEvidence } from '../src/inspector.js';
 import { addCorrection, applyCorrections } from '../src/corrections.js';
 import { sectionMarkerPlugin, sectionMarkers } from './sections.js';
@@ -293,7 +295,8 @@ async function load(name) {
     ui.warning.hidden = false;
   }
   editor.view.updateState(editor.view.state.reconfigure({
-    plugins: [...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
+    // DE-10: undo and redo keys over the history src/index.js installs (never a second history plugin).
+    plugins: [keymap({ 'Mod-z': undo, 'Mod-Shift-z': redo }), ...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
       ...(shown ? [placementPlugin(shown.items, { onSelect: (item) => showPlacementInspector(editor, item),
         onChange: () => showPlacementInspector(editor, currentPlacement(editor)) })] : [])],
@@ -340,10 +343,15 @@ function syncPanelTop() {
   // Never above its sticky place: at the document's end the layout's bottom pushes the panel up a little,
   // and a height taken from that smaller top would push it up again on every call.
   const sticky = parseFloat(getComputedStyle(ui.aside).top) || 0;
-  ui.aside.style.setProperty('--placement-side-top', `${Math.max(sticky, Math.round(ui.aside.getBoundingClientRect().top))}px`);
+  const was = ui.aside.style.getPropertyValue('--placement-side-top');
+  const now = `${Math.max(sticky, Math.round(ui.aside.getBoundingClientRect().top))}px`;
+  ui.aside.style.setProperty('--placement-side-top', now);
+  // DE-10: the list's height follows the panel's top; when it changes (the window scrolled back
+  // toward the top, or a resize) the current entry is kept wholly in the list.
+  if (was && was !== now) keepCurrentInList();
 }
 window.addEventListener('scroll', syncPanelTop, { passive: true });
-window.addEventListener('resize', syncPanelTop);
+window.addEventListener('resize', () => { syncPanelTop(); keepCurrentInList(); });
 // DE-09: Escape shuts the opened limits text, from anywhere on the page.
 document.addEventListener('keydown', (event) => { if (event.key === 'Escape') setLimitsOpen?.(false); });
 
@@ -418,9 +426,10 @@ function mountPlacement(editor, placement, shown) {
   setOpen(false);
   open.addEventListener('click', () => setOpen(!upper.classList.contains('open')));
   setLimitsOpen = setOpen;
-  // DE-09: a click on a margin mark is a choice too (the plugin has selected its sentence by now).
+  // DE-09: a click on a margin mark is a choice too (the plugin has put the cursor on its sentence).
+  // DE-10: so is a click on a dotted sentence; both shut the opened limits text.
   editor.view.dom.addEventListener('mousedown', (/** @type {MouseEvent} */ event) => {
-    if (!(/** @type {HTMLElement} */ (event.target)).closest?.('.placement-mark')) return;
+    if (!(/** @type {HTMLElement} */ (event.target)).closest?.('.placement-mark, .placement-suggestion')) return;
     setLimitsOpen?.(false);
     keepCurrentInList();
   });
@@ -479,7 +488,7 @@ function keepCurrentInList() {
   if (list) keepInList(list, /** @type {HTMLElement | null} */ (list.querySelector('.placement-entry[aria-current="true"]')));
 }
 
-/** DE-08 (1): choose one suggestion from the list: select its sentence, open its inspector, scroll to it. */
+/** DE-08 (1): choose one suggestion from the list: cursor at its sentence's start (DE-10), its inspector, scroll to it. */
 function choosePlacement(/** @type {any} */ editor, /** @type {number} */ index) {
   setLimitsOpen?.(false);
   // The list follows even where the view cannot scroll to the selection (no layout: jsdom throws there).
