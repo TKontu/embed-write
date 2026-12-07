@@ -54,8 +54,10 @@ def plan(arm: str, sizes: list) -> list:
 
 def check_out(out) -> Path:
     out = Path(out)
-    if out.resolve().name == MV13_FOLDER:
+    if MV13_FOLDER in out.resolve().parts:
         raise SystemExit('refused: the MV-13 probe folder is closed')
+    if (out / 'freeze.json').exists():
+        raise SystemExit('refused: the folder holds a freeze.json (a run folder, not a probe folder)')
     return out
 
 

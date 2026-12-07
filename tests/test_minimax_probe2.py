@@ -29,6 +29,22 @@ class Probe2Test(unittest.TestCase):
             mp2.main(['--root', '/r', '--run', '/r', '--out', '/x/minimax-probe-r313', '--arm', 'A',
                       '--shape', 'base', '--reason', 'r'])
 
+    def test_check_out_refuses_mv13_component_and_a_run_folder(self):
+        with tempfile.TemporaryDirectory() as t:
+            for out in (Path(t) / 'minimax-probe-r313' / 'sub', Path(t) / 'minimax-probe-r313' / 'a' / '..' / 'b'):
+                with self.subTest(out=out), self.assertRaises(SystemExit) as cm:
+                    mp2.main(['--root', t, '--run', t, '--out', str(out), '--arm', 'F', '--shape', 'base',
+                              '--reason', 'r'])
+                self.assertIn('MV-13', str(cm.exception.code))
+            run = Path(t) / 'run'
+            run.mkdir()
+            (run / 'freeze.json').write_text('{}')
+            with self.assertRaises(SystemExit) as cm:
+                mp2.main(['--root', t, '--run', t, '--out', str(run), '--arm', 'F', '--shape', 'base',
+                          '--reason', 'r'])
+            self.assertIn('freeze.json', str(cm.exception.code))
+            self.assertEqual(mp2.check_out(Path(t) / 'fresh'), Path(t) / 'fresh')
+
     def test_criterion_and_shapes(self):
         self.assertIn('15 of 16', mp2.__doc__)
         self.assertIn('15 of 16', mp2.CRITERION)

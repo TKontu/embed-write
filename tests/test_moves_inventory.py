@@ -154,6 +154,18 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(mi.parse_moves('1: Describe\n2: other\n3: nonsense', 3, ['describe', 'claim']),
                          ['describe', 'other', None])
 
+    def test_parse_accepts_bracketed_numbers_beside_the_old_forms(self):
+        for form in ('1: {}\n2: {}', '1. {}\n2. {}', '1) {}\n2) {}', '1 - {}\n2 - {}', '[1]: {}\n[2]: {}',
+                     '[1] {}\n[2] {}', '[1]. {}\n[2]. {}', '[1] {}\n2: {}'):
+            with self.subTest(form=form):
+                self.assertEqual(mi.parse_phrases(form.format('a', 'b'), 2), ['a', 'b'])
+                self.assertEqual(mi.parse_moves(form.format('describe', 'claim'), 2, ['describe', 'claim']),
+                                 ['describe', 'claim'])
+        self.assertEqual(mi.parse_phrases('[1] a\n1: b\n2: c', 2), [None, 'c'])  # doubled
+        self.assertEqual(mi.parse_phrases('[2] c', 2), [None, 'c'])  # missing
+        self.assertEqual(mi.parse_moves('[1] banana\n[2]: claim', 2, ['claim']), [None, 'claim'])  # unknown
+        self.assertEqual(mi.parse_phrases('2024 was a year\n1 a', 2), [None, None])  # a bare number needs a mark
+
 
 if __name__ == '__main__':
     unittest.main()

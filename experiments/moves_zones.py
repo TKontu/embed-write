@@ -4,17 +4,24 @@ The specification is ``docs/discovery/moves-zones-design-r313.md`` (sections cit
 contract is the confirmed record ``experiments/preregistration/moves_zones.json``. Every stage refuses without it.
 Everything a reader produces is LLM-built; no expert judges anything; nothing here is gate evidence.
 
-Callers, its own command line (the MV-10 run lane; unwired by design otherwise)::
+MV-15 (D-045 item 3): the stages now run the rerun under the record ``moves_zones_2`` only (``--gate``, default and
+only value that calls or writes), in its own folder ``moves/zones2-r313``. The MV-10 record ``moves_zones`` and its
+folder ``moves/zones-r313`` are closed: every calling or writing stage refuses them (``guard``); the read-only helpers
+(``_stage_setup`` with its MV-10 defaults, ``outcomes``, ``_log``, ``freeze(write=False)``) are unchanged. MV-15 shows
+items as ``n.``, calls MiniMax with thinking disabled (``SETTINGS_2``), runs a smoke step and a development stage with
+moves calls and a 90 % bar, and sends every first attempt of the main draw and the re-read before any retry.
 
-    python -m experiments.moves_zones freeze       --root ROOT --out OUT
-    python -m experiments.moves_zones dev          --root ROOT --out OUT
-    python -m experiments.moves_zones freeze-zones --root ROOT --out OUT --zones ZONES.json
-    python -m experiments.moves_zones main         --root ROOT --out OUT
+Callers, its own command line (the MV-15 rerun lane; unwired by design otherwise)::
+
+    python -m experiments.moves_zones freeze --root ROOT --out OUT   (--counts-only --record-file DRAFT: dry check)
+    python -m experiments.moves_zones smoke  --root ROOT --out OUT
+    python -m experiments.moves_zones dev    --root ROOT --out OUT
+    python -m experiments.moves_zones main   --root ROOT --out OUT
     OMP_NUM_THREADS=2 python -m experiments.moves_zones read --root ROOT --out OUT
-    python -m experiments.moves_zones repair       --root ROOT --out OUT   (only when results.json says due)
+    python -m experiments.moves_zones repair --root ROOT --out OUT   (only when results.json says due)
 
 ``ROOT`` is the private output folder (``epistemic-corpus-v3``, ``epistemic-dims``, ``moves``); ``OUT`` is private
-(``moves/zones-r313``). Input paths and hashes come from the record (``inputs``); a missing entry fails closed.
+(``moves/zones2-r313``). Input paths and hashes come from the record (``inputs``); a missing entry fails closed.
 
 What the record must carry for this harness (fail closed when absent): every ``inputs`` key in ``INPUT_KEYS``, each
 ``{"path", "sha256"}`` (or ``"manifest_sha256"`` for the converted sources folder), its path read by its ``base``
@@ -74,23 +81,45 @@ REPAIR_KAPPA, REPAIR_SHARE = 0.30, 0.03
 MAX_ZONES = 6
 EP_DIMENSIONS = 4
 
+# MV-15: the rerun under record moves_zones_2 (D-045 item 3), its own folder; the MV-10 record and folder are closed.
+GATE_2, CLOSED_FOLDER = 'moves_zones_2', 'zones-r313'
+SEED_DRAW_2, SEED_REREAD_2 = 10201, 10202
+FLOOR_MAIN_DOCS_2, FLOOR_MAIN_SECTIONS_2 = 23, 38  # areas: every area with a remaining eligible document
+DEV_BAR = 0.90  # every reader and task answers at least 90 % of its development first attempts
+SMOKE_TASKS = ('moves', 'zones')
+CAP_2, PLAN_LIMIT_2 = 750, 520
+THINK_OFF = {'thinking': {'type': 'disabled'}}  # MiniMax only, every task (MV-14, D-045)
+SETTINGS_2 = {'minimax': {**SETTINGS['minimax'], 'extra_body': THINK_OFF}, 'deepseek': {}}
+
 REPO = HERE.parent
 # record ``inputs`` keys, exactly as the confirmed record names them (rules.steps.1_inputs: every one hash-checked)
 INPUT_KEYS = ('frame.jsonl', 'vectors', 'membership', 'mv09_freeze', 'inventory', 'mv09_results', 'mv09_labels',
               'converted_sources')
 NOT_FILES = ('ep52_scores', 'note')  # record ``inputs`` entries that are prose, not files
+# MV-15 adds MV-10's freeze (its 50 spent sections and its development draw) and the frozen zone list
+INPUT_KEYS_2 = INPUT_KEYS + ('mv10_freeze', 'zones_freeze', 'zone_file')
 
 
 # --- 1. inputs, hash check, eligibility, conditions ------------------------------------------------------------
 
-def load_record(root=None) -> dict:
+def load_record(root=None, gate=GATE) -> dict:
     """The confirmed record; ``experiments.preregistration.require_confirmed`` refuses without it."""
     from experiments import preregistration
     try:
-        return preregistration.require_confirmed(GATE) if root is None else \
-            preregistration.require_confirmed(GATE, root=root)
+        return preregistration.require_confirmed(gate) if root is None else \
+            preregistration.require_confirmed(gate, root=root)
     except preregistration.PreregistrationError as exc:
         raise SystemExit(f'refused: {exc}') from exc
+
+
+def guard(out, gate=GATE_2):
+    """Every calling or writing stage: the MV-10 record and its folder are closed (D-044; MV-15). Reading the MV-10
+    logs (``_stage_setup``, ``outcomes``, ``_log``) is not guarded."""
+    if gate != GATE_2:
+        raise SystemExit('refused: the MV-10 record is closed (its one run is finished); stages run under '
+                         f'{GATE_2} only')
+    if CLOSED_FOLDER in Path(out).resolve().parts:
+        raise SystemExit(f'refused: {CLOSED_FOLDER} is the finished MV-10 folder; nothing writes there')
 
 
 def entry_path(entry: dict, root) -> Path:
@@ -354,10 +383,88 @@ def draw(keys, area_of: dict) -> tuple[list, list]:
     return dev, sorted(k for v in got.values() for k in v)
 
 
-def reread_draw(main) -> list:
-    """The 10 MiniMax re-read sections: uniform, ``default_rng(10102)``, over the sorted main sections (s3.3)."""
+def reread_draw(main, seed=None) -> list:
+    """The 10 MiniMax re-read sections: uniform, ``default_rng(10102)`` (MV-15: ``SEED_REREAD_2``), over the sorted
+    main sections (s3.3)."""
     main = sorted(main)
-    return [main[i] for i in _pick(np.random.default_rng(SEED_REREAD), len(main), REREAD_SECTIONS)]
+    rng = np.random.default_rng(SEED_REREAD if seed is None else seed)
+    return [main[i] for i in _pick(rng, len(main), REREAD_SECTIONS)]
+
+
+# --- MV-15: fresh sections, the main draw and the plan (record moves_zones_2) --------------------------------------
+
+def spent_sections(mv10_freeze) -> tuple[set, list]:
+    """(the distinct sections of MV-10's development, main and re-read draws; its development sections, sorted)."""
+    f = json.loads(Path(mv10_freeze).read_text(encoding='utf-8'))
+    spent = {tuple(k) for w in ('development', 'main', 'reread') for k in f[w]}
+    return spent, sorted(tuple(k) for k in f['development'])
+
+
+def derive_counts_2(secs: dict, keys, area_of: dict, left_out: dict, spent: set) -> dict:
+    """Every count of the MV-15 ``promoted_counts``: the MV-10 eligibility counts re-derived on the sections left
+    once the spent ones are excluded, plus the counts before the exclusion and the sections per area."""
+    rem = [k for k in keys if k not in spent]
+    out = derive_counts(secs, rem, area_of, left_out)
+    out.update({'eligible_sections_before_exclusion': len(keys),
+                'spent_sections_excluded': len(spent & set(keys)),
+                'spent_sections_not_eligible': len(spent - set(keys)),
+                'eligible_sections_per_area': dict(Counter(area_of[d] for d, _ in rem))})
+    return out
+
+
+def draw_main_2(rem, area_of: dict) -> list:
+    """The MV-15 main draw, sorted: one ``default_rng(SEED_DRAW_2)``; every remaining document gives one section
+    drawn uniformly (documents sorted); then ``MAIN_SECTIONS`` minus that many further documents drawn weighted by
+    their remaining eligible-section count among those with 2 or more, each giving one more section drawn uniformly
+    from its remaining eligible sections (MV-10's main rule; no development barrier)."""
+    rng = np.random.default_rng(SEED_DRAW_2)
+    by_doc = defaultdict(list)
+    for d, s in sorted(rem):
+        by_doc[d].append((d, s))
+    docs = sorted(by_doc)
+    got = {d: [by_doc[d][j] for j in _pick(rng, len(by_doc[d]), 1)] for d in docs}
+    two = [d for d in docs if len(by_doc[d]) >= 2]
+    for j in _pick(rng, len(two), MAIN_SECTIONS - len(docs), [len(by_doc[d]) for d in two]):
+        d = two[j]
+        rest = [k for k in by_doc[d] if k not in got[d]]
+        got[d] += [rest[i] for i in _pick(rng, len(rest), 1)]
+    return sorted(k for v in got.values() for k in v)
+
+
+def conditions_2(dev, main, rem, area_of: dict) -> list:
+    """The MV-15 floors that fail (empty: all hold): main documents, main sections, every area with a remaining
+    eligible document drawn, the development draw's size, no main section spent (``rem`` holds only fresh ones)."""
+    failed = []
+    docs = {d for d, _ in main}
+    if len(docs) < FLOOR_MAIN_DOCS_2:
+        failed.append(f'main documents {len(docs)} < {FLOOR_MAIN_DOCS_2}')
+    if len(main) < FLOOR_MAIN_SECTIONS_2:
+        failed.append(f'main sections {len(main)} < {FLOOR_MAIN_SECTIONS_2}')
+    missing = sorted({area_of[d] for d, _ in rem} - {area_of[d] for d in docs})
+    if missing:
+        failed.append(f'main areas missing {missing}')
+    if len(dev) != DEV_SECTIONS:
+        failed.append(f'development sections {len(dev)} != {DEV_SECTIONS}')
+    if set(main) - set(rem):
+        failed.append('a main section is not a fresh eligible section')
+    return failed
+
+
+def planned_calls_2(dev_sizes, main_sizes, reread_sizes) -> dict:
+    """MV-15 first attempts per stage and reader, in the order they are sent: smoke (one per task), development
+    (moves and zones), main moves and zones, the MiniMax re-read (s7 of the MV-13 note; D-044 item 3)."""
+    def calls(sizes, p, what):
+        lim = LIMITS[p][0 if what == 'moves' else 1]
+        return sum(math.ceil((s if what == 'moves' else q) / lim) for s, q in sizes)
+    parts = {'smoke': {p: len(SMOKE_TASKS) for p in MODELS},
+             'dev_moves': {p: calls(dev_sizes, p, 'moves') for p in MODELS},
+             'dev_zones': {p: calls(dev_sizes, p, 'zones') for p in MODELS},
+             'main_moves': {p: calls(main_sizes, p, 'moves') for p in MODELS},
+             'main_zones': {p: calls(main_sizes, p, 'zones') for p in MODELS},
+             'reread': {'minimax': calls(reread_sizes, 'minimax', 'moves') + calls(reread_sizes, 'minimax', 'zones'),
+                        'deepseek': 0}}
+    parts['total'] = sum(v for part in parts.values() for v in part.values())
+    return parts
 
 
 def fold_of_documents(docs) -> dict:
@@ -443,11 +550,13 @@ def paragraph_pieces(text: str, frame_texts) -> list:
     return out + [('frame', i) for i in missing]
 
 
-def render_section(view: dict, task: str, chunk: tuple) -> str:
+def render_section(view: dict, task: str, chunk: tuple, dot=False) -> str:
     """The section as a reader sees it (s3.1). ``view``: heading, paragraphs [{text, frame: [texts]}] (zoned and
     context paragraphs in reading order; a paragraph with no frame text is context). ``task`` 'moves' numbers the
     frame sentences of ``chunk`` (section-wide sentence positions [start, end)) as 1..k; 'zones' numbers the zoned
-    paragraphs of ``chunk`` (zoned-paragraph positions). Everything else is shown unnumbered as context."""
+    paragraphs of ``chunk`` (zoned-paragraph positions). Everything else is shown unnumbered as context. Items are
+    shown as ``[n]`` (MV-10) or, with ``dot`` (MV-15, MV-09's display), as ``n.``."""
+    mark = (lambda n: f'{n}. ') if dot else (lambda n: f'[{n}] ')
     lines = [f'Heading: {" ".join(str(view.get("heading") or "(none)").split())}', '']
     s_pos = z_pos = 0
     for para in view['paragraphs']:
@@ -460,20 +569,20 @@ def render_section(view: dict, task: str, chunk: tuple) -> str:
                 continue
             pos = s_pos + x
             label = task == 'moves' and chunk[0] <= pos < chunk[1]
-            bits.append(f'[{pos - chunk[0] + 1}] {norm(texts[x])}' if label else norm(texts[x]))
+            bits.append(f'{mark(pos - chunk[0] + 1)}{norm(texts[x])}' if label else norm(texts[x]))
         s_pos += len(texts)
         head = ''
         if zoned and task == 'zones' and chunk[0] <= z_pos < chunk[1]:
-            head = f'[{z_pos - chunk[0] + 1}] '
+            head = mark(z_pos - chunk[0] + 1)
         z_pos += zoned
         lines += [head + ' '.join(bits), '']
     return '\n'.join(lines).rstrip() + '\n'
 
 
-def section_prompt(template, view, task, chunk, labels_text=None) -> str:
+def section_prompt(template, view, task, chunk, labels_text=None, dot=False) -> str:
     text = template.replace('{inventory}', labels_text or '') if '{inventory}' in template else template
     text = text.replace('{zones}', labels_text or '') if '{zones}' in text else text
-    return text.replace('{items}', render_section(view, task, chunk))
+    return text.replace('{items}', render_section(view, task, chunk, dot))
 
 
 def parse_labels(reply: str, n: int, names) -> list:
@@ -501,8 +610,11 @@ class CallCounter:
 
 
 def call_with_retries(model, prompt: str, parse, n: int, counter: CallCounter, attempts=ATTEMPTS, log=None,
-                      sleep=time.sleep):
-    """One job: up to ``attempts`` attempts; a malformed reply or any off-list label is a failed attempt.
+                      sleep=time.sleep, first=1, info=None):
+    """One job: attempts ``first`` to ``attempts``; a malformed reply or any off-list label is a failed attempt.
+
+    An error line also carries ``model.last_failure_meta`` (the client's whitelisted dict), read right after this
+    call from this call object; ``info`` (a dict, optional) gets ``retryable`` False after a non-retryable error.
 
     Returns (labels, attempts made). After ``attempts`` failed attempts every label of the job is unanswered (None),
     including any that parsed in the last reply (rules.readers: a malformed reply is a failed attempt; s6.1); a
@@ -510,7 +622,7 @@ def call_with_retries(model, prompt: str, parse, n: int, counter: CallCounter, a
     from experiments.trial_provider import TrialProviderError
     log = log or (lambda rec: None)
     got = [None] * n
-    for a in range(1, attempts + 1):
+    for a in range(first, attempts + 1):
         if not counter.take():
             log({'event': 'capped', 'attempt': a})
             return [None] * n, a - 1
@@ -518,8 +630,11 @@ def call_with_retries(model, prompt: str, parse, n: int, counter: CallCounter, a
         try:
             reply = model(prompt)
         except TrialProviderError as exc:
-            log({'event': 'error', 'attempt': a, 'error': str(exc)})
+            log({'event': 'error', 'attempt': a, 'error': str(exc),
+                 'failure_meta': getattr(model, 'last_failure_meta', None)})
             if not getattr(exc, 'retryable', True):
+                if info is not None:
+                    info['retryable'] = False
                 return [None] * n, a
             sleep(BACKOFF * a)
             continue
@@ -1094,12 +1209,15 @@ def _code_hashes() -> dict:
     return {str(p.relative_to(REPO)): ec.sha256(p) for p in sorted(files)}
 
 
-def record_path(record_root=None) -> Path:
-    return Path(record_root or HERE / 'preregistration') / f'{GATE}.json'
+def record_path(record_root=None, gate=GATE) -> Path:
+    return Path(record_root or HERE / 'preregistration') / f'{gate}.json'
 
 
 def freeze(root, out, record_root=None, write=True) -> dict:
-    """Freeze 1 (s2, s10 item 2): checks, draws, plan; writes ``freeze.json`` (``write=False``: counts only)."""
+    """MV-10 freeze 1 (s2, s10 item 2): checks, draws, plan. The MV-10 record is closed: ``write=False`` only
+    (counts, nothing written); writing refuses (MV-15)."""
+    if write:
+        guard(out, GATE)
     record = load_record(record_root)
     out = Path(out)
     if write and (out / 'freeze.json').exists():
@@ -1153,7 +1271,7 @@ def freeze(root, out, record_root=None, write=True) -> dict:
     return rec
 
 
-def _frozen(out, record_root=None) -> dict:
+def _frozen(out, record_root=None, gate=GATE) -> dict:
     """freeze.json; refuses when the harness, any frozen code file or the record differs from the freeze."""
     if not (Path(out) / 'freeze.json').exists():
         raise SystemExit('refused: no freeze.json')
@@ -1163,7 +1281,7 @@ def _frozen(out, record_root=None) -> dict:
     bad = [k for k, v in f['code_sha256'].items() if not (REPO / k).is_file() or ec.sha256(REPO / k) != v]
     if bad:
         raise SystemExit(f'refused: code differs from the freeze: {bad}')
-    if ec.sha256(record_path(record_root)) != f['record_sha256']:
+    if ec.sha256(record_path(record_root, gate)) != f['record_sha256']:
         raise SystemExit('refused: the record differs from the freeze')
     return f
 
@@ -1205,14 +1323,70 @@ def jobs_for(view, key, provider, task, n_items, kind):
     return [(f'{kind}:{task}:{provider}:{key[0]}#{key[1]}:{c[0]}', provider, task, key, c) for c in chunks(n_items, lim)]
 
 
+def fresh_factory(settings) -> callable:
+    """Real readers, one ``trial_provider.cloud_model`` call object per job: a job's attempts run in one worker, so
+    ``last_failure_meta`` read after a call is that call's own, whatever the other workers do (MV-15)."""
+    from experiments import trial_provider as tp
+
+    def factory(p):
+        m = tp.cloud_model(p, **settings[p])
+
+        def call(prompt):
+            try:
+                return m(prompt, temperature=0)
+            finally:
+                call.last_failure_meta = m.last_failure_meta
+        call.last_failure_meta = None
+        return call
+    return factory
+
+
+def run_ordered(out, parts, make_prompt, parse, counter, model_factory=None, sleep=time.sleep) -> dict:
+    """MV-15 order under the cap (D-044 item 3): the first attempt of every job of every part (in part order, e.g.
+    main then re-read), and only then the retries (attempts 2 and 3, part by part). ``parts``: [(log name, jobs)].
+    One call object per job and attempt phase; no resume (one run only). Writes one outcome line per job."""
+    model_factory = model_factory or fresh_factory(SETTINGS_2)
+    lock = threading.Lock()
+    files = {name: (Path(out) / name).open('a', encoding='utf-8') for name, _ in parts}
+    state = {}
+
+    def write(name, rec):
+        with lock:
+            files[name].write(json.dumps(rec, ensure_ascii=False) + '\n')
+            files[name].flush()
+
+    def job(name, j, first, last):
+        key, p, task, sk, c = j
+        n = c[1] - c[0]
+        info = {'retryable': True}
+        labels, tries = call_with_retries(model_factory(p), make_prompt(j), lambda r, k: parse(j, r, k), n, counter,
+                                          attempts=last, first=first, sleep=sleep, info=info,
+                                          log=lambda rec: write(name, {'key': key, 'provider': p, **rec}))
+        made = tries if tries >= first else first - 1  # capped before this phase's first attempt
+        state[key] = (labels, made, info['retryable'] and not counter.capped)
+        if all(x is not None for x in labels) or last == ATTEMPTS or not state[key][2]:
+            write(name, {'event': 'outcome', 'key': key, 'provider': p, 'task': task, 'section': list(sk),
+                         'chunk': list(c), 'labels': labels, 'attempts': made})
+
+    try:
+        with ThreadPoolExecutor(WORKERS) as pool:
+            for name, jobs in parts:
+                list(pool.map(lambda j: job(name, j, 1, 1), jobs))
+            for name, jobs in parts:
+                again = [j for j in jobs if j[0] in state and any(x is None for x in state[j[0]][0])
+                         and state[j[0]][2] and state[j[0]][1] == 1]
+                list(pool.map(lambda j: job(name, j, 2, ATTEMPTS), again))
+    finally:
+        for fh in files.values():
+            fh.close()
+    return {'calls_total': counter.used, 'capped': counter.capped, 'jobs': sum(len(js) for _, js in parts)}
+
+
 def run_jobs(out, logname, jobs, make_prompt, parse, counter, model_factory=None) -> dict:
     """Run jobs (resuming those with a stored outcome) under the shared counter; log every attempt."""
     path = Path(out) / logname
     done = {r['key'] for r in _log(path) if r.get('event') == 'outcome'}
-    if model_factory is None:
-        from experiments import trial_provider as tp
-        models = {p: tp.cloud_model(p, **SETTINGS[p]) for p in MODELS}
-        model_factory = (lambda p: (lambda prompt: models[p](prompt, temperature=0)))
+    model_factory = model_factory or fresh_factory(SETTINGS_2)
     lock = threading.Lock()
     fh = path.open('a', encoding='utf-8')
 
@@ -1272,55 +1446,276 @@ def section_labels(chunks_by_start, n: int) -> list:
     return out
 
 
-def _stage_setup(root, out, record_root):
-    record = load_record(record_root)
+def _stage_setup(root, out, record_root, gate=GATE):
+    record = load_record(record_root, gate)
     record_spec(record, root)
-    f = _frozen(out, record_root)
+    f = _frozen(out, record_root, gate)
     paths = check_pinned(record, root)['inputs']
     secs, keys, _, _ = population(paths)
     return record, f, secs, paths
 
 
-def dev_stage(root, out, record_root=None, model_factory=None) -> dict:
-    """Open zone labels on the development sections from both readers (s3.2 item 1)."""
-    record, f, secs, _ = _stage_setup(root, out, record_root)
-    dev = [tuple(k) for k in f['development']]
-    views = section_views(root, record, secs, dev)
-    jobs = [j for k in dev for p in MODELS for j in jobs_for(views[k], k, p, 'zones', len(secs[k]['paragraphs']),
-                                                            'dev')]
-    counter = CallCounter(CAP, calls_so_far(out))
-    res = run_jobs(out, 'dev.jsonl', jobs, lambda j: section_prompt(PROMPT_OPEN_ZONE, views[j[3]], 'zones', j[4]),
-                   lambda j, r, k: parse_phrases(r, k), counter, model_factory)
-    return res
+# --- MV-15 stages: freeze, smoke, dev, main (record moves_zones_2; read and repair below take ``gate``) -------------
+
+def _record_figure(record, name, want):
+    got = ((record.get('rules') or {}).get('calls') or {}).get(name)
+    if got != want:
+        raise SystemExit(f'refused: the record\'s rules.calls.{name} {got} differs from the harness {want}')
 
 
-def main_stage(root, out, record_root=None, model_factory=None) -> dict:
-    """Moves and zones for the main sections from both readers, then MiniMax's re-read in its own log (s10 item 5)."""
-    record, f, secs, paths = _stage_setup(root, out, record_root)
-    zf, zones = require_zones_freeze(out)
+def freeze_rerun(root, out, record_root=None, write=True, record_file=None) -> dict:
+    """MV-15 freeze: the record moves_zones_2 (or, with ``record_file`` and ``write=False``, the unconfirmed draft:
+    the dry check), every pinned hash, the counts re-derived on the fresh sections (stop on any difference), MV-10's
+    10 development sections, the main draw (``SEED_DRAW_2``) and its floors, the re-read (``SEED_REREAD_2``), the
+    planned first attempts (stop over ``PLAN_LIMIT_2``), the cap; writes ``freeze.json`` and ``zones_freeze.json``
+    (the pinned MV-10 zone freeze's list and prompt, its zone file the tracked one). No call."""
+    if record_file is not None:
+        if write:
+            raise SystemExit('refused: a draft record is for the dry check only (write=False)')
+        record, rpath = json.loads(Path(record_file).read_text(encoding='utf-8')), Path(record_file)
+    else:
+        guard(out) if write else None
+        record, rpath = load_record(record_root, GATE_2), record_path(record_root, GATE_2)
+    out = Path(out)
+    if write and (out / 'freeze.json').exists():
+        raise SystemExit('refused: a freeze exists; one freeze only')
+    if record.get('gate') != GATE_2 or not set(INPUT_KEYS_2) <= set(record.get('inputs') or {}):
+        raise SystemExit(f'refused: the record is not {GATE_2} or names no input {list(INPUT_KEYS_2)}')
+    for name, want in (('max', CAP_2), ('planned_first_attempts_max', PLAN_LIMIT_2), ('development_bar', DEV_BAR)):
+        _record_figure(record, name, want)
+    record_spec(record, root)
+    paths = check_pinned(record, root)['inputs']
+    secs, keys, area_of, left_out = population(paths)
+    spent, dev = spent_sections(paths['mv10_freeze'])
+    derived = derive_counts_2(secs, keys, area_of, left_out, spent)
+    compared = check_counts(derived, promoted_counts(record))
+    rem = [k for k in keys if k not in spent]
+    mv09_ref = mv09_reference(record, paths['mv09_results'])
+    draw2 = len(draw2_agreed(record, paths['mv09_labels'], paths['mv09_freeze'])[0])
+    main = draw_main_2(rem, area_of)
+    failed = conditions_2(dev, main, rem, area_of)
+    if failed:
+        raise SystemExit('stopped: ' + '; '.join(failed) + '; no call, no redraw')
+    rr = reread_draw(main, seed=SEED_REREAD_2)
+    size = (lambda k: (len(secs[k]['sentences']), len(secs[k]['paragraphs'])))
+    plan = planned_calls_2([size(k) for k in dev], [size(k) for k in main], [size(k) for k in rr])
+    check_plan(plan['total'], PLAN_LIMIT_2)
+    zsrc = json.loads(paths['zones_freeze'].read_text(encoding='utf-8'))
+    zfile = json.loads(paths['zone_file'].read_text(encoding='utf-8'))
+    if zsrc.get('zone_sha256') != ec.sha256(paths['zone_file']) or \
+            validate_zone_file(zfile) != zsrc.get('zones') or render_zones(zfile) != zsrc.get('rendered') or \
+            PROMPT_ZONE.replace('{zones}', zsrc['rendered']) != zsrc.get('prompt_zone'):
+        raise SystemExit('refused: the pinned zones_freeze.json and zone file do not match each other')
+    summary = {w: {'sections': len(ks), 'documents': len({d for d, _ in ks}),
+                   'areas': dict(Counter(area_of[d] for d in {d for d, _ in ks})),
+                   'sentences': sum(len(secs[k]['sentences']) for k in ks),
+                   'paragraphs': sum(len(secs[k]['paragraphs']) for k in ks), 'wholeness': wholeness(secs, ks)}
+               for w, ks in (('development', dev), ('main', main), ('reread', rr))}
+    summary['main']['documents_shared_with_development'] = len({d for d, _ in main} & {d for d, _ in dev})
+    rec = {'row': 'MV-15', 'gate': GATE_2, 'record_sha256': ec.sha256(rpath),
+           'harness_sha256': ec.sha256(Path(__file__).resolve()),
+           'eligible': derived, 'eligibility_check': compared, 'mv09_reference': mv09_ref, 'draw2_agreed': draw2,
+           'membership_left_out': left_out, 'development': [list(k) for k in dev], 'main': [list(k) for k in main],
+           'reread': [list(k) for k in rr], 'summary': summary, 'folds': fold_of_documents(d for d, _ in main),
+           'seeds': {'draws': SEED_DRAW_2, 'reread': SEED_REREAD_2, 'bootstrap': SEED_BOOT, 'folds': SEED_FOLD},
+           'display': 'n.',
+           'readers': {p: {'settings': SETTINGS_2[p], 'sentences_per_call': LIMITS[p][0],
+                           'paragraphs_per_call': LIMITS[p][1]} for p in MODELS},
+           'prompts': {'move': PROMPT_MOVE, 'zone': PROMPT_ZONE},
+           'prompt_sha256': {k: hashlib.sha256(v.encode()).hexdigest() for k, v in
+                             (('move', PROMPT_MOVE), ('zone', PROMPT_ZONE))},
+           'planned_first_attempts': plan, 'plan_limit': PLAN_LIMIT_2, 'cap': CAP_2, 'attempts': ATTEMPTS,
+           'development_bar': DEV_BAR, 'smoke_tasks': list(SMOKE_TASKS),
+           'thresholds': {'kill': KILL, 'kz_pass': KZ_PASS, 'km_pass': KM_PASS, 'lo_pass': LO_PASS,
+                          'km_hold': KM_HOLD, 'heading_margin': HEADING_MARGIN,
+                          'heading_vary_share': HEADING_VARY_SHARE, 'unanswered_max': UNANSWERED_MAX,
+                          'reread_readable': REREAD_READABLE, 'repair_kappa': REPAIR_KAPPA,
+                          'repair_share': REPAIR_SHARE, 'max_zones': MAX_ZONES},
+           'inputs_sha256': {n: record_input(record, n, root)[1] for n in paths},
+           'ep52_files_sha256': {n: e['sha256'] for n, e in ep52_files(record)['files'].items()},
+           'code_sha256': _code_hashes(), 'frozen_at': _now()}
+    if write:
+        _write(out, 'freeze.json', rec)
+        _write(out, 'zones_freeze.json', {
+            'zone_file': str(paths['zone_file']), 'zone_sha256': zsrc['zone_sha256'], 'zones': zsrc['zones'],
+            'prompt_zone': zsrc['prompt_zone'], 'rendered': zsrc['rendered'],
+            'freeze_sha256': ec.sha256(out / 'freeze.json'), 'source_sha256': ec.sha256(paths['zones_freeze']),
+            'at': _now()})
+    return rec
+
+
+def _setup_2(root, out, record_root):
+    guard(out)
+    record, f, secs, paths = _stage_setup(root, out, record_root, GATE_2)
+    zf, _ = require_zones_freeze(out)
+    if zf.get('source_sha256') != record_input(record, 'zones_freeze', root)[1]:
+        raise SystemExit('refused: zones_freeze.json is not the pinned MV-10 zone freeze')
     inv = json.loads(paths['inventory'].read_text(encoding='utf-8'))
+    return record, f, secs, paths, zf, inv
+
+
+def _labels_of(inv, zf):
     move_names, zone_names = [m['name'] for m in inv['moves']], zf['zones']
-    main, rr = [tuple(k) for k in f['main']], [tuple(k) for k in f['reread']]
-    views = section_views(root, record, secs, main)
+    return (lambda j, r, k: parse_labels(r, k, move_names if j[2] == 'moves' else zone_names))
+
+
+def _prompts_of(views, inv, zf):
     inv_text, zone_text = mi.render_inventory(inv), zf['rendered']
 
     def prompt(j):
         tmpl, lab = (PROMPT_MOVE, inv_text) if j[2] == 'moves' else (PROMPT_ZONE, zone_text)
-        return section_prompt(tmpl, views[j[3]], j[2], j[4], lab)
+        return section_prompt(tmpl, views[j[3]], j[2], j[4], lab, dot=True)
+    return prompt
 
-    def parse(j, r, k):
-        return parse_labels(r, k, move_names if j[2] == 'moves' else zone_names)
 
-    def make(keys, providers, kind):
-        return [j for k in keys for p in providers for t, n in (('moves', len(secs[k]['sentences'])),
-                                                                 ('zones', len(secs[k]['paragraphs'])))
-                for j in jobs_for(views[k], k, p, t, n, kind)]
+def _make_jobs(views, secs, keys, providers, kind, tasks=('moves', 'zones')):
+    return [j for k in keys for p in providers for t in tasks
+            for j in jobs_for(views[k], k, p, t, len(secs[k]['sentences' if t == 'moves' else 'paragraphs']), kind)]
 
-    counter = CallCounter(CAP, calls_so_far(out))
-    res = {'main': run_jobs(out, 'main.jsonl', make(main, MODELS, 'main'), prompt, parse, counter, model_factory)}
-    res['reread'] = run_jobs(out, 'reread.jsonl', make(rr, ('minimax',), 'reread'), prompt, parse, counter,
-                             model_factory)
+
+def _has_lines(out, name) -> bool:
+    return any(True for _ in _log(Path(out) / name))
+
+
+def _check_planned(jobs, plan, parts):
+    want = sum(plan[part][p] for part in parts for p in MODELS)
+    if len(jobs) != want:
+        raise SystemExit(f'refused: {len(jobs)} jobs differ from the {want} planned first attempts of {parts}')
+
+
+def smoke_stage(root, out, record_root=None, model_factory=None) -> dict:
+    """MV-15 smoke step: before the development stage, one counted real call of each task (moves, zones) for each
+    reader (the first chunk of the first development section) must parse within 3 attempts; else the run stops here
+    with a named reason and no further call. Writes ``smoke.json``; once only."""
+    record, f, secs, paths, zf, inv = _setup_2(root, out, record_root)
+    out = Path(out)
+    if (out / 'smoke.json').exists() or _has_lines(out, 'smoke.jsonl'):
+        raise SystemExit('refused: the smoke step has run; once only')
+    key = tuple(f['development'][0])
+    views = section_views(root, record, secs, [key])
+    jobs = [_make_jobs(views, secs, [key], (p,), 'smoke', (t,))[0] for p in MODELS for t in SMOKE_TASKS]
+    prompt, parse = _prompts_of(views, inv, zf), _labels_of(inv, zf)
+    counter = CallCounter(f['cap'], calls_so_far(out))
+    model_factory = model_factory or fresh_factory(SETTINGS_2)
+    res = {'passed': True, 'jobs': []}
+    with (out / 'smoke.jsonl').open('a', encoding='utf-8') as fh:
+        def write(rec):
+            fh.write(json.dumps(rec, ensure_ascii=False) + '\n')
+            fh.flush()
+        for j in jobs:
+            labels, tries = call_with_retries(model_factory(j[1]), prompt(j), lambda r, k: parse(j, r, k),
+                                              j[4][1] - j[4][0], counter,
+                                              log=lambda rec: write({'key': j[0], 'provider': j[1], **rec}))
+            ok = all(x is not None for x in labels)
+            write({'event': 'outcome', 'key': j[0], 'provider': j[1], 'task': j[2], 'section': list(j[3]),
+                   'chunk': list(j[4]), 'labels': labels, 'attempts': tries})
+            res['jobs'].append({'provider': j[1], 'task': j[2], 'attempts': tries, 'parsed': ok})
+            if not ok:
+                res.update(passed=False, reason=f'smoke: {j[1]} {j[2]} reply did not parse after {tries} attempts'
+                           + (' (cap reached)' if counter.capped else ''))
+                break
+    res['calls_total'] = calls_so_far(out)
+    _write(out, 'smoke.json', res)
+    if not res['passed']:
+        raise SystemExit(f'stopped: {res["reason"]}; no further call')
     return res
+
+
+def _kind(rec) -> str:
+    ev = rec.get('event')
+    if ev == 'reply':
+        return 'answered'
+    if ev == 'failed':
+        return 'refused'
+    if ev == 'capped':
+        return 'capped'
+    return 'truncated or empty' if 'truncated or empty' in rec.get('error', '') else 'request failed'
+
+
+def dev_report(out) -> dict:
+    """Per reader and task, from ``dev.jsonl``: first attempts, parsed replies, failure kinds, the answered share."""
+    rep = {p: {t: {'attempts': 0, 'parsed': 0, 'kinds': Counter()} for t in SMOKE_TASKS} for p in MODELS}
+    for r in _log(Path(out) / 'dev.jsonl'):
+        if r.get('event') in ('reply', 'failed', 'error', 'capped'):
+            e = rep[r['provider']][r['key'].split(':')[1]]
+            e['attempts'] += 1
+            e['parsed'] += r['event'] == 'reply'
+            if r['event'] != 'reply':
+                e['kinds'][_kind(r)] += 1
+    for p in MODELS:
+        for t in SMOKE_TASKS:
+            e = rep[p][t]
+            e['kinds'] = dict(e['kinds'])
+            e['answered_share'] = e['parsed'] / e['attempts'] if e['attempts'] else 0.0
+    return rep
+
+
+def dev_short(rep) -> list:
+    return [f'{p} {t}' for p in MODELS for t in SMOKE_TASKS if rep[p][t]['answered_share'] < DEV_BAR]
+
+
+def dev_stage(root, out, record_root=None, model_factory=None) -> dict:
+    """MV-15 development stage: moves and zones calls (the frozen zone list) to both readers on MV-10's development
+    sections, one attempt per job (first attempts only; no figure of the reading comes from them); reports per reader
+    and task attempts, parsed replies and failure kinds, and whether each answered at least 90 %. Once only."""
+    record, f, secs, paths, zf, inv = _setup_2(root, out, record_root)
+    out = Path(out)
+    smoke = _load(out, 'smoke.json') if (out / 'smoke.json').exists() else {}
+    if not smoke.get('passed'):
+        raise SystemExit('refused: the smoke step has not passed; no development call')
+    if _has_lines(out, 'dev.jsonl'):
+        raise SystemExit('refused: dev.jsonl holds lines; the development stage runs once')
+    dev = [tuple(k) for k in f['development']]
+    views = section_views(root, record, secs, dev)
+    jobs = _make_jobs(views, secs, dev, MODELS, 'dev')
+    _check_planned(jobs, f['planned_first_attempts'], ('dev_moves', 'dev_zones'))
+    counter = CallCounter(f['cap'], calls_so_far(out))
+    model_factory = model_factory or fresh_factory(SETTINGS_2)
+    lock = threading.Lock()
+    with (out / 'dev.jsonl').open('a', encoding='utf-8') as fh:
+        def write(rec):
+            with lock:
+                fh.write(json.dumps(rec, ensure_ascii=False) + '\n')
+                fh.flush()
+        prompt, parse = _prompts_of(views, inv, zf), _labels_of(inv, zf)
+
+        def job(j):
+            labels, tries = call_with_retries(model_factory(j[1]), prompt(j), lambda r, k: parse(j, r, k),
+                                              j[4][1] - j[4][0], counter, attempts=1,
+                                              log=lambda rec: write({'key': j[0], 'provider': j[1], **rec}))
+            write({'event': 'outcome', 'key': j[0], 'provider': j[1], 'task': j[2], 'section': list(j[3]),
+                   'chunk': list(j[4]), 'labels': labels, 'attempts': tries})
+        with ThreadPoolExecutor(WORKERS) as pool:
+            list(pool.map(job, jobs))
+    rep = dev_report(out)
+    res = {'report': rep, 'bar': DEV_BAR, 'short': dev_short(rep), 'bar_met': not dev_short(rep),
+           'capped': counter.capped, 'calls_total': calls_so_far(out)}
+    _write(out, 'dev.json', res)
+    return res
+
+
+def main_stage(root, out, record_root=None, model_factory=None) -> dict:
+    """MV-15 main stage: refuses unless every reader and task answered at least 90 % of its development first
+    attempts; then main first attempts, the MiniMax re-read's first attempts, and only then the retries (main, then
+    re-read), at most 3 attempts per job, under the frozen cap (D-044 item 3). One run: refuses when main lines exist."""
+    record, f, secs, paths, zf, inv = _setup_2(root, out, record_root)
+    out = Path(out)
+    if not _has_lines(out, 'dev.jsonl'):
+        raise SystemExit('refused: no development stage; no main-draw call')
+    short = dev_short(dev_report(out))
+    if short:
+        raise SystemExit(f'refused: under {DEV_BAR:.0%} answered on the development first attempts: '
+                         f'{", ".join(short)}'.replace('90%', '90 %'))
+    if _has_lines(out, 'main.jsonl') or _has_lines(out, 'reread.jsonl'):
+        raise SystemExit('refused: the folder already holds main lines; one run only')
+    main, rr = [tuple(k) for k in f['main']], [tuple(k) for k in f['reread']]
+    views = section_views(root, record, secs, main)
+    jm, jr = _make_jobs(views, secs, main, MODELS, 'main'), _make_jobs(views, secs, rr, ('minimax',), 'reread')
+    _check_planned(jm, f['planned_first_attempts'], ('main_moves', 'main_zones'))
+    _check_planned(jr, f['planned_first_attempts'], ('reread',))
+    counter = CallCounter(f['cap'], calls_so_far(out))
+    return run_ordered(out, [('main.jsonl', jm), ('reread.jsonl', jr)], _prompts_of(views, inv, zf),
+                       _labels_of(inv, zf), counter, model_factory)
 
 
 def _sentence_meta(frame, wanted: set) -> dict:
@@ -1612,9 +2007,10 @@ def hand_off(record, root, out, secs, main, paths, zone_sha256: str, repaired_sh
     return write_sequences(out, header, lines, key_map)
 
 
-def read_stage(root, out, record_root=None) -> dict:
+def read_stage(root, out, record_root=None, gate=GATE_2) -> dict:
     """Readings once (s4, s5), the rule (s6.2), the repair trigger (s6.4) and the hand-off (s8)."""
-    record, f, secs, paths = _stage_setup(root, out, record_root)
+    guard(out, gate)
+    record, f, secs, paths = _stage_setup(root, out, record_root, gate)
     out = Path(out)
     if (out / 'results.json').exists():
         raise SystemExit('refused: results.json exists; one reading only')
@@ -1628,7 +2024,7 @@ def read_stage(root, out, record_root=None) -> dict:
     plan = repair_plan(list(zf['zones']), trig, confusions(Z['a'], Z['b'], zf['zones']),
                        {z: zr['share_a'][z] + zr['share_b'][z] for z in zf['zones']}) \
         if trig['low_share'] or trig['low_kappa'] else None
-    res = {'row': 'MV-10', 'built_by': 'LLM-built labels (two trial readers); machine-computed figures; no expert',
+    res = {'row': f['row'], 'built_by': 'LLM-built labels (two trial readers); machine-computed figures; no expert',
            'freeze_sha256': ec.sha256(out / 'freeze.json'), 'zones_freeze_sha256': ec.sha256(out / 'zones_freeze.json'),
            'calls_total': calls_so_far(out), 'ep52_scores': r['ep_counts'], 'zones': strip(zones),
            'moves': strip(moves),
@@ -1645,13 +2041,14 @@ def read_stage(root, out, record_root=None) -> dict:
     return res
 
 
-def repair_stage(root, out, record_root=None, model_factory=None) -> dict:
+def repair_stage(root, out, record_root=None, model_factory=None, gate=GATE_2) -> dict:
     """The one repair (rules.repair, s6.4): the merge plan of results.json refrozen as ``zones_freeze-2.json`` before
     its calls; both readers re-assign zones on the main draw and MiniMax's re-read zones are redone with the new list,
     through the same call counter and the 700 cap; move labels kept. The second reading is labelled 'after repair,
     same sections', at most WEAK, and never replaces the first verdict. A cap reached here leaves the repair reported
-    as not completed and the hand-off without ``zones_repaired``."""
-    record, f, secs, paths = _stage_setup(root, out, record_root)
+    as not completed and the hand-off without ``zones_repaired``. MV-15: the frozen cap, items shown as ``n.``."""
+    guard(out, gate)
+    record, f, secs, paths = _stage_setup(root, out, record_root, gate)
     out = Path(out)
     if not (out / 'results.json').exists():
         raise SystemExit('refused: no results.json; the repair follows the first reading')
@@ -1674,22 +2071,22 @@ def repair_stage(root, out, record_root=None, model_factory=None) -> dict:
                 for j in jobs_for(views[k], k, p, 'zones', len(secs[k]['paragraphs']), kind)]
 
     def prompt(j):
-        return section_prompt(PROMPT_ZONE, views[j[3]], 'zones', j[4], zf2['rendered'])
+        return section_prompt(PROMPT_ZONE, views[j[3]], 'zones', j[4], zf2['rendered'], dot=f.get('display') == 'n.')
 
     def parse(j, r, k):
         return parse_labels(r, k, zf2['zones'])
 
-    counter = CallCounter(CAP, calls_so_far(out))
+    counter = CallCounter(f['cap'], calls_so_far(out))
     calls = {'main': run_jobs(out, REPAIRED['zones'][0], jobs(main, MODELS, REPAIRED['zones'][1]), prompt, parse,
                               counter, model_factory)}
     calls['reread'] = run_jobs(out, REPAIRED['zones_reread'][0], jobs(rr, ('minimax',), REPAIRED['zones_reread'][1]),
                                prompt, parse, counter, model_factory)
-    res = {'row': 'MV-10', 'label': 'after repair, same sections', 'first_verdict': first['verdict'],
+    res = {'row': f['row'], 'label': 'after repair, same sections', 'first_verdict': first['verdict'],
            'zones_freeze_2_sha256': ec.sha256(out / 'zones_freeze-2.json'), 'zones': zf2['zones'],
            'plan': first['repair']['plan'], 'calls': calls, 'calls_total': calls_so_far(out),
            'completed': not counter.capped, 'at': _now()}
     if counter.capped:
-        res['note'] = 'the 700 cap was reached during the repair: the first reading stands; repair not completed'
+        res['note'] = f'the {f["cap"]} cap was reached during the repair: the first reading stands; repair not completed'
     else:
         second = reading(record, root, out, f, secs, paths, zf2['zones'], REPAIRED)
         v2 = dict(second['verdict'])
@@ -1704,27 +2101,33 @@ def repair_stage(root, out, record_root=None, model_factory=None) -> dict:
 
 
 def main(argv=None) -> int:
+    """Stages of the MV-15 rerun under record ``moves_zones_2`` (``--gate``, the only one that runs; ``moves_zones``,
+    the closed MV-10 record, is refused by every calling or writing stage, as is its folder)."""
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = p.add_subparsers(dest='cmd', required=True)
-    s = {c: sub.add_parser(c) for c in ('freeze', 'dev', 'freeze-zones', 'main', 'read', 'repair')}
-    s['freeze-zones'].add_argument('--zones', required=True, help='the zone file written by the run lane')
+    s = {c: sub.add_parser(c) for c in ('freeze', 'smoke', 'dev', 'freeze-zones', 'main', 'read', 'repair')}
+    s['freeze-zones'].add_argument('--zones', required=True, help='MV-10 only (closed); MV-15 pins its zone freeze')
     s['freeze'].add_argument('--counts-only', action='store_true', help='check and count; write nothing')
+    s['freeze'].add_argument('--record-file', default=None, help='with --counts-only: the unconfirmed draft record')
     for c in s.values():
         c.add_argument('--root', required=True)
         c.add_argument('--out', required=True)
+        c.add_argument('--gate', default=GATE_2, choices=(GATE_2, GATE))
         c.add_argument('--record-root', default=None, help=argparse.SUPPRESS)
     a = p.parse_args(argv)
+    if a.cmd == 'freeze-zones' or not (a.cmd == 'freeze' and a.counts_only):
+        guard(a.out, a.gate)
+    if a.cmd == 'freeze-zones':
+        raise SystemExit('refused: freeze-zones is MV-10 only; MV-15 pins the zone freeze at its freeze')
     if a.cmd == 'freeze':
-        got = freeze(a.root, a.out, a.record_root, write=not a.counts_only)
+        got = (freeze(a.root, a.out, a.record_root, write=False) if a.gate == GATE else
+               freeze_rerun(a.root, a.out, a.record_root, write=not a.counts_only, record_file=a.record_file))
         print(json.dumps({'eligible': got['eligible'], 'summary': got['summary'],
-                          'planned_first_attempts': got['planned_first_attempts']['total']}))
+                          'planned_first_attempts': got['planned_first_attempts']}))
+    elif a.cmd == 'smoke':
+        print(json.dumps(smoke_stage(a.root, a.out, a.record_root)))
     elif a.cmd == 'dev':
         print(json.dumps(dev_stage(a.root, a.out, a.record_root)))
-    elif a.cmd == 'freeze-zones':
-        record_spec(load_record(a.record_root), a.root)
-        _frozen(a.out, a.record_root)
-        got = freeze_zones(a.out, a.zones)
-        print(json.dumps({'zone_sha256': got['zone_sha256'], 'zones': got['zones']}))
     elif a.cmd == 'main':
         print(json.dumps(main_stage(a.root, a.out, a.record_root)))
     elif a.cmd == 'read':
