@@ -13,8 +13,9 @@ missed the PASS bar of 0.60. Moves came in at Km 0.292 [0.240, 0.340], under the
 What the record's `rules.reading.kills` says this means:
 - **Moves:** "Km < 0.40: moves reported as not steady in context, SQ-01 needs a new decision."
 - **Zones:** neither zone kill holds (Kz is not under 0.40, the zones are not only headings), so the zone level
-  is not dropped from SQ-01 and OP-01 by the record; it is WEAK, not PASS. The record calls zones steady enough
-  to feed SQ-01 and OP-01 only on a PASS, so WEAK neither drops nor clears them.
+  is not dropped from SQ-01 and OP-01 by the record; it is WEAK, not PASS. The record says a PASS would mean
+  the sequences are steady enough to feed SQ-01 and OP-01; it is silent on WEAK, which neither drops nor clears
+  them.
 - **Hand-offs (`rules.hand_offs`):** for SQ-01, the private `sequences.jsonl` named under Freeze (one line per
   main-draw section; this run applies the instrument to no more sections); for OP-01, the frozen instrument
   (zone file, prompts, inventory hash, reader settings) and the per-zone and per-move kappas below. OP-01
