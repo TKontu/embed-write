@@ -1,4 +1,4 @@
-"""OP-01 zones and placement page (D-043 item 5, D-046 item 3): one report, its zones and 20 placement suggestions.
+"""OP-01 zones and placement page (D-043 item 5, D-046 item 3, D-047): one report, its zones and placement items.
 
 Machine-built page; LLM-built zone labels (MV-16's two readers); placement machine-computed from the version-3
 sentence vectors (PL-01 reading (b), centred arm). No sentence moves, no provider call, no network. The operator's
@@ -12,9 +12,12 @@ Caller: its own command line (the planner runs ``build`` into the served root af
 manager's check). OUT and ROOT must be private (outside git or gitignored). The key (which placement item is a
 suggestion, which a blind control, and its strength) stays in OUT and is never in the page.
 
-The report is chosen by rule before any text is read (``choose_report``): among the documents with two sections in
-MV-16's ``sequences.jsonl``, the most zoned paragraphs; ties to the smallest ``doc_key``. Its document id comes from
-``sequences-keys.private.json``. A candidate whose zoned paragraphs cannot be recovered is passed over (recorded).
+The report is chosen by rule before any text is read (D-047 rule 3, ``rank_eligible``): among the documents with two
+sections in MV-16's ``sequences.jsonl``, the most eligible zoned paragraphs (``eligible_flags``, D-047 rule 1, computed
+by code); ties to the smallest ``doc_key``. Its document id comes from ``sequences-keys.private.json``. A candidate whose
+zoned paragraphs cannot be recovered is passed over (recorded). The page is bounded by a word budget (``WORD_BUDGET``):
+8 eligible zoned paragraphs, 5 suggestions and 2 blind controls, every shown paragraph 150 words or fewer.
+Each build writes its key to ``OUT/key-<page>-<page_sha256[:12]>.json``; ``summary`` picks the key matching the answers.
 
 Memory: the frame is streamed; only the one report's sentences, vectors (memory-mapped) and paragraphs are held.
 """
@@ -25,6 +28,8 @@ from collections import defaultdict
 import hashlib
 import json
 from pathlib import Path
+import re
+import subprocess
 import time
 
 import numpy as np
@@ -33,13 +38,26 @@ from experiments import epistemic_corpus as ec
 from experiments.annotation_sample import _sections
 from experiments.membership import norm, read_membership
 from service.review_calibration import Refusal, _page_name, _root
-from service.review_flags import _MATH, _plain_math
 from service.review_pages import ASSETS, _register
 
 PAGE = 'placement-r313'
 SEED = 20261207
-SUGGESTIONS, CONTROLS = 20, 5
+SUGGESTIONS, CONTROLS = 5, 2  # D-047 rule 5
 MIN_SIZE = 3  # PL-01 population: source paragraphs of 3 or more frame sentences
+# D-047 thresholds (rules 1 to 6), fixed by the planner before the second build.
+MIN_WORDS = 40            # rule 1: an eligible paragraph has 40 or more words
+MAX_DIGIT_SHARE = 0.15    # rule 1: at most 15 % of its tokens contain a digit
+SENTENCE_MIN_WORDS = 8    # rule 2: a shown sentence has 8 or more words
+ZONES_SHOWN = 8           # rule 4: the first 8 eligible zoned paragraphs of 150 words or fewer
+MAX_PARA_WORDS = 150      # rules 4 and 5: every shown paragraph 150 words or fewer, never truncated
+WORD_BUDGET = 2600        # rule 6: displayed words of the whole page
+THRESHOLDS = {'min_words': MIN_WORDS, 'max_digit_share': MAX_DIGIT_SHARE, 'sentence_min_words': SENTENCE_MIN_WORDS,
+              'zones_shown': ZONES_SHOWN, 'max_paragraph_words': MAX_PARA_WORDS, 'suggestions': SUGGESTIONS,
+              'controls': CONTROLS, 'word_budget': WORD_BUDGET, 'min_size': MIN_SIZE,
+              'paragraph': 'starts uppercase or opening quote; ends . ! ? then closing quotes/brackets then footnote '
+                           'digits; no http:// https:// www. (accessed; no list marker (number or single letter then . '
+                           'or )); the nearest preceding non-footnote paragraph of the section also ends so',
+              'sentence': 'span found in the displayed home paragraph; uppercase or quote start; sentence end; no URL'}
 REPO = Path(__file__).resolve().parents[1]
 DATA = Path('/work/embed-write/output')
 INPUTS = {
@@ -69,9 +87,12 @@ PLACE_CHOICES = [{'value': 'yes', 'label': 'yes'}, {'value': 'no', 'label': 'no,
                  {'value': 'unsure', 'label': 'unsure'}]
 FREE_QUESTION = 'What would make this useful to you?'
 INTRO = [
-    'This page shows one real report from the corpus in two parts. Mark each item; it takes about 10 minutes. '
-    'Answers save as you go, and you can stop and come back.',
-    'Part 1, zones: the paragraphs of two sections of the report, each with the zone (the role of the paragraph) '
+    'This page shows one real report from the corpus in two parts: {zoned} paragraphs to mark in part 1 and {items} '
+    'items in part 2. It takes 10 to 12 minutes. Answers save as you go, and you can stop and come back.{short}',
+    'The report was chosen by a fixed rule from counts, before anyone read it. A mechanical filter for footnotes, '
+    'lists and broken fragments left out {left_paragraphs} of the paragraphs of its two sections and '
+    '{left_sentences} sentences from the placement part.',
+    'Part 1, zones: paragraphs from two sections of the report, each with the zone (the role of the paragraph) '
     'that two LLM readers gave it. Say what you think each paragraph is for.',
     'The zone labels are LLM-built and no expert has judged them. The two readers agree only moderately: zone '
     'agreement Kz 0.515 [0.403, 0.621] over 267 paragraphs (MV-16 run, LLM-built, verdict WEAK).',
@@ -86,6 +107,53 @@ INTRO = [
 ]
 
 
+# --- eligibility (D-047 rules 1 and 2) -------------------------------------------------------------------------
+
+_QUOTES = '"\'“‘«„'
+_END = re.compile(r'[.!?]["\'”’»)\]]*\d*$')
+_LIST = re.compile(r'^(?:\d+|[A-Za-z])[.)]')
+_FOOTNOTE = re.compile(r'^\d+(?: |[A-Za-z])')
+_URL = re.compile(r'https?://|www\.', re.I)
+
+
+def _clean(text) -> str:
+    return ' '.join(norm(text).split())
+
+
+def _opens(t) -> bool:
+    return bool(t) and (t[0].isupper() or t[0] in _QUOTES)
+
+
+def _eligible_text(t) -> bool:
+    toks = t.split()
+    return (len(toks) >= MIN_WORDS and _opens(t) and bool(_END.search(t)) and not _URL.search(t)
+            and '(accessed' not in t.lower() and not _LIST.match(t)
+            and sum(any(c.isdigit() for c in w) for w in toks) <= MAX_DIGIT_SHARE * len(toks))
+
+
+def eligible_flags(paras) -> list[bool]:
+    """Rule 1 per source paragraph ``(type, heading, section_index, text)``, with the guard: the nearest preceding
+    paragraph of the same section that does not start as a numbered footnote also ends in sentence punctuation."""
+    last, flags = {}, []
+    for _type, _head, index, text in paras:
+        t = _clean(text)
+        flags.append(_eligible_text(t) and last.get(index, True))
+        if not _FOOTNOTE.match(t):
+            last[index] = bool(_END.search(t))
+    return flags
+
+
+def eligible_sentence(sentence, span) -> bool:
+    """Rule 2: found in the displayed home paragraph, whole, 8 or more words, no URL."""
+    t = _clean(sentence)
+    return (span is not None and _opens(t) and bool(_END.search(t)) and len(t.split()) >= SENTENCE_MIN_WORDS
+            and not _URL.search(t))
+
+
+def words(text) -> int:
+    return len(text.split())
+
+
 # --- choice of the report -----------------------------------------------------------------------------------------
 
 def choose_report(lines) -> list[dict]:
@@ -96,6 +164,11 @@ def choose_report(lines) -> list[dict]:
             by[r['doc_key']].append(len(r['paragraph_sizes']))
     got = [{'doc_key': d, 'sections': len(v), 'zoned': sum(v)} for d, v in by.items() if len(v) == 2]
     return sorted(got, key=lambda g: (-g['zoned'], g['doc_key']))
+
+
+def rank_eligible(cands) -> list[dict]:
+    """D-047 rule 3: most eligible zoned paragraphs over the two sections; ties to the smallest ``doc_key``."""
+    return sorted(cands, key=lambda g: (-g['eligible'], g['doc_key']))
 
 
 # --- placement scoring (PL-01 reading (b), centred arm) -----------------------------------------------------------
@@ -136,17 +209,33 @@ def find_suggestions(scored) -> list[dict]:
     return sorted(out, key=lambda s: (-s['strength'], s['h'], s['i']))
 
 
-def pick_controls(scored, n, seed) -> list[dict]:
-    """Seeded sentences whose home scores strictly best; X is the best other paragraph (second best overall)."""
-    pool = [s for s in scored if s['others'] and s['home'] > max(s['others'].values())]
+def pick_controls(scored, n, seed, ok=None) -> list[dict]:
+    """Seeded sentences whose home scores strictly best; X is the best other paragraph (second best overall).
+    ``ok``: the D-047 shown-item condition, applied to the pool before the seeded draw."""
+    pool = [{**s, 'x': _best(s), 'strength': s['others'][_best(s)] - s['home']}
+            for s in scored if s['others'] and s['home'] > max(s['others'].values())]
+    pool = [c for c in pool if ok is None or ok(c)]
     take = sorted(np.random.default_rng([seed, 1]).permutation(len(pool))[:n])
-    return [{**pool[k], 'x': _best(pool[k]), 'strength': pool[k]['others'][_best(pool[k])] - pool[k]['home']}
-            for k in take]
+    return [pool[k] for k in take]
+
+
+def showable(report, e) -> bool:
+    """D-047 rule 5: an eligible sentence (rule 2) whose home paragraph and paragraph X are 150 words or fewer."""
+    home, other = report['paragraphs'][e['h']], report['paragraphs'][e['x']]
+    return (words(home['text']) <= MAX_PARA_WORDS and words(other['text']) <= MAX_PARA_WORDS
+            and eligible_sentence(home['sentences'][e['i']], home['spans'][e['i']]))
 
 
 def choose_items(report, n_sug=SUGGESTIONS, n_ctrl=CONTROLS, seed=SEED):
     scored = score_report(report['vectors'], report['sections'])
-    return find_suggestions(scored)[:n_sug], pick_controls(scored, n_ctrl, seed), seed
+    ok = lambda e: showable(report, e)
+    return [s for s in find_suggestions(scored) if ok(s)][:n_sug], pick_controls(scored, n_ctrl, seed, ok), seed
+
+
+def population(groups, flags):
+    """D-047 rule 5: keep the population paragraphs that pass rule 1; the count of sentences left out."""
+    kept = sorted((g for g in groups if flags[g[1]]), key=lambda g: g[1])
+    return kept, sum(len(v) for g, v in groups.items() if not flags[g[1]])
 
 
 def arrange(sugg, ctrl, seed=SEED) -> list:
@@ -158,7 +247,45 @@ def arrange(sugg, ctrl, seed=SEED) -> list:
 
 def zone_choices(a, b) -> list[dict]:
     first = [{'value': 'AB', 'label': a}] if a == b else [{'value': 'A', 'label': a}, {'value': 'B', 'label': b}]
-    return first + [{'value': 'neither', 'label': 'neither'}, {'value': 'unsure', 'label': 'unsure'}]
+    return first + [{'value': 'neither', 'label': 'neither of these'}, {'value': 'unsure', 'label': 'unsure'}]
+
+
+def select_zoned(zones, n=ZONES_SHOWN, max_words=MAX_PARA_WORDS) -> list[dict]:
+    """D-047 rule 4: the first n eligible zoned paragraphs of max_words or fewer, in reading order over the
+    sections; everything between two shown paragraphs collapses to one gap line with its count."""
+    taken, out = 0, []
+    for sec in zones:
+        blocks, pending, started = [], 0, False
+        for b in sec['blocks']:
+            if b['kind'] == 'zoned' and b['eligible'] and b['words'] <= max_words and taken < n:
+                if started and pending:
+                    noun = 'paragraph' if pending == 1 else 'paragraphs'
+                    blocks.append({'kind': 'gap', 'text': f'{pending} {noun} not shown', 'n': pending})
+                blocks.append(b)
+                taken, started, pending = taken + 1, True, 0
+            elif started:
+                pending += 1
+        out.append({'heading': sec.get('heading') or '', 'blocks': blocks})
+    return out
+
+
+def intro(zoned, items, left_paragraphs, left_sentences) -> list[str]:
+    short = ''
+    if zoned < ZONES_SHOWN:
+        short += f' The rule asks for {ZONES_SHOWN} paragraphs; this report has only {zoned} that pass the filter.'
+    if items < SUGGESTIONS + CONTROLS:
+        short += f' The rule asks for {SUGGESTIONS + CONTROLS} items; this report gives only {items}.'
+    return [INTRO[0].format(zoned=zoned, items=items, short=short),
+            INTRO[1].format(left_paragraphs=left_paragraphs, left_sentences=left_sentences)] + INTRO[2:]
+
+
+def displayed_words(data) -> int:
+    """Rule 6: words of the intro, the definitions, the shown paragraphs and the placement items."""
+    n = sum(words(x) for x in data['intro'])
+    n += sum(words(d['name']) + words(d['definition']) for d in data['definitions'])
+    n += sum(words(b['text']) for s in data['sections'] for b in s['blocks'] if b['id'])
+    n += sum(words(i['sentence']) + words(i['home']['text']) + words(i['other']['text']) for i in data['placement'])
+    return n
 
 
 def zone_definitions() -> list[dict]:
@@ -169,7 +296,7 @@ def zone_definitions() -> list[dict]:
 
 def page_data(page, report, arranged) -> dict:
     sections, zkey, k = [], {}, 0
-    for sec in report['zones']:
+    for sec in select_zoned(report['zones']):
         blocks = []
         for b in sec['blocks']:
             if b['kind'] == 'gap':
@@ -187,10 +314,13 @@ def page_data(page, report, arranged) -> dict:
         home, other = report['paragraphs'][e['h']], report['paragraphs'][e['x']]
         items.append({'id': f'p{n + 1:02d}', 'sentence': home['sentences'][e['i']],
                       'home': {'text': home['text'], 'span': home['spans'][e['i']]}, 'other': {'text': other['text']}})
-    shown = {'intro': INTRO, 'sections': sections, 'placement': items}
+    left = sum(b['kind'] == 'zoned' and not b['eligible'] for s in report['zones'] for b in s['blocks'])
+    lines = intro(k, len(items), left, report.get('left_out_sentences', 0))
+    defs = zone_definitions()
+    shown = {'intro': lines, 'definitions': defs, 'sections': sections, 'placement': items}
     return {'page': page, 'page_sha256': hashlib.sha256(json.dumps(shown, sort_keys=True, ensure_ascii=False)
                                                         .encode()).hexdigest(),
-            'intro': INTRO, 'reader_note': READER_NOTE, 'definitions': zone_definitions(),
+            'intro': lines, 'reader_note': READER_NOTE, 'definitions': defs,
             'zone_question': ZONE_QUESTION, 'place_question': PLACE_QUESTION, 'place_choices': PLACE_CHOICES,
             'free_question': FREE_QUESTION, 'sections': sections, 'placement': items, '_zkey': zkey}
 
@@ -233,11 +363,32 @@ def _source_paragraphs(doc_id):
     return list(_sections((CONVERTED / doc_id).read_text(encoding='utf-8'), {}))
 
 
+# A closed $...$ span: the opening $ has a non-space on its right, the closing $ a non-space on its left and no
+# digit after it (the Pandoc rule); an unterminated $ never opens a span, so dollar amounts stay as written.
+_TEX = re.compile(r'\$(?=\S)([^$]*?\S)\$(?!\d)')
+_PRIME = re.compile(r'\^\s*\{\s*\\prime\s*\}|\^\s*\\prime|\\prime')
+
+
+def _plain(m) -> str:
+    body = m.group(1)
+    if not any(c in body for c in '\\{}^_\''):
+        return m.group(0)
+    body = _PRIME.sub("'", body)
+    body = re.sub(r'\\[A-Za-z]+', ' ', body)
+    body = re.sub(r'[{}~_^\\]', ' ', body)
+    out = []
+    for tok in body.split():
+        if out and (tok.startswith("'") or tok.isalnum() and out[-1].isalnum()):
+            out[-1] += tok  # OCR math spaces each glyph: "H _ { 0 }" -> "H0"; a prime joins its symbol
+        else:
+            out.append(tok)
+    return ' '.join(out)
+
+
 def show(text) -> str:
-    """Display text: whitespace collapsed; a $...$ span holding TeX (backslash, brace, ^ or _) as plain text, as
-    review_flags does; a $ without TeX (a dollar amount) is left as written."""
-    tex = lambda m: _plain_math(m) if any(c in m.group(1) for c in '\\{}^_') else m.group(0)
-    return ' '.join(_MATH.sub(tex, norm(text)).split())
+    """Display text: whitespace collapsed; a closed $...$ span holding TeX (backslash, brace, ^, _ or a prime) as
+    plain text, a TeX prime kept as an apostrophe; anything else, dollar amounts included, left as written."""
+    return ' '.join(_TEX.sub(_plain, norm(text)).split())
 
 
 def _span(text, sentence):
@@ -256,6 +407,7 @@ def zones_part(doc_id, section_keys, lines, paras) -> list[dict]:
             if r['paragraph'] not in m['size']:
                 m['paragraphs'].append(r['paragraph'])
                 m['size'][r['paragraph']] = int(r['paragraph_size_frame'])
+    flags = eligible_flags(paras)
     out = []
     for hashed, line in sorted(lines.items(), key=lambda kv: member[section_keys[kv[0]]]['index'] or 0):
         m = member[section_keys[hashed]]
@@ -272,7 +424,8 @@ def zones_part(doc_id, section_keys, lines, paras) -> list[dict]:
             heading = head if heading is None else heading
             if pi in zi:
                 k = zi[pi]
-                blocks.append({'kind': 'zoned', 'text': show(text), 'a': za[k], 'b': zb[k]})
+                blocks.append({'kind': 'zoned', 'text': show(text), 'a': za[k], 'b': zb[k], 'eligible': flags[pi],
+                               'words': words(show(text))})
             elif lo < pi < hi:
                 blocks.append({'kind': 'gap', 'text': show(text)})
         if sum(b['kind'] == 'zoned' for b in blocks) != len(m['paragraphs']):
@@ -290,6 +443,7 @@ def load_report(frozen) -> dict:
              if r.get('doc_key') == frozen['report']['doc_key']}
     section_keys = {h: keys[h][1] for h in lines}
     paras = _source_paragraphs(doc_id)
+    flags = eligible_flags(paras)
     first, rows = _doc_rows(INPUTS['frame'][0], doc_id)
     zones = zones_part(doc_id, section_keys, lines, paras)
     pop = {}
@@ -303,14 +457,31 @@ def load_report(frozen) -> dict:
     for k, r in enumerate(rows):
         if r['sentence_id'] in pop:
             groups[pop[r['sentence_id']]].append(k)
-    gkeys = sorted(groups, key=lambda g: g[1])
+    gkeys, left = population(groups, flags)
     out_paras, vecs = [], []
     for g in gkeys:
         text = show(paras[g[1]][3])
         sents = [rows[k]['text'] for k in groups[g]]
         out_paras.append({'text': text, 'sentences': [show(s) for s in sents], 'spans': [_span(text, s) for s in sents]})
         vecs.append(dX[groups[g]] - mean)
-    return {'zones': zones, 'paragraphs': out_paras, 'vectors': vecs, 'sections': [g[0] for g in gkeys]}
+    return {'zones': zones, 'paragraphs': out_paras, 'vectors': vecs, 'sections': [g[0] for g in gkeys],
+            'left_out_sentences': left}
+
+
+def _converted():
+    if not CONVERTED.is_dir():
+        raise Refusal(f'converted sources missing: {CONVERTED}')
+
+
+def code_commit() -> dict:
+    """The commit of this module's checkout and whether it has uncommitted changes."""
+    here = str(Path(__file__).resolve().parent)
+    try:
+        head = subprocess.run(['git', '-C', here, 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True)
+        st = subprocess.run(['git', '-C', here, 'status', '--porcelain'], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return {'commit': None, 'dirty': True}
+    return {'commit': head.stdout.strip(), 'dirty': bool(st.stdout.strip())}
 
 
 # --- commands -----------------------------------------------------------------------------------------------------
@@ -326,54 +497,61 @@ def write_freeze(out, record) -> Path:
     return path
 
 
-def freeze(out) -> dict:
-    """Choose the report by rule (counts only, before any text), check it can be shown, write freeze.json."""
+def freeze(out, skip=0) -> dict:
+    """Choose the report by rule (counts only, before any text is read by anyone), write freeze.json.
+    ``skip``: D-047 rule 7's one fallback, the next document by the same rule (recorded)."""
     shas = _check_inputs()
+    _converted()
     order = choose_report(ec.read_jsonl(INPUTS['sequences'][0]))
     keys = json.loads(INPUTS['keys'][0].read_text(encoding='utf-8'))
     by_doc = defaultdict(list)
     for h, (doc_id, _sk) in keys.items():
         by_doc[hashlib.sha256(doc_id.encode('utf-8')).hexdigest()].append(doc_id)
-    passed, chosen = [], None
+    passed, showable_ = [], []
     for cand in order:
         ids = set(by_doc.get(cand['doc_key'], ()))
         if len(ids) != 1:
             passed.append({**cand, 'reason': 'no document id in the key map'})
             continue
         doc_id = ids.pop()
+        lines = {r['section_key']: r for r in ec.read_jsonl(INPUTS['sequences'][0])
+                 if r.get('doc_key') == cand['doc_key']}
         try:
-            frozen = {'report': {'doc_id': doc_id, 'doc_key': cand['doc_key']}}
-            lines = {r['section_key']: r for r in ec.read_jsonl(INPUTS['sequences'][0])
-                     if r.get('doc_key') == cand['doc_key']}
-            zones_part(doc_id, {h: keys[h][1] for h in lines}, lines, _source_paragraphs(doc_id))
+            zones = zones_part(doc_id, {h: keys[h][1] for h in lines}, lines, _source_paragraphs(doc_id))
         except (Refusal, OSError, KeyError) as exc:
             passed.append({**cand, 'reason': type(exc).__name__ + ': ' + str(exc)})
             continue
         za = [z for r in lines.values() for z in r[READERS['A']]['zones']]
         zb = [z for r in lines.values() for z in r[READERS['B']]['zones']]
-        chosen = {**frozen['report'], **cand, 'agreed': sum(a == b for a, b in zip(za, zb)),
-                  'differing': sum(a != b for a, b in zip(za, zb)), 'rank': order.index(cand)}
-        break
-    if chosen is None:
+        showable_.append({**cand, 'doc_id': doc_id, 'agreed': sum(a == b for a, b in zip(za, zb)),
+                          'differing': sum(a != b for a, b in zip(za, zb)),
+                          'eligible': sum(b['kind'] == 'zoned' and b['eligible'] for z in zones for b in z['blocks'])})
+    ranked = rank_eligible(showable_)
+    if len(ranked) <= skip:
         raise Refusal('no candidate report can be shown')
+    chosen = {**ranked[skip], 'rank': skip}
+    skipped = [{k: c[k] for k in ('doc_key', 'zoned', 'eligible')} for c in ranked[:skip]]
     record = {'row': 'OP-01', 'decision': 'D-046 item 3', 'page': PAGE,
-              'rule': 'two-section documents of sequences.jsonl; most zoned paragraphs; ties to the smallest doc_key',
-              'candidates': order, 'passed_over': passed, 'report': chosen, 'readers': READERS,
+              'rule': 'D-047 rule 3: two-section documents of sequences.jsonl; most eligible zoned paragraphs; ties to '
+                      'the smallest doc_key',
+              'decision_d047': 'D-047 rules 1 to 7', 'thresholds': THRESHOLDS,
+              'candidates': [{k: c[k] for k in ('doc_key', 'sections', 'zoned', 'eligible')} for c in ranked],
+              'passed_over': passed, 'skipped_by_fallback': skipped, 'report': chosen, 'readers': READERS,
               'seed': SEED, 'suggestions': SUGGESTIONS, 'controls': CONTROLS, 'min_size': MIN_SIZE,
               'arm': 'centred (document mean of all frame sentences removed)',
               'reading': 'PL-01 (b): home leave-one-out centroid against every other population paragraph of the section',
               'wording': {'intro': INTRO, 'reader_note': READER_NOTE, 'zone_question': ZONE_QUESTION,
-                          'zone_choices': "reader A's zone, reader B's zone (one when agreed), neither, unsure",
+                          'zone_choices': "reader A's zone, reader B's zone (one when agreed), neither of these, unsure",
                           'place_question': PLACE_QUESTION, 'place_choices': PLACE_CHOICES,
                           'free_question': FREE_QUESTION},
-              'inputs_sha256': shas, 'code_sha256': ec.sha256(Path(__file__)),
+              'inputs_sha256': shas, 'code_sha256': ec.sha256(Path(__file__)), 'code': code_commit(),
               'frozen_at': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
     write_freeze(out, record)
     return record
 
 
 def build(out, root, page=PAGE, report=None) -> dict:
-    """Build and register one private page; the key goes to OUT/key-<page>.json."""
+    """Build and register one private page; the key goes to OUT/key-<page>-<page_sha256[:12]>.json first."""
     out, root = Path(out), Path(root).resolve()
     _page_name(page)
     _root(root, 'review root')
@@ -388,23 +566,32 @@ def build(out, root, page=PAGE, report=None) -> dict:
         saved = json.loads(answers.read_text(encoding='utf-8'))
         if isinstance(saved, dict) and page in saved:
             raise Refusal(f'saved answers already exist for page {page}')
+    code = code_commit()
+    if code['dirty']:
+        raise Refusal('refused: the checkout of this module has uncommitted changes; build at a clean commit')
     frozen = json.loads(path.read_text(encoding='utf-8'))
-    report = load_report(frozen) if report is None else report
+    if report is None:
+        _converted()
+        report = load_report(frozen)
     sugg, ctrl, seed = choose_items(report, frozen.get('suggestions', SUGGESTIONS),
                                     frozen.get('controls', CONTROLS), frozen.get('seed', SEED))
     arranged = arrange(sugg, ctrl, seed)
     data = page_data(page, report, arranged)
     html = render_page(data)
+    shown_words = displayed_words(data)
+    if shown_words > WORD_BUDGET:
+        raise Refusal(f'refused: the page has {shown_words} displayed words, over the budget of {WORD_BUDGET}')
     scored = score_report(report['vectors'], report['sections'])
-    key = {'page': page, 'page_sha256': data['page_sha256'], 'freeze_sha256': ec.sha256(path),
+    key = {'page': page, 'page_sha256': data['page_sha256'], 'freeze_sha256': ec.sha256(path), 'code': code,
            'items': {f'p{n + 1:02d}': {'kind': kind, 'strength': e['strength'], 'h': e['h'], 'i': e['i'], 'x': e['x']}
                      for n, (kind, e) in enumerate(arranged)},
            'zones': data['_zkey']}
+    (out / f'key-{page}-{data["page_sha256"][:12]}.json').write_text(json.dumps(key, indent=1, ensure_ascii=False),
+                                                                    encoding='utf-8')
     try:
         _register(root, {page: ('Zones and placement', html)})
     except ValueError:
         raise Refusal('review root: invalid registry or page exceeds 4 MiB') from None
-    (out / f'key-{page}.json').write_text(json.dumps(key, indent=1, ensure_ascii=False), encoding='utf-8')
     zoned = data['_zkey']
     return {'sections': len(report['zones']), 'zoned': len(zoned), 'agreed': sum(v['agreed'] for v in zoned.values()),
             'differing': sum(not v['agreed'] for v in zoned.values()),
@@ -414,17 +601,28 @@ def build(out, root, page=PAGE, report=None) -> dict:
             'suggestions_found': len(find_suggestions(scored)), 'suggestions_shown': len(sugg),
             'controls_shown': len(ctrl), 'items': len(arranged),
             'spans_missing': sum(i['home']['span'] is None for i in data['placement']),
+            'zoned_eligible': sum(b['kind'] == 'zoned' and b['eligible'] for s in report['zones'] for b in s['blocks']),
+            'zoned_all': sum(b['kind'] == 'zoned' for s in report['zones'] for b in s['blocks']),
+            'left_out_sentences': report.get('left_out_sentences', 0),
+            'displayed_words': shown_words, 'marks': len(zoned) + len(arranged), 'code_commit': code['commit'],
             'page_bytes': len(html.encode()), 'page_sha256': data['page_sha256']}
 
 
 def summary(out, answers, page=PAGE) -> dict:
     """Counts of marks by kind: zones by agreed/differing, placement by suggestion/control."""
     _page_name(page)
-    key = json.loads((Path(out) / f'key-{page}.json').read_text(encoding='utf-8'))
+    keys = [json.loads(k.read_text(encoding='utf-8')) for k in sorted(Path(out).glob(f'key-{page}-*.json'))]
     saved = json.loads(Path(answers).read_text(encoding='utf-8')) if Path(answers).exists() else {}
     answer = (saved.get(page) if isinstance(saved, dict) else None) or {}
-    if answer and answer.get('page_sha256') != key['page_sha256']:
-        raise Refusal('answers: saved for a different build of the page')
+    if answer:
+        match = [k for k in keys if k['page_sha256'] == answer.get('page_sha256')]
+        if not match:
+            raise Refusal('answers: saved for a different build of the page')
+    elif len(keys) == 1:
+        match = keys
+    else:
+        raise Refusal('answers: none saved, and the key to use is not single')
+    key = match[0]
     marks, notes = answer.get('marks') or {}, answer.get('notes') or {}
     if not isinstance(marks, dict) or not isinstance(notes, dict):
         raise Refusal('answers: not in the expected shape')
@@ -453,6 +651,7 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest='cmd', required=True)
     f = sub.add_parser('freeze')
     f.add_argument('--out', required=True)
+    f.add_argument('--skip', type=int, default=0, help='D-047 rule 7 fallback: pass over this many ranked candidates')
     b = sub.add_parser('build')
     b.add_argument('--out', required=True)
     b.add_argument('--root', required=True)
@@ -464,10 +663,10 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     try:
         if a.cmd == 'freeze':
-            got = freeze(a.out)
+            got = freeze(a.out, a.skip)
             r = got['report']
             print(json.dumps({'frozen_at': got['frozen_at'], 'rank': r['rank'], 'sections': r['sections'],
-                              'zoned': r['zoned'], 'agreed': r['agreed'], 'differing': r['differing'],
+                              'zoned': r['zoned'], 'eligible': r['eligible'], 'code': got['code'], 'agreed': r['agreed'], 'differing': r['differing'],
                               'candidates': len(got['candidates']), 'passed_over': len(got['passed_over'])}))
         elif a.cmd == 'build':
             print(json.dumps(build(a.out, a.root, a.page)))

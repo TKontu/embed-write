@@ -2,7 +2,6 @@
 const endpoint='/api/answer/'+initial.page,status=document.getElementById('status'),app=document.getElementById('app');
 const zoneIds=[];initial.sections.forEach(s=>s.blocks.forEach(b=>{if(b.id)zoneIds.push(b.id);}));
 const allIds=zoneIds.concat(initial.placement.map(i=>i.id)),total=allIds.length;
-const defs={};initial.definitions.forEach(d=>{defs[d.name]=d.definition;});
 let answer={version:1,page_sha256:initial.page_sha256,marks:{},notes:{}},dirty=false,saving=false,saveState='';
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;}
 function progress(){const open=allIds.filter(i=>!answer.marks[i]),n=total-open.length;
@@ -25,15 +24,15 @@ function marked(text,span){const p=el('p','para');
  p.append(document.createTextNode(text.slice(0,span[0])),el('mark','',text.slice(span[0],span[1])),document.createTextNode(text.slice(span[1])));return p;}
 function render(){app.replaceChildren();
  const intro=el('section','intro');intro.append(el('h2','','What this is and what to do'));for(const line of initial.intro)intro.append(el('p','',line));app.append(intro);
- const z=el('section');z.append(el('h2','','Part 1: zones'));z.append(el('p','','For each paragraph, answer: '+initial.zone_question+' Greyed paragraphs between them were not given a zone (they hold no sentence of the analysis set); they are shown so you see the gaps.'));
+ const z=el('section');z.append(el('h2','','Part 1: zones'));z.append(el('p','','For each paragraph, answer: '+initial.zone_question+' A grey line between two paragraphs says how many paragraphs of the section are not shown there.'));
  const f1=el('details');f1.append(el('summary','','Which reader is which'),el('p','',initial.reader_note));z.append(f1);
- const f2=el('details');f2.append(el('summary','','The zones and their definitions (frozen zone file)'));const dl=el('dl','defs');
- initial.definitions.forEach(d=>{dl.append(el('dt','',d.name),el('dd','',d.definition));});f2.append(dl);z.append(f2);
+ z.append(el('h3','','The zones and their definitions (frozen zone file)'));const dl=el('dl','defs');
+ initial.definitions.forEach(d=>{dl.append(el('dt','',d.name),el('dd','',d.definition));});z.append(dl);
  initial.sections.forEach((s,k)=>{z.append(el('h3','','Section '+(k+1)+' of '+initial.sections.length));if(s.heading)z.append(el('p','heading',s.heading));
+  if(!s.blocks.length)z.append(el('p','gap','No paragraph of this section is shown.'));
   s.blocks.forEach(b=>{if(!b.id){z.append(el('p','gap',b.text));return;}
    const d=el('div','zoned');d.append(el('p','para',b.text));
    d.append(el('p',b.agreed?'agree':'differ',b.agreed?'Both readers: '+b.a:'Readers differ: reader A '+b.a+', reader B '+b.b));
-   (b.agreed?[b.a]:[b.a,b.b]).forEach(n=>d.append(el('p','def',n+': '+(defs[n]||''))));
    d.append(el('p','',initial.zone_question));d.append(choices(b.id,b.choices));z.append(d);});});
  app.append(z);
  const pl=el('section');pl.append(el('h2','','Part 2: placement'));pl.append(el('p','','Each item: a sentence (highlighted in its own paragraph) and another paragraph X of the same section. '+initial.place_question));app.append(pl);
