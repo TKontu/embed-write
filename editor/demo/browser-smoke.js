@@ -655,7 +655,37 @@ async function placementRun(bin, reportArg, placementArg) {
       const restored = (await markdown(cdp)) === hand.md;
       console.log(`NOTE P9 ${at} list scrolled by hand (room ${hand.room}px): at ${hand.to} before, ${mid} after 3 cursor moves and a typed letter (text changed ${typed}), `
         + `${stayed} after taking it out again (text as before ${restored})`);
-      if (!typed || !restored || (hand.room > 0 && (mid !== hand.to || stayed !== hand.to))) bad += 1;
+      if (hand.room <= 0) console.log(`NOTE P9 ${at} FAILED: the list has no scroll room, so the hand-scroll check shows nothing`);
+      if (!typed || !restored || hand.room <= 0 || mid !== hand.to || stayed !== hand.to) bad += 1;
+      // M: at maximum window scroll the panel does not creep up under the header, however often its top is read:
+      // scroll events, cursor moves, a typed letter and its removal (nothing saved).
+      const end = `(() => { ${lib}
+        const a = aside.getBoundingClientRect();
+        return { top: Math.round(a.top * 10) / 10, bottom: Math.round(a.bottom * 10) / 10, head: Math.round(head() * 10) / 10, vh: window.innerHeight,
+          atEnd: Math.abs(window.scrollY + window.innerHeight - document.documentElement.scrollHeight) <= 1,
+          v: aside.style.getPropertyValue('--placement-side-top'), sticky: getComputedStyle(aside).top,
+          limits: hit(document.querySelector('.placement-side-limits')), toggle: hit(document.querySelector('.placement-limits-toggle')), button: buttonOk() };
+      })()`;
+      await cdp.eval(`(async () => { document.querySelectorAll('.placement-list .placement-entry')[${n - 1}].click();
+        await new Promise((r) => setTimeout(r, 200));
+        window.scrollTo(0, document.documentElement.scrollHeight); await new Promise((r) => setTimeout(r, 200)); })()`);
+      const e0 = await cdp.eval(end);
+      for (let i = 0; i < 20; i += 1) {
+        await cdp.eval(`window.dispatchEvent(new Event('scroll')); window.scrollBy(0, -1); window.scrollBy(0, 5)`);
+        // Left, right, left, ...: the cursor stays in the chosen sentence, so its inspector stays open.
+        const [key, vk] = i % 2 === 0 ? ['ArrowLeft', 37] : ['ArrowRight', 39];
+        for (const kind of ['rawKeyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type: kind, key, code: key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+        if (i === 5 || i === 15) { await type(cdp, 'x'); await press(cdp, 'Backspace'); }
+        await sleep(40);
+      }
+      await cdp.eval(`(async () => { window.scrollTo(0, document.documentElement.scrollHeight); await new Promise((r) => setTimeout(r, 200)); })()`);
+      const e1 = await cdp.eval(end);
+      const back = (await markdown(cdp)) === hand.md;
+      console.log(`NOTE P9 ${at} at maximum window scroll (${e0.atEnd}/${e1.atEnd}): panel top ${e0.top} then ${e1.top} after 20 rounds of scroll events, cursor moves and keystrokes `
+        + `(header bottom ${e1.head}, sticky top ${e1.sticky}, variable ${e0.v} then ${e1.v}), panel bottom ${e1.bottom} of ${e1.vh}, `
+        + `limits line not covered ${e1.limits}, control not covered ${e1.toggle}, button in view and not covered ${e1.button}, text as before ${back}`);
+      if (!e0.atEnd || !e1.atEnd || e1.top !== e0.top || e1.v !== e0.v || e1.top < e1.head || e1.bottom > e1.vh || !e1.limits || !e1.toggle || !e1.button || !back
+        || !e0.limits || !e0.button) bad += 1;
       // The marks' labels use the list's numbers.
       const marks = await cdp.eval(`(() => {
         const entries = [...document.querySelectorAll('.placement-list .placement-entry')].map((e) => e.querySelector('.entry-label').textContent);

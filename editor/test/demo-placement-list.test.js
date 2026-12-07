@@ -365,6 +365,31 @@ test('DE-09 (K2): the panel\'s height follows where its top is in the window', (
   }
 });
 
+test('DE-09 (M): at the document\'s end the panel\'s top never goes above its sticky place, however often it is read', () => {
+  // A fake layout at maximum window scroll: the layout's end holds the panel's bottom at 740 of 768, so its
+  // top is 740 minus its height, and its height follows the variable as the stylesheet says.
+  const aside = document.querySelector('aside.legend');
+  const before = aside.style.top;
+  aside.style.top = '68px';
+  aside.style.setProperty('--placement-side-top', '68px'); // as it is once the window has scrolled past the lines above
+  const height = () => 768 - parseFloat(aside.style.getPropertyValue('--placement-side-top') || '68') - 16;
+  aside.getBoundingClientRect = () => { const h = height(); return { top: 740 - h, bottom: 740, left: 0, right: 100, height: h, width: 100 }; };
+  try {
+    w.dispatchEvent(new w.Event('scroll'));
+    const first = aside.style.getPropertyValue('--placement-side-top');
+    assert.equal(first, '68px', 'not above the sticky place');
+    for (let i = 0; i < 20; i += 1) {
+      w.dispatchEvent(new w.Event(i % 2 ? 'scroll' : 'resize'));
+      assert.equal(aside.style.getPropertyValue('--placement-side-top'), first, `unchanged after call ${i + 2}`);
+    }
+    assert.ok(aside.getBoundingClientRect().top >= 56, 'the panel has not crept up');
+  } finally {
+    delete aside.getBoundingClientRect;
+    aside.style.top = before;
+    w.dispatchEvent(new w.Event('scroll'));
+  }
+});
+
 test('DE-09 (K3): a list scrolled by hand stays where it is on a cursor move or a keystroke in the document', async () => {
   const list = document.querySelector('.placement-list');
   let scroll = 0;

@@ -337,7 +337,10 @@ let setLimitsOpen = null;
  */
 function syncPanelTop() {
   if (!placementEl) return;
-  ui.aside.style.setProperty('--placement-side-top', `${Math.max(0, Math.round(ui.aside.getBoundingClientRect().top))}px`);
+  // Never above its sticky place: at the document's end the layout's bottom pushes the panel up a little,
+  // and a height taken from that smaller top would push it up again on every call.
+  const sticky = parseFloat(getComputedStyle(ui.aside).top) || 0;
+  ui.aside.style.setProperty('--placement-side-top', `${Math.max(sticky, Math.round(ui.aside.getBoundingClientRect().top))}px`);
 }
 window.addEventListener('scroll', syncPanelTop, { passive: true });
 window.addEventListener('resize', syncPanelTop);
