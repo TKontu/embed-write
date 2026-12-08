@@ -111,12 +111,13 @@ const pruneBlank = (frag) => {
 
 /** An <img>/<image> start tag, quote-aware. */
 const IMG_TAG = /<(?:img|image)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+/** Start of an <img>/<image> tag (head only); used to find tags IMG_TAG could not match. */
+const IMG_HEAD = /<(?:img|image)\b/gi;
 /**
- * A167: what is left of an <img>/<image> tag that IMG_TAG could not match (no closing `>`, an unclosed
- * quote, bare attributes, a `/` separator): the span up to the line end or the next `<`.
+ * A167: attribute tokens after an unterminated tag head: name, or name=value (quoted values may span
+ * lines; an unclosed quote runs to the line end), separated by whitespace or `/`.
  */
-const IMG_PARTIAL = /<(?:img|image)\b[^<\n]*/gi;
-const IMG_ANY = new RegExp(`${IMG_TAG.source}|${IMG_PARTIAL.source}`, 'gi');
+const ATTR = /[\s/]*(?:(?:[^\s"'=<>/]+(?:\s*=\s*(?:"[^"<]*"|'[^'<]*'|"[^<\n]*|'[^<\n]*|[^\s"'<>]*))?)|"[^"<]*"|'[^'<]*'|"[^<\n]*|'[^<\n]*)/y;
 const BAD_SCHEME = /(?:data|blob|javascript|filesystem):/i;
 /**
  * A166: delete raw HTML image tags whose src (or any srcset candidate) is not a path from pasted
@@ -129,23 +130,36 @@ export function stripRawImages(text, ownerDocument) {
   if (!/<im(?:g|age)\b/i.test(text)) return text;
   const inert = ownerDocument.implementation.createHTMLDocument('');
   const dec = inert.createElement('textarea');
-  const isTag = new RegExp(`^(?:${IMG_TAG.source})$`, 'i');
-  return text.replace(IMG_ANY, (tag) => {
-    if (isTag.test(tag)) {
-      inert.body.innerHTML = tag;
-      const el = inert.body.querySelector('img');
-      if (!el) return '';
-      const srcs = [el.getAttribute('src') ?? '', ...(el.getAttribute('srcset') ?? '').split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean)];
-      return srcs.every(isPathSrc) ? tag : '';
-    }
-    const clean = (t) => { dec.innerHTML = t.replace(/</g, '&lt;'); return dec.value.replace(/[\u0000-\u0020\u007f-\u009f]/g, ''); };
-    if (!BAD_SCHEME.test(clean(tag))) return tag;
-    // delete through the end of the last quoted/unquoted token holding the scheme; keep trailing text
-    let end = tag.length, at = 0;
-    for (const m of tag.matchAll(/"[^"\n]*"?|'[^'\n]*'?|[^\s"']+/g)) if (BAD_SCHEME.test(clean(m[0]))) at = m.index + m[0].length;
-    if (at) end = at;
-    return tag.slice(end);
+  const clean = (t) => { dec.innerHTML = t.replace(/</g, '&lt;'); return dec.value.replace(/[\u0000-\u0020\u007f-\u009f]/g, ''); };
+  const bad = (t) => BAD_SCHEME.test(clean(t));
+  const checked = text.replace(IMG_TAG, (tag) => {
+    inert.body.innerHTML = tag;
+    const el = inert.body.querySelector('img');
+    if (!el) return '';
+    const srcs = [el.getAttribute('src') ?? '', ...(el.getAttribute('srcset') ?? '').split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean)];
+    return srcs.every(isPathSrc) ? tag : '';
   });
+  // Unterminated tags: walk the attribute tokens (across lines); delete the head through the last
+  // attribute value holding a bad scheme. Words after the run, and bare words, are kept.
+  let out = '', pos = 0;
+  IMG_HEAD.lastIndex = 0;
+  for (let m; (m = IMG_HEAD.exec(checked));) {
+    let i = m.index + m[0].length, lastBad = -1;
+    for (;;) {
+      ATTR.lastIndex = i;
+      const t = ATTR.exec(checked);
+      if (!t || t[0].length === 0) break;
+      const eq = t[0].indexOf('=');
+      const value = /^[\s/]*"|^[\s/]*'/.test(t[0]) ? t[0] : eq >= 0 ? t[0].slice(eq + 1) : '';
+      i += t[0].length;
+      if (value && bad(value)) lastBad = i;
+    }
+    if (checked[i] === '>' || lastBad < 0) { IMG_HEAD.lastIndex = Math.max(i, m.index + m[0].length); continue; }
+    out += checked.slice(pos, m.index);
+    pos = lastBad;
+    IMG_HEAD.lastIndex = lastBad;
+  }
+  return out + checked.slice(pos);
 }
 
 /**
