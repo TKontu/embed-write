@@ -11,7 +11,7 @@ LLM-built labels agreed by two readers; no expert judgment. Machine-computed fig
   base b0fa344. ZP-05's rebuild held (1,622 agreed labels, 330 sections, engineering 395, social-science 262), then
   ZP-07's four counts (biology 53, computing 239, physics 112, top10 189); all sections kept. Text order by section
   index (D-057). ZP-05's corrected `results.json` (sha256 720ee498…0a26bc89) and ZP-07's `results.json`
-  (sha256 01df6ece…5a588ed2) checked; every recomputed observed AUC equalled the stored point to 1e-9.
+  (sha256 01df6ece…a5c588ed2) checked; every recomputed observed AUC equalled the stored point to 1e-9.
 - Seeds: null 31,000,003 + 100,000·c + s (s < 2,000), power 32,000,003 + 100,000·c + s (s < 200); none meets a seed
   of ZP-05, ZP-06 or ZP-07 (all under 20,500,000; tested).
 
@@ -60,3 +60,21 @@ Counts (`kind_figures`): documents 9, 11, 6, 12, 8, 8; paragraphs 395, 262, 53, 
 - The bars were set with the observed AUCs in view.
 - LLM-built labels agreed by two readers; no expert judgment; one draw. A D-023 strong-model audit recomputes the
   readings before they are reported.
+
+## Audit note (D-023, planner, part 135)
+
+A strong-model audit wrote its own implementation from the rows' text and reproduced all 156 figures (26 per kind,
+with the 2,000 null AUCs, 200 power AUCs and 200 power p of each kind element by element) with difference 0.0, and
+the readings and summary word for word: pass, 0 material, 7 minor. To be said with the readings:
+
+- "Cannot tell" is not "no dependence": all three kinds have p under 0.05 uncorrected. ZP-07's "finds" for biology
+  and "finds weakly" for physics are not confirmed by this test and stay indicative.
+- The power figures are strongly overstated and depend on the generating model: with data drawn from independent
+  zones the same device still shows 0.09 to 0.33. They only choose between "cannot tell" and "not above"; they are
+  not detection probabilities, and no reading here leans on them.
+- Beside, the audit's own, not under frozen criteria: the observed AUC rests on one plant draw; over 200 redraws the
+  reading is "above" in 0.92 (engineering), 1.0 (social-science), 0.54 (biology), 0.995 (computing), 0.075 (physics)
+  and 0.06 (top10) of them. With zones shuffled within each real section, or within each document, in place of
+  independent zones, the same six readings result, so the three "above" readings are not owed to sections differing
+  in composition. A 20,000-draw null puts no reading within Monte Carlo reach of the bar.
+- Corrected above: ZP-07's sha256 was abbreviated with a wrong ending.
