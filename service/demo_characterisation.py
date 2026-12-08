@@ -22,7 +22,7 @@ probe, its own procedure; no new label, no provider call). The decision threshol
 in EP-52's record or results; none is stored there, so each dimension uses the 0.5 fallback and the sidecar names
 it. The scores are the probe's linear scores (log-odds), as stored by ``probe_gate_run.heldout_scores``.
 Each anchor is a frame sentence located by ``locate`` (DE-14: verbatim, or after normalising whitespace and inline
-marks, a repeat placed by the frame's order; UTF-16 offsets) whose slice the page can match once (``page_safe``); any
+marks, a repeat placed by the frame's order; UTF-16 offsets) whose slice the page can place (``page_safe``; DE-15: once, or as the k-th of n stored as ``occ``/``of``); any
 other sentence is counted by cause and not drawn. The held-out kappas of arm D and the pass bar are read from ZP-01's results and
 record, never typed here.
 
@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -128,14 +129,60 @@ def locate(markdown, texts):
     return spans, causes
 
 
-def page_safe(markdown, span, text):
-    """DE-14: the page (editor/src/characterisation.js ``resolveCharacterisation``) finds a span's Markdown slice in
-    the text as shown, exactly once; the shown text has no inline marks and joins blocks by one line break. So a
-    span is drawn only when its slice occurs once in the Markdown, holds no more inline marks than the frame text
-    itself and crosses no blank line (a paragraph break)."""
+PUNCT = frozenset('!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~')
+BLANK = re.compile(r'\n[ \t]*\n\s*')
+
+
+def _shown(text):
+    """DE-15: (text as the page compares it, index in ``text`` of each kept char): a backslash escape shows the
+    escaped punctuation (CommonMark), other inline marks dropped, a blank-line
+    run (a paragraph break) as one line break, as the page joins blocks."""
+    out, at, k = [], [], 0
+    for m in list(BLANK.finditer(text)) + [None]:
+        stop = m.start() if m else len(text)
+        j = k
+        while j < stop:
+            if text[j] == '\\' and j + 1 < stop and text[j + 1] in PUNCT:
+                j += 1
+                out.append(text[j])
+                at.append(j)
+            elif text[j] not in MARKS:
+                out.append(text[j])
+                at.append(j)
+            j += 1
+        if m:
+            out.append('\n')
+            at.append(m.start())
+            k = m.end()
+    return ''.join(out), at
+
+
+def de14_safe(markdown, span, text):
+    """DE-14's rule: the slice occurs once in the Markdown, holds no more inline marks than the frame text and
+    crosses no blank line. A paragraph keeps a sentence passing it as its band anchor, so old bands stay put."""
     cut = markdown[span[0]:span[1]]
     return (markdown.count(cut) == 1 and sum(ch in MARKS for ch in cut) == sum(ch in MARKS for ch in text)
-            and not any(not ln.strip() for ln in cut.split('\n')[1:-1]))
+            and not BLANK.search(cut))
+
+
+def page_safe(markdown, span, text):
+    """DE-15: the extra fields the page (editor/src/characterisation.js ``resolveCharacterisation``) needs to place a
+    span, or None when it cannot. DE-14's rule (slice once in the Markdown, no more inline marks than the frame text,
+    no blank line crossed) keeps a span as it was: ``{}``. Else the page matches the slice with inline marks removed
+    and a crossed blank line as one line break, against the shown text; here the shown text is approximated the
+    same way from the Markdown. A slice crossing more than one blank line is not placed. The span is the k-th of n
+    occurrences: ``{}`` when n is 1, else ``{'occ': k, 'of': n}`` (the page takes it only when it counts n too)."""
+    if de14_safe(markdown, span, text):
+        return {}
+    cut = markdown[span[0]:span[1]]
+    if len(BLANK.findall(cut)) > 1:
+        return None
+    want = _shown(cut)[0]
+    hay, at = _shown(markdown)
+    starts = [at[k] for k in _all(hay, want)] if want else []
+    if span[0] not in starts:
+        return None
+    return {} if len(starts) == 1 else {'occ': starts.index(span[0]) + 1, 'of': len(starts)}
 
 
 def arm_d_kappas(results) -> list:
@@ -177,25 +224,28 @@ def characterise(doc, markdown, secs, agreed, zones, cv, scores, frame_text, dim
     spans, causes = locate(markdown, [frame_text[i] for i in order])
     loc = {}
     for sid, sp, why in zip(order, spans, causes):
-        if sp is not None and not page_safe(markdown, sp, frame_text[sid]):
+        extra = None if sp is None else page_safe(markdown, sp, frame_text[sid])
+        if sp is not None and extra is None:
             sp, why = None, f'{why}_page_unmatchable'
-        loc[sid] = (None if sp is None else [dp.utf16(markdown, sp[0]), dp.utf16(markdown, sp[1])], why)
+        loc[sid] = (None if sp is None else [dp.utf16(markdown, sp[0]), dp.utf16(markdown, sp[1]), extra,
+                                             de14_safe(markdown, sp, frame_text[sid])], why)
     for x in mine:
         sids = ids_of(x)
-        anchor = next((loc[i][0] for i in sids if loc.get(i, (None,))[0]), None)
+        got = [loc[i][0] for i in sids if loc.get(i, (None,))[0]]
+        anchor = next((a for a in got if a[3]), got[0] if got else None)
         if anchor is None:
             c['paragraphs_not_located'] += 1
             c['paragraphs_not_located_' + '+'.join(sorted({loc.get(i, (None, 'no_frame_row'))[1] for i in sids}))] += 1
             continue
         if x in agreed:
-            paras.append({'start': anchor[0], 'end': anchor[1], 'zone': agreed[x], 'source': 'agreed'})
+            paras.append({'start': anchor[0], 'end': anchor[1], **anchor[2], 'zone': agreed[x], 'source': 'agreed'})
             continue
         row, n = features(sids, cv, scores)
         if n == 0:
             c['paragraphs_without_profile'] += 1
             continue
         todo.append((len(paras), row))
-        paras.append({'start': anchor[0], 'end': anchor[1], 'zone': None, 'source': 'probe'})
+        paras.append({'start': anchor[0], 'end': anchor[1], **anchor[2], 'zone': None, 'source': 'probe'})
     if todo:
         pred = zp.fit_predict(Xtr, ytr, np.array([r for _, r in todo]), len(zones))
         for (j, _), k in zip(todo, pred):
@@ -218,7 +268,7 @@ def characterise(doc, markdown, secs, agreed, zones, cv, scores, frame_text, dim
             continue
         c[f'located_{why}'] += 1
         s = [round(float(v), 6) for v in scores[sid]]
-        sents.append({'start': a[0], 'end': a[1], 'scores': s})
+        sents.append({'start': a[0], 'end': a[1], **a[2], 'scores': s})
         for d, v in zip(dims, s):
             c[f'highlighted_{d}'] += v >= th[d]['value']
     sents.sort(key=lambda s: s['start'])

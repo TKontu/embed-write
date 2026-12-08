@@ -2,12 +2,14 @@
 // @ts-check
 // DE-12 blank-page fix (R313/A139): check a page AS THE REVIEW SERVER SERVES IT (never file://) in headless
 // Chromium over the DevTools protocol and fail on a blank page. `npm run smoke:served -- URL [--shots DIR]
-// [--prefix NAME] [--min-text N]`. Per viewport (1280 by 900, 1366 by 768), after the load and the page's own
+// [--prefix NAME] [--min-text N] [--block N [--block-prefix NAME]]`. Per viewport (1280 by 900, 1366 by 768), after the load and the page's own
 // scroll to the first suggestion: the page's status line says it loaded; no uncaught exception and no console
 // error; the rendered text (document.body.innerText) is at least N characters (default 10,000); a grid of
 // points over the window hits painted text; a zone band, an epistemic highlight, both legends and the first ◆
 // lie wholly inside innerWidth by innerHeight (DE-12's getBoundingClientRect check), as does DE-11's one-line banner (DE-13); and the viewport
 // screenshot (Page.captureScreenshot, what the window shows) is not a blank image. Counts only, no text.
+// DE-15: `--block N` then scrolls the editor's N-th top-level block (0-based) to the window's middle, notes
+// its zone band and highlight counts and saves `NAME-WxH.png` (NAME from --block-prefix, default block-N).
 // Why not `chrome --headless --screenshot URL`: that capture of a window scrolled on load is shifted by the
 // scroll offset, so a page that opens scrolled 8,563 px down (DE-12) comes out wholly white although it renders;
 // a page at scroll 0 (DE-11) is unaffected. Use this check, or browser-smoke.js's P11, for first-screen shots.
@@ -86,7 +88,7 @@ const argValue = (flag) => { const k = process.argv.indexOf(flag); return k >= 0
 
 async function main() {
   const url = process.argv[2];
-  if (!url || !/^https?:\/\//.test(url)) { console.error('usage: node demo/served-check.js http://HOST:PORT/p/PAGE [--shots DIR] [--prefix NAME] [--min-text N]'); return 2; }
+  if (!url || !/^https?:\/\//.test(url)) { console.error('usage: node demo/served-check.js http://HOST:PORT/p/PAGE [--shots DIR] [--prefix NAME] [--min-text N] [--block N [--block-prefix NAME]]'); return 2; }
   const bin = findChrome();
   if (!bin) { console.error('served-check: no Chromium (set CHROME_BIN or install Playwright\'s chromium)'); return 2; }
   const shots = argValue('--shots'), prefix = argValue('--prefix') ?? 'first-screen';
@@ -145,6 +147,19 @@ async function main() {
         const file = join(resolve(shots), `${prefix}-${w}x${h}.png`);
         writeFileSync(file, png);
         console.log(`NOTE ${w}x${h}: screenshot ${file}`);
+      }
+      const block = argValue('--block');
+      if (block !== undefined && shots) {
+        const at = (await send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+          const b = document.querySelectorAll('#editor .ProseMirror > *')[${Number(block)}];
+          if (!b) return null; b.scrollIntoView({ block: 'center' });
+          return { bands: b.querySelectorAll('.zone-band').length, highlights: b.querySelectorAll('.ep-hl').length };
+        })()` })).result.value;
+        await sleep(500);
+        const shot = Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
+        const file = join(resolve(shots), `${argValue('--block-prefix') ?? `block-${block}`}-${w}x${h}.png`);
+        writeFileSync(file, shot);
+        console.log(`NOTE ${w}x${h}: block ${block} ${JSON.stringify(at)}, screenshot ${file}`);
       }
       const all = { ...m, ...counts, shotBytes: png.length };
       console.log(`NOTE ${w}x${h}: ${JSON.stringify(all)}`);

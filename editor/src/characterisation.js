@@ -64,27 +64,59 @@ function docText(doc) {
  * @typedef {{ from: number, to: number, dims: string[] }} Highlight
  */
 
+/** DE-15: a blank-line run in the Markdown, a paragraph break (the shown text joins blocks with one newline). */
+const BLANK = /\n[ \t]*\n\s*/g;
+
+/** DE-15: a slice as the page shows it: a backslash escape shows the escaped punctuation (CommonMark), other
+ * inline marks are not shown, a crossed blank line is the blocks' line break. @param {string} slice */
+function bare(slice) {
+  return slice.replace(BLANK, '\n').replace(/\\([!-/:-@[-`{-~])|[*_`\\]/g, (_m, esc) => esc ?? '');
+}
+
+/** @param {string} hay @param {string} needle @returns {number[]} every start, overlapping */
+function every(hay, needle) {
+  const got = [];
+  for (let k = hay.indexOf(needle); k >= 0; k = hay.indexOf(needle, k + 1)) got.push(k);
+  return got;
+}
+
 /**
- * Resolve the sidecar against the opened document: each span's text (sliced from the Markdown) must be
- * found exactly once in the document as shown, else it is dropped and counted (never guessed).
+ * Resolve the sidecar against the opened document: each span's text (sliced from the Markdown) is found in the
+ * document as shown, else dropped and counted (never guessed). DE-15: the slice as it stands, or, when it is not
+ * in the shown text, with the inline marks removed and one crossed blank line as the blocks' line break (more
+ * than one: dropped). A span with `occ`/`of` (the builder's k-th of n; absent: 1 of 1) is taken at the k-th
+ * occurrence only when the shown text holds exactly n. A match across blocks is split into one range per block.
  * @param {string} markdown @param {any} side @param {import('@milkdown/prose/model').Node} doc
  * @returns {{ bands: Band[], highlights: Highlight[], dropped: { bands: number, highlights: number } }}
  */
 export function resolveCharacterisation(markdown, side, doc) {
   const { text, pos } = docText(doc);
-  const find = (/** @type {{ start: number, end: number }} */ s) => {
+  const find = (/** @type {{ start: number, end: number, occ?: number, of?: number }} */ s) => {
     if (s.end > markdown.length) return null;
-    const want = markdown.slice(s.start, s.end);
-    const k = text.indexOf(want);
-    if (k < 0 || text.indexOf(want, k + 1) >= 0) return null;
-    return { from: pos[k], to: pos[k + want.length - 1] + 1 };
+    let want = markdown.slice(s.start, s.end);
+    if (!text.includes(want)) {
+      if ((want.match(BLANK) ?? []).length > 1) return null;
+      want = bare(want);
+    }
+    const occ = s.occ ?? 1, of = s.of ?? 1;
+    const at = want ? every(text, want) : [];
+    if (at.length !== of || occ < 1 || occ > of) return null;
+    const k = at[occ - 1];
+    /** @type {{ from: number, to: number }[]} */
+    const parts = [];
+    for (let j = k; j < k + want.length; j += 1) {
+      if (pos[j] < 0) continue;
+      const last = parts[parts.length - 1];
+      if (last && pos[j - 1] >= 0 && j > k) last.to = pos[j] + 1; else parts.push({ from: pos[j], to: pos[j] + 1 });
+    }
+    return parts.length ? parts : null;
   };
   /** @type {Band[]} */
   const bands = [];
   const seen = new Set();
   const dropped = { bands: 0, highlights: 0 };
   for (const p of side.paragraphs) {
-    const at = find(p);
+    const at = find(p)?.[0];
     if (!at) { dropped.bands += 1; continue; }
     const $at = doc.resolve(at.from);
     const block = $at.index(0);
@@ -98,7 +130,7 @@ export function resolveCharacterisation(markdown, side, doc) {
     const at = find(s);
     if (!at) { dropped.highlights += 1; continue; }
     const dims = side.dimensions.filter((/** @type {any} */ d, /** @type {number} */ k) => s.scores[k] >= d.threshold).map((/** @type {any} */ d) => d.key);
-    if (dims.length) highlights.push({ ...at, dims });
+    if (dims.length) for (const part of at) highlights.push({ ...part, dims });
   }
   return { bands, highlights, dropped };
 }
