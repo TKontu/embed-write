@@ -17,6 +17,14 @@ Hovering a move mark, or putting the cursor in one, fills the signal inspector (
 The inspector also shows sequence evidence (IN-02): "<move> follows <previous move> in K of N samples" (or "opens the report"), counted over the synthetic, LLM-built demo samples — pattern fit, not a verdict.
 The inspector also shows candidate evidence (IN-03) for a block with a support flag from `<sample>.support.json` (synthetic, LLM-built; no support model runs): each candidate block number, a short excerpt and score, or "No candidate evidence found" — pattern fit, not a verdict.
 
+## Tests
+
+`npm test` (from `editor/`) first runs `pretest`: `scripts/check-docmodel-copy.js` compares
+`node_modules/docmodel` (a copy, because of `install-links=true`) with `../docmodel` (`src/` and
+`package.json`, byte for byte). If they differ it stops with exit 1, names up to five files and the
+count, and says `npm run docmodel:sync` repairs it; a never-installed copy says `npm ci`. Calling
+`node --test "test/*.test.js"` directly skips this check.
+
 ## Browser smoke
 
 `npm run smoke:browser` (from `editor/`) drives the demo's keyboard paths in a real headless
