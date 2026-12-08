@@ -136,3 +136,22 @@ test('relativeImagePath: file: URL re-encodes # and ? in the result', () => {
   assert.equal(relativeImagePath('file:///d/rep/a%23b.png', '/d/rep'), 'a%23b.png');
   assert.equal(relativeImagePath('file:///d/rep/a%3Fb.png', '/d/rep'), 'a%3Fb.png');
 });
+
+// repair 2 (review M1'): attribute on a following line; minor: ordinary words are kept
+for (const [name, text, keep] of [
+  ['newline, Markdown', `**b** <img\nsrc="${DATA}" tail`, /tail/],
+  ['newline, plain', `hello <img\nsrc="${DATA}" world`, /world/],
+  ['blank line, plain', `hello <img\n\nsrc="${DATA}" world`, /world/],
+  ['blank line, Markdown', `**b** <img\n\nsrc="${DATA}" tail`, /tail/],
+]) {
+  test(`unclosed raw <img> with data attribute on a later line (${name}) leaves no data URI`, () => withEd('', (ed) => {
+    paste(ed, { 'text/plain': text });
+    const out = ed.getMarkdown();
+    noData(out);
+    assert.match(out, keep, text);
+  }, { docDir: DIR }));
+}
+test('unclosed <img> with a path src keeps the words "see data:" after it', () => withEd('', (ed) => {
+  paste(ed, { 'text/plain': '**b** <img src="/home/u/docs/rep/a.png" alt="x" see data: here' });
+  assert.match(ed.getMarkdown(), /see data: here/);
+}, { docDir: DIR }));
