@@ -243,6 +243,29 @@ async function fetchSidecar(name) {
   }
 }
 
+/** AP-14: recent documents in localStorage, newest first, at most 5, no duplicates. */
+const RECENT_KEY = 'embed-write.recent';
+const RECENT_MAX = 5;
+
+/** Unreadable, non-list or throwing storage reads as empty. @returns {string[]} */
+function readRecent() {
+  try {
+    const list = JSON.parse(globalThis.localStorage?.getItem(RECENT_KEY) ?? '[]');
+    if (!Array.isArray(list) || !list.every((x) => typeof x === 'string')) return [];
+    return [...new Set(list)].slice(0, RECENT_MAX);
+  } catch { return []; }
+}
+
+/** @param {string[]} list */
+function writeRecent(list) {
+  try { globalThis.localStorage?.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX))); } catch { /* private mode: not remembered */ }
+}
+
+/** @param {string} name  recorded after its load succeeds */
+function rememberRecent(name) {
+  writeRecent([name, ...readRecent().filter((x) => x !== name)]);
+}
+
 /** @param {string} name */
 async function load(name) {
   const token = ++loadToken;
@@ -393,6 +416,7 @@ async function load(name) {
   // DE-16 (1): `?noscroll=1` in the page's address skips it, so the page opens at its top (a plain capture).
   if (shown && charShown && !noScroll()) scrollToFirstSuggestion(editor);
   ui.samples.value = name;
+  rememberRecent(name);
   updateSourceButton();
   updateOverlayButton(ui.overlay, isMoveOverlayOn(editor.view.state));
   ui.granularity.value = selectedMoveGranularity(editor.view.state);
@@ -1192,7 +1216,12 @@ async function init() {
     }
     ui.overlaySelect.value = overlayName;
     const listing = await getJson('/api/samples');
-    for (const name of listing.samples) {
+    // AP-14: recorded names still listed come first (newest first); unlisted ones are dropped.
+    const recent = readRecent();
+    const kept = recent.filter((x) => listing.samples.includes(x));
+    if (kept.length !== recent.length) writeRecent(kept);
+    const ordered = [...kept, ...listing.samples.filter((x) => !kept.includes(x))];
+    for (const name of ordered) {
       const option = document.createElement('option');
       option.value = name;
       option.textContent = name;
@@ -1217,7 +1246,7 @@ async function init() {
     ui.overlay.addEventListener('click', toggleOverlay);
     ui.granularity.addEventListener('change', selectGranularity);
     ui.overlaySelect.addEventListener('change', selectOverlay);
-    await load(listing.samples[0]);
+    await load(ordered[0]);
     startWatch();
   } catch (err) {
     setStatus(`Demo failed: ${err instanceof Error ? err.message : String(err)}`, true);
