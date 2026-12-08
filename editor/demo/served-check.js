@@ -6,7 +6,7 @@
 // scroll to the first suggestion: the page's status line says it loaded; no uncaught exception and no console
 // error; the rendered text (document.body.innerText) is at least N characters (default 10,000); a grid of
 // points over the window hits painted text; a zone band, an epistemic highlight, both legends and the first ◆
-// lie wholly inside innerWidth by innerHeight (DE-12's getBoundingClientRect check); and the viewport
+// lie wholly inside innerWidth by innerHeight (DE-12's getBoundingClientRect check), as does DE-11's one-line banner (DE-13); and the viewport
 // screenshot (Page.captureScreenshot, what the window shows) is not a blank image. Counts only, no text.
 // Why not `chrome --headless --screenshot URL`: that capture of a window scrolled on load is shifted by the
 // scroll offset, so a page that opens scrolled 8,563 px down (DE-12) comes out wholly white although it renders;
@@ -25,6 +25,7 @@ export const MIN_SHOT_BYTES = 20_000;
  * The failures of one viewport's measurements; empty when the served page rendered.
  * @param {{ loaded: boolean, exceptions: number, consoleErrors: number, textLength: number, textHits: number,
  *   points: number, bands: number, highlights: number, legends: number, legendsIn: number, mark: boolean,
+ *   banner: boolean,
  *   shotBytes: number }} m
  * @param {number} [minText]
  * @returns {string[]}
@@ -40,6 +41,7 @@ export function servedFailures(m, minText = 10_000) {
   if (m.highlights < 1) out.push('no epistemic highlight wholly in view');
   if (m.legends !== 2 || m.legendsIn !== 2) out.push(`legends in view ${m.legendsIn} of ${m.legends}`);
   if (!m.mark) out.push('the first ◆ is not in view');
+  if (!m.banner) out.push('the one-line banner is not in view');
   if (m.shotBytes < MIN_SHOT_BYTES) out.push(`screenshot ${m.shotBytes} bytes: a blank image`);
   return out;
 }
@@ -65,7 +67,8 @@ const MEASURE = `(() => {
     bands: all('#editor .ProseMirror .zone-band').filter((e) => inside(e, true)).length,
     highlights: all('#editor .ProseMirror .ep-hl').filter((e) => inside(e, true)).length,
     legends: legends.length, legendsIn: legends.filter((e) => inside(e, false)).length,
-    mark: !!first && inside(first, true) };
+    mark: !!first && inside(first, true),
+    banner: (() => { const e = document.querySelector('#placement-limits .placement-banner-line'); return !!e && inside(e, false); })() };
 })()`;
 
 function findChrome() {
@@ -147,7 +150,7 @@ async function main() {
       console.log(`NOTE ${w}x${h}: ${JSON.stringify(all)}`);
       const out = servedFailures(all, minText);
       if (out.length) { failed++; console.log(`FAIL ${w}x${h} served page rendered: ${out.join('; ')}`); }
-      else console.log(`PASS ${w}x${h} served page rendered (text, bands, highlight, legends, first ◆, no console error)`);
+      else console.log(`PASS ${w}x${h} served page rendered (text, bands, highlight, legends, first ◆, banner, no console error)`);
     }
     ws.close();
   } finally {

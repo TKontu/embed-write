@@ -404,16 +404,28 @@ function mountCharacterisation(editor, side, shown) {
 
 /** DE-12: the strip sticks just under the header; its bottom is where the text is not covered. */
 function placeLegends() {
+  // DE-13 (2): DE-11's one-line banner sticks just under the header, so it stays in view after the
+  // load-time scroll; the strip sticks under the banner.
+  const bar = Math.round(document.querySelector('.bar')?.getBoundingClientRect().height ?? 0);
+  ui.limits.style.top = `${bar}px`;
+  // The side panel's sticky place is below the banner, so the banner never covers its top.
+  // (the stylesheet reads --placement-banner-bottom on a placement page's side panel).
+  document.documentElement.style.setProperty('--placement-banner-bottom', `${bar + bannerHeight()}px`);
+  syncPanelTop();
   if (!legendsEl) return;
-  legendsEl.style.top = `${Math.round(document.querySelector('.bar')?.getBoundingClientRect().height ?? 0)}px`;
+  legendsEl.style.top = `${bar + bannerHeight()}px`;
 }
-addEventListener('resize', placeLegends);
+/** DE-13 (2): the sticky banner's height, 0 while it is hidden. */
+function bannerHeight() {
+  return ui.limits.hidden ? 0 : Math.round(ui.limits.getBoundingClientRect().height);
+}
+window.addEventListener('resize', placeLegends);
 
 /** DE-12: how far from the window's top a scrolled-to position must stay: below the header and the strip. */
 export function legendsBottom() {
   if (!legendsEl) return 0;
   const bar = document.querySelector('.bar')?.getBoundingClientRect().height ?? 0;
-  return Math.round(bar + legendsEl.getBoundingClientRect().height);
+  return Math.round(bar + bannerHeight() + legendsEl.getBoundingClientRect().height);
 }
 
 /**

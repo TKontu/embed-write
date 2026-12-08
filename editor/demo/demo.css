@@ -301,7 +301,8 @@ body {
 }
 
 /* DE-07: machine suggestions (stored placement scores), decorations only. */
-.placement-limits { margin: 0.4rem 1rem; padding: 0.4rem 0.6rem; border-left: 3px solid #8a6d3b; background: #fbf7ee; font-size: 0.85rem; }
+/* DE-13 (2): sticky under the header (top set by the page), so the one line stays in view after the load-time scroll. */
+.placement-limits { position: sticky; z-index: 2; margin: 0.4rem 1rem; padding: 0.4rem 0.6rem; border-left: 3px solid #8a6d3b; background: #fbf7ee; font-size: 0.85rem; }
 .editor .ProseMirror > * { position: relative; }
 .placement-suggestion { text-decoration: underline dotted #8a6d3b; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 /* --placement-n: the mark's place among its block's marks (set by the widget), so none covers another. */
@@ -316,6 +317,8 @@ body {
    inspector keeps its full height, and the list takes the rest. One scroll area besides the document:
    the list while the limits text is shut; while it is open, the opened text (the list is not shown). */
 .legend.placement-side { height: calc(100vh - var(--placement-side-top, 4.25rem) - 1rem); overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; }
+/* DE-13 (2): the side panel's sticky place is below the sticky one-line banner (variable set by the page). */
+.legend.placement-side { top: calc(var(--placement-banner-bottom, 3.75rem) + 0.5rem); }
 .placement-side .placement-mount { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .placement-upper { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; position: relative; }
 /* The 2-line clamp sits on the text alone; the padding is the box's, so no third line shows through it. */
@@ -341,7 +344,7 @@ body {
 .placement-banner-fold { display: inline; margin-left: 0.6rem; }
 .placement-banner-fold > summary { display: inline; cursor: pointer; text-decoration: underline; }
 .placement-banner-fold > summary:focus-visible { outline: 2px solid #8a6d3b; outline-offset: 2px; }
-.placement-banner-more { margin: 0.4rem 0 0; }
+.placement-banner-more { margin: 0.4rem 0 0; max-height: 40vh; overflow: auto; }
 /* DE-12: the characterisation on the first screen. Okabe-Ito colours (colour-blind safe): zones as
    bands in the left margin (agreed solid, probe lighter and striped), the four epistemic dimensions as
    subtle backgrounds, the placement suggestions in vermilion with an outline and a ◆ (never a fill only),

@@ -247,7 +247,8 @@ export function renderCharacterisationLegends(dom, side, onToggle) {
     lab.append(box2, sw, ` ${d.name}`);
     const th = dom.createElement('span');
     th.className = 'char-threshold';
-    th.textContent = ` ≥ ${d.threshold}`;
+    // DE-13 (1): the scores are the probe's log-odds, so the cut says its scale (wording only).
+    th.textContent = ` ≥ ${d.threshold}${/log-odds/.test(side.score_scale ?? '') ? ' (log-odds)' : ''}`;
     li.append(lab, th);
     el.append(li);
   }

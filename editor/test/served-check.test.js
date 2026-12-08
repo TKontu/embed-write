@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { MIN_SHOT_BYTES, servedFailures } from '../demo/served-check.js';
 
 const rendered = { loaded: true, exceptions: 0, consoleErrors: 0, textLength: 880_000, textHits: 40, points: 60,
-  bands: 3, highlights: 3, legends: 2, legendsIn: 2, mark: true, shotBytes: 290_000 };
+  bands: 3, highlights: 3, legends: 2, legendsIn: 2, mark: true, banner: true, shotBytes: 290_000 };
 
 test('a rendered served page passes', () => {
   assert.deepEqual(servedFailures(rendered), []);
@@ -28,4 +28,9 @@ test('an uncaught exception or console error fails even when the text is there',
 
 test('a white screenshot alone fails', () => {
   assert.deepEqual(servedFailures({ ...rendered, shotBytes: 5_000 }), ['screenshot 5000 bytes: a blank image']);
+});
+
+// DE-13 (2): DE-11's one-line banner must lie inside the window after the load-time scroll.
+test('a banner outside the window fails', () => {
+  assert.deepEqual(servedFailures({ ...rendered, banner: false }), ['the one-line banner is not in view']);
 });
