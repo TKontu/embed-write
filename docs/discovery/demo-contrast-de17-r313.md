@@ -15,7 +15,8 @@ Theme: `prefers-color-scheme` by default; `?theme=dark` / `?theme=light` forces 
 `?noscroll=1`). The other demo pages keep the system colours (`body.placement-page` only on a placement page).
 
 Alpha fills are composited over the theme's background. The probe band's "effective colour" is the zone
-colour at the probe alpha (0.8) over the background (the stripes' gaps are not counted). The
+colour at the probe alpha (0.8) over the background (the stripes' gaps are not counted).
+
 **Withdrawn rule (A148-r1).** The first head tested text over a stack of all four fills (≥ 4.5), as the
 packet asked. The page never stacks them: each dimension is its own inline decoration on the same range,
 ProseMirror puts all the classes on one element, and the four rules `.ep-hl.ep-<d>` have equal specificity,
