@@ -13,7 +13,9 @@
   },
   "scripts": {
     "demo": "node demo/server.js",
+    "pretest": "node scripts/check-docmodel-copy.js",
     "test": "node --test \"test/*.test.js\"",
+    "docmodel:sync": "node scripts/check-docmodel-copy.js --sync",
     "smoke:browser": "node demo/browser-smoke.js",
     "smoke:served": "node demo/served-check.js",
     "profile:fp03": "node bench/fp03-profile.js"
