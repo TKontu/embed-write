@@ -12,6 +12,8 @@ import { setupDom } from './dom.js';
  * @param {string} url
  * @param {{ multi?: boolean }} [opts] multi: the second sentence scores over the threshold on all four
  *   dimensions (A148-r1, caller demo-highlight-structure.test.js); default as before.
+ *   bands (DE-18, caller demo-bands.test.js): first sentence general and hedged (2), second all four, third
+ *   general, prescriptive and hedged (3), fourth hedged only (1).
  */
 export async function loadPage(url, opts = {}) {
 
@@ -57,9 +59,9 @@ const car = {
   score_scale: 'linear probe score (log-odds), probe_gate_run.heldout_scores',
   paragraphs: [{ ...at(S1), zone: 'findings', source: 'agreed' }, { ...at(S3), zone: 'method', source: 'probe' }],
   sentences: [
-    { ...at(S1), scores: [0.9, -1, -1, -1] },   // general only
-    { ...at(S2), scores: opts.multi ? [0.9, 0.5, 2, 1] : [-1, 0.5, -1, -1] },   // attribution only (at the threshold), or all four
-    { ...at(S3), scores: [-1, -1, 2, 0.49] },   // prescriptive only (hedged just under)
+    { ...at(S1), scores: opts.bands ? [0.9, -1, -1, 0.8] : [0.9, -1, -1, -1] },   // general only
+    { ...at(S2), scores: opts.multi || opts.bands ? [0.9, 0.5, 2, 1] : [-1, 0.5, -1, -1] },   // attribution only (at the threshold), or all four
+    { ...at(S3), scores: opts.bands ? [0.9, -1, 2, 1] : [-1, -1, 2, 0.49] },   // prescriptive only (hedged just under)
     { ...at(S4), scores: [-1, -1, -1, 1] },     // hedged only, the suggestion's sentence
   ],
 };
