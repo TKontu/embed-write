@@ -215,7 +215,7 @@
    "reuse of an interrupted run's stored features when every hash holds, and the stop on any difference: rules.outputs",
    "the stop on a needed sentence with no S0 or no S1 token: rules.differing_ids"
   ],
-  "adopted_by": "the planner (D-031), at this promotion; every item below is adopted as proposed, none changed"
+  "adopted_by": "the planner (D-031), at this promotion; every item above is adopted as proposed, none changed"
  },
  "part_1_commands": [
   "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_context count --root /work/embed-write/output --record-file experiments/preregistration/zone_context.draft.json --timed-sample",
