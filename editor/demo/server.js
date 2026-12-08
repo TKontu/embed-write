@@ -133,6 +133,28 @@ async function saveRefusal(file, text) {
   return own ? `not saved, the file on disk opens read-only: ${own}` : null;
 }
 
+/** AP-11: strong version of file bytes, a quoted sha-256 hex. @param {string | Buffer} bytes */
+function versionOf(bytes) {
+  return `"${createHash('sha256').update(typeof bytes === 'string' ? Buffer.from(bytes, 'utf8') : bytes).digest('hex')}"`;
+}
+
+/**
+ * AP-11: refuse a PUT whose If-Match is not the version of the file now on disk (another writer
+ * changed it after the page read it). No If-Match: no check, as before. A missing file has no version.
+ * @param {import('node:http').IncomingMessage} req @param {string} file @returns {Promise<string | null>}
+ */
+async function versionRefusal(req, file) {
+  const want = req.headers['if-match'];
+  if (want === undefined) return null;
+  let now;
+  try { now = versionOf(await readFile(file)); } catch (err) {
+    if (/** @type {any} */ (err).code !== 'ENOENT') throw err;
+    now = null;
+  }
+  if (now !== null && String(want).split(',').some((v) => v.trim() === now || v.trim() === '*')) return null;
+  return `not saved: ${basename(file)} changed on disk after this page opened it; reload it to see that change (your text is kept in the page)`;
+}
+
 /**
  * AP-07: keep a copy of a sidecar that cannot be read before it is replaced: `<sidecar>.bad-N`,
  * never over an earlier copy. Null when there is no file or it is valid. A file that cannot be read
@@ -554,10 +576,16 @@ function readBody(req) {
   });
 }
 
-/** @param {import('node:http').ServerResponse} res @param {number} status @param {string} type @param {string|Buffer} body */
-function send(res, status, type, body) {
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+/** @param {import('node:http').ServerResponse} res @param {number} status @param {string} type @param {string|Buffer} body @param {Record<string, string>} [headers] */
+function send(res, status, type, body, headers = {}) {
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...headers });
   res.end(body);
+}
+
+/** A saved text: its name, size and (AP-11) its new version, also as ETag. @param {import('node:http').ServerResponse} res @param {string} name @param {string} text */
+function sendSaved(res, name, text) {
+  const version = versionOf(text);
+  send(res, 200, 'application/json; charset=utf-8', JSON.stringify({ saved: name, bytes: Buffer.byteLength(text), version }), { etag: version });
 }
 
 /** @param {import('node:http').ServerResponse} res @param {number} status @param {string} message */
@@ -619,13 +647,16 @@ async function handle(req, res, ctx) {
   if (ctx.report && pathname.startsWith('/api/sample/')) {
     const name = decodeURIComponent(pathname.slice('/api/sample/'.length));
     checkReportName(ctx.report, name);
-    if (req.method === 'GET') return send(res, 200, MIME['.md'], await readFile(ctx.report.file, 'utf8'));
+    if (req.method === 'GET') {
+      const bytes = await readFile(ctx.report.file);
+      return send(res, 200, MIME['.md'], bytes, { etag: versionOf(bytes) });
+    }
     if (req.method === 'PUT') {
       const text = await readBody(req);
-      const refused = await saveRefusal(ctx.report.file, text);
+      const refused = await versionRefusal(req, ctx.report.file) ?? await saveRefusal(ctx.report.file, text);
       if (refused) return sendError(res, 409, refused);
       await atomicWrite(ctx.report.file, text);
-      return send(res, 200, MIME['.json'], JSON.stringify({ saved: name, bytes: Buffer.byteLength(text) }));
+      return sendSaved(res, name, text);
     }
     return sendError(res, 405, 'method not allowed');
   }
@@ -697,7 +728,8 @@ async function handle(req, res, ctx) {
     const name = decodeURIComponent(pathname.slice('/api/sample/'.length));
     if (req.method === 'GET') {
       try {
-        return send(res, 200, MIME['.md'], await readSampleText(ctx.dir, name));
+        const bytes = await readFile(join(ctx.dir, checkSampleName(name)));
+        return send(res, 200, MIME['.md'], bytes, { etag: versionOf(bytes) });
       } catch (err) {
         if (/** @type {any} */ (err).code === 'ENOENT') return sendError(res, 404, `${name} not found`);
         throw err;
@@ -705,10 +737,11 @@ async function handle(req, res, ctx) {
     }
     if (req.method === 'PUT') {
       const text = await readBody(req);
-      const refused = await saveRefusal(join(ctx.dir, checkSampleName(name)), text);
+      const file = join(ctx.dir, checkSampleName(name));
+      const refused = await versionRefusal(req, file) ?? await saveRefusal(file, text);
       if (refused) return sendError(res, 409, refused);
       await writeSampleText(ctx.dir, name, text);
-      return send(res, 200, MIME['.json'], JSON.stringify({ saved: name, bytes: Buffer.byteLength(text) }));
+      return sendSaved(res, name, text);
     }
     return sendError(res, 405, 'method not allowed');
   }
