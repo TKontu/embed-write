@@ -17,7 +17,7 @@ readers; no expert judgment. Machine-computed figures; one draw; no provider cal
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | biology (2) | 0.677 | 0.619–1.000 | 0.619–0.866 | 0.620–0.824 | 0.645 | **0.115** | the flag finds moved paragraphs in biology (caveat: the independent-zones false-positive rate of the procedure is over 0.05) |
 | computing (3) | 0.624 | 0.562–0.694 | 0.570–0.684 | 0.578–0.675 | 1.000 | 0.025 | the flag finds moved paragraphs weakly in computing; the interval includes 0.60 |
-| physics (4) | 0.611 | 0.540–0.751 | 0.547–0.737 | 0.558–0.715 | 0.725 | **0.090** | the flag finds moved paragraphs weakly in physics; the interval includes 0.60 (caveat: the independent-zones false-positive rate of the procedure is over 0.05) |
+| physics (4) | 0.611 | 0.540–0.751 | 0.547–0.737 | 0.557–0.715 | 0.725 | **0.090** | the flag finds moved paragraphs weakly in physics; the interval includes 0.60 (caveat: the independent-zones false-positive rate of the procedure is over 0.05) |
 | top10 (5) | 0.577 | 0.482–0.632 | 0.501–0.622 | 0.513–0.614 | 0.780 | **0.055** | cannot tell at this size in top10 (caveat: the independent-zones false-positive rate of the procedure is over 0.05) |
 
 Three kinds carry the caveat: their independent-zones rate is over 0.05, so the procedure there calls zones with no
@@ -63,6 +63,7 @@ social-science 0.676 (97.5 % 0.607–0.744; 95 % 0.614–0.735).
 - Only agreed paragraphs, so sequences are broken.
 - A moved paragraph also changes its old neighbours' steps, which the natives do not show.
 - Few documents per kind (6 to 12), so percentile intervals are narrower than nominal and a kind may read "cannot tell".
+  Documents with scored paragraphs are fewer still: biology 4, computing 12, physics 7, top10 6 (audit note, part 133).
 - Power decided at 97.5 % and fitted on the same sections, overstated.
 - The bars were set with ZP-05's and ZP-06's figures in view.
 - LLM-built labels agreed by two readers, no expert judgment, one draw.
@@ -73,3 +74,18 @@ and top10 equal the independent-zones seeds of biology and computing, and the po
 ZP-05's independent-zones seeds of its cells 0 and 1 (different procedures and data; same-type seeds never meet).
 
 A strong-model audit recomputes the readings before they are reported (D-023).
+
+## Audit note (D-023, part 133; added after the merge, no figure of the run changed)
+
+The strong-model audit recomputed all 128 figures from the row's text with difference 0.0 and the readings and
+summary word for word. Its minors, stated here so the summary is not quoted bare:
+
+- Only computing reads "finds weakly" without the caveat. Biology's "finds" rests on 4 documents and 39 scored
+  paragraphs; every possible resample of those documents has an AUC over 0.60, so its interval cannot go under the
+  bar and is not a measure of uncertainty. It is indicative only.
+- Physics' AUC with zones permuted is 0.573 beside 0.611, where about 0.5 is expected.
+- Three bars sit inside the noise of 200 sets: top10's power 0.78 against 0.8, top10's rate 0.055 (11 of 200) and
+  computing's rate 0.025 (0.04 to 0.07 with other seeds, not the row's). The summary depends on none of them.
+- The row's statement that no power seed meets an earlier independent-zones seed is false (the planner's text); the
+  lane implemented the formula as frozen. The streams feed different procedures on different kinds; no bias.
+- Physics' 95 % lower end was printed 0.558; `results.json` has 0.5575, corrected above to 0.557.
