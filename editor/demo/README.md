@@ -115,7 +115,9 @@ atomic, each on its own.
   the file as `<report>.md.stw.json.bad-1` (`-2`, ...), then writes a new one. The genre, links and
   provenance in the damaged file are only in that copy.
 - **Id file that cannot be read at all:** the report opens with a warning; Save writes the Markdown only.
-- **Source view text that cannot be parsed:** Save writes the Markdown only and says so.
+- **Source view text that does not round-trip** (cannot be parsed, or would open read-only): Rich view
+  and Save refuse it and say why; the text stays in source view. The server refuses such a `PUT` too (409).
+  (AP-09)
 - The file's `genre`, `links` and `provenance` are written back as they were, also an entry whose
   block is gone. Nothing in the demo reads or moves them yet.
 

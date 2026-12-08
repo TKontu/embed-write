@@ -168,15 +168,17 @@ test('save from source view: the sidecar describes the saved text, and the ids s
   assert.deepEqual(pageIds(), onDisk);
 });
 
-test('source text that cannot be parsed is saved as before; the old sidecar stays and the page says so', async () => {
+test('AP-09: source text that cannot be parsed is not saved; file, sidecar and typed text stay', async () => {
   const ed = await open('s.md');
   await save();
   const old = readFileSync(side('s.md'), 'utf8');
+  const before = readFileSync(file('s.md'), 'utf8');
   ed.showSource();
   document.querySelector('textarea.md-source').value = BAD;
-  await save(/^Text of s\.md saved .*block ids were not saved/);
+  await save(/^Save failed: the source text does not round-trip/);
   assert.equal(el('status').dataset.bad, '1');
-  assert.equal(readFileSync(file('s.md'), 'utf8'), BAD);
+  assert.equal(document.querySelector('textarea.md-source').value, BAD);
+  assert.equal(readFileSync(file('s.md'), 'utf8'), before);
   assert.equal(readFileSync(side('s.md'), 'utf8'), old);
 });
 

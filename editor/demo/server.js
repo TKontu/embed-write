@@ -18,7 +18,7 @@ import { mkdir, realpath, readFile, readdir, stat, writeFile } from 'node:fs/pro
 import { existsSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseSidecar, serializeSidecar, sidecarPath } from 'docmodel';
+import { openMarkdown, parseSidecar, serializeSidecar, sidecarPath } from 'docmodel';
 import { atomicWrite } from '../src/autosave.js';
 import { checkCorrections } from '../src/corrections.js';
 import { checkSectionCorrection, splitLines } from './sections.js';
@@ -103,6 +103,34 @@ export async function writeSampleText(dir, name, text) {
   checkSampleName(name);
   if (typeof text !== 'string') throw Object.assign(new Error('body must be text'), { status: 400 });
   await atomicWrite(join(dir, name), text);
+}
+
+/** @param {string} text @returns {string | null} why openMarkdown would not open it editable */
+function notEditable(text) {
+  try {
+    const opened = openMarkdown(text);
+    return opened.readOnly ? opened.warnings.join('; ') || 'opens read-only' : null;
+  } catch (err) {
+    return `cannot be opened: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+/**
+ * AP-09: the server's own check before a text save, whatever the page believes. A body that would
+ * open read-only or be refused is not saved; nor is any body over a file that itself opens read-only
+ * (the page never saves such a file). A missing file has nothing to protect.
+ * @param {string} file @param {string} text @returns {Promise<string | null>} reason to refuse
+ */
+async function saveRefusal(file, text) {
+  const body = notEditable(text);
+  if (body) return `not saved, the text does not round-trip: ${body}`;
+  let current;
+  try { current = await readFile(file, 'utf8'); } catch (err) {
+    if (/** @type {any} */ (err).code === 'ENOENT') return null;
+    throw err;
+  }
+  const own = notEditable(current);
+  return own ? `not saved, the file on disk opens read-only: ${own}` : null;
 }
 
 /**
@@ -594,6 +622,8 @@ async function handle(req, res, ctx) {
     if (req.method === 'GET') return send(res, 200, MIME['.md'], await readFile(ctx.report.file, 'utf8'));
     if (req.method === 'PUT') {
       const text = await readBody(req);
+      const refused = await saveRefusal(ctx.report.file, text);
+      if (refused) return sendError(res, 409, refused);
       await atomicWrite(ctx.report.file, text);
       return send(res, 200, MIME['.json'], JSON.stringify({ saved: name, bytes: Buffer.byteLength(text) }));
     }
@@ -675,6 +705,8 @@ async function handle(req, res, ctx) {
     }
     if (req.method === 'PUT') {
       const text = await readBody(req);
+      const refused = await saveRefusal(join(ctx.dir, checkSampleName(name)), text);
+      if (refused) return sendError(res, 409, refused);
       await writeSampleText(ctx.dir, name, text);
       return send(res, 200, MIME['.json'], JSON.stringify({ saved: name, bytes: Buffer.byteLength(text) }));
     }

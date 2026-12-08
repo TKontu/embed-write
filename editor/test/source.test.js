@@ -5,7 +5,7 @@ import { setupDom } from './dom.js';
 
 setupDom();
 const { createEditor, undo } = await import('../src/index.js');
-const { serializeMarkdown, parseMarkdown, UnsupportedNodeError } = await import('docmodel');
+const { serializeMarkdown, parseMarkdown } = await import('docmodel');
 
 // Synthetic fixture: heading, list, table, emphasis.
 const SRC = '# Report\n\nSome *emphasis* and **strong** text.\n\n- one\n- two\n\n| a | b |\n| - | - |\n| 1 | 2 |\n';
@@ -59,10 +59,29 @@ test('throwing parse keeps source view and text', async () => {
     ed.showSource();
     const bad = '+++\na = 1\n+++\n\nx\n'; // TOML front matter: parseMarkdown throws
     textarea(root).value = bad;
-    assert.throws(() => ed.showRich(), UnsupportedNodeError);
+    assert.throws(() => ed.showRich(), /Unsupported mdast node type/); // AP-09: checked through openMarkdown first
     assert.equal(ed.isSourceView(), true);
     assert.equal(textarea(root).value, bad);
     assert.equal(ed.getMarkdown(), bad);
+  } finally { await ed.destroy(); }
+});
+
+test('AP-09: source text that parses but does not round-trip is refused by showRich and snapshot', async () => {
+  const root = mount();
+  // serialize test seam: text holding "zzz" changes on parse-serialize-parse, the rest round-trips.
+  const serialize = (d) => serializeMarkdown(d).replace(/zzz/g, 'yyy');
+  const ed = await createEditor({ root, markdown: SRC, serialize });
+  try {
+    assert.equal(ed.readOnly, false);
+    const before = serializeMarkdown(ed.view.state.doc);
+    ed.showSource();
+    const bad = `${SRC}\nA zzz paragraph.\n`;
+    textarea(root).value = bad;
+    assert.throws(() => ed.showRich(), /does not round-trip/);
+    assert.equal(ed.isSourceView(), true);
+    assert.equal(textarea(root).value, bad);
+    assert.throws(() => ed.snapshot(), /does not round-trip/);
+    assert.equal(serializeMarkdown(ed.view.state.doc), before, 'rich document unchanged');
   } finally { await ed.destroy(); }
 });
 
