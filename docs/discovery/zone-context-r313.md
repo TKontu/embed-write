@@ -155,3 +155,35 @@ The windowed groups hold 13 and 17 paragraphs, too few to read.
      900 s in, because its parent shell had a 2-hour limit. It stored no features.
   3. The third ran the same command detached (`setsid nohup`) and completed.
 - Logs are under `output/moves/zp02-r313-logs/`.
+
+### Audit (D-023; strong model, LLM-built; no expert or operator judgment)
+
+One pass on head 99e15b3 (PR #1052, comment issuecomment-7516640452). **Passes D-023: reading confirmed**
+(context adds nothing to the probe), 0 material, 5 minor.
+
+- Recomputed from the stored `features.npz` (sha256 12f80d02…63581) with labels, halves and draw order rebuilt from
+  ZP-01's freeze and logs by the auditor's own code (own probe, kappa, resamples, intervals and reading rule): 211
+  values of `results.json` compared at 9 decimals, 0 mismatches (largest difference 1.4e-16). 137 of them rest only
+  on the stored features; 74 use ZP-01's A inputs, B and profile as built by the harness's loader. The 116 figures of
+  this file's tables equal `results.json` at 4 decimals.
+- The rule at 9 decimals, S1 minus S0: −0.057050527 [−0.128140193, 0.008722624] with half 1 as test and
+  −0.078861571 [−0.148548442, −0.013278455] with half 0 as test; killed in both on both clauses; the pass is met in
+  neither (S1 under 0.40; S1 minus A 0.0306 and −0.0061).
+- Beside it, deciding nothing: of the 2,000 resamples, S1 minus S0 is 0.05 or more in 0 and in 1, and above 0 in
+  4.55 % and 0.75 %. No other reading is near.
+- The freeze's 26 counts, 6 input hashes and 25 code hashes equal the record and the files at f1d8c6f;
+  `features_reused` is false.
+- `read` was launched three times (exit 127 before Python; stopped at pass 4 of 881 with nothing stored; completed).
+  Nothing of the second was reused and no S0 or S1 figure existed before the third finished, so the result is not
+  affected; the assignment's "never start a second read" was not kept to the letter. A140's earlier `read`, which
+  died on the NameError before any embedding, is not in the run notes above (it is in the row).
+- Limits no record states: after document centring 95 % of S1's variance lies between sections (S0: 52 %), so the
+  test reads section-dominated vectors and does not test a section-centred S1; the sign of S1 minus S0 depends on
+  the probe's penalty (at L2 1.0 it is +0.023 and +0.044, still under 0.05; audit-only, point estimates, no
+  intervals), so "S1 is worse than S0" is specific to the frozen probe while the kill holds at every penalty tried;
+  one agreed paragraph, the only drawn one of its document, is zero in both arms. The record's own three limits (the
+  context is frame sentences joined by one space; 8 sentences are pooled over shifted offsets; the estimate rests
+  on a small sample) apply and are not repeated under Limits above.
+- Not recomputed: the embeddings and the token counts, arm C. S0-to-S1 row cosines (median 0.39) and own-paragraph
+  retrieval (49 % of 1,622 against about 4 % by chance within a document) make a mis-computed S1 unlikely; the
+  encoder's token states are not checkable from what is stored.

@@ -2,7 +2,7 @@
 
 **Project:** Semantic Text Workbench
 **Design:** `architecture.md` (revision 4, 2026-12-06, D-039 and D-040)
-**Status:** Phase 0 open. One gate result file is on main (`experiments/results/G-01.md`: two detectors, each read "provisional detector"); no gate reads `passed`. The current order is the first paragraph of the Critical path section (D-039, D-050) with part 111 below it (D-051, D-052)
+**Status:** Phase 0 open. One gate result file is on main (`experiments/results/G-01.md`: two detectors, each read "provisional detector"); no gate reads `passed`. The current order is the first paragraph of the Critical path section (D-039, D-050) with parts 111 and 112 below it (D-051 to D-053)
 
 ---
 
@@ -37,11 +37,11 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 27 | 27 | 0 | 0 | 26 |
 | `todo-04-analysis.md` | Pattern model, two-layer analysis | 47 | 45 | 0 | 2 | 18 |
 | `todo-05-visualization.md` | Overlays, legend, inspector | 35 | 30 | 5 | 0 | 0 |
-| `todo-06-editor.md` | Editor, app shell | 45 | 44 | 1 | 0 | 13 |
+| `todo-06-editor.md` | Editor, app shell | 46 | 45 | 1 | 0 | 14 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 58 | 44 | 11 | 3 | 22 |
-| **Total** | | **417** | **356** | **39** | **22** | **129** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 58 | 44 | 11 | 3 | 23 |
+| **Total** | | **418** | **357** | **39** | **22** | **131** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -222,6 +222,7 @@ the R306 architecture-edit hold and R299 in-genre sitting order.
   - **Biggest risk the loop can reduce now:** that placement is true of plants and not of real text. No native candidate has been read by anyone, and a plant is easier than a real misplacement by every row's own limits. Reduced now by row **PL-07**: the two D-031 stand-in readers read 60 native candidates and 60 controls of each list, blind, criteria frozen before any sample (LLM-built; the operator's marks outrank it). It is the independent second reading D-040 item 1 asks of moves, applied to placement.
   - **After PL-06 and PL-07:** if readers agree with a list, that list is what a thin demo would show, and the fifth item of the critical path above (the thin demo) is next; it needs D-027's editor pause lifted, which is asked of the operator now (dashboard item `after-placement-next`) with the recommendation to lift it for one flagged placement overlay on one real report. If readers do not agree, placement is read again before anything is shown, and the operator's marks decide.
   - **Started:** A118 (PL-06 under the amended row, from A117's commit) and A119 (PL-07), both Claude lanes (Codex limit to 2026-12-11, D-008; both read private data).
+- **R313, part 112 (2026-12-08, supervised round 22, a diagnosing round, D-012; the round stays open for A146, the A6 and A124 ledger items and PR #922):** Diagnosis: no fault, cause class other (two healthy long lanes: ZP-02's `read` wrote its results at 11:49 UTC after 14,774 s, and DE-15 opened its PR at 11:58, both after round 21 had ended on wait). **ZP-02 done** (A142, PR #1052, merge 7d0ae82, reviewed head 99e15b3): reading **context adds nothing to the probe**, killed in both halves (S1 minus S0 −0.0571 [−0.1281, 0.0087] and −0.0789 [−0.1485, −0.0133]); LLM-built labels, agreed by two readers; no expert judgment; confirmed by the D-023 strong-model audit (211 figures recomputed, 0 mismatches). **The choice is with the operator** (D-053, D-052 item 4): roles read by an LLM or a new corpus, on page `choice-zp02-r313` with ZP-01's and ZP-02's figures; the planner recommends roles read by an LLM on the present corpus; dashboard item `D-052-item-4-choice`; not waited on, and no zone work starts before the answer. **DE-15 merged** (A145, PR #1051, merge 338e39e, reviewed head 228bc7b, review ready-with-minors): the demo page `demo-placement-r313-de15` draws 153 more sentences (4 of 3,477 not located, 4 of 1,459 paragraphs without a band). **DE-16 started** (A146, the one editor lane, D-050): the switch that skips the load-time scroll and DE-15's matching minor. Planner gate on main 338e39e: Ran 3902, OK, skipped=4 (PR #1052 after it changes one record file only). Behaviour change: the demo builder's sidecar carries occurrence counts and the demo page matches repeats, marked and cross-block sentences; ZP-02 changes none. Detail: `docs/todo-09-corpus.md` ZP-02, `docs/todo-06-editor.md` DE-15, DE-16.
 - **R313, part 111 (2026-12-08, supervised round 20, the daily strategic round on the strong model, D-014; the round stays open for A142, A145, the A6 and A124 ledger items and PR #922):**
   - **Observed on main (31fa57b):** one gate file, `experiments/results/G-01.md` (two detectors, each "provisional detector"); no gate reads passed and no other gate has run. Of D-039's three steps, each as its record carries it and none judged by a person: role WEAK (MV-16) and, with 1,622 agreed labels, "cannot tell at this size" one or two paragraphs from the kill (ZP-01: best arm 0.2670 and 0.2481 against a pass bar of 0.40, D-052); order not shown by three tests (D-049); placement holds on sentences planted by code and is weak or not shown on real candidates read by LLM stand-ins (PL-10 to PL-12 as D-051 carries them; reads stopped, D-051 item 4). The only reading by a person since D-039 that the records show is the operator's on the demo page (2026-12-08, as relayed by the loop manager, "I do not see any overlay"), answered by DE-12 to DE-14. The OP-01 page `placement-r313-b` is unmarked. Nothing was finished to take over: A142 (ZP-02's `read`) is embedding, 849 of 881 passes at 11:20 UTC, and A145 (DE-15) is in its sidecar build; both carried. `HANDOFF.md` still listed PR #917 as owed: it was merged on 2026-12-06 and the item is dropped.
   - **Priority check:** the order stands and nothing is re-ranked. ZP-02 is the last test D-051 and D-052 leave to the loop before the choice between roles read by an LLM and a new corpus goes to the operator, and it finishes within hours; the earliest real feedback after it is the operator's answer to that choice and the operator's next look at the demo page. The demo page is the one channel a person has used, so the one editor lane stays on what that page shows (DE-15), beside the run and never ahead of it (D-050).
@@ -585,7 +586,7 @@ If G-01 fails, the Track E work on the document model and editor is still a usab
 
 ## Immediate next actions
 
-*(Current, strategic round of part 111, 2026-12-08: the two lists below are the revision-1 start-up lists and are history. Now: (1) ZP-02's one run, its review, merge and D-023 audit; (2) unless it reads "context recovers the zones", the operator's choice between roles read by an LLM and a new corpus, raised as a dashboard item with ZP-01's and ZP-02's figures and the planner's recommendation (D-052 item 4); (3) beside them the one editor lane on the thin demo page (D-050), DE-15. Owed by the operator, not waited on: the 15 marks on `placement-r313-b` (OP-01).)*
+*(Current, part 112, 2026-12-08: the two lists below are the revision-1 start-up lists and are history. ZP-02 read "context adds nothing to the probe" and is done (D-053). Now: (1) the operator's choice between roles read by an LLM and a new corpus (dashboard item `D-052-item-4-choice`, page `choice-zp02-r313`, the planner recommends roles read by an LLM on the present corpus); no zone work is started before the answer; (2) the one editor lane on the thin demo page (D-050), DE-16. Owed by the operator, not waited on: the 15 marks on `placement-r313-b` (OP-01).)*
 
 **Expert (Track R):**
 
