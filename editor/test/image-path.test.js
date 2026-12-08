@@ -97,3 +97,66 @@ test('isPathSrc rejects tab-split and control-prefixed schemes, accepts paths', 
   assert.equal(isPathSrc('\u0001\u0002'), false);
   for (const ok of ['figs/a.png', '/abs/a.png', 'https://e.org/a.png']) assert.equal(isPathSrc(ok), true);
 });
+
+// A166: raw HTML <img> typed inside a text paste, and items left empty by a removed image.
+const RAW = [
+  `<img src="${DATA}">`,
+  `<IMG SRC='DATA:image/png;base64,AAAA'>`,
+  '<img   src = data:image/png;base64,AAAA  alt=x >',
+  '<img src="&#100;ata:image/png;base64,AAAA">',
+  '<img src="&#x64;&#x61;ta:image/png;base64,AAAA">',
+  '<img src="da&#9;ta:image/png;base64,AAAA">',
+  '<img src="\u0001data:image/png;base64,AAAA">',
+  '<img src="blob:https://e.org/1">',
+  '<img src="javascript:alert(1)">',
+  '<img alt=">" src="data:image/png;base64,AAAA">',
+  '<img\nsrc="data:image/png;base64,AAAA">',
+];
+const htmlVals = (ed) => { const v = []; ed.view.state.doc.descendants((n) => { if (n.type.name === 'html_block') v.push(n.attrs.value); }); return v; };
+const noBad = (ed) => {
+  const out = ed.getMarkdown();
+  assert.doesNotMatch(out, /base64|blob:|javascript:|&#/i, out);
+  for (const v of htmlVals(ed)) assert.doesNotMatch(v, /<img/i, v);
+};
+for (const [i, tag] of RAW.entries()) {
+  for (const [label, text] of [['block', `# T\n\n${tag}\n`], ['inline md', `**a** ${tag} b`], ['plain', `a ${tag} b`]]) {
+    test(`raw HTML image ${i} (${label}) in a text paste leaves no non-path image`, () => withEd('', (ed) => {
+      paste(ed, { 'text/plain': text });
+      noBad(ed);
+    }));
+  }
+}
+
+test('raw HTML img with a path src in a Markdown paste stays as written', () => withEd('', (ed) => {
+  assert.equal(paste(ed, { 'text/plain': '# T\n\n<img src="figs/a.png" alt="A">\n' }), true);
+  assert.match(ed.getMarkdown(), /<img src="figs\/a\.png" alt="A">/);
+}));
+
+test('a list item that held only a removed image is removed', () => withEd('', (ed) => {
+  for (const text of ['- ![x](data:image/png;base64,AAAA)\n- ok\n', `- <img src="${DATA}">\n- ok\n`]) {
+    ed.view.dispatch(ed.view.state.tr.delete(0, ed.view.state.doc.content.size));
+    assert.equal(paste(ed, { 'text/plain': text }), true);
+    let items = 0; ed.view.state.doc.descendants((n) => { if (n.type.name === 'list_item') items++; });
+    assert.equal(items, 1, text);
+    assert.doesNotMatch(ed.getMarkdown(), /^-\s*$/m);
+  }
+}));
+
+test('a quote that held only a removed image is removed; text after stays', () => withEd('', (ed) => {
+  assert.equal(paste(ed, { 'text/plain': '> ![x](data:image/png;base64,AAAA)\n\n**kept**\n' }), true);
+  let q = 0; ed.view.state.doc.descendants((n) => { if (n.type.name === 'blockquote') q++; });
+  assert.equal(q, 0);
+  assert.match(ed.getMarkdown(), /kept/);
+}));
+
+test('an HTML list item holding only a data image is removed', () => withEd('', (ed) => {
+  assert.equal(paste(ed, { 'text/html': `<ul><li><img src="${DATA}"></li><li>ok</li></ul><blockquote><img src="${DATA}"></blockquote><p>end</p>` }), true);
+  let n = 0; ed.view.state.doc.descendants((x) => { if (x.type.name === 'list_item' || x.type.name === 'blockquote') n++; });
+  assert.equal(n, 1);
+}));
+
+test('an intentionally empty pasted list item without images is untouched', () => withEd('', (ed) => {
+  assert.equal(paste(ed, { 'text/plain': '- a\n-\n- b\n' }), true);
+  let items = 0; ed.view.state.doc.descendants((n) => { if (n.type.name === 'list_item') items++; });
+  assert.equal(items, 3);
+}));
