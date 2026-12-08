@@ -15,6 +15,5 @@ test('theme light: the page loads with the palette and the expected theme', () =
   assert.equal(document.querySelectorAll('#editor .zone-band').length, 2, 'bands drawn as before');
   const band = document.querySelector('#editor .zone-band.zone-findings');
   assert.equal(band.style.getPropertyValue('--zone-colour'), 'var(--zone-findings)');
-  if ('light' === 'auto') assert.ok(scrolls.length > 0, 'without noscroll the load-time scroll is made');
-  else assert.deepEqual(scrolls, [], 'theme combines with noscroll=1');
+  assert.deepEqual(scrolls, [], 'theme combines with noscroll=1');
 });

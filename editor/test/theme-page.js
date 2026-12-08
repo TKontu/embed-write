@@ -8,8 +8,12 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { setupDom } from './dom.js';
 
-/** @param {string} url */
-export async function loadPage(url) {
+/**
+ * @param {string} url
+ * @param {{ multi?: boolean }} [opts] multi: the second sentence scores over the threshold on all four
+ *   dimensions (A148-r1, caller demo-highlight-structure.test.js); default as before.
+ */
+export async function loadPage(url, opts = {}) {
 
 const w = setupDom({ url });
 const noRect = { top: 0, bottom: 0, left: 0, right: 0, height: 0, width: 0, x: 0, y: 0 };
@@ -54,7 +58,7 @@ const car = {
   paragraphs: [{ ...at(S1), zone: 'findings', source: 'agreed' }, { ...at(S3), zone: 'method', source: 'probe' }],
   sentences: [
     { ...at(S1), scores: [0.9, -1, -1, -1] },   // general only
-    { ...at(S2), scores: [-1, 0.5, -1, -1] },   // attribution only (at the threshold)
+    { ...at(S2), scores: opts.multi ? [0.9, 0.5, 2, 1] : [-1, 0.5, -1, -1] },   // attribution only (at the threshold), or all four
     { ...at(S3), scores: [-1, -1, 2, 0.49] },   // prescriptive only (hedged just under)
     { ...at(S4), scores: [-1, -1, -1, 1] },     // hedged only, the suggestion's sentence
   ],

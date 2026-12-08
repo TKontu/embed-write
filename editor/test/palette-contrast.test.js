@@ -29,18 +29,23 @@ export function ratio(a, b) {
 /**
  * Every pair the page draws, per class, for one theme palette. Also used by the record's table.
  * @param {any} p
+ * @param {'light' | 'dark'} theme
  */
-export function pairs(p) {
+export function pairs(p, theme) {
   const bg = parse(p.bg), text = parse(p.text);
   const fill = (d) => over(parse(p.hl[d]), bg);
-  const stack = DIMS.reduce((c, d) => over(parse(p.hl[d]), c), bg);
   const sugg = over(parse(p.suggFill), bg);
   const out = [];
-  for (const d of DIMS) out.push({ cls: 'text_over_highlight', name: `text over highlight ${d}`, a: text, b: fill(d), min: 4.5 });
-  out.push({ cls: 'text_over_highlight', name: 'text over all four highlights stacked', a: text, b: stack, min: 4.5 });
+  // A148-r1: the page draws one highlight fill per sentence (demo-highlight-structure.test.js pins it), and a
+  // suggestion's fill composites over that one fill, so the worst case under body text is fill + suggestion
+  // fill; the earlier four-fill stack is withdrawn. Dark: text at least 7:1 and fills at least 2.0:1.
+  const textMin = theme === 'dark' ? 7 : 4.5, hlMin = theme === 'dark' ? 2.0 : 1.3;
+  for (const d of DIMS) {
+    out.push({ cls: 'text_over_highlight', name: `text over highlight ${d}`, a: text, b: fill(d), min: textMin });
+    out.push({ cls: 'text_over_highlight', name: `text over suggestion fill on highlight ${d}`, a: text, b: over(parse(p.suggFill), fill(d)), min: textMin });
+  }
   out.push({ cls: 'text_over_highlight', name: 'text over suggestion fill', a: text, b: sugg, min: 4.5 });
-  out.push({ cls: 'text_over_highlight', name: 'text over suggestion fill on the four-highlight stack', a: text, b: over(parse(p.suggFill), stack), min: 4.5 });
-  for (const d of DIMS) out.push({ cls: 'highlight_vs_background', name: `highlight ${d} against background`, a: fill(d), b: bg, min: 1.3 });
+  for (const d of DIMS) out.push({ cls: 'highlight_vs_background', name: `highlight ${d} against background`, a: fill(d), b: bg, min: hlMin });
   for (const z of ZONES) {
     out.push({ cls: 'bands_outlines', name: `zone ${z} band (agreed, solid)`, a: parse(p.zone[z]), b: bg, min: 3 });
     out.push({ cls: 'bands_outlines', name: `zone ${z} band (probe, at alpha ${p.probeAlpha})`, a: over(parse(p.zone[z]), bg, p.probeAlpha), b: bg, min: 3 });
@@ -59,7 +64,7 @@ export function pairs(p) {
 
 for (const theme of ['light', 'dark']) {
   test(`DE-17 ${theme}: every pair meets its WCAG 2 ratio`, () => {
-    const bad = pairs(PALETTE[theme]).filter((x) => x.ratio < x.min).map((x) => `${theme}: ${x.name} ${x.ratio.toFixed(2)} < ${x.min}`);
+    const bad = pairs(PALETTE[theme], theme).filter((x) => x.ratio < x.min).map((x) => `${theme}: ${x.name} ${x.ratio.toFixed(2)} < ${x.min}`);
     assert.deepEqual(bad, []);
   });
   test(`DE-17 ${theme}: the seven zone colours are pairwise distinct`, () => {
