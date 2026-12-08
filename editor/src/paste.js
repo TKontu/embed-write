@@ -14,7 +14,22 @@ import { DOMParser, Slice, Fragment } from '@milkdown/prose/model';
 import { schema, parseMarkdown } from 'docmodel';
 
 /** A src that references a file by path or URL, not inline bytes. @param {string} src */
-export const isPathSrc = (src) => !!src.trim() && !/^\s*(data|blob|javascript|filesystem):/i.test(src);
+export const isPathSrc = (src) => {
+  // URL parsing drops tab/newline/CR anywhere and leading C0 controls and spaces: test what it would see.
+  const s = String(src).replace(/[\t\n\r]/g, '').replace(/^[\u0000-\u0020]+/, '');
+  return !!s && !/^(data|blob|javascript|filesystem):/i.test(s);
+};
+
+/** Remove image nodes whose src is not a path, recursively; other content stays. @param {import('prosemirror-model').Fragment} frag @returns {import('prosemirror-model').Fragment} */
+const stripNonPathImages = (frag) => {
+  /** @type {import('prosemirror-model').Node[]} */
+  const out = [];
+  frag.forEach((n) => {
+    if (n.type.name === 'image') { if (isPathSrc(String(n.attrs.src ?? ''))) out.push(n); return; }
+    out.push(n.isLeaf ? n : n.copy(stripNonPathImages(n.content)));
+  });
+  return Fragment.fromArray(out);
+};
 
 /** @param {any} f */
 const isImageFile = (f) => !!f && (/^image\//.test(f.type ?? '') || /\.(png|jpe?g|gif|svg|webp|bmp|tiff?)$/i.test(f.name ?? ''));
@@ -148,7 +163,12 @@ export function pastePlugin({ isRich }) {
         let slice = null;
         if (html && html.trim()) slice = htmlSlice(html, view.dom.ownerDocument);
         else if (text && looksLikeMarkdown(text)) {
-          try { slice = openSlice(parseMarkdown(text).content); } catch { slice = null; }
+          try {
+            const parsed = parseMarkdown(text).content;
+            slice = openSlice(stripNonPathImages(parsed));
+            // Only non-path images: consume the paste; never fall through to default text insertion.
+            if (parsed.size && !slice.size) { event.preventDefault?.(); return true; }
+          } catch { slice = null; }
         }
         if (!slice && text) slice = plainSlice(text);
         if (!slice || !slice.size) return false;
