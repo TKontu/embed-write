@@ -193,6 +193,7 @@ export function undo({ view }) {
 }
 export { linkAt, setLink, removeLink } from './link.js';
 export { insertFigure, setCaption, figureNumbers } from './figure.js';
+export { insertFigureRef, setFigureName, figureRefs } from './xref.js';
 export { insertFootnote, deleteFootnote, footnoteDefinitionFor, footnoteReferencesFor, goToFootnote } from './footnote.js';
 export { insertSectionTemplate } from './template.js';
 export { renderDiff } from './diff.js';
