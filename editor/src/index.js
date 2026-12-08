@@ -121,10 +121,17 @@ export async function createEditor({ root, markdown, sidecar = null, serialize, 
   if (!parsed) src.showSource();
   const getMarkdown = () => (readOnly ? markdown
     : src.text() ?? serializeMarkdown(editor.ctx.get(editorViewCtx).state.doc));
-  /** @returns {Snapshot} */
+  /** AP-09: source text that openMarkdown would open read-only or refuse is not taken in. */
+  const checkSource = (/** @type {string} */ text) => {
+    let opened;
+    try { opened = openMarkdown(text, { serialize }); } catch (err) { throw new Error(`the source text cannot be opened (${reasonOf(err)})`); }
+    if (opened.readOnly) throw new Error(`the source text does not round-trip; it is kept here, fix it or undo (${opened.warnings.join('; ')})`);
+  };
+  /** @returns {Snapshot} throws when the source view holds text that does not round-trip */
   const snapshot = () => {
     const text = getMarkdown();
     if (readOnly) return { markdown: text, sidecar: null, sidecarError: 'the document is read-only' };
+    if (src.isSourceView()) checkSource(text);
     try {
       // From the saved text, not the rich document: Markdown drops e.g. an empty paragraph.
       const saved = src.isSourceView() ? src.read(text)
@@ -143,7 +150,11 @@ export async function createEditor({ root, markdown, sidecar = null, serialize, 
     getMarkdown,
     snapshot,
     showSource: src.showSource,
-    showRich: src.showRich,
+    showRich: () => {
+      const text = readOnly || !parsed ? null : src.text();
+      if (text !== null) checkSource(text); // throws: stay in source view, text kept
+      src.showRich();
+    },
     isSourceView: src.isSourceView,
     destroy: async () => { src.remove(); await editor.destroy(); },
   };
