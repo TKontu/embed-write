@@ -110,8 +110,8 @@ None in the run. The last-byte check used `tail -c 1 | od` in place of `xxd` (ab
 ## Part 3: the probe run and the reading (R313/A135)
 
 **Reading: cannot tell at this size**, labelled "one half killed, the other not". LLM-built labels, agreed by two
-readers; no expert judgment; one draw. **Provisional until the planner's strong-model audit (D-023)** recomputes it
-from the stored replies.
+readers; no expert judgment; one draw. **Confirmed by the planner's strong-model audit (D-023)**, which recomputed it
+from the stored replies (see "Audit" below; LLM-built, no expert or operator judgment).
 
 One `read` under the confirmed record `experiments/preregistration/zone_probe.json`, the record's `part_3_command`
 run once from the worktree at 3a44014; no provider call (arm C embedded locally with the record's BGE-M3 folder).
@@ -140,6 +140,8 @@ half and read on half h.
 
 **Best embedding arm** (5 folds by document inside the training half): D in both directions. Selection kappas,
 B / C / D: trained on half 0: 0.1799 / 0.2116 / 0.2128; trained on half 1: 0.2849 / 0.2304 / 0.3149.
+Trained on half 0, D leads C in selection by 0.0012 (320 against 318 correct of 844 out of fold, the audit's count);
+with C chosen there, test half 1 would read 0.1870 and the reading would be the kill.
 
 **Best minus A, paired:** test half 1 +0.1321 [0.0551, 0.1956]; test half 0 +0.1165 [0.0309, 0.1919].
 
@@ -205,8 +207,10 @@ the 0.25 bar by 0.0019 on the point estimate.
   | verdict | 20, 2, 4, 2, 11, 7, 0 | 10, 9, 0, 3, 17, 5, 0 |
   | other | 1, 1, 0, 1, 0, 0, 0 | 0, 1, 0, 1, 1, 0, 0 |
 
-- 5 folds by document over all 1,622 agreed labels (against MV-16's 0.06 on 159): A 0.1523, B 0.2552, C 0.2131,
-  D 0.2924, E 0.1007, profile 0.2417.
+- 5 folds by document over all 1,622 agreed labels: A 0.1523, B 0.2552, C 0.2131, D 0.2924, E 0.1007,
+  profile 0.2417. Against MV-16's 0.06 on 159 agreed paragraphs the like arm is B (0.2552), not D: MV-16's probe
+  was a 5-fold on centred sentence means. The populations differ (MV-16: paragraphs of any length, not filtered
+  by D-047, in sections of 10 to 40 sentences), so the two figures are not like for like.
 
 ### Limits (the row's)
 
@@ -215,7 +219,10 @@ reads the easy paragraphs; eligible paragraphs of 3 or more sentences only; the 
 development sections and never judged by a person; MiniMax with thinking off; a window in place of the whole section
 for long sections; one split, one draw; a pass would not show order or structure (D-049 stands) nor that an expert
 would give these zones; arm D's profile comes from the same vectors; each probe is trained on about half the agreed
-labels, while the 5-fold figure uses four fifths.
+labels, while the 5-fold figure uses four fifths. From the record: engineering documents give about a third of
+the draw; the connective list (arm E) is English and the corpus's language mix is not known from the frame. The
+row's two limits on the early stop (a point estimate) and on the expected count of agreed labels are moot after
+the run: no early stop, 1,622 agreed.
 
 ### Run
 
@@ -224,3 +231,29 @@ labels, while the 5-fold figure uses four fifths.
 - `results.json` sha256 `1f930642f9789519d623e13c5dcf8cdc356927f68ccb668e5d95db8ee0ed4104` (private,
   `output/moves/zp01-r313/`).
 - Deviations: none.
+
+### Audit (D-023; strong model, LLM-built; no expert or operator judgment)
+
+Two passes on head 646205b (PR #1032, comments issuecomment-7502091635 and the audit 2 comment). **Passes D-023:
+reading confirmed**, 0 material, 6 minor.
+
+- Recomputed from the stored replies with the auditor's own code (reply parsing, labels, Kz, shares, arms A, B, D,
+  E, the profile, folds, selection, kappa, resamples, paired differences, the reading rule): 289 figures compared
+  with `results.json`, 0 mismatches.
+- Arm C's vectors are not stored. The audit re-embedded the 1,246 drawn paragraphs of the half-0 documents (its own
+  script, not a `read`) and reproduced C's selection kappa trained on half 0 at 9 decimals (0.211569370 against D's
+  0.212815493; no tie). Not recomputed: C's test kappas, its engineering and 5-fold figures and its selection kappa
+  trained on half 1 (0.2304 against D's 0.3149); none can change the reading, since test half 0 is killed under
+  either arm.
+- The rule at 9 decimals: test half 0, D 0.248119656, under 0.25 by 0.001880344.
+- Beside it, deciding nothing: D is under 0.25 in 54 % of the resamples of test half 0 and in 28 % of those of test
+  half 1; no resample reaches 0.40 in either half; arm B is under 0.25 in both halves. The reading rests on two
+  margins of one or two paragraphs each (0.0019 and 0.0012), and the nearer other reading is the kill. That D beats
+  A in both halves, with intervals that exclude 0, is the solid part.
+- A limit of the labels no record states: 689 of 2,004 accepted replies carry more lines than the paragraphs asked
+  (the parser the record binds takes the first n). Kz is 0.6793 on the 1,380 paragraphs where both replies had
+  exactly n lines and 0.4565 on the other 1,061 (confounded with the make-up of sections).
+- Harness against the record: no difference found (fits on the training half only, selection on training rows,
+  split and folds by document, intervals over test documents with paired differences). Minor: the arm C model
+  files are not hash-checked at `read` (checked by the audit: equal to the record's); the module docstring says
+  the peak memory is in `results.json`, which holds none.
