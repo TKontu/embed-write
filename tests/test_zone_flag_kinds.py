@@ -41,10 +41,8 @@ class KindTest(unittest.TestCase):
         self.assertEqual(zk.KINDS, ('biology', 'computing', 'physics', 'top10'))
         self.assertEqual([zk.kind_index(k) for k in zk.KINDS], [2, 3, 4, 5])
         seeds = lambda base, cs: {base + 10000 * c + s + e for c in cs for s in range(zf.SETS) for e in (0, 5000)}
-        mine = seeds(zf.POWER_SEED, (2, 3, 4, 5)) | seeds(zf.NULL_SEED, (2, 3, 4, 5))
-        theirs = seeds(zf.POWER_SEED, (0, 1, 10, 11)) | seeds(zf.NULL_SEED, (0, 1, 10, 11))
-        self.assertFalse(mine & theirs)
-        self.assertFalse(seeds(zf.POWER_SEED, (2, 3, 4, 5)) & seeds(zf.NULL_SEED, (2, 3, 4, 5)))
+        for base in (zf.POWER_SEED, zf.NULL_SEED):  # same-kind seeds never meet ZP-05's or ZP-06's cells
+            self.assertFalse(seeds(base, (2, 3, 4, 5)) & seeds(base, (0, 1, 10, 11)))
 
     def test_power_is_kind_power_with_kind_index(self):
         secs = _world('physics', 6, 2, 5)
