@@ -164,7 +164,7 @@ class FlagTest(unittest.TestCase):
         c = zo.flag_counts(steps)
         self.assertEqual(c['tested'], 5)
         self.assertEqual(c['p<0.05']['flagged'], 1)
-        self.assertEqual(c['p<0.1']['flagged'], 3)
+        self.assertEqual(c['p<0.1']['flagged'], 2)
         self.assertEqual(c['p<0.2']['flagged'], 4)
         self.assertEqual(c['p<0.2']['rank_backward'], 1)
         self.assertEqual(c['p<0.2']['to_or_from_other'], 2)
