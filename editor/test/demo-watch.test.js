@@ -19,7 +19,7 @@ document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<scri
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
 let text = '# Synthetic title A\n\nA made-up paragraph.\n';
-const ROTEXT = 'Title\n=====\n\n+ one\n+ two\n\n\nA  word.\n\n\n';
+const ROTEXT = 'A ~~struck~~ word.\n'; // unsupported construct: opens read-only
 let disk = '"v0"';
 let n = 0;
 let failGet = false;
@@ -167,10 +167,9 @@ test('a failed GET shows no notice and the next check tries again', async () => 
 test('a read-only document is never checked', async () => {
   const sel = document.getElementById('samples');
   sel.value = 'b.md';
-  sel.dispatchEvent(new Event('change'));
-  await wait(30);
-  await waitLoaded();
-  assert.equal(demoState.editor.readOnly, true);
+  sel.dispatchEvent(new window.Event('change'));
+  for (let i = 0; i < 300 && !(demoState.sample === 'b.md' && demoState.editor && /^Loaded/.test(status())); i += 1) await wait(10);
+  assert.equal(demoState.editor.readOnly, true, status());
   const before = gets.length;
   const bBefore = bGets;
   n += 1; // b.md's ETag changes
@@ -180,16 +179,16 @@ test('a read-only document is never checked', async () => {
   assert.equal(bGets, bBefore, 'no GET of the read-only document');
   assert.ok(!noticed());
   sel.value = 'a.md';
-  sel.dispatchEvent(new Event('change'));
+  sel.dispatchEvent(new window.Event('change'));
   await wait(30);
   await waitLoaded();
 });
 
 test('?watch=0 makes no periodic GET', async () => {
-  history.replaceState(null, '', '/?autosave=0&watch=0');
+  window.history.replaceState(null, '', '/?autosave=0&watch=0');
   await wait(WATCH * 2);
   const before = gets.length;
   await wait(WATCH * 4);
   assert.equal(gets.length, before);
-  process.exit(0);
 });
+

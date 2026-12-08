@@ -119,6 +119,7 @@ atomic, each on its own.
   and Save refuse it and say why; the text stays in source view. The server refuses such a `PUT` too (409).
   (AP-09)
 - **Autosave:** the demo autosaves an edited document after a short pause (ED-05); `?autosave=0` turns it off.
+- **Changed on disk while open (AP-13):** on focus and every 5 s while visible the page asks for the file's version; a change shows "Changed on disk" with Reload (or Reload / Overwrite if you have unsaved edits). `?watch=<ms>` sets the interval, `?watch=0` turns the periodic check off.
 - **File changed on disk after the page opened it:** neither Save nor autosave overwrites it; the server
   answers 409, the file keeps the other change, and the page keeps your text and says to reload. (AP-11)
   The page then shows two buttons and sends no save until one is taken: **Reload from disk** reopens
