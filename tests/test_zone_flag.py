@@ -230,5 +230,34 @@ class CommandTest(unittest.TestCase):
         zf.check_rebuilt(1622, 330, {'engineering': 395, 'social-science': 262})
 
 
+class TextPositionTest(unittest.TestCase):
+    """A section's text position is its index in its document, checked against its smallest paragraph number."""
+
+    def _secs(self):
+        # sentence ids are hash-like: their smallest string does not sort in text order
+        return {('d1', 'a'): {'index': 0, 'paragraphs': [0, 1], 'sentences': ['f3', 'c9']},
+                ('d1', 'b'): {'index': 1, 'paragraphs': [2, 3], 'sentences': ['a7', 'e1']},
+                ('d1', 'c'): {'index': 2, 'paragraphs': [5], 'sentences': ['b2']},
+                ('d2', 'x'): {'index': 0, 'paragraphs': [0], 'sentences': ['z0']},
+                ('d2', 'y'): {'index': 3, 'paragraphs': [4], 'sentences': ['00']}}
+
+    def test_position_is_index_not_smallest_sentence_id(self):
+        secs = self._secs()
+        pos = zf.text_positions(secs, list(secs))
+        self.assertEqual(pos, {k: v['index'] for k, v in secs.items()})
+        rows = [_sec(d, 'engineering', [F, G], pos[(d, k)]) for d, k in [('d1', 'c'), ('d1', 'b'), ('d1', 'a')]]
+        self.assertEqual([r['start'] for r in zf.ordered(rows)], [0, 1, 2])
+
+    def test_stops_when_index_and_paragraph_orders_disagree(self):
+        secs = self._secs()
+        secs[('d1', 'c')]['paragraphs'] = [1]  # index says after b, paragraphs say before
+        secs[('d1', 'a')]['paragraphs'] = [0]
+        with self.assertRaises(SystemExit):
+            zf.text_positions(secs, list(secs))
+
+    def test_zp03_folder_is_found_from_root(self):
+        self.assertEqual(zf.zp03_dir('/r'), Path('/r') / 'moves' / 'zp03-r313')
+
+
 if __name__ == '__main__':
     unittest.main()
