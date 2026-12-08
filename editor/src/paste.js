@@ -47,7 +47,7 @@ export function relativeImagePath(src, docDir) {
     try {
       const u = new URL(src);
       if (u.host && u.host !== 'localhost') return src;
-      p = decodeURIComponent(u.pathname).replace(/%/g, '%25');
+      p = decodeURIComponent(u.pathname).replace(/%/g, '%25').replace(/#/g, '%23').replace(/\?/g, '%3F');
     } catch { return src; }
     if (/^\/[A-Za-z]:/.test(p)) return src; // file:///C:/ (Windows): not rewritten
   } else if (src.startsWith('/') && !src.startsWith('//')) p = src;
@@ -112,11 +112,12 @@ const pruneBlank = (frag) => {
 /** An <img>/<image> start tag, quote-aware. */
 const IMG_TAG = /<(?:img|image)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
 /**
- * A167: what is left of an <img>/<image> tag that IMG_TAG could not match (no closing `>`, or an
- * unclosed quote): the tag name and the `name=value` attributes that follow it, a quoted value
- * ending at its quote or the line end. Boolean words after it are kept as text.
+ * A167: what is left of an <img>/<image> tag that IMG_TAG could not match (no closing `>`, an unclosed
+ * quote, bare attributes, a `/` separator): the span up to the line end or the next `<`.
  */
-const IMG_OPEN = /<(?:img|image)\b(?:\s+[^\s=>"'/]+\s*=\s*(?:"[^"\n]*"?|'[^'\n]*'?|[^\s"'>]+))*\s*\/?>?/gi;
+const IMG_PARTIAL = /<(?:img|image)\b[^<\n]*/gi;
+const IMG_ANY = new RegExp(`${IMG_TAG.source}|${IMG_PARTIAL.source}`, 'gi');
+const BAD_SCHEME = /(?:data|blob|javascript|filesystem):/i;
 /**
  * A166: delete raw HTML image tags whose src (or any srcset candidate) is not a path from pasted
  * text, before Markdown parsing, so no html node or text holding a data:/blob:/javascript: image
@@ -127,13 +128,24 @@ const IMG_OPEN = /<(?:img|image)\b(?:\s+[^\s=>"'/]+\s*=\s*(?:"[^"\n]*"?|'[^'\n]*
 export function stripRawImages(text, ownerDocument) {
   if (!/<im(?:g|age)\b/i.test(text)) return text;
   const inert = ownerDocument.implementation.createHTMLDocument('');
-  return text.replace(IMG_TAG, (tag) => {
-    inert.body.innerHTML = tag;
-    const el = inert.body.querySelector('img');
-    if (!el) return '';
-    const srcs = [el.getAttribute('src') ?? '', ...(el.getAttribute('srcset') ?? '').split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean)];
-    return srcs.every(isPathSrc) ? tag : '';
-  }).replace(IMG_OPEN, (tag) => (/(?:data|blob|javascript|filesystem):/i.test(tag.replace(/[\t\n\r]/g, '')) ? '' : tag));
+  const dec = inert.createElement('textarea');
+  const isTag = new RegExp(`^(?:${IMG_TAG.source})$`, 'i');
+  return text.replace(IMG_ANY, (tag) => {
+    if (isTag.test(tag)) {
+      inert.body.innerHTML = tag;
+      const el = inert.body.querySelector('img');
+      if (!el) return '';
+      const srcs = [el.getAttribute('src') ?? '', ...(el.getAttribute('srcset') ?? '').split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean)];
+      return srcs.every(isPathSrc) ? tag : '';
+    }
+    const clean = (t) => { dec.innerHTML = t.replace(/</g, '&lt;'); return dec.value.replace(/[\u0000-\u0020\u007f-\u009f]/g, ''); };
+    if (!BAD_SCHEME.test(clean(tag))) return tag;
+    // delete through the end of the last quoted/unquoted token holding the scheme; keep trailing text
+    let end = tag.length, at = 0;
+    for (const m of tag.matchAll(/"[^"\n]*"?|'[^'\n]*'?|[^\s"']+/g)) if (BAD_SCHEME.test(clean(m[0]))) at = m.index + m[0].length;
+    if (at) end = at;
+    return tag.slice(end);
+  });
 }
 
 /**
