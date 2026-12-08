@@ -1,0 +1,225 @@
+{
+ "gate": "zone_context",
+ "status": "draft: part 1 (R313/A136); not confirmed; the planner promotes it to zone_context.json under strong-model review (D-034, D-014), merged before the run",
+ "threshold": "per half read as test, the kill is kappa(S1) minus kappa(S0) under 0.05 on the point estimate, or the low end of its paired 95 % percentile interval (the same 2,000 resamples of the test half's documents) at or under 0; the pass is D-051's: S1 0.40 or more and 0.10 or more above arm A, on point estimates. Readings, the first that matches: (1) context recovers the zones: S1 meets the pass in both halves and is killed in neither; (2) context adds nothing to the probe: killed in both halves; (3) context adds, not to the bar: killed in neither half; (4) cannot tell at this size: one half killed. Where S1 meets the pass in both halves and is killed in one or both, the reading is the one its kills give, labelled 'S1 meets the pass bars without a gain over S0'. Always labelled 'LLM-built labels, agreed by two readers; no expert judgment; one draw; test halves already read by ZP-01'. Every bar compared after rounding to 9 decimals (zone_probe._r)",
+ "metric": "Cohen's kappa of an arm's prediction against ZP-01's agreed zone on the test half, by ZP-01's probe code (zone_probe.probe_direction's fitting, kappa and resamples: numpy.random.default_rng(31303), moves_zones.resample_counts and kappa_with_ci, 2,000 resamples of the test half's documents); paired differences within a resample (moves_zones.diff_ci)",
+ "rules": {
+  "question": {
+   "value": "held to the same unit (the paragraph as the mean of its sentences' vectors, each centred on its document) and the same pooling (token mean of last_hidden_state), does a sentence vector computed with its section in the encoder's view recover the agreed zone better than the same vector computed from the sentence alone?",
+   "source": "row ZP-02 Question; D-051 item 5; D-052 item 3"
+  },
+  "labels_and_split": {
+   "rule": "ZP-01's 1,622 agreed labels, rebuilt from its stored replies by experiments.zone_probe's own functions (zone_probe._setup on output/moves/zp01-r313, which hash-checks ZP-01's freeze, record, code and inputs; collect_labels; agreed: both readers answered and gave the same zone, in draw order); ZP-01's halves, probe, standardisation, folds, seeds (31301 to 31304), metric and 2,000 resamples, unchanged (record zone_probe). No new label, no reader, no provider call",
+   "source": "row ZP-02 Labels and split"
+  },
+  "arms": {
+   "S0": "each frame sentence of a drawn paragraph passed through BGE-M3 alone (tokenizer.json of the model folder, no truncation, <s> and </s> added; one sentence a pass, no padding), its vector the unweighted mean, in float64, of the raw last_hidden_state rows of all its tokens but the special ones (the tokenizer's special-token mask), no normalisation",
+   "S1": "the same pooling over the tokens whose character offsets start inside the sentence's own span of the joined context text (special and zero-width tokens left out; rules.context.token_to_sentence), the states taken from one pass over the sentence's context (rules.context); a sentence's S1 vector comes from the pass for its own paragraph (the whole-section pass where one exists, otherwise its paragraph's window), never from a window built for another paragraph",
+   "paragraph": "for each arm, the paragraph is the mean of its sentences' vectors, each with its document mean removed: the mean over every sentence of the document's drawn paragraphs, agreed or not, computed for the documents that hold an agreed paragraph (as ZP-01's arm C); then the probe's own standardisation, fitted on the training half",
+   "same_except_context": "S0 and S1 differ in nothing but what else the encoder saw",
+   "model_dir": "/home/dev/.cache/embed-write/models/bge-m3",
+   "model_files": {
+    "model.onnx": "97142bef4a6909ffd37adb83c63caa47a8f71f8bf8800f01734f388b98034769",
+    "tokenizer.json": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08",
+    "model.onnx.data": "303112e49a08e26e450d7cf90c3fecf2978983433432db4d1bdc5eb2ecd8e1f0"
+   },
+   "model_note": "the folder and the three files' sha256 of record zone_probe (rules.arms.C), checked at count, freeze and read; model.onnx outputs last_hidden_state of shape [batch, sequence, 1024] (checked at part 1); the harness's own onnxruntime session keeps every token state, 2 intra-op threads, 1 inter-op, no spinning",
+   "A_B_D": "ZP-01's arms A, B and D, built as zone_probe.read_stage builds them (zone_context.zp01_features), for the re-derivation and beside the reading",
+   "source": "row ZP-02 Arms"
+  },
+  "context": {
+   "rule": "the context of a drawn paragraph: its whole section (the section's frame sentences in order, joined by one space) where that fits the token limit; otherwise a window of whole sentences around the paragraph (window_rule)",
+   "token_limit": 8192,
+   "token_limit_rule": "8,192 tokens of the tokenizer's encoding of the joined text, the two special ones included (the model's maximum); a pass is one sequence, never truncated",
+   "token_limit_why": "the row's default. The timed sample shows it workable: the largest pass (8,192 tokens) ran in 92 s with the process at about 12.2 GB peak resident memory on a host of 216 GB (rules.estimate)",
+   "token_limit_choice": "part 1's proposal (R313/A136), fixed with token counts in view and no figure of S0 or S1 in existence; for the planner's promotion under strong-model review (D-034, D-014)",
+   "window_rule": "for a paragraph (its sentences i to j-1) of a section over the limit: start from the paragraph alone; then, turn about, one whole sentence before and one whole sentence after (before first), each taken only when the joined window with it (counted by the tokenizer, special tokens included) stays at or under 8,192; a side ends at the section's edge or at the first sentence that does not fit, and the window is done when both sides have ended. A paragraph alone over the limit stops the run (none exists: the largest pass of the plan is a window of 8,192 tokens). Each needed paragraph of a windowed section has its own window and its own pass (zone_context.window, passes_of)",
+   "window_rule_why": "holds the paragraph and whole sentences only, as near to centred on it as the section's edges allow, and as much context as the limit takes; no sentence is cut",
+   "window_choice": "part 1's proposal (R313/A136), fixed with token counts in view and no figure of S0 or S1 in existence; for the planner's promotion under strong-model review (D-034, D-014)",
+   "token_to_sentence": "the joined text's span of each sentence is [start, end) of its characters. A token belongs to the sentence whose span holds its start offset (the tokenizer's character offsets), after the start is moved forward past any whitespace. Straddling: the tokenizer gives a word's token the space before it (a token '▁It' starts on the joining space), so a token that starts on the joining space between two sentences belongs to the sentence after it; a token whose moved start falls in no span is left out; special tokens and zero-width tokens (end at or before start) are left out. On space-joined text no token holds characters of two sentences, except where the tokenizer's offsets are themselves off (below) (zone_context.assign_tokens)",
+   "token_to_sentence_choice": "part 1's proposal (R313/A136), fixed with token counts in view and no figure of S0 or S1 in existence; for the planner's promotion under strong-model review (D-034, D-014)",
+   "offsets_finding": "part 1 found one context pass (a window) whose text holds a control character that the tokenizer's normalizer drops; after it the tokenizer's character offsets lag the text by one character for the rest of the pass, so 285 tokens there straddle two sentences by their offsets and 8 needed sentences get S1 token ids other than their S0 ids. No other pass has a straddling token. The 8 sentences are kept (the row drops no sentence) and are under the 1 % stop; the rule is applied as written, to the offsets as the tokenizer gives them",
+   "source": "row ZP-02 Arms (the context)"
+  },
+  "differing_ids": {
+   "rule": "part 1 counts, on token ids only, the sentences whose S1 token ids differ from their S0 ids; over 1 % of the sentences, part 1 stops and returns to planning; no sentence is dropped. The freeze repeats the count and stops over 1 %. Part 1 also counts the needed sentences with no S0 token and those with no S1 token (after rules.context.token_to_sentence, in the pass for the sentence's own paragraph): such a sentence cannot be pooled and the row drops none, so the freeze (and freeze --counts-only) stops when either count is over 0 and the plan returns to planning; both counts are 0 (rules.counts.sentences_with_no_s0_token, sentences_with_no_s1_token)",
+   "count": 8,
+   "of": 12339,
+   "share": 0.000648,
+   "source": "row ZP-02 Arms"
+  },
+  "probe": {
+   "rule": "S0 and S1 go through ZP-01's own probe code (zone_probe.probe_direction's fitting, kappa and resamples), in each direction together with B, D and S1 joined with the profile; only their kappas, intervals and paired differences on the shared resamples are read, never that function's choice of a best arm, its curve or its engineering split for them (the harness drops best, selection, best_minus_A, learning_curve, one_zone_against_rest and the confusion table from what it stores)",
+   "source": "row ZP-02 How the probe is called"
+  },
+  "rederivation": {
+   "rule": "the run recomputes the test kappa point estimates of ZP-01's arms A, B and D in both directions (D's scores by moves_zones.ep52_scores on the same inputs) and stops if one differs from ZP-01's results.json (probe.directions[h].arms) by more than 0.0001 (after rounding to 9 decimals); it runs on ZP-01's arms alone (B and D, A built by the probe) right after ZP-01's features are rebuilt and before any embedding, so the stop comes before any embedding and before anything is written (the same check is repeated inside the reading)",
+   "source": "row ZP-02 Re-derivation"
+  },
+  "bars": {
+   "pass_kappa": 0.4,
+   "pass_margin": 0.1,
+   "min_gain": 0.05,
+   "rederivation_tolerance": 0.0001,
+   "differing_max_share": 0.01,
+   "interval": "95 % percentile, paired, 2,000 resamples of the test half's documents",
+   "rounding": "9 decimals, as zone_probe._r",
+   "comparisons": "the kill: S1 minus S0 under 0.05, or the interval's low end at or under 0; the pass: at or above 0.40 and at or above 0.10 over A",
+   "whose": "the 0.40 and 0.10 are D-051's pass; the kill, its 0.05, the readings and the rounding are the planner's (row ZP-02), set with ZP-01's figures in view"
+  },
+  "readings": {
+   "order": [
+    "context recovers the zones",
+    "context adds nothing to the probe",
+    "context adds, not to the bar",
+    "cannot tell at this size"
+   ],
+   "always": "LLM-built labels, agreed by two readers; no expert judgment; one draw; test halves already read by ZP-01",
+   "pass_without_gain": "S1 meets the pass bars without a gain over S0",
+   "source": "row ZP-02 Readings"
+  },
+  "beside_deciding_nothing": [
+   "S0 and S1 kappas with intervals in each half, and A, B, C, D from ZP-01 (A, B and D recomputed; C from ZP-01's results.json)",
+   "S0 minus B (pooling and the centring set together, not separable: B is centred over every frame sentence of the document)",
+   "S1 minus B and S1 minus D, paired",
+   "S1 joined with the epistemic profile, and it minus S1, paired",
+   "the 5-fold by document over all agreed labels for S0 and S1",
+   "S1 minus S0 on the agreed paragraphs whose two accepted replies each had exactly n non-empty lines (n the paragraphs the job asked about; counted from the stored reply lines of first.jsonl and rest.jsonl) and on the other agreed paragraphs (post hoc, after the audit's finding on ZP-01): rules.counts.exact_lines",
+   "S1 minus S0 by sentences in context: paragraphs whose S1 came from a window against those from the whole section",
+   "engineering against the rest (probe_direction's split, S0 and S1 among the arms)"
+  ],
+  "limits": [
+   "both test halves were read by five arms in ZP-01 and the 0.05 bar was set with those figures in view",
+   "the labels and their noise are ZP-01's (a third of the accepted replies carry more lines than asked)",
+   "token-mean pooling is not the pooling BGE-M3 was trained for ([CLS]), which is why S0 and not B is the comparison",
+   "one model, one context rule, an untuned linear probe",
+   "a gain would not show order or structure, nor that an expert would give these zones",
+   "the frame sentences of a section are joined by one space: headings and sentences of the source outside the frame are not in the context",
+   "8 sentences in one window pass are pooled over offsets the tokenizer shifted by one character (rules.context.offsets_finding)",
+   "the time and memory estimate is from 20 passes and 200 sentences (rules.estimate)"
+  ],
+  "after": {
+   "rule": "if it reads 'context recovers the zones', the pass branch of D-051 item 5 opens, each test its own row; otherwise the choice between roles read by an LLM and a new corpus is the operator's, raised then as a dashboard item with ZP-01's and ZP-02's figures and the planner's recommendation",
+   "source": "row ZP-02 After it; D-052 item 4"
+  },
+  "counts": {
+   "documents": 64,
+   "sections": 833,
+   "drawn_paragraphs_needed": 2494,
+   "sentences_to_embed_alone": 12339,
+   "context_passes": 881,
+   "whole_section_passes": 831,
+   "window_passes": 50,
+   "sections_windowed": 2,
+   "paragraphs_from_a_window": 50,
+   "tokens_in_all_passes": 1049512,
+   "tokens_at_the_largest_pass": 8192,
+   "tokens_alone_all": 424735,
+   "tokens_at_the_largest_sentence": 191,
+   "sentences_with_differing_token_ids": 8,
+   "tokens_straddling_two_sentences": 285,
+   "sentences_with_no_s0_token": 0,
+   "sentences_with_no_s1_token": 0,
+   "passes_over_4096_tokens": 62,
+   "passes_over_2048_tokens": 102,
+   "drawn_paragraphs": 2500,
+   "drawn_documents": 65,
+   "both_answered": 2441,
+   "agreed": 1622,
+   "agreed_documents": 64,
+   "agreed_per_half": {
+    "0": 844,
+    "1": 778
+   },
+   "exact_lines": {
+    "agreed_exact": 1024,
+    "agreed_other": 598,
+    "both_answered_exact": 1380,
+    "both_answered_other": 1061
+   }
+  },
+  "counts_basis": "computed by code, never by hand: python -m experiments.zone_context count on the stored inputs (R313/A136, at commit 0790d79; repeated without the timed sample, with freeze --counts-only, at commit 0c61493 after the repairs of A136-fix1: every count equal, and the two counts it added, sentences_with_no_s0_token and sentences_with_no_s1_token, both 0), nothing written; the estimate (rules.estimate) is from the timed sample at commit 0790d79, not repeated; the freeze re-derives every count and stops if any differs. Counts are of the 64 documents that hold an agreed paragraph (drawn_documents 65: one drawn document holds none and needs no vector); drawn_paragraphs_needed is every drawn paragraph of those documents; sentences_to_embed_alone are their frame sentences; context_passes = whole_section_passes + window_passes; sections_windowed are the sections over 8,192 tokens; tokens_* count the tokenizer's ids, special ones included; exact_lines: agreed_exact + agreed_other = 1,622, and on the 2,441 both answered 1,380 and 1,061, equal to the audit of ZP-01",
+  "estimate": {
+   "passes_timed": 20,
+   "sentences_timed": 200,
+   "largest_pass_tokens": 8192,
+   "largest_pass_seconds": 92.09864774602465,
+   "sample_pass_tokens": 32701,
+   "sample_pass_seconds": 272.777952400269,
+   "seconds_per_sentence_alone": 0.15365972828003577,
+   "fit_seconds": {
+    "per_token": 0.002366369764355291,
+    "per_token_squared": 1.1545243706684534e-06
+   },
+   "estimate_seconds_passes": 7555.206354789887,
+   "estimate_seconds_sentences": 1896.0073872473613,
+   "estimate_seconds_embedding": 9451.21374203725,
+   "peak_memory_kb": 12189484,
+   "basis": "python -m experiments.zone_context count --timed-sample (R313/A136): the largest pass and 19 drawn by numpy.random.default_rng(31305), 200 sentences alone drawn by the same generator, one at a time under OMP_NUM_THREADS=2 nice -n 15, 2 onnxruntime threads; states discarded, nothing stored. Pass seconds fitted as c1 n + c2 n^2 over the sample's token counts and summed over the 881 passes; sentences at the sample's mean",
+   "reading": "embedding about 9,450 s (about 2.6 h) plus ZP-01's feature rebuild (EP-52 scores, centred vectors) and the probe in both directions with five arms, the groups and the 5-fold: about 3 to 4 hours in all. Peak resident memory about 12.2 GB (the process at the 8,192-token pass: model weights about 2.3 GB plus attention); held across documents only two paragraph vectors per drawn paragraph (about 40 MB) and the drawn sections' texts",
+   "memory_bound": "one context pass at a time; its token states (at most 8,192 x 1,024 float32, 32 MB, plus the model's working memory) are dropped after pooling; S0 one sentence at a time"
+  },
+  "progress": "read prints to stderr (counts and seconds only, never text or ids) a stage line at every stage boundary (ZP-01 features, re-derivation, pass count, embedding or its reuse, features stored, probe direction 0 and 1, groups, 5-fold, written), a progress line (document, passes, sentences, seconds) at the first pass and then at least every 60 s during the embedding, and a heartbeat line (stage, passes, sentences, seconds) from a daemon thread at least every 60 s for the whole of read; all under the row's 5 minutes",
+  "outputs": {
+   "rule": "private, output/moves/zp02-r313/: freeze.json (written once), features.npz (S0 and S1 paragraph features of the agreed paragraphs in ZP-01's agreed order, with their draw positions and windowed flags, for the audit), features.json (the sha256 of features.npz, of freeze.json and of the confirmed record, and the code hashes the freeze holds), results.json (the reading, every figure beside it, the re-derivation, whether stored features were reused, peak memory in KB and seconds). features.npz and features.json are written right after the embedding and before the probe; every file is written to a temp file in the same folder and renamed. read refuses without the confirmed record and freeze.json, refuses when results.json exists (one run only), and hash-checks its own code, the record, the inputs and the model files against the freeze. When read starts with features.npz and features.json present and results.json absent (an interrupted run), it re-checks their hashes against the current freeze, record and code and, all equal, reuses the stored features instead of embedding again (said on stderr and in results.json as features_reused: true); on any difference, or with only one of the two files present, it stops and names it, never embedding over the file"
+  },
+  "parts": {
+   "1": "harness and draft record, no run on the corpus beyond token counts and the timed sample (R313/A136)",
+   "2": "the run, once, and its record docs/discovery/zone-context-r313.md (counts and figures only); a strong-model audit recomputes the reading from features.npz before it is reported (D-023)"
+  },
+  "not_allowed": "a second run; a change to any rule, bar or count after the merge (D-034); any figure of S0 or S1 on the real labels before the run"
+ },
+ "inputs": {
+  "zp01 freeze.json": {
+   "path": "moves/zp01-r313/freeze.json",
+   "sha256": "6f2e9519f55e227545ae51500efc6cacc8a6f48d7c6e13cc28905a2823967d16"
+  },
+  "zp01 labelling.json": {
+   "path": "moves/zp01-r313/labelling.json",
+   "sha256": "b8ba2e9f3830f29ba59a22306bbbda3a582b873c79f33a6130818af5e31e41b4"
+  },
+  "zp01 results.json": {
+   "path": "moves/zp01-r313/results.json",
+   "sha256": "1f930642f9789519d623e13c5dcf8cdc356927f68ccb668e5d95db8ee0ed4104"
+  },
+  "zp01 first.jsonl": {
+   "path": "moves/zp01-r313/first.jsonl",
+   "sha256": "a51089e57b368465d74b5b1bb07fd59f7b97fc995375afbddea26e895e0167c2"
+  },
+  "zp01 rest.jsonl": {
+   "path": "moves/zp01-r313/rest.jsonl",
+   "sha256": "84b5215c2909b9dfcdf5d718d512658a78752ed23eb9c1ff2f040ab42461fcaf"
+  },
+  "zone_probe record": {
+   "path": "experiments/preregistration/zone_probe.json",
+   "base": "repository (tracked)",
+   "sha256": "a03cb112ddeb6de86fb07d8f38bb164d6ffe7fb8603edaf3f23214966453b144"
+  },
+  "note": "paths relative to the output root /work/embed-write/output unless base says otherwise; every sha256 computed from the private files by R313/A136; record zone_probe's own inputs (frame, vectors, membership, freezes, zone file, converted sources, EP-52 files and code) are hash-checked through zone_probe._setup and moves_zones.ep52_scores"
+ },
+ "part_1_choices": {
+  "proposed_by": "R313/A136 (executor); token counts in view, no figure of S0 or S1 in existence. For the planner's promotion under strong-model review (D-034, D-014)",
+  "items": [
+   "token limit 8,192 with the two special tokens: rules.context.token_limit",
+   "window rule: rules.context.window_rule",
+   "token to sentence by character offsets, and the straddling rule: rules.context.token_to_sentence",
+   "S0 one sentence a pass, no padding; S1 one pass a sequence: rules.arms",
+   "the progress interval of 60 s: rules.progress",
+   "the timed sample's seed 31305 and its fit: rules.estimate",
+   "S1 joined with the profile read as S1 plus P minus S1: rules.beside_deciding_nothing",
+   "the agreed paragraphs' features stored in features.npz: rules.outputs",
+   "input hashes: inputs",
+   "reuse of an interrupted run's stored features when every hash holds, and the stop on any difference: rules.outputs",
+   "the stop on a needed sentence with no S0 or no S1 token: rules.differing_ids"
+  ]
+ },
+ "part_1_commands": [
+  "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_context count --root /work/embed-write/output --record-file experiments/preregistration/zone_context.draft.json --timed-sample",
+  "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_context freeze --root /work/embed-write/output --out /work/embed-write/output/moves/zp02-r313 --counts-only --record-file experiments/preregistration/zone_context.draft.json"
+ ],
+ "part_2_commands": [
+  "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_context freeze --root /work/embed-write/output --out /work/embed-write/output/moves/zp02-r313",
+  "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_context read --root /work/embed-write/output --out /work/embed-write/output/moves/zp02-r313"
+ ],
+ "commands_note": "part 2 runs in a clean checkout of main at or after the confirmed record's merge commit, with the private inputs in place; no provider key is needed"
+}
