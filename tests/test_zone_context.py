@@ -589,3 +589,35 @@ class DraftRecordTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RealZp01LoaderTest(unittest.TestCase):
+    """read_stage without the ``zp01`` injection: the module's own ZP-01 loader, fed by patched lower loaders."""
+
+    def test_read_runs_on_the_modules_own_zp01_loader(self):
+        docs, items, keys, base = _world(1.0, n_docs=12, per_doc=10)
+        agreed = [(((d, sk), par), it['label']) for (d, (sk, par)), it in zip(keys, items)]
+        exact = {x: i % 2 == 0 for i, (x, _) in enumerate(agreed)}
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            zout = t / 'zp01'
+            zout.mkdir()
+            (zout / 'results.json').write_text(json.dumps(_zp01(items, base, 10)))
+            plan = {'freeze_out': zout, 'wins': [], 'agreed': agreed, 'docs': docs,
+                    'zsrc': {'zones': ZONES[:-1]}}
+            out = t / 'out'
+            out.mkdir()
+            (out / 'freeze.json').write_text('{}')
+            rr = _record_root(t)
+            feats = {'items': items, 'arms': base, 'ep52': {}}
+            with mock.patch.object(zc, '_plan_from', return_value=({'zp01 results.json': zout / 'results.json'},
+                                                                    plan)), \
+                    mock.patch.object(zc, 'zp01_features', return_value=feats), \
+                    mock.patch.object(zc, 'exact_lines', return_value=exact), \
+                    mock.patch.object(zp, 'OTHER', ZONES[-1]):
+                res = zc.read_stage(t, out, record_root=rr, tokenizer=FakeTok(), encoder=fake_encoder(1.0), draws=10,
+                                    checks=lambda *a: None, progress=lambda m: None)
+        self.assertIn(res['reading']['reading'], zc.READINGS)
+        self.assertEqual(res['agreed_labels'], len(keys))
+        self.assertIn('exact', res['directions'][0]['groups'])
+        self.assertEqual(res['counts']['exact_lines']['agreed_exact'], sum(exact.values()))

@@ -650,6 +650,26 @@ def _plan_from(record, root):
     return paths, plan
 
 
+def _real_zp01(record, root):
+    """read's ZP-01 loader: a zero-argument callable giving {'items', 'arms' (B, P, D), 'zones', 'results' (ZP-01's
+    results.json), 'keys' (feature keys in ZP-01's agreed order), 'docs' (the plan of passes), 'groups' ({'exact':
+    per item}), 'counts' (the exact-lines split)}, from ZP-01's own functions and its hash-checked files."""
+    def load():
+        paths, plan = _plan_from(record, root)
+        feats = zp01_features(root, plan)
+        agreed = plan['agreed']
+        exact = exact_lines(plan['freeze_out'], plan['wins'])
+        flags = [bool(exact.get(x)) for x, _ in agreed]
+        return {'items': feats['items'], 'arms': feats['arms'],
+                'zones': list(plan['zsrc']['zones']) + [zp.OTHER],
+                'results': _load_json(paths['zp01 results.json']),
+                'keys': [(d, (sk, par)) for ((d, sk), par), _ in agreed], 'docs': plan['docs'],
+                'groups': {'exact': flags},
+                'counts': {'ep52': feats.get('ep52'),
+                           'exact_lines': {'agreed_exact': sum(flags), 'agreed_other': len(flags) - sum(flags)}}}
+    return load
+
+
 def count(root, record_file, tokenizer=None, encoder=None, timed=False) -> dict:
     """Part 1's counts (and, with ``timed``, the timed sample); nothing written."""
     record = _load_json(record_file)
