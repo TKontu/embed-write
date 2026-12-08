@@ -13,11 +13,13 @@ rebuilt by ``experiments.zone_role.build_sections`` from the inputs record ``zon
 pins (ZP-03's ``count.json`` and ``part_o_sequences.json``); ZP-03's and ZP-04's modules are reused unchanged.
 
 Points the row leaves silent, fixed here before any figure, deciding nothing beyond the row:
-- a document's sections are put in text order by their first membership sentence (stable on ties);
+- a document's sections are put in text order by their index in the document (ZP-01's setup), checked against
+  their smallest paragraph number: the run stops if the two orders disagree in any document;
 - an AUC resample whose plants or natives are empty is left out of the percentiles and counted;
 - the beside figures are points (no intervals); the persistence-only and rank-only scores use the main run's plants;
 - the independent-zones sets use the kind's raw zone shares (no smoothing), drawn with ``rng.choice(7, p=...)``;
-  the model sets draw each zone with ``rng.choice(7, p=row)``.
+  the model sets draw each zone with ``rng.choice(7, p=row)``;
+- the permuted figure permutes the agreed paragraphs of the sections of 2 or more only (those the figures use).
 
 Memory: zone indices, scores and document keys only. Zones are LLM-built (two readers agreed); every figure is
 machine-computed; no expert judgment.
@@ -300,6 +302,23 @@ def kind_power(secs, c, sets=SETS, draws=SET_DRAWS) -> dict:
 
 # --- real data ------------------------------------------------------------------------------------------------------
 
+def zp03_dir(root) -> Path:
+    return Path(root) / 'moves' / 'zp03-r313'
+
+
+def text_positions(secs, keys) -> dict:
+    """(doc, section) -> the section's index in its document; stops if index and smallest paragraph disagree."""
+    by_doc = {}
+    for k in keys:
+        by_doc.setdefault(k[0], []).append(k)
+    for d, ks in by_doc.items():
+        a = sorted(ks, key=lambda k: (secs[k]['index'], k))
+        b = sorted(ks, key=lambda k: (min(secs[k]['paragraphs']), k))
+        if a != b:
+            raise SystemExit(f'stopped: section index and paragraph order disagree in a document ({len(ks)} sections)')
+    return {k: secs[k]['index'] for k in keys}
+
+
 def _real_data(root, out):
     """ZP-03's sections rebuilt as ``zone_order._real_data`` rebuilds them, keeping each section's text position."""
     import hashlib
@@ -307,7 +326,7 @@ def _real_data(root, out):
     from experiments import zone_context as zc
     from experiments import zone_probe as zp
     root, out = Path(root), Path(out)
-    zp03 = out.parent / 'zp03-r313'
+    zp03 = zp03_dir(root)
     if sha256(zp03 / 'count.json') != zo.COUNT_SHA256:
         raise SystemExit('stopped: ZP-03 count.json sha256 differs from the pin')
     if sha256(zp03 / 'part_o_sequences.json') != zo.SEQUENCES_SHA256:
@@ -325,7 +344,8 @@ def _real_data(root, out):
     text = json.dumps(_json(zr._sequences_payload(sections)), indent=1) + '\n'
     if hashlib.sha256(text.encode('utf-8')).hexdigest() != zo.SEQUENCES_SHA256:
         raise SystemExit("stopped: rebuilt sequences differ from ZP-03's part_o_sequences.json")
-    secs_out = [{'doc': s['doc_key'], 'kind': s['area'], 'start': min(secs[(s['doc_key'], s['section'])]['sentences']),
+    pos = text_positions(secs, [(s['doc_key'], s['section']) for s in sections])
+    secs_out = [{'doc': s['doc_key'], 'kind': s['area'], 'start': pos[(s['doc_key'], s['section'])],
                  'zones': [zs.ZONES.index(z) for z in s['agreed']['zones']]} for s in sections]
     check_rebuilt(len(agreed), len(secs_out),
                   {k: sum(len(s['zones']) for s in secs_out if s['kind'] == k) for k in KINDS})
