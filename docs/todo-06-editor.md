@@ -65,7 +65,7 @@ A native writing surface over Markdown: the expert sees formatted text, shortcut
 ## Report-writing behaviours
 
 - [ ] **BH-01** `[A]` Tables: insert and delete rows and columns, Tab navigation
-  - started (R313/A168, Claude lane per D-008, base: merge of part 140): editor/src/table.js commands (insert table, add/delete row and column) and Tab/Shift-Tab cell navigation wired in createEditor; no new dependency.
+  - partial (R313/A168): editor/src/table.js insertTable/addRow*/deleteRow/addColumn*/deleteColumn + Tab/Shift-Tab wired in createEditor; new nodes id null, idPlugin assigns. seen: editor/test/table.test.js 10/10, npm test 656 pass 1 skip. Commands unwired by design until a menu/toolbar row calls them; Tab not yet seen in the app shell.
 - [ ] **BH-02** `[A]` Figures with captions and automatic numbering
 - [ ] **BH-03** `[A]` Cross-references to figures, tables and sections that update on renumbering — check: renumbering test
 - [ ] **BH-04** `[A]` Footnotes; link editing without raw syntax

@@ -18,6 +18,7 @@ import { views } from './render.js';
 import { proposalRequestKeymap } from './request.js';
 import { parseKeepingIds, sourceView } from './source.js';
 import { pastePlugin } from './paste.js';
+import { tableKeymap } from './table.js';
 import { formatKeymap, headingKeymap, headingInputRule, blockInputRules, inlineInputRules, escapeKeymap } from './format.js';
 
 const DocmodelSchemaReady = createTimer('DocmodelSchemaReady');
@@ -51,6 +52,7 @@ const reasonOf = (err) => (err instanceof Error ? err.message : String(err));
  * FM-01: Mod-b/i/e/k format the selection (formatKeymap); `onLinkRequest(text)` supplies a link href.
  * FM-02: Mod-1..6 set/toggle heading level; `#`..`######` + space at paragraph start makes a heading.
  * FM-04: `*x*`, `_x_`, `**x**`, `__x__`, `` `x` `` convert live (inlineInputRules).
+ * BH-01: Tab/Shift-Tab move between table cells (Tab at the last cell adds a row); table.js.
  * FM-06: Backspace right after an input rule restores the typed text (escapeKeymap).
  * FM-05: paste converts Markdown text / HTML to schema content; plain text stays literal (pastePlugin).
  * UX-03: when `onRequest` is given, Mod-Shift-p on a selection calls it (proposalRequestKeymap).
@@ -106,6 +108,7 @@ export async function createEditor({ root, markdown, sidecar = null, serialize, 
         ...xs, history(), overlayPlugin(), referencePlugin(), idPlugin(),
         formatKeymap({ isRich: () => !srcRef?.isSourceView(), onLinkRequest }),
         headingKeymap({ isRich: () => !srcRef?.isSourceView() }),
+        tableKeymap({ isRich: () => !srcRef?.isSourceView() }),
         headingInputRule({ isRich: () => !srcRef?.isSourceView() }),
         ...blockInputRules({ isRich: () => !srcRef?.isSourceView() }),
         inlineInputRules({ isRich: () => !srcRef?.isSourceView() }),
@@ -200,3 +203,5 @@ export { signalDecorations, signalDecorationsPlugin, DEFAULT_WEAK_BELOW, DEFAULT
 export { analysisRequestPlugin } from './analysis.js';
 export { pastePlugin, looksLikeMarkdown } from './paste.js';
 export { legendCss, renderLegendPanel } from './legend.js';
+export { insertTable, addRowBefore, addRowAfter, deleteRow, addColumnBefore, addColumnAfter, deleteColumn,
+  nextCell, previousCell, tableKeymap } from './table.js';
