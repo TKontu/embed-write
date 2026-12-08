@@ -137,3 +137,23 @@ served by a throwaway `python3 -m service.review_server serve` on 127.0.0.1; it 
 page requests nothing but itself, that there is no Save control and that previous and next step
 through every suggestion. Without `--static` the temporary report copies now live in the system temp
 folder.
+
+## Zones and epistemic scores on the static page (DE-12)
+
+`python -m service.demo_characterisation build --out OUT` writes `OUT/report.characterisation.json`
+beside OUT's report copy and placement sidecar (offsets, zone names, scores and counts; no text;
+private under `output/`): per paragraph the ZP-01 agreed zone, or else the arm-D probe's guess trained
+by `experiments.zone_probe`'s own code on every agreed label outside the report's document; per
+sentence the four EP-52 held-out probe scores (`experiments.moves_zones.ep52_scores`). Then
+`node editor/demo/build-static.js --report R --placement P --characterisation C --out FILE` inlines it
+(refused, exit 2, when its `report_sha256` is not the report's). The page shows a zone band in each
+paragraph's left margin (agreed solid, probe lighter and striped), one subtle background per epistemic
+dimension (each with its own checkbox, highlighted at or above the stored threshold, 0.5 where none is
+stored), the suggestions in vermilion with an outline and a ◆, and two legends in a strip at the top
+of the text column that stays in view; the page opens scrolled so the first suggestion's ◆ is about a
+third down the window. Colours are Okabe-Ito.
+
+`npm run smoke:browser -- --report R --placement P --characterisation C --static [ROOT] --shots DIR`
+adds P11 per viewport (the first screen after the load and that scroll: a band, a highlight, both
+legends and the first ◆ wholly in view and not under the header or the strip) and saves the screenshot
+as `DIR/first-screen-<w>x<h>.png` (keep DIR private, under `output/`).

@@ -342,3 +342,29 @@ body {
 .placement-banner-fold > summary { display: inline; cursor: pointer; text-decoration: underline; }
 .placement-banner-fold > summary:focus-visible { outline: 2px solid #8a6d3b; outline-offset: 2px; }
 .placement-banner-more { margin: 0.4rem 0 0; }
+/* DE-12: the characterisation on the first screen. Okabe-Ito colours (colour-blind safe): zones as
+   bands in the left margin (agreed solid, probe lighter and striped), the four epistemic dimensions as
+   subtle backgrounds, the placement suggestions in vermilion with an outline and a ◆ (never a fill only),
+   so a suggestion over a highlighted sentence stays distinguishable. */
+.placement-suggestion { text-decoration-color: #D55E00; outline: 2px solid #D55E00; outline-offset: 1px; border-radius: 2px; background: #D55E0014; }
+.placement-mark { color: #D55E00; font-size: 1rem; top: 0; text-shadow: 0 0 1px #000; }
+.zone-band { position: absolute; left: -0.6rem; top: 0.15em; bottom: 0.15em; width: 6px; border-radius: 2px; background: var(--zone-colour); pointer-events: none; }
+.zone-band.zone-src-probe { opacity: 0.45; background: repeating-linear-gradient(180deg, var(--zone-colour) 0 4px, transparent 4px 7px); }
+.ep-hl.ep-general_particular { background-color: #56B4E933; }
+.ep-hl.ep-attribution_frame { background-color: #E69F0033; }
+.ep-hl.ep-prescriptive_descriptive { background-color: #CC79A733; }
+.ep-hl.ep-hedged_asserted { background-color: #009E7333; box-shadow: inset 0 -2px 0 #009E73; }
+.char-legends { position: sticky; z-index: 1; background: Canvas; display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem;
+  font-size: 0.7rem; line-height: 1.25; padding: 0.3rem 0 0.35rem; border-bottom: 1px solid #8884; }
+.char-legend { border: 1px solid #8884; border-radius: 4px; padding: 0.15rem 0.35rem; }
+.char-legend h3 { font-size: 0.72rem; margin: 0; }
+.char-legend ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 0.5rem; }
+.char-toggle { margin: 0 0.15rem 0 0; width: 0.75rem; height: 0.75rem; vertical-align: -0.1rem; }
+.char-legend label { cursor: pointer; }
+.char-legend p { margin: 0.1rem 0 0; color: #444; }
+.char-swatch { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.2rem; vertical-align: -0.1rem; border-radius: 2px; background: var(--zone-colour, transparent); }
+.char-swatch.ep-hl { border: 1px solid #8886; }
+.char-src-agreed { background: #555; width: 0.4rem; }
+.char-src-probe { width: 0.4rem; opacity: 0.45; background: repeating-linear-gradient(180deg, #555 0 3px, transparent 3px 5px); }
+.char-mark { color: #D55E00; font-weight: 700; }
+.char-threshold { color: #555; }

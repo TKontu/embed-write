@@ -218,3 +218,95 @@ the page id.
 
 **Still owed before the operator is told** (D-023): the strong-model audit of the page, run again, then the loop
 manager's look.
+
+## Part 6: DE-12, the characterisation on the first screen (R313/A137)
+
+Counts and run results only. No report is named here; no sentence is quoted. The same private report copy and
+placement sidecar as parts 2 to 5 (sidecar sha256 `f9170a01834379271e0a2a993a91d9a093a1ed9dfc645258dcc536473a96f690`,
+checked by the builder), copied to `output/demo-r313-de12/` beside the new zone and score sidecar
+`report.characterisation.json` (sha256 `49901bcc8b5150ed5c66b7897e86b7050cd1fed53e0a728b1ababb49997629ad`), built by
+`python -m service.demo_characterisation build --out output/demo-r313-de12` (about 11 minutes, OMP_NUM_THREADS=2; no
+provider call, no network; experiments/zone_probe.py and moves_zones.py called, not changed; the ZP-01 freeze, record
+and code checks of `zone_probe._setup` passed; agreed labels recomputed from ZP-01's logs: 1,622, equal to its results).
+
+### Zones per paragraph (point 1)
+
+| Count | Value |
+| --- | --- |
+| Membership paragraphs of the report's document | 1,459 |
+| Band from a ZP-01 agreed label | 90 |
+| Band from the arm-D probe (trained on 1,532 agreed labels outside the report's document) | 1,316 |
+| No band: no sentence of the paragraph found once in the Markdown | 53 |
+| No band: profile without any EP-52 score | 0 |
+| Bands the page draws (its own match in the document as shown; one per block) | 1,406 (0 dropped) |
+
+Agreed bands by zone: findings 55, grounding 22, reasoning 5, verdict 4, method 3, frame 1. Probe bands by zone:
+findings 346, grounding 302, reasoning 276, frame 173, verdict 117, method 102, other 0. The legend quotes ZP-01's
+stored held-out kappas of arm D, 0.27 (trained on half 0, 778 test paragraphs) and 0.25 (trained on half 1, 844), and
+the record's pass bar 0.40 (`rules.bars.pass_kappa`): the probe did not reach it (ZP-01 reading "cannot tell at this
+size"). The probe's training rows are built as `read_stage` builds them; a paragraph to predict needs at least one
+scored sentence.
+
+### Epistemic highlights per sentence (point 2)
+
+EP-52 held-out scores by `moves_zones.ep52_scores` for 11,241 sentences (the report's frame sentences and the training
+paragraphs'), 0 without a store row. Threshold: EP-52's record and results store no decision threshold, so **all four
+dimensions use the 0.5 fallback**: general against particular, attribution, prescriptive, hedged (the sidecar's
+`fallback_threshold_dimensions`; the legend says so). The scores are the probe's linear scores (log-odds), so 0.5 is a
+probability of about 0.62; applied as the row says, not tuned.
+
+| Count | Value |
+| --- | --- |
+| Frame sentences of the report | 3,477 |
+| Without a store row | 0 |
+| Not found once in the Markdown (not drawn) | 157 |
+| Drawn with scores | 3,320 |
+| Highlighted: general against particular | 805 |
+| Highlighted: attribution | 723 |
+| Highlighted: prescriptive | 438 |
+| Highlighted: hedged | 153 |
+| Sentences with at least one highlight on the page | 1,651 (0 dropped) |
+
+### Page and palette (points 3 and 4)
+
+Palette: Okabe-Ito. Zones: frame orange, grounding sky blue, method bluish green, findings yellow, reasoning blue,
+verdict reddish purple, other black; probe bands at 45 % opacity and striped. Dimensions: sky blue, orange, reddish
+purple, bluish green (hedged also underlined), each a background at low alpha. Suggestions: vermilion ◆ and a 2 px
+vermilion outline over the sentence (not only a fill). The two legends sit in a strip at the top of the text column
+that stays in view; the page scrolls on load so the first suggestion's ◆ is about a third down the window (no
+selection change). DE-11's banner line is unchanged.
+
+### Static page on a throwaway review server (headless Chromium, `--no-sandbox`): 20 passed, 0 failed
+
+`npm run smoke:browser -- --report ... --placement ... --characterisation ... --static output/review-server --shots
+output/demo-r313-de12`. P11 is DE-12's, run right after the load and the page's own scroll, with no other scroll;
+"in view" means the bounding rectangle lies wholly inside innerWidth by innerHeight, and for bands, highlights and
+the ◆ also below the sticky header and legend strip.
+
+| Step | 1280 by 900 | 1366 by 768 |
+| --- | --- | --- |
+| P1 load, 0 exceptions; requests other than `data:` URLs | PASS; 1 | PASS; 1 |
+| P11 window scroll after load | 8563 | 8607 |
+| P11 bands wholly in view | 3 | 3 |
+| P11 highlights wholly in view | 3 | 3 |
+| P11 legends in view | 2 of 2 | 2 of 2 |
+| P11 first ◆ in view | yes | yes |
+| P2, P3, P6 to P8, S2 | PASS (6 of 6) | PASS (6 of 6) |
+| P9, P10 (DE-09/DE-10 panel and text-safety checks, 10 items) | PASS | PASS |
+
+Screenshots (private): `output/demo-r313-de12/first-screen-1280x900.png`, `first-screen-1366x768.png`. A first run
+with the legends inside the side panel failed P9 and P10 at 1366 by 768 (the list could not hold one whole entry);
+the legends were moved to the strip and the run above is the one after that change.
+
+Existing smoke (`npm run smoke:browser`): 29 of 29. Editor tests (`npm test`): 476 passed, 1 conditional skip
+(new: `demo-characterisation.test.js`, 6; DE-10's tests again on a static page with the zone and score sidecar
+inlined, `demo-placement-safe-char.test.js`, 11). Builder tests: `tests/test_demo_characterisation.py`, 4.
+
+### Registration
+
+Dated backups `pages/demo-placement-r313.html.bak-20261208-de12` and `pages.json.bak-20261208-de12` first; the
+rebuilt page (3,840,074 bytes) written over `pages/demo-placement-r313.html`; `pages.json` unchanged (the entry
+exists). The running server was not stopped or restarted. `curl http://192.168.0.94:8742/p/demo-placement-r313`: 200,
+the same bytes as the file; the index lists the page id.
+
+**Before the operator is told:** the loop manager looks at the first-screen screenshots.

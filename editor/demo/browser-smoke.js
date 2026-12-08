@@ -25,6 +25,11 @@
 // page demo-placement-r313 in a temp copy of the review-server root ROOT, served by a throwaway
 // `service.review_server serve` on 127.0.0.1; P1 also counts requests (only the page itself), S2 checks
 // no Save control and previous/next through every item; no saves (P4/P5 are not run). P2 checks the one-line banner.
+// DE-12: `--characterisation C` inlines the zone and score sidecar in that static page and adds P11 per viewport,
+// right after the load and the page's own scroll to the first suggestion (no other scroll): the bounding
+// rectangles of at least one zone band, one epistemic highlight, both legends and the first suggestion's ◆ lie
+// inside innerWidth by innerHeight (bands, highlights and the ◆ also below the sticky header and legend strip); any outside is a
+// FAIL. `--shots DIR` saves that first screen as a PNG per viewport (DIR private, under output/).
 import { spawn } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -364,7 +369,8 @@ async function placementRun(bin, reportArg, placementArg, staticRoot) {
   let url;
   if (isStatic) {
     APP = '@static/0';
-    url = await registerStatic(resolve(reportArg), placement, staticRoot);
+    const car = argValue('--characterisation');
+    url = await registerStatic(resolve(reportArg), placement, staticRoot, car === undefined ? undefined : resolve(car));
   } else {
     res.server = await serve(copies.with, true);
     url = res.server.url;
@@ -384,6 +390,47 @@ async function placementRun(bin, reportArg, placementArg, staticRoot) {
       if (isStatic) console.log(`NOTE S1 ${at}: requests other than data: URLs ${requests.length} (the page itself)`);
       return null;
     });
+    if (isStatic && argValue('--characterisation') !== undefined) {
+      await step(`${at} P11 first screen: a band, a highlight, both legends and the first ◆ in view`, async () => {
+        await sleep(300);
+        const shots = argValue('--shots');
+        if (shots) {
+          mkdirSync(resolve(shots), { recursive: true });
+          const png = await cdp.send('Page.captureScreenshot', { format: 'png' });
+          const file = join(resolve(shots), `first-screen-${at}.png`);
+          writeFileSync(file, Buffer.from(png.data, 'base64'));
+          console.log(`NOTE P11 ${at}: screenshot ${file}`);
+        }
+        const r = await cdp.eval(`(() => {
+          const W = innerWidth, H = innerHeight;
+          // Bands, highlights and the ◆ must lie below the sticky header and the sticky legend strip (not covered).
+          const head = Math.max(document.querySelector('.bar').getBoundingClientRect().bottom,
+            document.querySelector('.char-legends')?.getBoundingClientRect().bottom ?? 0);
+          const inside = (e, below) => { const b = e.getBoundingClientRect();
+            return b.width > 0 && b.height > 0 && b.left >= 0 && b.right <= W && b.bottom <= H && b.top >= (below ? head : 0); };
+          const all = (sel) => [...document.querySelectorAll(sel)];
+          const marks = all('#editor .placement-mark');
+          const first = marks.find((m) => / 1 of /.test(m.getAttribute('aria-label') ?? ''));
+          const legends = all('.char-legend');
+          return { scrollY: Math.round(scrollY), W, H, head: Math.round(head),
+            bands: all('#editor .ProseMirror .zone-band').filter((e) => inside(e, true)).length,
+            agreed: all('#editor .ProseMirror .zone-band.zone-src-agreed').filter((e) => inside(e, true)).length,
+            highlights: all('#editor .ProseMirror .ep-hl').filter((e) => inside(e, true)).length,
+            legends: legends.length, legendsIn: legends.filter((e) => inside(e, false)).length,
+            mark: !!first && inside(first, true),
+            markRect: first ? (({ top, bottom, left, right }) => ({ top: Math.round(top), bottom: Math.round(bottom), left: Math.round(left), right: Math.round(right) }))(first.getBoundingClientRect()) : null,
+            selectionEmpty: getSelection()?.isCollapsed ?? true };
+        })()`);
+        console.log(`NOTE P11 ${at}: scrollY ${r.scrollY}, bands in view ${r.bands} (agreed ${r.agreed}), highlights in view ${r.highlights}, legends in view ${r.legendsIn} of ${r.legends}, first ◆ in view ${r.mark} ${JSON.stringify(r.markRect)}`);
+        const out = [];
+        if (r.bands < 1) out.push('no zone band wholly in view');
+        if (r.highlights < 1) out.push('no epistemic highlight wholly in view');
+        if (r.legends !== 2 || r.legendsIn !== 2) out.push(`legends in view ${r.legendsIn} of ${r.legends}`);
+        if (!r.mark) out.push('the first ◆ is not in view');
+        if (r.scrollY <= 0) out.push('the page did not scroll to the first suggestion');
+        return out.length ? out.join('; ') : null;
+      });
+    }
     await step(`${at} P2 margin marks equal the sidecar's items (${n})`, async () => {
       const got = await cdp.eval(`({ marks: document.querySelectorAll('#editor .placement-mark').length,
         lines: document.querySelectorAll('#editor .placement-suggestion').length,
@@ -859,14 +906,14 @@ async function placementRun(bin, reportArg, placementArg, staticRoot) {
  * DE-11: build the static page and register it as page demo-placement-r313 in a temp copy of a
  * review-server root (pid and lock files not copied; an empty root when none is given), served by a
  * throwaway `python3 -m service.review_server serve` on 127.0.0.1. Returns the page's URL.
- * @param {string} report @param {string} placement @param {string} root
+ * @param {string} report @param {string} placement @param {string} root @param {string} [characterisation]
  */
-async function registerStatic(report, placement, root) {
+async function registerStatic(report, placement, root, characterisation) {
   const copy = join(/** @type {string} */ (res.samples), 'review-root');
   if (root) cpSync(resolve(root), copy, { recursive: true, filter: (src) => !/\.review_server\.(pid|lock)$/.test(src) });
   else mkdirSync(copy);
   mkdirSync(join(copy, 'pages'), { recursive: true });
-  writeFileSync(join(copy, 'pages', 'demo-placement-r313.html'), await buildStaticPage({ report, placement }));
+  writeFileSync(join(copy, 'pages', 'demo-placement-r313.html'), await buildStaticPage({ report, placement, characterisation }));
   const pagesFile = join(copy, 'pages.json');
   const pages = existsSync(pagesFile) ? JSON.parse(readFileSync(pagesFile, 'utf8')) : {};
   pages['demo-placement-r313'] = 'Machine suggestions in the margin (thin demo)';

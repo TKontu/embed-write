@@ -1,0 +1,270 @@
+// @ts-check
+// DE-12 (D-050): the characterisation of a placement report, shown on the first screen. From the
+// sidecar service/demo_characterisation.py writes (offsets, zone names, scores; no text):
+// (1) a zone band in the left margin of each paragraph that has a zone: the ZP-01 agreed label, or
+// the arm-D probe's prediction (lighter, striped); (2) epistemic highlights per sentence, one
+// background colour per dimension, each dimension toggleable, a sentence highlighted when its score
+// is at or above the dimension's stored threshold (never tuned here). Decorations only (IA-02): the
+// document is never changed. Colours: Okabe-Ito. Production caller: editor/demo/app.js.
+import { Decoration, DecorationSet } from '@milkdown/prose/view';
+import { Plugin, PluginKey } from '@milkdown/prose/state';
+
+export const ZONE_LABEL = 'LLM-read zone, weak';
+export const SCORE_LABEL = 'LLM-built scores, no person has judged them';
+export const characterisationKey = new PluginKey('demoCharacterisation');
+/** Okabe-Ito, by zone (vermilion is the placement marks'). */
+export const ZONE_COLOURS = { frame: '#E69F00', grounding: '#56B4E9', method: '#009E73', findings: '#F0E442',
+  reasoning: '#0072B2', verdict: '#CC79A7', other: '#000000' };
+/** Okabe-Ito, by epistemic dimension (backgrounds at low alpha, demo.css). */
+export const DIM_COLOURS = { general_particular: '#56B4E9', attribution_frame: '#E69F00',
+  prescriptive_descriptive: '#CC79A7', hedged_asserted: '#009E73' };
+
+/** @param {any} side */
+export function checkCharacterisation(side) {
+  if (!side || typeof side !== 'object' || side.row !== 'DE-12') throw new Error('characterisation sidecar must be DE-12\'s');
+  if (side.wording?.zone_label !== ZONE_LABEL || side.wording?.score_label !== SCORE_LABEL) throw new Error('characterisation labels differ');
+  if (typeof side.report_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(side.report_sha256)) throw new Error('characterisation report_sha256 missing');
+  if (!Array.isArray(side.zones) || !side.zones.every((z) => z in ZONE_COLOURS)) throw new Error('characterisation zones unknown');
+  if (!Array.isArray(side.dimensions) || !side.dimensions.every((d) => d.key in DIM_COLOURS && typeof d.threshold === 'number')) {
+    throw new Error('characterisation dimensions unknown');
+  }
+  const span = (p) => p && Number.isInteger(p.start) && Number.isInteger(p.end) && p.start >= 0 && p.end > p.start;
+  if (!Array.isArray(side.paragraphs) || !side.paragraphs.every((p) => span(p) && side.zones.includes(p.zone) && ['agreed', 'probe'].includes(p.source))) {
+    throw new Error('bad characterisation paragraph');
+  }
+  if (!Array.isArray(side.sentences) || !side.sentences.every((s) => span(s) && Array.isArray(s.scores) && s.scores.length === side.dimensions.length)) {
+    throw new Error('bad characterisation sentence');
+  }
+  return side;
+}
+
+/**
+ * The document's text with the position of each character; blocks joined by a newline (no position).
+ * @param {import('@milkdown/prose/model').Node} doc
+ */
+function docText(doc) {
+  let text = '';
+  /** @type {number[]} */
+  const pos = [];
+  doc.forEach((block, offset) => {
+    if (text) { text += '\n'; pos.push(-1); }
+    block.descendants((n, p) => {
+      if (n.isText && n.text) {
+        for (let k = 0; k < n.text.length; k += 1) pos.push(offset + 1 + p + k);
+        text += n.text;
+      }
+      return true;
+    });
+  });
+  return { text, pos };
+}
+
+/**
+ * @typedef {{ block: number, from: number, zone: string, source: string, anchor: { from: number, to: number } }} Band
+ * @typedef {{ from: number, to: number, dims: string[] }} Highlight
+ */
+
+/**
+ * Resolve the sidecar against the opened document: each span's text (sliced from the Markdown) must be
+ * found exactly once in the document as shown, else it is dropped and counted (never guessed).
+ * @param {string} markdown @param {any} side @param {import('@milkdown/prose/model').Node} doc
+ * @returns {{ bands: Band[], highlights: Highlight[], dropped: { bands: number, highlights: number } }}
+ */
+export function resolveCharacterisation(markdown, side, doc) {
+  const { text, pos } = docText(doc);
+  const find = (/** @type {{ start: number, end: number }} */ s) => {
+    if (s.end > markdown.length) return null;
+    const want = markdown.slice(s.start, s.end);
+    const k = text.indexOf(want);
+    if (k < 0 || text.indexOf(want, k + 1) >= 0) return null;
+    return { from: pos[k], to: pos[k + want.length - 1] + 1 };
+  };
+  /** @type {Band[]} */
+  const bands = [];
+  const seen = new Set();
+  const dropped = { bands: 0, highlights: 0 };
+  for (const p of side.paragraphs) {
+    const at = find(p);
+    if (!at) { dropped.bands += 1; continue; }
+    const $at = doc.resolve(at.from);
+    const block = $at.index(0);
+    if (seen.has(block)) { dropped.bands += 1; continue; }
+    seen.add(block);
+    bands.push({ block, from: $at.before(1) + 1, zone: p.zone, source: p.source, anchor: at });
+  }
+  /** @type {Highlight[]} */
+  const highlights = [];
+  for (const s of side.sentences) {
+    const at = find(s);
+    if (!at) { dropped.highlights += 1; continue; }
+    const dims = side.dimensions.filter((/** @type {any} */ d, /** @type {number} */ k) => s.scores[k] >= d.threshold).map((/** @type {any} */ d) => d.key);
+    if (dims.length) highlights.push({ ...at, dims });
+  }
+  return { bands, highlights, dropped };
+}
+
+/** @param {Document} dom @param {Band} band */
+function bandEl(dom, band) {
+  const el = dom.createElement('span');
+  el.className = `zone-band zone-${band.zone} zone-src-${band.source}`;
+  el.setAttribute('contenteditable', 'false');
+  el.setAttribute('aria-hidden', 'true');
+  el.dataset.zone = band.zone;
+  el.dataset.source = band.source;
+  el.style.setProperty('--zone-colour', /** @type {any} */ (ZONE_COLOURS)[band.zone]);
+  el.title = `${ZONE_LABEL}: ${band.zone} (${band.source === 'agreed' ? 'agreed by two LLM readers' : 'probe, did not reach the pass bar'})`;
+  return el;
+}
+
+/**
+ * Plugin state. `anchors` (one hidden range per band, over the sentence that located its paragraph)
+ * and `hl` (the highlights) are made once from the document as opened and only mapped from then on;
+ * the band widgets are rebuilt from the anchors after each change (as the placement marks are from
+ * their underlines), so a paragraph split or joined and undone keeps its band. `off`: dimensions hidden.
+ * @typedef {{ anchors: DecorationSet, hl: DecorationSet, off: Set<string>, shown: DecorationSet }} CharState
+ */
+
+/**
+ * @param {import('@milkdown/prose/model').Node} doc @param {DecorationSet} anchors @param {DecorationSet} hl
+ * @param {Set<string>} off @returns {CharState}
+ */
+function compose(doc, anchors, hl, off) {
+  const seen = new Set();
+  const widgets = [];
+  for (const a of anchors.find()) {
+    const $a = doc.resolve(a.from);
+    if ($a.depth < 1) continue;
+    const at = $a.before(1) + 1;
+    if (seen.has(at)) continue;
+    seen.add(at);
+    const band = /** @type {Band} */ (a.spec.band);
+    widgets.push(Decoration.widget(at, (view) => bandEl(view.dom.ownerDocument, band),
+      { side: -2, ignoreSelection: true, key: `zone-${at}-${band.zone}-${band.source}` }));
+  }
+  const lit = hl.find(undefined, undefined, (spec) => !off.has(spec.dim));
+  return { anchors, hl, off, shown: DecorationSet.create(doc, [...widgets, ...lit]) };
+}
+
+/**
+ * @param {Band[]} bands @param {Highlight[]} highlights
+ * @param {() => number} [coveredTop] pixels at the window's top covered by the header and the legends:
+ * scrolling a position into view keeps it below them (ProseMirror's scrollMargin, read on each scroll).
+ */
+export function characterisationPlugin(bands, highlights, coveredTop = () => 0) {
+  return new Plugin({
+    key: characterisationKey,
+    state: {
+      init: (_c, state) => {
+        const anchors = DecorationSet.create(state.doc, bands.map((b) => Decoration.inline(b.anchor.from, b.anchor.to, {}, { band: b })));
+        const hl = DecorationSet.create(state.doc,
+          highlights.flatMap((h) => h.dims.map((d) => Decoration.inline(h.from, h.to, { class: `ep-hl ep-${d}` }, { dim: d }))));
+        return compose(state.doc, anchors, hl, new Set());
+      },
+      apply: (tr, /** @type {CharState} */ value) => {
+        let { anchors, hl, off } = value;
+        const meta = tr.getMeta(characterisationKey);
+        if (!tr.docChanged && !meta) return value;
+        if (tr.docChanged) { anchors = anchors.map(tr.mapping, tr.doc); hl = hl.map(tr.mapping, tr.doc); }
+        if (meta && typeof meta.dim === 'string') {
+          off = new Set(off);
+          if (meta.on) off.delete(meta.dim); else off.add(meta.dim);
+        }
+        return compose(tr.doc, anchors, hl, off);
+      },
+    },
+    props: {
+      decorations: (state) => characterisationKey.getState(state)?.shown,
+      get scrollMargin() { return { top: coveredTop() + 8, bottom: 8, left: 5, right: 5 }; },
+    },
+  });
+}
+
+/**
+ * Show or hide one dimension's highlights. Changes no text.
+ * @param {import('@milkdown/prose/view').EditorView} view @param {string} dim @param {boolean} on
+ */
+export function setDimension(view, dim, on) {
+  view.dispatch(view.state.tr.setMeta(characterisationKey, { dim, on }));
+}
+
+const fmt2 = (/** @type {number} */ x) => x.toFixed(2);
+
+/**
+ * The two legends: zones (with the source of the bands and the probe's stored kappas) and the
+ * epistemic dimensions (each with its toggle and threshold). Every figure is the sidecar's.
+ * @param {Document} dom @param {any} side @param {(dim: string, on: boolean) => void} onToggle
+ */
+export function renderCharacterisationLegends(dom, side, onToggle) {
+  const box = dom.createElement('div');
+  box.className = 'char-legends';
+  const zone = dom.createElement('section');
+  zone.className = 'char-legend char-legend-zones';
+  zone.setAttribute('aria-label', ZONE_LABEL);
+  const zh = dom.createElement('h3');
+  zh.textContent = ZONE_LABEL;
+  const zl = dom.createElement('ul');
+  zl.className = 'char-zone-list';
+  for (const z of side.zones) {
+    const li = dom.createElement('li');
+    li.dataset.zone = z;
+    const sw = dom.createElement('span');
+    sw.className = `char-swatch zone-${z}`;
+    sw.style.setProperty('--zone-colour', /** @type {any} */ (ZONE_COLOURS)[z]);
+    li.append(sw, z);
+    zl.append(li);
+  }
+  const k = side.zone_probe.kappas.map((/** @type {any} */ d) => fmt2(d.kappa)).join(' and ');
+  const src = dom.createElement('p');
+  src.className = 'char-source';
+  const solid = dom.createElement('span');
+  solid.className = 'char-swatch char-src-agreed';
+  const light = dom.createElement('span');
+  light.className = 'char-swatch char-src-probe';
+  src.append(solid, ' agreed by two LLM readers; ', light,
+    ` lighter: probe guess, below ZP-01's pass bar (held-out kappa ${k}, bar ${fmt2(side.zone_probe.pass_kappa)}). `
+    + 'No claim about order or structure.');
+  zone.append(zh, zl, src);
+
+  const ep = dom.createElement('section');
+  ep.className = 'char-legend char-legend-scores';
+  ep.setAttribute('aria-label', SCORE_LABEL);
+  const eh = dom.createElement('h3');
+  eh.textContent = SCORE_LABEL;
+  const el = dom.createElement('ul');
+  el.className = 'char-dim-list';
+  for (const d of side.dimensions) {
+    const li = dom.createElement('li');
+    li.dataset.dim = d.key;
+    const lab = dom.createElement('label');
+    const box2 = dom.createElement('input');
+    box2.type = 'checkbox';
+    box2.checked = true;
+    box2.className = 'char-toggle';
+    box2.dataset.dim = d.key;
+    box2.addEventListener('change', () => onToggle(d.key, box2.checked));
+    const sw = dom.createElement('span');
+    sw.className = `char-swatch ep-hl ep-${d.key}`;
+    lab.append(box2, sw, ` ${d.name}`);
+    const th = dom.createElement('span');
+    th.className = 'char-threshold';
+    th.textContent = ` ≥ ${d.threshold}`;
+    li.append(lab, th);
+    el.append(li);
+  }
+  const note = dom.createElement('p');
+  note.className = 'char-source';
+  const fb = (side.fallback_threshold_dimensions ?? []).map((/** @type {string} */ key) =>
+    side.dimensions.find((/** @type {any} */ d) => d.key === key)?.name ?? key);
+  note.textContent = 'EP-52 probe score at or above the threshold.'
+    + (fb.length === side.dimensions.length ? ' None is stored in EP-52 for any of the four: 0.5 used.'
+      : fb.length ? ` None is stored in EP-52 for ${fb.join(', ')}: 0.5 used.` : '');
+  const pm = dom.createElement('p');
+  pm.className = 'char-source';
+  const dia = dom.createElement('span');
+  dia.className = 'char-mark';
+  dia.textContent = '◆';
+  pm.append(dia, ' and outline: machine suggestion.');
+  ep.append(eh, el, note, pm);
+  box.append(zone, ep);
+  return box;
+}
