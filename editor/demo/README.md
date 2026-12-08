@@ -157,3 +157,13 @@ third down the window. Colours are Okabe-Ito.
 adds P11 per viewport (the first screen after the load and that scroll: a band, a highlight, both
 legends and the first ◆ wholly in view and not under the header or the strip) and saves the screenshot
 as `DIR/first-screen-<w>x<h>.png` (keep DIR private, under `output/`).
+
+## Checking a served page (R313/A139)
+
+`npm run smoke:served -- http://HOST:PORT/p/PAGE --shots DIR [--prefix NAME]` loads the page as the review
+server serves it (never file://) at 1280 by 900 and 1366 by 768 and fails when it is blank: an uncaught
+exception or console error, under 10,000 characters of rendered text, too few window points over painted
+text, no band, highlight, both legends or first ◆ wholly in view (getBoundingClientRect), or a screenshot
+of blank-image size. It saves `DIR/NAME-<w>x<h>.png` from what the window shows. Do not take first-screen
+shots with `chrome --headless --screenshot URL`: that capture is shifted by the window's scroll, so a page that
+opens scrolled to its first suggestion (DE-12, about 8,600 px down) comes out wholly white although it renders.

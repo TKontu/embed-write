@@ -15,6 +15,7 @@
     "demo": "node demo/server.js",
     "test": "node --test \"test/*.test.js\"",
     "smoke:browser": "node demo/browser-smoke.js",
+    "smoke:served": "node demo/served-check.js",
     "profile:fp03": "node bench/fp03-profile.js"
   },
   "dependencies": {
