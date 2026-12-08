@@ -83,3 +83,35 @@ test('an old sidecar without occ/of resolves as before: once is placed, a repeat
   assert.equal(textOf(doc, r.highlights[0]), 'Owls hoot.');
   assert.equal(r.dropped.highlights, 1);
 });
+
+// DE-16 (2): one rule on both sides of the occurrence count. The builder (`page_safe`) counts `occ`/`of` in
+// the mark-free form of the text, so the page counts and takes the occurrence in that form too, never in the
+// raw slice, even when the raw slice occurs in the shown text (here inside a code span).
+test('(DE-16) occ/of count the mark-free form: placed at the builder\'s occurrence though the raw slice occurs too', () => {
+  const md = 'A `*owl*` q.\n\nB *owl* r.\n\nC owl s.\n';
+  const doc = parseMarkdown(md);
+  // The builder: "*owl*" of block B is, mark-free, the 2nd of 3 "owl"; the raw "*owl*" is shown once (block A).
+  const r = resolveCharacterisation(md, car([{ ...nth(md, '*owl*', 2), occ: 2, of: 3, scores: lit }]), doc);
+  assert.equal(r.dropped.highlights, 0);
+  assert.equal(r.highlights.length, 1);
+  assert.equal(doc.resolve(r.highlights[0].from).index(0), 1, 'block B, the builder\'s occurrence');
+  assert.equal(textOf(doc, r.highlights[0]), 'owl');
+});
+
+test('(DE-16) a raw slice counted n times but the mark-free form not n times is dropped, never placed by the raw count', () => {
+  const md = 'A `*owl*` q.\n\nB *owl* r.\n\nC `*owl*` s.\n';
+  const doc = parseMarkdown(md);
+  // Raw "*owl*" shown twice (A, C); the builder said 2 of 2 in a mark-free count the shown text does not hold (3).
+  const r = resolveCharacterisation(md, car([{ ...nth(md, '*owl*', 2), occ: 2, of: 2, scores: lit }]), doc);
+  assert.equal(r.highlights.length, 0, 'not block C');
+  assert.equal(r.dropped.highlights, 1);
+});
+
+test('(DE-16) an old span without occ/of still tries the raw slice first', () => {
+  const md = 'A `*owl*` q.\n\nB plain r.\n';
+  const doc = parseMarkdown(md);
+  const r = resolveCharacterisation(md, car([{ ...nth(md, '*owl*'), scores: lit }]), doc);
+  assert.equal(r.dropped.highlights, 0);
+  assert.equal(doc.resolve(r.highlights[0].from).index(0), 0);
+  assert.equal(textOf(doc, r.highlights[0]), '*owl*');
+});

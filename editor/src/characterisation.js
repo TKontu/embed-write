@@ -85,7 +85,8 @@ function every(hay, needle) {
  * document as shown, else dropped and counted (never guessed). DE-15: the slice as it stands, or, when it is not
  * in the shown text, with the inline marks removed and one crossed blank line as the blocks' line break (more
  * than one: dropped). A span with `occ`/`of` (the builder's k-th of n; absent: 1 of 1) is taken at the k-th
- * occurrence only when the shown text holds exactly n. A match across blocks is split into one range per block.
+ * occurrence only when the shown text holds exactly n; DE-16: such a span is always matched with the marks removed,
+ * the form in which the builder (`page_safe`) counted, never by the raw slice. A match across blocks is split into one range per block.
  * @param {string} markdown @param {any} side @param {import('@milkdown/prose/model').Node} doc
  * @returns {{ bands: Band[], highlights: Highlight[], dropped: { bands: number, highlights: number } }}
  */
@@ -94,7 +95,9 @@ export function resolveCharacterisation(markdown, side, doc) {
   const find = (/** @type {{ start: number, end: number, occ?: number, of?: number }} */ s) => {
     if (s.end > markdown.length) return null;
     let want = markdown.slice(s.start, s.end);
-    if (!text.includes(want)) {
+    // DE-16: the builder counts `occ`/`of` in the mark-free form, so a counted span is always matched in it.
+    const counted = s.occ !== undefined || s.of !== undefined;
+    if (counted || !text.includes(want)) {
       if ((want.match(BLANK) ?? []).length > 1) return null;
       want = bare(want);
     }

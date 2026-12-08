@@ -170,6 +170,9 @@ text, no band, highlight, both legends, first ◆ or (DE-13) one-line banner who
 of blank-image size. It saves `DIR/NAME-<w>x<h>.png` from what the window shows. Do not take first-screen
 shots with `chrome --headless --screenshot URL`: that capture is shifted by the window's scroll, so a page that
 opens scrolled to its first suggestion (DE-12, about 8,600 px down) comes out wholly white although it renders.
+DE-16: add `?noscroll=1` to the page's address (e.g. `…/p/<page>?noscroll=1`) and the page skips that
+load-time scroll and opens at its top, so a plain `chrome --headless --screenshot` capture paints the first
+screen; without it the page scrolls as above.
 DE-15: `--block N [--block-prefix NAME]` then scrolls the editor's N-th top-level block to the window's middle,
 notes its band and highlight counts and saves `DIR/NAME-<w>x<h>.png` (a paragraph's own look, counts only).
 

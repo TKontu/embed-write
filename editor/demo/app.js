@@ -375,7 +375,8 @@ async function load(name) {
   }
   if (shown) { showPlacementInspector(editor, null); keepCurrentInList(); }
   // DE-12 (3): the page opens scrolled so that the first suggestion is in view (no selection change).
-  if (shown && charShown) scrollToFirstSuggestion(editor);
+  // DE-16 (1): `?noscroll=1` in the page's address skips it, so the page opens at its top (a plain capture).
+  if (shown && charShown && !noScroll()) scrollToFirstSuggestion(editor);
   ui.samples.value = name;
   updateSourceButton();
   updateOverlayButton(ui.overlay, isMoveOverlayOn(editor.view.state));
@@ -426,6 +427,11 @@ export function legendsBottom() {
   if (!legendsEl) return 0;
   const bar = document.querySelector('.bar')?.getBoundingClientRect().height ?? 0;
   return Math.round(bar + bannerHeight() + legendsEl.getBoundingClientRect().height);
+}
+
+/** DE-16 (1): the page's address carries `noscroll=1`. */
+function noScroll() {
+  return new URLSearchParams(globalThis.location?.search ?? '').get('noscroll') === '1';
 }
 
 /**
