@@ -2,7 +2,7 @@
 // @ts-check
 // DE-12 blank-page fix (R313/A139): check a page AS THE REVIEW SERVER SERVES IT (never file://) in headless
 // Chromium over the DevTools protocol and fail on a blank page. `npm run smoke:served -- URL [--shots DIR]
-// [--prefix NAME] [--min-text N] [--block N [--block-prefix NAME]]`. Per viewport (1280 by 900, 1366 by 768), after the load and the page's own
+// [--prefix NAME] [--min-text N] [--block N [--block-prefix NAME]] [--scheme light|dark]`. Per viewport (1280 by 900, 1366 by 768), after the load and the page's own
 // scroll to the first suggestion: the page's status line says it loaded; no uncaught exception and no console
 // error; the rendered text (document.body.innerText) is at least N characters (default 10,000); a grid of
 // points over the window hits painted text; a zone band, an epistemic highlight, both legends and the first ◆
@@ -10,6 +10,8 @@
 // screenshot (Page.captureScreenshot, what the window shows) is not a blank image. Counts only, no text.
 // DE-15: `--block N` then scrolls the editor's N-th top-level block (0-based) to the window's middle, notes
 // its zone band and highlight counts and saves `NAME-WxH.png` (NAME from --block-prefix, default block-N).
+// DE-17: `--scheme light|dark` emulates prefers-color-scheme (Emulation.setEmulatedMedia) before each load
+// and puts the scheme in the saved file names (NAME-SCHEME-WxH.png).
 // Why not `chrome --headless --screenshot URL`: that capture of a window scrolled on load is shifted by the
 // scroll offset, so a page that opens scrolled 8,563 px down (DE-12) comes out wholly white although it renders;
 // a page at scroll 0 (DE-11) is unaffected. Use this check, or browser-smoke.js's P11, for first-screen shots.
@@ -82,17 +84,40 @@ function findChrome() {
     .filter((c) => existsSync(c.bin)).sort((a, b) => b.rev - a.rev)[0]?.bin ?? null;
 }
 
+/**
+ * DE-17: the `--scheme` value, or null when absent. Caller: main below.
+ * @param {string[]} argv @returns {'light' | 'dark' | null}
+ */
+export function schemeOption(argv) {
+  const k = argv.indexOf('--scheme');
+  if (k < 0) return null;
+  const v = argv[k + 1];
+  if (v !== 'light' && v !== 'dark') throw new Error('usage: --scheme light|dark');
+  return v;
+}
+/** DE-17: the DevTools Emulation.setEmulatedMedia parameters for a scheme. Caller: main below. @param {'light' | 'dark'} scheme */
+export function schemeMedia(scheme) {
+  return { media: '', features: [{ name: 'prefers-color-scheme', value: scheme }] };
+}
+/** DE-17: a saved screenshot's file name. Caller: main below. @param {string} prefix @param {string | null} scheme @param {number} w @param {number} h */
+export function shotName(prefix, scheme, w, h) {
+  return `${prefix}${scheme ? `-${scheme}` : ''}-${w}x${h}.png`;
+}
+
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 /** @param {string} flag */
 const argValue = (flag) => { const k = process.argv.indexOf(flag); return k >= 0 ? process.argv[k + 1] : undefined; };
 
 async function main() {
   const url = process.argv[2];
-  if (!url || !/^https?:\/\//.test(url)) { console.error('usage: node demo/served-check.js http://HOST:PORT/p/PAGE [--shots DIR] [--prefix NAME] [--min-text N] [--block N [--block-prefix NAME]]'); return 2; }
+  if (!url || !/^https?:\/\//.test(url)) { console.error('usage: node demo/served-check.js http://HOST:PORT/p/PAGE [--shots DIR] [--prefix NAME] [--min-text N] [--block N [--block-prefix NAME]] [--scheme light|dark]'); return 2; }
   const bin = findChrome();
   if (!bin) { console.error('served-check: no Chromium (set CHROME_BIN or install Playwright\'s chromium)'); return 2; }
   const shots = argValue('--shots'), prefix = argValue('--prefix') ?? 'first-screen';
   const minText = Number(argValue('--min-text') ?? 10_000);
+  /** @type {'light' | 'dark' | null} */
+  let scheme;
+  try { scheme = schemeOption(process.argv); } catch (err) { console.error(`served-check: ${/** @type {Error} */ (err).message}`); return 2; }
   const profile = mkdtempSync(join(tmpdir(), 'served-check-'));
   const chrome = spawn(bin, ['--headless=new', '--no-sandbox', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profile}`, '--no-first-run', '--disable-extensions', '--disable-background-networking',
@@ -127,6 +152,7 @@ async function main() {
       ws.send(JSON.stringify({ id: n, method, params }));
     });
     await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
+    if (scheme) await send('Emulation.setEmulatedMedia', schemeMedia(scheme));
     for (const [w, h] of VIEWPORTS) {
       counts.exceptions = 0; counts.consoleErrors = 0; loadFired = false;
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
@@ -144,7 +170,7 @@ async function main() {
       const png = Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
       if (shots) {
         mkdirSync(resolve(shots), { recursive: true });
-        const file = join(resolve(shots), `${prefix}-${w}x${h}.png`);
+        const file = join(resolve(shots), shotName(prefix, scheme, w, h));
         writeFileSync(file, png);
         console.log(`NOTE ${w}x${h}: screenshot ${file}`);
       }
@@ -157,12 +183,12 @@ async function main() {
         })()` })).result.value;
         await sleep(500);
         const shot = Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
-        const file = join(resolve(shots), `${argValue('--block-prefix') ?? `block-${block}`}-${w}x${h}.png`);
+        const file = join(resolve(shots), shotName(argValue('--block-prefix') ?? `block-${block}`, scheme, w, h));
         writeFileSync(file, shot);
         console.log(`NOTE ${w}x${h}: block ${block} ${JSON.stringify(at)}, screenshot ${file}`);
       }
       const all = { ...m, ...counts, shotBytes: png.length };
-      console.log(`NOTE ${w}x${h}: ${JSON.stringify(all)}`);
+      console.log(`NOTE ${w}x${h}${scheme ? ` ${scheme}` : ''}: ${JSON.stringify(all)}`);
       const out = servedFailures(all, minText);
       if (out.length) { failed++; console.log(`FAIL ${w}x${h} served page rendered: ${out.join('; ')}`); }
       else console.log(`PASS ${w}x${h} served page rendered (text, bands, highlight, legends, first ◆, banner, no console error)`);

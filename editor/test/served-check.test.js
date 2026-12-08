@@ -34,3 +34,25 @@ test('a white screenshot alone fails', () => {
 test('a banner outside the window fails', () => {
   assert.deepEqual(servedFailures({ ...rendered, banner: false }), ['the one-line banner is not in view']);
 });
+
+// DE-17: `--scheme light|dark` emulates prefers-color-scheme before the load and names the saved files.
+import { schemeOption, schemeMedia, shotName } from '../demo/served-check.js';
+
+test('--scheme takes light or dark; absent is null; anything else is refused', () => {
+  assert.equal(schemeOption(['node', 'x', 'http://h/p/a', '--scheme', 'dark']), 'dark');
+  assert.equal(schemeOption(['node', 'x', 'http://h/p/a', '--scheme', 'light']), 'light');
+  assert.equal(schemeOption(['node', 'x', 'http://h/p/a']), null);
+  assert.throws(() => schemeOption(['node', 'x', 'http://h/p/a', '--scheme', 'blue']), /--scheme light\|dark/);
+  assert.throws(() => schemeOption(['node', 'x', 'http://h/p/a', '--scheme']), /--scheme light\|dark/);
+});
+
+test('the emulation is Emulation.setEmulatedMedia with prefers-color-scheme', () => {
+  assert.deepEqual(schemeMedia('dark'), { media: '', features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  assert.deepEqual(schemeMedia('light').features, [{ name: 'prefers-color-scheme', value: 'light' }]);
+});
+
+test('the scheme is in the saved file names; without it the names are as before', () => {
+  assert.equal(shotName('first-screen', 'dark', 1366, 768), 'first-screen-dark-1366x768.png');
+  assert.equal(shotName('block-7', 'light', 1280, 900), 'block-7-light-1280x900.png');
+  assert.equal(shotName('first-screen', null, 1280, 900), 'first-screen-1280x900.png');
+});
