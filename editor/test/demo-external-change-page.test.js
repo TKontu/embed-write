@@ -1,6 +1,6 @@
 // AP-11 (page): the real demo/app.js keeps the version GET gave and sends it as If-Match; on a 409
 // the status says the file changed on disk and was not saved, the text stays, the document stays
-// unsaved, and the next autosave is refused again with no uncaught error. Server stubbed (jsdom).
+// unsaved, and the next autosave is held (AP-12: no PUT) with no uncaught error. Server stubbed (jsdom).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -59,7 +59,7 @@ test('two saves in a row send the version each time and both succeed', async () 
   await wait(DELAY * 3);
 });
 
-test('a 409 says the file changed on disk and was not saved; text kept, still unsaved; autosave refused again', async () => {
+test('a 409 says the file changed on disk and was not saved; text kept, still unsaved; autosave held', async () => {
   puts.length = 0;
   disk = '"outside"';
   edit('C');
@@ -72,9 +72,10 @@ test('a 409 says the file changed on disk and was not saved; text kept, still un
   assert.equal(demoState.editor.getMarkdown(), typed);
   edit('D');
   const typed2 = demoState.editor.getMarkdown();
+  const count = puts.length;
   await wait(DELAY * 3);
-  assert.equal(puts.at(-1).status, 409);
-  assert.equal(puts.at(-1).body, typed2);
+  // AP-12: the autosave is held until Reload or Overwrite is chosen, so it sends no PUT that can only be refused.
+  assert.equal(puts.length, count);
   assert.match(status(), /autosave failed.*changed on disk/i);
   assert.equal(demoState.editor.getMarkdown(), typed2);
   assert.deepEqual(uncaught, []);

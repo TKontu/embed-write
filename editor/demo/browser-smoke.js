@@ -964,7 +964,7 @@ async function main() {
   // each such 404 as a network error. Those are allowed (and listed in step 1); anything else
   // logged during a step fails that step.
   const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register|placement)\//;
-  // AP-11: step 14's refused autosave (409 on the sample) is logged by Chromium too; expected there.
+  // AP-11/AP-12: steps 14 and 15's refused autosave (409 on the sample) is logged by Chromium too; expected there.
   const refused409 = /Failed to load resource: .*409.* http:\/\/127\.0\.0\.1:\d+\/api\/sample\//;
   /**
    * @param {string} name
@@ -976,7 +976,7 @@ async function main() {
     let problem;
     try { problem = await body(); } catch (err) { problem = `error: ${err instanceof Error ? err.message : String(err)}`; }
     await sleep(50);
-    const real = errors.filter((e) => !optional.test(e) && !(name.startsWith('14 ') && refused409.test(e)));
+    const real = errors.filter((e) => !optional.test(e) && !((name.startsWith('14 ') || name.startsWith('15 ')) && refused409.test(e)));
     if (real.length && (problem === null || typeof problem === 'object')) problem = `console/exception during step: ${real.join(' | ')}`;
     if (problem === null) { passed += 1; console.log(`PASS ${name}`); }
     else if (typeof problem === 'object') { skipped += 1; console.log(`SKIP ${name} — ${problem.skip}`); }
@@ -1317,6 +1317,32 @@ async function main() {
     const md = await markdown(cdp);
     if (now !== outside) return `file on disk lost the outside change: starts ${quote(now.slice(0, 40))}`;
     return md.split('\n')[0].endsWith(' typed') ? null : `page text starts ${quote(md.slice(0, 40))}`;
+  });
+
+  await step('15 after a refusal: Reload shows the outside text; after another outside change, Overwrite puts the typed text on disk', async () => {
+    await loadPage(cdp, pageUrl);
+    const name = /** @type {string} */ (await cdp.eval(`(async () => (await import('${APP}')).demoState.sample)()`));
+    const file = join(res.samples, name);
+    const pick = (label) => `[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('${label}'))`;
+    const outside = readFileSync(file, 'utf8').replace(/\n*$/, '\n\nA synthetic line from another program, once.\n');
+    writeFileSync(file, outside);
+    await caretAtEnd(cdp, 'Synthetic sample 1');
+    await type(cdp, ' typed');
+    await waitFor(cdp, () => cdp.eval(`Boolean(${pick('Reload from disk')})`), 'the refusal and its choices', 5000);
+    await cdp.eval(`${pick('Reload from disk')}.click()`);
+    await waitFor(cdp, () => cdp.eval(`/^Loaded/.test(document.getElementById('status').textContent) && !${pick('Reload from disk')}`), 'the reload', 5000);
+    const md = await markdown(cdp);
+    if (md !== outside) return `after Reload the page starts ${quote(md.slice(0, 40))}, not the outside text`;
+    const outside2 = outside.replace(/\n*$/, '\n\nA second synthetic line from another program.\n');
+    writeFileSync(file, outside2);
+    await caretAtEnd(cdp, 'Synthetic sample 1');
+    await type(cdp, ' mine');
+    await waitFor(cdp, () => cdp.eval(`Boolean(${pick('Overwrite with my text')})`), 'the second refusal', 5000);
+    await cdp.eval(`${pick('Overwrite with my text')}.click()`);
+    await waitFor(cdp, () => cdp.eval(`/^Saved/.test(document.getElementById('status').textContent) && !${pick('Overwrite with my text')}`), 'the overwrite', 5000);
+    const typed = await markdown(cdp);
+    const now = readFileSync(file, 'utf8');
+    return now === typed && typed.split('\n')[0].endsWith(' mine') ? null : `file on disk starts ${quote(now.slice(0, 40))}`;
   });
 
   console.log(skipped ? `${passed} passed, ${failed} failed, ${skipped} skipped` : `${passed} passed, ${failed} failed`);

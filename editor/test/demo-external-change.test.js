@@ -66,3 +66,29 @@ for (const mode of ['sample', 'report']) {
     } finally { await run.close(); }
   });
 }
+
+// AP-12: the page's two ways on after a 409, as the server sees them (GET for the present version,
+// then PUT with that ETag; or GET to reload). Byte for byte, both modes.
+for (const mode of ['sample', 'report']) {
+  test(`${mode} mode: after another writer, overwrite (GET then PUT with its ETag) leaves the typed bytes; reload reads the other writer's`, async () => {
+    const dir = mkdtempSync(join(tmp, `${mode}-ap12-`));
+    const f = join(dir, 's.md');
+    writeFileSync(f, GOOD);
+    const run = await startServer(mode === 'sample' ? { dir, port: 0 } : { report: f, port: 0 });
+    try {
+      const url = new URL('api/sample/s.md', run.url);
+      const v0 = (await fetch(url)).headers.get('etag');
+      writeFileSync(f, OTHER);
+      assert.equal((await put(url, MINE, v0)).status, 409);
+      const reread = await fetch(url);
+      assert.ok(Buffer.from(await reread.arrayBuffer()).equals(Buffer.from(OTHER, 'utf8')), 'reload reads the other writer\'s bytes');
+      const present = reread.headers.get('etag');
+      writeFileSync(f, SECOND); // changed again: the old version is refused once more
+      assert.equal((await put(url, MINE, present)).status, 409);
+      const now = (await fetch(url)).headers.get('etag');
+      const r = await put(url, MINE, now);
+      assert.equal(r.status, 200);
+      assert.ok(readFileSync(f).equals(Buffer.from(MINE, 'utf8')), 'the typed bytes are on disk');
+    } finally { await run.close(); }
+  });
+}
