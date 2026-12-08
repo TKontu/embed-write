@@ -900,7 +900,7 @@ class Supervisor:
     def wait_until(self, route: Action) -> bool:
         """Wait for a named cause to clear, obeying the stop controls; False = halted.
 
-        Ends early when ``wake_signal`` changes (a lane result, lane agent status, PR head or main),
+        Ends early when ``wake_signal`` changes (a lane result file, lane agent status, PR head or main),
         probed every ``fingerprint_s``; a failed probe never ends the wait (D-017)."""
         until = route.until or time.time()
         mins = max(0, int((until - time.time()) // 60))
@@ -927,16 +927,18 @@ class Supervisor:
         return True
 
     def wake_signal(self) -> str | None:
-        """What ends a wait early: lane results, lane agents' Herdr status, PR heads and main.
+        """What ends a wait early: lane results (``results/*`` and the ``incoming/*.json`` lanes
+        report to; never ``.tmp`` files or lane logs), lane agents' Herdr status, PR heads and main.
 
         None when a probe fails; that never counts as a change."""
         outward = fingerprint(self.herdr.run)
         if outward is None:
             return None
         try:
+            runs = ROOT / ".agent-runs"
             results = sorted(
                 f"{p}:{p.stat().st_mtime_ns}"
-                for p in (ROOT / ".agent-runs").glob("*/results/*")
+                for p in [*runs.glob("*/results/*"), *runs.glob("*/incoming/*.json")]
                 if not p.name.endswith(".tmp")
             )
             lanes = sorted(
