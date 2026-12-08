@@ -1,4 +1,48 @@
-# ZP-02 part 2: the context run (R313/A142)
+# ZP-02: a context encoder on ZP-01's agreed zones (R313)
+
+Row ZP-02 of `docs/todo-09-corpus.md`; D-051 item 5, D-052. No provider call, no reader, no new label. Counts only;
+no figure of S0 or S1 exists at part 1.
+
+## Part 1: harness and draft record (R313/A136)
+
+Harness `experiments/zone_context.py` (`count`, `freeze`, `read`; caller its own command line, unwired by design);
+draft record `experiments/preregistration/zone_context.draft.json`, promoted by the planner under strong-model review
+before the run (D-034, D-014). Counts by `count` on the stored inputs; `freeze --counts-only` re-derived them
+identically. After the repairs that followed the review (A136-fix1), `count` (no timed sample) and
+`freeze --counts-only` ran again at commit 0c61493. Every count was the same, and the two counts they added (needed
+sentences with no S0 token, and with no S1 token) are both 0. Nothing was written under the output root.
+
+| Count | Value |
+| --- | --- |
+| Documents holding an agreed paragraph (of 65 drawn) | 64 |
+| Drawn sections of those documents | 833 |
+| Drawn paragraphs needing vectors | 2,494 |
+| Sentences to embed alone (S0) | 12,339 |
+| Context passes (S1) | 881 |
+| of them whole sections / windows | 831 / 50 |
+| Sections over the 8,192-token limit (windowed) | 2 |
+| Paragraphs whose S1 comes from a window | 50 |
+| Tokens in all context passes | 1,049,512 |
+| Tokens at the largest pass | 8,192 |
+| Passes over 4,096 / over 2,048 tokens | 62 / 102 |
+| Tokens of all sentences alone; largest sentence | 424,735; 191 |
+| Sentences whose S1 token ids differ from their S0 ids | 8 (0.065 %, under the 1 % stop) |
+| Tokens straddling two sentences by their offsets | 285, all in one window pass |
+| Needed sentences with no S0 token / with no S1 token (the freeze stops over 0) | 0 / 0 |
+| Drawn paragraphs / both answered / agreed (ZP-01) | 2,500 / 2,441 / 1,622 |
+| Agreed per half (0 / 1) | 844 / 778 |
+| Agreed, both accepted replies exactly n lines / other | 1,024 / 598 |
+| Both answered, exactly n lines / other (equal to ZP-01's audit) | 1,380 / 1,061 |
+
+The 8 differing sentences and the 285 straddling tokens are all in one window pass. Its text holds a control
+character that the tokenizer's normalizer drops, and after it the tokenizer's character offsets lag the text by one
+character. The sentences are kept, as the row says.
+
+Timed sample (20 passes including the largest, 200 sentences alone; states discarded): the 8,192-token pass took 92 s
+and the process peaked at about 12.2 GB resident. The estimated embedding time is about 9,450 s; with ZP-01's feature
+rebuild and the probe, the run should take about 3 to 4 hours. The sample ran once, at commit 0790d79, and was not repeated.
+
+## Part 2: the context run (R313/A142)
 
 Counts and figures only. No corpus text. Labels are LLM-built; no expert claim.
 
@@ -6,13 +50,13 @@ Counts and figures only. No corpus text. Labels are LLM-built; no expert claim.
 - Harness: `experiments/zone_context.py` at main f1d8c6f3e44dd6437cb37ae816ec0804b191926e (PR #1043).
 - Commands: the record's two `part_2_commands`, run as written from the A142 worktree. CPU, OMP 2 threads, nice 15.
 
-## Reading
+### Reading
 
 **context adds nothing to the probe** (killed in both halves; pass met in neither half).
 
 Label: LLM-built labels, agreed by two readers; no expert judgment; one draw; test halves already read by ZP-01.
 
-## Void freeze and the new freeze
+### Void freeze and the new freeze
 
 - Void: `output/moves/zp02-r313/freeze.json` from R313/A140 at 4eb5e2c, sha256
   `be88b9919efacd4f28dc4a7d2c568493bcf03a3de9ce2e3642bb7baf436a8194`. PR #1043 changed the harness hash, so this freeze
@@ -30,7 +74,7 @@ Label: LLM-built labels, agreed by two readers; no expert judgment; one draw; te
   | documents / sections | 64 / 833 |
   | agreed paragraphs with exactly n reply lines / other | 1,024 / 598 |
 
-## Run
+### Run
 
 - `results.json` sha256 `4ec7aad66e61b242b7585de29d62f06f0b06acea64a942d12b80b363c2fd8cf1`.
 - `features.npz` sha256 `12f80d0216ca0561829a6778f00bb1ffeaf51dad7549c356cc0cf7c37da63581`.
@@ -41,7 +85,7 @@ Label: LLM-built labels, agreed by two readers; no expert judgment; one draw; te
 - Re-derivation: ZP-01 arms A, B and D were recomputed in both directions. Every difference is 0.0 at the stop's
   precision (bound 0.0001).
 
-## Figures (test kappa, 95 % interval over 2,000 resamples of the test half's documents)
+### Figures (test kappa, 95 % interval over 2,000 resamples of the test half's documents)
 
 | arm | half 1 is test (n 778, 31 docs) | half 0 is test (n 844, 33 docs) |
 | --- | --- | --- |
@@ -65,7 +109,7 @@ or less.
 
 **The pass:** S1 0.40 or more and 0.10 or more above A. It is not met in either half.
 
-### Beside the reading, deciding nothing
+#### Beside the reading, deciding nothing
 
 | paired difference | half 1 is test | half 0 is test |
 | --- | --- | --- |
@@ -94,7 +138,7 @@ The windowed groups hold 13 and 17 paragraphs, too few to read.
 | S0 | 0.1507 / 0.2562 | 0.2263 / 0.1828 |
 | S1 | 0.1303 / 0.1804 | 0.1612 / 0.0958 |
 
-## Limits (as the row states them)
+### Limits (as the row states them)
 
 - ZP-01's five arms already read both test halves, and the 0.05 bar was set with those figures in view.
 - The labels and their noise are ZP-01's: a third of the accepted replies carry more lines than asked.
@@ -102,7 +146,7 @@ The windowed groups hold 13 and 17 paragraphs, too few to read.
 - One model, one context rule and an untuned linear probe.
 - A gain would not have shown order or structure, nor that an expert would give these zones.
 
-## Run notes
+### Run notes
 
 - `read` was launched three times; only one ran at a time, and the third completed:
   1. The first launch was wrapped in `/usr/bin/time`, which is absent on this host. It exited 127 before Python
