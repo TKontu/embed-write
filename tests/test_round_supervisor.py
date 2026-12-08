@@ -317,6 +317,53 @@ class StateTests(unittest.TestCase):
             with mock.patch.object(Lanes, "agents", side_effect=OSError("herdr gone")):
                 self.assertIsNone(sup.wake_signal())
 
+    def test_wake_signal_sees_a_lane_result_file_under_incoming_but_not_its_logs(self):
+        sup = rs.Supervisor(CFG, (), FakeHerdr([]))
+        incoming = self.tmp / ".agent-runs" / "R1" / "incoming"
+        incoming.mkdir(parents=True)
+        with mock.patch.object(rs, "fingerprint", lambda _r: "main+prs"), \
+                mock.patch.object(FakeHerdr, "agents", lambda _self: [], create=True):
+            before = sup.wake_signal()
+            result = incoming / "A1-1.json"
+            result.write_text("{}")
+            os.utime(result, ns=(1_000_000_000, 1_000_000_000))
+            first = sup.wake_signal()
+            self.assertNotEqual(first, before)
+            os.utime(result, ns=(2_000_000_000, 2_000_000_000))  # rewritten later
+            second = sup.wake_signal()
+            self.assertNotEqual(second, first)
+            for name in ("A1.log", "A1.sh", "A1.md", "A1-2.json.tmp"):
+                (incoming / name).write_text("x")
+            self.assertEqual(sup.wake_signal(), second)
+            for name in ("A1.log", "A1.sh", "A1.md", "A1-2.json.tmp"):
+                (incoming / name).write_text("grown")
+                os.utime(incoming / name, ns=(3_000_000_000, 3_000_000_000))
+            self.assertEqual(sup.wake_signal(), second)
+            with mock.patch.object(rs, "fingerprint", lambda _r: None):
+                self.assertIsNone(sup.wake_signal())
+
+    def test_a_wait_on_lanes_ends_early_when_a_result_file_appears_under_incoming(self):
+        sup = rs.Supervisor(rs.with_overrides(CFG, ["poll_s=0", "fingerprint_s=0"]), (), FakeHerdr([]))
+        incoming = self.tmp / ".agent-runs" / "R1" / "incoming"
+        incoming.mkdir(parents=True)
+        (incoming / "A1.log").write_text("running")
+        ticks = iter(range(0, 10_000, 100))
+
+        def clock():
+            t = next(ticks)
+            (incoming / "A1.log").write_text(f"running {t}")  # the lane log grows throughout
+            if t == 1_000:
+                (incoming / "A1-1.json").write_text("{}")
+            return t
+
+        route = rs.Action("wait", "r", cause="lane-running", until=5_000)
+        with mock.patch.object(rs, "fingerprint", lambda _r: "main+prs"), \
+                mock.patch.object(FakeHerdr, "agents", lambda _self: [], create=True), \
+                mock.patch.object(rs.time, "sleep"), mock.patch.object(rs.time, "time", clock):
+            self.assertTrue(sup.wait_until(route))
+            self.assertLess(rs.time.time(), 2_000)
+        self.assertIn("ended early", (self.tmp / "supervisor.log").read_text())
+
     def test_a_wait_obeys_the_operator_stop(self):
         sup = rs.Supervisor(rs.with_overrides(CFG, ["poll_s=0"]), (), FakeHerdr([]))
         (self.tmp / "STOP").touch()
