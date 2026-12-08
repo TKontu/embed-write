@@ -20,6 +20,7 @@ import { parseKeepingIds, sourceView } from './source.js';
 import { pastePlugin } from './paste.js';
 import { tableKeymap } from './table.js';
 import { formatKeymap, headingKeymap, headingInputRule, blockInputRules, inlineInputRules, escapeKeymap } from './format.js';
+import { undoStepPlugin } from './undostep.js';
 
 const DocmodelSchemaReady = createTimer('DocmodelSchemaReady');
 
@@ -105,7 +106,7 @@ export async function createEditor({ root, markdown, sidecar = null, serialize, 
         ...(readOnly ? [new Plugin({ filterTransaction: (tr) => !tr.docChanged })] : []),
         // FM-06: before every other Backspace binding (including Milkdown's base keymap).
         escapeKeymap({ isRich: () => !srcRef?.isSourceView() }),
-        ...xs, history(), overlayPlugin(), referencePlugin(), idPlugin(),
+        ...xs, history(), undoStepPlugin(), overlayPlugin(), referencePlugin(), idPlugin(),
         formatKeymap({ isRich: () => !srcRef?.isSourceView(), onLinkRequest }),
         headingKeymap({ isRich: () => !srcRef?.isSourceView() }),
         tableKeymap({ isRich: () => !srcRef?.isSourceView() }),

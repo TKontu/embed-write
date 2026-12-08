@@ -9,6 +9,7 @@
 // them until a footnote UI row (BH-04 note).
 import { TextSelection, Selection } from '@milkdown/prose/state';
 import { closeHistory } from '@milkdown/prose/history';
+import { ownUndoStep } from './undostep.js';
 
 /** @typedef {import('prosemirror-state').Command} Command */
 /** @typedef {import('prosemirror-state').EditorState} EditorState */
@@ -92,7 +93,7 @@ export const insertFootnote = () => (state, dispatch) => {
     const end = tr.doc.content.size;
     tr.insert(end, schema.nodes.footnote_definition.create({ label }, schema.nodes.paragraph.create()));
     tr.setSelection(TextSelection.create(tr.doc, end + 2));
-    dispatch(closeHistory(tr.scrollIntoView()));
+    dispatch(ownUndoStep(tr.scrollIntoView()));
   }
   return true;
 };

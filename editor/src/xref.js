@@ -12,6 +12,7 @@
 // Production caller: none yet. All exports are unwired by design until a cross-reference UI row.
 import { NodeSelection } from '@milkdown/prose/state';
 import { closeHistory } from '@milkdown/prose/history';
+import { ownUndoStep } from './undostep.js';
 import { figureNumbers } from './figure.js';
 
 /** @typedef {import('prosemirror-state').Command} Command */
@@ -78,7 +79,7 @@ export const insertFigureRef = (name) => (state, dispatch) => {
   if (dispatch) {
     const link = state.schema.marks.link.create({ href: `#fig:${name}` });
     const text = state.schema.text('Figure', [link]);
-    dispatch(closeHistory(state.tr.replaceSelectionWith(text, false).scrollIntoView()));
+    dispatch(ownUndoStep(state.tr.replaceSelectionWith(text, false).scrollIntoView()));
   }
   return true;
 };

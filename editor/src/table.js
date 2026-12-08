@@ -10,7 +10,7 @@
 // exported and unwired by design: no menu/toolbar UI calls them yet (BH-01 note).
 import { keymap } from '@milkdown/prose/keymap';
 import { TextSelection } from '@milkdown/prose/state';
-import { closeHistory } from '@milkdown/prose/history';
+import { ownUndoStep } from './undostep.js';
 import { Fragment } from '@milkdown/prose/model';
 import { schema } from 'docmodel';
 
@@ -73,7 +73,7 @@ function apply(state, dispatch, at, next, row, col) {
     tr.delete(at.pos, end);
     tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(at.pos, tr.doc.content.size)), -1));
   }
-  dispatch(closeHistory(tr).scrollIntoView());
+  dispatch(ownUndoStep(tr).scrollIntoView());
   return true;
 }
 
@@ -118,7 +118,7 @@ export const insertTable = (rows, cols) => (state, dispatch) => {
   if (!dispatch) return true;
   const tr = state.tr.replaceWith(from, to, table);
   tr.setSelection(TextSelection.create(tr.doc, from + 3));
-  dispatch(closeHistory(tr).scrollIntoView());
+  dispatch(ownUndoStep(tr).scrollIntoView());
   return true;
 };
 

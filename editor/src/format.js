@@ -13,6 +13,7 @@ import { TextSelection, Plugin, PluginKey } from '@milkdown/prose/state';
 import { closeHistory } from '@milkdown/prose/history';
 import { schema } from 'docmodel';
 import { linkAt } from './link.js';
+import { ownUndoStep } from './undostep.js';
 
 /**
  * FM-07: the marker most used by the document's existing marks (or bullet_list nodes), so a
@@ -50,11 +51,19 @@ function prevailingMarker(doc, name) {
 /**
  * BH-07: run `cmd` so each transaction it dispatches is its own undo step: closeHistory stops it
  * joining the typing run before it, and the next typed character starts a fresh group.
- * Used by formatKeymap and headingKeymap (production caller: createEditor).
+ * Used by formatKeymap (production caller: createEditor).
  * @param {import('prosemirror-state').Command} cmd @returns {import('prosemirror-state').Command}
  */
 const ownStep = (cmd) => (state, dispatch, view) =>
   cmd(state, dispatch && ((tr) => dispatch(closeHistory(tr))), view);
+
+/**
+ * BH-07 (A174): as ownStep, and text typed right after the block command is a new step too
+ * (a heading's ReplaceAroundStep range is adjacent to the typing). Used by headingKeymap.
+ * @param {import('prosemirror-state').Command} cmd @returns {import('prosemirror-state').Command}
+ */
+const ownBlockStep = (cmd) => (state, dispatch, view) =>
+  cmd(state, dispatch && ((tr) => dispatch(ownUndoStep(tr))), view);
 
 /**
  * @param {{ isRich?: () => boolean, onLinkRequest?: (text: string, current?: { href: string, title: string | null }) => string | null | undefined | Promise<string | null | undefined> }} [opts]
@@ -127,7 +136,7 @@ export function headingKeymap({ isRich = () => true } = {}) {
   };
   /** @type {Record<string, import('prosemirror-state').Command>} */
   const keys = {};
-  for (let n = 1; n <= 6; n++) keys[`Mod-${n}`] = ownStep(heading(n));
+  for (let n = 1; n <= 6; n++) keys[`Mod-${n}`] = ownBlockStep(heading(n));
   return keymap(keys);
 }
 
