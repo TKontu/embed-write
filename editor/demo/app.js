@@ -251,6 +251,7 @@ async function load(name) {
   autosave = null;
   if (closing) await closing.close();
   if (saving) await saving; // never read the text and the sidecar between a save's two writes
+  dropChoices(); // AP-12: after the flush above (held, no PUT); the choices belong to the old document
   if (token !== loadToken) return;
   setStatus(`Loading ${name}…`);
   const sampleRes = await pageRequest(`/api/sample/${encodeURIComponent(name)}`);
@@ -920,7 +921,7 @@ async function put(url, type, body, ifMatch) {
     const text = await res.text();
     let reason = text;
     try { reason = JSON.parse(text).error ?? text; } catch { /* plain text */ }
-    throw new Error(`HTTP ${res.status}: ${reason}`);
+    throw Object.assign(new Error(`HTTP ${res.status}: ${reason}`), { status: res.status });
   }
   return res.json();
 }
@@ -942,6 +943,8 @@ async function saveDoc(editor, sample, auto) {
   while (saving) await saving;
   if (state.editor !== editor) return false;
   if (editor.readOnly) { setStatus(`Not ${auto ? 'auto' : ''}saved: ${sample} is read-only`, true); return false; }
+  // AP-12: after a 409 no PUT is sent until the writer reloads or overwrites.
+  if (refused?.editor === editor) { setStatus(`${auto ? 'Autosave' : 'Save'} failed: not saved, ${sample} changed on disk since it was read; choose Reload or Overwrite`, true); return false; }
   const run = writeBoth(editor, sample, auto);
   saving = run.then(() => {});
   updateSaveButton();
@@ -951,6 +954,67 @@ async function saveDoc(editor, sample, auto) {
   // ED-05: after a manual Save the autosave knows the saved text, so it sends no identical PUT.
   if (written !== false && !auto && autosave?.editor === editor) autosave.saved(written);
   return written !== false;
+}
+
+/** AP-12: the document whose save was refused (409) and the choice buttons, until one is taken. @type {{ editor: object, sample: string } | null} */
+let refused = null;
+/** @type {HTMLElement | null} */
+let choicesEl = null;
+
+function dropChoices() {
+  refused = null;
+  choicesEl?.remove();
+  choicesEl = null;
+}
+
+/** AP-12: two plain buttons by the status text; no PUT for this document until one succeeds. @param {object} editor @param {string} sample */
+function offerChoices(editor, sample) {
+  refused = { editor, sample };
+  if (choicesEl) return;
+  choicesEl = document.createElement('span');
+  choicesEl.className = 'refused-choices';
+  const button = (label, run) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.addEventListener('click', () => {
+      if (choicesEl) for (const x of choicesEl.querySelectorAll('button')) x.disabled = true;
+      run().catch((err) => setStatus(`${label} failed: ${err instanceof Error ? err.message : String(err)}`, true))
+        .finally(() => { if (choicesEl) for (const x of choicesEl.querySelectorAll('button')) x.disabled = false; });
+    });
+    return b;
+  };
+  choicesEl.append(
+    button('Reload from disk (discards my text)', () => reloadRefused()),
+    button('Overwrite with my text (discards the change on disk)', () => overwriteRefused()),
+  );
+  ui.status.after(choicesEl);
+}
+
+/** AP-12: reopen the document as the picker does (text, version, sidecar, labels); load drops the choices. */
+async function reloadRefused() {
+  if (!refused || refused.editor !== state.editor) return;
+  await load(refused.sample);
+}
+
+/** AP-12: learn the file's present version (ETag, text unread), then PUT the typed text with it. */
+async function overwriteRefused() {
+  if (!refused || refused.editor !== state.editor) return;
+  const { editor, sample } = refused;
+  const res = await pageRequest(`/api/sample/${encodeURIComponent(sample)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const version = res.headers.get('etag');
+  await res.body?.cancel().catch(() => {});
+  if (refused?.editor !== editor || state.editor !== editor) return;
+  if (version) versions.set(editor, version);
+  refused = null;
+  const written = await saveDoc(/** @type {any} */ (editor), sample, false);
+  if (written) { if (refused?.editor !== editor) dropChoices(); return; }
+  // Refused again (409 re-offers itself) or for another reason (AP-09): the reason stays, the choices too.
+  if (state.editor === editor && !refused) {
+    refused = { editor, sample };
+    setStatus(`${ui.status.textContent} — choose Reload or Overwrite`, true);
+  }
 }
 
 /** ED-05: pause before an autosave, from `?autosave=<ms>` (0 turns it off); default 1000 ms. */
@@ -1013,6 +1077,7 @@ async function writeBoth(editor, sample, auto = false) {
     if (saved.version) versions.set(editor, saved.version);
   } catch (err) {
     setStatus(`${auto ? 'Autosave' : 'Save'} failed: ${err instanceof Error ? err.message : String(err)}`, true);
+    if (/** @type {any} */ (err)?.status === 409) offerChoices(editor, sample);
     return false;
   }
   try {

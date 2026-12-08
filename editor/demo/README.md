@@ -121,6 +121,8 @@ atomic, each on its own.
 - **Autosave:** the demo autosaves an edited document after a short pause (ED-05); `?autosave=0` turns it off.
 - **File changed on disk after the page opened it:** neither Save nor autosave overwrites it; the server
   answers 409, the file keeps the other change, and the page keeps your text and says to reload. (AP-11)
+  The page then shows two buttons and sends no save until one is taken: **Reload from disk** reopens
+  the file as the picker does (your text is discarded); **Overwrite with my text** writes your text over the change on disk. (AP-12)
 - The file's `genre`, `links` and `provenance` are written back as they were, also an entry whose
   block is gone. Nothing in the demo reads or moves them yet.
 
