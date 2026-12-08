@@ -172,3 +172,7 @@ DE-13: the one-line banner sticks just under the header (the page sets its `top`
 `--placement-banner-bottom`), the legend strip sticks under the banner and the side panel's sticky place
 is below it, so the banner stays in view after the load-time scroll. The score legend prints
 "(log-odds)" beside each cut when the sidecar's `score_scale` says the scores are log-odds.
+
+DE-14: the banner and the legend strip are also re-placed when "How good are these?" opens or closes, so
+the opened fold never covers the strip. The builder locates repeated sentences by order and formatting
+differences by a normalised match, but keeps only spans the page can match once (`page_safe`).
