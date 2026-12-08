@@ -53,7 +53,7 @@ const boot = async () => {
 const open = async (name) => {
   const sel = document.getElementById('samples');
   sel.value = name;
-  sel.dispatchEvent(new Event('change'));
+  sel.dispatchEvent(new window.Event('change'));
   await waitLoaded(name);
 };
 const record = (s) => JSON.parse(s.getItem(KEY));
