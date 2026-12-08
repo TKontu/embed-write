@@ -946,3 +946,12 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the ruling is the loop manager's; the row's bars and framing are the planner's. No expert and no operator judged anything in it. The operator's own words are not quoted here.
 - **Unchanged:** D-019, D-023, D-031, D-034, D-039, D-046, D-047, D-049 but item 2 as above, D-050, D-051, D-052, D-053 items 1 to 3.
 - **Overturn:** the operator may overturn any item; the loop manager any of the planner's choices (D-031).
+
+## D-055 — ZP-04 characterises ZP-03's zone order before the operator's answer (2026-12-08, the loop manager's ruling under D-031, recorded by the planner in supervised round 27)
+
+- **Ruling (the loop manager's, as given to the planner):** round 27 started only an editor lane (DE-18); analysis must run alongside (D-050). The next analysis step from ZP-03 is to confirm and characterise its zone order with no new calls: which kinds, what pattern, how strong, held out by document, power stated; and a draft of how an out-of-order zone flag would read in the editor. Decide as recommended (D-031).
+- **What changes:** D-053 item 4 (as D-054 amends it) and D-049 item 2 are amended for this one descriptive step, row ZP-04 of `docs/todo-09-corpus.md`. No call is spent, no label made, nothing built into the editor, no pass of D-053 item 3; the operator's choice (`D-052-item-4-choice`) is not made here.
+- **The planner's choices in the row (D-031):** the two kinds ZP-03 read regular; forward share and tau against the canonical order, merged runs to separate order from persistence; power before the reading; set with ZP-03's figures in view, which the row states.
+- **Reversible:** one private result folder and one record; no product code.
+- **Unchanged:** everything D-054 leaves unchanged, and D-054 itself.
+- **Overturn:** the operator may overturn any item; the loop manager any of the planner's choices (D-031).
