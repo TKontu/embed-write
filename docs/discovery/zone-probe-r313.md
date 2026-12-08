@@ -234,7 +234,8 @@ the run: no early stop, 1,622 agreed.
 
 ### Audit (D-023; strong model, LLM-built; no expert or operator judgment)
 
-Two passes on head 646205b (PR #1032, comments issuecomment-7502091635 and the audit 2 comment). **Passes D-023:
+Two passes on head 646205b (PR #1032, comments issuecomment-7502091635, audit 1, and
+issuecomment-7503280178, audit 2). **Passes D-023:
 reading confirmed**, 0 material, 6 minor.
 
 - Recomputed from the stored replies with the auditor's own code (reply parsing, labels, Kz, shares, arms A, B, D,
