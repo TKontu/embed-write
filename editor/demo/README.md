@@ -118,6 +118,9 @@ atomic, each on its own.
 - **Source view text that does not round-trip** (cannot be parsed, or would open read-only): Rich view
   and Save refuse it and say why; the text stays in source view. The server refuses such a `PUT` too (409).
   (AP-09)
+- **Autosave:** the demo autosaves an edited document after a short pause (ED-05); `?autosave=0` turns it off.
+- **File changed on disk after the page opened it:** neither Save nor autosave overwrites it; the server
+  answers 409, the file keeps the other change, and the page keeps your text and says to reload. (AP-11)
 - The file's `genre`, `links` and `provenance` are written back as they were, also an entry whose
   block is gone. Nothing in the demo reads or moves them yet.
 

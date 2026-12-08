@@ -964,6 +964,8 @@ async function main() {
   // each such 404 as a network error. Those are allowed (and listed in step 1); anything else
   // logged during a step fails that step.
   const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register|placement)\//;
+  // AP-11: step 14's refused autosave (409 on the sample) is logged by Chromium too; expected there.
+  const refused409 = /Failed to load resource: .*409.* http:\/\/127\.0\.0\.1:\d+\/api\/sample\//;
   /**
    * @param {string} name
    * @param {() => Promise<string | null | { skip: string }>} body  null = pass, string = observed, {skip} = skipped
@@ -974,7 +976,7 @@ async function main() {
     let problem;
     try { problem = await body(); } catch (err) { problem = `error: ${err instanceof Error ? err.message : String(err)}`; }
     await sleep(50);
-    const real = errors.filter((e) => !optional.test(e));
+    const real = errors.filter((e) => !optional.test(e) && !(name.startsWith('14 ') && refused409.test(e)));
     if (real.length && (problem === null || typeof problem === 'object')) problem = `console/exception during step: ${real.join(' | ')}`;
     if (problem === null) { passed += 1; console.log(`PASS ${name}`); }
     else if (typeof problem === 'object') { skipped += 1; console.log(`SKIP ${name} — ${problem.skip}`); }
@@ -1299,6 +1301,22 @@ async function main() {
     const after = readFileSync(file, 'utf8');
     const md = await markdown(cdp);
     return after === md && after.split('\n')[0].endsWith(' autosaved') && before.split('\n')[0] + ' autosaved' === after.split('\n')[0] ? null : `file starts ${quote(after.slice(0, 40))}`;
+  });
+
+  await step('14 external change: a file changed on disk after load is not overwritten by the autosave; the status names it', async () => {
+    await loadPage(cdp, pageUrl);
+    const name = /** @type {string} */ (await cdp.eval(`(async () => (await import('${APP}')).demoState.sample)()`));
+    const file = join(res.samples, name);
+    const outside = readFileSync(file, 'utf8').replace(/\n*$/, '\n\nA synthetic line written by another program.\n');
+    writeFileSync(file, outside);
+    await caretAtEnd(cdp, 'Synthetic sample 1');
+    await type(cdp, ' typed');
+    await waitFor(cdp, () => cdp.eval(`/changed on disk/.test(document.getElementById('status').textContent)`), 'the refusal', 5000);
+    await sleep(300);
+    const now = readFileSync(file, 'utf8');
+    const md = await markdown(cdp);
+    if (now !== outside) return `file on disk lost the outside change: starts ${quote(now.slice(0, 40))}`;
+    return md.split('\n')[0].endsWith(' typed') ? null : `page text starts ${quote(md.slice(0, 40))}`;
   });
 
   console.log(skipped ? `${passed} passed, ${failed} failed, ${skipped} skipped` : `${passed} passed, ${failed} failed`);

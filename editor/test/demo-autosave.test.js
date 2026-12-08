@@ -24,6 +24,8 @@ document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(html)[1].replace(/<scri
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 /** @type {{ url: string, body: string }[]} */
 let puts = [];
+/** every PUT since start, never cleared by open() */
+const allPuts = [];
 let failNext = 0;
 let putDelay = 0;
 let inflight = 0;
@@ -36,6 +38,7 @@ globalThis.fetch = async (url, init) => {
       if (putDelay) await new Promise((r) => setTimeout(r, putDelay));
       if (u.startsWith('/api/sample/') && failNext > 0) { failNext -= 1; return new Response('disk full', { status: 500 }); }
       puts.push({ url: u, body: String(init.body) });
+      allPuts.push({ url: u, body: String(init.body) });
       return json({ saved: decodeURIComponent(u.split('/').pop()), bytes: 1 });
     } finally { inflight -= 1; }
   }
@@ -138,10 +141,22 @@ test('(d) autosave never runs concurrently with a manual Save', async () => {
 test('(e) switching sample does not save the old text into the new file', async () => {
   await open('a.md');
   edit('OLD');
+  const pending = demoState.editor.getMarkdown();
+  const mark = allPuts.length;
   await open('b.md');
+  assert.ok(allPuts.slice(mark).some((p) => p.url === '/api/sample/a.md' && p.body === pending), 'the old pending text reaches the old file');
   edit('');
   await wait(DELAY * 3);
   const all = puts;
   assert.ok(!all.some((p) => p.url === '/api/sample/b.md' && /OLD/.test(p.body)), 'no old text in b.md');
   assert.ok(!all.some((p) => p.url === '/api/sample/b.md'), 'b.md unchanged, so not written');
+});
+
+test('(f) edit, manual Save, pause: exactly one PUT in total', async () => {
+  await open('a.md');
+  edit('S');
+  document.getElementById('save-btn').click();
+  await wait(DELAY * 4);
+  assert.equal(samplePuts().length, 1);
+  assert.equal(samplePuts()[0].body, demoState.editor.getMarkdown());
 });

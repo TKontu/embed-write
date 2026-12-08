@@ -256,6 +256,7 @@ async function load(name) {
   const sampleRes = await pageRequest(`/api/sample/${encodeURIComponent(name)}`);
   if (!sampleRes.ok) throw new Error(`cannot load ${name}: HTTP ${sampleRes.status}`);
   const markdown = await sampleRes.text();
+  const version = sampleRes.headers.get('etag');
   const idFile = await fetchSidecar(name);
   let sidecar = [];
   const movesRes = await pageRequest(`/api/moves/${encodeURIComponent(name)}`);
@@ -371,6 +372,7 @@ async function load(name) {
   // A no-change transaction, so the overlay plugins added above draw.
   editor.view.dispatch(editor.view.state.tr.setMeta('demo:loaded', true));
   state.editor = editor;
+  if (version) versions.set(editor, version);
   if (token === loadToken) autosave = startAutosave(editor, name, editor.getMarkdown());
   updateSaveButton();
   ui.source.disabled = !editor.parsed;
@@ -905,10 +907,21 @@ function mountIssues(/** @type {any} */ editor) {
   } });
 }
 
-/** @param {string} url @param {string} type @param {string} body @returns {Promise<any>} */
-async function put(url, type, body) {
-  const res = await pageRequest(url, { method: 'PUT', headers: { 'content-type': type }, body });
-  if (!res.ok) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+/** AP-11: the version of the file each open document was read as (GET ETag), then last saved as. @type {WeakMap<object, string>} */
+const versions = new WeakMap();
+
+/**
+ * @param {string} url @param {string} type @param {string} body @param {string} [ifMatch] AP-11 version
+ * @returns {Promise<any>} throws `HTTP <status>: <reason>` (the server's `error` text when it gives one)
+ */
+async function put(url, type, body, ifMatch) {
+  const res = await pageRequest(url, { method: 'PUT', headers: { 'content-type': type, ...(ifMatch ? { 'if-match': ifMatch } : {}) }, body });
+  if (!res.ok) {
+    const text = await res.text();
+    let reason = text;
+    try { reason = JSON.parse(text).error ?? text; } catch { /* plain text */ }
+    throw new Error(`HTTP ${res.status}: ${reason}`);
+  }
   return res.json();
 }
 
@@ -932,10 +945,12 @@ async function saveDoc(editor, sample, auto) {
   const run = writeBoth(editor, sample, auto);
   saving = run.then(() => {});
   updateSaveButton();
-  const ok = await run;
+  const written = await run;
   saving = null;
   updateSaveButton();
-  return ok;
+  // ED-05: after a manual Save the autosave knows the saved text, so it sends no identical PUT.
+  if (written !== false && !auto && autosave?.editor === editor) autosave.saved(written);
+  return written !== false;
 }
 
 /** ED-05: pause before an autosave, from `?autosave=<ms>` (0 turns it off); default 1000 ms. */
@@ -944,7 +959,7 @@ function autosaveDelay() {
   const n = v === null ? 1000 : Number(v);
   return Number.isFinite(n) && n >= 0 ? n : 1000;
 }
-/** ED-05: the open document's autosave, bound to that editor and file. @type {{ edited: () => void, close: () => Promise<void> } | null} */
+/** ED-05: the open document's autosave, bound to that editor and file. @type {{ editor: object, edited: () => void, saved: (text: string) => void, close: () => Promise<void> } | null} */
 let autosave = null;
 
 /**
@@ -968,6 +983,8 @@ function startAutosave(editor, sample, loaded) {
     },
   });
   return {
+    editor,
+    saved: (text) => { clean = text; },
     edited: () => {
       if (!/^Unsaved/.test(ui.status.textContent ?? '')) setStatus(`Unsaved changes in ${sample} (autosave after a pause)`);
       auto.schedule();
@@ -979,8 +996,10 @@ function startAutosave(editor, sample, loaded) {
 /**
  * AP-07: one snapshot, two atomic writes, the text first. If the second fails or never happens, the
  * file holds the new text beside the older sidecar; the next open matches what it can by content
- * and place, and the next Save writes both. Never rejects.
+ * and place, and the next Save writes both. Never rejects; the written Markdown, or false.
+ * AP-11: sends the document's version as If-Match; a 409 (changed on disk) writes nothing.
  * @param {NonNullable<typeof state.editor>} editor @param {string} sample
+ * @returns {Promise<string | false>}
  */
 async function writeBoth(editor, sample, auto = false) {
   const name = encodeURIComponent(sample);
@@ -990,7 +1009,8 @@ async function writeBoth(editor, sample, auto = false) {
   let snap;
   try {
     snap = editor.snapshot();
-    saved = await put(`/api/sample/${name}`, 'text/markdown; charset=utf-8', snap.markdown);
+    saved = await put(`/api/sample/${name}`, 'text/markdown; charset=utf-8', snap.markdown, versions.get(editor));
+    if (saved.version) versions.set(editor, saved.version);
   } catch (err) {
     setStatus(`${auto ? 'Autosave' : 'Save'} failed: ${err instanceof Error ? err.message : String(err)}`, true);
     return false;
@@ -1003,7 +1023,7 @@ async function writeBoth(editor, sample, auto = false) {
   } catch (err) {
     setStatus(`Text of ${saved.saved} saved (${saved.bytes} bytes), but the block ids were not saved: ${err instanceof Error ? err.message : String(err)}`, true);
   }
-  return true;
+  return snap.markdown;
 }
 
 function toggleSource() {

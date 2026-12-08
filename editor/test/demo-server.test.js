@@ -44,7 +44,9 @@ test('GET a sample, PUT a one-paragraph edit, and only that paragraph line chang
       body: edited,
     });
     assert.equal(put.status, 200);
-    assert.deepEqual(await put.json(), { saved: sample, bytes: Buffer.byteLength(edited) });
+    const { version, ...reply } = await put.json();
+    assert.deepEqual(reply, { saved: sample, bytes: Buffer.byteLength(edited) });
+    assert.match(version, /^"[0-9a-f]{64}"$/, 'AP-11: the new version of the saved bytes');
     assert.equal(readFileSync(join(dir, sample), 'utf8'), edited);
 
     const before = source.split('\n');
