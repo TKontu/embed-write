@@ -21,8 +21,9 @@ scores and counts only, no text; it is never committed or quoted.
 probe, its own procedure; no new label, no provider call). The decision threshold per dimension is the one stored
 in EP-52's record or results; none is stored there, so each dimension uses the 0.5 fallback and the sidecar names
 it. The scores are the probe's linear scores (log-odds), as stored by ``probe_gate_run.heldout_scores``.
-Each anchor is a frame sentence's text found exactly once in the report's Markdown (UTF-16 offsets); a sentence not
-found once is counted and not drawn. The held-out kappas of arm D and the pass bar are read from ZP-01's results and
+Each anchor is a frame sentence located by ``locate`` (DE-14: verbatim, or after normalising whitespace and inline
+marks, a repeat placed by the frame's order; UTF-16 offsets) whose slice the page can match once (``page_safe``); any
+other sentence is counted by cause and not drawn. The held-out kappas of arm D and the pass bar are read from ZP-01's results and
 record, never typed here.
 
 Nothing in experiments/ is changed; no model is loaded for text (the vectors are the stored ones); no network.
@@ -56,12 +57,85 @@ DIM_NAMES = {'general_particular': 'general against particular', 'attribution_fr
              'prescriptive_descriptive': 'prescriptive', 'hedged_asserted': 'hedged'}
 
 
-def _anchor(markdown, text):
-    """UTF-16 [start, end] of ``text`` when found exactly once in the Markdown, else None."""
-    if not text or markdown.count(text) != 1:
-        return None
-    a = markdown.index(text)
-    return [dp.utf16(markdown, a), dp.utf16(markdown, a + len(text))]
+MARKS = frozenset('*_`\\')
+
+
+def _norm(text):
+    """(text with inline marks ``* _ ` \\`` dropped and whitespace runs as one space, index in ``text`` of each kept char)."""
+    out, at = [], []
+    for k, ch in enumerate(text):
+        if ch in MARKS:
+            continue
+        if ch.isspace():
+            if out and out[-1] == ' ':
+                continue
+            ch = ' '
+        out.append(ch)
+        at.append(k)
+    return ''.join(out), at
+
+
+def _all(hay, needle):
+    k, got = hay.find(needle), []
+    while k >= 0:
+        got.append(k)
+        k = hay.find(needle, k + 1)
+    return got
+
+
+def locate(markdown, texts):
+    """DE-14: (spans, causes) of frame sentences ``texts``, in the frame's own order, in the Markdown (code points).
+
+    A text is found verbatim, else after normalising whitespace and inline marks on both sides; a normalised match
+    maps back to the exact characters of the Markdown (its first and last kept character, so edge marks stay out).
+    One occurrence locates it (cause ``exact``, ``whitespace`` or ``markup``). A text found more than once is placed
+    by order: only an occurrence after the nearest earlier located sentence and before the nearest later one counts;
+    if exactly one remains it is located (``repeat_by_order``), repeated until nothing changes; else it stays
+    unlocated (``repeat_ambiguous``), never guessed. Not found: ``absent``; no text: ``empty``."""
+    norm, at = None, None
+    spans, causes, cands = [None] * len(texts), [None] * len(texts), {}
+    for i, t in enumerate(texts):
+        if not t:
+            causes[i] = 'empty'
+            continue
+        occ = [(k, k + len(t)) for k in _all(markdown, t)]
+        how = 'exact'
+        if not occ:
+            if norm is None:
+                norm, at = _norm(markdown)
+            nt = _norm(t)[0].strip()
+            occ = [(at[k], at[k + len(nt) - 1] + 1) for k in _all(norm, nt)] if nt else []
+            how = 'markup' if any(ch in MARKS for a, b in occ for ch in markdown[a:b] + t) else 'whitespace'
+        if not occ:
+            causes[i] = 'absent'
+        elif len(occ) == 1:
+            spans[i], causes[i] = occ[0], how
+        else:
+            cands[i] = occ
+    changed = True
+    while changed and cands:
+        changed = False
+        for i in sorted(cands):
+            lo = next((spans[j][1] for j in range(i - 1, -1, -1) if spans[j]), 0)
+            hi = next((spans[j][0] for j in range(i + 1, len(texts)) if spans[j]), len(markdown))
+            fit = [c for c in cands[i] if c[0] >= lo and c[1] <= hi]
+            if len(fit) == 1:
+                spans[i], causes[i] = fit[0], 'repeat_by_order'
+                del cands[i]
+                changed = True
+    for i in cands:
+        causes[i] = 'repeat_ambiguous'
+    return spans, causes
+
+
+def page_safe(markdown, span, text):
+    """DE-14: the page (editor/src/characterisation.js ``resolveCharacterisation``) finds a span's Markdown slice in
+    the text as shown, exactly once; the shown text has no inline marks and joins blocks by one line break. So a
+    span is drawn only when its slice occurs once in the Markdown, holds no more inline marks than the frame text
+    itself and crosses no blank line (a paragraph break)."""
+    cut = markdown[span[0]:span[1]]
+    return (markdown.count(cut) == 1 and sum(ch in MARKS for ch in cut) == sum(ch in MARKS for ch in text)
+            and not any(not ln.strip() for ln in cut.split('\n')[1:-1]))
 
 
 def arm_d_kappas(results) -> list:
@@ -99,11 +173,19 @@ def characterise(doc, markdown, secs, agreed, zones, cv, scores, frame_text, dim
     mine = [(k, p) for k in sorted(secs) if k[0] == doc for p in secs[k]['paragraphs']]
     c = Counter()
     paras, todo = [], []
+    order = list(frame_text)
+    spans, causes = locate(markdown, [frame_text[i] for i in order])
+    loc = {}
+    for sid, sp, why in zip(order, spans, causes):
+        if sp is not None and not page_safe(markdown, sp, frame_text[sid]):
+            sp, why = None, f'{why}_page_unmatchable'
+        loc[sid] = (None if sp is None else [dp.utf16(markdown, sp[0]), dp.utf16(markdown, sp[1])], why)
     for x in mine:
         sids = ids_of(x)
-        anchor = next((a for a in (_anchor(markdown, frame_text.get(i)) for i in sids) if a), None)
+        anchor = next((loc[i][0] for i in sids if loc.get(i, (None,))[0]), None)
         if anchor is None:
             c['paragraphs_not_located'] += 1
+            c['paragraphs_not_located_' + '+'.join(sorted({loc.get(i, (None, 'no_frame_row'))[1] for i in sids}))] += 1
             continue
         if x in agreed:
             paras.append({'start': anchor[0], 'end': anchor[1], 'zone': agreed[x], 'source': 'agreed'})
@@ -129,10 +211,12 @@ def characterise(doc, markdown, secs, agreed, zones, cv, scores, frame_text, dim
         if sid not in scores:
             c['sentences_without_store_row'] += 1
             continue
-        a = _anchor(markdown, text)
+        a, why = loc[sid]
         if a is None:
             c['sentences_not_located'] += 1
+            c[f'not_located_{why}'] += 1
             continue
+        c[f'located_{why}'] += 1
         s = [round(float(v), 6) for v in scores[sid]]
         sents.append({'start': a[0], 'end': a[1], 'scores': s})
         for d, v in zip(dims, s):

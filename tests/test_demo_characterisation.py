@@ -74,5 +74,61 @@ class Characterise(unittest.TestCase):
         self.assertEqual(paras[0]['start'], 3)
 
 
+class Locate(unittest.TestCase):
+    """DE-14: frame sentences located in frame order, exactly or after normalising whitespace and inline marks."""
+
+    def test_repeat_placed_by_order(self):
+        md = 'Kites fly high. Rain falls. Owls hoot late. Rain falls. Moles dig deep.'
+        spans, causes = dc.locate(md, ['Owls hoot late.', 'Rain falls.', 'Moles dig deep.'])
+        k = md.index('Rain falls.', md.index('Owls'))
+        self.assertEqual(spans[1], (k, k + len('Rain falls.')))
+        self.assertEqual(causes[1], 'repeat_by_order')
+        self.assertEqual(causes[0], 'exact')
+
+    def test_whitespace_only_difference(self):
+        md = 'Intro here.\n\nThe tide\nturns  at dusk. End.'
+        spans, causes = dc.locate(md, ['The tide turns at dusk.'])
+        a, b = spans[0]
+        self.assertEqual(md[a:b], 'The tide\nturns  at dusk.')
+        self.assertEqual(causes[0], 'whitespace')
+
+    def test_inline_markup_difference(self):
+        md = 'Intro here. The **tide** turns at `dusk`. End.'
+        spans, causes = dc.locate(md, ['The tide turns at dusk.'])
+        a, b = spans[0]
+        self.assertEqual(md[a:b], 'The **tide** turns at `dusk`.')
+        self.assertEqual(causes[0], 'markup')
+
+    def test_markup_at_the_edges_is_left_outside(self):
+        md = 'Intro. **The tide turns.** End.'
+        spans, _ = dc.locate(md, ['The tide turns.'])
+        a, b = spans[0]
+        self.assertEqual(md[a:b], 'The tide turns.')
+
+    def test_ambiguous_repeat_left_unlocated(self):
+        md = 'Rain falls. Rain falls. Owls hoot late.'
+        spans, causes = dc.locate(md, ['Rain falls.', 'Owls hoot late.'])
+        self.assertIsNone(spans[0])
+        self.assertEqual(causes[0], 'repeat_ambiguous')
+        self.assertEqual(causes[1], 'exact')
+
+    def test_absent_counted(self):
+        spans, causes = dc.locate('Owls hoot.', ['Bats sleep.', ''])
+        self.assertEqual(spans, [None, None])
+        self.assertEqual(causes, ['absent', 'empty'])
+
+
+class PageSafe(unittest.TestCase):
+    """DE-14: a located span is drawn only when the page can match its slice once in the text as shown."""
+
+    def test_rules(self):
+        md = 'Rain falls. Owls **hoot** late. The tide\n\nturns. Rain falls. Moles dig.'
+        span = lambda t: (md.index(t), md.index(t) + len(t))
+        self.assertTrue(dc.page_safe(md, span('Moles dig.'), 'Moles dig.'))
+        self.assertFalse(dc.page_safe(md, span('Rain falls.'), 'Rain falls.'), 'repeated in the Markdown')
+        self.assertFalse(dc.page_safe(md, span('Owls **hoot** late.'), 'Owls hoot late.'), 'marks inside')
+        self.assertFalse(dc.page_safe(md, span('The tide\n\nturns.'), 'The tide turns.'), 'crosses a paragraph break')
+
+
 if __name__ == '__main__':
     unittest.main()

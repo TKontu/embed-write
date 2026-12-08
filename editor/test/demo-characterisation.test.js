@@ -169,3 +169,25 @@ test('the one-line banner sticks under the header, the legend strip under the ba
   const { legendsBottom } = await import('../demo/app.js');
   assert.equal(legendsBottom(), 120);
 });
+
+// DE-14 (3): opening or closing "How good are these?" changes the banner's height; the legend strip
+// is re-placed under it at once (not only on load and resize), so the fold never overlaps it.
+test('the legend strip is re-placed when the limits fold opens or closes', async () => {
+  const banner = document.getElementById('placement-limits');
+  const bar = document.querySelector('.bar');
+  const legends = document.querySelector('.char-legends');
+  const fold = document.querySelector('#placement-limits details');
+  const rect = (h) => () => ({ top: 0, bottom: h, left: 0, right: 0, height: h, width: 0, x: 0, y: 0 });
+  bar.getBoundingClientRect = rect(40); banner.getBoundingClientRect = rect(30); legends.getBoundingClientRect = rect(50);
+  w.dispatchEvent(new w.Event('resize')); await tick();
+  assert.equal(legends.style.top, '70px');
+  banner.getBoundingClientRect = rect(130);
+  fold.open = true;
+  fold.dispatchEvent(new w.Event('toggle')); await tick();
+  assert.equal(legends.style.top, '170px', 'opened: the strip sits under the opened fold');
+  assert.equal(document.documentElement.style.getPropertyValue('--placement-banner-bottom'), '170px');
+  banner.getBoundingClientRect = rect(30);
+  fold.open = false;
+  fold.dispatchEvent(new w.Event('toggle')); await tick();
+  assert.equal(legends.style.top, '70px', 'closed: back under the one-line banner');
+});

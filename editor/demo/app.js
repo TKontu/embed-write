@@ -493,6 +493,8 @@ function mountPlacement(editor, placement, shown) {
     more.className = 'placement-banner-more';
     more.textContent = placement.wording.limits;
     fold.append(summary, more);
+    // DE-14 (3): the fold changes the banner's height; re-place the legend strip under it at once.
+    fold.addEventListener('toggle', placeLegends);
     ui.limits.append(line, fold);
   }
   setMoveUiHidden(Boolean(shown));
