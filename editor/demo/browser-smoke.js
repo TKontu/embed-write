@@ -1345,6 +1345,20 @@ async function main() {
     return now === typed && typed.split('\n')[0].endsWith(' mine') ? null : `file on disk starts ${quote(now.slice(0, 40))}`;
   });
 
+  await step('16 watch: a file changed on disk while the page is idle shows "Changed on disk" within the interval; Reload shows the outside text', async () => {
+    await loadPage(cdp, `${pageUrl}?autosave=0&watch=300`);
+    const name = /** @type {string} */ (await cdp.eval(`(async () => (await import('${APP}')).demoState.sample)()`));
+    const file = join(res.samples, name);
+    const pick = (label) => `[...document.querySelectorAll('button')].find((b) => b.textContent.startsWith('${label}'))`;
+    const outside = readFileSync(file, 'utf8').replace(/\n*$/, '\n\nA synthetic line from another program, while idle.\n');
+    writeFileSync(file, outside);
+    await waitFor(cdp, () => cdp.eval(`document.getElementById('status').textContent === 'Changed on disk' && Boolean(${pick('Reload from disk')})`), 'the notice', 3000);
+    await cdp.eval(`${pick('Reload from disk')}.click()`);
+    await waitFor(cdp, () => cdp.eval(`/^Loaded/.test(document.getElementById('status').textContent) && !${pick('Reload from disk')}`), 'the reload', 5000);
+    const md = await markdown(cdp);
+    return md === outside && readFileSync(file, 'utf8') === outside ? null : `after Reload the page starts ${quote(md.slice(0, 40))}`;
+  });
+
   console.log(skipped ? `${passed} passed, ${failed} failed, ${skipped} skipped` : `${passed} passed, ${failed} failed`);
   return failed === 0 && skipped === 0 ? 0 : 1;
 }

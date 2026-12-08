@@ -364,7 +364,7 @@ async function load(name) {
     // DE-10: undo and redo keys over the history src/index.js installs (never a second history plugin).
     plugins: [keymap({ 'Mod-z': undo, 'Mod-Shift-z': redo }), ...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
       // ED-05: a changed document schedules the autosave.
-      new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) autosave?.edited(); } }) }),
+      new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) edited(); } }) }),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
       ...(charShown ? [characterisationPlugin(charShown.bands, charShown.highlights, legendsBottom)] : []),
       ...(shown ? [placementPlugin(shown.items, { onSelect: (item) => showPlacementInspector(editor, item),
@@ -374,6 +374,7 @@ async function load(name) {
   editor.view.dispatch(editor.view.state.tr.setMeta('demo:loaded', true));
   state.editor = editor;
   if (version) versions.set(editor, version);
+  cleanText.set(editor, editor.getMarkdown());
   if (token === loadToken) autosave = startAutosave(editor, name, editor.getMarkdown());
   updateSaveButton();
   ui.source.disabled = !editor.parsed;
@@ -944,19 +945,22 @@ async function saveDoc(editor, sample, auto) {
   if (state.editor !== editor) return false;
   if (editor.readOnly) { setStatus(`Not ${auto ? 'auto' : ''}saved: ${sample} is read-only`, true); return false; }
   // AP-12: after a 409 no PUT is sent until the writer reloads or overwrites.
+  if (refused?.editor === editor && refused.clean) { setStatus(`${auto ? 'Autosave' : 'Save'} failed: not saved, ${sample} changed on disk since it was read; choose Reload`, true); return false; }
   if (refused?.editor === editor) { setStatus(`${auto ? 'Autosave' : 'Save'} failed: not saved, ${sample} changed on disk since it was read; choose Reload or Overwrite`, true); return false; }
+  saveGen += 1;
   const run = writeBoth(editor, sample, auto);
   saving = run.then(() => {});
   updateSaveButton();
   const written = await run;
   saving = null;
+  saveGen += 1;
   updateSaveButton();
   // ED-05: after a manual Save the autosave knows the saved text, so it sends no identical PUT.
   if (written !== false && !auto && autosave?.editor === editor) autosave.saved(written);
   return written !== false;
 }
 
-/** AP-12: the document whose save was refused (409) and the choice buttons, until one is taken. @type {{ editor: object, sample: string } | null} */
+/** AP-12: the document whose save was refused (409) and the choice buttons, until one is taken; AP-13 `clean`: noticed on disk, Reload only. @type {{ editor: object, sample: string, clean?: boolean } | null} */
 let refused = null;
 /** @type {HTMLElement | null} */
 let choicesEl = null;
@@ -968,8 +972,9 @@ function dropChoices() {
 }
 
 /** AP-12: two plain buttons by the status text; no PUT for this document until one succeeds. @param {object} editor @param {string} sample */
-function offerChoices(editor, sample) {
-  refused = { editor, sample };
+function offerChoices(editor, sample, clean = false) {
+  if (choicesEl && refused?.clean && !clean) dropChoices();
+  refused = clean ? { editor, sample, clean } : { editor, sample };
   if (choicesEl) return;
   choicesEl = document.createElement('span');
   choicesEl.className = 'refused-choices';
@@ -984,10 +989,8 @@ function offerChoices(editor, sample) {
     });
     return b;
   };
-  choicesEl.append(
-    button('Reload from disk (discards my text)', () => reloadRefused()),
-    button('Overwrite with my text (discards the change on disk)', () => overwriteRefused()),
-  );
+  choicesEl.append(button('Reload from disk (discards my text)', () => reloadRefused()));
+  if (!clean) choicesEl.append(button('Overwrite with my text (discards the change on disk)', () => overwriteRefused()));
   ui.status.after(choicesEl);
 }
 
@@ -1015,6 +1018,61 @@ async function overwriteRefused() {
     refused = { editor, sample };
     setStatus(`${ui.status.textContent} — choose Reload or Overwrite`, true);
   }
+}
+
+/** AP-13: the text each open document was read as, then last saved as (unsaved edits differ). @type {WeakMap<object, string>} */
+const cleanText = new WeakMap();
+/** AP-13: counts saves started and finished; a check whose answer comes after a change is discarded. */
+let saveGen = 0;
+let checking = false;
+
+/** ED-05 + AP-13: an edit; after the clean-document notice it becomes AP-12's two choices. */
+function edited() {
+  const editor = state.editor;
+  if (editor && refused?.editor === editor && refused.clean) offerChoices(editor, refused.sample);
+  autosave?.edited();
+}
+
+/** AP-13: pause between checks while visible, from `?watch=<ms>` (0 turns it off); default 5000 ms. Read at each tick. */
+function watchDelay() {
+  const v = new URLSearchParams(globalThis.location?.search ?? '').get('watch');
+  const n = v === null ? 5000 : Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : 5000;
+}
+
+/** AP-13: ask for the open document's version (one GET, text unread); on a difference, AP-12's Reload (and Overwrite if edited). */
+async function checkDisk() {
+  const editor = state.editor;
+  const sample = state.sample;
+  if (STATIC || checking || saving || !editor || !sample || editor.readOnly || refused?.editor === editor) return;
+  if (!versions.get(editor)) return;
+  checking = true;
+  const gen = saveGen;
+  try {
+    const res = await pageRequest(`/api/sample/${encodeURIComponent(sample)}`);
+    const version = res.ok ? res.headers.get('etag') : null;
+    await res.body?.cancel().catch(() => {});
+    if (!version || version === versions.get(editor) || gen !== saveGen || saving || state.editor !== editor || refused?.editor === editor) return;
+    let dirty = true;
+    try { dirty = editor.getMarkdown() !== cleanText.get(editor); } catch { /* unreadable counts as edited */ }
+    setStatus('Changed on disk', true);
+    offerChoices(editor, sample, !dirty);
+  } catch { /* network: no notice, the next check tries again */ } finally { checking = false; }
+}
+
+/** AP-13: check on focus, on becoming visible, and every watchDelay() ms while visible. */
+function startWatch() {
+  const tick = () => {
+    const ms = watchDelay();
+    if (ms === 0) return;
+    if (document.visibilityState !== 'hidden') checkDisk();
+    later(tick, ms);
+  };
+  // Under Node (the jsdom tests) the timer must not keep the process alive; a browser timer is a number.
+  const later = (fn, ms) => { const t = setTimeout(fn, ms); /** @type {any} */ (t)?.unref?.(); };
+  if (watchDelay() > 0) later(tick, watchDelay());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkDisk(); });
+  globalThis.addEventListener('focus', () => { checkDisk(); });
 }
 
 /** ED-05: pause before an autosave, from `?autosave=<ms>` (0 turns it off); default 1000 ms. */
@@ -1075,6 +1133,7 @@ async function writeBoth(editor, sample, auto = false) {
     snap = editor.snapshot();
     saved = await put(`/api/sample/${name}`, 'text/markdown; charset=utf-8', snap.markdown, versions.get(editor));
     if (saved.version) versions.set(editor, saved.version);
+    cleanText.set(editor, snap.markdown);
   } catch (err) {
     setStatus(`${auto ? 'Autosave' : 'Save'} failed: ${err instanceof Error ? err.message : String(err)}`, true);
     if (/** @type {any} */ (err)?.status === 409) offerChoices(editor, sample);
@@ -1151,7 +1210,7 @@ async function init() {
     ui.save?.addEventListener('click', () => { save(); });
     // ED-05: typing in the source view counts as an edit too.
     ui.root.addEventListener('input', (event) => {
-      if (/** @type {HTMLElement} */ (event.target).matches?.('textarea')) autosave?.edited();
+      if (/** @type {HTMLElement} */ (event.target).matches?.('textarea')) edited();
     });
     ui.source.addEventListener('click', toggleSource);
     document.addEventListener('keydown', onSourceShortcut);
@@ -1159,6 +1218,7 @@ async function init() {
     ui.granularity.addEventListener('change', selectGranularity);
     ui.overlaySelect.addEventListener('change', selectOverlay);
     await load(listing.samples[0]);
+    startWatch();
   } catch (err) {
     setStatus(`Demo failed: ${err instanceof Error ? err.message : String(err)}`, true);
   }
