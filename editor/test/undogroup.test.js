@@ -73,3 +73,43 @@ test('two formatting commands in a row are two undo steps', async () => {
     assert.equal(ed.getMarkdown(), 'xabc\n');
   } finally { await ed.destroy(); }
 });
+
+// BH-07 residual (A174): text typed right after a block command is its own undo step, not part of
+// the command's step (their ranges are adjacent, so history would otherwise join them).
+const m = await import('../src/index.js');
+const typeXyz = (ed) => { for (const ch of 'xyz') { const { state } = ed.view; ed.view.dispatch(state.tr.insertText(ch)); } };
+const run = (cmd) => (ed) => cmd(ed.view.state, ed.view.dispatch);
+/** @type {[string, string, (ed: any) => void, (ed: any) => boolean][]} */
+const blockCases = [
+  ['heading Mod-2', 'x\n', atEndOfFirst, (ed) => press(ed, '2', 'Digit2')],
+  ['insertFigure', 'x\n', atEndOfFirst, run(m.insertFigure('a.png', 'A'))],
+  ['insertFootnote', 'x\n', atEndOfFirst, run(m.insertFootnote())],
+  ['setLink', 'a [link](https://x.test) e\n', (ed) => setCaret(ed, 5), run(m.setLink('https://y.test'))],
+  ['insertTable', 'x\n', atEndOfFirst, run(m.insertTable(2, 2))],
+  ['addRowAfter', '| a | b |\n| --- | --- |\n| c | d |\n', (ed) => setCaret(ed, 4), run(m.addRowAfter)],
+  ['insertFigureRef', 'x\n\n![fig:a](a.png "A")\n', atEndOfFirst, run(m.insertFigureRef('a'))],
+];
+function setCaret(ed, pos) {
+  ed.view.dispatch(ed.view.state.tr.setSelection(TextSelection.create(ed.view.state.doc, pos)));
+}
+for (const [name, md, place, cmd] of blockCases) {
+  test(`${name}: one undo step, and typing right after it is a separate step`, async () => {
+    const ed = await createEditor({ root: mount(), markdown: md });
+    try {
+      place(ed);
+      typeAbc(ed);
+      const typed = ed.getMarkdown();
+      assert.equal(cmd(ed), true);
+      const afterCmd = ed.getMarkdown();
+      assert.notEqual(afterCmd, typed);
+      typeXyz(ed);
+      assert.notEqual(ed.getMarkdown(), afterCmd);
+      assert.equal(undo(ed), true);
+      assert.equal(ed.getMarkdown(), afterCmd, 'undo removes only the text typed after the command');
+      assert.equal(undo(ed), true);
+      assert.equal(ed.getMarkdown(), typed, 'the command is one step of its own');
+      assert.equal(undo(ed), true);
+      assert.equal(ed.getMarkdown(), md);
+    } finally { await ed.destroy(); }
+  });
+}
