@@ -33,9 +33,12 @@ import argparse
 import bisect
 from collections import Counter, defaultdict
 import json
+import os
 from pathlib import Path
 import resource
 import sys
+import tempfile
+import threading
 import time
 
 import numpy as np
@@ -188,6 +191,8 @@ def section_counts(sec: dict, tok, limit=LIMIT) -> dict:
             ids1 = [enc.ids[q] for q in got[k]]
             c['sentences'] += 1
             c['differing'] += ids0 != ids1
+            c['no_s0_token'] += not ids0
+            c['no_s1_token'] += not ids1
             c['tokens_alone'] += len(alone.ids)
             c['largest_alone'] = max(c['largest_alone'], len(alone.ids))
         sizes.append(ps['tokens'])
@@ -207,12 +212,26 @@ def check_differing(n_diff: int, n_total: int):
                          f'(over {DIFFER_MAX:.0%}); back to planning')
 
 
+def check_no_token(n_s0: int, n_s1: int):
+    """A needed sentence with no S0 token or no S1 token cannot be pooled and the row drops none: the freeze stops
+    and the plan returns to planning."""
+    if n_s0 or n_s1:
+        raise SystemExit(f'stopped: no token to pool: {n_s0} sentences with no S0 token and {n_s1} with no S1 '
+                         f'token (the row drops no sentence); back to planning')
+
+
 # --- 3. the vectors --------------------------------------------------------------------------------------------------
 
-def _pool(states, positions) -> np.ndarray:
+def _as64(states) -> np.ndarray:
+    """A pass's token states in float64, cast once per pass."""
+    return np.asarray(states, np.float64)
+
+
+def _pool(states64, positions) -> np.ndarray:
+    """The unweighted mean of the rows ``positions`` of a pass's float64 states (``_as64``)."""
     if not positions:
         raise SystemExit('stopped: a sentence has no token to pool')
-    return np.asarray(states, np.float64)[positions].mean(0)
+    return states64[positions].mean(0)
 
 
 def encode_document(doc: dict, tok, encoder, limit=LIMIT, tick=None) -> dict:
@@ -226,7 +245,7 @@ def encode_document(doc: dict, tok, encoder, limit=LIMIT, tick=None) -> dict:
             joined, spans = join_spans(texts[ps['a']:ps['b']])
             enc = tok.encode(joined)
             got = assign_tokens(enc, spans, joined)
-            states = encoder(list(enc.ids))
+            states = _as64(encoder(list(enc.ids)))
             for p, s, k in _sentences_in(texts, pars, ps['pars'], ps['a']):
                 e = out.setdefault((sec['key'], p), {'s0': [], 's1': [], 'windowed': ps['windowed']})
                 e['s1'].append(_pool(states, got[k]))
@@ -237,7 +256,7 @@ def encode_document(doc: dict, tok, encoder, limit=LIMIT, tick=None) -> dict:
             e = out[(sec['key'], p)]
             for s in range(*pars[p]):
                 alone = tok.encode(texts[s])
-                e['s0'].append(_pool(encoder(list(alone.ids)), alone_positions(alone)))
+                e['s0'].append(_pool(_as64(encoder(list(alone.ids))), alone_positions(alone)))
                 if tick:
                     tick('sentence', 1)
     return out
@@ -342,14 +361,24 @@ def _groups(items, arms, order, h, groups, draws) -> dict:
     return out
 
 
-def analyse(items, arms: dict, order, results: dict, groups: dict, draws=DRAWS) -> dict:
+def rederive_first(items, arms: dict, order, results: dict, draws=DRAWS) -> list:
+    """The re-derivation of ZP-01's A, B and D in both directions on B and D alone (no S0 or S1 needed), run
+    before any embedding; stops on a difference."""
+    return [rederive(zp.probe_direction(items, {a: arms[a] for a in ('B', 'D')}, order, h, draws)['arms'],
+                     results, h) for h in (0, 1)]
+
+
+def analyse(items, arms: dict, order, results: dict, groups: dict, draws=DRAWS, stage=None) -> dict:
     """Both directions through ZP-01's probe code: A, B, D (re-derived against ZP-01's results), S0, S1 and S1 with
-    the profile; the paired differences; the groups; the 5-fold by document; the reading."""
+    the profile; the paired differences; the groups; the 5-fold by document; the reading. ``stage(name)`` is
+    called at each stage boundary."""
+    stage = stage or (lambda name: None)
     use = {a: arms[a] for a in ('B', 'D', 'S0', 'S1')}
     if 'P' in arms:
         use['S1+P'] = np.hstack([arms['S1'], arms['P']])
     dirs, halves, red = [], [], []
     for h in (0, 1):
+        stage(f'probe direction {h}')
         out = zp.probe_direction(items, use, order, h, draws)
         res = out.pop('_res')
         red.append(rederive(out['arms'], results, h))
@@ -360,6 +389,7 @@ def analyse(items, arms: dict, order, results: dict, groups: dict, draws=DRAWS) 
         out['S1_minus_D'] = mz.diff_ci(res['S1'], res['D'])
         if 'S1+P' in res:
             out['S1_plus_P_minus_S1'] = mz.diff_ci(res['S1+P'], res['S1'])
+        stage(f'groups, direction {h}')
         out['groups'] = _groups(items, arms, order, h, groups, draws)
         dirs.append(out)
         halves.append({'s1': res['S1']['kappa'], 's0': res['S0']['kappa'], 'a': res['A']['kappa'],
@@ -368,6 +398,7 @@ def analyse(items, arms: dict, order, results: dict, groups: dict, draws=DRAWS) 
     idx = {m: i for i, m in enumerate(order)}
     y = np.array([idx[it['label']] for it in items], int)
     docs = [it['doc'] for it in items]
+    stage('5-fold')
     five = {a: zp.fold_kappa(zp._builder(arms[a]), y, docs, len(order)) for a in ('S0', 'S1')}
     return {'directions': dirs, 'halves': halves, 'rederivation': red, 'five_fold_all_agreed': five,
             'reading': reading_rule(halves)}
@@ -556,6 +587,7 @@ def plan_counts(plan: dict, tok, limit=LIMIT) -> dict:
            'tokens_in_all_passes': c['tokens_in_passes'], 'tokens_at_the_largest_pass': c['largest_pass'],
            'tokens_alone_all': c['tokens_alone'], 'tokens_at_the_largest_sentence': c['largest_alone'],
            'sentences_with_differing_token_ids': c['differing'], 'tokens_straddling_two_sentences': c['straddling'],
+           'sentences_with_no_s0_token': c['no_s0_token'], 'sentences_with_no_s1_token': c['no_s1_token'],
            'passes_over_4096_tokens': sum(s > 4096 for s in sizes), 'passes_over_2048_tokens': sum(s > 2048 for s in sizes),
            'drawn_paragraphs': len(plan['order']), 'drawn_documents': len({x[0][0] for x in plan['order']}),
            'both_answered': len(plan['both']), 'agreed': len(agreed),
@@ -659,6 +691,7 @@ def freeze(root, out, record_file=None, write=True, record_root=None, tokenizer=
     if limit != LIMIT:
         raise SystemExit(f'refused: the record\'s token limit {limit} is not the harness\'s {LIMIT}')
     counts = plan_counts(plan, tokenizer or tokenizer_of(model_dir), limit)
+    check_no_token(counts['sentences_with_no_s0_token'], counts['sentences_with_no_s1_token'])
     check_differing(counts['sentences_with_differing_token_ids'], counts['sentences_to_embed_alone'])
     if write or isinstance(_rule(record, 'counts', 'context_passes'), int):
         check_counts(counts, _rule(record, 'counts'))
@@ -667,7 +700,7 @@ def freeze(root, out, record_file=None, write=True, record_root=None, tokenizer=
            'inputs_sha256': {k: record['inputs'][k]['sha256'] for k in paths},
            'model_files': _rule(record, 'arms', 'model_files'), 'frozen_at': mz._now()}
     if write:
-        mz._write(out, 'freeze.json', rec)
+        _write_atomic(out, 'freeze.json', rec)
     return rec
 
 
@@ -690,26 +723,98 @@ def _progress_line(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def _real_zp01(record, root):
-    def load():
-        paths, plan = _plan_from(record, root)
-        feats = zp01_features(root, plan)
-        exact = exact_lines(plan['freeze_out'], plan['wins'])
-        keys = [(x[0][0], (x[0][1], x[1])) for x, _ in plan['agreed']]
-        return {'docs': plan['docs'], 'items': feats['items'], 'keys': keys, 'arms': feats['arms'],
-                'zones': plan['zsrc']['zones'] + [zp.OTHER],
-                'results': _load_json(paths['zp01 results.json']),
-                'groups': {'exact lines': [bool(exact.get(x)) for x, _ in plan['agreed']]},
-                'counts': {'ep52': feats['ep52']}}
-    return load
+def _write_atomic(out, name, obj):
+    """``moves_zones._write``'s JSON, written to a temp file in the same folder and renamed over ``name``."""
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f'.{name}.', suffix='.tmp', dir=out)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+            fh.write(json.dumps(obj, indent=1, ensure_ascii=False, default=float))
+        os.replace(tmp, out / name)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _save_npz_atomic(out, name, **arrays):
+    out = Path(out)
+    fd, tmp = tempfile.mkstemp(prefix=f'.{name}.', suffix='.tmp', dir=out)
+    try:
+        with os.fdopen(fd, 'wb') as fh:
+            np.savez(fh, **arrays)
+        os.replace(tmp, out / name)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _feature_stamp(out, rpath) -> dict:
+    """What features.json holds beside the features' own sha256: the sha256 of freeze.json and of the confirmed
+    record, and the code hashes the freeze holds."""
+    f = mz._load(out, 'freeze.json')
+    return {'freeze_sha256': ec.sha256(Path(out) / 'freeze.json'), 'record_sha256': ec.sha256(rpath),
+            'harness_sha256': f.get('harness_sha256'), 'code_sha256': f.get('code_sha256') or {}}
+
+
+def _reuse_features(out, rpath, keys, items) -> dict | None:
+    """The stored features of an interrupted run when features.npz and features.json are both there and every hash
+    still holds (the features, the freeze, the record, the code); None when neither is there; stops otherwise."""
+    have = [(Path(out) / n).exists() for n in ('features.npz', 'features.json')]
+    if not any(have):
+        return None
+    if not all(have):
+        raise SystemExit('stopped: features.npz and features.json must both be there to reuse stored features')
+    stored = _load_json(Path(out) / 'features.json')
+    if ec.sha256(Path(out) / 'features.npz') != stored.get('features_sha256'):
+        raise SystemExit('stopped: features.npz differs from features.json; stored features not reused')
+    now = _feature_stamp(out, rpath)
+    for k in ('freeze_sha256', 'record_sha256', 'harness_sha256', 'code_sha256'):
+        if stored.get(k) != now[k]:
+            raise SystemExit(f'stopped: stored features: {k} differs from the current one; not reused')
+    if stored.get('harness_sha256') is not None and ec.sha256(Path(__file__)) != stored['harness_sha256']:
+        raise SystemExit('stopped: stored features: this script differs from the one that stored them')
+    bad = [k for k, v in stored['code_sha256'].items() if not (REPO / k).is_file() or ec.sha256(REPO / k) != v]
+    if bad:
+        raise SystemExit(f'stopped: stored features: code differs: {bad}')
+    z = np.load(Path(out) / 'features.npz')
+    if list(z['order']) != [it['order'] for it in items] or len(z['S0']) != len(keys):
+        raise SystemExit('stopped: stored features: their paragraphs are not the agreed paragraphs of this plan')
+    return {'S0': z['S0'], 'S1': z['S1'], 'windowed': [bool(x) for x in z['windowed']],
+            'feature_counts': stored.get('feature_counts', {})}
+
+
+class _Heartbeat:
+    """A daemon thread printing a line (stage, counts, seconds; never text or ids) at least every ``every`` s."""
+
+    def __init__(self, say, state, t0, every):
+        self._say, self._state, self._t0, self._every = say, state, t0, every
+        self._stop = threading.Event()
+        self._t = threading.Thread(target=self._run, name='zone_context_heartbeat', daemon=True)
+
+    def _run(self):
+        while not self._stop.wait(self._every):
+            st = self._state
+            self._say(f'zone_context: heartbeat, stage {st["stage"]}, passes {st["pass"]}/{st["n_pass"]}, '
+                      f'sentences {st["sentence"]}, {int(time.time() - self._t0)} s')
+
+    def __enter__(self):
+        self._t.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._t.join()
 
 
 def read_stage(root, out, record_root=None, tokenizer=None, encoder=None, zp01=None, draws=DRAWS, checks=None,
-               progress=None) -> dict:
-    """Part 2: refuses without the confirmed record and a freeze, and a second run; hash checks; S0 and S1, one
-    document and one pass at a time, a progress line to stderr at least every minute; the re-derivation of ZP-01's
-    A, B and D (stops on a difference); the reading; ``features.npz`` (S0 and S1 of the agreed paragraphs, for the
-    audit) and ``results.json`` with peak memory and seconds."""
+               progress=None, heartbeat=PROGRESS_SECONDS) -> dict:
+    """Part 2: refuses without the confirmed record and a freeze, and a second run; hash checks; ZP-01's features
+    and the re-derivation of its A, B and D (stops on a difference) before any embedding; S0 and S1, one document
+    and one pass at a time; ``features.npz`` and ``features.json`` stored atomically right after the embedding (an
+    interrupted run's are reused when every hash holds, and stop the run when one differs); the reading; and
+    ``results.json`` with peak memory and seconds. A stage line at every stage boundary and a heartbeat at least
+    every ``heartbeat`` seconds to stderr."""
     t0 = time.time()
     out = Path(out)
     record, rpath = load_record(record_root)
@@ -720,36 +825,60 @@ def read_stage(root, out, record_root=None, tokenizer=None, encoder=None, zp01=N
     (checks or _frozen_checks)(record, rpath, out, root)
     model_dir = _rule(record, 'arms', 'model_dir')
     tok = tokenizer or tokenizer_of(model_dir)
-    enc = encoder or StateEncoder(model_dir)
     say = progress or _progress_line
-    data = (zp01 or _real_zp01(record, root))()
-    n_docs = len(data['docs'])
-    n_pass = sum(len(passes_of(s['texts'], s['pars'], s['need'], tok)) for d in data['docs'] for s in d['sections'])
-    seen = Counter()
-    last = [None]
+    state = Counter(stage='start', n_pass='?')
 
-    def tick(kind, n):
-        seen[kind] += n
-        now = time.time()
-        if last[0] is None or now - last[0] >= PROGRESS_SECONDS:
-            last[0] = now
-            say(f'zone_context: document {seen["document"] + 1}/{n_docs}, passes {seen["pass"]}/{n_pass}, '
-                f'sentences {seen["sentence"]}, {int(now - t0)} s')
-    feats, fcounts = context_features(data['docs'], tok, enc, LIMIT, tick)
-    keys = data['keys']
-    S0 = np.array([feats[k]['s0'] for k in keys])
-    S1 = np.array([feats[k]['s1'] for k in keys])
-    groups = dict(data['groups'])
-    groups['windowed'] = [feats[k]['windowed'] for k in keys]
-    say(f'zone_context: features done, {len(keys)} agreed paragraphs; probe, {int(time.time() - t0)} s')
-    got = analyse(data['items'], {**data['arms'], 'S0': S0, 'S1': S1}, data['zones'], data['results'], groups,
-                  draws)
-    out.mkdir(parents=True, exist_ok=True)
-    np.savez(out / 'features.npz', S0=S0, S1=S1, order=np.array([it['order'] for it in data['items']]))
-    res = {'row': ROW, 'agreed_labels': len(keys), 'feature_counts': fcounts, 'counts': data.get('counts', {}),
-           **got, 'features_sha256': ec.sha256(out / 'features.npz'),
-           'peak_memory_kb': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, 'seconds': time.time() - t0}
-    mz._write(out, 'results.json', mz.strip(res))
+    def stage(name):
+        state['stage'] = name
+        say(f'zone_context: stage {name}, {int(time.time() - t0)} s')
+
+    with _Heartbeat(say, state, t0, heartbeat):
+        stage('ZP-01 features')
+        data = (zp01 or _real_zp01(record, root))()
+        stage('re-derivation')
+        rederive_first(data['items'], data['arms'], data['zones'], data['results'], draws)
+        keys = data['keys']
+        stage('pass count')
+        n_docs = len(data['docs'])
+        n_pass = sum(len(passes_of(s['texts'], s['pars'], s['need'], tok)) for d in data['docs']
+                     for s in d['sections'])
+        state['n_pass'] = n_pass
+        stored = _reuse_features(out, rpath, keys, data['items'])
+        if stored is not None:
+            stage('embedding skipped: reusing the stored features (every hash equal)')
+            S0, S1, windowed, fcounts = stored['S0'], stored['S1'], stored['windowed'], stored['feature_counts']
+        else:
+            stage(f'embedding, {n_pass} passes')
+            enc = encoder or StateEncoder(model_dir)
+            last = [None]
+
+            def tick(kind, n):
+                state[kind] += n
+                now = time.time()
+                if last[0] is None or now - last[0] >= PROGRESS_SECONDS:
+                    last[0] = now
+                    say(f'zone_context: document {state["document"] + 1}/{n_docs}, passes {state["pass"]}/{n_pass}, '
+                        f'sentences {state["sentence"]}, {int(now - t0)} s')
+            feats, fcounts = context_features(data['docs'], tok, enc, LIMIT, tick)
+            S0 = np.array([feats[k]['s0'] for k in keys])
+            S1 = np.array([feats[k]['s1'] for k in keys])
+            windowed = [bool(feats[k]['windowed']) for k in keys]
+            del feats
+            out.mkdir(parents=True, exist_ok=True)
+            _save_npz_atomic(out, 'features.npz', S0=S0, S1=S1, windowed=np.array(windowed, bool),
+                             order=np.array([it['order'] for it in data['items']]))
+            _write_atomic(out, 'features.json', {'features_sha256': ec.sha256(out / 'features.npz'),
+                                                 **_feature_stamp(out, rpath), 'feature_counts': fcounts})
+            stage(f'features stored, {len(keys)} agreed paragraphs')
+        groups = dict(data['groups'])
+        groups['windowed'] = windowed
+        got = analyse(data['items'], {**data['arms'], 'S0': S0, 'S1': S1}, data['zones'], data['results'], groups,
+                      draws, stage)
+        res = {'row': ROW, 'agreed_labels': len(keys), 'feature_counts': fcounts, 'counts': data.get('counts', {}),
+               **got, 'features_sha256': ec.sha256(out / 'features.npz'), 'features_reused': stored is not None,
+               'peak_memory_kb': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, 'seconds': time.time() - t0}
+        _write_atomic(out, 'results.json', mz.strip(res))
+        stage('written')
     return res
 
 

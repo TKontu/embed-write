@@ -2,7 +2,10 @@
 no corpus text, no network, no provider call."""
 import json
 import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -35,6 +38,22 @@ class FakeTok:
         offs.append((0, 0))
         sp.append(1)
         return SimpleNamespace(ids=ids, offsets=offs, special_tokens_mask=sp)
+
+
+class LagTok(FakeTok):
+    """FakeTok whose offsets lag the text by one character after the first word (as after a dropped control
+    character in the one known pass)."""
+
+    def encode(self, text):
+        e = super().encode(text)
+        first = True
+        for q, (s, t) in enumerate(e.offsets):
+            if e.special_tokens_mask[q]:
+                continue
+            if not first:
+                e.offsets[q] = (s - 1, t - 1)
+            first = False
+        return e
 
 
 def _emb(i, dim=8):
@@ -139,6 +158,40 @@ class DiffTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             zc.check_differing(1, 0)
 
+    def test_a_shifted_pass_gives_a_positive_differing_count(self):
+        sec = {'texts': ['w1 w2 w3', 'w4 w5', 'w6 w7'], 'pars': {0: (0, 3)}, 'need': [0]}
+        got = zc.section_counts(sec, LagTok(), 100)
+        self.assertGreater(got['differing'], 0)
+        self.assertEqual(zc.section_counts(sec, FakeTok(), 100)['differing'], 0)
+
+
+class NoTokenTest(unittest.TestCase):
+    SEC = {'texts': ['w1 w2', 'w3'], 'pars': {0: (0, 2)}, 'need': [0]}  # the lag hands w3 to sentence 0
+
+    def test_one_token_sentence_in_a_lagging_pass_is_counted(self):
+        got = zc.section_counts(self.SEC, LagTok(), 100)
+        self.assertEqual((got['no_s0_token'], got['no_s1_token']), (0, 1))
+        ok = zc.section_counts(self.SEC, FakeTok(), 100)
+        self.assertEqual((ok['no_s0_token'], ok['no_s1_token']), (0, 0))
+
+    def _freeze(self, tok):
+        plan = {'docs': [{'doc': 'd', 'sections': [dict(self.SEC, key='k')]}], 'agreed': [], 'order': [],
+                'both': [], 'freeze': {'halves': {}}, 'wins': []}
+        with tempfile.TemporaryDirectory() as t:
+            rf = Path(t) / 'draft.json'
+            rf.write_text(json.dumps({'gate': zc.GATE, 'inputs': {}, 'rules': {'context': {'token_limit': zc.LIMIT},
+                                                                               'arms': {}}}))
+            with mock.patch.object(zc, 'check_model', lambda r: Path(t)), \
+                    mock.patch.object(zc, '_plan_from', lambda r, root: ({}, plan)):
+                return zc.freeze(t, Path(t) / 'out', record_file=rf, write=False, tokenizer=tok)
+
+    def test_the_freeze_stops_on_a_sentence_with_no_token_and_a_normal_plan_gives_0_and_0(self):
+        with self.assertRaises(SystemExit) as cm:
+            self._freeze(LagTok())
+        self.assertIn('no token', str(cm.exception))
+        got = self._freeze(FakeTok())['counts']
+        self.assertEqual((got['sentences_with_no_s0_token'], got['sentences_with_no_s1_token']), (0, 0))
+
 
 class FeatureTest(unittest.TestCase):
     def test_s0_equals_s1_for_an_encoder_that_ignores_its_context(self):
@@ -150,6 +203,13 @@ class FeatureTest(unittest.TestCase):
             np.testing.assert_allclose(got[('k', p)]['s0'], got[('k', p)]['s1'], atol=1e-12)
         mixed = zc.encode_document(doc, tok, fake_encoder(3.0), 100)
         self.assertGreater(np.abs(np.array(mixed[('k', 1)]['s0']) - np.array(mixed[('k', 1)]['s1'])).max(), 0.1)
+
+    def test_pool_on_a_pass_cast_once_is_bit_identical_to_the_old_expression(self):
+        rng = np.random.default_rng(3)
+        st = rng.normal(size=(50, 16)).astype(np.float32)
+        for pos in ([1, 2, 3], [7], list(range(1, 49))):
+            old = np.asarray(st, np.float64)[pos].mean(0)
+            self.assertTrue(np.array_equal(zc._pool(zc._as64(st), pos), old))
 
     def test_document_mean_uses_every_drawn_paragraph(self):
         sent = {('k', 0): {'s0': [np.array([1.0, 0]), np.array([3.0, 0])], 's1': [np.array([0, 2.0])] * 2},
@@ -181,6 +241,18 @@ class ReadingRuleTest(unittest.TestCase):
                          'context adds, not to the bar')
         self.assertEqual(zc.reading_rule([_h(0.5, a=0.400000002, diff=0.2)] * 2)['reading'],
                          'context adds, not to the bar')
+
+    def test_halves_that_differ_at_a_bar(self):
+        met, s1_short, margin_short = (_h(0.40, a=0.30, diff=0.05, lo=1e-9), _h(0.399999998, a=0.1, diff=0.2),
+                                       _h(0.5, a=0.400000002, diff=0.2))
+        for other in (s1_short, margin_short):
+            for pair in ([met, other], [other, met]):
+                r = zc.reading_rule(pair)
+                self.assertEqual(r['reading'], 'context adds, not to the bar')  # a pass in one half only
+                self.assertEqual(sorted(r['pass_by_half']), [False, True])
+        r = zc.reading_rule([met, _h(0.40, a=0.30, diff=0.0499999990, lo=1e-9)])
+        self.assertEqual(r['reading'], 'cannot tell at this size')
+        self.assertIn(zc.PASS_WITHOUT_GAIN, r['labels'])
 
     def test_one_half_killed_cannot_tell(self):
         for pair in ([_h(0.3, diff=0.2), _h(0.3, diff=0.01)], [_h(0.3, diff=0.2, lo=-0.01), _h(0.3, diff=0.2)]):
@@ -338,7 +410,7 @@ class ReadTest(unittest.TestCase):
             msgs = []
             res = zc.read_stage(t, out, record_root=rr, progress=msgs.append, **kw)
             self.assertIn(res['reading']['reading'], zc.READINGS)
-            self.assertTrue(msgs and msgs[0].startswith("zone_context: document 1/12"))
+            self.assertTrue(any(m.startswith("zone_context: document 1/12") for m in msgs))
             self.assertTrue((out / 'results.json').exists())
             feats = np.load(out / 'features.npz')
             self.assertEqual(feats['S0'].shape, feats['S1'].shape)
@@ -348,6 +420,143 @@ class ReadTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 zc.read_stage(t, out, record_root=rr, **kw)
             self.assertIn('one run only', str(cm.exception))
+
+
+def _raising_encoder(ids):
+    raise AssertionError('the encoder was called')
+
+
+class ResumeTest(unittest.TestCase):
+    def _loader(self, bad=False):
+        docs, items, keys, base = _world(1.0, n_docs=12, per_doc=10)
+        ref = _zp01(items, base, 10)
+        if bad:
+            ref['probe']['directions'][0]['arms']['B']['kappa'] += 0.01
+        return lambda: {'docs': docs, 'items': items, 'keys': keys, 'arms': base, 'zones': ZONES,
+                        'results': ref, 'groups': {}, 'counts': {}}
+
+    def _setup(self, t, name='out'):
+        out = t / name
+        out.mkdir()
+        (out / 'freeze.json').write_text('{"code_sha256": {}}')
+        rr = t / f'rec_{name}'
+        rr.mkdir()
+        (rr / 'zone_context.json').write_text((_record_root_text()))
+        return out, rr
+
+    def _kw(self, encoder=None, **kw):
+        return dict(tokenizer=FakeTok(), encoder=encoder or fake_encoder(1.0), zp01=self._loader(), draws=10,
+                    checks=lambda *a: None, progress=lambda m: None, **kw)
+
+    @staticmethod
+    def _figures(res):
+        return json.dumps(mz.strip({k: v for k, v in res.items()
+                                    if k not in ('seconds', 'peak_memory_kb', 'features_reused')}), default=float)
+
+    def test_a_late_failure_keeps_the_features_and_the_next_read_reuses_them(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            ref_out, ref_rr = self._setup(t, 'ref')
+            whole = zc.read_stage(t, ref_out, record_root=ref_rr, **self._kw())
+            self.assertFalse(whole['features_reused'])
+            out, rr = self._setup(t)
+            with mock.patch.object(zc, 'analyse', side_effect=RuntimeError('late')):
+                with self.assertRaises(RuntimeError):
+                    zc.read_stage(t, out, record_root=rr, **self._kw())
+            self.assertTrue((out / 'features.npz').exists())
+            self.assertTrue((out / 'features.json').exists())
+            self.assertFalse((out / 'results.json').exists())
+            stored = json.loads((out / 'features.json').read_text())
+            self.assertEqual(stored['features_sha256'], zc.ec.sha256(out / 'features.npz'))
+            self.assertEqual(stored['freeze_sha256'], zc.ec.sha256(out / 'freeze.json'))
+            self.assertEqual(stored['record_sha256'], zc.ec.sha256(rr / 'zone_context.json'))
+            msgs = []
+            again = zc.read_stage(t, out, record_root=rr, **{**self._kw(_raising_encoder), 'progress': msgs.append})
+            self.assertTrue(again['features_reused'])
+            self.assertTrue(json.loads((out / 'results.json').read_text())['features_reused'])
+            self.assertTrue(any('reus' in m for m in msgs))
+            self.assertEqual(self._figures(again), self._figures(whole))
+            self.assertEqual(sorted(p.name for p in out.iterdir()),
+                             ['features.json', 'features.npz', 'freeze.json', 'results.json'])  # no temp left
+            with self.assertRaises(SystemExit) as cm:
+                zc.read_stage(t, out, record_root=rr, **self._kw(_raising_encoder))
+            self.assertIn('one run only', str(cm.exception))
+
+    def test_a_changed_features_freeze_or_record_stops(self):
+        for what in ('features', 'freeze', 'record', 'half'):
+            with self.subTest(what), tempfile.TemporaryDirectory() as t:
+                t = Path(t)
+                out, rr = self._setup(t)
+                with mock.patch.object(zc, 'analyse', side_effect=RuntimeError('late')):
+                    with self.assertRaises(RuntimeError):
+                        zc.read_stage(t, out, record_root=rr, **self._kw())
+                if what == 'features':
+                    with open(out / 'features.npz', 'ab') as fh:
+                        fh.write(b'x')
+                elif what == 'freeze':
+                    (out / 'freeze.json').write_text('{"code_sha256": {}, "x": 1}')
+                elif what == 'record':
+                    rec = json.loads((rr / 'zone_context.json').read_text())
+                    (rr / 'zone_context.json').write_text(json.dumps({**rec, 'x': 1}))
+                else:
+                    (out / 'features.json').unlink()
+                with self.assertRaises(SystemExit) as cm:
+                    zc.read_stage(t, out, record_root=rr, **self._kw(_raising_encoder))
+                self.assertIn('features', str(cm.exception))
+                self.assertFalse((out / 'results.json').exists())
+
+    def test_the_rederivation_stop_fires_before_the_encoder(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            out, rr = self._setup(t)
+            with self.assertRaises(SystemExit) as cm:
+                zc.read_stage(t, out, record_root=rr, **{**self._kw(_raising_encoder), 'zp01': self._loader(True)})
+            self.assertIn('re-derivation', str(cm.exception))
+            self.assertFalse((out / 'features.npz').exists())
+
+    def test_stage_lines_and_a_heartbeat_while_no_pass_completes(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            out, rr = self._setup(t)
+            msgs, lock = [], threading.Lock()
+            first = [True]
+            base = fake_encoder(1.0)
+
+            def slow(ids):
+                if first[0]:
+                    first[0] = False
+                    time.sleep(0.6)
+                return base(ids)
+
+            def say(m):
+                with lock:
+                    msgs.append(m)
+            zc.read_stage(t, out, record_root=rr, **{**self._kw(slow), 'progress': say, 'heartbeat': 0.1})
+            beats = [m for m in msgs if 'heartbeat' in m]
+            self.assertTrue(any('passes 0/' in m for m in beats), msgs[:8])
+            for stage in ('ZP-01 features', 're-derivation', 'pass count', 'embedding', 'features stored',
+                          'probe direction 0', 'probe direction 1', 'groups', '5-fold', 'written'):
+                self.assertTrue(any(m.startswith('zone_context: stage') and stage in m for m in msgs), stage)
+            self.assertFalse(any(t_.name == 'zone_context_heartbeat' and t_.is_alive()
+                                 for t_ in threading.enumerate()))
+
+
+class AtomicTest(unittest.TestCase):
+    def test_a_failed_write_leaves_the_old_file_and_no_temp(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            (t / 'results.json').write_text('old')
+            with self.assertRaises(TypeError):
+                zc._write_atomic(t, 'results.json', {'x': object()})
+            self.assertEqual((t / 'results.json').read_text(), 'old')
+            self.assertEqual([p.name for p in t.iterdir()], ['results.json'])
+            zc._write_atomic(t, 'results.json', {'x': 1})
+            self.assertEqual(json.loads((t / 'results.json').read_text()), {'x': 1})
+
+
+def _record_root_text():
+    return json.dumps({'gate': 'zone_context', 'threshold': 't', 'metric': 'm',
+                       'confirmed_by': 'synthetic test record', 'confirmed_at': '2026-12-08T00:00:00Z'})
 
 
 class DraftRecordTest(unittest.TestCase):
@@ -367,6 +576,15 @@ class DraftRecordTest(unittest.TestCase):
                          json.loads((zc.HERE / 'preregistration' / 'zone_probe.json').read_text())
                          ['rules']['arms']['C']['model_files'])
         self.assertIsInstance(rec['rules']['counts']['context_passes'], int)
+        self.assertEqual(rec['rules']['readings']['order'], list(zc.READINGS))
+        self.assertEqual(rec['rules']['readings']['pass_without_gain'], zc.PASS_WITHOUT_GAIN)
+        self.assertEqual(rec['rules']['readings']['always'], zc.ALWAYS)
+        ctx = rec['rules']['context']
+        for k in ('token_limit_rule', 'window_rule'):
+            self.assertIn(f'{zc.LIMIT:,}', ctx[k])
+        self.assertIn(f'{zc.PROGRESS_SECONDS} s', rec['rules']['progress'])
+        for k in ('sentences_with_no_s0_token', 'sentences_with_no_s1_token'):
+            self.assertEqual(rec['rules']['counts'][k], 0)
 
 
 if __name__ == '__main__':
