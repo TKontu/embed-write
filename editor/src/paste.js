@@ -9,6 +9,8 @@
 //   data:/blob:/javascript: (or missing) src is dropped, nothing replaces it; other srcs become an
 //   image node. Pasted or dropped image Files insert ![name](file.path) when the File carries a
 //   path (Tauri/Electron style), else nothing (the event is consumed; the document is unchanged).
+// A167: with pastePlugin's docDir (createEditor `docDir`), absolute local image paths are rewritten
+//   relative to the document folder by relativeImagePath.
 import { Plugin } from '@milkdown/prose/state';
 import { DOMParser, Slice, Fragment } from '@milkdown/prose/model';
 import { schema, parseMarkdown } from 'docmodel';
@@ -20,6 +22,44 @@ export const isPathSrc = (src) => {
   return !!s && !/^(data|blob|javascript|filesystem):/i.test(s);
 };
 
+/** POSIX path → segments with `.`/`..` resolved. @param {string} p */
+const segs = (p) => {
+  /** @type {string[]} */
+  const out = [];
+  for (const seg of p.split('/')) { if (!seg || seg === '.') continue; if (seg === '..') out.pop(); else out.push(seg); }
+  return out;
+};
+
+/**
+ * BH-05 (A167): an absolute local image path (POSIX `/…`, or a `file:` URL, percent-decoded) → a
+ * path relative to docDir (absolute POSIX folder of the document) when the image is inside docDir
+ * or inside its parent folder ("beside", one `../`); further away it stays absolute. Output uses
+ * forward slashes with spaces percent-encoded as `%20` (a `file:` URL's other characters are
+ * re-encoded `%` → `%25`); no angle-bracket form. http(s) and other URLs, already-relative paths,
+ * protocol-relative `//host` and every Windows drive path (`C:\`, `C:/`, `file:///C:/`) are returned
+ * unchanged, as is everything when docDir is missing or not absolute POSIX.
+ * @param {string} src @param {string | null | undefined} docDir @returns {string}
+ */
+export function relativeImagePath(src, docDir) {
+  if (!docDir || typeof src !== 'string' || !docDir.startsWith('/')) return src;
+  let p;
+  if (/^file:/i.test(src)) {
+    try {
+      const u = new URL(src);
+      if (u.host && u.host !== 'localhost') return src;
+      p = decodeURIComponent(u.pathname).replace(/%/g, '%25');
+    } catch { return src; }
+    if (/^\/[A-Za-z]:/.test(p)) return src; // file:///C:/ (Windows): not rewritten
+  } else if (src.startsWith('/') && !src.startsWith('//')) p = src;
+  else return src;
+  const a = segs(p), d = segs(docDir);
+  let i = 0;
+  while (i < d.length && i < a.length - 1 && a[i] === d[i]) i++;
+  const up = d.length - i;
+  if (up > 1) return src;
+  return ('../'.repeat(up) + a.slice(i).join('/')).replace(/ /g, '%20');
+}
+
 /** Containers removed when an image removal leaves them with nothing but empty paragraphs. */
 const PRUNE = new Set(['paragraph', 'list_item', 'blockquote', 'bullet_list', 'ordered_list']);
 /** @param {import('prosemirror-model').Node} n */
@@ -29,15 +69,22 @@ const isBlank = (n) => n.childCount === 0 || (n.type.name !== 'paragraph' && PRU
  * Remove image nodes whose src is not a path, recursively; other content stays. A paragraph, list
  * item, quote or list that held content and is left blank by a removal is removed too (A166); a
  * table cell keeps its empty paragraph (the schema needs one).
- * @param {import('prosemirror-model').Fragment} frag @returns {import('prosemirror-model').Fragment}
+ * @param {import('prosemirror-model').Fragment} frag @param {string | null} [docDir]
+ * @returns {import('prosemirror-model').Fragment}
  */
-const stripNonPathImages = (frag) => {
+const stripNonPathImages = (frag, docDir = null) => {
   /** @type {import('prosemirror-model').Node[]} */
   const out = [];
   frag.forEach((n) => {
-    if (n.type.name === 'image') { if (isPathSrc(String(n.attrs.src ?? ''))) out.push(n); return; }
+    if (n.type.name === 'image') {
+      const src = String(n.attrs.src ?? '');
+      if (!isPathSrc(src)) return;
+      const rel = n.attrs.ref ? src : relativeImagePath(src, docDir);
+      out.push(rel === src ? n : n.type.create({ ...n.attrs, src: rel }, null, n.marks));
+      return;
+    }
     if (n.isLeaf) { out.push(n); return; }
-    const c = stripNonPathImages(n.content);
+    const c = stripNonPathImages(n.content, docDir);
     const m = n.copy(c);
     if (c.size !== n.content.size && PRUNE.has(n.type.name) && isBlank(m)) return;
     out.push(m);
@@ -65,6 +112,12 @@ const pruneBlank = (frag) => {
 /** An <img>/<image> start tag, quote-aware. */
 const IMG_TAG = /<(?:img|image)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
 /**
+ * A167: what is left of an <img>/<image> tag that IMG_TAG could not match (no closing `>`, or an
+ * unclosed quote): the tag name and the `name=value` attributes that follow it, a quoted value
+ * ending at its quote or the line end. Boolean words after it are kept as text.
+ */
+const IMG_OPEN = /<(?:img|image)\b(?:\s+[^\s=>"'/]+\s*=\s*(?:"[^"\n]*"?|'[^'\n]*'?|[^\s"'>]+))*\s*\/?>?/gi;
+/**
  * A166: delete raw HTML image tags whose src (or any srcset candidate) is not a path from pasted
  * text, before Markdown parsing, so no html node or text holding a data:/blob:/javascript: image
  * reaches the document. Attributes are read by the HTML parser of an inert document (case, quotes,
@@ -80,7 +133,7 @@ export function stripRawImages(text, ownerDocument) {
     if (!el) return '';
     const srcs = [el.getAttribute('src') ?? '', ...(el.getAttribute('srcset') ?? '').split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean)];
     return srcs.every(isPathSrc) ? tag : '';
-  });
+  }).replace(IMG_OPEN, (tag) => (/(?:data|blob|javascript|filesystem):/i.test(tag.replace(/[\t\n\r]/g, '')) ? '' : tag));
 }
 
 /**
@@ -105,14 +158,14 @@ const isImageFile = (f) => !!f && (/^image\//.test(f.type ?? '') || /\.(png|jpe?
 
 /**
  * BH-05: image Files from a paste or drop → image nodes for those with a path; null when no image File.
- * @param {ArrayLike<any> | undefined | null} files
+ * @param {ArrayLike<any> | undefined | null} files @param {string | null} [docDir]
  * @returns {import('prosemirror-model').Node[] | null}
  */
-function imageFileNodes(files) {
+function imageFileNodes(files, docDir = null) {
   const imgs = Array.from(files ?? []).filter(isImageFile);
   if (!imgs.length) return null;
   return imgs.filter((f) => typeof f.path === 'string' && isPathSrc(f.path))
-    .map((f) => schema.nodes.image.create({ src: f.path, alt: f.name || null }));
+    .map((f) => schema.nodes.image.create({ src: relativeImagePath(f.path, docDir), alt: f.name || null }));
 }
 
 /** Block-level syntax at a line start, or unambiguous inline syntax. */
@@ -134,12 +187,12 @@ export const looksLikeMarkdown = (text) => LOOKS_MD.some((re) => re.test(text));
 const heading = [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, node: 'heading', attrs: { level } }));
 const ignore = ['script', 'style', 'head', 'title', 'meta', 'link', 'template', 'noscript', 'iframe', 'object', 'svg']
   .map((tag) => ({ tag, ignore: true }));
-/** @type {any[]} */
-const rules = [
+/** @param {string | null} docDir @returns {any[]} */
+const rulesFor = (docDir) => [
   ...ignore,
   { tag: 'img[src]', node: 'image', getAttrs: (/** @type {HTMLElement} */ d) => {
     const src = d.getAttribute('src') ?? '';
-    return isPathSrc(src) ? { src, alt: d.getAttribute('alt') || null, title: d.getAttribute('title') || null } : false;
+    return isPathSrc(src) ? { src: relativeImagePath(src, docDir), alt: d.getAttribute('alt') || null, title: d.getAttribute('title') || null } : false;
   } },
   { tag: 'img', ignore: true },
   ...heading,
@@ -162,7 +215,9 @@ const rules = [
   { tag: 'i', mark: 'em' },
   { tag: 'code', mark: 'code' },
 ];
-const htmlParser = new DOMParser(schema, rules);
+const htmlParser = new DOMParser(schema, rulesFor(null));
+/** @param {string | null} docDir */
+const parserFor = (docDir) => (docDir ? new DOMParser(schema, rulesFor(docDir)) : htmlParser);
 
 /** @param {import('prosemirror-model').Fragment} content */
 const openSlice = (content) => {
@@ -185,15 +240,15 @@ function plainSlice(text) {
 
 /**
  * @param {string} html
- * @param {Document} ownerDocument
+ * @param {Document} ownerDocument @param {string | null} [docDir]
  */
-function htmlSlice(html, ownerDocument) {
+function htmlSlice(html, ownerDocument, docDir = null) {
   // Parse in an inert document: an element of the live document, even detached, still loads
   // resources and fires handlers such as <img onerror>.
   const inert = ownerDocument.implementation.createHTMLDocument('');
   inert.body.innerHTML = html;
   dropNonPathImgs(inert.body);
-  return openSlice(trimCode(htmlParser.parse(inert.body).content));
+  return openSlice(trimCode(parserFor(docDir).parse(inert.body).content));
 }
 
 /**
@@ -213,10 +268,11 @@ function trimCode(frag) {
 }
 
 /**
- * @param {{ isRich: () => boolean }} opts
+ * @param {{ isRich: () => boolean, docDir?: string | null }} opts docDir: absolute POSIX folder of the
+ *   document; absolute image paths are rewritten relative to it (relativeImagePath). Omitted: unchanged.
  * @returns {Plugin}
  */
-export function pastePlugin({ isRich }) {
+export function pastePlugin({ isRich, docDir = null }) {
   return new Plugin({
     props: {
       handlePaste(view, event) {
@@ -229,17 +285,17 @@ export function pastePlugin({ isRich }) {
         // Only non-path raw images: consume the paste so the browser cannot insert the raw text.
         if (typed && !text.trim() && !(html && html.trim())) { event.preventDefault?.(); return true; }
         if (!(html && html.trim()) && !text) {
-          const imgs = imageFileNodes(data.files);
+          const imgs = imageFileNodes(data.files, docDir);
           if (imgs) return insertImages(view, imgs, event, null);
         }
         /** @type {Slice | null} */
         let slice = null;
-        if (html && html.trim()) slice = htmlSlice(html, view.dom.ownerDocument);
+        if (html && html.trim()) slice = htmlSlice(html, view.dom.ownerDocument, docDir);
         else if (text && looksLikeMarkdown(text)) {
           try {
             const md = parseMarkdown(text).content;
             const parsed = text === typed ? md : pruneBlank(md);
-            slice = openSlice(stripNonPathImages(parsed));
+            slice = openSlice(stripNonPathImages(parsed, docDir));
             // Only non-path images: consume the paste; never fall through to default text insertion.
             if (parsed.size && !slice.size) { event.preventDefault?.(); return true; }
           } catch { slice = null; }
@@ -252,7 +308,7 @@ export function pastePlugin({ isRich }) {
       },
       handleDrop(view, event) {
         if (!isRich()) return false;
-        const imgs = imageFileNodes(/** @type {DragEvent} */ (event).dataTransfer?.files);
+        const imgs = imageFileNodes(/** @type {DragEvent} */ (event).dataTransfer?.files, docDir);
         if (!imgs) return false;
         /** @type {{ pos: number } | null} */
         let at = null;
