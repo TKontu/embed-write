@@ -955,3 +955,13 @@ expert judged anything; none is gate evidence.
 - **Reversible:** one private result folder and one record; no product code.
 - **Unchanged:** everything D-054 leaves unchanged, and D-054 itself.
 - **Overturn:** the operator may overturn any item; the loop manager any of the planner's choices (D-031).
+
+## D-056 — An analysis lane runs in every round; option A goes on as recommended (2026-12-08, the loop manager's ruling under D-031, recorded by the planner in supervised round 32, a diagnosing round)
+
+- **Ruling (the loop manager's, as given to the planner):** the rounds since ZP-04 finished (supervised round 29, 15:57 UTC) started only editor lanes (ED-05, AP-11; DE-18 before them) and the analysis has been idle since; that breaks D-050, under which the analysis layer is the priority and analysis lanes take precedence. Option A (roles read by an LLM) is decided as recommended (the loop manager, D-031, dashboard news of 2026-12-08 16:41 UTC), reversible if the operator picks B. An analysis lane starts now beside the editor lane, and one runs in every round unless the analysis is truly blocked, as the rule below says.
+- **Planner rule:** a round does not end with no analysis lane running unless the analysis is truly blocked; if it is, the round's news says why. Written into `AGENTS.md` (Unattended rounds).
+- **What changes:** D-053 item 4 ("until the answer, no zone work starts") no longer holds the loop: zone work under option A proceeds, each test with its criteria frozen first (D-034) and audited (D-023). D-049 item 2 is lifted for option A's tests. D-054's "no further zone work follows from ZP-03 before the answer", the same line in ZP-03's note, and D-055's one-step limit are superseded for option A's tests. The operator's own answer (`D-052-item-4-choice`) stays open on the dashboard and overrides this when it comes.
+- **First lane under it:** row ZP-05 of `docs/todo-09-corpus.md` (the out-of-order flag on machine-moved paragraphs, held out by document, no provider call), the planner's choice between the loop manager's two examples: the other, a local GPU model reading the zones, could not start because no GPU could be checked from this host and no local model is served (D-019); it is the next analysis row once a card can be checked.
+- **Whose this is:** the ruling and the rule are the loop manager's; the choice of ZP-05 and its bars are the planner's. No expert and no operator judged anything in it.
+- **Unchanged:** D-019, D-023, D-031, D-034, D-039, D-046, D-047, D-050, D-051, D-052; D-054 and D-055 but for the lines named above.
+- **Overturn:** the operator may overturn any item; the loop manager any of the planner's choices (D-031).
