@@ -118,6 +118,8 @@ const IMG_HEAD = /<(?:img|image)\b/gi;
  * lines; an unclosed quote runs to the line end), separated by whitespace or `/`.
  */
 const ATTR = /[\s/]*(?:(?:[^\s"'=<>/]+(?:\s*=\s*(?:"[^"<]*"|'[^'<]*'|"[^<\n]*|'[^<\n]*|[^\s"'<>]*))?)|"[^"<]*"|'[^'<]*'|"[^<\n]*|'[^<\n]*)/y;
+/** A name=value token found by the end-of-line look-ahead; group 1 is the value. */
+const LOOKAHEAD = /[^\s"'=<>]+\s*=\s*("[^"<\n]*"?|'[^'<\n]*'?|[^\s"'<>]*)/g;
 const BAD_SCHEME = /(?:data|blob|javascript|filesystem):/i;
 /**
  * A166: delete raw HTML image tags whose src (or any srcset candidate) is not a path from pasted
@@ -162,9 +164,22 @@ export function stripRawImages(text, ownerDocument) {
       if (value && bad(value)) cuts.push([i + lead.length, i + t[0].length]);
       i += t[0].length;
     }
+    if (checked[i] !== '>') {
+      // stopped at prose or a blank line: still look over the rest of that line for bad name=value tokens
+      const rest = /[^\n<>]*/.exec(checked.slice(i))[0];
+      for (const v of rest.matchAll(LOOKAHEAD)) if (bad(v[1])) cuts.push([i + v.index, i + v.index + v[0].length]);
+      i += rest.length;
+    }
     IMG_HEAD.lastIndex = Math.max(i, head);
     if (checked[i] === '>' || !cuts.length) continue;
-    for (const [from, to] of [[m.index, head], ...cuts]) { out += checked.slice(pos, from); pos = to; }
+    let first = true;
+    for (const [from, to] of [[m.index, head], ...cuts]) {
+      // whitespace between two deleted parts of one tag (it may hold the line break) goes with the tag
+      const gap = checked.slice(pos, from);
+      if (first || /\S/.test(gap)) out += gap;
+      first = false; pos = to;
+      if (/^[ \t]*\n/.test(checked.slice(pos))) out = out.replace(/[ \t]+$/, '');
+    }
   }
   return out + checked.slice(pos);
 }
