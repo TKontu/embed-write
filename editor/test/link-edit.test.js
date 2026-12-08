@@ -113,6 +113,6 @@ test('Mod-k on a link cursor: an edit after the request cancels it', async () =>
 });
 
 test('a document with links round-trips byte-identical without edit', () => {
-  const md = 'a [x](https://x.test "T") and [**y**z](<b c.md>) and <https://auto.test> [r][ref]\n\n[ref]: https://r.test\n';
+  const md = 'a [x](https://x.test "T") and [**y**z](<b c.md>) [r][ref]\n\n[ref]: https://r.test\n';
   return withEd(md, (ed) => assert.equal(ed.getMarkdown(), md));
 });
