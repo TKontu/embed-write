@@ -119,15 +119,60 @@ class Locate(unittest.TestCase):
 
 
 class PageSafe(unittest.TestCase):
-    """DE-14: a located span is drawn only when the page can match its slice once in the text as shown."""
+    """DE-15: page_safe returns the extra fields the page needs to place a span ({} for a plain one), or None."""
 
-    def test_rules(self):
-        md = 'Rain falls. Owls **hoot** late. The tide\n\nturns. Rain falls. Moles dig.'
-        span = lambda t: (md.index(t), md.index(t) + len(t))
-        self.assertTrue(dc.page_safe(md, span('Moles dig.'), 'Moles dig.'))
-        self.assertFalse(dc.page_safe(md, span('Rain falls.'), 'Rain falls.'), 'repeated in the Markdown')
-        self.assertFalse(dc.page_safe(md, span('Owls **hoot** late.'), 'Owls hoot late.'), 'marks inside')
-        self.assertFalse(dc.page_safe(md, span('The tide\n\nturns.'), 'The tide turns.'), 'crosses a paragraph break')
+    def setUp(self):
+        self.md = 'Rain falls. Owls **hoot** late. The tide\n\nturns. Rain falls. Moles dig.\n\nA\n\nB\n\nC.'
+        self.span = lambda t, k=0: (self.md.index(t, k), self.md.index(t, k) + len(t))
+
+    def test_once_is_plain(self):
+        self.assertEqual(dc.page_safe(self.md, self.span('Moles dig.'), 'Moles dig.'), {})
+
+    def test_repeat_by_occurrence(self):
+        second = self.md.index('Rain falls.', 5)
+        self.assertEqual(dc.page_safe(self.md, self.span('Rain falls.', 5), 'Rain falls.'), {'occ': 2, 'of': 2})
+        self.assertEqual(dc.page_safe(self.md, self.span('Rain falls.'), 'Rain falls.'), {'occ': 1, 'of': 2})
+        self.assertGreater(second, 0)
+
+    def test_marks_matched_once(self):
+        self.assertEqual(dc.page_safe(self.md, self.span('Owls **hoot** late.'), 'Owls hoot late.'), {})
+
+    def test_marked_slice_repeated_on_the_page_counts_the_bare_text(self):
+        md = 'Owls hoot late. Then Owls **hoot** late.'
+        k = md.index('Owls **')
+        self.assertEqual(dc.page_safe(md, (k, len(md)), 'Owls hoot late.'), {'occ': 2, 'of': 2})
+
+    def test_escapes_show_the_escaped_character(self):
+        md = 'Intro. The *tide* path is C:\\\\x and 2\\*3. End.'
+        k = md.index('The')
+        self.assertEqual(dc._shown(md[k:md.index(' End')])[0], 'The tide path is C:\\x and 2*3.')
+        self.assertEqual(dc.page_safe(md, (k, md.index(' End')), 'The tide path is C:\\x and 2*3.'), {})
+
+    def test_one_blank_line_crossed(self):
+        self.assertEqual(dc.page_safe(self.md, self.span('The tide\n\nturns.'), 'The tide turns.'), {})
+
+    def test_two_blank_lines_not_safe(self):
+        self.assertIsNone(dc.page_safe(self.md, self.span('A\n\nB\n\nC.'), 'A B C.'))
+
+    def test_characterise_stores_occurrence_only_for_repeats(self):
+        md = 'Rain falls. Owls hoot. Rain falls. Moles dig.'
+        text = {'r:0': 'Rain falls.', 'r:1': 'Owls hoot.', 'r:2': 'Rain falls.', 'r:3': 'Moles dig.'}
+        secs = {('rep', 's'): sec('rep', 's', {0: list(text)})}
+        scores = {i: [0.0] * 4 for i in text}
+        cv = {i: np.zeros(4) for i in text}
+        _, sents, c = dc.characterise('rep', md, secs, {(('rep', 's'), 0): 'frame'}, ZONES, cv, scores, text, DIMS)
+        self.assertEqual([(s.get('occ'), s.get('of')) for s in sents], [(1, 2), (None, None), (2, 2), (None, None)])
+        self.assertEqual(c['sentences_drawn'], 4)
+
+    def test_band_anchor_prefers_a_sentence_drawn_before(self):
+        md = 'Rain falls. Owls hoot. Rain falls. Moles dig.'
+        text = {'r:0': 'Rain falls.', 'r:1': 'Owls hoot.', 'r:2': 'Rain falls.', 'r:3': 'Moles dig.'}
+        secs = {('rep', 's'): sec('rep', 's', {0: list(text)})}
+        scores = {i: [0.0] * 4 for i in text}
+        cv = {i: np.zeros(4) for i in text}
+        paras, _, _ = dc.characterise('rep', md, secs, {(('rep', 's'), 0): 'frame'}, ZONES, cv, scores, text, DIMS)
+        self.assertEqual((paras[0]['start'], paras[0]['end']), (md.index('Owls'), md.index('Owls') + 10))
+        self.assertNotIn('occ', paras[0])
 
 
 if __name__ == '__main__':

@@ -146,7 +146,10 @@ private under `output/`): per paragraph the ZP-01 agreed zone, or else the arm-D
 by `experiments.zone_probe`'s own code on every agreed label outside the report's document; per
 sentence the four EP-52 held-out probe scores (`experiments.moves_zones.ep52_scores`). Then
 `node editor/demo/build-static.js --report R --placement P --characterisation C --out FILE` inlines it
-(refused, exit 2, when its `report_sha256` is not the report's). The page shows a zone band in each
+(refused, exit 2, when its `report_sha256` is not the report's). DE-15: a span may carry `occ`/`of` (the k-th of n
+occurrences of its slice; absent = 1 of 1); the page matches a slice as it stands or as shown (escapes as
+the escaped character, other inline marks removed, one crossed blank line as the blocks' line break),
+takes the k-th only when the shown text holds n, and highlights a cross-block sentence in both blocks. The page shows a zone band in each
 paragraph's left margin (agreed solid, probe lighter and striped), one subtle background per epistemic
 dimension (each with its own checkbox, highlighted at or above the stored threshold, 0.5 where none is
 stored), the suggestions in vermilion with an outline and a ◆, and two legends in a strip at the top
@@ -167,6 +170,8 @@ text, no band, highlight, both legends, first ◆ or (DE-13) one-line banner who
 of blank-image size. It saves `DIR/NAME-<w>x<h>.png` from what the window shows. Do not take first-screen
 shots with `chrome --headless --screenshot URL`: that capture is shifted by the window's scroll, so a page that
 opens scrolled to its first suggestion (DE-12, about 8,600 px down) comes out wholly white although it renders.
+DE-15: `--block N [--block-prefix NAME]` then scrolls the editor's N-th top-level block to the window's middle,
+notes its band and highlight counts and saves `DIR/NAME-<w>x<h>.png` (a paragraph's own look, counts only).
 
 DE-13: the one-line banner sticks just under the header (the page sets its `top` and
 `--placement-banner-bottom`), the legend strip sticks under the banner and the side panel's sticky place
