@@ -66,3 +66,7 @@ through implementation.
 `.agent/supervisor.md`. A supervised orchestrator ends its round with
 `python3 scripts/round_supervisor.py complete --outcome continue`, which refuses until
 `HANDOFF.md` is fresh and valid. `/loop-manager` starts a session that watches the loop.
+
+The analysis layer comes first (D-050, D-056): a round never ends with no analysis lane running
+unless the analysis is truly blocked, and then the round's news says why. An editor lane runs
+beside it, never instead of it.
