@@ -608,3 +608,4 @@ If G-01 fails, the Track E work on the document model and editor is still a usab
 4. `todo-02` SV-01 to SV-05, `todo-06` ED-01 to ED-05: service and editor foundations.
 
 **Do not start the pattern model (`todo-04`) before G-01 returns.** *(History, as the lists above.)*
+- **R313, part 120 (2026-12-08, supervised round 27):** DE-18 done (A151, PR #1065, merge 000f626; see the row). Planner's gate on main 322b164: Ran 3932, OK, skipped=4 (added to A151's ledger, no Python changed). On the loop manager's D-050 check, row ZP-04 (zone order characterised, no new calls) frozen in PR #1066 (merge aeca4f3) after a not-ready review and two fix commits (reviewer ready-with-minors), recorded as D-055; lane A152 started (Claude lane, D-008), carried.
