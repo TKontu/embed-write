@@ -81,5 +81,5 @@ test('pasted HTML is parsed in an inert document, never in the live one', () => 
   }
   assert.equal(liveHtml, 0, 'innerHTML set on a live-document element');
   assert.equal(globalThis.__pwned, undefined);
-  assert.equal(ed.getMarkdown(), 'ab\n');
+  assert.equal(ed.getMarkdown(), 'a![](x)b\n'); // BH-05: a path src is kept as an image reference; onerror is not
 }));
