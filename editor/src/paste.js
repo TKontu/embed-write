@@ -20,16 +20,85 @@ export const isPathSrc = (src) => {
   return !!s && !/^(data|blob|javascript|filesystem):/i.test(s);
 };
 
-/** Remove image nodes whose src is not a path, recursively; other content stays. @param {import('prosemirror-model').Fragment} frag @returns {import('prosemirror-model').Fragment} */
+/** Containers removed when an image removal leaves them with nothing but empty paragraphs. */
+const PRUNE = new Set(['paragraph', 'list_item', 'blockquote', 'bullet_list', 'ordered_list']);
+/** @param {import('prosemirror-model').Node} n */
+const isBlank = (n) => n.childCount === 0 || (n.type.name !== 'paragraph' && PRUNE.has(n.type.name) && n.content.content.every(isBlank));
+
+/**
+ * Remove image nodes whose src is not a path, recursively; other content stays. A paragraph, list
+ * item, quote or list that held content and is left blank by a removal is removed too (A166); a
+ * table cell keeps its empty paragraph (the schema needs one).
+ * @param {import('prosemirror-model').Fragment} frag @returns {import('prosemirror-model').Fragment}
+ */
 const stripNonPathImages = (frag) => {
   /** @type {import('prosemirror-model').Node[]} */
   const out = [];
   frag.forEach((n) => {
     if (n.type.name === 'image') { if (isPathSrc(String(n.attrs.src ?? ''))) out.push(n); return; }
-    out.push(n.isLeaf ? n : n.copy(stripNonPathImages(n.content)));
+    if (n.isLeaf) { out.push(n); return; }
+    const c = stripNonPathImages(n.content);
+    const m = n.copy(c);
+    if (c.size !== n.content.size && PRUNE.has(n.type.name) && isBlank(m)) return;
+    out.push(m);
   });
   return Fragment.fromArray(out);
 };
+
+/**
+ * Remove blank list items, quotes and lists (A166: used only when raw image tags were deleted from
+ * the pasted text, so an intentionally empty item in an image-free paste stays).
+ * @param {import('prosemirror-model').Fragment} frag @returns {import('prosemirror-model').Fragment}
+ */
+const pruneBlank = (frag) => {
+  /** @type {import('prosemirror-model').Node[]} */
+  const out = [];
+  frag.forEach((n) => {
+    if (n.isLeaf || n.isTextblock) { out.push(n); return; }
+    const m = n.copy(pruneBlank(n.content));
+    if (n.type.name !== 'paragraph' && PRUNE.has(n.type.name) && isBlank(m)) return;
+    out.push(m);
+  });
+  return Fragment.fromArray(out);
+};
+
+/** An <img>/<image> start tag, quote-aware. */
+const IMG_TAG = /<(?:img|image)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+/**
+ * A166: delete raw HTML image tags whose src (or any srcset candidate) is not a path from pasted
+ * text, before Markdown parsing, so no html node or text holding a data:/blob:/javascript: image
+ * reaches the document. Attributes are read by the HTML parser of an inert document (case, quotes,
+ * whitespace, entities); a path/URL src keeps the tag as written.
+ * @param {string} text @param {Document} ownerDocument @returns {string}
+ */
+export function stripRawImages(text, ownerDocument) {
+  if (!/<im(?:g|age)\b/i.test(text)) return text;
+  const inert = ownerDocument.implementation.createHTMLDocument('');
+  return text.replace(IMG_TAG, (tag) => {
+    inert.body.innerHTML = tag;
+    const el = inert.body.querySelector('img');
+    if (!el) return '';
+    const srcs = [el.getAttribute('src') ?? '', ...(el.getAttribute('srcset') ?? '').split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean)];
+    return srcs.every(isPathSrc) ? tag : '';
+  });
+}
+
+/**
+ * A166: in parsed HTML, remove non-path <img> elements and the p/li/blockquote/list ancestors they
+ * leave empty (no text, no other element than <br>).
+ * @param {HTMLElement} body
+ */
+function dropNonPathImgs(body) {
+  for (const img of Array.from(body.querySelectorAll('img'))) {
+    if (isPathSrc(img.getAttribute('src') ?? '')) continue;
+    let el = /** @type {Element | null} */ (img.parentElement);
+    img.remove();
+    while (el && el !== body && /^(P|LI|BLOCKQUOTE|UL|OL|DIV|SPAN)$/.test(el.tagName)
+      && !(el.textContent ?? '').trim() && !el.querySelector(':not(br)')) {
+      const up = el.parentElement; el.remove(); el = up;
+    }
+  }
+}
 
 /** @param {any} f */
 const isImageFile = (f) => !!f && (/^image\//.test(f.type ?? '') || /\.(png|jpe?g|gif|svg|webp|bmp|tiff?)$/i.test(f.name ?? ''));
@@ -123,6 +192,7 @@ function htmlSlice(html, ownerDocument) {
   // resources and fires handlers such as <img onerror>.
   const inert = ownerDocument.implementation.createHTMLDocument('');
   inert.body.innerHTML = html;
+  dropNonPathImgs(inert.body);
   return openSlice(trimCode(htmlParser.parse(inert.body).content));
 }
 
@@ -154,7 +224,10 @@ export function pastePlugin({ isRich }) {
         const data = event.clipboardData;
         if (!data) return false;
         const html = data.getData('text/html');
-        const text = data.getData('text/plain');
+        const typed = data.getData('text/plain');
+        const text = typed && stripRawImages(typed, view.dom.ownerDocument);
+        // Only non-path raw images: consume the paste so the browser cannot insert the raw text.
+        if (typed && !text.trim() && !(html && html.trim())) { event.preventDefault?.(); return true; }
         if (!(html && html.trim()) && !text) {
           const imgs = imageFileNodes(data.files);
           if (imgs) return insertImages(view, imgs, event, null);
@@ -164,7 +237,8 @@ export function pastePlugin({ isRich }) {
         if (html && html.trim()) slice = htmlSlice(html, view.dom.ownerDocument);
         else if (text && looksLikeMarkdown(text)) {
           try {
-            const parsed = parseMarkdown(text).content;
+            const md = parseMarkdown(text).content;
+            const parsed = text === typed ? md : pruneBlank(md);
             slice = openSlice(stripNonPathImages(parsed));
             // Only non-path images: consume the paste; never fall through to default text insertion.
             if (parsed.size && !slice.size) { event.preventDefault?.(); return true; }
