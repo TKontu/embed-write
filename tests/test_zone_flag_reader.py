@@ -68,9 +68,9 @@ class ReaderSectionsTest(unittest.TestCase):
 
     def test_text_position_is_index_not_section_id(self):
         s = zfr.reader_sections(self.drawn, self.secs, self.got, 'minimax', self.area, {})
-        starts = {len(x['zones']): x['start'] for x in s['sections']}
-        self.assertEqual(zf.ordered(s['sections'])[0]['start'], 0)
-        self.assertEqual(set(starts.values()), {0, 1})
+        first, second = zf.ordered(s['sections'])
+        self.assertEqual((first['start'], first['zones'][0]), (0, ZN.index('frame')))    # section 's9'
+        self.assertEqual((second['start'], second['zones'][0]), (1, ZN.index('grounding')))  # section 's2'
 
     def test_answer_outside_list_stops(self):
         self.got['deepseek'][(('dB', 's9'), 2)] = 'conclusion'
