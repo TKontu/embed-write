@@ -139,25 +139,32 @@ export function stripRawImages(text, ownerDocument) {
     const srcs = [el.getAttribute('src') ?? '', ...(el.getAttribute('srcset') ?? '').split(',').map((c) => c.trim().split(/\s+/)[0]).filter(Boolean)];
     return srcs.every(isPathSrc) ? tag : '';
   });
-  // Unterminated tags: walk the attribute tokens (across lines); delete the head through the last
-  // attribute value holding a bad scheme. Words after the run, and bare words, are kept.
+  // Unterminated tags: walk the attribute tokens (across lines) and delete the tag head plus each
+  // name=value token whose value holds a bad scheme; bare words are kept. The walk ends at `<`/`>`,
+  // at a bare word with sentence punctuation at its end, and at a blank line unless a name=value follows.
   let out = '', pos = 0;
   IMG_HEAD.lastIndex = 0;
   for (let m; (m = IMG_HEAD.exec(checked));) {
-    let i = m.index + m[0].length, lastBad = -1;
+    const head = m.index + m[0].length;
+    let i = head;
+    /** @type {Array<[number, number]>} */
+    const cuts = [];
     for (;;) {
       ATTR.lastIndex = i;
       const t = ATTR.exec(checked);
       if (!t || t[0].length === 0) break;
-      const eq = t[0].indexOf('=');
-      const value = /^[\s/]*"|^[\s/]*'/.test(t[0]) ? t[0] : eq >= 0 ? t[0].slice(eq + 1) : '';
+      const lead = /^[\s/]*/.exec(t[0])[0], tok = t[0].slice(lead.length);
+      const eq = tok.indexOf('='), quoted = /^["']/.test(tok);
+      const hasValue = quoted || eq >= 0;
+      if (/\n[^\S\n]*\n/.test(lead) && !hasValue) break;
+      if (!hasValue && /[.,;:!?)]$/.test(tok)) break;
+      const value = quoted ? tok : eq >= 0 ? tok.slice(eq + 1) : '';
+      if (value && bad(value)) cuts.push([i + lead.length, i + t[0].length]);
       i += t[0].length;
-      if (value && bad(value)) lastBad = i;
     }
-    if (checked[i] === '>' || lastBad < 0) { IMG_HEAD.lastIndex = Math.max(i, m.index + m[0].length); continue; }
-    out += checked.slice(pos, m.index);
-    pos = lastBad;
-    IMG_HEAD.lastIndex = lastBad;
+    IMG_HEAD.lastIndex = Math.max(i, head);
+    if (checked[i] === '>' || !cuts.length) continue;
+    for (const [from, to] of [[m.index, head], ...cuts]) { out += checked.slice(pos, from); pos = to; }
   }
   return out + checked.slice(pos);
 }
