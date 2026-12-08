@@ -17,6 +17,7 @@ import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionP
 import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
   resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
 import { BANNER_LINE, BANNER_MORE } from './banner.js';
+import { paletteCss, themeFromSearch } from '../src/palette.js';
 import { characterisationPlugin, checkCharacterisation, renderCharacterisationLegends, resolveCharacterisation,
   setDimension } from '../src/characterisation.js';
 
@@ -337,6 +338,8 @@ async function load(name) {
   const markers = inferred && editor.parsed && !placement ? sectionMarkers(markdown, inferred) : null;
   mountSectionControls(name, markers);
   const shown = placement && editor.parsed ? resolvePlacement(markdown, placement, editor.view.state.doc) : null;
+  // DE-17: the placement page takes its background and text from the palette; other pages keep the system's.
+  document.body.classList.toggle('placement-page', Boolean(shown));
   mountPlacement(editor, placement, shown);
   const charShown = shown && characterisation ? resolveCharacterisation(markdown, characterisation, editor.view.state.doc) : null;
   mountCharacterisation(editor, characterisation, charShown);
@@ -1008,4 +1011,15 @@ async function init() {
   }
 }
 
+/** DE-17: the placement palette's custom properties; `?theme=dark` / `?theme=light` forces one, else prefers-color-scheme. */
+function applyPalette() {
+  const style = document.createElement('style');
+  style.id = 'palette-css';
+  style.textContent = paletteCss();
+  document.head.append(style);
+  const theme = themeFromSearch(globalThis.location?.search ?? '');
+  if (theme) document.documentElement.setAttribute('data-theme', theme);
+}
+
+applyPalette();
 init();

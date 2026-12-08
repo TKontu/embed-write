@@ -5,19 +5,18 @@
 // the arm-D probe's prediction (lighter, striped); (2) epistemic highlights per sentence, one
 // background colour per dimension, each dimension toggleable, a sentence highlighted when its score
 // is at or above the dimension's stored threshold (never tuned here). Decorations only (IA-02): the
-// document is never changed. Colours: Okabe-Ito. Production caller: editor/demo/app.js.
+// document is never changed. Colours: the DE-17 palette (Okabe-Ito hues, per theme). Production caller: editor/demo/app.js.
 import { Decoration, DecorationSet } from '@milkdown/prose/view';
 import { Plugin, PluginKey } from '@milkdown/prose/state';
+import { DIMS, ZONES } from './palette.js';
 
 export const ZONE_LABEL = 'LLM-read zone, weak';
 export const SCORE_LABEL = 'LLM-built scores, no person has judged them';
 export const characterisationKey = new PluginKey('demoCharacterisation');
-/** Okabe-Ito, by zone (vermilion is the placement marks'). */
-export const ZONE_COLOURS = { frame: '#E69F00', grounding: '#56B4E9', method: '#009E73', findings: '#F0E442',
-  reasoning: '#0072B2', verdict: '#CC79A7', other: '#000000' };
-/** Okabe-Ito, by epistemic dimension (backgrounds at low alpha, demo.css). */
-export const DIM_COLOURS = { general_particular: '#56B4E9', attribution_frame: '#E69F00',
-  prescriptive_descriptive: '#CC79A7', hedged_asserted: '#009E73' };
+/** By zone: the palette's custom property per theme (DE-17, editor/src/palette.js; vermilion is the placement marks'). */
+export const ZONE_COLOURS = Object.fromEntries(ZONES.map((z) => [z, `var(--zone-${z})`]));
+/** By epistemic dimension: the palette's fill per theme (DE-17; demo.css draws `.ep-hl.ep-<key>` with it). */
+export const DIM_COLOURS = Object.fromEntries(DIMS.map((d) => [d, `var(--hl-${d})`]));
 
 /** @param {any} side */
 export function checkCharacterisation(side) {

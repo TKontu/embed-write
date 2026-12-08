@@ -183,6 +183,18 @@ load-time scroll and opens at its top, so a plain `chrome --headless --screensho
 screen; without it the page scrolls as above.
 DE-15: `--block N [--block-prefix NAME]` then scrolls the editor's N-th top-level block to the window's middle,
 notes its band and highlight counts and saves `DIR/NAME-<w>x<h>.png` (a paragraph's own look, counts only).
+DE-17: `--scheme light|dark` emulates `prefers-color-scheme` (DevTools `Emulation.setEmulatedMedia`)
+before each load and puts the scheme in the file names (`DIR/NAME-<scheme>-<w>x<h>.png`).
+
+## Light and dark palettes (DE-17)
+
+The placement page's colours (page background and text, zone bands, the four highlights, the suggestion's
+outline, fill, underline and ◆, the other-paragraph outline, banner, side panel, legends) come from one
+module, `editor/src/palette.js`: `PALETTE.light` and `PALETTE.dark`, written into the page as CSS custom
+properties (`<style id="palette-css">`). demo.css and characterisation.js name only the properties, and
+`test/palette-contrast.test.js` computes every WCAG 2 ratio from the same module. The page follows
+`prefers-color-scheme`; `?theme=dark` or `?theme=light` in its address forces one (it combines with
+`?noscroll=1`, e.g. `…/p/<page>?noscroll=1&theme=dark`). The other demo pages keep the system colours.
 
 DE-13: the one-line banner sticks just under the header (the page sets its `top` and
 `--placement-banner-bottom`), the legend strip sticks under the banner and the side panel's sticky place

@@ -302,14 +302,14 @@ body {
 
 /* DE-07: machine suggestions (stored placement scores), decorations only. */
 /* DE-13 (2): sticky under the header (top set by the page), so the one line stays in view after the load-time scroll. */
-.placement-limits { position: sticky; z-index: 2; margin: 0.4rem 1rem; padding: 0.4rem 0.6rem; border-left: 3px solid #8a6d3b; background: #fbf7ee; font-size: 0.85rem; }
+.placement-limits { position: sticky; z-index: 2; margin: 0.4rem 1rem; padding: 0.4rem 0.6rem; border-left: 3px solid var(--banner-edge); background: var(--banner-bg); color: var(--banner-text); font-size: 0.85rem; }
 .editor .ProseMirror > * { position: relative; }
-.placement-suggestion { text-decoration: underline dotted #8a6d3b; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.placement-suggestion { text-decoration: underline dotted var(--sugg); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 /* --placement-n: the mark's place among its block's marks (set by the widget), so none covers another. */
-.placement-mark { position: absolute; left: calc(-1.4rem - var(--placement-n, 0) * 1rem); top: 0.1em; color: #8a6d3b; cursor: pointer; font-size: 0.8rem; user-select: none; }
-.placement-other { outline: 2px dashed #8a6d3b; outline-offset: 4px; }
+.placement-mark { position: absolute; left: calc(-1.4rem - var(--placement-n, 0) * 1rem); top: 0.1em; color: var(--sugg); cursor: pointer; font-size: 0.8rem; user-select: none; }
+.placement-other { outline: 2px dashed var(--other-outline); outline-offset: 4px; }
 .placement-inspector .placement-label { font-weight: 600; margin-bottom: 0.2rem; }
-.placement-inspector .placement-note, .placement-hint { font-size: 0.85rem; color: #555; }
+.placement-inspector .placement-note, .placement-hint { font-size: 0.85rem; color: var(--panel-muted); }
 /* DE-08/DE-09: on a placement page the side panel holds the limits text, the list and the inspector,
    and stays in view (sticky). It ends at the window's bottom wherever its top is (--placement-side-top,
    set by the page: lower than the sticky place until the window has scrolled past the lines above it).
@@ -322,52 +322,57 @@ body {
 .placement-side .placement-mount { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .placement-upper { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; position: relative; }
 /* The 2-line clamp sits on the text alone; the padding is the box's, so no third line shows through it. */
-.placement-side-limits { margin: 0; font-size: 0.78rem; color: #333; flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.placement-side-limits { margin: 0; font-size: 0.78rem; color: var(--banner-text); flex: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .placement-side-limits.open { display: block; -webkit-line-clamp: unset; line-clamp: none; flex: 0 1 auto; min-height: 0; overflow: auto; }
 .placement-limits-wrap { flex: none; margin-bottom: 0.5rem; }
-.placement-limits-inner { display: flex; flex-direction: column; padding: 0.4rem 0.5rem; border-left: 3px solid #8a6d3b; background: #fbf7ee; box-sizing: border-box; }
+.placement-limits-inner { display: flex; flex-direction: column; padding: 0.4rem 0.5rem; border-left: 3px solid var(--banner-edge); background: var(--banner-bg); color: var(--banner-text); box-sizing: border-box; }
 /* Open: the whole text over the area of previous/next and the list, never over the inspector. */
-.placement-upper.open .placement-limits-inner { position: absolute; inset: 0; z-index: 1; box-shadow: 0 2px 6px #0003; }
+.placement-upper.open .placement-limits-inner { position: absolute; inset: 0; z-index: 1; box-shadow: 0 2px 6px var(--shadow); }
 .placement-upper.open .placement-list, .placement-upper.open .placement-nav { visibility: hidden; }
 .placement-limits-toggle { align-self: flex-start; flex: none; margin: 0.3rem 0 0; font-size: 0.75rem; }
 .placement-side .placement-nav, .placement-side .placement-box { flex: none; }
 .placement-side .placement-box p { margin: 0.3rem 0; font-size: 0.85rem; }
 .placement-nav { display: flex; gap: 0.5rem; margin-bottom: 0.3rem; }
 .placement-list { list-style: none; margin: 0 0 0.6rem; padding: 0; flex: 1 1 auto; min-height: 3.5rem; overflow: auto; }
-.placement-entry { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.8rem; padding: 0.3rem 0.4rem; margin-bottom: 0.2rem; border: 1px solid #8884; border-radius: 4px; background: none; cursor: pointer; }
-.placement-entry[aria-current="true"] { border-color: #8a6d3b; background: #fbf7ee; }
+.placement-entry { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.8rem; padding: 0.3rem 0.4rem; margin-bottom: 0.2rem; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--panel-text); cursor: pointer; }
+.placement-entry[aria-current="true"] { border-color: var(--current-edge); background: var(--current-bg); }
 .placement-entry span { display: block; }
 .placement-entry .entry-label { font-weight: 600; }
-.placement-entry .entry-score, .placement-entry .entry-distance { color: #555; }
+.placement-entry .entry-score, .placement-entry .entry-distance { color: var(--panel-muted); }
 .placement-entry .entry-words { font-style: italic; }
 /* DE-11: one line above the text; the rest folded behind "How good are these?" (closed by default). */
 .placement-banner-fold { display: inline; margin-left: 0.6rem; }
 .placement-banner-fold > summary { display: inline; cursor: pointer; text-decoration: underline; }
-.placement-banner-fold > summary:focus-visible { outline: 2px solid #8a6d3b; outline-offset: 2px; }
+.placement-banner-fold > summary:focus-visible { outline: 2px solid var(--banner-edge); outline-offset: 2px; }
 .placement-banner-more { margin: 0.4rem 0 0; max-height: 40vh; overflow: auto; }
 /* DE-12: the characterisation on the first screen. Okabe-Ito colours (colour-blind safe): zones as
    bands in the left margin (agreed solid, probe lighter and striped), the four epistemic dimensions as
    subtle backgrounds, the placement suggestions in vermilion with an outline and a ◆ (never a fill only),
    so a suggestion over a highlighted sentence stays distinguishable. */
-.placement-suggestion { text-decoration-color: #D55E00; outline: 2px solid #D55E00; outline-offset: 1px; border-radius: 2px; background: #D55E0014; }
-.placement-mark { color: #D55E00; font-size: 1rem; top: 0; text-shadow: 0 0 1px #000; }
+.placement-suggestion { text-decoration-color: var(--sugg); outline: 2px solid var(--sugg); outline-offset: 1px; border-radius: 2px; background: var(--sugg-fill); }
+.placement-mark { color: var(--sugg); font-size: 1rem; top: 0; text-shadow: 0 0 1px var(--pg-bg); }
 .zone-band { position: absolute; left: -0.6rem; top: 0.15em; bottom: 0.15em; width: 6px; border-radius: 2px; background: var(--zone-colour); pointer-events: none; }
-.zone-band.zone-src-probe { opacity: 0.45; background: repeating-linear-gradient(180deg, var(--zone-colour) 0 4px, transparent 4px 7px); }
-.ep-hl.ep-general_particular { background-color: #56B4E933; }
-.ep-hl.ep-attribution_frame { background-color: #E69F0033; }
-.ep-hl.ep-prescriptive_descriptive { background-color: #CC79A733; }
-.ep-hl.ep-hedged_asserted { background-color: #009E7333; box-shadow: inset 0 -2px 0 #009E73; }
-.char-legends { position: sticky; z-index: 1; background: Canvas; display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem;
-  font-size: 0.7rem; line-height: 1.25; padding: 0.3rem 0 0.35rem; border-bottom: 1px solid #8884; }
-.char-legend { border: 1px solid #8884; border-radius: 4px; padding: 0.15rem 0.35rem; }
+.zone-band.zone-src-probe { opacity: var(--probe-alpha); background: repeating-linear-gradient(180deg, var(--zone-colour) 0 4px, transparent 4px 7px); }
+.ep-hl.ep-general_particular { background-color: var(--hl-general_particular); }
+.ep-hl.ep-attribution_frame { background-color: var(--hl-attribution_frame); }
+.ep-hl.ep-prescriptive_descriptive { background-color: var(--hl-prescriptive_descriptive); }
+.ep-hl.ep-hedged_asserted { background-color: var(--hl-hedged_asserted); box-shadow: inset 0 -2px 0 var(--hl-underline); }
+.char-legends { position: sticky; z-index: 1; background: var(--legend-bg); color: var(--legend-text); display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem;
+  font-size: 0.7rem; line-height: 1.25; padding: 0.3rem 0 0.35rem; border-bottom: 1px solid var(--line); }
+.char-legend { border: 1px solid var(--line); border-radius: 4px; padding: 0.15rem 0.35rem; }
 .char-legend h3 { font-size: 0.72rem; margin: 0; }
 .char-legend ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 0.5rem; }
 .char-toggle { margin: 0 0.15rem 0 0; width: 0.75rem; height: 0.75rem; vertical-align: -0.1rem; }
 .char-legend label { cursor: pointer; }
-.char-legend p { margin: 0.1rem 0 0; color: #444; }
+.char-legend p { margin: 0.1rem 0 0; color: var(--legend-muted); }
 .char-swatch { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.2rem; vertical-align: -0.1rem; border-radius: 2px; background: var(--zone-colour, transparent); }
-.char-swatch.ep-hl { border: 1px solid #8886; }
-.char-src-agreed { background: #555; width: 0.4rem; }
-.char-src-probe { width: 0.4rem; opacity: 0.45; background: repeating-linear-gradient(180deg, #555 0 3px, transparent 3px 5px); }
-.char-mark { color: #D55E00; font-weight: 700; }
-.char-threshold { color: #555; }
+.char-swatch.ep-hl { border: 1px solid var(--legend-muted); }
+.char-src-agreed { background: var(--legend-swatch); width: 0.4rem; }
+.char-src-probe { width: 0.4rem; opacity: var(--probe-alpha); background: repeating-linear-gradient(180deg, var(--legend-swatch) 0 3px, transparent 3px 5px); }
+.char-mark { color: var(--sugg); font-weight: 700; }
+.char-threshold { color: var(--legend-muted); }
+/* DE-17: the placement page's own background and text from the palette (editor/src/palette.js), so that
+   ratios can be computed; the other demo pages keep the system colours. */
+body.placement-page { background: var(--pg-bg); color: var(--pg-text); }
+body.placement-page .bar { background: var(--pg-bg); }
+body.placement-page .legend.placement-side { background: var(--panel-bg); color: var(--panel-text); border-color: var(--line); }

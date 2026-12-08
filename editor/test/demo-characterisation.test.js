@@ -93,10 +93,10 @@ test('an agreed paragraph gets its zone colour, a probe paragraph the lighter on
   const [, p1, p2, p3] = blocks();
   const b1 = p1.querySelector('.zone-band'), b2 = p2.querySelector('.zone-band');
   assert.ok(b1 && b1.classList.contains('zone-src-agreed') && b1.dataset.zone === 'findings');
-  assert.equal(b1.style.getPropertyValue('--zone-colour'), '#F0E442');
+  assert.equal(b1.style.getPropertyValue('--zone-colour'), 'var(--zone-findings)');
   assert.ok(b2 && b2.classList.contains('zone-src-probe') && b2.dataset.zone === 'method');
-  assert.equal(b2.style.getPropertyValue('--zone-colour'), '#009E73');
-  assert.match(css, /\.zone-band\.zone-src-probe \{[^}]*opacity: 0\.45/);
+  assert.equal(b2.style.getPropertyValue('--zone-colour'), 'var(--zone-method)');
+  assert.match(css, /\.zone-band\.zone-src-probe \{[^}]*opacity: var\(--probe-alpha\)/);
   assert.equal(p3.querySelector('.zone-band'), null);
   assert.equal(blocks()[0].querySelector('.zone-band'), null);
   assert.equal(requests.length, 0, 'no request');
@@ -135,8 +135,8 @@ test('a suggestion sentence is highlighted and its ◆ coloured', () => {
   assert.ok(s && s.textContent.includes(S4));
   const mark = document.querySelector('#editor .placement-mark');
   assert.equal(mark.textContent, '◆');
-  assert.match(css, /\.placement-suggestion \{[^}]*outline: 2px solid #D55E00/);
-  assert.match(css, /\.placement-mark \{ color: #D55E00/);
+  assert.match(css, /\.placement-suggestion \{[^}]*outline: 2px solid var\(--sugg\)/);
+  assert.match(css, /\.placement-mark \{ color: var\(--sugg\)/);
 });
 
 test('the page loads scrolled to the first suggestion, the selection untouched', () => {
