@@ -17,13 +17,15 @@ import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionP
 import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
   resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
 import { BANNER_LINE, BANNER_MORE } from './banner.js';
+import { characterisationPlugin, checkCharacterisation, renderCharacterisationLegends, resolveCharacterisation,
+  setDimension } from '../src/characterisation.js';
 
 const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 /**
  * DE-11: a page written by build-static.js carries the report, the sidecar, the legend and the genre
  * file inline; it makes no request and has no write path. Null on a page the demo server serves.
- * @type {{ name: string, report: string, placement: string | null, legend: any, genre: any } | null}
+ * @type {{ name: string, report: string, placement: string | null, characterisation?: string | null, legend: any, genre: any } | null}
  */
 const STATIC = (() => {
   const el = document.getElementById('demo-static');
@@ -47,6 +49,9 @@ export async function pageRequest(url, init) {
   if (url === `/api/sample/${name}`) return new Response(STATIC.report);
   if (url === `/api/placement/${name}` && STATIC.placement !== null) {
     return new Response(STATIC.placement, { headers: { 'content-type': 'application/json' } });
+  }
+  if (url === `/api/characterisation/${name}` && STATIC.characterisation) {
+    return new Response(STATIC.characterisation, { headers: { 'content-type': 'application/json' } });
   }
   return new Response('not found', { status: 404 });
 }
@@ -276,6 +281,18 @@ async function load(name) {
     }
   } else if (placementRes.status === 409) placementMismatch = true;
   else if (placementRes.status !== 404) placementProblem = `HTTP ${placementRes.status}`;
+  // DE-12: zones and epistemic scores beside the placement suggestions (static page only).
+  let characterisation = null;
+  let characterisationProblem = null;
+  if (placement && STATIC) {
+    const charRes = await pageRequest(`/api/characterisation/${encodeURIComponent(name)}`);
+    if (charRes.ok) {
+      try {
+        characterisation = checkCharacterisation(await charRes.json());
+        if (characterisation.report_sha256 !== placement.report_sha256) { characterisation = null; characterisationProblem = 'built for a different text'; }
+      } catch (err) { characterisationProblem = err instanceof Error ? err.message : String(err); }
+    }
+  }
   if (token !== loadToken) return;
 
   if (state.editor) await state.editor.destroy();
@@ -321,6 +338,12 @@ async function load(name) {
   mountSectionControls(name, markers);
   const shown = placement && editor.parsed ? resolvePlacement(markdown, placement, editor.view.state.doc) : null;
   mountPlacement(editor, placement, shown);
+  const charShown = shown && characterisation ? resolveCharacterisation(markdown, characterisation, editor.view.state.doc) : null;
+  mountCharacterisation(editor, characterisation, charShown);
+  if (characterisationProblem) {
+    ui.warning.textContent = [ui.warning.textContent, `Zones and scores could not be read (${characterisationProblem}).`].filter(Boolean).join(' — ');
+    ui.warning.hidden = false;
+  }
   if (placementMismatch || placementProblem || (shown && shown.dropped)) {
     ui.warning.textContent = [ui.warning.textContent, placementMismatch ? MISMATCH_TEXT : placementProblem
       ? `Placement suggestions could not be read (${placementProblem}).`
@@ -331,6 +354,7 @@ async function load(name) {
     // DE-10: undo and redo keys over the history src/index.js installs (never a second history plugin).
     plugins: [keymap({ 'Mod-z': undo, 'Mod-Shift-z': redo }), ...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
+      ...(charShown ? [characterisationPlugin(charShown.bands, charShown.highlights, legendsBottom)] : []),
       ...(shown ? [placementPlugin(shown.items, { onSelect: (item) => showPlacementInspector(editor, item),
         onChange: () => showPlacementInspector(editor, currentPlacement(editor)) })] : [])],
   }));
@@ -350,6 +374,8 @@ async function load(name) {
     else { ui.minimap.replaceChildren(); issuesMount?.replaceChildren(); }
   }
   if (shown) { showPlacementInspector(editor, null); keepCurrentInList(); }
+  // DE-12 (3): the page opens scrolled so that the first suggestion is in view (no selection change).
+  if (shown && charShown) scrollToFirstSuggestion(editor);
   ui.samples.value = name;
   updateSourceButton();
   updateOverlayButton(ui.overlay, isMoveOverlayOn(editor.view.state));
@@ -358,6 +384,52 @@ async function load(name) {
   // DE-08: a placement page says only what belongs to it (no provisional labels, overlay or level).
   if (shown) setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown`);
   else setStatus(`Loaded ${name}${editor.readOnly ? ' (read-only)' : ''} — ${moves.length} provisional label${moves.length === 1 ? '' : 's'}; ${overlaySummary()}${markers ? `; ${markers.length} provisional inferred section${markers.length === 1 ? '' : 's'}` : ''}${shown ? `; ${shown.items.length} machine suggestion${shown.items.length === 1 ? '' : 's'} shown` : ''}`);
+}
+
+/** DE-12: the zone and score legends, a strip at the top of the text column that stays in view. @type {HTMLElement | null} */
+let legendsEl = null;
+
+/**
+ * DE-12: the two legends above the placement panel, or none without a characterisation sidecar.
+ * @param {any} editor @param {any} side @param {{ bands: any[], highlights: any[] } | null} shown
+ */
+function mountCharacterisation(editor, side, shown) {
+  legendsEl?.remove();
+  legendsEl = null;
+  if (!shown) return;
+  legendsEl = renderCharacterisationLegends(document, side, (dim, on) => setDimension(editor.view, dim, on));
+  ui.root.prepend(legendsEl);
+  placeLegends();
+}
+
+/** DE-12: the strip sticks just under the header; its bottom is where the text is not covered. */
+function placeLegends() {
+  if (!legendsEl) return;
+  legendsEl.style.top = `${Math.round(document.querySelector('.bar')?.getBoundingClientRect().height ?? 0)}px`;
+}
+addEventListener('resize', placeLegends);
+
+/** DE-12: how far from the window's top a scrolled-to position must stay: below the header and the strip. */
+export function legendsBottom() {
+  if (!legendsEl) return 0;
+  const bar = document.querySelector('.bar')?.getBoundingClientRect().height ?? 0;
+  return Math.round(bar + legendsEl.getBoundingClientRect().height);
+}
+
+/**
+ * DE-12 (3): scroll the window so the first suggestion's block (its margin mark) sits about a third
+ * down the window. The selection is not changed.
+ * @param {any} editor
+ */
+function scrollToFirstSuggestion(editor) {
+  const first = placementEntries(editor.view.state)[0];
+  if (!first) return;
+  const $from = editor.view.state.doc.resolve(first.from);
+  const node = editor.view.nodeDOM($from.before(1));
+  const top = node instanceof Element ? node.getBoundingClientRect().top : editor.view.coordsAtPos(first.from).top;
+  const y = Math.max(0, Math.round(window.scrollY + top - window.innerHeight / 3));
+  try { window.scrollTo(0, y); } catch { /* no layout (jsdom) */ }
+  syncPanelTop();
 }
 
 /** DE-07: the placement panel in the inspector column. @type {HTMLElement | null} */

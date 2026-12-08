@@ -7,6 +7,9 @@
 // makes no request to any address; it has no Save button and no write path (app.js answers its own
 // reads from the inlined data and refuses anything but a read). Edits live only in the open page.
 // A sidecar whose report_sha256 is not the report's is refused (exit 2) and nothing is written.
+// DE-12: `--characterisation C` (optional) inlines the zone and score sidecar of
+// service/demo_characterisation.py; refused the same way when its report_sha256 is not the report's.
+import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -78,18 +81,25 @@ const scriptJson = (text) => text.replace(/</g, '\\u003c');
 
 /**
  * The whole page as one HTML string. The placement file must match the report (report_sha256).
- * @param {{ report: string, placement: string }} opts @returns {Promise<string>}
+ * @param {{ report: string, placement: string, characterisation?: string }} opts @returns {Promise<string>}
  */
 export async function buildStaticPage(opts) {
   const report = await resolveReport(opts.report);
   const placementFile = await resolvePlacementFile(opts.placement);
   const placement = await matchingPlacement(report.file, placementFile);
   if (placement === null) throw Object.assign(new Error(PLACEMENT_MISMATCH), { exitCode: 2 });
+  let characterisation = null;
+  if (opts.characterisation) {
+    characterisation = await readFile(opts.characterisation, 'utf8');
+    const sha = createHash('sha256').update(await readFile(report.file)).digest('hex');
+    if (JSON.parse(characterisation).report_sha256 !== sha) throw Object.assign(new Error('the characterisation file was built for a different text of this report'), { exitCode: 2 });
+  }
   const { entry, imports } = await bundleModules();
   const data = {
     name: report.name,
     report: await readFile(report.file, 'utf8'),
     placement,
+    characterisation,
     legend: JSON.parse(await readFile(join(DEFAULT_DIR, 'legend.json'), 'utf8')),
     genre: JSON.parse(await readFile(join(DEFAULT_DIR, 'genre.json'), 'utf8')),
   };
@@ -119,12 +129,13 @@ function argValue(flag) {
 
 async function main() {
   const report = argValue('--report'), placement = argValue('--placement'), out = argValue('--out');
+  const characterisation = argValue('--characterisation');
   if (!report || !placement || !out) {
-    console.error('usage: node editor/demo/build-static.js --report R --placement P --out FILE');
+    console.error('usage: node editor/demo/build-static.js --report R --placement P [--characterisation C] --out FILE');
     return 2;
   }
   try {
-    const html = await buildStaticPage({ report, placement });
+    const html = await buildStaticPage({ report, placement, characterisation });
     await atomicWrite(out, html);
     console.log(`wrote ${basename(out)} (${Buffer.byteLength(html)} bytes)`);
     return 0;

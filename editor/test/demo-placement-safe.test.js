@@ -64,7 +64,22 @@ if (STATIC) {
   const tmp = mkdtempSync(join(tmpdir(), 'de11-safe-'));
   writeFileSync(join(tmp, 'report.md'), source);
   writeFileSync(join(tmp, 'side.json'), JSON.stringify(side));
-  html = await buildStaticPage({ report: join(tmp, 'report.md'), placement: join(tmp, 'side.json') });
+  // DE-12: demo-placement-safe-char.test.js runs them again with the zone and score sidecar inlined.
+  let characterisation;
+  if (globalThis.DEMO_STATIC_CHAR === true) {
+    const dims = ['general_particular', 'attribution_frame', 'prescriptive_descriptive', 'hedged_asserted'];
+    writeFileSync(join(tmp, 'car.json'), JSON.stringify({
+      schema: 1, row: 'DE-12', report_sha256: side.report_sha256,
+      wording: { zone_label: 'LLM-read zone, weak', score_label: 'LLM-built scores, no person has judged them' },
+      zones: ['frame', 'grounding', 'method', 'findings', 'reasoning', 'verdict', 'other'],
+      zone_probe: { arm: 'D', kappas: [{ kappa: 0.267 }, { kappa: 0.248 }], pass_kappa: 0.4, passed: false },
+      dimensions: dims.map((key) => ({ key, name: key, threshold: 0.5 })), fallback_threshold_dimensions: dims,
+      paragraphs: [{ ...at(A.trim()), zone: 'frame', source: 'agreed' }, { ...at(C), zone: 'method', source: 'probe' }],
+      sentences: [A.trim(), B, C, D].map((s, k) => ({ ...at(s), scores: dims.map((_, j) => (j === k ? 1 : -1)) })),
+    }));
+    characterisation = join(tmp, 'car.json');
+  }
+  html = await buildStaticPage({ report: join(tmp, 'report.md'), placement: join(tmp, 'side.json'), characterisation });
   rmSync(tmp, { recursive: true, force: true });
 }
 document.head.innerHTML = '<style id="legend-css"></style>';
@@ -93,6 +108,9 @@ for (let i = 0; i < 300 && !(demoState.editor && document.querySelector('.placem
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const view = () => demoState.editor.view;
 const docAtLoad = view().state.doc.toJSON();
+// DE-12: what the page drew on load (checked by the last test when the zone and score sidecar is inlined).
+const drawnAtLoad = { bands: document.querySelectorAll('#editor .ProseMirror .zone-band').length,
+  highlights: document.querySelectorAll('#editor .ProseMirror .ep-hl').length, legends: !!document.querySelector('.char-legends') };
 const entries = () => [...document.querySelectorAll('.placement-list .placement-entry')];
 const label = () => document.querySelector('.placement-inspector .placement-label')?.textContent;
 const current = () => entries().findIndex((e) => e.getAttribute('aria-current') === 'true');
@@ -284,3 +302,10 @@ test('DE-11: on the static page no request was made', { skip: !STATIC }, () => {
   assert.deepEqual(requests, []);
   assert.equal(document.getElementById('save-btn'), null);
 });
+
+if (globalThis.DEMO_STATIC_CHAR === true) {
+  test('DE-12: the zone bands and the four highlights are drawn on this page', () => {
+    assert.deepEqual(drawnAtLoad, { bands: 2, highlights: 4, legends: true });
+    assert.equal(document.querySelectorAll('#editor .ProseMirror .zone-band').length, 2, 'still drawn at the end');
+  });
+}
