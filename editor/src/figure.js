@@ -10,6 +10,7 @@
 // Production caller: none yet. All exports are unwired by design until a figure UI row.
 import { TextSelection, NodeSelection } from '@milkdown/prose/state';
 import { closeHistory } from '@milkdown/prose/history';
+import { ownUndoStep } from './undostep.js';
 
 /** @typedef {import('prosemirror-state').Command} Command */
 /** @typedef {import('prosemirror-model').Node} PMNode */
@@ -54,7 +55,7 @@ export const insertFigure = (src, caption = null) => (state, dispatch) => {
   if (dispatch) {
     const tr = state.tr.insert(at, para);
     tr.setSelection(TextSelection.create(tr.doc, at + 2));
-    dispatch(closeHistory(tr.scrollIntoView()));
+    dispatch(ownUndoStep(tr.scrollIntoView()));
   }
   return true;
 };
