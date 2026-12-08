@@ -98,3 +98,15 @@ test('DE-17: paletteCss names every value of both themes', () => {
   assert.match(css, /:root\[data-theme="dark"\]/);
   assert.match(css, /:root\[data-theme="light"\]/);
 });
+
+test('DE-18: every fill that can lie under text has a text pair in both themes', () => {
+  // With bands each pixel carries one dimension's fill (the .ep-hl.ep-bands rule clears the single fill), alone
+  // or under a suggestion's fill; or the suggestion's fill alone. Those are exactly the pairs below.
+  for (const theme of ['light', 'dark']) {
+    const names = new Set(pairs(PALETTE[theme], theme).filter((x) => x.cls === 'text_over_highlight').map((x) => x.name));
+    const under = [...DIMS.map((d) => `text over highlight ${d}`), ...DIMS.map((d) => `text over suggestion fill on highlight ${d}`), 'text over suggestion fill'];
+    for (const n of under) assert.ok(names.has(n), `${theme}: ${n}`);
+  }
+  const css = readFileSync(new URL('../demo/demo.css', import.meta.url), 'utf8');
+  assert.match(css, /\.ep-hl\.ep-bands \{[^}]*background-color: transparent/);
+});

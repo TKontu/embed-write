@@ -3,6 +3,8 @@
 // dimensions is ONE element carrying all its ep-* classes (ProseMirror merges the inline decorations of
 // one range), and the four highlight rules are of equal specificity in the order general, attribution,
 // prescriptive, hedged, so the last matching one wins: one fill per sentence, never a stack of four.
+// DE-18: a sentence with several dimensions also carries `ep-bands` and a hard-stop gradient (one band per
+// dimension); the `.ep-hl.ep-bands` rule, after the four, clears the single fill (demo-bands.test.js).
 // What jsdom can assert: the DOM (elements and classes) and the stylesheet text (rule selectors and
 // order). What it cannot: painting (jsdom does no layout and no compositing), so "only one fill shows"
 // follows from the cascade, asserted here on the rule list, not on pixels. Synthetic text only.
@@ -26,8 +28,8 @@ test('a sentence over the threshold on four dimensions is one element with all f
 test('the highlight fill rules are of equal specificity, ordered general, attribution, prescriptive, hedged', () => {
   const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)]
     .map((m) => ({ sel: m[1].trim(), body: m[2] }))
-    .filter((r) => /\.ep-hl/.test(r.sel) && /background/.test(r.body) && !/char-swatch/.test(r.sel));
+    .filter((r) => /\.ep-hl/.test(r.sel) && /background/.test(r.body) && !/char-swatch/.test(r.sel) && r.sel !== '.ep-hl.ep-bands');
   assert.deepEqual(rules.map((r) => r.sel), DIMS.map((d) => `.ep-hl.ep-${d}`),
-    'exactly these four selectors (two classes each, specificity 0,2,0), in this order, no other fill rule on .ep-hl');
+    'exactly these four selectors (two classes each, specificity 0,2,0), in this order, no other fill rule on .ep-hl (DE-18: besides .ep-hl.ep-bands)');
   for (const [k, r] of rules.entries()) assert.match(r.body, new RegExp(`background-color: var\\(--hl-${DIMS[k]}\\)`));
 });

@@ -175,7 +175,11 @@ function compose(doc, anchors, hl, off) {
     widgets.push(Decoration.widget(at, (view) => bandEl(view.dom.ownerDocument, band),
       { side: -2, ignoreSelection: true, key: `zone-${at}-${band.zone}-${band.source}` }));
   }
-  const lit = hl.find(undefined, undefined, (spec) => !off.has(spec.dim));
+  const lit = [];
+  for (const h of hl.find()) {
+    const dims = /** @type {string[]} */ (h.spec.dims).filter((d) => !off.has(d));
+    if (dims.length) lit.push(hlDecoration(h.from, h.to, dims));
+  }
   return { anchors, hl, off, shown: DecorationSet.create(doc, [...widgets, ...lit]) };
 }
 
@@ -191,7 +195,7 @@ export function characterisationPlugin(bands, highlights, coveredTop = () => 0) 
       init: (_c, state) => {
         const anchors = DecorationSet.create(state.doc, bands.map((b) => Decoration.inline(b.anchor.from, b.anchor.to, {}, { band: b })));
         const hl = DecorationSet.create(state.doc,
-          highlights.flatMap((h) => h.dims.map((d) => Decoration.inline(h.from, h.to, { class: `ep-hl ep-${d}` }, { dim: d }))));
+          highlights.map((h) => Decoration.inline(h.from, h.to, {}, { dims: h.dims })));
         return compose(state.doc, anchors, hl, new Set());
       },
       apply: (tr, /** @type {CharState} */ value) => {
@@ -219,6 +223,28 @@ export function characterisationPlugin(bands, highlights, coveredTop = () => 0) 
  */
 export function setDimension(view, dim, on) {
   view.dispatch(view.state.tr.setMeta(characterisationKey, { dim, on }));
+}
+
+/**
+ * DE-18: one band per dimension, equal and top to bottom in the order given (the legend's), as one
+ * hard-stop linear-gradient over the palette's custom properties (no colour of its own).
+ * @param {string[]} dims @returns {string}
+ */
+export function bandsBackground(dims) {
+  const n = dims.length;
+  const pc = (/** @type {number} */ k) => `${+((100 * k) / n).toFixed(4)}%`;
+  return `linear-gradient(to bottom, ${dims.map((d, k) => `var(--hl-${d}) ${pc(k)} ${pc(k + 1)}`).join(', ')})`;
+}
+
+/**
+ * The highlight decoration of one range for the dimensions shown: one dimension as before (its class); several
+ * add `ep-bands` and the gradient (demo.css clears the single fill under it, so each pixel carries one fill).
+ * @param {number} from @param {number} to @param {string[]} dims in the legend's order
+ */
+function hlDecoration(from, to, dims) {
+  const cls = `ep-hl ${dims.map((d) => `ep-${d}`).join(' ')}`;
+  const attrs = dims.length > 1 ? { class: `${cls} ep-bands`, style: `background-image: ${bandsBackground(dims)}` } : { class: cls };
+  return Decoration.inline(from, to, attrs);
 }
 
 const fmt2 = (/** @type {number} */ x) => x.toFixed(2);
@@ -299,7 +325,10 @@ export function renderCharacterisationLegends(dom, side, onToggle) {
   dia.className = 'char-mark';
   dia.textContent = '◆';
   pm.append(dia, ' and outline: machine suggestion.');
-  ep.append(eh, el, note, pm);
+  const sev = dom.createElement('p');
+  sev.className = 'char-source char-several';
+  sev.textContent = 'A sentence can carry several: one band each.';
+  ep.append(eh, el, sev, note, pm);
   box.append(zone, ep);
   return box;
 }

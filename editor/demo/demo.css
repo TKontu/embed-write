@@ -357,6 +357,8 @@ body {
 .ep-hl.ep-attribution_frame { background-color: var(--hl-attribution_frame); }
 .ep-hl.ep-prescriptive_descriptive { background-color: var(--hl-prescriptive_descriptive); }
 .ep-hl.ep-hedged_asserted { background-color: var(--hl-hedged_asserted); box-shadow: inset 0 -2px 0 var(--hl-underline); }
+.ep-hl.ep-bands { background-color: transparent; /* DE-18: several dimensions, one equal band each (the gradient is the
+   element's style, from the palette); the single fill is cleared so each pixel carries one fill. */ }
 .char-legends { position: sticky; z-index: 1; background: var(--legend-bg); color: var(--legend-text); display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem;
   font-size: 0.7rem; line-height: 1.25; padding: 0.3rem 0 0.35rem; border-bottom: 1px solid var(--line); }
 .char-legend { border: 1px solid var(--line); border-radius: 4px; padding: 0.15rem 0.35rem; }
