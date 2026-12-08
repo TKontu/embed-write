@@ -49,6 +49,7 @@ const car = {
   zone_probe: { arm: 'D', kappas: [{ train_half: 0, kappa: 0.267 }, { train_half: 1, kappa: 0.248 }], pass_kappa: 0.4, passed: false },
   dimensions: DIMS.map((key, k) => ({ key, name: NAMES[k], threshold: 0.5, threshold_source: 'fallback' })),
   fallback_threshold_dimensions: DIMS,
+  score_scale: 'linear probe score (log-odds), probe_gate_run.heldout_scores',
   paragraphs: [{ ...at(S1), zone: 'findings', source: 'agreed' }, { ...at(S3), zone: 'method', source: 'probe' }],
   sentences: [
     { ...at(S1), scores: [0.9, -1, -1, -1] },   // general only
@@ -141,4 +142,30 @@ test('a suggestion sentence is highlighted and its ◆ coloured', () => {
 test('the page loads scrolled to the first suggestion, the selection untouched', () => {
   assert.ok(scrolls.length >= 1, 'window.scrollTo called on load');
   assert.equal(demoState.editor.view.state.selection.empty, true);
+});
+
+// DE-13 (1): the scores are log-odds, so the 0.5 cut says so (wording only, no new figure).
+test('the score legend prints (log-odds) beside each 0.5 cut', () => {
+  const scores = document.querySelector('.char-legend-scores');
+  for (const th of scores.querySelectorAll('.char-threshold')) assert.equal(th.textContent, ' ≥ 0.5 (log-odds)');
+  assert.doesNotMatch(scores.textContent, /0\.62/, 'no new figure');
+});
+
+// DE-13 (2): DE-11's one-line banner stays in view after the load-time scroll: it sticks under the
+// header, and the legend strip sticks under the banner (jsdom has no layout: heights are stubbed).
+test('the one-line banner sticks under the header, the legend strip under the banner', async () => {
+  assert.match(css, /\.placement-limits \{[^}]*position: sticky/);
+  const banner = document.getElementById('placement-limits');
+  const bar = document.querySelector('.bar');
+  const legends = document.querySelector('.char-legends');
+  const rect = (h) => () => ({ top: 0, bottom: h, left: 0, right: 0, height: h, width: 0, x: 0, y: 0 });
+  bar.getBoundingClientRect = rect(40); banner.getBoundingClientRect = rect(30); legends.getBoundingClientRect = rect(50);
+  w.dispatchEvent(new w.Event('resize')); await tick();
+  assert.equal(banner.hidden, false);
+  assert.equal(banner.style.top, '40px');
+  assert.equal(legends.style.top, '70px');
+  assert.equal(document.documentElement.style.getPropertyValue('--placement-banner-bottom'), '70px', 'the side panel sticks below the banner');
+  assert.match(css, /\.legend\.placement-side \{ top: calc\(var\(--placement-banner-bottom/);
+  const { legendsBottom } = await import('../demo/app.js');
+  assert.equal(legendsBottom(), 120);
 });
