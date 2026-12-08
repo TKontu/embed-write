@@ -80,7 +80,7 @@ test('unticking a dimension removes only its band; ticking it again restores it'
       if (left.length >= 2) assert.deepEqual(bands(e).map((x) => x.dim), left, `${d} off: ${k}`);
       else {
         assert.ok(e && e.classList.contains(`ep-${left[0]}`) && !e.classList.contains('ep-bands'), `${d} off: ${k} single`);
-        assert.equal(e.getAttribute('style'), null);
+        assert.ok(!e.getAttribute('style'), 'no gradient left (absent or empty style)');
       }
       assert.equal(e.classList.contains(`ep-${d}`), false);
     }

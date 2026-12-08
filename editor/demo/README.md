@@ -196,6 +196,13 @@ properties (`<style id="palette-css">`). demo.css and characterisation.js name o
 `prefers-color-scheme`; `?theme=dark` or `?theme=light` in its address forces one (it combines with
 `?noscroll=1`, e.g. `…/p/<page>?noscroll=1&theme=dark`). The other demo pages keep the system colours.
 
+DE-18: a sentence over the threshold on several dimensions shows every one of them, each in its own equal
+horizontal band of the sentence's box, top to bottom in the legend's order: one hard-stop `linear-gradient`
+(`bandsBackground` in `editor/src/characterisation.js`, colours only the palette's `--hl-*` properties) on the
+element's style, with the class `ep-bands`, whose rule clears the single fill so each pixel carries one fill
+and DE-17's contrast pairs hold unchanged. A one-dimension sentence is drawn as before. A legend checkbox adds
+or removes exactly its own band; the legend says "A sentence can carry several: one band each."
+
 DE-13: the one-line banner sticks just under the header (the page sets its `top` and
 `--placement-banner-bottom`), the legend strip sticks under the banner and the side panel's sticky place
 is below it, so the banner stays in view after the load-time scroll. The score legend prints
