@@ -67,3 +67,33 @@ test('a file already holding a data-URI image round-trips byte-identical when un
   const md = `Intro ![dot](${DATA}) end.\n`;
   return withEd(md, (ed) => assert.equal(ed.getMarkdown(), md));
 });
+
+const { isPathSrc } = await import('../src/paste.js');
+
+test('Markdown-looking text/plain with an inline data: image inserts no image', () => withEd('', (ed) => {
+  assert.equal(paste(ed, { 'text/plain': '![x](data:image/png;base64,AAAA)' }), true);
+  assert.deepEqual(srcs(ed), []);
+  assert.doesNotMatch(ed.getMarkdown(), /data:/);
+}));
+
+test('Markdown-looking text/plain with a path image keeps the image', () => withEd('', (ed) => {
+  assert.equal(paste(ed, { 'text/plain': '![x](figs/a.png)' }), true);
+  assert.deepEqual(srcs(ed), ['figs/a.png']);
+  assert.match(ed.getMarkdown(), /figs\/a\.png/);
+}));
+
+test('text around a dropped data: image in Markdown text/plain survives', () => withEd('', (ed) => {
+  assert.equal(paste(ed, { 'text/plain': '# T\n\nbefore ![x](data:image/png;base64,AAAA) after' }), true);
+  const out = ed.getMarkdown();
+  assert.doesNotMatch(out, /data:/);
+  assert.match(out, /before/);
+  assert.match(out, /after/);
+}));
+
+test('isPathSrc rejects tab-split and control-prefixed schemes, accepts paths', () => {
+  assert.equal(isPathSrc('da\tta:image/png;base64,AAAA'), false);
+  assert.equal(isPathSrc('\u0001data:image/png;base64,AAAA'), false);
+  assert.equal(isPathSrc('java\nscript:alert(1)'), false);
+  assert.equal(isPathSrc('\u0001\u0002'), false);
+  for (const ok of ['figs/a.png', '/abs/a.png', 'https://e.org/a.png']) assert.equal(isPathSrc(ok), true);
+});
