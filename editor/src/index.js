@@ -64,11 +64,14 @@ const reasonOf = (err) => (err instanceof Error ? err.message : String(err));
  * is gone: their readers skip an unknown id (docmodel resolveLinks).
  * DM-09: referencePlugin keeps text typed or pasted inside a footnote reference out of its label.
  * `serialize` is openMarkdown's test seam; no production caller.
+ * BH-05 (A167): `docDir` is the document's folder as an absolute POSIX path; pasted/dropped image
+ * paths inside it or beside it become relative (paste.js relativeImagePath). Omitted: paths kept.
+ * No production caller passes it yet (the app shell / Tauri path source, BH-05 open).
  * @typedef {{ markdown: string, sidecar: string | null, sidecarError: string | null }} Snapshot
- * @param {{ root: HTMLElement, markdown: string, sidecar?: string | null, serialize?: (doc: import('prosemirror-model').Node) => string, onRequest?: (req: { from: number, to: number, text: string }) => void, onLinkRequest?: (text: string) => string | null | Promise<string | null> }} opts
+ * @param {{ root: HTMLElement, markdown: string, sidecar?: string | null, serialize?: (doc: import('prosemirror-model').Node) => string, onRequest?: (req: { from: number, to: number, text: string }) => void, onLinkRequest?: (text: string) => string | null | Promise<string | null>, docDir?: string | null }} opts
  * @returns {Promise<{ editor: Editor, view: import('prosemirror-view').EditorView, readOnly: boolean, parsed: boolean, warnings: string[], getMarkdown: () => string, snapshot: () => Snapshot, destroy: () => Promise<void>, showSource: () => void, showRich: () => void, isSourceView: () => boolean }>}
  */
-export async function createEditor({ root, markdown, sidecar = null, serialize, onRequest, onLinkRequest }) {
+export async function createEditor({ root, markdown, sidecar = null, serialize, onRequest, onLinkRequest, docDir = null }) {
   /** @type {{ isSourceView: () => boolean } | null} */
   let srcRef = null;
   const opened = openMarkdown(markdown, { serialize });
@@ -106,7 +109,7 @@ export async function createEditor({ root, markdown, sidecar = null, serialize, 
         headingInputRule({ isRich: () => !srcRef?.isSourceView() }),
         ...blockInputRules({ isRich: () => !srcRef?.isSourceView() }),
         inlineInputRules({ isRich: () => !srcRef?.isSourceView() }),
-        pastePlugin({ isRich: () => !srcRef?.isSourceView() }),
+        pastePlugin({ isRich: () => !srcRef?.isSourceView(), docDir }),
         ...(onRequest ? [proposalRequestKeymap({ onRequest })] : []),
       ]);
       ctx.update(nodeViewCtx, (xs) => [...xs, .../** @type {any[]} */ (nodeViews)]);
