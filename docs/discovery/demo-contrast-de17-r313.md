@@ -16,8 +16,21 @@ Theme: `prefers-color-scheme` by default; `?theme=dark` / `?theme=light` forces 
 
 Alpha fills are composited over the theme's background. The probe band's "effective colour" is the zone
 colour at the probe alpha (0.8) over the background (the stripes' gaps are not counted). The
-"four-highlight stack" is a worst case: the page draws one fill per span (the dimension classes share one
-element, the last rule wins), but the test requires text ≥ 4.5 over all four composited.
+**Withdrawn rule (A148-r1).** The first head tested text over a stack of all four fills (≥ 4.5), as the
+packet asked. The page never stacks them: each dimension is its own inline decoration on the same range,
+ProseMirror puts all the classes on one element, and the four rules `.ep-hl.ep-<d>` have equal specificity,
+so the last matching one wins (hedged, else prescriptive, else attribution, else general). A suggestion on
+another range nests and composites its fill over one highlight fill; on the same range the highlight's fill
+wins. The real worst case under body text is one highlight fill plus the suggestion's fill.
+`editor/test/demo-highlight-structure.test.js` pins this in jsdom: a sentence over the threshold on all four
+dimensions is one element with all four classes, nothing nested; the stylesheet's only fill rules on
+`.ep-hl` are the four two-class selectors in the order general, attribution, prescriptive, hedged. jsdom
+cannot paint, so "one fill shows" is asserted through the DOM and the rule list, not on pixels. The
+four-stack cap is what kept the dark fills faint (1.36 to 1.45:1); the rule is withdrawn for this page and
+replaced by: text over each fill and over each fill with the suggestion's fill ≥ 4.5 (both themes); dark only,
+each fill ≥ 2.0:1 against the background and text ≥ 7:1 over each fill and fill + suggestion. Light keeps
+its 1.3:1 floor and its values. (A separate older defect, found in review: a sentence with several
+dimensions shows only one of them; it goes to the backlog as its own row and is not changed here.)
 
 ## Before (today's colours, Canvas taken as #ffffff / #121212, CanvasText #000 / #fff)
 
@@ -55,9 +68,9 @@ Pairs failing on the old values, light 13, dark 12:
 
 | class | light | dark |
 | --- | ---: | ---: |
-| text over highlight / stack / suggestion fill (≥ 4.5) | 6.31 (suggestion fill on the four-stack) | 4.66 (suggestion fill on the four-stack) |
-| highlight against background (≥ 1.3) | 1.38 (attribution) | 1.36 (prescriptive) |
-| bands and outlines (≥ 3) | 3.13 (grounding, probe) | 4.74 (reasoning, probe) |
+| text over highlight / highlight + suggestion fill (≥ 4.5; dark ≥ 7) | 11.05 (suggestion fill on prescriptive) | 7.05 (suggestion fill on prescriptive) |
+| highlight against background (≥ 1.3; dark ≥ 2.0) | 1.38 (attribution) | 2.07 (attribution) |
+| bands and outlines (≥ 3) | 3.13 (grounding, probe) | 3.30 (suggestion outline over general) |
 | banner, panel and legend text (≥ 4.5) | 6.97 (muted on current entry) | 7.10 (muted on current entry) |
 
 ## Palette and every computed ratio
@@ -68,12 +81,14 @@ Values: background #ffffff, text #1b1b1b; zones frame #b36200, grounding #1f7fbf
 | class | pair | foreground | background | ratio | min |
 | --- | --- | --- | --- | ---: | ---: |
 | text_over_highlight | text over highlight general_particular | #1b1b1b | #bbe1f6 | 12.49 | 4.5 |
+| text_over_highlight | text over suggestion fill on highlight general_particular | #1b1b1b | #bdd7e3 | 11.46 | 4.5 |
 | text_over_highlight | text over highlight attribution_frame | #1b1b1b | #f5d999 | 12.49 | 4.5 |
+| text_over_highlight | text over suggestion fill on highlight attribution_frame | #1b1b1b | #f2cf8d | 11.57 | 4.5 |
 | text_over_highlight | text over highlight prescriptive_descriptive | #1b1b1b | #edcfdf | 11.93 | 4.5 |
+| text_over_highlight | text over suggestion fill on highlight prescriptive_descriptive | #1b1b1b | #ebc6ce | 11.05 | 4.5 |
 | text_over_highlight | text over highlight hedged_asserted | #1b1b1b | #b2e2d5 | 12.06 | 4.5 |
-| text_over_highlight | text over all four highlights stacked | #1b1b1b | #8fa78f | 6.62 | 4.5 |
+| text_over_highlight | text over suggestion fill on highlight hedged_asserted | #1b1b1b | #b5d7c4 | 11.09 | 4.5 |
 | text_over_highlight | text over suggestion fill | #1b1b1b | #fcf2eb | 15.64 | 4.5 |
-| text_over_highlight | text over suggestion fill on the four-highlight stack | #1b1b1b | #94a184 | 6.31 | 4.5 |
 | highlight_vs_background | highlight general_particular against background | #bbe1f6 | #ffffff | 1.38 | 1.3 |
 | highlight_vs_background | highlight attribution_frame against background | #f5d999 | #ffffff | 1.38 | 1.3 |
 | highlight_vs_background | highlight prescriptive_descriptive against background | #edcfdf | #ffffff | 1.44 | 1.3 |
@@ -108,21 +123,23 @@ Values: background #ffffff, text #1b1b1b; zones frame #b36200, grounding #1f7fbf
 | ui_text | legendMuted on legendBg | #4a4a4a | #ffffff | 8.86 | 4.5 |
 
 
-Values: background #121418, text #f2f2f2; zones frame #f0a830, grounding #6cc4f5, method #2fc79a, findings #f4e85a, reasoning #5b9dff, verdict #e48cc0, other #b8b8b8; probe alpha 0.8; highlights general_particular #7cc8f52c, attribution_frame #f5c04a2c, prescriptive_descriptive #ea94c82c, hedged_asserted #3fd3a62c; hedged underline #2fc79a; suggestion #ff7a2e (fill #ff7a2e14); other outline #f0a830; banner #ececec on #2a2418 (edge #c9a46a); panel #ececec/#b0b0b0 on #121418; current entry #2a2418 (edge #c9a46a); legends #ececec/#bdbdbd on #121418, source swatch #b8b8b8.
+Values: background #121418, text #f2f2f2; zones frame #f0a830, grounding #6cc4f5, method #2fc79a, findings #f4e85a, reasoning #5b9dff, verdict #e48cc0, other #b8b8b8; probe alpha 0.8; highlights general_particular #7cc8f554, attribution_frame #f5c04a4d, prescriptive_descriptive #ea94c85c, hedged_asserted #3fd3a654 (A148-r1; were alpha 0x2c); hedged underline #2fc79a; suggestion #ff7a2e (fill #ff7a2e14); other outline #f0a830; banner #ececec on #2a2418 (edge #c9a46a); panel #ececec/#b0b0b0 on #121418; current entry #2a2418 (edge #c9a46a); legends #ececec/#bdbdbd on #121418, source swatch #b8b8b8.
 
 | class | pair | foreground | background | ratio | min |
 | --- | --- | --- | --- | ---: | ---: |
-| text_over_highlight | text over highlight general_particular | #f2f2f2 | #24333e | 11.58 | 4.5 |
-| text_over_highlight | text over highlight attribution_frame | #f2f2f2 | #393221 | 11.39 | 4.5 |
-| text_over_highlight | text over highlight prescriptive_descriptive | #f2f2f2 | #372a36 | 12.10 | 4.5 |
-| text_over_highlight | text over highlight hedged_asserted | #f2f2f2 | #1a3531 | 11.76 | 4.5 |
-| text_over_highlight | text over all four highlights stacked | #f2f2f2 | #5e6d65 | 4.86 | 4.5 |
+| text_over_highlight | text over highlight general_particular | #f2f2f2 | #354f61 | 7.66 | 7 |
+| text_over_highlight | text over suggestion fill on highlight general_particular | #f2f2f2 | #45535d | 7.12 | 7 |
+| text_over_highlight | text over highlight attribution_frame | #f2f2f2 | #574827 | 7.96 | 7 |
+| text_over_highlight | text over suggestion fill on highlight attribution_frame | #f2f2f2 | #644c28 | 7.22 | 7 |
+| text_over_highlight | text over highlight prescriptive_descriptive | #f2f2f2 | #604257 | 7.75 | 7 |
+| text_over_highlight | text over suggestion fill on highlight prescriptive_descriptive | #f2f2f2 | #6c4754 | 7.05 | 7 |
+| text_over_highlight | text over highlight hedged_asserted | #f2f2f2 | #215347 | 7.85 | 7 |
+| text_over_highlight | text over suggestion fill on highlight hedged_asserted | #f2f2f2 | #325645 | 7.35 | 7 |
 | text_over_highlight | text over suggestion fill | #f2f2f2 | #251c1a | 14.91 | 4.5 |
-| text_over_highlight | text over suggestion fill on the four-highlight stack | #f2f2f2 | #6a6e61 | 4.66 | 4.5 |
-| highlight_vs_background | highlight general_particular against background | #24333e | #121418 | 1.42 | 1.3 |
-| highlight_vs_background | highlight attribution_frame against background | #393221 | #121418 | 1.45 | 1.3 |
-| highlight_vs_background | highlight prescriptive_descriptive against background | #372a36 | #121418 | 1.36 | 1.3 |
-| highlight_vs_background | highlight hedged_asserted against background | #1a3531 | #121418 | 1.40 | 1.3 |
+| highlight_vs_background | highlight general_particular against background | #354f61 | #121418 | 2.15 | 2 |
+| highlight_vs_background | highlight attribution_frame against background | #574827 | #121418 | 2.07 | 2 |
+| highlight_vs_background | highlight prescriptive_descriptive against background | #604257 | #121418 | 2.12 | 2 |
+| highlight_vs_background | highlight hedged_asserted against background | #215347 | #121418 | 2.10 | 2 |
 | bands_outlines | zone frame band (agreed, solid) | #f0a830 | #121418 | 9.09 | 3 |
 | bands_outlines | zone frame band (probe, at alpha 0.8) | #c48a2b | #121418 | 6.17 | 3 |
 | bands_outlines | zone grounding band (agreed, solid) | #6cc4f5 | #121418 | 9.53 | 3 |
@@ -138,10 +155,10 @@ Values: background #121418, text #f2f2f2; zones frame #f0a830, grounding #6cc4f5
 | bands_outlines | zone other band (agreed, solid) | #b8b8b8 | #121418 | 9.29 | 3 |
 | bands_outlines | zone other band (probe, at alpha 0.8) | #979798 | #121418 | 6.33 | 3 |
 | bands_outlines | suggestion outline, underline and mark | #ff7a2e | #121418 | 7.09 | 3 |
-| bands_outlines | suggestion outline over highlight general_particular | #ff7a2e | #24333e | 4.98 | 3 |
-| bands_outlines | suggestion outline over highlight attribution_frame | #ff7a2e | #393221 | 4.90 | 3 |
-| bands_outlines | suggestion outline over highlight prescriptive_descriptive | #ff7a2e | #372a36 | 5.21 | 3 |
-| bands_outlines | suggestion outline over highlight hedged_asserted | #ff7a2e | #1a3531 | 5.06 | 3 |
+| bands_outlines | suggestion outline over highlight general_particular | #ff7a2e | #354f61 | 3.30 | 3 |
+| bands_outlines | suggestion outline over highlight attribution_frame | #ff7a2e | #574827 | 3.43 | 3 |
+| bands_outlines | suggestion outline over highlight prescriptive_descriptive | #ff7a2e | #604257 | 3.34 | 3 |
+| bands_outlines | suggestion outline over highlight hedged_asserted | #ff7a2e | #215347 | 3.38 | 3 |
 | bands_outlines | hedged underline | #2fc79a | #121418 | 8.57 | 3 |
 | bands_outlines | other-paragraph outline | #f0a830 | #121418 | 9.09 | 3 |
 | ui_text | bannerText on bannerBg | #ececec | #2a2418 | 13.03 | 4.5 |
@@ -160,21 +177,21 @@ mark the paragraph, and a second tint under them would blur which sentence carri
 
 ## Captures (/work/embed-write/output/demo-r313-de17/)
 
-`smoke:served --scheme light|dark`, each PASS at 1280x900 and 1366x768 (8 PASS, 0 FAIL in served-check.log);
+`smoke:served --scheme light|dark`, each PASS at 1280x900 and 1366x768 (8 PASS, 0 FAIL in served-check.log; rerun at A148-r1, 8 PASS);
 `--block 67` (1 band, 3 highlight spans of 3 different dimensions); plain Chromium CLI with `?noscroll=1&theme=…`.
 
 | file | bytes |
 | --- | ---: |
-| block-67-dark-1280x900.png | 326543 |
-| block-67-dark-1366x768.png | 283774 |
+| block-67-dark-1280x900.png | 332479 |
+| block-67-dark-1366x768.png | 289189 |
 | block-67-light-1280x900.png | 322945 |
 | block-67-light-1366x768.png | 281203 |
-| first-screen-dark-1280x900.png | 332160 |
-| first-screen-dark-1366x768.png | 282361 |
+| first-screen-dark-1280x900.png | 332049 |
+| first-screen-dark-1366x768.png | 282295 |
 | first-screen-light-1280x900.png | 290319 |
 | first-screen-light-1366x768.png | 250589 |
-| plain-noscroll-dark-1366x768.png | 180651 |
-| plain-noscroll-light-1366x768.png | 155696 |
+| plain-noscroll-dark-1366x768.png | 178941 |
+| plain-noscroll-light-1366x768.png | 153689 |
 
 Seen (by the executing agent, not the expert):
 
@@ -183,16 +200,26 @@ Seen (by the executing agent, not the expert):
   dark vermilion outline and dotted underline stand out over a highlighted sentence, the ◆ is clear;
   banner and current entry are cream with dark text. Weak: the general (sky) and prescriptive (pink) fills
   are close in lightness, told apart by hue only.
-- **Dark**: near-black page, light text; zone bands bright and clearly visible (solid and striped); the
-  suggestion's orange outline and ◆ are the strongest marks on the page; legends, banner (dark amber) and
-  panel are readable. Weak: the highlight fills are subtle (1.36 to 1.5:1 against the page). Raising them
-  further breaks the text-over-four-stack rule (4.5:1) with light text; the brighter tints chosen
-  (instead of the plain Okabe-Ito values) turn the attribution fill from the first try's brown into a
-  lighter sand, still muted. The legend's highlight swatches got a grey outline so the small squares can be found.
+- **Dark** (A148-r1 captures; the first head's dark fills were faint, 1.36 to 1.45:1): near-black page,
+  light text; the highlight fills are now plain at a glance as muted blue, sand, plum-pink and teal sentence
+  bands (2.07 to 2.15:1 against the page), the hues told apart easily (on block 67 the pink and blue spans
+  sit side by side); the text on them reads easily (7.05:1 or more); the suggestion's orange outline, dotted
+  underline and ◆ stand out over a sand highlight; zone bands, legends, banner and panel as before. Weak:
+  the window is narrow (fill ≥ 2.0 and text ≥ 7 over fill + suggestion), so each hue sits near both limits
+  with a per-hue alpha (0x4d to 0x5c); the legend swatches follow the same values.
+- Light captures are byte-identical to the first head's (no light value changed).
 
 ## Counts (unchanged)
 
 Measured two ways. (a) The page's `resolveCharacterisation` on the de17 document and sidecar in jsdom:
-1,455 bands, 3,473 sentence spans placed, 1,745 highlight ranges, dropped 0 and 0 (DE-16: the same).
+1,455 bands, 3,473 sentence spans placed, of which 1,745 ranges are highlighted (at least one dimension over
+its threshold), dropped 0 and 0 (DE-16: the same; A148-r1 changes colours only, the drawn set is unchanged).
 (b) The rendered DOM of both served pages (de16 and de17, `?noscroll=1`, headless Chromium): 1,455
 `.zone-band`, 1,749 `.ep-hl` elements carrying 2,251 dimension classes, on each.
+
+## Repair A148-r1 (page and server)
+
+The static page was rebuilt under the same name `demo-placement-r313-de17` and copied over
+/work/embed-write/output/review-server/pages/demo-placement-r313-de17.html (the served copy; the served
+bytes were checked equal to the build). pages.json was not changed (the entry from the first head stands),
+so no new backup was made. The review server was not stopped or restarted.
