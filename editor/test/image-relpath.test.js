@@ -116,3 +116,23 @@ test('a document already holding a data-URI image round-trips byte-identical wit
   const md = `# T\n\n![dot](${DATA})\n`;
   return withEd(md, (ed) => { assert.equal(ed.getMarkdown(), md); }, { docDir: DIR });
 });
+
+// repair 1 (review M1): malformed raw <img> forms the attribute regex missed
+for (const [name, text] of [
+  ['bare attribute', `**b** <img loading src="${DATA}"`],
+  ['"/" separator', `**b** <img/src="${DATA}"`],
+  ['plain text, bare attribute', `hello <img loading src="${DATA}" world`],
+  ['entity-encoded scheme', `**b** <img src="data&colon;image/png;base64,${B64}"`],
+]) {
+  test(`malformed raw <img> (${name}) leaves no data URI; rest kept`, () => withEd('', (ed) => {
+    paste(ed, { 'text/plain': text });
+    const out = ed.getMarkdown();
+    noData(out);
+    assert.match(out, /\*\*b\*\*|b\b|hello/, text);
+  }, { docDir: DIR }));
+}
+
+test('relativeImagePath: file: URL re-encodes # and ? in the result', () => {
+  assert.equal(relativeImagePath('file:///d/rep/a%23b.png', '/d/rep'), 'a%23b.png');
+  assert.equal(relativeImagePath('file:///d/rep/a%3Fb.png', '/d/rep'), 'a%3Fb.png');
+});
