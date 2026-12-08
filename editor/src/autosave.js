@@ -1,5 +1,5 @@
 // ED-05: autosave with atomic writes. Saved bytes are getMarkdown() output (I1).
-// Unwired until the Tauri shell (AP-01) owns file I/O.
+// createAutosave (autosave-core.js) drives the demo page; the Tauri shell (AP-01) will own file I/O.
 import { open, rename, unlink } from 'node:fs/promises';
 import { dirname, basename, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -31,40 +31,4 @@ export async function atomicWrite(path, text) {
   }
 }
 
-/**
- * Debounced, serialized autosave.
- * @param {{ getMarkdown: () => string, write: (text: string) => Promise<void>, delayMs?: number }} opts
- */
-export function createAutosave({ getMarkdown, write, delayMs = 1000 }) {
-  let lastWritten;
-  let timer = null;
-  let chain = Promise.resolve();
-  let disposed = false;
-
-  const writeIfChanged = async () => {
-    const text = getMarkdown();
-    if (text === lastWritten) return;
-    await write(text);
-    lastWritten = text;
-  };
-
-  function flush() {
-    if (timer) { clearTimeout(timer); timer = null; }
-    const run = chain.then(writeIfChanged);
-    chain = run.catch(() => {});
-    return run;
-  }
-
-  function schedule() {
-    if (disposed) return;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => { timer = null; flush().catch(() => {}); }, delayMs);
-  }
-
-  function dispose() {
-    disposed = true;
-    if (timer) { clearTimeout(timer); timer = null; }
-  }
-
-  return { schedule, flush, dispose };
-}
+export { createAutosave } from './autosave-core.js';
