@@ -118,6 +118,7 @@ atomic, each on its own.
 - **Source view text that does not round-trip** (cannot be parsed, or would open read-only): Rich view
   and Save refuse it and say why; the text stays in source view. The server refuses such a `PUT` too (409).
   (AP-09)
+- **Recent documents (AP-14):** the page remembers the last 5 documents it opened (browser `localStorage`, key `embed-write.recent`), opens the newest still served on start and lists them first.
 - **Autosave:** the demo autosaves an edited document after a short pause (ED-05); `?autosave=0` turns it off.
 - **Changed on disk while open (AP-13):** on focus and every 5 s while visible the page asks for the file's version; a change shows "Changed on disk" with Reload (or Reload / Overwrite if you have unsaved edits). `?watch=<ms>` sets the interval, `?watch=0` turns the periodic check off.
 - **File changed on disk after the page opened it:** neither Save nor autosave overwrites it; the server

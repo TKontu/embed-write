@@ -1359,6 +1359,20 @@ async function main() {
     return md === outside && readFileSync(file, 'utf8') === outside ? null : `after Reload the page starts ${quote(md.slice(0, 40))}`;
   });
 
+  // AP-14: run last, so steps 1-16 start on the first sample (an empty record).
+  await step('17 recent documents: open the second sample, reload, the second is open', async () => {
+    await loadPage(cdp, url);
+    const names = /** @type {string[]} */ (await cdp.eval(`[...document.getElementById('samples').options].map((o) => o.value)`));
+    const second = names[1];
+    if (!second) return { skip: 'only one sample' };
+    await cdp.eval(`(() => { const s = document.getElementById('samples'); s.value = ${JSON.stringify(second)}; s.dispatchEvent(new Event('change')); })()`);
+    const sample = () => cdp.eval(`(async () => (await import('${APP}')).demoState.sample)()`);
+    await waitFor(cdp, async () => (await sample()) === second && await cdp.eval(`/^Loaded/.test(document.getElementById('status').textContent)`), 'the second sample', 5000);
+    await loadPage(cdp, url);
+    const open = await sample();
+    return open === second ? null : `after reload ${quote(String(open))} is open, not ${quote(second)}`;
+  });
+
   console.log(skipped ? `${passed} passed, ${failed} failed, ${skipped} skipped` : `${passed} passed, ${failed} failed`);
   return failed === 0 && skipped === 0 ? 0 : 1;
 }
