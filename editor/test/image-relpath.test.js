@@ -155,3 +155,22 @@ test('unclosed <img> with a path src keeps the words "see data:" after it', () =
   paste(ed, { 'text/plain': '**b** <img src="/home/u/docs/rep/a.png" alt="x" see data: here' });
   assert.match(ed.getMarkdown(), /see data: here/);
 }, { docDir: DIR }));
+
+// repair 3 (review M2): prose is not attributes
+test('unclosed "<img tag" in prose keeps all later paragraphs', () => withEd('', (ed) => {
+  paste(ed, { 'text/plain': '**b** use the <img tag for pictures.\n\nA long paragraph of my own prose here.\n\nSet x=data:foo in config.' });
+  const out = ed.getMarkdown();
+  assert.match(out, /A long paragraph of my own prose here\./);
+  assert.match(out, /Set x=data:foo in config\./);
+  assert.match(out, /pictures\./);
+}, { docDir: DIR }));
+test('unclosed <img src="x.png"> then a blank line keeps a later paragraph with href="javascript:"', () => withEd('', (ed) => {
+  paste(ed, { 'text/plain': '**b** <img src="x.png"\n\nnext para mentions href="javascript:void" ok' });
+  assert.match(ed.getMarkdown(), /next para mentions href="javascript:void" ok/);
+}, { docDir: DIR }));
+test('partial <img> with bad attribute keeps bare words between and after it', () => withEd('', (ed) => {
+  paste(ed, { 'text/plain': `hello <img loading src="${DATA}" alt="x" world` });
+  const out = ed.getMarkdown();
+  noData(out);
+  assert.match(out, /loading/); assert.match(out, /alt="x"/); assert.match(out, /world/);
+}, { docDir: DIR }));
