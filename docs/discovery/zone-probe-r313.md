@@ -106,3 +106,121 @@ client errors, all of kind `length` (reply budget reached): MiniMax 2 + 4, DeepS
 ### Deviations
 
 None in the run. The last-byte check used `tail -c 1 | od` in place of `xxd` (absent on this host); same byte.
+
+## Part 3: the probe run and the reading (R313/A135)
+
+**Reading: cannot tell at this size**, labelled "one half killed, the other not". LLM-built labels, agreed by two
+readers; no expert judgment; one draw. **Provisional until the planner's strong-model audit (D-023)** recomputes it
+from the stored replies.
+
+One `read` under the confirmed record `experiments/preregistration/zone_probe.json`, the record's `part_3_command`
+run once from the worktree at 3a44014; no provider call (arm C embedded locally with the record's BGE-M3 folder).
+Every figure below is copied from `results.json` (4 decimals); "test half h" means the arm was trained on the other
+half and read on half h.
+
+### Labels and reader agreement
+
+- Agreed labels: **1,622** in all (kill size 1,500 reached); half 0 holds 844, half 1 holds 778.
+- Paragraphs both readers answered: 2,441; Kz 0.5836. Per half: half 0 0.6097 (1,234), half 1 0.5552 (1,207).
+- Kz per kind: biology 0.5920 (99), computing 0.5457 (429), engineering 0.5700 (849), essays 0.5746 (69),
+  physics 0.5812 (176), social-science 0.5989 (464), top10 0.5440 (355).
+- Unanswered at the end: MiniMax 1.52 %, DeepSeek 1.28 % (bar 10 %); first 400: 2.75 % and 0.00 %, Kz 0.6117 (no
+  early stop). Calls 2,145.
+- EP-52 profile: 8,110 sentences of agreed paragraphs, all scored, 0 without a store row.
+
+### Arms (kappa against the agreed zone, 95 % interval over 2,000 resamples of test documents)
+
+| Arm | test half 1 (778 par., 31 docs) | test half 0 (844 par., 33 docs) |
+| --- | --- | --- |
+| A baseline | 0.1348 [0.0897, 0.1778] | 0.1316 [0.0683, 0.1792] |
+| B sentence mean | 0.2367 [0.1730, 0.2893] | 0.2359 [0.1594, 0.3018] |
+| C paragraph whole | 0.1870 [0.1286, 0.2328] | 0.1737 [0.1171, 0.2216] |
+| D B + profile | 0.2670 [0.2086, 0.3065] | 0.2481 [0.1711, 0.3145] |
+| E connectives | 0.1048 [0.0438, 0.1487] | 0.1028 [0.0479, 0.1488] |
+
+**Best embedding arm** (5 folds by document inside the training half): D in both directions. Selection kappas,
+B / C / D: trained on half 0: 0.1799 / 0.2116 / 0.2128; trained on half 1: 0.2849 / 0.2304 / 0.3149.
+
+**Best minus A, paired:** test half 1 +0.1321 [0.0551, 0.1956]; test half 0 +0.1165 [0.0309, 0.1919].
+
+### Bars, per half
+
+| Check | Bar | test half 1 | test half 0 |
+| --- | --- | --- | --- |
+| pass: best kappa | ≥ 0.40 | 0.2670: no | 0.2481: no |
+| pass: best − A | ≥ 0.10 | 0.1321: yes | 0.1165: yes |
+| **pass** | both | no | no |
+| kill: best kappa | < 0.25 | 0.2670: no | 0.2481: yes |
+| kill: interval of best − A at or under 0 | low end ≤ 0 | 0.0551: no | 0.0309: no |
+| **kill** | either | no | **yes** |
+
+No pass in either half; kill in one half only: "cannot tell at this size" (the record's rule). The killed half misses
+the 0.25 bar by 0.0019 on the point estimate.
+
+### Beside it, deciding nothing
+
+- D minus B, paired: test half 1 +0.0303 [0.0014, 0.0484]; test half 0 +0.0123 [−0.0115, 0.0290].
+- Profile alone (4 features): 0.2816 [0.1571, 0.3556]; 0.2031 [0.1146, 0.2791] (test half 1; test half 0).
+- A + profile: 0.3098 [0.2457, 0.3548]; 0.2178 [0.1407, 0.2850]. Minus A: +0.1749 [0.1230, 0.2200];
+  +0.0862 [0.0375, 0.1265].
+- Learning curve (D / A, agreed labels of the training half in draw order):
+
+  | Trained on | test half 1 | test half 0 |
+  | --- | --- | --- |
+  | 125 | 0.2410 / 0.1144 | 0.2409 / 0.1282 |
+  | 250 | 0.2252 / 0.1001 | 0.2317 / 0.1802 |
+  | 500 | 0.2834 / 0.1170 | 0.2548 / 0.1470 |
+  | all (844; 778) | 0.2670 / 0.1348 | 0.2481 / 0.1316 |
+
+  Neither half holds 1,000.
+- Engineering against the rest (kappa on engineering test paragraphs / on the others / trained within engineering
+  only; test half 1 has 289 / 489 paragraphs, test half 0 282 / 562):
+
+  | Arm | test half 1 | test half 0 |
+  | --- | --- | --- |
+  | A | 0.0753 / 0.1207 / 0.0633 | 0.1166 / 0.0792 / 0.0754 |
+  | B | 0.1546 / 0.2745 / 0.2800 | 0.2307 / 0.2228 / 0.2368 |
+  | C | 0.1607 / 0.1970 / 0.2960 | 0.2029 / 0.1538 / 0.2730 |
+  | D | 0.1983 / 0.2808 / 0.2955 | 0.2368 / 0.2285 / 0.2438 |
+  | E | 0.0635 / 0.0707 / −0.0006 | 0.1121 / 0.0588 / 0.1170 |
+  | profile | 0.3191 / 0.1889 / 0.3834 | 0.2565 / 0.1179 / 0.2497 |
+  | A + profile | 0.2114 / 0.3026 / 0.2594 | 0.2315 / 0.1546 / 0.2286 |
+
+- One zone against the rest (best arm D), test half 1 / test half 0: frame 0.1927 / 0.2284, grounding 0.2001 /
+  0.2558, method 0.2431 / 0.1589, findings 0.4390 / 0.3253, reasoning 0.2476 / 0.2426, verdict 0.1037 / 0.0997,
+  other 0.0000 / 0.0000.
+- Each reader's share per zone (answered paragraphs), MiniMax / DeepSeek: frame 0.1771 / 0.1921, grounding 0.2108 /
+  0.1378, method 0.0605 / 0.0976, findings 0.2697 / 0.2447, reasoning 0.2254 / 0.2468, verdict 0.0500 / 0.0754,
+  other 0.0065 / 0.0057.
+- Confusion, agreed zone (rows) by D's prediction (columns: frame, grounding, method, findings, reasoning, verdict,
+  other):
+
+  | Agreed | test half 1 | test half 0 |
+  | --- | --- | --- |
+  | frame | 64, 12, 8, 10, 27, 8, 0 | 62, 25, 3, 21, 64, 8, 0 |
+  | grounding | 31, 31, 7, 27, 22, 12, 0 | 11, 44, 4, 24, 26, 2, 0 |
+  | method | 6, 5, 12, 7, 1, 2, 0 | 11, 12, 10, 34, 13, 3, 0 |
+  | findings | 39, 16, 12, 134, 31, 5, 0 | 25, 21, 2, 115, 53, 5, 0 |
+  | reasoning | 63, 10, 9, 29, 79, 10, 0 | 27, 20, 2, 35, 109, 6, 0 |
+  | verdict | 20, 2, 4, 2, 11, 7, 0 | 10, 9, 0, 3, 17, 5, 0 |
+  | other | 1, 1, 0, 1, 0, 0, 0 | 0, 1, 0, 1, 1, 0, 0 |
+
+- 5 folds by document over all 1,622 agreed labels (against MV-16's 0.06 on 159): A 0.1523, B 0.2552, C 0.2131,
+  D 0.2924, E 0.1007, profile 0.2417.
+
+### Limits (the row's)
+
+The labels are LLM-built and their agreement is of middling steadiness (Kz 0.5836), so a kappa against agreed labels
+reads the easy paragraphs; eligible paragraphs of 3 or more sentences only; the zone list was built on MV-10's
+development sections and never judged by a person; MiniMax with thinking off; a window in place of the whole section
+for long sections; one split, one draw; a pass would not show order or structure (D-049 stands) nor that an expert
+would give these zones; arm D's profile comes from the same vectors; each probe is trained on about half the agreed
+labels, while the 5-fold figure uses four fifths.
+
+### Run
+
+- Peak memory 4,935,996 kB RSS (about 4.7 GiB; `ps` sampled every 2 s, `/usr/bin/time` absent); wall time
+  4,476 s (74.6 min, the run's own `seconds`); exit 0; `results.json` written 2026-12-08T00:58:37Z.
+- `results.json` sha256 `1f930642f9789519d623e13c5dcf8cdc356927f68ccb668e5d95db8ee0ed4104` (private,
+  `output/moves/zp01-r313/`).
+- Deviations: none.
