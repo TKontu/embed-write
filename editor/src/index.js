@@ -70,7 +70,7 @@ const reasonOf = (err) => (err instanceof Error ? err.message : String(err));
  * paths inside it or beside it become relative (paste.js relativeImagePath). Omitted: paths kept.
  * No production caller passes it yet (the app shell / Tauri path source, BH-05 open).
  * @typedef {{ markdown: string, sidecar: string | null, sidecarError: string | null }} Snapshot
- * @param {{ root: HTMLElement, markdown: string, sidecar?: string | null, serialize?: (doc: import('prosemirror-model').Node) => string, onRequest?: (req: { from: number, to: number, text: string }) => void, onLinkRequest?: (text: string) => string | null | Promise<string | null>, docDir?: string | null }} opts
+ * @param {{ root: HTMLElement, markdown: string, sidecar?: string | null, serialize?: (doc: import('prosemirror-model').Node) => string, onRequest?: (req: { from: number, to: number, text: string }) => void, onLinkRequest?: (text: string, current?: { href: string, title: string | null }) => string | null | undefined | Promise<string | null | undefined>, docDir?: string | null }} opts
  * @returns {Promise<{ editor: Editor, view: import('prosemirror-view').EditorView, readOnly: boolean, parsed: boolean, warnings: string[], getMarkdown: () => string, snapshot: () => Snapshot, destroy: () => Promise<void>, showSource: () => void, showRich: () => void, isSourceView: () => boolean }>}
  */
 export async function createEditor({ root, markdown, sidecar = null, serialize, onRequest, onLinkRequest, docDir = null }) {
@@ -191,6 +191,7 @@ export function acceptProposal({ view }, { from, to, text }) {
 export function undo({ view }) {
   return pmUndo(view.state, view.dispatch);
 }
+export { linkAt, setLink, removeLink } from './link.js';
 export { insertSectionTemplate } from './template.js';
 export { renderDiff } from './diff.js';
 export { showProposal } from './proposal.js';

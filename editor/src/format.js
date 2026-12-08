@@ -12,6 +12,7 @@ import { inputRules, textblockTypeInputRule, wrappingInputRule, InputRule } from
 import { TextSelection, Plugin, PluginKey } from '@milkdown/prose/state';
 import { closeHistory } from '@milkdown/prose/history';
 import { schema } from 'docmodel';
+import { linkAt } from './link.js';
 
 /**
  * FM-07: the marker most used by the document's existing marks (or bullet_list nodes), so a
@@ -56,7 +57,7 @@ const ownStep = (cmd) => (state, dispatch, view) =>
   cmd(state, dispatch && ((tr) => dispatch(closeHistory(tr))), view);
 
 /**
- * @param {{ isRich?: () => boolean, onLinkRequest?: (text: string) => string | null | Promise<string | null> }} [opts]
+ * @param {{ isRich?: () => boolean, onLinkRequest?: (text: string, current?: { href: string, title: string | null }) => string | null | undefined | Promise<string | null | undefined> }} [opts]
  * @returns {import('prosemirror-state').Plugin}
  */
 export function formatKeymap({ isRich = () => true, onLinkRequest } = {}) {
@@ -74,7 +75,21 @@ export function formatKeymap({ isRich = () => true, onLinkRequest } = {}) {
     if (!isRich()) return false;
     const { from, to, empty } = state.selection;
     const type = state.schema.marks.link;
-    if (empty) return false;
+    if (empty) {
+      // BH-04: a cursor in a link edits it over the link's full extent: a non-empty answer sets
+      // the href (title kept), an empty string removes the link, null/undefined cancels.
+      const l = linkAt(state);
+      if (!l || !onLinkRequest || !view) return false;
+      const doc0 = state.doc;
+      Promise.resolve(onLinkRequest(state.doc.textBetween(l.from, l.to), { href: l.href, title: l.title })).then((href) => {
+        if (href == null || view.isDestroyed || view.state.doc !== doc0) return;
+        const tr = view.state.tr.removeMark(l.from, l.to, type);
+        const old = type.isInSet(doc0.nodeAt(l.from)?.marks ?? []);
+        if (href) tr.addMark(l.from, l.to, type.create({ ...(old?.attrs ?? {}), href }));
+        view.dispatch(closeHistory(tr));
+      }, () => {});
+      return true;
+    }
     if (state.doc.rangeHasMark(from, to, type)) {
       dispatch?.(state.tr.removeMark(from, to, type));
       return true;
