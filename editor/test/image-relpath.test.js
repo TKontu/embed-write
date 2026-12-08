@@ -174,3 +174,20 @@ test('partial <img> with bad attribute keeps bare words between and after it', (
   noData(out);
   assert.match(out, /loading/); assert.match(out, /alt="x"/); assert.match(out, /world/);
 }, { docDir: DIR }));
+
+// repair 4 (review M3): punctuation before the bad attribute
+for (const text of [`**b** <img alt="x". src="${DATA}" tail`, `**b** <img alt="x" ok. src="${DATA}" tail`]) {
+  test(`punctuation before a data attribute still strips the URI: ${text.slice(0, 30)}`, () => withEd('', (ed) => {
+    paste(ed, { 'text/plain': text });
+    const out = ed.getMarkdown();
+    noData(out);
+    assert.match(out, /tail/);
+  }, { docDir: DIR }));
+}
+test('head deletion at a line end leaves no hard break', () => withEd('', (ed) => {
+  paste(ed, { 'text/plain': `hello <img\nsrc="${DATA}" world` });
+  const out = ed.getMarkdown();
+  noData(out);
+  assert.match(out, /hello/); assert.match(out, /world/);
+  assert.doesNotMatch(out, /hello[ \\]+(\n|$)/);
+}, { docDir: DIR }));
