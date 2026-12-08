@@ -18,6 +18,7 @@ import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, 
   resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
 import { BANNER_LINE, BANNER_MORE } from './banner.js';
 import { paletteCss, themeFromSearch } from '../src/palette.js';
+import { createAutosave } from '../src/autosave-core.js';
 import { characterisationPlugin, checkCharacterisation, renderCharacterisationLegends, resolveCharacterisation,
   setDimension } from '../src/characterisation.js';
 
@@ -245,6 +246,10 @@ async function fetchSidecar(name) {
 /** @param {string} name */
 async function load(name) {
   const token = ++loadToken;
+  // ED-05: the old document's pending edit goes to the old file (or nowhere), never the new one.
+  const closing = autosave;
+  autosave = null;
+  if (closing) await closing.close();
   if (saving) await saving; // never read the text and the sidecar between a save's two writes
   if (token !== loadToken) return;
   setStatus(`Loading ${name}…`);
@@ -356,6 +361,8 @@ async function load(name) {
   editor.view.updateState(editor.view.state.reconfigure({
     // DE-10: undo and redo keys over the history src/index.js installs (never a second history plugin).
     plugins: [keymap({ 'Mod-z': undo, 'Mod-Shift-z': redo }), ...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
+      // ED-05: a changed document schedules the autosave.
+      new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) autosave?.edited(); } }) }),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
       ...(charShown ? [characterisationPlugin(charShown.bands, charShown.highlights, legendsBottom)] : []),
       ...(shown ? [placementPlugin(shown.items, { onSelect: (item) => showPlacementInspector(editor, item),
@@ -364,6 +371,7 @@ async function load(name) {
   // A no-change transaction, so the overlay plugins added above draw.
   editor.view.dispatch(editor.view.state.tr.setMeta('demo:loaded', true));
   state.editor = editor;
+  if (token === loadToken) autosave = startAutosave(editor, name, editor.getMarkdown());
   updateSaveButton();
   ui.source.disabled = !editor.parsed;
   if (shown) {
@@ -905,13 +913,67 @@ async function put(url, type, body) {
 }
 
 async function save() {
-  if (STATIC || !state.editor || !state.sample || saving) return;
-  if (state.editor.readOnly) return setStatus(`Not saved: ${state.sample} is read-only`, true);
-  saving = writeBoth(state.editor, state.sample);
+  if (!state.editor || !state.sample) return false;
+  return saveDoc(state.editor, state.sample, false);
+}
+
+/**
+ * The one save path (Save button and ED-05 autosave). AP-08 refuses a read-only document; AP-09
+ * (snapshot throws) refuses text that does not round-trip. One save at a time: a manual Save while
+ * one runs does nothing; an autosave waits for it. Never rejects; true when the text was written.
+ * @param {NonNullable<typeof state.editor>} editor @param {string} sample @param {boolean} auto
+ */
+async function saveDoc(editor, sample, auto) {
+  if (STATIC) return false;
+  if (saving && !auto) return false;
+  while (saving) await saving;
+  if (state.editor !== editor) return false;
+  if (editor.readOnly) { setStatus(`Not ${auto ? 'auto' : ''}saved: ${sample} is read-only`, true); return false; }
+  const run = writeBoth(editor, sample, auto);
+  saving = run.then(() => {});
   updateSaveButton();
-  await saving;
+  const ok = await run;
   saving = null;
   updateSaveButton();
+  return ok;
+}
+
+/** ED-05: pause before an autosave, from `?autosave=<ms>` (0 turns it off); default 1000 ms. */
+function autosaveDelay() {
+  const v = new URLSearchParams(globalThis.location?.search ?? '').get('autosave');
+  const n = v === null ? 1000 : Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : 1000;
+}
+/** ED-05: the open document's autosave, bound to that editor and file. @type {{ edited: () => void, close: () => Promise<void> } | null} */
+let autosave = null;
+
+/**
+ * ED-05: debounced, serialized autosave of one open document through saveDoc. A failed or refused
+ * write throws inside createAutosave, so the state stays dirty and the next edit retries.
+ * @param {NonNullable<typeof state.editor>} editor @param {string} sample @param {string} loaded
+ */
+function startAutosave(editor, sample, loaded) {
+  const delayMs = autosaveDelay();
+  if (STATIC || delayMs === 0) return null;
+  let clean = loaded;
+  let failures = 0;
+  const auto = createAutosave({
+    delayMs,
+    // A text that cannot be read (AP-09) never equals the last written one, so it is always tried.
+    getMarkdown: () => { try { return editor.getMarkdown(); } catch { failures += 1; return `\0unreadable ${failures}`; } },
+    write: async (text) => {
+      if (text === clean && !editor.readOnly) return setStatus(`Saved ${sample} (no changes)`);
+      if (!(await saveDoc(editor, sample, true))) throw new Error('autosave failed');
+      clean = text;
+    },
+  });
+  return {
+    edited: () => {
+      if (!/^Unsaved/.test(ui.status.textContent ?? '')) setStatus(`Unsaved changes in ${sample} (autosave after a pause)`);
+      auto.schedule();
+    },
+    close: async () => { await auto.flush().catch(() => {}); auto.dispose(); },
+  };
 }
 
 /**
@@ -920,7 +982,7 @@ async function save() {
  * and place, and the next Save writes both. Never rejects.
  * @param {NonNullable<typeof state.editor>} editor @param {string} sample
  */
-async function writeBoth(editor, sample) {
+async function writeBoth(editor, sample, auto = false) {
   const name = encodeURIComponent(sample);
   const blocked = sidecarBlocked;
   let saved;
@@ -930,7 +992,8 @@ async function writeBoth(editor, sample) {
     snap = editor.snapshot();
     saved = await put(`/api/sample/${name}`, 'text/markdown; charset=utf-8', snap.markdown);
   } catch (err) {
-    return setStatus(`Save failed: ${err instanceof Error ? err.message : String(err)}`, true);
+    setStatus(`${auto ? 'Autosave' : 'Save'} failed: ${err instanceof Error ? err.message : String(err)}`, true);
+    return false;
   }
   try {
     if (blocked) throw new Error(`the stored ones could not be read at open: ${blocked}`);
@@ -940,6 +1003,7 @@ async function writeBoth(editor, sample) {
   } catch (err) {
     setStatus(`Text of ${saved.saved} saved (${saved.bytes} bytes), but the block ids were not saved: ${err instanceof Error ? err.message : String(err)}`, true);
   }
+  return true;
 }
 
 function toggleSource() {
@@ -1000,6 +1064,10 @@ async function init() {
       load(ui.samples.value).catch((err) => setStatus(`Load failed: ${err.message}`, true));
     });
     ui.save?.addEventListener('click', () => { save(); });
+    // ED-05: typing in the source view counts as an edit too.
+    ui.root.addEventListener('input', (event) => {
+      if (/** @type {HTMLElement} */ (event.target).matches?.('textarea')) autosave?.edited();
+    });
     ui.source.addEventListener('click', toggleSource);
     document.addEventListener('keydown', onSourceShortcut);
     ui.overlay.addEventListener('click', toggleOverlay);

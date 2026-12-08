@@ -980,7 +980,8 @@ async function main() {
     else if (typeof problem === 'object') { skipped += 1; console.log(`SKIP ${name} — ${problem.skip}`); }
     else { failed += 1; console.log(`FAIL ${name} — observed: ${problem}`); }
   };
-  const url = `${pageUrl}`;
+  // ED-05: autosave off for the editing steps (they must not change the samples); step 13 turns it on.
+  const url = `${pageUrl}?autosave=0`;
   const fresh = async () => { await loadPage(cdp, url); return markdown(cdp); };
 
   await step('1 load: sample loads with no console error', async () => {
@@ -1284,6 +1285,21 @@ async function main() {
     return /^\n\n## T\n\n- one\n$/.test(t) ? null : `tail ${quote(t)}`;
   });
   if (pastePaths.size) console.log(`NOTE step 12: paste delivered via ${[...pastePaths].join('; ')}`);
+
+  await step('13 autosave: typed text reaches the file on disk (temp copy) after the pause, no Save click', async () => {
+    await loadPage(cdp, pageUrl);
+    const name = /** @type {string} */ (await cdp.eval(`(async () => (await import('${APP}')).demoState.sample)()`));
+    const file = join(res.samples, name);
+    const before = readFileSync(file, 'utf8');
+    await caretAtEnd(cdp, 'Synthetic sample 1');
+    await type(cdp, ' autosaved');
+    const early = readFileSync(file, 'utf8');
+    if (early !== before) return 'file changed before the pause';
+    await waitFor(cdp, () => cdp.eval(`/^Saved/.test(document.getElementById('status').textContent)`), 'the autosave', 5000);
+    const after = readFileSync(file, 'utf8');
+    const md = await markdown(cdp);
+    return after === md && after.split('\n')[0].endsWith(' autosaved') && before.split('\n')[0] + ' autosaved' === after.split('\n')[0] ? null : `file starts ${quote(after.slice(0, 40))}`;
+  });
 
   console.log(skipped ? `${passed} passed, ${failed} failed, ${skipped} skipped` : `${passed} passed, ${failed} failed`);
   return failed === 0 && skipped === 0 ? 0 : 1;
