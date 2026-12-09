@@ -966,6 +966,8 @@ async function main() {
   const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register|placement)\//;
   // AP-11/AP-12: steps 14 and 15's refused autosave (409 on the sample) is logged by Chromium too; expected there.
   const refused409 = /Failed to load resource: .*409.* http:\/\/127\.0\.0\.1:\d+\/api\/sample\//;
+  // BH-08: step 18f's inserted figure names an image that does not exist; Chromium logs its 404.
+  const figure404 = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/figures\/synthetic\.png/;
   /**
    * @param {string} name
    * @param {() => Promise<string | null | { skip: string }>} body  null = pass, string = observed, {skip} = skipped
@@ -976,7 +978,7 @@ async function main() {
     let problem;
     try { problem = await body(); } catch (err) { problem = `error: ${err instanceof Error ? err.message : String(err)}`; }
     await sleep(50);
-    const real = errors.filter((e) => !optional.test(e) && !((name.startsWith('14 ') || name.startsWith('15 ')) && refused409.test(e)));
+    const real = errors.filter((e) => !optional.test(e) && !((name.startsWith('14 ') || name.startsWith('15 ')) && refused409.test(e)) && !(name.startsWith('18f ') && figure404.test(e)));
     if (real.length && (problem === null || typeof problem === 'object')) problem = `console/exception during step: ${real.join(' | ')}`;
     if (problem === null) { passed += 1; console.log(`PASS ${name}`); }
     else if (typeof problem === 'object') { skipped += 1; console.log(`SKIP ${name} — ${problem.skip}`); }
@@ -1372,6 +1374,84 @@ async function main() {
     const open = await sample();
     return open === second ? null : `after reload ${quote(String(open))} is open, not ${quote(second)}`;
   });
+
+  // BH-08 slice 1 (A181): one step per insert-bar button. Each presses the button with the mouse in
+  // headless Chromium and asserts the Markdown the demo would save (getMarkdown, what Save writes)
+  // equals what the button's command from src/index.js gives at that cursor, that the focus is back
+  // in the editor and that one Ctrl+Z gives the text from before the press back.
+  /** Cursor at the end of the first paragraph; with `table`, first insert a table there and go to its first body cell. */
+  const barCursor = (table) => cdp.eval(`(async () => {
+    const { demoState } = await import('${APP}');
+    const { TextSelection } = await import('@milkdown/prose/state');
+    const view = demoState.editor.view;
+    let pos = -1;
+    view.state.doc.descendants((n, p) => { if (pos < 0 && n.type.name === 'paragraph' && n.textContent.length > 5) pos = p + 1 + n.content.size; });
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
+    if (${table ? 'true' : 'false'}) {
+      const { insertTable } = await import('/@app/src/index.js');
+      insertTable(2, 3)(view.state, view.dispatch);
+      let at = -1;
+      view.state.doc.descendants((n, p) => { if (at < 0 && n.type.name === 'table') at = p + n.child(0).nodeSize + 3; });
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+    }
+    view.focus();
+    return true;
+  })()`);
+  /** Markdown the named command gives at the cursor, on a copy of the state. */
+  const barExpected = (expr) => cdp.eval(`(async () => {
+    const { demoState } = await import('${APP}');
+    const m = await import('/@app/src/index.js');
+    const { serializeMarkdown } = await import('docmodel');
+    const view = demoState.editor.view;
+    let next = null;
+    const ok = (${expr})(view.state, (tr) => { next = view.state.apply(tr); });
+    return ok && next ? serializeMarkdown(next.doc) : null;
+  })()`);
+  const barState = (id) => cdp.eval(`(async () => {
+    const { demoState } = await import('${APP}');
+    const b = document.getElementById('${id}');
+    return { disabled: b ? b.disabled : null, focus: document.activeElement === demoState.editor.view.dom };
+  })()`);
+  const barPress = async (id) => {
+    const r = await cdp.eval(`(() => { const b = document.getElementById('${id}'); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await click(cdp, r.x, r.y);
+    await sleep(100);
+  };
+  for (const [n, id, table, expr, shape] of /** @type {const} */ ([
+    ['18a', 'insert-table', false, 'm.insertTable(2, 3)', /\n\|[ :-]+\|[ :-]+\|[ :-]+\|\n/],
+    ['18b', 'add-row', true, 'm.addRowAfter', null],
+    ['18c', 'add-column', true, 'm.addColumnAfter', null],
+    ['18d', 'delete-row', true, 'm.deleteRow', null],
+    ['18e', 'delete-column', true, 'm.deleteColumn', null],
+    ['18f', 'insert-figure', false, "m.insertFigure('figures/synthetic.png', 'A synthetic caption')", /!\[\]\(figures\/synthetic\.png "A synthetic caption"\)/],
+    ['18g', 'insert-footnote', false, 'm.insertFootnote()', /\[\^\d+\]:/],
+  ])) {
+    await step(`${n} insert bar: #${id} gives the Markdown its command gives, focus back in the editor, one Ctrl+Z undoes it`, async () => {
+      await loadPage(cdp, url);
+      await barCursor(table);
+      const before = await markdown(cdp);
+      const want = await barExpected(expr);
+      if (want === null) return `the command refuses at the cursor`;
+      const st = await barState(id);
+      if (st.disabled !== false) return `button disabled=${st.disabled} where its command applies`;
+      await barPress(id);
+      if (id === 'insert-figure') {
+        if (!(await cdp.eval(`!document.getElementById('figure-dialog').hidden && document.activeElement === document.getElementById('figure-path')`))) return 'the figure dialog did not open with the path focused';
+        await cdp.send('Input.insertText', { text: 'figures/synthetic.png' });
+        await cdp.eval(`document.getElementById('figure-caption').focus()`);
+        await cdp.send('Input.insertText', { text: 'A synthetic caption' });
+        await press(cdp, 'Enter');
+        await sleep(100);
+      }
+      const md = await markdown(cdp);
+      if (md !== want) return `saved Markdown differs from the command's: ${diffLine(want, md)}`;
+      if (shape && !shape.test(md)) return `Markdown lacks ${shape}`;
+      if (!(await barState(id)).focus) return 'focus is not in the editor after the press';
+      await press(cdp, 'z', CTRL);
+      const back = await markdown(cdp);
+      return back === before ? null : `Ctrl+Z did not restore the text: ${diffLine(before, back)}`;
+    });
+  }
 
   console.log(skipped ? `${passed} passed, ${failed} failed, ${skipped} skipped` : `${passed} passed, ${failed} failed`);
   return failed === 0 && skipped === 0 ? 0 : 1;
