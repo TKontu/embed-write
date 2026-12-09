@@ -21,6 +21,7 @@ import { pastePlugin } from './paste.js';
 import { tableKeymap } from './table.js';
 import { formatKeymap, headingKeymap, headingInputRule, blockInputRules, inlineInputRules, escapeKeymap } from './format.js';
 import { undoStepPlugin } from './undostep.js';
+import { nameCleanupPlugin } from './xref.js';
 
 const DocmodelSchemaReady = createTimer('DocmodelSchemaReady');
 
@@ -106,7 +107,7 @@ export async function createEditor({ root, markdown, sidecar = null, serialize, 
         ...(readOnly ? [new Plugin({ filterTransaction: (tr) => !tr.docChanged })] : []),
         // FM-06: before every other Backspace binding (including Milkdown's base keymap).
         escapeKeymap({ isRich: () => !srcRef?.isSourceView() }),
-        ...xs, history(), undoStepPlugin(), overlayPlugin(), referencePlugin(), idPlugin(),
+        ...xs, history(), undoStepPlugin(), overlayPlugin(), referencePlugin(), idPlugin(), nameCleanupPlugin(),
         formatKeymap({ isRich: () => !srcRef?.isSourceView(), onLinkRequest }),
         headingKeymap({ isRich: () => !srcRef?.isSourceView() }),
         tableKeymap({ isRich: () => !srcRef?.isSourceView() }),
@@ -195,7 +196,7 @@ export function undo({ view }) {
 export { linkAt, setLink, removeLink } from './link.js';
 export { insertFigure, setCaption, figureNumbers } from './figure.js';
 export { insertFigureRef, setFigureName, figureRefs, tableRefs, sectionRefs, insertTableRef, insertSectionRef,
-  setTableName, setSectionName } from './xref.js';
+  setTableName, setSectionName, detachedNames, duplicateNames, nameCleanupPlugin } from './xref.js';
 export { sectionNumbers } from './sections.js';
 export { insertFootnote, deleteFootnote, footnoteDefinitionFor, footnoteReferencesFor, goToFootnote } from './footnote.js';
 export { insertSectionTemplate } from './template.js';

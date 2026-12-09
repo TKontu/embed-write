@@ -16,9 +16,18 @@
 // Inline HTML in a heading was rejected (docmodel refuses inline html), `{#sec:x}` too (no attribute
 // syntax: it stays visible heading text), and a table has no attribute or caption slot. Numbers:
 // tableNumbers (table.js, 1..N) and sectionNumbers (sections.js, 1, 1.1, ...), resolved at read time.
-// Production caller: none yet. All exports are unwired by design until a cross-reference UI row.
-import { NodeSelection } from '@milkdown/prose/state';
-import { closeHistory } from '@milkdown/prose/history';
+// Deleted targets (A177): a name block belongs to the table/heading right after it, so deleting the
+// target would hand the name to whatever table/heading follows. nameCleanupPlugin (an
+// appendTransaction) removes the name block of every target a non-history transaction deleted,
+// when the block itself survived; as an appended transaction it joins the deleting transaction's
+// undo step, so one undo restores target, name and reference number. Chosen as the smallest
+// mechanism: no stored-form change, and it acts only on what this editor deleted, so a loaded
+// file's orphan or detached name blocks are never touched (detachedNames reports them).
+// duplicateNames reports names a later target loses (the first keeps it, as figures).
+// Production callers: nameCleanupPlugin is registered by createEditor. Every other export is
+// unwired by design until a cross-reference UI row.
+import { NodeSelection, Plugin, PluginKey } from '@milkdown/prose/state';
+import { closeHistory, isHistoryTransaction } from '@milkdown/prose/history';
 import { ownUndoStep } from './undostep.js';
 import { figureNumbers } from './figure.js';
 import { tableNumbers } from './table.js';
@@ -221,3 +230,95 @@ export const setSectionName = setName('sec', (state) => {
   const $h = state.selection.$head;
   return $h.depth === 1 && $h.parent.type.name === 'heading' ? $h.before(1) : -1;
 });
+
+const NAME_BLOCK = /^<!-- (tbl|sec):([A-Za-z0-9_-]+) -->$/;
+
+/**
+ * Is `n` (child of `parent`) a target that a `kind` name block can name?
+ * @param {string} kind @param {PMNode | null} n @param {PMNode} parent
+ */
+const isTarget = (kind, n, parent) => !!n && (kind === 'tbl' ? n.type.name === 'table'
+  : n.type.name === 'heading' && parent.type.name === 'doc');
+
+/**
+ * Every tbl/sec name block in document order with the target it names (null when the next sibling
+ * is not a target of its kind).
+ * @param {PMNode} doc
+ * @returns {{ kind: string, name: string, pos: number, size: number, target: { pos: number, size: number } | null }[]}
+ */
+function nameBlocks(doc) {
+  /** @type {ReturnType<typeof nameBlocks>} */
+  const out = [];
+  doc.descendants((n, pos, parent, index) => {
+    if (n.type.name !== 'html_block') return !n.isTextblock;
+    const m = NAME_BLOCK.exec(n.attrs.value ?? '');
+    if (m && parent) {
+      const next = parent.maybeChild(index + 1);
+      out.push({ kind: m[1], name: m[2], pos, size: n.nodeSize,
+        target: isTarget(m[1], next, parent) && next ? { pos: pos + n.nodeSize, size: next.nodeSize } : null });
+    }
+    return false;
+  });
+  return out;
+}
+
+/**
+ * Name blocks that name nothing (their next sibling is not a table / top-level heading), e.g. left
+ * in a file by another tool. Reported, never changed or thrown.
+ * @param {PMNode} doc @returns {{ kind: string, name: string, pos: number }[]}
+ */
+export const detachedNames = (doc) => nameBlocks(doc).filter((b) => !b.target)
+  .map(({ kind, name, pos }) => ({ kind, name, pos }));
+
+/**
+ * Names given to more than one target of a kind (fig, tbl, sec): one entry per losing (later)
+ * target, at its name's position; the first target keeps the name.
+ * @param {PMNode} doc @returns {{ kind: string, name: string, pos: number }[]}
+ */
+export function duplicateNames(doc) {
+  /** @type {{ kind: string, name: string, pos: number }[]} */
+  const out = [];
+  const seen = new Set();
+  /** @param {string} kind @param {string} name @param {number} pos */
+  const add = (kind, name, pos) => {
+    if (seen.has(`${kind}:${name}`)) out.push({ kind, name, pos });
+    else seen.add(`${kind}:${name}`);
+  };
+  for (const f of figureNumbers(doc)) { const k = ALT.exec(f.alt ?? '')?.[1]; if (k) add('fig', k, f.pos); }
+  for (const b of nameBlocks(doc)) if (b.target) add(b.kind, b.name, b.pos);
+  return out;
+}
+
+/**
+ * Removes the name block of a table/heading that a transaction deleted (see the module comment).
+ * Production caller: createEditor.
+ * @returns {import('prosemirror-state').Plugin}
+ */
+export function nameCleanupPlugin() {
+  return new Plugin({
+    key: new PluginKey('bh03-name-cleanup'),
+    appendTransaction(trs, oldState, newState) {
+      const changed = trs.filter((t) => t.docChanged);
+      if (!changed.length || changed.some(isHistoryTransaction)) return null;
+      // Old document of the first changing transaction; map through all of them.
+      const doc = changed[0].before;
+      const maps = changed.flatMap((t) => t.mapping.maps);
+      // The token after `p` (a node's opening) deleted by any of the transactions?
+      const mapRes = (/** @type {number} */ p) => maps.reduce((r, m) => {
+        if (r.del) return r;
+        const x = m.mapResult(r.pos, 1);
+        return { pos: x.pos, del: x.deletedAfter };
+      }, { pos: p, del: false });
+      const tr = newState.tr;
+      for (const b of nameBlocks(doc)) {
+        if (!b.target || !mapRes(b.target.pos).del) continue;
+        const kept = mapRes(b.pos);
+        if (kept.del) continue;
+        const at = tr.mapping.map(kept.pos, 1);
+        const n = tr.doc.nodeAt(at);
+        if (n?.type.name === 'html_block' && n.attrs.value === `<!-- ${b.kind}:${b.name} -->`) tr.delete(at, at + n.nodeSize);
+      }
+      return tr.docChanged ? tr : null;
+    },
+  });
+}

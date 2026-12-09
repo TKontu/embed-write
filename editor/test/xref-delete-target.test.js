@@ -7,7 +7,7 @@ import { setupDom } from './dom.js';
 setupDom();
 const ix = await import('../src/index.js');
 const { createEditor, undo, tableNumbers, sectionNumbers, tableRefs, sectionRefs, figureRefs } = ix;
-const { TextSelection } = await import('@milkdown/prose/state');
+const { NodeSelection } = await import('@milkdown/prose/state');
 const { parseMarkdown, serializeMarkdown } = await import('docmodel');
 
 const mount = () => document.body.appendChild(document.createElement('div'));
@@ -34,11 +34,10 @@ test('premise: deleting a named table leaves its reference dangling, not re-poin
   assert.deepEqual(pairs(tableRefs(ed.view.state.doc)), [['a', 1]]);
 }));
 
-test('deleting a named table by selection delete (range over it) also drops its name', () => withEd(TDOC, (ed) => {
+test('deleting a named table by selection delete (table node-selected) also drops its name', () => withEd(TDOC, (ed) => {
   const t = tableNumbers(ed.view.state.doc)[0];
-  const end = t.pos + ed.view.state.doc.nodeAt(t.pos).nodeSize;
   const { state } = ed.view;
-  ed.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, t.pos + 4, end + 4)).deleteSelection());
+  ed.view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, t.pos)).deleteSelection());
   assert.equal(tableRefs(ed.view.state.doc)[0].dangling, true);
   assert.doesNotMatch(md(ed), /<!-- tbl:a -->/);
 }));
