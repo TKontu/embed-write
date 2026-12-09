@@ -34,7 +34,7 @@ w.prompt = globalThis.prompt = () => { prompted += 1; return 'wrong.png'; };
 
 const { demoState } = await import('../demo/app.js');
 for (let i = 0; i < 300 && !demoState.editor; i += 1) await new Promise((r) => setTimeout(r, 10));
-const { insertTable, addRowAfter, addColumnAfter, deleteRow, deleteColumn, insertFigure, insertFootnote, undo } = await import('../src/index.js');
+const { insertTable, addRowAfter, addColumnAfter, deleteRow, deleteColumn, insertFigure, insertFootnote, undo, footnoteLabelAt, deleteFootnote, footnoteReferencesFor, footnoteDefinitionFor } = await import('../src/index.js');
 const { serializeMarkdown } = await import('docmodel');
 const { TextSelection } = await import('@milkdown/prose/state');
 
@@ -180,3 +180,80 @@ test('figure and footnote buttons are disabled inside a code block (their comman
   assert.equal(btn('insert-figure').disabled, true);
   reset();
 });
+
+// BH-04 (A189): "Go to footnote" and "Delete footnote" beside "Footnote", on the footnote at the
+// caret (footnoteLabelAt from src/index.js). No dialog: undo is the safety.
+describeFootnoteFollowDelete();
+function describeFootnoteFollowDelete() {
+  /** Insert a footnote through the bar with text in its definition and a second reference to it at the doc's first paragraph start. */
+  const setup = async () => {
+    cursorInParagraph();
+    await press('insert-footnote');
+    view().dispatch(view().state.tr.insertText('Note text.'));
+    const label = footnoteLabelAt(view().state);
+    assert.ok(label, 'caret in the new definition');
+    const { schema } = view().state;
+    let first = -1;
+    view().state.doc.descendants((n, p) => { if (first < 0 && n.type.name === 'paragraph') first = p + 1; });
+    view().dispatch(view().state.tr.insert(first, [schema.text(label, [schema.marks.footnote_reference.create({ label })]), schema.text(' ')]));
+    await tick();
+    return label;
+  };
+  const toPos = async (pos) => { view().dispatch(view().state.tr.setSelection(TextSelection.create(view().state.doc, pos))); await tick(); };
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  test('the two footnote buttons sit beside "Footnote"; in ordinary text both are disabled', async () => {
+    assert.equal(btn('insert-footnote').nextElementSibling, btn('goto-footnote'));
+    assert.equal(btn('goto-footnote').nextElementSibling, btn('delete-footnote'));
+    for (const id of ['goto-footnote', 'delete-footnote']) assert.equal(btn(id).type, 'button', id);
+    cursorInParagraph(); await tick();
+    assert.equal(footnoteLabelAt(view().state), null);
+    assert.equal(btn('goto-footnote').disabled, true);
+    assert.equal(btn('delete-footnote').disabled, true);
+  });
+
+  test('go to footnote: from the definition to its first reference and back, focus in the editor', async () => {
+    const label = await setup();
+    const refs = footnoteReferencesFor(view().state, label);
+    const def = footnoteDefinitionFor(view().state, label);
+    await toPos(def.from + 3);
+    assert.equal(btn('goto-footnote').disabled, false);
+    assert.equal(btn('delete-footnote').disabled, false);
+    await press('goto-footnote');
+    assert.equal(view().state.selection.head, refs[0].from);
+    assert.equal(document.activeElement, view().dom);
+    assert.equal(btn('goto-footnote').disabled, false, 'at a reference');
+    await press('goto-footnote');
+    assert.equal(view().state.selection.head, def.from + 2, 'start of the definition content');
+    assert.equal(document.activeElement, view().dom);
+    reset();
+  });
+
+  test('delete footnote: every reference and the definition go, one undo step restores both, focus back', async () => {
+    const label = await setup();
+    assert.equal(footnoteReferencesFor(view().state, label).length, 2);
+    const before = md();
+    await toPos(footnoteReferencesFor(view().state, label)[1].to);
+    let next = null;
+    deleteFootnote(label)(view().state, (tr) => { next = view().state.apply(tr); });
+    const want = serializeMarkdown(next.doc);
+    await press('delete-footnote');
+    assert.equal(md(), want);
+    assert.doesNotMatch(md(), new RegExp(`\\[\\^${esc(label)}\\]`));
+    assert.equal(document.activeElement, view().dom);
+    assert.equal(prompted, 0, 'no window.prompt');
+    assert.equal(btn('delete-footnote').disabled, true, 'no footnote at the caret after the delete');
+    undo({ view: view() });
+    assert.equal(md(), before, 'one undo step restores every reference and the definition');
+    reset();
+  });
+
+  test('delete footnote from inside the definition', async () => {
+    const label = await setup();
+    await toPos(footnoteDefinitionFor(view().state, label).from + 3);
+    await press('delete-footnote');
+    assert.equal(footnoteReferencesFor(view().state, label).length, 0);
+    assert.equal(footnoteDefinitionFor(view().state, label), null);
+    reset();
+  });
+}

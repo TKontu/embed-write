@@ -1677,6 +1677,61 @@ async function main() {
     });
   }
 
+  // BH-04 (A189): follow and delete a footnote from the bar with real Chromium input. The footnote is
+  // inserted through the bar and its text typed; "Go to footnote" from the reference and from the
+  // definition is checked by where a typed character lands in the saved Markdown; "Delete footnote"
+  // leaves neither the reference nor the definition, and one Ctrl+Z restores both.
+  await step('19g insert bar: Go to footnote jumps reference -> definition -> reference; Delete footnote removes both; one Ctrl+Z restores them', async () => {
+    await loadPage(cdp, url);
+    await barCursor(false);
+    await cdp.eval(`document.getElementById('insert-footnote').scrollIntoView({ block: 'center' })`);
+    await barPress('insert-footnote');
+    await type(cdp, 'Footbody');
+    await sleep(100);
+    const m0 = /\[\^(\d+)\]: Footbody/.exec(await markdown(cdp));
+    if (!m0) return 'the typed footnote text is not in a definition';
+    const n = m0[1];
+    const refAt = `\\[\\^${n}\\]`;
+    // Caret at the reference's end (a selection only).
+    await cdp.eval(`(async () => {
+      const { demoState } = await import('${APP}');
+      const { TextSelection } = await import('@milkdown/prose/state');
+      const m = await import('/@app/src/index.js');
+      const view = demoState.editor.view;
+      const r = m.footnoteReferencesFor(view.state, '${n}')[0];
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, r.to)));
+      view.focus();
+      return true;
+    })()`);
+    const st = await barState('goto-footnote');
+    if (st.disabled !== false) return `Go to footnote disabled=${st.disabled} at a reference`;
+    if ((await barState('delete-footnote')).disabled !== false) return 'Delete footnote disabled at a reference';
+    await cdp.eval(`document.getElementById('goto-footnote').scrollIntoView({ block: 'center' })`);
+    await barPress('goto-footnote');
+    if (!(await barState('goto-footnote')).focus) return 'focus is not in the editor after Go to footnote';
+    await type(cdp, 'Q');
+    await sleep(100);
+    if (!new RegExp(`\\[\\^${n}\\]: QFootbody`).test(await markdown(cdp))) return 'the character typed after Go to footnote (from the reference) is not at the definition start';
+    await cdp.eval(`document.getElementById('goto-footnote').scrollIntoView({ block: 'center' })`);
+    await barPress('goto-footnote');
+    await type(cdp, 'R');
+    await sleep(100);
+    const before = await markdown(cdp);
+    if (!new RegExp(`R${refAt}`).test(before)) return `the character typed after Go to footnote (from the definition) is not at the reference: ${quote(ut(before))}`;
+    await cdp.eval(`document.getElementById('delete-footnote').scrollIntoView({ block: 'center' })`);
+    await barPress('delete-footnote');
+    const gone = await markdown(cdp);
+    if (new RegExp(refAt).test(gone)) return 'a reference or definition is left after Delete footnote';
+    if (gone.includes('QFootbody')) return 'the definition text is left after Delete footnote';
+    if (!(await barState('delete-footnote')).focus) return 'focus is not in the editor after Delete footnote';
+    const pre = await barState('delete-footnote');
+    if (pre.disabled !== true) return 'Delete footnote still enabled with no footnote at the caret';
+    await press(cdp, 'z', CTRL);
+    await sleep(100);
+    const back = await markdown(cdp);
+    return back === before ? null : `one Ctrl+Z did not restore the footnote: ${diffLine(before, back)}`;
+  });
+
   // BH-01 (A185): Tab / Shift+Tab between table cells with real Chromium key events. A table is
   // inserted through the bar at a fresh line, text typed after each press, and the cell each run
   // landed in read from the Markdown the demo would save. Tab in the last cell adds a row and puts

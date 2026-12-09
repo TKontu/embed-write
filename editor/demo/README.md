@@ -26,6 +26,10 @@ asked without dispatch, refuses at the cursor (and in source view or on a read-o
 figure asks the image path and an optional caption in the page's own dialog (like the link dialog:
 Enter, Tab wraps, Escape, a press outside or an empty path cancel; never `window.prompt`). After a press
 the focus is back in the editor. The static placement page (`build-static.js`) mounts no bar.
+Beside Footnote (BH-04, A189): **Go to footnote** (`goToFootnote`) jumps from a reference to its text
+and from the text to its first reference; **Delete footnote** removes the footnote at the caret, every
+reference and its text (`deleteFootnote(footnoteLabelAt(state))`), with no dialog: one Ctrl+Z restores
+it. Both are disabled where the caret is at no footnote. Smoke step 19g.
 
 Slice 2 (`xref-bar.js`) adds **Name…**, which names the figure, table or top-level section at the cursor
 (`setFigureName`, `setTableName`, `setSectionName`) in an in-page dialog. Names may use only `A-Za-z0-9_-`;

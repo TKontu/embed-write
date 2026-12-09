@@ -3,13 +3,23 @@
 // from src/index.js, unchanged. A button is disabled while its command, asked without dispatch,
 // refuses at the cursor; after a press the focus is back in the editor. Served demo only: app.js
 // does not mount it on the static placement page (build-static.js).
-import { insertTable, addRowAfter, addColumnAfter, deleteRow, deleteColumn, insertFigure, insertFootnote } from '../src/index.js';
+import { insertTable, addRowAfter, addColumnAfter, deleteRow, deleteColumn, insertFigure, insertFootnote, goToFootnote, deleteFootnote, footnoteLabelAt } from '../src/index.js';
 import { mountXrefBar } from './xref-bar.js';
 
 /**
  * @typedef {import('prosemirror-state').Command} Command
  * @typedef {{ id: string, label: string, title: string, command: Command | null, ask?: true }} BarButton
  */
+/**
+ * BH-04 (A189): delete the footnote at the caret (footnoteLabelAt, src/footnote.js) by label; no
+ * confirmation, one undo step. Refuses where the caret is at no footnote.
+ * @type {Command}
+ */
+function deleteFootnoteAtCaret(state, dispatch) {
+  const label = footnoteLabelAt(state);
+  return label !== null && deleteFootnote(label)(state, dispatch);
+}
+
 /** `command` null: asked from the figure dialog; the button is enabled while insertFigure applies. */
 export const INSERT_BUTTONS = /** @type {BarButton[]} */ ([
   { id: 'insert-table', label: 'Table', title: 'Insert a table (3 columns by 2 rows)', command: insertTable(2, 3) },
@@ -19,6 +29,8 @@ export const INSERT_BUTTONS = /** @type {BarButton[]} */ ([
   { id: 'delete-column', label: 'Delete column', title: 'Delete this column', command: deleteColumn },
   { id: 'insert-figure', label: 'Figure…', title: 'Insert a figure (path and caption)', command: null, ask: true },
   { id: 'insert-footnote', label: 'Footnote', title: 'Insert a footnote', command: insertFootnote() },
+  { id: 'goto-footnote', label: 'Go to footnote', title: 'Jump between a footnote reference and its text', command: goToFootnote },
+  { id: 'delete-footnote', label: 'Delete footnote', title: 'Delete this footnote: every reference and its text (Ctrl+Z restores it)', command: deleteFootnoteAtCaret },
 ]);
 
 /** Probe for the figure button: insertFigure refuses by position only, not by path. */
