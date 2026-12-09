@@ -29,7 +29,7 @@ the focus is back in the editor. The static placement page (`build-static.js`) m
 
 Slice 2 (`xref-bar.js`) adds **Name…**, which names the figure, table or top-level section at the cursor
 (`setFigureName`, `setTableName`, `setSectionName`) in an in-page dialog. Names may use only `A-Za-z0-9_-`;
-a refused name keeps the dialog open and shows a message. It also adds **Reference…**, a list of the
+a refused name keeps the dialog open and says why (empty, a character outside that set, or a name another target of the same kind already has). The list comes from `namedTargets` (src/xref.js). It also adds **Reference…**, a list of the
 document's named figures, tables and sections, each with its kind, current number and name, that inserts
 the one you choose (`insertFigureRef`, `insertTableRef`, `insertSectionRef`). A status list below the bar
 shows dangling references, duplicate names and detached names after every change, and is empty

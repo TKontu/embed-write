@@ -31,8 +31,8 @@
 // name blocks empty), so a copy can never duplicate one. Chosen over carrying the name in the
 // clipboard HTML: paste.js never creates html_block from HTML (by design), copy vs cut would need
 // telling apart in the serializer, and the memory needs no stored-form or schema change.
-// Production callers: nameCleanupPlugin is registered by createEditor. Every other export is
-// unwired by design until a cross-reference UI row.
+// Production callers: nameCleanupPlugin is registered by createEditor; namedTargets and the
+// commands by demo/xref-bar.js (BH-08).
 import { NodeSelection, Plugin, PluginKey } from '@milkdown/prose/state';
 import { closeHistory, isHistoryTransaction } from '@milkdown/prose/history';
 import { ownUndoStep } from './undostep.js';
@@ -293,6 +293,30 @@ export function duplicateNames(doc) {
   };
   for (const f of figureNumbers(doc)) { const k = ALT.exec(f.alt ?? '')?.[1]; if (k) add('fig', k, f.pos); }
   for (const b of nameBlocks(doc)) if (b.target) add(b.kind, b.name, b.pos);
+  return out;
+}
+
+/**
+ * Every named figure, table and top-level section in figure, table, section order, with its kind,
+ * name, position (the figure's paragraph, the table, the heading) and current number; the first
+ * target holding a name keeps it (as the reference commands resolve it). Parsed by this module's
+ * own name forms (ALT, nameBefore). Production caller: demo/xref-bar.js (the Reference… list).
+ * @param {PMNode} doc
+ * @returns {{ kind: 'fig' | 'tbl' | 'sec', name: string, pos: number, number: number | string }[]}
+ */
+export function namedTargets(doc) {
+  /** @type {ReturnType<typeof namedTargets>} */
+  const out = [];
+  const seen = new Set();
+  /** @param {'fig' | 'tbl' | 'sec'} kind @param {string | null | undefined} name @param {number} pos @param {number | string} number */
+  const add = (kind, name, pos, number) => {
+    if (!name || seen.has(`${kind}:${name}`)) return;
+    seen.add(`${kind}:${name}`);
+    out.push({ kind, name, pos, number });
+  };
+  for (const f of figureNumbers(doc)) add('fig', ALT.exec(f.alt ?? '')?.[1], f.pos, f.number);
+  for (const t of tableNumbers(doc)) add('tbl', nameBefore(doc, t.pos, 'tbl'), t.pos, t.number);
+  for (const s of sectionNumbers(doc)) add('sec', nameBefore(doc, s.pos, 'sec'), s.pos, s.number);
   return out;
 }
 
