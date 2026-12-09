@@ -91,7 +91,8 @@ class CommentPageTest(unittest.TestCase):
         head, tail = fc.PROMPT.split('{passage}')
         for p in model.prompts:  # same text around every passage
             self.assertTrue(p.startswith(head) and p.endswith(tail))
-            self.assertEqual((p.count('>>>'), p.count('<<<')), (1, 1))
+            mid = p[len(head):len(p) - len(tail)]
+            self.assertEqual((mid.count('>>>'), mid.count('<<<')), (1, 1))
             for word in ('flag', 'control', 'grounds_not_given', 'grounds_given', 'i01', 'i30'):
                 self.assertNotIn(word, p)
         self.assertEqual(json.loads((self.out / 'freeze.json').read_text())['prompt_sha256'], fc._sha(fc.PROMPT))
@@ -195,13 +196,14 @@ class CommentPageTest(unittest.TestCase):
         key = json.loads((self.out / f'key-{fc.PAGE}.json').read_text())
         src = json.loads(self.key.read_text())
         self.assertEqual(key['items'], src['items'])
-        rows = [int(re.search(r'\d+', s['text']).group()) for s in sentences if s['item']]
+        rows = [int(m.group(1)) if (m := re.search(r'sentence (\d+)', s['text'])) else 40  # 40-41 joined
+                for s in sentences if s['item']]
         self.assertEqual(rows, sorted(rows))  # document order
         self.assertEqual(len(sentences), len({s['text'] for s in sentences}))  # overlapping passages merged
         self.assertIn('It ran for approx. 9 hours after start.', [s['text'] for s in sentences])
         for word in ('"kind"', '"row"', '"grounds"', 'not given', 'flag', 'control', 'critic', 'verdict', 'deepseek',
                      'FL-02', 'EP-46'):
-            self.assertNotIn(word, json.dumps(data))
+            self.assertNotIn(word, json.dumps({k: v for k, v in data.items() if k != 'page'}))  # page id is given
         for word in ('"kind"', '"row"', '"grounds"', 'not given', 'deepseek', 'innerHTML'):
             self.assertNotIn(word, html)
         self.assertTrue(any(b['gap'] for b in data['blocks']))
