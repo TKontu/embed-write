@@ -78,9 +78,9 @@ test('a kind outside the two, or no zones, shows no mark and the panel says why 
 
 test('the strength line carries ZP-05\'s figures for the report\'s kind', () => {
   const eng = order.strengthLine('engineering');
-  for (const s of ['weak', '0.57', '0.53', '0.60', 'moved', 'two', 'no expert', 'hint, not a verdict']) assert.ok(eng.includes(s), s);
+  for (const s of ['weak', '0.57', '0.53', '0.60', 'moved', 'two', 'no expert', 'ZP-14 found it noise on real paragraphs']) assert.ok(eng.includes(s), s);
   const soc = order.strengthLine('social-science');
-  for (const s of ['moderate', '0.68', '0.61', '0.74', 'hint, not a verdict']) assert.ok(soc.includes(s), s);
+  for (const s of ['moderate', '0.68', '0.61', '0.74', 'ZP-14 found it noise on real paragraphs']) assert.ok(soc.includes(s), s);
   assert.equal(order.strengthLine('biology'), null);
   const panel = document.createElement('div');
   order.renderOrderPanel(panel, order.orderView(sidecar('engineering')));

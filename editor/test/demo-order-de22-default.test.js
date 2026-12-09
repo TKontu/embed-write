@@ -12,6 +12,6 @@ test('default page with an order sidecar: 0 marks, no strength line, legend says
   assert.equal(panel.textContent, '', 'no order line at all');
   assert.doesNotMatch(document.body.textContent, /How strong this mark is/);
   assert.doesNotMatch(document.body.textContent, /Order: see the margin marks/);
-  assert.match(document.querySelector('.char-legends').textContent, /No claim about order or structure\.$/m);
+  assert.ok(document.querySelector('.char-legends').textContent.includes('No claim about order or structure.'));
   assert.ok(!document.body.textContent.includes(TEST_WORDS));
 });

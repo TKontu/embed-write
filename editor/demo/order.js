@@ -17,17 +17,27 @@ export const MARK_TEXT = 'out of the usual order';
 const LATER = 'Later tests found it uses the direction of the order, not only which zones sit side by side';
 /** ZP-05's figures and no other (DE-21: fuller measure = main table, 0.5700 / 0.6762 with intervals; rank step = rank-only AUC
  * 0.5819 / 0.6610 in "Beside, deciding nothing", docs/discovery/zone-flag-r313.md; no interval recorded for it); later caveats from ZP-09, ZP-11 and ZP-12 (record: docs/discovery/demo-order-flag-de19-r313.md). */
+// DE-22: ZP-14 read the flag as noise on real text; the line keeps its figures but makes no usefulness claim.
+const ZP14 = 'A test figure only: ZP-14 found it noise on real paragraphs.';
+/** The words a test-switch page shows above the strength line (DE-22). */
+export const ORDER_TEST_WORDS = 'Test only: on real text this mark was not shown to point at paragraphs a reader would move (ZP-14).';
+
+/** DE-22: the served page shows order marks only with the query flag `order-test=1`. @param {string} search */
+export function orderTestOn(search) {
+  return new URLSearchParams(search).get('order-test') === '1';
+}
+
 const STRENGTH = {
   engineering: 'How strong this mark is: weak for engineering reports. In a test on paragraphs moved by machine, '
     + 'the measure behind it told a moved paragraph from one in place only a little better than chance '
     + '(AUC 0.57, interval 0.53 to 0.60, for the fuller measure). The mark uses its simpler rank step, which on its own scored AUC 0.58; '
     + 'no interval was computed for it. The zones are LLM-built and agreed by two readers; no expert has judged them. '
-    + `${LATER} (less settled for engineering); it says nothing about a missing paragraph. A hint, not a verdict.`,
+    + `${LATER} (less settled for engineering); it says nothing about a missing paragraph. ${ZP14}`,
   'social-science': 'How strong this mark is: moderate for social-science reports. In a test on paragraphs moved by machine, '
     + 'the measure behind it told a moved paragraph from one in place moderately well '
     + '(AUC 0.68, interval 0.61 to 0.74, for the fuller measure). The mark uses its simpler rank step, which on its own scored AUC 0.66; '
     + 'no interval was computed for it. The zones are LLM-built and agreed by two readers; no expert has judged them. '
-    + `${LATER}; it says nothing about a missing paragraph. A hint, not a verdict.`,
+    + `${LATER}; it says nothing about a missing paragraph. ${ZP14}`,
 };
 
 /** @param {string} kind @returns {string | null} the strength line, or null for a kind with no shown order */
@@ -152,13 +162,19 @@ export function orderPlacement(doc, view) {
 
 /**
  * One line: the strength line, or why none is shown; DE-20: a second plain line when marks could not be placed.
- * @param {HTMLElement} el @param {{ line: string }} view @param {number} [unplaced]
+ * @param {HTMLElement} el @param {{ line: string, shown?: boolean }} view @param {number} [unplaced]
  */
 export function renderOrderPanel(el, view, unplaced = 0) {
   const p = el.ownerDocument.createElement('p');
   p.className = 'order-line';
   p.textContent = view.line;
   el.replaceChildren(p);
+  if (view.shown) {
+    const t = el.ownerDocument.createElement('p');
+    t.className = 'order-line order-test';
+    t.textContent = ORDER_TEST_WORDS;
+    el.prepend(t);
+  }
   if (unplaced > 0) {
     const q = el.ownerDocument.createElement('p');
     q.className = 'order-line order-unplaced';

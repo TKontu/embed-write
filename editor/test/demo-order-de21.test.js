@@ -29,7 +29,7 @@ test('each strength line gives the rank step\'s figure, says no interval was com
     assert.match(line, /no interval was computed/, kind);
     for (const s of f.model) assert.ok(line.includes(s), `${kind}: ${s}`);
     assert.match(line, /fuller/, kind);
-    assert.ok(line.endsWith('A hint, not a verdict.'), kind);
+    assert.ok(line.endsWith('A test figure only: ZP-14 found it noise on real paragraphs.'), kind);
     assert.ok(line.includes('The zones are LLM-built and agreed by two readers; no expert has judged them.'), kind);
   }
 });

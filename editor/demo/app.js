@@ -13,7 +13,7 @@ import { redo, undo } from '@milkdown/prose/history';
 import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, supportEvidence } from '../src/inspector.js';
 import { addCorrection, applyCorrections } from '../src/corrections.js';
 import { sectionMarkerPlugin, sectionMarkers } from './sections.js';
-import { orderPlacement, orderPlugin, orderView, renderOrderPanel } from './order.js';
+import { orderPlacement, orderPlugin, orderTestOn, orderView, renderOrderPanel } from './order.js';
 import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionPayload } from './section-draft.js';
 import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
   resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
@@ -29,7 +29,7 @@ const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 /**
  * DE-11: a page written by build-static.js carries the report, the sidecar, the legend and the genre
  * file inline; it makes no request and has no write path. Null on a page the demo server serves.
- * @type {{ name: string, report: string, placement: string | null, characterisation?: string | null, order?: string | null, legend: any, genre: any } | null}
+ * @type {{ name: string, report: string, placement: string | null, characterisation?: string | null, order?: string | null, orderTest?: boolean, legend: any, genre: any } | null}
  */
 const STATIC = (() => {
   const el = document.getElementById('demo-static');
@@ -358,10 +358,14 @@ async function load(name) {
   // DE-19: stored zone-order flags (`<report>.order.json`, experiments/demo_order.py); none is the normal case.
   let order = orderView(null);
   let orderProblem = null;
-  const orderRes = await pageRequest(`/api/order/${encodeURIComponent(name)}`);
-  if (orderRes.ok) {
-    try { order = orderView(await orderRes.json()); } catch (err) { orderProblem = err instanceof Error ? err.message : String(err); }
-  } else if (orderRes.status !== 404) orderProblem = `HTTP ${orderRes.status}`;
+  // DE-22: off by default (ZP-14: noise on real text); only behind build-static --order-test or ?order-test=1.
+  const orderTest = STATIC ? STATIC.orderTest === true : orderTestOn(location.search);
+  if (orderTest) {
+    const orderRes = await pageRequest(`/api/order/${encodeURIComponent(name)}`);
+    if (orderRes.ok) {
+      try { order = orderView(await orderRes.json()); } catch (err) { orderProblem = err instanceof Error ? err.message : String(err); }
+    } else if (orderRes.status !== 404) orderProblem = `HTTP ${orderRes.status}`;
+  }
   if (token !== loadToken) return;
 
   if (state.editor) await state.editor.destroy();
@@ -415,7 +419,10 @@ async function load(name) {
   const placedOrder = orderPlacement(editor.parsed ? editor.view.state.doc : null, order);
   mountCharacterisation(editor, characterisation, charShown, placedOrder.orderShown);
   const orderPanel = document.getElementById('order-panel');
-  if (orderPanel) renderOrderPanel(orderPanel, order, placedOrder.unplaced);
+  if (orderPanel) {
+    if (orderTest) renderOrderPanel(orderPanel, order, placedOrder.unplaced);
+    else orderPanel.replaceChildren();
+  }
   if (orderProblem) {
     ui.warning.textContent = [ui.warning.textContent, `Zone order could not be read (${orderProblem}).`].filter(Boolean).join(' — ');
     ui.warning.hidden = false;
