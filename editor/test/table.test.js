@@ -232,3 +232,132 @@ test('a new column takes the align of the column it was added beside', async () 
     assert.deepEqual(tableShape(ed.view.state.doc).aligns, [null, null, null], 'no align stays none');
   });
 });
+
+// A186: a text selection whose anchor and head lie in different cells of one table.
+/** select from inside the cell with text `a` to inside the cell with text `b` */
+function spanCells(ed, a, b) {
+  const at = (s) => {
+    let p = null;
+    ed.view.state.doc.descendants((n, pos) => {
+      if (p !== null) return false;
+      if (n.type.name === 'table_cell' && n.textContent === s) { p = pos + 2; return false; }
+    });
+    assert.ok(p !== null, s);
+    return p;
+  };
+  ed.view.dispatch(ed.view.state.tr.setSelection(TextSelection.create(ed.view.state.doc, at(a), at(b))));
+}
+const T44 = '| h1 | h2 | h3 | h4 |\n| :-- | :-: | --: | --- |\n| a1 | a2 | a3 | a4 |\n| b1 | b2 | b3 | b4 |\n| c1 | c2 | c3 | c4 |\n';
+
+test('multi-cell: deleteRow deletes every spanned row, either direction', async () => {
+  await withEd(T44, (ed) => {
+    spanCells(ed, 'a2', 'b3');
+    checkOp(ed, deleteRow, [['h1', 'h2', 'h3', 'h4'], ['c1', 'c2', 'c3', 'c4']]);
+    spanCells(ed, 'c1', 'a4');
+    checkOp(ed, deleteRow, [['h1', 'h2', 'h3', 'h4']]);
+  });
+});
+
+test('multi-cell: deleteColumn deletes every spanned column, aligns of the rest kept', async () => {
+  await withEd(T44, (ed) => {
+    spanCells(ed, 'b3', 'a2');
+    checkOp(ed, deleteColumn, [['h1', 'h4'], ['a1', 'a4'], ['b1', 'b4'], ['c1', 'c4']]);
+    assert.equal(run(ed, deleteColumn), true);
+    assert.deepEqual(tableShape(ed.view.state.doc).aligns, ['left', null]);
+  });
+});
+
+test('multi-cell: spanning the header with body rows left is refused; spanning all rows or all columns removes the table', async () => {
+  await withEd(T44, (ed) => {
+    spanCells(ed, 'h1', 'a1');
+    assert.equal(deleteRow(ed.view.state), false, 'header row refused while body rows remain');
+  });
+  await withEd(`Before.\n\n${T44}\nAfter.\n`, (ed) => {
+    spanCells(ed, 'h2', 'c2');
+    assert.equal(checkOp(ed, deleteRow, null), 'Before.\n\nAfter.\n');
+    spanCells(ed, 'a1', 'b4');
+    assert.equal(checkOp(ed, deleteColumn, null), 'Before.\n\nAfter.\n');
+  });
+});
+
+test('multi-cell: add row/column goes beside the spanned block\'s outer edge', async () => {
+  await withEd(T44, (ed) => {
+    spanCells(ed, 'b3', 'a2');
+    checkOp(ed, addRowBefore, [['h1', 'h2', 'h3', 'h4'], ['', '', '', ''], ['a1', 'a2', 'a3', 'a4'], ['b1', 'b2', 'b3', 'b4'], ['c1', 'c2', 'c3', 'c4']]);
+    checkOp(ed, addRowAfter, [['h1', 'h2', 'h3', 'h4'], ['a1', 'a2', 'a3', 'a4'], ['b1', 'b2', 'b3', 'b4'], ['', '', '', ''], ['c1', 'c2', 'c3', 'c4']]);
+    checkOp(ed, addColumnBefore, [['h1', '', 'h2', 'h3', 'h4'], ['a1', '', 'a2', 'a3', 'a4'], ['b1', '', 'b2', 'b3', 'b4'], ['c1', '', 'c2', 'c3', 'c4']]);
+    assert.equal(run(ed, addColumnBefore), true);
+    assert.deepEqual(tableShape(ed.view.state.doc).aligns, ['left', 'center', 'center', 'right', null]);
+    undo(ed);
+    checkOp(ed, addColumnAfter, [['h1', 'h2', 'h3', '', 'h4'], ['a1', 'a2', 'a3', '', 'a4'], ['b1', 'b2', 'b3', '', 'b4'], ['c1', 'c2', 'c3', '', 'c4']]);
+    assert.equal(run(ed, addColumnAfter), true);
+    assert.deepEqual(tableShape(ed.view.state.doc).aligns, ['left', 'center', 'right', 'right', null]);
+  });
+});
+
+test('multi-cell: a selection reaching outside the table, or into another table, is refused', async () => {
+  const md = `Intro.\n\n${T22}\nMid.\n\n| x | y |\n| --- | --- |\n| z | w |\n`;
+  await withEd(md, (ed) => {
+    const cmds = [addRowBefore, addRowAfter, deleteRow, addColumnBefore, addColumnAfter, deleteColumn];
+    const before = ed.view.state.doc;
+    const cell = (s) => { let p = null; before.descendants((n, pos) => { if (p === null && n.type.name === 'table_cell' && n.textContent === s) p = pos + 2; return p === null; }); return p; };
+    for (const [a, b] of [[2, cell('c')], [cell('d'), cell('d') + 12], [cell('c'), cell('z')]]) {
+      ed.view.dispatch(ed.view.state.tr.setSelection(TextSelection.create(ed.view.state.doc, a, b)));
+      for (const c of cmds) { assert.equal(run(ed, c), false, `${a}-${b}`); }
+      ed.view.dispatch(ed.view.state.tr.setSelection(TextSelection.create(ed.view.state.doc, b, a)));
+      for (const c of cmds) { assert.equal(run(ed, c), false, `${b}-${a}`); }
+    }
+    assert.ok(ed.view.state.doc.eq(before));
+  });
+});
+
+// A186 (2): docmodel's table_cell content is `inline*`, so no cell can hold a block. These prove
+// the parse and paste paths keep it so.
+const allCellsInline = (doc) => {
+  let ok = true;
+  doc.descendants((n) => { if (n.type.name === 'table_cell') n.forEach((c) => { if (!c.isInline) ok = false; }); });
+  return ok;
+};
+
+test('inline cells: the schema allows only inline content in a cell; parse of block-ish Markdown keeps cells inline', async () => {
+  const { schema } = await import('docmodel');
+  const cellType = schema.nodes.table_cell;
+  assert.equal(cellType.contentMatch.matchType(schema.nodes.paragraph), null);
+  assert.ok(cellType.contentMatch.matchType(schema.nodes.text));
+  assert.throws(() => cellType.createChecked(null, [schema.nodes.paragraph.create()]));
+  const doc = parseMarkdown('| a | b |\n| --- | --- |\n| - item x | > q `c` **b** $x$ |\n| # h | 1. n |\n');
+  doc.check();
+  assert.ok(allCellsInline(doc));
+});
+
+test('inline cells: pasting blocks (paragraphs, a list, a heading) into a cell keeps every cell inline and the table intact', async () => {
+  // jsdom has no ClipboardEvent; view.pasteHTML/pasteText only construct one to pass to handlers.
+  if (!globalThis.ClipboardEvent) globalThis.ClipboardEvent = class extends window.Event { constructor(t) { super(t); this.clipboardData = null; } };
+  await withEd(T22, (ed) => {
+    cursorIn(ed, 'c');
+    ed.view.pasteHTML('<p>one</p><ul><li>two</li><li>three</li></ul><h2>four</h2>');
+    const doc = ed.view.state.doc;
+    doc.check();
+    assert.ok(allCellsInline(doc), 'every cell stays inline');
+    // ProseMirror fits each pasted block into a new cell of the row: the row is now ragged.
+    const rows = tableShape(doc).rows;
+    assert.ok(rows[1].length > 2, JSON.stringify(rows));
+    // Column commands refuse a ragged table (column indices are ambiguous) and change nothing.
+    cursorIn(ed, 'a');
+    for (const c of [addColumnBefore, addColumnAfter, deleteColumn]) assert.equal(run(ed, c), false);
+    assert.ok(ed.view.state.doc.eq(doc));
+    // Row commands still work; deleting the ragged row repairs the table in one undo step.
+    cursorIn(ed, 'd');
+    checkOp(ed, deleteRow, [['a', 'b']]);
+    assert.equal(run(ed, deleteRow), true);
+    assert.equal(run(ed, addColumnAfter), true);
+    assert.deepEqual(tableShape(ed.view.state.doc).rows, [['a', 'b', '']]);
+    assertRoundTrip(ed);
+  });
+  await withEd(T22, (ed) => {
+    cursorIn(ed, 'b');
+    ed.view.pasteText('x\n\n- y\n\n# z');
+    ed.view.state.doc.check();
+    assert.ok(allCellsInline(ed.view.state.doc));
+  });
+});
