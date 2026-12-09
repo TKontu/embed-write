@@ -120,6 +120,12 @@ Notes from this run:
 
 - The pooled margin is small. r's upper end is 0.286 against the bar of 0.333.
 - The either-judge rule, beside, puts r's upper end at 0.558.
+- Added after the D-023 audit (strong model, its own script; the reading stands, every pooled figure equal, reading (2)
+  in 300 of 300 other seeds): social-science's indicative reading turns on the choice for c's interval. Its lower end
+  is 0.09992 over all draws where c is defined and 0.1000 over kept draws only, on either side of the 0.10 bar.
+- Added after the same audit: the pooled reading rests on the joint resample the row froze. Two variants that are not
+  the row's method, as sensitivity only: drawing each set's documents separately puts r's upper end at 0.318 to 0.374
+  over 100 seeds (mostly over 1/3); on the 18 documents in both sets alone, c's lower end is 0.078 (reading (1)).
 - The two judges behave very differently. deepseek-v4-flash answers "move" on most items, unmoved ones included.
   MiniMax-M3 rarely does. So the both-judges rule is close to MiniMax's own rule.
 

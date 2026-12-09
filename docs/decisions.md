@@ -1017,3 +1017,14 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the planner's, on LLM-built readings. No expert or operator judged anything in it.
 - **Unchanged:** D-019, D-023, D-031, D-034, D-039, D-050, D-051, D-056, D-058, D-059.
 - **Overturn:** the operator may overturn any item; the loop manager any of the planner's choices (D-031).
+
+## D-061 — After ZP-15: order analysis is closed; the next two tests wait on the operator; no null tails, post-hoc bounds or new pages meanwhile (2026-12-09, the loop manager's ruling under D-031 adopting a strong-model evaluation, recorded by the planner in supervised round 4, a diagnosing round)
+
+- **Observed:** ZP-15 (PR #1162; D-023 audit: the reading stands) read *ZP-14 rules out a flag worth a third of the ceiling*: r 0.072 [−0.192, 0.286] against the bar of 1/3. A post-hoc bound on LLM-built stand-in judges; the margin is small and rests on the joint resample the row froze (the audit's sensitivity figures are in the record). DE-22 (PR #1163) took the order mark off the demo; it shows only behind a labelled test switch.
+- **Ruling (the loop manager's, dashboard news of 2026-12-09, until this entry only a news line):** the read-only strong-model evaluation of 2026-12-09 (Fable, private `output/eval_20261209/report.md`; LLM-built, no expert or operator judgment) is adopted. Order is closed in one round: ZP-15 merged, the mark off, the demo being zone bands as description, the epistemic highlights and the placement hints. Stopped: null-variant tails, post-hoc bounds, LLM judges offered as proof of usefulness, new pages while three sit unmarked, triple reviews of one-shot runs, demo polish beyond the contrast fix, and concurrence bookkeeping.
+- **What follows, in the evaluation's order:** (1) a kill test of the grounds flag on the EP-46 operator page (kill: precision under 0.5 or lift under 0.2), only if the operator agrees to un-park the flag, which D-039 parked; (2) ZP-13 widened to the zones and the critic on a local model, when `local-reader-access` comes (kill: local zone kappa under 0.40 or dependence change under 0.40); each would get its own row with criteria frozen first (D-034). Neither can start today.
+- **D-056:** the analysis is blocked on the operator for both, and the round's news says so. The planner does not fill the gap with a further read of order or of placement (D-051 item 4, D-060 item 2).
+- **D-060:** item 2's reopening condition did not occur (pooled reading (2)). The ruling's news line names D-060 and adopts its direction; the planner reads that as the concurrence D-060 said was owed.
+- **Whose this is:** the ruling is the loop manager's, on an LLM-built evaluation; the wording here is the planner's. No expert and no operator judged anything in it.
+- **Unchanged:** D-019, D-023, D-031, D-034, D-039, D-050, D-051, D-056, D-058, D-059, D-060.
+- **Overturn:** the operator may overturn any item (D-031).
