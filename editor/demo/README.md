@@ -247,3 +247,14 @@ is below it, so the banner stays in view after the load-time scroll. The score l
 DE-14: the banner and the legend strip are also re-placed when "How good are these?" opens or closes, so
 the opened fold never covers the strip. The builder locates repeated sentences by order and formatting
 differences by a normalised match, but keeps only spans the page can match once (`page_safe`).
+
+## Out of the usual zone order (DE-19)
+
+`python -m experiments.demo_order REPORT.zones.json REPORT.order.json` writes the order sidecar from stored
+zones only (`zone_flag.rank_backward`, ZP-05's forward-order step; no provider call). The demo serves
+`<report>.order.json` beside the report (or `<sample>.order.json` in the sample folder) at `/api/order/<name>`;
+`build-static.js --order O` inlines it. For engineering and social-science a flagged paragraph gets a quiet
+"out of the usual order" mark that opens a one-sentence explanation, and the side panel carries the strength
+line (ZP-05's figures); any other kind, or no sidecar, shows no mark and "Order not shown for this kind of
+report." `smoke:served --block N --open-order` clicks block N's mark before its capture.
+`examples/demo/synthetic-sample-1.order.json` is built from the invented `synthetic-sample-1.zones.json`.

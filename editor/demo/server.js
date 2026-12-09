@@ -74,6 +74,11 @@ const MIME = {
 };
 
 /** @param {string} name @returns {string} */
+/** DE-19: the zone-order sidecar's file name. Production caller: handle()'s /api/order/. @param {string} name */
+export function orderName(name) {
+  return name.replace(/\.md$/, '') + '.order.json';
+}
+
 export function sidecarName(name) {
   return name.replace(/\.md$/, '') + '.moves.json';
 }
@@ -665,6 +670,14 @@ async function handle(req, res, ctx) {
     checkReportName(ctx.report, name);
     return handleSidecar(req, res, ctx.report.file, name);
   }
+  if (ctx.report && pathname.startsWith('/api/order/')) {
+    // DE-19: the zone-order sidecar `<report>.order.json` beside the report (experiments/demo_order.py).
+    const name = decodeURIComponent(pathname.slice('/api/order/'.length));
+    checkReportName(ctx.report, name);
+    const file = join(dirname(ctx.report.file), orderName(basename(ctx.report.file)));
+    if (!existsSync(file)) return sendError(res, 404, `no zone order for ${name}`);
+    return send(res, 200, MIME['.json'], await readFile(file, 'utf8'));
+  }
   if (ctx.report && pathname.startsWith('/api/moves/')) {
     const name = decodeURIComponent(pathname.slice('/api/moves/'.length));
     checkReportName(ctx.report, name);
@@ -754,6 +767,14 @@ async function handle(req, res, ctx) {
     checkSampleName(name);
     const file = join(ctx.dir, sidecarName(name));
     if (!existsSync(file)) return sendError(res, 404, `${sidecarName(name)} not found`);
+    return send(res, 200, MIME['.json'], await readFile(file, 'utf8'));
+  }
+
+  if (!ctx.report && pathname.startsWith('/api/order/')) {
+    // DE-19: the zone-order sidecar `<sample>.order.json` (experiments/demo_order.py).
+    const name = checkSampleName(decodeURIComponent(pathname.slice('/api/order/'.length)));
+    const file = join(ctx.dir, orderName(name));
+    if (!existsSync(file)) return sendError(res, 404, 'no zone order');
     return send(res, 200, MIME['.json'], await readFile(file, 'utf8'));
   }
 

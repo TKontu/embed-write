@@ -115,3 +115,19 @@ test('above the text one line only; the old limits text is folded behind "How go
   assert.equal(fold.querySelector('.placement-banner-more').textContent, LIMITS, 'the old text, exactly');
   assert.equal(banner.textContent, BANNER_LINE + BANNER_MORE + LIMITS, 'nothing else');
 });
+
+test('DE-19: --order inlines the order sidecar; one built for another text is refused', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'de19-'));
+  const rep = join(dir, 'report.md'), plc = join(dir, 'report.placement.json'), orderFile = join(dir, 'report.order.json');
+  writeFileSync(rep, source);
+  writeFileSync(plc, JSON.stringify(side));
+  const body = { schema: 1, kind: 'engineering', report_sha256: side.report_sha256,
+    paragraphs: [{ paragraph: 1, zone: 'frame', flagged: true, against: ['method'] }] };
+  writeFileSync(orderFile, JSON.stringify(body));
+  const page = await buildStaticPage({ report: rep, placement: plc, order: orderFile });
+  const data = JSON.parse(/<script type="application\/json" id="demo-static">([\s\S]*?)<\/script>/.exec(page)[1].replace(/\\u003c/g, '<'));
+  assert.deepEqual(JSON.parse(data.order), body);
+  writeFileSync(orderFile, JSON.stringify({ ...body, report_sha256: '0'.repeat(64) }));
+  await assert.rejects(buildStaticPage({ report: rep, placement: plc, order: orderFile }), /different text/);
+  rmSync(dir, { recursive: true, force: true });
+});

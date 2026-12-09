@@ -91,3 +91,18 @@ test('a malformed sidecar is refused, not drawn', () => {
   assert.throws(() => order.checkOrder({ kind: 'engineering', paragraphs: [{ paragraph: -1 }] }));
   assert.throws(() => order.checkOrder({ kind: 'engineering', paragraphs: [{ paragraph: 0, zone: 'intro', flagged: true, against: [] }] }));
 });
+
+test('the server serves <sample>.order.json by the sample name, 404 when absent', async () => {
+  const { startServer } = await import('../demo/server.js');
+  const { fileURLToPath } = await import('node:url');
+  const dir = fileURLToPath(new URL('../../examples/demo/', import.meta.url));
+  const run = await startServer({ dir, port: 0 });
+  try {
+    const ok = await fetch(new URL(`api/order/synthetic-sample-1.md`, run.url));
+    assert.equal(ok.status, 200);
+    const view = order.orderView(await ok.json());
+    assert.equal(view.shown, true);
+    assert.deepEqual(view.marks.map((m) => [m.paragraph, m.zone, m.against]), [[2, 'method', ['findings']]]);
+    assert.equal((await fetch(new URL(`api/order/synthetic-sample-2.md`, run.url))).status, 404);
+  } finally { await run.close(); }
+});
