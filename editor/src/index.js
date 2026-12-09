@@ -194,7 +194,9 @@ export function undo({ view }) {
 }
 export { linkAt, setLink, removeLink } from './link.js';
 export { insertFigure, setCaption, figureNumbers } from './figure.js';
-export { insertFigureRef, setFigureName, figureRefs } from './xref.js';
+export { insertFigureRef, setFigureName, figureRefs, tableRefs, sectionRefs, insertTableRef, insertSectionRef,
+  setTableName, setSectionName } from './xref.js';
+export { sectionNumbers } from './sections.js';
 export { insertFootnote, deleteFootnote, footnoteDefinitionFor, footnoteReferencesFor, goToFootnote } from './footnote.js';
 export { insertSectionTemplate } from './template.js';
 export { renderDiff } from './diff.js';
@@ -209,4 +211,4 @@ export { analysisRequestPlugin } from './analysis.js';
 export { pastePlugin, looksLikeMarkdown } from './paste.js';
 export { legendCss, renderLegendPanel } from './legend.js';
 export { insertTable, addRowBefore, addRowAfter, deleteRow, addColumnBefore, addColumnAfter, deleteColumn,
-  nextCell, previousCell, tableKeymap } from './table.js';
+  nextCell, previousCell, tableKeymap, tableNumbers } from './table.js';
