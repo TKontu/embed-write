@@ -35,6 +35,10 @@ Points the row leaves open, fixed here (deciding nothing beyond the row):
    equal to this freeze's sha256 and, on the gateway, the cited opt-in.
 6. κ(local, deepseek-v4-flash) beside: ``epistemic_critic.agreement`` (three labels, document bootstrap as in EP-43)
    on the items both answered, deepseek's labels from EP-43's ``labels.jsonl`` under the frozen prompt.
+7. D-063: ``/running`` is read (one ``zrl.loaded()`` call) before every chat request; the first request uses the
+   check ``run`` makes before starting. A state that is neither "loaded" nor "card free" stops the run as waiting:
+   nothing more is sent and no reply is logged for the job in flight (EP-43's ``run_calls`` has already written its
+   ``sent`` line, as for a connection error). The body carries ``presence_penalty`` 0 (``zrl.Client.chat``).
 """
 from __future__ import annotations
 
@@ -64,7 +68,8 @@ KILL_RULE = ('dependence change (share of tested items whose verdict turns to "g
              'otherwise EP-43\'s rule B words, its control clause unchanged')
 LIMITS_TEXT = ['LLM-on-LLM: the critic is an LLM; no expert judged any item',
                'rule B shows dependence on the named units, not correctness',
-               'one model, EP-43\'s prompt written for cloud critics, one pass, one sample of 400']
+               'one model, EP-43\'s prompt written for cloud critics, one pass, one sample of 400',
+               zrl.HYBRID_LIMIT]
 
 
 class Stop(Exception):
@@ -84,16 +89,24 @@ def reading(tested: int, named: float, control: float) -> str:
 
 class LocalCritic:
     """EP-43's model interface (``model(prompt, temperature=0)``, ``model_id``, ``last_reply_meta``) over the ZP-13
-    client. After one stop it sends nothing more."""
+    client. Reads ``/running`` before every request (point 7). After one stop it sends nothing more."""
 
-    def __init__(self, client, alias):
+    def __init__(self, client, alias, checked=False):
         self.client, self.model_id, self.last_reply_meta, self.stopped = client, alias, None, None
+        self.checked = checked  # True when the caller has just made the check that covers the next request
 
     def __call__(self, prompt, temperature=0):
         if self.stopped:
             raise Stop(self.stopped)
         if temperature != 0:
             raise SystemExit('refused: temperature must be 0')
+        if self.checked:
+            self.checked = False
+        else:
+            state, _ = zrl.loaded(self.client, self.model_id)
+            if state not in zrl.SENDABLE:
+                self.stopped = f'alias {state}'
+                raise Stop(self.stopped)
         try:
             r = self.client.chat(self.model_id, prompt)
         except zrl.EndpointDown as exc:
@@ -117,7 +130,7 @@ def _settings(base) -> dict:
     return {'module_sha256': sha256(Path(__file__).resolve()), 'epistemic_critic2_sha256': sha256(ec2.__file__),
             'zone_reader_local_sha256': sha256(zrl.__file__), 'base': ep['base'], 'host': ep['host'],
             'port': ep['port'], 'timeout': zrl.TIMEOUT, 'max_tokens': MAX_TOKENS, 'temperature': 0,
-            'attempts': ec2.ATTEMPTS, 'workers': WORKERS, 'slot': SLOT, 'b_items': ec2.B_ITEMS, 'b_min': ec2.B_MIN}
+            'presence_penalty': zrl.PRESENCE_PENALTY, 'attempts': ec2.ATTEMPTS, 'workers': WORKERS, 'slot': SLOT, 'b_items': ec2.B_ITEMS, 'b_min': ec2.B_MIN}
 
 
 def freeze(out, ep43, base, alias, size, quantisation, card) -> dict:
@@ -165,7 +178,10 @@ def _as_slot(got: dict) -> dict:
 
 
 def run(out, ep43, base, record_root=None, env_file=None) -> dict:
-    """Labels, then the intervention; one request at a time; continues from its logs; one pass."""
+    """Labels, then the intervention; one request at a time; continues from its logs; one pass.
+
+    ``/running`` is read before every chat request (point 7). Limit: a race remains between that GET and the
+    request; another model taking c0 in that gap is not seen before the request is sent."""
     out = Path(out)
     f = _frozen(out, ep43, base, record_root)
     if (out / 'done.json').exists():
@@ -175,7 +191,7 @@ def run(out, ep43, base, record_root=None, env_file=None) -> dict:
     state, _ = zrl.loaded(c, alias)
     if state not in zrl.SENDABLE:
         raise SystemExit(f'stopped: alias {state}; waiting')
-    critic = LocalCritic(c, alias)
+    critic = LocalCritic(c, alias, checked=True)
     models = {PROVIDER: critic}
     its = _items(ep43)
     sha = f['prompt_sha256']
