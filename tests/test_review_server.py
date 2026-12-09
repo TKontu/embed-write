@@ -291,6 +291,8 @@ class ReviewServerTests(unittest.TestCase):
 class WithdrawnAnswerTests(unittest.TestCase):
     """RS-11: retire a withdrawn page's answer, restore one from a history snapshot."""
     MARK = 'PLANTEDSECRET'
+    BUILD = 'b' * 64
+    UNLISTED = '--allow-unlisted-build'
 
     setUp = ReviewServerTests.setUp
     cli = ReviewServerTests.cli
@@ -316,7 +318,7 @@ class WithdrawnAnswerTests(unittest.TestCase):
         history.mkdir(exist_ok=True)
         stamp = '20260101T000000.000001Z'
         path = history / (name or f'{stamp}-{page}-0.json')
-        answer = {'q': 'old ' + self.MARK} if answer is None else answer
+        answer = {'q': 'old ' + self.MARK, 'page_sha256': self.BUILD} if answer is None else answer
         path.write_text(json.dumps({'page_id': page, 'received_at': stamp, 'answer': answer, **extra},
                                    indent=2, sort_keys=True) + '\n')
         return path.name
@@ -403,7 +405,7 @@ class WithdrawnAnswerTests(unittest.TestCase):
                 (self.root / 'answers.json').write_bytes(bad)
                 for go in ((), ('--go',)):
                     self.refused('retire', '--page', 'gone', *go)
-                    self.refused('restore', '--page', 'gone', '--snapshot', name, *go)
+                    self.refused('restore', '--page', 'gone', self.UNLISTED, '--snapshot', name, *go)
 
     def test_bad_arguments_refused(self):
         self.seed()
@@ -418,10 +420,10 @@ class WithdrawnAnswerTests(unittest.TestCase):
             self.assertEqual(self.cli('start', '--port', '0').returncode, 0)
             before = self.digest()
             self.assertIn('answers=1', self.ok('retire', '--page', 'gone'))
-            self.ok('restore', '--page', 'gone', '--snapshot', name)
+            self.ok('restore', '--page', 'gone', self.UNLISTED, '--snapshot', name)
             self.assertEqual(self.digest(), before)
             commands = (('retire', '--page', 'gone', '--go'),
-                        ('restore', '--page', 'gone', '--snapshot', name, '--go'))
+                        ('restore', '--page', 'gone', self.UNLISTED, '--snapshot', name, '--go'))
             for command in commands:
                 self.assertIn('server', self.refused(*command))
             # The flock alone is enough: hide the pid file.
@@ -460,7 +462,7 @@ class WithdrawnAnswerTests(unittest.TestCase):
                 raw = self.seed()
                 args = ['--page', 'gone', '--go']
                 if command == 'restore':
-                    args += ['--snapshot', self.snapshot()]
+                    args += [self.UNLISTED, '--snapshot', self.snapshot()]
                 with patch.object(review_import.os, 'replace', side_effect=OSError(self.MARK)):
                     self.assertEqual(self.run_main(command, *args), 2)
                 self.assertEqual((self.root / 'answers.json').read_bytes(), raw)
@@ -470,7 +472,10 @@ class WithdrawnAnswerTests(unittest.TestCase):
                     self.assertEqual(self.copies(), [raw])
 
     def test_two_posts_stop_restore_first_start_get(self):
-        first, second = {'q': 'first ä ' + self.MARK}, {'q': 'second'}
+        build = f'<script>const initial={{"page_sha256": "{self.BUILD}"}};</script>'
+        (self.root / 'pages/alpha.html').write_text(build)
+        first = {'q': 'first ä ' + self.MARK, 'page_sha256': self.BUILD}
+        second = {'q': 'second', 'page_sha256': self.BUILD}
         try:
             self.assertEqual(self.cli('start', '--port', '0').returncode, 0)
             port = self.rs._read_pid(self.root)['port']
@@ -495,24 +500,24 @@ class WithdrawnAnswerTests(unittest.TestCase):
     def test_restore_unlisted_page_without_answers_file(self):
         name = self.snapshot()
         (self.root / 'pages.json').unlink()
-        self.ok('restore', '--page', 'gone', '--snapshot', name, '--go')
+        self.ok('restore', '--page', 'gone', self.UNLISTED, '--snapshot', name, '--go')
         self.assertEqual(json.loads((self.root / 'answers.json').read_text()),
-                         {'gone': {'q': 'old ' + self.MARK}})
+                         {'gone': {'q': 'old ' + self.MARK, 'page_sha256': self.BUILD}})
         self.assertEqual(self.copies(), [])
 
     def test_restore_distinguishes_true_from_one(self):
         (self.root / 'answers.json').write_text('{"gone": {"q": 1}}')
-        self.ok('restore', '--page', 'gone', '--snapshot', self.snapshot(answer={'q': True}), '--go')
+        self.ok('restore', '--page', 'gone', self.UNLISTED, '--snapshot', self.snapshot(answer={'q': True, 'page_sha256': self.BUILD}), '--go')
         self.assertIs(json.loads((self.root / 'answers.json').read_text())['gone']['q'], True)
 
     def test_restore_accepts_largest_text_submission(self):
         # Two-byte characters are stored as six-byte escapes, so the file exceeds the body limit.
-        answer = {'q': 'ä' * (self.rs._MAX_BODY // 2 - 8)}
+        answer = {'q': 'ä' * (self.rs._MAX_BODY // 2 - 60), 'page_sha256': self.BUILD}
         self.rs._store_answer(self.root, 'gone', answer)
         (self.root / 'answers.json').unlink()
         name = next((self.root / 'history').iterdir()).name
         self.assertGreater((self.root / 'history' / name).stat().st_size, self.rs._MAX_BODY)
-        self.ok('restore', '--page', 'gone', '--snapshot', name, '--go')
+        self.ok('restore', '--page', 'gone', self.UNLISTED, '--snapshot', name, '--go')
         self.assertEqual(self.rs._load_answer(self.root, 'gone'), answer)
 
     def test_restore_refuses_bad_names_and_files(self):
@@ -534,11 +539,11 @@ class WithdrawnAnswerTests(unittest.TestCase):
                  wrong, f'{stamp}9.json', self.snapshot(page='other')]
         for name in names:
             with self.subTest(name=name):
-                self.refused('restore', '--page', 'gone', '--snapshot', name)
-                self.refused('restore', '--page', 'gone', '--snapshot', name, '--go')
+                self.refused('restore', '--page', 'gone', self.UNLISTED, '--snapshot', name)
+                self.refused('restore', '--page', 'gone', self.UNLISTED, '--snapshot', name, '--go')
         history.rename(self.root / 'real')
         history.symlink_to(self.root / 'real')
-        self.refused('restore', '--page', 'gone', '--snapshot', good, '--go')
+        self.refused('restore', '--page', 'gone', self.UNLISTED, '--snapshot', good, '--go')
         self.refused('retire', '--page', 'gone', '--go')
 
     def test_restore_refuses_malformed_and_oversized_records(self):
@@ -546,7 +551,7 @@ class WithdrawnAnswerTests(unittest.TestCase):
         name = self.snapshot()
         path = self.root / 'history' / name
         mark = self.MARK
-        good = {'page_id': 'gone', 'received_at': 'x', 'answer': {'q': mark}}
+        good = {'page_id': 'gone', 'received_at': 'x', 'answer': {'q': mark, 'page_sha256': self.BUILD}}
         bad = ['', '{"answer": "' + mark, '[]', 'null', '[' * 200000,
                json.dumps({**good, 'answer': [mark]}), json.dumps({**good, 'extra': 1}),
                json.dumps({'page_id': 'gone', 'answer': {}}), json.dumps({**good, 'received_at': 1}),
@@ -557,8 +562,8 @@ class WithdrawnAnswerTests(unittest.TestCase):
         for text in bad:
             with self.subTest(text=text[:40], size=len(text)):
                 path.write_text(text)
-                self.refused('restore', '--page', 'gone', '--snapshot', name)
-                self.refused('restore', '--page', 'gone', '--snapshot', name, '--go')
+                self.refused('restore', '--page', 'gone', self.UNLISTED, '--snapshot', name)
+                self.refused('restore', '--page', 'gone', self.UNLISTED, '--snapshot', name, '--go')
 
 
 class MissingBehaviorTest(unittest.TestCase):

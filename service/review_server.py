@@ -18,12 +18,20 @@ Two operator commands change stored answers while the server is stopped; both ar
 without ``--go``:
 
 ``retire --root DIR --page ID [--go]`` removes the answer of a page ``pages.json`` no longer lists.
-``restore --root DIR --page ID --snapshot NAME [--go]`` puts the answer in
-``history/<NAME>`` (one submission's file) back; the page need not be listed.
+``restore --root DIR --page ID --snapshot NAME [--allow-unlisted-build] [--go]`` puts the answer
+in ``history/<NAME>`` (one browser submission's file) back. The answer's page build is its
+``page_sha256``; restore refuses (RS-12) an answer without one, and one whose build differs from
+the single ``"page_sha256"`` in the ``pages/<ID>.html`` that ``pages.json`` lists. A page no
+longer listed is refused unless ``--allow-unlisted-build`` is given (the build is then readable
+but unchecked).
 
 With ``--go`` each first makes a fsynced byte copy of ``answers.json`` as
-``history/answers-superseded-*.json``, then replaces ``answers.json`` atomically; a rerun completes
-an interrupted run and reuses the copy. They hold the server's own lock throughout and refuse
+``history/answers-superseded-*.json``, then writes a submission record beside the browser ones
+(``history/<stamp>-<ID>-<n>.json``, same keys plus ``operator``: restore
+``{"action": "restore", "snapshot": NAME}`` with the restored answer; retire, a retraction,
+``{"action": "retire", "page_sha256": build or null}`` with ``answer`` null), then replaces
+``answers.json`` atomically; a rerun completes an interrupted run and reuses the copy (it may
+write the record again). Operator records are not themselves restorable snapshots. They hold the server's own lock throughout and refuse
 (exit 2) beside a live server. A dry run only reads, creates no file and may run beside one.
 Output is counts and page ids, never answers. Memory: ``answers.json`` whole, as in the server
 (one body of at most 1 MiB, plus formatting, per page id ever answered), and one snapshot.
@@ -115,8 +123,12 @@ def _registered(root: Path) -> dict[str, str]:
 
 def _atomic_write(path: Path, text: str) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _store_answer(root: Path, page_id: str, answer: dict[str, Any]) -> None:
@@ -132,14 +144,26 @@ def _store_answer(root: Path, page_id: str, answer: dict[str, Any]) -> None:
             raise _AnswersCorrupt("answers.json is not a JSON object")
         current[page_id] = answer
         _atomic_write(path, json.dumps(current, indent=2, sort_keys=True) + "\n")
-        history = root / "history"
-        history.mkdir(exist_ok=True)
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
-        n = 0
-        while (target := history / f"{stamp}-{page_id}-{n}.json").exists():
-            n += 1
-        record = {"page_id": page_id, "received_at": stamp, "answer": answer}
-        _atomic_write(target, json.dumps(record, indent=2, sort_keys=True) + "\n")
+        _write_record(root, page_id, answer)
+
+
+def _write_record(
+    root: Path, page_id: str, answer: dict[str, Any] | None,
+    operator: dict[str, Any] | None = None,
+) -> Path:
+    """One submission record ``history/<stamp>-<page_id>-<n>.json``; an operator record adds
+    ``operator`` (``restore``: the answer put back; ``retire``: ``answer`` is null)."""
+    history = root / "history"
+    history.mkdir(exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+    n = 0
+    while (target := history / f"{stamp}-{page_id}-{n}.json").exists():
+        n += 1
+    record: dict[str, Any] = {"page_id": page_id, "received_at": stamp, "answer": answer}
+    if operator is not None:
+        record["operator"] = operator
+    _atomic_write(target, json.dumps(record, indent=2, sort_keys=True) + "\n")
+    return target
 
 
 def _load_answer(root: Path, page_id: str) -> dict[str, Any] | None:
@@ -428,6 +452,44 @@ def _read_snapshot(root: Path, page_id: str, name: str) -> dict[str, Any]:
     return answer
 
 
+_BUILD = re.compile(r'"page_sha256": "([0-9a-f]{64})"')
+
+
+def _build_of(answer: dict[str, Any] | None) -> str | None:
+    """The page build an answer was given on: its ``page_sha256``, or None."""
+    value = answer.get("page_sha256") if isinstance(answer, dict) else None
+    return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) else None
+
+
+def _check_build(root: Path, page_id: str, answer: dict[str, Any], allow_unlisted: bool) -> None:
+    """Refuse a restore unless the answer was given on the build ``pages.json`` now serves."""
+    build = _build_of(answer)
+    if build is None:
+        raise _Refused("snapshot answer carries no page-build identity (page_sha256)")
+    raw, pages = _read_object(root / "pages.json")
+    if raw is not None and any(not _PAGE_ID.fullmatch(k) or not isinstance(v, str)
+                               for k, v in pages.items()):
+        raise _Refused("pages.json is malformed")
+    if raw is None or page_id not in pages:
+        if not allow_unlisted:
+            raise _Refused(f"page {page_id} is not listed; its build cannot be checked "
+                           "(--allow-unlisted-build to restore anyway)")
+        return
+    try:
+        fd = os.open(root / "pages" / f"{page_id}.html", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with open(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise _Refused("listed page is not a regular file")
+            html = stream.read(64 * _MAX_BODY).decode("utf-8", "replace")
+    except OSError as exc:
+        raise _Refused(f"listed page {page_id} is missing or unreadable") from exc
+    current = set(_BUILD.findall(html))
+    if len(current) != 1:
+        raise _Refused(f"listed page {page_id} carries no single page-build identity")
+    if current != {build}:
+        raise _Refused(f"snapshot answer belongs to another build of page {page_id}")
+
+
 def _plan_edit(
     root: Path, args: argparse.Namespace
 ) -> tuple[bytes | None, dict[str, Any], bool, str]:
@@ -441,10 +503,13 @@ def _plan_edit(
     stored = page_id in answers
     if args.command == "retire":
         changed = stored
-        answers.pop(page_id, None)
+        removed = answers.pop(page_id, None)
+        args.record = (None, {"action": "retire", "page_sha256": _build_of(removed)})
         counts = f"answers={int(stored)} kept={len(answers)}"
     else:
         answer = _read_snapshot(root, page_id, args.snapshot)
+        _check_build(root, page_id, answer, args.allow_unlisted_build)
+        args.record = (answer, {"action": "restore", "snapshot": args.snapshot})
         # Compare as JSON text: in Python True == 1, in an answer they differ.
         changed = not stored or (
             json.dumps(answers[page_id], sort_keys=True) != json.dumps(answer, sort_keys=True))
@@ -489,6 +554,9 @@ def _answers_command(root: Path, args: argparse.Namespace) -> int:
                 text = json.dumps(answers, indent=2, sort_keys=True) + "\n"
                 if raw is not None:
                     _history_copy(root, raw)
+                # Before the rewrite: an interrupted run may leave a second record on rerun,
+                # never a changed answer without one.
+                _write_record(root, args.page, *args.record)
                 atomic_write(root / "answers.json", text)
         print(f"{args.command}: page={args.page} applied=1 {counts}")
         return 0
@@ -597,6 +665,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-any-lan", action="store_true")
     parser.add_argument("--page", metavar="ID", help="retire, restore: the page id")
     parser.add_argument("--snapshot", metavar="NAME", help="restore: file name inside history/")
+    parser.add_argument("--allow-unlisted-build", action="store_true",
+                        help="restore: allow a page pages.json no longer lists (its build unchecked)")
     parser.add_argument("--go", action="store_true", help="retire, restore: write (default: dry run)")
     args = parser.parse_args(argv)
     root = args.root.resolve()
