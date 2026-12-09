@@ -89,7 +89,7 @@ Second review of PR #1166 (N1, N2) and amendment D-064. No chat request was made
 
 **Unaudited.** Neither reading may be quoted before the planner's strong-model D-023 audit.
 
-**Deviation (D-065).** The operator switched ZP-13 to the alias `c0.qwen4-35b-a3b-iq4` on card c0 (IQ4, 4-bit; the
+**Deviation (D-066).** The operator switched ZP-13 to the alias `c0.qwen4-35b-a3b-iq4` on card c0 (IQ4, 4-bit; the
 endpoint does not report the exact GGUF variant). The planner amended the run record (bf9d2dd), froze both parts again
 (part Z `freeze.json` sha256 00d9f07a…31a8, part C 96fc675c…2dbc; the Q8 freezes are kept as `*.q8-superseded.*`)
 and ran command 1 (part Z `label`) itself with its own driver. That record amendment did not get a strong-model
@@ -135,7 +135,7 @@ review before the run. No rule of the row changed. Card c2 was never requested.
     CPU and the rest on card c0; the planner reads D-019 as met on the operator's naming of the alias (D-063, beside
     D-062); seconds per paragraph and per call describe this hybrid configuration, not a model wholly on a GPU
 - For the audit: the last limit still says "Q8_0" although the run used the IQ4 alias (the module's fixed text was
-  not changed with D-065). The serving layout of the IQ4 alias is not recorded here.
+  not changed with D-066). The serving layout of the IQ4 alias is not recorded here.
 - sha256:
   - `results.json` 1fd7dc71f65fc48f67b8a844b71e2d08b327718ea772b94d5dd99235b37ae283
   - `label.jsonl` (664,952 bytes) 98d1676d0c01e7204fbf089aa361456414e034bdcd31ad0f4331c13f483c40fa
