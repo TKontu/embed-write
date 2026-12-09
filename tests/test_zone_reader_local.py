@@ -53,7 +53,10 @@ class Fake(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # the client timed out first
 
     def do_GET(self):
         self._go('GET')
@@ -83,6 +86,7 @@ class FakeServer:
     def __enter__(self):
         self.srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Fake)
         self.srv.requests, self.srv.routes = [], {}
+        self.srv.handle_error = lambda *a: None  # the connection-error case raises on purpose
         self.t = threading.Thread(target=self.srv.serve_forever, daemon=True)
         self.t.start()
         self.port = self.srv.server_address[1]
@@ -242,7 +246,8 @@ class Preflight(unittest.TestCase):
 
     def test_alias_loaded_sends_only_fixed_prompt(self):
         with FakeServer() as fs:
-            fs.standard()
+            fs.standard(chat=lambda s, r: (200, {'choices': [{'message': {'content': 'ready'},
+                                                              'finish_reason': 'stop'}]}, {}))
             rep = zrl.preflight(fs.base, alias=ALIAS)
             self.assertEqual(len(fs.chats), 1)
             self.assertEqual(fs.chats[0]['body']['messages'], [{'role': 'user', 'content': zrl.PREFLIGHT_PROMPT}])
@@ -367,7 +372,7 @@ class Label(Setup):
         with FakeServer() as fs, mock.patch.object(zrl, 'HOST', '127.0.0.1'), \
                 mock.patch.object(zrl, 'PORT', fs.port):
             fs.standard(chat=lambda s, r: (200, {'model': ALIAS, 'choices': [{'message': {'content':
-                        reply_for(s, r)[1]['choices'][0]['message']['content'] + ' ' + KEY},
+                        'echo ' + KEY + '\n' + reply_for(s, r)[1]['choices'][0]['message']['content']},
                         'finish_reason': 'stop'}]}, {}))
             self.freeze(fs.base)
             got = self.label(fs.base)
@@ -612,7 +617,7 @@ class Read(Setup):
             self.assertEqual(json.loads(text), got['results'])
             self.assertEqual(got['sha256'], hashlib.sha256(text.encode()).hexdigest())
             self.assertIn(got['results']['reading'], zrl.READINGS)
-            self.assertEqual(got['results']['calls'], len(fs.chats))
+            self.assertEqual(got['results']['calls'], len(fs.chats) - 1)  # the 500 was no attempt
             with self.assertRaises(SystemExit):
                 zrl.read(self.out, record_root=self.rec, data=self.data, draws=50)
 
