@@ -5,7 +5,7 @@
 // history event (appendTransaction), the docmodel's rule for new nodes; kept rows and cells are
 // copied with their ids. Align: GFM stores align per column (the delimiter row); parse puts it on
 // every cell of the column and serialize reads the header row, so a new cell takes its column's
-// header align and a new column has none.
+// header align and a new column takes the align of the column it was added beside.
 // Production caller: createEditor wires tableKeymap (Tab/Shift-Tab). The other commands are
 // exported and unwired by design: no menu/toolbar UI calls them yet (BH-01 note).
 import { keymap } from '@milkdown/prose/keymap';
@@ -154,12 +154,13 @@ const addColumn = (side) => (state, dispatch) => {
   const at = tableAt(state);
   if (!at) return false;
   const i = at.col + side;
-  const next = withCells(at.table, (cs) => cs.splice(i, 0, schema.nodes.table_cell.create()));
+  const align = alignOf(at.table, at.col);
+  const next = withCells(at.table, (cs) => cs.splice(i, 0, schema.nodes.table_cell.create({ align })));
   return apply(state, dispatch, at, next, at.row, i);
 };
-/** New empty column (no align) left of the cursor's column. */
+/** New empty column, with the cursor column's align, left of the cursor's column. */
 export const addColumnBefore = addColumn(0);
-/** New empty column (no align) right of the cursor's column. */
+/** New empty column, with the cursor column's align, right of the cursor's column. */
 export const addColumnAfter = addColumn(1);
 
 /**

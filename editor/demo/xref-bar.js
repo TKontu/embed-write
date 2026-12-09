@@ -138,6 +138,7 @@ export function mountXrefBar(bar, usable, stillCurrent, after) {
     const sel = view.state.selection;
     const $h = kind === 'fig' && sel.$from.parent !== sel.$head.parent ? sel.$from : sel.$head;
     if (kind === 'sec') return $h.depth >= 1 ? $h.before(1) : -1;
+    // Figure branch mirrors the cursor logic of setFigureName (src/xref.js) and setCaption (src/figure.js).
     if (kind === 'fig') return $h.depth >= 1 ? $h.before($h.depth) : -1;
     for (let d = $h.depth; d > 0; d--) if ($h.node(d).type.name === 'table') return $h.before(d);
     return -1;
