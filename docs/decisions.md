@@ -1028,3 +1028,10 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the ruling is the loop manager's, on an LLM-built evaluation; the wording here is the planner's. No expert and no operator judged anything in it.
 - **Unchanged:** D-019, D-023, D-031, D-034, D-039, D-050, D-051, D-056, D-058, D-059, D-060.
 - **Overturn:** the operator may overturn any item (D-031).
+
+## D-062 — ZP-13 unblocked and widened: local reader c0.qwen4-35b-a3b on zones and on the critic's dependence (2026-12-09, the loop manager's restart message passing the operator's choice; recorded by the planner in supervised round 1)
+- **What came:** the operator put `LOCAL_LLM_API_KEY` in `.env` (gateway 192.168.0.94:9292, auth verified by the loop manager) and named the alias `c0.qwen4-35b-a3b`. This answers `local-reader-access` and is the opt-in of invariant I9 for ZP-13's run.
+- **Card rule:** c2 is busy with another project: never request a c2 alias or split variant; read `/running` first and wait rather than evict.
+- **Widening:** ZP-13 gains part C (EP-43 rule B with the local critic) and two kills from the evaluation's T2: local zone kappa against agreed labels under 0.40, or dependence change under 0.40. Frozen in the row before any call (D-034).
+- **Lane:** a Claude lane (Codex limited to 2026-12-11, D-008); harness change under strong-model review (D-014, D-019 option B), run record review-gated and merged before any corpus call.
+- **Unchanged:** D-019, D-023, D-034, D-039, D-056, D-058, D-061 (order analysis stays closed).
