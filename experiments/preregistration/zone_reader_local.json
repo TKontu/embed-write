@@ -6,19 +6,19 @@
  "metric": "Part Z: G = min(kappa(L,M), kappa(L,D)) - kappa(M,D) by moves_inventory.kappa on the paragraphs all three readers answered, 95 % interval from 2,000 document resamples (numpy.random.default_rng(91000003)); kappa(L, agreed). Part C: EP-43's part B shares (epistemic_critic2.part_b) with document-bootstrap intervals.",
  "confirmed_by": "PR review of this promotion (Fable, D-034, D-014) and the strong-model review of PR #1166 (D-019 option B), per row ZP-13, D-062, D-063 and D-064; promoted by the planner (D-031); no expert or operator judgment",
  "confirmed_at": "2026-12-09T17:42:36Z",
- "opt_in": "D-062: the operator put LOCAL_LLM_API_KEY in .env and named the alias c0.qwen4-35b-a3b (card c0) in answer to local-reader-access; this is invariant I9's opt-in for ZP-13's run (both parts)",
- "freeze_sha256": "e22dbad156fb518a81d29524638f45b6900369ebfd9bae93afb82b672bfcd512",
+ "opt_in": "D-062: the operator put LOCAL_LLM_API_KEY in .env and named the alias c0.qwen4-35b-a3b (card c0) in answer to local-reader-access; this is invariant I9's opt-in for ZP-13's run (both parts); D-065: the operator switched the alias to c0.qwen4-35b-a3b-iq4",
+ "freeze_sha256": "00d9f07acdd14b60e3b424b181090acbcfcd6307f6d3e3a30c5d809daeba31a8",
  "part_c": {
-  "freeze_sha256": "63f4bf890158af5864a3a86bd4a2422c8a0100860f0581bd824c636d3803d92e",
+  "freeze_sha256": "96fc675c5b1c6a35778373fe6f2709362cada93c75488c389391d8fe1e2b2dbc",
   "inputs": "EP-43's output/epistemic-critic/r313-2 (sample.jsonl, freeze.json, labels.jsonl), hashes in part C's freeze.json, checked by epistemic_critic2.check_frozen"
  },
  "model": {
-  "alias": "c0.qwen4-35b-a3b",
+  "alias": "c0.qwen4-35b-a3b-iq4",
   "size": "35B-A3B (mixture of experts)",
-  "quantisation": "Q8_0 GGUF (unsloth/Qwen4-35B-A3B-GGUF), as the gateway's /running launch command shows",
+  "quantisation": "IQ4 (4-bit) GGUF of Qwen 4 35B-A3B, as the operator named it; the endpoint does not report the exact variant",
   "card": "c0, as the operator named it",
   "gpu_basis": "that the model runs on a GPU rests on the operator's naming of the alias and card; an OpenAI-compatible endpoint does not report it",
-  "offload": "fact and limit (D-063, beside D-062): the gateway serves the alias as Q8_0 GGUF with the token embeddings and the expert weights of blocks 18 to 39 on CPU and the rest on card c0; the planner reads D-019 as met on the operator's naming of the alias (D-063); seconds per paragraph and per call describe this hybrid configuration, not a model wholly on a GPU",
+  "offload": "not known for the iq4 alias; the Q8_0 hybrid CPU/GPU fact (D-063) described the superseded alias",
   "sampling": "the request sends presence_penalty 0 (overriding the server's 1.5) and temperature 0; the server's top-p and top-k do nothing at temperature 0"
  },
  "endpoint": {
@@ -37,5 +37,6 @@
   "python -m experiments.critic_dependence_local read --root /work/embed-write/output"
  ],
  "order": "Z then C, one pass each; D-023 strong-model audit before either reading is reported",
- "note": "freeze.json records each module's sha256; any change to either module after this freeze needs a new freeze (no call has been made, so the private freezes can be redone) and new sha256s here. Refrozen by R313/A201 after the D-063 code change (no call made): part Z e22dbad1…cd512, part C 551b293b…7c5. Part C refrozen by R313/A202 after the D-064 code change (no call made): part C 63f4bf89…d92e; part Z unchanged"
+ "note": "freeze.json records each module's sha256; any change to either module after this freeze needs a new freeze (no call has been made, so the private freezes can be redone) and new sha256s here. Refrozen by R313/A201 after the D-063 code change (no call made): part Z e22dbad1…cd512, part C 551b293b…7c5. Part C refrozen by R313/A202 after the D-064 code change (no call made): part C 63f4bf89…d92e; part Z unchanged",
+ "deviation": "Disclosed deviation (operator via the loop manager, 2026-12-09 ~19:15 UTC, recorded as D-065): c0.qwen4-35b-a3b passed health but hung (110 s, attempts timed out); ZP-13 switched to c0.qwen4-35b-a3b-iq4 (the operator's Qwen 4 at 4-bit, already loaded on c0, warm reply 0.6 s). Part Z re-frozen with the new alias (old freeze kept as freeze.q8-superseded.json, sha 'e22dbad1...cd512'); 3 outcomes the Q8 alias had written (18:38-18:41 UTC, 3 jobs' corpus text sent) moved aside as label.q8-superseded.jsonl and not used; the pass restarts from job 1 on the iq4 alias. No rule, threshold or module changed. Part C re-frozen likewise (no part C call had been made; old freeze kept as freeze.q8-superseded.json). The D-023 audit must check this deviation."
 }
