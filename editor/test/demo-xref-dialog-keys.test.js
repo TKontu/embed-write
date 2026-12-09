@@ -110,7 +110,7 @@ test('namedTargets (src/index.js) lists named figures, tables and sections with 
     assert.equal(n.type.name, { fig: 'paragraph', tbl: 'table', sec: 'heading' }[t.kind]);
   }
   assert.equal(String(got[0].number), '1');
-  assert.match(String(got[2].number), /^\d+$/);
+  assert.match(String(got[2].number), /^\d+(\.\d+)*$/, 'a section number such as 2 or 1.1');
   reset();
 });
 
