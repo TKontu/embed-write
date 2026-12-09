@@ -1624,6 +1624,81 @@ async function main() {
     });
   }
 
+  // BH-01 (A185): Tab / Shift+Tab between table cells with real Chromium key events. A table is
+  // inserted through the bar at a fresh line, text typed after each press, and the cell each run
+  // landed in read from the Markdown the demo would save. Tab in the last cell adds a row and puts
+  // the caret in its first cell (table.js nextCell); Shift+Tab in the first cell is a handled no-op.
+  /** Rows of trimmed cell texts of the last table in `md` (delimiter row dropped). @param {string} md */
+  const lastTable = (md) => {
+    /** @type {string[][]} */ let rows = []; let inTable = false;
+    for (const line of md.split('\n')) {
+      if (line.startsWith('|')) {
+        if (!inTable) { rows = []; inTable = true; }
+        if (!/^\|[\s:|-]+\|$/.test(line)) rows.push(line.slice(1, -1).split('|').map((c) => c.trim()));
+      } else inTable = false;
+    }
+    return rows;
+  };
+  await step('20a table: Tab / Shift+Tab move the caret cell to cell (typed text lands in the expected cell); Tab in the last cell adds a row', async () => {
+    await undoStart();
+    await cdp.eval(`document.getElementById('insert-table').scrollIntoView({ block: 'center' })`);
+    await barPress('insert-table');
+    if (!(await barState('insert-table')).focus) return 'focus is not in the editor after inserting the table';
+    await press(cdp, 'Tab', SHIFT);
+    if (!(await barState('insert-table')).focus) return 'Shift+Tab in the first cell moved the focus out of the editor';
+    /** @type {[string, number][]} */
+    const seq = [['h1', 0], ['Tab', 0], ['h2', 0], ['Tab', 0], ['h3', 0], ['Tab', 0], ['b1', 0], ['Tab', SHIFT], ['x', 0],
+      ['Tab', 0], ['Tab', 0], ['b2', 0], ['Tab', 0], ['b3', 0], ['Tab', 0], ['c1', 0], ['Tab', SHIFT], ['Tab', SHIFT], ['y', 0]];
+    for (const [k, mods] of seq) {
+      if (k === 'Tab') await press(cdp, 'Tab', mods); else await type(cdp, k);
+      await sleep(30);
+    }
+    await sleep(100);
+    const got = lastTable(await markdown(cdp));
+    const want = [['h1', 'h2', 'h3x'], ['b1', 'b2y', 'b3'], ['c1', '', '']];
+    if (JSON.stringify(got) !== JSON.stringify(want)) return `table cells ${JSON.stringify(got)} (want ${JSON.stringify(want)})`;
+    return (await barState('insert-table')).focus ? null : 'focus left the editor';
+  });
+
+  // BH-08 minor (A185): the bar's Name…, Reference… and figure dialogs in real Chromium, as step 4
+  // does for the link dialog: Tab / Shift+Tab stay inside and wrap, Escape closes with the Markdown unchanged.
+  for (const [n, btn, dialog, setup, want] of /** @type {const} */ ([
+    ['20b', 'name-target', 'name-dialog', 'tbl', ['name-ok', 'name-cancel', 'name-input', 'name-cancel', 'name-ok', 'name-input']],
+    ['20c', 'insert-ref', 'ref-dialog', 'ref', ['ref-cancel', 'item:smoke-ref', 'ref-cancel', 'item:smoke-ref', 'ref-cancel', 'item:smoke-ref']],
+    ['20d', 'insert-figure', 'figure-dialog', 'para', ['figure-caption', 'figure-ok', 'figure-cancel', 'figure-path', 'figure-cancel', 'figure-ok', 'figure-caption', 'figure-path']],
+  ])) {
+    await step(`${n} insert bar: #${dialog} keeps Tab / Shift+Tab inside, Escape closes it with the Markdown unchanged`, async () => {
+      await loadPage(cdp, url);
+      if (setup === 'tbl') await xrefCursor('tbl');
+      if (setup === 'para') await barCursor(false);
+      if (setup === 'ref') {
+        await xrefCursor('tbl');
+        await cdp.eval(`(async () => { const { demoState } = await import('${APP}'); const m = await import('/@app/src/index.js'); const v = demoState.editor.view; return m.setTableName('smoke-ref')(v.state, v.dispatch); })()`);
+        await xrefParagraph();
+      }
+      await sleep(100);
+      const base = await markdown(cdp);
+      if ((await barState(btn)).disabled !== false) return `#${btn} disabled`;
+      await barPress(btn);
+      if (await cdp.eval(`document.getElementById('${dialog}').hidden`)) return 'the dialog did not open';
+      if (setup !== 'ref') await type(cdp, 'x');
+      /** @type {string[]} */
+      const seen = [];
+      const focusId = () => cdp.eval(`(() => { const a = document.activeElement; return document.getElementById('${dialog}').contains(a) ? (a.id || 'item:' + a.dataset.name) : 'OUTSIDE:' + (a?.tagName ?? ''); })()`);
+      const half = want.length / 2;
+      for (let i = 0; i < want.length; i += 1) {
+        await press(cdp, 'Tab', i < half ? 0 : SHIFT);
+        seen.push(await focusId());
+      }
+      if (seen.join() !== want.join()) return `focus order ${seen.join(' ')} (want ${want.join(' ')})`;
+      await press(cdp, 'Escape');
+      await sleep(150);
+      if (!(await cdp.eval(`document.getElementById('${dialog}').hidden`))) return 'Escape left the dialog open';
+      const md = await markdown(cdp);
+      return md === base ? null : `after Escape ${diffLine(base, md)}`;
+    });
+  }
+
   console.log(skipped ? `${passed} passed, ${failed} failed, ${skipped} skipped` : `${passed} passed, ${failed} failed`);
   return failed === 0 && skipped === 0 ? 0 : 1;
 }
