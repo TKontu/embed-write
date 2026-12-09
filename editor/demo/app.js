@@ -87,45 +87,67 @@ const insertBar = STATIC ? null : mountInsertBar(/** @type {HTMLElement} */ (doc
 /**
  * FM-01 (demo): the in-page link dialog behind createEditor's onLinkRequest. Resolves the trimmed
  * href on OK/Enter, null on Cancel, Escape or an empty field; never uses window.prompt. While open,
- * Tab / Shift+Tab wrap among href, OK and Cancel, and Escape cancels from any of them (R250).
+ * Tab / Shift+Tab wrap among the dialog's visible controls, and Escape cancels from any of them (R250).
  * A pointer press outside the dialog cancels it too (R251).
- * @param {string} text @returns {Promise<string | null>}
+ * BH-04 (A188): with `current` (formatKeymap's Mod-k with the caret in a link) the dialog edits that
+ * link: the title says so, the field holds the current href, selected, and a "Remove link" button
+ * (hidden otherwise) resolves '' (remove). An emptied field also resolves '' (remove); an unchanged
+ * address resolves null, so formatKeymap dispatches nothing and no undo step is added.
+ * @param {string} text @param {{ href: string, title: string | null }} [current]
+ * @returns {Promise<string | null>}
  */
-function requestLink(text) {
+function requestLink(text, current) {
   const dialog = byId('link-dialog');
   const form = /** @type {HTMLFormElement} */ (byId('link-form'));
   const input = /** @type {HTMLInputElement} */ (byId('link-href'));
   const cancel = byId('link-cancel');
+  const remove = byId('link-remove');
+  const editing = !!current;
+  byId('link-verb').textContent = editing ? 'Edit the link on' : 'Link';
+  byId('link-tail').textContent = editing ? '' : ' to';
   byId('link-text').textContent = text;
-  input.value = '';
+  remove.hidden = !editing;
+  input.value = editing ? current.href : '';
   dialog.hidden = false;
   input.focus();
+  input.select();
   return new Promise((resolve) => {
     /** @param {string | null} href */
     const done = (href) => {
       form.removeEventListener('submit', onSubmit);
       cancel.removeEventListener('click', onCancel);
+      remove.removeEventListener('click', onRemove);
       input.removeEventListener('keydown', onKey);
       dialog.removeEventListener('keydown', onDialogKey);
       document.removeEventListener('mousedown', onOutside, true);
       dialog.hidden = true;
+      remove.hidden = true;
       state.editor?.view.focus();
-      resolve(href || null);
+      resolve(href);
+    };
+    /** OK / Enter: new link -> href or null; existing link -> '' removes, unchanged -> null. */
+    const submit = () => {
+      const href = input.value.trim();
+      if (!editing) done(href || null);
+      else done(href === current.href ? null : href);
     };
     /** @param {Event} e */
-    const onSubmit = (e) => { e.preventDefault(); done(input.value.trim()); };
+    const onSubmit = (e) => { e.preventDefault(); submit(); };
     const onCancel = () => done(null);
+    const onRemove = () => done('');
     /** @param {KeyboardEvent} e */
     const onKey = (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); done(input.value.trim()); }
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
     };
     /** Focus trap + Escape for the whole dialog. @param {KeyboardEvent} e */
     const onDialogKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); done(null); return; }
       if (e.key !== 'Tab') return;
-      if (e.target === (e.shiftKey ? input : cancel)) {
+      const controls = /** @type {HTMLElement[]} */ ([...dialog.querySelectorAll('input, button')]).filter((el) => !el.hidden);
+      const first = controls[0], last = controls[controls.length - 1];
+      if (e.target === (e.shiftKey ? first : last)) {
         e.preventDefault();
-        (e.shiftKey ? cancel : input).focus();
+        (e.shiftKey ? last : first).focus();
       }
     };
     /** Press outside the dialog = Cancel. @param {MouseEvent} e */
@@ -135,6 +157,7 @@ function requestLink(text) {
     form.addEventListener('submit', onSubmit);
     document.addEventListener('mousedown', onOutside, true);
     cancel.addEventListener('click', onCancel);
+    remove.addEventListener('click', onRemove);
     input.addEventListener('keydown', onKey);
     dialog.addEventListener('keydown', onDialogKey);
   });

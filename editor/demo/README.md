@@ -47,7 +47,8 @@ count, and says `npm run docmodel:sync` repairs it; a never-installed copy says 
 
 `npm run smoke:browser` (from `editor/`) drives the demo's keyboard paths in a real headless
 Chromium over the DevTools protocol (no extra dependency) on a temp copy of `examples/demo`:
-load, Ctrl+B/I, Ctrl+K link dialog (Enter, Tab trap, Escape, outside press), Ctrl+Shift+M,
+load, Ctrl+B/I, Ctrl+K link dialog (Enter, Tab trap, Escape, outside press; with the caret in a
+link it edits it: current address shown, "Remove link", one Ctrl+Z restores), Ctrl+Shift+M,
 Ctrl+2 and `# ` + text, Ctrl+E, Ctrl+1/Ctrl+3 (and Ctrl+3 again back to a paragraph), the FM-03
 block rules (`- `, `1. `, `> `, `[ ] `, ```` ``` ```` + Enter, `---`), the FM-04 inline rules
 (`*x*`, `**x**`, `` `x` ``, literal `a_b_c`), FM-06 Backspace after `# `/`- ` and a literal `*`,

@@ -46,9 +46,10 @@
   </main>
   <div id="link-dialog" class="link-dialog" role="dialog" aria-modal="true" aria-labelledby="link-title" hidden>
     <form id="link-form">
-      <p id="link-title">Link <q id="link-text"></q> to</p>
+      <p id="link-title"><span id="link-verb">Link</span> <q id="link-text"></q><span id="link-tail"> to</span></p>
       <input id="link-href" type="text" inputmode="url" aria-label="Link address" placeholder="https://…" autocomplete="off">
       <button id="link-ok" type="submit">OK</button>
+      <button id="link-remove" type="button" hidden>Remove link</button>
       <button id="link-cancel" type="button">Cancel</button>
     </form>
   </div>

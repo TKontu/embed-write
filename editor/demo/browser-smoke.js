@@ -164,6 +164,8 @@ const KEYS = {
   Escape: { code: 'Escape', vk: 27 },
   Backspace: { code: 'Backspace', vk: 8 },
   End: { code: 'End', vk: 35 },
+  ArrowLeft: { code: 'ArrowLeft', vk: 37 },
+  ArrowRight: { code: 'ArrowRight', vk: 39 },
   ' ': { code: 'Space', vk: 32, text: ' ' },
 };
 const CTRL = 2;
@@ -1065,6 +1067,57 @@ async function main() {
     if (!(await cdp.eval(`document.getElementById('link-dialog').hidden`))) return 'outside press left the dialog open';
     md = await markdown(cdp);
     return md === base ? null : `after outside press ${diffLine(base, md)}`;
+  });
+
+  // BH-04 (A188): Ctrl+K with the caret inside an existing link edits it in the same dialog.
+  await step('4b link dialog edits a link: current href shown; new href + Enter; Escape unchanged; Remove link; one Ctrl+Z restores', async () => {
+    const base = await fresh();
+    const isOpen = () => cdp.eval(`!document.getElementById('link-dialog').hidden`);
+    const sel = await selectWord(cdp, 'team');
+    if (sel !== 'team') return `selection ${quote(sel)}`;
+    await press(cdp, 'k', CTRL);
+    await waitFor(cdp, isOpen, 'the link dialog', 3000);
+    await type(cdp, 'https://example.test/old');
+    await press(cdp, 'Enter');
+    await sleep(150);
+    const linked = await markdown(cdp);
+    if (!linked.includes('A [team](https://example.test/old) keeps')) return `setup ${diffLine(base, linked)}`;
+    const openInLink = async () => {
+      const s = await selectWord(cdp, 'team');
+      if (s !== 'team') throw new Error(`selection ${quote(s)}`);
+      await press(cdp, 'ArrowLeft');
+      await press(cdp, 'ArrowRight');
+      await press(cdp, 'k', CTRL);
+      await waitFor(cdp, isOpen, 'the link dialog', 3000);
+    };
+    await openInLink();
+    const field = await cdp.eval(`(() => { const i = document.getElementById('link-href'); return { v: i.value, f: document.activeElement === i, s: i.selectionStart, e: i.selectionEnd, r: !document.getElementById('link-remove').hidden }; })()`);
+    if (field.v !== 'https://example.test/old' || !field.f || field.s !== 0 || field.e !== field.v.length) return `edit field ${quote(field)}`;
+    if (!field.r) return 'Remove link not shown while editing';
+    await type(cdp, 'https://example.test/new');
+    await press(cdp, 'Enter');
+    await sleep(150);
+    let md = await markdown(cdp);
+    const changed = linked.replace('(https://example.test/old)', '(https://example.test/new)');
+    if (md !== changed) return `after new href ${diffLine(changed, md)}`;
+    await openInLink();
+    await type(cdp, 'zzz');
+    await press(cdp, 'Escape');
+    await sleep(150);
+    if (await isOpen()) return 'Escape left the dialog open';
+    md = await markdown(cdp);
+    if (md !== changed) return `after Escape ${diffLine(changed, md)}`;
+    await openInLink();
+    const btn = await cdp.eval(`(() => { const b = document.getElementById('link-remove').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    await click(cdp, btn.x, btn.y);
+    await sleep(150);
+    if (await isOpen()) return 'Remove link left the dialog open';
+    md = await markdown(cdp);
+    if (md !== base) return `after Remove link ${diffLine(base, md)}`;
+    await press(cdp, 'z', CTRL);
+    await sleep(150);
+    md = await markdown(cdp);
+    return md === changed ? null : `after one Ctrl+Z ${diffLine(changed, md)}`;
   });
 
   await step('5 Ctrl+Shift+M switches rich -> source -> rich', async () => {
