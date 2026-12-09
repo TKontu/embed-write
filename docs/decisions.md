@@ -1004,3 +1004,16 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the planner's, on LLM-built readings; the instruction to find analysis that needs no key is the loop manager's. No expert and no operator judged anything in it.
 - **Unchanged:** D-019, D-023, D-031, D-034, D-039, D-050, D-056, D-058.
 - **Overturn:** the operator may overturn any item; the loop manager any of the planner's choices (D-031).
+
+## D-060 — After ZP-14: zones stay descriptive only, order analysis stops, and the next analysis row measures the instrument's ceiling on stored judgments (2026-12-09, planner, strategic evaluation on the strong model, D-014; on the loop manager's instruction under D-031; written down in supervised round 2 of the current run; the loop manager's concurrence is owed)
+
+- **Observed:** ZP-14 (PR #1159; D-023 audit: the reading stands) read the out-of-order flag as *noise on real text*: precision 0.063 against 0.048 for controls, difference +0.016 [−0.034, 0.064]. Its instrument cleared its bar only just: moved minus unmoved +0.220 [0.124, 0.344], judge kappa 0.103 on the positive control and 0.013 on the flag pairs; engineering alone read instrument blind. LLM-built throughout, no expert judgment.
+- **Biggest risk now:** that ZP-14's null is the stand-in judges' and not the flag's. A judge pair that only sees a planted move a fifth of the time above base cannot show a flag that is moderately useful.
+- **Decision:**
+  1. **Zones are descriptive only.** No product claim of order rests on them; the demo's order mark comes off (DE-22).
+  2. **Order analysis stops.** No further null, variant or real-text run of the order flag is planned. Item 3 may reopen it only if it shows ZP-14 could not have seen a useful flag.
+  3. **Next analysis row: ZP-15**, an instrument-ceiling check computed only from ZP-14's stored judgments and plan (no call, no new label): how large a flag effect ZP-14's judges could have shown, and whether ZP-14's interval excludes a flag worth having at that ceiling. Criteria frozen in the row, set with ZP-14's figures in view (said so in the row).
+  4. **Edge placement on real text** (PL-01 to PL-06's signal, so far machine-planted only) is considered only if a test of it on real text reads testable; that needs D-051 lifted, which is not decided here.
+- **Whose this is:** the planner's, on LLM-built readings. No expert or operator judged anything in it.
+- **Unchanged:** D-019, D-023, D-031, D-034, D-039, D-050, D-051, D-056, D-058, D-059.
+- **Overturn:** the operator may overturn any item; the loop manager any of the planner's choices (D-031).
