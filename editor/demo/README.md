@@ -53,11 +53,15 @@ block rules (`- `, `1. `, `> `, `[ ] `, ```` ``` ```` + Enter, `---`), the FM-04
 (`*x*`, `**x**`, `` `x` ``, literal `a_b_c`), FM-06 Backspace after `# `/`- ` and a literal `*`,
 and FM-05 paste of text/plain Markdown and text/html. Each step starts from a fresh page load and
 asserts the Markdown the demo would save; an uncaught exception or `console.error` during any step
-fails it (only the page's optional per-sample 404 probes are allowed, and in steps 18f and 18h the 404 of the
+fails it (only the page's optional per-sample 404 probes are allowed, and in steps 18f, 18h and 19f the 404 of the
 inserted figure's made-up image path). Steps 18a-18g (BH-08) press each insert-bar button with the mouse and
 assert the saved Markdown equals what the button's command gives, the focus is back in the editor and
 one Ctrl+Z undoes it; steps 18h-18j name a figure, a table and a section through Name… and insert a
-reference to each from the Reference… list, asserting the saved Markdown equals the commands'. Paste first tries a Ctrl+V
+reference to each from the Reference… list, asserting the saved Markdown equals the commands'. Steps 19a-19f (BH-07) check undo grouping with real key
+events at the end of the document: a typed run of words is one Ctrl+Z; typing, Ctrl+B on a double-clicked word,
+typing undoes as last run, then bold, then first run; typing, Ctrl+2, typing undoes the text after the heading
+first, then the heading; typing, an insert-bar press (table, footnote, figure through its dialog), typing
+undoes the typed text first, then the inserted block; each Ctrl+Z is checked against the saved Markdown. Paste first tries a Ctrl+V
 key event after `navigator.clipboard.write`; headless Chromium on Linux fires no paste event for
 it, so the step then dispatches a `ClipboardEvent('paste')` with a `DataTransfer` and says so in a
 NOTE line. It prints one PASS/FAIL (or SKIP) line per step and `N passed, M failed` (plus
