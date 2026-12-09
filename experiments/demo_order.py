@@ -6,7 +6,7 @@ Caller: its own command line (the demo build step; ``editor/demo/order.js`` read
 
 Input (stored zones only; no provider call, no reader, no new label)::
 
-    {"kind": "engineering", "report_sha256": "<optional; passed through>", "sections": [[{"paragraph": 0, "zone": "frame"}, ...], ...]}
+    {"kind": "engineering", "report_sha256": "<sha256 of the report file; required, written out>", "sections": [[{"paragraph": 0, "zone": "frame"}, ...], ...]}
 
 ``paragraph`` is the index of the paragraph among the report's top-level paragraphs (the demo's numbering).
 The rule is ZP-05's rank-backward step, reused unchanged: a paragraph is flagged when the step into it, from the
@@ -18,6 +18,7 @@ it (each checked with the same function), in forward order. Streams one report; 
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -26,6 +27,9 @@ from experiments import zone_sequences as zs
 
 
 def build(data: dict) -> dict:
+    sha = data.get('report_sha256')
+    if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha):
+        raise ValueError('report_sha256 (the sha256 of the report file) is required')  # DE-20 (2)
     out = []
     for sec in data['sections']:
         z = []
@@ -40,8 +44,7 @@ def build(data: dict) -> dict:
             against = sorted({x for x in z[:i] if zf.rank_backward([x, z[i]], 1)}) if flagged else []
             out.append({'paragraph': p['paragraph'], 'zone': p['zone'], 'flagged': flagged,
                         'against': [zs.ZONES[x] for x in against]})
-    extra = {'report_sha256': data['report_sha256']} if 'report_sha256' in data else {}
-    return {'schema': 1, 'kind': data['kind'], **extra, 'rule': 'ZP-05 rank-backward step (zone_flag.rank_backward)',
+    return {'schema': 1, 'kind': data['kind'], 'report_sha256': sha, 'rule': 'ZP-05 rank-backward step (zone_flag.rank_backward)',
             'paragraphs': sorted(out, key=lambda p: p['paragraph'])}
 
 

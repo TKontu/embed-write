@@ -78,3 +78,18 @@ background; the paragraph's zone band and highlights unchanged).
 - The mark's rule is the rank step, the page's figures are the model score's (see the note above).
 - The mark floats in the text column's right edge, not in a separate margin; a long note pushes the text over
   while open.
+
+## 2026-12-09: DE-20 (R313/A191)
+
+- The zone legend's source line ends "Order: see the margin marks and their strength line." when order
+  marks are drawn; without them it still ends "No claim about order or structure." (byte-identical output).
+- `demo_order.py` requires `report_sha256` (64 hex) and always writes it; `build-static.js --order` (exit 2)
+  and the report-mode `/api/order/` (409) refuse an order sidecar whose sha is absent or not the report's,
+  through DE-07's `matchingPlacement`. The sample route stays exempt, as the other sample sidecars are; the
+  bundled sample's zones and order files now carry the sample text's sha anyway.
+- The adapter is committed as `editor/demo/order-adapt.js` (JS: the paragraph numbering is docmodel's).
+  Rerun on the DE-18 report copy: 90 agreed read, 89 placed, 1 not placeable (not a top-level paragraph),
+  28 sections; the rebuilt sidecar's paragraphs equal DE-19's (9 flagged). Page `demo-placement-r313-de20`.
+- The order panel says how many marks could not be placed (none on the real report).
+- Residual: sections are the report's headings, not ZP-01's drawn sections; using those would need a stored
+  per-report section split keyed to the same paragraph numbering and a choice of which split the page shows.

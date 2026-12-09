@@ -74,13 +74,13 @@ const MIME = {
 };
 
 /** @param {string} name @returns {string} */
+export function sidecarName(name) {
+  return name.replace(/\.md$/, '') + '.moves.json';
+}
+
 /** DE-19: the zone-order sidecar's file name. Production caller: handle()'s /api/order/. @param {string} name */
 export function orderName(name) {
   return name.replace(/\.md$/, '') + '.order.json';
-}
-
-export function sidecarName(name) {
-  return name.replace(/\.md$/, '') + '.moves.json';
 }
 
 /** A single safe file name in the sample folder. @param {unknown} name @returns {string} */
@@ -245,6 +245,8 @@ export async function resolvePlacementFile(placementPath) {
 }
 
 export const PLACEMENT_MISMATCH = 'the placement file was built for a different text of this report';
+/** DE-20: the order sidecar's answer, as the placement file's (409 on the server, exit 2 in build-static.js). */
+export const ORDER_MISMATCH = 'the order file was built for a different text of this report';
 
 /**
  * DE-07: the sidecar's text, or null when its `report_sha256` is absent or is not the sha256 of the
@@ -676,7 +678,10 @@ async function handle(req, res, ctx) {
     checkReportName(ctx.report, name);
     const file = join(dirname(ctx.report.file), orderName(basename(ctx.report.file)));
     if (!existsSync(file)) return sendError(res, 404, `no zone order for ${name}`);
-    return send(res, 200, MIME['.json'], await readFile(file, 'utf8'));
+    // DE-20: served only while its report_sha256 is the report's (DE-07's rule); samples stay exempt.
+    const text = await matchingPlacement(ctx.report.file, file);
+    if (text === null) return sendError(res, 409, ORDER_MISMATCH);
+    return send(res, 200, MIME['.json'], text);
   }
   if (ctx.report && pathname.startsWith('/api/moves/')) {
     const name = decodeURIComponent(pathname.slice('/api/moves/'.length));

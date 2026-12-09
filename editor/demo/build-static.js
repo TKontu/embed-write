@@ -10,14 +10,14 @@
 // DE-12: `--characterisation C` (optional) inlines the zone and score sidecar of
 // service/demo_characterisation.py; refused the same way when its report_sha256 is not the report's.
 // DE-19: `--order O` (optional) inlines the zone-order sidecar of experiments/demo_order.py; refused the
-// same way when it carries a report_sha256 that is not the report's.
+// same way when its report_sha256 is absent or not the report's (DE-20).
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atomicWrite } from '../src/autosave.js';
 import { BANNER_LINE, BANNER_MORE } from './banner.js';
-import { DEFAULT_DIR, EDITOR_DIR, EMPTY_URL, PLACEMENT_MISMATCH, REPORT_LEGEND, SYNTHETIC_LEGEND, matchingPlacement,
+import { DEFAULT_DIR, EDITOR_DIR, EMPTY_URL, ORDER_MISMATCH, PLACEMENT_MISMATCH, REPORT_LEGEND, SYNTHETIC_LEGEND, matchingPlacement,
   packageEntries, resolveBrowserSpecifier, resolvePlacementFile, resolveReport, specifiers, wrapCommonJs } from './server.js';
 
 export { BANNER_LINE, BANNER_MORE };
@@ -98,10 +98,9 @@ export async function buildStaticPage(opts) {
   }
   let order = null;
   if (opts.order) {
-    order = await readFile(opts.order, 'utf8');
-    const sha = createHash('sha256').update(await readFile(report.file)).digest('hex');
-    const stored = JSON.parse(order).report_sha256;
-    if (stored !== undefined && stored !== sha) throw Object.assign(new Error('the order file was built for a different text of this report'), { exitCode: 2 });
+    // DE-20: refused unless its report_sha256 is the report's (absent counts as another text).
+    order = await matchingPlacement(report.file, opts.order);
+    if (order === null) throw Object.assign(new Error(ORDER_MISMATCH), { exitCode: 2 });
   }
   const { entry, imports } = await bundleModules();
   const data = {
