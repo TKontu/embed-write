@@ -82,5 +82,72 @@ Second review of PR #1166 (N1, N2) and amendment D-064. No chat request was made
   planner, and `read` refuses.
 - N2: tests in both modules put another model on c0 between a failed attempt and its retry; the retry is not sent.
   Part Z's test pins existing behaviour; `zone_reader_local.py` is unchanged.
-- Tests: 6 added in part C, 1 in part Z; 4 of the part C tests fail reliably at 865a36f, a fifth by timing.
+- Tests: 5 added in part C, 1 in part Z (corrected by A205; review M1); 4 of the part C tests fail reliably at 865a36f, a fifth by timing.
 - Refrozen: part C only, `63f4bf89…d92e`. Part Z `e22dbad1…cd512` byte-identical. Record still unconfirmed.
+
+## Step 2: the run (A204, A205), 2026-12-09
+
+**Unaudited.** Neither reading may be quoted before the planner's strong-model D-023 audit.
+
+**Deviation (D-065).** The operator switched ZP-13 to the alias `c0.qwen4-35b-a3b-iq4` on card c0 (IQ4, 4-bit; the
+endpoint does not report the exact GGUF variant). The planner amended the run record (bf9d2dd), froze both parts again
+(part Z `freeze.json` sha256 00d9f07a…31a8, part C 96fc675c…2dbc; the Q8 freezes are kept as `*.q8-superseded.*`)
+and ran command 1 (part Z `label`) itself with its own driver. That record amendment did not get a strong-model
+review before the run. No rule of the row changed. Card c2 was never requested.
+
+### Part Z (zones): command 1 (planner), command 2 (A205)
+
+- Reading, exactly as `results.json` gives it. Kill: "not killed" (κ(L, agreed) 0.7629, bar 0.40). Reading:
+  "the local model agrees with each cloud reader about as well as they agree with each other".
+- Figures, on the 2,333 of the 2,500 paragraphs that all three readers answered (65 documents). All labels are
+  LLM-built, from the local model (L), MiniMax-M3 (M) and deepseek-v4-flash (D). No expert judged any zone.
+  - κ(L, M) 0.5830, 95 % interval [0.5532, 0.6075]
+  - κ(L, D) 0.6193, [0.5818, 0.6485]
+  - κ(M, D) 0.5974, [0.5586, 0.6293]
+  - G = min(κ(L, M), κ(L, D)) − κ(M, D) = −0.0144, interval [−0.0414, 0.0139]
+  - Intervals come from 2,000 document resamples (seed 91000003); none was left out.
+- Beside, deciding nothing:
+  - Reference: on the agreed paragraphs, the zone where M and D coincide. The local model answered 1,577 of them; 45
+    it did not answer are left out.
+  - κ(L, agreed) 0.7629; share of equal labels 0.8110.
+  - κ(L, agreed) per kind: biology 0.786, computing 0.709, engineering 0.782, essays 0.768, physics 0.625,
+    social-science 0.760, top10 0.755.
+  - The 7 by 7 table of counts, local against agreed, is in `results.json`.
+  - Unanswered share 0.056 (bar 0.10).
+- Calls and timing:
+  - 1,151 calls (one attempt line per sent request), 118 retries, 75 replies cut by length.
+  - 1,033 outcome lines for 1,033 jobs.
+  - In the planner's run on the IQ4 alias: 0 stops after the switch. The status file shows 5 earlier stops on the
+    superseded Q8 alias, whose log was set aside.
+  - 0.931 s per paragraph, 2.022 s per call.
+  - First call 2026-12-09T19:21:04Z, last call 19:59:54Z.
+- Hybrid CPU/GPU serving: see the limits below.
+- Limits, as `results.json` gives them:
+  - decided on the paragraphs all three readers answered (the planner's choice)
+  - agreement between LLM readers, not correctness: no expert judged any zone; agreed labels are where two cloud
+    models coincide
+  - "about as well" is a margin of 0.10 in kappa, the planner's
+  - one model, one prompt written for the cloud readers, one pass, one corpus; another model may read otherwise
+  - the cloud readers' labels are those of 2026-12-07 and are not re-read
+  - the flag of ZP-05 to ZP-12 is not recomputed on the local labels here
+  - few documents per kind; percentile intervals narrower than nominal
+  - the gateway serves the alias as Q8_0 GGUF with the token embeddings and the expert weights of blocks 18 to 39 on
+    CPU and the rest on card c0; the planner reads D-019 as met on the operator's naming of the alias (D-063, beside
+    D-062); seconds per paragraph and per call describe this hybrid configuration, not a model wholly on a GPU
+- For the audit: the last limit still says "Q8_0" although the run used the IQ4 alias (the module's fixed text was
+  not changed with D-065). The serving layout of the IQ4 alias is not recorded here.
+- sha256:
+  - `results.json` 1fd7dc71f65fc48f67b8a844b71e2d08b327718ea772b94d5dd99235b37ae283
+  - `label.jsonl` (664,952 bytes) 98d1676d0c01e7204fbf089aa361456414e034bdcd31ad0f4331c13f483c40fa
+
+### Part C (critic dependence): command 3 blocked, command 4 not run
+
+- `run` was started 12 times from 21:22:57Z to 23:13:07Z, 10 minutes apart.
+- Each start stopped within about 1 s with "stopped: alias unreadable; waiting". The gateway's `/v1/models` or
+  `/running` answer could not be read, so no chat request and no `sent` line were made.
+- After 12 stops the lane stops as blocked (packet rule). The folder holds only `freeze.json` and
+  `freeze.q8-superseded.json`: no labels log, `done.json` or `results.json`. There is no part C reading.
+- Carried limits, for the audit once part C runs:
+  - EP-43's `reading_b` compares an unrounded difference with 0.30 (F4).
+  - A part C job whose attempts all failed is tried again after a later stop (F5).
+  - At the cap, such a job can yield cap_reached (M2).
