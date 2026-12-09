@@ -11,6 +11,8 @@
 // service/demo_characterisation.py; refused the same way when its report_sha256 is not the report's.
 // DE-19: `--order O` (optional) inlines the zone-order sidecar of experiments/demo_order.py; refused the
 // same way when its report_sha256 is absent or not the report's (DE-20).
+// DE-22: `--order-test O` is the only way the page draws the order marks (test only, ZP-14: noise on real
+// text); `--order O` still inlines and checks the sidecar but the page draws no mark, line or legend sentence.
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -83,7 +85,7 @@ const scriptJson = (text) => text.replace(/</g, '\\u003c');
 
 /**
  * The whole page as one HTML string. The placement file must match the report (report_sha256).
- * @param {{ report: string, placement: string, characterisation?: string, order?: string }} opts @returns {Promise<string>}
+ * @param {{ report: string, placement: string, characterisation?: string, order?: string, orderTest?: string }} opts @returns {Promise<string>}
  */
 export async function buildStaticPage(opts) {
   const report = await resolveReport(opts.report);
@@ -97,9 +99,10 @@ export async function buildStaticPage(opts) {
     if (JSON.parse(characterisation).report_sha256 !== sha) throw Object.assign(new Error('the characterisation file was built for a different text of this report'), { exitCode: 2 });
   }
   let order = null;
-  if (opts.order) {
+  const orderFile = opts.orderTest ?? opts.order;
+  if (orderFile) {
     // DE-20: refused unless its report_sha256 is the report's (absent counts as another text).
-    order = await matchingPlacement(report.file, opts.order);
+    order = await matchingPlacement(report.file, orderFile);
     if (order === null) throw Object.assign(new Error(ORDER_MISMATCH), { exitCode: 2 });
   }
   const { entry, imports } = await bundleModules();
@@ -109,6 +112,8 @@ export async function buildStaticPage(opts) {
     placement,
     characterisation,
     order,
+    // DE-22: the page draws order marks only when built with --order-test; --order inlines but draws none.
+    orderTest: Boolean(opts.orderTest),
     legend: JSON.parse(await readFile(join(DEFAULT_DIR, 'legend.json'), 'utf8')),
     genre: JSON.parse(await readFile(join(DEFAULT_DIR, 'genre.json'), 'utf8')),
   };
@@ -139,13 +144,13 @@ function argValue(flag) {
 async function main() {
   const report = argValue('--report'), placement = argValue('--placement'), out = argValue('--out');
   const characterisation = argValue('--characterisation');
-  const order = argValue('--order');
+  const order = argValue('--order'), orderTest = argValue('--order-test');
   if (!report || !placement || !out) {
-    console.error('usage: node editor/demo/build-static.js --report R --placement P [--characterisation C] [--order O] --out FILE');
+    console.error('usage: node editor/demo/build-static.js --report R --placement P [--characterisation C] [--order O | --order-test O] --out FILE');
     return 2;
   }
   try {
-    const html = await buildStaticPage({ report, placement, characterisation, order });
+    const html = await buildStaticPage({ report, placement, characterisation, order, orderTest });
     await atomicWrite(out, html);
     console.log(`wrote ${basename(out)} (${Buffer.byteLength(html)} bytes)`);
     return 0;

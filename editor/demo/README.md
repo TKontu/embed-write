@@ -262,3 +262,11 @@ zones only (`zone_flag.rank_backward`, ZP-05's forward-order step; no provider c
 line (ZP-05's figures); any other kind, or no sidecar, shows no mark and "Order not shown for this kind of
 report." `smoke:served --block N --open-order` clicks block N's mark before its capture.
 `examples/demo/synthetic-sample-1.order.json` is built from the invented `synthetic-sample-1.zones.json`.
+
+DE-22 (2026-12-09): the mark is off by default. ZP-14 (`docs/discovery/zone-flag-real-r313.md`) read the flag
+as noise on real text, so a demo page draws no order mark, no strength line and no legend order sentence,
+also when an order sidecar is present (the legend ends "No claim about order or structure."). The marks show
+only behind the test switch: `build-static.js --order-test O` (`--order O` still inlines and checks the
+sidecar but draws nothing), or `?order-test=1` on a served page. A switch page puts "Test only: on real text
+this mark was not shown to point at paragraphs a reader would move (ZP-14)." above the strength line, which
+keeps its figures and says ZP-14 found it noise on real paragraphs; no figure there claims usefulness.

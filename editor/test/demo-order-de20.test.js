@@ -53,13 +53,13 @@ test('panel: marks beyond the text are counted in one plain line; none when all 
   const panel = document.createElement('div');
   order.renderOrderPanel(panel, view, 2);
   const lines = [...panel.querySelectorAll('p')].map((p) => p.textContent);
-  assert.deepEqual(lines, [view.line, '2 order marks could not be placed in the text as shown.']);
+  assert.deepEqual(lines, [order.ORDER_TEST_WORDS, view.line, '2 order marks could not be placed in the text as shown.']);
   order.renderOrderPanel(panel, view, 1);
-  assert.equal(panel.querySelectorAll('p')[1].textContent, '1 order mark could not be placed in the text as shown.');
+  assert.equal(panel.querySelectorAll('p')[2].textContent, '1 order mark could not be placed in the text as shown.');
   order.renderOrderPanel(panel, view, 0);
-  assert.equal(panel.querySelectorAll('p').length, 1);
+  assert.equal(panel.querySelectorAll('p').length, 2, 'DE-22: the test-only words and the strength line');
   order.renderOrderPanel(panel, view);
-  assert.equal(panel.querySelectorAll('p').length, 1);
+  assert.equal(panel.querySelectorAll('p').length, 2, 'DE-22: the test-only words and the strength line');
 });
 
 const placement = { schema: 1, row: 'DE-10', list: 'N', report_sha256: sha,
