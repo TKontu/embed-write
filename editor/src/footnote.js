@@ -104,11 +104,16 @@ export const insertFootnote = () => (state, dispatch) => {
  * @param {string} label @returns {Command}
  */
 export const deleteFootnote = (label) => (state, dispatch) => {
-  const ranges = footnoteReferencesFor(state, label);
+  /** @type {{ from: number, to: number }[]} */
+  const defs = [];
   state.doc.descendants((n, pos) => {
-    if (n.type.name === 'footnote_definition' && n.attrs.label === label) { ranges.push({ from: pos, to: pos + n.nodeSize }); return false; }
+    if (n.type.name === 'footnote_definition' && n.attrs.label === label) { defs.push({ from: pos, to: pos + n.nodeSize }); return false; }
     return true;
   });
+  // A reference nested in a definition being deleted collapses into it (A178): deleting it first
+  // would leave the definition's range stale, so it would delete too much or throw.
+  const refs = footnoteReferencesFor(state, label).filter((r) => !defs.some((d) => d.from <= r.from && r.to <= d.to));
+  const ranges = [...refs, ...defs];
   if (!ranges.length) return false;
   if (dispatch) {
     const tr = state.tr;
