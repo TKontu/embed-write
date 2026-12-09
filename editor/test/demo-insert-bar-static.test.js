@@ -25,7 +25,7 @@ rmSync(tmp, { recursive: true, force: true });
 
 test('the static page markup has no insert bar and no figure dialog', () => {
   const markup = html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '');
-  assert.doesNotMatch(markup, /insert-bar|figure-dialog|insert-table/);
+  assert.doesNotMatch(markup, /insert-bar|figure-dialog|insert-table|name-dialog|ref-dialog|xref-status|name-target|insert-ref/);
 });
 
 test('the static page, once its app has run, shows no insert bar', async () => {
@@ -37,5 +37,5 @@ test('the static page, once its app has run, shows no insert bar', async () => {
   assert.ok(demoState.editor, 'the static page loaded');
   assert.equal(document.getElementById('insert-bar'), null);
   assert.equal(document.getElementById('figure-dialog'), null);
-  assert.equal(document.querySelectorAll('#insert-table, #insert-figure').length, 0);
+  assert.equal(document.querySelectorAll('#insert-table, #insert-figure, #name-target, #insert-ref, #name-dialog, #ref-dialog, #xref-status').length, 0);
 });
