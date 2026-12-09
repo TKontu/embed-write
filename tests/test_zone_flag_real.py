@@ -354,7 +354,12 @@ class TestDraftRecord(unittest.TestCase):
         path = REPO / 'experiments' / 'preregistration' / 'zone_flag_real.draft.json'
         rec = json.loads(path.read_text(encoding='utf-8'))
         self.assertNotIn('confirmed_by', rec)
-        self.assertFalse((REPO / 'experiments' / 'preregistration' / 'zone_flag_real.json').exists())
+        confirmed = REPO / 'experiments' / 'preregistration' / 'zone_flag_real.json'
+        if confirmed.exists():  # the promoted record (part 2): the draft's rules, unchanged but for the caps' status
+            con = json.loads(confirmed.read_text(encoding='utf-8'))
+            same = lambda r: [r['threshold'], r['metric'], r['inputs'],
+                              dict(r['rules'], calls=dict(r['rules']['calls'], status=None))]
+            self.assertEqual(same(con), same(rec))
         self.assertEqual(rec['gate'], zfr.GATE)
         self.assertEqual(rec['rules']['judges']['prompt'], zfr.JUDGE_PROMPT)
         self.assertEqual(rec['rules']['seeds'], zfr.SEEDS)
