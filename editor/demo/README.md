@@ -17,6 +17,16 @@ Hovering a move mark, or putting the cursor in one, fills the signal inspector (
 The inspector also shows sequence evidence (IN-02): "<move> follows <previous move> in K of N samples" (or "opens the report"), counted over the synthetic, LLM-built demo samples — pattern fit, not a verdict.
 The inspector also shows candidate evidence (IN-03) for a block with a support flag from `<sample>.support.json` (synthetic, LLM-built; no support model runs): each candidate block number, a short excerpt and score, or "No candidate evidence found" — pattern fit, not a verdict.
 
+## Insert bar (BH-08, slice 1)
+
+`npm run demo` shows a row of buttons above the editor (`insert-bar.js`): insert table (3 columns by
+2 rows), add row below, add column right, delete row, delete column, insert figure, insert footnote.
+Each calls the command exported from `src/index.js` unchanged; a button is disabled while its command,
+asked without dispatch, refuses at the cursor (and in source view or on a read-only document). Insert
+figure asks the image path and an optional caption in the page's own dialog (like the link dialog:
+Enter, Tab wraps, Escape, a press outside or an empty path cancel; never `window.prompt`). After a press
+the focus is back in the editor. The static placement page (`build-static.js`) mounts no bar.
+
 ## Tests
 
 `npm test` (from `editor/`) first runs `pretest`: `scripts/check-docmodel-copy.js` compares
@@ -35,7 +45,10 @@ block rules (`- `, `1. `, `> `, `[ ] `, ```` ``` ```` + Enter, `---`), the FM-04
 (`*x*`, `**x**`, `` `x` ``, literal `a_b_c`), FM-06 Backspace after `# `/`- ` and a literal `*`,
 and FM-05 paste of text/plain Markdown and text/html. Each step starts from a fresh page load and
 asserts the Markdown the demo would save; an uncaught exception or `console.error` during any step
-fails it (only the page's optional per-sample 404 probes are allowed). Paste first tries a Ctrl+V
+fails it (only the page's optional per-sample 404 probes are allowed, and in step 18f the 404 of the
+inserted figure's made-up image path). Steps 18a-18g (BH-08) press each insert-bar button with the mouse and
+assert the saved Markdown equals what the button's command gives, the focus is back in the editor and
+one Ctrl+Z undoes it. Paste first tries a Ctrl+V
 key event after `navigator.clipboard.write`; headless Chromium on Linux fires no paste event for
 it, so the step then dispatches a `ClipboardEvent('paste')` with a `DataTransfer` and says so in a
 NOTE line. It prints one PASS/FAIL (or SKIP) line per step and `N passed, M failed` (plus

@@ -10,6 +10,9 @@ import { join } from 'node:path';
 import { setupDom } from './dom.js';
 
 const w = setupDom();
+// jsdom has no layout; scrollIntoView after a command or an undo measures ranges (as in demo-noscroll.test.js).
+w.Range.prototype.getClientRects = () => [];
+w.Range.prototype.getBoundingClientRect = () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 });
 const demoDir = fileURLToPath(new URL('../demo/', import.meta.url));
 const dataDir = fileURLToPath(new URL('../../examples/demo/', import.meta.url));
 const html = readFileSync(join(demoDir, 'index.html'), 'utf8');
@@ -81,7 +84,8 @@ test('insert table gives the Markdown of insertTable(2, 3) (3 columns by 2 rows)
   assert.match(md(), /\|[^\n]*\|[^\n]*\|[^\n]*\|\n\|[ :-]+\|[ :-]+\|[ :-]+\|\n\|[^\n]*\|[^\n]*\|[^\n]*\|\n/, 'header, delimiter and one body row of 3 cells');
   assert.equal(view().hasFocus() || document.activeElement === view().dom, true, 'focus in the editor');
   assert.equal(btn('insert-table').disabled, true, 'insert table refuses inside a table');
-  for (const id of ['add-row', 'add-column', 'delete-row', 'delete-column']) assert.equal(btn(id).disabled, false, id);
+  // the cursor is in the header row: delete row refuses there (own test below)
+  for (const id of ['add-row', 'add-column', 'delete-column']) assert.equal(btn(id).disabled, false, id);
   undo({ view: view() });
   assert.equal(md(), loaded, 'one undo step');
 });

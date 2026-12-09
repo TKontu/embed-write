@@ -17,6 +17,7 @@ import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionP
 import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
   resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
 import { BANNER_LINE, BANNER_MORE } from './banner.js';
+import { mountInsertBar } from './insert-bar.js';
 import { paletteCss, themeFromSearch } from '../src/palette.js';
 import { createAutosave } from '../src/autosave-core.js';
 import { characterisationPlugin, checkCharacterisation, renderCharacterisationLegends, resolveCharacterisation,
@@ -80,6 +81,8 @@ const ui = {
 const state = { editor: null, sample: null };
 /** Read-only handle for the jsdom demo tests (editor/test/demo-link-prompt.test.js); no other caller. */
 export const demoState = state;
+/** BH-08 slice 1: the insert bar above the editor; served demo only, never on the static page (DE-11). */
+const insertBar = STATIC ? null : mountInsertBar(/** @type {HTMLElement} */ (document.querySelector('main.layout')), () => state.editor);
 
 /**
  * FM-01 (demo): the in-page link dialog behind createEditor's onLinkRequest. Resolves the trimmed
@@ -178,6 +181,7 @@ function renderLegend() {
 
 function updateSourceButton() {
   ui.source.textContent = state.editor?.isSourceView() ? 'Rich view' : 'Source view';
+  insertBar?.refresh();
 }
 
 /** @param {boolean} on */
@@ -328,6 +332,7 @@ async function load(name) {
 
   if (state.editor) await state.editor.destroy();
   state.editor = null;
+  insertBar?.refresh();
   ui.warning.hidden = true;
   supportFlags = flags;
   registerFlags = regFlags;
@@ -388,6 +393,8 @@ async function load(name) {
     plugins: [keymap({ 'Mod-z': undo, 'Mod-Shift-z': redo }), ...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
       // ED-05: a changed document schedules the autosave.
       new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) edited(); } }) }),
+      // BH-08: the insert bar's buttons follow the cursor (each command asked without dispatch).
+      ...(insertBar ? [new Plugin({ view: () => ({ update: () => insertBar.refresh() }) })] : []),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
       ...(charShown ? [characterisationPlugin(charShown.bands, charShown.highlights, legendsBottom)] : []),
       ...(shown ? [placementPlugin(shown.items, { onSelect: (item) => showPlacementInspector(editor, item),
@@ -396,6 +403,7 @@ async function load(name) {
   // A no-change transaction, so the overlay plugins added above draw.
   editor.view.dispatch(editor.view.state.tr.setMeta('demo:loaded', true));
   state.editor = editor;
+  insertBar?.refresh();
   if (version) versions.set(editor, version);
   cleanText.set(editor, editor.getMarkdown());
   if (token === loadToken) autosave = startAutosave(editor, name, editor.getMarkdown());

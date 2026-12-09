@@ -24,7 +24,7 @@ const html = await buildStaticPage({ report: join(tmp, 'report.md'), placement: 
 rmSync(tmp, { recursive: true, force: true });
 
 test('the static page markup has no insert bar and no figure dialog', () => {
-  const markup = html.replace(/<script[\s\S]*?<\/script>/g, '');
+  const markup = html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '');
   assert.doesNotMatch(markup, /insert-bar|figure-dialog|insert-table/);
 });
 

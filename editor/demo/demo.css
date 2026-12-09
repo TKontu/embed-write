@@ -378,3 +378,9 @@ body {
 body.placement-page { background: var(--pg-bg); color: var(--pg-text); }
 body.placement-page .bar { background: var(--pg-bg); }
 body.placement-page .legend.placement-side { background: var(--panel-bg); color: var(--panel-text); border-color: var(--line); }
+
+/* BH-08 slice 1: the insert bar above the editor (served demo only). */
+.insert-bar { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.4rem 1rem 0; }
+.insert-bar button { font: inherit; font-size: 0.85rem; }
+.link-dialog input + input { margin-top: 0.4rem; }
+#figure-dialog input { display: block; }
