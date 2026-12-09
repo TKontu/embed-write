@@ -1,0 +1,27 @@
+{
+ "schema": 1,
+ "kind": "engineering",
+ "rule": "ZP-05 rank-backward step (zone_flag.rank_backward)",
+ "paragraphs": [
+  {
+   "paragraph": 0,
+   "zone": "frame",
+   "flagged": false,
+   "against": []
+  },
+  {
+   "paragraph": 1,
+   "zone": "findings",
+   "flagged": false,
+   "against": []
+  },
+  {
+   "paragraph": 2,
+   "zone": "method",
+   "flagged": true,
+   "against": [
+    "findings"
+   ]
+  }
+ ]
+}

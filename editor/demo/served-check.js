@@ -10,6 +10,7 @@
 // screenshot (Page.captureScreenshot, what the window shows) is not a blank image. Counts only, no text.
 // DE-15: `--block N` then scrolls the editor's N-th top-level block (0-based) to the window's middle, notes
 // its zone band and highlight counts and saves `NAME-WxH.png` (NAME from --block-prefix, default block-N).
+// DE-19: with `--open-order` it first clicks that block's out-of-order mark and reports orderMarks/orderOpen.
 // DE-17: `--scheme light|dark` emulates prefers-color-scheme (Emulation.setEmulatedMedia) before each load
 // and puts the scheme in the saved file names (NAME-SCHEME-WxH.png).
 // Why not `chrome --headless --screenshot URL`: that capture of a window scrolled on load is shifted by the
@@ -110,7 +111,7 @@ const argValue = (flag) => { const k = process.argv.indexOf(flag); return k >= 0
 
 async function main() {
   const url = process.argv[2];
-  if (!url || !/^https?:\/\//.test(url)) { console.error('usage: node demo/served-check.js http://HOST:PORT/p/PAGE [--shots DIR] [--prefix NAME] [--min-text N] [--block N [--block-prefix NAME]] [--scheme light|dark]'); return 2; }
+  if (!url || !/^https?:\/\//.test(url)) { console.error('usage: node demo/served-check.js http://HOST:PORT/p/PAGE [--shots DIR] [--prefix NAME] [--min-text N] [--block N [--block-prefix NAME] [--open-order]] [--scheme light|dark]'); return 2; }
   const bin = findChrome();
   if (!bin) { console.error('served-check: no Chromium (set CHROME_BIN or install Playwright\'s chromium)'); return 2; }
   const shots = argValue('--shots'), prefix = argValue('--prefix') ?? 'first-screen';
@@ -179,7 +180,11 @@ async function main() {
         const at = (await send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
           const b = document.querySelectorAll('#editor .ProseMirror > *')[${Number(block)}];
           if (!b) return null; b.scrollIntoView({ block: 'center' });
-          return { bands: b.querySelectorAll('.zone-band').length, highlights: b.querySelectorAll('.ep-hl').length };
+          const mark = ${process.argv.includes('--open-order')} ? b.querySelector('.order-mark button') : null;
+          if (mark) mark.click();
+          return { bands: b.querySelectorAll('.zone-band').length, highlights: b.querySelectorAll('.ep-hl').length,
+            ...(${process.argv.includes('--open-order')} ? { orderMarks: b.querySelectorAll('.order-mark').length,
+              orderOpen: Boolean(b.querySelector('.order-note:not([hidden])')) } : {}) };
         })()` })).result.value;
         await sleep(500);
         const shot = Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');

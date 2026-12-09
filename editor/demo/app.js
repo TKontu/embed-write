@@ -13,6 +13,7 @@ import { redo, undo } from '@milkdown/prose/history';
 import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, supportEvidence } from '../src/inspector.js';
 import { addCorrection, applyCorrections } from '../src/corrections.js';
 import { sectionMarkerPlugin, sectionMarkers } from './sections.js';
+import { orderPlugin, orderView, renderOrderPanel } from './order.js';
 import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionPayload } from './section-draft.js';
 import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
   resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
@@ -28,7 +29,7 @@ const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 /**
  * DE-11: a page written by build-static.js carries the report, the sidecar, the legend and the genre
  * file inline; it makes no request and has no write path. Null on a page the demo server serves.
- * @type {{ name: string, report: string, placement: string | null, characterisation?: string | null, legend: any, genre: any } | null}
+ * @type {{ name: string, report: string, placement: string | null, characterisation?: string | null, order?: string | null, legend: any, genre: any } | null}
  */
 const STATIC = (() => {
   const el = document.getElementById('demo-static');
@@ -55,6 +56,9 @@ export async function pageRequest(url, init) {
   }
   if (url === `/api/characterisation/${name}` && STATIC.characterisation) {
     return new Response(STATIC.characterisation, { headers: { 'content-type': 'application/json' } });
+  }
+  if (url === `/api/order/${name}` && STATIC.order) {
+    return new Response(STATIC.order, { headers: { 'content-type': 'application/json' } });
   }
   return new Response('not found', { status: 404 });
 }
@@ -351,6 +355,13 @@ async function load(name) {
       } catch (err) { characterisationProblem = err instanceof Error ? err.message : String(err); }
     }
   }
+  // DE-19: stored zone-order flags (`<report>.order.json`, experiments/demo_order.py); none is the normal case.
+  let order = orderView(null);
+  let orderProblem = null;
+  const orderRes = await pageRequest(`/api/order/${encodeURIComponent(name)}`);
+  if (orderRes.ok) {
+    try { order = orderView(await orderRes.json()); } catch (err) { orderProblem = err instanceof Error ? err.message : String(err); }
+  } else if (orderRes.status !== 404) orderProblem = `HTTP ${orderRes.status}`;
   if (token !== loadToken) return;
 
   if (state.editor) await state.editor.destroy();
@@ -401,6 +412,12 @@ async function load(name) {
   mountPlacement(editor, placement, shown);
   const charShown = shown && characterisation ? resolveCharacterisation(markdown, characterisation, editor.view.state.doc) : null;
   mountCharacterisation(editor, characterisation, charShown);
+  const orderPanel = document.getElementById('order-panel');
+  if (orderPanel) renderOrderPanel(orderPanel, order);
+  if (orderProblem) {
+    ui.warning.textContent = [ui.warning.textContent, `Zone order could not be read (${orderProblem}).`].filter(Boolean).join(' — ');
+    ui.warning.hidden = false;
+  }
   if (characterisationProblem) {
     ui.warning.textContent = [ui.warning.textContent, `Zones and scores could not be read (${characterisationProblem}).`].filter(Boolean).join(' — ');
     ui.warning.hidden = false;
@@ -419,6 +436,7 @@ async function load(name) {
       // BH-08: the insert bar's buttons follow the cursor (each command asked without dispatch).
       ...(insertBar ? [new Plugin({ view: () => ({ update: () => insertBar.refresh() }) })] : []),
       ...(markers ? [sectionMarkerPlugin(markers)] : []),
+      ...(editor.parsed && order.marks.length ? [orderPlugin(order.marks)] : []),
       ...(charShown ? [characterisationPlugin(charShown.bands, charShown.highlights, legendsBottom)] : []),
       ...(shown ? [placementPlugin(shown.items, { onSelect: (item) => showPlacementInspector(editor, item),
         onChange: () => showPlacementInspector(editor, currentPlacement(editor)) })] : [])],
