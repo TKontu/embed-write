@@ -1,0 +1,305 @@
+{
+ "gate": "zone_flag_real",
+ "row": "ZP-14 (docs/todo-09-corpus.md), D-059",
+ "threshold": "read in this order, the first match is the reading: (0) instrument blind: pooled, moved minus unmoved is under 0.20, or its 95 % interval includes 0 or lies under it, or the controls' base is over 0.70; nothing is read about the flag; (1) cannot tell at this size: fewer than 60 flagged pairs pooled; (2) points at paragraphs readers would move: the pooled difference's interval is wholly over 0 and precision is at least 0.30; (3) noise on real text: the pooled difference is 0 or under, or precision under 0.10 with the interval including 0; (4) otherwise not shown. Per kind the same words, indicative only. Always labelled 'LLM-built labels and judgments; no expert judgment'",
+ "metric": "precision = share of flagged targets that would move (both judges answer earlier or later); base = the same share of their controls; difference over the kept pairs with a 95 % percentile interval from 2,000 resamples of documents with their pairs (numpy.random.default_rng(20261219)); the same for moved against unmoved; judge agreement kappa (stays against move) beside every figure",
+ "confirmed_by": "PR review of this promotion (Fable, D-034, D-014), per row ZP-14 and D-059; promoted by the planner (D-031); no expert or operator judgment",
+ "confirmed_at": "2026-12-09T08:07:23Z",
+ "confirmation_basis": "Confirmed record of the flag on real paragraphs (ZP-14), promoted by the planner from experiments/preregistration/zone_flag_real.draft.json (part 1, R313/A193, PR #1152, merge debd907), which stays as it is. Basis: row ZP-14 of docs/todo-09-corpus.md (criteria frozen in PR #1151, merge aa0c1ec, before the harness existed); D-059; D-019 (the cloud exception for trials, MiniMax-M3 and deepseek-v4-flash only, counts only); D-034 (a review-gated record, merged before any call); D-031 (the planner decides as recommended; the operator may overturn before the run, by a new record). No expert and no operator judged anything in this record: \"confirmed\" means review-gated under D-034, not expert-confirmed. No call has been made, no part L label and no judgment exists, and output/moves/zp14-r313 does not exist. Differences from the draft, none a rule, seed, bar, count, cap, prompt or input hash (threshold, metric, rules and inputs are equal to the draft's, checked by code): (1) status replaced by confirmed_by, confirmed_at and this basis; (2) proposals replaced by part_1_choices: the same 13 texts, each adopted by the planner; (3) clarifications added: how the row's words are read where the review of PR #1152 found two readings; each states what the harness of part 1 already does; (4) commands_note and continuation added.",
+ "rules": {
+  "kinds": {
+   "order": [
+    "engineering",
+    "social-science",
+    "computing"
+   ],
+   "pooled_and_each": true,
+   "other_kinds": "not computed"
+  },
+  "part_l": {
+   "population": "ZP-01's rule unchanged (3 or more frame sentences, D-047's filter, outside the spent sections; recounted by zone_probe.population_of and checked equal to ZP-01's freeze); every paragraph of the three kinds in sections ZP-01 did not draw (ZP-01 drew whole sections), by whole sections, no cap",
+   "readers": "minimax, deepseek; zone_probe.SETTINGS, zone_probe.window_prompt, moves_zones.parse_labels, trial_provider (through moves_zones.fresh_factory), zone_probe.LIMITS chunks (6, 12), 3 attempts, agreed = both answered with the same zone; ZP-01's stored labels are not asked again",
+   "window": "zone_probe.windows (40 frame sentences)",
+   "stop": "freeze stops with no call when it counts another part L than rules.count.part_l"
+  },
+  "count": {
+   "part_l": {
+    "engineering": {
+     "paragraphs": 983,
+     "sections": 372,
+     "documents": 7,
+     "windows": 399,
+     "planned_calls": {
+      "minimax": 415,
+      "deepseek": 399,
+      "total": 814
+     }
+    },
+    "social-science": {
+     "paragraphs": 13,
+     "sections": 3,
+     "documents": 3,
+     "windows": 4,
+     "planned_calls": {
+      "minimax": 4,
+      "deepseek": 4,
+      "total": 8
+     }
+    },
+    "computing": {
+     "paragraphs": 10,
+     "sections": 2,
+     "documents": 2,
+     "windows": 3,
+     "planned_calls": {
+      "minimax": 3,
+      "deepseek": 3,
+      "total": 6
+     }
+    },
+    "total": {
+     "paragraphs": 1006,
+     "sections": 377,
+     "windows": 406,
+     "planned_calls": {
+      "minimax": 422,
+      "deepseek": 406,
+      "total": 828
+     }
+    }
+   },
+   "zp01_labels_only": {
+    "items": 404,
+    "planned_calls": 808,
+    "per_kind": {
+     "engineering": {
+      "pairs_dropped": 2,
+      "positive_skipped": 2,
+      "flagged_in_sections_of_3": 32,
+      "controls_available": 58,
+      "positive_control_sections_available": 74,
+      "pairs_kept": 30,
+      "positive_kept": 58
+     },
+     "social-science": {
+      "pairs_dropped": 0,
+      "positive_skipped": 4,
+      "flagged_in_sections_of_3": 31,
+      "controls_available": 92,
+      "positive_control_sections_available": 34,
+      "pairs_kept": 31,
+      "positive_kept": 30
+     },
+     "computing": {
+      "pairs_dropped": 0,
+      "positive_skipped": 5,
+      "flagged_in_sections_of_3": 29,
+      "controls_available": 88,
+      "positive_control_sections_available": 29,
+      "pairs_kept": 29,
+      "positive_kept": 24
+     }
+    }
+   },
+   "source": "python -m experiments.zone_flag_real count --root /work/embed-write/output, R313/A193, read-only"
+  },
+  "sequences": "per section of the three kinds, the agreed paragraphs (ZP-01's and part L's) in text order by zone_role.build_sections (as ZP-05: fewer than 2 agreed is no sequence); sections ordered by document id as stored and the section's index in its document (zone_flag.text_positions, D-057)",
+  "flag": "demo_order.build's rule unchanged (zone_flag.rank_backward on the section up to the paragraph): flagged when the step into it goes back in frame, grounding, method, findings, reasoning, verdict; other never ranked; a section's first agreed paragraph has no step",
+  "targets": {
+   "max_per_kind": 150,
+   "min_agreed_in_section": 3,
+   "seed": "default_rng(20261217 + k), k = 0, 1, 2, started once per kind",
+   "sort": "(document id as stored, section index in its document, position in the section)",
+   "control": "per target in order, uniform over the unflagged non-first agreed paragraphs of its own section not yet a control; none left drops the pair (counted); no control from another section"
+  },
+  "positive_control": {
+   "max_sections_per_kind": 60,
+   "min_shown": 4,
+   "min_shift": 2,
+   "seed": "default_rng(20261218 + k)",
+   "move": "zone_flag.move on the shown list",
+   "window": "for a moved item the window is taken after the move and must hold both positions, else the section is skipped (counted) with its unmoved item"
+  },
+  "judges": {
+   "providers": [
+    "minimax",
+    "deepseek"
+   ],
+   "settings": "zone_probe.SETTINGS (ZP-01's), temperature 0",
+   "answers": [
+    "stays",
+    "earlier",
+    "later",
+    "cannot tell"
+   ],
+   "would_move": "both judges answer earlier or later (direction need not agree)",
+   "non_answers": "cannot tell, an unparsed reply or no reply from either judge counts as not would-move and stays in every denominator; counted per kind",
+   "shown": "the section's membership paragraphs (each carries frame text, short ones too) in text order, numbered 1..n within ZP-01's window that holds the target",
+   "job_list": "flagged, control, moved and unmoved in one list shuffled by default_rng(20261220); the job key names only the item number",
+   "prompt": "Below is one section of a longer document. Its paragraphs are shown in the order they appear, numbered.\n\n{section}\n\nLook at paragraph {number}. Would a careful editor leave paragraph {number} where it is, or move it earlier or later within this section?\n\nReply with exactly one of these four answers and nothing else: stays, earlier, later, cannot tell",
+   "prompt_placeholders": "{section}: 'Heading: <heading>' then the numbered paragraphs; {number}: the target's number"
+  },
+  "figures": {
+   "draws": 2000,
+   "bootstrap_seed": 20261219,
+   "interval": "2.5 and 97.5 percentiles",
+   "kappa": "stays against move over targets where both judges gave stays, earlier or later"
+  },
+  "readings": {
+   "order": [
+    "instrument blind",
+    "cannot tell at this size",
+    "points at paragraphs readers would move",
+    "noise on real text",
+    "not shown"
+   ],
+   "bars": {
+    "instrument_min_difference": 0.2,
+    "control_base_max": 0.7,
+    "min_flagged_pairs": 60,
+    "precision_bar": 0.3,
+    "noise_precision": 0.1
+   },
+   "rounding": "figures rounded to 9 places before comparison",
+   "per_kind": "same words, indicative only"
+  },
+  "limits": [
+   "the judges are the two models that read the zones, with another question and no zone in view, so a shared habit of the two models can raise the figure",
+   "stand-in readers, LLM-built, no expert judgment",
+   "\"would move\" is an editor's opinion of order, not a fault in the text",
+   "only paragraphs of 3 or more sentences",
+   "the sections are ZP-01's, not the demo's heading sections, so the precision is the rule's on those sections and not the demo page's own",
+   "part L adds mostly engineering paragraphs (about 983 against about 13 social-science and 10 computing left undrawn), so the per-kind readings of the two smaller kinds rest on few pairs"
+  ],
+  "seeds": {
+   "targets": 20261217,
+   "positive_control": 20261218,
+   "bootstrap": 20261219,
+   "judge_shuffle": 20261220
+  },
+  "calls": {
+   "label_max": 994,
+   "judge_max": 3024,
+   "planned_label_first_attempts": 828,
+   "judge_first_attempts_estimate_zp01_labels_only": 808,
+   "judge_first_attempts_most": 2520,
+   "rule": "every attempt counts, failed ones included; at the cap no further call, the remaining jobs stay unanswered; a continued run counts the attempts logged so far; judge stops with no call when its planned first attempts exceed judge_max",
+   "cap_arithmetic": "label: 828 first attempts + 166 retries (20 % rounded up, ZP-01's arithmetic) = 994; judge: the row's maxima 2 readers x 3 kinds x (2 x 150 + 2 x 60) = 2,520 + 504 retries = 3,024",
+   "status": "adopted by the planner at this promotion (part_1_choices: call_caps)"
+  },
+  "parts": {
+   "1": "harness, synthetic tests, count, this draft; no call",
+   "2": "promotion, then freeze, label, judge, each once",
+   "3": "read, docs/discovery/zone-flag-real-r313.md, D-023 audit"
+  },
+  "not_allowed": [
+   "any call before the confirmed record is merged",
+   "corpus text, replies or labels in any commit, PR, record or log line quoted",
+   "a second run of freeze, label, judge or read"
+  ]
+ },
+ "clarifications": {
+  "asked_once": "The row's 'each asked once per target' is read as one question per target per judge. A further attempt (up to 3 in all, as ZP-01) is made only when no reply came or the reply is not exactly one of the four answers; a reply that is one of the four answers is never asked again. Attempts are logged, and the count of judge jobs that needed more than one attempt is reported with the figures in part 3.",
+  "temperature": "zone_probe.SETTINGS carries no temperature; trial_provider sends temperature 0 when none is given, which is the row's temperature 0.",
+  "per_kind_reading": "Each kind's reading applies the whole rule to that kind's own figures, the 60-pair floor and the instrument check on that kind's own moved and unmoved items included. A kind with fewer than 60 kept pairs therefore reads 'cannot tell at this size' whatever its figures; on ZP-01's labels social-science and computing have 31 and 29 pairs and part L adds few paragraphs to them, so that is the expected per-kind reading for those two. Per-kind readings are indicative only; the pooled reading is the reading.",
+  "positive_control_pool": "The pool is the kind's sequences (sections with 2 or more agreed paragraphs, as ZP-05) with no flagged paragraph and at least 4 shown paragraphs. A section with exactly one agreed paragraph is outside it (part_1_choices: sequences_need_two). The counts of rules.count.zp01_labels_only are on this pool.",
+  "figures_after_part_l": "rules.count.zp01_labels_only is what the plan would be on ZP-01's stored labels alone and binds nothing; the judged job list is built once, after label, from ZP-01's and part L's agreed labels together, and is pinned in judge_plan.json before the first judge call. Only rules.count.part_l is checked by freeze.",
+  "capped_or_failed_jobs": "A judge job that ends without a parsed answer (3 failed attempts, a non-retryable error, or the cap) gets its outcome line unanswered and counts as a non-answer; it is not sent again by a continued run.",
+  "instrument_interval": "Reading (0)'s 'its interval includes 0 or lies under it' is: the lower end of the pooled moved-minus-unmoved interval is 0 or under."
+ },
+ "continuation": "label and judge may each be given again, unchanged, only to continue an interrupted run: zone_probe.run_continued reads the log, never re-sends a job that has an outcome line, and counts every attempt logged as sent against the cap; judge's job list is the one in judge_plan.json, and a rebuilt list that differs stops the run with no call. freeze and read are not continued: each writes one file once. The harness, the reused code and this record are pinned by sha256 in freeze.json; label, judge and read refuse when any differs.",
+ "inputs": {
+  "zone_context record": {
+   "path": "experiments/preregistration/zone_context.json",
+   "base": "repository (tracked)",
+   "sha256": "b0c73f301be59f54aa67a9513481094543a22923284f458a586822a49995e31d"
+  },
+  "note": "ZP-01's freeze, labels and logs are hash-checked through zone_context.check_inputs and zone_probe._setup; membership, frame and converted sources through record zone_probe; the freeze pins this harness and the reused code by sha256"
+ },
+ "part_1_choices": {
+  "proposed_by": "R313/A193 (executor) and the review of the row (PR #1151); no part L label and no judgment existed when they were fixed. Adopted by the planner at this promotion (supervised round 3 after the loop manager's restart, 2026-12-09; D-031) under strong-model review (D-034, D-014); the operator may overturn before the run, by a new record",
+  "items": [
+   {
+    "name": "judge_shuffle_seed",
+    "text": "the judge job list is shuffled by default_rng(20261220)",
+    "source": "review of the row, PR #1151, minor (1)",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "positive_control_draw",
+    "text": "in the positive control the drawn paragraph is an agreed paragraph that is not first in the shown list, and its new position is uniform over the shown positions at least 2 places from the old one",
+    "source": "review of the row, PR #1151, minor (2)",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "positive_control_sections_and_skips",
+    "text": "the 60 sections are drawn without replacement before any skip, skipped ones are not replaced, and the pairs kept are reported",
+    "source": "review of the row, PR #1151, minor (3)",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "draw_when_fewer",
+    "text": "when a kind has at most 150 flagged candidates (or at most 60 positive-control sections) all are taken and the generator is not called for that draw; the same generator then draws the controls (or paragraphs and positions)",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "draw_order_of_randoms",
+    "text": "targets: rng.choice(n, 150, replace=False) kept in sorted order, then one rng.integers per control in target order; positive control: rng.choice for the sections (sorted), then per section in order one rng.integers for the paragraph and one for the new position",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "sequences_need_two",
+    "text": "sections with fewer than 2 agreed paragraphs are no sequence (zone_role.build_sections, as ZP-05) and so are not in the positive-control pool; the pool's 4 shown paragraphs are counted over the whole section's membership paragraphs",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "shown_list",
+    "text": "the shown list is the section's membership paragraphs (those carrying frame text) only; source paragraphs with no frame text are not shown; the heading is shown above them",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "judge_numbering",
+    "text": "paragraphs are numbered 1..n within the shown window (the window holding the target; for a moved item the post-move window that holds both positions)",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "judge_attempts_and_settings",
+    "text": "the judges use ZP-01's settings (zone_probe.SETTINGS) and 3 attempts; a reply that is not exactly one of the four answers (case, punctuation and emphasis ignored) is a failed attempt; after 3 the item is unanswered (a non-answer)",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "label_by_document",
+    "text": "label runs document by document (views built for one document's sections at a time), each document's first attempts then its retries; no smoke step (the row's part 2 names freeze, label, judge only)",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "bootstrap_per_figure",
+    "text": "each difference (pooled flag, pooled instrument, and each per kind) uses a fresh default_rng(20261219); a resample is weighted by the document counts drawn",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "kappa_scope",
+    "text": "kappa beside each figure is over that figure's items (both members of its kept pairs)",
+    "adopted": "planner, D-031"
+   },
+   {
+    "name": "call_caps",
+    "text": "label_max 994 and judge_max 3,024 as in rules.calls.cap_arithmetic",
+    "adopted": "planner, D-031"
+   }
+  ]
+ },
+ "known_limits_of_the_harness": [
+  "judge builds the views of all judged sections at once (at most about 630 sections); memory on the real data is untested before the run",
+  "judge_max 3,024 comes from the row's maxima (2 judges x 3 kinds x (2 x 150 + 2 x 60) = 2,520, plus 20 %), not from a count, because part L's labels do not exist yet",
+  "harness tests with worked figures, draw and boundary tests and read's check of the judge log against judge_plan.json are lane R313/A194's; freeze runs only after that lane is merged, since freeze pins the harness by sha256"
+ ],
+ "part_1_command": "/work/embed-write/.venv/bin/python -m experiments.zone_flag_real count --root /work/embed-write/output",
+ "part_2_commands": [
+  "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_flag_real freeze --root /work/embed-write/output",
+  "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_flag_real label --root /work/embed-write/output",
+  "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_flag_real judge --root /work/embed-write/output"
+ ],
+ "commands_note": "part 2 runs in a clean checkout of main at or after this record's merge commit and after lane R313/A194's merge, with the private inputs under /work/embed-write/output and the two D-019 provider keys linked in; output goes to /work/embed-write/output/moves/zp14-r313 (private); label and judge are given again, unchanged, only to continue an interrupted run (continuation)",
+ "part_3_command": "OMP_NUM_THREADS=2 nice -n 15 /work/embed-write/.venv/bin/python -m experiments.zone_flag_real read --root /work/embed-write/output"
+}
