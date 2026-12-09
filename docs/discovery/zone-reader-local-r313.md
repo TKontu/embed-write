@@ -87,13 +87,13 @@ Second review of PR #1166 (N1, N2) and amendment D-064. No chat request was made
 
 ## Step 2: the run (A204, A205), 2026-12-09
 
-**Unaudited.** Neither reading may be quoted before the planner's strong-model D-023 audit.
+**Part Z audited** (D-023, strong model, supervised round 4, PR #1174 issuecomment-7569322625): pass, quotable with its limits; drop the Q8_0 limit below. Part C has no reading.
 
 **Deviation (D-066).** The operator switched ZP-13 to the alias `c0.qwen4-35b-a3b-iq4` on card c0 (IQ4, 4-bit; the
 endpoint does not report the exact GGUF variant). The planner amended the run record (bf9d2dd), froze both parts again
 (part Z `freeze.json` sha256 00d9f07a…31a8, part C 96fc675c…2dbc; the Q8 freezes are kept as `*.q8-superseded.*`)
 and ran command 1 (part Z `label`) itself with its own driver. That record amendment did not get a strong-model
-review before the run. No rule of the row changed. Card c2 was never requested.
+review before the run. No bar, threshold or module changed; the row's clause "a second model is a new row" is set aside on the operator's ruling (D-066). Card c2 was never requested.
 
 ### Part Z (zones): command 1 (planner), command 2 (A205)
 
