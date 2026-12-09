@@ -228,3 +228,20 @@ export function tableKeymap({ isRich = () => true } = {}) {
   const gate = (c) => (s, d, v) => isRich() && c(s, d, v);
   return keymap({ Tab: gate(nextCell), 'Shift-Tab': gate(previousCell) });
 }
+
+/**
+ * BH-03: tables in document order, numbered 1..N (computed, never stored). `pos` is the table's
+ * start. Production caller: xref.js tableRefs/insertTableRef (unwired by design until a
+ * cross-reference UI row).
+ * @param {PMNode} doc @returns {{ number: number, pos: number }[]}
+ */
+export function tableNumbers(doc) {
+  /** @type {{ number: number, pos: number }[]} */
+  const out = [];
+  doc.descendants((n, pos) => {
+    if (n.type.name !== 'table') return !n.isTextblock;
+    out.push({ number: out.length + 1, pos });
+    return false;
+  });
+  return out;
+}
