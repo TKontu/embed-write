@@ -37,6 +37,27 @@ Points the row leaves open, fixed here (deciding nothing beyond the row):
    over the resamples in which all three are. Interval ends are compared with -0.10 unrounded; only the unanswered
    share is rounded to 9 places (as the row says).
 8. "Seconds per paragraph" is the total seconds of all attempts divided by the 2,500 paragraphs; "per call" by calls.
+
+The widened row (D-062) amends the loaded check, in code:
+
+9. Card rule. A model's card is its alias prefix ``cN.``; an alias with no such prefix (for example a ``-split``
+   variant) may span cards. An alias naming any card but ``c0``, or containing ``split``, is refused before any
+   request (preflight, freeze, every chat). Besides "loaded" (point 3), an alias on ``c0`` that ``/v1/models`` lists
+   is "card free" when no ``/running`` entry, in any state, is on ``c0`` or has no card prefix; then the alias may be
+   requested (preflight's fixed prompt, or ``label``), which loads ``c0`` only. Anything on ``c0`` (including the
+   alias itself while not ``ready``) is "not loaded": nothing is sent, the lane waits. Nothing is evicted.
+
+The amendment D-063 (repair A201):
+
+10. Part Z's kill: ``read`` computes kappa(L, agreed) on the agreed paragraphs the local model answered; under 0.40
+    unrounded, "the local reader fails on zones" comes first in the reading, before the row's own reading, which is
+    still given. When that kappa is not a number (no agreed paragraph answered, or one label only) the kill is
+    "not computable" and decides nothing; the row's reading stands alone.
+11. ``/running`` is read before every chat request (one ``loaded()`` call each time); a state that is neither
+    "loaded" nor "card free" stops the run as waiting, nothing more is sent and nothing is logged for the job in
+    flight.
+12. The request body carries ``presence_penalty`` 0 (the gateway's server default is 1.5); it is a frozen setting.
+13. Alias rule: only an alias beginning exactly ``c0.`` and not containing "split" (any case) passes.
 """
 from __future__ import annotations
 
@@ -85,6 +106,16 @@ READINGS = ('the local model does not answer steadily on zones',
             'the local model agrees with each cloud reader about as well as they agree with each other',
             'the local model agrees with the cloud readers less than they agree with each other',
             'cannot tell at this size')
+KILL = 'the local reader fails on zones'
+KILL_MIN = 0.40
+KILL_RULE = ('kappa(L, agreed) on the agreed paragraphs the local model answered under 0.40 (unrounded) reads "the '
+             'local reader fails on zones", first, before the row\'s reading; not a number: "not computable", '
+             'deciding nothing (D-063)')
+PRESENCE_PENALTY = 0
+HYBRID_LIMIT = ('the gateway serves the alias as Q8_0 GGUF with the token embeddings and the expert weights of blocks '
+                '18 to 39 on CPU and the rest on card c0; the planner reads D-019 as met on the operator\'s naming of '
+                'the alias (D-063, beside D-062); seconds per paragraph and per call describe this hybrid '
+                'configuration, not a model wholly on a GPU')
 LIMITS_TEXT = [
     'decided on the paragraphs all three readers answered (the planner\'s choice)',
     'agreement between LLM readers, not correctness: no expert judged any zone; agreed labels are where two cloud '
@@ -94,8 +125,26 @@ LIMITS_TEXT = [
     'the cloud readers\' labels are those of 2026-12-07 and are not re-read',
     'the flag of ZP-05 to ZP-12 is not recomputed on the local labels here',
     'few documents per kind; percentile intervals narrower than nominal',
+    HYBRID_LIMIT,
 ]
 _THINK = re.compile(r'(?:<think>.*?(?:</think>|\Z))|(?:\A.*?</think>)', re.IGNORECASE | re.DOTALL)  # trial_provider's
+
+
+CARD = 'c0'
+_CARD = re.compile(r'^(c\d+)\.')
+
+
+def card_of(model):
+    """The card an alias names (``c0.x`` -> ``c0``), or None when it names none (point 9)."""
+    m = _CARD.match(model or '') if isinstance(model, str) else None
+    return m.group(1) if m else None
+
+
+def check_alias(alias: str) -> str:
+    """Points 9 and 13 (D-063): only an alias beginning exactly ``c0.`` and not containing "split" (any case)."""
+    if not isinstance(alias, str) or not alias.startswith(CARD + '.') or 'split' in alias.lower():
+        raise SystemExit(f'refused: alias {alias!r} is on another card or a split variant; only {CARD} aliases')
+    return alias
 
 
 class EndpointDown(Exception):
@@ -186,10 +235,11 @@ class Client:
     def chat(self, alias: str, prompt: str) -> dict:
         """``prelabel.local_model``'s body plus ``max_tokens``. Raises EndpointDown when no reply is received;
         else {'text' (think removed) or None, 'cut', 'model', 'seconds'}."""
+        check_alias(alias)
         if self.ep['gateway'] and not self.key:
             raise SystemExit(f'refused: no {KEY_NAME}; no request to the gateway')
         body = json.dumps({'model': alias, 'temperature': 0, 'max_tokens': MAX_TOKENS,
-                           'messages': [{'role': 'user', 'content': prompt}]}).encode()
+                           'presence_penalty': PRESENCE_PENALTY, 'messages': [{'role': 'user', 'content': prompt}]}).encode()
         t0 = time.monotonic()
         _, raw = self._open(self.ep['base'] + '/chat/completions', body)
         sec = time.monotonic() - t0
@@ -209,7 +259,7 @@ class Client:
 
 
 def loaded(client: Client, alias: str) -> tuple[str, dict]:
-    """('loaded' | 'not loaded' | 'unreadable', what the endpoint said), GETs only (point 3)."""
+    """('loaded' | 'card free' | 'not loaded' | 'unreadable', what the endpoint said), GETs only (points 3, 9)."""
     seen = {}
     try:
         st, m = client.get_json('/v1/models')
@@ -234,12 +284,20 @@ def loaded(client: Client, alias: str) -> tuple[str, dict]:
     if run is None or ids is None:
         return 'unreadable', seen
     ok = alias in ids and any(x.get('model') == alias and x.get('state') == 'ready' for x in run)
-    return ('loaded' if ok else 'not loaded'), seen
+    if ok:
+        return 'loaded', seen
+    free = card_of(alias) == CARD and alias in ids and not any(card_of(x.get('model')) in (CARD, None) for x in run)
+    return ('card free' if free else 'not loaded'), seen
+
+
+SENDABLE = ('loaded', 'card free')
 
 
 def preflight(base: str, alias=None, env_file=None) -> dict:
     """Lists the models and the loaded state (GETs only); only when ``alias`` is reported loaded sends the one fixed
     synthetic prompt and records the answer time. No corpus text, ever."""
+    if alias:
+        check_alias(alias)
     c = Client(base, env_file)
     rep = {'endpoint': {k: c.ep[k] for k in ('base', 'host', 'port', 'gateway')}, 'alias': alias,
            'key': ('present' if c.key else 'absent') if c.ep['gateway'] else 'not used', 'chat': None}
@@ -248,7 +306,7 @@ def preflight(base: str, alias=None, env_file=None) -> dict:
     rep['loaded'] = state if alias else ('unreadable' if state == 'unreadable' else 'no alias named')
     if not alias:
         rep['outcome'] = 'waiting: no alias named for this project; no chat request sent'
-    elif state != 'loaded':
+    elif state not in SENDABLE:
         rep['outcome'] = f'waiting: alias {state}; no chat request sent'
     elif c.ep['gateway'] and not c.key:
         rep['outcome'] = f'waiting: no {KEY_NAME}; no chat request sent'
@@ -337,7 +395,7 @@ def _settings(base) -> dict:
     ep = endpoint(base)
     return {'module_sha256': sha256(Path(__file__).resolve()), 'base': ep['base'], 'host': ep['host'],
             'port': ep['port'], 'timeout': TIMEOUT, 'max_tokens': MAX_TOKENS, 'temperature': 0,
-            'preflight_prompt': PREFLIGHT_PROMPT, 'chunk': CHUNK, 'attempts': ATTEMPTS}
+            'presence_penalty': PRESENCE_PENALTY, 'preflight_prompt': PREFLIGHT_PROMPT, 'chunk': CHUNK, 'attempts': ATTEMPTS}
 
 
 def freeze(out, base, alias, size, quantisation, card, root=None, data=None) -> dict:
@@ -347,6 +405,7 @@ def freeze(out, base, alias, size, quantisation, card, root=None, data=None) -> 
         raise SystemExit('refused: freeze.json exists; once only')
     if not all(isinstance(x, str) and x.strip() for x in (alias, size, quantisation, card)):
         raise SystemExit('refused: alias, size, quantisation and card must be named')
+    check_alias(alias)
     data = data if data is not None else zp01_data(root)
     f = {'row': ROW, **_settings(base),
          'model': {'alias': alias, 'size': size, 'quantisation': quantisation, 'card': card, 'gpu_basis': GPU_BASIS},
@@ -378,7 +437,11 @@ def _frozen(out, base=None, record_root=None) -> dict:
 
 
 def label(out, base, root=None, record_root=None, data=None, env_file=None) -> dict:
-    """One pass, one request at a time; continues from its log; stops at once (no outcome) when no reply comes."""
+    """One pass, one request at a time; continues from its log; stops at once (no outcome) when no reply comes.
+
+    ``/running`` is read (one ``loaded()`` call) before every chat request; a state that is neither "loaded" nor
+    "card free" stops the run as waiting, with nothing logged for the job in flight (point 11). Limit: a race remains
+    between that GET and the request; another model taking c0 in that gap is not seen before the request is sent."""
     out = Path(out)
     f = _frozen(out, base, record_root)
     alias = f['model']['alias']
@@ -389,9 +452,7 @@ def label(out, base, root=None, record_root=None, data=None, env_file=None) -> d
     if not todo:
         return {'jobs': len(jobs), 'sent': 0, 'done': True}
     c = Client(base, env_file)
-    state, _ = loaded(c, alias)
-    if state != 'loaded':
-        raise SystemExit(f'stopped: alias {state}; waiting')
+    check_alias(alias)
     names = [z for z in data['zones'] if z != OTHER]
     sent = 0
     with (out / LOG).open('a', encoding='utf-8') as fh:
@@ -404,6 +465,9 @@ def label(out, base, root=None, record_root=None, data=None, env_file=None) -> d
             prompt = job_prompt(data, j)
             labels = [None] * n
             while a < ATTEMPTS:
+                state, _ = loaded(c, alias)
+                if state not in SENDABLE:
+                    raise SystemExit(f'stopped: alias {state}; no outcome for {j["key"]}; waiting')
                 try:
                     r = c.chat(alias, prompt)
                 except EndpointDown as exc:
@@ -476,6 +540,18 @@ def reading_rule(unanswered: float, lo, hi) -> str:
     return READINGS[3]
 
 
+def kill_outcome(kappa) -> str:
+    """Point 10: the kill on kappa(L, agreed), unrounded."""
+    if _nan(kappa):
+        return 'not computable'
+    return KILL if kappa < KILL_MIN else 'not killed'
+
+
+def reading_with_kill(kappa, row_reading) -> list:
+    """The kill first when it fires, then the row's own reading, which is always given."""
+    return ([KILL] if kill_outcome(kappa) == KILL else []) + [row_reading]
+
+
 def beside_agreed(agreed, L, zones, area_of) -> dict:
     """On the agreed paragraphs the local model answered: kappa and equal share against the agreed zone, the 7 by 7
     table (rows local, columns agreed) and kappa per kind."""
@@ -514,9 +590,13 @@ def read(out, root=None, record_root=None, data=None, draws=DRAWS) -> dict:
     att = [r for r in mz._log(out / LOG) if r.get('event') == 'attempt']
     secs = sum(float(r['seconds']) for r in att)
     reported = sorted({r['model'] for r in att if r.get('model')})
-    res = {'row': ROW, 'reading': reading_rule(unanswered, *fig['G_interval']),
+    beside = beside_agreed(agreed, L, data['zones'], data['area_of'])
+    row_reading = reading_rule(unanswered, *fig['G_interval'])
+    res = {'row': ROW,
+           'kill': {'rule': KILL_RULE, 'kappa': beside['kappa'], 'outcome': kill_outcome(beside['kappa'])},
+           'reading': reading_with_kill(beside['kappa'], row_reading), 'row_reading': row_reading,
            'unanswered_share': round(unanswered, 9), 'paragraphs': len(order), **fig,
-           'beside': beside_agreed(agreed, L, data['zones'], data['area_of']),
+           'beside': beside,
            'calls': len(att), 'retries': len(att) - len(jobs_of(data['wins'])),
            'seconds_per_paragraph': secs / len(order), 'seconds_per_call': secs / len(att) if att else None,
            'model': {**f['model'], 'reported_by_endpoint': reported},

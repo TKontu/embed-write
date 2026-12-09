@@ -21,7 +21,7 @@ from experiments import zone_reader_local as zrl
 
 ZONES = ['zone-a', 'zone-b', 'zone-c', 'zone-d', 'zone-e', 'zone-f']
 OTHER = 'other'
-ALIAS = 'test-alias'
+ALIAS = 'c0.test-alias'  # A201 (D-063 alias rule): was unprefixed 'test-alias', now refused
 KEY = 'sk-test-SECRET-key-123'
 
 
@@ -232,6 +232,7 @@ class HostRule(unittest.TestCase):
             fs.standard()
             r = zrl.Client(fs.base).chat(ALIAS, 'synthetic prompt')
             self.assertEqual(fs.chats[0]['body'], {'model': ALIAS, 'temperature': 0, 'max_tokens': 4096,
+                                                   'presence_penalty': 0,
                                                    'messages': [{'role': 'user', 'content': 'synthetic prompt'}]})
             self.assertNotIn('<think>', r['text'])
             self.assertEqual(zrl.TIMEOUT, 300)
@@ -262,7 +263,7 @@ class Preflight(unittest.TestCase):
 
     def test_alias_not_loaded_sends_nothing(self):
         for route in (running('someone-elses-model'), running(ALIAS, 'starting'),
-                      lambda s, r: (200, {'running': []}, {})):
+                      running('c0.someone')):  # A201: an empty list is now 'card free' for the c0 alias
             with FakeServer() as fs:
                 fs.standard()
                 fs.route('GET', '/running', route)
@@ -621,11 +622,238 @@ class Read(Setup):
             text = (self.out / 'results.json').read_text()
             self.assertEqual(json.loads(text), got['results'])
             self.assertEqual(got['sha256'], hashlib.sha256(text.encode()).hexdigest())
-            self.assertIn(got['results']['reading'], zrl.READINGS)
+            self.assertIn(got['results']['reading'][-1], zrl.READINGS)
+            self.assertEqual(got['results']['kill']['rule'], zrl.KILL_RULE)
             self.assertEqual(got['results']['calls'], len(fs.chats) - 1)  # the 500 was no attempt
             with self.assertRaises(SystemExit):
                 zrl.read(self.out, record_root=self.rec, data=self.data, draws=50)
 
 
+class RetryRunningN2(Setup):
+    """A202 (N2): ``/running`` shows another model on c0 between a failed attempt and the retry of the same job; the
+    retry is not sent. Pins existing behaviour of ``label``'s attempt loop."""
+
+    def test_retry_not_sent_when_c0_taken_after_failed_attempt(self):
+        state = {'chats': 0}
+
+        def chat(srv, req):
+            state['chats'] += 1
+            return reply_for(srv, req, finish='length')  # a failed attempt
+
+        def run(srv, req):
+            return running_many(('c0.intruder', 'ready'))(srv, req) if state['chats'] >= 1 else running()(srv, req)
+
+        with FakeServer() as fs:
+            fs.standard(chat=chat)
+            fs.route('GET', '/running', run)
+            self.freeze(fs.base)
+            with self.assertRaises(SystemExit) as cm:
+                self.label(fs.base)
+            self.assertIn('waiting', str(cm.exception))
+            self.assertEqual(len(fs.chats), 1)
+            self.assertEqual(sum(r['path'] == '/running' for r in fs.srv.requests), 2)
+        log = [json.loads(x) for x in (self.out / zrl.LOG).read_text().splitlines()]
+        self.assertFalse([r for r in log if r.get('event') == 'outcome'])
+
+
 if __name__ == '__main__':
     unittest.main()
+
+
+# --- the widened row's card rule (D-062): the named c0 alias may be requested while nothing runs on c0 ------------
+
+C0 = 'c0.test-model'
+
+
+def running_many(*pairs):
+    return lambda srv, req: (200, {'running': [{'model': m, 'state': s} for m, s in pairs]}, {})
+
+
+class CardRule(unittest.TestCase):
+    def setUp(self):
+        p = mock.patch.dict(os.environ, {}, clear=False)
+        p.start()
+        os.environ.pop('LOCAL_LLM_API_KEY', None)
+        self.addCleanup(p.stop)
+
+    def serve(self, fs, run):
+        fs.route('GET', '/v1/models', models(C0, 'c2.other', 'Other-split'))
+        fs.route('GET', '/running', run)
+        fs.route('POST', '/v1/chat/completions',
+                 lambda s, r: (200, {'choices': [{'message': {'content': 'ready'}, 'finish_reason': 'stop'}]}, {}))
+
+    def test_card_of(self):
+        self.assertEqual(zrl.card_of('c0.qwen4-35b-a3b'), 'c0')
+        self.assertEqual(zrl.card_of('c2.qwen3.8-27b-hq'), 'c2')
+        self.assertIsNone(zrl.card_of('Qwen3.8-27B-split'))
+
+    def test_c0_free_allows_the_named_alias(self):
+        for run in (running_many(), running_many(('c2.other', 'ready')), running_many(('c1.x', 'starting'))):
+            with FakeServer() as fs:
+                self.serve(fs, run)
+                c = zrl.Client(fs.base)
+                self.assertEqual(zrl.loaded(c, C0)[0], 'card free')
+                rep = zrl.preflight(fs.base, alias=C0)
+                self.assertEqual(len(fs.chats), 1)
+                self.assertEqual(fs.chats[0]['body']['messages'][0]['content'], zrl.PREFLIGHT_PROMPT)
+                self.assertEqual(rep['outcome'], 'answering')
+
+    def test_c0_occupied_waits(self):
+        for run in (running_many(('c0.someone', 'ready')), running_many(('c0.someone', 'starting')),
+                    running_many(('Other-split', 'ready')), running_many((C0, 'starting')),
+                    running_many(('c2.other', 'ready'), ('no-card-model', 'ready'))):
+            with FakeServer() as fs:
+                self.serve(fs, run)
+                rep = zrl.preflight(fs.base, alias=C0)
+                self.assertEqual(fs.chats, [])
+                self.assertIn('waiting', rep['outcome'])
+
+    def test_c0_free_but_alias_not_listed_waits(self):
+        with FakeServer() as fs:
+            self.serve(fs, running_many())
+            fs.route('GET', '/v1/models', models('c2.other'))
+            rep = zrl.preflight(fs.base, alias=C0)
+            self.assertEqual(fs.chats, [])
+            self.assertIn('waiting', rep['outcome'])
+
+    def test_free_rule_only_for_c0_aliases(self):
+        with FakeServer() as fs:
+            self.serve(fs, running_many())
+            fs.route('GET', '/v1/models', models('c1.model', 'test-alias'))
+            self.assertEqual(zrl.loaded(zrl.Client(fs.base), 'c1.model')[0], 'not loaded')
+            self.assertEqual(zrl.loaded(zrl.Client(fs.base), 'test-alias')[0], 'not loaded')
+
+    def test_c2_and_split_aliases_refused_before_any_request(self):
+        for alias in ('c2.other', 'Other-split', 'c0.model-split', 'c1.model'):
+            with FakeServer() as fs:
+                self.serve(fs, running_many())
+                with self.assertRaises(SystemExit):
+                    zrl.preflight(fs.base, alias=alias)
+                with self.assertRaises(SystemExit):
+                    zrl.Client(fs.base).chat(alias, zrl.PREFLIGHT_PROMPT)
+                self.assertEqual(fs.srv.requests, [])
+
+
+class CardRuleLabel(Setup):
+    def test_label_starts_on_free_c0_and_waits_when_occupied(self):
+        with FakeServer() as fs:
+            fs.route('GET', '/v1/models', models(C0))
+            fs.route('GET', '/running', running_many(('c0.someone', 'ready')))
+            fs.route('POST', '/v1/chat/completions', reply_for)
+            zrl.freeze(self.out, base=fs.base, alias=C0, size='8B', quantisation='Q4', card='c0', data=self.data)
+            self.record()
+            with self.assertRaises(SystemExit) as cm:
+                self.label(fs.base)
+            self.assertIn('waiting', str(cm.exception))
+            self.assertEqual(fs.chats, [])
+            fs.route('GET', '/running', running_many(('c2.other', 'ready')))
+            self.label(fs.base)
+            self.assertEqual(len(fs.chats), 4)
+            self.assertTrue(all(r['body']['model'] == C0 for r in fs.chats))
+
+    def test_freeze_refuses_c2_or_split_alias(self):
+        for alias in ('c2.other', 'Other-split'):
+            with self.assertRaises(SystemExit):
+                zrl.freeze(self.out, base='http://127.0.0.1:1/v1', alias=alias, size='8B', quantisation='Q4',
+                           card='c2', data=self.data)
+            self.assertFalse((self.out / 'freeze.json').exists())
+
+
+# --- repair A201 (D-063) ------------------------------------------------------------------------------------------
+
+class AliasRuleD063(unittest.TestCase):
+    def test_only_c0_prefixed_non_split_aliases_pass(self):
+        self.assertEqual(zrl.check_alias('c0.qwen4-35b-a3b'), 'c0.qwen4-35b-a3b')
+        for alias in ('qwen4-35b-a3b', 'test-alias', 'C2.x', 'C0.x', ' c0.x', 'c2.x', 'c1.x', 'c0.x-SPLIT',
+                      'c0.Split', 'c0x', 'c0', '', None):
+            with self.assertRaises(SystemExit, msg=repr(alias)):
+                zrl.check_alias(alias)
+
+
+class PresencePenaltyD063(unittest.TestCase):
+    def test_fake_endpoint_receives_presence_penalty_zero(self):
+        with FakeServer() as fs:
+            fs.standard()
+            zrl.Client(fs.base).chat(ALIAS, 'synthetic prompt')
+            self.assertEqual(fs.chats[0]['body']['presence_penalty'], 0)
+
+    def test_frozen_setting_includes_presence_penalty(self):
+        self.assertEqual(zrl._settings('http://127.0.0.1:1/v1')['presence_penalty'], 0)
+
+
+class KillD063(unittest.TestCase):
+    def test_kill_at_040_boundary_and_nan(self):
+        row = zrl.READINGS[1]
+        self.assertEqual(zrl.reading_with_kill(0.3999999999, row), [zrl.KILL, row])
+        self.assertEqual(zrl.reading_with_kill(0.40, row), [row])
+        self.assertEqual(zrl.reading_with_kill(0.4000000001, row), [row])
+        self.assertEqual(zrl.reading_with_kill(None, row), [row])
+        self.assertEqual(zrl.reading_with_kill(float('nan'), row), [row])
+        self.assertEqual(zrl.kill_outcome(0.3999999999), zrl.KILL)
+        self.assertEqual(zrl.kill_outcome(0.40), 'not killed')
+        self.assertEqual(zrl.kill_outcome(None), 'not computable')
+        self.assertEqual(zrl.kill_outcome(float('nan')), 'not computable')
+
+
+class KillInReadD063(Setup):
+    def _run(self, chat, agree=True):
+        with FakeServer() as fs:
+            fs.standard(chat=chat)
+            self.freeze(fs.base)
+            self.label(fs.base)
+        Z = ZONES + [OTHER]
+        for i, x in enumerate(self.data['order']):
+            self.data['labels']['minimax'][x] = Z[i % 3]
+            self.data['labels']['deepseek'][x] = Z[i % 3] if i % 4 and agree else Z[(i + 1) % 3]
+        return zrl.read(self.out, record_root=self.rec, data=self.data, draws=50)['results']
+
+    def test_kill_first_when_kappa_agreed_under_040(self):
+        res = self._run(reply_for)  # local labels unrelated to the agreed zones
+        k = res['beside']['kappa']
+        self.assertIsNotNone(k)
+        self.assertLess(k, 0.40)
+        self.assertEqual(res['reading'][0], zrl.KILL)
+        self.assertEqual(len(res['reading']), 2)
+        self.assertIn(res['reading'][1], zrl.READINGS)
+        self.assertEqual(list(res)[1:3], ['kill', 'reading'])
+        self.assertEqual(res['kill']['outcome'], zrl.KILL)
+        self.assertEqual(res['kill']['kappa'], k)
+
+    def test_not_computable_when_no_agreed_paragraph_answered(self):
+        res = self._run(reply_for, agree=False)  # the cloud readers agree on no paragraph
+        self.assertEqual(res['beside']['n'], 0)
+        self.assertIsNone(res['beside']['kappa'])
+        self.assertEqual(res['kill']['outcome'], 'not computable')
+        self.assertIsNone(res['kill']['kappa'])
+        self.assertEqual(len(res['reading']), 1)
+        self.assertIn(res['reading'][0], zrl.READINGS)
+
+
+class RunningPerRequestD063(Setup):
+    def test_label_reads_running_before_every_chat_and_stops_when_c0_taken(self):
+        state = {'chats': 0}
+
+        def run(srv, req):
+            return running_many(('c0.intruder', 'starting'))(srv, req) if state['chats'] >= 2 \
+                else running()(srv, req)
+
+        def chat(srv, req):
+            state['chats'] += 1
+            return reply_for(srv, req)
+
+        with FakeServer() as fs:
+            fs.standard(chat=chat)
+            fs.route('GET', '/running', run)
+            self.freeze(fs.base)
+            with self.assertRaises(SystemExit) as cm:
+                self.label(fs.base)
+            self.assertIn('waiting', str(cm.exception))
+            self.assertEqual(len(fs.chats), 2)
+            gets = [r['path'] for r in fs.srv.requests if r['path'] == '/running']
+            self.assertEqual(len(gets), 3)  # one loaded() before each request, the third stops
+        log = [json.loads(x) for x in (self.out / zrl.LOG).read_text().splitlines()]
+        self.assertEqual([r['event'] for r in log], ['attempt', 'outcome', 'attempt', 'outcome'])
+
+    def test_limits_name_the_hybrid_offload_and_race(self):
+        self.assertTrue(any('blocks 18 to 39' in x and 'D-063' in x for x in zrl.LIMITS_TEXT))
+        self.assertIn('race', zrl.label.__doc__)
