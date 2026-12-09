@@ -629,3 +629,102 @@ class Read(Setup):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# --- the widened row's card rule (D-062): the named c0 alias may be requested while nothing runs on c0 ------------
+
+C0 = 'c0.test-model'
+
+
+def running_many(*pairs):
+    return lambda srv, req: (200, {'running': [{'model': m, 'state': s} for m, s in pairs]}, {})
+
+
+class CardRule(unittest.TestCase):
+    def setUp(self):
+        p = mock.patch.dict(os.environ, {}, clear=False)
+        p.start()
+        os.environ.pop('LOCAL_LLM_API_KEY', None)
+        self.addCleanup(p.stop)
+
+    def serve(self, fs, run):
+        fs.route('GET', '/v1/models', models(C0, 'c2.other', 'Other-split'))
+        fs.route('GET', '/running', run)
+        fs.route('POST', '/v1/chat/completions',
+                 lambda s, r: (200, {'choices': [{'message': {'content': 'ready'}, 'finish_reason': 'stop'}]}, {}))
+
+    def test_card_of(self):
+        self.assertEqual(zrl.card_of('c0.qwen4-35b-a3b'), 'c0')
+        self.assertEqual(zrl.card_of('c2.qwen3.8-27b-hq'), 'c2')
+        self.assertIsNone(zrl.card_of('Qwen3.8-27B-split'))
+
+    def test_c0_free_allows_the_named_alias(self):
+        for run in (running_many(), running_many(('c2.other', 'ready')), running_many(('c1.x', 'starting'))):
+            with FakeServer() as fs:
+                self.serve(fs, run)
+                c = zrl.Client(fs.base)
+                self.assertEqual(zrl.loaded(c, C0)[0], 'card free')
+                rep = zrl.preflight(fs.base, alias=C0)
+                self.assertEqual(len(fs.chats), 1)
+                self.assertEqual(fs.chats[0]['body']['messages'][0]['content'], zrl.PREFLIGHT_PROMPT)
+                self.assertEqual(rep['outcome'], 'answering')
+
+    def test_c0_occupied_waits(self):
+        for run in (running_many(('c0.someone', 'ready')), running_many(('c0.someone', 'starting')),
+                    running_many(('Other-split', 'ready')), running_many((C0, 'starting')),
+                    running_many(('c2.other', 'ready'), ('no-card-model', 'ready'))):
+            with FakeServer() as fs:
+                self.serve(fs, run)
+                rep = zrl.preflight(fs.base, alias=C0)
+                self.assertEqual(fs.chats, [])
+                self.assertIn('waiting', rep['outcome'])
+
+    def test_c0_free_but_alias_not_listed_waits(self):
+        with FakeServer() as fs:
+            self.serve(fs, running_many())
+            fs.route('GET', '/v1/models', models('c2.other'))
+            rep = zrl.preflight(fs.base, alias=C0)
+            self.assertEqual(fs.chats, [])
+            self.assertIn('waiting', rep['outcome'])
+
+    def test_free_rule_only_for_c0_aliases(self):
+        with FakeServer() as fs:
+            self.serve(fs, running_many())
+            fs.route('GET', '/v1/models', models('c1.model', ALIAS))
+            self.assertEqual(zrl.loaded(zrl.Client(fs.base), 'c1.model')[0], 'not loaded')
+            self.assertEqual(zrl.loaded(zrl.Client(fs.base), ALIAS)[0], 'not loaded')
+
+    def test_c2_and_split_aliases_refused_before_any_request(self):
+        for alias in ('c2.other', 'Other-split', 'c0.model-split', 'c1.model'):
+            with FakeServer() as fs:
+                self.serve(fs, running_many())
+                with self.assertRaises(SystemExit):
+                    zrl.preflight(fs.base, alias=alias)
+                with self.assertRaises(SystemExit):
+                    zrl.Client(fs.base).chat(alias, zrl.PREFLIGHT_PROMPT)
+                self.assertEqual(fs.srv.requests, [])
+
+
+class CardRuleLabel(Setup):
+    def test_label_starts_on_free_c0_and_waits_when_occupied(self):
+        with FakeServer() as fs:
+            fs.route('GET', '/v1/models', models(C0))
+            fs.route('GET', '/running', running_many(('c0.someone', 'ready')))
+            fs.route('POST', '/v1/chat/completions', reply_for)
+            zrl.freeze(self.out, base=fs.base, alias=C0, size='8B', quantisation='Q4', card='c0', data=self.data)
+            self.record()
+            with self.assertRaises(SystemExit) as cm:
+                self.label(fs.base)
+            self.assertIn('waiting', str(cm.exception))
+            self.assertEqual(fs.chats, [])
+            fs.route('GET', '/running', running_many(('c2.other', 'ready')))
+            self.label(fs.base)
+            self.assertEqual(len(fs.chats), 4)
+            self.assertTrue(all(r['body']['model'] == C0 for r in fs.chats))
+
+    def test_freeze_refuses_c2_or_split_alias(self):
+        for alias in ('c2.other', 'Other-split'):
+            with self.assertRaises(SystemExit):
+                zrl.freeze(self.out, base='http://127.0.0.1:1/v1', alias=alias, size='8B', quantisation='Q4',
+                           card='c2', data=self.data)
+            self.assertFalse((self.out / 'freeze.json').exists())
