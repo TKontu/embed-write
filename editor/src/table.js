@@ -1,6 +1,7 @@
 // @ts-check
 // BH-01: GFM table commands (insert table, add/delete row and column) and Tab/Shift-Tab cell
 // navigation. Pure ProseMirror commands over docmodel's table/table_row/table_cell; no merged cells.
+// Row/column commands act on the block a selection spans (A186); cell content is inline by schema.
 // Ids: every node made here has id null and idPlugin (docmodel) gives it a fresh ULID in the same
 // history event (appendTransaction), the docmodel's rule for new nodes; kept rows and cells are
 // copied with their ids. Align: GFM stores align per column (the delimiter row); parse puts it on
@@ -122,58 +123,106 @@ export const insertTable = (rows, cols) => (state, dispatch) => {
   return true;
 };
 
+/**
+ * The cell around a resolved position: its table's start and the cell's row/column, or null.
+ * @param {import('prosemirror-model').ResolvedPos} $p
+ */
+function cellOf($p) {
+  for (let d = $p.depth; d > 1; d--) {
+    if ($p.node(d).type === schema.nodes.table_cell) {
+      return { table: $p.node(d - 2), pos: $p.before(d - 2), row: $p.index(d - 2), col: $p.index(d - 1) };
+    }
+  }
+  return null;
+}
+
+/**
+ * A186: the block of cells the selection spans. A collapsed selection, or a text selection whose
+ * anchor and head lie in cells of one table, spans rows r0..r1 and columns c0..c1 (inclusive).
+ * Null when either end is outside a table or the ends lie in different tables (refused).
+ * @param {import('prosemirror-state').EditorState} state
+ */
+function spanAt(state) {
+  const a = cellOf(state.selection.$anchor);
+  const h = cellOf(state.selection.$head);
+  if (!a || !h || a.pos !== h.pos) return null;
+  return {
+    table: h.table, pos: h.pos, row: h.row, col: h.col,
+    r0: Math.min(a.row, h.row), r1: Math.max(a.row, h.row),
+    c0: Math.min(a.col, h.col), c1: Math.max(a.col, h.col),
+  };
+}
+
+/**
+ * Every row has the header's cell count. Docmodel's schema allows ragged rows (table_row is
+ * table_cell+), and a block paste into a cell yields one (ProseMirror fits each pasted block into a
+ * new cell); column indices are then ambiguous, so the column commands refuse such a table.
+ * @param {PMNode} table
+ */
+const isRectangular = (table) => {
+  const n = table.firstChild?.childCount ?? 0;
+  let ok = true;
+  table.forEach((r) => { if (r.childCount !== n) ok = false; });
+  return ok;
+};
+
 /** @param {0 | 1} side @returns {Command} */
 const addRow = (side) => (state, dispatch) => {
-  const at = tableAt(state);
+  const at = spanAt(state);
   if (!at) return false;
-  const i = Math.max(1, at.row + side);
-  return apply(state, dispatch, at, withRows(at.table, (rs) => rs.splice(i, 0, emptyRow(at.table))), i, at.col);
+  const i = Math.max(1, side ? at.r1 + 1 : at.r0);
+  const col = Math.min(at.col, (at.table.firstChild?.childCount ?? 1) - 1);
+  return apply(state, dispatch, at, withRows(at.table, (rs) => rs.splice(i, 0, emptyRow(at.table))), i, col);
 };
-/** New empty row above the cursor's row (below the header when the cursor is in the header). */
+/** New empty row above the spanned rows (below the header when the span starts in the header). */
 export const addRowBefore = addRow(0);
-/** New empty row below the cursor's row. */
+/** New empty row below the spanned rows. */
 export const addRowAfter = addRow(1);
 
 /**
- * Delete the cursor's row. Refuses the header row while body rows remain; removes the table when
- * it is the last row.
+ * Delete every spanned row. Refuses when the span holds the header row while body rows remain;
+ * removes the table when the span holds every row.
  * @type {Command}
  */
 export const deleteRow = (state, dispatch) => {
-  const at = tableAt(state);
+  const at = spanAt(state);
   if (!at) return false;
   const n = at.table.childCount;
-  if (n === 1) return apply(state, dispatch, at, null, 0, 0);
-  if (at.row === 0) return false;
-  const next = withRows(at.table, (rs) => rs.splice(at.row, 1));
-  return apply(state, dispatch, at, next, Math.min(at.row, n - 2), at.col);
+  const k = at.r1 - at.r0 + 1;
+  if (k === n) return apply(state, dispatch, at, null, 0, 0);
+  if (at.r0 === 0) return false;
+  const next = withRows(at.table, (rs) => rs.splice(at.r0, k));
+  const row = Math.min(at.r0, n - k - 1);
+  return apply(state, dispatch, at, next, row, Math.min(at.c0, next.child(row).childCount - 1));
 };
 
 /** @param {0 | 1} side @returns {Command} */
 const addColumn = (side) => (state, dispatch) => {
-  const at = tableAt(state);
-  if (!at) return false;
-  const i = at.col + side;
-  const align = alignOf(at.table, at.col);
+  const at = spanAt(state);
+  if (!at || !isRectangular(at.table)) return false;
+  const edge = side ? at.c1 : at.c0;
+  const i = edge + side;
+  const align = alignOf(at.table, edge);
   const next = withCells(at.table, (cs) => cs.splice(i, 0, schema.nodes.table_cell.create({ align })));
   return apply(state, dispatch, at, next, at.row, i);
 };
-/** New empty column, with the cursor column's align, left of the cursor's column. */
+/** New empty column, with its neighbour's align, left of the spanned columns. */
 export const addColumnBefore = addColumn(0);
-/** New empty column, with the cursor column's align, right of the cursor's column. */
+/** New empty column, with its neighbour's align, right of the spanned columns. */
 export const addColumnAfter = addColumn(1);
 
 /**
- * Delete the cursor's column; removes the table when it is the last column.
+ * Delete every spanned column; removes the table when the span holds every column.
  * @type {Command}
  */
 export const deleteColumn = (state, dispatch) => {
-  const at = tableAt(state);
-  if (!at) return false;
+  const at = spanAt(state);
+  if (!at || !isRectangular(at.table)) return false;
   const n = at.table.firstChild?.childCount ?? 0;
-  if (n <= 1) return apply(state, dispatch, at, null, 0, 0);
-  const next = withCells(at.table, (cs) => cs.splice(at.col, 1));
-  return apply(state, dispatch, at, next, at.row, Math.min(at.col, n - 2));
+  const k = at.c1 - at.c0 + 1;
+  if (k >= n) return apply(state, dispatch, at, null, 0, 0);
+  const next = withCells(at.table, (cs) => cs.splice(at.c0, k));
+  return apply(state, dispatch, at, next, at.row, Math.min(at.c0, n - k - 1));
 };
 
 /**

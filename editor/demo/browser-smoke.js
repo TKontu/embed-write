@@ -1660,6 +1660,37 @@ async function main() {
     return (await barState('insert-table')).focus ? null : 'focus left the editor';
   });
 
+  // A186: a text selection across cells of two body rows; the bar's Delete row deletes both, one Ctrl+Z restores.
+  await step('20a2 table: a selection spanning two body rows, Delete row removes both; one Ctrl+Z restores them', async () => {
+    const before = await markdown(cdp);
+    const ok = await cdp.eval(`(async () => {
+      const { demoState } = await import('${APP}');
+      const { TextSelection } = await import('@milkdown/prose/state');
+      const view = demoState.editor.view;
+      let t = null;
+      view.state.doc.descendants((n, p) => { if (n.type.name === 'table') t = { n, p }; return !t || n.type.name !== 'table'; });
+      if (!t) return false;
+      const cell = (r, c) => { let p = t.p + 1; for (let i = 0; i < r; i++) p += t.n.child(i).nodeSize; p += 1;
+        for (let i = 0; i < c; i++) p += t.n.child(r).child(i).nodeSize; return p + 1; };
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, cell(1, 1), cell(2, 0))));
+      view.focus();
+      const sel = view.state.selection;
+      return sel.$anchor.parent.type.name === 'table_cell' && sel.$head.parent.type.name === 'table_cell' && sel.anchor !== sel.head;
+    })()`);
+    if (!ok) return 'no cross-cell selection in the table from step 20a';
+    const st = await barState('delete-row');
+    if (st.disabled !== false) return `Delete row disabled=${st.disabled} on the spanning selection`;
+    await cdp.eval(`document.getElementById('delete-row').scrollIntoView({ block: 'center' })`);
+    await barPress('delete-row');
+    await sleep(100);
+    const got = lastTable(await markdown(cdp));
+    if (JSON.stringify(got) !== JSON.stringify([['h1', 'h2', 'h3x']])) return `after Delete row ${JSON.stringify(got)}`;
+    await press(cdp, 'z', CTRL);
+    await sleep(100);
+    const back = await markdown(cdp);
+    return back === before ? null : `after Ctrl+Z: ${diffLine(before, back)}`;
+  });
+
   // BH-08 minor (A185): the bar's Name…, Reference… and figure dialogs in real Chromium, as step 4
   // does for the link dialog: Tab / Shift+Tab stay inside and wrap, Escape closes with the Markdown unchanged.
   for (const [n, btn, dialog, setup, want] of /** @type {const} */ ([
