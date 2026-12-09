@@ -85,3 +85,38 @@ unchanged (a test asserts them against the freeze values). LLM-built, no expert 
 - **Left on the page** (display, counts by position): two context units end cut off after an abbreviation because
   the frame lost their continuation (items 3 and 24); one context unit keeps a garbled OCR quantity after math
   cleaning (item 25); OCR misspellings in a heading and some words remain (not cleaned by design).
+
+## FL-02: review comments (A203)
+
+Row FL-02 (D-065): the 30 items of `flags-r313-c` as one reading column with a review-comment card per target
+sentence. LLM-built, a single LLM reviewer (deepseek-v4-flash, temperature 0); no expert judgment; not gate
+evidence. Counts and hashes only.
+
+- **Source check.** The c key holds 30 items (20 flags, 10 controls); rebuilding the page data with
+  `review_flags`' own functions gives page data hash `47482bff…` again, so the passages are the audited ones.
+- **Freeze** (before the first call): `freeze.json` sha256 `0c3899b6…`; prompt sha256
+  `c7aba58dffb526720b12fa632c0b9012281b134c4775aa7d0a58f5c94e9dd3e4`; module sha256
+  `7955e83038d32fd2c96d62f6b6ab8115daaf1f5ae84eac15431386b4c7146f7f`; 30 item hashes (sha256 of each passage as
+  sent). The module was not changed after the freeze.
+- **Comments:** one pass, 30 calls, 0 retries, 0 failed, 0 stops; comment lengths 145 to 233 characters (median
+  186). `comments.jsonl` sha256 `c784ec31…`.
+- **Beside, deciding nothing:** the `grounds` answer equals the critic's verdict on 20 of 20 flags and 1 of 10
+  controls (9 control comments say the grounds are not given). So the controls' comments mostly ask for grounds
+  too: the form is blind, and the content is not neutral.
+- **Page** `flags-r313-d` built privately (not served): 11 paragraphs, 126 sentences, 9 gap marks, 30 highlights
+  and 30 cards; page data hash `7ce1b4445d04c3b15bd097c56f4084db6417a0a0aab26f8273388bb2c2eb4111`; 40,881 bytes.
+  The key `key-flags-r313-d.json` (sha256 `f358e57b…`) has the c key's ids, rows and kinds.
+- **Seen** with `editor/demo/flag-comments-check.js` in headless Chromium through a loopback review server on the
+  private root, light and dark at 1280x900 and 1366x768: 30 highlights, 30 cards, 30 connectors, each connector
+  starting on its highlight and ending on its card, 0 card overlaps, 0 cards above their highlight, 19 cards pushed
+  down in document order; a click on a card and on a highlight each focus both; Tab reaches the 90 card buttons
+  with a visible outline; save and restore through `/api/answer/<page>`; all-answered end state; at 800 px the cards
+  sit below their paragraph and the connectors are hidden. Test answers were then deleted.
+- **Contrast** (WCAG 2, computed from the page's styles): light text 15.65 on paper and cards, 11.28 on the
+  highlight, 8.78 on the focused highlight, smallest text pair 8.73 (pressed button); highlight 1.39 and focused
+  highlight 1.78 against the paper. Dark text 16.91 on paper, 7.95 on the highlight (the focused highlight keeps
+  the fill and adds a ring, 10.99), smallest text pair 7.95; highlight 2.13 against the paper.
+- **Still awkward:** the connector's flat leg runs under the rest of the highlight's last line (dashed and light
+  unless focused); highlighted sentences that follow each other are told apart only by a thin start edge; with 19
+  of 30 cards pushed down, a card can sit a screen below its highlight in the densest paragraphs (click brings it
+  into view).
