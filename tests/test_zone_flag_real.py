@@ -717,7 +717,9 @@ class TestRecordDuties(Base):
                 'print(json.dumps(sorted(str(Path(m.__file__).resolve().relative_to(r)) for m in list(sys.modules.values())'
                 ' if getattr(m, "__file__", None) and Path(m.__file__).resolve().is_relative_to(r))))')
         got = subprocess.run([sys.executable, '-c', code], cwd=REPO, capture_output=True, text=True, check=True)
-        loaded = set(json.loads(got.stdout)) - {'experiments/zone_flag_real.py'}
+        tracked = set(subprocess.run(['git', 'ls-files'], cwd=REPO, capture_output=True, text=True,
+                                     check=True).stdout.splitlines())  # a .venv inside the root is not repository code
+        loaded = set(json.loads(got.stdout)) & tracked - {'experiments/zone_flag_real.py'}
         self.assertEqual(loaded - set(zfr.CODE), set())
         for n in ('zone_order', 'zone_sequences', 'annotation_sample', 'epistemic_corpus', 'membership'):
             self.assertIn(f'experiments/{n}.py', zfr.CODE)
