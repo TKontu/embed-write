@@ -966,7 +966,7 @@ async function main() {
   const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register|placement)\//;
   // AP-11/AP-12: steps 14 and 15's refused autosave (409 on the sample) is logged by Chromium too; expected there.
   const refused409 = /Failed to load resource: .*409.* http:\/\/127\.0\.0\.1:\d+\/api\/sample\//;
-  // BH-08: steps 18f and 18h insert a figure naming an image that does not exist; Chromium logs its 404.
+  // BH-08: steps 18f, 18h and 19f insert a figure naming an image that does not exist; Chromium logs its 404.
   const figure404 = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/figures\/synthetic\.png/;
   /**
    * @param {string} name
@@ -978,7 +978,7 @@ async function main() {
     let problem;
     try { problem = await body(); } catch (err) { problem = `error: ${err instanceof Error ? err.message : String(err)}`; }
     await sleep(50);
-    const real = errors.filter((e) => !optional.test(e) && !((name.startsWith('14 ') || name.startsWith('15 ')) && refused409.test(e)) && !((name.startsWith('18f ') || name.startsWith('18h ')) && figure404.test(e)));
+    const real = errors.filter((e) => !optional.test(e) && !((name.startsWith('14 ') || name.startsWith('15 ')) && refused409.test(e)) && !((name.startsWith('18f ') || name.startsWith('18h ') || name.startsWith('19f ')) && figure404.test(e)));
     if (real.length && (problem === null || typeof problem === 'object')) problem = `console/exception during step: ${real.join(' | ')}`;
     if (problem === null) { passed += 1; console.log(`PASS ${name}`); }
     else if (typeof problem === 'object') { skipped += 1; console.log(`SKIP ${name} — ${problem.skip}`); }
@@ -1521,6 +1521,106 @@ async function main() {
       if (!md.includes(`[${word}](#${kind}:smoke-${kind})`)) return `Markdown lacks [${word}](#${kind}:smoke-${kind})`;
       if (!(await barState('insert-ref')).focus) return 'focus is not in the editor after the reference';
       return (await cdp.eval(`document.getElementById('xref-status').textContent`)) === '' ? null : 'the status area is not empty for a clean document';
+    });
+  }
+
+  // BH-07 (A183): undo grouping with real keyboard input. Text is typed with real key events
+  // (Input.dispatchKeyEvent, as page.keyboard.type), commands pressed as keys or with the mouse; after
+  // each Ctrl+Z the Markdown the demo would save (getMarkdown) must equal the snapshot taken before
+  // the undone run or command. `snaps` lists the snapshots newest first, one per expected Ctrl+Z.
+  /** @param {string[]} snaps @returns {Promise<string | null>} */
+  const undoChain = async (snaps) => {
+    for (const [i, want] of snaps.entries()) {
+      await press(cdp, 'z', CTRL);
+      await sleep(100);
+      const md = await markdown(cdp);
+      if (md !== want) return `after Ctrl+Z #${i + 1}: ${diffLine(want, md)} (tail ${quote(ut(md))})`;
+    }
+    return null;
+  };
+  /** Fresh empty line, then wait out the history's group delay so the Enter is its own group. */
+  // Step 17 leaves the second sample open, so the caret goes to the end of the document's last
+  // paragraph (a selection only; the edits themselves are key presses).
+  const undoStart = async () => {
+    await loadPage(cdp, url);
+    await cdp.eval(`(async () => {
+      const { demoState } = await import('${APP}');
+      const { TextSelection } = await import('@milkdown/prose/state');
+      const view = demoState.editor.view;
+      let pos = -1;
+      view.state.doc.forEach((n, p) => { if (n.type.name === 'paragraph') pos = p + 1 + n.content.size; });
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)).scrollIntoView());
+      view.focus();
+      return true;
+    })()`);
+    await press(cdp, 'Enter');
+    await sleep(700);
+    return markdown(cdp);
+  };
+  const ut = (md) => md.slice(-200);
+  await step('19a typing a run of words is undone by one Ctrl+Z', async () => {
+    const base = await undoStart();
+    await type(cdp, 'alpha beta gamma delta');
+    await sleep(100);
+    if (!ut(await markdown(cdp)).includes('alpha beta gamma delta')) return 'typed text not in the Markdown';
+    return undoChain([base]);
+  });
+  await step('19b typing, Ctrl+B on a double-clicked word, typing: Ctrl+Z removes the last run, the next the bold', async () => {
+    const base = await undoStart();
+    await type(cdp, 'one zeta');
+    await sleep(100);
+    const typed = await markdown(cdp);
+    if ((await selectWord(cdp, 'zeta')) !== 'zeta') return 'double-click did not select the typed word';
+    await press(cdp, 'b', CTRL);
+    await sleep(100);
+    const bold = await markdown(cdp);
+    if (!ut(bold).includes('one **zeta**')) return `Ctrl+B gave tail ${quote(ut(bold))}`;
+    await press(cdp, 'End');
+    await type(cdp, ' three');
+    await sleep(100);
+    return undoChain([bold, typed, base]);
+  });
+  await step('19c typing, Ctrl+2, typing: the text after the heading is its own undo step', async () => {
+    const base = await undoStart();
+    await type(cdp, 'Intro');
+    await sleep(100);
+    const typed = await markdown(cdp);
+    await press(cdp, '2', CTRL);
+    await sleep(100);
+    const heading = await markdown(cdp);
+    if (!ut(heading).includes('## Intro')) return `Ctrl+2 gave tail ${quote(ut(heading))}`;
+    await type(cdp, ' more');
+    await sleep(100);
+    if (!ut(await markdown(cdp)).includes('## Intro more')) return 'typed text not in the heading';
+    return undoChain([heading, typed, base]);
+  });
+  for (const [n, id] of /** @type {const} */ ([['19d', 'insert-table'], ['19e', 'insert-footnote'], ['19f', 'insert-figure']])) {
+    await step(`${n} typing, insert bar #${id}, typing: Ctrl+Z removes only the typed text, the next the inserted block`, async () => {
+      const base = await undoStart();
+      await type(cdp, 'lead');
+      await sleep(100);
+      const typed = await markdown(cdp);
+      const pre = await barState(id);
+      if (pre.disabled !== false) return `button disabled=${pre.disabled} at the end of the typed run`;
+      // At the document's end the window is scrolled and the bar sits at the viewport's top edge,
+      // where its own scrollIntoView('nearest') leaves it half covered; centre it first.
+      await cdp.eval(`document.getElementById('${id}').scrollIntoView({ block: 'center' })`);
+      await barPress(id);
+      if (id === 'insert-figure') {
+        if (!(await cdp.eval(`!document.getElementById('figure-dialog').hidden`))) return 'the figure dialog did not open';
+        await cdp.send('Input.insertText', { text: 'figures/synthetic.png' });
+        await cdp.eval(`document.getElementById('figure-caption').focus()`);
+        await cdp.send('Input.insertText', { text: 'A synthetic caption' });
+        await press(cdp, 'Enter');
+        await sleep(100);
+      }
+      const inserted = await markdown(cdp);
+      if (inserted === typed) return 'the button changed nothing';
+      if (!(await barState(id)).focus) return 'focus is not in the editor after the press';
+      await type(cdp, 'tailword');
+      await sleep(100);
+      if (!(await markdown(cdp)).includes('tailword')) return 'typed text after the insert not in the Markdown';
+      return undoChain([inserted, typed, base]);
     });
   }
 
