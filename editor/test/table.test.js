@@ -142,7 +142,7 @@ test('columns on 2x2 and 3x3, align kept', async () => {
     cursorIn(ed, 'd');
     checkOp(ed, addColumnBefore, [['a', '', 'b'], ['c', '', 'd']]);
     assert.equal(run(ed, addColumnBefore), true);
-    assert.deepEqual(tableShape(ed.view.state.doc).aligns, ['left', null, 'right']);
+    assert.deepEqual(tableShape(ed.view.state.doc).aligns, ['left', 'right', 'right']);
     undo(ed);
     checkOp(ed, addColumnAfter, [['a', 'b', ''], ['c', 'd', '']]);
     checkOp(ed, deleteColumn, [['a'], ['c']]);
@@ -205,5 +205,30 @@ test('Tab outside a table is not handled', async () => {
     ed.view.dispatch(ed.view.state.tr.setSelection(TextSelection.create(ed.view.state.doc, 2)));
     assert.equal(key(ed), false);
     assert.equal(key(ed, true), false);
+  });
+});
+
+test('a new column takes the align of the column it was added beside', async () => {
+  await withEd(T33, (ed) => {
+    cursorIn(ed, 'a2');
+    assert.equal(run(ed, addColumnBefore), true);
+    assert.deepEqual(tableShape(ed.view.state.doc).aligns, ['left', 'center', 'center', 'right']);
+    assertRoundTrip(ed);
+    assert.match(ed.getMarkdown(), /\| :-- \| :-: \| :-: \| --: \|/);
+    undo(ed);
+    cursorIn(ed, 'a3');
+    assert.equal(run(ed, addColumnAfter), true);
+    assert.deepEqual(tableShape(ed.view.state.doc).aligns, ['left', 'center', 'right', 'right']);
+    assertRoundTrip(ed);
+    undo(ed);
+    cursorIn(ed, 'b1');
+    assert.equal(run(ed, addColumnAfter), true);
+    assert.deepEqual(tableShape(ed.view.state.doc).aligns, ['left', 'left', 'center', 'right']);
+    assertRoundTrip(ed);
+  });
+  await withEd('| a | b |\n| --- | --- |\n| c | d |\n', (ed) => {
+    cursorIn(ed, 'a');
+    assert.equal(run(ed, addColumnAfter), true);
+    assert.deepEqual(tableShape(ed.view.state.doc).aligns, [null, null, null], 'no align stays none');
   });
 });
