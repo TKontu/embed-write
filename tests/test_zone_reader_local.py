@@ -21,7 +21,7 @@ from experiments import zone_reader_local as zrl
 
 ZONES = ['zone-a', 'zone-b', 'zone-c', 'zone-d', 'zone-e', 'zone-f']
 OTHER = 'other'
-ALIAS = 'test-alias'
+ALIAS = 'c0.test-alias'  # A201 (D-063 alias rule): was unprefixed 'test-alias', now refused
 KEY = 'sk-test-SECRET-key-123'
 
 
@@ -232,6 +232,7 @@ class HostRule(unittest.TestCase):
             fs.standard()
             r = zrl.Client(fs.base).chat(ALIAS, 'synthetic prompt')
             self.assertEqual(fs.chats[0]['body'], {'model': ALIAS, 'temperature': 0, 'max_tokens': 4096,
+                                                   'presence_penalty': 0,
                                                    'messages': [{'role': 'user', 'content': 'synthetic prompt'}]})
             self.assertNotIn('<think>', r['text'])
             self.assertEqual(zrl.TIMEOUT, 300)
@@ -262,7 +263,7 @@ class Preflight(unittest.TestCase):
 
     def test_alias_not_loaded_sends_nothing(self):
         for route in (running('someone-elses-model'), running(ALIAS, 'starting'),
-                      lambda s, r: (200, {'running': []}, {})):
+                      running('c0.someone')):  # A201: an empty list is now 'card free' for the c0 alias
             with FakeServer() as fs:
                 fs.standard()
                 fs.route('GET', '/running', route)
@@ -621,7 +622,8 @@ class Read(Setup):
             text = (self.out / 'results.json').read_text()
             self.assertEqual(json.loads(text), got['results'])
             self.assertEqual(got['sha256'], hashlib.sha256(text.encode()).hexdigest())
-            self.assertIn(got['results']['reading'], zrl.READINGS)
+            self.assertIn(got['results']['reading'][-1], zrl.READINGS)
+            self.assertEqual(got['results']['kill']['rule'], zrl.KILL_RULE)
             self.assertEqual(got['results']['calls'], len(fs.chats) - 1)  # the 500 was no attempt
             with self.assertRaises(SystemExit):
                 zrl.read(self.out, record_root=self.rec, data=self.data, draws=50)
@@ -690,9 +692,9 @@ class CardRule(unittest.TestCase):
     def test_free_rule_only_for_c0_aliases(self):
         with FakeServer() as fs:
             self.serve(fs, running_many())
-            fs.route('GET', '/v1/models', models('c1.model', ALIAS))
+            fs.route('GET', '/v1/models', models('c1.model', 'test-alias'))
             self.assertEqual(zrl.loaded(zrl.Client(fs.base), 'c1.model')[0], 'not loaded')
-            self.assertEqual(zrl.loaded(zrl.Client(fs.base), ALIAS)[0], 'not loaded')
+            self.assertEqual(zrl.loaded(zrl.Client(fs.base), 'test-alias')[0], 'not loaded')
 
     def test_c2_and_split_aliases_refused_before_any_request(self):
         for alias in ('c2.other', 'Other-split', 'c0.model-split', 'c1.model'):
@@ -728,3 +730,103 @@ class CardRuleLabel(Setup):
                 zrl.freeze(self.out, base='http://127.0.0.1:1/v1', alias=alias, size='8B', quantisation='Q4',
                            card='c2', data=self.data)
             self.assertFalse((self.out / 'freeze.json').exists())
+
+
+# --- repair A201 (D-063) ------------------------------------------------------------------------------------------
+
+class AliasRuleD063(unittest.TestCase):
+    def test_only_c0_prefixed_non_split_aliases_pass(self):
+        self.assertEqual(zrl.check_alias('c0.qwen4-35b-a3b'), 'c0.qwen4-35b-a3b')
+        for alias in ('qwen4-35b-a3b', 'test-alias', 'C2.x', 'C0.x', ' c0.x', 'c2.x', 'c1.x', 'c0.x-SPLIT',
+                      'c0.Split', 'c0x', 'c0', '', None):
+            with self.assertRaises(SystemExit, msg=repr(alias)):
+                zrl.check_alias(alias)
+
+
+class PresencePenaltyD063(unittest.TestCase):
+    def test_fake_endpoint_receives_presence_penalty_zero(self):
+        with FakeServer() as fs:
+            fs.standard()
+            zrl.Client(fs.base).chat(ALIAS, 'synthetic prompt')
+            self.assertEqual(fs.chats[0]['body']['presence_penalty'], 0)
+
+    def test_frozen_setting_includes_presence_penalty(self):
+        self.assertEqual(zrl._settings('http://127.0.0.1:1/v1')['presence_penalty'], 0)
+
+
+class KillD063(unittest.TestCase):
+    def test_kill_at_040_boundary_and_nan(self):
+        row = zrl.READINGS[1]
+        self.assertEqual(zrl.reading_with_kill(0.3999999999, row), [zrl.KILL, row])
+        self.assertEqual(zrl.reading_with_kill(0.40, row), [row])
+        self.assertEqual(zrl.reading_with_kill(0.4000000001, row), [row])
+        self.assertEqual(zrl.reading_with_kill(None, row), [row])
+        self.assertEqual(zrl.reading_with_kill(float('nan'), row), [row])
+        self.assertEqual(zrl.kill_outcome(0.3999999999), zrl.KILL)
+        self.assertEqual(zrl.kill_outcome(0.40), 'not killed')
+        self.assertEqual(zrl.kill_outcome(None), 'not computable')
+        self.assertEqual(zrl.kill_outcome(float('nan')), 'not computable')
+
+
+class KillInReadD063(Setup):
+    def _run(self, chat, agree=True):
+        with FakeServer() as fs:
+            fs.standard(chat=chat)
+            self.freeze(fs.base)
+            self.label(fs.base)
+        Z = ZONES + [OTHER]
+        for i, x in enumerate(self.data['order']):
+            self.data['labels']['minimax'][x] = Z[i % 3]
+            self.data['labels']['deepseek'][x] = Z[i % 3] if i % 4 and agree else Z[(i + 1) % 3]
+        return zrl.read(self.out, record_root=self.rec, data=self.data, draws=50)['results']
+
+    def test_kill_first_when_kappa_agreed_under_040(self):
+        res = self._run(reply_for)  # local labels unrelated to the agreed zones
+        k = res['beside']['kappa']
+        self.assertIsNotNone(k)
+        self.assertLess(k, 0.40)
+        self.assertEqual(res['reading'][0], zrl.KILL)
+        self.assertEqual(len(res['reading']), 2)
+        self.assertIn(res['reading'][1], zrl.READINGS)
+        self.assertEqual(list(res)[1:3], ['kill', 'reading'])
+        self.assertEqual(res['kill']['outcome'], zrl.KILL)
+        self.assertEqual(res['kill']['kappa'], k)
+
+    def test_not_computable_when_no_agreed_paragraph_answered(self):
+        res = self._run(reply_for, agree=False)  # the cloud readers agree on no paragraph
+        self.assertEqual(res['beside']['n'], 0)
+        self.assertIsNone(res['beside']['kappa'])
+        self.assertEqual(res['kill']['outcome'], 'not computable')
+        self.assertIsNone(res['kill']['kappa'])
+        self.assertEqual(len(res['reading']), 1)
+        self.assertIn(res['reading'][0], zrl.READINGS)
+
+
+class RunningPerRequestD063(Setup):
+    def test_label_reads_running_before_every_chat_and_stops_when_c0_taken(self):
+        state = {'chats': 0}
+
+        def run(srv, req):
+            return running_many(('c0.intruder', 'starting'))(srv, req) if state['chats'] >= 2 \
+                else running()(srv, req)
+
+        def chat(srv, req):
+            state['chats'] += 1
+            return reply_for(srv, req)
+
+        with FakeServer() as fs:
+            fs.standard(chat=chat)
+            fs.route('GET', '/running', run)
+            self.freeze(fs.base)
+            with self.assertRaises(SystemExit) as cm:
+                self.label(fs.base)
+            self.assertIn('waiting', str(cm.exception))
+            self.assertEqual(len(fs.chats), 2)
+            gets = [r['path'] for r in fs.srv.requests if r['path'] == '/running']
+            self.assertEqual(len(gets), 3)  # one loaded() before each request, the third stops
+        log = [json.loads(x) for x in (self.out / zrl.LOG).read_text().splitlines()]
+        self.assertEqual([r['event'] for r in log], ['attempt', 'outcome', 'attempt', 'outcome'])
+
+    def test_limits_name_the_hybrid_offload_and_race(self):
+        self.assertTrue(any('blocks 18 to 39' in x and 'D-063' in x for x in zrl.LIMITS_TEXT))
+        self.assertIn('race', zrl.label.__doc__)

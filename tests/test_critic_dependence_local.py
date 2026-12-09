@@ -238,5 +238,64 @@ class Readings(unittest.TestCase):
         self.assertEqual(cdl.reading(30, 0.70, 0.50), 'NOT DECIDED')
 
 
+# --- repair A201 (D-063, F6) ----------------------------------------------------------------------------------------
+
+class BoundariesF6(unittest.TestCase):
+    """EP-43's ``reading_b`` is reused unchanged; these pin what it returns at 0.60, 0.30 and 0.15."""
+
+    def test_named_060(self):
+        self.assertEqual(cdl.reading(30, 0.60, 0.0), 'DEPENDS ON ITS GROUNDS')
+        self.assertEqual(cdl.reading(30, 0.5999, 0.0), 'NOT DECIDED')
+
+    def test_difference_030(self):
+        self.assertEqual(cdl.reading(30, 0.75, 0.45), 'DEPENDS ON ITS GROUNDS')
+        self.assertEqual(cdl.reading(30, 0.75, 0.4501), 'NOT DECIDED')
+        # Known float case, kept as EP-43 has it (F4): 0.7 - 0.4 == 0.29999999999999993 < 0.30 unrounded.
+        self.assertEqual(cdl.reading(30, 0.70, 0.40), 'NOT DECIDED')
+
+    def test_difference_015(self):
+        self.assertEqual(cdl.reading(30, 0.55, 0.40), 'NOT DECIDED')
+        self.assertEqual(cdl.reading(30, 0.55, 0.4001), 'FAILS')
+        # Same float effect: 0.60 - 0.45 == 0.14999999999999997 < 0.15 reads FAILS, as EP-43 has it.
+        self.assertEqual(cdl.reading(30, 0.60, 0.45), 'FAILS')
+
+
+class D063(Base):
+    def test_presence_penalty_sent_and_frozen(self):
+        with FakeServer() as fs:
+            self.serve(fs)
+            self.freeze(fs.base)
+            self.assertEqual(json.loads((self.out / 'freeze.json').read_text())['presence_penalty'], 0)
+            self.run_(fs.base)
+            self.assertTrue(all(c['body']['presence_penalty'] == 0 for c in fs.chats))
+
+    def test_another_model_on_c0_mid_run_stops_before_next_request(self):
+        state = {'chats': 0}
+
+        def chat(srv, req):
+            state['chats'] += 1
+            return critic(srv, req)
+
+        def run(srv, req):
+            pairs = (('c0.intruder', 'starting'),) if state['chats'] >= 3 else (('c2.other', 'ready'),)
+            return running_many(*pairs)(srv, req)
+
+        with FakeServer() as fs:
+            self.serve(fs, chat=chat, run=run)
+            self.freeze(fs.base)
+            with self.assertRaises(SystemExit) as cm:
+                self.run_(fs.base)
+            self.assertIn('waiting', str(cm.exception))
+            self.assertEqual(len(fs.chats), 3)
+            self.assertEqual(sum(r['path'] == '/running' for r in fs.srv.requests), 4)
+        log = [json.loads(x) for x in (self.out / 'labels.jsonl').read_text().splitlines()]
+        self.assertEqual(sum(r['event'] == 'reply' for r in log), 3)
+        self.assertFalse((self.out / 'done.json').exists())
+
+    def test_limits_name_the_hybrid_offload_and_race(self):
+        self.assertTrue(any('blocks 18 to 39' in x and 'D-063' in x for x in cdl.LIMITS_TEXT))
+        self.assertIn('race', cdl.run.__doc__)
+
+
 if __name__ == '__main__':
     unittest.main()
