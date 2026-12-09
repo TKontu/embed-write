@@ -54,3 +54,20 @@ Access came (D-062): key in `.env`, alias `c0.qwen4-35b-a3b` on card c0. No corp
 - Freezes: part Z `4ac09970…4a318` (1,033 jobs, 2,500 paragraphs), part C `eb21253f…cf48c`. Draft run record
   `experiments/preregistration/zone_reader_local.json` carries both, cites D-062 as the I9 opt-in, and is left
   unconfirmed (blank `confirmed_by`), so `label` and `run` refuse until the planner promotes it after review.
+
+## Repair (A201), 2026-12-09
+
+Review of PR #1166 (F1 to F6) and amendment D-063. No chat request was made and no corpus text was sent.
+
+- F1: `read` now applies part Z's kill: kappa(L, agreed) under 0.40 (unrounded) puts "the local reader fails on
+  zones" first in `reading`, before the row's own reading, which is still given; `results.json` carries `kill`
+  (rule, kappa, outcome) and `row_reading`. A kappa that is not a number reads "not computable" and decides nothing.
+- F2: `/running` is read (one `loaded()` call) before every chat request, in `label` and in part C's `run`; any
+  other state stops the run as waiting with nothing logged for the job in flight. The GET-to-request race is a
+  stated limit.
+- F3: `check_alias` passes only an alias beginning exactly `c0.` without "split" (any case).
+- F6: boundary tests for part C at 0.60, 0.30 and 0.15 (EP-43's `reading_b` unchanged; the float case 0.7 - 0.4
+  stays NOT DECIDED, F4); mid-run occupancy tests in both modules.
+- Body gains `presence_penalty` 0, frozen in both settings. The partial CPU offload is a stated fact and limit
+  (record and both LIMITS_TEXT).
+- Refrozen: part Z `e22dbad1…cd512` (1,033 jobs, 2,500 paragraphs), part C `551b293b…7c5`. Record still unconfirmed.

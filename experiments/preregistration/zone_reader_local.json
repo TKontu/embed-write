@@ -1,15 +1,15 @@
 {
  "gate": "zone_reader_local",
- "status": "draft (R313/A200, step 1); not confirmed: confirmed_by and confirmed_at are blank, so preregistration.require_confirmed refuses and no corpus call can run; the planner fills them in a PR that changes nothing but this record, after a strong-model review, merged before any corpus call (D-034, D-014, D-019 option B)",
- "row": "ZP-13 of docs/todo-09-corpus.md and its 'widened' bullet (D-062); D-019; D-034; D-058",
- "threshold": "Part Z, in this order: (kill) kappa(L, agreed) on the agreed paragraphs the local model answered under 0.40 reads 'the local reader fails on zones', stated before the row's reading; then the row's reading, exhaustive and in order: unanswered share of the 2,500 paragraphs (rounded to 9 places) over 0.10 -> 'the local model does not answer steadily on zones'; else lower end of G's 95 % interval over -0.10 -> 'the local model agrees with each cloud reader about as well as they agree with each other'; else upper end under -0.10 -> 'the local model agrees with the cloud readers less than they agree with each other'; else 'cannot tell at this size'. Part C: dependence change (share of tested items whose verdict turns to 'grounds not given' with the named units removed) under 0.40, or fewer than 30 items tested, reads 'the local critic fails rule B'; otherwise EP-43's rule B words with its control clause unchanged (at least 0.60 and at least 0.30 above control: DEPENDS ON ITS GROUNDS; under 0.40 or a difference under 0.15: FAILS; otherwise NOT DECIDED). kappa(local, deepseek-v4-flash) on the 400 beside, deciding nothing.",
+ "status": "draft (R313/A200, step 1; repaired R313/A201 under D-063); not confirmed: confirmed_by and confirmed_at are blank, so preregistration.require_confirmed refuses and no corpus call can run; the planner fills them in a PR that changes nothing but this record, after a strong-model review, merged before any corpus call (D-034, D-014, D-019 option B)",
+ "row": "ZP-13 of docs/todo-09-corpus.md and its 'widened' bullet (D-062); D-019; D-034; D-058; D-063 (amendment: part Z kill in code, /running before every request, presence_penalty 0, c0. alias rule)",
+ "threshold": "Part Z, in this order: (kill) kappa(L, agreed) on the agreed paragraphs the local model answered under 0.40 reads 'the local reader fails on zones', stated before the row's reading (results carry both, the kill first); when that kappa is not a number (no agreed paragraph answered, or one label only) the kill is 'not computable' and decides nothing (D-063); then the row's reading, exhaustive and in order: unanswered share of the 2,500 paragraphs (rounded to 9 places) over 0.10 -> 'the local model does not answer steadily on zones'; else lower end of G's 95 % interval over -0.10 -> 'the local model agrees with each cloud reader about as well as they agree with each other'; else upper end under -0.10 -> 'the local model agrees with the cloud readers less than they agree with each other'; else 'cannot tell at this size'. Part C: dependence change (share of tested items whose verdict turns to 'grounds not given' with the named units removed) under 0.40, or fewer than 30 items tested, reads 'the local critic fails rule B'; otherwise EP-43's rule B words with its control clause unchanged (at least 0.60 and at least 0.30 above control: DEPENDS ON ITS GROUNDS; under 0.40 or a difference under 0.15: FAILS; otherwise NOT DECIDED). kappa(local, deepseek-v4-flash) on the 400 beside, deciding nothing.",
  "metric": "Part Z: G = min(kappa(L,M), kappa(L,D)) - kappa(M,D) by moves_inventory.kappa on the paragraphs all three readers answered, 95 % interval from 2,000 document resamples (numpy.random.default_rng(91000003)); kappa(L, agreed). Part C: EP-43's part B shares (epistemic_critic2.part_b) with document-bootstrap intervals.",
  "confirmed_by": "",
  "confirmed_at": "",
  "opt_in": "D-062: the operator put LOCAL_LLM_API_KEY in .env and named the alias c0.qwen4-35b-a3b (card c0) in answer to local-reader-access; this is invariant I9's opt-in for ZP-13's run (both parts)",
- "freeze_sha256": "4ac0997053b3563c7bba08fafea42cbd736e4d0825a69a319703122774e4a318",
+ "freeze_sha256": "e22dbad156fb518a81d29524638f45b6900369ebfd9bae93afb82b672bfcd512",
  "part_c": {
-  "freeze_sha256": "eb21253f7dc029f380591b3decab983b2949efacaffe777f05a10a51c83cf48c",
+  "freeze_sha256": "551b293b0327027db693ef8cbb5e92e0136d489a8ca4ff8507524ea39f0a17c5",
   "inputs": "EP-43's output/epistemic-critic/r313-2 (sample.jsonl, freeze.json, labels.jsonl), hashes in part C's freeze.json, checked by epistemic_critic2.check_frozen"
  },
  "model": {
@@ -18,14 +18,16 @@
   "quantisation": "Q8_0 GGUF (unsloth/Qwen4-35B-A3B-GGUF), as the gateway's /running launch command shows",
   "card": "c0, as the operator named it",
   "gpu_basis": "that the model runs on a GPU rests on the operator's naming of the alias and card; an OpenAI-compatible endpoint does not report it",
-  "for_review": "the gateway's launch command offloads token embeddings and the expert FFN weights of blocks 18 to 39 to CPU (GGUF_OT); D-019 says GPU, never CPU: the reviewer or planner decides whether this partial offload meets D-019 before the record is confirmed. The server also sets presence-penalty 1.5 and top-p/top-k defaults that the request body (temperature 0) does not override."
+  "offload": "fact and limit (D-063, beside D-062): the gateway serves the alias as Q8_0 GGUF with the token embeddings and the expert weights of blocks 18 to 39 on CPU and the rest on card c0; the planner reads D-019 as met on the operator's naming of the alias (D-063); seconds per paragraph and per call describe this hybrid configuration, not a model wholly on a GPU",
+  "sampling": "the request sends presence_penalty 0 (overriding the server's 1.5) and temperature 0; the server's top-p and top-k do nothing at temperature 0"
  },
  "endpoint": {
   "base": "http://192.168.0.94:9292/v1",
   "timeout_s": 300,
   "max_tokens": 4096,
   "temperature": 0,
-  "card_rule": "zone_reader_local point 9: only a c0 alias; requested only when /running shows it ready, or shows nothing on c0 (D-062); never a c2 alias or a split variant; nothing evicted"
+  "presence_penalty": 0,
+  "card_rule": "zone_reader_local points 9, 11 and 13: only an alias beginning exactly 'c0.' and not containing 'split' (any case); /running read before every chat request, sent only when it shows the alias ready, or nothing on c0 (D-062, D-063); otherwise the run stops as waiting; nothing evicted; a race remains between that GET and the request"
  },
  "preflight": "2026-12-09, fixed synthetic prompt only: loaded state 'card free' (only c2.qwen3.8-27b-hq running), answered in 40.8 s including the load; no corpus text",
  "commands": [
@@ -35,5 +37,5 @@
   "python -m experiments.critic_dependence_local read --root /work/embed-write/output"
  ],
  "order": "Z then C, one pass each; D-023 strong-model audit before either reading is reported",
- "note": "freeze.json records each module's sha256; any change to either module after this freeze needs a new freeze (no call has been made, so the private freezes can be redone) and new sha256s here"
+ "note": "freeze.json records each module's sha256; any change to either module after this freeze needs a new freeze (no call has been made, so the private freezes can be redone) and new sha256s here. Refrozen by R313/A201 after the D-063 code change (no call made): part Z e22dbad1…cd512, part C 551b293b…7c5"
 }
