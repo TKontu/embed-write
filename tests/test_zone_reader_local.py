@@ -183,6 +183,11 @@ class HostRule(unittest.TestCase):
             with self.assertRaises(SystemExit, msg=url):
                 zrl.endpoint(url)
 
+    def test_trailing_dot_host_is_the_gateway(self):
+        with self.assertRaises(SystemExit):
+            zrl.endpoint('http://192.168.0.94.:1234/v1')
+        self.assertTrue(zrl.endpoint('http://192.168.0.94.:9292/v1')['gateway'])
+
     def test_key_only_to_gateway_and_never_logged(self):
         with tempfile.TemporaryDirectory() as t, FakeServer() as fs:
             fs.standard()

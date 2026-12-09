@@ -118,7 +118,7 @@ def endpoint(base: str) -> dict:
         raise SystemExit(f'refused: {exc}') from None
     if parts.scheme.lower() not in ('http', 'https'):
         raise SystemExit('refused: scheme must be http or https')
-    host = (parts.hostname or '').lower()
+    host = (parts.hostname or '').lower().rstrip('.')  # check_url's normal form
     gateway = host == HOST
     if gateway and port != PORT:
         raise SystemExit(f'refused: the gateway is served on port {PORT} only')
