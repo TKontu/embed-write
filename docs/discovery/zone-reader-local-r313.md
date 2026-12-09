@@ -35,3 +35,22 @@ state: unreadable. No alias named: **no chat request sent**. Outcome: waiting.
 
 The calls wait on `local-reader-access`: the operator's key in `.env` and the alias named for this project. Then
 `freeze`, the review-gated run record, a strong-model review of this module's PR, and only then `label`.
+
+## Widened (D-062), step 1 (R313/A200, 2026-12-09)
+
+Access came (D-062): key in `.env`, alias `c0.qwen4-35b-a3b` on card c0. No corpus text has been sent.
+
+- Harness amendment (point 9 of the module docstring): a card rule. Only a `c0.` alias is ever requested; a `c2.`
+  alias or a `split` variant is refused before any request. Besides "loaded", the alias is "card free" when
+  `/v1/models` lists it and no `/running` entry (any state) is on c0 or has no card prefix; then it may be requested,
+  which loads c0 only. Anything on c0 means waiting. Tests first (red 05817b0).
+- Part C: `experiments/critic_dependence_local.py` re-runs EP-43's rule B with the local model as the only critic,
+  reusing `epistemic_critic2` unchanged (`check_frozen`, `run_calls`, `replies`, `b_plan`, `part_b`, `reading_b`);
+  the kill (`under 0.40` or fewer than 30 tested) comes first. One pass (`done.json`), continues from its logs, stops
+  with no reply logged on a connection error, timeout or error status. Synthetic tests on a loopback fake.
+- Preflight (fixed synthetic prompt only): `/running` showed only `c2.qwen3.8-27b-hq`; state "card free"; answered in
+  40.8 s including the load. The gateway reports Q8_0 GGUF; its launch command offloads the expert weights of
+  blocks 18 to 39 to CPU, which the review must weigh against D-019.
+- Freezes: part Z `4ac09970…4a318` (1,033 jobs, 2,500 paragraphs), part C `eb21253f…cf48c`. Draft run record
+  `experiments/preregistration/zone_reader_local.json` carries both, cites D-062 as the I9 opt-in, and is left
+  unconfirmed (blank `confirmed_by`), so `label` and `run` refuse until the planner promotes it after review.
