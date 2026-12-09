@@ -297,5 +297,152 @@ class D063(Base):
         self.assertIn('race', cdl.run.__doc__)
 
 
+# --- second repair A202 (D-064, N1 and N2) --------------------------------------------------------------------------
+
+def sent_lines(out):
+    n = 0
+    for name in ('labels.jsonl', 'intervene.jsonl'):
+        p = Path(out) / name
+        if p.exists():
+            n += sum(json.loads(x).get('event') == 'sent' for x in p.read_text().splitlines())
+    return n
+
+
+class D064(Base):
+    def _labels_complete(self):
+        return len(ec2.replies(self.out / 'labels.jsonl', ec2._sha(ec2.PROMPT))) == self.n
+
+    def test_a_intruder_mid_run_no_sent_without_request_then_completes(self):
+        state = {'chats': 0, 'busy': True}
+
+        def chat(srv, req):
+            state['chats'] += 1
+            return critic(srv, req)
+
+        def run(srv, req):
+            taken = state['busy'] and state['chats'] >= 3
+            return running_many(('c0.intruder', 'starting') if taken else ('c2.other', 'ready'))(srv, req)
+
+        with FakeServer() as fs:
+            self.serve(fs, chat=chat, run=run)
+            self.freeze(fs.base)
+            with self.assertRaises(SystemExit):
+                self.run_(fs.base)
+            self.assertEqual(len(fs.chats), 3)
+            self.assertLessEqual(sent_lines(self.out), len(fs.chats) + 1)
+            self.assertFalse((self.out / 'done.json').exists())
+            state['busy'] = False
+            got = self.run_(fs.base)
+            self.assertTrue(got['done'])
+            self.assertEqual(len(fs.chats), self.n * 3)  # each job once: no failures, so no retry
+            self.assertEqual(sent_lines(self.out), self.n * 3)
+            prompts = [c['body']['messages'][0]['content'] for c in fs.chats]
+            self.assertEqual(len(set(prompts[:self.n])), self.n)
+        self.assertEqual(self.read_()['results']['rule_b']['tested'], self.n)
+
+    def test_b_card_taken_again_and_again(self):
+        state = {'chats': 0, 'seen': set()}
+
+        def chat(srv, req):
+            state['chats'] += 1
+            return critic(srv, req)
+
+        def run(srv, req):
+            k = state['chats']
+            if k and k % 2 == 0 and k not in state['seen']:
+                state['seen'].add(k)
+                return running_many(('c0.intruder', 'ready'))(srv, req)
+            return running_many(('c2.other', 'ready'))(srv, req)
+
+        with FakeServer() as fs:
+            self.serve(fs, chat=chat, run=run)
+            self.freeze(fs.base)
+            stops = 0
+            for _ in range(400):
+                try:
+                    got = self.run_(fs.base)
+                    break
+                except SystemExit:
+                    stops += 1
+                    self.assertFalse((self.out / 'done.json').exists())
+                    self.assertLessEqual(sent_lines(self.out), len(fs.chats) + stops)
+            self.assertGreater(stops, 9)
+            self.assertTrue(got['done'])
+            self.assertLessEqual(sent_lines(self.out), len(fs.chats) + stops)
+            self.assertEqual(len(fs.chats), self.n * 3)
+        res = self.read_()['results']
+        self.assertEqual(res['rule_b']['tested'], self.n)
+        self.assertEqual(res['labels']['unparsed_or_missing'], 0)
+
+    def test_c_cap_reached_with_job_without_outcome(self):
+        with FakeServer() as fs:
+            self.serve(fs)
+            self.freeze(fs.base)
+            self.out.mkdir(exist_ok=True)
+            with (self.out / 'labels.jsonl').open('w') as fh:  # a log that has spent the cap on errors
+                for k in range(self.n * ec2.ATTEMPTS):
+                    key = {'item': f'u{k % self.n}', 'provider': cdl.PROVIDER, 'condition': 'full'}
+                    fh.write(json.dumps({'event': 'sent', **key, 'attempt': 1,
+                                         'prompt_sha256': ec2._sha(ec2.PROMPT)}) + '\n')
+                    fh.write(json.dumps({'event': 'error', **key, 'attempt': 1, 'error': 'empty',
+                                         'prompt_sha256': ec2._sha(ec2.PROMPT)}) + '\n')
+            got = self.run_(fs.base)
+            self.assertFalse(got['done'])
+            self.assertTrue(got['cap_reached'])
+            self.assertIn('planner', got['decision'])
+            self.assertEqual(fs.chats, [])
+            self.assertFalse((self.out / 'done.json').exists())
+            with self.assertRaises(SystemExit):
+                self.read_()
+            got = self.run_(fs.base)  # again: still nothing sent, still no done.json
+            self.assertTrue(got['cap_reached'])
+            self.assertEqual(fs.chats, [])
+            self.assertFalse((self.out / 'done.json').exists())
+
+    def test_d_connection_error_mid_run(self):
+        state = {'n': 0}
+
+        def chat(srv, req):
+            state['n'] += 1
+            if state['n'] == 4:
+                raise ConnectionResetError()
+            return critic(srv, req)
+
+        with FakeServer() as fs:
+            self.serve(fs, chat=chat)
+            self.freeze(fs.base)
+            with self.assertRaises(SystemExit) as cm:
+                self.run_(fs.base)
+            self.assertIn('waiting', str(cm.exception))
+            self.assertEqual(len(fs.chats), 4)
+            self.assertLessEqual(sent_lines(self.out), len(fs.chats) + 1)
+            self.assertFalse((self.out / 'done.json').exists())
+            got = self.run_(fs.base)
+            self.assertTrue(got['done'])
+            self.assertEqual(len(fs.chats), self.n * 3 + 1)  # the job in flight is asked again once
+        self.assertEqual(self.read_()['results']['rule_b']['tested'], self.n)
+
+    def test_n2_running_read_before_retry_of_same_job(self):
+        state = {'chats': 0}
+
+        def chat(srv, req):
+            state['chats'] += 1
+            return 200, {'choices': [{'message': {'content': ''}, 'finish_reason': 'stop'}]}, {}  # failed attempt
+
+        def run(srv, req):
+            taken = state['chats'] >= 1
+            return running_many(('c0.intruder', 'ready') if taken else ('c2.other', 'ready'))(srv, req)
+
+        with FakeServer() as fs:
+            self.serve(fs, chat=chat, run=run)
+            self.freeze(fs.base)
+            with self.assertRaises(SystemExit) as cm:
+                self.run_(fs.base)
+            self.assertIn('waiting', str(cm.exception))
+            self.assertEqual(len(fs.chats), 1)  # the retry of the same job is not sent
+            self.assertEqual(sum(r['path'] == '/running' for r in fs.srv.requests), 2)
+            self.assertLessEqual(sent_lines(self.out), len(fs.chats) + 1)
+
+
 if __name__ == '__main__':
     unittest.main()

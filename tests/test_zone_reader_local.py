@@ -629,6 +629,33 @@ class Read(Setup):
                 zrl.read(self.out, record_root=self.rec, data=self.data, draws=50)
 
 
+class RetryRunningN2(Setup):
+    """A202 (N2): ``/running`` shows another model on c0 between a failed attempt and the retry of the same job; the
+    retry is not sent. Pins existing behaviour of ``label``'s attempt loop."""
+
+    def test_retry_not_sent_when_c0_taken_after_failed_attempt(self):
+        state = {'chats': 0}
+
+        def chat(srv, req):
+            state['chats'] += 1
+            return reply_for(srv, req, finish='length')  # a failed attempt
+
+        def run(srv, req):
+            return running_many(('c0.intruder', 'ready'))(srv, req) if state['chats'] >= 1 else running()(srv, req)
+
+        with FakeServer() as fs:
+            fs.standard(chat=chat)
+            fs.route('GET', '/running', run)
+            self.freeze(fs.base)
+            with self.assertRaises(SystemExit) as cm:
+                self.label(fs.base)
+            self.assertIn('waiting', str(cm.exception))
+            self.assertEqual(len(fs.chats), 1)
+            self.assertEqual(sum(r['path'] == '/running' for r in fs.srv.requests), 2)
+        log = [json.loads(x) for x in (self.out / zrl.LOG).read_text().splitlines()]
+        self.assertFalse([r for r in log if r.get('event') == 'outcome'])
+
+
 if __name__ == '__main__':
     unittest.main()
 
