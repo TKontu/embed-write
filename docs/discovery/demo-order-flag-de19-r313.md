@@ -93,3 +93,15 @@ background; the paragraph's zone band and highlights unchanged).
 - The order panel says how many marks could not be placed (none on the real report).
 - Residual: sections are the report's headings, not ZP-01's drawn sections; using those would need a stored
   per-report section split keyed to the same paragraph numbering and a choice of which split the page shows.
+
+## 2026-12-09: DE-21 (R313/A192)
+
+- The mark is ZP-05's rank-backward step; the strength line now names that step's own figure (rank-only AUC
+  0.5819 engineering, 0.6610 social-science, rounded; `docs/discovery/zone-flag-r313.md`, "Beside, deciding
+  nothing"), says no interval was computed for it (none is in the record), and keeps the model score with its
+  interval as the fuller measure's (main table: 0.5700, 0.5303 – 0.6032; 0.6762, 0.6069 – 0.7437). Verbatim:
+  - engineering: "How strong this mark is: weak for engineering reports. In a test on paragraphs moved by machine, the measure behind it told a moved paragraph from one in place only a little better than chance (AUC 0.57, interval 0.53 to 0.60, for the fuller measure). The mark uses its simpler rank step, which on its own scored AUC 0.58; no interval was computed for it. The zones are LLM-built and agreed by two readers; no expert has judged them. Later tests found it uses the direction of the order, not only which zones sit side by side (less settled for engineering); it says nothing about a missing paragraph. A hint, not a verdict."
+  - social-science: "How strong this mark is: moderate for social-science reports. In a test on paragraphs moved by machine, the measure behind it told a moved paragraph from one in place moderately well (AUC 0.68, interval 0.61 to 0.74, for the fuller measure). The mark uses its simpler rank step, which on its own scored AUC 0.66; no interval was computed for it. The zones are LLM-built and agreed by two readers; no expert has judged them. Later tests found it uses the direction of the order, not only which zones sit side by side; it says nothing about a missing paragraph. A hint, not a verdict."
+- The zone legend's order sentence shows only when at least one mark is placed in the text shown
+  (`orderPlacement`, `editor/demo/order.js`, called by `app.js`); a sidecar that draws none leaves the legend
+  as without a sidecar. Page `demo-placement-r313-de21`.

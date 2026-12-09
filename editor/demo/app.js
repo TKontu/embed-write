@@ -13,7 +13,7 @@ import { redo, undo } from '@milkdown/prose/history';
 import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, supportEvidence } from '../src/inspector.js';
 import { addCorrection, applyCorrections } from '../src/corrections.js';
 import { sectionMarkerPlugin, sectionMarkers } from './sections.js';
-import { orderPlugin, orderView, renderOrderPanel, unplacedMarks } from './order.js';
+import { orderPlacement, orderPlugin, orderView, renderOrderPanel } from './order.js';
 import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionPayload } from './section-draft.js';
 import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
   resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
@@ -411,10 +411,11 @@ async function load(name) {
   document.body.classList.toggle('placement-page', Boolean(shown));
   mountPlacement(editor, placement, shown);
   const charShown = shown && characterisation ? resolveCharacterisation(markdown, characterisation, editor.view.state.doc) : null;
-  // DE-20: with order marks drawn, the zone legend no longer says it makes no claim about order.
-  mountCharacterisation(editor, characterisation, charShown, editor.parsed && order.shown);
+  // DE-20/21: the zone legend names order only when at least one order mark is drawn in the text shown.
+  const placedOrder = orderPlacement(editor.parsed ? editor.view.state.doc : null, order);
+  mountCharacterisation(editor, characterisation, charShown, placedOrder.orderShown);
   const orderPanel = document.getElementById('order-panel');
-  if (orderPanel) renderOrderPanel(orderPanel, order, editor.parsed ? unplacedMarks(editor.view.state.doc, order.marks) : 0);
+  if (orderPanel) renderOrderPanel(orderPanel, order, placedOrder.unplaced);
   if (orderProblem) {
     ui.warning.textContent = [ui.warning.textContent, `Zone order could not be read (${orderProblem}).`].filter(Boolean).join(' — ');
     ui.warning.hidden = false;

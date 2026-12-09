@@ -15,15 +15,18 @@ export const ORDER_NOT_SHOWN = 'Order not shown for this kind of report.';
 export const MARK_TEXT = 'out of the usual order';
 
 const LATER = 'Later tests found it uses the direction of the order, not only which zones sit side by side';
-/** ZP-05's figures and no other; later caveats from ZP-09, ZP-11 and ZP-12 (record: docs/discovery/demo-order-flag-de19-r313.md). */
+/** ZP-05's figures and no other (DE-21: fuller measure = main table, 0.5700 / 0.6762 with intervals; rank step = rank-only AUC
+ * 0.5819 / 0.6610 in "Beside, deciding nothing", docs/discovery/zone-flag-r313.md; no interval recorded for it); later caveats from ZP-09, ZP-11 and ZP-12 (record: docs/discovery/demo-order-flag-de19-r313.md). */
 const STRENGTH = {
   engineering: 'How strong this mark is: weak for engineering reports. In a test on paragraphs moved by machine, '
     + 'the measure behind it told a moved paragraph from one in place only a little better than chance '
-    + '(AUC 0.57, interval 0.53 to 0.60). The zones are LLM-built and agreed by two readers; no expert has judged them. '
+    + '(AUC 0.57, interval 0.53 to 0.60, for the fuller measure). The mark uses its simpler rank step, which on its own scored AUC 0.58; '
+    + 'no interval was computed for it. The zones are LLM-built and agreed by two readers; no expert has judged them. '
     + `${LATER} (less settled for engineering); it says nothing about a missing paragraph. A hint, not a verdict.`,
   'social-science': 'How strong this mark is: moderate for social-science reports. In a test on paragraphs moved by machine, '
     + 'the measure behind it told a moved paragraph from one in place moderately well '
-    + '(AUC 0.68, interval 0.61 to 0.74). The zones are LLM-built and agreed by two readers; no expert has judged them. '
+    + '(AUC 0.68, interval 0.61 to 0.74, for the fuller measure). The mark uses its simpler rank step, which on its own scored AUC 0.66; '
+    + 'no interval was computed for it. The zones are LLM-built and agreed by two readers; no expert has judged them. '
     + `${LATER}; it says nothing about a missing paragraph. A hint, not a verdict.`,
 };
 
@@ -125,13 +128,26 @@ export function orderPlugin(marks) {
 
 /**
  * DE-20: how many marks name a paragraph at or beyond the document's top-level paragraph count (not drawn).
- * Production caller: demo/app.js load().
+ * Production caller: orderPlacement (DE-21), called by demo/app.js load().
  * @param {import('@milkdown/prose/model').Node} doc @param {Array<{ paragraph: number }>} marks
  */
 export function unplacedMarks(doc, marks) {
   let n = 0;
   doc.forEach((node) => { if (node.type.name === 'paragraph') n += 1; });
   return marks.filter((m) => m.paragraph >= n).length;
+}
+
+/**
+ * DE-21: what a load draws — marks placed, marks beyond the text, and whether the zone legend may name order
+ * (only when at least one mark is drawn). `doc` is null when the report did not parse. Production caller: demo/app.js load().
+ * @param {import('@milkdown/prose/model').Node | null} doc @param {{ shown: boolean, marks: Array<{ paragraph: number }> }} view
+ * @returns {{ placed: number, unplaced: number, orderShown: boolean }}
+ */
+export function orderPlacement(doc, view) {
+  if (!doc || !view.shown) return { placed: 0, unplaced: 0, orderShown: false };
+  const unplaced = unplacedMarks(doc, view.marks);
+  const placed = view.marks.length - unplaced;
+  return { placed, unplaced, orderShown: placed > 0 };
 }
 
 /**
