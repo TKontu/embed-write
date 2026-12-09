@@ -335,7 +335,7 @@ class D064(Base):
             got = self.run_(fs.base)
             self.assertTrue(got['done'])
             self.assertEqual(len(fs.chats), self.n * 3)  # each job once: no failures, so no retry
-            self.assertEqual(sent_lines(self.out), self.n * 3)
+            self.assertEqual(sent_lines(self.out), self.n * 3 + 1)  # the one job in flight at the stop
             prompts = [c['body']['messages'][0]['content'] for c in fs.chats]
             self.assertEqual(len(set(prompts[:self.n])), self.n)
         self.assertEqual(self.read_()['results']['rule_b']['tested'], self.n)

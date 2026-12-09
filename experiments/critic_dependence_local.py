@@ -28,7 +28,9 @@ Points the row leaves open, fixed here (deciding nothing beyond the row):
    item is unanswered). A connection error, timeout, HTTP error status or redirect is no attempt: the run stops at
    once and sends nothing more; ``run`` again continues from the logs and never re-sends a job with a reply.
 3. One request at a time (``workers`` 1); caps are ``ATTEMPTS`` times the jobs (400 label jobs, at most 2 x 150
-   intervention jobs), so a cap never decides.
+   intervention jobs), counted over the whole log across restarts. A cap never decides: when it is reached while a
+   job has no outcome, ``run`` writes no ``done.json``, sends nothing more and returns ``cap_reached`` with the
+   decision left to the planner; ``read`` keeps refusing (D-064).
 4. ``run`` does the labels, then the intervention; it writes ``done.json`` when both have finished without a stop,
    and refuses afterwards (one pass). ``read`` refuses before ``done.json`` and once ``results.json`` exists.
 5. The run record is ``zone_reader_local``'s (one record for both parts); part C needs ``part_c.freeze_sha256``
@@ -38,7 +40,10 @@ Points the row leaves open, fixed here (deciding nothing beyond the row):
 7. D-063: ``/running`` is read (one ``zrl.loaded()`` call) before every chat request; the first request uses the
    check ``run`` makes before starting. A state that is neither "loaded" nor "card free" stops the run as waiting:
    nothing more is sent and no reply is logged for the job in flight (EP-43's ``run_calls`` has already written its
-   ``sent`` line, as for a connection error). The body carries ``presence_penalty`` 0 (``zrl.Client.chat``).
+   ``sent`` line, as for a connection error).
+8. D-064: ``run_calls`` is driven one job at a time (``_drive``), so a ``sent`` line is written only for a request
+   about to be made; after any stop no further job writes one. ``read``'s ``sent`` count equals the requests the
+   endpoint received plus at most one per stop. The body carries ``presence_penalty`` 0 (``zrl.Client.chat``).
 """
 from __future__ import annotations
 
@@ -69,7 +74,9 @@ KILL_RULE = ('dependence change (share of tested items whose verdict turns to "g
 LIMITS_TEXT = ['LLM-on-LLM: the critic is an LLM; no expert judged any item',
                'rule B shows dependence on the named units, not correctness',
                'one model, EP-43\'s prompt written for cloud critics, one pass, one sample of 400',
-               zrl.HYBRID_LIMIT]
+               zrl.HYBRID_LIMIT,
+               'calls.sent counts the requests the endpoint received plus at most one per stop (the job in flight '
+               'at a waiting state, connection error, timeout or error status; D-064)']
 
 
 class Stop(Exception):
@@ -177,6 +184,34 @@ def _as_slot(got: dict) -> dict:
     return {(i, SLOT, c): v for (i, p, c), v in got.items() if p == PROVIDER}
 
 
+def _drive(jobs, models, log, sha) -> dict:
+    """D-064: EP-43's ``run_calls`` once per job, in the frozen job order, so that no queued job writes a ``sent``
+    line after a stop: ``Stop`` leaves at most the one job in flight with a ``sent`` line and no request. The cap is
+    ``ATTEMPTS`` times all jobs, counted over the whole log (``run_calls`` counts its ``sent`` lines); at the cap the
+    remaining jobs are not driven."""
+    cap = max(1, len(jobs)) * ec2.ATTEMPTS
+    total = {'calls': ec2.sent_calls(log), 'new_calls': 0, 'failed': 0, 'stopped_at_cap': False, 'answered': 0}
+    done = ec2.replies(log, sha)
+    for job in jobs:
+        if (job['item'], job['provider'], job['condition']) in done:
+            continue
+        got = ec2.run_calls([job], models, log, sha, cap, 0, ec2.ATTEMPTS, WORKERS)
+        total.update(calls=got['calls'], new_calls=total['new_calls'] + got['new_calls'],
+                     failed=total['failed'] + got['failed'])
+        if got['stopped_at_cap']:
+            total['stopped_at_cap'] = True
+            break
+    total['answered'] = len(ec2.replies(log, sha))
+    return total
+
+
+def _capped(phase, got, lab=None) -> dict:
+    """D-064 point 2: the cap was reached with a job still without an outcome; no ``done.json``, nothing more sent."""
+    return {'done': False, 'cap_reached': True, 'phase': phase, phase: got, **({'labels': lab} if lab else {}),
+            'decision': "the planner's: the call cap was reached while a job has no outcome; a cap never decides "
+                        "a reading, and read refuses without done.json"}
+
+
 def run(out, ep43, base, record_root=None, env_file=None) -> dict:
     """Labels, then the intervention; one request at a time; continues from its logs; one pass.
 
@@ -198,12 +233,14 @@ def run(out, ep43, base, record_root=None, env_file=None) -> dict:
     jobs = [{'item': it['item'], 'provider': PROVIDER, 'condition': 'full', 'units': it['units'], 'at': it['at']}
             for it in its]
     try:
-        lab = ec2.run_calls(jobs, models, out / 'labels.jsonl', sha, len(jobs) * ec2.ATTEMPTS, 0, ec2.ATTEMPTS,
-                            WORKERS)
+        lab = _drive(jobs, models, out / 'labels.jsonl', sha)
+        if lab['stopped_at_cap']:
+            return _capped('labels', lab)
         plan = ec2.b_plan(its, _as_slot(ec2.replies(out / 'labels.jsonl', sha)))[SLOT]
         bjobs = [dict(j, provider=PROVIDER) for j in plan['jobs']]
-        inter = ec2.run_calls(bjobs, models, out / 'intervene.jsonl', sha, max(1, len(bjobs)) * ec2.ATTEMPTS, 0,
-                              ec2.ATTEMPTS, WORKERS)
+        inter = _drive(bjobs, models, out / 'intervene.jsonl', sha)
+        if inter['stopped_at_cap']:
+            return _capped('intervene', inter, lab)
     except Stop as exc:
         raise SystemExit(f'stopped: {exc}; no reply logged for the job in flight; waiting') from None
     if critic.stopped:
