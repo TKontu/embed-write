@@ -9,6 +9,9 @@
 //   data:/blob:/javascript: (or missing) src is dropped, nothing replaces it; other srcs become an
 //   image node. Pasted or dropped image Files insert ![name](file.path) when the File carries a
 //   path (Tauri/Electron style), else nothing (the event is consumed; the document is unchanged).
+// BH-01 (A187): with both selection ends in one table cell, the pasted content enters as inline
+//   content of that cell only (cellInline), so the table keeps its shape; a selection across cells
+//   or with one end outside the table refuses the paste (event consumed, document unchanged).
 // A167: with pastePlugin's docDir (createEditor `docDir`), absolute local image paths are rewritten
 //   relative to the document folder by relativeImagePath.
 import { Plugin } from '@milkdown/prose/state';
@@ -317,6 +320,53 @@ function trimCode(frag) {
 }
 
 /**
+ * BH-01 (A187): a pasted fragment → one line of inline content for a table cell. Textblocks
+ * (paragraph, heading) give their inline content with marks; a code block gives its text with a code
+ * mark; blocks are joined by one space, and a hard break becomes one space (the cell serializer
+ * writes breaks as spaces anyway). Containers (lists, quotes, tables, rows, cells, footnote
+ * definitions) contribute their leaves in order, so list markers drop and a pasted table gives its
+ * cell texts joined by spaces. Leaf blocks with no text (thematic break, front matter) are dropped;
+ * any other node the cell cannot hold is flattened to its text. Images arrive already filtered
+ * (BH-05) and stay inline.
+ * @param {import('prosemirror-model').Fragment} frag @returns {import('prosemirror-model').Fragment}
+ */
+function cellInline(frag) {
+  const cell = schema.nodes.table_cell, code = schema.marks.code;
+  /** @type {import('prosemirror-model').Node[][]} */
+  const runs = [];
+  /** @param {import('prosemirror-model').Node} n */
+  const walk = (n) => {
+    if (n.isInline) { runs.push([n]); return; }
+    if (n.type === schema.nodes.code_block) {
+      const t = n.textContent.replace(/\s*\n\s*/g, ' ').trim();
+      if (t) runs.push([code ? schema.text(t, [code.create()]) : schema.text(t)]);
+      return;
+    }
+    if (n.isTextblock) {
+      /** @type {import('prosemirror-model').Node[]} */
+      const inl = [];
+      n.forEach((c) => {
+        if (c.type === schema.nodes.hard_break) inl.push(schema.text(' ', c.marks));
+        else if (cell.contentMatch.matchType(c.type)) inl.push(c);
+        else if (c.textContent) inl.push(schema.text(c.textContent, c.marks));
+      });
+      if (inl.length) runs.push(inl);
+      return;
+    }
+    if (n.isLeaf) { if (n.textContent) runs.push([schema.text(n.textContent)]); return; }
+    n.forEach(walk);
+  };
+  frag.forEach(walk);
+  /** @type {import('prosemirror-model').Node[]} */
+  const out = [];
+  runs.forEach((r, i) => {
+    if (i && out.length) out.push(schema.text(' '));
+    out.push(...r);
+  });
+  return Fragment.fromArray(out);
+}
+
+/**
  * @param {{ isRich: () => boolean, docDir?: string | null }} opts docDir: absolute POSIX folder of the
  *   document; absolute image paths are rewritten relative to it (relativeImagePath). Omitted: unchanged.
  * @returns {Plugin}
@@ -330,6 +380,12 @@ export function pastePlugin({ isRich, docDir = null }) {
         if (!isRich()) return false;
         const data = event.clipboardData;
         if (!data) return false;
+        // BH-01 (A187): a selection across cells or out of a table: refuse rather than reshape it.
+        const { $from, $to } = view.state.selection;
+        const inCell = $from.parent.type === schema.nodes.table_cell && $from.sameParent($to);
+        if (!inCell && ($from.parent.type === schema.nodes.table_cell || $to.parent.type === schema.nodes.table_cell)) {
+          event.preventDefault?.(); return true;
+        }
         const html = data.getData('text/html');
         const typed = data.getData('text/plain');
         const text = typed && stripRawImages(typed, view.dom.ownerDocument);
@@ -354,6 +410,10 @@ export function pastePlugin({ isRich, docDir = null }) {
         if (!slice && text) slice = plainSlice(text);
         if (!slice || !slice.size) return false;
         event.preventDefault?.();
+        if (inCell) {
+          slice = new Slice(cellInline(slice.content), 0, 0);
+          if (!slice.size) return true;
+        }
         view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
         return true;
       },

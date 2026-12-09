@@ -1240,9 +1240,9 @@ async function main() {
   const origin = new URL(pageUrl).origin;
   await cdp.send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
-  /** @param {Record<string, string>} items @returns {Promise<string | null>} */
-  const pasteVia = async (items) => {
-    await freshEmptyLine();
+  /** @param {Record<string, string>} items @param {boolean} [fresh] false: paste at the current caret (A187) @returns {Promise<string | null>} */
+  const pasteVia = async (items, fresh = true) => {
+    if (fresh) await freshEmptyLine();
     const wrote = await cdp.eval(`(async () => {
       try {
         const blobs = {};
@@ -1689,6 +1689,24 @@ async function main() {
     await sleep(100);
     const back = await markdown(cdp);
     return back === before ? null : `after Ctrl+Z: ${diffLine(before, back)}`;
+  });
+
+  // A187: a real paste of two paragraphs into a body cell of a table inserted through the bar enters
+  // as one line in that cell; every saved row keeps the header's column count.
+  await step('20a3 table: a paste of two paragraphs into a body cell stays in that cell; every row keeps three columns', async () => {
+    await undoStart();
+    await cdp.eval(`document.getElementById('insert-table').scrollIntoView({ block: 'center' })`);
+    await barPress('insert-table');
+    for (let i = 0; i < 3; i++) { await press(cdp, 'Tab', 0); await sleep(30); }
+    const err = await pasteVia({ 'text/html': '<p>pa one</p><p>pa two</p>', 'text/plain': 'pa one\n\npa two' }, false);
+    if (err) return err;
+    // the new table's header is empty, which lastTable would take for the delimiter row: read raw lines
+    const md = await markdown(cdp);
+    const block = md.split('\n\n').filter((b) => b.startsWith('|')).at(-1) ?? '';
+    const rows = block.split('\n').filter((l) => l.startsWith('|')).map((l) => l.slice(1, -1).split('|').map((c) => c.trim()));
+    if (rows.length !== 3 || rows.some((r) => r.length !== 3)) return `table rows ${JSON.stringify(rows)}`;
+    return rows[2][0] === 'pa one pa two' && rows.flat().filter((c) => c.includes('pa')).length === 1
+      ? null : `cells ${JSON.stringify(rows)}`;
   });
 
   // BH-08 minor (A185): the bar's Name…, Reference… and figure dialogs in real Chromium, as step 4
