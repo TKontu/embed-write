@@ -3,13 +3,14 @@ docs/todo-09-corpus.md, frozen criteria; D-059, D-056, D-019, D-034, D-057).
 
 The row is the specification; the binding contract is the confirmed record
 ``experiments/preregistration/zone_flag_real.json`` (promoted from ``zone_flag_real.draft.json`` under strong-model
-review). ``count`` reads the inputs and writes nothing; ``freeze``, ``label``, ``judge`` and ``read`` refuse without a
-confirmed record. Every label and every judgment is LLM-built; no expert judges anything.
+review). ``count`` reads the inputs and writes nothing; ``freeze``, ``format``, ``label``, ``judge`` and ``read`` refuse
+without a confirmed record. Every label and every judgment is LLM-built; no expert judges anything.
 
 Callers, its own command line (unwired by design otherwise)::
 
     python -m experiments.zone_flag_real count  --root ROOT      (part 1: counts only, nothing written)
     python -m experiments.zone_flag_real freeze --root ROOT      (part 2)
+    python -m experiments.zone_flag_real format --root ROOT      (the record's format_check: 20 calls, synthetic text)
     python -m experiments.zone_flag_real label  --root ROOT
     python -m experiments.zone_flag_real judge  --root ROOT
     python -m experiments.zone_flag_real read   --root ROOT      (part 3, no call)
@@ -24,11 +25,18 @@ Reused unchanged (imported, never copied): ``zone_probe`` (population, windows, 
 (ZP-05's sequences), ``zone_flag`` (``text_positions``, ``move``), ``demo_order.build`` (the flag as the demo applies
 it), ``moves_inventory.kappa``.
 
+``freeze`` records the commit (``git rev-parse HEAD``) and refuses on a tree with tracked changes; it also checks the
+harness constants against the record's ``rules`` and the text order of ZP-01's and part L's sections together.
+``format``, ``label``, ``judge`` and ``read`` refuse at another commit or when a pinned file differs. ``format`` runs
+once (record ``format_check``): ten fixed invented sections (``FORMAT_SECTIONS``) through ``item_prompt`` to each judge,
+one attempt each, logged in ``format/first.jsonl`` (outside both caps); ``label`` and ``judge`` refuse unless
+``format.json`` shows a pass.
+
 Each of ``label`` and ``judge`` refuses a second run (its ``label.json`` / ``judge.json`` exists) and continues an
 interrupted run from its log by ``zone_probe.run_continued`` (a job with an outcome line is never sent again).
 ``label`` goes document by document (views built for one document's sections at a time); ``judge`` keeps the one
-seeded shuffled job list and builds the views of the judged sections once (bounded by the row's maxima, at most 630
-sections). Logs are written line by line.
+seeded shuffled job list, builds the views of the judged sections once and every judge prompt before its first call
+(bounded by the row's maxima: at most 630 sections and 1,260 prompts held at once). Logs are written line by line.
 """
 from __future__ import annotations
 
@@ -79,9 +87,25 @@ LIMITS_TEXT = [
     'part L adds mostly engineering paragraphs (about 983 against about 13 social-science and 10 computing left '
     'undrawn), so the per-kind readings of the two smaller kinds rest on few pairs',
 ]
+# Every module of this repository the harness and the files below import for this run (at import, plus the lazy
+# imports on its path: zone_context, zone_reader_local, preregistration, trial_provider, planted_misplacement,
+# moves_paragraphs, service.review_placement), found by importing them and listing sys.modules (A195).
 CODE = ('experiments/zone_probe.py', 'experiments/moves_zones.py', 'experiments/zone_flag.py',
         'experiments/demo_order.py', 'experiments/zone_role.py', 'experiments/trial_provider.py',
-        'experiments/zone_context.py', 'experiments/zone_reader_local.py', 'experiments/moves_inventory.py')
+        'experiments/zone_context.py', 'experiments/zone_reader_local.py', 'experiments/moves_inventory.py',
+        'experiments/__init__.py', 'experiments/annotate.py', 'experiments/annotation_sample.py',
+        'experiments/corpus.py', 'experiments/epistemic_anchor.py', 'experiments/epistemic_corpus.py',
+        'experiments/epistemic_critic.py', 'experiments/epistemic_directions.py', 'experiments/epistemic_frame.py',
+        'experiments/epistemic_markers.py', 'experiments/epistemic_stats.py', 'experiments/epistemic_support.py',
+        'experiments/epistemic_units.py', 'experiments/membership.py', 'experiments/move_discovery.py',
+        'experiments/moves_paragraphs.py', 'experiments/placement_recovery.py', 'experiments/planted_misplacement.py',
+        'experiments/prelabel.py', 'experiments/preregistration.py', 'experiments/splits.py',
+        'experiments/zone_order.py', 'experiments/zone_sequences.py', 'experiments/zone_sequences_kinds.py',
+        'service/__init__.py', 'service/annotation_store.py', 'service/candidates.py', 'service/embedder.py',
+        'service/genre.py', 'service/genre_scaffold.py', 'service/network_guard.py', 'service/normalize.py',
+        'service/review_calibration.py', 'service/review_import.py', 'service/review_pages.py',
+        'service/review_placement.py', 'service/segment.py', 'service/sentence_keys.py', 'service/vectors.py')
+FORMAT_PASS, FORMAT_CALLS = 8, 20  # record format_check: at least 8 parsed of 10 per judge; 20 calls in all
 
 JUDGE_PROMPT = '''Below is one section of a longer document. Its paragraphs are shown in the order they appear, \
 numbered.
@@ -92,6 +116,78 @@ Look at paragraph {number}. Would a careful editor leave paragraph {number} wher
 within this section?
 
 Reply with exactly one of these four answers and nothing else: stays, earlier, later, cannot tell'''
+
+# The format check's ten sections (record format_check): invented text written for this harness, on invented subjects;
+# nothing from the corpus or any real document. (heading, paragraphs, the target's number).
+FORMAT_SECTIONS = (
+    ('Shed survey at the north depot', (
+        'The survey covered the four storage sheds at the north depot over two dry days.',
+        'Each shed was measured, photographed and checked for leaks along its roof seams.',
+        'Shed two had a cracked gutter that let water reach the lower shelves.',
+        'The other three sheds were sound, though their doors stuck in the morning damp.',
+        'We recommend replacing the gutter on shed two before the autumn rains.'), 3),
+    ('Pilot of the evening reading circle', (
+        'The reading circle met on six Tuesday evenings in the small hall.',
+        'Attendance began at nine people and settled at twelve by the third week.',
+        'Members chose short stories, so each meeting could finish one text.',
+        'Several members asked for longer breaks between the two halves.',
+        'The circle will continue with a fifteen minute break added.',
+        'A second group may start in spring if the hall stays free.'), 5),
+    ('Tests of the replacement pump valve', (
+        'Three replacement valves were fitted to the test pump in turn.',
+        'Each valve ran for eight hours at the usual working pressure.',
+        'Valve A held its seal throughout and showed no wear on the seat.',
+        'Valve B began to drip after five hours and was taken out.',
+        'Valve C held but made a steady rattle above half flow.',
+        'Valve A is therefore proposed for the remaining pumps.',
+        'The test rig was cleaned and returned to the workshop after the last run.'), 2),
+    ('Background to the river path count', (
+        'The river path links the old mill to the eastern footbridge.',
+        'Walkers and cyclists share it, and complaints about crowding have grown.',
+        'No count of its users had been made before this year.',
+        'This section explains why a count was started and how the days were chosen.'), 4),
+    ('Method for sorting the donated seed packets', (
+        'All donated packets were first laid out on long tables by plant family.',
+        'Packets without a date were set aside and marked with a blue dot.',
+        'Dated packets older than three years were tested by sprouting ten seeds on damp paper.',
+        'Packets in which fewer than half the seeds sprouted were composted.',
+        'The rest were boxed by family and listed in the lending book.'), 1),
+    ('What the canteen trial found', (
+        'The canteen offered a second hot dish at lunch for four weeks.',
+        'Sales of the first dish fell by about a fifth during the trial.',
+        'Total lunches sold rose slightly, mostly on cold days.',
+        'Food left over at the end of service doubled in the first week and then fell back.',
+        'Staff found the extra dish manageable once the order of preparation changed.',
+        'The second dish will stay on cold days only.',
+        'A short note on costs is kept with the kitchen accounts.',
+        'The trial ended on the last Friday of the month.'), 6),
+    ('Repainting schedule for the harbour railings', (
+        'The harbour railings were last painted seven years ago.',
+        'Rust now shows on most posts nearest the water.',
+        'Work is planned in three stretches so that one side of the quay stays open.',
+        'Each stretch needs about a week of dry weather.',
+        'The first stretch starts at the lifeboat ramp.'), 3),
+    ('Why the archive moved its boxes', (
+        'The archive kept its oldest boxes in the basement for many years.',
+        'Two minor floods in one winter showed that the basement was no longer safe.',
+        'The boxes were moved to the second floor over a long weekend.',
+        'Volunteers carried them in a fixed order so the shelf list stayed correct.',
+        'Since the move no box has been lost and the basement holds only empty shelves.',
+        'The old basement shelves will be sold in the summer.'), 4),
+    ('Trial of quiet hours in the shared office', (
+        'For a month the shared office kept two quiet hours each morning.',
+        'Phones were moved to a side room during those hours.',
+        'Most staff said they finished written work faster in the quiet hours.',
+        'A few found the side room too small for longer calls.',
+        'Quiet hours will continue, and a second side room is being cleared.'), 2),
+    ('Results of the bird box check', (
+        'Forty bird boxes in the lower wood were opened in late winter.',
+        'Twenty-six held old nests, mostly of small songbirds.',
+        'Five boxes had fallen or were broken and were taken down.',
+        'Nine boxes were empty and showed no sign of use.',
+        'The empty boxes face the path and may be too disturbed.',
+        'They will be moved deeper into the wood before spring.'), 5),
+)
 
 
 def _r(x):
@@ -333,6 +429,17 @@ def parse_answer(reply):
     return t if t in ANSWERS else None
 
 
+def format_view_item(heading, pars, number) -> tuple[dict, dict]:
+    """A synthetic section as the view and item ``item_prompt`` takes (paragraphs numbered 1..n, target ``number``)."""
+    view = {'heading': heading, 'paragraphs': [{'par': i, 'text': t} for i, t in enumerate(pars)]}
+    return view, {'window': list(range(len(pars))), 'target': number - 1}
+
+
+def format_prompts() -> list:
+    """The ten format-check prompts, the same for both judges: the fixed prompt through ``item_prompt`` unchanged."""
+    return [item_prompt(*format_view_item(h, pars, n)) for h, pars, n in FORMAT_SECTIONS]
+
+
 def judge_jobs(items) -> list:
     """(key, reader, 'judge', (item number,), (0, 1)) in the shuffled order; the key names only the number."""
     return [(f'zj:{p}:{n:05d}', p, 'judge', (n,), (0, 1)) for n in range(len(items)) for p in MODELS]
@@ -471,6 +578,47 @@ def code_hashes() -> dict:
     return {rel: sha256(REPO / rel) for rel in CODE}
 
 
+def git_state() -> tuple[str, bool]:
+    """(commit of this checkout, whether a tracked file has changes)."""
+    import subprocess
+
+    def git(*a):
+        got = subprocess.run(['git', *a], cwd=REPO, capture_output=True, text=True)
+        if got.returncode:
+            raise SystemExit('refused: git cannot read this checkout')
+        return got.stdout
+    return git('rev-parse', 'HEAD').strip(), bool(git('status', '--porcelain', '--untracked-files=no').strip())
+
+
+_git_state = git_state  # tests replace this name
+
+
+def constants_mismatch(record) -> list:
+    """Names of the harness constants that differ from the record's ``rules`` (seeds, bars, maxima, draws, answers,
+    kinds, reading order, limits text, prompt, judges)."""
+    r = lambda *p: _rule(record, *p)
+    want = {
+        'seeds': (r('seeds'), SEEDS),
+        'bootstrap_seed': (r('figures', 'bootstrap_seed'), SEEDS['bootstrap']),
+        'draws': (r('figures', 'draws'), DRAWS),
+        'targets.max_per_kind': (r('targets', 'max_per_kind'), TARGETS_MAX),
+        'targets.min_agreed_in_section': (r('targets', 'min_agreed_in_section'), MIN_AGREED),
+        'positive_control.max_sections_per_kind': (r('positive_control', 'max_sections_per_kind'), POSITIVE_MAX),
+        'positive_control.min_shown': (r('positive_control', 'min_shown'), MIN_SHOWN),
+        'positive_control.min_shift': (r('positive_control', 'min_shift'), MIN_SHIFT),
+        'bars': (r('readings', 'bars'), {'instrument_min_difference': BLIND_DIFF, 'control_base_max': BLIND_BASE,
+                                         'min_flagged_pairs': MIN_PAIRS, 'precision_bar': PRECISION_BAR,
+                                         'noise_precision': NOISE_PRECISION}),
+        'readings.order': (r('readings', 'order'), list(READINGS)),
+        'kinds.order': (r('kinds', 'order'), list(KINDS)),
+        'answers': (r('judges', 'answers'), list(ANSWERS)),
+        'providers': (r('judges', 'providers'), list(MODELS)),
+        'limits': (r('limits'), LIMITS_TEXT),
+        'prompt': (r('judges', 'prompt'), JUDGE_PROMPT),
+    }
+    return [k for k, (have, mine) in want.items() if have != mine]
+
+
 def freeze(root, out, record_root=None, data=None) -> dict:
     """Once, with the confirmed record: recount part L (stop when it differs from the record), plan the label calls
     (stop over the cap), write ``freeze.json``."""
@@ -478,10 +626,19 @@ def freeze(root, out, record_root=None, data=None) -> dict:
     record, rpath = load_record(record_root)
     if (out / 'freeze.json').exists():
         raise SystemExit('refused: a freeze exists; one freeze only')
+    commit, dirty = _git_state()
+    if dirty:
+        raise SystemExit('refused: the checkout has tracked changes; freeze runs on a clean commit')
+    bad = constants_mismatch(record)
+    if bad:
+        raise SystemExit(f'refused: harness constants differ from the record\'s rules: {bad}')
     caps = [_rule(record, 'calls', n) for n in ('label_max', 'judge_max')]
     if not all(isinstance(c, int) for c in caps):
         raise SystemExit('refused: the record lacks rules.calls.label_max or judge_max')
     data = data if data is not None else load_inputs(root)
+    # the text order of ZP-01's and part L's sections together (D-057); stops on a disagreement
+    zf.text_positions(data['secs'], sorted({k for k, _ in data['drawn'] if data['area_of'][k[0]] in KINDS}
+                                           | set(part_l(data))))
     have = json.loads(json.dumps(count_of(data)['part_l']))
     if have != _rule(record, 'count', 'part_l'):
         raise SystemExit('stopped: the freeze counts another part L population than the record; no call')
@@ -493,7 +650,7 @@ def freeze(root, out, record_root=None, data=None) -> dict:
            'code_sha256': code_hashes(), 'part_l': have, 'planned_label_calls': plan,
            'windows': [[k[0], k[1], wi, w['pars'], w['drawn']] for k, wi, w in wins],
            'caps': {'label_max': caps[0], 'judge_max': caps[1]}, 'seeds': SEEDS, 'attempts': mz.ATTEMPTS,
-           'inputs_sha256': data['inputs_sha256'], 'frozen_at': mz._now()}
+           'inputs_sha256': data['inputs_sha256'], 'commit': commit, 'frozen_at': mz._now()}
     mz._write(out, 'freeze.json', rec)
     return rec
 
@@ -512,7 +669,69 @@ def _frozen(out, record_root=None) -> tuple[dict, dict]:
         raise SystemExit(f'refused: code differs from the freeze: {bad}')
     if sha256(rpath) != f['record_sha256']:
         raise SystemExit('refused: the record differs from the freeze')
+    if _git_state()[0] != f.get('commit'):
+        raise SystemExit('refused: this checkout is at another commit than the freeze')
     return f, record
+
+
+def _format_passed(out):
+    path = Path(out) / 'format.json'
+    if not path.exists() or mz._load(out, 'format.json').get('passed') is not True:
+        raise SystemExit('refused: format.json does not show a pass (record format_check); no call')
+
+
+def check_keys():
+    """Both provider keys present, read as ``trial_provider`` reads them (environment, then .env); nothing kept."""
+    from experiments import trial_provider as tp
+    for p in MODELS:
+        try:
+            tp._key(tp.PROVIDERS[p][3])
+        except tp.TrialProviderError:
+            raise SystemExit(f'refused: the {p} key is missing or invalid; no call') from None
+
+
+def format_check(root, out, record_root=None, model_factory=None) -> dict:
+    """The record's format_check, once: the fixed judge prompt on the ten synthetic sections to each judge, one
+    attempt a call, 20 calls on its own counter, logged in ``format/first.jsonl``. Passes when each judge has at least
+    8 parsed answers of 10; writes ``format.json`` (counts, pass or fail, calls; no reply text). Any refusal comes
+    before the first call and writes nothing; an interrupted run leaves no ``format.json`` and is never continued."""
+    out = Path(out)
+    f, record = _frozen(out, record_root)
+    if _rule(record, 'judges', 'prompt') != JUDGE_PROMPT:
+        raise SystemExit('refused: the record\'s judge prompt is not the harness\'s')
+    if not record.get('format_check'):
+        raise SystemExit('refused: the record has no format_check')
+    fout = out / 'format'
+    if (out / 'format.json').exists() or any(True for _ in mz._log(fout / 'first.jsonl')):
+        raise SystemExit('refused: the format check has run; once only, never continued')
+    if (out / 'label.json').exists() or (out / 'label' / 'first.jsonl').exists():
+        raise SystemExit('refused: the labelling has started; the format check comes before it')
+    check_keys()
+    prompts = format_prompts()
+    factory = model_factory or mz.fresh_factory(zp.SETTINGS)  # one call object per job; trial_provider: one request
+    counter = mz.CallCounter(FORMAT_CALLS, 0)
+    parsed = {p: 0 for p in MODELS}
+    fout.mkdir(parents=True, exist_ok=True)
+    with (fout / 'first.jsonl').open('a', encoding='utf-8') as fh:
+        for i, prompt in enumerate(prompts):
+            for p in MODELS:
+                key = f'zf:{p}:{i:02d}'
+
+                def log(rec, key=key, p=p, i=i):
+                    fh.write(json.dumps({'key': key, 'provider': p, 'section': i, **rec}, ensure_ascii=False) + '\n')
+                    fh.flush()
+                got, made = mz.call_with_retries(factory(p), prompt, lambda reply, n: [parse_answer(reply)], 1,
+                                                 counter, attempts=1, log=log, sleep=lambda s: None)
+                parsed[p] += got[0] is not None
+                log({'event': 'outcome', 'parsed': got[0] is not None, 'attempts': made})
+    res = {'row': ROW, 'sections': len(prompts), 'parsed': parsed, 'pass_at': FORMAT_PASS,
+           'passed': all(parsed[p] >= FORMAT_PASS for p in MODELS), 'calls': counter.used,
+           'outside_caps': True, 'at': mz._now()}
+    mz._write(out, 'format.json', res)
+    if not res['passed']:
+        raise SystemExit(f'stopped: the format check did not pass ({parsed} parsed of 10); no label or judge call '
+                         'under this record')
+    return res
 
 
 def _factory(model_factory):
@@ -524,6 +743,7 @@ def label(root, out, record_root=None, model_factory=None, data=None) -> dict:
     attempts and settings are ZP-01's."""
     out = Path(out)
     f, record = _frozen(out, record_root)
+    _format_passed(out)
     if (out / 'label.json').exists():
         raise SystemExit('refused: the labelling has run; one run only')
     data = data if data is not None else load_inputs(root)
@@ -587,12 +807,17 @@ def judge(root, out, record_root=None, model_factory=None, data=None) -> dict:
     f, record = _frozen(out, record_root)
     if _rule(record, 'judges', 'prompt') != JUDGE_PROMPT:
         raise SystemExit('refused: the record\'s judge prompt is not the harness\'s')
+    _format_passed(out)
     if not (out / 'label.json').exists():
         raise SystemExit('refused: the labelling has not finished')
     if (out / 'judge.json').exists():
         raise SystemExit('refused: the judging has run; one run only')
     data = data if data is not None else load_inputs(root)
     items, plan = _judge_plan(f, data, out)
+    # every prompt is built before the first call (and before the plan is written); one that cannot be built stops
+    views = data['views']({tuple(it['section']) for it in items})
+    prompts = [item_prompt(views[tuple(it['section'])], it) for it in items]
+    del views
     if (out / 'judge_plan.json').exists():
         if mz._load(out, 'judge_plan.json') != plan:
             raise SystemExit('stopped: the rebuilt judge job list differs from judge_plan.json')
@@ -602,11 +827,9 @@ def judge(root, out, record_root=None, model_factory=None, data=None) -> dict:
         mz._write(out, 'judge_plan.json', plan)
     jout = out / 'judge'
     jout.mkdir(parents=True, exist_ok=True)
-    views = data['views']({tuple(it['section']) for it in items})
     counter = mz.CallCounter(f['caps']['judge_max'], zp.calls_so_far(jout))
     jobs = judge_jobs(items)
-    zp.run_continued(jout, 'first.jsonl', jobs,
-                     lambda j: item_prompt(views[tuple(items[j[3][0]]['section'])], items[j[3][0]]),
+    zp.run_continued(jout, 'first.jsonl', jobs, lambda j: prompts[j[3][0]],
                      lambda j, reply, n: [parse_answer(reply)], counter, _factory(model_factory))
     st = zp.logged_jobs(jout)
     if not all(st[j[0]]['outcome'] for j in jobs):
@@ -637,10 +860,24 @@ def read(root, out, record_root=None, data=None) -> dict:
         raise SystemExit(f'stopped: the judge log holds outcomes for {len(stray)} jobs not in judge_plan.json')
     answers = _answers(out / 'judge', items)
     pooled = figures(items, answers)
+    # clarifications.asked_once: the row's words read literally, beside; decides nothing
+    over = {r['key'] for r in mz._log(out / 'judge' / 'first.jsonl')
+            if r.get('event') == 'outcome' and int(r.get('attempts') or 0) > 1}
+    cut = {n: tuple(None if f'zj:{p}:{n:05d}' in over else a for p, a in zip(MODELS, pair))
+           for n, pair in answers.items()}
+    lit = figures(items, cut)
+    fc = mz._load(out, 'format.json')
     per = {k: figures(items, answers, (k,)) for k in KINDS}
     res = {'row': ROW, 'reading': reading_rule(pooled['instrument'], pooled['flag']), 'pooled': pooled,
            'per_kind': {k: dict(v, reading=reading_rule(v['instrument'], v['flag']), indicative=True)
                         for k, v in per.items()},
+           'asked_once_literal': {
+               'note': 'clarifications.asked_once: every judge job that needed more than one attempt counted as a '
+                       'non-answer (the row\'s words read literally); reported beside, decides nothing',
+               'jobs_over_one_attempt': len(over), 'pooled': lit,
+               'reading': reading_rule(lit['instrument'], lit['flag'])},
+           'format_check': {'parsed': fc['parsed'], 'calls': fc['calls'], 'passed': fc['passed'],
+                            'outside_caps': True},
            'counts': plan['info'], 'freeze_sha256': sha256(out / 'freeze.json'), 'limits': LIMITS_TEXT,
            'built_by': 'LLM-built labels and judgments; no expert judgment'}
     mz._write(out, 'results.json', res)
@@ -650,7 +887,7 @@ def read(root, out, record_root=None, data=None) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog='python -m experiments.zone_flag_real')
     sub = ap.add_subparsers(dest='cmd', required=True)
-    for c in ('count', 'freeze', 'label', 'judge', 'read'):
+    for c in ('count', 'freeze', 'format', 'label', 'judge', 'read'):
         sub.add_parser(c).add_argument('--root', required=True)
     a = ap.parse_args(argv)
     out = Path(a.root) / OUT
@@ -658,6 +895,8 @@ def main(argv=None) -> int:
         got = count(a.root)
     elif a.cmd == 'freeze':
         got = {k: v for k, v in freeze(a.root, out).items() if k != 'windows'}
+    elif a.cmd == 'format':
+        got = format_check(a.root, out)
     elif a.cmd == 'label':
         got = label(a.root, out)
     elif a.cmd == 'judge':

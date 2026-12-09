@@ -11,7 +11,10 @@ import unittest
 
 import numpy as np
 
-from tests.test_zone_flag_real import _sec, confirmed_record, judge_model, label_model, log_lines, synthetic
+from unittest import mock
+
+from tests.test_zone_flag_real import (HEAD, KEYS, _sec, confirmed_record, format_model, judge_model, label_model,
+                                     log_lines, synthetic)
 
 try:
     from experiments import zone_flag_real as zfr
@@ -332,7 +335,11 @@ class TestDraftBodyAtConfirmedName(Base):
 class TestReadChecksPlan(Base):
     def _judged(self):
         confirmed_record(self.rr, self.data)
+        for patch in (mock.patch.dict('os.environ', KEYS), mock.patch.object(zfr, '_git_state', return_value=(HEAD, False))):
+            patch.start()
+            self.addCleanup(patch.stop)
         zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+        zfr.format_check(None, self.out, record_root=self.rr, model_factory=format_model())  # A195: before label
         zfr.label(None, self.out, record_root=self.rr, data=self.data, model_factory=label_model)
         zfr.judge(None, self.out, record_root=self.rr, data=self.data, model_factory=judge_model)
 
