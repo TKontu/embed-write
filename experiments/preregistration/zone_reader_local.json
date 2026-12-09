@@ -1,7 +1,7 @@
 {
  "gate": "zone_reader_local",
- "status": "draft (R313/A200, step 1; repaired R313/A201 under D-063); not confirmed: confirmed_by and confirmed_at are blank, so preregistration.require_confirmed refuses and no corpus call can run; the planner fills them in a PR that changes nothing but this record, after a strong-model review, merged before any corpus call (D-034, D-014, D-019 option B)",
- "row": "ZP-13 of docs/todo-09-corpus.md and its 'widened' bullet (D-062); D-019; D-034; D-058; D-063 (amendment: part Z kill in code, /running before every request, presence_penalty 0, c0. alias rule)",
+ "status": "draft (R313/A200, step 1; repaired R313/A201 under D-063; second repair R313/A202 under D-064); not confirmed: confirmed_by and confirmed_at are blank, so preregistration.require_confirmed refuses and no corpus call can run; the planner fills them in a PR that changes nothing but this record, after a strong-model review, merged before any corpus call (D-034, D-014, D-019 option B)",
+ "row": "ZP-13 of docs/todo-09-corpus.md and its 'widened' bullet (D-062); D-019; D-034; D-058; D-063 (amendment: part Z kill in code, /running before every request, presence_penalty 0, c0. alias rule); D-064 (amendment: part C writes no sent line without a request; a reached cap writes no done.json and leaves the decision to the planner)",
  "threshold": "Part Z, in this order: (kill) kappa(L, agreed) on the agreed paragraphs the local model answered under 0.40 reads 'the local reader fails on zones', stated before the row's reading (results carry both, the kill first); when that kappa is not a number (no agreed paragraph answered, or one label only) the kill is 'not computable' and decides nothing (D-063); then the row's reading, exhaustive and in order: unanswered share of the 2,500 paragraphs (rounded to 9 places) over 0.10 -> 'the local model does not answer steadily on zones'; else lower end of G's 95 % interval over -0.10 -> 'the local model agrees with each cloud reader about as well as they agree with each other'; else upper end under -0.10 -> 'the local model agrees with the cloud readers less than they agree with each other'; else 'cannot tell at this size'. Part C: dependence change (share of tested items whose verdict turns to 'grounds not given' with the named units removed) under 0.40, or fewer than 30 items tested, reads 'the local critic fails rule B'; otherwise EP-43's rule B words with its control clause unchanged (at least 0.60 and at least 0.30 above control: DEPENDS ON ITS GROUNDS; under 0.40 or a difference under 0.15: FAILS; otherwise NOT DECIDED). kappa(local, deepseek-v4-flash) on the 400 beside, deciding nothing.",
  "metric": "Part Z: G = min(kappa(L,M), kappa(L,D)) - kappa(M,D) by moves_inventory.kappa on the paragraphs all three readers answered, 95 % interval from 2,000 document resamples (numpy.random.default_rng(91000003)); kappa(L, agreed). Part C: EP-43's part B shares (epistemic_critic2.part_b) with document-bootstrap intervals.",
  "confirmed_by": "",
@@ -9,7 +9,7 @@
  "opt_in": "D-062: the operator put LOCAL_LLM_API_KEY in .env and named the alias c0.qwen4-35b-a3b (card c0) in answer to local-reader-access; this is invariant I9's opt-in for ZP-13's run (both parts)",
  "freeze_sha256": "e22dbad156fb518a81d29524638f45b6900369ebfd9bae93afb82b672bfcd512",
  "part_c": {
-  "freeze_sha256": "551b293b0327027db693ef8cbb5e92e0136d489a8ca4ff8507524ea39f0a17c5",
+  "freeze_sha256": "63f4bf890158af5864a3a86bd4a2422c8a0100860f0581bd824c636d3803d92e",
   "inputs": "EP-43's output/epistemic-critic/r313-2 (sample.jsonl, freeze.json, labels.jsonl), hashes in part C's freeze.json, checked by epistemic_critic2.check_frozen"
  },
  "model": {
@@ -37,5 +37,5 @@
   "python -m experiments.critic_dependence_local read --root /work/embed-write/output"
  ],
  "order": "Z then C, one pass each; D-023 strong-model audit before either reading is reported",
- "note": "freeze.json records each module's sha256; any change to either module after this freeze needs a new freeze (no call has been made, so the private freezes can be redone) and new sha256s here. Refrozen by R313/A201 after the D-063 code change (no call made): part Z e22dbad1…cd512, part C 551b293b…7c5"
+ "note": "freeze.json records each module's sha256; any change to either module after this freeze needs a new freeze (no call has been made, so the private freezes can be redone) and new sha256s here. Refrozen by R313/A201 after the D-063 code change (no call made): part Z e22dbad1…cd512, part C 551b293b…7c5. Part C refrozen by R313/A202 after the D-064 code change (no call made): part C 63f4bf89…d92e; part Z unchanged"
 }

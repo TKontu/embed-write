@@ -71,3 +71,16 @@ Review of PR #1166 (F1 to F6) and amendment D-063. No chat request was made and 
 - Body gains `presence_penalty` 0, frozen in both settings. The partial CPU offload is a stated fact and limit
   (record and both LIMITS_TEXT).
 - Refrozen: part Z `e22dbad1…cd512` (1,033 jobs, 2,500 paragraphs), part C `551b293b…7c5`. Record still unconfirmed.
+
+## Second repair (A202), 2026-12-09
+
+Second review of PR #1166 (N1, N2) and amendment D-064. No chat request was made and no corpus text was sent.
+
+- N1: part C drives EP-43's `run_calls` one job at a time in the frozen job order, so no job writes a `sent` line
+  after a stop; at most the one job in flight keeps its line. `sent` = requests received + at most one per stop
+  (stated in LIMITS_TEXT). A reached cap writes no `done.json`, returns `cap_reached` with the decision left to the
+  planner, and `read` refuses.
+- N2: tests in both modules put another model on c0 between a failed attempt and its retry; the retry is not sent.
+  Part Z's test pins existing behaviour; `zone_reader_local.py` is unchanged.
+- Tests: 6 added in part C, 1 in part Z; 4 of the part C tests fail reliably at 865a36f, a fifth by timing.
+- Refrozen: part C only, `63f4bf89…d92e`. Part Z `e22dbad1…cd512` byte-identical. Record still unconfirmed.
