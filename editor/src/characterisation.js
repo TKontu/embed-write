@@ -252,9 +252,12 @@ const fmt2 = (/** @type {number} */ x) => x.toFixed(2);
 /**
  * The two legends: zones (with the source of the bands and the probe's stored kappas) and the
  * epistemic dimensions (each with its toggle and threshold). Every figure is the sidecar's.
+ * DE-20: `opts.orderShown` (demo/app.js, when DE-19's order marks are drawn) replaces the source line's
+ * "No claim about order or structure."; without it the output is unchanged.
  * @param {Document} dom @param {any} side @param {(dim: string, on: boolean) => void} onToggle
+ * @param {{ orderShown?: boolean }} [opts]
  */
-export function renderCharacterisationLegends(dom, side, onToggle) {
+export function renderCharacterisationLegends(dom, side, onToggle, opts = {}) {
   const box = dom.createElement('div');
   box.className = 'char-legends';
   const zone = dom.createElement('section');
@@ -282,7 +285,7 @@ export function renderCharacterisationLegends(dom, side, onToggle) {
   light.className = 'char-swatch char-src-probe';
   src.append(solid, ' agreed by two LLM readers; ', light,
     ` lighter: probe guess, below ZP-01's pass bar (held-out kappa ${k}, bar ${fmt2(side.zone_probe.pass_kappa)}). `
-    + 'No claim about order or structure.');
+    + (opts.orderShown ? 'Order: see the margin marks and their strength line.' : 'No claim about order or structure.'));
   zone.append(zh, zl, src);
 
   const ep = dom.createElement('section');

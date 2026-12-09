@@ -1,6 +1,7 @@
 {
  "schema": 1,
  "kind": "engineering",
+ "report_sha256": "12ba4e8647dbc9f7bec98e98a88a83d65b42357e4c369dc1948cf549e8513b4a",
  "rule": "ZP-05 rank-backward step (zone_flag.rank_backward)",
  "paragraphs": [
   {

@@ -14,7 +14,8 @@ try:
 except ImportError:  # the red commit: the builder does not exist yet
     do = None
 
-SYNTH = {'kind': 'engineering', 'sections': [
+SHA = 'a' * 64
+SYNTH = {'kind': 'engineering', 'report_sha256': SHA, 'sections': [
     [{'paragraph': 0, 'zone': 'frame'}, {'paragraph': 1, 'zone': 'method'}, {'paragraph': 2, 'zone': 'findings'},
      {'paragraph': 3, 'zone': 'grounding'}, {'paragraph': 4, 'zone': 'other'}, {'paragraph': 5, 'zone': 'method'}],
     [{'paragraph': 6, 'zone': 'verdict'}, {'paragraph': 7, 'zone': 'reasoning'}, {'paragraph': 8, 'zone': 'reasoning'}]]}
@@ -56,7 +57,24 @@ class DemoOrderTest(unittest.TestCase):
 
     def test_bad_zone_refused(self):
         with self.assertRaises(ValueError):
-            do.build({'kind': 'engineering', 'sections': [[{'paragraph': 0, 'zone': 'intro'}]]})
+            do.build({'kind': 'engineering', 'report_sha256': SHA, 'sections': [[{'paragraph': 0, 'zone': 'intro'}]]})
+
+    def test_report_sha_required_and_written(self):
+        # DE-20 (2): the sidecar is tied to the report text, like DE-07's and DE-12's.
+        bare = {k: v for k, v in SYNTH.items() if k != 'report_sha256'}
+        with self.assertRaises(ValueError):
+            do.build(bare)
+        with self.assertRaises(ValueError):
+            do.build({**SYNTH, 'report_sha256': 'not-a-sha'})
+        self.assertEqual(do.build(SYNTH)['report_sha256'], SHA)
+
+    def test_bundled_sample_sidecar_is_the_builders_output(self):
+        root = Path(__file__).resolve().parents[1] / 'examples' / 'demo'
+        zones = json.loads((root / 'synthetic-sample-1.zones.json').read_text(encoding='utf-8'))
+        order = json.loads((root / 'synthetic-sample-1.order.json').read_text(encoding='utf-8'))
+        self.assertEqual(order, do.build(zones))
+        import hashlib
+        self.assertEqual(order['report_sha256'], hashlib.sha256((root / 'synthetic-sample-1.md').read_bytes()).hexdigest())
 
 
 class BuilderExists(unittest.TestCase):

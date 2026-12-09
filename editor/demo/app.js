@@ -13,7 +13,7 @@ import { redo, undo } from '@milkdown/prose/history';
 import { inspectorPlugin, mountInspector, registerFlag, renderMethodTexts, supportEvidence } from '../src/inspector.js';
 import { addCorrection, applyCorrections } from '../src/corrections.js';
 import { sectionMarkerPlugin, sectionMarkers } from './sections.js';
-import { orderPlugin, orderView, renderOrderPanel } from './order.js';
+import { orderPlugin, orderView, renderOrderPanel, unplacedMarks } from './order.js';
 import { addBoundary, createSectionDraft, keepBoundary, removeBoundary, sectionPayload } from './section-draft.js';
 import { MISMATCH_TEXT, checkPlacement, placementAtSelection, placementEntries, placementOutlinedFor, placementPlugin, renderPlacementInspector,
   resolvePlacement, selectPlacement, showOtherParagraph } from '../src/placement.js';
@@ -411,9 +411,10 @@ async function load(name) {
   document.body.classList.toggle('placement-page', Boolean(shown));
   mountPlacement(editor, placement, shown);
   const charShown = shown && characterisation ? resolveCharacterisation(markdown, characterisation, editor.view.state.doc) : null;
-  mountCharacterisation(editor, characterisation, charShown);
+  // DE-20: with order marks drawn, the zone legend no longer says it makes no claim about order.
+  mountCharacterisation(editor, characterisation, charShown, editor.parsed && order.shown);
   const orderPanel = document.getElementById('order-panel');
-  if (orderPanel) renderOrderPanel(orderPanel, order);
+  if (orderPanel) renderOrderPanel(orderPanel, order, editor.parsed ? unplacedMarks(editor.view.state.doc, order.marks) : 0);
   if (orderProblem) {
     ui.warning.textContent = [ui.warning.textContent, `Zone order could not be read (${orderProblem}).`].filter(Boolean).join(' — ');
     ui.warning.hidden = false;
@@ -480,13 +481,14 @@ let legendsEl = null;
 
 /**
  * DE-12: the two legends above the placement panel, or none without a characterisation sidecar.
- * @param {any} editor @param {any} side @param {{ bands: any[], highlights: any[] } | null} shown
+ * @param {any} editor @param {any} side @param {{ bands: any[], highlights: any[] } | null} shown @param {boolean} [orderShown]
  */
-function mountCharacterisation(editor, side, shown) {
+function mountCharacterisation(editor, side, shown, orderShown = false) {
   legendsEl?.remove();
   legendsEl = null;
   if (!shown) return;
-  legendsEl = renderCharacterisationLegends(document, side, (dim, on) => setDimension(editor.view, dim, on));
+  legendsEl = renderCharacterisationLegends(document, side, (dim, on) => setDimension(editor.view, dim, on),
+    orderShown ? { orderShown: true } : undefined);
   ui.root.prepend(legendsEl);
   placeLegends();
 }

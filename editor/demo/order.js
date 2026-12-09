@@ -123,10 +123,30 @@ export function orderPlugin(marks) {
   });
 }
 
-/** @param {HTMLElement} el @param {{ line: string }} view  one line: the strength line, or why none is shown */
-export function renderOrderPanel(el, view) {
+/**
+ * DE-20: how many marks name a paragraph at or beyond the document's top-level paragraph count (not drawn).
+ * Production caller: demo/app.js load().
+ * @param {import('@milkdown/prose/model').Node} doc @param {Array<{ paragraph: number }>} marks
+ */
+export function unplacedMarks(doc, marks) {
+  let n = 0;
+  doc.forEach((node) => { if (node.type.name === 'paragraph') n += 1; });
+  return marks.filter((m) => m.paragraph >= n).length;
+}
+
+/**
+ * One line: the strength line, or why none is shown; DE-20: a second plain line when marks could not be placed.
+ * @param {HTMLElement} el @param {{ line: string }} view @param {number} [unplaced]
+ */
+export function renderOrderPanel(el, view, unplaced = 0) {
   const p = el.ownerDocument.createElement('p');
   p.className = 'order-line';
   p.textContent = view.line;
   el.replaceChildren(p);
+  if (unplaced > 0) {
+    const q = el.ownerDocument.createElement('p');
+    q.className = 'order-line order-unplaced';
+    q.textContent = `${unplaced} order mark${unplaced === 1 ? '' : 's'} could not be placed in the text as shown.`;
+    el.append(q);
+  }
 }
