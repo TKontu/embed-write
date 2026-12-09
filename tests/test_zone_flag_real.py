@@ -4,11 +4,16 @@ No provider is called, no key is read, no corpus text is used. Section keys deli
 (D-057)."""
 from __future__ import annotations
 
+import copy
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     from experiments import zone_flag_real as zfr
@@ -96,12 +101,22 @@ def counting(inner, stop_after, seen):
     return factory
 
 
-def confirmed_record(root: Path, data, **over):
+RECORD = REPO / 'experiments' / 'preregistration' / 'zone_flag_real.json'
+KEYS = {'MINIMAX_API_KEY': 'fake-test-key', 'DEEPSEEK_API_KEY': 'fake-test-key'}  # a fake environment only
+HEAD = 'c' * 40
+
+
+def confirmed_record(root: Path, data, format_check=True, **over):
+    """A confirmed record carrying the real record's rules (so the harness constants match), with the synthetic part L
+    count and caps; ``format_check`` as in the real record unless False."""
+    real = json.loads(RECORD.read_text(encoding='utf-8'))
+    rules = copy.deepcopy(real['rules'])
+    rules['count'] = {'part_l': zfr.count_of(data)['part_l']}
+    rules['calls'] = dict(rules['calls'], label_max=500, judge_max=500)
     rec = {'gate': 'zone_flag_real', 'threshold': 'synthetic', 'metric': 'synthetic',
-           'confirmed_by': 'synthetic test', 'confirmed_at': '2026-12-09T00:00:00Z',
-           'rules': {'count': {'part_l': zfr.count_of(data)['part_l']},
-                     'calls': {'label_max': 500, 'judge_max': 500},
-                     'judges': {'prompt': zfr.JUDGE_PROMPT}}}
+           'confirmed_by': 'synthetic test', 'confirmed_at': '2026-12-09T00:00:00Z', 'rules': rules}
+    if format_check:
+        rec['format_check'] = real['format_check']
     for k, v in over.items():
         rec['rules'][k] = v
     root.mkdir(parents=True, exist_ok=True)
@@ -121,12 +136,45 @@ def log_lines(path):
     return [json.loads(x) for x in Path(path).read_text(encoding='utf-8').splitlines() if x.strip()]
 
 
+def format_model(bad=(), errors=(), seen=None):
+    """A fake judge for the format check: answers 'stays' to every synthetic section, an unparsed reply for the
+    (provider, section number) pairs in ``bad`` and a provider error for those in ``errors``."""
+    from experiments.trial_provider import TrialProviderError
+    headings = [s[0] for s in zfr.FORMAT_SECTIONS]
+
+    def factory(p):
+        def call(prompt):
+            i = next(n for n, h in enumerate(headings) if f'Heading: {h}' in prompt)
+            if seen is not None:
+                seen.append((p, i))
+            if (p, i) in errors:
+                raise TrialProviderError('fake transport failure')
+            return 'Maybe, it depends.' if (p, i) in bad else 'Stays.'
+        return call
+    return factory
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(zfr, 'experiments.zone_flag_real does not exist')
         self.data = synthetic()
         self.tmp = Path(tempfile.mkdtemp())
         self.out, self.rr = self.tmp / 'out', self.tmp / 'records'
+        env = mock.patch.dict(os.environ, KEYS)
+        env.start()
+        self.addCleanup(env.stop)
+        if hasattr(zfr, '_git_state'):
+            git = mock.patch.object(zfr, '_git_state', return_value=(HEAD, False))
+            git.start()
+            self.addCleanup(git.stop)
+
+    def run_format(self, factory=None):
+        return zfr.format_check(None, self.out, record_root=self.rr, model_factory=factory or format_model())
+
+    def frozen_and_formatted(self, **rec):
+        confirmed_record(self.rr, self.data, **rec)
+        zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+        self.run_format()
 
 
 class TestSequencesAndFlag(Base):
@@ -294,8 +342,7 @@ class TestCommands(Base):
         self.assertIn('stopped', str(cm.exception))
 
     def test_full_run_once_each(self):
-        confirmed_record(self.rr, self.data)
-        zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+        self.frozen_and_formatted()
         lab = zfr.label(None, self.out, record_root=self.rr, data=self.data, model_factory=label_model)
         self.assertEqual(lab['jobs'], len(zfr.label_jobs_of(zfr._frozen(self.out, self.rr)[0])))
         jud = zfr.judge(None, self.out, record_root=self.rr, data=self.data, model_factory=judge_model)
@@ -313,11 +360,17 @@ class TestCommands(Base):
             self.assertIn('refused', str(cm.exception))
 
     def test_judge_refuses_another_prompt(self):
-        confirmed_record(self.rr, self.data, judges={'prompt': 'another prompt'})
-        zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
-        zfr.label(None, self.out, record_root=self.rr, data=self.data, model_factory=label_model)
-        with self.assertRaises(SystemExit):
-            zfr.judge(None, self.out, record_root=self.rr, data=self.data, model_factory=judge_model)
+        # the prompt is one of the harness constants: freeze already refuses (A195 point 13), so nothing runs
+        rules = json.loads(RECORD.read_text(encoding='utf-8'))['rules']
+        confirmed_record(self.rr, self.data, judges=dict(rules['judges'], prompt='another prompt'))
+        with self.assertRaises(SystemExit) as cm:
+            zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+        self.assertIn('refused', str(cm.exception))
+        for cmd in (lambda: self.run_format(),
+                    lambda: zfr.judge(None, self.out, record_root=self.rr, data=self.data, model_factory=judge_model)):
+            with self.assertRaises(SystemExit):
+                cmd()
+        self.assertFalse(self.out.exists() and any(self.out.iterdir()))
 
     def _resumes(self, stage, factory_inner, log):
         seen = []
@@ -333,19 +386,343 @@ class TestCommands(Base):
             self.assertEqual(sum(1 for r in after if r.get('key') == k and r.get('event') == 'outcome'), 1)
 
     def test_label_continues_from_its_log(self):
-        confirmed_record(self.rr, self.data)
-        zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+        self.frozen_and_formatted()
         self._resumes(lambda f: zfr.label(None, self.out, record_root=self.rr, data=self.data, model_factory=f),
                       label_model, self.out / 'label' / 'first.jsonl')
         self.assertTrue((self.out / 'label.json').exists())
 
     def test_judge_continues_from_its_log(self):
-        confirmed_record(self.rr, self.data)
-        zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+        self.frozen_and_formatted()
         zfr.label(None, self.out, record_root=self.rr, data=self.data, model_factory=label_model)
         self._resumes(lambda f: zfr.judge(None, self.out, record_root=self.rr, data=self.data, model_factory=f),
                       judge_model, self.out / 'judge' / 'first.jsonl')
         self.assertTrue((self.out / 'judge.json').exists())
+
+
+class TestFormatCheck(Base):
+    """A195: the record's format_check on a fake provider only."""
+
+    def setUp(self):
+        super().setUp()
+        confirmed_record(self.rr, self.data)
+        zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+
+    def label(self, factory=label_model):
+        return zfr.label(None, self.out, record_root=self.rr, data=self.data, model_factory=factory)
+
+    def judge(self, factory=judge_model):
+        return zfr.judge(None, self.out, record_root=self.rr, data=self.data, model_factory=factory)
+
+    def assertNothingSent(self, seen):
+        self.assertEqual(seen, [])
+        self.assertFalse((self.out / 'format').exists())
+        self.assertFalse((self.out / 'format.json').exists())
+
+    def test_synthetic_sections(self):
+        secs = zfr.FORMAT_SECTIONS
+        self.assertEqual(len(secs), 10)
+        self.assertEqual(len({h for h, _, _ in secs}), 10)
+        prompts = zfr.format_prompts()
+        self.assertEqual(len(prompts), 10)
+        for (heading, pars, number), prompt in zip(secs, prompts):
+            self.assertTrue(4 <= len(pars) <= 8, heading)
+            self.assertTrue(1 <= number <= len(pars), heading)
+            view, item = zfr.format_view_item(heading, pars, number)
+            self.assertEqual(prompt, zfr.item_prompt(view, item))
+            self.assertIn(f'Look at paragraph {number}.', prompt)
+            self.assertIn(f'{len(pars)}. ', prompt)
+            self.assertNotIn(f'{len(pars) + 1}. ', prompt)
+            self.assertTrue(prompt.startswith(zfr.JUDGE_PROMPT.split('{section}')[0]))
+        self.assertEqual(zfr.format_prompts(), prompts)  # fixed, the same ten for both judges
+
+    def test_pass_at_8_for_each_judge(self):
+        seen = []
+        res = self.run_format(format_model(bad={('minimax', 0), ('minimax', 5)}, seen=seen))
+        self.assertEqual(res['parsed'], {'minimax': 8, 'deepseek': 10})
+        self.assertTrue(res['passed'])
+        self.assertEqual(res['calls'], 20)
+        self.assertEqual(len(seen), 20)
+        self.assertEqual(sorted(seen), sorted((p, i) for p in zfr.MODELS for i in range(10)))
+        stored = json.loads((self.out / 'format.json').read_text(encoding='utf-8'))
+        self.assertEqual(stored['parsed'], res['parsed'])
+        self.assertNotIn('Stays', json.dumps(stored))
+        self.assertNotIn('Maybe', json.dumps(stored))
+
+    def test_fail_at_7_writes_fail_and_stops(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_format(format_model(bad={('deepseek', 1), ('deepseek', 2), ('deepseek', 9)}))
+        self.assertIn('stopped', str(cm.exception))
+        stored = json.loads((self.out / 'format.json').read_text(encoding='utf-8'))
+        self.assertEqual(stored['parsed'], {'minimax': 10, 'deepseek': 7})
+        self.assertFalse(stored['passed'])
+        self.assertEqual(stored['calls'], 20)
+
+    def test_error_is_the_one_attempt_not_parsed_not_resent(self):
+        seen = []
+        res = self.run_format(format_model(errors={('deepseek', 4)}, seen=seen))
+        self.assertEqual(res['parsed'], {'minimax': 10, 'deepseek': 9})
+        self.assertEqual(seen.count(('deepseek', 4)), 1)
+        lines = log_lines(self.out / 'format' / 'first.jsonl')
+        for p in zfr.MODELS:
+            for i in range(10):
+                mine = [r for r in lines if r.get('provider') == p and r.get('section') == i]
+                self.assertEqual(sum(r['event'] == 'sent' for r in mine), 1)
+                self.assertEqual(sum(r['event'] == 'outcome' for r in mine), 1)
+        self.assertTrue(any(r['event'] == 'error' for r in lines))
+
+    def test_uses_fresh_factory_with_zp01_settings(self):
+        calls = []
+
+        def fake_fresh(settings):
+            calls.append(settings)
+            return format_model()
+        with mock.patch.object(zfr.mz, 'fresh_factory', fake_fresh):
+            zfr.format_check(None, self.out, record_root=self.rr)
+        self.assertEqual(calls, [zfr.zp.SETTINGS])
+
+    def test_second_run_refused(self):
+        self.run_format()
+        seen = []
+        with self.assertRaises(SystemExit) as cm:
+            self.run_format(format_model(seen=seen))
+        self.assertIn('refused', str(cm.exception))
+        self.assertEqual(seen, [])
+
+    def test_log_line_alone_refuses(self):
+        (self.out / 'format').mkdir()
+        (self.out / 'format' / 'first.jsonl').write_text('{"event": "sent"}\n', encoding='utf-8')
+        seen = []
+        with self.assertRaises(SystemExit) as cm:
+            self.run_format(format_model(seen=seen))
+        self.assertIn('refused', str(cm.exception))
+        self.assertEqual(seen, [])
+
+    def test_interrupted_run_leaves_no_result_and_is_refused(self):
+        seen = []
+        with self.assertRaises(Interrupt):
+            self.run_format(counting(lambda p: format_model()(p), 3, seen))
+        self.assertFalse((self.out / 'format.json').exists())
+        again = []
+        with self.assertRaises(SystemExit) as cm:
+            self.run_format(format_model(seen=again))
+        self.assertIn('refused', str(cm.exception))
+        self.assertEqual(again, [])
+        for cmd in (self.label, self.judge):
+            with self.assertRaises(SystemExit) as cm:
+                cmd()
+            self.assertIn('refused', str(cm.exception))
+
+    def test_label_and_judge_refuse_without_a_pass(self):
+        for cmd in (self.label, self.judge):
+            with self.assertRaises(SystemExit) as cm:
+                cmd()
+            self.assertIn('refused', str(cm.exception))
+        self.assertFalse((self.out / 'label').exists())
+        with self.assertRaises(SystemExit):
+            self.run_format(format_model(bad={('minimax', i) for i in range(3)}))
+        for cmd in (self.label, self.judge):
+            with self.assertRaises(SystemExit) as cm:
+                cmd()
+            self.assertIn('refused', str(cm.exception))
+        self.assertFalse((self.out / 'label').exists())
+        self.assertFalse((self.out / 'judge').exists())
+
+    def test_refused_when_label_has_started(self):
+        for make in (lambda: (self.out / 'label').mkdir() or (self.out / 'label' / 'first.jsonl').write_text(''),
+                     lambda: (self.out / 'label.json').write_text('{}')):
+            make()
+            seen = []
+            with self.assertRaises(SystemExit) as cm:
+                self.run_format(format_model(seen=seen))
+            self.assertIn('refused', str(cm.exception))
+            self.assertNothingSent(seen)
+
+    def test_record_without_format_check_refuses(self):
+        tmp = Path(tempfile.mkdtemp())
+        out, rr = tmp / 'out', tmp / 'records'
+        confirmed_record(rr, self.data, format_check=False)
+        zfr.freeze(None, out, record_root=rr, data=self.data)
+        seen = []
+        with self.assertRaises(SystemExit) as cm:
+            zfr.format_check(None, out, record_root=rr, model_factory=format_model(seen=seen))
+        self.assertIn('refused', str(cm.exception))
+        self.assertEqual(seen, [])
+        self.assertFalse((out / 'format').exists() or (out / 'format.json').exists())
+
+    def test_key_missing_refuses_before_any_call(self):
+        for name in KEYS:
+            seen = []
+            with mock.patch.dict(os.environ, {name: ''}):  # explicitly empty: missing, as trial_provider reads it
+                with self.assertRaises(SystemExit) as cm:
+                    self.run_format(format_model(seen=seen))
+            self.assertIn('refused', str(cm.exception))
+            self.assertNothingSent(seen)
+
+    def test_hash_or_commit_mismatch_refuses(self):
+        seen = []
+        with mock.patch.object(zfr, '_git_state', return_value=('d' * 40, False)):
+            for cmd in (lambda: self.run_format(format_model(seen=seen)), self.label, self.judge,
+                        lambda: zfr.read(None, self.out, record_root=self.rr, data=self.data)):
+                with self.assertRaises(SystemExit) as cm:
+                    cmd()
+                self.assertIn('refused', str(cm.exception))
+        self.assertNothingSent(seen)
+        rec = self.rr / 'zone_flag_real.json'
+        rec.write_text(rec.read_text(encoding='utf-8') + '\n', encoding='utf-8')
+        with self.assertRaises(SystemExit) as cm:
+            self.run_format(format_model(seen=seen))
+        self.assertIn('refused', str(cm.exception))
+        self.assertNothingSent(seen)
+
+    def test_format_calls_in_neither_cap_counter(self):
+        self.run_format()
+        self.assertEqual(sum(r['event'] == 'sent' for r in log_lines(self.out / 'format' / 'first.jsonl')), 20)
+        self.assertEqual(zfr.zp.calls_so_far(self.out / 'label'), 0)
+        self.assertEqual(zfr.zp.calls_so_far(self.out / 'judge'), 0)
+        lab = self.label()
+        self.assertEqual(lab['calls_total'], zfr.zp.calls_so_far(self.out / 'label'))
+        jud = self.judge()
+        self.assertEqual(jud['calls_total'], zfr.zp.calls_so_far(self.out / 'judge'))
+
+    def test_main_has_format(self):
+        with mock.patch.object(zfr, 'format_check', return_value={'passed': True}) as fc:
+            self.assertEqual(zfr.main(['format', '--root', str(self.tmp)]), 0)
+        self.assertEqual(fc.call_args[0][:2], (str(self.tmp), self.tmp / zfr.OUT))
+        self.assertIn('format', zfr.__doc__)
+
+
+class TestRecordDuties(Base):
+    """A195 points 10 to 15."""
+
+    def test_judge_builds_every_prompt_before_its_first_call(self):  # point 11
+        self.frozen_and_formatted()
+        zfr.label(None, self.out, record_root=self.rr, data=self.data, model_factory=label_model)
+        f, _ = zfr._frozen(self.out, self.rr)
+        items = zfr._judge_plan(f, self.data, self.out)[0]
+        last = items[-1]
+        views = self.data['views']
+
+        def broken(keys):
+            got = views(keys)
+            v = got[tuple(last['section'])]
+            v['paragraphs'] = [q for q in v['paragraphs'] if q['par'] != last['target']]
+            return got
+        data = dict(self.data, views=broken)
+        seen = []
+        with self.assertRaises(SystemExit) as cm:
+            zfr.judge(None, self.out, record_root=self.rr, data=data, model_factory=counting(judge_model, 10 ** 6, seen))
+        self.assertIn('stopped', str(cm.exception))
+        self.assertEqual(seen, [])
+        self.assertFalse((self.out / 'judge' / 'first.jsonl').exists())
+
+    def test_freeze_checks_text_order_of_both_parts(self):  # point 12
+        self.data['secs'][('eng-a', 's5')]['index'] = -1  # part L's section placed before ZP-01's by index only
+        zfr.part_l_windows(self.data)  # part L alone agrees
+        zfr.sequences(self.data, dict(self.data['zp01_agreed']))  # ZP-01's alone agree
+        confirmed_record(self.rr, self.data)
+        with self.assertRaises(SystemExit) as cm:
+            zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+        self.assertIn('stopped', str(cm.exception))
+        self.assertFalse((self.out / 'freeze.json').exists())
+
+    def test_constants_equal_the_record(self):  # point 13
+        real = json.loads(RECORD.read_text(encoding='utf-8'))
+        self.assertEqual(zfr.constants_mismatch(real), [])
+        r = real['rules']
+        self.assertEqual(r['seeds'], zfr.SEEDS)
+        self.assertEqual(r['figures']['draws'], zfr.DRAWS)
+        self.assertEqual(r['judges']['answers'], list(zfr.ANSWERS))
+        self.assertEqual(r['readings']['order'], list(zfr.READINGS))
+        self.assertEqual(r['limits'], zfr.LIMITS_TEXT)
+        self.assertEqual(r['judges']['prompt'], zfr.JUDGE_PROMPT)
+        for path, value in ((('readings', 'bars', 'precision_bar'), 0.31), (('seeds', 'judge_shuffle'), 1),
+                            (('targets', 'max_per_kind'), 151), (('kinds', 'order'), ['computing']),
+                            (('figures', 'draws'), 1999), (('limits',), [])):
+            rec = copy.deepcopy(real)
+            o = rec['rules']
+            for k in path[:-1]:
+                o = o[k]
+            o[path[-1]] = value
+            self.assertTrue(zfr.constants_mismatch(rec), path)
+        rules = copy.deepcopy(real['rules'])
+        rules['readings']['bars']['precision_bar'] = 0.31
+        confirmed_record(self.rr, self.data, readings=rules['readings'])
+        with self.assertRaises(SystemExit) as cm:
+            zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+        self.assertIn('refused', str(cm.exception))
+        self.assertFalse((self.out / 'freeze.json').exists())
+
+    def test_read_reports_format_and_literal_asked_once(self):  # points 10 and 14
+        self.frozen_and_formatted()
+        zfr.label(None, self.out, record_root=self.rr, data=self.data, model_factory=label_model)
+        asked = set()
+
+        def flaky(p):
+            inner = judge_model(p)
+
+            def call(prompt):
+                n = int(re.search(r'paragraph (\d+)', prompt).group(1))
+                if p == 'deepseek' and n % 2 and (p, prompt) not in asked:
+                    asked.add((p, prompt))
+                    return 'no idea at all'
+                return inner(prompt)
+            return call
+        zfr.judge(None, self.out, record_root=self.rr, data=self.data, model_factory=flaky)
+        res = zfr.read(None, self.out, record_root=self.rr, data=self.data)
+        fc = json.loads((self.out / 'format.json').read_text(encoding='utf-8'))
+        self.assertEqual(res['format_check'], {'parsed': fc['parsed'], 'calls': 20, 'passed': True,
+                                               'outside_caps': True})
+        for k in ('pooled', 'per_kind'):
+            self.assertNotIn('format', json.dumps(res[k]))
+        lines = log_lines(self.out / 'judge' / 'first.jsonl')
+        over = {r['key'] for r in lines if r.get('event') == 'outcome' and r['attempts'] > 1}
+        self.assertTrue(over)
+        lit = res['asked_once_literal']
+        self.assertEqual(lit['jobs_over_one_attempt'], len(over))
+        self.assertIn('decides nothing', lit['note'])
+        items = json.loads((self.out / 'judge_plan.json').read_text(encoding='utf-8'))['items']
+        answers = zfr._answers(self.out / 'judge', items)
+        cut = {}
+        for n, pair in answers.items():
+            cut[n] = tuple(None if f'zj:{p}:{n:05d}' in over else a for p, a in zip(zfr.MODELS, pair))
+        want = zfr.figures(items, cut)
+        self.assertEqual(lit['pooled'], json.loads(json.dumps(want)))
+        self.assertEqual(lit['reading'], zfr.reading_rule(want['instrument'], want['flag']))
+        self.assertEqual(res['pooled'], json.loads(json.dumps(zfr.figures(items, answers))))
+        self.assertNotEqual(lit['pooled'], res['pooled'])
+
+    def test_freeze_records_the_commit_and_refuses_a_changed_tree(self):  # point 15
+        confirmed_record(self.rr, self.data)
+        with mock.patch.object(zfr, '_git_state', return_value=(HEAD, True)):
+            with self.assertRaises(SystemExit) as cm:
+                zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+        self.assertIn('refused', str(cm.exception))
+        self.assertFalse((self.out / 'freeze.json').exists())
+        rec = zfr.freeze(None, self.out, record_root=self.rr, data=self.data)
+        self.assertEqual(rec['commit'], HEAD)
+
+    def test_git_state_reads_this_checkout(self):  # point 15, the unpatched helper
+        head, dirty = zfr.git_state()
+        want = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=REPO, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(head, want)
+        self.assertIsInstance(dirty, bool)
+
+    def test_code_lists_every_repository_module_imported(self):  # point 15
+        lazy = ('experiments.zone_flag_real', 'experiments.zone_context', 'experiments.zone_reader_local',
+                'experiments.preregistration', 'experiments.trial_provider', 'experiments.planted_misplacement',
+                'experiments.moves_paragraphs', 'service.review_placement')
+        code = ('import importlib, json, sys\nfrom pathlib import Path\n'
+                f'for m in {lazy!r}: importlib.import_module(m)\n'
+                'r = Path.cwd().resolve()\n'
+                'print(json.dumps(sorted(str(Path(m.__file__).resolve().relative_to(r)) for m in list(sys.modules.values())'
+                ' if getattr(m, "__file__", None) and Path(m.__file__).resolve().is_relative_to(r))))')
+        got = subprocess.run([sys.executable, '-c', code], cwd=REPO, capture_output=True, text=True, check=True)
+        loaded = set(json.loads(got.stdout)) - {'experiments/zone_flag_real.py'}
+        self.assertEqual(loaded - set(zfr.CODE), set())
+        for n in ('zone_order', 'zone_sequences', 'annotation_sample', 'epistemic_corpus', 'membership'):
+            self.assertIn(f'experiments/{n}.py', zfr.CODE)
+        self.assertEqual(len(zfr.CODE), len(set(zfr.CODE)))
+        self.assertTrue(all((REPO / c).is_file() for c in zfr.CODE))
 
 
 class TestDraftRecord(unittest.TestCase):
