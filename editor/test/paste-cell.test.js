@@ -91,7 +91,7 @@ test('cell paste: a pasted table enters as its cell texts, never new cells', asy
 });
 
 test('cell paste: a horizontal rule is dropped; a path image stays inline; a data: image never enters', async () => {
-  const cell = await intoCell({ 'text/html': '<p>a</p><hr><p><img src="pic.png" alt="p"><img src="data:image/png;base64,AAAA"></p><p>b</p>' }, 'ca b');
+  const cell = await intoCell({ 'text/html': '<p>a</p><hr><p><img src="pic.png" alt="p"><img src="data:image/png;base64,AAAA"></p><p>b</p>' }, 'ca  b'); // text around the image: one space each side
   const imgs = [];
   cell.forEach((n) => { if (n.type.name === 'image') imgs.push(n.attrs.src); });
   assert.deepEqual(imgs, ['pic.png']);
