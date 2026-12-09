@@ -196,7 +196,7 @@ export function undo({ view }) {
 export { linkAt, setLink, removeLink } from './link.js';
 export { insertFigure, setCaption, figureNumbers } from './figure.js';
 export { insertFigureRef, setFigureName, figureRefs, tableRefs, sectionRefs, insertTableRef, insertSectionRef,
-  setTableName, setSectionName, detachedNames, duplicateNames, nameCleanupPlugin } from './xref.js';
+  setTableName, setSectionName, detachedNames, duplicateNames, nameCleanupPlugin, namedTargets } from './xref.js';
 export { sectionNumbers } from './sections.js';
 export { insertFootnote, deleteFootnote, footnoteDefinitionFor, footnoteReferencesFor, goToFootnote } from './footnote.js';
 export { insertSectionTemplate } from './template.js';

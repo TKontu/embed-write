@@ -2,20 +2,19 @@
 // BH-08 slice 2 (A182): names and cross-references in the demo insert bar. "Name…" names the
 // figure, table or top-level section at the cursor (setFigureName / setTableName / setSectionName,
 // asked in an in-page dialog, never window.prompt); "Reference…" lists the document's named targets
-// with their current numbers (figureNumbers, tableNumbers, sectionNumbers) and inserts the chosen one
+// with their current numbers (namedTargets, xref.js: the bar never parses the name forms itself) and inserts the chosen one
 // (insertFigureRef / insertTableRef / insertSectionRef); a status area beside the bar lists dangling
 // references, duplicate names and detached names. Commands from src/index.js, unchanged; each is
 // asked without dispatch to enable its button. Served demo only (mounted by insert-bar.js).
 import { setFigureName, setTableName, setSectionName, insertFigureRef, insertTableRef, insertSectionRef,
-  figureNumbers, tableNumbers, sectionNumbers, figureRefs, tableRefs, sectionRefs, duplicateNames,
-  detachedNames } from '../src/index.js';
+  namedTargets as named, figureRefs, tableRefs, sectionRefs, duplicateNames, detachedNames } from '../src/index.js';
 
 /** @typedef {import('prosemirror-model').Node} PMNode */
 /** @typedef {import('prosemirror-view').EditorView} EditorView */
 /** @typedef {{ kind: 'fig' | 'tbl' | 'sec', word: string, name: string, number: string }} Target */
 
 const NAME = /^[A-Za-z0-9_-]+$/;
-const SET = [setFigureName, setTableName, setSectionName];
+const SET = /** @type {const} */ ([['fig', setFigureName], ['tbl', setTableName], ['sec', setSectionName]]);
 const INSERT = { fig: insertFigureRef, tbl: insertTableRef, sec: insertSectionRef };
 const WORD = { fig: 'Figure', tbl: 'Table', sec: 'Section' };
 
@@ -28,30 +27,10 @@ const el = (doc, tag, attrs = {}, text) => {
 };
 
 /**
- * The document's named targets in figure, table, section order, each with its current number; the
- * first target holding a name keeps it (as the reference commands resolve it).
+ * The document's named targets (xref.js namedTargets) with the word each reference shows.
  * @param {PMNode} doc @returns {Target[]}
  */
-export function namedTargets(doc) {
-  /** @type {Target[]} */
-  const out = [];
-  const seen = new Set();
-  /** @param {'fig' | 'tbl' | 'sec'} kind @param {string | null | undefined} name @param {number | string} number */
-  const add = (kind, name, number) => {
-    if (!name || seen.has(`${kind}:${name}`)) return;
-    seen.add(`${kind}:${name}`);
-    out.push({ kind, word: WORD[kind], name, number: String(number) });
-  };
-  /** @param {number} pos @param {string} kind */
-  const blockName = (pos, kind) => {
-    const prev = doc.resolve(pos).nodeBefore;
-    return prev?.type.name === 'html_block' ? new RegExp(`^<!-- ${kind}:([A-Za-z0-9_-]+) -->$`).exec(prev.attrs.value ?? '')?.[1] : null;
-  };
-  for (const f of figureNumbers(doc)) add('fig', /^fig:([A-Za-z0-9_-]+)$/.exec(f.alt ?? '')?.[1], f.number);
-  for (const t of tableNumbers(doc)) add('tbl', blockName(t.pos, 'tbl'), t.number);
-  for (const s of sectionNumbers(doc)) add('sec', blockName(s.pos, 'sec'), s.number);
-  return out;
-}
+export const namedTargets = (doc) => named(doc).map((t) => ({ kind: t.kind, word: WORD[t.kind], name: t.name, number: String(t.number) }));
 
 /** Status lines: dangling references, duplicate names, detached names. @param {PMNode} doc */
 export function xrefProblems(doc) {
@@ -148,7 +127,21 @@ export function mountXrefBar(bar, usable, stillCurrent, after) {
   doc.body.append(nameDialog, refDialog);
 
   /** @param {EditorView} view @param {string} name */
-  const applicable = (view, name) => SET.find((c) => c(name)(view.state));
+  const applicable = (view, name) => SET.find(([, c]) => c(name)(view.state));
+
+  /**
+   * Position of the target at the cursor as namedTargets reports it (figure paragraph, table,
+   * top-level heading), or -1.
+   * @param {EditorView} view @param {'fig' | 'tbl' | 'sec'} kind
+   */
+  const ownTarget = (view, kind) => {
+    const sel = view.state.selection;
+    const $h = kind === 'fig' && sel.$from.parent !== sel.$head.parent ? sel.$from : sel.$head;
+    if (kind === 'sec') return $h.depth >= 1 ? $h.before(1) : -1;
+    if (kind === 'fig') return $h.depth >= 1 ? $h.before($h.depth) : -1;
+    for (let d = $h.depth; d > 0; d--) if ($h.node(d).type.name === 'table') return $h.before(d);
+    return -1;
+  };
 
   async function pressName() {
     const ed = usable();
@@ -160,9 +153,15 @@ export function mountXrefBar(bar, usable, stillCurrent, after) {
       const onSubmit = (e) => {
         e.preventDefault();
         const name = nameInput.value.trim();
-        if (!NAME.test(name)) { nameMsg.textContent = 'Use only letters, digits, - and _ (no spaces).'; nameInput.focus(); return; }
-        const cmd = stillCurrent(ed) ? applicable(view, name) : undefined;
-        if (!cmd) { nameMsg.textContent = 'Nothing to name at the cursor.'; return; }
+        if (!name) { nameMsg.textContent = 'The name is empty: type a name.'; nameInput.focus(); return; }
+        if (!NAME.test(name)) { nameMsg.textContent = 'Use only letters, digits, - and _ (no spaces or other characters).'; nameInput.focus(); return; }
+        const found = stillCurrent(ed) ? applicable(view, name) : undefined;
+        if (!found) { nameMsg.textContent = 'Nothing to name at the cursor.'; return; }
+        const [kind, cmd] = found;
+        const here = ownTarget(view, kind);
+        if (named(view.state.doc).some((t) => t.kind === kind && t.name === name && t.pos !== here)) {
+          nameMsg.textContent = `Another ${WORD[kind].toLowerCase()} already has this name.`; nameInput.focus(); return;
+        }
         cmd(name)(view.state, view.dispatch);
         done(true);
       };
