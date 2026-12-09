@@ -5,8 +5,8 @@
 // Ids: the new footnote_definition and its paragraph are made with id null; idPlugin (docmodel)
 // gives each a fresh ULID in the same history event (appendTransaction), the docmodel's rule for
 // new nodes (NI-01/NI-04). Deleting removes nodes with their ids; undo restores them.
-// Production caller: none yet. All exports are unwired by design: no menu, toolbar or key calls
-// them until a footnote UI row (BH-04 note).
+// Production callers: editor/demo/insert-bar.js (insertFootnote, goToFootnote, deleteFootnote via
+// footnoteLabelAt) in `npm run demo`; the app shell (DE-04) does not call them yet.
 import { TextSelection, Selection } from '@milkdown/prose/state';
 import { closeHistory } from '@milkdown/prose/history';
 import { ownUndoStep } from './undostep.js';
@@ -124,27 +124,46 @@ export const deleteFootnote = (label) => (state, dispatch) => {
 };
 
 /**
+ * The footnote at the caret: a reference at either edge of the head or under it, else the innermost
+ * enclosing definition, else null. The one rule behind footnoteLabelAt and goToFootnote.
+ * @param {EditorState} state @returns {{ label: string, in: 'reference' | 'definition' } | null}
+ */
+function footnoteAt(state) {
+  const $h = state.selection.$head;
+  const m = refOf($h.nodeAfter) ?? refOf($h.nodeBefore);
+  if (m) return { label: m.attrs.label, in: 'reference' };
+  for (let depth = $h.depth; depth > 0; depth--) {
+    const n = $h.node(depth);
+    if (n.type.name === 'footnote_definition') return { label: n.attrs.label, in: 'definition' };
+  }
+  return null;
+}
+
+/**
+ * Label of the footnote at the caret (the reference it touches, else the definition it is in), or
+ * null. Production caller: editor/demo/insert-bar.js ("Delete footnote" passes it to deleteFootnote).
+ * @param {EditorState} state @returns {string | null}
+ */
+export function footnoteLabelAt(state) {
+  return footnoteAt(state)?.label ?? null;
+}
+
+/**
  * From a cursor touching a reference (either edge or inside) to the start of its definition's
  * content; from a cursor inside a definition to the start of its first reference. False otherwise
  * or when the target is missing.
  * @type {Command}
  */
 export const goToFootnote = (state, dispatch) => {
-  const $h = state.selection.$head;
-  const m = refOf($h.nodeAfter) ?? refOf($h.nodeBefore);
+  const at = footnoteAt(state);
   /** @type {Selection | null} */
   let sel = null;
-  if (m) {
-    const d = footnoteDefinitionFor(state, m.attrs.label);
+  if (at?.in === 'reference') {
+    const d = footnoteDefinitionFor(state, at.label);
     if (d) sel = Selection.near(state.doc.resolve(d.from + 1));
-  } else {
-    for (let depth = $h.depth; depth > 0; depth--) {
-      const n = $h.node(depth);
-      if (n.type.name !== 'footnote_definition') continue;
-      const r = footnoteReferencesFor(state, n.attrs.label)[0];
-      if (r) sel = TextSelection.create(state.doc, r.from);
-      break;
-    }
+  } else if (at) {
+    const r = footnoteReferencesFor(state, at.label)[0];
+    if (r) sel = TextSelection.create(state.doc, r.from);
   }
   if (!sel) return false;
   dispatch?.(state.tr.setSelection(sel).scrollIntoView());

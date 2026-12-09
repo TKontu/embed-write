@@ -8,9 +8,9 @@ setupDom();
 const { createEditor, footnoteLabelAt, footnoteReferencesFor, footnoteDefinitionFor, goToFootnote } = await import('../src/index.js');
 const { TextSelection } = await import('@milkdown/prose/state');
 
-function withEd(src, fn) {
-  const ed = createEditor(document.body.appendChild(document.createElement('div')), src);
-  try { fn(ed); } finally { ed.destroy?.(); }
+async function withEd(src, fn) {
+  const ed = await createEditor({ root: document.body.appendChild(document.createElement('div')), markdown: src });
+  try { await fn(ed); } finally { await ed.destroy(); }
 }
 const at = (ed, pos) => { ed.view.dispatch(ed.view.state.tr.setSelection(TextSelection.create(ed.view.state.doc, pos))); return footnoteLabelAt(ed.view.state); };
 
