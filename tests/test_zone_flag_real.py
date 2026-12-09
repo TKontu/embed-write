@@ -156,7 +156,7 @@ class TestSequencesAndFlag(Base):
         for p in pairs:
             self.assertEqual(p['target_section'], p['control_section'])
             self.assertNotEqual(p['control_position'], 0)
-        controls = [(p['control_section'], p['control_position']) for p in pairs]
+        controls = [(tuple(p['control_section']), p['control_position']) for p in pairs]
         self.assertEqual(len(controls), len(set(controls)))
         # x2 has two flagged and only two unflagged non-first paragraphs (positions 1 and 3): both kept
         self.assertEqual(pairs, zfr.targets([s for s, _ in eng], [f for _, f in eng], 0)[0])
