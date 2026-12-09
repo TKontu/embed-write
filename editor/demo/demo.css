@@ -286,7 +286,8 @@ body {
   box-shadow: 0 4px 16px #0004;
 }
 
-.link-dialog[hidden] {
+.link-dialog[hidden],
+.link-dialog button[hidden] {
   display: none;
 }
 
