@@ -4,11 +4,11 @@
 <style>
 :root{--page:#e9ecf0;--paper:#ffffff;--text:#1b2430;--muted:#3a4654;--line:#c9d0d8;--hl:#fbd86a;--hl-focus:#f2b93b;
  --hl-ring:#7a4f00;--card:#ffffff;--card-border:#c9d0d8;--card-focus:#7a4f00;--conn:#9aa5b1;--conn-focus:#7a4f00;
- --bar:#ffffff;--btn:#ffffff;--btn-border:#5b6876;--btn-on:#184e79;--btn-on-text:#ffffff;--ring:#184e79;--gap:#5b6876}
+ --bar:#ffffff;--btn:#ffffff;--btn-border:#5b6876;--btn-on:#184e79;--btn-on-text:#ffffff;--ring:#184e79;--gap:#3a4654;--hl-edge:#8a6100}
 :root[data-theme=dark]{--page:#0b0d10;--paper:#121417;--text:#f4f5f7;--muted:#d6dbe1;--line:#3a424c;--hl:#5a4a12;
  --hl-focus:#5a4a12;--hl-ring:#f2c14e;--card:#121417;--card-border:#4a535e;--card-focus:#f2c14e;--conn:#5d6874;
  --conn-focus:#f2c14e;--bar:#121417;--btn:#121417;--btn-border:#9aa5b1;--btn-on:#9cc7f0;--btn-on-text:#0b1622;
- --ring:#9cc7f0;--gap:#aab3bd}
+ --ring:#9cc7f0;--gap:#aab3bd;--hl-edge:#e0b04a}
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--text);font:17px/1.6 Georgia,"Times New Roman",serif}
 #bar{position:sticky;top:0;z-index:5;background:var(--bar);border-bottom:1px solid var(--line);padding:.55rem 1rem;
@@ -22,7 +22,7 @@ body{margin:0;background:var(--page);color:var(--text);font:17px/1.6 Georgia,"Ti
 #doc h2{font:600 .95rem/1.4 system-ui,sans-serif;color:var(--muted);margin:1.4rem 0 .4rem}
 #doc p{margin:0 0 1rem}
 .gap{text-align:center;color:var(--gap);letter-spacing:.4em;margin:.2rem 0 1rem;font-size:.9rem;user-select:none}
-.hl{background:var(--hl);border-radius:2px;cursor:pointer;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.hl{background:var(--hl);border-left:3px solid var(--hl-edge);padding-left:2px;cursor:pointer}
 .hl.focus{background:var(--hl-focus);box-shadow:0 0 0 2px var(--hl-ring)}
 #margin{position:relative}
 .card{position:absolute;left:0;width:100%;background:var(--card);border:1px solid var(--card-border);border-radius:6px;
@@ -36,7 +36,7 @@ body{margin:0;background:var(--page);color:var(--text);font:17px/1.6 Georgia,"Ti
 .choices button[aria-pressed=true]{background:var(--btn-on);color:var(--btn-on-text);border-color:var(--btn-on)}
 :focus-visible{outline:3px solid var(--ring);outline-offset:2px}
 #lines{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:2}
-#lines path{fill:none;stroke:var(--conn);stroke-width:1}#lines path.focus{stroke:var(--conn-focus);stroke-width:2}
+#lines path{fill:none;stroke:var(--conn);stroke-width:1;stroke-dasharray:3 3}#lines path.focus{stroke:var(--conn-focus);stroke-width:2;stroke-dasharray:none}
 #end{max-width:1180px;margin:0 auto 3rem;padding:0 1rem;font:600 15px/1.4 system-ui,sans-serif}
 @media (max-width:899px){#wrap{display:block}#doc{padding:1.2rem}#margin{display:none}#lines{display:none}
  .card{position:static;margin:0 0 1rem}.card.focus{left:0}}
