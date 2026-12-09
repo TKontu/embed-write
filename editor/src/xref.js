@@ -24,6 +24,13 @@
 // mechanism: no stored-form change, and it acts only on what this editor deleted, so a loaded
 // file's orphan or detached name blocks are never touched (detachedNames reports them).
 // duplicateNames reports names a later target loses (the first keeps it, as figures).
+// Cut and paste (A179): a cut removes the name like a delete (so no other target inherits it while
+// it sits on the clipboard), and nameCleanupPlugin remembers it with the cut target; a paste that
+// inserts an equal top-level table/heading (ids aside) gives the name back, once, unless another
+// target already holds it. The clipboard never carries a name (render.js clipboardSerializer writes
+// name blocks empty), so a copy can never duplicate one. Chosen over carrying the name in the
+// clipboard HTML: paste.js never creates html_block from HTML (by design), copy vs cut would need
+// telling apart in the serializer, and the memory needs no stored-form or schema change.
 // Production callers: nameCleanupPlugin is registered by createEditor. Every other export is
 // unwired by design until a cross-reference UI row.
 import { NodeSelection, Plugin, PluginKey } from '@milkdown/prose/state';
@@ -295,11 +302,17 @@ export function duplicateNames(doc) {
  * @returns {import('prosemirror-state').Plugin}
  */
 export function nameCleanupPlugin() {
+  /** Names removed by the last cut, with the target they named (A179). */
+  /** @type {{ kind: string, name: string, node: PMNode }[]} */
+  let cutNames = [];
   return new Plugin({
     key: new PluginKey('bh03-name-cleanup'),
     appendTransaction(trs, oldState, newState) {
       const changed = trs.filter((t) => t.docChanged);
       if (!changed.length || changed.some(isHistoryTransaction)) return null;
+      if (changed.some((t) => t.getMeta('uiEvent') === 'paste')) return restoreCutNames(changed, newState, cutNames);
+      const isCut = changed.some((t) => t.getMeta('uiEvent') === 'cut');
+      if (isCut) cutNames = [];
       // Old document of the first changing transaction; map through all of them.
       const doc = changed[0].before;
       const maps = changed.flatMap((t) => t.mapping.maps);
@@ -312,6 +325,8 @@ export function nameCleanupPlugin() {
       const tr = newState.tr;
       for (const b of nameBlocks(doc)) {
         if (!b.target || !mapRes(b.target.pos).del) continue;
+        const node = doc.nodeAt(b.target.pos);
+        if (isCut && node) cutNames.push({ kind: b.kind, name: b.name, node });
         const kept = mapRes(b.pos);
         if (kept.del) continue;
         const at = tr.mapping.map(kept.pos, 1);
@@ -321,4 +336,49 @@ export function nameCleanupPlugin() {
       return tr.docChanged ? tr : null;
     },
   });
+}
+
+/** JSON of a node without its id attributes (ids are reassigned on paste). @param {PMNode} n */
+const shape = (n) => JSON.stringify(n.toJSON(), (k, v) => (k === 'id' ? undefined : v));
+
+/**
+ * After a paste: give each pasted top-level table/heading that equals a target the last cut removed
+ * (same content, ids aside) its name block back, as previous sibling, when it has none and no other
+ * target in the document holds that name; each cut name is restored once. The appended transaction
+ * joins the paste's undo step. Copy never adds a name (the clipboard never carries one, render.js).
+ * @param {import('prosemirror-state').Transaction[]} trs
+ * @param {import('prosemirror-state').EditorState} state
+ * @param {{ kind: string, name: string, node: PMNode }[]} cutNames mutated: restored entries removed
+ */
+function restoreCutNames(trs, state, cutNames) {
+  if (!cutNames.length) return null;
+  const maps = trs.flatMap((t) => t.mapping.maps);
+  /** @type {[number, number][]} pasted ranges in the new document */
+  const ranges = [];
+  maps.forEach((m, i) => m.forEach((_a, _b, from, to) => {
+    let f = from, t = to;
+    for (const later of maps.slice(i + 1)) { f = later.map(f, -1); t = later.map(t, 1); }
+    ranges.push([f, t]);
+  }));
+  const doc = state.doc;
+  const used = new Set(nameBlocks(doc).filter((b) => b.target).map((b) => `${b.kind}:${b.name}`));
+  /** @type {[number, string][]} */
+  const inserts = [];
+  doc.forEach((n, pos, index) => {
+    if (!ranges.some(([f, t]) => pos < t && pos + n.nodeSize > f)) return;
+    const kind = isTarget('tbl', n, doc) ? 'tbl' : isTarget('sec', n, doc) ? 'sec' : null;
+    if (!kind) return;
+    const prev = index > 0 ? doc.child(index - 1) : null;
+    if (prev?.type.name === 'html_block' && NAME_BLOCK.test(prev.attrs.value ?? '')) return;
+    const s = shape(n);
+    const i = cutNames.findIndex((c) => c.kind === kind && !used.has(`${kind}:${c.name}`) && shape(c.node) === s);
+    if (i < 0) return;
+    const [c] = cutNames.splice(i, 1);
+    used.add(`${kind}:${c.name}`);
+    inserts.push([pos, `<!-- ${kind}:${c.name} -->`]);
+  });
+  if (!inserts.length) return null;
+  const tr = state.tr;
+  for (const [pos, value] of inserts.reverse()) tr.insert(pos, state.schema.nodes.html_block.create({ value }));
+  return tr;
 }

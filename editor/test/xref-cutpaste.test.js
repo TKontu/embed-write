@@ -166,9 +166,14 @@ test('figure names travel in the image alt already', () => withEd(`![fig:f](a.pn
   const store = {};
   selNode(ed, 0);
   clip(ed, 'cut', store);
-  cursorAfter(ed, 'End.');
+  // paste into an empty last paragraph (a paste at a paragraph's end joins the image inline)
+  const { state } = ed.view;
+  const end = state.doc.content.size;
+  ed.view.dispatch(state.tr.insert(end, state.schema.nodes.paragraph.create()));
+  sel(ed, TextSelection.create(ed.view.state.doc, end + 1));
   clip(ed, 'paste', store);
   assert.deepEqual(pairs(figureRefs(ed.view.state.doc)), [['f', 2]]);
+  assert.match(md(ed), /End\.\n\n!\[fig:f\]\(a\.png "C"\)\n$/);
 }));
 
 test('an untouched document stays byte-identical', () => withEd(TDOC + '\n' + SDOC, (ed) => {

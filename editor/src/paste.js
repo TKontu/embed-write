@@ -14,6 +14,7 @@
 import { Plugin } from '@milkdown/prose/state';
 import { DOMParser, Slice, Fragment } from '@milkdown/prose/model';
 import { schema, parseMarkdown } from 'docmodel';
+import { clipboardSerializer } from './render.js';
 
 /** A src that references a file by path or URL, not inline bytes. @param {string} src */
 export const isPathSrc = (src) => {
@@ -323,6 +324,8 @@ function trimCode(frag) {
 export function pastePlugin({ isRich, docDir = null }) {
   return new Plugin({
     props: {
+      // BH-03 (A179): without it copy/cut threw (docmodel's schema has no toDOM); see render.js.
+      clipboardSerializer: clipboardSerializer(schema),
       handlePaste(view, event) {
         if (!isRich()) return false;
         const data = event.clipboardData;
