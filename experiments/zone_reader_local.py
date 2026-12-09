@@ -37,6 +37,15 @@ Points the row leaves open, fixed here (deciding nothing beyond the row):
    over the resamples in which all three are. Interval ends are compared with -0.10 unrounded; only the unanswered
    share is rounded to 9 places (as the row says).
 8. "Seconds per paragraph" is the total seconds of all attempts divided by the 2,500 paragraphs; "per call" by calls.
+
+The widened row (D-062) amends the loaded check, in code:
+
+9. Card rule. A model's card is its alias prefix ``cN.``; an alias with no such prefix (for example a ``-split``
+   variant) may span cards. An alias naming any card but ``c0``, or containing ``split``, is refused before any
+   request (preflight, freeze, every chat). Besides "loaded" (point 3), an alias on ``c0`` that ``/v1/models`` lists
+   is "card free" when no ``/running`` entry, in any state, is on ``c0`` or has no card prefix; then the alias may be
+   requested (preflight's fixed prompt, or ``label``), which loads ``c0`` only. Anything on ``c0`` (including the
+   alias itself while not ``ready``) is "not loaded": nothing is sent, the lane waits. Nothing is evicted.
 """
 from __future__ import annotations
 
@@ -96,6 +105,24 @@ LIMITS_TEXT = [
     'few documents per kind; percentile intervals narrower than nominal',
 ]
 _THINK = re.compile(r'(?:<think>.*?(?:</think>|\Z))|(?:\A.*?</think>)', re.IGNORECASE | re.DOTALL)  # trial_provider's
+
+
+CARD = 'c0'
+_CARD = re.compile(r'^(c\d+)\.')
+
+
+def card_of(model):
+    """The card an alias names (``c0.x`` -> ``c0``), or None when it names none (point 9)."""
+    m = _CARD.match(model or '') if isinstance(model, str) else None
+    return m.group(1) if m else None
+
+
+def check_alias(alias: str) -> str:
+    """Point 9: never an alias on another card or a split variant."""
+    c = card_of(alias)
+    if 'split' in (alias or '').lower() or (c is not None and c != CARD):
+        raise SystemExit(f'refused: alias {alias!r} is on another card or a split variant; only {CARD} aliases')
+    return alias
 
 
 class EndpointDown(Exception):
@@ -186,6 +213,7 @@ class Client:
     def chat(self, alias: str, prompt: str) -> dict:
         """``prelabel.local_model``'s body plus ``max_tokens``. Raises EndpointDown when no reply is received;
         else {'text' (think removed) or None, 'cut', 'model', 'seconds'}."""
+        check_alias(alias)
         if self.ep['gateway'] and not self.key:
             raise SystemExit(f'refused: no {KEY_NAME}; no request to the gateway')
         body = json.dumps({'model': alias, 'temperature': 0, 'max_tokens': MAX_TOKENS,
@@ -209,7 +237,7 @@ class Client:
 
 
 def loaded(client: Client, alias: str) -> tuple[str, dict]:
-    """('loaded' | 'not loaded' | 'unreadable', what the endpoint said), GETs only (point 3)."""
+    """('loaded' | 'card free' | 'not loaded' | 'unreadable', what the endpoint said), GETs only (points 3, 9)."""
     seen = {}
     try:
         st, m = client.get_json('/v1/models')
@@ -234,12 +262,20 @@ def loaded(client: Client, alias: str) -> tuple[str, dict]:
     if run is None or ids is None:
         return 'unreadable', seen
     ok = alias in ids and any(x.get('model') == alias and x.get('state') == 'ready' for x in run)
-    return ('loaded' if ok else 'not loaded'), seen
+    if ok:
+        return 'loaded', seen
+    free = card_of(alias) == CARD and alias in ids and not any(card_of(x.get('model')) in (CARD, None) for x in run)
+    return ('card free' if free else 'not loaded'), seen
+
+
+SENDABLE = ('loaded', 'card free')
 
 
 def preflight(base: str, alias=None, env_file=None) -> dict:
     """Lists the models and the loaded state (GETs only); only when ``alias`` is reported loaded sends the one fixed
     synthetic prompt and records the answer time. No corpus text, ever."""
+    if alias:
+        check_alias(alias)
     c = Client(base, env_file)
     rep = {'endpoint': {k: c.ep[k] for k in ('base', 'host', 'port', 'gateway')}, 'alias': alias,
            'key': ('present' if c.key else 'absent') if c.ep['gateway'] else 'not used', 'chat': None}
@@ -248,7 +284,7 @@ def preflight(base: str, alias=None, env_file=None) -> dict:
     rep['loaded'] = state if alias else ('unreadable' if state == 'unreadable' else 'no alias named')
     if not alias:
         rep['outcome'] = 'waiting: no alias named for this project; no chat request sent'
-    elif state != 'loaded':
+    elif state not in SENDABLE:
         rep['outcome'] = f'waiting: alias {state}; no chat request sent'
     elif c.ep['gateway'] and not c.key:
         rep['outcome'] = f'waiting: no {KEY_NAME}; no chat request sent'
@@ -347,6 +383,7 @@ def freeze(out, base, alias, size, quantisation, card, root=None, data=None) -> 
         raise SystemExit('refused: freeze.json exists; once only')
     if not all(isinstance(x, str) and x.strip() for x in (alias, size, quantisation, card)):
         raise SystemExit('refused: alias, size, quantisation and card must be named')
+    check_alias(alias)
     data = data if data is not None else zp01_data(root)
     f = {'row': ROW, **_settings(base),
          'model': {'alias': alias, 'size': size, 'quantisation': quantisation, 'card': card, 'gpu_basis': GPU_BASIS},
@@ -389,8 +426,8 @@ def label(out, base, root=None, record_root=None, data=None, env_file=None) -> d
     if not todo:
         return {'jobs': len(jobs), 'sent': 0, 'done': True}
     c = Client(base, env_file)
-    state, _ = loaded(c, alias)
-    if state != 'loaded':
+    state, _ = loaded(c, check_alias(alias))
+    if state not in SENDABLE:
         raise SystemExit(f'stopped: alias {state}; waiting')
     names = [z for z in data['zones'] if z != OTHER]
     sent = 0
