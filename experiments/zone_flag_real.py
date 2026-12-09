@@ -322,7 +322,8 @@ def item_prompt(view, item) -> str:
     lines = [f'Heading: {" ".join(str(view.get("heading") or "(none)").split())}', '']
     lines += [f'{n}. {" ".join(text[p].split())}\n' for n, p in enumerate(item['window'], 1)]
     number = item['window'].index(item['target']) + 1
-    return JUDGE_PROMPT.replace('{section}', '\n'.join(lines).rstrip()).replace('{number}', str(number))
+    # {number} first: literal '{number}' or '{section}' in a heading or paragraph is left as it is
+    return JUDGE_PROMPT.replace('{number}', str(number)).replace('{section}', '\n'.join(lines).rstrip())
 
 
 def parse_answer(reply):
@@ -565,6 +566,13 @@ def _agreed_all(f, data, out) -> tuple[dict, list]:
     return agreed | new, [(k, pl[k]) for k in pl]
 
 
+def _judge_plan(f, data, out) -> tuple[list, dict]:
+    """(items, plan as stored in ``judge_plan.json``) rebuilt from the frozen inputs and the labels."""
+    agreed, extra = _agreed_all(f, data, out)
+    items, info = judge_items(data, agreed, extra)
+    return items, json.loads(json.dumps({'items': items, 'info': info}))
+
+
 def _answers(jout, items) -> dict:
     got = defaultdict(dict)
     for r in mz._log(Path(jout) / 'first.jsonl'):
@@ -584,9 +592,7 @@ def judge(root, out, record_root=None, model_factory=None, data=None) -> dict:
     if (out / 'judge.json').exists():
         raise SystemExit('refused: the judging has run; one run only')
     data = data if data is not None else load_inputs(root)
-    agreed, extra = _agreed_all(f, data, out)
-    items, info = judge_items(data, agreed, extra)
-    plan = json.loads(json.dumps({'items': items, 'info': info}))
+    items, plan = _judge_plan(f, data, out)
     if (out / 'judge_plan.json').exists():
         if mz._load(out, 'judge_plan.json') != plan:
             raise SystemExit('stopped: the rebuilt judge job list differs from judge_plan.json')
@@ -619,8 +625,16 @@ def read(root, out, record_root=None, data=None) -> dict:
         raise SystemExit('refused: the judging has not finished')
     if (out / 'results.json').exists():
         raise SystemExit('refused: results.json exists; once only')
+    data = data if data is not None else load_inputs(root)
     plan = mz._load(out, 'judge_plan.json')
+    if plan != _judge_plan(f, data, out)[1]:
+        raise SystemExit('stopped: judge_plan.json differs from the plan rebuilt from the frozen inputs and labels')
     items = plan['items']
+    keys = {j[0] for j in judge_jobs(items)}
+    stray = {r.get('key') for r in mz._log(out / 'judge' / 'first.jsonl')
+             if r.get('event') == 'outcome' and r.get('key') not in keys}
+    if stray:
+        raise SystemExit(f'stopped: the judge log holds outcomes for {len(stray)} jobs not in judge_plan.json')
     answers = _answers(out / 'judge', items)
     pooled = figures(items, answers)
     per = {k: figures(items, answers, (k,)) for k in KINDS}
