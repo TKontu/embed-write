@@ -966,7 +966,7 @@ async function main() {
   const optional = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/api\/(sections|moves|support|register|placement)\//;
   // AP-11/AP-12: steps 14 and 15's refused autosave (409 on the sample) is logged by Chromium too; expected there.
   const refused409 = /Failed to load resource: .*409.* http:\/\/127\.0\.0\.1:\d+\/api\/sample\//;
-  // BH-08: step 18f's inserted figure names an image that does not exist; Chromium logs its 404.
+  // BH-08: steps 18f and 18h insert a figure naming an image that does not exist; Chromium logs its 404.
   const figure404 = /Failed to load resource: .*404.* http:\/\/127\.0\.0\.1:\d+\/figures\/synthetic\.png/;
   /**
    * @param {string} name
@@ -978,7 +978,7 @@ async function main() {
     let problem;
     try { problem = await body(); } catch (err) { problem = `error: ${err instanceof Error ? err.message : String(err)}`; }
     await sleep(50);
-    const real = errors.filter((e) => !optional.test(e) && !((name.startsWith('14 ') || name.startsWith('15 ')) && refused409.test(e)) && !(name.startsWith('18f ') && figure404.test(e)));
+    const real = errors.filter((e) => !optional.test(e) && !((name.startsWith('14 ') || name.startsWith('15 ')) && refused409.test(e)) && !((name.startsWith('18f ') || name.startsWith('18h ')) && figure404.test(e)));
     if (real.length && (problem === null || typeof problem === 'object')) problem = `console/exception during step: ${real.join(' | ')}`;
     if (problem === null) { passed += 1; console.log(`PASS ${name}`); }
     else if (typeof problem === 'object') { skipped += 1; console.log(`SKIP ${name} — ${problem.skip}`); }
@@ -1450,6 +1450,77 @@ async function main() {
       await press(cdp, 'z', CTRL);
       const back = await markdown(cdp);
       return back === before ? null : `Ctrl+Z did not restore the text: ${diffLine(before, back)}`;
+    });
+  }
+
+  // BH-08 slice 2 (A182): name a figure, a table and a section with the mouse through "Name…", then
+  // insert a reference to each from the "Reference…" list, asserting the Markdown the demo would save
+  // equals what setFigureName / setTableName / setSectionName and insertFigureRef / insertTableRef /
+  // insertSectionRef give at that cursor, with the focus back in the editor.
+  /** Put the cursor on a figure, in a table or in the "Method" heading (inserting the figure or table first). */
+  const xrefCursor = (kind) => cdp.eval(`(async () => {
+    const { demoState } = await import('${APP}');
+    const { TextSelection } = await import('@milkdown/prose/state');
+    const m = await import('/@app/src/index.js');
+    const view = demoState.editor.view;
+    const to = (p) => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, p)));
+    let pos = -1;
+    view.state.doc.descendants((n, p) => { if (pos < 0 && n.type.name === 'paragraph' && n.textContent.length > 5) pos = p + 1 + n.content.size; });
+    to(pos);
+    if ('${kind}' === 'fig') m.insertFigure('figures/synthetic.png', 'A synthetic caption')(view.state, view.dispatch);
+    if ('${kind}' === 'tbl') {
+      m.insertTable(2, 3)(view.state, view.dispatch);
+      let at = -1;
+      view.state.doc.descendants((n, p) => { if (at < 0 && n.type.name === 'table') at = p + n.child(0).nodeSize + 3; });
+      to(at);
+    }
+    if ('${kind}' === 'sec') { let at = -1; view.state.doc.forEach((n, p) => { if (at < 0 && n.type.name === 'heading' && n.textContent === 'Method') at = p + 1; }); to(at); }
+    view.focus();
+    return true;
+  })()`);
+  /** Cursor back at the end of the first paragraph. */
+  const xrefParagraph = () => cdp.eval(`(async () => {
+    const { demoState } = await import('${APP}');
+    const { TextSelection } = await import('@milkdown/prose/state');
+    const view = demoState.editor.view;
+    let pos = -1;
+    view.state.doc.descendants((n, p) => { if (pos < 0 && n.type.name === 'paragraph' && n.textContent.length > 5) pos = p + 1 + n.content.size; });
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
+    view.focus();
+    return true;
+  })()`);
+  for (const [n, kind, setCmd, refCmd, word] of /** @type {const} */ ([
+    ['18h', 'fig', 'setFigureName', 'insertFigureRef', 'Figure'],
+    ['18i', 'tbl', 'setTableName', 'insertTableRef', 'Table'],
+    ['18j', 'sec', 'setSectionName', 'insertSectionRef', 'Section'],
+  ])) {
+    await step(`${n} insert bar: Name… names the ${word.toLowerCase()} (${setCmd}), Reference… inserts ${refCmd} from the list, focus back`, async () => {
+      await loadPage(cdp, url);
+      await xrefCursor(kind);
+      const wantName = await barExpected(`m.${setCmd}('smoke-${kind}')`);
+      if (wantName === null) return `${setCmd} refuses at the cursor`;
+      if ((await barState('name-target')).disabled !== false) return 'Name… disabled where its command applies';
+      await barPress('name-target');
+      if (!(await cdp.eval(`!document.getElementById('name-dialog').hidden && document.activeElement === document.getElementById('name-input')`))) return 'the name dialog did not open with its input focused';
+      await cdp.send('Input.insertText', { text: `smoke-${kind}` });
+      await press(cdp, 'Enter');
+      await sleep(100);
+      let md = await markdown(cdp);
+      if (md !== wantName) return `after naming, saved Markdown differs from ${setCmd}'s: ${diffLine(wantName, md)}`;
+      if (!(await barState('name-target')).focus) return 'focus is not in the editor after naming';
+      await xrefParagraph();
+      const wantRef = await barExpected(`m.${refCmd}('smoke-${kind}')`);
+      if (wantRef === null) return `${refCmd} refuses at the cursor`;
+      await barPress('insert-ref');
+      const r = await cdp.eval(`(() => { const b = [...document.querySelectorAll('#ref-list button')].find((x) => x.dataset.kind === '${kind}' && x.dataset.name === 'smoke-${kind}'); if (!b || !/^${word} \\S+ · smoke-${kind}$/.test(b.textContent)) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      if (!r) return 'the reference list lacks the named target with its number';
+      await click(cdp, r.x, r.y);
+      await sleep(100);
+      md = await markdown(cdp);
+      if (md !== wantRef) return `after the reference, saved Markdown differs from ${refCmd}'s: ${diffLine(wantRef, md)}`;
+      if (!md.includes(`[${word}](#${kind}:smoke-${kind})`)) return `Markdown lacks [${word}](#${kind}:smoke-${kind})`;
+      if (!(await barState('insert-ref')).focus) return 'focus is not in the editor after the reference';
+      return (await cdp.eval(`document.getElementById('xref-status').textContent`)) === '' ? null : 'the status area is not empty for a clean document';
     });
   }
 

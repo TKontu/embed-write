@@ -27,6 +27,14 @@ figure asks the image path and an optional caption in the page's own dialog (lik
 Enter, Tab wraps, Escape, a press outside or an empty path cancel; never `window.prompt`). After a press
 the focus is back in the editor. The static placement page (`build-static.js`) mounts no bar.
 
+Slice 2 (`xref-bar.js`) adds **Name…**, which names the figure, table or top-level section at the cursor
+(`setFigureName`, `setTableName`, `setSectionName`) in an in-page dialog. Names may use only `A-Za-z0-9_-`;
+a refused name keeps the dialog open and shows a message. It also adds **Reference…**, a list of the
+document's named figures, tables and sections, each with its kind, current number and name, that inserts
+the one you choose (`insertFigureRef`, `insertTableRef`, `insertSectionRef`). A status list below the bar
+shows dangling references, duplicate names and detached names after every change, and is empty
+(hidden) when there are none. Both buttons follow the slice 1 rules for disabling and focus.
+
 ## Tests
 
 `npm test` (from `editor/`) first runs `pretest`: `scripts/check-docmodel-copy.js` compares
@@ -45,10 +53,11 @@ block rules (`- `, `1. `, `> `, `[ ] `, ```` ``` ```` + Enter, `---`), the FM-04
 (`*x*`, `**x**`, `` `x` ``, literal `a_b_c`), FM-06 Backspace after `# `/`- ` and a literal `*`,
 and FM-05 paste of text/plain Markdown and text/html. Each step starts from a fresh page load and
 asserts the Markdown the demo would save; an uncaught exception or `console.error` during any step
-fails it (only the page's optional per-sample 404 probes are allowed, and in step 18f the 404 of the
+fails it (only the page's optional per-sample 404 probes are allowed, and in steps 18f and 18h the 404 of the
 inserted figure's made-up image path). Steps 18a-18g (BH-08) press each insert-bar button with the mouse and
 assert the saved Markdown equals what the button's command gives, the focus is back in the editor and
-one Ctrl+Z undoes it. Paste first tries a Ctrl+V
+one Ctrl+Z undoes it; steps 18h-18j name a figure, a table and a section through Name… and insert a
+reference to each from the Reference… list, asserting the saved Markdown equals the commands'. Paste first tries a Ctrl+V
 key event after `navigator.clipboard.write`; headless Chromium on Linux fires no paste event for
 it, so the step then dispatches a `ClipboardEvent('paste')` with a `DataTransfer` and says so in a
 NOTE line. It prints one PASS/FAIL (or SKIP) line per step and `N passed, M failed` (plus

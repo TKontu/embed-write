@@ -4,6 +4,7 @@
 // refuses at the cursor; after a press the focus is back in the editor. Served demo only: app.js
 // does not mount it on the static placement page (build-static.js).
 import { insertTable, addRowAfter, addColumnAfter, deleteRow, deleteColumn, insertFigure, insertFootnote } from '../src/index.js';
+import { mountXrefBar } from './xref-bar.js';
 
 /**
  * @typedef {import('prosemirror-state').Command} Command
@@ -128,7 +129,10 @@ export function mountInsertBar(before, current) {
     if (current() === ed) view.focus();
     refresh();
   }
+  // BH-08 slice 2 (A182): names, references and the reference status.
+  const xref = mountXrefBar(bar, usable, (ed) => current() === ed, () => refresh());
   function refresh() {
+    xref.refresh();
     const ed = usable();
     for (const b of INSERT_BUTTONS) {
       const cmd = b.command ?? figureProbe;

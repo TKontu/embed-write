@@ -384,3 +384,9 @@ body.placement-page .legend.placement-side { background: var(--panel-bg); color:
 .insert-bar button { font: inherit; font-size: 0.85rem; }
 .link-dialog input + input { margin-top: 0.4rem; }
 #figure-dialog input { display: block; }
+.xref-status { margin: 0.2rem 1rem 0; padding: 0 0 0 1.2rem; font-size: 0.8rem; color: var(--banner-text); border-left: 3px solid var(--banner-edge); }
+.xref-status:empty { display: none; }
+.dialog-message { font-weight: bold; font-size: 0.85rem; min-height: 0; margin: 0.3rem 0; }
+.dialog-message:empty { display: none; }
+.ref-list { display: flex; flex-direction: column; gap: 0.2rem; margin-bottom: 0.4rem; }
+.ref-list button { text-align: left; font: inherit; }
