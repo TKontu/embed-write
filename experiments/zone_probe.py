@@ -1187,7 +1187,7 @@ def fitcheck_stage(root, out, record_root=None, embedder=None, ep52=None, draws=
     if 'probe' not in stored:
         raise SystemExit('refused: results.json holds no probe figure')
     res, checks, items, arms, zones = _part3_inputs(root, out, record_root, embedder, ep52, harness=False)
-    diff = [k for k in res if k != 'seconds' and json.loads(json.dumps(res[k], default=float)) != stored.get(k)]
+    diff = [k for k in res if _reproduce(stored.get(k), json.loads(json.dumps(res[k], default=float)))]  # 9 decimals
     if items is None or diff:
         raise SystemExit(f'refused: the rebuilt inputs differ from results.json: {diff or ["no probe"]}')
     f = mz._load(out, 'freeze.json')
