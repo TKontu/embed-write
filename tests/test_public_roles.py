@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -14,6 +15,8 @@ import numpy as np
 from experiments import public_roles as pr
 from experiments import zone_reader_local as zrl
 from tests.test_zone_reader_local import FakeServer, models, running
+
+GATEWAY = 'http://192.168.0.94:9292/v1'
 
 ALIAS = 'c0.qwen4-35b-a3b-iq4'
 LABELS = ['background', 'objective', 'method', 'result', 'other']
@@ -76,7 +79,7 @@ class Base(unittest.TestCase):
 
 
 class Fetch(Base):
-    def test_fetch_three_urls_https_only_and_no_redirect(self):
+    def test_fetch_three_urls_https_get_once(self):
         self.assertEqual(len(pr.URLS), 3)
         for u in pr.URLS.values():
             self.assertTrue(u.startswith('https://raw.githubusercontent.com/allenai/sequential_sentence_classification/'
@@ -228,10 +231,20 @@ class Freeze(Base):
             self.frozen()
 
     def test_freeze_refuses_other_alias(self):
+        # pinned hashes patched as frozen() does, so only the alias rule can refuse
         self.small()
-        for a in ('c2.qwen', 'c0.x-split', 'qwen'):
-            with self.assertRaises(SystemExit):
-                pr.freeze(self.out, 'http://127.0.0.1:9/v1', a, model_dir=self.d)
+        files = {s: hashlib.sha256((self.out / f'{s}.jsonl').read_bytes()).hexdigest() for s in pr.SPLITS}
+        enc = self.d / 'enc'
+        enc.mkdir(exist_ok=True)
+        for n in pr.ENCODER_FILES:
+            (enc / n).write_bytes(b'x')
+        with mock.patch.dict(pr.SHA256, files, clear=True):
+            for a in ('c2.qwen4-35b-a3b-iq4', 'c0.qwen4-split-b', 'qwen4-35b-a3b-iq4'):
+                with self.assertRaises(SystemExit) as cm:
+                    pr.freeze(self.out, 'http://127.0.0.1:9/v1', a, model_dir=enc)
+                self.assertIn('alias', str(cm.exception))
+                self.assertIn(repr(a), str(cm.exception))
+                self.assertFalse((self.out / 'freeze.json').exists())
 
 
 class Refusals(Base):
@@ -290,10 +303,21 @@ class Probe(Base):
             pr.probe(self.out, record_root=self.rec, embedder=object(), model_dir=self.d / 'enc')
 
 
-class Label(Base):
+class LabelBase(Base):
+    def setUp(self):
+        super().setUp()
+        for p in (mock.patch.object(pr, 'JOBS', 3), mock.patch.dict(os.environ, {}, clear=False)):
+            p.start()
+            self.addCleanup(p.stop)
+        os.environ.pop('LOCAL_LLM_API_KEY', None)
+        self.nokey = self.d / 'empty.env'
+        self.nokey.write_text('')
+
     def run_label(self, srv, **kw):
         return pr.label(self.out, srv.base, record_root=self.rec, **kw)
 
+
+class Label(LabelBase):
     def test_loaded_once_before_every_chat_and_invented_first(self):
         with FakeServer() as s:
             s.route('GET', '/v1/models', models(ALIAS))
@@ -374,8 +398,6 @@ class Label(Base):
             self.assertTrue(got['done'])
 
     def test_cap_stops_without_done_mark(self):
-        self.assertEqual(pr.CAP, 700)
-        self.assertEqual(pr.JOBS * pr.ATTEMPTS, 678)
         with FakeServer() as s:
             s.route('GET', '/v1/models', models(ALIAS))
             s.route('GET', '/running', running(ALIAS))
@@ -397,6 +419,237 @@ class Label(Base):
             with self.assertRaises(SystemExit) as cm:
                 pr.label(self.out, 'http://192.168.0.94:9292/v1', record_root=self.rec)
         self.assertIn('opt_in', str(cm.exception))
+
+
+def fake_gateway(log_path=None, seen=None):
+    """A stand-in for ``Client._open`` on the gateway base: no socket is opened."""
+    def _open(self, url, data=None):
+        if url.endswith('/v1/models'):
+            return 200, json.dumps({'data': [{'id': ALIAS}]}).encode()
+        if url.endswith('/running'):
+            return 200, json.dumps({'running': [{'model': ALIAS, 'state': 'ready'}]}).encode()
+        body = json.loads(data)
+        if seen is not None:
+            seen.append(body)
+        _, payload, _ = reply(None, {'body': body})
+        return 200, json.dumps(payload).encode()
+    return _open
+
+
+class LabelRepair(LabelBase):
+    """Repair 1 of PR #1177."""
+
+    def test_gateway_without_key_refused_before_lock_and_log(self):
+        self.frozen(base=GATEWAY)
+        rdir = self.out / 'reader'
+        with mock.patch.object(zrl, 'loaded', return_value=('loaded', {})), \
+                mock.patch.object(zrl.Client, '_open', side_effect=AssertionError('no request')):
+            with self.assertRaises(SystemExit) as cm:
+                pr.label(self.out, GATEWAY, record_root=self.rec, env_file=self.nokey)
+        self.assertIn('LOCAL_LLM_API_KEY', str(cm.exception))
+        self.assertFalse((rdir / pr.LOG).exists())
+        self.assertFalse((rdir / 'running.lock').exists())
+        seen = []
+        with mock.patch.dict(os.environ, {'LOCAL_LLM_API_KEY': 'sk-test-key'}), \
+                mock.patch.object(zrl.Client, '_open', fake_gateway(seen=seen)):
+            got = pr.label(self.out, GATEWAY, record_root=self.rec)
+        self.assertTrue(got['done'])
+        self.assertIn(pr.INVENTED[0], seen[0]['messages'][0]['content'])
+        self.assertEqual(len(seen), 4)
+
+    def test_unterminated_log_tail_refused(self):
+        with FakeServer() as s:
+            s.route('GET', '/v1/models', models(ALIAS))
+            s.route('GET', '/running', running(ALIAS))
+            s.route('POST', '/v1/chat/completions', reply)
+            self.frozen(base=s.base)
+            log = self.out / 'reader' / pr.LOG
+            log.parent.mkdir(parents=True)
+            body = json.dumps({'event': 'sent', 'key': 'invented', 'attempt': 1}) + '\n{"event": "sen'
+            log.write_text(body)
+            with self.assertRaises(SystemExit) as cm:
+                self.run_label(s)
+            self.assertIn('newline', str(cm.exception))
+            self.assertEqual(log.read_text(), body)
+            self.assertEqual(s.srv.requests, [])
+            self.assertFalse((self.out / 'reader' / 'running.lock').exists())
+
+    def _refreeze(self, **change):
+        f = json.loads((self.out / 'freeze.json').read_text())
+        f.update(change)
+        (self.out / 'freeze.json').write_text(json.dumps(f))
+        r = json.loads((self.rec / 'public_roles.json').read_text())
+        r['freeze_sha256'] = pr.sha256(self.out / 'freeze.json')
+        (self.rec / 'public_roles.json').write_text(json.dumps(r))
+
+    def test_label_refuses_wrong_alias_in_freeze(self):
+        for a in ('c2.qwen4-35b-a3b-iq4', 'c0.qwen4-35b-a3b'):
+            with self.subTest(a=a), FakeServer() as s:
+                s.route('GET', '/v1/models', models(a))
+                s.route('GET', '/running', running(a))
+                s.route('POST', '/v1/chat/completions', reply)
+                if (self.out / 'freeze.json').exists():
+                    (self.out / 'freeze.json').unlink()
+                self.frozen(base=s.base)
+                self._refreeze(alias=a)
+                with self.assertRaises(SystemExit) as cm:
+                    self.run_label(s)
+                self.assertIn('alias', str(cm.exception))
+                self.assertEqual(s.srv.requests, [])
+
+    def test_label_refuses_any_frozen_setting_difference(self):
+        changes = {'timeout': 1, 'max_tokens': 1, 'temperature': 1, 'presence_penalty': 1, 'attempts': 9,
+                   'cap': 9, 'jobs': 9, 'prompt_sha256': '0' * 64}
+        for k, v in changes.items():
+            with self.subTest(k=k), FakeServer() as s:
+                s.route('GET', '/v1/models', models(ALIAS))
+                s.route('GET', '/running', running(ALIAS))
+                s.route('POST', '/v1/chat/completions', reply)
+                if (self.out / 'freeze.json').exists():
+                    (self.out / 'freeze.json').unlink()
+                self.frozen(base=s.base)
+                self._refreeze(**{k: v})
+                with self.assertRaises(SystemExit) as cm:
+                    self.run_label(s)
+                self.assertIn(k, str(cm.exception))
+                self.assertEqual(s.srv.requests, [])
+
+    def test_result_reports_invented_parse(self):
+        with FakeServer() as s:
+            s.route('GET', '/v1/models', models(ALIAS))
+            s.route('GET', '/running', running(ALIAS))
+            s.route('POST', '/v1/chat/completions', bad_reply)
+            self.frozen(base=s.base)
+            got = self.run_label(s)
+        self.assertIs(got['invented_parsed'], False)
+        self.assertTrue(got['done'])
+
+    def test_result_reports_invented_parsed_true(self):
+        with FakeServer() as s:
+            s.route('GET', '/v1/models', models(ALIAS))
+            s.route('GET', '/running', running(ALIAS))
+            s.route('POST', '/v1/chat/completions', reply)
+            self.frozen(base=s.base)
+            got = self.run_label(s)
+        self.assertIs(got['invented_parsed'], True)
+
+    def test_sent_line_written_before_each_request(self):
+        log = []
+        with FakeServer() as s:
+            s.route('GET', '/v1/models', models(ALIAS))
+            s.route('GET', '/running', running(ALIAS))
+
+            def check(srv, req):
+                lines = (self.out / 'reader' / pr.LOG).read_text().splitlines()
+                log.append(json.loads(lines[-1]))
+                return reply(srv, req)
+            s.route('POST', '/v1/chat/completions', check)
+            self.frozen(base=s.base)
+            self.run_label(s)
+        self.assertEqual(len(log), 4)
+        self.assertTrue(all(r['event'] == 'sent' for r in log))
+        self.assertEqual([r['key'] for r in log], ['invented', 'job:0', 'job:1', 'job:2'])
+
+    def test_not_sendable_mid_job_stops_nothing_logged_for_it(self):
+        n = {'k': 0}
+
+        def run(srv, req):
+            n['k'] += 1
+            return running(ALIAS if n['k'] <= 2 else 'c0.other-model')(srv, req)
+        with FakeServer() as s:
+            s.route('GET', '/v1/models', models(ALIAS))
+            s.route('GET', '/running', run)
+            s.route('POST', '/v1/chat/completions', bad_reply)
+            self.frozen(base=s.base)
+            with self.assertRaises(SystemExit) as cm:
+                self.run_label(s)
+            self.assertIn('waiting', str(cm.exception))
+            self.assertEqual(len(s.chats), 2)  # invented and job:0 attempt 1
+        rows = [json.loads(x) for x in (self.out / 'reader' / pr.LOG).read_text().splitlines()]
+        sent = [r for r in rows if r['event'] == 'sent']
+        self.assertEqual([(r['key'], r['attempt']) for r in sent], [('invented', 1), ('job:0', 1)])
+        self.assertFalse(any(r.get('key') == 'job:0' and r['event'] == 'outcome' for r in rows))
+
+
+class Redirect(unittest.TestCase):
+    def test_default_opener_refuses_redirect_on_loopback(self):
+        with FakeServer() as s:
+            s.route('GET', '/x', lambda srv, req: (302, {}, {'Location': s.base + '/elsewhere'}))
+            s.route('GET', '/v1/elsewhere', lambda srv, req: (200, {}, {}))
+            with self.assertRaises(SystemExit) as cm:
+                pr.default_opener().open(f'http://127.0.0.1:{s.port}/x', timeout=5)
+            self.assertIn('redirect', str(cm.exception))
+            self.assertEqual([r['path'] for r in s.srv.requests], ['/x'])
+
+
+class Read(LabelBase):
+    def labelled(self, s):
+        s.route('GET', '/v1/models', models(ALIAS))
+        s.route('GET', '/running', running(ALIAS))
+        s.route('POST', '/v1/chat/completions', reply)
+        self.frozen(base=s.base)
+        self.run_label(s)
+
+    def probe_json(self, n=10, sha=None):
+        preds = [LABELS[i % 5] for i in range(n)]
+        (self.out / 'probe.json').write_text(json.dumps(
+            {'freeze_sha256': sha or pr.sha256(self.out / 'freeze.json'),
+             'predictions': {'A': preds, 'B': preds, 'C': list(reversed(preds))}}))
+
+    def counts(self):
+        return mock.patch.dict(pr.COUNTS, {'test': dict(pr.COUNTS['test'], sentences=10)})
+
+    def test_read_positive_path_on_invented_data(self):
+        with FakeServer() as s:
+            self.labelled(s)
+        self.probe_json()
+        with self.counts():
+            got = pr.read(self.out, record_root=self.rec, draws=50)
+        for k in ('kappa', 'interval', 'unanswered_share', 'recall', 'reading'):
+            self.assertIn(k, got)
+        self.assertEqual(len(got['interval']), 2)
+        self.assertEqual(got['unanswered_share'], 0.0)
+        self.assertEqual(set(got['recall']), set(LABELS))
+        for k in ('kappa_confs_1', 'kappa_L_B', 'kappa_L_C'):
+            self.assertIsNotNone(got['beside'][k])
+        self.assertIn(got['reading'], pr.READ_L)
+        with self.counts(), self.assertRaises(SystemExit):
+            pr.read(self.out, record_root=self.rec, draws=50)
+
+    def test_read_refuses_without_probe(self):
+        with FakeServer() as s:
+            self.labelled(s)
+        with self.counts(), self.assertRaises(SystemExit) as cm:
+            pr.read(self.out, record_root=self.rec, draws=50)
+        self.assertIn('probe.json', str(cm.exception))
+
+    def test_read_refuses_probe_of_other_freeze_or_length(self):
+        with FakeServer() as s:
+            self.labelled(s)
+        for kw, word in (({'sha': '0' * 64}, 'freeze_sha256'), ({'n': 9}, '10')):
+            self.probe_json(**kw)
+            with self.subTest(kw=kw), self.counts(), self.assertRaises(SystemExit) as cm:
+                pr.read(self.out, record_root=self.rec, draws=50)
+            self.assertIn(word, str(cm.exception))
+        self.assertFalse((self.out / 'results.json').exists())
+
+    def test_read_uses_jobs(self):
+        self.assertEqual(pr.JOBS, 3)  # patched; the module value is 226
+        self.frozen()
+        with self.assertRaises(SystemExit) as cm:
+            pr.read(self.out, record_root=self.rec)
+        self.assertIn('0 of 3', str(cm.exception))
+
+
+class Limits(unittest.TestCase):
+    def test_cap_arithmetic(self):
+        self.assertEqual(pr.CAP, 700)
+        self.assertEqual(pr.JOBS, 226)
+        self.assertEqual(pr.JOBS * pr.ATTEMPTS, 678)
+
+    def test_last_limit_equals_row(self):
+        self.assertEqual(pr.LIMITS_TEXT[-1],
+                         "LLM-built on the reader's side, no expert and no operator judged anything")
 
 
 if __name__ == '__main__':
