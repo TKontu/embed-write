@@ -66,7 +66,8 @@ repository README gives none. Per the row, the prompt names the labels alone.
   - model.onnx.data `303112e49a08e26e450d7cf90c3fecf2978983433432db4d1bdc5eb2ecd8e1f0`
   - tokenizer.json `21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08`
 
-Draft run record: `experiments/preregistration/public_roles.draft.json` (promotion is the planner's).
+Run record: `experiments/preregistration/public_roles.json`, confirmed by PR #1178 (promoted from the draft
+`public_roles.draft.json`); `opt_in` blank until the alias condition of D-067 item 2 holds.
 
 ## Gateway check
 
@@ -89,3 +90,80 @@ c2 model ready; outcome "waiting: no alias named"; no chat request sent.
 - A failed `fetch` needs manual cleanup.
 - A crash between a parsed attempt and its outcome line loses that reply (as `zone_reader_local.label`).
 - `read` requires `probe.json` (for kappa(L, B) and kappa(L, C)).
+
+## Step 2: part P, the probe (A208)
+
+**Unaudited (D-023 pending): this reading must not be quoted before the planner's strong-model D-023 audit.**
+Part L (`label`) and `read` have not run.
+
+- Run: `/work/embed-write/.venv/bin/python -m experiments.public_roles probe` (default `--out`, `--model-dir`), once,
+  from the A208 worktree at `0eeac7c`; start 2026-12-10 10:43:01 UTC, end 10:59:40 UTC, exit 0; peak resident
+  memory 3,384,692 kB (about 3.4 GB, sampled by `ps` every 2 s; includes the BGE-M3 session). An earlier launch at
+  10:42:49 UTC never started Python (`/usr/bin/time` absent on the host, shell exit 127); nothing was written.
+- Premises, checked before the run: `require_confirmed('public_roles')` loads, `freeze_sha256` equals
+  `freeze.json`'s (`8a9d6b92…c3bc`); `module_sha256` equals `experiments/public_roles.py` (`f56ec8fe…e06a`); the
+  output folder held train.jsonl (2,023,915 B), dev.jsonl (357,396), test.jsonl (242,501), freeze.json (1,462),
+  freeze.json.superseded-575586f (1,462), no probe.json, results.json or reader folder; the three encoder files exist.
+- `probe.json` sha256 `3be1e63011f44142335a5de2496595d125d7e8dffb0e0843d565730f361106db` (61,857 B; not committed).
+
+### Reading (as probe.json gives it)
+
+**"not decided: the probe's fit is unstable"**. By the row no other reading of part P is given.
+
+### Basis of every figure
+
+Population: CSAbstruct test split, 226 abstracts, 1,349 sentences (probe trained on the train split, 1,668
+abstracts, 11,333 sentences). Metric: Cohen's kappa (`moves_inventory.kappa`) and per-label recall. Reference: the
+dataset's crowd labels. Built by: no model call on the probe's side (BGE-M3 vectors, logistic regression); human
+crowd labels on the reference side; no expert and no operator judged anything. Intervals: 95 %, 2,000 draws of whole
+test abstracts (seed 91000101), predictions fixed. Figures unrounded as probe.json gives them.
+
+### Kappa against the human label (unchanged fit, full training split)
+
+| arm | kappa | 95 % interval | draws left out |
+| --- | --- | --- | --- |
+| A (position and length) | 0.49256980074915785 | [0.4516237414938458, 0.5310171817400006] | 0 |
+| B (vectors) | 0.4322814975167964 | [0.391586071817314, 0.4707179969250951] | 0 |
+| C (A then B) | 0.6065823888404533 | [0.5683437756125351, 0.6449803154319688] | 0 |
+| C minus A | 0.1140125880912955 | [0.07406778736461818, 0.15284897221473043] | 0 |
+
+### Recall per label and arm
+
+| arm | background | objective | method | result | other |
+| --- | --- | --- | --- | --- | --- |
+| A | 0.8012170385395537 | 0.0 | 0.7387173396674585 | 0.7397260273972602 | 0.04918032786885246 |
+| B | 0.5882352941176471 | 0.5032258064516129 | 0.5225653206650831 | 0.7671232876712328 | 0.4918032786885246 |
+| C | 0.7991886409736308 | 0.3032258064516129 | 0.7529691211401425 | 0.8036529680365296 | 0.5737704918032787 |
+
+### Fit check
+
+- Training cross-entropy at step 400 of the unchanged fit: B 1.0107097400736038, C 0.787262902070309; ln 5 =
+  1.6094379124341003.
+- Refit (`_fit_softmax(lr=0.05, iters=4000)`, full training split): kappa A 0.49256980074915785, B
+  0.5281918557705906, C 0.6125889852077524; C minus A 0.12001918445859455.
+- Differences between the fits (tolerance 0.03): kappa(B) 0.0959 (0.5281918557705906 − 0.4322814975167964, rounded
+  to 3 places here), C minus A 0.006 (rounded). kappa(B) exceeds the tolerance: `unstable` is **true**.
+
+### Curve (deciding nothing; unchanged fit, nested prefixes, seed 91000102)
+
+| sentences reached | abstracts | sentences | kappa(B) | C minus A |
+| --- | --- | --- | --- | --- |
+| 800 | 118 | 800 | 0.3799176105541154 | -0.011697035822943902 |
+| 1,622 | 236 | 1,624 | 0.38131102800416306 | -0.0050466363884371646 |
+| 3,200 | 465 | 3,203 | 0.45998520305540186 | 0.06337991983913915 |
+| 6,400 | 947 | 6,400 | 0.5044648895228023 | 0.10219574782841712 |
+
+### Limits (as probe.json gives them)
+
+- abstracts, sentences centred by abstract and five coarse roles are not report paragraphs and the zone list
+- crowd labels carry their own disagreement
+- the dataset has been public since 2019, so the model may have seen it, which a good kappa cannot exclude
+- one dataset, one model, one pass
+- LLM-built on the reader's side, no expert and no operator judged anything
+
+### What the row says this reading leads to (part P only)
+
+From the row's "What each reading leads to": "The reader did not answer, or not decided in either part, or the fit
+is unstable: stated as such, nothing follows; no rerun, no second model and no second dataset without a new row."
+The consequences that pair P with L ("P does not recover, and L …") do not apply to this reading; part L has not
+run, so every consequence that depends on L is open.
