@@ -1,7 +1,9 @@
-# BM-04 step 1: the public-roles harness (R313/A207)
+# BM-04: the public-roles harness (R313/A207) and part P's run (R313/A208)
 
-Row BM-04 of `docs/todo-08-evaluation.md`, re-scoped and frozen by D-067. Step 1 only. **No figure exists yet:**
-no probe, label or read was run, no dataset sentence went to any model or endpoint, and no chat request was sent.
+Row BM-04 of `docs/todo-08-evaluation.md`, re-scoped and frozen by D-067. Step 1, then part P of step 2 (the section
+"Step 2: part P, the probe" below, the only figures here). The sections before it describe step 1 as it stood: then
+no probe, label or read had run. Still true: no dataset sentence went to any model or endpoint, no chat request was
+sent, and part L (`label`, `read`) has not run.
 
 ## What was built
 
@@ -93,7 +95,12 @@ c2 model ready; outcome "waiting: no alias named"; no chat request sent.
 
 ## Step 2: part P, the probe (A208)
 
-**Unaudited (D-023 pending): this reading must not be quoted before the planner's strong-model D-023 audit.**
+**Audited (D-023, 2026-12-10, strong model, independent, read-only; PR #1180, issuecomment-7583890707): the reading
+holds as recorded.** The audit recomputed the kappas of the three arms, C minus A and the intervals from the stored
+predictions and the test labels and found them equal to `probe.json`; it did not refit, so the refit's kappas, the
+cross-entropies and the curve were checked for consistency only. The reading says only that the vector arm's figure
+depends on how the optimiser is run; the refit's kappa(B) is not a result; by the row nothing follows. LLM-built
+audit; no expert and no operator judged anything. (Before the audit this line read "Unaudited (D-023 pending)".)
 Part L (`label`) and `read` have not run.
 
 - Run: `/work/embed-write/.venv/bin/python -m experiments.public_roles probe` (default `--out`, `--model-dir`), once,
@@ -142,7 +149,7 @@ test abstracts (seed 91000101), predictions fixed. Figures unrounded as probe.js
 - Refit (`_fit_softmax(lr=0.05, iters=4000)`, full training split): kappa A 0.49256980074915785, B
   0.5281918557705906, C 0.6125889852077524; C minus A 0.12001918445859455.
 - Differences between the fits (tolerance 0.03): kappa(B) 0.0959 (0.5281918557705906 − 0.4322814975167964, rounded
-  to 3 places here), C minus A 0.006 (rounded). kappa(B) exceeds the tolerance: `unstable` is **true**.
+  to 4 places here), C minus A 0.006 (rounded). kappa(B) exceeds the tolerance: `unstable` is **true**.
 
 ### Curve (deciding nothing; unchanged fit, nested prefixes, seed 91000102)
 
