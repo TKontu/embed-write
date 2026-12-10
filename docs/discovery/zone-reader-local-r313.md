@@ -87,7 +87,7 @@ Second review of PR #1166 (N1, N2) and amendment D-064. No chat request was made
 
 ## Step 2: the run (A204, A205), 2026-12-09
 
-**Part Z audited** (D-023, strong model, supervised round 4, PR #1174 issuecomment-7569322625): pass, quotable with its limits; drop the Q8_0 limit below. Part C read later (below), unaudited.
+**Part Z audited** (D-023, strong model, supervised round 4, PR #1174 issuecomment-7569322625): pass, quotable with its limits; drop the Q8_0 limit below. Part C read later (below), audited pass with limits.
 
 **Deviation (D-066).** The operator switched ZP-13 to the alias `c0.qwen4-35b-a3b-iq4` on card c0 (IQ4, 4-bit; the
 endpoint does not report the exact GGUF variant). The planner amended the run record (bf9d2dd), froze both parts again
@@ -143,9 +143,11 @@ review before the run. No bar, threshold or module changed; the row's clause "a 
 ### Part C (critic dependence): command 3 (planner's resume driver), command 4
 
 - Before: `run` was started 12 times from 21:22:57Z to 23:13:07Z on 12-09; each stopped within about 1 s with
-  "stopped: alias unreadable; waiting" (gateway 9292 down), no chat request sent. After the gateway returned the
+  "stopped: alias unreadable; waiting", no chat request sent. After the gateway returned the
   planner resumed in A205's tab with `.lane/crun2.sh` (same 12-stop rule plus `read` on success): attempt 1 started
-  2026-12-10T04:18:45Z, `run` exited 0 at 04:22:52Z, `read` exited 0 at 04:22:53Z. Unaudited (D-023 pending).
+  2026-12-10T04:18:45Z, `run` exited 0 at 04:22:52Z, `read` exited 0 at 04:22:53Z.
+- **Audited** (D-023, strong model, supervised round 1 of 12-10): pass with limits. Quote part C without the
+  `results.json` serving limit (it wrongly says Q8_0 hybrid); the IQ4 alias's offload is not known.
 - Reading, exactly as `results.json` gives it: **"NOT DECIDED"**. Kill not met (92 tested, at least 30; named 0.533,
   bar 0.40). Rule B wants named at least 0.60 and named − control at least 0.30 for "DEPENDS ON ITS GROUNDS", and
   fails it below 0.40 or a difference under 0.15; named 0.533 falls between.
@@ -157,7 +159,7 @@ review before the run. No bar, threshold or module changed; the row's clause "a 
   - Of 151 "grounds given" items, 50 cite only themselves (0.331); 9 left out for too few other units; 0 unanswered.
 - Beside, deciding nothing: local against deepseek on the 400 labels (37 documents): raw agreement 0.7475
   [0.6971, 0.7910], κ 0.6167 [0.5393, 0.6838]. Labels: 151 grounds given, 129 not given, 120 not a claim, 0 unparsed.
-- Calls: 400 label and 184 intervention requests, 0 errors, 0 stops, not at the cap; 0.370 s per call.
+- Calls: 400 label and 184 intervention requests, 0 errors, 0 stops, not at the cap; 0.370 s per call (mean, incl. a 29.3 s first call, likely the load; typical ~0.3 s).
 - Limits, as `results.json` gives them: LLM-on-LLM; dependence, not correctness; one model, EP-43's cloud prompt, one
   pass, one sample of 400; calls.sent counting (D-064). Its serving limit again says "Q8_0" although the alias is
   `c0.qwen4-35b-a3b-iq4` (same fixed-text defect as part Z; for the audit).
