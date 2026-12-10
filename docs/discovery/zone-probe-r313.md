@@ -261,8 +261,10 @@ reading confirmed**, 0 material, 6 minor.
 
 ## Fit check (ZP-16)
 
-R313/A210, `python3 -m experiments.zone_probe fitcheck` run once on 2026-12-10, offline and with no provider call
-(arm C embedded again with the local BGE-M3, as `read` did). Rule frozen in packet A210 before any figure. The rule
+R313/A210, `python3 -m experiments.zone_probe fitcheck` on 2026-12-10, offline and with no provider call
+(arm C embedded again with the local BGE-M3, as `read` did). The first attempt refused before any refit (a rebuilt Kz
+differed from `results.json` in the last float digit; nothing was written); the pre-probe input comparison was then
+set to 9 decimals, as the rule's reproduce criterion, and the check ran once to completion. Rule frozen in packet A210 before any figure. The rule
 is the planner's; every figure here is LLM-built (the agreed labels) and machine-computed, with no expert judgment.
 
 - Inputs: freeze, record, code and input hashes checked; ZP-01 `results.json` sha256
@@ -293,10 +295,17 @@ is the planner's; every figure here is LLM-built (the agreed labels) and machine
 | 0 | A+P | 0.433 | 0.433 | 0.218 | 0.219 | +0.001 |
 
 - Best (D) minus A: test half 1, 0.132 at step 400 against 0.125 refit (−0.007); test half 0, 0.117 against 0.116
-  (−0.000).
-- **Reading (ZP-16's rule): "ZP-01's fit is stable at 0.03"**. The largest move is 0.007. Unaudited: a D-023 audit
-  comes before the reading is reported. Consequence: an annotation on ZP-01's row only. ZP-01's reading is unchanged.
+  (−0.0001).
+- **Reading (ZP-16's rule): "ZP-01's fit is stable at 0.03"**. The largest move is 0.007. D-023 audit on the strong
+  model (PR #1185, issuecomment-7591699509): the reading holds as recorded under the frozen rule; every figure
+  recomputed from `fitcheck.json`; 0 material against the reading, 2 limits stated below (same total step length;
+  selection not refit). Consequence: an annotation on ZP-01's row only. ZP-01's reading is unchanged.
 - Beside it, deciding nothing: the embedding arms fit their training half almost perfectly (cross-entropy 0.07 to
-  0.10 against 1.946). At this size and with L2 0.01 they overfit and do not oscillate, so the BM-04 part P
-  instability does not show here. The best arm stays the one selected with the unchanged fit (D in both halves);
-  selection was not redone with the refit.
+  0.10 against 1.946). The step-400 and refit cross-entropies agree within 2e-5 in the embedding arms and their
+  test kappas are identical, so the BM-04 part P instability does not show here.
+- Limit, step length: both fits have the same total step length (lr × steps = 200), so "stable" means insensitive to
+  a ten times smaller step, the BM-04 part P failure; it does not show the fit is at its optimum (the refit
+  cross-entropy is not lower in 8 of 14 cells).
+- Limit, selection: the best arm stays the one selected with the unchanged fit (D in both halves); selection was not
+  redone with the refit. In train half 0, D was selected over C by 0.0012 (0.2128 against 0.2116, inner 5-fold);
+  the fit check does not cover that choice.
