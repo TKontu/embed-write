@@ -258,3 +258,54 @@ reading confirmed**, 0 material, 6 minor.
   split and folds by document, intervals over test documents with paired differences). Minor: the arm C model
   files are not hash-checked at `read` (checked by the audit: equal to the record's); the module docstring says
   the peak memory is in `results.json`, which holds none.
+
+## Fit check (ZP-16)
+
+R313/A210, `python3 -m experiments.zone_probe fitcheck` on 2026-12-10, offline and with no provider call
+(arm C embedded again with the local BGE-M3, as `read` did). The first attempt refused before any refit (a rebuilt Kz
+differed from `results.json` in the last float digit; nothing was written); the pre-probe input comparison was then
+set to 9 decimals, as the rule's reproduce criterion, and the check ran once to completion. Rule frozen in packet A210 before any figure. The rule
+is the planner's; every figure here is LLM-built (the agreed labels) and machine-computed, with no expert judgment.
+
+- Inputs: freeze, record, code and input hashes checked; ZP-01 `results.json` sha256
+  `1f930642f9789519d623e13c5dcf8cdc356927f68ccb668e5d95db8ee0ed4104`; 1,622 agreed labels. The harness hash is not
+  checked, because the subcommand was added after the freeze (frozen 760d07a9…, now add31564…). The reproduction
+  below takes its place.
+- Reproduce check: every figure of ZP-01's stored probe (all arms, intervals, selection, curves, engineering, 5-fold)
+  came out the same at 9 decimals with the unchanged fit (lr 0.5, 400 steps). **Passed.**
+- `fitcheck.json` sha256 `7993020c2b9c21fe8438a9276ddf10845476996c50a732fa1642a6491c48868f` (private, not committed).
+- Training cross-entropy beside ln 7 = 1.946. Kappa on the test half, at step 400 against the refit
+  (lr 0.05, 4,000 steps):
+
+| Test half | Arm | CE 400 | CE refit | kappa 400 | kappa refit | change |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | A | 0.574 | 0.571 | 0.135 | 0.142 | +0.007 |
+| 1 | B | 0.096 | 0.096 | 0.237 | 0.237 | 0.000 |
+| 1 | C | 0.089 | 0.089 | 0.187 | 0.187 | 0.000 |
+| 1 | D | 0.089 | 0.089 | 0.267 | 0.267 | 0.000 |
+| 1 | E | 1.348 | 1.348 | 0.105 | 0.105 | 0.000 |
+| 1 | P | 1.456 | 1.456 | 0.282 | 0.282 | 0.000 |
+| 1 | A+P | 0.482 | 0.482 | 0.310 | 0.310 | 0.000 |
+| 0 | A | 0.537 | 0.537 | 0.132 | 0.132 | 0.000 |
+| 0 | B | 0.071 | 0.071 | 0.236 | 0.236 | 0.000 |
+| 0 | C | 0.071 | 0.071 | 0.174 | 0.174 | 0.000 |
+| 0 | D | 0.067 | 0.067 | 0.248 | 0.248 | 0.000 |
+| 0 | E | 1.215 | 1.215 | 0.103 | 0.103 | 0.000 |
+| 0 | P | 1.302 | 1.302 | 0.203 | 0.203 | 0.000 |
+| 0 | A+P | 0.433 | 0.433 | 0.218 | 0.219 | +0.001 |
+
+- Best (D) minus A: test half 1, 0.132 at step 400 against 0.125 refit (−0.007); test half 0, 0.117 against 0.116
+  (−0.0001).
+- **Reading (ZP-16's rule): "ZP-01's fit is stable at 0.03"**. The largest move is 0.007. D-023 audit on the strong
+  model (PR #1185, issuecomment-7591699509): the reading holds as recorded under the frozen rule; every figure
+  recomputed from `fitcheck.json`; 0 material against the reading, 2 limits stated below (same total step length;
+  selection not refit). Consequence: an annotation on ZP-01's row only. ZP-01's reading is unchanged.
+- Beside it, deciding nothing: the embedding arms fit their training half almost perfectly (cross-entropy 0.07 to
+  0.10 against 1.946). The step-400 and refit cross-entropies agree within 2e-5 in the embedding arms and their
+  test kappas are identical, so the BM-04 part P instability does not show here.
+- Limit, step length: both fits have the same total step length (lr × steps = 200), so "stable" means insensitive to
+  a ten times smaller step, the BM-04 part P failure; it does not show the fit is at its optimum (the refit
+  cross-entropy is not lower in 8 of 14 cells).
+- Limit, selection: the best arm stays the one selected with the unchanged fit (D in both halves); selection was not
+  redone with the refit. In train half 0, D was selected over C by 0.0012 (0.2128 against 0.2116, inner 5-fold);
+  the fit check does not cover that choice.
