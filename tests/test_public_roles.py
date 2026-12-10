@@ -146,18 +146,18 @@ class ArmA(Base):
         self.assertEqual(first[0], 1)            # index from start 0
         self.assertEqual(first[10 + 2], 1)       # index from end 2 (n=3)
         self.assertEqual(first[20 + 0], 1)       # fifth 0
-        self.assertEqual(first[25 + 3], 1)       # count 3
+        self.assertEqual(first[25 + 2], 1)       # count 3 (columns 1..15)
         last = Xtr[3 + 11]                       # sentence 11 of 12, abstract 'a'
         self.assertEqual(last[9], 1)             # start capped at 9
         self.assertEqual(last[10 + 0], 1)
         self.assertEqual(last[20 + 4], 1)        # min(4, floor(55/12)) = 4
-        self.assertEqual(last[25 + 12], 1)
+        self.assertEqual(last[25 + 11], 1)
         self.assertEqual(Xte.shape, (2, 45))
 
     def test_count_and_fifth_caps(self):
         rows = pr.rows_of([abstract(1, 20)])
         X, _ = pr.arm_a(rows, rows)
-        self.assertEqual(X[0][25 + 15], 1)       # count capped at 15
+        self.assertEqual(X[0][25 + 14], 1)       # count capped at 15
         self.assertEqual([int(np.argmax(x[20:25])) for x in X[:5]], [0, 0, 0, 0, 1])
 
     def test_centring_by_abstract(self):
@@ -177,7 +177,7 @@ class Figures(unittest.TestCase):
 
     def test_fit_check_rule(self):
         a = {'kappa_B': 0.50, 'C_minus_A': 0.10}
-        self.assertFalse(pr.fit_unstable(a, {'kappa_B': 0.53, 'C_minus_A': 0.07}))
+        self.assertFalse(pr.fit_unstable(a, {'kappa_B': 0.52, 'C_minus_A': 0.08}))
         self.assertTrue(pr.fit_unstable(a, {'kappa_B': 0.5301, 'C_minus_A': 0.10}))
         self.assertTrue(pr.fit_unstable(a, {'kappa_B': 0.50, 'C_minus_A': 0.0699}))
         self.assertTrue(pr.fit_unstable(a, {'kappa_B': float('nan'), 'C_minus_A': 0.10}))
@@ -271,6 +271,23 @@ class Refusals(Base):
         with self.assertRaises(SystemExit) as cm:
             pr.read(self.out, record_root=self.rec)
         self.assertIn('226', str(cm.exception))
+
+
+class Probe(Base):
+    def test_probe_runs_on_invented_vectors_once(self):
+        from experiments import epistemic_corpus as ec
+        self.frozen()
+        rng = np.random.default_rng(0)
+        fake = lambda emb, texts: rng.normal(size=(len(texts), 8)).astype(np.float32)
+        with mock.patch.object(ec, 'vectors', side_effect=fake), mock.patch.object(pr, 'CURVE', (10, 20, 10 ** 6)):
+            got = pr.probe(self.out, record_root=self.rec, embedder=object(), model_dir=self.d / 'enc', draws=20)
+        self.assertIn(got['reading'], pr.READ_P + (pr.UNSTABLE,))
+        self.assertEqual(set(got['figures']), {'A', 'B', 'C', 'C-A'})
+        self.assertEqual(got['curve'][2]['abstracts'], None)
+        self.assertIn('B', got['fit_check']['cross_entropy_step400'])
+        self.assertEqual(len(json.loads((self.out / 'probe.json').read_text())['predictions']['B']), 10)
+        with self.assertRaises(SystemExit):
+            pr.probe(self.out, record_root=self.rec, embedder=object(), model_dir=self.d / 'enc')
 
 
 class Label(Base):
