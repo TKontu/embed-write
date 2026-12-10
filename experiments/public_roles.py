@@ -34,8 +34,11 @@ Points the row leaves open, fixed here (deciding nothing beyond the row):
 4. ``read`` needs ``probe.json`` (the frozen B and C predictions) for kappa(L, B) and kappa(L, C).
 5. Interval draws index test abstracts in file order (0..225); a sentence's weight is its abstract's draw count.
 
-Memory: ``probe`` holds about 14,700 vectors of 1,024 float32 (about 60 MB; arm C as float64 about 120 MB);
-``epistemic_corpus.vectors`` encodes in batches.
+Memory (an untested bound): ``probe`` encodes the train and test splits only, 12,682 sentences (11,333 + 1,349), in
+batches (``epistemic_corpus.vectors``), into 12,682 x 1,024 float32 (about 52 MB); centring makes float64 copies
+(about 104 MB) and the float32 block is then dropped; arm C stacks the 45 arm-A columns beside them in float64 (about
+109 MB) and ``fit_predict`` standardises each arm into a further float64 copy (about 100 MB each for B and C).
+Rough peak some 400 to 500 MB of arrays, beside the BGE-M3 ONNX session itself (its weights, about 2.3 GB on disk).
 """
 from __future__ import annotations
 
@@ -83,6 +86,7 @@ COUNTS = {'train': _c(1668, 11333, 3615, 1325, 3621, 2422, 350),
           'dev': _c(295, 2026, 681, 244, 624, 410, 67),
           'test': _c(226, 1349, 493, 155, 421, 219, 61)}
 JOBS = 226
+ALIAS = 'c0.qwen4-35b-a3b-iq4'
 ATTEMPTS = zrl.ATTEMPTS
 CAP = 700
 SEEDS = {'probe_boot': 91000101, 'curve': 91000102, 'reader_boot': 91000103}
@@ -114,7 +118,7 @@ LIMITS_TEXT = [
     'crowd labels carry their own disagreement',
     'the dataset has been public since 2019, so the model may have seen it, which a good kappa cannot exclude',
     'one dataset, one model, one pass',
-    'LLM-built on the reader\'s side; no expert and no operator judged anything',
+    'LLM-built on the reader\'s side, no expert and no operator judged anything',
 ]
 
 
@@ -155,6 +159,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise SystemExit(f'stopped: redirect refused ({code})')
 
 
+def default_opener():
+    """No proxy, no redirect."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
 def fetch(out=OUT, opener=None) -> dict:
     """The three GETs, once; nothing else is sent."""
     out = Path(out)
@@ -162,7 +171,7 @@ def fetch(out=OUT, opener=None) -> dict:
         raise SystemExit('refused: a dataset file exists; fetch once only')
     for u in URLS.values():
         check_fetch_url(u)
-    opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+    opener = opener or default_opener()
     out.mkdir(parents=True, exist_ok=True)
     got = {}
     for s, u in URLS.items():
@@ -489,34 +498,51 @@ def label(out=OUT, base=None, record_root=None, env_file=None) -> dict:
     f, rec = _frozen(out, record_root)
     if base is None or zrl.endpoint(base)['base'] != f['base']:
         raise SystemExit('refused: base differs from freeze.json')
+    want = {**{k: v for k, v in _settings(f['base']).items() if k not in ('base', 'host', 'port')},
+            'alias': ALIAS, 'prompt_sha256': prompt_sha256()}
+    bad = [k for k, v in want.items() if f.get(k) != v]
+    if bad:
+        raise SystemExit(f'refused: frozen settings differ from the module: {bad}')
     if f['host'] == zrl.HOST and not (isinstance(rec.get('opt_in'), str) and rec['opt_in'].strip()):
         raise SystemExit('refused: the run record carries no opt_in (D-067 item 2)')
     alias = zrl.check_alias(f['alias'])
     test = load_split(out / 'test.jsonl')
     if len(test) != JOBS:
         raise SystemExit(f'refused: test has {len(test)} abstracts, not {JOBS}')
+    c = zrl.Client(f['base'], env_file)
+    if c.ep['gateway'] and not c.key:
+        raise SystemExit(f'refused: no {zrl.KEY_NAME}; nothing logged, no request to the gateway')
     rdir = out / 'reader'
-    rdir.mkdir(parents=True, exist_ok=True)
     if (rdir / 'done.json').exists():
         raise SystemExit('refused: label has run (done.json); a second run is refused')
+    log = rdir / LOG
+    if log.exists() and log.stat().st_size and not log.read_bytes().endswith(b'\n'):
+        raise SystemExit(f'refused: {log} does not end in a newline (unterminated last line); nothing written; '
+                         'what follows is the planner\'s to decide')
+    rdir.mkdir(parents=True, exist_ok=True)
     try:
         lock = os.open(rdir / 'running.lock', os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         raise SystemExit('refused: another label run holds reader/running.lock') from None
     try:
-        return _label(rdir, f, alias, test, env_file)
+        return _label(rdir, alias, test, c)
     finally:
         os.close(lock)
         os.unlink(rdir / 'running.lock')
 
 
-def _label(rdir, f, alias, test, env_file):
+def _label(rdir, alias, test, c):
     rows = _log_rows(rdir)
     st = _state(rows)
     used = sum(1 for r in rows if r.get('event') == 'sent')
-    c = zrl.Client(f['base'], env_file)
     names = LABELS[:4]
     sent = 0
+    inv = [r for r in rows if r.get('event') == 'invented']
+    parsed = {'invented': inv[-1].get('parsed') if inv else None}
+
+    def result(capped, done):
+        # the row: a reply that does not parse is reported and stops nothing (None: no invented reply logged)
+        return {'jobs': JOBS, 'sent': sent, 'capped': capped, 'done': done, 'invented_parsed': parsed['invented']}
     with (rdir / LOG).open('a', encoding='utf-8') as fh:
         def write(r):
             fh.write(json.dumps(r, ensure_ascii=False) + '\n')
@@ -540,9 +566,10 @@ def _label(rdir, f, alias, test, env_file):
         if 'invented' not in st:
             r = request('invented', prompt_for(INVENTED), 1)
             if r == 'cap':
-                return {'jobs': JOBS, 'sent': sent, 'capped': True, 'done': False}
+                return result(True, False)
             got = mz.parse_labels(r['text'], len(INVENTED), names) if r['text'] and not r['cut'] else []
-            write({'event': 'invented', 'key': 'invented', 'parsed': bool(got) and None not in got,
+            parsed['invented'] = bool(got) and None not in got
+            write({'event': 'invented', 'key': 'invented', 'parsed': parsed['invented'],
                    'labels': got or None, 'cut': r['cut'], 'seconds': r['seconds'], 'model': r['model']})
         for j, ab in enumerate(test):
             key = f'job:{j}'
@@ -555,7 +582,7 @@ def _label(rdir, f, alias, test, env_file):
             while a < ATTEMPTS:
                 r = request(key, prompt, a + 1)
                 if r == 'cap':
-                    return {'jobs': JOBS, 'sent': sent, 'capped': True, 'done': False}
+                    return result(True, False)
                 a += 1
                 got = mz.parse_labels(r['text'], n, names) if r['text'] and not r['cut'] else [None] * n
                 ok = all(x is not None for x in got)
@@ -566,24 +593,30 @@ def _label(rdir, f, alias, test, env_file):
                     break
             write({'event': 'outcome', 'key': key, 'job': j, 'labels': labels, 'attempts': a})
     mz._write(rdir, 'done.json', {'jobs': JOBS, 'sent_total': used, 'at': mz._now()})
-    return {'jobs': JOBS, 'sent': sent, 'capped': False, 'done': True}
+    return result(False, True)
 
 
 def read(out=OUT, record_root=None, draws=DRAWS) -> dict:
-    """Part L's figures and reading, once, after all 226 jobs have an outcome. No request is made."""
+    """Part L's figures and reading, once, after all ``JOBS`` (226) jobs have an outcome. No request is made."""
     out = Path(out)
     _frozen(out, record_root)
     rdir = out / 'reader'
     st = _state(_log_rows(rdir)) if (rdir / LOG).exists() else {}
     have = sum(1 for j in range(JOBS) if (st.get(f'job:{j}') or {}).get('outcome'))
-    if have < 226 or have < JOBS:
-        raise SystemExit(f'refused: {have} of 226 jobs have an outcome')
+    if have < JOBS:
+        raise SystemExit(f'refused: {have} of {JOBS} jobs have an outcome')
     if (out / 'results.json').exists():
         raise SystemExit('refused: results.json exists; once only')
     if not (out / 'probe.json').exists():
         raise SystemExit('refused: no probe.json (kappa(L, B) and kappa(L, C) need it)')
     test = load_split(out / 'test.jsonl')
     pb = mz._load(out, 'probe.json')
+    if pb.get('freeze_sha256') != sha256(out / 'freeze.json'):
+        raise SystemExit("refused: probe.json's freeze_sha256 differs from freeze.json's")
+    n_te = COUNTS['test']['sentences']
+    preds = pb.get('predictions') or {}
+    if any(not isinstance(preds.get(a), list) or len(preds[a]) != n_te for a in ('B', 'C')):
+        raise SystemExit(f"refused: probe.json's prediction lists are not {n_te} long")
     te = rows_of(test)
     L = []
     for j, ab in enumerate(test):

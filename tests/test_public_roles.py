@@ -402,8 +402,8 @@ class Label(LabelBase):
             s.route('GET', '/v1/models', models(ALIAS))
             s.route('GET', '/running', running(ALIAS))
             s.route('POST', '/v1/chat/completions', bad_reply)
-            self.frozen(base=s.base)
-            with mock.patch.object(pr, 'JOBS', 3), mock.patch.object(pr, 'CAP', 5):
+            with mock.patch.object(pr, 'CAP', 5):
+                self.frozen(base=s.base)
                 got = self.run_label(s)
             self.assertEqual(len(s.chats), 5)
             sent = [r for r in map(json.loads, (self.out / 'reader' / pr.LOG).read_text().splitlines())
