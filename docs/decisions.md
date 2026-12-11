@@ -1110,3 +1110,14 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the planner's, on LLM-built readings. No expert and no operator judged anything in it.
 - **Unchanged:** D-019, D-023, D-026, D-034, D-039, D-046 items 1 to 3, D-050, D-051, D-056, D-060, D-061, D-062 to D-069.
 - **Overturn:** the operator may overturn any item; the loop manager any of the planner's choices (D-031).
+
+## D-071 — MV-18 may use the alias c0.qwen4-35b-a3b-iq4 (2026-12-11, operator; passed by the loop manager, recorded by the planner in supervised round 3)
+
+- **Ruling (the operator's words, verbatim):** asked to name MV-18's reader, with `c0.qwen4-35b-a3b-iq4` recommended (dashboard item `D-046-moves-reader`), the operator answered "Yes, as recommended".
+- **What it settles:** the naming D-070 item 2 and row MV-18 (`docs/todo-09-corpus.md`) left to the operator: MV-18's local reader is `c0.qwen4-35b-a3b-iq4`. Dashboard item `D-046-moves-reader` is closed.
+- **What follows:** a record-only PR promotes `experiments/preregistration/moves_reader_local.draft.json` to `moves_reader_local.json` with the alias and an `opt_in` citing this entry, strong-model reviewed and merged before `label`; then `label` and `read`, one pass each, as a Herdr lane under `gq run -c llm=c0.qwen4-35b-a3b-iq4` (D-069); the D-023 strong-model audit before the reading is reported.
+- **Bounds:** as passed with the ruling: card c0 only, never c2; under a `gq` lease (D-069). The planner's reading, from D-062 to D-064 and the row: no split alias either; the card rule, cap, prompts, population and bars of the row hold unchanged. The ruling names the alias for MV-18 only.
+- **Not settled by this:** `fl02-marking`, the 15 marks of OP-01, `D-052-item-4-choice`.
+- **Whose this is:** the ruling is the operator's; the reading of what it settles and what follows is the planner's.
+- **Unchanged:** D-019, D-023, D-034, D-046 items 1 to 3, D-062 to D-064, D-069, D-070.
+- **Overturn:** the operator may overturn any item; the loop manager any of the planner's readings (D-031).
