@@ -83,7 +83,6 @@ class PublicRolesFitTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(Path(public_roles.__file__).read_bytes()).hexdigest(),
                          'f56ec8fe669d428492e41fbc65d87d76b7b7c2c2b5a9c8f0c845c8507c55e06a')
 
-
     def test_invented_run_records_all_fits_and_paired_dev_intervals(self):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td)

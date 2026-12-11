@@ -2,8 +2,9 @@
 
 Row BM-04 of `docs/todo-08-evaluation.md`, re-scoped and frozen by D-067. Step 1, then part P of step 2 (the section
 "Step 2: part P, the probe" below, the only figures here). The sections before it describe step 1 as it stood: then
-no probe, label or read had run. Still true: no dataset sentence went to any model or endpoint, no chat request was
-sent, and part L (`label`, `read`) has not run.
+no probe, label or read had run. Part L (`label`, `read`) then ran (R313/A213, see its section "Part L (the local
+reader)"), and BM-05 (R313/A212) added the section "Converged fit (BM-05)". Still true for step 1 and part P: no
+dataset sentence went to any model or endpoint and no chat request was sent.
 
 ## What was built
 
