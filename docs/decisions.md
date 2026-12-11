@@ -1181,3 +1181,17 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** all of it is the planner's; the operator's part is the answer to `mv19-step1-zones`.
 - **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-060, D-069, D-074, D-075.
 - **Overturn:** the operator any item; the loop manager any of the planner's choices in item 3 (D-031).
+
+## D-077 — FL-03 is read "does not see sources as the judge does", by one item under a lenient judge; the grounds comment stays parked (2026-12-11, planner, supervised round 8, a diagnosing round on the strong model, D-012, D-014; delegated, D-031)
+
+- **Observed:** FL-03's one frozen run (R313/A222, PR #1210, record `docs/discovery/grounds-reference-r313.md`) read "does not see sources as the judge does": A 60, J 21, C 12, J∩C 12; share of J in C 0.571 [0.353, 0.773], bar 0.60; share of C in J 1.0; the commenter's top share 0.45 (FL-02's fault, one message on every item, is gone); kappa 0.634. LLM-on-LLM (deepseek-v4-flash commenter, MiniMax-M3 judge) on 60 items of EP-43's fresh sample; no expert and no operator judged anything. The D-023 strong-model audit (issuecomment-7637232822) passes with notes: every figure recomputed without a mismatch and the procedure held; reading the 21 items of J and a seeded 10 of the rest, the auditor (one LLM) agrees with 16 of the judge's 21, finds 2 borderline and disagrees with 3, and counts 4 real commenter misses among the 9.
+- **Decided:**
+  1. The reading stands as the frozen rule gives it, and is reported only with the audit's note: the margin is one item, the interval straddles the bar, and the reading is partly an artifact of a lenient judge. It is a statement about agreement with this judge, not about the correctness of the comments.
+  2. The row's consequence is applied as written: the reference-aware variant as a prompt change fails; no page, no second prompt in this row, no rerun; the grounds comment stays parked behind moves, structure and placement (D-039) until the operator asks for it. The audit's item judgments are not a second instrument and do not move the bar after the fact (D-034).
+  3. Because the row leaves the next step to the operator and the audit's note changes what the reading is worth, the choice is put to the operator as dashboard item `fl03-short-look`: a short look at about 10 of these comments in a new audited row, or stay parked. Recommended: stay parked; the larger part of the operator's objection (a report that as a whole rests on other reports) is not answered by a passage-level prompt either way.
+  4. This round's diagnosis: cause class **other**. Round 7 waited on the healthy lane A222, which reported at 22:30 UTC; nothing in the tooling failed.
+  5. After FL-03 no analysis row is plannable by the loop: D-039's step 1 waits on `mv19-step1-zones`, the grounds flag on `fl03-short-look` or `grounds-page-unpark`, and the 15 marks of OP-01 are owed. An editor lane does not run in place of analysis (D-050).
+- **Limits:** as in the FL-03 row.
+- **Whose this is:** all of it is the planner's; the operator's part is the answer to `fl03-short-look`.
+- **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-075, D-076.
+- **Overturn:** the operator any item; the loop manager any of the planner's readings (D-031).
