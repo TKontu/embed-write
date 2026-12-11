@@ -3,8 +3,12 @@
 Each case builds a small invented test tree in a temporary directory and runs the
 runner through its own command-line entry point with --root pointing at that tree.
 """
+import contextlib
+import importlib.util
+import io
 import json
 import os
+import signal
 import re
 import subprocess
 import sys
@@ -12,6 +16,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RUNNER = Path(__file__).resolve().parent.parent / "scripts" / "run_gate.py"
 
@@ -141,6 +146,71 @@ class RunGateTest(unittest.TestCase):
         self.assertEqual(proc.stdout.split(), ["tests/test_a.py", "tests/test_b.py"])
         proc = run_gate(root, "--only", "test_b*")
         self.assertRegex(final_line(proc), r"^Ran 2 tests")
+
+
+    # R1: nothing selected is not a pass.
+    def test_empty_tests_dir_fails_clearly(self):
+        root = self.tree({})
+        proc = run_gate(root)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("no test files", (proc.stdout + proc.stderr).lower())
+        self.assertNotIn(": OK", proc.stdout)
+
+    def test_only_matching_nothing_fails_clearly(self):
+        root = self.tree({"test_a.py": PASS2})
+        proc = run_gate(root, "--only", "test_nomatch*")
+        self.assertNotEqual(proc.returncode, 0, proc.stdout)
+        self.assertIn("no test files", (proc.stdout + proc.stderr).lower())
+        self.assertNotIn(": OK", proc.stdout)
+
+    def test_list_with_nothing_selected_unchanged(self):
+        root = self.tree({"test_a.py": PASS2})
+        proc = run_gate(root, "--list", "--only", "test_nomatch*")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "")
+
+    # R2: a root without tests/ is a one-line error, no traceback.
+    def test_root_without_tests_dir(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        proc = run_gate(tmp.name)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stdout + proc.stderr)
+        err = proc.stderr.strip()
+        self.assertEqual(len(err.splitlines()), 1, err)
+        self.assertIn("tests", err)
+
+    # R3: the child ending at the timeout edge (killpg finds no group) is still a timeout.
+    def test_timeout_killpg_process_lookup_error(self):
+        spec = importlib.util.spec_from_file_location("run_gate_lp14", RUNNER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        root = self.tree({"test_ok.py": PASS2, "test_slow.py":
+                          "import time, unittest\nclass T(unittest.TestCase):\n"
+                          "    def test_s(self): time.sleep(60)\n"})
+        real = os.killpg
+
+        def edge(pgid, sig):
+            real(pgid, signal.SIGKILL)
+            raise ProcessLookupError(3, "No such process")
+
+        out = io.StringIO()
+        with mock.patch.object(mod.os, "killpg", side_effect=edge), \
+                contextlib.redirect_stdout(out):
+            code = mod.main(["--root", str(root), "--timeout", "2", "--jobs", "2"])
+        text = out.getvalue()
+        self.assertEqual(code, 1, text)
+        self.assertIn("test_slow.py: timed out", text)
+        self.assertRegex(text, r"(?m)^Ran 2 tests in [0-9.]+ s, skipped=0: FAILED .*test_slow\.py")
+        self.assertIn("Slowest files:", text)
+
+    # R4: a non-zero exit after a passing result is a failure naming the file.
+    def test_nonzero_exit_after_passing_result(self):
+        proc, _ = self.assert_fails_naming(
+            "import atexit, os, unittest\natexit.register(lambda: os._exit(3))\n"
+            "class T(unittest.TestCase):\n    def test_p(self): pass\n",
+            "test_atexit.py")
+        self.assertIn("exit 3 with a passing result", proc.stdout)
 
 
 if __name__ == "__main__":
