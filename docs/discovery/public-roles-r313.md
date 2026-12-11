@@ -175,6 +175,60 @@ is unstable: stated as such, nothing follows; no rerun, no second model and no s
 The consequences that pair P with L ("P does not recover, and L …") do not apply to this reading; part L has not
 run, so every consequence that depends on L is open.
 
+## Part L (the local reader)
+
+R313/A213 ran the frozen reader on the public CSAbstruct test split at base
+`a442940a310d7c6d28d29bcbd0e2ae795a604c8b`. D-068 authorized `c0.qwen4-35b-a3b-iq4` on card c0.
+The prerequisite hashes matched, the opt-in was filled and the probe was present before the first label request.
+There was no earlier label log.
+
+**Unaudited.** The frozen rule applied to the unrounded figures reads **“the local reader gives the human label”**.
+The D-023 audit is pending. The rule requires an unanswered share at most 0.100, kappa at least 0.600 and
+a lower interval endpoint at least 0.500. The figures below are rounded to three decimal places.
+
+Of 1,349 sentences in 226 test abstracts, the reader answered 1,343 and left 6 unanswered (share 0.004).
+Cohen’s kappa between the LLM-built labels and the dataset’s human crowd labels on the answered sentences was
+**0.637** (95% interval **0.596–0.677**). The interval resamples whole abstracts, holding predictions fixed
+(2,000 draws over all 226 abstracts, seed 91000103, zero draws left out).
+
+| Human label | Recall on answered sentences |
+| --- | ---: |
+| Background | 0.830 |
+| Objective | 0.830 |
+| Method | 0.567 |
+| Result | 0.674 |
+| Other | 0.869 |
+
+On the 504 answered sentences with crowd confidence (`confs`) equal to 1.0, kappa against the crowd was 0.786.
+Across all answered sentences, kappa was 0.408 against the vector probe (B) and 0.498 against the position,
+length and vector probe (C), using the frozen part P predictions. These three comparisons do not decide the reading.
+
+### Run and artifacts
+
+On 2026-12-11 UTC, `label` ran once from 05:07:44 to 05:09:28 (PID 690647, waited by PID, exit 0).
+It logged 229 chat requests against the cap of 700. The invented request parsed. The 226 test jobs
+produced 228 attempts and 226 outcomes. One job failed after three unparsed attempts. Length cuts totaled zero.
+`read` ran once from 05:09:45 to 05:09:46 UTC and exited 0.
+
+SHA-256 digests under `output/public/csabstruct/` (the first three files are part L outputs and the last is
+the part P input used by `read`):
+
+```text
+ff28f3e1ccf11d2348c4e30d70c4991b423303f81cb9f948d55ed6649b62c5ff  reader/label.jsonl
+4189eb787f0ab8c528eb04e27a1f54377e89085f6001f733068d20b628eb9a75  reader/done.json
+8779abebafa2510f6ebbc32fd59ca28957759d6864bff5a99f7b5ec767a4e0c5  results.json
+3be1e63011f44142335a5de2496595d125d7e8dffb0e0843d565730f361106db  probe.json
+```
+
+### Scope of the reading
+
+The row limits this reading to one dataset, one model and one pass. Abstracts, sentences centred by abstract
+and five coarse roles differ from the project’s report paragraphs and zone list. The crowd labels carry their
+own disagreement. CSAbstruct has been public since 2019, so the model may have seen it. Kappa cannot resolve
+that question. The reader’s labels are LLM-built. No expert or operator judged them. As the run record states,
+“how much of the model is on the card is not known”. The row confines the consequence to the reader method
+on public human-labelled roles. Validation on the project’s own corpus remains open.
+
 ## Converged fit (BM-05)
 
 **R313/A212. unaudited; D-023 audit before the reading is reported.**
