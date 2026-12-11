@@ -1,0 +1,34 @@
+{
+  "gate": "moves_reader_local",
+  "row": "MV-18",
+  "status": "draft",
+  "confirmed_by": "",
+  "confirmed_at": "",
+  "alias": "",
+  "opt_in": "",
+  "freeze_sha256": "59fba2c1cb389680627c81d2051111e66987f75702981f4ebec01a96e1061430",
+  "freeze_path": "output/moves/mv18-r313/freeze.json",
+  "metric": "`moves_inventory.kappa` for (L, M), (L, D) and (M, D), each with a 95 % interval from 2,000 resamples of documents (`numpy.random.default_rng(91000118).integers(0, n_docs, size=(2000, n_docs))`, documents in sorted order of `doc_key`, a document drawn k times brings its sentences k times, the three kappas of a resample from the same row, quantiles 0.025 and 0.975; a resample in which a kappa is not a number is left out and counted).",
+  "threshold": "\"the local reader does not answer steadily on sentence moves\" if L's unanswered share of the 733 items is over 0.10; else \"sentence moves hold between the local reader and a cloud reader\" if for M or for D the kappa with L is at least 0.55 and its interval's lower end at least 0.40 (MV-16's own bars); else \"sentence moves do not hold with the local reader either\" if both kappa(L, M) and kappa(L, D) are under 0.40; else \"cannot tell at this size\". A kappa that is not a number reads \"not computable\" and decides nothing.",
+  "beside": "kappa(L, agreed) on the agreed sentences L answered; per-move kappa for each pair; L's share per move beside M's and D's; counts of requests, attempts, failed jobs and length cuts.",
+  "consequences": "holds: MV-16's WEAK is not shown to be a property of sentence moves in context, and the reader is a supported cause; the planner proposes to the loop manager one review-gated recovery read with the local reader and the agreeing cloud reader on sections not yet read for moves; nothing is fed to structure or placement by this row. Does not hold: three readers, one of which gives the crowd's label on public abstracts, do not agree on sentence moves in section context under this inventory; the planner plans no further move-reading run and raises to the operator that D-039's step 1 stays at paragraph zones as description (D-060) unless the inventory or the unit changes. Not steady, cannot tell or not computable: stated as such; nothing follows; no rerun, no second model.",
+  "limits": "LLM-on-LLM, no expert and no operator judged anything; one model, one pass, one draw of 40 sections from 25 documents; the bars are MV-16's, kept, with MV-16's, ZP-13's and BM-04's figures in view; two cloud readers give the first positive reading two chances; the cloud labels are MV-16's stored ones, MiniMax's read with thinking off; BM-04 part L is abstracts and five coarse roles, not this inventory; how much of the model is on the card is not known.",
+  "population": {
+    "sections": 40,
+    "documents": 25,
+    "items": 733,
+    "both_answered": 654,
+    "agreed": 284
+  },
+  "jobs": 161,
+  "inputs_sha256": {
+    "freeze.json": "c5ce5e66532ef360b8b46b2ae727d9a126440bd3cebf44ae9d72b3c5d0309b1d",
+    "main.jsonl": "a6c1d310a3a5f603b8a9884693e93558fc94ff19b7f0df43348a53487ec2120e",
+    "results.json": "1d098c123445cf1261442ecebda6c85b1a558689bc9db8202f4757920e9adf6c"
+  },
+  "prompts_sha256": "f91443eead89b7169c16fbcf4408b339afdb29d45fae13d0a5e2cbfdc859ba85",
+  "lease_claim": "llm=<alias>",
+  "lease_id": "",
+  "rule_source": "docs/todo-09-corpus.md, MV-18 (R313/A215)",
+  "promotion": "Operator naming for D-046-moves-reader, then a record-only PR filling alias and opt_in, strong-model reviewed and merged before label. The actual run logs each gq lease id. D-023 strong-model audit before reporting the reading."
+}
