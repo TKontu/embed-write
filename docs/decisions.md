@@ -1070,3 +1070,14 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the planner's, on the loop manager's instruction. No expert and no operator judged anything in it.
 - **Unchanged:** D-019, D-023, D-026 (own corpus), D-034, D-039, D-050, D-051, D-056, D-060, D-061, D-062 to D-065.
 - **Overturn:** the operator may overturn any item; the loop manager any of the planner's choices (D-031).
+
+## D-068 — BM-04 may use the alias c0.qwen4-35b-a3b-iq4 (2026-12-11, operator; passed by the loop manager, recorded by the planner in supervised round 13)
+
+- **Ruling (the operator's words, verbatim):** "BM-04 may use c0.qwen4-35b-a3b-iq4".
+- **What it settles:** the alias condition of D-067 item 2 and of row BM-04 (`docs/todo-08-evaluation.md`), the second branch: "the operator names the alias for BM-04". Dashboard item `bm04-alias` is closed. Part L no longer waits on D-066 or PR #1174.
+- **What follows:** a PR changing only `experiments/preregistration/public_roles.json` fills `opt_in` citing this entry and D-067 item 2, strong-model reviewed; then `label` (its first act the one invented-abstract request) and `read`, one pass each, as a Herdr lane; the D-023 strong-model audit before the reading is reported.
+- **Bounds:** as passed with the ruling: card c0 only, never `c2.*`. The planner's reading, from D-062 to D-064 and the row: no split alias either; ZP-13's card rule holds unchanged (`/running` read before every chat request, nothing evicted), and so do the row's cap, prompt and bars. The ruling names the alias for BM-04 only.
+- **Not settled by this:** PR #1174 (still a draft, `pr-1174-draft-merge`) and D-066 on it; ZP-13's own record.
+- **Whose this is:** the ruling is the operator's; the reading of what it settles and what follows is the planner's.
+- **Unchanged:** D-019, D-023, D-034, D-062 to D-064, D-067.
+- **Overturn:** the operator may overturn any item; the loop manager any of the planner's readings (D-031).
