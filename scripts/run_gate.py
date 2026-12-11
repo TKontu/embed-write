@@ -8,8 +8,9 @@ it with ``unittest.defaultTestLoader.discover('tests', pattern=<basename>)`` and
 a JSON result to a file the parent names. A child that crashes, times out or leaves no
 parseable result is a failure, never silently zero.
 
-Unwired by design: lanes and the planner call it from the command line; row LP-13
-decides whether ``.agent/config.toml`` names it as the gate. Standard library only.
+The configured gate since D-073: ``.agent/config.toml`` ``[verification]`` and the
+``test`` key of ``CLAUDE.md`` name it; the full run goes under ``gq run -c cpu:8``
+(D-069). Standard library only.
 """
 from __future__ import annotations
 

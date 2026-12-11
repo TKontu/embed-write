@@ -1133,3 +1133,14 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the planner's, on LLM-built readings and a strong-model audit.
 - **Unchanged:** D-019, D-023, D-034, D-039, D-046 items 1 to 3, D-050, D-051, D-056, D-060 to D-071.
 - **Overturn:** the operator may overturn any item; the loop manager any of the planner's choices (D-031).
+
+## D-073 — The parallel runner is the configured gate (2026-12-11, planner, supervised round 9, a diagnosing round, D-012; delegated, D-031)
+
+- **Observed:** on one head (32a6b54, PR #1202) the serial gate and `scripts/run_gate.py --jobs 8` both pass with equal counts: 4326 run, 21 skipped; 1094 s against 188 s, peak single child 168 MiB. The same equality held on a431525 (4320 and 21), where the runner also found a real defect the serial run hides (two test files that pass only in a shared process, fixed by LP-14). The serial gate's 18 minutes and more are close to a lane's 20-minute background limit, and five supervised rounds of 2026-12-11 ended as waits on a lane that was running it (parts 183 to 186 of `docs/todo.md`).
+- **Decision:**
+  1. `.agent/config.toml` `[verification]` and the `test` key of `CLAUDE.md` name `python3 scripts/run_gate.py --jobs 8`. A full run takes a `gq` lease (`-c cpu:8`, D-069); a packet names the lease line as before.
+  2. `python3 -m unittest discover -s tests` stays valid evidence and is the fallback when the runner itself is in doubt (a PR that changes `scripts/run_gate.py` runs both once and compares counts).
+  3. Known difference, accepted: each test file runs in its own process, so a test that fails only through another file's leftover state is no longer seen, and a test that passes only through it now fails. The second kind is the defect worth seeing.
+- **Whose this is:** the planner's, on two measured runs; row LP-13 left it to the planner.
+- **Unchanged:** D-002, D-010, D-014, D-069; a skipped check is not a pass.
+- **Overturn:** the operator or the loop manager (D-031), by restoring the two lines.
