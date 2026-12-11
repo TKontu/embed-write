@@ -1081,3 +1081,10 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the ruling is the operator's; the reading of what it settles and what follows is the planner's.
 - **Unchanged:** D-019, D-023, D-034, D-062 to D-064, D-067.
 - **Overturn:** the operator may overturn any item; the loop manager any of the planner's readings (D-031).
+
+## D-069 — Local compute goes through gpuqueue (2026-12-11, operator; passed and recorded by the loop manager)
+
+- **Ruling (the operator's words, verbatim):** "ensure gpuqueue is used from now on. New sessions should be aware of it by default."
+- **What it means here:** every heavy local job (GPU/CUDA, llama-swap LLM runs, TEI/Infinity batches, MinerU, large CPU/RAM jobs) runs under a `gq` lease, normally `gq run -c <claim> -e <estimate> -n "<row/lane>" -- <cmd>`. The rule lives in AGENTS.md ("Local compute"), so every planner and lane, Claude or Codex, reads it by default.
+- **For planners:** a lane that touches local compute names its claim and estimate in the assignment; review checks the result names the lease. Lane drivers that call the local gateway are wrapped in `gq run`.
+- **Unchanged:** D-062 to D-064 and D-068 (card c0 only, never `c2.*`).

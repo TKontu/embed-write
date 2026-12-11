@@ -60,6 +60,18 @@ fresh context only after reconciliation closes the previous one. No conversation
 Architecture changes need a recorded decision in `docs/decisions.md`; never smuggle a design change
 through implementation.
 
+## Local compute: lease with `gq` (D-069)
+
+Every heavy local job takes a gpuqueue lease first: GPU/CUDA work, LLM runs through llama-swap
+(the local gateway on 9292), embedding/rerank batches (TEI, Infinity), MinerU parsing, and large
+CPU/RAM jobs. Wrap the command: `/work/gpuqueue/bin/gq run -c <claim> -e <estimate> -n "<row/lane>"
+-- <cmd>`. Check `gq status` before assuming a GPU, model or service is free; `gq claims` lists
+claims (`llm=<model>`, `mineru`, `tei`, `gpu.a2000#N:6GB`, `cpu:8`). Give an honest estimate and
+revise it (`gq revise <id> --remaining 20m`). When queued, wait or report blocked; never bypass the
+queue or swap llama-swap models outside a lease. If the broker cannot be reached, proceed and say so
+in the result. A lane's assignment names the claim and estimate; its result records the lease id.
+Guide: `/work/gpuqueue/README.md`.
+
 ## Unattended rounds
 
 `scripts/round_supervisor.py` runs one fresh Claude session per round inside Herdr; see
