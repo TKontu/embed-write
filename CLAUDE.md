@@ -13,7 +13,7 @@ configured; commands skip those steps and say so.
 | Key       | Command |
 | --------- | ------- |
 | install   | python3 -m venv .venv && .venv/bin/pip install -r requirements.txt |
-| test      | python3 -m unittest discover -s tests |
+| test      | /work/gpuqueue/bin/gq run -c cpu:8 -e 6m -n "embed-write gate" -- python3 scripts/run_gate.py --jobs 8 |
 | test-one  | python3 -m unittest {arg} |
 | lint      | n/a |
 | lint-fix  | n/a |

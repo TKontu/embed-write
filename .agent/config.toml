@@ -9,8 +9,11 @@ default_branch = "main"
 [verification]
 # Until the product stack exists, the gate is the workflow tooling's own tests.
 # Replace with the real gate (and update CLAUDE.md's Project Commands) once code lands.
-command = ["python3", "-m", "unittest", "discover", "-s", "tests"]
-environment = "offline; local models only (invariant I9); no network services"
+# D-073: the gate is the parallel runner (one test file per child process, same tests and
+# totals as `python3 -m unittest discover -s tests`, which stays the fallback when the runner
+# itself is in doubt). Run the full gate under a lease: gq run -c cpu:8 -e 6m -n "<row/lane>" -- <command>.
+command = ["python3", "scripts/run_gate.py", "--jobs", "8"]
+environment = "offline; local models only (invariant I9); no network services; under a gq lease cpu:8 (D-069)"
 
 [policy]
 # Delegated standing by the operator (D-002, narrowed by D-010): the planner merges without asking.
