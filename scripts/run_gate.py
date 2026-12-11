@@ -89,7 +89,10 @@ def run_file(root: Path, rel: str, timeout: float) -> dict:
             try:
                 code = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass  # the child ended at the edge; still a timeout
                 proc.wait()
                 code = None
                 rec["problem"] = f"timed out after {timeout:g} s"
@@ -122,10 +125,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--list", action="store_true", help="print the files and exit")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
+    if not (root / START_DIR).is_dir():
+        print(f"run_gate: no {START_DIR}/ directory under {root}", file=sys.stderr)
+        return 2
     files = discover_files(root, args.only)
     if args.list:
         print("\n".join(files))
         return 0
+    if not files:
+        where = f"matching --only {args.only!r}" if args.only else f"in {root / START_DIR}"
+        print(f"run_gate: no test files selected {where}; nothing ran", file=sys.stderr)
+        return 1
     t0 = time.monotonic()
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         results = list(pool.map(lambda f: run_file(root, f, args.timeout), files))

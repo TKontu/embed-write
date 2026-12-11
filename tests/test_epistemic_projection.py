@@ -1,6 +1,7 @@
 """EP-24 contract tests; all vectors and texts are synthetic."""
 import copy
 import importlib
+import importlib.util
 import json
 from pathlib import Path
 import tempfile
