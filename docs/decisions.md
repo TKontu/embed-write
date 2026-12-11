@@ -1057,6 +1057,12 @@ expert judged anything; none is gate evidence.
 - **One test, not two:** the operator's marks on FL-02's page are the reading; marks on `flags-r313-c`, if any, are reported beside and decide nothing; EP-46 closes as superseded when FL-02's page is served.
 - **Unchanged:** EP-46's kill bars and its served page (kept until FL-02's page is served); D-039 and D-061 apart from the reading above; D-023 (strong-model audit before the page is served); D-034; D-050 and D-056 (the analysis lane runs beside: ZP-13).
 
+## D-066 — ZP-13 switched to c0.qwen4-35b-a3b-iq4 (2026-12-09, operator via the loop manager's restart message; recorded by the planner)
+- **What came:** `c0.qwen4-35b-a3b` passes health but stopped answering in time (110 s hang; earlier replies took 30–68 s; A204's attempts timed out). `c0.qwen4-35b-a3b-iq4` (the operator's Qwen 4 at 4-bit) is loaded on c0 and replies warm in 0.6 s. The operator ruled: switch ZP-13 to it as a disclosed deviation, stop A204's retry driver, relaunch labelling; c2 untouched; c0's muse-glimmer may be evicted.
+- **Done:** both private freezes redone with the new alias (old ones kept as `freeze.q8-superseded.json`); the run record carries the new sha256s, model fields and a `deviation` field. The Q8 alias had answered 3 jobs (18:38–18:41 UTC); those are set aside as `label.q8-superseded.jsonl` and not used, so the pass is one model throughout. No bar, threshold or module changed; the row's clause "a second model is a new row" (D-063 names the `-iq4` variant) is set aside on the operator's ruling.
+- **Limit:** this record change was not strong-model reviewed before the run (operator's instruction); the D-023 audit must check it, and the lane's PR review covers the record. The D-034 gate was not met for this amendment: committed 4 s before the first call, not reviewed or merged first; `confirmed_by`/`confirmed_at` still describe the Q8 record.
+- **Audit (supervised round 4, strong model, issuecomment-7569322625):** part Z recomputed from the private logs: pass, quotable with its limits; the Q8_0 limit in `results.json` does not apply to this run.
+
 ## D-067 — Strategic round: while two answers are owed by the operator, the analysis lane checks the role instruments against human labels on public data (BM-04) (2026-12-10, planner, strategic round on the strong model, D-014; on the loop manager's instruction under D-031 and D-008)
 
 *(D-066 is taken by PR #1174, not yet on main.)*

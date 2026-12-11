@@ -82,5 +82,89 @@ Second review of PR #1166 (N1, N2) and amendment D-064. No chat request was made
   planner, and `read` refuses.
 - N2: tests in both modules put another model on c0 between a failed attempt and its retry; the retry is not sent.
   Part Z's test pins existing behaviour; `zone_reader_local.py` is unchanged.
-- Tests: 6 added in part C, 1 in part Z; 4 of the part C tests fail reliably at 865a36f, a fifth by timing.
+- Tests: 5 added in part C, 1 in part Z (corrected by A205; review M1); 4 of the part C tests fail reliably at 865a36f, a fifth by timing.
 - Refrozen: part C only, `63f4bf89…d92e`. Part Z `e22dbad1…cd512` byte-identical. Record still unconfirmed.
+
+## Step 2: the run (A204, A205), 2026-12-09
+
+**Part Z audited** (D-023, strong model, supervised round 4, PR #1174 issuecomment-7569322625): pass, quotable with its limits; drop the Q8_0 limit below. Part C read later (below), audited pass with limits.
+
+**Deviation (D-066).** The operator switched ZP-13 to the alias `c0.qwen4-35b-a3b-iq4` on card c0 (IQ4, 4-bit; the
+endpoint does not report the exact GGUF variant). The planner amended the run record (bf9d2dd), froze both parts again
+(part Z `freeze.json` sha256 00d9f07a…31a8, part C 96fc675c…2dbc; the Q8 freezes are kept as `*.q8-superseded.*`)
+and ran command 1 (part Z `label`) itself with its own driver. That record amendment did not get a strong-model
+review before the run. No bar, threshold or module changed; the row's clause "a second model is a new row" is set aside on the operator's ruling (D-066). Card c2 was never requested.
+
+### Part Z (zones): command 1 (planner), command 2 (A205)
+
+- Reading, exactly as `results.json` gives it. Kill: "not killed" (κ(L, agreed) 0.7629, bar 0.40). Reading:
+  "the local model agrees with each cloud reader about as well as they agree with each other".
+- Figures, on the 2,333 of the 2,500 paragraphs that all three readers answered (65 documents). All labels are
+  LLM-built, from the local model (L), MiniMax-M3 (M) and deepseek-v4-flash (D). No expert judged any zone.
+  - κ(L, M) 0.5830, 95 % interval [0.5532, 0.6075]
+  - κ(L, D) 0.6193, [0.5818, 0.6485]
+  - κ(M, D) 0.5974, [0.5586, 0.6293]
+  - G = min(κ(L, M), κ(L, D)) − κ(M, D) = −0.0144, interval [−0.0414, 0.0139]
+  - Intervals come from 2,000 document resamples (seed 91000003); none was left out.
+- Beside, deciding nothing:
+  - Reference: on the agreed paragraphs, the zone where M and D coincide. The local model answered 1,577 of them; 45
+    it did not answer are left out.
+  - κ(L, agreed) 0.7629; share of equal labels 0.8110.
+  - κ(L, agreed) per kind: biology 0.786, computing 0.709, engineering 0.782, essays 0.768, physics 0.625,
+    social-science 0.760, top10 0.755.
+  - The 7 by 7 table of counts, local against agreed, is in `results.json`.
+  - Unanswered share 0.056 (bar 0.10).
+- Calls and timing:
+  - 1,151 calls (one attempt line per sent request), 118 retries, 75 replies cut by length.
+  - 1,033 outcome lines for 1,033 jobs.
+  - In the planner's run on the IQ4 alias: 0 stops after the switch. The status file shows 5 earlier stops on the
+    superseded Q8 alias, whose log was set aside.
+  - 0.931 s per paragraph, 2.022 s per call.
+  - First call 2026-12-09T19:21:04Z, last call 19:59:54Z.
+- Hybrid CPU/GPU serving: see the limits below.
+- Limits, as `results.json` gives them:
+  - decided on the paragraphs all three readers answered (the planner's choice)
+  - agreement between LLM readers, not correctness: no expert judged any zone; agreed labels are where two cloud
+    models coincide
+  - "about as well" is a margin of 0.10 in kappa, the planner's
+  - one model, one prompt written for the cloud readers, one pass, one corpus; another model may read otherwise
+  - the cloud readers' labels are those of 2026-12-07 and are not re-read
+  - the flag of ZP-05 to ZP-12 is not recomputed on the local labels here
+  - few documents per kind; percentile intervals narrower than nominal
+  - the gateway serves the alias as Q8_0 GGUF with the token embeddings and the expert weights of blocks 18 to 39 on
+    CPU and the rest on card c0; the planner reads D-019 as met on the operator's naming of the alias (D-063, beside
+    D-062); seconds per paragraph and per call describe this hybrid configuration, not a model wholly on a GPU
+- For the audit: the last limit still says "Q8_0" although the run used the IQ4 alias (the module's fixed text was
+  not changed with D-066). The serving layout of the IQ4 alias is not recorded here.
+- sha256:
+  - `results.json` 1fd7dc71f65fc48f67b8a844b71e2d08b327718ea772b94d5dd99235b37ae283
+  - `label.jsonl` (664,952 bytes) 98d1676d0c01e7204fbf089aa361456414e034bdcd31ad0f4331c13f483c40fa
+
+### Part C (critic dependence): command 3 (planner's resume driver), command 4
+
+- Before: `run` was started 12 times from 21:22:57Z to 23:13:07Z on 12-09; each stopped within about 1 s with
+  "stopped: alias unreadable; waiting", no chat request sent. After the gateway returned the
+  planner resumed in A205's tab with `.lane/crun2.sh` (same 12-stop rule plus `read` on success): attempt 1 started
+  2026-12-10T04:18:45Z, `run` exited 0 at 04:22:52Z, `read` exited 0 at 04:22:53Z.
+- **Audited** (D-023, strong model, supervised round 1 of 12-10): pass with limits. Quote part C without the
+  `results.json` serving limit (it wrongly says Q8_0 hybrid); the IQ4 alias's offload is not known.
+- Reading, exactly as `results.json` gives it: **"NOT DECIDED"**. Kill not met (92 tested, at least 30; named 0.533,
+  bar 0.40). Rule B wants named at least 0.60 and named − control at least 0.30 for "DEPENDS ON ITS GROUNDS", and
+  fails it below 0.40 or a difference under 0.15; named 0.533 falls between.
+- Figures (92 items from 32 documents, all LLM-built; no expert judged any item):
+  - named (verdict turns to "grounds not given" with the named units removed) 0.5326, 95 % interval [0.4157, 0.6410]
+  - control 0.1413, [0.0723, 0.2255]
+  - difference 0.3913, [0.2529, 0.5111]
+  - after named: 39 grounds given, 49 not given, 4 not a claim; after control: 77, 13, 2.
+  - Of 151 "grounds given" items, 50 cite only themselves (0.331); 9 left out for too few other units; 0 unanswered.
+- Beside, deciding nothing: local against deepseek on the 400 labels (37 documents): raw agreement 0.7475
+  [0.6971, 0.7910], κ 0.6167 [0.5393, 0.6838]. Labels: 151 grounds given, 129 not given, 120 not a claim, 0 unparsed.
+- Calls: 400 label and 184 intervention requests, 0 errors, 0 stops, not at the cap; 0.370 s per call (mean, incl. a 29.3 s first call, likely the load; typical ~0.3 s).
+- Limits, as `results.json` gives them: LLM-on-LLM; dependence, not correctness; one model, EP-43's cloud prompt, one
+  pass, one sample of 400; calls.sent counting (D-064). Its serving limit again says "Q8_0" although the alias is
+  `c0.qwen4-35b-a3b-iq4` (same fixed-text defect as part Z; for the audit).
+- Carried limits, for the audit: `reading_b` compares an unrounded difference with 0.30 (F4; here 0.391, not near a
+  boundary); retry of failed jobs after a stop (F5) and cap_reached (M2) did not arise (0 failed, no stop, no cap).
+- sha256: `results.json` f1894b8b70091b122a1faf3744bde287e7caf6f1422200205ea9efdbb8afb80f; `labels.jsonl` (244,832
+  bytes) 7af7ea679483d67330b8e16566608aeae4470ee07c1ab637c242f0def2a77418; `intervene.jsonl` (116,422 bytes)
+  6bfc2557e82981c4af3acf61a9d4d9411e4567d5a59b989a115575692a01157e; freeze 96fc675c…2dbc.
