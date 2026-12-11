@@ -1154,3 +1154,17 @@ expert judged anything; none is gate evidence.
 - **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-069, D-071, D-072 items 1, 3 and 4. MV-18 stays closed as read.
 - **Whose this is:** the ruling is the operator's; the row's set-up and the reading of what follows are the planner's.
 - **Overturn:** the operator.
+
+## D-075 — FL-02 is settled without marks: the grounds flag depends on genre; a reference-aware variant follows MV-19 (2026-12-11, operator; passed by the loop manager, recorded by the planner in supervised round 4 after the supervisor's restart)
+
+- **Asked:** `fl02-marking`: the operator's 30 marks on the page `flags-r313-d` (row FL-02, `docs/todo-01-experiments.md`).
+- **Ruling (the operator's words, verbatim, two messages):** "I think the comments individually are valuable. But considering that the case is about investigation which have multiple sources and in reality the report is referring to the other reports and existing evidence. Thus the comments are not really valid." Then, accepting the loop manager's recommendation: "Yes, I will not mark the 30. it does not make sense. But if the written document would be a sole individual document then the comments would be totally valid".
+- **What it settles (as agreed between the operator and the loop manager):**
+  1. This is FL-02's verdict. The 30 marks will not come; `fl02-marking` is closed. FL-02 ends with no tally, no precision and no lift: `summary` is not run and the row's frozen reading is not produced. The grounds flag as built fails on investigation reports because it cannot see context (their claims rest on cited reports and existing evidence), not because it is noise.
+  2. The operator judges the comments valid for a self-contained document. Recorded: the flag's validity depends on genre, that is on whether a text is meant to stand alone or to build on sources.
+  3. After MV-19 (moves stay first, D-039) the planner plans a reference-aware variant: a claim counts as grounded if it cites a report or evidence, and the output is reframed to "rests on an external source: check the reference". It is frozen before it runs (D-034) and tested once on fresh passages, not on these 30. Row FL-03.
+- **The planner's readings (not the operator's words):** the verdict is the operator's judgment of the page as a whole, on one document of one genre and 30 comments by a single LLM commenter; it is not a count and gives no figure. It does not test the self-contained case: that the flag is valid there is the operator's stated expectation, not a result. It leaves EP-46's and FL-02's limits as written (the commenter said grounds were missing on 29 of 30 items). FL-03 is an analysis row behind MV-19 and its D-023 audit; it is not started while MV-19 runs, and the grounds flag stays second to moves, structure and placement (D-039).
+- **Not settled by this:** the 15 marks of OP-01, `D-052-item-4-choice`, `grounds-page-unpark`, PR #922.
+- **Whose this is:** the ruling and the verdict on the comments are the operator's; the readings, the row FL-03 and its order are the planner's.
+- **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-065, D-074.
+- **Overturn:** the operator may overturn any item; the loop manager any of the planner's readings (D-031).
