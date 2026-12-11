@@ -782,6 +782,22 @@ class StagesTest(unittest.TestCase):
             self.assertEqual(res['reading']['reading'], 'cannot tell at this size')
             self.assertTrue((out / 'results.json').exists())
             self.assertEqual(set(res['probe']['directions'][0]['arms']), {'A', 'B', 'C', 'D', 'E', 'P', 'A+P'})
+            # ZP-16: the fit check refuses inputs that differ from results.json, then runs once
+            ep = lambda ids: ({i: [0.1, 0.2, 0.3, 0.4] for i in ids}, {'scored': len(ids)})  # noqa: E731
+            kept = (out / 'results.json').read_text()
+            tampered = json.loads(kept)
+            tampered['agreed_labels'] += 1
+            (out / 'results.json').write_text(json.dumps(tampered))
+            with self.assertRaises(SystemExit) as cm:
+                zp.fitcheck_stage(t, out, rr, embedder=_Emb(), draws=20, ep52=ep)
+            self.assertIn('differ from results.json', str(cm.exception))
+            (out / 'results.json').write_text(kept)
+            fc = zp.fitcheck_stage(t, out, rr, embedder=_Emb(), draws=20, ep52=ep)
+            self.assertTrue(fc['reproduced'])
+            self.assertIn(fc['reading'], (zp.STABLE, zp.UNSTABLE))
+            self.assertTrue((out / 'fitcheck.json').exists())
+            with self.assertRaises(SystemExit):
+                zp.fitcheck_stage(t, out, rr, embedder=_Emb(), draws=20, ep52=ep)
 
 
 class DraftRecordTest(unittest.TestCase):

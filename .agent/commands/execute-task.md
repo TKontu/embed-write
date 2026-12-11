@@ -18,6 +18,11 @@ residual. Gitignored data and configuration are absent from a fresh checkout: a 
 for lack of them is reported as skipped, never as passed. Run the assigned verification in its safe environment; record
 skips/failures honestly. Update only records explicitly assigned to you.
 
+Wait on a background run by its process ID: keep `$!`, then `wait PID` in the same shell, else
+`while kill -0 PID 2>/dev/null; do sleep N; done`. Never wait with `pgrep -f` or `pkill -f` on a
+pattern; it matches the waiting shell itself, so the wait never ends (LP-12). When the run ends,
+read its exit status and log before assuming its output exists.
+
 For a step skipped because its Project Commands key is `n/a`, report `status: "skipped"`
 and `na_keys: ["lint", "format"]` (only the keys that step represents), alongside its
 `command` argv and `evidence`. `na_keys` is optional, but when present must be a non-empty

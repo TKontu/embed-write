@@ -575,14 +575,8 @@ def _kappa(pred, y):
     return mz.k0(mi.kappa(list(pred), list(y))) if len(y) else 0.0
 
 
-def probe_direction(items, arms: dict, order, train_half: int, draws=DRAWS) -> dict:
-    """One direction: train on ``train_half``, read on the other. ``arms``: B, C, D, E (matrices aligned with
-    ``items``) and, beside them, P (the profile, 4 columns) when given; A is built here."""
-    k = len(order)
-    idx = {m: i for i, m in enumerate(order)}
-    y = np.array([idx[it['label']] for it in items], int)
-    tr = np.flatnonzero([it['half'] == train_half for it in items])
-    te = np.flatnonzero([it['half'] != train_half for it in items])
+def arm_builders(items, arms: dict) -> dict:
+    """A (built here), every given arm, and A+P when P is given."""
     builders = {'A': baseline_arm(items), **{a: _builder(X) for a, X in arms.items()}}
     if 'P' in arms:
         base = builders['A']
@@ -591,6 +585,18 @@ def probe_direction(items, arms: dict, order, train_half: int, draws=DRAWS) -> d
             (A1, A2), P = base(r, s), np.asarray(arms['P'], float)
             return np.hstack([A1, P[r]]), np.hstack([A2, P[s]])
         builders['A+P'] = a_plus_p
+    return builders
+
+
+def probe_direction(items, arms: dict, order, train_half: int, draws=DRAWS) -> dict:
+    """One direction: train on ``train_half``, read on the other. ``arms``: B, C, D, E (matrices aligned with
+    ``items``) and, beside them, P (the profile, 4 columns) when given; A is built here."""
+    k = len(order)
+    idx = {m: i for i, m in enumerate(order)}
+    y = np.array([idx[it['label']] for it in items], int)
+    tr = np.flatnonzero([it['half'] == train_half for it in items])
+    te = np.flatnonzero([it['half'] != train_half for it in items])
+    builders = arm_builders(items, arms)
     best, selection = choose_best([items[i] for i in tr], {a: np.asarray(arms[a])[tr] for a in EMBEDDING_ARMS
                                                            if a in arms}, order, train_half)
     tdocs = sorted({items[i]['doc'] for i in te})
@@ -699,6 +705,91 @@ def reading_rule(f: dict) -> dict:
             labels.append('one half killed, the other not')
     return {'reading': reading, 'labels': labels, 'pass_by_half': passes, 'kill_by_half': killed,
             'agreed_total': f['agreed_total']}
+
+
+# --- 5b. ZP-16: does the reading rest on a converged fit? (offline; called only from the CLI, unwired by design) -----
+
+FIT_REFIT = {'lr': 0.05, 'iters': 4000}
+FIT_TOL = 0.03
+STABLE, UNSTABLE, NO_REPRO = "ZP-01's fit is stable at 0.03", "ZP-01's reading rests on an unstable fit", \
+    'cannot reproduce'
+
+
+def arm_fits(items, arms: dict, order, train_half: int, **fit) -> dict:
+    """Per arm, trained on ``train_half`` and read on the other exactly as ``fit_predict`` does (same columns, same
+    standardisation) but with ``_fit_softmax(**fit)``: the test kappa and the training cross-entropy at the end."""
+    k = len(order)
+    idx = {m: i for i, m in enumerate(order)}
+    y = np.array([idx[it['label']] for it in items], int)
+    tr = np.flatnonzero([it['half'] == train_half for it in items])
+    te = np.flatnonzero([it['half'] != train_half for it in items])
+    out = {}
+    for a, b in arm_builders(items, arms).items():
+        Xtr, Xte = b(tr, te)
+        mu, sd = Xtr.mean(0), Xtr.std(0) + 1e-6
+        Ztr = (Xtr - mu) / sd
+        W, c = pr._fit_softmax(Ztr, y[tr], classes=k, **fit)
+        L = Ztr @ W + c
+        L = L - L.max(1, keepdims=True)
+        ce = float(np.mean(np.log(np.exp(L).sum(1)) - L[np.arange(len(tr)), y[tr]]))
+        pred = np.argmax(((Xte - mu) / sd) @ W + c, axis=1)
+        out[a] = {'kappa': _kappa([order[i] for i in pred], [order[i] for i in y[te]]), 'train_ce': ce}
+    return out
+
+
+def _numbers(o, path=''):
+    if isinstance(o, dict):
+        for kk, v in o.items():
+            yield from _numbers(v, f'{path}/{kk}')
+    elif isinstance(o, list):
+        for i, v in enumerate(o):
+            yield from _numbers(v, f'{path}/{i}')
+    else:
+        yield path, o
+
+
+def _reproduce(stored: dict, got: dict) -> list:
+    """Every leaf of the stored probe against the unchanged rerun: numbers to 9 decimals, the rest exactly."""
+    a, b = dict(_numbers(stored)), dict(_numbers(got))
+    bad = []
+    for p in sorted(set(a) | set(b)):
+        x, y = a.get(p, '<missing>'), b.get(p, '<missing>')
+        num = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y))
+        if (num and not (math.isfinite(x) and math.isfinite(y) and round(x, 9) == round(y, 9))) or \
+                (not num and x != y):
+            bad.append({'path': p, 'stored': x, 'rerun': y})
+    return bad
+
+
+def fit_check(items, arms: dict, order, stored_probe: dict, draws=DRAWS, checks=None) -> dict:
+    """ZP-16's frozen rule. First the unchanged fit must reproduce every figure of ``stored_probe`` to 9 decimals,
+    else "cannot reproduce" and nothing else. Then, per test half and arm: the unchanged kappa and training
+    cross-entropy at step 400 beside ln k, the refit (``FIT_REFIT``) kappa and cross-entropy, and best minus A with
+    both fits. Unstable if any kappa or best-minus-A difference moves by more than 0.03 or is not a number."""
+    got = mz.strip(probe_reading(items, arms, order, draws, checks))
+    bad = _reproduce(stored_probe, got)
+    halves = []
+    for d in stored_probe['directions']:
+        h, best = d['train_half'], d['best']
+        old = arm_fits(items, arms, order, h)
+        new = arm_fits(items, arms, order, h, **FIT_REFIT)
+        bad += [{'path': f'/directions/{h}/arms/{a}/kappa (arm_fits)', 'stored': r['kappa'], 'rerun': old[a]['kappa']}
+                for a, r in d['arms'].items() if a not in old or round(old[a]['kappa'], 9) != round(r['kappa'], 9)]
+        rows = {a: {'kappa_400': old[a]['kappa'], 'kappa_refit': new[a]['kappa'],
+                    'change': new[a]['kappa'] - old[a]['kappa'], 'train_ce_400': old[a]['train_ce'],
+                    'train_ce_refit': new[a]['train_ce']} for a in old}
+        bm = {'best': best, 'point_400': old[best]['kappa'] - old['A']['kappa'],
+              'point_refit': new[best]['kappa'] - new['A']['kappa']}
+        bm['change'] = bm['point_refit'] - bm['point_400']
+        halves.append({'train_half': h, 'test_half': 1 - h, 'arms': rows, 'best_minus_A': bm})
+    if bad:
+        return {'reading': NO_REPRO, 'reproduced': False, 'mismatches': bad[:50]}
+    moves = [r['change'] for hh in halves for r in hh['arms'].values()] + [hh['best_minus_A']['change'] for hh in halves]
+    finite = all(math.isfinite(r[x]) for hh in halves for r in hh['arms'].values() for x in ('kappa_400', 'kappa_refit'))
+    worst = max(abs(m) for m in moves)
+    reading = UNSTABLE if (not finite or _r(worst) > FIT_TOL) else STABLE
+    return {'reading': reading, 'reproduced': True, 'ln_k': math.log(len(order)), 'fit_400': {'lr': 0.5, 'iters': 400},
+            'fit_refit': FIT_REFIT, 'tolerance': FIT_TOL, 'max_change': worst, 'halves': halves}
 
 
 # --- 6. record, inputs, freeze ------------------------------------------------------------------------------------
@@ -886,12 +977,12 @@ def freeze(root, out, record=None, record_file=None, write=True, flags_of=_eligi
     return rec
 
 
-def _frozen(out, record_root=None) -> tuple[dict, dict]:
+def _frozen(out, record_root=None, harness=True) -> tuple[dict, dict]:
     """(freeze, record); refuses when the harness, any frozen code file or the record differs from the freeze."""
     if not (Path(out) / 'freeze.json').exists():
         raise SystemExit('refused: no freeze.json')
     f = mz._load(out, 'freeze.json')
-    if ec.sha256(Path(__file__).resolve()) != f.get('harness_sha256'):
+    if harness and ec.sha256(Path(__file__).resolve()) != f.get('harness_sha256'):
         raise SystemExit('refused: this script differs from the freeze')
     bad = [k for k, v in f['code_sha256'].items() if not (REPO / k).is_file() or ec.sha256(REPO / k) != v]
     if bad:
@@ -902,8 +993,8 @@ def _frozen(out, record_root=None) -> tuple[dict, dict]:
     return f, record
 
 
-def _setup(root, out, record_root=None):
-    f, record = _frozen(out, record_root)
+def _setup(root, out, record_root=None, harness=True):
+    f, record = _frozen(out, record_root, harness)
     paths = check_inputs(record, root)
     zsrc = check_zones(paths)
     secs = mz.sections_of(read_membership(paths['membership']))
@@ -980,11 +1071,28 @@ def read_stage(root, out, record_root=None, embedder=None, ep52=None, draws=DRAW
     """Part 3: agreed labels, the five arms, both directions, the reading, every figure beside it; ``results.json``.
     ``embedder`` defaults to the local BGE-M3 at the record's model folder; ``ep52`` to ``moves_zones.ep52_scores``."""
     t0 = time.time()
+    res, checks, items, arms, zones = _part3_inputs(root, out, record_root, embedder, ep52)
+    out = Path(out)
+    if items is None:
+        res['reading'] = reading_rule({'agreed_total': res['agreed_labels'], 'halves': [
+            {'best_kappa': 0.0, 'a_kappa': 0.0, 'diff_ci': [0.0, 0.0], 'best_ci': [0.0, 0.0]}] * 2, **checks})
+        mz._write(out, 'results.json', res)
+        return res
+    res['probe'] = probe_reading(items, arms, zones, draws, checks)
+    res['reading'] = res['probe']['reading']
+    res['seconds'] = time.time() - t0
+    mz._write(out, 'results.json', mz.strip(res))
+    return res
+
+
+def _part3_inputs(root, out, record_root=None, embedder=None, ep52=None, harness=True) -> tuple:
+    """``read``'s inputs: (res so far, checks, items, arms, zones); items is None where ``read`` stops before the
+    probe. Writes nothing. ``harness=False`` (fitcheck only) skips the harness hash, every other check kept."""
     lab = Path(out) / 'labelling.json'
     done = json.loads(lab.read_text(encoding='utf-8')) if lab.exists() else {}
     if not (done.get('completed') is True or done.get('reading') is not None):
         raise SystemExit('refused: the labelling has not finished')
-    f, record, paths, zsrc, secs, drawn, wins = _setup(root, out, record_root)
+    f, record, paths, zsrc, secs, drawn, wins = _setup(root, out, record_root, harness)
     out = Path(out)
     early = mz._load(out, 'early.json')
     got = collect_labels(out, wins)
@@ -1016,10 +1124,7 @@ def read_stage(root, out, record_root=None, embedder=None, ep52=None, draws=DRAW
     agreed = [(x, got['minimax'][x]) for x in both if got['minimax'][x] == got['deepseek'][x]]
     res['agreed_labels'] = len(agreed)
     if checks['unsteady_first'] or checks['unsteady_end'] or early['early_stop'] or not agreed:
-        res['reading'] = reading_rule({'agreed_total': len(agreed), 'halves': [
-            {'best_kappa': 0.0, 'a_kappa': 0.0, 'diff_ci': [0.0, 0.0], 'best_ci': [0.0, 0.0]}] * 2, **checks})
-        mz._write(out, 'results.json', res)
-        return res
+        return res, checks, None, None, zones
     # features: B, D, E and A of the agreed paragraphs; C embedded for every drawn paragraph of a document holding an
     # agreed one, so its document mean (over the document's drawn paragraphs) does not depend on the labels
     pos_of = {x: i for i, x in enumerate(order)}
@@ -1065,11 +1170,33 @@ def read_stage(root, out, record_root=None, embedder=None, ep52=None, draws=DRAW
     B, P = np.array(B), np.array(P)
     arms = {'B': B, 'C': C, 'D': np.hstack([B, P]), 'E': np.array(E, float), 'P': P}
     res['ep52'] = ep_counts
-    res['probe'] = probe_reading(items, arms, zones, draws, checks)
-    res['reading'] = res['probe']['reading']
-    res['seconds'] = time.time() - t0
-    mz._write(out, 'results.json', mz.strip(res))
-    return res
+    return res, checks, items, arms, zones
+
+
+def fitcheck_stage(root, out, record_root=None, embedder=None, ep52=None, draws=DRAWS) -> dict:
+    """ZP-16: rebuild ``read``'s rows, arms, halves and standardisation from the stored inputs (freeze, record, code
+    and input hashes checked; the harness hash is not, since this subcommand is added after the freeze: the 9-decimal
+    reproduction of every stored figure stands in for it), refuse where anything ``read`` stored before the probe
+    differs, then ``fit_check``. Writes ``fitcheck.json`` beside ``results.json``; once only."""
+    out = Path(out)
+    if (out / 'fitcheck.json').exists():
+        raise SystemExit('refused: the fit check has run; once only')
+    if not (out / 'results.json').exists():
+        raise SystemExit('refused: no results.json')
+    stored = mz._load(out, 'results.json')
+    if 'probe' not in stored:
+        raise SystemExit('refused: results.json holds no probe figure')
+    res, checks, items, arms, zones = _part3_inputs(root, out, record_root, embedder, ep52, harness=False)
+    diff = [k for k in res if _reproduce(stored.get(k), json.loads(json.dumps(res[k], default=float)))]  # 9 decimals
+    if items is None or diff:
+        raise SystemExit(f'refused: the rebuilt inputs differ from results.json: {diff or ["no probe"]}')
+    f = mz._load(out, 'freeze.json')
+    rec = {'row': 'ZP-16', 'of': ROW, 'results_sha256': ec.sha256(out / 'results.json'),
+           'freeze_harness_sha256': f['harness_sha256'], 'harness_sha256': ec.sha256(Path(__file__).resolve()),
+           'agreed_labels': stored['agreed_labels'], **fit_check(items, arms, zones, stored['probe'], draws, checks),
+           'at': mz._now()}
+    mz._write(out, 'fitcheck.json', rec)
+    return rec
 
 
 # --- command line ---------------------------------------------------------------------------------------------------
@@ -1077,14 +1204,14 @@ def read_stage(root, out, record_root=None, embedder=None, ep52=None, draws=DRAW
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = p.add_subparsers(dest='cmd', required=True)
-    s = {c: sub.add_parser(c) for c in ('count', 'freeze', 'smoke', 'label', 'read')}
+    s = {c: sub.add_parser(c) for c in ('count', 'freeze', 'smoke', 'label', 'read', 'fitcheck')}
     s['count'].add_argument('--record-file', required=True, help='the draft record (inputs and hashes)')
     s['freeze'].add_argument('--counts-only', action='store_true', help='check and count; write nothing')
     s['freeze'].add_argument('--record-file', default=None, help='with --counts-only: the unconfirmed draft record')
     for c in s.values():
         c.add_argument('--root', required=True)
         c.add_argument('--record-root', default=None, help=argparse.SUPPRESS)
-    for c in ('freeze', 'smoke', 'label', 'read'):
+    for c in ('freeze', 'smoke', 'label', 'read', 'fitcheck'):
         s[c].add_argument('--out', required=True)
     a = p.parse_args(argv)
     if a.cmd == 'count':
@@ -1100,6 +1227,9 @@ def main(argv=None) -> int:
     elif a.cmd == 'label':
         got = label_stage(a.root, a.out, a.record_root)
         print(json.dumps({k: got[k] for k in ('reading', 'completed', 'calls_total', 'jobs')}))
+    elif a.cmd == 'fitcheck':
+        got = fitcheck_stage(a.root, a.out, a.record_root)
+        print(json.dumps({k: got.get(k) for k in ('reading', 'reproduced', 'max_change')}, default=float))
     else:
         got = read_stage(a.root, a.out, a.record_root)
         print(json.dumps({'reading': got['reading']['reading'], 'agreed': got['agreed_labels']}, default=float))
