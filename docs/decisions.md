@@ -1144,3 +1144,13 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the planner's, on two measured runs; row LP-13 left it to the planner.
 - **Unchanged:** D-002, D-010, D-014, D-069; a skipped check is not a pass.
 - **Overturn:** the operator or the loop manager (D-031), by restoring the two lines.
+
+## D-074 — One new frozen read of MV-18's sentences with a larger reply budget: row MV-19 (2026-12-11, operator; passed by the loop manager, recorded by the planner in supervised round 11)
+
+- **Asked:** `mv18-token-budget` (D-072 item 2): may a new row read the same 733 sentences once more, with the same reader, prompts, bars and comparison labels and only a larger reply budget (about an hour on c0)? Recommended: yes.
+- **Ruling (operator):** "as recommended": yes. One new frozen read, `c0.qwen4-35b-a3b-iq4` only, under a `gq` lease (D-069).
+- **How the planner sets it up (planner, delegated, D-031):** row MV-19 (`docs/todo-09-corpus.md`) is MV-18's frozen rule unchanged, except for three things: `max_tokens` 16384 (was 4096; 120 of MV-18's 144 unanswered sentences came from replies cut at 4096), timeout 900 s (so a full-length reply is not cut by time instead), and a fresh output folder `output/moves/mv19-r313/`. Same population and input hashes, prompts, alias, card rule, cap 450, attempts, seed, bars, readings and consequences. The row is frozen with MV-18's figures in view and says so: on the 544 answered sentences both kappas with the local reader had their upper interval end under 0.46, against a 0.55 bar, so the likely readings are "do not hold" or "cannot tell".
+- **Order:** step 1 (module, tests, freeze, confirmed record whose `opt_in` cites this ruling; no request) as a lane PR under strong-model review (D-014, D-019 option B) and merged before any request; then `label` and `read` once as a lane under `gq run -c llm=c0.qwen4-35b-a3b-iq4`; then the D-023 strong-model audit before the reading is reported. Nothing follows from MV-19 beyond the readings' stated consequences; no further rerun.
+- **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-069, D-071, D-072 items 1, 3 and 4. MV-18 stays closed as read.
+- **Overturn:** the operator.
+
