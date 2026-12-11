@@ -228,3 +228,97 @@ own disagreement. CSAbstruct has been public since 2019, so the model may have s
 that question. The reader’s labels are LLM-built. No expert or operator judged them. As the run record states,
 “how much of the model is on the card is not known”. The row confines the consequence to the reader method
 on public human-labelled roles. Validation on the project’s own corpus remains open.
+
+## Converged fit (BM-05)
+
+**R313/A212. unaudited; D-023 audit before the reading is reported.**
+
+Frozen reading from the unrounded primary dev figures: **"on abstracts the vectors add nothing to position and length"**.
+
+CSAbstruct crowd annotators supplied the five reference labels. The probe trained on 11,333 sentences
+in 1,668 abstracts. The primary read covers all 2,026 dev sentences in 295 abstracts. Test covers
+1,349 sentences in 226 abstracts and serves only as a comparison. The only model called was the local
+BGE-M3 CPU encoder. Vectors were centred within each abstract. BM-04 supplied the three arms and the
+training-only word-count cuts. All fits used training-column means and standard deviations plus 1e-6.
+
+Arm A uses position and length, B uses vectors, and C concatenates A and B. Values below are Cohen’s
+kappa against crowd labels, computed by `moves_inventory.kappa`. C minus A is the paired difference.
+
+| Split and fit | A | B | C | C minus A |
+| --- | ---: | ---: | ---: | ---: |
+| Dev, L2 0.01 (primary) | 0.443 | 0.385 | 0.490 | 0.047 |
+| Test, same L2 0.01 weights | 0.493 | 0.528 | 0.615 | 0.122 |
+| Dev, unchanged fit_predict | 0.443 | 0.333 | 0.481 | 0.038 |
+| Dev, L2 0.001 | 0.443 | 0.370 | 0.465 | 0.022 |
+| Dev, L2 0.1 | 0.447 | 0.391 | 0.517 | 0.070 |
+
+Primary 95% intervals resample all 295 dev abstracts with replacement on each of 2,000 draws
+(`default_rng(91000104)`). Predictions are fixed, and C and A use the same draws.
+
+| Figure | 2.5% | 97.5% | Draws excluded |
+| --- | ---: | ---: | ---: |
+| A | 0.417 | 0.471 | 0 |
+| B | 0.356 | 0.414 | 0 |
+| C | 0.462 | 0.518 | 0 |
+| C-A | 0.020 | 0.073 | 0 |
+
+Recall is the share of each crowd-labelled role recovered by the specified arm.
+
+| Split and fit | Arm | Background | Objective | Method | Result | Other |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Dev, L2 0.01 (primary) | A | 0.777 | 0.000 | 0.718 | 0.602 | 0.104 |
+| Dev, L2 0.01 (primary) | B | 0.659 | 0.283 | 0.571 | 0.505 | 0.597 |
+| Dev, L2 0.01 (primary) | C | 0.749 | 0.250 | 0.641 | 0.649 | 0.597 |
+| Test, same L2 0.01 weights | A | 0.801 | 0.000 | 0.739 | 0.740 | 0.049 |
+| Test, same L2 0.01 weights | B | 0.704 | 0.432 | 0.679 | 0.721 | 0.508 |
+| Test, same L2 0.01 weights | C | 0.789 | 0.452 | 0.722 | 0.804 | 0.557 |
+| Dev, unchanged fit_predict | A | 0.777 | 0.000 | 0.718 | 0.602 | 0.104 |
+| Dev, unchanged fit_predict | B | 0.562 | 0.336 | 0.466 | 0.576 | 0.597 |
+| Dev, unchanged fit_predict | C | 0.778 | 0.197 | 0.652 | 0.598 | 0.597 |
+| Dev, L2 0.001 | A | 0.781 | 0.000 | 0.712 | 0.598 | 0.119 |
+| Dev, L2 0.001 | B | 0.645 | 0.270 | 0.556 | 0.500 | 0.582 |
+| Dev, L2 0.001 | C | 0.739 | 0.258 | 0.612 | 0.615 | 0.537 |
+| Dev, L2 0.1 | A | 0.781 | 0.000 | 0.736 | 0.605 | 0.000 |
+| Dev, L2 0.1 | B | 0.670 | 0.262 | 0.593 | 0.505 | 0.582 |
+| Dev, L2 0.1 | C | 0.780 | 0.242 | 0.681 | 0.654 | 0.567 |
+
+The objective is mean training cross-entropy plus (L2/2) times the squared weight norm. The bias is
+unpenalised. NumPy L-BFGS used ten correction pairs and Armijo backtracking, stopping when the largest
+absolute gradient entry across weights and bias reached 1e-5, with a 20,000-iteration cap. The
+unchanged fit ran its fixed 400 steps at step size 0.5. Its deterministic replay supplied the objective
+and gradient, and the code checked that replay predictions matched the unchanged function on dev.
+
+| Training fit | Arm | Objective | Max. absolute gradient | Iterations | Reached 1e-5 |
+| --- | --- | ---: | ---: | ---: | --- |
+| 0.01 | A | 0.992 | 9.206e-06 | 35 | yes |
+| 0.01 | B | 0.912 | 9.230e-06 | 110 | yes |
+| 0.01 | C | 0.739 | 9.947e-06 | 116 | yes |
+| fit_predict | A | 0.992 | 1.355e-03 | 400 | no |
+| fit_predict | B | 1.043 | 7.402e-02 | 400 | no |
+| fit_predict | C | 0.822 | 5.584e-02 | 400 | no |
+| 0.001 | A | 0.976 | 8.980e-06 | 65 | yes |
+| 0.001 | B | 0.853 | 9.893e-06 | 215 | yes |
+| 0.001 | C | 0.675 | 9.833e-06 | 195 | yes |
+| 0.1 | A | 1.069 | 5.812e-06 | 19 | yes |
+| 0.1 | B | 0.993 | 9.593e-06 | 67 | yes |
+| 0.1 | C | 0.849 | 9.801e-06 | 74 | yes |
+
+The three data files match the hashes in the Dataset section, and the three encoder files match
+the hashes in Freeze. The artifact includes all predictions, input hashes, fit diagnostics and
+unrounded figures. The CLI is the only caller. The run used two OpenMP and BLAS threads, with
+the CPU encoder called through the existing batched vector function.
+
+- Run evidence: `/work/embed-write/output/public/csabstruct/fit.json`, SHA-256 `3203bd316b58a3fb92b05dadf3a37746b91490f80ee15a9e3ed5471c20c0eb26`.
+- Fit module SHA-256 `e81deec6822f5158958024fab6be55dbeab6b0ff4d57686a0b5554c9f66bc307`.
+- BM-04 module SHA-256 `f56ec8fe669d428492e41fbc65d87d76b7b7c2c2b5a9c8f0c845c8507c55e06a`.
+- One invocation. The launching shell captured PID 576471, waited for it, and recorded exit 0.
+  Its run log is `/work/embed-write/output/public/csabstruct/fit.log`.
+
+Limits apply to all figures. The population consists of abstracts with five coarse roles. The project’s
+own corpus uses report paragraphs and a different zone list. Crowd labels carry disagreement. Only one
+dataset and one encoder were measured. The dataset has been public since 2019, so prior exposure is
+possible. BM-04’s test figures were visible when BM-05 was frozen. L2 was untuned. No expert or
+operator judged these figures.
+
+On dev the paired improvement was positive, and its point estimate fell below the frozen 0.05 bar.
+The interval extends above 0.05. The rule uses the point estimate for this reading. Nothing follows.
