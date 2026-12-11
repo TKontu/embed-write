@@ -1,11 +1,11 @@
 {
   "gate": "moves_reader_local",
   "row": "MV-18",
-  "status": "draft",
-  "confirmed_by": "",
-  "confirmed_at": "",
-  "alias": "",
-  "opt_in": "",
+  "status": "confirmed (review-gated, D-034): step 1 by R313/A215; the harness and this record's rules passed the strong-model review of PR #1195 at head 3d3385b (issuecomment-7621594450), merged as b8314f9 before any local label or read; this promotion renames the draft, fills confirmed_by, confirmed_at, alias, opt_in and this line, and changes no rule",
+  "confirmed_by": "PR review of this promotion (Fable, D-034, D-014) and the strong-model review of PR #1195 (D-019 option B), per row MV-18 and D-070; promoted by the planner (D-031); the alias is the operator's naming (D-071); no expert or operator judged any rule or figure",
+  "confirmed_at": "2026-12-11T13:20:00Z",
+  "alias": "c0.qwen4-35b-a3b-iq4",
+  "opt_in": "D-071 (operator, 2026-12-11, passed by the loop manager): asked to name MV-18's reader with c0.qwen4-35b-a3b-iq4 recommended (dashboard item D-046-moves-reader), the operator answered \"Yes, as recommended\"; this names the alias for MV-18 (D-070 item 2) and is the opt-in for label's requests (MV-16's 733 main-draw corpus sentences in 161 jobs) to the operator's gateway under ZP-13's card rule; card c0 only, never c2 or a split alias; under a gq lease (D-069)",
   "freeze_sha256": "59fba2c1cb389680627c81d2051111e66987f75702981f4ebec01a96e1061430",
   "freeze_path": "output/moves/mv18-r313/freeze.json",
   "metric": "`moves_inventory.kappa` for (L, M), (L, D) and (M, D), each with a 95 % interval from 2,000 resamples of documents (`numpy.random.default_rng(91000118).integers(0, n_docs, size=(2000, n_docs))`, documents in sorted order of `doc_key`, a document drawn k times brings its sentences k times, the three kappas of a resample from the same row, quantiles 0.025 and 0.975; a resample in which a kappa is not a number is left out and counted).",
@@ -27,7 +27,7 @@
     "results.json": "1d098c123445cf1261442ecebda6c85b1a558689bc9db8202f4757920e9adf6c"
   },
   "prompts_sha256": "f91443eead89b7169c16fbcf4408b339afdb29d45fae13d0a5e2cbfdc859ba85",
-  "lease_claim": "llm=<alias>",
+  "lease_claim": "llm=c0.qwen4-35b-a3b-iq4",
   "lease_id": "",
   "rule_source": "docs/todo-09-corpus.md, MV-18 (R313/A215)",
   "promotion": "Operator naming for D-046-moves-reader, then a record-only PR filling alias and opt_in, strong-model reviewed and merged before label. The actual run logs each gq lease id. D-023 strong-model audit before reporting the reading."
