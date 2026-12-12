@@ -10,6 +10,8 @@ serves one, ``GET /api/answer/<page_id>`` returns the stored answer for a regist
 ``answers.json`` keyed by page id (atomic tmp + ``os.replace``, last write wins) and appends one
 timestamped file under ``history/``. Binding is limited to loopback, RFC1918 and link-local
 addresses; ``0.0.0.0`` require ``--allow-any-lan`` and public addresses are always refused.
+Doc-review pages use the same store and history via GET /api/answers/<page> (204 if empty)
+and POST /api/submit/<page>. Their doc_id includes the page id and full build SHA.
 ``start`` daemonises ``serve``; ``serve`` records ``{pid, host, port, start, module}``
 in ``.review_server.pid`` under the root (``start`` is the process start-time token).
 ``stop`` and ``status`` read it. The server is stdlib only, no authentication.
@@ -231,14 +233,16 @@ def _make_handler(root: Path, allow_hosts: tuple[str, ...] = ()) -> type[BaseHTT
                 self.send_response(204)
                 self.end_headers()
                 return
-            prefix = "/api/answer/"
-            if path.startswith(prefix):
-                page_id = path[len(prefix) :]
+            route, _, page_id = path.rpartition("/")
+            if route in ("/api/answer", "/api/answers"):
                 if page_id not in pages:
                     self._json(404, {"error": "unknown page"})
                     return
                 answer = _load_answer(root, page_id)
-                # Nothing saved yet is a normal state, not an error: answer null.
+                if route == "/api/answers" and answer is None:
+                    self.send_response(204)
+                    self.end_headers()
+                    return
                 self._json(200, answer)
                 return
             self._send(404, "not found\n")
@@ -249,9 +253,8 @@ def _make_handler(root: Path, allow_hosts: tuple[str, ...] = ()) -> type[BaseHTT
                 self._json(421, {"error": "misdirected request"})
                 return
             path = self.path.split("?", 1)[0]
-            prefix = "/api/answer/"
-            page_id = path[len(prefix) :] if path.startswith(prefix) else ""
-            if page_id not in _registered(root):
+            route, _, page_id = path.rpartition("/")
+            if route not in ("/api/answer", "/api/submit") or page_id not in _registered(root):
                 self._json(404, {"error": "unknown page"})
                 return
             ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
@@ -280,6 +283,18 @@ def _make_handler(root: Path, allow_hosts: tuple[str, ...] = ()) -> type[BaseHTT
             if not isinstance(answer, dict):
                 self._json(400, {"error": "body must be a JSON object"})
                 return
+            if route == "/api/submit":
+                build = _build_of(answer)
+                if (answer.get("schema") != "doc-review-answers/1" or not isinstance(answer.get("answers"), dict)
+                        or answer.get("page_id") != page_id or build is None
+                        or answer.get("doc_id") != f"{page_id}:{build}"):
+                    self._json(400, {"error": "invalid document answer"})
+                    return
+                try:
+                    _check_build(root, page_id, answer, False)
+                except _Refused:
+                    self._json(409, {"error": "document build differs from the registered page"})
+                    return
             try:
                 _store_answer(root, page_id, answer)
             except _AnswersCorrupt:
@@ -456,8 +471,15 @@ _BUILD = re.compile(r'"page_sha256": "([0-9a-f]{64})"')
 
 
 def _build_of(answer: dict[str, Any] | None) -> str | None:
-    """The page build an answer was given on: its ``page_sha256``, or None."""
-    value = answer.get("page_sha256") if isinstance(answer, dict) else None
+    """The page build an answer was given on: its template doc_id suffix or legacy page_sha256."""
+    if not isinstance(answer, dict):
+        return None
+    value = answer.get("page_sha256")
+    if answer.get("schema") == "doc-review-answers/1":
+        doc = re.fullmatch(r"[A-Za-z0-9_-]+:([0-9a-f]{64})", str(answer.get("doc_id", "")))
+        if not doc or value is not None and value != doc[1]:
+            return None
+        return doc[1]
     return value if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) else None
 
 

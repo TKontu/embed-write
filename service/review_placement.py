@@ -18,8 +18,7 @@ by code); ties to the smallest ``doc_key``. Its document id comes from ``sequenc
 zoned paragraphs cannot be recovered is passed over (recorded). The page is bounded by a word budget (``WORD_BUDGET``):
 8 eligible zoned paragraphs, 5 suggestions and 2 blind controls, every shown paragraph 150 words or fewer.
 The page is the paper itself (D-079): the whole report in reading order, the items highlighted in place, one margin
-bubble per item. The layout is the reusable asset ``review_pages_assets/paper_margin.{html,js}``; it takes the paper's
-blocks and items anchored by source paragraph index and character span (``page_view``), never by a text search.
+bubble per item. Only the JSON in the shared doc-review template changes (D-080).
 Each build writes its key to ``OUT/key-<page>-<page_sha256[:12]>.json``; ``summary`` picks the key matching the answers.
 
 Memory: the frame is streamed; only the one report's sentences, vectors (memory-mapped) and paragraphs are held.
@@ -41,8 +40,9 @@ from experiments import epistemic_corpus as ec
 from experiments.annotation_sample import _sections
 from experiments.membership import norm, read_membership
 from service.review_calibration import Refusal, _page_name, _root
-from service.review_pages import ASSETS, _register
+from service.review_pages import _register
 
+TEMPLATE = Path('/work/reviewserver/templates/doc-review/index.html')
 PAGE = 'placement-r313'
 SEED = 20261207
 SUGGESTIONS, CONTROLS = 5, 2  # D-047 rule 5
@@ -89,7 +89,7 @@ PLACE_QUESTION = 'Would this sentence fit better in the other paragraph?'
 PLACE_CHOICES = [{'value': 'yes', 'label': 'yes'}, {'value': 'no', 'label': 'no, it is fine where it is'},
                  {'value': 'unsure', 'label': 'unsure'}]
 FREE_QUESTION = 'What would make this useful to you?'
-# The fold "How this page was made" (R313/A111; reworded for the paper layout, D-079).
+# The method section "How this page was made" (R313/A111; reworded for the paper layout, D-079).
 INTRO = [
     'The report was chosen by a fixed rule from counts, before anyone read it. The rule and its thresholds were set '
     'after an earlier page, built on another report, had been read and had failed its check. The rule picks the '
@@ -100,13 +100,13 @@ INTRO = [
     'placement questions.',
     'Zones: the highlighted paragraphs are from two sections of the report, each with the zone (the role of the '
     'paragraph) that two LLM readers gave it. Say what you think each paragraph is for.',
-    'The whole report is shown in reading order, as converted, rough fragments included. Only the highlighted places '
+    'The whole report is shown in reading order, as converted, rough fragments included. Only the highlighted questions '
     'need an answer, and "about 15 minutes" is for those, not for reading the whole report.{gap_kinds}',
     'The zone labels are LLM-built and no expert has judged them. The two readers agree only moderately: zone '
     'agreement Kz 0.515, 95 % interval [0.403, 0.621], over 267 paragraphs (MV-16 run, LLM-built, verdict WEAK).',
     'No regular order of zones was shown: "no zone order shown", on WEAK LLM-built zones (Kz 0.515), 40 sections, '
     'one draw (SQ-01, machine-computed). This page claims nothing about the order of zones.',
-    'Placement: each highlighted sentence stands in its own paragraph, and its bubble leads to another paragraph of '
+    'Placement: each highlighted sentence stands in its own paragraph, and its bubble gives the distance and opening words of another paragraph of '
     'the same section. Say whether the sentence would fit better there.{repeats}',
     'These items are machine-computed from sentence embeddings, not by an LLM or an expert. How good that measure '
     'is: within a section it puts a sentence back in its own paragraph 55.9 % of the time (95 % interval [52.8, '
@@ -116,17 +116,13 @@ INTRO = [
     '{max_words} words or fewer, of {found_suggestions} such suggestions among {scored_sentences} scored sentences '
     'of this report. Some items are checks the machine did not pick out; nothing marks which.',
 ]
-# The top of the page: three lines (R313/A111, D-079).
 TOP = [
-    'This is one real report, converted, so rough in places. Only the {zoned} highlighted paragraphs and {items} '
-    'highlighted sentences need an answer.{short}',
-    'It takes about 15 minutes. That is for these only, not for the whole report: "Next unanswered" jumps to them. '
-    'Answers save as you go.',
-    'The zones are from two LLM readers, the placement items are machine suggestions, and many will be wrong.',
+    '{count} questions · about 15 minutes for the highlights only.',
+    'Two LLM readers supplied the zones. The placement items are machine suggestions. Many will be wrong.',
+    'The report text is rough as converted.',
 ]
 TITLE = 'Zones and placement'
 MADE_SUMMARY = 'How this page was made'
-LABELS = {'show_other': 'Show the other paragraph', 'other': 'The other paragraph', 'back': 'Back to the sentence'}
 # Why a paragraph of the two sections has no question (select_zoned), only for the kinds this page holds.
 GAP_KINDS = {'filter': 'failed the filter', 'nolabel': 'have no zone label from the readers',
              'long': 'are over 150 words', 'after': 'come after the {n} that are asked about'}
@@ -325,7 +321,7 @@ def _repeat_sentence(homes) -> str:
 
 
 def intro_lines(report, sections, frozen, homes, counts=None) -> list[str]:
-    """The fold's paragraphs; every number from the freeze and the build (repair A108-3)."""
+    """The method paragraphs; every number from the freeze and the build (repair A108-3)."""
     all_z = [b for s in report['zones'] for b in s['blocks'] if b['kind'] == 'zoned']
     eligible = sum(b['eligible'] for b in all_z)
     left = report.get('left_out_sentences', 0)
@@ -340,20 +336,9 @@ def intro_lines(report, sections, frozen, homes, counts=None) -> list[str]:
                             scored_sentences=counts['scored'], max_words=MAX_PARA_WORDS)]
 
 
-def top_lines(sections, items) -> list[str]:
-    """The three lines on top (R313/A111, D-079); {short} says when the report gives fewer items than the rule."""
-    zoned = sum(1 for s in sections for b in s['blocks'] if b.get('id'))
-    short = ''
-    if zoned < ZONES_SHOWN:
-        short += f' The rule asks for {ZONES_SHOWN} paragraphs; this report has only {zoned} that pass the filter.'
-    if len(items) < SUGGESTIONS + CONTROLS:
-        short += f' The rule asks for {SUGGESTIONS + CONTROLS} items; this report gives only {len(items)}.'
-    return [TOP[0].format(zoned=zoned, items=len(items), short=short), TOP[1], TOP[2]]
-
-
 def displayed_words(data, repeats=False) -> int:
     """Rule 6 (made exact, repair A108-2): words of the intro, the definitions, the zoned paragraphs and the
-    placement items; the folded paragraphs (`made`) count as the intro did. The rest of the paper is context and is
+    placement items; the method paragraphs (`made`) count as the intro did. The rest of the paper is context and is
     not counted (D-079). A text shown twice is counted once: an item's sentence found in its displayed home paragraph
     is counted in the paragraph only. ``repeats=True`` gives the count with repeats, for the record."""
     n = sum(words(x) for x in data['intro']) + sum(words(x) for x in data.get('made', []))
@@ -399,22 +384,61 @@ def page_sections(report):
     return sections, zkey
 
 
-def page_items(sections, placement) -> list[dict]:
-    """The items as the layout takes them: one bubble each, anchored by source paragraph index and character span
-    (``span`` None: the whole paragraph). ``other``: the paragraph the bubble leads to."""
-    out = []
-    for s in sections:
-        for b in s['blocks']:
-            if b['id']:
-                note = (f"Both readers: {b['a']}" if b['agreed'] else
-                        f"Readers differ: reader A {b['a']}, reader B {b['b']}")
-                out.append({'id': b['id'], 'style': 'passage', 'paragraph': b['index'], 'span': None, 'notes': [note],
-                            'question': ZONE_QUESTION, 'choices': b['choices'], 'fold': 'zones', 'other': None})
-    for i in placement:
-        out.append({'id': i['id'], 'style': 'sentence', 'paragraph': i['home']['index'], 'span': i['home']['span'],
-                    'notes': [], 'question': PLACE_QUESTION, 'choices': PLACE_CHOICES, 'fold': None,
-                    'other': i['other']['index']})
-    return out
+def _paper_blocks(source):
+    looks = {'equation': 'code', 'code': 'code', 'table': 'code', 'caption': 'caption', 'image': 'caption'}
+    blocks = []
+    for pos, b in enumerate(source):
+        if 'heading' in b:
+            kind = 'h2' if b['heading'] <= 2 else 'h3'
+            ident = f'heading-{pos}'
+        else:
+            kind = looks.get(b['look'], 'p')
+            ident = f"para-{b['index']}"
+        blocks.append({'id': ident, 'type': kind, 'text': b['text']})
+    return blocks
+
+
+def _utf16(text):
+    return len(text.encode('utf-16-le')) // 2
+
+
+def _opening(text):
+    # Quote an exact prefix, including any original whitespace between its first words.
+    return re.match(r'\s*\S+(?:\s+\S+){0,5}', text).group()
+
+
+def _annotations(sections, placement, definitions):
+    annotations, comparisons, choices = [], [], {}
+    meanings = {d['name']: d['definition'] for d in definitions}
+    for section in sections:
+        for b in section['blocks']:
+            if not b['id']:
+                continue
+            body = (f"Both readers: {b['a']}" if b['agreed'] else
+                    f"Readers differ: reader A {b['a']}, reader B {b['b']}")
+            choices[b['id']] = {c['label']: c['value'] for c in b['choices']}
+            annotations.append({'id': b['id'], 'side': 'right', 'kind': 'question', 'block': f"para-{b['index']}",
+                                'title': ZONE_QUESTION, 'body': body, 'options': list(choices[b['id']]),
+                                'fields': {n: meanings[n] for n in (b['a'], b['b']) if n in meanings}})
+    for item in placement:
+        home, other = item['home'], item['other']
+        distance = other['index'] - home['index']
+        noun = 'paragraph' if abs(distance) == 1 else 'paragraphs'
+        direction = 'up' if distance < 0 else 'down'
+        first = _opening(other['text'])
+        start, end = home['span']
+        ident = item['id']
+        choices[ident] = {c['label']: c['value'] for c in PLACE_CHOICES}
+        annotations.append({'id': ident, 'side': 'right', 'kind': 'question', 'block': f"para-{home['index']}",
+                            'start': _utf16(home['text'][:start]), 'end': _utf16(home['text'][:end]),
+                            'title': PLACE_QUESTION, 'options': list(choices[ident]),
+                            'body': f'The other paragraph is {abs(distance)} {noun} {direction}. It begins “{first}…”.'})
+        comparisons.append({'id': 'other-' + ident, 'side': 'left', 'kind': 'source', 'block': f"para-{other['index']}",
+                            'quote': first, 'title': 'Comparison paragraph',
+                            'body': f'Compare with the sentence beginning “{_opening(item["sentence"])}…”.'})
+    free = {'id': 'useful', 'side': 'right', 'kind': 'question', 'block': 'feedback',
+            'title': FREE_QUESTION, 'options': []}
+    return annotations + comparisons + [free], choices
 
 
 def check_anchors(paper, sections, placement) -> None:
@@ -435,7 +459,7 @@ def check_anchors(paper, sections, placement) -> None:
         raise Refusal('refused: an item does not stand at its source paragraph')
 
 
-def page_data(page, report, arranged, frozen=None) -> dict:
+def page_data(report, arranged, frozen=None) -> dict:
     """``view`` is everything the page shows and all it carries; the rest feeds the word budget and the key."""
     sections, zkey = page_sections(report)
     items = []
@@ -449,23 +473,41 @@ def page_data(page, report, arranged, frozen=None) -> dict:
     counts = {'shown': sum(kind == 'suggestion' for kind, _e in arranged), 'found': len(find_suggestions(scored)),
               'scored': sum(bool(s['others']) for s in scored)}
     made = intro_lines(report, sections, frozen or {}, [e['h'] for _k, e in arranged], counts)
-    lines, defs = top_lines(sections, items), zone_definitions()
-    view = {'title': TITLE, 'intro': lines, 'paper': report['source'], 'items': page_items(sections, items),
-            'folds': {'zones': {'summary': 'What the zones mean', 'entries': defs, 'note': READER_NOTE}},
-            'labels': LABELS, 'free_question': FREE_QUESTION, 'made_summary': MADE_SUMMARY, 'made': made}
-    return {'page': page, 'page_sha256': hashlib.sha256(json.dumps(view, sort_keys=True, ensure_ascii=False)
-                                                        .encode()).hexdigest(),
-            'view': view, 'intro': lines, 'made': made, 'definitions': defs, 'sections': sections, 'placement': items,
-            '_zkey': zkey}
+    defs = zone_definitions()
+    lines = [t.format(count=len(zkey) + len(items)) for t in TOP]
+    annotations, choices = _annotations(sections, items, defs)
+    blocks = _paper_blocks(report['source'])
+    blocks.append({'id': 'method', 'type': 'h2', 'text': MADE_SUMMARY})
+    blocks.extend({'id': f'method-{i}', 'type': 'p', 'text': text} for i, text in enumerate(made))
+    blocks.append({'id': 'readers', 'type': 'p', 'text': READER_NOTE})
+    blocks.append({'id': 'zones', 'type': 'h3', 'text': 'What the zones mean'})
+    blocks.extend({'id': f'def-{i}', 'type': 'p', 'text': d['name'] + ' — ' + d['definition']}
+                  for i, d in enumerate(defs))
+    blocks.append({'id': 'feedback', 'type': 'p', 'text': FREE_QUESTION})
+    view = {'schema': 'doc-review/1', 'title': TITLE, 'subtitle': lines[0],
+            'meta': {'Items': lines[1], 'Text': lines[2]}, 'blocks': blocks, 'annotations': annotations}
+    return {'view': view, 'intro': lines, 'made': made, 'definitions': defs, 'sections': sections,
+            'placement': items, '_zkey': zkey, 'choices': choices}
 
 
-def render_page(data) -> str:
-    """The reusable layout filled with ``data['view']``; nothing else of ``data`` but its name and sha is in the page."""
-    view = {'page': data['page'], 'page_sha256': data['page_sha256'], **data['view']}
-    blob = json.dumps(view, ensure_ascii=False).replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e')
-    shell = (ASSETS / 'paper_margin.html').read_text(encoding='utf-8')
-    script = (ASSETS / 'paper_margin.js').read_text(encoding='utf-8')
-    return shell.replace('/*SCRIPT*/', script, 1).replace('/*DATA*/', 'const initial=' + blob + ';', 1)
+_DATA_SCRIPT = re.compile(rb'(<script type="application/json" id="review-data">)(.*?)(</script>)', re.S)
+
+
+def render_doc_review(page, view, template):
+    """Fill the shared template from a document with blocks and annotations. Caller: build."""
+    matches = list(_DATA_SCRIPT.finditer(template))
+    if len(matches) != 1:
+        raise Refusal('template must contain exactly one review-data block')
+    template_sha = hashlib.sha256(template).hexdigest()
+    identity = json.dumps([page, template_sha, view], ensure_ascii=False).encode()
+    page_sha = hashlib.sha256(identity).hexdigest()
+    data = dict(view, id=f'{page}:{page_sha}', page_sha256=page_sha)
+    blob = json.dumps(data, ensure_ascii=False).replace('<', '\\u003c').encode()
+    start, end = matches[0].span(2)
+    html = template[:start] + blob + template[end:]
+    if _DATA_SCRIPT.sub(rb'\1\3', html) != _DATA_SCRIPT.sub(rb'\1\3', template):
+        raise Refusal('rendered HTML differs outside review-data')
+    return html.decode('utf-8'), page_sha, template_sha
 
 
 # --- inputs (real data) -------------------------------------------------------------------------------------------
@@ -887,15 +929,15 @@ def build(out, root, page=PAGE, report=None) -> dict:
     sugg, ctrl, seed = choose_items(report, frozen.get('suggestions', SUGGESTIONS),
                                     frozen.get('controls', CONTROLS), frozen.get('seed', SEED))
     arranged = arrange(sugg, ctrl, seed)
-    data = page_data(page, report, arranged, frozen)
-    html = render_page(data)
+    data = page_data(report, arranged, frozen)
+    html, page_sha, template_sha = render_doc_review(page, data['view'], TEMPLATE.read_bytes())
     shown_words, with_repeats = check_budget(data)
     scored = score_report(report['vectors'], report['sections'])
-    key = {'page': page, 'page_sha256': data['page_sha256'], 'freeze_sha256': ec.sha256(path), 'code': code,
+    key = {'page': page, 'page_sha256': page_sha, 'freeze_sha256': ec.sha256(path), 'code': code,
            'items': {f'p{n + 1:02d}': {'kind': kind, 'strength': e['strength'], 'h': e['h'], 'i': e['i'], 'x': e['x']}
                      for n, (kind, e) in enumerate(arranged)},
-           'zones': data['_zkey']}
-    (out / f'key-{page}-{data["page_sha256"][:12]}.json').write_text(json.dumps(key, indent=1, ensure_ascii=False),
+           'zones': data['_zkey'], 'template_sha256': template_sha, 'choices': data['choices']}
+    (out / f'key-{page}-{page_sha[:12]}.json').write_text(json.dumps(key, indent=1, ensure_ascii=False),
                                                                     encoding='utf-8')
     try:
         _register(root, {page: (TITLE, html)})
@@ -919,7 +961,7 @@ def build(out, root, page=PAGE, report=None) -> dict:
             'repeated_home_paragraphs': sum(c > 1 for c in (lambda hs: [hs.count(h) for h in set(hs)])(
                 [e['h'] for _k, e in arranged])),
             'displayed_words': shown_words, 'displayed_words_with_repeats': with_repeats, 'marks': len(zoned) + len(arranged), 'code_commit': code['commit'],
-            'page_bytes': len(html.encode()), 'page_sha256': data['page_sha256']}
+            'page_bytes': len(html.encode()), 'page_sha256': page_sha}
 
 
 def summary(out, answers, page=PAGE) -> dict:
@@ -928,8 +970,17 @@ def summary(out, answers, page=PAGE) -> dict:
     keys = [json.loads(k.read_text(encoding='utf-8')) for k in sorted(Path(out).glob(f'key-{page}-*.json'))]
     saved = json.loads(Path(answers).read_text(encoding='utf-8')) if Path(answers).exists() else {}
     answer = (saved.get(page) if isinstance(saved, dict) else None) or {}
+    if not isinstance(answer, dict):
+        raise Refusal('answers: not in the expected shape')
+    template_answer = 'doc_id' in answer or answer.get('schema') == 'doc-review-answers/1'
     if answer:
-        match = [k for k in keys if k['page_sha256'] == answer.get('page_sha256')]
+        sha = answer.get('page_sha256')
+        if template_answer:
+            doc = re.fullmatch(re.escape(page) + r':([0-9a-f]{64})', str(answer.get('doc_id', '')))
+            if not doc or sha is not None and doc[1] != sha:
+                raise Refusal('answers: saved for a different build of the page')
+            sha = doc[1]
+        match = [k for k in keys if k['page_sha256'] == sha]
         if not match:
             raise Refusal('answers: saved for a different build of the page')
     elif len(keys) == 1:
@@ -940,6 +991,23 @@ def summary(out, answers, page=PAGE) -> dict:
     marks, notes = answer.get('marks') or {}, answer.get('notes') or {}
     if not isinstance(marks, dict) or not isinstance(notes, dict):
         raise Refusal('answers: not in the expected shape')
+    if template_answer:
+        if answer.get('schema') != 'doc-review-answers/1' or not isinstance(answer.get('answers'), dict):
+            raise Refusal('answers: not in the expected shape')
+        marks, notes = {}, {}
+        for ident, entry in answer['answers'].items():
+            if ident not in key.get('choices', {}) and ident != 'useful':
+                raise Refusal('answers: unknown item')
+            if not isinstance(entry, dict):
+                raise Refusal('answers: malformed item')
+            if ident == 'useful':
+                notes[ident] = entry.get('note')
+            label = entry.get('choice')
+            if label is not None:
+                mapping = key['choices'].get(ident, {})
+                if not isinstance(label, str) or label not in mapping:
+                    raise Refusal('answers: unknown option')
+                marks[ident] = mapping[label]
     zc = ('AB', 'A', 'B', 'neither', 'unsure', 'unanswered')
     pc = ('yes', 'no', 'unsure', 'unanswered')
     zones = {k: dict.fromkeys(zc, 0) for k in ('agreed', 'differing')}

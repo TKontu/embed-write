@@ -51,6 +51,32 @@ class ReviewServerTests(unittest.TestCase):
                                '--root', str(self.root), *args], capture_output=True,
                               text=True, timeout=20)
 
+    def test_doc_review_routes_share_store_and_require_current_build(self):
+        build = 'd' * 64
+        (self.root / 'pages/alpha.html').write_text(json.dumps({'page_sha256': build}))
+        port = self.server()
+        get, post = '/api/answers/alpha', '/api/submit/alpha'
+        answer = {'doc_id': 'alpha:' + build, 'page_id': 'alpha', 'schema': 'doc-review-answers/1',
+                  'answers': {'unit': {'choice': 'Yes'}}}
+        body = json.dumps(answer)
+        self.assertEqual(self.request(port, 'GET', get), (204, b''))
+        for method, route in [('POST', post), ('GET', get)]:
+            self.assertEqual(self.request(port, method, route.replace('alpha', 'hidden'))[0], 404)
+            self.assertEqual(self.request(port, method, route, headers={'Host': 'outside.example'})[0], 421)
+        self.assertEqual(self.request(port, 'POST', post, body, {'Content-Type': 'text/plain'})[0], 415)
+        self.assertEqual(self.request(port, 'POST', post, ' '*(self.rs._MAX_BODY+1))[0], 413)
+        self.assertEqual(self.request(port, 'POST', post, '[]')[0], 400)
+        self.assertEqual(self.request(port, 'POST', post, body)[0], 200)
+        self.assertEqual(json.loads(self.request(port, 'GET', get)[1]), answer)
+        record, = (self.root / 'history').glob('*.json')
+        self.assertEqual(json.loads(record.read_text())['answer'], answer)
+        self.assertEqual(self.cli('restore', '--page', 'alpha', '--snapshot', record.name).returncode, 0)
+        self.assertEqual(self.request(port, 'POST', post, body.replace(build, 'e'*64))[0], 409)
+        self.assertEqual(len(list((self.root / 'history').iterdir())), 1)
+        (self.root / 'answers.json').write_text('broken')
+        self.assertEqual(self.request(port, 'POST', post, body)[0], 500)
+        self.assertEqual((self.root / 'answers.json').read_text(), 'broken')
+
     def test_overflow_floats_rejected_without_writes(self):
         port = self.server()
         for number in ('1e999', '-1e999'):
