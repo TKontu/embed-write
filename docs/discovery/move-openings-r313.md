@@ -1,6 +1,6 @@
 # SQ-06 · Is the opening in the text or in the reader's eye
 
-R313/A238 froze the draw, both displays, the scores and the readings in step 1, before any request. R313/A240 ran step 2; its result, not yet audited, is under "The run (step 2)". The rule is row SQ-06 of `docs/todo-09-corpus.md`; the record is `experiments/preregistration/move_openings.json`, in force since PR #1243 (D-034). The labels are those of two language models; no expert or operator judged anything here.
+R313/A238 froze the draw, both displays, the scores and the readings in step 1, before any request. R313/A240 ran step 2; its result, audited (D-023), is under "The run (step 2)" and "The audit". The rule is row SQ-06 of `docs/todo-09-corpus.md`; the record is `experiments/preregistration/move_openings.json`, in force since PR #1243 (D-034). The labels are those of two language models; no expert or operator judged anything here.
 
 ## Population and draw
 
@@ -39,7 +39,7 @@ module_sha256=3d544dd45198fe709ca4bb020b4fadce0cf9be4ec1fd6a08fdb1f91cbcc19685
 
 ## The run (step 2)
 
-R313/A240 ran the frozen passes and the one `read` on 2026-12-12 (times UTC). **Unaudited: the D-023 strong-model audit comes before the reading is reported.** Basis: labels of two language models on 65 sections of 31 documents, no expert or operator judgment. L is the local reader `c0.qwen4-35b-a3b-iq4`, D is `deepseek-v4-flash`. Figures are rounded to three places; the reading comes from the unrounded ones.
+R313/A240 ran the frozen passes and the one `read` on 2026-12-12 (times UTC). **The D-023 strong-model audit passes with notes ("The audit", below).** Basis: labels of two language models on 65 sections of 31 documents, no expert or operator judgment. L is the local reader `c0.qwen4-35b-a3b-iq4`, D is `deepseek-v4-flash`. Figures are rounded to three places; the reading comes from the unrounded ones.
 
 **The module's reading, before the added rule** (verbatim from `results.json`; the module does not know that rule)
 
@@ -49,9 +49,14 @@ R313/A240 ran the frozen passes and the one `read` on 2026-12-12 (times UTC). **
 >
 > consequence: the readers do not need the heading and the visible start; step 2 may describe openings on this corpus, as labels of language models, and the planner may draft one row that names them, after MV-22's answers; it does not show that the labels are right, and a change of subject at the start is a cue of the text that stays
 
-**What the added rule still asks.** One hidden display is faulty (see "Known before the run"), and the row's amendment of 2026-12-12 guards reading (4), which is the one the module gives. The guarding figure is the audit's. This lane did not compute it.
+**What the added rule asks.** One hidden display is faulty (see "Known before the run"), and the row's amendment of 2026-12-12 guards reading (4), which is the one the module gives. The guarding figure is the audit's. This lane did not compute it.
 
-> E in *hidden* without that section, for L and for D: **[left open for the D-023 audit]**
+| Reader | E in *hidden* without that section | 95% interval | Shown | Sections | Documents |
+| --- | ---: | --- | --- | ---: | ---: |
+| L | 1.121 | [0.835, 1.418] | yes | 64 | 30 |
+| D | 0.910 | [0.725, 1.091] | yes | 64 | 30 |
+
+Shown for both, so by the rule reading (4) is reported without "but it rests on one faulty display", and what (4) leads to holds. The figures are the audit's.
 
 | Reader | Display | Unanswered share | E | 95% interval | Shown | Ruled out | Sections | Documents |
 | --- | --- | ---: | ---: | --- | --- | --- | ---: | ---: |
@@ -86,7 +91,7 @@ Other figures of E. "Shown" and "ruled out" are the module's flags by the same b
 | Without sections MV-09 read from, D, *seen* | 0.379 | [0.128, 0.637] | yes | no | 14 | 9 |
 | Without sections MV-09 read from, D, *hidden* | 0.601 | [0.365, 0.903] | yes | no | 14 | 9 |
 
-The false opening is the gain of the lead's first sentence, the first one listed in *hidden*, which opens no section. It is above 0 for both readers, with point values below those of the real opening in *hidden*; no frozen figure tests that gap. D's figure for an opening first in its chunk rests on 2 sections.
+The false opening is the gain of the lead's first sentence, the first one listed in *hidden*. It opens no section, but it does begin a paragraph. It meets the "shown" bar for both readers and is 0.50 (L) and 0.59 (D) of E in *hidden*, so part of the contrast is not the section's opening; no frozen figure tests the gap (the audit's post hoc figures are below). D's figure for an opening first in its chunk rests on 2 sections.
 
 κ between L and D on the sections' own sentences: *seen* 0.676, *hidden* 0.692.
 
@@ -148,6 +153,19 @@ freeze.json=957494ff984e14cc9bdf80fe52e558575b10cd7a3e944c38d8761de03ac9c665
 requests.jsonl=cf1052909bb6b6ead517177daf38da8bdd70ce47b1d6b5161734c92af8b69e60
 results.json=fb13415a1cc8e78c135d20b7bac9e1209f05984010d3ab0333a9ed7fa7c55d0b
 ```
+
+### The audit
+
+D-023 strong-model audit of head dfe7b08 (itself LLM-built): passes with notes, 0 material findings, 423 values recomputed with 0 mismatches ([comment](https://github.com/TKontu/embed-write/pull/1259#issuecomment-7661907677)). What follows is post hoc, LLM-on-LLM, and decides nothing:
+
+- **Any paragraph start carries part of it.** In *hidden* the first sentences of later paragraphs inside the sections gain 0.419 [0.259, 0.599] (L) and 0.262 [0.064, 0.446] (D). The section's opening exceeds them by 0.680 [0.332, 1.016] and 0.640 [0.420, 0.904], and the false opening by 0.546 [0.103, 0.946] and 0.367 [0.150, 0.600]. A row that names openings should compare them with paragraph starts, not with all sentences.
+- **Not a drift by position, nor one document.** In *hidden* the gain falls to 0.202 (L) and 0.223 (D) at the second sentence, and lies between -0.223 and -0.010 (L) and between -0.082 and 0.073 (D) at the third to fifth. Leaving out any one document keeps E within 1.019 to 1.143 (L) and 0.873 to 0.934 (D).
+- **The reading's "do not need" holds by the bars.** L's contrast is still smaller in *hidden*, by 0.272 [-0.007, 0.566], an interval that takes in 0.
+
+Two limits the frozen row does not name:
+
+- **Fresh sections, not fresh documents.** 23 of the 31 documents also gave a section to MV-20's draw, on which the scores were fitted. On the other 8 (21 sections) E in *hidden* is 1.356 [0.775, 1.928] (L) and 1.088 [0.879, 1.332] (D).
+- **The journal keeps parsed labels only,** no reply text and no digest of the prompt sent, so the parsing cannot be audited afterwards.
 
 ### Limits, from the frozen row
 
