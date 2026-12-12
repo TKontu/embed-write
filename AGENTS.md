@@ -62,11 +62,11 @@ through implementation.
 
 ## Operator review pages (D-079)
 
-Every page the operator is asked to read or mark shows the paper itself: the running text in reading
+Every new page the operator is asked to read or mark, and every older one still to be marked, shows the paper itself: the running text in reading
 order, the item highlighted in place, and its question and decision in a comment bubble in the side
 margin beside the highlight. Do not build card or list layouts, or extracts cut away from the text,
-unless the operator asks for one. Keep method notes out of the way (at most three lines on top, the
-rest in a closed fold). A packet for such a page names D-079, and its acceptance includes a look at
+unless the operator asks for one. Keep method notes out of the way: at most three lines on top, the page's main limit
+among them, the rest in a closed fold. A packet for such a page names D-079, and its acceptance includes a look at
 the page in a real browser. The loop manager opens and judges the page before the operator is asked.
 
 ## Local compute: lease with `gq` (D-069)
