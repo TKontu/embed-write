@@ -16,6 +16,9 @@ export const DEFAULT_OVERLAY = 'moves';
 // RE-09: granularity toggle; one level at a time. A signal without `level` is 'paragraph'.
 export const GRANULARITIES = Object.freeze(['section', 'paragraph', 'sentence']);
 export const DEFAULT_GRANULARITY = 'paragraph';
+// RE-05: how a passage does not fit the pattern; a pattern fit, never a fault (I8). Shown by the underline's
+// shape (signals.css). Unwired by design: no producer sets `fit` until the placement, register and support layers do.
+export const FITS = Object.freeze(['out-of-place', 'off-register', 'unsupported']);
 /** @param {unknown} name @param {string} what @returns {string} */
 const checkGranularity = (name, what) => {
   if (typeof name !== 'string' || !GRANULARITIES.includes(name)) throw new Error(`${what} must be one of ${GRANULARITIES.join(', ')}: ${name}`);
@@ -25,6 +28,11 @@ const checkGranularity = (name, what) => {
 const checkOverlay = (name, what) => {
   if (typeof name !== 'string' || !OVERLAYS.includes(name)) throw new Error(`${what} must be one of ${OVERLAYS.join(', ')}: ${name}`);
   return name;
+};
+/** @param {unknown} fit @returns {string | undefined} undefined when the signal carries no fit */
+const checkFit = (fit) => {
+  if (fit !== undefined && (typeof fit !== 'string' || !FITS.includes(fit))) throw new Error(`signal fit must be one of ${FITS.join(', ')}: ${fit}`);
+  return fit;
 };
 
 /** @param {{ layer: unknown, confidence: unknown }} s */
@@ -37,7 +45,7 @@ const checkSignalValues = (s) => {
 };
 
 /**
- * @typedef {{ node_id: string, kind: string, confidence: number, layer: string, overlay?: string, level?: string }} Signal
+ * @typedef {{ node_id: string, kind: string, confidence: number, layer: string, overlay?: string, level?: string, fit?: string }} Signal
  * @param {import('prosemirror-model').Node} doc
  * @param {Signal[]} signals
  * @param {{ weakBelow?: number, overlay?: string, granularity?: string }} [opts] overlay / granularity: decorate only
@@ -60,6 +68,7 @@ export function signalDecorations(doc, signals, opts = {}) {
   const decos = [];
   for (const s of signals) {
     checkSignalValues(s);
+    const fit = checkFit(s.fit);
     const c = s.confidence;
     const overlay = checkOverlay(s.overlay === undefined ? DEFAULT_OVERLAY : s.overlay, 'signal overlay');
     if (only !== undefined && overlay !== only) continue;
@@ -75,6 +84,7 @@ export function signalDecorations(doc, signals, opts = {}) {
       'data-signal-strength': strength,
       'data-signal-overlay': overlay,
       'data-signal-level': level,
+      ...(fit === undefined ? {} : { 'data-signal-fit': fit }),
       class: `signal signal-${s.layer} signal-${strength}`,
     }));
   }
@@ -140,8 +150,8 @@ export function toggleSignalOverlay(state, dispatch) {
 /**
  * IA-02: build a ProseMirror command storing analysis results `signals` in the signalOverlayKey plugin
  * state. The transaction carries only plugin meta (no steps), so the document is never changed;
- * on/off, overlay and granularity are preserved. Signals are validated (layer, confidence, overlay,
- * level) here, before any dispatch; the array is copied. Once set, decorations come from the stored
+ * on/off, overlay and granularity are preserved. Signals are validated (layer, confidence, fit,
+ * overlay, level) here, before any dispatch; the array is copied. Once set, decorations come from the stored
  * signals instead of the plugin's getSignals. Unwired by design until IA-01 (request results) and
  * RE-10 / the app shell install the plugin.
  * @param {Signal[]} signals
@@ -156,6 +166,7 @@ const checkSignals = (signals) => {
   if (!Array.isArray(signals)) throw new Error('signals must be an array');
   for (const s of signals) {
     checkSignalValues(s);
+    checkFit(s.fit);
     checkOverlay(s.overlay === undefined ? DEFAULT_OVERLAY : s.overlay, 'signal overlay');
     checkGranularity(s.level === undefined ? DEFAULT_GRANULARITY : s.level, 'signal level');
   }

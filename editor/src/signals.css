@@ -28,6 +28,31 @@
   outline-offset: -1px;
 }
 
+/* RE-05: a block that does not fit the pattern gets an underline; its shape says how, so nothing rests on
+   colour. The line takes the text's own colour: a hue for fit would belong to the legend (I3). It takes no
+   space. The words name a pattern fit, not a fault (I8). Styles and lengths are provisional under G-09. */
+.signal[data-signal-level="paragraph"][data-signal-fit],
+.signal[data-signal-level="sentence"][data-signal-fit] {
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.signal[data-signal-level="paragraph"][data-signal-fit="out-of-place"],
+.signal[data-signal-level="sentence"][data-signal-fit="out-of-place"] {
+  text-decoration-style: wavy;
+}
+
+.signal[data-signal-level="paragraph"][data-signal-fit="off-register"],
+.signal[data-signal-level="sentence"][data-signal-fit="off-register"] {
+  text-decoration-style: dotted;
+}
+
+.signal[data-signal-level="paragraph"][data-signal-fit="unsupported"],
+.signal[data-signal-level="sentence"][data-signal-fit="unsupported"] {
+  text-decoration-style: dashed;
+}
+
 /* LG-06: neutral cases. Kind "other" takes legend.other from the legend stylesheet. Unlabeled text
    (no signal) carries no .signal class, and a kind that is neither a genre move nor "other" gets no
    --signal-color; both fall back to transparent above, so no colour is invented (I3). */
