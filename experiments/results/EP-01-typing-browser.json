@@ -1,0 +1,113 @@
+{
+  "item": "EP-01",
+  "environment": "headless Chromium over CDP (a frame proxy, not measured display latency)",
+  "document": "LLM-built synthetic, generated deterministically in memory (bench/fp03-profile.js)",
+  "words": 100000,
+  "blocks": 1396,
+  "places_block_index": [
+    6,
+    702,
+    1386
+  ],
+  "repetitions": 5,
+  "measured_keys_per_load": 120,
+  "warmup_keys_per_place": 10,
+  "key_gap_ms": 100,
+  "margin_ms": 16.7,
+  "commit": "5ff3add384d4f0d097ba3621cff13d52453a1dbd",
+  "started": "2026-12-12T07:59:20.832Z",
+  "ended": "2026-12-12T08:04:15.490Z",
+  "chromium": "Chrome/141.0.7390.37",
+  "node": "v22.23.2",
+  "machine": {
+    "cpu": "AMD Ryzen Threadripper PRO 3945WX 12-Cores",
+    "logical_cpus": 20,
+    "memory_gb": 216,
+    "os": "linux 7.0.0-48-generic"
+  },
+  "load_average_start": [
+    7.3,
+    7.45,
+    9.61
+  ],
+  "load_average_end": [
+    13.04,
+    11.05,
+    10.48
+  ],
+  "arms": {
+    "plain": {
+      "keys": 600,
+      "median_ms": 8.5,
+      "p95_ms": 12.6,
+      "max_ms": 30.3,
+      "load_p95_ms": [
+        10,
+        9.9,
+        12,
+        20.4,
+        12
+      ],
+      "decision_ms": 12,
+      "signals_shown": 0,
+      "plugins": 1,
+      "script_ms": {
+        "median": 6.9,
+        "p95": 10.5,
+        "max": 23.7
+      },
+      "keys_in_document_at_input_end": 600,
+      "keys_in_document_at_frame": 600
+    },
+    "off": {
+      "keys": 600,
+      "median_ms": 9.7,
+      "p95_ms": 21.1,
+      "max_ms": 78.5,
+      "load_p95_ms": [
+        11,
+        10.7,
+        22.2,
+        14.2,
+        27.7
+      ],
+      "decision_ms": 14.2,
+      "signals_shown": 0,
+      "plugins": 20,
+      "script_ms": {
+        "median": 7.95,
+        "p95": 15.7,
+        "max": 51
+      },
+      "keys_in_document_at_input_end": 600,
+      "keys_in_document_at_frame": 600
+    },
+    "on": {
+      "keys": 600,
+      "median_ms": 10.3,
+      "p95_ms": 15.2,
+      "max_ms": 34.6,
+      "load_p95_ms": [
+        13.6,
+        13.5,
+        12.2,
+        25.1,
+        12.8
+      ],
+      "decision_ms": 13.5,
+      "signals_shown": 233,
+      "plugins": 20,
+      "script_ms": {
+        "median": 8.5,
+        "p95": 12.5,
+        "max": 28.9
+      },
+      "keys_in_document_at_input_end": 600,
+      "keys_in_document_at_frame": 600
+    }
+  },
+  "reading": "within the margin",
+  "off_minus_plain_ms": 2.2,
+  "on_minus_plain_ms": 1.5,
+  "plain_load_p95_range_ms": 10.5
+}
