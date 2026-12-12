@@ -42,9 +42,10 @@ RULE = {'a': f'{MIN_WORDS} to {MAX_WORDS} words over the source paragraphs of th
         'd': 'the report is not the one of OP-01\'s first or second freeze'}
 
 TITLE = 'Notes on the sentences of three sections'
-SUBTITLE = ('Three sections from three reports; the rest of each report is left out. Two language models made the notes '
-            'and nobody has checked them. {unmarked} of {sentences} sentences have no note because the models differed, '
-            'gave no answer or chose "other".')
+SUBTITLE = ('Three sections from three documents; the rest of each is left out, and the text is rough as converted. '
+            'Two language models made the notes and nobody has checked them. {unmarked} of the {sentences} sentences '
+            'they were asked about have no note because the models differed, gave no answer or chose "other".')
+NOT_ASKED = ' Another {words} words have no note because the models were not asked about them.'  # left out at 0
 QUESTION = 'Do the notes on the highlighted sentences say what those sentences do in this section?'
 QUESTION_BODY = 'If a note seems wrong or unclear, say which one in the text field.'
 OPTIONS = ['Yes, mostly', 'Partly', 'No, mostly not', 'Cannot tell']
@@ -147,9 +148,15 @@ def _runs(text, spans, moves) -> list[list]:
     return runs
 
 
+def _words_outside(text, spans) -> int:
+    """Words of the shown paragraph with a letter or digit that stand in no frame sentence."""
+    edges = [0, *(x for span in spans for x in span), len(text)]
+    return sum(any(c.isalnum() for c in w) for a, b in zip(edges[::2], edges[1::2]) for w in text[a:b].split())
+
+
 def page_data(sections, labels, definitions) -> dict:
     """The template's document, the counts and the answer choices. ``labels``: (L, D) pairs per section."""
-    blocks, notes, questions, reasons, total = [], [], [], Counter(), 0
+    blocks, notes, questions, reasons, total, outside = [], [], [], Counter(), 0, 0
     for n, (section, pairs) in enumerate(zip(sections, labels, strict=True), 1):
         heading = rp.show(section['heading'] or '')
         if not heading:
@@ -170,18 +177,20 @@ def page_data(sections, labels, definitions) -> dict:
             if spans is None:
                 raise Refusal('refused: a sentence is not in its paragraph')
             blocks.append({'id': block, 'type': 'p', 'text': text})
+            outside += _words_outside(text, spans)
             for start, end, move in _runs(text, spans, [next(moves) for _ in spans]):
                 notes.append({'id': f'm{len(notes) + 1:02d}', 'side': 'left', 'kind': 'move', 'block': block,
                               'start': rp._utf16(text[:start]), 'end': rp._utf16(text[:end]),
                               'title': move, 'body': definitions[move]})
     unmarked = sum(reasons.values())
     view = {'schema': 'doc-review/1', 'title': TITLE,
-            'subtitle': SUBTITLE.format(unmarked=unmarked, sentences=total),
+            'subtitle': SUBTITLE.format(unmarked=unmarked, sentences=total)
+            + (NOT_ASKED.format(words=outside) if outside else ''),
             'blocks': blocks, 'annotations': questions + notes}
     return {'view': view, 'choices': {q['id']: {o: o for o in OPTIONS} for q in questions},
             'counts': {'words': [section_words(s) for s in sections], 'sentences': total, 'marked': total - unmarked,
                        'unmarked': {r: reasons[r] for r in ('differ', 'no answer', 'other')},
-                       'highlights': len(notes), 'questions': len(questions)}}
+                       'words_not_asked': outside, 'highlights': len(notes), 'questions': len(questions)}}
 
 
 # --- inputs (real data) -------------------------------------------------------------------------------------------
@@ -233,7 +242,7 @@ def _choice(loaded) -> dict:
 def freeze(out) -> dict:
     """Choose the three sections by rule, from text and counts only, and write OUT/freeze.json once."""
     record = {'row': 'MV-22', 'page': PAGE, 'rule': RULE, **_choice(load_sections()),
-              'wording': {'title': TITLE, 'subtitle': SUBTITLE, 'question': QUESTION, 'body': QUESTION_BODY,
+              'wording': {'title': TITLE, 'subtitle': SUBTITLE + NOT_ASKED, 'question': QUESTION, 'body': QUESTION_BODY,
                           'options': OPTIONS},
               'code': rp.code_commit(), 'frozen_at': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
     rp.write_freeze(out, record)

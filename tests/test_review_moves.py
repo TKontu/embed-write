@@ -117,7 +117,7 @@ class MarkTest(unittest.TestCase):
         self.assertEqual(got, [('orient', s[0])])
         self.assertEqual(data['counts']['unmarked'], {'differ': 1, 'no answer': 3, 'other': 1})
         self.assertEqual((data['counts']['sentences'], data['counts']['marked']), (30, 25))
-        self.assertIn('5 of 30 sentences have no note', data['view']['subtitle'])
+        self.assertIn('5 of the 30 sentences they were asked about have no note', data['view']['subtitle'])
 
     def test_runs_join_across_whitespace_only(self):
         a, b, c, d = (sent(w) for w in 'abcd')
@@ -134,6 +134,15 @@ class MarkTest(unittest.TestCase):
         self.assertEqual(got, [('orient', b)])
         note = next(x for x in data['view']['annotations'] if x['side'] == 'left')
         self.assertEqual(note['start'], len(a) + 2)
+
+    def test_words_the_models_were_not_asked_about_are_stated(self):
+        a, b = sent('a'), sent('b')
+        _, data = self.notes([{'text': f'Two words {a} [4] - {b}', 'frame': [a, b]},
+                              {'text': 'A loose line.', 'frame': []}],
+                             same(section(paras=[para(a, b)])))
+        self.assertEqual(data['counts']['words_not_asked'], 6)
+        self.assertTrue(data['view']['subtitle'].endswith(
+            'chose "other". Another 6 words have no note because the models were not asked about them.'))
 
     def test_whole_text_once_and_in_order(self):
         secs = three()
@@ -161,9 +170,10 @@ class MarkTest(unittest.TestCase):
             if a['side'] == 'left':
                 self.assertEqual((a['kind'], a['title'], a['body']), ('move', 'report', MOVES['report']))
         self.assertEqual(view['subtitle'],
-                         'Three sections from three reports; the rest of each report is left out. Two language models '
-                         'made the notes and nobody has checked them. 0 of 36 sentences have no note because the '
-                         'models differed, gave no answer or chose "other".')
+                         'Three sections from three documents; the rest of each is left out, and the text is rough as '
+                         'converted. Two language models made the notes and nobody has checked them. 0 of the 36 '
+                         'sentences they were asked about have no note because the models differed, gave no answer or '
+                         'chose "other".')
         self.assertEqual(len({a['id'] for a in view['annotations']}), len(view['annotations']))
 
     def test_refuses_no_heading_wrong_length_and_unknown_move(self):
