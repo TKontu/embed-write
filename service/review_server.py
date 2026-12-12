@@ -60,6 +60,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from service.oversize import drain_refused_body
+
 _DEFAULT_PORT = 8742
 _MAX_BODY = 1024 * 1024
 # A stored record is an accepted body re-indented, with non-ASCII as \u escapes (up to 6x), plus
@@ -270,6 +272,8 @@ def _make_handler(root: Path, allow_hosts: tuple[str, ...] = ()) -> type[BaseHTT
             if length < 0 or length > _MAX_BODY:
                 self.close_connection = True
                 self._json(413 if length > _MAX_BODY else 400, {"error": "invalid body size"})
+                if length > _MAX_BODY:
+                    drain_refused_body(self, length)
                 return
             raw = self.rfile.read(length)
             try:

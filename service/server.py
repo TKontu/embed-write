@@ -19,6 +19,7 @@ from typing import Any, Callable, Sequence
 
 from service.contract import DEFAULT_MAX_NODE_CHARS, ContractError, validate_items
 from service.network_guard import NetworkGuardError, NetworkPolicy, check_host, guard_sockets
+from service.oversize import drain_refused_body
 
 Handler = Callable[[Sequence[dict]], Sequence[Any]]
 
@@ -148,6 +149,7 @@ class AnalysisService:
                 if length < 0 or length > service._max_body:
                     self.close_connection = True
                     self._send(413, {"error": f"body exceeds {service._max_body} bytes"})
+                    drain_refused_body(self, length)
                     return
                 try:
                     items = _parse_items(
