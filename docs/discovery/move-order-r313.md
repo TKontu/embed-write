@@ -1,13 +1,13 @@
 # SQ-03: do sentence moves follow an order inside a section (R313/A231)
 
-**Reading, unaudited until the D-023 audit: "no order of sentence moves shown"** (reading 3 of the frozen rule), on labels of language models, one section from each of 40 documents, no expert or operator judgment.
+**Reading: "no order of sentence moves shown"** (reading 3 of the frozen rule; D-023 audit by an LLM auditor on the strong model: passes with notes, folded in here and at the end), on labels of language models, one section from each of 40 documents, no expert or operator judgment.
 
-Gain (a) is shown for neither deciding reader, and its power is 0.95 for both. No interval lies wholly below 0. What the rule attaches to this reading: no further order test on this corpus, and D-039's step 2 stays at description.
+Gain (a) is shown for neither deciding reader, and its power is 0.95 for both. No interval lies wholly below 0. What the rule attaches to this reading: no further order test on this corpus, and D-039's step 2 stays at description. This rests less on the frozen power figure than on the auditor's post hoc simulation: an order of about 0.085 bits per transition or more would have been shown for a reader in 80 % of cases. It holds for which move stands next to which on these labels (κ 0.65); a weaker order, or one that better labels would show, is not ruled out.
 
 "Not shown" is not "absent". Two things weaken it:
 
-- **The power figure is generous.** It simulates from the fitted table, which carries the sampling noise of its counts as if it were order. On ten invented data sets of about this size with no order at all, the same procedure (40 simulated sets each) gave a power of 0.68 to 1.00 for (a) and 0.45 to 0.90 for (b). This was found and written into the module before the run; the frozen rule was not changed. The row itself calls the figure indicative only.
-- **The intervals of (a) reach just above the 0.05 floor** (0.055 for L, 0.057 for D). A weak order of about that size is not excluded.
+- **The power figure is generous.** It simulates from the fitted table, which carries the sampling noise of its counts as if it were order. On ten invented data sets of about this size with no order at all, the same procedure (40 simulated sets each) gave a power of 0.68 to 1.00 for (a) and 0.45 to 0.90 for (b). This was found and written into the module before the run; the frozen rule was not changed. The row itself calls the figure indicative only. The fitted table carries about 0.12 bits per transition (auditor's figure), six times the measured gain, so 0.95 is the power to find an order of that size. In the auditor's simulation about three in four data sets of this size with no order pass the 0.8 bar, so the bar did not separate reading (3) from (4).
+- **The intervals of (a) reach just above the 0.05 floor** (0.055 for L, 0.057 for D), and they are narrower than their nominal 95 %, since the documents are resampled without a refit: with no order they held 0 in about 80 % of the auditor's data sets. An order up to about 0.08 bits per transition is not excluded.
 
 ## Basis
 
@@ -31,7 +31,7 @@ Gains are in bits per transition between runs, for held-out sections, against 20
 | D | 546 | 0.022 | [-0.014, 0.057] | 0.008 | [-0.021, 0.033] | 2.694 | 0.950 | 0.580 | 0.580 |
 | M | 553 | 0.010 | [-0.022, 0.041] | 0.008 | [-0.012, 0.027] | 2.673 | not computed | not computed | not computed |
 
-Nothing is shown for any reader. Power for (b) is under 0.8 for both deciding readers, so the run supports no statement on direction by itself.
+Nothing is shown for any reader, though every gain is small and positive. Power for (b) is under 0.8 for both deciding readers, so the run supports no statement on direction by itself.
 
 ## Beside, deciding nothing
 
@@ -67,7 +67,7 @@ Four of the six pairs have an interval above 0 for at least one gain, and every 
 | M | into a chunk | 97 | -0.010 | [-0.215, 0.189] |
 | M | rest | 456 | 0.014 | [-0.036, 0.070] |
 
-D's transitions into a chunk stand out, on 50 transitions and as one of six such figures. It is not a reading, and its cause was not examined.
+D's transitions into a chunk stand out, on 50 transitions and as one of six such figures. Off those 50 transitions D's gain is -0.001, so D's 0.022 comes wholly from the seams between its own prompts. That points at the reader, not the text, if it is anything. It is not a reading.
 
 **Counts of run to next run** (row: from; column: to)
 
@@ -138,3 +138,7 @@ power.json=778166dd7967b1636cd84caa470ec9f8957fcf6f5db9a241af9d5a6d9aaaaf6f
 results.json=90e499ca22a1beb4b725786a3cfdd3e56536538e891773b70d9d38006d351d3b
 experiments/move_order.py=9e3401817f851bee61dccc17b35b06163aa3fe8a9210399dd25f59931765b1c5
 ```
+
+## The audit
+
+D-023, PR #1231 at head `0743f0c95290c36bd044be6fab0d7391dc17c1e6`, issuecomment-7654265222 and its second part issuecomment-7654536037. An LLM auditor on the strong model, no expert or operator judgment; its simulations are post hoc. Gains, intervals and counts were recomputed from the stored labels by code written from the row and agree to 1e-15; the mapping of requests to sections was MV-20's own and was not rebuilt independently. Not checked: the labels themselves, and power for both readers at once. With no order, (a) was shown in 2 to 3 % of the auditor's data sets. The power for (b) above is a high draw of its seed; the auditor's runs give about 0.70 for L and 0.51 for D, under 0.8 either way.
