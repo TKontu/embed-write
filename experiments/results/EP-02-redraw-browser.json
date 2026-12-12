@@ -1,0 +1,3758 @@
+{
+  "commit": "29bb82572326b809e7d1d1011503080435a46127",
+  "started": "2026-12-12T17:01:02.649Z",
+  "words": 10000,
+  "environment": "headless Chromium, synthetic LLM-built text, made-up signals and no real analysis",
+  "mathThreads": {
+    "OPENBLAS_NUM_THREADS": "2",
+    "OMP_NUM_THREADS": "2",
+    "MKL_NUM_THREADS": "2"
+  },
+  "attempts": [
+    {
+      "void": false,
+      "main": {
+        "actions": {
+          "letter": {
+            "repetitions": 1200,
+            "exceptions": [],
+            "records": {
+              "characterData / edited block": 1200,
+              "attributes / root.class (exempt)": 1200
+            },
+            "viewUpdates": {
+              "1": 1200
+            }
+          },
+          "backspace": {
+            "repetitions": 1200,
+            "exceptions": [],
+            "records": {
+              "characterData / edited block": 1400,
+              "attributes / root.class (exempt)": 1200
+            },
+            "viewUpdates": {
+              "1": 1200
+            }
+          },
+          "enter": {
+            "repetitions": 20,
+            "exceptions": [],
+            "records": {
+              "attributes / edited block": 100,
+              "characterData / edited block": 20,
+              "childList / root": 20,
+              "attributes / root.class (exempt)": 20
+            },
+            "viewUpdates": {
+              "1": 20
+            },
+            "tintedBefore": 10,
+            "lostTint": 10
+          },
+          "join": {
+            "repetitions": 20,
+            "exceptions": [],
+            "records": {
+              "characterData / edited block": 20,
+              "childList / root": 20,
+              "attributes / root.class (exempt)": 20
+            },
+            "viewUpdates": {
+              "1": 20
+            }
+          },
+          "one": {
+            "repetitions": 50,
+            "exceptions": [],
+            "records": {
+              "attributes / signal target block": 77,
+              "attributes / root.class (exempt)": 50
+            },
+            "viewUpdates": {
+              "1": 50
+            },
+            "targetIndices": [
+              0,
+              3,
+              6,
+              9,
+              12,
+              15,
+              18,
+              21,
+              24,
+              27,
+              30,
+              33,
+              36,
+              39,
+              42,
+              45,
+              48,
+              51,
+              54,
+              57,
+              60,
+              63,
+              66,
+              69,
+              72,
+              75,
+              78,
+              81,
+              84,
+              87,
+              90,
+              93,
+              96,
+              99,
+              102,
+              105,
+              108,
+              111,
+              114,
+              117,
+              120,
+              123,
+              126,
+              129,
+              132,
+              135,
+              138,
+              0,
+              3,
+              6
+            ]
+          },
+          "all": {
+            "repetitions": 5,
+            "exceptions": [],
+            "records": {
+              "attributes / signal target block": 376,
+              "attributes / root.class (exempt)": 5
+            },
+            "viewUpdates": {
+              "1": 5
+            }
+          },
+          "combined": {
+            "repetitions": 5,
+            "exceptions": [],
+            "records": {
+              "attributes / signal target block": 376,
+              "attributes / root.class (exempt)": 5
+            },
+            "viewUpdates": {
+              "1": 5
+            }
+          },
+          "off": {
+            "repetitions": 10,
+            "exceptions": [],
+            "records": {
+              "attributes / signal target block": 4700,
+              "attributes / root.class (exempt)": 10
+            },
+            "viewUpdates": {
+              "1": 10
+            }
+          },
+          "on": {
+            "repetitions": 10,
+            "exceptions": [],
+            "records": {
+              "attributes / signal target block": 4230,
+              "attributes / root.class (exempt)": 10
+            },
+            "viewUpdates": {
+              "1": 10
+            }
+          }
+        },
+        "page": {
+          "sites": [
+            {
+              "index": 6,
+              "place": "start",
+              "blockKind": "tinted paragraph"
+            },
+            {
+              "index": 5,
+              "place": "start",
+              "blockKind": "untinted paragraph"
+            },
+            {
+              "index": 66,
+              "place": "middle",
+              "blockKind": "tinted paragraph"
+            },
+            {
+              "index": 65,
+              "place": "middle",
+              "blockKind": "untinted paragraph"
+            },
+            {
+              "index": 138,
+              "place": "end",
+              "blockKind": "tinted paragraph"
+            },
+            {
+              "index": 137,
+              "place": "end",
+              "blockKind": "untinted paragraph"
+            }
+          ],
+          "blocks": 140,
+          "initialShown": [
+            0,
+            3,
+            6,
+            9,
+            12,
+            15,
+            18,
+            21,
+            24,
+            27,
+            30,
+            33,
+            36,
+            39,
+            42,
+            45,
+            48,
+            51,
+            54,
+            57,
+            60,
+            63,
+            66,
+            69,
+            72,
+            75,
+            78,
+            81,
+            84,
+            87,
+            90,
+            93,
+            96,
+            99,
+            102,
+            105,
+            108,
+            111,
+            114,
+            117,
+            120,
+            123,
+            126,
+            129,
+            132,
+            135,
+            138
+          ],
+          "signals": 47
+        },
+        "outsideWindow": {
+          "attributes / root.class (exempt)": 65,
+          "attributes / block": 90
+        }
+      },
+      "control": {
+        "actions": {
+          "letter": {
+            "repetitions": 5,
+            "exceptions": [
+              {
+                "repetition": 1,
+                "site": {
+                  "index": 6,
+                  "place": "start",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 2,
+                "site": {
+                  "index": 5,
+                  "place": "start",
+                  "blockKind": "untinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 3,
+                "site": {
+                  "index": 66,
+                  "place": "middle",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 4,
+                "site": {
+                  "index": 65,
+                  "place": "middle",
+                  "blockKind": "untinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 5,
+                "site": {
+                  "index": 138,
+                  "place": "end",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              }
+            ],
+            "records": {
+              "characterData / edited block": 5,
+              "attributes / root.class (exempt)": 15,
+              "attributes / root": 10,
+              "childList / root": 1400
+            },
+            "viewUpdates": {
+              "1": 5
+            }
+          },
+          "backspace": {
+            "repetitions": 5,
+            "exceptions": [
+              {
+                "repetition": 1,
+                "site": {
+                  "index": 6,
+                  "place": "start",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 2,
+                "site": {
+                  "index": 5,
+                  "place": "start",
+                  "blockKind": "untinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 3,
+                "site": {
+                  "index": 66,
+                  "place": "middle",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 4,
+                "site": {
+                  "index": 65,
+                  "place": "middle",
+                  "blockKind": "untinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 5,
+                "site": {
+                  "index": 138,
+                  "place": "end",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              }
+            ],
+            "records": {
+              "characterData / edited block": 6,
+              "attributes / root.class (exempt)": 15,
+              "attributes / root": 10,
+              "childList / root": 1400
+            },
+            "viewUpdates": {
+              "1": 5
+            }
+          },
+          "enter": {
+            "repetitions": 5,
+            "exceptions": [
+              {
+                "repetition": 1,
+                "site": {
+                  "index": 6,
+                  "place": "start",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 141,
+                    "actualBlockCount": 141,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 283,
+                    "first": {
+                      "type": "childList",
+                      "owner": "root",
+                      "atBlock": false,
+                      "members": [
+                        1682
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 2,
+                "site": {
+                  "index": 5,
+                  "place": "start",
+                  "blockKind": "untinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 141,
+                    "actualBlockCount": 141,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 283,
+                    "first": {
+                      "type": "childList",
+                      "owner": "root",
+                      "atBlock": false,
+                      "members": [
+                        1964
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 3,
+                "site": {
+                  "index": 66,
+                  "place": "middle",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 141,
+                    "actualBlockCount": 141,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 283,
+                    "first": {
+                      "type": "childList",
+                      "owner": "root",
+                      "atBlock": false,
+                      "members": [
+                        2246
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 4,
+                "site": {
+                  "index": 65,
+                  "place": "middle",
+                  "blockKind": "untinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 141,
+                    "actualBlockCount": 141,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 283,
+                    "first": {
+                      "type": "childList",
+                      "owner": "root",
+                      "atBlock": false,
+                      "members": [
+                        2528
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 5,
+                "site": {
+                  "index": 138,
+                  "place": "end",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 141,
+                    "actualBlockCount": 141,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 283,
+                    "first": {
+                      "type": "childList",
+                      "owner": "root",
+                      "atBlock": false,
+                      "members": [
+                        2810
+                      ]
+                    }
+                  }
+                ]
+              }
+            ],
+            "records": {
+              "attributes / edited block": 30,
+              "characterData / edited block": 5,
+              "childList / root": 1415,
+              "attributes / root.class (exempt)": 15,
+              "attributes / root": 10
+            },
+            "viewUpdates": {
+              "1": 5
+            },
+            "tintedBefore": 3,
+            "lostTint": 3
+          },
+          "join": {
+            "repetitions": 5,
+            "exceptions": [
+              {
+                "repetition": 1,
+                "site": {
+                  "index": 6,
+                  "place": "start",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 281,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 2,
+                "site": {
+                  "index": 5,
+                  "place": "start",
+                  "blockKind": "untinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 281,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 3,
+                "site": {
+                  "index": 66,
+                  "place": "middle",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 281,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 4,
+                "site": {
+                  "index": 65,
+                  "place": "middle",
+                  "blockKind": "untinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 281,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 5,
+                "site": {
+                  "index": 138,
+                  "place": "end",
+                  "blockKind": "tinted paragraph"
+                },
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 281,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              }
+            ],
+            "records": {
+              "characterData / edited block": 5,
+              "childList / root": 1405,
+              "attributes / root.class (exempt)": 15,
+              "attributes / root": 10
+            },
+            "viewUpdates": {
+              "1": 5
+            }
+          },
+          "one": {
+            "repetitions": 2,
+            "exceptions": [
+              {
+                "repetition": 1,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 2,
+                "site": [
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              }
+            ],
+            "records": {
+              "attributes / signal target block": 2,
+              "attributes / root.class (exempt)": 6,
+              "attributes / root": 4,
+              "childList / root": 560
+            },
+            "viewUpdates": {
+              "1": 2
+            },
+            "targetIndices": [
+              0,
+              3
+            ]
+          },
+          "all": {
+            "repetitions": 2,
+            "exceptions": [
+              {
+                "repetition": 1,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 2,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              }
+            ],
+            "records": {
+              "attributes / signal target block": 151,
+              "attributes / root.class (exempt)": 6,
+              "attributes / root": 4,
+              "childList / root": 560
+            },
+            "viewUpdates": {
+              "1": 2
+            }
+          },
+          "combined": {
+            "repetitions": 1,
+            "exceptions": [
+              {
+                "repetition": 1,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              }
+            ],
+            "records": {
+              "attributes / signal target block": 74,
+              "attributes / root.class (exempt)": 3,
+              "attributes / root": 2,
+              "childList / root": 280
+            },
+            "viewUpdates": {
+              "1": 1
+            }
+          },
+          "off": {
+            "repetitions": 5,
+            "exceptions": [
+              {
+                "repetition": 1,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 2,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 3,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 4,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 5,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              }
+            ],
+            "records": {
+              "attributes / signal target block": 2350,
+              "attributes / root.class (exempt)": 15,
+              "attributes / root": 10,
+              "childList / root": 1400
+            },
+            "viewUpdates": {
+              "1": 5
+            }
+          },
+          "on": {
+            "repetitions": 5,
+            "exceptions": [
+              {
+                "repetition": 1,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 2,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 3,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 4,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              },
+              {
+                "repetition": 5,
+                "site": [
+                  {
+                    "index": 0,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 3,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 6,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 9,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 12,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 15,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 18,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 21,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 24,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 27,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 30,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 33,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 36,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 39,
+                    "blockKind": "code_block"
+                  },
+                  {
+                    "index": 42,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 45,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 48,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 51,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 54,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 57,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 60,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 63,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 66,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 69,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 72,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 75,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 78,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 81,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 84,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 87,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 90,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 93,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 96,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 99,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 102,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 105,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 108,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 111,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 114,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 117,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 120,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 123,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 126,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 129,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 132,
+                    "blockKind": "heading"
+                  },
+                  {
+                    "index": 135,
+                    "blockKind": "paragraph"
+                  },
+                  {
+                    "index": 138,
+                    "blockKind": "paragraph"
+                  }
+                ],
+                "changes": [
+                  {
+                    "expectedBlockCount": 140,
+                    "actualBlockCount": 140,
+                    "firstDifferentIndex": 0
+                  },
+                  {
+                    "invalidRecords": 282,
+                    "first": {
+                      "type": "attributes",
+                      "owner": "root",
+                      "atBlock": false,
+                      "attribute": "contenteditable"
+                    }
+                  }
+                ]
+              }
+            ],
+            "records": {
+              "attributes / signal target block": 2115,
+              "attributes / root.class (exempt)": 15,
+              "attributes / root": 10,
+              "childList / root": 1400
+            },
+            "viewUpdates": {
+              "1": 5
+            }
+          }
+        },
+        "page": {
+          "sites": [
+            {
+              "index": 6,
+              "place": "start",
+              "blockKind": "tinted paragraph"
+            },
+            {
+              "index": 5,
+              "place": "start",
+              "blockKind": "untinted paragraph"
+            },
+            {
+              "index": 66,
+              "place": "middle",
+              "blockKind": "tinted paragraph"
+            },
+            {
+              "index": 65,
+              "place": "middle",
+              "blockKind": "untinted paragraph"
+            },
+            {
+              "index": 138,
+              "place": "end",
+              "blockKind": "tinted paragraph"
+            },
+            {
+              "index": 137,
+              "place": "end",
+              "blockKind": "untinted paragraph"
+            }
+          ],
+          "blocks": 140,
+          "initialShown": [
+            0,
+            3,
+            6,
+            9,
+            12,
+            15,
+            18,
+            21,
+            24,
+            27,
+            30,
+            33,
+            36,
+            39,
+            42,
+            45,
+            48,
+            51,
+            54,
+            57,
+            60,
+            63,
+            66,
+            69,
+            72,
+            75,
+            78,
+            81,
+            84,
+            87,
+            90,
+            93,
+            96,
+            99,
+            102,
+            105,
+            108,
+            111,
+            114,
+            117,
+            120,
+            123,
+            126,
+            129,
+            132,
+            135,
+            138
+          ],
+          "signals": 47
+        },
+        "outsideWindow": {
+          "attributes / root.class (exempt)": 26,
+          "attributes / block": 27
+        }
+      },
+      "reading": "only the blocks concerned are redrawn",
+      "browser": "Chrome/141.0.7390.37",
+      "controlFailures": {
+        "letter": 5,
+        "backspace": 5,
+        "splitJoin": 10,
+        "signals": 5,
+        "switch": 10
+      }
+    }
+  ],
+  "finished": "2026-12-12T17:02:23.025Z"
+}
