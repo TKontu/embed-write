@@ -83,6 +83,10 @@ claims (`llm=<model>`, `mineru`, `tei`, `gpu.a2000#N:6GB`, `cpu:8`). Give an hon
 revise it (`gq revise <id> --remaining 20m`). When queued, wait or report blocked; never bypass the
 queue or swap llama-swap models outside a lease. If the broker cannot be reached, proceed and say so
 in the result. A lane's assignment names the claim and estimate; its result records the lease id.
+A job under a `cpu:N` lease caps its math threads at N in the command itself
+(`OPENBLAS_NUM_THREADS=N OMP_NUM_THREADS=N MKL_NUM_THREADS=N`), and its run note records the cap
+(D-081): numpy otherwise starts one thread per core of the box, which takes more than the lease and
+runs slower on a loaded machine.
 Guide: `/work/gpuqueue/README.md`.
 
 ## Unattended rounds
