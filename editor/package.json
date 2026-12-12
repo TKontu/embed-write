@@ -21,7 +21,8 @@
     "profile:fp03": "node bench/fp03-profile.js",
     "bench:typing": "node bench/typing-latency.js",
     "bench:typing-analysis": "node bench/typing-latency.js --analysis",
-    "bench:memory": "node bench/memory-browser.js"
+    "bench:memory": "node bench/memory-browser.js",
+    "bench:redraw": "node bench/redraw-browser.js"
   },
   "dependencies": {
     "@milkdown/core": "7.23.0",
