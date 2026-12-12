@@ -1,0 +1,503 @@
+{
+  "item": "IA-03",
+  "environment": "headless Chromium over CDP (a frame proxy, not measured display latency)",
+  "document": "LLM-built synthetic, generated deterministically in memory (bench/fp03-profile.js)",
+  "words": 100000,
+  "blocks": 1396,
+  "places_block_index": [
+    6,
+    702,
+    1386
+  ],
+  "repetitions": 5,
+  "measured_keys_per_load": 120,
+  "warmup_keys_per_place": 10,
+  "key_gap_ms": 100,
+  "service": "a stub in the bench server, no real analysis",
+  "analysis_delay_ms": 50,
+  "slow_answer_ms": 3000,
+  "margin_ms": 16.7,
+  "commit": "584c9a780be703c4b085d81af4771bd69a349c81",
+  "started": "2026-12-12T13:13:42.555Z",
+  "ended": "2026-12-12T13:21:51.479Z",
+  "chromium": "Chrome/141.0.7390.37",
+  "node": "v22.23.2",
+  "machine": {
+    "cpu": "AMD Ryzen Threadripper PRO 3945WX 12-Cores",
+    "logical_cpus": 20,
+    "memory_gb": 216,
+    "os": "linux 7.0.0-48-generic"
+  },
+  "load_average_start": [
+    9.96,
+    12.94,
+    20.08
+  ],
+  "load_average_end": [
+    11.22,
+    10.83,
+    16.06
+  ],
+  "arms": {
+    "base": {
+      "keys": 600,
+      "median_ms": 9.9,
+      "p95_ms": 13.9,
+      "max_ms": 23,
+      "load_p95_ms": [
+        15.2,
+        13.1,
+        13.9,
+        12,
+        12.4
+      ],
+      "decision_ms": 13.1,
+      "signals_shown": 233,
+      "plugins": 20,
+      "script_ms": {
+        "median": 8.2,
+        "p95": 11.7,
+        "max": 18
+      },
+      "keys_in_document_at_input_end": 600,
+      "keys_in_document_at_frame": 600,
+      "per_load": {
+        "requests": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "requests_during_keys": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "answers_applied": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "answers_applied_during_keys": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "on_error": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "unhandled_rejections": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "browser_failure_notices": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "signals_shown_at_end": [
+          233,
+          233,
+          233,
+          233,
+          233
+        ],
+        "requests_received_by_stub": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "answering": {
+      "keys": 600,
+      "median_ms": 11.8,
+      "p95_ms": 17.6,
+      "max_ms": 22.2,
+      "load_p95_ms": [
+        17.5,
+        17.1,
+        17.6,
+        17.7,
+        17.7
+      ],
+      "decision_ms": 17.6,
+      "signals_shown": 233,
+      "plugins": 21,
+      "script_ms": {
+        "median": 8.6,
+        "p95": 10.9,
+        "max": 19.6
+      },
+      "keys_in_document_at_input_end": 600,
+      "keys_in_document_at_frame": 600,
+      "per_load": {
+        "requests": [
+          149,
+          149,
+          150,
+          149,
+          149
+        ],
+        "requests_during_keys": [
+          147,
+          147,
+          147,
+          147,
+          147
+        ],
+        "answers_applied": [
+          149,
+          149,
+          150,
+          149,
+          149
+        ],
+        "answers_applied_during_keys": [
+          147,
+          147,
+          147,
+          147,
+          147
+        ],
+        "on_error": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "unhandled_rejections": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "browser_failure_notices": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "signals_shown_at_end": [
+          233,
+          233,
+          233,
+          233,
+          233
+        ],
+        "requests_received_by_stub": [
+          149,
+          149,
+          150,
+          149,
+          149
+        ]
+      },
+      "set_signals_dispatch_ms": {
+        "count": 746,
+        "median": 2.8,
+        "p95": 4.1,
+        "max": 11.1
+      }
+    },
+    "slow": {
+      "keys": 600,
+      "median_ms": 10.6,
+      "p95_ms": 14.2,
+      "max_ms": 39.9,
+      "load_p95_ms": [
+        13.1,
+        13.3,
+        13.4,
+        19.8,
+        13.9
+      ],
+      "decision_ms": 13.4,
+      "signals_shown": 233,
+      "plugins": 21,
+      "script_ms": {
+        "median": 8.8,
+        "p95": 12,
+        "max": 34.3
+      },
+      "keys_in_document_at_input_end": 600,
+      "keys_in_document_at_frame": 600,
+      "per_load": {
+        "requests": [
+          149,
+          149,
+          149,
+          149,
+          149
+        ],
+        "requests_during_keys": [
+          147,
+          147,
+          147,
+          147,
+          147
+        ],
+        "answers_applied": [
+          30,
+          30,
+          30,
+          30,
+          30
+        ],
+        "answers_applied_during_keys": [
+          30,
+          30,
+          30,
+          30,
+          30
+        ],
+        "on_error": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "unhandled_rejections": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "browser_failure_notices": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "signals_shown_at_end": [
+          233,
+          233,
+          233,
+          233,
+          233
+        ],
+        "requests_received_by_stub": [
+          36,
+          36,
+          36,
+          36,
+          36
+        ]
+      },
+      "set_signals_dispatch_ms": {
+        "count": 150,
+        "median": 2.8,
+        "p95": 4.3,
+        "max": 5.7
+      }
+    },
+    "erroring": {
+      "keys": 600,
+      "median_ms": 10.4,
+      "p95_ms": 13.4,
+      "max_ms": 42.2,
+      "load_p95_ms": [
+        12.3,
+        13,
+        12.9,
+        14,
+        14.7
+      ],
+      "decision_ms": 13,
+      "signals_shown": 233,
+      "plugins": 21,
+      "script_ms": {
+        "median": 8.6,
+        "p95": 11.2,
+        "max": 34.2
+      },
+      "keys_in_document_at_input_end": 600,
+      "keys_in_document_at_frame": 600,
+      "per_load": {
+        "requests": [
+          149,
+          149,
+          149,
+          149,
+          149
+        ],
+        "requests_during_keys": [
+          147,
+          147,
+          147,
+          147,
+          147
+        ],
+        "answers_applied": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "answers_applied_during_keys": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "on_error": [
+          149,
+          149,
+          149,
+          149,
+          149
+        ],
+        "unhandled_rejections": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "browser_failure_notices": [
+          149,
+          149,
+          149,
+          149,
+          149
+        ],
+        "signals_shown_at_end": [
+          233,
+          233,
+          233,
+          233,
+          233
+        ],
+        "requests_received_by_stub": [
+          149,
+          149,
+          149,
+          149,
+          149
+        ]
+      }
+    },
+    "stopped": {
+      "keys": 600,
+      "median_ms": 10.5,
+      "p95_ms": 14.5,
+      "max_ms": 35.9,
+      "load_p95_ms": [
+        15.5,
+        13,
+        15,
+        12.1,
+        19.5
+      ],
+      "decision_ms": 15,
+      "signals_shown": 233,
+      "plugins": 21,
+      "script_ms": {
+        "median": 8.75,
+        "p95": 12,
+        "max": 29
+      },
+      "keys_in_document_at_input_end": 600,
+      "keys_in_document_at_frame": 600,
+      "per_load": {
+        "requests": [
+          149,
+          149,
+          149,
+          149,
+          149
+        ],
+        "requests_during_keys": [
+          147,
+          147,
+          147,
+          147,
+          147
+        ],
+        "answers_applied": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "answers_applied_during_keys": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "on_error": [
+          149,
+          149,
+          149,
+          149,
+          149
+        ],
+        "unhandled_rejections": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "browser_failure_notices": [
+          149,
+          149,
+          149,
+          149,
+          149
+        ],
+        "signals_shown_at_end": [
+          233,
+          233,
+          233,
+          233,
+          233
+        ],
+        "requests_received_by_stub": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "reading": "typing not blocked: every arm within the margin",
+  "minus_base_ms": {
+    "answering": 4.5,
+    "slow": 0.3,
+    "erroring": -0.1,
+    "stopped": 1.9
+  },
+  "base_load_p95_range_ms": 3.2
+}
