@@ -1,0 +1,151 @@
+{
+  "gate": "moves_targets",
+  "row": "MV-20",
+  "status": "Step 1 confirmed record, pending independent review and merge before any request.",
+  "confirmed_by": "Planner-frozen MV-20 under D-078. R313/A223 submits this record for D-014 and D-019 option B review under D-034.",
+  "confirmed_at": "2026-12-12T06:29:03Z",
+  "alias": "c0.qwen4-35b-a3b-iq4",
+  "opt_in": "D-078 authorizes the recommended attempts. Use of c0.qwen4-35b-a3b-iq4 here is the planner's reading of that ruling. D-071 and D-074 named this alias for MV-18 and MV-19. The operator or loop manager may withdraw this use before the run.",
+  "freeze_path": "output/moves/mv20-r313/freeze.json",
+  "freeze_sha256": "3c049aac634e9ad970059652a85d83dec58f334a8986ba36066b69f3c9e0170a",
+  "rule_source": "docs/todo-09-corpus.md, MV-20, frozen by PR #1212",
+  "display": "the prompt is MV-16's move prompt (`moves_zones.PROMPT_MOVE`, same inventory and wording). In `{items}` the heading and the whole section stand in reading order with no added number, then a line `Sentences to label:`, then the chunk's sentences in reading order, one per line, `k. SENTENCE: <moves_zones.norm of the frame text, not clipped>`, k from 1. Nothing else changes: M and D in chunks of `moves_zones.LIMITS`, L in chunks of `LIMITS['minimax'][0]` as MV-18, parser `parse_labels`, 3 attempts per job, reader settings.",
+  "population": "sections with 10 to 40 sentences and at least 3 paragraphs, not in any development, main or re-read draw of MV-10 or MV-16; a section holding a sentence MV-09 read in isolation is allowed (918 sections, 48 documents, 18,127 sentences; the freeze stops on other counts). `rng = numpy.random.default_rng(10301)`; documents sorted by document id, `rng.choice(48, 40, replace=False)` in returned order, then for each document in that order `rng.integers(0, n)` into its n eligible sections sorted by `(doc_id, section_key)`. The re-read is the first 10 sections drawn.",
+  "arms": "new display: L `c0.qwen4-35b-a3b-iq4` (16384 tokens, 900 s, the client and card rule of MV-19, under `gq run -c llm=c0.qwen4-35b-a3b-iq4`), D `deepseek-v4-flash` and M MiniMax-M3 (`moves_zones.SETTINGS_2`), and M's re-read. Control: L once more on the same sections with MV-19's old display. A smoke of at most 6 cloud and 2 local requests with the new display on MV-16's development sections comes first, counted in the caps and deciding nothing; it may repair only a transport or parsing fault, through a new reviewed freeze; a smoke repair is not the instrument repair. Caps: 600 cloud attempts in all, 450 local requests per arm; a reached cap ends nothing and is the planner's to decide (D-064). One pass, resumable logs, no job with an outcome sent again.",
+  "metric": "in the new display, each pair on the sentences both its readers answered: `moves_inventory.kappa` for (L, M), (L, D), (M, D), each with MV-18's interval method (2,000 document resamples, a fresh `default_rng(91000120)` for each pair and scope), over all positions, over positions 0 to 4 and over positions 5 and later (position: 0-based index among the section's frame sentences). A reader's unanswered share is over all drawn sentences. The pairs (L, M) and (L, D) decide. A pair is *steady* if L and its cloud reader each left at most 0.10 unanswered, and *located* if its kappa at positions 0 to 4 minus its kappa at positions 5 and later is at most 0.10.",
+  "threshold": "(1) \"the readers do not answer steadily\" if no pair is steady; (2) \"the display still loses targets\" if no steady pair meets the bar of (3) and no steady pair is located; (3) \"sentence moves hold in section context\" if a steady pair has kappa at least 0.55 with the interval's lower end at least 0.40 over all positions; (4) \"sentence moves do not hold in section context\" if every steady pair has kappa under 0.40; (5) \"cannot tell at this size\".",
+  "consequences": "(3) the rival comparison as MV-16's record computes it (`moves_zones.rival_kappas`, the same \"not beaten\" rule; no call) on the labels agreed by L and the holding cloud reader (the pair with the higher kappa if both hold): if heading, document or EP-52 is not beaten, the record reads \"steady, but says no more than <rival>\", MV-22 is not run and the choice goes to the operator, otherwise MV-22; (5) MV-21; (4) the pivot; (1) and (2) are uninformative: the one instrument repair, as a new frozen row on fresh sections drawn by MV-21's population rule, which counts as this attempt.",
+  "beside": "the control arm against D at positions 0 to 4 and later (expected drop about 0.18, from MV-19's 0.631 to 0.454; the record says the review's finding did not replicate if the drop's document-bootstrap interval includes 0); M against its re-read; the figures by each reader's chunk index, per move, and without sentences MV-09 drew; shares per move; sentences whose text occurs more than once in their section; requests, attempts, failed jobs and length cuts.",
+  "stop_rule": "at most two reading attempts (MV-20, MV-21) and one instrument repair in total. Pivot to (a), D-039 step 1 stays at paragraph zones as description, when MV-20 or its repaired run reads (4); when MV-21 reads (4) or (5); when MV-21 reads (1) or (2) and the repair is spent; when a repaired run of MV-20 reads (1) or (2); when a repaired run of MV-21 reads anything but (3). **Not a reason to extend:** a subset, position, chunk or single move that passes; moves merged after labels are seen; another or an added reader; a miss inside rerun noise; a larger reply budget; a pass on sections already read.",
+  "limits": "LLM-on-LLM, no expert and no operator judged anything; a pass shows steadiness, not validity; one draw of 40 sections, one per document; two deciding pairs give a positive reading two chances; bars are MV-18's, kept with the post hoc figures in view; MV-09 read some of these sentences in isolation and one of its draws served to write the inventory; MiniMax is read with thinking off; \"located\" sees a drop after position 4 of any cause and cannot see a target lost evenly over positions.",
+  "order": "step 1, no request: `experiments/moves_targets.py` (`freeze`, `cloud`, `local`, `control`, `read`), tests first on invented data and fakes, `output/moves/mv20-r313/freeze.json`, record `experiments/preregistration/moves_targets.json` with an `opt_in` citing D-078; strong-model review and merge before any request. Step 2, a lane: the four passes and one `read`; record `docs/discovery/moves-targets-r313.md`. Then the D-023 strong-model audit before the reading is reported.",
+  "lease_claim": "llm=c0.qwen4-35b-a3b-iq4",
+  "module_sha256": "c4339c274984e5844bef93c9295e021df9b38cb3ef497f608051226afe8fa027",
+  "reused_sha256": {
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
+    "trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a"
+  },
+  "inputs_sha256": {
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "mv09_freeze": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300",
+    "inventory": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca",
+    "mv09_results": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69",
+    "mv09_labels": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea",
+    "converted_sources": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f",
+    "mv10_freeze": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones_freeze": "0b99fe2c29307873842292f727fc4ccacc6f4c175e83fb93144d7df5798eed18",
+    "zone_file": "f708df21d87621d6a170e7b16d2568a5474a491b4c525fe62b7f3141e7e565cf",
+    "mv16_freeze": "c5ce5e66532ef360b8b46b2ae727d9a126440bd3cebf44ae9d72b3c5d0309b1d"
+  },
+  "ep52_files_sha256": {
+    "ep45 freeze.json": "6ef1d9c207dc64b8af967c0d108d39fa234eb881e8ad5a835ace1fa00248ba96",
+    "ep45 labels.jsonl": "19639a35c65b305a655bf629b6e9df6e377485ed845c08dbcba32f23171d3980",
+    "ep45 sample.jsonl": "4e6767b17c09760f734f4c7a800e1d3bcc1544bcaec8157f6fd36176bf5452b3",
+    "ep48 freeze.json": "769e022f41785cf0821a6472daac5e5c61ad44c69aa6823a9262f9cd80579947",
+    "ep48 labels.jsonl": "a45c406b401f836c435b5bbab518ae26fc5c9a3b076ea3c1b105061d636e4625",
+    "ep48 sample.jsonl": "b8dca2f1cd37f664dc97058f423d2341a247dd88bb1fcbf28b00c13167eb1d32",
+    "units-sentence.jsonl": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef",
+    "ep17 pair-vectors.npy": "5ca9d6d904374f559641c2e9ef5649de64b34ca61a9baf4f22ce993be4c4011c",
+    "ep30 freeze.json": "7fb62d60aad21d3c22d710256d47ad6b3f1fdae39a7f2b9f6907c88629409a83",
+    "ep52 freeze.json": "165d1df9aa69213a854a96c2dba538f87d0035a553240ad06dabae906e1f4224",
+    "probe_epistemic.json": "1f55d57c06311a92b40931a46d9a29bb59f87560112b827c4830f70bdccb9cc3"
+  },
+  "mv16_record_sha256": "dd7d5c1abbe716a2e8b579cff1b65e40718beed798b7c1dc974e7d11da239767",
+  "counts": {
+    "documents": 48,
+    "sections": 918,
+    "sentences": 18127
+  },
+  "sentences": 926,
+  "jobs": {
+    "smoke_L": 1,
+    "smoke_M": 1,
+    "smoke_D": 1,
+    "M": 200,
+    "D": 113,
+    "R": 57,
+    "L": 200,
+    "C": 200
+  },
+  "prompts_sha256": {
+    "smoke_L": "d62520ac75ffbcde8072c54847a9fdf8e3b9f5098136e91583642fc638351b4f",
+    "smoke_M": "d62520ac75ffbcde8072c54847a9fdf8e3b9f5098136e91583642fc638351b4f",
+    "smoke_D": "77cf08e08980c15831205d24768fefcd4c1792f88ace50e6c6c74038cb9cb96c",
+    "M": "f56ae1477bd2f69812a09d3f26914f88239a9140963ffe61d1e8693e15273480",
+    "D": "9416205aac84ec065cbb155d49488ebba1f485cb46075a4fa46d700525649006",
+    "R": "154fbd9995cad76d9f6a5585c323e2ec505652695a598d2a08ebae60e0d203bf",
+    "L": "f56ae1477bd2f69812a09d3f26914f88239a9140963ffe61d1e8693e15273480",
+    "C": "479b64d5c57d0bb72896a61ca28d48add804af4f3b9305ed2d0f7e0b5c61da80"
+  },
+  "cloud": {
+    "minimax": {
+      "model": "MiniMax-M3",
+      "temperature": 0,
+      "max_tokens": 4096,
+      "timeout": 300.0,
+      "reasoning": {
+        "reasoning_split": true
+      },
+      "extra_body": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    "deepseek": {
+      "model": "deepseek-v4-flash",
+      "temperature": 0,
+      "max_tokens": 1024,
+      "timeout": 120,
+      "reasoning": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    }
+  },
+  "local": {
+    "base": "http://192.168.0.94:9292/v1",
+    "alias": "c0.qwen4-35b-a3b-iq4",
+    "timeout": 900,
+    "max_tokens": 16384,
+    "temperature": 0,
+    "presence_penalty": 0
+  },
+  "chunks": {
+    "minimax": 5,
+    "deepseek": 10
+  },
+  "attempts": 3,
+  "caps": {
+    "cloud": 600,
+    "local": 450,
+    "control": 450
+  },
+  "smoke_caps": {
+    "cloud": 6,
+    "local": 2
+  },
+  "draws": 2000,
+  "seeds": {
+    "draw": 10301,
+    "interval": 91000120,
+    "rival_interval": 10103,
+    "folds": 10104
+  },
+  "known_before_freeze": "The planner had seen all MV-09 to MV-19 figures and the post hoc position splits. No sentence-move label in section context existed for any section in this pool. ZP-01 had paragraph-zone labels for 414 pool sections.",
+  "commands": [
+    "freeze",
+    "smoke",
+    "cloud",
+    "local",
+    "control",
+    "read"
+  ]
+}
