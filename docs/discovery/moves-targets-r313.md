@@ -47,3 +47,108 @@ module_sha256=7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7
 Each of the two replacement freezes matches the one before it in every field except the module hash. The targeted suite passed 44 tests on invented data and fakes, comprising 27 MV-20 tests, 13 MV-18 reader tests and 4 MV-19 reader tests.
 
 The only real-data stage exercised was the offline freeze. Smoke, cloud, local, control and read await independent strong-model review and merge under D-014, D-019 option B and D-034. D-023 requires a further strong-model audit before reporting the reading.
+
+## The run (step 2)
+
+R313/A224 ran the frozen passes and the reading on 2026-12-12. **Unaudited; the D-023 audit comes before the reading is reported.** Basis: LLM-on-LLM agreement on 926 sentences of 40 sections from 40 documents. No expert and no operator judged anything. L is the local reader `c0.qwen4-35b-a3b-iq4`, M is MiniMax-M3 read with thinking off, D is `deepseek-v4-flash`. Figures are rounded to three places; the reading comes from the unrounded ones.
+
+**The module's output, verbatim**
+
+```
+reading=sentence moves hold in section context
+holding_pair=LD
+consequence=MV-22
+next_step=MV-22
+```
+
+Unanswered share of the 926 sentences: L 0.001, M 0.000, D 0.000.
+
+| Pair | Positions | κ | 95% interval | Resamples left out | Sentences | Documents |
+| --- | --- | ---: | --- | ---: | ---: | ---: |
+| L, M | all | 0.583 | [0.543, 0.622] | 0 | 925 | 40 |
+| L, M | 0 to 4 | 0.553 | [0.451, 0.650] | 0 | 200 | 40 |
+| L, M | 5 and later | 0.590 | [0.550, 0.628] | 0 | 725 | 40 |
+| L, D | all | 0.653 | [0.613, 0.688] | 0 | 925 | 40 |
+| L, D | 0 to 4 | 0.636 | [0.546, 0.719] | 0 | 200 | 40 |
+| L, D | 5 and later | 0.656 | [0.614, 0.693] | 0 | 725 | 40 |
+| M, D | all | 0.680 | [0.640, 0.717] | 0 | 926 | 40 |
+| M, D | 0 to 4 | 0.645 | [0.537, 0.743] | 0 | 200 | 40 |
+| M, D | 5 and later | 0.688 | [0.651, 0.725] | 0 | 726 | 40 |
+
+Both deciding pairs are steady. Both are located: κ at positions 0 to 4 minus κ at 5 and later is -0.037 for (L, M) and -0.020 for (L, D), against a bar of at most 0.10. Both meet the bar of reading (3), and the module takes the pair with the higher κ, (L, D), to the rival comparison.
+
+**Rival comparison.** It uses the 658 sentences on which L and D agree. "Beaten" means the reader κ minus the rival κ is above 0 with its interval's lower end above 0.
+
+| Rival | Rival κ | Reader minus rival | 95% interval | Beaten |
+| --- | ---: | ---: | --- | --- |
+| heading | 0.193 | 0.460 | [0.375, 0.561] | yes |
+| document | 0.193 | 0.460 | [0.375, 0.561] | yes |
+| EP-52 | 0.177 | 0.475 | [0.410, 0.546] | yes |
+
+All 926 sentences had EP-52 scores. The draw holds one section per document, so the heading and document rivals are the same predictor here and count as one comparison, not two.
+
+**Beside, deciding nothing**
+
+- Control arm (L with the old display) against D: κ 0.559 [0.467, 0.650] on 200 sentences at positions 0 to 4, and 0.287 [0.213, 0.358] on 688 at 5 and later. The drop is 0.272 [0.159, 0.392] with 0 resamples left out; the row expected about 0.18. The interval excludes 0, so the row's sentence that the review's finding did not replicate does not apply.
+- M against its re-read: κ 0.764 [0.683, 0.832] on 257 sentences from 10 documents.
+- By chunk index, range of κ over chunks with at least 10 documents: (L, M) by L's chunks 0.486 to 0.698; (L, M) by M's chunks 0.486 to 0.698; (L, D) by L's chunks 0.551 to 0.832; (L, D) by D's chunks 0.564 to 0.758; (M, D) by M's chunks 0.545 to 0.764; (M, D) by D's chunks 0.571 to 0.761.
+- Without the sentences MV-09 drew, all positions: (L, M) 0.586 [0.545, 0.629] on 856; (L, D) 0.652 [0.612, 0.688] on 856; (M, D) 0.682 [0.638, 0.723] on 857 sentences.
+- Sentences whose text occurs more than once in their section: 0.
+
+κ per move is that move against the rest. Shares are of each reader's answered sentences.
+
+| Move | κ L, M | κ L, D | κ M, D | Share L | Share M | Share D |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| apparatus | 0.835 | 0.733 | 0.798 | 0.040 | 0.042 | 0.036 |
+| orient | 0.636 | 0.630 | 0.752 | 0.106 | 0.069 | 0.077 |
+| describe | 0.611 | 0.661 | 0.670 | 0.262 | 0.255 | 0.314 |
+| explain | 0.483 | 0.609 | 0.629 | 0.071 | 0.136 | 0.113 |
+| report | 0.564 | 0.694 | 0.686 | 0.182 | 0.269 | 0.199 |
+| support | 0.497 | 0.639 | 0.674 | 0.098 | 0.049 | 0.064 |
+| qualify | 0.593 | 0.584 | 0.678 | 0.067 | 0.042 | 0.064 |
+| conclude | 0.596 | 0.671 | 0.703 | 0.172 | 0.125 | 0.129 |
+| other | 0.140 | -0.003 | 0.111 | 0.002 | 0.013 | 0.005 |
+
+**Requests.** No cap was reached and no pass stopped as waiting. The cloud arms used 372 of 600, the local arm 203 of 450 with its smoke request, and the control 218 of 450.
+
+| Arm | Requests | Attempts | Failed jobs | Length cuts |
+| --- | ---: | ---: | ---: | ---: |
+| smoke L | 1 | 1 | 0 | 0 |
+| smoke M | 1 | 1 | 0 | 0 |
+| smoke D | 1 | 1 | 0 | 0 |
+| M | 200 | 200 | 0 | 0 |
+| D | 113 | 113 | 0 | 0 |
+| M re-read | 57 | 57 | 0 | 0 |
+| L | 202 | 202 | 1 | 0 |
+| control | 218 | 218 | 9 | 6 |
+
+**Starts** (UTC, 2026-12-12). Each pass completed on its first start.
+
+| Stage | Invoked | Lease granted | Ended | Lease | Exit |
+| --- | --- | --- | --- | --- | ---: |
+| smoke | 07:37:16 | 07:56:16 | 07:56:32 | `c95c2449d3` | 0 |
+| cloud | 07:56:38 | none needed | 08:05:46 | none | 0 |
+| local | 08:05:49 | 08:05:50 | 08:08:22 | `660dd51804` | 0 |
+| control | 08:08:28 | 08:08:29 | 08:39:43 | `94215dd533` | 0 |
+| read, start 1 | 08:39:51 | 09:03:12 | 12:37:27 | `bee953ff5e` | stopped by the lane |
+| read, start 2 | 12:37:32 | held | 12:45:04 | `bee953ff5e` | 0 |
+
+**`read` was started twice and gave one result.** Start 1 set no thread cap and ran 20 OpenBLAS threads on a loaded machine for 3 h 57 min. The lane took a `cpu:8` lease 20 minutes in, granted 23 minutes in, and lowered the process's priority. Timed on random data, one probe fit of the same width took 37 to 140 s without a cap and 0.3 to 1.1 s with 4 threads (on more rows), against about 1,840 fits in the EP-52 rival. The lane then stopped start 1. It had written no result and printed no figure; the lane had inferred from the running code path that the rival comparison, which only reading (3) reaches, was under way. Start 2 ran the same frozen command on the same freeze and request log with `OPENBLAS_NUM_THREADS=4` (the `OMP` and `MKL` variables were not set). D-081, merged while start 1 ran, leaves stopping it to the loop manager or the operator. The lane's checkout predated D-081 and it stopped the process without asking. A thread count can change the last bits of a float; no deciding figure lies that near a bar.
+
+Peak resident memory of `read` start 2 was 298,868 KiB (about 292 MiB).
+
+SHA-256 digests of the private files follow.
+
+```
+freeze.json=5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83
+requests.jsonl=42fa5df01ae0d324daaaa38e047abc658c3fb182362b6d9490a0291210df6550
+results.json=4fa49d881bf389af5e950d92ed1fdb2add3e70c82740c7095e8c8b97c11c2e5d
+```
+
+**Consequence from the frozen row**
+
+> (3) the rival comparison as MV-16's record computes it (`moves_zones.rival_kappas`, the same "not beaten" rule; no call) on the labels agreed by L and the holding cloud reader (the pair with the higher kappa if both hold): if heading, document or EP-52 is not beaten, the record reads "steady, but says no more than <rival>", MV-22 is not run and the choice goes to the operator, otherwise MV-22
+
+**Limits from the frozen row**
+
+> LLM-on-LLM, no expert and no operator judged anything; a pass shows steadiness, not validity; one draw of 40 sections, one per document; two deciding pairs give a positive reading two chances; bars are MV-18's, kept with the post hoc figures in view; MV-09 read some of these sentences in isolation and one of its draws served to write the inventory; MiniMax is read with thinking off; "located" sees a drop after position 4 of any cause and cannot see a target lost evenly over positions.
