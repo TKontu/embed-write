@@ -1,0 +1,3497 @@
+{
+ "items": "RE-05",
+ "environment": "headless Chromium over CDP; made-up signals, no real analysis; no person judged whether the marks can be told apart or how they read (G-09)",
+ "document": "LLM-built synthetic, generated deterministically in memory (words of bench/fp03-profile.js): one paragraph of 100 words, the same in every block",
+ "stated": {
+  "fits": [
+   "out-of-place",
+   "off-register",
+   "unsupported"
+  ],
+  "kinds": [
+   "m0",
+   "m4"
+  ],
+  "states": [
+   "provisional",
+   "confirmed"
+  ],
+  "mix": {
+   "confirmed": {
+    "fill": 0.18
+   },
+   "provisional": {
+    "fill": 0.08,
+    "edge": 0.6
+   }
+  },
+  "fill_tolerance_of_255": 2,
+  "grey_step": 16,
+  "band_below_line_px": 6,
+  "spacing_px": 24,
+  "control_hue": [
+   0,
+   128,
+   160
+  ],
+  "viewport": {
+   "width": 1366,
+   "height": 768,
+   "scale": 1
+  },
+  "theme": "light"
+ },
+ "notes": {
+  "bar": "pixels per line; max(4 x the largest no-fit against no-fit difference over both levels, both kinds and both states, 50); computed and written to this file before any pixel of a fit block was read",
+  "shape": "grey = round(0.2126 R + 0.7152 G + 0.0722 B); per line of text the pixels of its band (its lower half and 6 px under it, over the block's width) that differ by more than 16; every pair has to exceed the bar on every line; each fit is compared with both blocks without fit; fill read is the pixel furthest from the stated mix in a 3x3 patch clear of text and bands",
+  "place": "boxes of all blocks and of every text line before and after each change, at 0.01 px; node identity over every element and text node in the editor",
+  "layout_shift": "Chromium reports only shifts inside the viewport and not the smallest ones; the box comparison covers the rest. shift_observer_alive: a block put above the editor did give an entry",
+  "controls": "same: per kind and state, all pairs of fits failed while every fit still differed from no fit; colour: every fit failed against no fit while the planted colour was on the page; border: per change, reported as moved"
+ },
+ "commit": "4a545f98eff79182738276e61e34c602d7416f78",
+ "browser": "Chrome/141.0.7390.37",
+ "node": "v22.23.2",
+ "os": "linux 7.0.0-48-generic",
+ "math_threads": {
+  "OPENBLAS_NUM_THREADS": "2",
+  "OMP_NUM_THREADS": "2",
+  "MKL_NUM_THREADS": "2"
+ },
+ "started": "2026-12-12T19:54:22.295Z",
+ "bar": {
+  "pixels_per_line": 50,
+  "fixed_at": "2026-12-12T19:54:26.036Z",
+  "no_fit_against_no_fit": [
+   {
+    "level": "paragraph",
+    "kind": "m0",
+    "state": "provisional",
+    "differing_per_line": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "level": "paragraph",
+    "kind": "m0",
+    "state": "confirmed",
+    "differing_per_line": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "level": "paragraph",
+    "kind": "m4",
+    "state": "provisional",
+    "differing_per_line": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "level": "paragraph",
+    "kind": "m4",
+    "state": "confirmed",
+    "differing_per_line": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "level": "sentence",
+    "kind": "m0",
+    "state": "provisional",
+    "differing_per_line": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "level": "sentence",
+    "kind": "m0",
+    "state": "confirmed",
+    "differing_per_line": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "level": "sentence",
+    "kind": "m4",
+    "state": "provisional",
+    "differing_per_line": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "level": "sentence",
+    "kind": "m4",
+    "state": "confirmed",
+    "differing_per_line": [
+     0,
+     0,
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "reading": "both parts pass",
+ "ended": "2026-12-12T19:54:39.660Z",
+ "levels": [
+  {
+   "level": "paragraph",
+   "page": {
+    "viewport": {
+     "width": 1366,
+     "height": 768,
+     "scale": 1
+    },
+    "light": true,
+    "blocks": 20,
+    "one_text": true,
+    "smallest_gap_px": 24
+   },
+   "shape": [
+    {
+     "kind": "m0",
+     "state": "provisional",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "fill_expected": [
+      251,
+      239,
+      239
+     ],
+     "fills": [
+      {
+       "fit": null,
+       "read": [
+        251,
+        239,
+        239
+       ]
+      },
+      {
+       "fit": null,
+       "read": [
+        251,
+        239,
+        239
+       ]
+      },
+      {
+       "fit": "out-of-place",
+       "read": [
+        251,
+        239,
+        239
+       ]
+      },
+      {
+       "fit": "off-register",
+       "read": [
+        251,
+        239,
+        239
+       ]
+      },
+      {
+       "fit": "unsupported",
+       "read": [
+        251,
+        239,
+        239
+       ]
+      }
+     ],
+     "no_fit_per_line": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "against_no_fit": [
+      {
+       "pair": "out-of-place / no fit 1",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / no fit 2",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 1",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 2",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 1",
+       "differing_per_line": [
+        1688,
+        1770,
+        1739,
+        1152
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 2",
+       "differing_per_line": [
+        1688,
+        1770,
+        1739,
+        1152
+       ],
+       "passes": true
+      }
+     ],
+     "between_fits": [
+      {
+       "pair": "out-of-place / off-register",
+       "differing_per_line": [
+        5761,
+        5139,
+        5782,
+        3356
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / unsupported",
+       "differing_per_line": [
+        6149,
+        5408,
+        6190,
+        3530
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / unsupported",
+       "differing_per_line": [
+        1444,
+        1504,
+        1464,
+        976
+       ],
+       "passes": true
+      }
+     ],
+     "faults": []
+    },
+    {
+     "kind": "m0",
+     "state": "confirmed",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "fill_expected": [
+      246,
+      218,
+      218
+     ],
+     "fills": [
+      {
+       "fit": null,
+       "read": [
+        246,
+        218,
+        218
+       ]
+      },
+      {
+       "fit": null,
+       "read": [
+        246,
+        218,
+        218
+       ]
+      },
+      {
+       "fit": "out-of-place",
+       "read": [
+        246,
+        218,
+        218
+       ]
+      },
+      {
+       "fit": "off-register",
+       "read": [
+        246,
+        218,
+        218
+       ]
+      },
+      {
+       "fit": "unsupported",
+       "read": [
+        246,
+        218,
+        218
+       ]
+      }
+     ],
+     "no_fit_per_line": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "against_no_fit": [
+      {
+       "pair": "out-of-place / no fit 1",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / no fit 2",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 1",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 2",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 1",
+       "differing_per_line": [
+        1688,
+        1766,
+        1728,
+        1150
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 2",
+       "differing_per_line": [
+        1688,
+        1766,
+        1728,
+        1150
+       ],
+       "passes": true
+      }
+     ],
+     "between_fits": [
+      {
+       "pair": "out-of-place / off-register",
+       "differing_per_line": [
+        5761,
+        5139,
+        5782,
+        3356
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / unsupported",
+       "differing_per_line": [
+        6149,
+        5404,
+        6183,
+        3527
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / unsupported",
+       "differing_per_line": [
+        1440,
+        1504,
+        1458,
+        976
+       ],
+       "passes": true
+      }
+     ],
+     "faults": []
+    },
+    {
+     "kind": "m4",
+     "state": "provisional",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "fill_expected": [
+      245,
+      239,
+      245
+     ],
+     "fills": [
+      {
+       "fit": null,
+       "read": [
+        246,
+        239,
+        246
+       ]
+      },
+      {
+       "fit": null,
+       "read": [
+        246,
+        239,
+        246
+       ]
+      },
+      {
+       "fit": "out-of-place",
+       "read": [
+        246,
+        239,
+        246
+       ]
+      },
+      {
+       "fit": "off-register",
+       "read": [
+        246,
+        239,
+        246
+       ]
+      },
+      {
+       "fit": "unsupported",
+       "read": [
+        246,
+        239,
+        246
+       ]
+      }
+     ],
+     "no_fit_per_line": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "against_no_fit": [
+      {
+       "pair": "out-of-place / no fit 1",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / no fit 2",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 1",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 2",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 1",
+       "differing_per_line": [
+        1688,
+        1770,
+        1733,
+        1152
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 2",
+       "differing_per_line": [
+        1688,
+        1770,
+        1733,
+        1152
+       ],
+       "passes": true
+      }
+     ],
+     "between_fits": [
+      {
+       "pair": "out-of-place / off-register",
+       "differing_per_line": [
+        5761,
+        5139,
+        5782,
+        3356
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / unsupported",
+       "differing_per_line": [
+        6149,
+        5409,
+        6187,
+        3530
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / unsupported",
+       "differing_per_line": [
+        1444,
+        1504,
+        1460,
+        976
+       ],
+       "passes": true
+      }
+     ],
+     "faults": []
+    },
+    {
+     "kind": "m4",
+     "state": "confirmed",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "fill_expected": [
+      234,
+      218,
+      234
+     ],
+     "fills": [
+      {
+       "fit": null,
+       "read": [
+        234,
+        218,
+        234
+       ]
+      },
+      {
+       "fit": null,
+       "read": [
+        234,
+        218,
+        234
+       ]
+      },
+      {
+       "fit": "out-of-place",
+       "read": [
+        234,
+        218,
+        234
+       ]
+      },
+      {
+       "fit": "off-register",
+       "read": [
+        234,
+        218,
+        234
+       ]
+      },
+      {
+       "fit": "unsupported",
+       "read": [
+        234,
+        218,
+        234
+       ]
+      }
+     ],
+     "no_fit_per_line": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "against_no_fit": [
+      {
+       "pair": "out-of-place / no fit 1",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / no fit 2",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 1",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 2",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 1",
+       "differing_per_line": [
+        1688,
+        1770,
+        1733,
+        1152
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 2",
+       "differing_per_line": [
+        1688,
+        1770,
+        1733,
+        1152
+       ],
+       "passes": true
+      }
+     ],
+     "between_fits": [
+      {
+       "pair": "out-of-place / off-register",
+       "differing_per_line": [
+        5761,
+        5139,
+        5782,
+        3356
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / unsupported",
+       "differing_per_line": [
+        6148,
+        5405,
+        6186,
+        3529
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / unsupported",
+       "differing_per_line": [
+        1440,
+        1504,
+        1460,
+        976
+       ],
+       "passes": true
+      }
+     ],
+     "faults": []
+    }
+   ],
+   "place": [
+    {
+     "change": "all get a fit",
+     "with_fit": 20,
+     "signals": 20,
+     "blocks": 20,
+     "text_lines": 80,
+     "nodes": 40,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": []
+    },
+    {
+     "change": "all lose it",
+     "with_fit": 0,
+     "signals": 20,
+     "blocks": 20,
+     "text_lines": 80,
+     "nodes": 40,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": []
+    },
+    {
+     "change": "every third one gets a fit",
+     "with_fit": 7,
+     "signals": 20,
+     "blocks": 20,
+     "text_lines": 80,
+     "nodes": 40,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": []
+    }
+   ],
+   "shape_faults": 0,
+   "place_faults": 0,
+   "shift_observer_alive": true,
+   "controls": {
+    "same": [
+     true,
+     true,
+     true,
+     true
+    ],
+    "colour": [
+     true,
+     true,
+     true,
+     true
+    ],
+    "border": [
+     true,
+     true,
+     true
+    ]
+   },
+   "controls_detail": {
+    "same": [
+     {
+      "kind": "m0",
+      "state": "provisional",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       }
+      ],
+      "between_fits": [
+       {
+        "pair": "out-of-place / off-register",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ]
+     },
+     {
+      "kind": "m0",
+      "state": "confirmed",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       }
+      ],
+      "between_fits": [
+       {
+        "pair": "out-of-place / off-register",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ]
+     },
+     {
+      "kind": "m4",
+      "state": "provisional",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       }
+      ],
+      "between_fits": [
+       {
+        "pair": "out-of-place / off-register",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ]
+     },
+     {
+      "kind": "m4",
+      "state": "confirmed",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       }
+      ],
+      "between_fits": [
+       {
+        "pair": "out-of-place / off-register",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ]
+     }
+    ],
+    "colour": [
+     {
+      "kind": "m0",
+      "state": "provisional",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ],
+      "fills": [
+       {
+        "fit": null,
+        "read": [
+         251,
+         239,
+         239
+        ]
+       },
+       {
+        "fit": null,
+        "read": [
+         251,
+         239,
+         239
+        ]
+       },
+       {
+        "fit": "out-of-place",
+        "read": [
+         232,
+         244,
+         246
+        ]
+       },
+       {
+        "fit": "off-register",
+        "read": [
+         232,
+         244,
+         246
+        ]
+       },
+       {
+        "fit": "unsupported",
+        "read": [
+         232,
+         244,
+         246
+        ]
+       }
+      ],
+      "fill_stated": [
+       251,
+       239,
+       239
+      ],
+      "fill_planted": [
+       232,
+       244,
+       246
+      ]
+     },
+     {
+      "kind": "m0",
+      "state": "confirmed",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ],
+      "fills": [
+       {
+        "fit": null,
+        "read": [
+         246,
+         218,
+         218
+        ]
+       },
+       {
+        "fit": null,
+        "read": [
+         246,
+         218,
+         218
+        ]
+       },
+       {
+        "fit": "out-of-place",
+        "read": [
+         203,
+         229,
+         236
+        ]
+       },
+       {
+        "fit": "off-register",
+        "read": [
+         203,
+         229,
+         236
+        ]
+       },
+       {
+        "fit": "unsupported",
+        "read": [
+         203,
+         229,
+         236
+        ]
+       }
+      ],
+      "fill_stated": [
+       246,
+       218,
+       218
+      ],
+      "fill_planted": [
+       203,
+       229,
+       236
+      ]
+     },
+     {
+      "kind": "m4",
+      "state": "provisional",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ],
+      "fills": [
+       {
+        "fit": null,
+        "read": [
+         246,
+         239,
+         246
+        ]
+       },
+       {
+        "fit": null,
+        "read": [
+         246,
+         239,
+         246
+        ]
+       },
+       {
+        "fit": "out-of-place",
+        "read": [
+         231,
+         243,
+         246
+        ]
+       },
+       {
+        "fit": "off-register",
+        "read": [
+         231,
+         243,
+         246
+        ]
+       },
+       {
+        "fit": "unsupported",
+        "read": [
+         231,
+         243,
+         246
+        ]
+       }
+      ],
+      "fill_stated": [
+       245,
+       239,
+       245
+      ],
+      "fill_planted": [
+       231,
+       243,
+       246
+      ]
+     },
+     {
+      "kind": "m4",
+      "state": "confirmed",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ],
+      "fills": [
+       {
+        "fit": null,
+        "read": [
+         234,
+         218,
+         234
+        ]
+       },
+       {
+        "fit": null,
+        "read": [
+         234,
+         218,
+         234
+        ]
+       },
+       {
+        "fit": "out-of-place",
+        "read": [
+         201,
+         228,
+         235
+        ]
+       },
+       {
+        "fit": "off-register",
+        "read": [
+         201,
+         228,
+         235
+        ]
+       },
+       {
+        "fit": "unsupported",
+        "read": [
+         201,
+         228,
+         235
+        ]
+       }
+      ],
+      "fill_stated": [
+       234,
+       218,
+       234
+      ],
+      "fill_planted": [
+       201,
+       228,
+       235
+      ]
+     }
+    ],
+    "border": [
+     {
+      "change": "all get a fit",
+      "largest_box_difference_px": 40,
+      "layout_shift_entries": [
+       0.005096972881342932
+      ],
+      "faults": [
+       {
+        "fault": "moved",
+        "what": "blocks",
+        "moved": 20,
+        "first": 0,
+        "before": 20,
+        "after": 20
+       },
+       {
+        "fault": "moved",
+        "what": "lines",
+        "moved": 76,
+        "first": 4,
+        "before": 80,
+        "after": 80
+       },
+       {
+        "fault": "layout-shift",
+        "entries": [
+         0.005096972881342932
+        ]
+       }
+      ]
+     },
+     {
+      "change": "all lose it",
+      "largest_box_difference_px": 40,
+      "layout_shift_entries": [
+       0.005096972881342932
+      ],
+      "faults": [
+       {
+        "fault": "moved",
+        "what": "blocks",
+        "moved": 20,
+        "first": 0,
+        "before": 20,
+        "after": 20
+       },
+       {
+        "fault": "moved",
+        "what": "lines",
+        "moved": 76,
+        "first": 4,
+        "before": 80,
+        "after": 80
+       },
+       {
+        "fault": "layout-shift",
+        "entries": [
+         0.005096972881342932
+        ]
+       }
+      ]
+     },
+     {
+      "change": "every third one gets a fit",
+      "largest_box_difference_px": 14,
+      "layout_shift_entries": [
+       0.0009101737288112377
+      ],
+      "faults": [
+       {
+        "fault": "moved",
+        "what": "blocks",
+        "moved": 20,
+        "first": 0,
+        "before": 20,
+        "after": 20
+       },
+       {
+        "fault": "moved",
+        "what": "lines",
+        "moved": 76,
+        "first": 4,
+        "before": 80,
+        "after": 80
+       },
+       {
+        "fault": "layout-shift",
+        "entries": [
+         0.0009101737288112377
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "level": "sentence",
+   "page": {
+    "viewport": {
+     "width": 1366,
+     "height": 768,
+     "scale": 1
+    },
+    "light": true,
+    "blocks": 20,
+    "one_text": true,
+    "smallest_gap_px": 24
+   },
+   "shape": [
+    {
+     "kind": "m0",
+     "state": "provisional",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "fill_expected": [
+      251,
+      239,
+      239
+     ],
+     "fills": [
+      {
+       "fit": null,
+       "read": [
+        251,
+        239,
+        239
+       ]
+      },
+      {
+       "fit": null,
+       "read": [
+        251,
+        239,
+        239
+       ]
+      },
+      {
+       "fit": "out-of-place",
+       "read": [
+        251,
+        239,
+        239
+       ]
+      },
+      {
+       "fit": "off-register",
+       "read": [
+        251,
+        239,
+        239
+       ]
+      },
+      {
+       "fit": "unsupported",
+       "read": [
+        251,
+        239,
+        239
+       ]
+      }
+     ],
+     "no_fit_per_line": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "against_no_fit": [
+      {
+       "pair": "out-of-place / no fit 1",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / no fit 2",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 1",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 2",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 1",
+       "differing_per_line": [
+        1688,
+        1770,
+        1739,
+        1152
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 2",
+       "differing_per_line": [
+        1688,
+        1770,
+        1739,
+        1152
+       ],
+       "passes": true
+      }
+     ],
+     "between_fits": [
+      {
+       "pair": "out-of-place / off-register",
+       "differing_per_line": [
+        5761,
+        5139,
+        5782,
+        3356
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / unsupported",
+       "differing_per_line": [
+        6149,
+        5408,
+        6190,
+        3530
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / unsupported",
+       "differing_per_line": [
+        1444,
+        1504,
+        1464,
+        976
+       ],
+       "passes": true
+      }
+     ],
+     "faults": []
+    },
+    {
+     "kind": "m0",
+     "state": "confirmed",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "fill_expected": [
+      246,
+      218,
+      218
+     ],
+     "fills": [
+      {
+       "fit": null,
+       "read": [
+        246,
+        218,
+        218
+       ]
+      },
+      {
+       "fit": null,
+       "read": [
+        246,
+        218,
+        218
+       ]
+      },
+      {
+       "fit": "out-of-place",
+       "read": [
+        246,
+        218,
+        218
+       ]
+      },
+      {
+       "fit": "off-register",
+       "read": [
+        246,
+        218,
+        218
+       ]
+      },
+      {
+       "fit": "unsupported",
+       "read": [
+        246,
+        218,
+        218
+       ]
+      }
+     ],
+     "no_fit_per_line": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "against_no_fit": [
+      {
+       "pair": "out-of-place / no fit 1",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / no fit 2",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 1",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 2",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 1",
+       "differing_per_line": [
+        1688,
+        1766,
+        1728,
+        1150
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 2",
+       "differing_per_line": [
+        1688,
+        1766,
+        1728,
+        1150
+       ],
+       "passes": true
+      }
+     ],
+     "between_fits": [
+      {
+       "pair": "out-of-place / off-register",
+       "differing_per_line": [
+        5761,
+        5139,
+        5782,
+        3356
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / unsupported",
+       "differing_per_line": [
+        6149,
+        5404,
+        6183,
+        3527
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / unsupported",
+       "differing_per_line": [
+        1440,
+        1504,
+        1458,
+        976
+       ],
+       "passes": true
+      }
+     ],
+     "faults": []
+    },
+    {
+     "kind": "m4",
+     "state": "provisional",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "fill_expected": [
+      245,
+      239,
+      245
+     ],
+     "fills": [
+      {
+       "fit": null,
+       "read": [
+        246,
+        239,
+        246
+       ]
+      },
+      {
+       "fit": null,
+       "read": [
+        246,
+        239,
+        246
+       ]
+      },
+      {
+       "fit": "out-of-place",
+       "read": [
+        246,
+        239,
+        246
+       ]
+      },
+      {
+       "fit": "off-register",
+       "read": [
+        246,
+        239,
+        246
+       ]
+      },
+      {
+       "fit": "unsupported",
+       "read": [
+        246,
+        239,
+        246
+       ]
+      }
+     ],
+     "no_fit_per_line": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "against_no_fit": [
+      {
+       "pair": "out-of-place / no fit 1",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / no fit 2",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 1",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 2",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 1",
+       "differing_per_line": [
+        1688,
+        1770,
+        1733,
+        1152
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 2",
+       "differing_per_line": [
+        1688,
+        1770,
+        1733,
+        1152
+       ],
+       "passes": true
+      }
+     ],
+     "between_fits": [
+      {
+       "pair": "out-of-place / off-register",
+       "differing_per_line": [
+        5761,
+        5139,
+        5782,
+        3356
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / unsupported",
+       "differing_per_line": [
+        6149,
+        5409,
+        6187,
+        3530
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / unsupported",
+       "differing_per_line": [
+        1444,
+        1504,
+        1460,
+        976
+       ],
+       "passes": true
+      }
+     ],
+     "faults": []
+    },
+    {
+     "kind": "m4",
+     "state": "confirmed",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "fill_expected": [
+      234,
+      218,
+      234
+     ],
+     "fills": [
+      {
+       "fit": null,
+       "read": [
+        234,
+        218,
+        234
+       ]
+      },
+      {
+       "fit": null,
+       "read": [
+        234,
+        218,
+        234
+       ]
+      },
+      {
+       "fit": "out-of-place",
+       "read": [
+        234,
+        218,
+        234
+       ]
+      },
+      {
+       "fit": "off-register",
+       "read": [
+        234,
+        218,
+        234
+       ]
+      },
+      {
+       "fit": "unsupported",
+       "read": [
+        234,
+        218,
+        234
+       ]
+      }
+     ],
+     "no_fit_per_line": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "against_no_fit": [
+      {
+       "pair": "out-of-place / no fit 1",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / no fit 2",
+       "differing_per_line": [
+        4697,
+        4552,
+        4694,
+        2972
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 1",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / no fit 2",
+       "differing_per_line": [
+        1230,
+        1284,
+        1256,
+        840
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 1",
+       "differing_per_line": [
+        1688,
+        1770,
+        1733,
+        1152
+       ],
+       "passes": true
+      },
+      {
+       "pair": "unsupported / no fit 2",
+       "differing_per_line": [
+        1688,
+        1770,
+        1733,
+        1152
+       ],
+       "passes": true
+      }
+     ],
+     "between_fits": [
+      {
+       "pair": "out-of-place / off-register",
+       "differing_per_line": [
+        5761,
+        5139,
+        5782,
+        3356
+       ],
+       "passes": true
+      },
+      {
+       "pair": "out-of-place / unsupported",
+       "differing_per_line": [
+        6148,
+        5405,
+        6186,
+        3529
+       ],
+       "passes": true
+      },
+      {
+       "pair": "off-register / unsupported",
+       "differing_per_line": [
+        1440,
+        1504,
+        1460,
+        976
+       ],
+       "passes": true
+      }
+     ],
+     "faults": []
+    }
+   ],
+   "place": [
+    {
+     "change": "all get a fit",
+     "with_fit": 20,
+     "signals": 20,
+     "blocks": 20,
+     "text_lines": 80,
+     "nodes": 40,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": []
+    },
+    {
+     "change": "all lose it",
+     "with_fit": 0,
+     "signals": 20,
+     "blocks": 20,
+     "text_lines": 80,
+     "nodes": 40,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": []
+    },
+    {
+     "change": "every third one gets a fit",
+     "with_fit": 7,
+     "signals": 20,
+     "blocks": 20,
+     "text_lines": 80,
+     "nodes": 40,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": []
+    }
+   ],
+   "shape_faults": 0,
+   "place_faults": 0,
+   "shift_observer_alive": true,
+   "controls": {
+    "same": [
+     true,
+     true,
+     true,
+     true
+    ],
+    "colour": [
+     true,
+     true,
+     true,
+     true
+    ],
+    "border": [
+     true,
+     true,
+     true
+    ]
+   },
+   "controls_detail": {
+    "same": [
+     {
+      "kind": "m0",
+      "state": "provisional",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1739,
+         1152
+        ],
+        "passes": true
+       }
+      ],
+      "between_fits": [
+       {
+        "pair": "out-of-place / off-register",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ]
+     },
+     {
+      "kind": "m0",
+      "state": "confirmed",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         1688,
+         1766,
+         1728,
+         1150
+        ],
+        "passes": true
+       }
+      ],
+      "between_fits": [
+       {
+        "pair": "out-of-place / off-register",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ]
+     },
+     {
+      "kind": "m4",
+      "state": "provisional",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       }
+      ],
+      "between_fits": [
+       {
+        "pair": "out-of-place / off-register",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ]
+     },
+     {
+      "kind": "m4",
+      "state": "confirmed",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         1688,
+         1770,
+         1733,
+         1152
+        ],
+        "passes": true
+       }
+      ],
+      "between_fits": [
+       {
+        "pair": "out-of-place / off-register",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / unsupported",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ]
+     }
+    ],
+    "colour": [
+     {
+      "kind": "m0",
+      "state": "provisional",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ],
+      "fills": [
+       {
+        "fit": null,
+        "read": [
+         251,
+         239,
+         239
+        ]
+       },
+       {
+        "fit": null,
+        "read": [
+         251,
+         239,
+         239
+        ]
+       },
+       {
+        "fit": "out-of-place",
+        "read": [
+         232,
+         244,
+         246
+        ]
+       },
+       {
+        "fit": "off-register",
+        "read": [
+         232,
+         244,
+         246
+        ]
+       },
+       {
+        "fit": "unsupported",
+        "read": [
+         232,
+         244,
+         246
+        ]
+       }
+      ],
+      "fill_stated": [
+       251,
+       239,
+       239
+      ],
+      "fill_planted": [
+       232,
+       244,
+       246
+      ]
+     },
+     {
+      "kind": "m0",
+      "state": "confirmed",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ],
+      "fills": [
+       {
+        "fit": null,
+        "read": [
+         246,
+         218,
+         218
+        ]
+       },
+       {
+        "fit": null,
+        "read": [
+         246,
+         218,
+         218
+        ]
+       },
+       {
+        "fit": "out-of-place",
+        "read": [
+         203,
+         229,
+         236
+        ]
+       },
+       {
+        "fit": "off-register",
+        "read": [
+         203,
+         229,
+         236
+        ]
+       },
+       {
+        "fit": "unsupported",
+        "read": [
+         203,
+         229,
+         236
+        ]
+       }
+      ],
+      "fill_stated": [
+       246,
+       218,
+       218
+      ],
+      "fill_planted": [
+       203,
+       229,
+       236
+      ]
+     },
+     {
+      "kind": "m4",
+      "state": "provisional",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ],
+      "fills": [
+       {
+        "fit": null,
+        "read": [
+         246,
+         239,
+         246
+        ]
+       },
+       {
+        "fit": null,
+        "read": [
+         246,
+         239,
+         246
+        ]
+       },
+       {
+        "fit": "out-of-place",
+        "read": [
+         231,
+         243,
+         246
+        ]
+       },
+       {
+        "fit": "off-register",
+        "read": [
+         231,
+         243,
+         246
+        ]
+       },
+       {
+        "fit": "unsupported",
+        "read": [
+         231,
+         243,
+         246
+        ]
+       }
+      ],
+      "fill_stated": [
+       245,
+       239,
+       245
+      ],
+      "fill_planted": [
+       231,
+       243,
+       246
+      ]
+     },
+     {
+      "kind": "m4",
+      "state": "confirmed",
+      "against_no_fit": [
+       {
+        "pair": "out-of-place / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "out-of-place / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "off-register / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 1",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       },
+       {
+        "pair": "unsupported / no fit 2",
+        "differing_per_line": [
+         0,
+         0,
+         0,
+         0
+        ],
+        "passes": false
+       }
+      ],
+      "fills": [
+       {
+        "fit": null,
+        "read": [
+         234,
+         218,
+         234
+        ]
+       },
+       {
+        "fit": null,
+        "read": [
+         234,
+         218,
+         234
+        ]
+       },
+       {
+        "fit": "out-of-place",
+        "read": [
+         201,
+         228,
+         235
+        ]
+       },
+       {
+        "fit": "off-register",
+        "read": [
+         201,
+         228,
+         235
+        ]
+       },
+       {
+        "fit": "unsupported",
+        "read": [
+         201,
+         228,
+         235
+        ]
+       }
+      ],
+      "fill_stated": [
+       234,
+       218,
+       234
+      ],
+      "fill_planted": [
+       201,
+       228,
+       235
+      ]
+     }
+    ],
+    "border": [
+     {
+      "change": "all get a fit",
+      "largest_box_difference_px": 40,
+      "layout_shift_entries": [
+       0.005096972881342932
+      ],
+      "faults": [
+       {
+        "fault": "moved",
+        "what": "blocks",
+        "moved": 20,
+        "first": 0,
+        "before": 20,
+        "after": 20
+       },
+       {
+        "fault": "moved",
+        "what": "lines",
+        "moved": 76,
+        "first": 4,
+        "before": 80,
+        "after": 80
+       },
+       {
+        "fault": "layout-shift",
+        "entries": [
+         0.005096972881342932
+        ]
+       }
+      ]
+     },
+     {
+      "change": "all lose it",
+      "largest_box_difference_px": 40,
+      "layout_shift_entries": [
+       0.005096972881342932
+      ],
+      "faults": [
+       {
+        "fault": "moved",
+        "what": "blocks",
+        "moved": 20,
+        "first": 0,
+        "before": 20,
+        "after": 20
+       },
+       {
+        "fault": "moved",
+        "what": "lines",
+        "moved": 76,
+        "first": 4,
+        "before": 80,
+        "after": 80
+       },
+       {
+        "fault": "layout-shift",
+        "entries": [
+         0.005096972881342932
+        ]
+       }
+      ]
+     },
+     {
+      "change": "every third one gets a fit",
+      "largest_box_difference_px": 14,
+      "layout_shift_entries": [
+       0.0009101737288112377
+      ],
+      "faults": [
+       {
+        "fault": "moved",
+        "what": "blocks",
+        "moved": 20,
+        "first": 0,
+        "before": 20,
+        "after": 20
+       },
+       {
+        "fault": "moved",
+        "what": "lines",
+        "moved": 76,
+        "first": 4,
+        "before": 80,
+        "after": 80
+       },
+       {
+        "fault": "layout-shift",
+        "entries": [
+         0.0009101737288112377
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}
