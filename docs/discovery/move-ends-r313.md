@@ -1,11 +1,11 @@
 # SQ-05 · Section openings and closes
 
-**Unaudited until the D-023 strong-model audit.** These are the frozen readings for review.
+The frozen readings, audited (D-023 strong-model audit, 2026-12-12: passes with notes, 0 material, 634 values recomputed with 0 differences). Lines marked post hoc are the audit's, on the same 40 sections, and decide nothing.
 
 - **Opening, reading (1), “sections open with moves of their own”**, on labels of language models, one section from each of 40 documents, no expert or operator judgment; the readers saw where the section starts and ends, so a pattern may be their expectation and not the text's.
 - **Close, reading (3), “cannot tell at this size”**, on labels of language models, one section from each of 40 documents, no expert or operator judgment; the readers saw where the section starts and ends, so a pattern may be their expectation and not the text's. D alone among the deciding readers shows it. L clears the point floor, but its interval includes zero.
 
-The descriptive naming rule selects no opening move for L, D or M, hence none for both deciding readers. For example, L labels 18 openings as orient, against a sum of within-section shares of 4.075. That reference falls below the required 5. The rule also requires a count at least twice or at most half the reference and an absolute difference of at least 4. Names are descriptive. Under no pattern, the clause named a move in about 6% of the planner's invented data sets. No interval in the tables below lies wholly below zero.
+The descriptive naming rule selects no opening move for L, D or M, hence none for both deciding readers. For example, L labels 18 openings as orient, against a sum of within-section shares of 4.075. That reference falls below the required 5. Outside the clause: D's largest opening count is describe (20 against 13.190, under the factor of two), and orient opens 7 and 8 sections for D and M against 2.896 and 2.649, also under the floor of 5. L and D so differ in which label they give the opening. The rule also requires a count at least twice or at most half the reference and an absolute difference of at least 4. Names are descriptive. Under no pattern, the clause named a move in about 6% of the planner's invented data sets. No interval in the tables below lies wholly below zero.
 
 ## Gain at each end
 
@@ -18,7 +18,7 @@ E is the mean held-out gain in bits per section, over 40 sections in freeze orde
 | M | 926 | 0.218 [-0.027, 0.457] | 0.400 [0.099, 0.694] |
 | L–D agreement | 658 | 0.231 [-0.056, 0.519] | 0.289 [0.046, 0.524] |
 
-The opening clears both bars for L and D. M and the L–D agreement figures stand beside. The agreement reader retains only the 658 jointly answered sentences with the same label, then forms its ends, shares and scores afresh. All four series retain all 40 sections. MV-20 supplied 926 sentences in reading order. L left 1/926 unanswered and D and M each left 0/926 unanswered. Each reader drops unanswered sentences before selecting either end and keeps `other` as a ninth move.
+The opening clears both bars for L and D. M and the L–D agreement series do not show the opening (their intervals include zero); both show the close. They stand beside. The agreement series' opening is the first sentence both readers label alike, which is not the section's first labelled sentence wherever they differ there. The agreement reader retains only the 658 jointly answered sentences with the same label, then forms its ends, shares and scores afresh. All four series retain all 40 sections. MV-20 supplied 926 sentences in reading order. L left 1/926 unanswered and D and M each left 0/926 unanswered. L's unanswered sentence is the last of its section, so L's close there is the sentence before it. Each reader drops unanswered sentences before selecting either end and keeps `other` as a ninth move.
 
 Intervals use 2,000 resamples of section gains with a fresh NumPy generator seeded 20261217 per end and reader, and linearly interpolated 2.5th and 97.5th percentiles. Scores stay fixed. A figure is shown when its unrounded E reaches 0.20 and its lower limit exceeds zero. If it is not shown and its upper limit is below 0.40, a pattern of that size is ruled out by the row. The displayed values are rounded.
 
@@ -47,13 +47,13 @@ Each cell below gives the opening count, closing count and sum of within-section
 | conclude | 5 / 13 / 6.822 | 5 / 13 / 5.325 | 3 / 10 / 5.157 | 6 / 13 / 6.229 |
 | other | 0 / 0 / 0.058 | 0 / 0 / 0.146 | 1 / 0 / 0.538 | 0 / 0 / 0.000 |
 
-The first-section subgroup is omitted. MV-20's freeze holds a document and section key for each draw. The section key identifies a heading and its occurrence, without giving its ordinal in the document.
+The first-section subgroup is omitted. MV-20's freeze holds a document and section key for each draw. The section key identifies a heading and its occurrence, without giving its ordinal in the document. The zone data holds a section index, but the row ties the subgroup to the freeze. Post hoc: only 3 of the 40 are their document's first section, among the sections that hold frame sentences.
 
 ## Interpretation and limits
 
 - These are LLM-built labels. All readers saw which sentences came first and last. The opening pattern could reflect what the readers expect at an opening. The frozen consequence of (1) is one new frozen row using displays that hide the ends before anyone builds on the pattern. MV-22's operator clause still takes precedence.
 - Only frame sentences carry labels. The first labelled frame sentence can follow unlabelled text. A section divided into subsections can begin with text under its own heading only. With one to three labelled sentences the two ends nearly coincide.
-- The draw pools kinds of document and uses one section per document. A drift in moves over the whole section can appear at both ends. This test cannot distinguish such drift from a habit confined to an endpoint.
+- The draw pools kinds of document and uses one section per document. A drift in moves over the whole section can appear at both ends. This test cannot distinguish such drift from a habit confined to an endpoint. Post hoc, the opening's score stands out at the first sentence only (L 1.09, then 0.07 and 0.20; D 0.59, then 0.14 and -0.06), and L's size rests on one move: with the sentences labelled orient taken out, the next one then first, L is no longer shown at 0.151 [-0.098, 0.372], while D still is at 0.377 [0.136, 0.585].
 - SQ-04's post hoc observations prompted this third question on the same 40 sections. The two ends are read alongside each other, with no correction for repeated questions or for the two ends. Under no pattern, each end reached (1) in about 2% of the planner's invented data sets, or about 4% for either end. The present figures describe this draw.
 - Keeping scores fixed during resampling narrows the intervals. With no pattern, lower limits exceeded zero in 5–10% of the reviewer's invented data sets, against nominal 2.5%. The point floor is part of the frozen rule.
 
