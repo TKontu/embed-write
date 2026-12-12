@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Review</title>
+<style>
+/* Paper with margin bubbles (D-079). --sheet, --gutter and --margin are the three columns. */
+:root{--margin:19rem;--gutter:2.5rem;--zone:#e9f1f8;--zone-line:#7fa6c6;--zone-on:#d5e6f4;--sent:#fff0b8;--sent-line:#c99a1e;--sent-on:#ffdf75;--ink:#1f2a35;--soft:#647182}
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f2;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+#wrap{width:min(66rem,100% - 2rem);margin:0 auto;padding-bottom:4rem}
+#top{padding:.9rem 0 .4rem}#top h1{font-size:1.05rem;margin:0 0 .25rem}#top p{margin:.1rem 0}
+#bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:.4rem 0;background:#eef0f2;border-bottom:1px solid #cfd6dc}
+#status{flex:1;min-width:12rem;font-weight:600}
+button,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:#fff;border:1px solid #b8c2cb;border-radius:6px;padding:.25rem .6rem}
+button:hover{border-color:#184e79}button:disabled{opacity:.5;cursor:default}
+button[aria-pressed=true]{background:#184e79;border-color:#184e79;color:#fff}
+:focus-visible{outline:2px solid #184e79;outline-offset:2px}
+#sheet{position:relative;width:calc(100% - var(--margin) - var(--gutter));margin-top:1rem;background:#fff;border:1px solid #d9dee3;padding:2.5rem clamp(1.5rem,4vw,3.5rem);font:17px/1.6 Georgia,'Times New Roman',serif;overflow-wrap:anywhere}
+#sheet h2,#sheet h3,#sheet h4{line-height:1.25;margin:2rem 0 .8rem}#sheet h2{font-size:1.6rem;margin-top:0}#sheet h3{font-size:1.22rem}#sheet h4{font-size:1.05rem}
+.block{margin:0 0 1rem}.block>p{margin:0}
+.caption>p,.note>p{font-size:.86rem;line-height:1.5;color:#4d5a67}.image>p{font-size:.86rem;color:var(--soft);font-style:italic}
+.equation>p{white-space:pre-wrap;padding-left:2rem}.table>p{white-space:pre-wrap;font:.8rem/1.5 ui-monospace,monospace;color:#4d5a67}
+.block>p.passage{margin:-.3rem -.6rem;padding:.3rem .6rem;background:var(--zone);box-shadow:-5px 0 0 var(--zone-line);cursor:pointer}
+.block>p.passage.on{background:var(--zone-on);box-shadow:-5px 0 0 #184e79}
+mark{color:inherit;background:var(--sent);box-shadow:0 2px 0 var(--sent-line);cursor:pointer;padding:.1em 0}
+mark.on{background:var(--sent-on);box-shadow:0 3px 0 #8a6200}
+.other{outline:2px dashed #7a4fa0;outline-offset:.5rem}
+.tag{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-bottom:.4rem;font:600 .85rem/1.4 system-ui,sans-serif;color:#5f3a82}
+#links{position:absolute;left:100%;top:0;width:var(--gutter);height:100%;overflow:visible;pointer-events:none}
+#links line{stroke-width:1.5}#links .passage-line{stroke:var(--zone-line)}#links .sentence-line{stroke:var(--sent-line)}#links .on{stroke:#184e79;stroke-width:2.5}
+.bubble{position:absolute;left:calc(100% + var(--gutter));width:var(--margin);background:#fff;border:1px solid #cfd6dc;border-left:4px solid var(--zone-line);border-radius:8px;padding:.5rem .7rem;font:14px/1.4 system-ui,sans-serif;cursor:pointer}
+.bubble.sentence{border-left-color:var(--sent-line)}.bubble.on{border-color:#184e79;box-shadow:0 2px 10px #184e7940}
+.bubble:focus{outline:none}.bubble p{margin:0 0 .3rem}.bubble .question{font-weight:600}
+.choices{display:flex;flex-wrap:wrap;gap:.3rem}.bubble button{padding:.2rem .55rem}
+.bubble .link{margin-top:.4rem;border:0;background:none;padding:.15rem 0;color:#5f3a82;text-decoration:underline}
+.bubble summary{margin-top:.4rem;color:var(--soft)}.bubble .scroll{max-height:14rem;overflow:auto;font-size:13px}
+.bubble dt{font-weight:600}.bubble dd{margin:0 0 .35rem}
+#after{width:calc(100% - var(--margin) - var(--gutter));margin-top:1.5rem}#after h2{font-size:1.05rem;margin:0 0 .4rem}
+#after textarea{display:block;width:100%;height:5rem;padding:.5rem;border:1px solid #b8c2cb;border-radius:6px}
+#made{margin-top:1rem}summary{cursor:pointer}
+@media(max-width:999px){#sheet,#after{width:100%}#links{display:none}
+.bubble{position:static;width:100%;margin:.9rem 0 1.4rem}}
+</style>
+<div id="wrap">
+<header id="top"><h1 id="title"></h1></header>
+<nav id="bar" aria-label="Answers"><span id="status" role="status">Checking saved answers.</span><button type="button" id="retry" hidden>Retry saving</button><button type="button" id="prev">Previous unanswered</button><button type="button" id="next">Next unanswered</button></nav>
+<main id="sheet"></main>
+<section id="after"><h2 id="freeq"></h2><textarea id="free" maxlength="2000" aria-labelledby="freeq"></textarea><p id="end"></p>
+<details id="made"><summary id="madeq"></summary></details></section>
+</div>
+<script>
+/*DATA*/
+/*SCRIPT*/
+</script></html>
