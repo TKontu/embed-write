@@ -7,7 +7,7 @@
   "alias": "c0.qwen4-35b-a3b-iq4",
   "opt_in": "D-078 authorizes the recommended attempts. Use of c0.qwen4-35b-a3b-iq4 here is the planner's reading of that ruling. D-071 and D-074 named this alias for MV-18 and MV-19. The operator or loop manager may withdraw this use before the run.",
   "freeze_path": "output/moves/mv20-r313/freeze.json",
-  "freeze_sha256": "0121a45efbd07db6e84f852f58a4df1bb66c2a49514db29b0c77c1835a2253ce",
+  "freeze_sha256": "5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83",
   "rule_source": "docs/todo-09-corpus.md, MV-20, frozen by PR #1212",
   "display": "the prompt is MV-16's move prompt (`moves_zones.PROMPT_MOVE`, same inventory and wording). In `{items}` the heading and the whole section stand in reading order with no added number, then a line `Sentences to label:`, then the chunk's sentences in reading order, one per line, `k. SENTENCE: <moves_zones.norm of the frame text, not clipped>`, k from 1. Nothing else changes: M and D in chunks of `moves_zones.LIMITS`, L in chunks of `LIMITS['minimax'][0]` as MV-18, parser `parse_labels`, 3 attempts per job, reader settings.",
   "population": "sections with 10 to 40 sentences and at least 3 paragraphs, not in any development, main or re-read draw of MV-10 or MV-16; a section holding a sentence MV-09 read in isolation is allowed (918 sections, 48 documents, 18,127 sentences; the freeze stops on other counts). `rng = numpy.random.default_rng(10301)`; documents sorted by document id, `rng.choice(48, 40, replace=False)` in returned order, then for each document in that order `rng.integers(0, n)` into its n eligible sections sorted by `(doc_id, section_key)`. The re-read is the first 10 sections drawn.",
@@ -20,7 +20,7 @@
   "limits": "LLM-on-LLM, no expert and no operator judged anything; a pass shows steadiness, not validity; one draw of 40 sections, one per document; two deciding pairs give a positive reading two chances; bars are MV-18's, kept with the post hoc figures in view; MV-09 read some of these sentences in isolation and one of its draws served to write the inventory; MiniMax is read with thinking off; \"located\" sees a drop after position 4 of any cause and cannot see a target lost evenly over positions.",
   "order": "step 1, no request: `experiments/moves_targets.py` (`freeze`, `cloud`, `local`, `control`, `read`), tests first on invented data and fakes, `output/moves/mv20-r313/freeze.json`, record `experiments/preregistration/moves_targets.json` with an `opt_in` citing D-078; strong-model review and merge before any request. Step 2, a lane: the four passes and one `read`; record `docs/discovery/moves-targets-r313.md`. Then the D-023 strong-model audit before the reading is reported.",
   "lease_claim": "llm=c0.qwen4-35b-a3b-iq4",
-  "module_sha256": "5eaeb4b8a9cacbc95eeb42293045be8719a19ede106533975e2c8dce7f892bf3",
+  "module_sha256": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
   "reused_sha256": {
     "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
     "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",

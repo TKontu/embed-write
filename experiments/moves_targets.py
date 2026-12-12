@@ -288,13 +288,17 @@ def _send(stage, plan, out, digest, events, lease, env_file, sleep):
                         except tp.TrialProviderError as exc:
                             if not exc.retryable:
                                 raise SystemExit('refused: credential') from None
-                            kind = (model.last_failure_meta or {}).get('kind')
-                            # These are trial_provider's failures after receiving a response body.
-                            if kind not in ('not_json', 'no_choices', 'invalid_content', 'empty', 'length'):
+                            meta = model.last_failure_meta or {}
+                            kind = meta.get('kind')
+                            # Only a received reply uses an attempt. A 200 body without choices is a provider
+                            # error (rate limit, quota), so it counts as a transport loss.
+                            if kind not in ('not_json', 'invalid_content', 'empty', 'length'):
                                 losses += 1
                                 if losses == 3:
-                                    return dict(complete=False, stop='waiting: three consecutive cloud transport failures',
-                                                requests=used[bucket])
+                                    seen = ', '.join(f'{k} {meta[k]}' for k in ('kind', 'http_status', 'provider_code')
+                                                     if k in meta)
+                                    return dict(complete=False, stop='waiting: three consecutive cloud transport failures'
+                                                f' ({provider}: {seen or "unknown"})', requests=used[bucket])
                                 sleep(mz.BACKOFF * losses)
                                 continue
                             cut = kind == 'length'

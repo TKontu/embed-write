@@ -287,6 +287,22 @@ class StageTests(unittest.TestCase):
         self.assertEqual([(r['event'], r['attempt']) for r in self.job_events('M')], [('sent', 1)] * 2)
         self.assertEqual(self.stage('cloud'), stop)
 
+    def test_provider_error_in_a_200_body_waits_and_keeps_the_attempt(self):
+        self.prepare()
+        self.stage('smoke')
+        self.cloud.last_failure_meta = dict(kind='no_choices', provider_code=1002)
+        self.cloud.side_effect = self.t.tp.TrialProviderError('invented failure')
+        sleep = mock.Mock()
+        stop = self.stage('cloud', sleep=sleep)
+        self.assertFalse(stop['complete'])
+        self.assertRegex(stop['stop'], '^waiting: .*no_choices.*1002')
+        self.assertEqual(sleep.call_args_list, [mock.call(mz.BACKOFF), mock.call(2 * mz.BACKOFF)])
+        self.assertEqual([(r['event'], r['attempt']) for r in self.job_events('M')], [('sent', 1)] * 3)
+        self.cloud.side_effect = None
+        self.assertTrue(self.stage('cloud')['complete'])
+        self.assertEqual(self.job_events('M')[-1]['event'], 'outcome')
+        self.assertNotIn(None, self.job_events('M')[-1]['labels'])
+
     def test_only_three_received_bad_replies_exhaust_the_job(self):
         self.prepare()
         self.stage('smoke')
