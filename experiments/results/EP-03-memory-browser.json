@@ -1,0 +1,1251 @@
+{
+  "item": "EP-03",
+  "environment": "headless Chromium over CDP; made-up signals, no real analysis",
+  "document": "LLM-built synthetic, generated deterministically in memory (bench/fp03-profile.js)",
+  "words": 10000,
+  "blocks": 140,
+  "places_block_index": [
+    6,
+    66,
+    138
+  ],
+  "keys_per_load": 20000,
+  "loads_per_arm": 3,
+  "session": "20 letters then 20 backspaces, at start, middle and end in turn; each key waits for the next animation frame",
+  "arms": {
+    "base": "overlay off, no signals",
+    "signals": "overlay on, a new set by setSignals after every 40 keys",
+    "planted": "as signals, and the page keeps each decoration set that setSignals replaces"
+  },
+  "warmup_keys": 6000,
+  "bars_bytes_per_key": {
+    "signals_minus_base": 50,
+    "base_slope_range": 50,
+    "planted_minus_signals": 100
+  },
+  "commit": "59e948f2bfb387e4b692f5d753462acb8d860cd8",
+  "started": "2026-12-12T14:48:02.071Z",
+  "ended": "2026-12-12T15:46:41.451Z",
+  "chromium": "Chrome/141.0.7390.37",
+  "node": "v22.23.2",
+  "machine": {
+    "cpu": "AMD Ryzen Threadripper PRO 3945WX 12-Cores",
+    "logical_cpus": 20,
+    "memory_gb": 216,
+    "os": "linux 7.0.0-48-generic"
+  },
+  "load_average_start": [
+    57.9,
+    63.21,
+    54.85
+  ],
+  "load_average_end": [
+    50.98,
+    58.18,
+    47.29
+  ],
+  "reading": "no leak shown",
+  "planted_minus_signals": 124.124286,
+  "base_slope_range": 44.913452,
+  "signals_minus_base": -16.877428,
+  "counters_grown": [],
+  "counters_grown_per_signals_load": [
+    [],
+    [],
+    []
+  ],
+  "slopes_bytes_per_key": {
+    "base": [
+      -72.146333,
+      -27.232881,
+      -51.40931
+    ],
+    "signals": [
+      -68.108619,
+      -68.344071,
+      -68.286738
+    ],
+    "planted": [
+      55.837548,
+      58.091643,
+      40.948024
+    ]
+  },
+  "median_slope_bytes_per_key": {
+    "base": -51.40931,
+    "signals": -68.286738,
+    "planted": 55.837548
+  },
+  "loads": [
+    {
+      "repetition": 1,
+      "arm": "base",
+      "load_average_start": [
+        57.9,
+        63.21,
+        54.85
+      ],
+      "checkpoints": [
+        {
+          "keys": 2000,
+          "heap": 4229332,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 4000,
+          "heap": 4295680,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 6000,
+          "heap": 4334832,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 8000,
+          "heap": 4348360,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 10000,
+          "heap": 4352688,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 12000,
+          "heap": 4379284,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 14000,
+          "heap": 3585528,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 16000,
+          "heap": 3546160,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 18000,
+          "heap": 3591392,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 20000,
+          "heap": 3603060,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        }
+      ],
+      "product": "Chrome/141.0.7390.37",
+      "info": {
+        "arm": "base",
+        "blocks": 140,
+        "places": [
+          6,
+          66,
+          138
+        ],
+        "signals_per_set": 0,
+        "plugins": 20
+      },
+      "keys_sent": 20000,
+      "seconds": 398,
+      "load_average_end": [
+        34.93,
+        43.76,
+        48.88
+      ]
+    },
+    {
+      "repetition": 1,
+      "arm": "signals",
+      "load_average_start": [
+        34.93,
+        43.76,
+        48.88
+      ],
+      "checkpoints": [
+        {
+          "keys": 2000,
+          "heap": 4403160,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 50,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 4000,
+          "heap": 4473640,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 100,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 6000,
+          "heap": 4513912,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 150,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 8000,
+          "heap": 4531368,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 200,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 10000,
+          "heap": 4537788,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 250,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 12000,
+          "heap": 3727476,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 300,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 14000,
+          "heap": 3724904,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 350,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 16000,
+          "heap": 3732296,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 400,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 18000,
+          "heap": 3769588,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 450,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 20000,
+          "heap": 3769012,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 500,
+          "sets_kept": 0,
+          "text_as_opened": true
+        }
+      ],
+      "product": "Chrome/141.0.7390.37",
+      "info": {
+        "arm": "signals",
+        "blocks": 140,
+        "places": [
+          6,
+          66,
+          138
+        ],
+        "signals_per_set": 47,
+        "plugins": 20
+      },
+      "keys_sent": 20000,
+      "seconds": 476,
+      "load_average_end": [
+        49.06,
+        51.43,
+        50.98
+      ]
+    },
+    {
+      "repetition": 1,
+      "arm": "planted",
+      "load_average_start": [
+        49.06,
+        51.43,
+        50.98
+      ],
+      "checkpoints": [
+        {
+          "keys": 2000,
+          "heap": 4617820,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 50,
+          "sets_kept": 50,
+          "text_as_opened": true
+        },
+        {
+          "keys": 4000,
+          "heap": 4901284,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 100,
+          "sets_kept": 100,
+          "text_as_opened": true
+        },
+        {
+          "keys": 6000,
+          "heap": 5162612,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 150,
+          "sets_kept": 150,
+          "text_as_opened": true
+        },
+        {
+          "keys": 8000,
+          "heap": 5394968,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 200,
+          "sets_kept": 200,
+          "text_as_opened": true
+        },
+        {
+          "keys": 10000,
+          "heap": 5622112,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 250,
+          "sets_kept": 250,
+          "text_as_opened": true
+        },
+        {
+          "keys": 12000,
+          "heap": 5865304,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 300,
+          "sets_kept": 300,
+          "text_as_opened": true
+        },
+        {
+          "keys": 14000,
+          "heap": 6079908,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 350,
+          "sets_kept": 350,
+          "text_as_opened": true
+        },
+        {
+          "keys": 16000,
+          "heap": 6276172,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 400,
+          "sets_kept": 400,
+          "text_as_opened": true
+        },
+        {
+          "keys": 18000,
+          "heap": 5729484,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 450,
+          "sets_kept": 450,
+          "text_as_opened": true
+        },
+        {
+          "keys": 20000,
+          "heap": 5952804,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 500,
+          "sets_kept": 500,
+          "text_as_opened": true
+        }
+      ],
+      "product": "Chrome/141.0.7390.37",
+      "info": {
+        "arm": "planted",
+        "blocks": 140,
+        "places": [
+          6,
+          66,
+          138
+        ],
+        "signals_per_set": 47,
+        "plugins": 20
+      },
+      "keys_sent": 20000,
+      "seconds": 370,
+      "load_average_end": [
+        39.58,
+        38.43,
+        44.77
+      ]
+    },
+    {
+      "repetition": 2,
+      "arm": "signals",
+      "load_average_start": [
+        39.58,
+        38.43,
+        44.77
+      ],
+      "checkpoints": [
+        {
+          "keys": 2000,
+          "heap": 4401316,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 50,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 4000,
+          "heap": 4472480,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 100,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 6000,
+          "heap": 4512784,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 150,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 8000,
+          "heap": 4530884,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 200,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 10000,
+          "heap": 4532584,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 250,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 12000,
+          "heap": 3729052,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 300,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 14000,
+          "heap": 3725848,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 350,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 16000,
+          "heap": 3727736,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 400,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 18000,
+          "heap": 3763016,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 450,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 20000,
+          "heap": 3766396,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 500,
+          "sets_kept": 0,
+          "text_as_opened": true
+        }
+      ],
+      "product": "Chrome/141.0.7390.37",
+      "info": {
+        "arm": "signals",
+        "blocks": 140,
+        "places": [
+          6,
+          66,
+          138
+        ],
+        "signals_per_set": 47,
+        "plugins": 20
+      },
+      "keys_sent": 20000,
+      "seconds": 410,
+      "load_average_end": [
+        24.85,
+        36.26,
+        42.47
+      ]
+    },
+    {
+      "repetition": 2,
+      "arm": "planted",
+      "load_average_start": [
+        24.85,
+        36.26,
+        42.47
+      ],
+      "checkpoints": [
+        {
+          "keys": 2000,
+          "heap": 4617368,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 50,
+          "sets_kept": 50,
+          "text_as_opened": true
+        },
+        {
+          "keys": 4000,
+          "heap": 4911608,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 100,
+          "sets_kept": 100,
+          "text_as_opened": true
+        },
+        {
+          "keys": 6000,
+          "heap": 5173916,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 150,
+          "sets_kept": 150,
+          "text_as_opened": true
+        },
+        {
+          "keys": 8000,
+          "heap": 5411484,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 200,
+          "sets_kept": 200,
+          "text_as_opened": true
+        },
+        {
+          "keys": 10000,
+          "heap": 5638140,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 250,
+          "sets_kept": 250,
+          "text_as_opened": true
+        },
+        {
+          "keys": 12000,
+          "heap": 5882400,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 300,
+          "sets_kept": 300,
+          "text_as_opened": true
+        },
+        {
+          "keys": 14000,
+          "heap": 6103808,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 350,
+          "sets_kept": 350,
+          "text_as_opened": true
+        },
+        {
+          "keys": 16000,
+          "heap": 6328460,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 400,
+          "sets_kept": 400,
+          "text_as_opened": true
+        },
+        {
+          "keys": 18000,
+          "heap": 5772116,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 450,
+          "sets_kept": 450,
+          "text_as_opened": true
+        },
+        {
+          "keys": 20000,
+          "heap": 5983040,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 500,
+          "sets_kept": 500,
+          "text_as_opened": true
+        }
+      ],
+      "product": "Chrome/141.0.7390.37",
+      "info": {
+        "arm": "planted",
+        "blocks": 140,
+        "places": [
+          6,
+          66,
+          138
+        ],
+        "signals_per_set": 47,
+        "plugins": 20
+      },
+      "keys_sent": 20000,
+      "seconds": 340,
+      "load_average_end": [
+        15.87,
+        22.51,
+        34.36
+      ]
+    },
+    {
+      "repetition": 2,
+      "arm": "base",
+      "load_average_start": [
+        15.87,
+        22.51,
+        34.36
+      ],
+      "checkpoints": [
+        {
+          "keys": 2000,
+          "heap": 4254956,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 4000,
+          "heap": 4306824,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 6000,
+          "heap": 4345316,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 8000,
+          "heap": 4364000,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 10000,
+          "heap": 4358192,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 12000,
+          "heap": 4379180,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 14000,
+          "heap": 4370972,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 16000,
+          "heap": 4376568,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 18000,
+          "heap": 4442036,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 20000,
+          "heap": 3629284,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        }
+      ],
+      "product": "Chrome/141.0.7390.37",
+      "info": {
+        "arm": "base",
+        "blocks": 140,
+        "places": [
+          6,
+          66,
+          138
+        ],
+        "signals_per_set": 0,
+        "plugins": 20
+      },
+      "keys_sent": 20000,
+      "seconds": 338,
+      "load_average_end": [
+        28.02,
+        28.41,
+        33.37
+      ]
+    },
+    {
+      "repetition": 3,
+      "arm": "planted",
+      "load_average_start": [
+        28.02,
+        28.41,
+        33.37
+      ],
+      "checkpoints": [
+        {
+          "keys": 2000,
+          "heap": 4620280,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 50,
+          "sets_kept": 50,
+          "text_as_opened": true
+        },
+        {
+          "keys": 4000,
+          "heap": 4907752,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 100,
+          "sets_kept": 100,
+          "text_as_opened": true
+        },
+        {
+          "keys": 6000,
+          "heap": 5166188,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 150,
+          "sets_kept": 150,
+          "text_as_opened": true
+        },
+        {
+          "keys": 8000,
+          "heap": 5407132,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 200,
+          "sets_kept": 200,
+          "text_as_opened": true
+        },
+        {
+          "keys": 10000,
+          "heap": 5623240,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 250,
+          "sets_kept": 250,
+          "text_as_opened": true
+        },
+        {
+          "keys": 12000,
+          "heap": 5860576,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 300,
+          "sets_kept": 300,
+          "text_as_opened": true
+        },
+        {
+          "keys": 14000,
+          "heap": 6077504,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 350,
+          "sets_kept": 350,
+          "text_as_opened": true
+        },
+        {
+          "keys": 16000,
+          "heap": 5473168,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 400,
+          "sets_kept": 400,
+          "text_as_opened": true
+        },
+        {
+          "keys": 18000,
+          "heap": 5727048,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 450,
+          "sets_kept": 450,
+          "text_as_opened": true
+        },
+        {
+          "keys": 20000,
+          "heap": 5953756,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 500,
+          "sets_kept": 500,
+          "text_as_opened": true
+        }
+      ],
+      "product": "Chrome/141.0.7390.37",
+      "info": {
+        "arm": "planted",
+        "blocks": 140,
+        "places": [
+          6,
+          66,
+          138
+        ],
+        "signals_per_set": 47,
+        "plugins": 20
+      },
+      "keys_sent": 20000,
+      "seconds": 373,
+      "load_average_end": [
+        35.05,
+        34.46,
+        34.36
+      ]
+    },
+    {
+      "repetition": 3,
+      "arm": "base",
+      "load_average_start": [
+        35.05,
+        34.46,
+        34.36
+      ],
+      "checkpoints": [
+        {
+          "keys": 2000,
+          "heap": 4227692,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 4000,
+          "heap": 4294740,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 6000,
+          "heap": 4333244,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 8000,
+          "heap": 4346816,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 10000,
+          "heap": 4354848,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 12000,
+          "heap": 4380748,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 14000,
+          "heap": 4385840,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 16000,
+          "heap": 4383812,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 18000,
+          "heap": 3610332,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 20000,
+          "heap": 3612340,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 0,
+          "signal_sets_applied": 0,
+          "sets_kept": 0,
+          "text_as_opened": true
+        }
+      ],
+      "product": "Chrome/141.0.7390.37",
+      "info": {
+        "arm": "base",
+        "blocks": 140,
+        "places": [
+          6,
+          66,
+          138
+        ],
+        "signals_per_set": 0,
+        "plugins": 20
+      },
+      "keys_sent": 20000,
+      "seconds": 364,
+      "load_average_end": [
+        50.81,
+        38.77,
+        35.66
+      ]
+    },
+    {
+      "repetition": 3,
+      "arm": "signals",
+      "load_average_start": [
+        50.81,
+        38.77,
+        35.66
+      ],
+      "checkpoints": [
+        {
+          "keys": 2000,
+          "heap": 4403096,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 50,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 4000,
+          "heap": 4473400,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 100,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 6000,
+          "heap": 4514520,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 150,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 8000,
+          "heap": 4532312,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 200,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 10000,
+          "heap": 4537416,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 250,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 12000,
+          "heap": 3719052,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 300,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 14000,
+          "heap": 3717460,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 350,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 16000,
+          "heap": 3726584,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 400,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 18000,
+          "heap": 3767068,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 450,
+          "sets_kept": 0,
+          "text_as_opened": true
+        },
+        {
+          "keys": 20000,
+          "heap": 3769968,
+          "nodes": 315,
+          "listeners": 22,
+          "decorations": 24,
+          "signal_sets_applied": 500,
+          "sets_kept": 0,
+          "text_as_opened": true
+        }
+      ],
+      "product": "Chrome/141.0.7390.37",
+      "info": {
+        "arm": "signals",
+        "blocks": 140,
+        "places": [
+          6,
+          66,
+          138
+        ],
+        "signals_per_set": 47,
+        "plugins": 20
+      },
+      "keys_sent": 20000,
+      "seconds": 451,
+      "load_average_end": [
+        50.98,
+        58.18,
+        47.29
+      ]
+    }
+  ]
+}
