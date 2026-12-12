@@ -25,8 +25,9 @@ import time
 
 from experiments import trial_provider as tp
 from service import review_flags as rf
+from service import review_template
 from service.review_calibration import Refusal, _page_name, _root
-from service.review_pages import ASSETS, _register
+from service.review_pages import _register
 
 PROVIDER = 'deepseek'
 PAGE = 'flags-r313-d'
@@ -284,11 +285,33 @@ def page_data(page, title, units, items, comments) -> dict:
             **shown_fields}
 
 
+def doc_review(data) -> dict:
+    """``page_data`` as the shared doc-review/1 page: the paper with one comment bubble per target sentence.
+
+    Ids, choices and ``page_sha256`` are ``page_data``'s, so answers saved for the same build still load."""
+    blocks, notes = [], []
+    for b in data['blocks']:
+        if b['gap']:
+            blocks.append({'id': f'b{len(blocks)}', 'type': 'caption', 'text': '\u00b7 \u00b7 \u00b7'})
+        if b['heading']:
+            blocks.append({'id': f'b{len(blocks)}', 'type': 'h2', 'text': b['heading']})
+        bid, text = f'b{len(blocks)}', ''
+        for s in b['sentences']:
+            text += (' ' if text else '')
+            if s['item']:
+                notes.append({'id': s['item'], 'block': bid, 'start': len(text), 'end': len(text) + len(s['text'])})
+            text += s['text']
+        blocks.append({'id': bid, 'type': 'p', 'text': text})
+    comment = {i['id']: i['comment'] for i in data['items']}
+    return {'schema': 'doc-review/1', 'id': data['page'], 'title': data['title'] or 'Review comments',
+            'subtitle': data['top'], 'options': list(data['choices']), 'blocks': blocks,
+            'annotations': [{**n, 'side': 'right', 'kind': 'question', 'title': data['reviewer'],
+                             'body': comment[n['id']]} for n in notes],
+            'embed_write': {'page_sha256': data['page_sha256']}}
+
+
 def render_page(data) -> str:
-    blob = json.dumps(data, ensure_ascii=False).replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e')
-    shell = (ASSETS / 'flag_comments.html').read_text(encoding='utf-8')
-    script = (ASSETS / 'flag_comments.js').read_text(encoding='utf-8')
-    return shell.replace('/*SCRIPT*/', script, 1).replace('/*DATA*/', 'const initial=' + blob + ';', 1)
+    return review_template.fill('doc-review', doc_review(data))
 
 
 def comments_of(out) -> dict:
