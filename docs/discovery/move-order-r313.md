@@ -19,7 +19,7 @@ Row SQ-03 of `docs/todo-09-corpus.md`, frozen before the run. The labels are MV-
 | D | 926 | 586 | 546 | 3 | 2 |
 | M | 926 | 593 | 553 | 1 | 2 |
 
-Sections in the last two columns add 0 to both gains and their transitions to the count, as the row says.
+Sections in the last two columns add 0 to both gains and their transitions to the count. The row says so for those under 4 runs. For the longer ones it follows because no proposed swap was allowed or changed anything.
 
 ## Gains and power
 
@@ -58,7 +58,7 @@ Four of the six pairs have an interval above 0 for at least one gain, and every 
 
 **Gain (a) by place in the reader's own prompts**
 
-| Reader | Transitions | Count | (a) bits | 95% interval |
+| Reader | Place | Transitions | (a) bits | 95% interval |
 | --- | --- | ---: | ---: | --- |
 | L | into a chunk | 106 | 0.016 | [-0.111, 0.140] |
 | L | rest | 454 | 0.017 | [-0.038, 0.073] |
