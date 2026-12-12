@@ -31,9 +31,41 @@ test('no literal colours outside comments (I3)', () => {
   assert.ok(!/\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i.test(code), 'colour function');
 });
 
-test('RE-08 opacity rules unchanged', () => {
-  assert.match(code, /\.signal-strong\s*\{\s*opacity:\s*1;\s*\}/);
-  assert.match(code, /\.signal-weak\s*\{\s*opacity:\s*0\.55;\s*\}/);
+// RE-08: a weak signal has a weaker mark; the writer's text keeps its colour. The browser side is bench/weak-browser.js.
+test('RE-08: no rule sets opacity, and none selects on the strength or state classes', () => {
+  assert.ok(!/opacity/.test(code));
+  assert.ok(!/signal-weak|signal-strong|signal-provisional|confirmed/.test(code));
+});
+
+/** The declarations that win on a block, by specificity (classes and attributes) and then by place. */
+const shownOn = (level, layer, strength) => {
+  const e = document.createElement('p');
+  e.className = `signal signal-${layer} signal-${strength}`;
+  for (const [k, v] of Object.entries({ level, layer, strength })) e.setAttribute(`data-signal-${k}`, v);
+  const weight = (sel) => (sel.match(/\.|\[/g) ?? []).length;
+  const hits = rules.flatMap((r, place) => r.sel.split(',').map((s) => s.trim()).filter((s) => e.matches(s)).map((s) => ({ w: weight(s), place, body: r.body })));
+  return Object.assign({}, ...hits.sort((a, b) => a.w - b.w || a.place - b.place).map((h) => declarations(h.body)));
+};
+const edged = (fill, edge) => ({ 'background-color': mixOf(fill), outline: `1px dashed ${mixOf(edge)}`, 'outline-offset': '-1px' });
+
+for (const level of ['paragraph', 'sentence']) {
+  test(`RE-08 ${level}: the weak mark is 0.55 of the strong one in both states, the strong one as before`, () => {
+    assert.deepEqual(shownOn(level, 'confirmed', 'strong'), { 'background-color': mixOf(18) });
+    assert.deepEqual(shownOn(level, 'confirmed', 'weak'), { 'background-color': mixOf(9.9) });
+    assert.deepEqual(shownOn(level, 'provisional', 'strong'), edged(8, 60));
+    assert.deepEqual(shownOn(level, 'provisional', 'weak'), edged(4.4, 33));
+  });
+
+  test(`RE-08 ${level}: the weak rules carry the frozen selectors, in the frozen order`, () => {
+    const place = (sel) => rules.findIndex((r) => r.sel.split(',').map((s) => s.trim()).includes(sel));
+    const base = `.signal[data-signal-level="${level}"]`;
+    const order = [base, `${base}[data-signal-strength="weak"]`, provisional(level), `${provisional(level)}[data-signal-strength="weak"]`].map(place);
+    assert.ok(order.every((n, i) => n >= 0 && (i === 0 || n > order[i - 1])), String(order));
+  });
+}
+
+test('RE-08: a weak section-level signal shows nothing', () => {
+  for (const layer of ['confirmed', 'provisional']) assert.deepEqual(shownOn('section', layer, 'weak'), {});
 });
 
 test('a decorated paragraph node matches the tint selector; section does not', () => {
@@ -80,7 +112,7 @@ test('RE-06: the state is selected by data-signal-layer="provisional" only', () 
 });
 
 test('RE-07: no rule sets a property that takes space or plays over time', () => {
-  const allowed = new Set(['opacity', 'background-color', 'outline', 'outline-offset',
+  const allowed = new Set(['background-color', 'outline', 'outline-offset',
     'text-decoration-line', 'text-decoration-thickness', 'text-decoration-style', 'text-underline-offset']);
   const used = rules.flatMap((r) => Object.keys(declarations(r.body)));
   assert.ok(used.includes('outline'), 'the provisional outline is there');

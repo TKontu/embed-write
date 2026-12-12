@@ -94,24 +94,20 @@ test('bad weakBelow throws', () => {
   }
 });
 
-test('signals.css is opacity-only, weak lower than strong', () => {
+test('signals.css shows strength by the mark, never by opacity, weak lower than strong', () => {
   const css = readFileSync(new URL('../src/signals.css', import.meta.url), 'utf8');
   const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(bare, /#[0-9a-f]{3,8}\b/i);
   assert.doesNotMatch(bare, /\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\s*\(/i);
-  // RE-04 adds a --signal-color tint for paragraph/sentence levels; the RE-08 strength rules stay opacity-only.
-  for (const cls of ['signal-strong', 'signal-weak']) {
-    const body = bare.match(new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`))[1];
-    assert.doesNotMatch(body, /(^|[\s;{])(color|background(-color)?|border(-color)?|outline(-color)?|fill|stroke)\s*:/im);
-  }
-  const op = (cls) => {
-    const m = bare.match(new RegExp(`\\.${cls}\\s*\\{([^}]*)\\}`));
-    assert.ok(m, cls);
-    const v = m[1].match(/opacity\s*:\s*([0-9.]+)/);
-    assert.ok(v, `${cls} opacity`);
-    return Number(v[1]);
+  assert.doesNotMatch(bare, /opacity/);
+  const tint = (more) => {
+    const rule = [...bare.matchAll(/([^{}]+)\{([^}]*)\}/g)].find((m) => m[1].split(',').some((s) => s.trim() === `.signal[data-signal-level="paragraph"]${more}`));
+    assert.ok(rule, more);
+    return Number(/background-color:\s*color-mix\(in srgb, var\(--signal-color, transparent\) ([0-9.]+)%, transparent\)/.exec(rule[2])?.[1]);
   };
-  assert.ok(op('signal-weak') < op('signal-strong'));
+  const weak = '[data-signal-strength="weak"]';
+  const provisional = '[data-signal-layer="provisional"]';
+  assert.deepEqual([tint(''), tint(weak), tint(provisional), tint(provisional + weak)], [18, 9.9, 8, 4.4]);
 });
 
 // RE-11: off as a first-class state with a single shortcut.
