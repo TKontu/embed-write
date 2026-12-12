@@ -43,7 +43,28 @@ def synthetic_report(seed=0, paragraphs=8, size=4, dim=6):
         {'kind': 'gap', 'text': 'A gap paragraph.'},
         zb('Second paragraph.', 'findings', 'method')]},
         {'heading': 'Two', 'blocks': [zb('Third paragraph.', 'verdict', 'verdict')]}]
-    return {'zones': zones, 'paragraphs': paras, 'vectors': vecs, 'sections': sections, 'left_out_sentences': 0}
+    return with_source({'zones': zones, 'paragraphs': paras, 'vectors': vecs, 'sections': sections,
+                        'left_out_sentences': 0})
+
+
+def with_source(r):
+    """The whole synthetic report in reading order: the zones' sections, then the population paragraphs. Sets the
+    source paragraph index of every zones block and population paragraph, as the loader does."""
+    blocks, n = [], 0
+    for sec in r['zones']:
+        blocks.append({'heading': 2, 'text': sec['heading']})
+        for b in sec['blocks']:
+            b['index'] = n
+            blocks.append({'index': n, 'look': 'text', 'text': b['text']})
+            n += 1
+    blocks.append({'heading': 2, 'text': 'An empty section'})
+    blocks.append({'heading': 2, 'text': 'The rest'})
+    for q in r['paragraphs']:
+        q['index'] = n
+        blocks.append({'index': n, 'look': 'text', 'text': q['text']})
+        n += 1
+    r['source'] = blocks
+    return r
 
 
 def zb(text, a, b, eligible=True, words=None):
@@ -156,7 +177,7 @@ class PageTest(PageBase):
         self.assertIn('control', kinds)
         self.assertIn('suggestion', kinds)
         for word in ('control', 'suggestion', 'strength', '"kind"'):
-            self.assertNotIn(word, html.lower().replace(rp.TOP[2].lower(), '').replace('controls', '').replace('such suggestions', ''))
+            self.assertNotIn(word, html.lower().replace(rp.TOP[2].lower(), '').replace('such suggestions', ''))
         data = rp.page_data(rp.PAGE, self.report, rp.arrange(*rp.choose_items(self.report)))
         fields = {tuple(sorted(i)) for i in data['placement']}
         self.assertEqual(len(fields), 1)  # every item has the same fields
@@ -355,7 +376,7 @@ class D047PageTest(PageBase):
     def big_report(self):
         r = synthetic_report()
         r['zones'] = [{'heading': 'One', 'blocks': [zb(prose(150), 'a', 'a') for _ in range(9)]}]
-        return r
+        return with_source(r)
 
     def test_budget_and_counts_on_page(self):
         self.frozen()
@@ -441,10 +462,6 @@ class DisplayTest(unittest.TestCase):
         self.assertEqual(rp.show('let $x_{1}$ be'), 'let x1 be')
         self.assertEqual(rp.show("so $f^{\\prime}$ holds"), "so f' holds")
         self.assertEqual(rp.show("so $f'$ holds"), "so f' holds")
-
-
-if __name__ == '__main__':
-    unittest.main()
 
 
 class D047Rule6ExactTest(unittest.TestCase):
@@ -576,14 +593,14 @@ class Repair3PageTest(PageBase):
         r['population_sentences'] = 40
         r['left_out_sentences'] = 8
         r['zones'][0]['blocks'].append(zb(prose(), 'a', 'a', eligible=False))
-        lines = rp.intro_lines(r, rp.page_sections(r)[0], [], {'candidates': [{}, {}, {}]}, [])
+        lines = rp.intro_lines(r, rp.page_sections(r)[0], {'candidates': [{}, {}, {}]}, [])
         want = ('The report was chosen by a fixed rule from counts, before anyone read it. The rule and its thresholds '
                 'were set after an earlier page, built on another report, had been read and had failed its check. The '
                 "rule picks the candidate with the most whole paragraphs: 3 of this report's 4 zoned paragraphs pass "
                 'the filter and none of the other 2 candidates has more, so this report is cleaner than a typical one. '
-                'A mechanical filter for footnotes, lists and broken fragments left out 1 of its 4 zoned paragraphs '
-                'and 8 of 40 sentences from the placement part.')
-        self.assertEqual(lines[1], want)
+                'A mechanical filter for footnotes, lists and broken fragments left 1 of its 4 zoned paragraphs out '
+                'of the zone questions and 8 of 40 sentences out of the placement questions.')
+        self.assertEqual(lines[0], want)
 
     def test_b2_refuses_the_first_builds_report(self):
         self.frozen3(key='first')
@@ -602,16 +619,20 @@ class Repair3PageTest(PageBase):
         self.assertEqual(blocks[-1]['text'], '2 paragraphs not shown')
         r = self.report
         r['zones'] = z
+        with_source(r)
         sections, _ = rp.page_sections(r)
-        lines = rp.intro_lines(r, sections, [], {'candidates': [{}]}, [])
-        at = next(k for k, x in enumerate(lines) if x.startswith('Part 1, zones'))
-        self.assertTrue(lines[at + 1].startswith('A grey line says how many paragraphs are left out at that point. '))
+        lines = rp.intro_lines(r, sections, {'candidates': [{}]}, [])
+        at = next(k for k, x in enumerate(lines) if x.startswith('Zones: '))
+        self.assertTrue(lines[at + 1].startswith('The whole report is shown in reading order, as converted, rough '
+                                                 'fragments included. Only the highlighted places need an answer, and '
+                                                 '"about 15 minutes" is for those, not for reading the whole report.'))
         for kind in ('filter', 'zone label', '150 words'):
             self.assertIn(kind, lines[at + 1])
         only_filter = [{'heading': 'One', 'blocks': [zb(prose(), 'a', 'a'), zb(prose(), 'a', 'b', eligible=False),
                                                      zb(prose(), 'a', 'a')]}]
         r['zones'] = only_filter
-        lines = rp.intro_lines(r, rp.page_sections(r)[0], [], {'candidates': [{}]}, [])
+        with_source(r)
+        lines = rp.intro_lines(r, rp.page_sections(r)[0], {'candidates': [{}]}, [])
         text = lines[at + 1]
         self.assertIn('filter', text)
         self.assertNotIn('zone label', text)
@@ -619,29 +640,30 @@ class Repair3PageTest(PageBase):
 
     def test_b4_interval_levels_and_chance_percent(self):
         r = self.report
-        lines = ' '.join(rp.intro_lines(r, rp.page_sections(r)[0], [], {'candidates': [{}]}, []))
+        lines = ' '.join(rp.intro_lines(r, rp.page_sections(r)[0], {'candidates': [{}]}, []))
         self.assertIn('Kz 0.515, 95 % interval [0.403, 0.621]', lines)
         self.assertIn('55.9 % of the time (95 % interval [52.8, 58.2]), against a mean chance of 21.3 %', lines)
         self.assertNotIn('0.213', lines)
 
     def test_b5_suggestion_counts(self):
         r = self.report
-        lines = rp.intro_lines(r, rp.page_sections(r)[0], [], {'candidates': [{}]}, [],
+        lines = rp.intro_lines(r, rp.page_sections(r)[0], {'candidates': [{}]}, [],
                                counts={'shown': 5, 'found': 41, 'scored': 300})
         self.assertTrue(lines[-1].endswith(
-            "So many items will be wrong. For most items the machine scored paragraph X above the sentence's own "
-            'paragraph: they are the 5 strongest that can be shown whole of 41 such suggestions among 300 scored sentences of this report. '
+            "So many items will be wrong. For most items the machine scored the other paragraph above the sentence's "
+            'own paragraph: they are the 5 strongest, with a whole sentence and both paragraphs of 150 words or fewer, '
+            'of 41 such suggestions among 300 scored sentences of this report. '
             'Some items are checks the machine did not pick out; nothing marks which.'))
 
     def test_b6_repeated_home_paragraph(self):
         r = self.report
         sec = rp.page_sections(r)[0]
-        part2 = lambda homes: next(x for x in rp.intro_lines(r, sec, [], {'candidates': [{}]}, homes)
-                                   if x.startswith('Part 2, placement'))
-        self.assertNotIn('appears in', part2([0, 1, 2]))
+        part2 = lambda homes: next(x for x in rp.intro_lines(r, sec, {'candidates': [{}]}, homes)
+                                   if x.startswith('Placement: '))
+        self.assertTrue(part2([0, 1, 2]).endswith('would fit better there.'))
         self.assertTrue(part2([0, 3, 0, 1, 0]).endswith(
-            ' One paragraph appears in 3 items, each time with a different sentence.'))
-        self.assertIn('Two paragraphs each appear in more than one item (2 and 3 items)',
+            ' One paragraph holds 3 of these sentences.'))
+        self.assertIn('Two paragraphs each hold more than one of these sentences (2 and 3)',
                       part2([0, 4, 0, 4, 4]))
 
     def test_b_build_prints_counts(self):
@@ -670,41 +692,34 @@ class FoldTest(Repair3PageTest):
         if items < rp.SUGGESTIONS + rp.CONTROLS:
             short += f' The rule asks for {rp.SUGGESTIONS + rp.CONTROLS} items; this report gives only {items}.'
         self.assertEqual(data['intro'], [
-            f'This page shows one real report from the corpus: {zoned} paragraphs to mark for zones in part 1 and '
-            f'{items} placement items in part 2.{short}',
-            'It takes about 15 minutes. Answers save as you go, and you can stop and come back.',
+            f'This is one real report, converted, so rough in places. Only the {zoned} highlighted paragraphs and {items} '
+            f'highlighted sentences need an answer.{short}',
+            'It takes about 15 minutes. That is for these only, not for the whole report: "Next unanswered" jumps to them. '
+            'Answers save as you go.',
             'The zones are from two LLM readers, the placement items are machine suggestions, and many will be wrong.'])
 
-    def test_made_is_former_paragraphs_two_to_eight(self):
+    def test_made_is_the_fold(self):
         r = self.report
         data, arranged = self.data(r)
         sections, _ = rp.page_sections(r)
         scored = rp.score_report(r['vectors'], r['sections']) if r['vectors'] else []
         counts = {'shown': sum(k == 'suggestion' for k, _e in arranged), 'found': len(rp.find_suggestions(scored)),
                   'scored': sum(bool(s['others']) for s in scored)}
-        former = rp.intro_lines(r, sections, data['placement'], {'candidates': [{}, {}]},
-                                [e['h'] for _k, e in arranged], counts)
-        self.assertEqual(len(former), 8)
-        self.assertEqual(data['made'], former[1:])
-        self.assertEqual(''.join(data['made']), ''.join(former[1:]))
-        self.assertTrue(data['made'][0].startswith('The report was chosen by a fixed rule'))
-        self.assertTrue(data['made'][-1].endswith('nothing marks which.'))
-        page = json.dumps(data, ensure_ascii=False)
-        self.assertNotIn(former[0], page)
-        # budget: the same count as before, apart from the first paragraph's replacement
-        old = dict(data, intro=former)
-        old.pop('made')
-        self.assertEqual(rp.displayed_words(data) - rp.displayed_words(old),
-                         sum(rp.words(x) for x in data['intro']) - rp.words(former[0]))
+        fold = rp.intro_lines(r, sections, {'candidates': [{}, {}]}, [e['h'] for _k, e in arranged], counts)
+        self.assertEqual(len(fold), 7)
+        self.assertEqual(data['made'], fold)
+        self.assertEqual(data['view']['made'], fold)
+        self.assertTrue(fold[0].startswith('The report was chosen by a fixed rule'))
+        self.assertTrue(fold[-1].endswith('nothing marks which.'))
+        for old in ('part 1', 'part 2', 'grey line', 'paragraph x'):
+            self.assertNotIn(old, ' '.join(data['intro'] + fold).lower())
 
     def test_fold_last_closed_with_summary(self):
-        js = (rp.ASSETS / 'placement.js').read_text(encoding='utf-8')
-        self.assertIn("'How this page was made'", js)
-        self.assertNotIn('open', js.replace('open.length', '').replace('const open=', ''))
-        render = js[js.index('function render()'):js.index('async function start()')]
-        self.assertGreater(render.index('initial.made'), render.index('app.append(end)'))
-        self.assertLess(render.index('app.append(end)'), render.rindex('app.append(made)'))
-        self.assertEqual(render.count('app.append('), render[:render.rindex('app.append(made)')].count('app.append(') + 1)
+        html = (rp.ASSETS / 'paper_margin.html').read_text(encoding='utf-8')
+        self.assertNotIn('<details open', html)
+        self.assertGreater(html.index('id="made"'), html.index('id="free"'))
+        self.assertEqual(self.data(self.report)[0]['view']['made_summary'], 'How this page was made')
+        self.assertNotIn('.open=', (rp.ASSETS / 'paper_margin.js').read_text(encoding='utf-8').replace(' ', ''))
 
     def test_build_from_present_shape_freeze(self):
         rp.write_freeze(self.out, {'row': 'OP-01', 'seed': rp.SEED, 'report': {'doc_key': 'synthetic'},
@@ -716,3 +731,154 @@ class FoldTest(Repair3PageTest):
         page = self.page()
         self.assertIn('How this page was made', page)
         self.assertIn('"made": [', page)
+
+
+class PaperMarginTest(PageBase):
+    """D-079: the whole paper once and in order; items anchored by source paragraph index and character span."""
+
+    def data(self, r=None, arranged=None):
+        r = r or self.report
+        return rp.page_data(rp.PAGE, r, rp.arrange(*rp.choose_items(r)) if arranged is None else arranged)
+
+    def text_at(self, view):
+        return {b['index']: b['text'] for b in view['paper'] if 'index' in b}
+
+    def test_whole_text_once_and_in_order(self):
+        view = self.data()['view']
+        self.assertEqual([b['text'] for b in view['paper']], [b['text'] for b in self.report['source']])
+        self.assertEqual([b['index'] for b in view['paper'] if 'index' in b],
+                         list(range(sum('index' in b for b in self.report['source']))))
+        self.assertIn({'heading': 2, 'text': 'An empty section'}, view['paper'])
+        for i in view['items']:  # no second copy of a text in an item
+            self.assertFalse({'text', 'sentence', 'home'} & set(i))
+
+    def test_anchors_of_both_kinds(self):
+        data = self.data()
+        view, at = data['view'], self.text_at(data['view'])
+        items = {i['id']: i for i in view['items']}
+        self.assertEqual(len(items), len(data['placement']) + 3)
+        for s in data['sections']:
+            for b in s['blocks']:
+                if b['id']:
+                    i = items[b['id']]
+                    self.assertEqual((i['style'], i['span'], i['other']), ('passage', None, None))
+                    self.assertEqual(at[i['paragraph']], b['text'])
+        for p in data['placement']:
+            i = items[p['id']]
+            self.assertEqual(i['style'], 'sentence')
+            self.assertEqual(at[i['paragraph']][slice(*i['span'])], p['sentence'])
+            self.assertEqual(at[i['other']], p['other']['text'])
+        self.assertEqual(items['z01']['notes'], ['Both readers: frame'])
+        self.assertEqual(items['z02']['notes'], ['Readers differ: reader A findings, reader B method'])
+
+    def test_repeated_text_is_anchored_by_index(self):
+        r = self.report  # the same words twice in the paper: the index decides, not a search
+        r['source'][1]['text'] = r['paragraphs'][1]['text']
+        r['zones'][0]['blocks'][0]['text'] = r['paragraphs'][1]['text']
+        items = {i['id']: i for i in self.data(r, [('control', {'h': 1, 'i': 0, 'x': 2})])['view']['items']}
+        self.assertEqual(items['z01']['paragraph'], 0)
+        self.assertEqual(items['p01']['paragraph'], r['paragraphs'][1]['index'])
+        self.assertNotEqual(items['p01']['paragraph'], 0)
+
+    def test_sentence_in_zoned_paragraph_and_two_in_one(self):
+        r = self.report
+        home = r['paragraphs'][0]
+        z = r['zones'][0]['blocks'][0]
+        z['index'], z['text'] = home['index'], home['text']
+        view = self.data(r, [('suggestion', {'h': 0, 'i': 2, 'x': 1}), ('control', {'h': 0, 'i': 0, 'x': 1})])['view']
+        here = [i for i in view['items'] if i['paragraph'] == home['index']]
+        self.assertEqual([i['id'] for i in here], ['z01', 'p01', 'p02'])
+        self.assertEqual([i['span'] for i in here], [None, home['spans'][2], home['spans'][0]])
+
+    def test_wrong_anchor_is_refused(self):
+        for damage in (lambda r: r['paragraphs'][0].update(index=99),
+                       lambda r: r['paragraphs'][0].update(index=0),
+                       lambda r: r['paragraphs'][1].update(index=r['paragraphs'][0]['index']),
+                       lambda r: r['paragraphs'][0]['spans'].__setitem__(1, [0, 5]),
+                       lambda r: r['paragraphs'][0]['spans'].__setitem__(1, None),
+                       lambda r: r['zones'][0]['blocks'][0].update(index=1),
+                       lambda r: r['source'].append(dict(r['source'][1]))):
+            r = synthetic_report()
+            damage(r)
+            with self.assertRaises(Refusal):
+                self.data(r, [('control', {'h': 0, 'i': 1, 'x': 1})])
+
+    def test_items_tell_nothing_of_the_kind(self):
+        r = self.report
+        e = {'h': 0, 'i': 1, 'x': 1, 'strength': 0.12345}
+        self.assertEqual(self.data(r, [('control', e)])['view']['items'],
+                         self.data(r, [('suggestion', e)])['view']['items'])
+        view = self.data()['view']
+        place = [i for i in view['items'] if i['style'] == 'sentence']
+        self.assertEqual(len({tuple(sorted(i)) for i in place}), 1)
+        self.assertEqual({json.dumps([i['question'], i['choices'], i['notes'], i['fold']]) for i in place},
+                         {json.dumps([rp.PLACE_QUESTION, rp.PLACE_CHOICES, [], None])})
+
+    def test_sha_covers_the_paper(self):
+        a = self.data()['page_sha256']
+        self.report['source'][2]['text'] += ' more'
+        self.assertNotEqual(a, self.data()['page_sha256'])
+
+    def test_budget_does_not_count_the_context(self):
+        a = rp.displayed_words(self.data())
+        self.report['source'].append({'index': 99, 'look': 'text', 'text': prose(5000)})
+        self.assertEqual(rp.displayed_words(self.data()), a)
+
+    def test_hostile_text_is_escaped(self):
+        bad = '</script><script>alert(1)</script> & <img src=x> /*SCRIPT*/ /*DATA*/ \U0001d465'
+        self.report['source'].append({'index': 99, 'look': 'text', 'text': bad})
+        html = rp.render_page(self.data())
+        self.assertNotIn('alert(1)</script>', html)
+        self.assertNotIn('<img', html)
+        self.assertEqual(html.count('</script>'), 1)
+        blob = html.split('const initial=', 1)[1].split(';\n', 1)[0]
+        self.assertEqual(json.loads(blob)['paper'][-1]['text'], bad)
+        js = (rp.ASSETS / 'paper_margin.js').read_text(encoding='utf-8')
+        for word in ('innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'http:', 'https:'):
+            self.assertNotIn(word, js.replace('http://www.w3.org/2000/svg', ''))
+
+    def test_page_has_only_the_view(self):
+        self.frozen()
+        rp.build(self.out, self.root, report=self.report)
+        html = (self.root / 'pages' / f'{rp.PAGE}.html').read_text()
+        blob = json.loads(html.split('const initial=', 1)[1].split(';\n', 1)[0])
+        self.assertEqual(set(blob), {'page', 'page_sha256', 'title', 'intro', 'paper', 'items', 'folds', 'labels',
+                                     'free_question', 'made_summary', 'made'})
+        self.assertLessEqual(len(blob['intro']), 3)
+        self.assertFalse((rp.ASSETS / 'placement.js').exists() or (rp.ASSETS / 'placement.html').exists())
+
+
+class SourceBlocksTest(unittest.TestCase):
+    """The report as the page shows it, from its Markdown."""
+
+    def blocks(self, md):
+        return rp.source_blocks(md, list(rp._sections(md, {})))
+
+    def test_headings_paragraphs_and_an_empty_section(self):
+        got = self.blocks('# Title\n\nOne\ntwo.\n\n## Empty\n\n## Next\n\nThree.\n\n## Last\n')
+        self.assertEqual(got, [{'heading': 1, 'text': 'Title'}, {'index': 0, 'look': 'text', 'text': 'One two.'},
+                               {'heading': 2, 'text': 'Empty'}, {'heading': 2, 'text': 'Next'},
+                               {'index': 1, 'look': 'text', 'text': 'Three.'}, {'heading': 2, 'text': 'Last'}])
+
+    def test_debris_is_shown_quietly(self):
+        got = self.blocks('Figure: Figure 1: A thing.\n\n\\[image\\]\n\n| a | b |\n| 1 | 2 |\n\n3A footnote here.\n')
+        self.assertEqual([(b['look'], b['text']) for b in got],
+                         [('caption', 'Figure: Figure 1: A thing.'),
+                          ('image', '[image] (not shown: the converted text has no image)'),
+                          ('table', '| a | b |\n| 1 | 2 |'), ('note', '3A footnote here.')])
+
+    def test_display_math_is_readable_and_keeps_its_symbols(self):
+        one = lambda t: self.blocks(t)[0]
+        self.assertEqual(one('$$\nq _ { k } = \\beta + 3 q _ { 0 }\n$$'),
+                         {'index': 0, 'look': 'equation', 'text': 'qk = β + 3q0'})
+        self.assertEqual(one('$$\na \\gets \\textnormal { b }\n$$')['text'], 'a ← b')
+        self.assertEqual(one('$$\n\\begin{array} { l } { { \\mathrm { i f ~ ( a \\_ b ~ < ~ 0 ) } } } \\\\ { x = 1 } '
+                             '\\end{array}\n$$')['text'], 'if (a_b < 0)\nx = 1')
+
+    def test_a_line_that_would_be_lost_is_refused(self):
+        with self.assertRaises(Refusal):
+            self.blocks('One.\n\n```\ncode\n```\n\nTwo.\n')
+
+
+if __name__ == '__main__':
+    unittest.main()
