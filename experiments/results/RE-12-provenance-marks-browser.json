@@ -1,0 +1,3890 @@
+{
+ "items": "RE-12",
+ "environment": "headless Chromium over CDP; made-up provenance and signals, no machine wrote these blocks through the editor; no person judged whether the bar is noticed or solid told from broken (G-09)",
+ "document": "LLM-built synthetic, generated deterministically in memory (words of bench/fp03-profile.js): a paragraph, a heading, a paragraph in a list item and a code block, each as human, machine and machine-edited",
+ "stated": {
+  "bar": "position absolute, right -8px, width 3px, the block's height, currentColor; machine solid, machine-edited 6px on and 4px off from the top",
+  "read_at_px": {
+   "on": 6,
+   "off": 4,
+   "column": 6.5,
+   "page": 4,
+   "skip": 2
+  },
+  "tolerance_of_255": 2,
+  "viewport": {
+   "width": 1366,
+   "height": 768,
+   "scale": 1
+  },
+  "themes": [
+   "light",
+   "dark"
+  ]
+ },
+ "notes": {
+  "shape": "per block, with the marks on and on again: rows of the bar's middle column (the block's right edge + 6.5 px) that have the text colour, the colour of the page 4 px further right, or another; in a broken bar the row on either side of each change may be any of them, every other row is fixed. The part also needs the stated attribute on every block, the same Markdown and the same provenance after each toggle",
+  "off": "the same reading of every block as human text, before the first toggle and after the second, and no element with the attribute",
+  "place": "before the first toggle against on, off and on again: the boxes of every element of the document and of every text line, at 0.01 px; a number per DOM node; scrollWidth and scrollHeight; layout-shift entries of each toggle (Chromium reports only shifts inside the viewport and not the smallest ones; shift_observer_alive: a block put above the editor did give an entry)",
+  "beside_signals": "pixels of each block's own box that differ between the marks off and on, with a signal on every block",
+  "controls": "solid: per machine-edited block, its gaps were reported missing; border: per marked block, its text lines were reported moved; all: per human block, a bar was reported",
+  "looked_at": "reported, not judged; a table cell's bar is inside the cell and read 1.5 px from its right edge, against the pixel 4 px further left, which can be text"
+ },
+ "commit": "fb85a48ec3baf64670d32567ee150c70de3df782",
+ "browser": "Chrome/141.0.7390.37",
+ "node": "v22.23.2",
+ "os": "linux 7.0.0-48-generic",
+ "math_threads": {
+  "OPENBLAS_NUM_THREADS": "2",
+  "OMP_NUM_THREADS": "2",
+  "MKL_NUM_THREADS": "2"
+ },
+ "started": "2026-12-12T21:53:27.930Z",
+ "reading": "all parts pass",
+ "runs": [
+  {
+   "theme": "light",
+   "faults": {
+    "shape": 0,
+    "off": 0,
+    "place": 0,
+    "signals": 0,
+    "live": 0
+   },
+   "shift_observer_alive": true,
+   "controls": {
+    "solid": [
+     true,
+     true,
+     true,
+     true
+    ],
+    "border": [
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true
+    ],
+    "all": [
+     true,
+     true,
+     true,
+     true
+    ]
+   },
+   "shape": [
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 86,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine-edited",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 52,
+     "rows_page": 34,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine",
+     "text_lines": 1,
+     "rows": 29,
+     "rows_text_colour": 29,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine-edited",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 18,
+     "rows_page": 12,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 41,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine-edited",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 25,
+     "rows_page": 16,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine",
+     "text_lines": 5,
+     "rows": 63,
+     "rows_text_colour": 63,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine-edited",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 40,
+     "rows_page": 24,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 86,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine-edited",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 52,
+     "rows_page": 34,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine",
+     "text_lines": 1,
+     "rows": 29,
+     "rows_text_colour": 29,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine-edited",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 18,
+     "rows_page": 12,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 41,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine-edited",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 25,
+     "rows_page": 16,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine",
+     "text_lines": 5,
+     "rows": 63,
+     "rows_text_colour": 63,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine-edited",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 40,
+     "rows_page": 24,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    }
+   ],
+   "off": [
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 29,
+     "rows_text_colour": 0,
+     "rows_page": 29,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 63,
+     "rows_text_colour": 0,
+     "rows_page": 63,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 29,
+     "rows_text_colour": 0,
+     "rows_page": 29,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 63,
+     "rows_text_colour": 0,
+     "rows_page": 63,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      255,
+      255,
+      255
+     ],
+     "text_colour": "rgb(0, 0, 0)",
+     "faults": []
+    }
+   ],
+   "attributes": [
+    {
+     "when": "before the first toggle",
+     "faults": []
+    },
+    {
+     "when": "after the second toggle",
+     "faults": []
+    }
+   ],
+   "after_each_toggle": [
+    {
+     "after": "on",
+     "faults": []
+    },
+    {
+     "after": "off",
+     "faults": []
+    },
+    {
+     "after": "on-again",
+     "faults": []
+    }
+   ],
+   "place": {
+    "states": 4,
+    "boxes": 20,
+    "text_lines": 36,
+    "nodes": 31,
+    "scroll_size": [
+     1351,
+     933
+    ],
+    "largest_box_difference_px": 0,
+    "layout_shift_entries": [],
+    "marked_lines_moved": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ],
+    "faults": []
+   },
+   "beside_signals": [
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "strong",
+      "fit": "out-of-place"
+     },
+     "pixels": 119610,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine",
+     "signal": {
+      "layer": "provisional",
+      "strength": "strong",
+      "fit": "out-of-place"
+     },
+     "pixels": 119610,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine-edited",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "weak",
+      "fit": "out-of-place"
+     },
+     "pixels": 119610,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "signal": {
+      "layer": "provisional",
+      "strength": "weak",
+      "fit": "off-register"
+     },
+     "pixels": 45186,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "strong",
+      "fit": "off-register"
+     },
+     "pixels": 43857,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine-edited",
+     "signal": {
+      "layer": "provisional",
+      "strength": "strong",
+      "fit": "off-register"
+     },
+     "pixels": 45186,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "weak",
+      "fit": "unsupported"
+     },
+     "pixels": 58005,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine",
+     "signal": {
+      "layer": "provisional",
+      "strength": "weak",
+      "fit": "unsupported"
+     },
+     "pixels": 58005,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine-edited",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "strong",
+      "fit": "unsupported"
+     },
+     "pixels": 58005,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "signal": {
+      "layer": "provisional",
+      "strength": "strong",
+      "fit": null
+     },
+     "pixels": 90372,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "weak",
+      "fit": null
+     },
+     "pixels": 89043,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine-edited",
+     "signal": {
+      "layer": "provisional",
+      "strength": "weak",
+      "fit": null
+     },
+     "pixels": 90372,
+     "differing": 0,
+     "faults": []
+    }
+   ],
+   "live": [
+    {
+     "step": "before",
+     "blocks": [
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 86,
+       "rows_page": 0,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine-edited",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 52,
+       "rows_page": 34,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      }
+     ],
+     "faults": []
+    },
+    {
+     "step": "one letter typed",
+     "blocks": [
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine-edited",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 52,
+       "rows_page": 34,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine-edited",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 52,
+       "rows_page": 34,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      }
+     ],
+     "faults": []
+    },
+    {
+     "step": "shortcut: off",
+     "blocks": [
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      }
+     ],
+     "faults": []
+    },
+    {
+     "step": "shortcut: on",
+     "blocks": [
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine-edited",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 52,
+       "rows_page": 34,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine-edited",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 52,
+       "rows_page": 34,
+       "rows_other": 0,
+       "page_read": [
+        255,
+        255,
+        255
+       ],
+       "text_colour": "rgb(0, 0, 0)",
+       "faults": []
+      }
+     ],
+     "faults": []
+    }
+   ],
+   "looked_at": [
+    {
+     "what": "table cell, first row",
+     "kind": "human",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 20,
+     "rows_text_colour": 0,
+     "rows_page": 14,
+     "rows_other": 6
+    },
+    {
+     "what": "table cell, first row",
+     "kind": "machine",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 20,
+     "rows_text_colour": 20,
+     "rows_page": 0,
+     "rows_other": 0
+    },
+    {
+     "what": "table cell, first row",
+     "kind": "machine-edited",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 20,
+     "rows_text_colour": 12,
+     "rows_page": 5,
+     "rows_other": 3
+    },
+    {
+     "what": "table cell, second row",
+     "kind": "human",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 21,
+     "rows_text_colour": 0,
+     "rows_page": 17,
+     "rows_other": 4
+    },
+    {
+     "what": "table cell, second row",
+     "kind": "machine",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 21,
+     "rows_text_colour": 21,
+     "rows_page": 0,
+     "rows_other": 0
+    },
+    {
+     "what": "table cell, second row",
+     "kind": "machine-edited",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 21,
+     "rows_text_colour": 13,
+     "rows_page": 8,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph in a quote",
+     "kind": "human",
+     "text_lines": 2,
+     "height_px": 45,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph in a quote",
+     "kind": "machine",
+     "text_lines": 2,
+     "height_px": 45,
+     "rows": 41,
+     "rows_text_colour": 41,
+     "rows_page": 0,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph in a quote",
+     "kind": "machine-edited",
+     "text_lines": 2,
+     "height_px": 45,
+     "rows": 41,
+     "rows_text_colour": 25,
+     "rows_page": 16,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph of one line",
+     "kind": "human",
+     "text_lines": 1,
+     "height_px": 22.5,
+     "rows": 18,
+     "rows_text_colour": 0,
+     "rows_page": 18,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph of one line",
+     "kind": "machine",
+     "text_lines": 1,
+     "height_px": 22.5,
+     "rows": 19,
+     "rows_text_colour": 19,
+     "rows_page": 0,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph of one line",
+     "kind": "machine-edited",
+     "text_lines": 1,
+     "height_px": 22.5,
+     "rows": 18,
+     "rows_text_colour": 10,
+     "rows_page": 8,
+     "rows_other": 0
+    }
+   ],
+   "controls_detail": {
+    "solid": [
+     {
+      "form": "paragraph",
+      "kind": "human",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 0,
+      "rows_page": 86,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "paragraph",
+      "kind": "machine",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 86,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "paragraph",
+      "kind": "machine-edited",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 86,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 17,
+        "first": 7,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "form": "heading",
+      "kind": "human",
+      "text_lines": 1,
+      "rows": 30,
+      "rows_text_colour": 0,
+      "rows_page": 30,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "heading",
+      "kind": "machine",
+      "text_lines": 1,
+      "rows": 29,
+      "rows_text_colour": 29,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "heading",
+      "kind": "machine-edited",
+      "text_lines": 1,
+      "rows": 30,
+      "rows_text_colour": 30,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 6,
+        "first": 7,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "human",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 0,
+      "rows_page": 41,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "machine",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 41,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "machine-edited",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 41,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 8,
+        "first": 7,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "form": "code block",
+      "kind": "human",
+      "text_lines": 5,
+      "rows": 64,
+      "rows_text_colour": 0,
+      "rows_page": 64,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "code block",
+      "kind": "machine",
+      "text_lines": 5,
+      "rows": 63,
+      "rows_text_colour": 63,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "code block",
+      "kind": "machine-edited",
+      "text_lines": 5,
+      "rows": 64,
+      "rows_text_colour": 64,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 12,
+        "first": 7,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     }
+    ],
+    "border": {
+     "states": 2,
+     "boxes": 20,
+     "text_lines": 36,
+     "nodes": 31,
+     "scroll_size": [
+      1351,
+      933
+     ],
+     "largest_box_difference_px": 55.11,
+     "layout_shift_entries": [
+      0.0008889324894901986
+     ],
+     "marked_lines_moved": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+     ],
+     "faults": [
+      {
+       "fault": "moved box",
+       "after": 1,
+       "boxes": 2
+      },
+      {
+       "fault": "moved line",
+       "after": 1,
+       "blocks": 8
+      },
+      {
+       "fault": "layout-shift",
+       "after": 1,
+       "entries": [
+        0.0008889324894901986
+       ]
+      }
+     ],
+     "first_line_moved_right_px": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+     ]
+    },
+    "all": [
+     {
+      "form": "paragraph",
+      "kind": "human",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 86,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "bar drawn",
+        "rows": 86,
+        "first": 2,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "form": "paragraph",
+      "kind": "machine",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 86,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "paragraph",
+      "kind": "machine-edited",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 86,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 17,
+        "first": 7,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "form": "heading",
+      "kind": "human",
+      "text_lines": 1,
+      "rows": 30,
+      "rows_text_colour": 30,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "bar drawn",
+        "rows": 30,
+        "first": 2,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "form": "heading",
+      "kind": "machine",
+      "text_lines": 1,
+      "rows": 29,
+      "rows_text_colour": 29,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "heading",
+      "kind": "machine-edited",
+      "text_lines": 1,
+      "rows": 30,
+      "rows_text_colour": 30,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 6,
+        "first": 7,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "human",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 41,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "bar drawn",
+        "rows": 41,
+        "first": 2,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "machine",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 41,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "machine-edited",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 41,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 8,
+        "first": 7,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "form": "code block",
+      "kind": "human",
+      "text_lines": 5,
+      "rows": 64,
+      "rows_text_colour": 64,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "bar drawn",
+        "rows": 64,
+        "first": 2,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     },
+     {
+      "form": "code block",
+      "kind": "machine",
+      "text_lines": 5,
+      "rows": 63,
+      "rows_text_colour": 63,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": []
+     },
+     {
+      "form": "code block",
+      "kind": "machine-edited",
+      "text_lines": 5,
+      "rows": 64,
+      "rows_text_colour": 64,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       255,
+       255,
+       255
+      ],
+      "text_colour": "rgb(0, 0, 0)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 12,
+        "first": 7,
+        "read": [
+         0,
+         0,
+         0
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "theme": "dark",
+   "faults": {
+    "shape": 0,
+    "off": 0,
+    "place": 0,
+    "signals": 0,
+    "live": 0
+   },
+   "shift_observer_alive": true,
+   "controls": {
+    "solid": [
+     true,
+     true,
+     true,
+     true
+    ],
+    "border": [
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true,
+     true
+    ],
+    "all": [
+     true,
+     true,
+     true,
+     true
+    ]
+   },
+   "shape": [
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 86,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine-edited",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 52,
+     "rows_page": 34,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine",
+     "text_lines": 1,
+     "rows": 29,
+     "rows_text_colour": 29,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine-edited",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 18,
+     "rows_page": 12,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 41,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine-edited",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 25,
+     "rows_page": 16,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine",
+     "text_lines": 5,
+     "rows": 63,
+     "rows_text_colour": 63,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine-edited",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 40,
+     "rows_page": 24,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 86,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine-edited",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 52,
+     "rows_page": 34,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine",
+     "text_lines": 1,
+     "rows": 29,
+     "rows_text_colour": 29,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine-edited",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 18,
+     "rows_page": 12,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 41,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine-edited",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 25,
+     "rows_page": 16,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine",
+     "text_lines": 5,
+     "rows": 63,
+     "rows_text_colour": 63,
+     "rows_page": 0,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine-edited",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 40,
+     "rows_page": 24,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    }
+   ],
+   "off": [
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 29,
+     "rows_text_colour": 0,
+     "rows_page": 29,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 63,
+     "rows_text_colour": 0,
+     "rows_page": 63,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "text_lines": 4,
+     "rows": 86,
+     "rows_text_colour": 0,
+     "rows_page": 86,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 29,
+     "rows_text_colour": 0,
+     "rows_page": 29,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "text_lines": 1,
+     "rows": 30,
+     "rows_text_colour": 0,
+     "rows_page": 30,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "text_lines": 2,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 63,
+     "rows_text_colour": 0,
+     "rows_page": 63,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "text_lines": 5,
+     "rows": 64,
+     "rows_text_colour": 0,
+     "rows_page": 64,
+     "rows_other": 0,
+     "page_read": [
+      18,
+      18,
+      18
+     ],
+     "text_colour": "rgb(255, 255, 255)",
+     "faults": []
+    }
+   ],
+   "attributes": [
+    {
+     "when": "before the first toggle",
+     "faults": []
+    },
+    {
+     "when": "after the second toggle",
+     "faults": []
+    }
+   ],
+   "after_each_toggle": [
+    {
+     "after": "on",
+     "faults": []
+    },
+    {
+     "after": "off",
+     "faults": []
+    },
+    {
+     "after": "on-again",
+     "faults": []
+    }
+   ],
+   "place": {
+    "states": 4,
+    "boxes": 20,
+    "text_lines": 36,
+    "nodes": 31,
+    "scroll_size": [
+     1351,
+     933
+    ],
+    "largest_box_difference_px": 0,
+    "layout_shift_entries": [],
+    "marked_lines_moved": [
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false,
+     false
+    ],
+    "faults": []
+   },
+   "beside_signals": [
+    {
+     "form": "paragraph",
+     "kind": "human",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "strong",
+      "fit": "out-of-place"
+     },
+     "pixels": 119610,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine",
+     "signal": {
+      "layer": "provisional",
+      "strength": "strong",
+      "fit": "out-of-place"
+     },
+     "pixels": 119610,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "paragraph",
+     "kind": "machine-edited",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "weak",
+      "fit": "out-of-place"
+     },
+     "pixels": 119610,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "human",
+     "signal": {
+      "layer": "provisional",
+      "strength": "weak",
+      "fit": "off-register"
+     },
+     "pixels": 45186,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "strong",
+      "fit": "off-register"
+     },
+     "pixels": 43857,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "heading",
+     "kind": "machine-edited",
+     "signal": {
+      "layer": "provisional",
+      "strength": "strong",
+      "fit": "off-register"
+     },
+     "pixels": 45186,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "human",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "weak",
+      "fit": "unsupported"
+     },
+     "pixels": 58005,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine",
+     "signal": {
+      "layer": "provisional",
+      "strength": "weak",
+      "fit": "unsupported"
+     },
+     "pixels": 58005,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "paragraph in a list item",
+     "kind": "machine-edited",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "strong",
+      "fit": "unsupported"
+     },
+     "pixels": 58005,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "human",
+     "signal": {
+      "layer": "provisional",
+      "strength": "strong",
+      "fit": null
+     },
+     "pixels": 90372,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine",
+     "signal": {
+      "layer": "confirmed",
+      "strength": "weak",
+      "fit": null
+     },
+     "pixels": 89043,
+     "differing": 0,
+     "faults": []
+    },
+    {
+     "form": "code block",
+     "kind": "machine-edited",
+     "signal": {
+      "layer": "provisional",
+      "strength": "weak",
+      "fit": null
+     },
+     "pixels": 90372,
+     "differing": 0,
+     "faults": []
+    }
+   ],
+   "live": [
+    {
+     "step": "before",
+     "blocks": [
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 86,
+       "rows_page": 0,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine-edited",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 52,
+       "rows_page": 34,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      }
+     ],
+     "faults": []
+    },
+    {
+     "step": "one letter typed",
+     "blocks": [
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine-edited",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 52,
+       "rows_page": 34,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine-edited",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 52,
+       "rows_page": 34,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      }
+     ],
+     "faults": []
+    },
+    {
+     "step": "shortcut: off",
+     "blocks": [
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      }
+     ],
+     "faults": []
+    },
+    {
+     "step": "shortcut: on",
+     "blocks": [
+      {
+       "form": "paragraph",
+       "kind": "human",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 0,
+       "rows_page": 86,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine-edited",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 52,
+       "rows_page": 34,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      },
+      {
+       "form": "paragraph",
+       "kind": "machine-edited",
+       "text_lines": 4,
+       "rows": 86,
+       "rows_text_colour": 52,
+       "rows_page": 34,
+       "rows_other": 0,
+       "page_read": [
+        18,
+        18,
+        18
+       ],
+       "text_colour": "rgb(255, 255, 255)",
+       "faults": []
+      }
+     ],
+     "faults": []
+    }
+   ],
+   "looked_at": [
+    {
+     "what": "table cell, first row",
+     "kind": "human",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 20,
+     "rows_text_colour": 0,
+     "rows_page": 14,
+     "rows_other": 6
+    },
+    {
+     "what": "table cell, first row",
+     "kind": "machine",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 20,
+     "rows_text_colour": 20,
+     "rows_page": 0,
+     "rows_other": 0
+    },
+    {
+     "what": "table cell, first row",
+     "kind": "machine-edited",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 20,
+     "rows_text_colour": 12,
+     "rows_page": 5,
+     "rows_other": 3
+    },
+    {
+     "what": "table cell, second row",
+     "kind": "human",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 21,
+     "rows_text_colour": 0,
+     "rows_page": 17,
+     "rows_other": 4
+    },
+    {
+     "what": "table cell, second row",
+     "kind": "machine",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 21,
+     "rows_text_colour": 21,
+     "rows_page": 0,
+     "rows_other": 0
+    },
+    {
+     "what": "table cell, second row",
+     "kind": "machine-edited",
+     "text_lines": 1,
+     "height_px": 24.5,
+     "rows": 21,
+     "rows_text_colour": 13,
+     "rows_page": 8,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph in a quote",
+     "kind": "human",
+     "text_lines": 2,
+     "height_px": 45,
+     "rows": 41,
+     "rows_text_colour": 0,
+     "rows_page": 41,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph in a quote",
+     "kind": "machine",
+     "text_lines": 2,
+     "height_px": 45,
+     "rows": 41,
+     "rows_text_colour": 41,
+     "rows_page": 0,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph in a quote",
+     "kind": "machine-edited",
+     "text_lines": 2,
+     "height_px": 45,
+     "rows": 41,
+     "rows_text_colour": 25,
+     "rows_page": 16,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph of one line",
+     "kind": "human",
+     "text_lines": 1,
+     "height_px": 22.5,
+     "rows": 18,
+     "rows_text_colour": 0,
+     "rows_page": 18,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph of one line",
+     "kind": "machine",
+     "text_lines": 1,
+     "height_px": 22.5,
+     "rows": 19,
+     "rows_text_colour": 19,
+     "rows_page": 0,
+     "rows_other": 0
+    },
+    {
+     "what": "paragraph of one line",
+     "kind": "machine-edited",
+     "text_lines": 1,
+     "height_px": 22.5,
+     "rows": 18,
+     "rows_text_colour": 10,
+     "rows_page": 8,
+     "rows_other": 0
+    }
+   ],
+   "controls_detail": {
+    "solid": [
+     {
+      "form": "paragraph",
+      "kind": "human",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 0,
+      "rows_page": 86,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "paragraph",
+      "kind": "machine",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 86,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "paragraph",
+      "kind": "machine-edited",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 86,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 17,
+        "first": 7,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     },
+     {
+      "form": "heading",
+      "kind": "human",
+      "text_lines": 1,
+      "rows": 30,
+      "rows_text_colour": 0,
+      "rows_page": 30,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "heading",
+      "kind": "machine",
+      "text_lines": 1,
+      "rows": 29,
+      "rows_text_colour": 29,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "heading",
+      "kind": "machine-edited",
+      "text_lines": 1,
+      "rows": 30,
+      "rows_text_colour": 30,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 6,
+        "first": 7,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "human",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 0,
+      "rows_page": 41,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "machine",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 41,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "machine-edited",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 41,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 8,
+        "first": 7,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     },
+     {
+      "form": "code block",
+      "kind": "human",
+      "text_lines": 5,
+      "rows": 64,
+      "rows_text_colour": 0,
+      "rows_page": 64,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "code block",
+      "kind": "machine",
+      "text_lines": 5,
+      "rows": 63,
+      "rows_text_colour": 63,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "code block",
+      "kind": "machine-edited",
+      "text_lines": 5,
+      "rows": 64,
+      "rows_text_colour": 64,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 12,
+        "first": 7,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     }
+    ],
+    "border": {
+     "states": 2,
+     "boxes": 20,
+     "text_lines": 36,
+     "nodes": 31,
+     "scroll_size": [
+      1351,
+      933
+     ],
+     "largest_box_difference_px": 55.11,
+     "layout_shift_entries": [
+      0.0008889324894901986
+     ],
+     "marked_lines_moved": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+     ],
+     "faults": [
+      {
+       "fault": "moved box",
+       "after": 1,
+       "boxes": 2
+      },
+      {
+       "fault": "moved line",
+       "after": 1,
+       "blocks": 8
+      },
+      {
+       "fault": "layout-shift",
+       "after": 1,
+       "entries": [
+        0.0008889324894901986
+       ]
+      }
+     ],
+     "first_line_moved_right_px": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+     ]
+    },
+    "all": [
+     {
+      "form": "paragraph",
+      "kind": "human",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 86,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "bar drawn",
+        "rows": 86,
+        "first": 2,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     },
+     {
+      "form": "paragraph",
+      "kind": "machine",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 86,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "paragraph",
+      "kind": "machine-edited",
+      "text_lines": 4,
+      "rows": 86,
+      "rows_text_colour": 86,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 17,
+        "first": 7,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     },
+     {
+      "form": "heading",
+      "kind": "human",
+      "text_lines": 1,
+      "rows": 30,
+      "rows_text_colour": 30,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "bar drawn",
+        "rows": 30,
+        "first": 2,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     },
+     {
+      "form": "heading",
+      "kind": "machine",
+      "text_lines": 1,
+      "rows": 29,
+      "rows_text_colour": 29,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "heading",
+      "kind": "machine-edited",
+      "text_lines": 1,
+      "rows": 30,
+      "rows_text_colour": 30,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 6,
+        "first": 7,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "human",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 41,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "bar drawn",
+        "rows": 41,
+        "first": 2,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "machine",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 41,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "paragraph in a list item",
+      "kind": "machine-edited",
+      "text_lines": 2,
+      "rows": 41,
+      "rows_text_colour": 41,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 8,
+        "first": 7,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     },
+     {
+      "form": "code block",
+      "kind": "human",
+      "text_lines": 5,
+      "rows": 64,
+      "rows_text_colour": 64,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "bar drawn",
+        "rows": 64,
+        "first": 2,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     },
+     {
+      "form": "code block",
+      "kind": "machine",
+      "text_lines": 5,
+      "rows": 63,
+      "rows_text_colour": 63,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": []
+     },
+     {
+      "form": "code block",
+      "kind": "machine-edited",
+      "text_lines": 5,
+      "rows": 64,
+      "rows_text_colour": 64,
+      "rows_page": 0,
+      "rows_other": 0,
+      "page_read": [
+       18,
+       18,
+       18
+      ],
+      "text_colour": "rgb(255, 255, 255)",
+      "faults": [
+       {
+        "fault": "gap missing",
+        "rows": 12,
+        "first": 7,
+        "read": [
+         255,
+         255,
+         255
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "ended": "2026-12-12T21:54:03.557Z",
+ "fresh_build_in_node": {
+  "deciding": "nothing",
+  "words": 100000,
+  "machine_blocks": 1396,
+  "runs_ms": [
+   15.62,
+   10.27,
+   20.05,
+   15.54,
+   10.62
+  ],
+  "median_ms": 15.54
+ }
+}
