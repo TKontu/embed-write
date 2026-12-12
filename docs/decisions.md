@@ -1253,3 +1253,14 @@ expert judged anything; none is gate evidence.
 - **Not planned:** a new analysis row beside MV-20 (its stop rule already fixes what follows each reading); a page for MV-22 before a "hold"; any change to PR #1220, a draft from outside the rounds (FL-02's page on the same template), which is not duplicated and is reconciled with A228 at review.
 - **Whose this is:** the planner's (D-031). **Unchanged:** D-023, D-034, D-039, D-050, D-056, D-069, D-078 to D-080.
 - **Overturn:** the operator any item; the loop manager any of the planner's choices (D-031).
+
+## D-082 — SQ-06 asks two readers again, with the section's start hidden; it is a step 2 control, not a reading attempt (2026-12-12, planner, supervised round 8; delegated, D-031)
+
+- **Observed:** SQ-05 read "sections open with moves of their own" on MV-20's stored labels (two LLM readers, 40 sections, no expert or operator judgment). Its D-023 audit passes and says that no stored label can tell the text from the readers' expectation, since every display showed the heading and the start. SQ-05's frozen rule names one new row for that question, and it needs new labels.
+- **Decided:**
+  1. Row SQ-06 (`docs/todo-09-corpus.md`) may ask for new sentence-move labels. D-078's stop rule bounds attempts to make sentence moves hold (MV-20, MV-21, one repair). SQ-06 does not ask that: its kappa compares a reader with itself between two displays, no reading of it touches MV-20's "hold", and it uses up neither MV-21 nor the repair.
+  2. The readers are MV-20's deciding pair. D-078 item 4 covers MV-20 and MV-21; it is extended to SQ-06 alone: the local alias `c0.qwen4-35b-a3b-iq4` under a `gq` lease, and corpus text to DeepSeek, a trial model of D-019, with at most 600 attempts. MiniMax is not asked.
+  3. MV-22's clause holds as a start condition: no request is sent if two or more of its answers are "No, mostly not". The run does not wait for answers not yet given.
+- **Why not wait for MV-22:** the page is in the operator's queue after OP-01 and no date is known; step 1 sends nothing, and the run tells the project whether its only positive structure reading is worth showing.
+- **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-069, D-078 in all its items, D-081.
+- **Overturn:** the operator any item; the loop manager any of them (D-031), best before step 2 starts.
