@@ -18,7 +18,8 @@
     "docmodel:sync": "node scripts/check-docmodel-copy.js --sync",
     "smoke:browser": "node demo/browser-smoke.js",
     "smoke:served": "node demo/served-check.js",
-    "profile:fp03": "node bench/fp03-profile.js"
+    "profile:fp03": "node bench/fp03-profile.js",
+    "bench:typing": "node bench/typing-latency.js"
   },
   "dependencies": {
     "@milkdown/core": "7.23.0",
