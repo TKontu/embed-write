@@ -1,0 +1,182 @@
+{
+  "gate": "move_openings",
+  "row": "SQ-06",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034); no request before that.",
+  "confirmed_by": "Planner-frozen SQ-06 under D-082 (D-031). R313/A238 submits this record for strong-model review under D-034; no expert or operator confirmed it.",
+  "confirmed_at": "2026-12-12T18:04:04Z",
+  "alias": "c0.qwen4-35b-a3b-iq4",
+  "opt_in": "D-082 lets SQ-06 alone ask for new sentence-move labels: it extends D-078 item 4 to the local alias c0.qwen4-35b-a3b-iq4 under a gq lease and to DeepSeek (a trial model of D-019) with at most 600 attempts. MiniMax is not asked. The operator or the loop manager may overturn it before step 2 starts.",
+  "freeze_path": "output/moves/sq06-r313/freeze.json",
+  "freeze_sha256": "957494ff984e14cc9bdf80fe52e558575b10cd7a3e944c38d8761de03ac9c665",
+  "module_sha256": "3d544dd45198fe709ca4bb020b4fadce0cf9be4ec1fd6a08fdb1f91cbcc19685",
+  "rule_source": "docs/todo-09-corpus.md, SQ-06, as amended in part 205 (PR #1240); the texts below are the row's",
+  "population": "MV-20's 918 eligible sections (same stored inputs, same checks) that also meet, in this order: (a) not one of MV-20's 40; (b) its source paragraphs stand together in the document; (c) its first source paragraph holds a frame sentence and begins, through `moves_zones.norm`, with it; (d) a source paragraph stands before it; (e) the section of that paragraph, its neighbour, stands together and has a **lead**: the first run of its last paragraphs, lengthened backwards one paragraph at a time, that meets all of: at least 5 frame sentences, at most 12, not reaching the neighbour's first paragraph, and beginning as in (c); a run of 5 or more that fails only to begin so is lengthened further, and one that passes 12 ends the search; (f) the neighbour is not in any MV-10, MV-16 or MV-20 draw. The planner's count: 40 fall at (a), 0 at (b), 112 at (c), 3 at (d), 307 at (e), 26 at (f); 430 sections in 31 documents remain. The freeze stops on other counts.",
+  "draw_rule": "`rng = numpy.random.default_rng(20261218)`; documents sorted by document id; for each, its remaining sections sorted by `(doc_id, section_key)` in the order of one `rng.permutation`, from which the first three are taken that are neither the neighbour of one already taken nor have one already taken as their neighbour; fewer if fewer remain. By this rule: 65 sections (13 documents give one, 2 two, 16 three); the freeze stops on another number. **Amended 2026-12-12 before any label, request or freeze** (part 205): the row first said 67, a count made without the neighbour rule; lane R313/A237 stopped on it, and the planner's own count gives the lane's. The rule itself is unchanged.",
+  "display": "both with `moves_targets`' prompt, inventory, target list and parser. *Seen*: MV-20's display, unchanged: heading, whole section, its frame sentences to label. *Hidden*: `Heading: (none)`, then the lead and the whole section as one run of paragraphs, with no heading, gap or mark between them; the sentences to label are those of the lead and then those of the section. So the section's start stands 5 to 12 sentences into the list, and the display begins with a sentence that opens nothing. The module's test shows that the two texts differ in nothing else.",
+  "arms": "L `c0.qwen4-35b-a3b-iq4` and D `deepseek-v4-flash`, with MV-20's settings and chunks; both decide. MiniMax is not asked. Caps: 600 cloud attempts, 1,000 local requests, the smoke included (one development section of MV-16 in each display and reader, deciding nothing; it needs a lead, else the next one). Resumable logs, one pass, 3 attempts a job, no job with an outcome sent again; a reached cap ends nothing and is the planner's to decide (D-064). First requests, the smoke left out: 405 cloud and 748 local. The smoke is one chunk per display and reader, so 2 cloud and 2 local jobs, with a ceiling of 6 requests each.",
+  "metric": "per reader and display, the **gain** of a section is the score of its first sentence's label minus the mean score of all its labelled sentences, that one included, the lead left out. The score of a move is SQ-05's formula on that reader's 40 stored sections of MV-20, all 40 counted, fixed before any new label exists. **E** is the mean gain over sections. A section whose first sentence is unanswered in either display is left out for that reader and counted. Interval: 95 % percentile of 2,000 resamples of documents with their sections, `default_rng(20261218).integers(0, n_docs, size=(2000, n_docs))`, documents in sorted order, n_docs those with a section kept for that reader, the mean taken over the sections drawn. *Shown* and *ruled out* as in SQ-05: E at least 0.20 and the lower end above 0; not shown and the upper end under 0.40. Unrounded.",
+  "threshold": "Readings (exhaustive, in this order): (1) \"the readers do not answer steadily\" if a reader leaves more than 0.10 of the target sentences of either display unanswered; (2) \"the opening pattern does not come back on fresh sections\" unless E in *seen* is shown for both L and D; (3) \"the hidden display changes the labels everywhere\" if, for either reader, Cohen's kappa between its two displays on the sections' sentences after the first is under 0.55 or not a number; (4) \"the opening still stands out when the heading and the visible start are hidden\" if E in *hidden* is shown for both; (5) \"no opening pattern of 0.40 bits or more when the heading and the visible start are hidden; a weaker one is not excluded\" if E in *hidden* is ruled out for both; (6) \"cannot tell at this size\". Every reading carries \"on labels of two language models, 65 sections of 31 documents, no expert or operator judgment; the text's own change of subject and its paragraph break at the start stay in view\".",
+  "consequences": "(4): the readers do not need the heading and the visible start; step 2 may describe openings on this corpus, as labels of language models, and the planner may draft one row that names them, after MV-22's answers. It does not show that the labels are right, and a change of subject at the start is a cue of the text that stays. (5): the pattern is not used; step 2 stays at description. (2), (3), (6), (1): nothing is built on the pattern, and no further opening row is drawn on this corpus. No reading reopens MV-20's \"hold\" or counts in D-078's stop rule (D-082).",
+  "beside": "the paired difference of E, *seen* minus *hidden*, with the same resamples; the false opening: the gain of the lead's first sentence in *hidden* over the lead's labelled sentences; E in *hidden* by whether the opening is first in its chunk; the count of each move at the opening per display and reader; E without sections of which MV-09 read a sentence; kappa between L and D per display.",
+  "limits": "LLM labels; the hidden display takes away the heading and the visible start together and cannot say which matters; the prompt still says \"one section\"; 13 of the 31 documents give one section, and the population favours long documents with clean conversion; the two displays give the opening another place in its chunk; the scores come from 40 sections the pattern was first seen in, so a pattern of another kind would be missed, and a smaller E on fresh sections is partly expected; no reader is asked twice with one display, so reading (3) cannot tell a change of display from a reader's own unsteadiness.",
+  "order": "step 1, no request: `experiments/move_openings.py` (`freeze`, `smoke`, `cloud`, `local`, `read`), reusing `moves_targets` by import, tests first on invented data and fakes, `output/moves/sq06-r313/freeze.json` (private) and the record `experiments/preregistration/move_openings.json` with an `opt_in` citing D-082; strong-model review and merge before any request. Step 2, a lane: the passes (local under `gq run -c llm=c0.qwen4-35b-a3b-iq4`) and one `read`, record `docs/discovery/move-openings-r313.md`; then the D-023 strong-model audit. **Start condition of step 2:** when its first request is about to be sent, MV-22's page does not hold two or more answers \"No, mostly not\". — check: tests with fixed seeds (the population rules on an invented document; the opening never first in the hidden list; no heading of either section in the hidden text; every reading reachable in order; scores equal SQ-05's formula on planted labels; an unanswered opening leaves the section out); counts only in the PR, no corpus text; gate.",
+  "power_check": "(redone for the amended draw: 65 sections in 31 documents, at most three each, 1,500 data sets a case, 400 resamples; the fitted scores and the sections are the same, and no label changes between displays by noise, so this flatters the test): an opening that keeps its label in all sections is shown for both readers in 100 %, in three quarters of them in 98 to 100 %, in half in 65 to 77 %, in a quarter in 17 to 19 %; with an opening like any other sentence (4)'s bar is met in 0.3 % and (5)'s in 81 to 82 %.",
+  "known_before_freeze": "in SQ-05 two language models label a section's first sentence unlike the rest, but both saw the heading and where the section began. Nothing may be built on the pattern before this is read. **What the planner had seen when freezing (D-031, D-034; 2026-12-12):** every figure of MV-20's and SQ-03's to SQ-05's records and SQ-05's audit; counts of sections and sentences of the population below; no move label of any of its sections from a display of a whole section (MV-09 read some of their sentences in isolation; paragraph-zone labels of some exist, ZP-01). Not opened for this row: any text.",
+  "executor_choices": "- A section before this one that holds no frame sentence has no lead, so the section falls at (e).\n- The smoke section is the first development section of MV-16, in its stored order, that has a lead ((d) and (e)).\n- \"The target sentences of a display\" are all it lists, so the lead's count in *hidden*. The kappa of reading (3) is\n  over the sentences after the first of all sections, also one left out of E, that the reader answered twice.\n- With no section left E is not a number: neither shown nor ruled out.\n- The start condition is read once, before the journal holds a request. A page or an answer that cannot be read\n  refuses; a page without an answer counts as met.\n- Beside: a false opening needs an answered first lead sentence, and has its own sections; kappa between the readers\n  is over the sections' own sentences in both displays, so that the two figures rest on the same ones.",
+  "lease_claim": "llm=c0.qwen4-35b-a3b-iq4",
+  "reused_sha256": {
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "move_ends.py": "2ceb27d7b704bf5d20baa02d226427ccef5583be85930671d4574c083f294d1d",
+    "move_order.py": "9e3401817f851bee61dccc17b35b06163aa3fe8a9210399dd25f59931765b1c5",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
+    "trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a",
+    "annotation_sample.py": "623ffe876e4245fecf9be69619cf56d08b103fc190909d45f170a7cd178be882",
+    "epistemic_frame.py": "ad8f6e2daed960f1ef5c5f86e466d189bd8abcb0b850de94e4e5fd384a16cc64",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121",
+    "review_moves.py": "b95642f8f67a83604beb4f6ac8d60db86217ae8e639895e1758ec56711302cee"
+  },
+  "inputs_sha256": {
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "mv09_freeze": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300",
+    "inventory": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca",
+    "mv09_results": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69",
+    "mv09_labels": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea",
+    "converted_sources": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f",
+    "mv10_freeze": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones_freeze": "0b99fe2c29307873842292f727fc4ccacc6f4c175e83fb93144d7df5798eed18",
+    "zone_file": "f708df21d87621d6a170e7b16d2568a5474a491b4c525fe62b7f3141e7e565cf",
+    "mv16_freeze": "c5ce5e66532ef360b8b46b2ae727d9a126440bd3cebf44ae9d72b3c5d0309b1d",
+    "mv20_freeze.json": "5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83",
+    "mv20_requests.jsonl": "42fa5df01ae0d324daaaa38e047abc658c3fb182362b6d9490a0291210df6550",
+    "mv20_results.json": "4fa49d881bf389af5e950d92ed1fdb2add3e70c82740c7095e8c8b97c11c2e5d"
+  },
+  "mv16_record_sha256": "dd7d5c1abbe716a2e8b579cff1b65e40718beed798b7c1dc974e7d11da239767",
+  "counts": {
+    "eligible": 918,
+    "falling": {
+      "a": 40,
+      "b": 0,
+      "c": 112,
+      "d": 3,
+      "e": 307,
+      "f": 26
+    },
+    "sections": 430,
+    "documents": 31
+  },
+  "drawn": {
+    "sections": 65,
+    "one": 13,
+    "two": 2,
+    "three": 16
+  },
+  "sentences": {
+    "seen": 1526,
+    "hidden": 1973
+  },
+  "jobs": {
+    "smoke_L_seen": 1,
+    "smoke_L_hidden": 1,
+    "smoke_D_seen": 1,
+    "smoke_D_hidden": 1,
+    "D_seen": 182,
+    "D_hidden": 223,
+    "L_seen": 329,
+    "L_hidden": 419
+  },
+  "prompts_sha256": {
+    "smoke_L_seen": "d62520ac75ffbcde8072c54847a9fdf8e3b9f5098136e91583642fc638351b4f",
+    "smoke_L_hidden": "fae52530c7a238a90dd82b6c2370049b7b34035bc8322f53cf50fe470705c62c",
+    "smoke_D_seen": "77cf08e08980c15831205d24768fefcd4c1792f88ace50e6c6c74038cb9cb96c",
+    "smoke_D_hidden": "3648539997219c491cf20ca77ed06275a18ec4d2c439f172f249f6bc5e07f5ae",
+    "D_seen": "ec3e67a615b223d8f091a1a9133a4f2598d70a2cff401fc81d0ad98e7a1e2ccb",
+    "D_hidden": "c5b4456a3deb21ff92a0cdc408eea4f777302e55ac3f25229c51922ee4b9680e",
+    "L_seen": "462264b8d039237d7d8c4a2898d39e87aae5bff5aa8442964106b0ff62d82fa7",
+    "L_hidden": "8f891e7a31c86938673fe5c7746311f5af2debeaecf305a829f78ae0c60d3d27"
+  },
+  "scores": {
+    "L": {
+      "apparatus": 0.19518384920361462,
+      "orient": 2.0156069213517407,
+      "describe": -0.12778359081065738,
+      "explain": -2.704560247167331,
+      "report": -0.7774640627258245,
+      "support": -1.5846134695287164,
+      "qualify": -2.544351182408952,
+      "conclude": -0.4128507972412175,
+      "other": -0.15829357315161902
+    },
+    "D": {
+      "apparatus": -0.3002877472215824,
+      "orient": 1.1428985657451833,
+      "describe": 0.582526397506052,
+      "explain": -3.2577792404011285,
+      "report": -0.38061215913617835,
+      "support": -1.0162897896949572,
+      "qualify": -2.4941001462003674,
+      "conclude": -0.08276649110547242,
+      "other": -0.3700939297665207
+    }
+  },
+  "cloud": {
+    "deepseek": {
+      "model": "deepseek-v4-flash",
+      "temperature": 0,
+      "max_tokens": 1024,
+      "timeout": 120,
+      "reasoning": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    }
+  },
+  "local": {
+    "base": "http://192.168.0.94:9292/v1",
+    "alias": "c0.qwen4-35b-a3b-iq4",
+    "timeout": 900,
+    "max_tokens": 16384,
+    "temperature": 0,
+    "presence_penalty": 0
+  },
+  "chunks": {
+    "L": 5,
+    "D": 10
+  },
+  "attempts": 3,
+  "caps": {
+    "cloud": 600,
+    "local": 1000
+  },
+  "smoke_caps": {
+    "cloud": 6,
+    "local": 6
+  },
+  "draws": 2000,
+  "seeds": {
+    "draw": 20261218,
+    "interval": 20261218
+  },
+  "bars": {
+    "unanswered": 0.1,
+    "kappa": 0.55
+  },
+  "start_condition": {
+    "page": "moves-r313",
+    "answer": "No, mostly not",
+    "refuses_at": 2
+  },
+  "commands": [
+    "freeze",
+    "smoke",
+    "cloud",
+    "local",
+    "read"
+  ]
+}
