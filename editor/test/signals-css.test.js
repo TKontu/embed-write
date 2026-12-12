@@ -80,7 +80,8 @@ test('RE-06: the state is selected by data-signal-layer="provisional" only', () 
 });
 
 test('RE-07: no rule sets a property that takes space or plays over time', () => {
-  const allowed = new Set(['opacity', 'background-color', 'outline', 'outline-offset']);
+  const allowed = new Set(['opacity', 'background-color', 'outline', 'outline-offset',
+    'text-decoration-line', 'text-decoration-thickness', 'text-decoration-style', 'text-underline-offset']);
   const used = rules.flatMap((r) => Object.keys(declarations(r.body)));
   assert.ok(used.includes('outline'), 'the provisional outline is there');
   assert.deepEqual(used.filter((p) => !allowed.has(p)), []);
