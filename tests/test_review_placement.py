@@ -1,4 +1,5 @@
 """OP-01 zones and placement page: synthetic data only, fixed seeds; no corpus, no network."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -154,6 +155,11 @@ class PageBase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
         self.out, self.root = base / 'out', base / 'root'
+        self.template = base / 'index.html'
+        self.template.write_bytes(b'<!doctype html>\r\n<script type="application/json" id="review-data">\n{}\n</script>\r\n')
+        template = mock.patch.object(rp, 'TEMPLATE', self.template)
+        template.start()
+        self.addCleanup(template.stop)
         self.report = synthetic_report()
         patch = mock.patch.object(rp, 'code_commit', return_value=CLEAN)
         patch.start()
@@ -176,9 +182,10 @@ class PageTest(PageBase):
         kinds = [v['kind'] for v in key['items'].values()]
         self.assertIn('control', kinds)
         self.assertIn('suggestion', kinds)
-        for word in ('control', 'suggestion', 'strength', '"kind"'):
-            self.assertNotIn(word, html.lower().replace(rp.TOP[2].lower(), '').replace('such suggestions', ''))
-        data = rp.page_data(rp.PAGE, self.report, rp.arrange(*rp.choose_items(self.report)))
+        annotations = json.loads(html.split('id="review-data">')[1].split('</script>')[0])['annotations']
+        for word in ('control', 'suggestion', 'strength'):
+            self.assertNotIn(word, json.dumps(annotations).lower())
+        data = rp.page_data(self.report, rp.arrange(*rp.choose_items(self.report)))
         fields = {tuple(sorted(i)) for i in data['placement']}
         self.assertEqual(len(fields), 1)  # every item has the same fields
         ids = [i['id'] for i in data['placement']]
@@ -398,7 +405,7 @@ class D047PageTest(PageBase):
         self.assertFalse((self.root / 'pages' / f'{rp.PAGE}.html').exists())
 
     def test_definitions_once(self):
-        data = rp.page_data(rp.PAGE, self.big_report(), [])
+        data = rp.page_data(self.big_report(), [])
         self.assertTrue(data['definitions'])
         for s in data['sections']:
             for b in s['blocks']:
@@ -585,7 +592,7 @@ class Repair3PageTest(PageBase):
     def test_b1_fifteen_minutes(self):
         self.frozen3()
         rp.build(self.out, self.root, report=self.report)
-        self.assertIn('It takes about 15 minutes.', self.page())
+        self.assertIn('about 15 minutes', self.page())
         self.assertNotIn('10 to 12', self.page())
 
     def test_b2_rule_paragraph_counts(self):
@@ -624,7 +631,7 @@ class Repair3PageTest(PageBase):
         lines = rp.intro_lines(r, sections, {'candidates': [{}]}, [])
         at = next(k for k, x in enumerate(lines) if x.startswith('Zones: '))
         self.assertTrue(lines[at + 1].startswith('The whole report is shown in reading order, as converted, rough '
-                                                 'fragments included. Only the highlighted places need an answer, and '
+                                                 'fragments included. Only the highlighted questions need an answer, and '
                                                  '"about 15 minutes" is for those, not for reading the whole report.'))
         for kind in ('filter', 'zone label', '150 words'):
             self.assertIn(kind, lines[at + 1])
@@ -669,126 +676,116 @@ class Repair3PageTest(PageBase):
     def test_b_build_prints_counts(self):
         self.frozen3()
         got = rp.build(self.out, self.root, report=self.report)
-        self.assertIn('It takes about 15 minutes.', self.page())
+        self.assertIn('about 15 minutes', self.page())
         self.assertIn('displayed_words', got)
         self.assertIn('scored_with_rivals', got)
 
 
-class FoldTest(Repair3PageTest):
-    """R313/A111: three lines on top; the former intro paragraphs 2 to 8 folded at the bottom."""
-
-    def data(self, r, freeze=None):
-        arranged = rp.arrange(*rp.choose_items(r))
-        return rp.page_data(rp.PAGE, r, arranged, freeze or {'candidates': [{}, {}]}), arranged
-
-    def test_three_lines_exact(self):
-        r = self.report
-        data, arranged = self.data(r)
-        zoned = sum(1 for s in data['sections'] for b in s['blocks'] if b.get('id'))
-        items = len(data['placement'])
-        short = ''
-        if zoned < rp.ZONES_SHOWN:
-            short += f' The rule asks for {rp.ZONES_SHOWN} paragraphs; this report has only {zoned} that pass the filter.'
-        if items < rp.SUGGESTIONS + rp.CONTROLS:
-            short += f' The rule asks for {rp.SUGGESTIONS + rp.CONTROLS} items; this report gives only {items}.'
-        self.assertEqual(data['intro'], [
-            f'This is one real report, converted, so rough in places. Only the {zoned} highlighted paragraphs and {items} '
-            f'highlighted sentences need an answer.{short}',
-            'It takes about 15 minutes. That is for these only, not for the whole report: "Next unanswered" jumps to them. '
-            'Answers save as you go.',
-            'The zones are from two LLM readers, the placement items are machine suggestions, and many will be wrong.'])
-
-    def test_made_is_the_fold(self):
-        r = self.report
-        data, arranged = self.data(r)
-        sections, _ = rp.page_sections(r)
-        scored = rp.score_report(r['vectors'], r['sections']) if r['vectors'] else []
-        counts = {'shown': sum(k == 'suggestion' for k, _e in arranged), 'found': len(rp.find_suggestions(scored)),
-                  'scored': sum(bool(s['others']) for s in scored)}
-        fold = rp.intro_lines(r, sections, {'candidates': [{}, {}]}, [e['h'] for _k, e in arranged], counts)
-        self.assertEqual(len(fold), 7)
-        self.assertEqual(data['made'], fold)
-        self.assertEqual(data['view']['made'], fold)
-        self.assertTrue(fold[0].startswith('The report was chosen by a fixed rule'))
-        self.assertTrue(fold[-1].endswith('nothing marks which.'))
-        for old in ('part 1', 'part 2', 'grey line', 'paragraph x'):
-            self.assertNotIn(old, ' '.join(data['intro'] + fold).lower())
-
-    def test_fold_last_closed_with_summary(self):
-        html = (rp.ASSETS / 'paper_margin.html').read_text(encoding='utf-8')
-        self.assertNotIn('<details open', html)
-        self.assertGreater(html.index('id="made"'), html.index('id="free"'))
-        self.assertEqual(self.data(self.report)[0]['view']['made_summary'], 'How this page was made')
-        self.assertNotIn('.open=', (rp.ASSETS / 'paper_margin.js').read_text(encoding='utf-8').replace(' ', ''))
-
-    def test_build_from_present_shape_freeze(self):
-        rp.write_freeze(self.out, {'row': 'OP-01', 'seed': rp.SEED, 'report': {'doc_key': 'synthetic'},
-                                   'candidates': [{'eligible': 3}, {'eligible': 2}],
-                                   'wording': {'intro': list(rp.INTRO), 'reader_note': rp.READER_NOTE}})
-        got = rp.build(self.out, self.root, report=self.report)
-        self.assertLessEqual(got['displayed_words'], rp.WORD_BUDGET)
-        self.assertIn('displayed_words_with_repeats', got)
-        page = self.page()
-        self.assertIn('How this page was made', page)
-        self.assertIn('"made": [', page)
-
-
-class PaperMarginTest(PageBase):
-    """D-079: the whole paper once and in order; items anchored by source paragraph index and character span."""
-
+class DocReviewTest(PageBase):
     def data(self, r=None, arranged=None):
         r = r or self.report
-        return rp.page_data(rp.PAGE, r, rp.arrange(*rp.choose_items(r)) if arranged is None else arranged)
+        return rp.page_data(r, rp.arrange(*rp.choose_items(r)) if arranged is None else arranged)
 
-    def text_at(self, view):
-        return {b['index']: b['text'] for b in view['paper'] if 'index' in b}
+    def built(self, report=None):
+        self.frozen()
+        rp.build(self.out, self.root, report=report or self.report)
+        html = (self.root / 'pages' / f'{rp.PAGE}.html').read_bytes()
+        key = json.loads(next(self.out.glob('key-*.json')).read_bytes())
+        return html, json.loads(html.split(b'id="review-data">')[1].split(b'</script>')[0]), key
 
-    def test_whole_text_once_and_in_order(self):
-        view = self.data()['view']
-        self.assertEqual([b['text'] for b in view['paper']], [b['text'] for b in self.report['source']])
-        self.assertEqual([b['index'] for b in view['paper'] if 'index' in b],
-                         list(range(sum('index' in b for b in self.report['source']))))
-        self.assertIn({'heading': 2, 'text': 'An empty section'}, view['paper'])
-        for i in view['items']:  # no second copy of a text in an item
-            self.assertFalse({'text', 'sentence', 'home'} & set(i))
+    def test_whole_report_in_order_then_method_and_free_question(self):
+        _, doc, _ = self.built()
+        source = self.report['source']
+        blocks = doc['blocks']
+        self.assertEqual([b['text'] for b in blocks[:len(source)]], [b['text'] for b in source])
+        self.assertEqual(blocks[len(source)]['text'], rp.MADE_SUMMARY)
+        self.assertEqual([b['text'] for b in blocks[len(source)+1:len(source)+8]], self.data()['made'])
+        self.assertEqual(blocks[-1]['text'], rp.FREE_QUESTION)
+        free = doc['annotations'][-1]
+        self.assertEqual((free['id'], free['block'], free['options']), ('useful', blocks[-1]['id'], []))
+        self.assertEqual(len(set(b['id'] for b in blocks)), len(blocks))
+        self.assertEqual(doc['schema'], 'doc-review/1')
+        caveats = doc['subtitle'] + ' '.join(doc['meta'].values())
+        for term in ('minutes', 'highlights', 'LLM', 'machine', 'wrong', 'rough'):
+            self.assertIn(term, caveats)
 
-    def test_anchors_of_both_kinds(self):
-        data = self.data()
-        view, at = data['view'], self.text_at(data['view'])
-        items = {i['id']: i for i in view['items']}
-        self.assertEqual(len(items), len(data['placement']) + 3)
-        for s in data['sections']:
-            for b in s['blocks']:
-                if b['id']:
-                    i = items[b['id']]
-                    self.assertEqual((i['style'], i['span'], i['other']), ('passage', None, None))
-                    self.assertEqual(at[i['paragraph']], b['text'])
-        for p in data['placement']:
-            i = items[p['id']]
-            self.assertEqual(i['style'], 'sentence')
-            self.assertEqual(at[i['paragraph']][slice(*i['span'])], p['sentence'])
-            self.assertEqual(at[i['other']], p['other']['text'])
-        self.assertEqual(items['z01']['notes'], ['Both readers: frame'])
-        self.assertEqual(items['z02']['notes'], ['Readers differ: reader A findings, reader B method'])
+    def test_template_bytes_build_identity_and_hostile_text(self):
+        bad = '</script><img src=x> & \U0001d465'
+        self.report['source'][2]['text'] = bad
+        html, doc, key = self.built()
+        start = b'<script type="application/json" id="review-data">'
+        before, body = html.split(start)
+        blob, after = body.split(b'</script>')
+        self.assertEqual(before + start + b'\n{}\n</script>' + after, self.template.read_bytes())
+        self.assertNotIn(b'<img', blob)
+        self.assertEqual(doc['blocks'][2]['text'], bad)
+        self.assertEqual(key['template_sha256'], hashlib.sha256(self.template.read_bytes()).hexdigest())
+        self.assertEqual(doc['id'], rp.PAGE + ':' + key['page_sha256'])
+        self.assertEqual(doc['page_sha256'], key['page_sha256'])
 
-    def test_repeated_text_is_anchored_by_index(self):
-        r = self.report  # the same words twice in the paper: the index decides, not a search
-        r['source'][1]['text'] = r['paragraphs'][1]['text']
-        r['zones'][0]['blocks'][0]['text'] = r['paragraphs'][1]['text']
-        items = {i['id']: i for i in self.data(r, [('control', {'h': 1, 'i': 0, 'x': 2})])['view']['items']}
-        self.assertEqual(items['z01']['paragraph'], 0)
-        self.assertEqual(items['p01']['paragraph'], r['paragraphs'][1]['index'])
-        self.assertNotEqual(items['p01']['paragraph'], 0)
+    def test_paper_and_template_each_change_the_build_id(self):
+        _, old_doc, _ = self.built()
+        def rebuild(name):
+            root = Path(self.tmp.name) / name
+            return rp.build(self.out, root, report=self.report)['page_sha256']
+        self.report['source'][2]['text'] += ' revised'
+        changed = rebuild('new-paper')
+        self.assertNotEqual(changed, old_doc['page_sha256'])
+        self.template.write_bytes(self.template.read_bytes() + b'<!-- template revision -->')
+        self.assertNotEqual(rebuild('new-template'), changed)
 
-    def test_sentence_in_zoned_paragraph_and_two_in_one(self):
+    def test_shared_home_utf16_and_comparison_callouts(self):
         r = self.report
         home = r['paragraphs'][0]
+        home['text'] = '😀' + home['text']
+        home['spans'] = [[a+1, b+1] for a, b in home['spans']]
+        with_source(r)
         z = r['zones'][0]['blocks'][0]
         z['index'], z['text'] = home['index'], home['text']
-        view = self.data(r, [('suggestion', {'h': 0, 'i': 2, 'x': 1}), ('control', {'h': 0, 'i': 0, 'x': 1})])['view']
-        here = [i for i in view['items'] if i['paragraph'] == home['index']]
-        self.assertEqual([i['id'] for i in here], ['z01', 'p01', 'p02'])
-        self.assertEqual([i['span'] for i in here], [None, home['spans'][2], home['spans'][0]])
+        arranged = [('control', {'h': 0, 'i': i, 'x': 1}) for i in (0, 1)]
+        view = self.data(r, arranged)['view']
+        by_id = {a['id']: a for a in view['annotations']}
+        zone = by_id['z01']
+        self.assertEqual(zone['body'], 'Both readers: frame')
+        self.assertNotIn('start', zone)
+        self.assertIn('frame', zone['fields'])
+        self.assertEqual(by_id['z02']['body'], 'Readers differ: reader A findings, reader B method')
+        for i in range(2):
+            item = by_id[f'p{i+1:02d}']
+            self.assertEqual(item['block'], zone['block'])
+            raw = home['text'].encode('utf-16-le')
+            self.assertEqual(raw[item['start']*2:item['end']*2].decode('utf-16-le'), home['sentences'][i])
+            other = by_id['other-' + item['id']]
+            self.assertEqual(other['side'], 'left')
+            self.assertIn('1 paragraph down', item['body'])
+            self.assertIn('Sentence 1.0', item['body'])
+            self.assertIn(f'Sentence 0.{i}', other['body'])
+
+    def test_blind_annotations_identical_under_kind_and_strength_swap(self):
+        items = [('control', {'h': 0, 'i': 1, 'x': 1, 'strength': .15}),
+                 ('suggestion', {'h': 1, 'i': 2, 'x': 0, 'strength': .8})]
+        swapped = [(k, dict(i, strength=99)) for k, (_, i) in zip(('suggestion', 'control'), items)]
+        self.assertEqual(self.data(arranged=items)['view'], self.data(arranged=swapped)['view'])
+
+    def test_summary_decodes_template_labels_and_refuses_other_doc(self):
+        _, doc, key = self.built()
+        path = self.root / 'answers.json'
+        selected = {a['id']: {'choice': a['options'][0], 'note': ''} for a in doc['annotations']
+                    if a['side'] == 'right' and a['options']}
+        selected['z02']['choice'] = 'method'
+        selected['useful'] = {'choice': None, 'note': 'synthetic'}
+        answer = {'schema': 'doc-review-answers/1', 'doc_id': doc['id'], 'answers': selected}
+        path.write_text(json.dumps({rp.PAGE: answer}))
+        got = rp.summary(self.out, path)
+        self.assertEqual(got['zones']['agreed']['AB'], 2)
+        self.assertEqual(got['zones']['differing']['B'], 1)
+        self.assertTrue(got['free_text_written'])
+        for kind in ('suggestion', 'control'):
+            self.assertEqual(got['placement'][kind]['yes'], sum(v['kind']==kind for v in key['items'].values()))
+        answer.update(doc_id=rp.PAGE + ':' + 'd'*64, page_sha256=key['page_sha256'])
+        path.write_text(json.dumps({rp.PAGE: answer}))
+        with self.assertRaises(Refusal):
+            rp.summary(self.out, path)
 
     def test_wrong_anchor_is_refused(self):
         for damage in (lambda r: r['paragraphs'][0].update(index=99),
@@ -803,49 +800,11 @@ class PaperMarginTest(PageBase):
             with self.assertRaises(Refusal):
                 self.data(r, [('control', {'h': 0, 'i': 1, 'x': 1})])
 
-    def test_items_tell_nothing_of_the_kind(self):
-        r = self.report
-        e = {'h': 0, 'i': 1, 'x': 1, 'strength': 0.12345}
-        self.assertEqual(self.data(r, [('control', e)])['view']['items'],
-                         self.data(r, [('suggestion', e)])['view']['items'])
-        view = self.data()['view']
-        place = [i for i in view['items'] if i['style'] == 'sentence']
-        self.assertEqual(len({tuple(sorted(i)) for i in place}), 1)
-        self.assertEqual({json.dumps([i['question'], i['choices'], i['notes'], i['fold']]) for i in place},
-                         {json.dumps([rp.PLACE_QUESTION, rp.PLACE_CHOICES, [], None])})
-
-    def test_sha_covers_the_paper(self):
-        a = self.data()['page_sha256']
-        self.report['source'][2]['text'] += ' more'
-        self.assertNotEqual(a, self.data()['page_sha256'])
-
     def test_budget_does_not_count_the_context(self):
         a = rp.displayed_words(self.data())
         self.report['source'].append({'index': 99, 'look': 'text', 'text': prose(5000)})
         self.assertEqual(rp.displayed_words(self.data()), a)
 
-    def test_hostile_text_is_escaped(self):
-        bad = '</script><script>alert(1)</script> & <img src=x> /*SCRIPT*/ /*DATA*/ \U0001d465'
-        self.report['source'].append({'index': 99, 'look': 'text', 'text': bad})
-        html = rp.render_page(self.data())
-        self.assertNotIn('alert(1)</script>', html)
-        self.assertNotIn('<img', html)
-        self.assertEqual(html.count('</script>'), 1)
-        blob = html.split('const initial=', 1)[1].split(';\n', 1)[0]
-        self.assertEqual(json.loads(blob)['paper'][-1]['text'], bad)
-        js = (rp.ASSETS / 'paper_margin.js').read_text(encoding='utf-8')
-        for word in ('innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'http:', 'https:'):
-            self.assertNotIn(word, js.replace('http://www.w3.org/2000/svg', ''))
-
-    def test_page_has_only_the_view(self):
-        self.frozen()
-        rp.build(self.out, self.root, report=self.report)
-        html = (self.root / 'pages' / f'{rp.PAGE}.html').read_text()
-        blob = json.loads(html.split('const initial=', 1)[1].split(';\n', 1)[0])
-        self.assertEqual(set(blob), {'page', 'page_sha256', 'title', 'intro', 'paper', 'items', 'folds', 'labels',
-                                     'free_question', 'made_summary', 'made'})
-        self.assertLessEqual(len(blob['intro']), 3)
-        self.assertFalse((rp.ASSETS / 'placement.js').exists() or (rp.ASSETS / 'placement.html').exists())
 
 
 class SourceBlocksTest(unittest.TestCase):
