@@ -22,8 +22,12 @@ for (const level of ['paragraph', 'sentence']) {
   });
 }
 
-test('section level is not tinted (RE-03 ribbon)', () => {
-  assert.ok(!/data-signal-level="section"/.test(code));
+test('section level is not tinted: no background on the block itself (the RE-03 ribbon is its ::before)', () => {
+  for (const layer of ['confirmed', 'provisional']) {
+    for (const strength of ['strong', 'weak']) {
+      assert.deepEqual(Object.keys(shownOn('section', layer, strength)).filter((p) => p.startsWith('background')), []);
+    }
+  }
 });
 
 test('no literal colours outside comments (I3)', () => {
@@ -37,15 +41,23 @@ test('RE-08: no rule sets opacity, and none selects on the strength or state cla
   assert.ok(!/signal-weak|signal-strong|signal-provisional|confirmed/.test(code));
 });
 
-/** The declarations that win on a block, by specificity (classes and attributes) and then by place. */
-const shownOn = (level, layer, strength) => {
+const BEFORE = '::before';
+const selectorsOf = (r) => r.sel.split(',').map((s) => s.trim());
+/** The declarations of `entries` ({ sel, place, body }) that win on a block, by specificity (classes and attributes) and then by place. */
+const winning = (entries, { level, layer, strength, fit }) => {
   const e = document.createElement('p');
   e.className = `signal signal-${layer} signal-${strength}`;
-  for (const [k, v] of Object.entries({ level, layer, strength })) e.setAttribute(`data-signal-${k}`, v);
+  for (const [k, v] of Object.entries({ level, layer, strength, ...(fit ? { fit } : {}) })) e.setAttribute(`data-signal-${k}`, v);
   const weight = (sel) => (sel.match(/\.|\[/g) ?? []).length;
-  const hits = rules.flatMap((r, place) => r.sel.split(',').map((s) => s.trim()).filter((s) => e.matches(s)).map((s) => ({ w: weight(s), place, body: r.body })));
+  const hits = entries.filter((h) => e.matches(h.sel)).map((h) => ({ ...h, w: weight(h.sel) }));
   return Object.assign({}, ...hits.sort((a, b) => a.w - b.w || a.place - b.place).map((h) => declarations(h.body)));
 };
+const entries = rules.flatMap((r, place) => selectorsOf(r).map((sel) => ({ sel, place, body: r.body })));
+/** What the block itself shows: rules of its ::before are skipped. */
+const shownOn = (level, layer, strength, fit) => winning(entries.filter((h) => !h.sel.endsWith(BEFORE)), { level, layer, strength, fit });
+/** What the ::before of a block shows, the ribbon of the section level. */
+const ribbonOn = (layer, strength, { level = 'section', fit } = {}) =>
+  winning(entries.filter((h) => h.sel.endsWith(BEFORE)).map((h) => ({ ...h, sel: h.sel.slice(0, -BEFORE.length) })), { level, layer, strength, fit });
 const edged = (fill, edge) => ({ 'background-color': mixOf(fill), outline: `1px dashed ${mixOf(edge)}`, 'outline-offset': '-1px' });
 
 for (const level of ['paragraph', 'sentence']) {
@@ -64,8 +76,40 @@ for (const level of ['paragraph', 'sentence']) {
   });
 }
 
-test('RE-08: a weak section-level signal shows nothing', () => {
-  for (const layer of ['confirmed', 'provisional']) assert.deepEqual(shownOn('section', layer, 'weak'), {});
+test('RE-08: a weak section-level signal shows nothing on the block itself but position', () => {
+  for (const layer of ['confirmed', 'provisional']) assert.deepEqual(shownOn('section', layer, 'weak'), { position: 'relative' });
+});
+
+// RE-03: the margin ribbon of the section level. The browser side is bench/ribbon-browser.js.
+const HUE = 'var(--signal-color, transparent)';
+const WEAK_HUE = `color-mix(in srgb, ${HUE} 55%, transparent)`;
+const broken = (colour) => `repeating-linear-gradient(to bottom, ${colour} 0 6px, transparent 6px 10px)`;
+const ribbon = (background) => ({ content: '""', position: 'absolute', top: '0', bottom: '0', left: '-12px', width: '4px', 'pointer-events': 'none', background });
+
+test('RE-03: the four states of the ribbon; provisional differs by shape, weak by intensity', () => {
+  assert.deepEqual(ribbonOn('confirmed', 'strong'), ribbon(HUE));
+  assert.deepEqual(ribbonOn('confirmed', 'weak'), ribbon(WEAK_HUE));
+  assert.deepEqual(ribbonOn('provisional', 'strong'), ribbon(broken(HUE)));
+  assert.deepEqual(ribbonOn('provisional', 'weak'), ribbon(broken(WEAK_HUE)));
+});
+
+test('RE-03: the ribbon rules carry the frozen selectors, in the frozen order', () => {
+  const base = '.signal[data-signal-level="section"]';
+  const [weak, provisionalLayer] = ['[data-signal-strength="weak"]', '[data-signal-layer="provisional"]'];
+  assert.deepEqual(entries.filter((h) => h.sel.endsWith(BEFORE)).map((h) => h.sel),
+    ['', weak, provisionalLayer, provisionalLayer + weak].map((more) => `${base}${more}${BEFORE}`));
+});
+
+test('RE-03: no ribbon at the paragraph and sentence levels, and a fit on a section-level signal draws nothing', () => {
+  for (const layer of ['confirmed', 'provisional']) {
+    for (const strength of ['strong', 'weak']) {
+      for (const level of ['paragraph', 'sentence']) assert.deepEqual(ribbonOn(layer, strength, { level }), {});
+      for (const fit of ['out-of-place', 'off-register', 'unsupported']) {
+        assert.deepEqual(shownOn('section', layer, strength, fit), { position: 'relative' });
+        assert.deepEqual(ribbonOn(layer, strength, { fit }), ribbonOn(layer, strength));
+      }
+    }
+  }
 });
 
 test('a decorated paragraph node matches the tint selector; section does not', () => {
@@ -114,9 +158,16 @@ test('RE-06: the state is selected by data-signal-layer="provisional" only', () 
 test('RE-07: no rule sets a property that takes space or plays over time', () => {
   const allowed = new Set(['background-color', 'outline', 'outline-offset',
     'text-decoration-line', 'text-decoration-thickness', 'text-decoration-style', 'text-underline-offset']);
-  const used = rules.flatMap((r) => Object.keys(declarations(r.body)));
+  // RE-03: the ribbon's own properties, only in a rule of a ::before; `position: relative` in one rule, alone there.
+  const onRibbon = new Set(['position', 'content', 'top', 'bottom', 'left', 'width', 'pointer-events', 'background']);
+  const isRibbon = (r) => selectorsOf(r).every((s) => s.endsWith(BEFORE));
+  const isAnchor = (r) => r.sel === '.signal[data-signal-level="section"]';
+  const used = rules.filter((r) => !isRibbon(r) && !isAnchor(r)).flatMap((r) => Object.keys(declarations(r.body)));
   assert.ok(used.includes('outline'), 'the provisional outline is there');
   assert.deepEqual(used.filter((p) => !allowed.has(p)), []);
+  assert.equal(rules.filter(isRibbon).length, 4);
+  assert.deepEqual(rules.filter(isRibbon).flatMap((r) => Object.keys(declarations(r.body))).filter((p) => !onRibbon.has(p)), []);
+  assert.deepEqual(rules.filter(isAnchor).map((r) => declarations(r.body)), [{ position: 'relative' }]);
   assert.ok(!code.includes('@'), 'no at-rule, so no keyframes and no theme branch');
 });
 
