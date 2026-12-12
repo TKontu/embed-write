@@ -1212,3 +1212,19 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the ruling is the operator's; the readings, rows, bars and stop rule are the planner's, on a strong-model review.
 - **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-062 to D-064, D-069, D-075, D-077 items 1 and 2.
 - **Overturn:** the operator any item; the loop manager any of the planner's readings (D-031).
+
+## D-079 — Operator review pages are the paper itself, with the item highlighted and the decision in a margin bubble; OP-01 is rebuilt so (2026-12-12, operator; passed by the loop manager, recorded by the planner in supervised round 1 after the restart)
+
+- **Asked:** nothing; the operator opened the OP-01 page `placement-r313-b`.
+- **Ruling (the operator's words, verbatim, as passed by the loop manager):** "Why again this bad review format? Why not the paper, text highlight and decision in the comment bubble on the side? Ensure there is a ruling that that shall be the default review format. The existing one is very cluttered and bad to use"
+- **The meaning passed with it (the loop manager's words, shortened):** the default format for every operator review page is the paper itself, with the item highlighted in the text and the question and decision in a comment bubble in the side margin, like the margin layout of the DE thin demo. Card or list layouts like `placement-r313-b` are not used for new operator pages unless the operator asks. OP-01 is rebuilt in that format with the same frozen items, the same blind mix and controls and the same answers API; `placement-r313-b` is retired by snapshot, not deleted. The loop manager opens and judges the new page before the operator is asked.
+- **What it changes:** AGENTS.md carries the rule ("Operator review pages"), so every lane builds to it. Row OP-01 (`docs/todo-09-corpus.md`) gets the rebuild. Pages already listed are not rebuilt by this alone; one that is still to be marked is rebuilt before the operator is asked again.
+- **The planner's choices for OP-01 (not the operator's words):**
+  1. The whole report is shown in reading order, not only the sections with items. This amends D-047's display rules only: no paragraph is collapsed to a grey count, and the word budget bounds the items' own text, not the context. D-047's eligibility filter and selection still decide which units are asked. The context is shown as converted, rough fragments included; the page says so in one line, and says that only the highlighted places need an answer and that "about 15 minutes" is for those, not for reading the whole report.
+  2. Questions, choices, mark ids and values stay word for word. For a placement item the bubble leads to the other paragraph in the text and back, instead of printing both paragraphs again.
+  3. The layout is one reusable asset that takes items anchored in a text, so the next operator page uses it rather than a new one.
+  4. The reader now sees more context than in the retired page. No answer was ever saved on `placement-r313` or `placement-r313-b`, so no marks from two displays are mixed.
+  5. New page name `placement-r313-c`. Both older OP-01 pages leave the list when it goes live; their files, registry and keys are kept in a snapshot.
+- **Whose this is:** the ruling is the operator's; the choices are the planner's.
+- **Unchanged:** D-023, D-034, D-043 item 5, D-046 item 3, D-047's filter, selection, items and thresholds (its display rules change as in the planner's choice 1), D-078 (OP-01 stays owed and blocks nothing).
+- **Overturn:** the operator any item; the loop manager any of the planner's choices (D-031).
