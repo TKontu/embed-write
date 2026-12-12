@@ -91,7 +91,7 @@ All 926 sentences had EP-52 scores. The draw holds one section per document, so 
 
 - Control arm (L with the old display) against D: κ 0.559 [0.467, 0.650] on 200 sentences at positions 0 to 4, and 0.287 [0.213, 0.358] on 688 at 5 and later. The drop is 0.272 [0.159, 0.392] with 0 resamples left out; the row expected about 0.18. The interval excludes 0, so the row's sentence that the review's finding did not replicate does not apply.
 - M against its re-read: κ 0.764 [0.683, 0.832] on 257 sentences from 10 documents.
-- By chunk index, range of κ over chunks with at least 10 documents (a filter the row does not name; it leaves out chunk index 7, 9 sentences, κ 0.429 for (L, M) and 0.446 for (L, D)): (L, M) by L's chunks 0.486 to 0.698; (L, M) by M's chunks 0.486 to 0.698; (L, D) by L's chunks 0.551 to 0.832; (L, D) by D's chunks 0.564 to 0.758; (M, D) by M's chunks 0.545 to 0.764; (M, D) by D's chunks 0.571 to 0.761.
+- By chunk index, range of κ over chunks with at least 10 documents (a filter the row does not name; it leaves out chunk index 7: 9 sentences, κ 0.429 for (L, M) and 0.446 for (L, D); 10 sentences, κ 0.718 for (M, D) by M's chunks): (L, M) by L's chunks 0.486 to 0.698; (L, M) by M's chunks 0.486 to 0.698; (L, D) by L's chunks 0.551 to 0.832; (L, D) by D's chunks 0.564 to 0.758; (M, D) by M's chunks 0.545 to 0.764; (M, D) by D's chunks 0.571 to 0.761.
 - Without the sentences MV-09 drew, all positions: (L, M) 0.586 [0.545, 0.629] on 856; (L, D) 0.652 [0.612, 0.688] on 856; (M, D) 0.682 [0.638, 0.723] on 857 sentences.
 - Sentences whose text occurs more than once in their section: 0.
 
@@ -157,10 +157,10 @@ results.json=4fa49d881bf389af5e950d92ed1fdb2add3e70c82740c7095e8c8b97c11c2e5d
 
 721 stored values were recomputed from the raw log by an implementation written from the row, with 0 mismatches; the EP-52 rival was re-run on the frozen code, not written again. The reading stands. Its limits:
 
-- **It does not show that section context is used or helps.** MV-09 read isolated sentences with the same inventory at κ(M, D) 0.652 [0.612, 0.695]; here κ(M, D) is 0.680. The target list brings agreement back to about the level of isolated reading.
+- **It does not show that section context is used or helps.** MV-09 read isolated sentences with the same inventory at κ(M, D) 0.652 [0.612, 0.695]; here κ(M, D) is 0.680. On different sentences (590 there, 926 here), agreement with the target list is at about the level of isolated reading; the two figures are not a paired test.
 - Agreement is moderate: the two readers of a pair give the same move on 65 % (L, M), 71 % (L, D) and 74 % (M, D) of sentences. κ is under 0.40 in 6 of 40 documents for (L, M) and in 4 of 40 for (L, D).
 - (L, M) clears the 0.55 bar narrowly, its interval holds 0.55; (L, D) clears it with the whole interval, so the reading does not rest on the second chance.
 - The rivals show that the labels are more than a section's majority move or four epistemic scores. That is not a test of whether they are right.
 - The control compares the old-display L with the new-display D, not the old-display pair of MV-19.
-- In sections holding 150 of the 926 sentences some context paragraphs carry a number of the source's own; agreement is not lower there ((L, D) 0.691 against 0.645).
-- The first `read` ran 23 minutes without a granted lease and then uncapped, because the packet named neither; nothing suggests that a figure was seen before the restart, and the restart cannot change the reading.
+- Some context paragraphs carry a number of the source's own; the audit found agreement not lower there.
+- The first `read` ran without a thread cap throughout, and without a granted lease for its first 23 minutes: the packet said `read` needs no lease and named no cap. There is no sign that a figure was seen before the restart, and the restart cannot change the reading.
