@@ -212,6 +212,58 @@ class RunGateTest(unittest.TestCase):
             "test_atexit.py")
         self.assertIn("exit 3 with a passing result", proc.stdout)
 
+    # LP-15: the children's math threads are the runner's choice, never the caller's.
+    THREAD_VARS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+
+    def child_threads(self, caller, *args):
+        root = self.tree({"test_env.py": (
+            "import os, unittest\nclass T(unittest.TestCase):\n    def test_e(self):\n"
+            f"        self.fail('SEEN ' + ' '.join(str(os.environ.get(v)) for v in {self.THREAD_VARS}))\n")})
+        env = {k: v for k, v in os.environ.items() if k not in self.THREAD_VARS}
+        if caller is not None:
+            env.update(dict.fromkeys(self.THREAD_VARS, caller))
+        proc = subprocess.run([sys.executable, str(RUNNER), "--root", str(root), *args],
+                              capture_output=True, text=True, timeout=120, env=env)
+        seen = re.search(r"AssertionError: SEEN (.*)", proc.stdout)
+        self.assertIsNotNone(seen, proc.stdout + proc.stderr)
+        return seen.group(1).split(), proc.stdout
+
+    def test_child_threads_default_1_whatever_the_caller_holds(self):
+        for caller in (None, "8"):
+            with self.subTest(caller=caller):
+                seen, out = self.child_threads(caller)
+                self.assertEqual(seen, ["1", "1", "1"])
+                self.assertRegex(out, r"(?ms)^Slowest files:.*^Child math threads: 1$")
+
+    def test_child_threads_option(self):
+        for caller in (None, "8"):
+            with self.subTest(caller=caller):
+                seen, out = self.child_threads(caller, "--child-threads", "3")
+                self.assertEqual(seen, ["3", "3", "3"])
+                self.assertRegex(out, r"(?ms)^Slowest files:.*^Child math threads: 3$")
+
+    def test_child_threads_below_1_refused(self):
+        proc = run_gate(self.tree({"test_a.py": PASS2}), "--child-threads", "0")
+        self.assertEqual(proc.returncode, 2, proc.stdout)
+        self.assertIn("--child-threads", proc.stderr)
+        self.assertNotIn("unrecognized", proc.stderr)
+
+    def test_default_time_limit_2700(self):
+        spec = importlib.util.spec_from_file_location("run_gate_lp15", RUNNER)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        limits = []
+
+        def record(root, rel, timeout, *rest):
+            limits.append(timeout)
+            return {"file": rel, "run": 1, "skipped": 0, "failures": 0, "errors": 0,
+                    "expected_failures": 0, "seconds": 0.0, "problem": None, "tail": ""}
+
+        root = self.tree({"test_a.py": PASS2})
+        with mock.patch.object(mod, "run_file", record), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mod.main(["--root", str(root)]), 0)
+        self.assertEqual(limits, [2700.0])
+
 
 if __name__ == "__main__":
     unittest.main()
