@@ -1,0 +1,36 @@
+/* RE-12: who wrote a block, on demand, as a bar in the margin at its right: solid for machine text, broken for
+   machine text edited since. The left margin holds list markers and the demo's placement marks. The bar takes the
+   text's own colour, so the shape alone tells the two apart and the legend gets nothing (I3). It says who wrote the
+   text, never how good or right it is (I8). It is drawn outside the text and takes no space. Shape, side and
+   lengths are provisional under G-09. Not imported by JS; the app shell links this stylesheet when it installs
+   provenanceMarksPlugin (AP-01). */
+[data-provenance="machine"],
+[data-provenance="machine-edited"] {
+  position: relative;
+}
+
+[data-provenance="machine"]::after,
+[data-provenance="machine-edited"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -8px;
+  width: 3px;
+  pointer-events: none;
+}
+
+[data-provenance="machine"]::after {
+  background: currentColor;
+}
+
+/* 6px on and 4px off, from the top. */
+[data-provenance="machine-edited"]::after {
+  background: repeating-linear-gradient(to bottom, currentColor 0 6px, transparent 6px 10px);
+}
+
+/* Inside a table cell: outside it is the next cell. */
+td[data-provenance="machine"]::after,
+td[data-provenance="machine-edited"]::after {
+  right: 0;
+}

@@ -213,3 +213,5 @@ export { pastePlugin, looksLikeMarkdown } from './paste.js';
 export { legendCss, renderLegendPanel } from './legend.js';
 export { insertTable, addRowBefore, addRowAfter, deleteRow, addColumnBefore, addColumnAfter, deleteColumn,
   nextCell, previousCell, tableKeymap, tableNumbers } from './table.js';
+export { provenanceMarksPlugin, toggleProvenanceMarks, areProvenanceMarksOn, provenanceMarksKey,
+  DEFAULT_PROVENANCE_SHORTCUT } from './provenance-marks.js';
