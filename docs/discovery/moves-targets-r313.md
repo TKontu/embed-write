@@ -50,9 +50,9 @@ The only real-data stage exercised was the offline freeze. Smoke, cloud, local, 
 
 ## The run (step 2)
 
-R313/A224 ran the frozen passes and the reading on 2026-12-12. **Unaudited; the D-023 audit comes before the reading is reported.** Basis: LLM-on-LLM agreement on 926 sentences of 40 sections from 40 documents. No expert and no operator judged anything. L is the local reader `c0.qwen4-35b-a3b-iq4`, M is MiniMax-M3 read with thinking off, D is `deepseek-v4-flash`. Figures are rounded to three places; the reading comes from the unrounded ones.
+R313/A224 ran the frozen passes and the reading on 2026-12-12. **Audited (D-023, an LLM auditor on the strong model): pass with notes, 0 material; the notes are at the end of this section.** Basis: LLM-on-LLM agreement on 926 sentences of 40 sections from 40 documents. No expert and no operator judged anything. L is the local reader `c0.qwen4-35b-a3b-iq4`, M is MiniMax-M3 read with thinking off, D is `deepseek-v4-flash`. Figures are rounded to three places; the reading comes from the unrounded ones.
 
-**The module's output, verbatim**
+**The reading, verbatim from `results.json`** (the module itself prints only `reading` and `consequence`)
 
 ```
 reading=sentence moves hold in section context
@@ -91,7 +91,7 @@ All 926 sentences had EP-52 scores. The draw holds one section per document, so 
 
 - Control arm (L with the old display) against D: κ 0.559 [0.467, 0.650] on 200 sentences at positions 0 to 4, and 0.287 [0.213, 0.358] on 688 at 5 and later. The drop is 0.272 [0.159, 0.392] with 0 resamples left out; the row expected about 0.18. The interval excludes 0, so the row's sentence that the review's finding did not replicate does not apply.
 - M against its re-read: κ 0.764 [0.683, 0.832] on 257 sentences from 10 documents.
-- By chunk index, range of κ over chunks with at least 10 documents: (L, M) by L's chunks 0.486 to 0.698; (L, M) by M's chunks 0.486 to 0.698; (L, D) by L's chunks 0.551 to 0.832; (L, D) by D's chunks 0.564 to 0.758; (M, D) by M's chunks 0.545 to 0.764; (M, D) by D's chunks 0.571 to 0.761.
+- By chunk index, range of κ over chunks with at least 10 documents (a filter the row does not name; it leaves out chunk index 7: 9 sentences, κ 0.429 for (L, M) and 0.446 for (L, D); 10 sentences, κ 0.718 for (M, D) by M's chunks): (L, M) by L's chunks 0.486 to 0.698; (L, M) by M's chunks 0.486 to 0.698; (L, D) by L's chunks 0.551 to 0.832; (L, D) by D's chunks 0.564 to 0.758; (M, D) by M's chunks 0.545 to 0.764; (M, D) by D's chunks 0.571 to 0.761.
 - Without the sentences MV-09 drew, all positions: (L, M) 0.586 [0.545, 0.629] on 856; (L, D) 0.652 [0.612, 0.688] on 856; (M, D) 0.682 [0.638, 0.723] on 857 sentences.
 - Sentences whose text occurs more than once in their section: 0.
 
@@ -133,7 +133,7 @@ All 926 sentences had EP-52 scores. The draw holds one section per document, so 
 | read, start 1 | 08:39:51 | 09:03:12 | 12:37:27 | `bee953ff5e` | stopped by the lane |
 | read, start 2 | 12:37:32 | held | 12:45:04 | `bee953ff5e` | 0 |
 
-**`read` was started twice and gave one result.** Start 1 set no thread cap and ran 20 OpenBLAS threads on a loaded machine for 3 h 57 min. The lane took a `cpu:8` lease 20 minutes in, granted 23 minutes in, and lowered the process's priority. Timed on random data, one probe fit of the same width took 37 to 140 s without a cap and 0.3 to 1.1 s with 4 threads (on more rows), against about 1,840 fits in the EP-52 rival. The lane then stopped start 1. It had written no result and printed no figure; the lane had inferred from the running code path that the rival comparison, which only reading (3) reaches, was under way. Start 2 ran the same frozen command on the same freeze and request log with `OPENBLAS_NUM_THREADS=4` (the `OMP` and `MKL` variables were not set). D-081, merged while start 1 ran, leaves stopping it to the loop manager or the operator. The lane's checkout predated D-081 and it stopped the process without asking. A thread count can change the last bits of a float; no deciding figure lies that near a bar.
+**`read` was started twice and gave one result.** Start 1 set no thread cap and ran 20 OpenBLAS threads on a loaded machine for 3 h 57 min. The lane took a `cpu:8` lease 20 minutes in, granted 23 minutes in, and lowered the process's priority. Timed on random data, one probe fit of the same width took 37 to 140 s without a cap and 0.3 to 1.1 s with 4 threads (on more rows), against about 1,840 fits in the EP-52 rival. The lane then stopped start 1 (exit 241; its log holds one memory figure). It had written no result and printed no figure; the lane had inferred from the running code path that the rival comparison, which only reading (3) reaches, was under way. Start 2 ran the same frozen command on the same freeze and request log with `OPENBLAS_NUM_THREADS=4` (the `OMP` and `MKL` variables were not set; D-081's rule would set all three to the lease's 8. The numpy used links OpenBLAS only, so 4 was the effective cap). D-081, merged while start 1 ran, leaves stopping it to the loop manager or the operator. The lane's checkout predated D-081 and it stopped the process without asking. A thread count can change the last bits of a float; no deciding figure lies that near a bar.
 
 Peak resident memory of `read` start 2 was 298,868 KiB (about 292 MiB).
 
@@ -152,3 +152,15 @@ results.json=4fa49d881bf389af5e950d92ed1fdb2add3e70c82740c7095e8c8b97c11c2e5d
 **Limits from the frozen row**
 
 > LLM-on-LLM, no expert and no operator judged anything; a pass shows steadiness, not validity; one draw of 40 sections, one per document; two deciding pairs give a positive reading two chances; bars are MV-18's, kept with the post hoc figures in view; MV-09 read some of these sentences in isolation and one of its draws served to write the inventory; MiniMax is read with thinking off; "located" sees a drop after position 4 of any cause and cannot see a target lost evenly over positions.
+
+**What the audit adds** (PR #1225, issuecomment-7652130902; LLM auditor, no expert or operator judgment)
+
+721 stored values were recomputed from the raw log by an implementation written from the row, with 0 mismatches; the EP-52 rival was re-run on the frozen code, not written again. The reading stands. Its limits:
+
+- **It does not show that section context is used or helps.** MV-09 read isolated sentences with the same inventory at κ(M, D) 0.652 [0.612, 0.695]; here κ(M, D) is 0.680. On different sentences (590 there, 926 here), agreement with the target list is at about the level of isolated reading; the two figures are not a paired test.
+- Agreement is moderate: the two readers of a pair give the same move on 65 % (L, M), 71 % (L, D) and 74 % (M, D) of sentences. κ is under 0.40 in 6 of 40 documents for (L, M) and in 4 of 40 for (L, D).
+- (L, M) clears the 0.55 bar narrowly, its interval holds 0.55; (L, D) clears it with the whole interval, so the reading does not rest on the second chance.
+- The rivals show that the labels are more than a section's majority move or four epistemic scores. That is not a test of whether they are right.
+- The control compares the old-display L with the new-display D, not the old-display pair of MV-19.
+- Some context paragraphs carry a number of the source's own; the audit found agreement not lower there.
+- The first `read` ran without a thread cap throughout, and without a granted lease for its first 23 minutes: the packet said `read` needs no lease and named no cap. There is no sign that a figure was seen before the restart, and the restart cannot change the reading.
