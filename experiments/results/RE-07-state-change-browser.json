@@ -1,0 +1,2344 @@
+{
+ "items": "RE-06, RE-07",
+ "environment": "headless Chromium over CDP; made-up signals, no real analysis; no person judged legibility (G-09)",
+ "document": "LLM-built synthetic, generated deterministically in memory (bench/fp03-profile.js)",
+ "words": 2000,
+ "stated": {
+  "mix": {
+   "confirmed": {
+    "fill": 0.18
+   },
+   "provisional": {
+    "fill": 0.08,
+    "edge": 0.6
+   }
+  },
+  "tolerance_of_255": 2,
+  "kind_colours": {
+   "m0": [
+    204,
+    51,
+    51
+   ],
+   "m1": [
+    51,
+    170,
+    51
+   ],
+   "m2": [
+    51,
+    51,
+    204
+   ],
+   "m3": [
+    170,
+    136,
+    51
+   ],
+   "m4": [
+    136,
+    51,
+    136
+   ]
+  },
+  "viewport": {
+   "width": 1366,
+   "height": 768,
+   "scale": 1
+  },
+  "theme": "light"
+ },
+ "notes": {
+  "look": "one strong paragraph per kind and state; fill_read is the pixel furthest from the stated mix in a 3x3 patch without text; edge_read is the edge pixel furthest from it, or null when every edge pixel is fill; the dash colour and pattern are reported, not checked; edge pixels under text are left out, and a side with fewer than 10 clear pixels must show a dash but need not show a gap too",
+  "change": "boxes of all top-level blocks and of every text line, compared exactly; node identity over every element and text node in the editor; states read before the change, after the call and in the two frames after it, and every class value written on the way",
+  "layout_count": "Chromium Performance.getMetrics LayoutCount from just before the change to its second frame; decides nothing",
+  "layout_shift": "Chromium reports only shifts inside the viewport and not the smallest ones; the box comparison covers the rest. shift_observer_alive: a block put above the editor did give an entry",
+  "controls": "border_control: per change, whether a planted 1px border on provisional was reported as moved; look_control: per kind, whether one look for both states failed the look check"
+ },
+ "commit": "145a4318035d55fb93ecf89e86b288b79201bdd3",
+ "browser": "Chrome/141.0.7390.37",
+ "node": "v22.23.2",
+ "os": "linux 7.0.0-48-generic",
+ "math_threads": {
+  "OPENBLAS_NUM_THREADS": "2",
+  "OMP_NUM_THREADS": "2",
+  "MKL_NUM_THREADS": "2"
+ },
+ "started": "2026-12-12T19:10:57.974Z",
+ "ended": "2026-12-12T19:11:16.549Z",
+ "reading": "both parts pass",
+ "levels": [
+  {
+   "level": "paragraph",
+   "page": {
+    "viewport": {
+     "width": 1366,
+     "height": 768,
+     "scale": 1
+    },
+    "light": true,
+    "blocks": 28,
+    "scroll_height": 2438,
+    "signals": 24,
+    "weak": 6,
+    "weak_in_the_third": 2
+   },
+   "look": [
+    {
+     "kind": "m0",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "confirmed": {
+      "kind": "m0",
+      "state": "confirmed",
+      "fill_read": [
+       246,
+       218,
+       218
+      ],
+      "fill_expected": [
+       246,
+       218,
+       218
+      ],
+      "edge_read": null,
+      "edge_expected": null,
+      "edge_pixels": {
+       "top": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "bottom": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "left": {
+        "dash": 0,
+        "gap": 5
+       },
+       "right": {
+        "dash": 0,
+        "gap": 45
+       }
+      },
+      "faults": []
+     },
+     "provisional": {
+      "kind": "m0",
+      "state": "provisional",
+      "fill_read": [
+       251,
+       239,
+       239
+      ],
+      "fill_expected": [
+       251,
+       239,
+       239
+      ],
+      "edge_read": [
+       222,
+       125,
+       125
+      ],
+      "edge_expected": [
+       223,
+       126,
+       126
+      ],
+      "edge_pixels": {
+       "top": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "bottom": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "left": {
+        "dash": 5,
+        "gap": 0
+       },
+       "right": {
+        "dash": 33,
+        "gap": 12
+       }
+      },
+      "faults": []
+     },
+     "pair_faults": []
+    },
+    {
+     "kind": "m1",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "confirmed": {
+      "kind": "m1",
+      "state": "confirmed",
+      "fill_read": [
+       218,
+       240,
+       218
+      ],
+      "fill_expected": [
+       218,
+       240,
+       218
+      ],
+      "edge_read": null,
+      "edge_expected": null,
+      "edge_pixels": {
+       "top": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "bottom": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "left": {
+        "dash": 0,
+        "gap": 5
+       },
+       "right": {
+        "dash": 0,
+        "gap": 45
+       }
+      },
+      "faults": []
+     },
+     "provisional": {
+      "kind": "m1",
+      "state": "provisional",
+      "fill_read": [
+       239,
+       248,
+       239
+      ],
+      "fill_expected": [
+       239,
+       248,
+       239
+      ],
+      "edge_read": [
+       125,
+       201,
+       125
+      ],
+      "edge_expected": [
+       126,
+       201,
+       126
+      ],
+      "edge_pixels": {
+       "top": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "bottom": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "left": {
+        "dash": 5,
+        "gap": 0
+       },
+       "right": {
+        "dash": 33,
+        "gap": 12
+       }
+      },
+      "faults": []
+     },
+     "pair_faults": []
+    },
+    {
+     "kind": "m2",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "confirmed": {
+      "kind": "m2",
+      "state": "confirmed",
+      "fill_read": [
+       218,
+       218,
+       246
+      ],
+      "fill_expected": [
+       218,
+       218,
+       246
+      ],
+      "edge_read": null,
+      "edge_expected": null,
+      "edge_pixels": {
+       "top": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "bottom": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "left": {
+        "dash": 0,
+        "gap": 7
+       },
+       "right": {
+        "dash": 0,
+        "gap": 67
+       }
+      },
+      "faults": []
+     },
+     "provisional": {
+      "kind": "m2",
+      "state": "provisional",
+      "fill_read": [
+       239,
+       239,
+       251
+      ],
+      "fill_expected": [
+       239,
+       239,
+       251
+      ],
+      "edge_read": [
+       125,
+       125,
+       222
+      ],
+      "edge_expected": [
+       126,
+       126,
+       223
+      ],
+      "edge_pixels": {
+       "top": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "bottom": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "left": {
+        "dash": 6,
+        "gap": 1
+       },
+       "right": {
+        "dash": 54,
+        "gap": 13
+       }
+      },
+      "faults": []
+     },
+     "pair_faults": []
+    },
+    {
+     "kind": "m3",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "confirmed": {
+      "kind": "m3",
+      "state": "confirmed",
+      "fill_read": [
+       240,
+       234,
+       218
+      ],
+      "fill_expected": [
+       240,
+       234,
+       218
+      ],
+      "edge_read": null,
+      "edge_expected": null,
+      "edge_pixels": {
+       "top": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "bottom": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "left": {
+        "dash": 0,
+        "gap": 8
+       },
+       "right": {
+        "dash": 0,
+        "gap": 68
+       }
+      },
+      "faults": []
+     },
+     "provisional": {
+      "kind": "m3",
+      "state": "provisional",
+      "fill_read": [
+       248,
+       246,
+       239
+      ],
+      "fill_expected": [
+       248,
+       245,
+       239
+      ],
+      "edge_read": [
+       201,
+       179,
+       125
+      ],
+      "edge_expected": [
+       201,
+       180,
+       126
+      ],
+      "edge_pixels": {
+       "top": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "bottom": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "left": {
+        "dash": 6,
+        "gap": 2
+       },
+       "right": {
+        "dash": 42,
+        "gap": 26
+       }
+      },
+      "faults": []
+     },
+     "pair_faults": []
+    },
+    {
+     "kind": "m4",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "confirmed": {
+      "kind": "m4",
+      "state": "confirmed",
+      "fill_read": [
+       234,
+       218,
+       234
+      ],
+      "fill_expected": [
+       234,
+       218,
+       234
+      ],
+      "edge_read": null,
+      "edge_expected": null,
+      "edge_pixels": {
+       "top": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "bottom": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "left": {
+        "dash": 0,
+        "gap": 8
+       },
+       "right": {
+        "dash": 0,
+        "gap": 68
+       }
+      },
+      "faults": []
+     },
+     "provisional": {
+      "kind": "m4",
+      "state": "provisional",
+      "fill_read": [
+       246,
+       239,
+       246
+      ],
+      "fill_expected": [
+       245,
+       239,
+       245
+      ],
+      "edge_read": [
+       179,
+       125,
+       179
+      ],
+      "edge_expected": [
+       180,
+       126,
+       180
+      ],
+      "edge_pixels": {
+       "top": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "bottom": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "left": {
+        "dash": 6,
+        "gap": 2
+       },
+       "right": {
+        "dash": 42,
+        "gap": 26
+       }
+      },
+      "faults": []
+     },
+     "pair_faults": []
+    }
+   ],
+   "shows_neither": {
+    "kind without colour": [
+     {
+      "kind": "m5",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m5",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m5",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     }
+    ],
+    "section level": [
+     {
+      "kind": "m0",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m0",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m0",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     },
+     {
+      "kind": "m1",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m1",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m1",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     },
+     {
+      "kind": "m2",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m2",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 7
+        },
+        "right": {
+         "dash": 0,
+         "gap": 67
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m2",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 7
+        },
+        "right": {
+         "dash": 0,
+         "gap": 67
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     },
+     {
+      "kind": "m3",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m3",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 8
+        },
+        "right": {
+         "dash": 0,
+         "gap": 68
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m3",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 8
+        },
+        "right": {
+         "dash": 0,
+         "gap": 68
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     },
+     {
+      "kind": "m4",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m4",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 8
+        },
+        "right": {
+         "dash": 0,
+         "gap": 68
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m4",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 8
+        },
+        "right": {
+         "dash": 0,
+         "gap": 68
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     }
+    ]
+   },
+   "change": [
+    {
+     "change": "all to confirmed",
+     "signals_changed": 24,
+     "signals": 24,
+     "blocks": 28,
+     "text_lines": 84,
+     "nodes": 56,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": [],
+     "layout_count": 0
+    },
+    {
+     "change": "all back to provisional",
+     "signals_changed": 24,
+     "signals": 24,
+     "blocks": 28,
+     "text_lines": 84,
+     "nodes": 56,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": [],
+     "layout_count": 0
+    },
+    {
+     "change": "a third to confirmed",
+     "signals_changed": 8,
+     "signals": 24,
+     "blocks": 28,
+     "text_lines": 84,
+     "nodes": 56,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": [],
+     "layout_count": 0
+    }
+   ],
+   "look_faults": 0,
+   "change_faults": 0,
+   "border_control": [
+    true,
+    true,
+    true
+   ],
+   "border_control_detail": [
+    {
+     "change": "all to confirmed",
+     "largest_box_difference_px": 63.296875,
+     "layout_shift_entries": [
+      0.010154125662050371
+     ],
+     "faults": [
+      {
+       "fault": "moved",
+       "what": "blocks",
+       "moved": 28,
+       "first": 0,
+       "before": 28,
+       "after": 28
+      },
+      {
+       "fault": "moved",
+       "what": "lines",
+       "moved": 84,
+       "first": 0,
+       "before": 84,
+       "after": 84
+      },
+      {
+       "fault": "layout-shift",
+       "entries": [
+        0.010154125662050371
+       ]
+      }
+     ]
+    },
+    {
+     "change": "all back to provisional",
+     "largest_box_difference_px": 63.296875,
+     "layout_shift_entries": [
+      0.010154125662050371
+     ],
+     "faults": [
+      {
+       "fault": "moved",
+       "what": "blocks",
+       "moved": 28,
+       "first": 0,
+       "before": 28,
+       "after": 28
+      },
+      {
+       "fault": "moved",
+       "what": "lines",
+       "moved": 84,
+       "first": 0,
+       "before": 84,
+       "after": 84
+      },
+      {
+       "fault": "layout-shift",
+       "entries": [
+        0.010154125662050371
+       ]
+      }
+     ]
+    },
+    {
+     "change": "a third to confirmed",
+     "largest_box_difference_px": 16,
+     "layout_shift_entries": [
+      0.002628126641942449
+     ],
+     "faults": [
+      {
+       "fault": "moved",
+       "what": "blocks",
+       "moved": 28,
+       "first": 0,
+       "before": 28,
+       "after": 28
+      },
+      {
+       "fault": "moved",
+       "what": "lines",
+       "moved": 84,
+       "first": 0,
+       "before": 84,
+       "after": 84
+      },
+      {
+       "fault": "layout-shift",
+       "entries": [
+        0.002628126641942449
+       ]
+      }
+     ]
+    }
+   ],
+   "look_control": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "look_control_detail": [
+    {
+     "kind": "m0",
+     "faults": [
+      "fill",
+      "edge",
+      "edge",
+      "edge",
+      "same look"
+     ]
+    },
+    {
+     "kind": "m1",
+     "faults": [
+      "fill",
+      "edge",
+      "edge",
+      "edge",
+      "same look"
+     ]
+    },
+    {
+     "kind": "m2",
+     "faults": [
+      "fill",
+      "edge",
+      "edge",
+      "edge",
+      "same look"
+     ]
+    },
+    {
+     "kind": "m3",
+     "faults": [
+      "fill",
+      "edge",
+      "edge",
+      "edge",
+      "same look"
+     ]
+    },
+    {
+     "kind": "m4",
+     "faults": [
+      "fill",
+      "edge",
+      "edge",
+      "edge",
+      "same look"
+     ]
+    }
+   ],
+   "shift_observer_alive": true
+  },
+  {
+   "level": "sentence",
+   "page": {
+    "viewport": {
+     "width": 1366,
+     "height": 768,
+     "scale": 1
+    },
+    "light": true,
+    "blocks": 28,
+    "scroll_height": 2438,
+    "signals": 24,
+    "weak": 6,
+    "weak_in_the_third": 2
+   },
+   "look": [
+    {
+     "kind": "m0",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "confirmed": {
+      "kind": "m0",
+      "state": "confirmed",
+      "fill_read": [
+       246,
+       218,
+       218
+      ],
+      "fill_expected": [
+       246,
+       218,
+       218
+      ],
+      "edge_read": null,
+      "edge_expected": null,
+      "edge_pixels": {
+       "top": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "bottom": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "left": {
+        "dash": 0,
+        "gap": 5
+       },
+       "right": {
+        "dash": 0,
+        "gap": 45
+       }
+      },
+      "faults": []
+     },
+     "provisional": {
+      "kind": "m0",
+      "state": "provisional",
+      "fill_read": [
+       251,
+       239,
+       239
+      ],
+      "fill_expected": [
+       251,
+       239,
+       239
+      ],
+      "edge_read": [
+       222,
+       125,
+       125
+      ],
+      "edge_expected": [
+       223,
+       126,
+       126
+      ],
+      "edge_pixels": {
+       "top": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "bottom": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "left": {
+        "dash": 5,
+        "gap": 0
+       },
+       "right": {
+        "dash": 33,
+        "gap": 12
+       }
+      },
+      "faults": []
+     },
+     "pair_faults": []
+    },
+    {
+     "kind": "m1",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "confirmed": {
+      "kind": "m1",
+      "state": "confirmed",
+      "fill_read": [
+       218,
+       240,
+       218
+      ],
+      "fill_expected": [
+       218,
+       240,
+       218
+      ],
+      "edge_read": null,
+      "edge_expected": null,
+      "edge_pixels": {
+       "top": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "bottom": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "left": {
+        "dash": 0,
+        "gap": 5
+       },
+       "right": {
+        "dash": 0,
+        "gap": 45
+       }
+      },
+      "faults": []
+     },
+     "provisional": {
+      "kind": "m1",
+      "state": "provisional",
+      "fill_read": [
+       239,
+       248,
+       239
+      ],
+      "fill_expected": [
+       239,
+       248,
+       239
+      ],
+      "edge_read": [
+       125,
+       201,
+       125
+      ],
+      "edge_expected": [
+       126,
+       201,
+       126
+      ],
+      "edge_pixels": {
+       "top": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "bottom": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "left": {
+        "dash": 5,
+        "gap": 0
+       },
+       "right": {
+        "dash": 33,
+        "gap": 12
+       }
+      },
+      "faults": []
+     },
+     "pair_faults": []
+    },
+    {
+     "kind": "m2",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "confirmed": {
+      "kind": "m2",
+      "state": "confirmed",
+      "fill_read": [
+       218,
+       218,
+       246
+      ],
+      "fill_expected": [
+       218,
+       218,
+       246
+      ],
+      "edge_read": null,
+      "edge_expected": null,
+      "edge_pixels": {
+       "top": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "bottom": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "left": {
+        "dash": 0,
+        "gap": 7
+       },
+       "right": {
+        "dash": 0,
+        "gap": 67
+       }
+      },
+      "faults": []
+     },
+     "provisional": {
+      "kind": "m2",
+      "state": "provisional",
+      "fill_read": [
+       239,
+       239,
+       251
+      ],
+      "fill_expected": [
+       239,
+       239,
+       251
+      ],
+      "edge_read": [
+       125,
+       125,
+       222
+      ],
+      "edge_expected": [
+       126,
+       126,
+       223
+      ],
+      "edge_pixels": {
+       "top": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "bottom": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "left": {
+        "dash": 6,
+        "gap": 1
+       },
+       "right": {
+        "dash": 54,
+        "gap": 13
+       }
+      },
+      "faults": []
+     },
+     "pair_faults": []
+    },
+    {
+     "kind": "m3",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "confirmed": {
+      "kind": "m3",
+      "state": "confirmed",
+      "fill_read": [
+       240,
+       234,
+       218
+      ],
+      "fill_expected": [
+       240,
+       234,
+       218
+      ],
+      "edge_read": null,
+      "edge_expected": null,
+      "edge_pixels": {
+       "top": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "bottom": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "left": {
+        "dash": 0,
+        "gap": 8
+       },
+       "right": {
+        "dash": 0,
+        "gap": 68
+       }
+      },
+      "faults": []
+     },
+     "provisional": {
+      "kind": "m3",
+      "state": "provisional",
+      "fill_read": [
+       248,
+       246,
+       239
+      ],
+      "fill_expected": [
+       248,
+       245,
+       239
+      ],
+      "edge_read": [
+       201,
+       179,
+       125
+      ],
+      "edge_expected": [
+       201,
+       180,
+       126
+      ],
+      "edge_pixels": {
+       "top": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "bottom": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "left": {
+        "dash": 6,
+        "gap": 2
+       },
+       "right": {
+        "dash": 42,
+        "gap": 26
+       }
+      },
+      "faults": []
+     },
+     "pair_faults": []
+    },
+    {
+     "kind": "m4",
+     "background_read": [
+      255,
+      255,
+      255
+     ],
+     "confirmed": {
+      "kind": "m4",
+      "state": "confirmed",
+      "fill_read": [
+       234,
+       218,
+       234
+      ],
+      "fill_expected": [
+       234,
+       218,
+       234
+      ],
+      "edge_read": null,
+      "edge_expected": null,
+      "edge_pixels": {
+       "top": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "bottom": {
+        "dash": 0,
+        "gap": 1329
+       },
+       "left": {
+        "dash": 0,
+        "gap": 8
+       },
+       "right": {
+        "dash": 0,
+        "gap": 68
+       }
+      },
+      "faults": []
+     },
+     "provisional": {
+      "kind": "m4",
+      "state": "provisional",
+      "fill_read": [
+       246,
+       239,
+       246
+      ],
+      "fill_expected": [
+       245,
+       239,
+       245
+      ],
+      "edge_read": [
+       179,
+       125,
+       179
+      ],
+      "edge_expected": [
+       180,
+       126,
+       180
+      ],
+      "edge_pixels": {
+       "top": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "bottom": {
+        "dash": 1050,
+        "gap": 279
+       },
+       "left": {
+        "dash": 6,
+        "gap": 2
+       },
+       "right": {
+        "dash": 42,
+        "gap": 26
+       }
+      },
+      "faults": []
+     },
+     "pair_faults": []
+    }
+   ],
+   "shows_neither": {
+    "kind without colour": [
+     {
+      "kind": "m5",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m5",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m5",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     }
+    ],
+    "section level": [
+     {
+      "kind": "m0",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m0",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m0",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     },
+     {
+      "kind": "m1",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m1",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m1",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 5
+        },
+        "right": {
+         "dash": 0,
+         "gap": 45
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     },
+     {
+      "kind": "m2",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m2",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 7
+        },
+        "right": {
+         "dash": 0,
+         "gap": 67
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m2",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 7
+        },
+        "right": {
+         "dash": 0,
+         "gap": 67
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     },
+     {
+      "kind": "m3",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m3",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 8
+        },
+        "right": {
+         "dash": 0,
+         "gap": 68
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m3",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 8
+        },
+        "right": {
+         "dash": 0,
+         "gap": 68
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     },
+     {
+      "kind": "m4",
+      "background_read": [
+       255,
+       255,
+       255
+      ],
+      "confirmed": {
+       "kind": "m4",
+       "state": "confirmed",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 8
+        },
+        "right": {
+         "dash": 0,
+         "gap": 68
+        }
+       },
+       "faults": []
+      },
+      "provisional": {
+       "kind": "m4",
+       "state": "provisional",
+       "fill_read": [
+        255,
+        255,
+        255
+       ],
+       "fill_expected": [
+        255,
+        255,
+        255
+       ],
+       "edge_read": null,
+       "edge_expected": null,
+       "edge_pixels": {
+        "top": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "bottom": {
+         "dash": 0,
+         "gap": 1329
+        },
+        "left": {
+         "dash": 0,
+         "gap": 8
+        },
+        "right": {
+         "dash": 0,
+         "gap": 68
+        }
+       },
+       "faults": []
+      },
+      "pair_faults": []
+     }
+    ]
+   },
+   "change": [
+    {
+     "change": "all to confirmed",
+     "signals_changed": 24,
+     "signals": 24,
+     "blocks": 28,
+     "text_lines": 84,
+     "nodes": 56,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": [],
+     "layout_count": 0
+    },
+    {
+     "change": "all back to provisional",
+     "signals_changed": 24,
+     "signals": 24,
+     "blocks": 28,
+     "text_lines": 84,
+     "nodes": 56,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": [],
+     "layout_count": 0
+    },
+    {
+     "change": "a third to confirmed",
+     "signals_changed": 8,
+     "signals": 24,
+     "blocks": 28,
+     "text_lines": 84,
+     "nodes": 56,
+     "largest_box_difference_px": 0,
+     "layout_shift_entries": [],
+     "same_nodes": true,
+     "faults": [],
+     "layout_count": 0
+    }
+   ],
+   "look_faults": 0,
+   "change_faults": 0,
+   "border_control": [
+    true,
+    true,
+    true
+   ],
+   "border_control_detail": [
+    {
+     "change": "all to confirmed",
+     "largest_box_difference_px": 63.296875,
+     "layout_shift_entries": [
+      0.010154125662050371
+     ],
+     "faults": [
+      {
+       "fault": "moved",
+       "what": "blocks",
+       "moved": 28,
+       "first": 0,
+       "before": 28,
+       "after": 28
+      },
+      {
+       "fault": "moved",
+       "what": "lines",
+       "moved": 84,
+       "first": 0,
+       "before": 84,
+       "after": 84
+      },
+      {
+       "fault": "layout-shift",
+       "entries": [
+        0.010154125662050371
+       ]
+      }
+     ]
+    },
+    {
+     "change": "all back to provisional",
+     "largest_box_difference_px": 63.296875,
+     "layout_shift_entries": [
+      0.010154125662050371
+     ],
+     "faults": [
+      {
+       "fault": "moved",
+       "what": "blocks",
+       "moved": 28,
+       "first": 0,
+       "before": 28,
+       "after": 28
+      },
+      {
+       "fault": "moved",
+       "what": "lines",
+       "moved": 84,
+       "first": 0,
+       "before": 84,
+       "after": 84
+      },
+      {
+       "fault": "layout-shift",
+       "entries": [
+        0.010154125662050371
+       ]
+      }
+     ]
+    },
+    {
+     "change": "a third to confirmed",
+     "largest_box_difference_px": 16,
+     "layout_shift_entries": [
+      0.002628126641942449
+     ],
+     "faults": [
+      {
+       "fault": "moved",
+       "what": "blocks",
+       "moved": 28,
+       "first": 0,
+       "before": 28,
+       "after": 28
+      },
+      {
+       "fault": "moved",
+       "what": "lines",
+       "moved": 84,
+       "first": 0,
+       "before": 84,
+       "after": 84
+      },
+      {
+       "fault": "layout-shift",
+       "entries": [
+        0.002628126641942449
+       ]
+      }
+     ]
+    }
+   ],
+   "look_control": [
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "look_control_detail": [
+    {
+     "kind": "m0",
+     "faults": [
+      "fill",
+      "edge",
+      "edge",
+      "edge",
+      "same look"
+     ]
+    },
+    {
+     "kind": "m1",
+     "faults": [
+      "fill",
+      "edge",
+      "edge",
+      "edge",
+      "same look"
+     ]
+    },
+    {
+     "kind": "m2",
+     "faults": [
+      "fill",
+      "edge",
+      "edge",
+      "edge",
+      "same look"
+     ]
+    },
+    {
+     "kind": "m3",
+     "faults": [
+      "fill",
+      "edge",
+      "edge",
+      "edge",
+      "same look"
+     ]
+    },
+    {
+     "kind": "m4",
+     "faults": [
+      "fill",
+      "edge",
+      "edge",
+      "edge",
+      "same look"
+     ]
+    }
+   ],
+   "shift_observer_alive": true
+  }
+ ]
+}
