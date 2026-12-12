@@ -147,9 +147,9 @@ def _opens(t) -> bool:
     return bool(t) and (t[0].isupper() or t[0] in _QUOTES)
 
 
-def _eligible_text(t) -> bool:
+def _eligible_text(t, min_words=MIN_WORDS) -> bool:
     toks = t.split()
-    return (len(toks) >= MIN_WORDS and _opens(t) and bool(_END.search(t)) and not _URL.search(t)
+    return (len(toks) >= min_words and _opens(t) and bool(_END.search(t)) and not _URL.search(t)
             and '(accessed' not in t.lower() and not _LIST.match(t)
             and sum(any(c.isdigit() for c in w) for w in toks) <= MAX_DIGIT_SHARE * len(toks))
 
@@ -897,9 +897,9 @@ def freeze(out, skip=0) -> dict:
     return record
 
 
-def build(out, root, page=PAGE, report=None) -> dict:
-    """Build and register one private page; the key goes to OUT/key-<page>-<page_sha256[:12]>.json first."""
-    out, root = Path(out), Path(root).resolve()
+def build_checks(out, root, page) -> tuple[Path, dict]:
+    """Every refusal before a build reads its inputs; returns (freeze path, code commit). Callers: build here and in
+    review_moves."""
     _page_name(page)
     _root(root, 'review root')
     _root(out, 'output directory')
@@ -916,6 +916,13 @@ def build(out, root, page=PAGE, report=None) -> dict:
     code = code_commit()
     if code['dirty']:
         raise Refusal('refused: the checkout of this module has uncommitted changes; build at a clean commit')
+    return path, code
+
+
+def build(out, root, page=PAGE, report=None) -> dict:
+    """Build and register one private page; the key goes to OUT/key-<page>-<page_sha256[:12]>.json first."""
+    out, root = Path(out), Path(root).resolve()
+    path, code = build_checks(out, root, page)
     frozen = json.loads(path.read_text(encoding='utf-8'))
     chosen = (frozen.get('report') or {}).get('doc_key')
     if chosen is not None:  # the top screen says the report is another than the first build's (repair A108-3)
@@ -964,8 +971,9 @@ def build(out, root, page=PAGE, report=None) -> dict:
             'page_bytes': len(html.encode()), 'page_sha256': page_sha}
 
 
-def summary(out, answers, page=PAGE) -> dict:
-    """Counts of marks by kind: zones by agreed/differing, placement by suggestion/control."""
+def saved_answer(out, answers, page) -> tuple[dict, dict, bool]:
+    """(key of the build the answer was saved for, the page's saved answer or {}, whether it is the template's).
+    Callers: summary here and in review_moves."""
     _page_name(page)
     keys = [json.loads(k.read_text(encoding='utf-8')) for k in sorted(Path(out).glob(f'key-{page}-*.json'))]
     saved = json.loads(Path(answers).read_text(encoding='utf-8')) if Path(answers).exists() else {}
@@ -987,27 +995,37 @@ def summary(out, answers, page=PAGE) -> dict:
         match = keys
     else:
         raise Refusal('answers: none saved, and the key to use is not single')
-    key = match[0]
+    return match[0], answer, template_answer
+
+
+def template_entries(answer, choices) -> dict:
+    """``{item: (chosen value or None, note as saved)}`` of a template answer; refuses an item or option not in
+    ``choices`` (``{item: {label: value}}``). Callers: summary here and in review_moves."""
+    if answer.get('schema') != 'doc-review-answers/1' or not isinstance(answer.get('answers'), dict):
+        raise Refusal('answers: not in the expected shape')
+    out = {}
+    for ident, entry in answer['answers'].items():
+        if ident not in choices:
+            raise Refusal('answers: unknown item')
+        if not isinstance(entry, dict):
+            raise Refusal('answers: malformed item')
+        label = entry.get('choice')
+        if label is not None and (not isinstance(label, str) or label not in choices[ident]):
+            raise Refusal('answers: unknown option')
+        out[ident] = (None if label is None else choices[ident][label], entry.get('note'))
+    return out
+
+
+def summary(out, answers, page=PAGE) -> dict:
+    """Counts of marks by kind: zones by agreed/differing, placement by suggestion/control."""
+    key, answer, template_answer = saved_answer(out, answers, page)
     marks, notes = answer.get('marks') or {}, answer.get('notes') or {}
     if not isinstance(marks, dict) or not isinstance(notes, dict):
         raise Refusal('answers: not in the expected shape')
     if template_answer:
-        if answer.get('schema') != 'doc-review-answers/1' or not isinstance(answer.get('answers'), dict):
-            raise Refusal('answers: not in the expected shape')
-        marks, notes = {}, {}
-        for ident, entry in answer['answers'].items():
-            if ident not in key.get('choices', {}) and ident != 'useful':
-                raise Refusal('answers: unknown item')
-            if not isinstance(entry, dict):
-                raise Refusal('answers: malformed item')
-            if ident == 'useful':
-                notes[ident] = entry.get('note')
-            label = entry.get('choice')
-            if label is not None:
-                mapping = key['choices'].get(ident, {})
-                if not isinstance(label, str) or label not in mapping:
-                    raise Refusal('answers: unknown option')
-                marks[ident] = mapping[label]
+        entries = template_entries(answer, {**key.get('choices', {}), 'useful': {}})
+        marks = {i: value for i, (value, _note) in entries.items() if value is not None}
+        notes = {'useful': entries['useful'][1]} if 'useful' in entries else {}
     zc = ('AB', 'A', 'B', 'neither', 'unsure', 'unanswered')
     pc = ('yes', 'no', 'unsure', 'unanswered')
     zones = {k: dict.fromkeys(zc, 0) for k in ('agreed', 'differing')}

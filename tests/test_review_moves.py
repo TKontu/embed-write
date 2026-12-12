@@ -1,0 +1,300 @@
+"""MV-22's page on invented text: section rule, marks, page, build and summary. No corpus, no label file."""
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+from service import review_moves as rm, review_placement as rp
+from service.review_calibration import Refusal
+
+CLEAN = {'commit': 'c' * 40, 'dirty': False}
+MOVES = {'orient': 'Tells the reader where the text is going.', 'report': 'States a result </script><b>x</b>.'}
+
+
+def sent(word, n=25):
+    return f'The {word} ' + ' '.join(['plain'] * (n - 3)) + ' stone.'
+
+
+def para(*sentences, extra=''):
+    return {'text': ' '.join(sentences) + extra, 'frame': list(sentences)}
+
+
+def section(doc='d1', paras=None, heading='Old harbour walls'):
+    """Invented, 300 words in three paragraphs of four sentences, unless ``paras`` is given."""
+    paras = paras or [para(*(sent(f'{a}{b}') for b in 'wxyz')) for a in 'abc']
+    return {'key': (doc, doc + '#1'), 'heading': heading, 'paragraphs': paras}
+
+
+def same(sec, move='orient'):
+    return [(move, move)] * sum(len(p['frame']) for p in sec['paragraphs'])
+
+
+def three():
+    return [section(f'd{i}') for i in range(3)]
+
+
+class SectionRuleTest(unittest.TestCase):
+    def failed(self, sec, reports=()):
+        return rm.first_failure(sec, set(reports))
+
+    def test_a_good_section_passes(self):
+        self.assertIsNone(self.failed(section()))
+
+    def test_a_word_bounds_count_every_paragraph_not_the_heading(self):
+        for n, want in ((249, 'a'), (250, None), (600, None), (601, 'a')):
+            base = para(sent('a', 100))
+            rest = {'text': ' '.join(['loose'] * (n - 100)), 'frame': []}
+            self.assertEqual(self.failed(section(paras=[base, rest], heading='many words ' * 50)), want, n)
+
+    def test_b_every_sentence_in_its_own_paragraph_in_order(self):
+        a, b = sent('a', 150), sent('b', 150)
+        self.assertIsNone(self.failed(section(paras=[para(a, b)])))
+        self.assertEqual(self.failed(section(paras=[{'text': f'{a} {b}', 'frame': [b, a]}])), 'b')
+        self.assertEqual(self.failed(section(paras=[{'text': a, 'frame': [b]}, {'text': b, 'frame': []}])), 'b')
+        # One occurrence cannot serve two sentences: the search starts where the last match ended.
+        self.assertEqual(self.failed(section(paras=[{'text': f'{a} {b}', 'frame': [a, a]}])), 'b')
+        # Both sides go through show.
+        spaced = {'text': a.replace(' plain', '  plain') + ' ' + b, 'frame': [a, b.replace(' ', '\n', 1)]}
+        self.assertIsNone(self.failed(section(paras=[spaced])))
+
+    def test_c_paragraphs_with_a_sentence_pass_the_filter_without_the_40_words(self):
+        good = para(sent('a', 130), sent('b', 130))
+        self.assertIsNone(self.failed(section(paras=[good, para(sent('short', 8))])))
+        for bad in ('lower start of it.', 'No end here', '1. A listed line.', 'See www.example.org for it.',
+                    'In 1990 1991 1992 came.'):
+            self.assertEqual(self.failed(section(paras=[good, para(bad)])), 'c', bad)
+            # Without a frame sentence the paragraph is not judged, nor does it spoil the next one.
+            context = {'text': bad, 'frame': []}
+            self.assertIsNone(self.failed(section(paras=[context, good])), bad)
+
+    def test_c_default_minimum_is_unchanged(self):
+        self.assertFalse(rp._eligible_text(sent('a', 39)))
+        self.assertTrue(rp._eligible_text(sent('a', 40)))
+        self.assertTrue(rp._eligible_text(sent('a', 8), min_words=0))
+
+    def test_d_report_of_op01(self):
+        self.assertEqual(self.failed(section('d9'), ['d9']), 'd')
+
+    def test_counts_by_first_failure_in_drawn_order(self):
+        short = section('s', [para('lower and short')])  # fails (a) and (c): counted under (a)
+        unfit = section('u', [para(sent('a', 130), sent('b', 130)), para('lower start.')])
+        lost = section('l', [{'text': sent('a', 260), 'frame': ['Not there.']}])
+        drawn = [short, section('x'), section('1'), unfit, section('2'), lost, short, section('3'), short,
+                 section('4')]
+        got = rm.choose_sections(drawn, {'x'})
+        self.assertEqual(got['chosen'], [2, 4, 7])
+        self.assertEqual(got['passed_over'], {'a': 2, 'b': 1, 'c': 1, 'd': 1})
+        self.assertEqual((got['drawn'], got['meeting']), (10, 4))
+
+    def test_fewer_than_three_refuses(self):
+        with self.assertRaisesRegex(Refusal, '2 of 3'):
+            rm.choose_sections([section('1'), section('2'), section('3', [para('Tiny.')])], set())
+
+
+class MarkTest(unittest.TestCase):
+    def view(self, sections, labels):
+        return rm.page_data(sections, labels, MOVES)
+
+    def notes(self, paras, labels):
+        secs = three()
+        secs[0] = section('d0', paras)
+        data = self.view(secs, [labels, same(secs[1]), same(secs[2])])
+        blocks = {b['id']: b['text'] for b in data['view']['blocks']}
+        out = []
+        for a in data['view']['annotations']:
+            if a['side'] == 'left' and a['block'].startswith('s1-'):
+                raw = blocks[a['block']].encode('utf-16-le')
+                out.append((a['title'], raw[a['start'] * 2:a['end'] * 2].decode('utf-16-le')))
+        return out, data
+
+    def test_only_agreed_moves_are_marked(self):
+        s = [sent(w) for w in 'abcdef']
+        labels = [('orient', 'orient'), ('orient', 'report'), (None, 'orient'), ('orient', None), ('other', 'other'),
+                  (None, None)]
+        got, data = self.notes([para(*s)], labels)
+        self.assertEqual(got, [('orient', s[0])])
+        self.assertEqual(data['counts']['unmarked'], {'differ': 1, 'no answer': 3, 'other': 1})
+        self.assertEqual((data['counts']['sentences'], data['counts']['marked']), (30, 25))
+        self.assertIn('5 of 30 sentences have no note', data['view']['subtitle'])
+
+    def test_runs_join_across_whitespace_only(self):
+        a, b, c, d = (sent(w) for w in 'abcd')
+        o, r = ('orient', 'orient'), ('report', 'report')
+        self.assertEqual(self.notes([para(a, b, c)], [o, o, r])[0], [('orient', f'{a} {b}'), ('report', c)])
+        self.assertEqual(self.notes([{'text': f'{a} [4] {b}', 'frame': [a, b]}], [o, o])[0],
+                         [('orient', a), ('orient', b)])
+        self.assertEqual(self.notes([para(a), para(b)], [o, o])[0], [('orient', a), ('orient', b)])
+        self.assertEqual(self.notes([para(a, b, c)], [o, ('orient', 'report'), o])[0], [('orient', a), ('orient', c)])
+
+    def test_offsets_are_utf16_units(self):
+        a, b = 'The \U0001d465 is so.', sent('b')
+        got, data = self.notes([para(a, b)], [('report', 'orient'), ('orient', 'orient')])
+        self.assertEqual(got, [('orient', b)])
+        note = next(x for x in data['view']['annotations'] if x['side'] == 'left')
+        self.assertEqual(note['start'], len(a) + 2)
+
+    def test_whole_text_once_and_in_order(self):
+        secs = three()
+        secs[1]['paragraphs'].insert(1, {'text': 'A  loose\nline, 5 &', 'frame': []})
+        view = self.view(secs, [same(s) for s in secs])['view']
+        want = [t for s in secs for t in (s['heading'], *(rp.show(p['text']) for p in s['paragraphs']))]
+        self.assertEqual([b['text'] for b in view['blocks']], want)
+        self.assertEqual([b['type'] for b in view['blocks']].count('h2'), 3)
+        self.assertEqual(len({b['id'] for b in view['blocks']}), len(want))
+
+    def test_wording(self):
+        secs = three()
+        view = self.view(secs, [same(s, 'report') for s in secs])['view']
+        questions = [a for a in view['annotations'] if a['side'] == 'right']
+        heads = [b['id'] for b in view['blocks'] if b['type'] == 'h2']
+        self.assertEqual([q['block'] for q in questions], heads)
+        for q in questions:
+            self.assertEqual(q['kind'], 'question')
+            self.assertEqual(q['title'], 'Do the notes on the highlighted sentences say what those sentences do in '
+                                         'this section?')
+            self.assertEqual(q['body'], 'If a note seems wrong or unclear, say which one in the text field.')
+            self.assertEqual(q['options'], ['Yes, mostly', 'Partly', 'No, mostly not', 'Cannot tell'])
+            self.assertFalse({'start', 'end', 'quote'} & set(q))
+        for a in view['annotations']:
+            if a['side'] == 'left':
+                self.assertEqual((a['kind'], a['title'], a['body']), ('move', 'report', MOVES['report']))
+        self.assertEqual(view['subtitle'],
+                         'Three sections from three reports; the rest of each report is left out. Two language models '
+                         'made the notes and nobody has checked them. 0 of 36 sentences have no note because the '
+                         'models differed, gave no answer or chose "other".')
+        self.assertEqual(len({a['id'] for a in view['annotations']}), len(view['annotations']))
+
+    def test_refuses_no_heading_wrong_length_and_unknown_move(self):
+        secs = three()
+        labels = [same(s) for s in secs]
+        for bad_labels in ([labels[0][:-1], *labels[1:]], [same(secs[0], 'sing'), *labels[1:]]):
+            with self.assertRaises(Refusal):
+                self.view(secs, bad_labels)
+        secs[0]['heading'] = None
+        with self.assertRaises(Refusal):
+            self.view(secs, labels)
+
+
+class LabelTest(unittest.TestCase):
+    def setUp(self):
+        job = lambda k, a, b: SimpleNamespace(section=k, chunk=(a, b))
+        self.keys = [('d1', 'x'), ('d2', 'y')]
+        self.plan = SimpleNamespace(
+            jobs={'L': [job(self.keys[0], 0, 2), job(self.keys[0], 2, 3), job(self.keys[1], 0, 1)],
+                  'D': [job(self.keys[0], 0, 3), job(self.keys[1], 0, 1)]},
+            rows=[{'section': k, 'pos': p} for k, n in zip(self.keys, (3, 1)) for p in range(n)])
+        out = lambda arm, i, labels: {'event': 'outcome', 'arm': arm, 'job': i, 'labels': labels}
+        self.events = [{'event': 'sent', 'arm': 'L', 'job': 0}, out('L', 0, ['orient', 'report']),
+                       out('L', 1, ['other']), out('L', 2, [None]), out('D', 0, ['orient', 'orient', 'other']),
+                       out('D', 1, ['report']), out('M', 0, ['orient'])]
+
+    def test_pairs_by_section_and_position(self):
+        got = rm.label_pairs(self.plan, self.events)
+        self.assertEqual(got[self.keys[0]], [('orient', 'orient'), ('report', 'orient'), ('other', 'other')])
+        self.assertEqual(got[self.keys[1]], [(None, 'report')])
+        self.assertEqual(rm.agreement(got), (3, 2))
+
+    def test_missing_doubled_or_short_outcome_refuses(self):
+        for events in (self.events[:-2], self.events + [self.events[1]],
+                       [dict(e, labels=e['labels'][:1]) if 'labels' in e else e for e in self.events]):
+            with self.assertRaises(Refusal):
+                rm.label_pairs(self.plan, events)
+
+
+class BuildTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.out, self.root, template = base / 'out', base / 'root', base / 'index.html'
+        template.write_bytes(b'<!doctype html><script type="application/json" id="review-data">\n{}\n</script>')
+        self.sections = three()
+        self.sections[0]['heading'] = 'Walls </script><img src=x> & more'
+        self.loaded = {'sections': self.sections, 'plan': None, 'digest': 'f' * 64, 'inventory': MOVES}
+        self.labels = mock.Mock(side_effect=lambda loaded: {s['key']: same(s, 'report') for s in self.sections})
+        for target, name, value in ((rp, 'TEMPLATE', template), (rp, 'code_commit', lambda: CLEAN),
+                                    (rm, 'load_sections', lambda: self.loaded), (rm, 'load_labels', self.labels),
+                                    (rm, 'op01_reports', lambda: (set(), {}))):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def built(self):
+        rm.freeze(self.out)
+        got = rm.build(self.out, self.root)
+        html = (self.root / 'pages/moves-r313.html').read_text()
+        blob = html.split('id="review-data">')[1].split('</script>')[0]
+        return got, blob, json.loads(blob)
+
+    def save(self, doc, answers, **over):
+        path = self.root / 'answers.json'
+        path.write_text(json.dumps({rm.PAGE: {'schema': 'doc-review-answers/1', 'doc_id': doc['id'],
+                                              'answers': answers, **over}}))
+        return path
+
+    def test_freeze_chooses_without_labels_and_once(self):
+        self.labels.side_effect = AssertionError('labels loaded')
+        rm.freeze(self.out)
+        frozen = json.loads((self.out / 'freeze.json').read_text())
+        self.assertEqual([s['drawn'] for s in frozen['sections']], [0, 1, 2])
+        with self.assertRaises(Refusal):
+            rm.freeze(self.out)
+
+    def test_freeze_with_too_few_writes_nothing(self):
+        self.sections.pop()
+        with self.assertRaises(Refusal):
+            rm.freeze(self.out)
+        self.assertFalse((self.out / 'freeze.json').exists())
+
+    def test_build_needs_the_freeze_and_the_same_choice_before_labels(self):
+        with self.assertRaises(Refusal):
+            rm.build(self.out, self.root)
+        rm.freeze(self.out)
+        self.sections.insert(0, section('new'))
+        with self.assertRaisesRegex(Refusal, 'differ'):
+            rm.build(self.out, self.root)
+        self.labels.assert_not_called()
+
+    def test_build_counts_and_hostile_text_stays_text(self):
+        got, blob, doc = self.built()
+        self.assertNotIn('<', blob)
+        self.assertEqual(doc['blocks'][0]['text'], self.sections[0]['heading'])
+        self.assertEqual({a['body'] for a in doc['annotations'] if a['side'] == 'left'}, {MOVES['report']})
+        self.assertEqual((got['sentences'], got['marked'], got['highlights'], got['questions']), (36, 36, 9, 3))
+        self.assertEqual(got['passed_over'], {'a': 0, 'b': 0, 'c': 0, 'd': 0})
+        with self.assertRaisesRegex(Refusal, 'exists'):
+            rm.build(self.out, self.root)
+
+    def test_build_refuses_a_dirty_checkout(self):
+        rm.freeze(self.out)
+        with mock.patch.object(rp, 'code_commit', lambda: dict(CLEAN, dirty=True)), self.assertRaises(Refusal):
+            rm.build(self.out, self.root)
+
+    def test_summary_gives_choices_and_text_as_given(self):
+        _, _, doc = self.built()
+        path = self.save(doc, {'q1': {'choice': 'Partly', 'note': ' as  typed\n'},
+                               'q3': {'choice': None, 'note': ''}})
+        self.assertEqual(rm.summary(self.out, path), {'basis': 'one reader, three sections', 'answers': [
+            {'section': 1, 'choice': 'Partly', 'text': ' as  typed\n'}, {'section': 2, 'choice': None, 'text': ''},
+            {'section': 3, 'choice': None, 'text': ''}]})
+
+    def test_summary_before_any_answer(self):
+        self.built()
+        got = rm.summary(self.out, self.root / 'answers.json')
+        self.assertEqual([a['choice'] for a in got['answers']], [None] * 3)
+
+    def test_summary_refuses_other_builds_and_unknown_items(self):
+        _, _, doc = self.built()
+        ok = {'q1': {'choice': 'Partly', 'note': ''}}
+        for answers, over in ((ok, {'doc_id': rm.PAGE + ':' + 'd' * 64}), (ok, {'doc_id': None}),
+                              (ok, {'schema': 'other/1'}), ({'q4': ok['q1']}, {}), ({'m01': ok['q1']}, {}),
+                              ({'q1': {'choice': 'Maybe'}}, {}), ({'q1': {'choice': None, 'note': 5}}, {}),
+                              ({'q1': 'Partly'}, {})):
+            with self.subTest(answers=answers, over=over), self.assertRaises(Refusal):
+                rm.summary(self.out, self.save(doc, answers, **over))
+
+
+if __name__ == '__main__':
+    unittest.main()
