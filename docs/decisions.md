@@ -1196,7 +1196,7 @@ expert judged anything; none is gate evidence.
 - **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-075, D-076.
 - **Overturn:** the operator any item; the loop manager any of the planner's readings (D-031).
 
-## D-078 — Sentence moves get further attempts under a stop rule; FL-03 stays parked; the operator will mark OP-01 (2026-12-12, operator; passed by the loop manager, recorded by the planner in supervised round 1 after the restart)
+## D-078 — Sentence moves get further attempts under a stop rule; FL-03 stays parked; OP-01 stays owed (2026-12-12, operator; passed by the loop manager, recorded by the planner in supervised round 1 after the restart)
 
 - **Asked:** three open items. (1) `mv19-step1-zones`: (a) D-039's step 1 stays at paragraph zones as description, or (b) keep trying to make sentence moves work. (2) `fl03-short-look`: (a) stay parked. (3) the OP-01 placement page `placement-r313-b`: (a) the operator will mark it.
 - **Ruling (the operator's words, verbatim, as passed by the loop manager):** "1. b, we shall try to make it work futher, fable review, evaluation recommendations. after further rounds we shall pivot to a. 2. a  a is o.k"
@@ -1205,8 +1205,9 @@ expert judged anything; none is gate evidence.
 - **The planner's readings and choices (not the operator's words):**
   1. MV-16's, MV-18's and MV-19's readings stay as their frozen rules gave them, but are no longer cited as evidence that sentence moves fail in context. D-046 item 4 and D-076 are read with this note. D-076 item 2 ("no further move-reading run") is overturned by the ruling.
   2. The attempts are rows MV-20 to MV-22 of `docs/todo-09-corpus.md`, frozen there before any new label exists.
-  3. **Stop rule.** At most two reading attempts (MV-20, MV-21) and one instrument repair in total. The loop pivots to (a) without asking again when MV-20 reads "does not hold", when MV-21 reads anything but "holds", or when a repaired run is uninformative again. What does not extend it is listed in MV-20.
+  3. **Stop rule.** At most two reading attempts (MV-20, MV-21) and one instrument repair in total. The loop pivots to (a) without asking again in the cases MV-20's stop rule lists: a "do not hold", a second attempt that is read and does not hold, or an uninformative run with the repair spent. What does not extend it is listed in MV-20.
   4. The readers are those of MV-19. The operator named `c0.qwen4-35b-a3b-iq4` for MV-18 and MV-19 only (D-071, D-074); the planner reads the ruling to run the recommended attempts as covering it for MV-20 and MV-21. Corpus text goes to the two D-019 trial models as in MV-16. The operator or the loop manager may withdraw either before the run.
+  5. The ruling has no item numbered 3: its trailing "a is o.k" is read, with the loop manager, as the answer to item 3 (the operator will mark OP-01).
 - **Closed:** `mv19-step1-zones`, `fl03-short-look`. **Still owed:** the 15 marks of OP-01, `D-052-item-4-choice`, `grounds-page-unpark`.
 - **Whose this is:** the ruling is the operator's; the readings, rows, bars and stop rule are the planner's, on a strong-model review.
 - **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-062 to D-064, D-069, D-075, D-077 items 1 and 2.
