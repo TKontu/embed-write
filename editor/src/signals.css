@@ -5,7 +5,7 @@
 
 /* RE-04: paragraph and sentence level signals are tinted by move. The hue comes only from
    --signal-color, set per data-signal-kind by the genre legend stylesheet (LG-02, I3); unset means
-   no tint. Section level is not tinted here (RE-03 ribbon). The 18% mix is provisional under G-09. */
+   no tint. Section level is not tinted: it has the ribbon below (RE-03). The 18% mix is provisional under G-09. */
 .signal[data-signal-level="paragraph"],
 .signal[data-signal-level="sentence"] {
   background-color: color-mix(in srgb, var(--signal-color, transparent) 18%, transparent);
@@ -61,6 +61,39 @@
   text-decoration-style: dashed;
 }
 
+/* RE-03: at the section level a block shows its kind as a piece of ribbon in the left margin, so that the pieces
+   down the page give the sequence of moves. The block itself gets no tint, and the ribbon takes no space, so the
+   text does not move; the page has to leave it 12px of margin. A solid piece is confirmed, a broken one (6px on,
+   4px off, from the top) provisional; a weak one has 0.55 of the strong one's colour (RE-08). The hue is the
+   kind's (I3). It names the kind of a block, never how good it is (I8). Side, lengths and the 55% are provisional
+   under G-09. A fit draws nothing at this level yet. */
+.signal[data-signal-level="section"] {
+  position: relative;
+}
+
+.signal[data-signal-level="section"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -12px;
+  width: 4px;
+  pointer-events: none;
+  background: var(--signal-color, transparent);
+}
+
+.signal[data-signal-level="section"][data-signal-strength="weak"]::before {
+  background: color-mix(in srgb, var(--signal-color, transparent) 55%, transparent);
+}
+
+.signal[data-signal-level="section"][data-signal-layer="provisional"]::before {
+  background: repeating-linear-gradient(to bottom, var(--signal-color, transparent) 0 6px, transparent 6px 10px);
+}
+
+.signal[data-signal-level="section"][data-signal-layer="provisional"][data-signal-strength="weak"]::before {
+  background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--signal-color, transparent) 55%, transparent) 0 6px, transparent 6px 10px);
+}
+
 /* LG-06: neutral cases. Kind "other" takes legend.other from the legend stylesheet. Unlabeled text
    (no signal) carries no .signal class, and a kind that is neither a genre move nor "other" gets no
-   --signal-color; both fall back to transparent above, so no colour is invented (I3). */
+   --signal-color; both fall back to transparent above, tint and ribbon, so no colour is invented (I3). */
