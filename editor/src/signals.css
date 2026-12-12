@@ -1,13 +1,7 @@
-/* RE-08: signal strength by opacity only. Colour comes from the fixed genre legend (I3), never here.
-   "weak"/"strong" describe rendering of signal confidence, not text quality (I8). Not imported by JS;
-   the app shell links this stylesheet when it installs signalDecorationsPlugin (RE-10). */
-.signal-strong {
-  opacity: 1;
-}
-
-.signal-weak {
-  opacity: 0.55;
-}
+/* RE-08: the strength of the mark shows a signal's confidence: a weak one has 0.55 of the strong one's tint and
+   outline, and the writer's text keeps its full colour (LG-04). No rule here sets opacity. Colour comes from the
+   fixed genre legend (I3), never here. "weak"/"strong" describe rendering of signal confidence, not text quality
+   (I8). Not imported by JS; the app shell links this stylesheet when it installs signalDecorationsPlugin (RE-10). */
 
 /* RE-04: paragraph and sentence level signals are tinted by move. The hue comes only from
    --signal-color, set per data-signal-kind by the genre legend stylesheet (LG-02, I3); unset means
@@ -17,15 +11,29 @@
   background-color: color-mix(in srgb, var(--signal-color, transparent) 18%, transparent);
 }
 
+/* RE-08, weak confirmed: 0.55 x 18%, provisional under G-09. It stands before the provisional rule, which is as
+   specific and so wins on a provisional block. */
+.signal[data-signal-level="paragraph"][data-signal-strength="weak"],
+.signal[data-signal-level="sentence"][data-signal-strength="weak"] {
+  background-color: color-mix(in srgb, var(--signal-color, transparent) 9.9%, transparent);
+}
+
 /* RE-06/RE-07: a provisional result is lighter and has a dashed edge; confirmed is the rule above as it
    stands. An outline inside the box takes no space, so going from one to the other moves nothing. It
    selects on the layer attribute: the demo's expert corrections carry the class signal-provisional too.
-   Opacity stays the channel of confidence (RE-08). 8% and 60% are provisional under G-09. */
+   8% and 60% are provisional under G-09. */
 .signal[data-signal-level="paragraph"][data-signal-layer="provisional"],
 .signal[data-signal-level="sentence"][data-signal-layer="provisional"] {
   background-color: color-mix(in srgb, var(--signal-color, transparent) 8%, transparent);
   outline: 1px dashed color-mix(in srgb, var(--signal-color, transparent) 60%, transparent);
   outline-offset: -1px;
+}
+
+/* RE-08, weak provisional: 0.55 x 8% and 0.55 x 60%, provisional under G-09. */
+.signal[data-signal-level="paragraph"][data-signal-layer="provisional"][data-signal-strength="weak"],
+.signal[data-signal-level="sentence"][data-signal-layer="provisional"][data-signal-strength="weak"] {
+  background-color: color-mix(in srgb, var(--signal-color, transparent) 4.4%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--signal-color, transparent) 33%, transparent);
 }
 
 /* RE-05: a block that does not fit the pattern gets an underline; its shape says how, so nothing rests on

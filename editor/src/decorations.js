@@ -8,7 +8,7 @@ import { Plugin, PluginKey } from '@milkdown/prose/state';
 import { keydownHandler } from '@milkdown/prose/keymap';
 
 const LAYERS = new Set(['provisional', 'confirmed']);
-// RE-08: confidence below this renders weak (lower opacity via signals.css). Rendering words only (I8).
+// RE-08: confidence below this renders weak (a weaker mark via signals.css, the text unchanged). Rendering words only (I8).
 export const DEFAULT_WEAK_BELOW = 0.5;
 // RE-10: overlay selector; one overlay at a time. A signal without `overlay` belongs to 'moves'.
 export const OVERLAYS = Object.freeze(['moves', 'register', 'support', 'redundancy', 'topic']);

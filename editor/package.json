@@ -25,7 +25,8 @@
     "bench:redraw": "node bench/redraw-browser.js",
     "bench:profile": "node bench/profile-browser.js",
     "bench:state": "node bench/state-browser.js",
-    "bench:fit": "node bench/fit-browser.js"
+    "bench:fit": "node bench/fit-browser.js",
+    "bench:weak": "node bench/weak-browser.js"
   },
   "dependencies": {
     "@milkdown/core": "7.23.0",
