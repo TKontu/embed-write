@@ -91,7 +91,7 @@ Other figures of E. "Shown" and "ruled out" are the module's flags by the same b
 | Without sections MV-09 read from, D, *seen* | 0.379 | [0.128, 0.637] | yes | no | 14 | 9 |
 | Without sections MV-09 read from, D, *hidden* | 0.601 | [0.365, 0.903] | yes | no | 14 | 9 |
 
-The false opening is the gain of the lead's first sentence, the first one listed in *hidden*. It opens no section, but it does begin a paragraph. It meets the "shown" bar for both readers and is about half of E in *hidden*, so part of the contrast is not the section's opening; no frozen figure tests the gap (the audit's post hoc figures are below). D's figure for an opening first in its chunk rests on 2 sections.
+The false opening is the gain of the lead's first sentence, the first one listed in *hidden*. It opens no section, but it does begin a paragraph. It meets the "shown" bar for both readers and is 0.50 (L) and 0.59 (D) of E in *hidden*, so part of the contrast is not the section's opening; no frozen figure tests the gap (the audit's post hoc figures are below). D's figure for an opening first in its chunk rests on 2 sections.
 
 κ between L and D on the sections' own sentences: *seen* 0.676, *hidden* 0.692.
 
@@ -160,7 +160,7 @@ D-023 strong-model audit of head dfe7b08 (itself LLM-built): passes with notes, 
 
 - **Any paragraph start carries part of it.** In *hidden* the first sentences of later paragraphs inside the sections gain 0.419 [0.259, 0.599] (L) and 0.262 [0.064, 0.446] (D). The section's opening exceeds them by 0.680 [0.332, 1.016] and 0.640 [0.420, 0.904], and the false opening by 0.546 [0.103, 0.946] and 0.367 [0.150, 0.600]. A row that names openings should compare them with paragraph starts, not with all sentences.
 - **Not a drift by position, nor one document.** In *hidden* the gain falls to 0.202 (L) and 0.223 (D) at the second sentence, and lies between -0.223 and -0.010 (L) and between -0.082 and 0.073 (D) at the third to fifth. Leaving out any one document keeps E within 1.019 to 1.143 (L) and 0.873 to 0.934 (D).
-- **The reading's "do not need" holds by the bars.** L's contrast is still smaller in *hidden*, by 0.272 [-0.007, 0.566].
+- **The reading's "do not need" holds by the bars.** L's contrast is still smaller in *hidden*, by 0.272 [-0.007, 0.566], an interval that takes in 0.
 
 Two limits the frozen row does not name:
 
