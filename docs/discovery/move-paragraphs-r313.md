@@ -1,10 +1,10 @@
 # SQ-04: do sentence moves group by paragraph (R313/A233)
 
-**Reading: "cannot tell at this size"; D alone shows it** (reading 3 of the frozen rule), on labels of language models, one section from each of 40 documents, no expert or operator judgment; the readers saw the paragraph breaks, so a grouping may be their response to them and not the text's. **Unaudited until the D-023 audit.**
+**Reading: "cannot tell at this size"; D alone shows it** (reading 3 of the frozen rule), on labels of language models, one section from each of 40 documents, no expert or operator judgment; the readers saw the paragraph breaks, so a grouping may be their response to them and not the text's. The D-023 audit (PR #1233, an LLM auditor) passes with notes: 220 values recomputed, 0 differ; its wording corrections are in this text.
 
-The two deciding readers fall on different sides of the rule. For D a move carries on over a real paragraph break less often than over a break put elsewhere in the same section (G 0.076 [0.044, 0.108]), which is *shown*. For L it is not (G 0.033 [-0.002, 0.067]), and a grouping of 0.10 or more is *ruled out*. No interval lies wholly below 0. That one reader passes and the other does not is not a test of a difference between them: their intervals overlap, and the row notes that a reader's own noise lowers its G.
+The two deciding readers fall on different sides of the rule. For D a move carries on over a real paragraph break less often than over a break put elsewhere in the same section (G 0.076 [0.044, 0.108]), which is *shown*. For L it is not (G 0.033 [-0.002, 0.067]); for L alone a grouping of 0.10 or more is *ruled out*, which the rule does not read as (2) because D is not. No interval lies wholly below 0. That one reader passes and the other does not is not itself a test of a difference between them. The audit's paired check on the same resamples (post hoc, deciding nothing) gives D minus L 0.043 [0.008, 0.083], so the readers may differ in how much they group by paragraph; the row notes that a reader's own noise lowers its G.
 
-What the rule attaches to this reading: the planner decides from the interval's width whether a larger draw is worth its requests. Both intervals reach about 0.035 to each side of G. MV-22's clause stays above this.
+What the rule attaches to this reading: the planner decides from the interval's width whether a larger draw is worth its requests. The intervals reach 0.032 to 0.035 to each side of G. Size is not the only reason for this reading: with the readers' true figures near these estimates, a larger draw would give reading (3) again, because the bar for *shown* asks for a G of at least 0.05 (audit). The planner's decision: no larger draw (row SQ-04). MV-22's clause stays above this.
 
 ## Basis
 
@@ -35,8 +35,8 @@ M's G passes the same bars that decide for L and D.
 | M, first and last paragraph kept in place | 282 | 0.047 | [0.007, 0.088] | 0.326 | 0.374 |
 
 - The shown and ruled-out bars are not a reading for any row of this table.
-- **Chunk edges:** leaving out the breaks on the edges of a reader's own prompts changes little, so the figures do not come from those edges alone.
-- **First and last paragraph kept:** G is smaller for all three readers. Part of that is by construction: each section's first and last break then stand at the same place on both sides, so 80 of the 282 breaks add exactly 0. If every break carried the same effect, D's 0.076 would fall to about 0.055; it falls to 0.035. So part of the figure may come from how sections open and end. This is a description after the fact, not a test.
+- **Chunk edges:** leaving out the breaks on the edges of a reader's own prompts leaves D's figure as it is and lowers L's from 0.033 to 0.023 and M's from 0.068 to 0.059, inside their intervals; real breaks fall on those edges as often as shuffled ones (audit: 52 against 51.8 for L and M, 24 against 23.5 for D).
+- **First and last paragraph kept:** G is smaller for all three readers. Part of that is by construction: each section's first and last break then stand at the same place on both sides, so 80 of the 282 breaks add exactly 0. If every break carried the same effect, D's 0.076 would fall to about 0.055; it falls to 0.035. So part of the figure may come from the first and last break of a section: by the audit's post hoc split, a break there adds 0.05 to 0.17 and an interior break 0.01 (L) to 0.05 (D, M). The sentences' position alone does not produce it (G from a position-only profile is within 0.002 of 0). This is a description after the fact, not a test.
 
 **Different moves per paragraph,** by its number of frame sentences: the mean over the paragraphs of that size, beside the mean over the shuffles. No intervals; the sizes from 9 up rest on one or two paragraphs.
 
@@ -61,6 +61,8 @@ M's G passes the same bars that decide for L and D.
 - Frame sentences only, so neighbours can have unlabelled text between them.
 - Converted text, whose paragraph breaks can be wrong.
 - Short paragraphs may sit at particular places of a section, which a shuffle does not keep. Where moves change more often there, this could look like grouping or hide it. On the sizes alone, checked by the row's reviewer without labels, there is no sign of it: the breaks' mean distance from the middle of the section is 0.224 against 0.222 in shuffles (sd 0.006), and the mean correlation of a paragraph's place with its size 0.059 against -0.001 (sd 0.073).
+- The 282 breaks are not of one kind (audit, post hoc, deciding nothing): over the 61 breaks between two one-sentence paragraphs a move carries on in 0.66 to 0.72 of cases, more often than in shuffles; over the 142 breaks between two longer paragraphs in 0.23 to 0.25, less often, for all three readers. G is their mix, and whether the runs of one-sentence paragraphs are lists or conversion faults was not looked at.
+- Whatever its size, the figure is small for placement: for D, knowing that the move changes raises the chance that a break lies there from 0.32 to 0.34 (audit).
 - One section per document, with kinds of document pooled.
 
 ## Choices the row left open
