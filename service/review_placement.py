@@ -118,8 +118,8 @@ INTRO = [
 ]
 # The top of the page: three lines (R313/A111, D-079).
 TOP = [
-    'This is one real report, converted, so rough in places. Only the {zoned} highlighted paragraphs and {items} highlighted '
-    'sentences need an answer, in the bubbles beside them.{short}',
+    'This is one real report, converted, so rough in places. Only the {zoned} highlighted paragraphs and {items} '
+    'highlighted sentences need an answer.{short}',
     'It takes about 15 minutes. That is for these only, not for the whole report: "Next unanswered" jumps to them. '
     'Answers save as you go.',
     'The zones are from two LLM readers, the placement items are machine suggestions, and many will be wrong.',
