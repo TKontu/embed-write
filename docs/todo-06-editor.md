@@ -154,6 +154,7 @@ A native writing surface over Markdown: the expert sees formatted text, shortcut
 ## Performance
 
 - [ ] **EP-01** `[A]` Typing latency at 100 000 words, overlays on and off — check: within a set margin of a plain editor
+  - partial (R313/A225; Claude lane, Codex usage-limited): real headless Chromium 141, LLM-built synthetic doc (100 000 words, 1 396 blocks, 233 tinted blocks shown with the overlay on), this machine under load average 7 to 13. Frame proxy (keydown timeStamp to the first task after the next animation frame), not measured display latency. 600 keys per arm, median / p95 / max ms: plain ProseMirror 8.5 / 12.6 / 30.3; createEditor overlay off 9.7 / 21.1 / 78.5; overlay on 10.3 / 15.2 / 34.6. Decision figure (median over 5 loads of the per-load p95): 12.0, 14.2, 13.5 ms; off minus plain 2.2, on minus plain 1.5, margin 16.7 (planner's, D-031, set before any browser figure): **within the margin**. No lost key, no page error. seen: experiments/results/EP-01-typing-browser.json via `cd editor && npm run bench:typing`. Residual: one machine, no display measured, createEditor only (not the demo page with its panels), no analysis service in the run (IA-03).
 - [ ] **EP-02** `[A]` Batched view updates; no full re-render per keystroke
 - [ ] **EP-03** `[A]` Memory profile over a long session; no leak in decorations or signal cache
 

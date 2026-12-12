@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>EP-01 typing bench</title>
+  <link rel="stylesheet" href="/@nm/e/prosemirror-view/style/prosemirror.css">
+  <link rel="stylesheet" href="/@app/src/signals.css">
+  <link rel="stylesheet" href="/@app/demo/demo.css">
+  <style>
+    /* Synthetic kinds m0..m4 (fp03-profile.js) have no genre legend; a colour each, so the tint is painted. */
+    .signal[data-signal-kind="m0"] { --signal-color: #c33; }
+    .signal[data-signal-kind="m1"] { --signal-color: #3a3; }
+    .signal[data-signal-kind="m2"] { --signal-color: #33c; }
+    .signal[data-signal-kind="m3"] { --signal-color: #a83; }
+    .signal[data-signal-kind="m4"] { --signal-color: #838; }
+  </style>
+  <!--IMPORTMAP-->
+</head>
+<body>
+  <section id="editor" class="editor"></section>
+  <script type="module" src="/@app/bench/typing-page.js"></script>
+</body>
+</html>
