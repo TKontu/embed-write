@@ -1,11 +1,16 @@
 """Integration tests for the local analysis service (SV-01) with a stub urllib client."""
 
 import json
+import queue
 import socket
+import struct
+import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
+from service import oversize
 from service.network_guard import NetworkGuardError, NetworkPolicy
 from service.server import AnalysisService, echo_handler
 
@@ -117,6 +122,158 @@ class AnalysisServiceTest(unittest.TestCase):
             s.bind((host, port))
         finally:
             s.close()
+
+
+class OversizeBodyChecks:
+    """LP-15: the 413 reaches a client that is still sending; shared by both servers' tests.
+
+    ``serve(ends)`` starts a server whose handler class went through ``recording`` and returns
+    ``(port, path)``. Waits are on the handler's end, with a timeout, never a fixed sleep.
+    """
+
+    PIECE = b"x" * 100_000
+    WAIT = 30.0  # for the handler's end, far above the bounds the tests set
+
+    def serve(self, ends):
+        raise NotImplementedError
+
+    @staticmethod
+    def recording(handler_class, ends):
+        """The handler class, putting what ``handle`` raised (or None) in ``ends`` as it returns."""
+
+        class Recording(handler_class):
+            def handle(self):
+                raised = None
+                try:
+                    super().handle()
+                except BaseException as exc:
+                    raised = exc
+                    raise
+                finally:
+                    ends.put(raised)
+
+        return Recording
+
+    def bounds(self, *, seconds, size=8 << 20):
+        for name, value in (("DRAIN_SECONDS", seconds), ("DRAIN_MAX_BYTES", size)):
+            patcher = mock.patch.object(oversize, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def announce(self, port, path, length):
+        """A connection that has sent the request head and none of the body."""
+        conn = socket.create_connection(("127.0.0.1", port), timeout=self.WAIT)
+        self.addCleanup(conn.close)
+        conn.sendall(f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                     "Content-Type: application/json\r\n"
+                     f"Content-Length: {length}\r\n\r\n".encode())
+        return conn
+
+    def reply(self, conn):
+        """Everything up to the server's half-close: the status and the JSON body."""
+        data = b""
+        while piece := conn.recv(65536):
+            data += piece
+        head, _, body = data.partition(b"\r\n\r\n")
+        return int(head.split()[1]), json.loads(body)
+
+    def assert_clean_end(self, ends):
+        self.assertIsNone(ends.get(timeout=self.WAIT))
+
+    def test_slow_client_sending_the_whole_body_gets_its_413(self):
+        ends = queue.Queue()
+        port, path = self.serve(ends)
+        for attempt in range(4):
+            with self.subTest(attempt=attempt):
+                conn = self.announce(port, path, 12 * len(self.PIECE))
+                try:
+                    for _ in range(12):
+                        conn.sendall(self.PIECE)
+                        time.sleep(0.05)  # the client's own pace, not a wait for the server
+                    status, body = self.reply(conn)
+                except OSError as exc:
+                    status, body = f"413 lost: {exc!r}", {}
+                self.assertEqual(status, 413)
+                self.assertIn("error", body)
+                self.assert_clean_end(ends)
+
+    def test_client_that_never_sends_gets_its_413_first_and_is_closed_after_the_bound(self):
+        self.bounds(seconds=5.0)
+        ends = queue.Queue()
+        port, path = self.serve(ends)
+        start = time.monotonic()
+        conn = self.announce(port, path, 2_000_000)
+        self.assertEqual(self.reply(conn)[0], 413)
+        self.assertLess(time.monotonic() - start, 5.0)
+        self.assertTrue(ends.empty(), "the handler ended without waiting for the body")
+        self.assert_clean_end(ends)
+        self.assertGreaterEqual(time.monotonic() - start, 5.0)
+
+    def test_time_bound_is_a_total_not_a_limit_per_read(self):
+        self.bounds(seconds=1.0)
+        ends = queue.Queue()
+        port, path = self.serve(ends)
+        conn = self.announce(port, path, 2_000_000)
+        give_up = time.monotonic() + self.WAIT
+        while ends.empty() and time.monotonic() < give_up:
+            try:
+                conn.sendall(b"x")
+            except OSError:
+                break  # closed on us, as it should be
+            time.sleep(0.05)
+        self.assertLess(time.monotonic(), give_up, "a trickling client held the handler")
+        self.assert_clean_end(ends)
+
+    def test_client_beyond_the_byte_bound_is_cut_off(self):
+        # The time bound lies beyond WAIT, so only the byte bound can end the handler in time.
+        self.bounds(seconds=10 * self.WAIT, size=300_000)
+        ends = queue.Queue()
+        port, path = self.serve(ends)
+        declared = 100_000_000
+        conn = self.announce(port, path, declared)
+        sent = 0
+        with self.assertRaises(OSError):
+            while sent < declared:
+                conn.sendall(self.PIECE)
+                sent += len(self.PIECE)
+        self.assertLess(sent, declared)
+        self.assert_clean_end(ends)
+
+    def test_byte_bound_ends_the_read_while_the_client_holds_the_connection(self):
+        self.bounds(seconds=10 * self.WAIT, size=300_000)
+        ends = queue.Queue()
+        port, path = self.serve(ends)
+        conn = self.announce(port, path, 2_000_000)
+        self.assertEqual(self.reply(conn)[0], 413)
+        conn.sendall(self.PIECE * 2)
+        with self.assertRaises(queue.Empty):
+            ends.get(timeout=0.3)  # below the bound the handler still reads
+        conn.sendall(self.PIECE)
+        self.assert_clean_end(ends)
+
+    def test_client_that_disconnects_meanwhile_raises_nothing(self):
+        self.bounds(seconds=10 * self.WAIT)
+        ends = queue.Queue()
+        port, path = self.serve(ends)
+        for reset in (False, True):
+            with self.subTest(reset=reset):
+                conn = self.announce(port, path, 2_000_000)
+                self.assertEqual(self.reply(conn)[0], 413)
+                conn.sendall(self.PIECE)
+                self.assertTrue(ends.empty(), "the handler ended while the client was sending")
+                if reset:
+                    conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                conn.close()
+                self.assert_clean_end(ends)
+
+
+class AnalysisServiceOversizeTest(OversizeBodyChecks, unittest.TestCase):
+    def serve(self, ends):
+        svc = AnalysisService(echo_handler, contract=False)
+        svc._server.RequestHandlerClass = self.recording(svc._server.RequestHandlerClass, ends)
+        svc.start()
+        self.addCleanup(svc.stop)
+        return svc.address[1], "/v1/batch"
 
 
 if __name__ == "__main__":

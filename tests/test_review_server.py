@@ -14,6 +14,8 @@ import unittest
 from unittest.mock import patch
 from http.server import ThreadingHTTPServer
 
+from tests.test_server import OversizeBodyChecks
+
 
 class ReviewServerTests(unittest.TestCase):
     def setUp(self):
@@ -312,6 +314,23 @@ class ReviewServerTests(unittest.TestCase):
         self.rs._check_root(private / 'new-child')
         with self.assertRaises(ValueError):
             self.rs._check_root(self.root / 'unignored')
+
+
+class ReviewServerOversizeTests(OversizeBodyChecks, unittest.TestCase):
+    def serve(self, ends):
+        from service import review_server
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / 'pages').mkdir()
+        (root / 'pages/alpha.html').write_text('<p>alpha page</p>')
+        (root / 'pages.json').write_text(json.dumps({'alpha': 'Alpha review'}))
+        handler = self.recording(review_server._make_handler(root), ends)
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1], '/api/answer/alpha'
 
 
 class WithdrawnAnswerTests(unittest.TestCase):

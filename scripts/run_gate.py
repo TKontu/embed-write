@@ -6,7 +6,9 @@ directory ``tests``, default pattern ``test*.py``): each file in its own child
 interpreter (``sys.executable``, cwd the root, its own fresh ``TMPDIR``), which loads
 it with ``unittest.defaultTestLoader.discover('tests', pattern=<basename>)`` and writes
 a JSON result to a file the parent names. A child that crashes, times out or leaves no
-parseable result is a failure, never silently zero.
+parseable result is a failure, never silently zero. Each child's math threads are capped at
+``--child-threads`` (default 1), whatever the caller's environment holds: D-081 sets those
+variables to the lease's N, and N children with N threads each would take N times the lease.
 
 The configured gate since D-073: ``.agent/config.toml`` ``[verification]`` and the
 ``test`` key of ``CLAUDE.md`` name it; the full run goes under ``gq run -c cpu:8``
@@ -29,6 +31,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+THREAD_VARS = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
 START_DIR = "tests"
 PATTERN = "test*.py"
 TAIL_LINES = 200
@@ -68,13 +71,14 @@ def discover_files(root: Path, only: str | None) -> list[str]:
     return found
 
 
-def run_file(root: Path, rel: str, timeout: float) -> dict:
+def run_file(root: Path, rel: str, timeout: float, child_threads: int = 1) -> dict:
     tmp = Path(tempfile.mkdtemp(prefix="run_gate_"))
     child_tmp = tmp / "tmp"
     child_tmp.mkdir()
     result_path = tmp / "result.json"
     log_path = tmp / "output.log"
-    env = dict(os.environ, TMPDIR=str(child_tmp), TEMP=str(child_tmp), TMP=str(child_tmp))
+    env = dict(os.environ, TMPDIR=str(child_tmp), TEMP=str(child_tmp), TMP=str(child_tmp),
+               **dict.fromkeys(THREAD_VARS, str(child_threads)))
     rel_path = Path(rel)
     # Files in subpackages: discover from the start dir, pattern = basename, as discover does.
     start = START_DIR if rel_path.parent == Path(START_DIR) else str(rel_path.parent)
@@ -119,12 +123,16 @@ def run_file(root: Path, rel: str, timeout: float) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--jobs", type=int, default=8)
-    ap.add_argument("--timeout", type=float, default=900.0, help="per-file seconds")
+    ap.add_argument("--timeout", type=float, default=2700.0, help="per-file seconds")
+    ap.add_argument("--child-threads", type=int, default=1, metavar="K",
+                    help="math threads of each child process (default 1)")
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent),
                     help="repository root holding the tests/ start directory")
     ap.add_argument("--only", help="glob on file name or path to restrict files")
     ap.add_argument("--list", action="store_true", help="print the files and exit")
     args = ap.parse_args(argv)
+    if args.child_threads < 1:
+        ap.error("--child-threads must be at least 1")
     root = Path(args.root).resolve()
     if not (root / START_DIR).is_dir():
         print(f"run_gate: no {START_DIR}/ directory under {root}", file=sys.stderr)
@@ -139,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     t0 = time.monotonic()
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        results = list(pool.map(lambda f: run_file(root, f, args.timeout), files))
+        results = list(pool.map(lambda f: run_file(root, f, args.timeout, args.child_threads), files))
     wall = time.monotonic() - t0
     bad = []
     for r in results:
@@ -158,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     print("Slowest files:")
     for r in sorted(results, key=lambda r: -r["seconds"])[:10]:
         print(f"  {r['seconds']:8.1f} s  {r['file']}")
+    print(f"Child math threads: {args.child_threads}")
     rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     print(f"Files: {len(results)}; peak child RSS: {rss / 1024:.0f} MiB")
     return 1 if bad else 0
