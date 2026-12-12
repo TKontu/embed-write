@@ -692,9 +692,10 @@ class FoldTest(Repair3PageTest):
         if items < rp.SUGGESTIONS + rp.CONTROLS:
             short += f' The rule asks for {rp.SUGGESTIONS + rp.CONTROLS} items; this report gives only {items}.'
         self.assertEqual(data['intro'], [
-            f'This is one real report from the corpus. Only the {zoned} highlighted paragraphs and the {items} '
+            f'This is one real report, converted, so rough in places. Only the {zoned} highlighted paragraphs and {items} '
             f'highlighted sentences need an answer, in the bubbles beside them.{short}',
-            'It takes about 15 minutes. Answers save as you go, and you can stop and come back.',
+            'It takes about 15 minutes. That is for these only, not for the whole report: "Next unanswered" jumps to them. '
+            'Answers save as you go.',
             'The zones are from two LLM readers, the placement items are machine suggestions, and many will be wrong.'])
 
     def test_made_is_the_fold(self):
