@@ -19,8 +19,10 @@ export function median(xs) {
 /** Nearest-rank 95th percentile. @param {number[]} xs */
 export const p95 = (xs) => sorted(xs)[Math.ceil(xs.length * 0.95) - 1];
 
-/** Arms in the order of repetition `rep`, rotated by one each time. @param {number} rep */
-export const armOrder = (rep) => ARMS.map((_, i) => ARMS[(i + rep) % ARMS.length]);
+/** `arms` in the order of repetition `rep`, rotated by one each time. @param {string[]} arms @param {number} rep */
+export const rotate = (arms, rep) => arms.map((_, i) => arms[(i + rep) % arms.length]);
+/** @param {number} rep */
+export const armOrder = (rep) => rotate(ARMS, rep);
 
 /**
  * @param {number[][]} loads one list of key latencies per page load
@@ -35,7 +37,7 @@ export function armFigures(loads) {
 }
 
 /** A difference without binary rounding noise, so a value at the limit is at the limit. @param {number} a @param {number} b */
-const minus = (a, b) => Math.round((a - b) * 1e6) / 1e6;
+export const minus = (a, b) => Math.round((a - b) * 1e6) / 1e6;
 
 /**
  * The frozen rule. @param {Record<string, { load_p95_ms: number[], decision_ms: number }>} figures by arm
