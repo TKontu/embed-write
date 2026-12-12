@@ -153,8 +153,9 @@ A native writing surface over Markdown: the expert sees formatted text, shortcut
 
 ## Performance
 
-- [ ] **EP-01** `[A]` Typing latency at 100 000 words, overlays on and off — check: within a set margin of a plain editor
+- [x] **EP-01** `[A]` Typing latency at 100 000 words, overlays on and off — check: within a set margin of a plain editor
   - partial (R313/A225; Claude lane, Codex usage-limited): real headless Chromium 141, LLM-built synthetic doc (100 000 words, 1 396 blocks, 233 tinted blocks shown with the overlay on), this machine under load average 7 to 13. Frame proxy (keydown timeStamp to the first task after the next animation frame), not measured display latency. 600 keys per arm, median / p95 / max ms: plain ProseMirror 8.5 / 12.6 / 30.3; createEditor overlay off 9.7 / 21.1 / 78.5; overlay on 10.3 / 15.2 / 34.6. Decision figure (median over 5 loads of the per-load p95): 12.0, 14.2, 13.5 ms; off minus plain 2.2, on minus plain 1.5, margin 16.7 (planner's, D-031, set before any browser figure): **within the margin**. No lost key, no page error. seen: experiments/results/EP-01-typing-browser.json via `cd editor && npm run bench:typing`. Residual: one machine, no display measured, createEditor only (not the demo page with its panels), no analysis service in the run (IA-03).
+  - done (R313/A225 merged, 2026-12-12: PR #1215, merge 00f52c8, reviewed head 7b43368; review-lens ready, 0 blocking, issuecomment-7648041243; lane gate 4380 run, 4 skipped, OK, lease b6427b75d8): the row's check is met by the record above, within the margin by the frozen rule. It is one run on one shared machine in headless Chromium with LLM-built synthetic text and a frame proxy; no expert or operator judged anything. Not shown, and owed elsewhere: typing with analysis requests running (IA-03, lane R313/A226), the demo page with its panels, a measured display latency. The reviewer's note stays open as a small debt: a page error while a page loads ends the bench without a record.
 - [ ] **EP-02** `[A]` Batched view updates; no full re-render per keystroke
 - [ ] **EP-03** `[A]` Memory profile over a long session; no leak in decorations or signal cache
 
