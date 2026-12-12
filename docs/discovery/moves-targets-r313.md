@@ -28,8 +28,10 @@ Undefined kappas meet no bar. Readings 1 and 2 can use the single instrument rep
 
 - The new context uses the normalized source paragraphs, including context-only paragraphs and their breaks. A frame sentence spanning a paragraph boundary appears in full in the target list. The old control uses MV-18’s renderer unchanged. Prompt digests concatenate UTF-8 prompts in arm order with an eight-byte big-endian byte length before each.
 - Smoke uses the first chunk of the first MV-16 development section for L, M and D, in that order. Each must return a complete parse before a main pass can start. Smoke debits the new-display local and shared cloud caps. Only transport or parsing faults can justify a new reviewed smoke freeze.
-- A single process holds the output-directory lock. Within the cloud pass, M precedes D and then the M re-read. Jobs follow draw and chunk order, with immediate retries. Each cloud send consumes an attempt. A local transport loss consumes a request, and only a received reply consumes one of the three parsing attempts, as in MV-19. An interrupted final cloud send with no recorded outcome pauses for the planner. A malformed or length-cut chunk gets all missing labels after its final attempt.
-- An exact tie between holding pairs selects L–M. All undefeated rivals are named. The MV-16 comparison retains its original document folds, bootstrap seed and difference rule. Its probe is unused.
+- A single process holds the output-directory lock. Within the cloud pass, M precedes D and then the M re-read. Jobs follow draw and chunk order. Each journaled send counts toward its cap, including an interrupted send. A restart resumes the same job and parsing attempt when the journal has no reply for that send. Three malformed or length-cut replies mark the whole chunk unanswered.
+- The MV-19 client checks the card before each local chat. An unreadable card check stops before a chat is counted. A chat transport failure counts one send and pauses the stage as waiting.
+- A cloud transport loss retries the same job after 2 seconds, then 4 seconds. A third consecutive loss in the same start pauses the stage as waiting. Receiving a reply resets the backoff. HTTP 401 or 403 stops immediately as `refused: credential`.
+- An exact tie between holding pairs selects L–M. All undefeated rivals are named. The rival comparison applies MV-16’s fold rule and seed to the 40 new documents and uses MV-16’s bootstrap seed and paired difference rule. Its probe is unused.
 - Each descriptive interval uses the same fresh pair-and-scope seed as the main figures. The control **drop** uses paired resamples of the union of documents with jointly answered control and DeepSeek labels, omitting a resample if either position kappa is undefined. Intervals include both endpoints. An undefined point or interval end is stored as JSON null.
 - Chunk indices are zero-based for each member of each pair. Per-move kappas use one move against the rest. Shares use each reader’s own answered sentences. The duplicate-text count includes every frame occurrence with another identical normalized frame text in that section. The MV-09 exclusion removes individual sentences from all three original draws.
 
@@ -38,8 +40,10 @@ Undefined kappas meet no bar. Readings 1 and 2 can use the single instrument rep
 The confirmed record holds the full input, module and per-arm prompt digests. The module is called only by its analysis CLI. Source text stays in the drawn and smoke views. The reused population loader streams the frame and retains corpus-wide membership identifiers and sizes. Peak memory during the future reading remains unmeasured.
 
 ```
-freeze_sha256=3c049aac634e9ad970059652a85d83dec58f334a8986ba36066b69f3c9e0170a
-module_sha256=c4339c274984e5844bef93c9295e021df9b38cb3ef497f608051226afe8fa027
+freeze_sha256=0121a45efbd07db6e84f852f58a4df1bb66c2a49514db29b0c77c1835a2253ce
+module_sha256=5eaeb4b8a9cacbc95eeb42293045be8719a19ede106533975e2c8dce7f892bf3
 ```
 
-The only real-data stage exercised was the offline freeze. The smoke, four passes and analysis await independent strong-model review and merge under D-014, D-019 option B and D-034. D-023 requires a further strong-model audit before reporting the reading.
+The replacement freeze matches the archived freeze in every field except the module hash. The targeted suite passed 43 tests on invented data and fakes, comprising 26 MV-20 tests, 13 MV-18 reader tests and 4 MV-19 reader tests.
+
+The only real-data stage exercised was the offline freeze. Smoke, cloud, local, control and read await independent strong-model review and merge under D-014, D-019 option B and D-034. D-023 requires a further strong-model audit before reporting the reading.

@@ -11,6 +11,7 @@ import json
 import math
 import os
 import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +22,6 @@ from experiments import moves_reader_local as mv18
 from experiments import moves_zones as mz
 from experiments import preregistration
 from experiments import trial_provider as tp
-from experiments import zone_reader_local as zrl
 
 GATE = 'moves_targets'
 ROOT, OUT = mv18.ROOT, mv18.OUT.with_name('mv20-r313')
@@ -134,7 +134,7 @@ def _build(root):
                 for chunk in chunks[:1] if smoke else chunks:
                     jobs[arm].append(Job(key, chunk, _prompt(views[key], chunk, inventory, reader)))
 
-    modules = (mz, mi, mv18, budget, zrl, tp)
+    modules = (mz, mi, mv18, budget, LOCAL, tp)
     inputs = {k: mz.record_input(rec, k, root)[1] for k in paths}
     inputs['mv16_freeze'] = mz.ec.sha256(source/'freeze.json')
     settings = {p: dict(model=tp.PROVIDERS[p][2], temperature=0, max_tokens=tp.MAX_TOKENS, timeout=120,
@@ -220,14 +220,14 @@ def _events(out, digest):
 
 
 def _ready(client):
-    state, seen = zrl.loaded(client, ALIAS)
-    occupied = any(r['model'] != ALIAS and zrl.card_of(r['model']) in (None, zrl.CARD)
+    state, seen = LOCAL.loaded(client, ALIAS)
+    occupied = any(r['model'] != ALIAS and LOCAL.card_of(r['model']) in (None, LOCAL.CARD)
                    for r in seen['running'].get('running', []))
-    if state not in zrl.SENDABLE or occupied:
+    if state not in LOCAL.SENDABLE or occupied:
         raise SystemExit(f'waiting: card occupied or {state}')
 
 
-def _send(stage, plan, out, digest, events, lease, env_file):
+def _send(stage, plan, out, digest, events, lease, env_file, sleep):
     outcomes = {(r['arm'], r['job']): r['labels'] for r in events if r['event'] == 'outcome'}
     if stage != 'smoke' and not all((a, 0) in outcomes and None not in outcomes[a, 0] for a in STAGES['smoke']):
         raise SystemExit('refused: successful smoke required')
@@ -257,14 +257,15 @@ def _send(stage, plan, out, digest, events, lease, env_file):
                     if stage == 'smoke' and None in outcomes[key]:
                         raise SystemExit('stopped: smoke fault requires review')
                     continue
-                # MV-19: local transport loss counts toward requests, only replies use an attempt.
-                # Cloud sends count as attempts, including one interrupted before its reply was logged.
-                prior = sent[key] if bucket == 'cloud' else replies[key]
-                if prior >= mz.ATTEMPTS:
-                    raise SystemExit('stopped: final cloud attempt has no recorded outcome; planner decision')
-                for attempt in range(prior + 1, mz.ATTEMPTS + 1):
-                    if used[bucket] >= CAPS[bucket] or (stage == 'smoke' and smoke_used[bucket] >= SMOKE_CAPS[bucket]):
+                # A sent line reserves capacity even if the process dies before recording the reply.
+                attempt = replies[key] + 1
+                losses = 0
+                while attempt <= mz.ATTEMPTS:
+                    if used[bucket] >= CAPS[bucket]:
                         return dict(complete=False, stop=f'{bucket} cap; planner decision', requests=used[bucket])
+                    if stage == 'smoke' and smoke_used[bucket] >= SMOKE_CAPS[bucket]:
+                        return dict(complete=False, stop=f'{bucket} smoke ceiling of {SMOKE_CAPS[bucket]}; planner decision',
+                                    requests=used[bucket])
                     if bucket == 'cloud':
                         provider = PROVIDER[reader]
                         if provider not in clouds:
@@ -286,13 +287,22 @@ def _send(stage, plan, out, digest, events, lease, env_file):
                             text = model(job.prompt, temperature=0)
                         except tp.TrialProviderError as exc:
                             if not exc.retryable:
-                                raise SystemExit('stopped: provider authorization refused') from None
-                            cut = (model.last_failure_meta or {}).get('kind') == 'length'
+                                raise SystemExit('refused: credential') from None
+                            kind = (model.last_failure_meta or {}).get('kind')
+                            # These are trial_provider's failures after receiving a response body.
+                            if kind not in ('not_json', 'no_choices', 'invalid_content', 'empty', 'length'):
+                                losses += 1
+                                if losses == 3:
+                                    return dict(complete=False, stop='waiting: three consecutive cloud transport failures',
+                                                requests=used[bucket])
+                                sleep(mz.BACKOFF * losses)
+                                continue
+                            cut = kind == 'length'
                             text = ''
                     else:
                         try:
                             reply = client.chat(ALIAS, job.prompt)
-                        except zrl.EndpointDown as exc:
+                        except LOCAL.EndpointDown as exc:
                             raise SystemExit(f'waiting: {exc}') from None
                         text, cut = reply['text'], reply['cut']
                     n = job.chunk[1] - job.chunk[0]
@@ -304,6 +314,8 @@ def _send(stage, plan, out, digest, events, lease, env_file):
                             raise SystemExit('stopped: smoke fault requires review')
                         break
                     write('attempt', cut=cut)
+                    attempt += 1
+                    losses = 0
     return dict(complete=True, stage=stage)
 
 
@@ -454,7 +466,7 @@ def _read(plan, root, out, digest, events):
         log = [r for r in events if r['arm'] == arm]
         requests = sum(r['event'] == 'sent' for r in log)
         replies = sum(r['event'] in ('attempt', 'outcome') for r in log)
-        counts[arm] = dict(requests=requests, attempts=requests if _bucket(arm) == 'cloud' else replies,
+        counts[arm] = dict(requests=requests, attempts=replies,
                            failed_jobs=sum(r['event'] == 'outcome' and None in r['labels'] for r in log),
                            length_cuts=sum(bool(r.get('cut')) for r in log))
     result = dict(row='MV-20', freeze_sha256=digest, sentences=len(rows), unanswered_share=unanswered,
@@ -465,7 +477,7 @@ def _read(plan, root, out, digest, events):
     return result
 
 
-def run(stage, root=ROOT, out=OUT, record_root=preregistration.DEFAULT_ROOT, env_file=None):
+def run(stage, root=ROOT, out=OUT, record_root=preregistration.DEFAULT_ROOT, env_file=None, *, sleep=time.sleep):
     plan, digest = _confirmed(root, out, record_root)
     lease = os.environ.get('GQ_LEASE', '').strip()
     if stage in ('local', 'control', 'smoke') and not lease:
@@ -474,7 +486,7 @@ def run(stage, root=ROOT, out=OUT, record_root=preregistration.DEFAULT_ROOT, env
         events = _events(out, digest)
         if stage == 'read':
             return _read(plan, root, out, digest, events)
-        return _send(stage, plan, out, digest, events, lease, env_file)
+        return _send(stage, plan, out, digest, events, lease, env_file, sleep)
 
 
 def main():
@@ -490,6 +502,8 @@ def main():
         result = {k: snapshot[k] for k in ('counts', 'sentences', 'jobs', 'caps')}
     else:
         result = run(args.stage, env_file=getattr(args, 'env_file', None))
+        if result.get('stop', '').startswith('waiting:'):
+            raise SystemExit(result['stop'])
         if args.stage == 'read':
             result = {'reading': result['reading'], 'consequence': result['consequence']}
     print(json.dumps(result, indent=2, allow_nan=False))

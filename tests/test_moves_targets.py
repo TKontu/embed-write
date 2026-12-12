@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import socket
 from pathlib import Path
 import tempfile
 import unittest
@@ -178,8 +179,144 @@ class StageTests(unittest.TestCase):
             threshold='test', metric='test', freeze_sha256=mz.ec.sha256(self.out/'freeze.json'),
             module_sha256=mz.ec.sha256(self.t.__file__)) | overrides))
 
-    def stage(self, stage):
-        return self.t.run(stage, self.root, self.out, self.root)
+    def stage(self, stage, **kwargs):
+        return self.t.run(stage, self.root, self.out, self.root, **kwargs)
+
+    def job_events(self, arm, job=0):
+        rows = [json.loads(line) for line in (self.out/'requests.jsonl').read_text().splitlines()]
+        return [r for r in rows if (r['arm'], r['job']) == (arm, job)]
+
+    def test_local_chat_failure_waits_and_resumes_same_attempt(self):
+        self.prepare()
+        self.stage('smoke')
+        with mock.patch.dict(self.server.srv.routes, {
+                ('POST', '/v1/chat/completions'): lambda *_: (500, {}, {})}):
+            with self.assertRaisesRegex(SystemExit, '^waiting: .*500'):
+                self.stage('local')
+        self.assertEqual([r['event'] for r in self.job_events('L')], ['sent'])
+        self.assertTrue(self.stage('local')['complete'])
+        self.assertEqual([(r['event'], r['attempt']) for r in self.job_events('L')],
+                         [('sent', 1), ('sent', 1), ('outcome', 1)])
+
+    def test_failed_card_checks_wait_before_send_and_resume(self):
+        self.prepare()
+        self.stage('smoke')
+        with mock.patch.dict(self.server.srv.routes, {('GET', '/running'): lambda *_: (500, {}, {})}):
+            with self.assertRaisesRegex(SystemExit, '^waiting:'):
+                self.stage('local')
+        # A bound, non-listening loopback port refuses connections. Keep the
+        # frozen base intact and redirect just the client's test connection.
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            base = f'http://127.0.0.1:{sock.getsockname()[1]}/v1'
+            client = self.t.LOCAL.Client(base)
+            with mock.patch.object(self.t.LOCAL, 'Client', return_value=client):
+                with self.assertRaisesRegex(SystemExit, '^waiting:'):
+                    self.stage('local')
+        self.assertEqual(self.job_events('L'), [])
+        self.assertEqual(len(self.server.chats), 1)
+        self.assertTrue(self.stage('local')['complete'])
+        self.assertEqual([(r['event'], r['attempt']) for r in self.job_events('L')],
+                         [('sent', 1), ('outcome', 1)])
+
+    def test_cloud_outage_waits_incomplete_then_resumes(self):
+        self.prepare()
+        self.stage('smoke')
+        self.cloud.last_failure_meta = {'kind': 'http_status', 'http_status': 503}
+        self.cloud.side_effect = self.t.tp.TrialProviderError('HTTP 503')
+        sleep = mock.Mock()
+        stop = self.stage('cloud', sleep=sleep)
+        self.assertFalse(stop['complete'])
+        self.assertTrue(stop['stop'].startswith('waiting:'))
+        self.assertEqual(sleep.call_args_list, [mock.call(mz.BACKOFF), mock.call(2 * mz.BACKOFF)])
+        self.assertEqual([r['event'] for r in self.job_events('M')], ['sent'] * 3)
+        with self.assertRaisesRegex(SystemExit, 'outcome'):
+            self.stage('read')
+        self.cloud.side_effect = None
+        self.assertTrue(self.stage('cloud')['complete'])
+        self.assertEqual([(r['event'], r['attempt']) for r in self.job_events('M')],
+                         [('sent', 1)] * 4 + [('outcome', 1)])
+
+    def test_cloud_two_losses_then_reply_count_as_one_attempt_in_read(self):
+        self.prepare()
+        self.stage('smoke')
+        err = self.t.tp.TrialProviderError('timeout')
+        self.cloud.side_effect = [err, err] + [self.labels] * 5
+        sleep = mock.Mock()
+        self.assertTrue(self.stage('cloud', sleep=sleep)['complete'])
+        self.assertEqual(sleep.call_args_list, [mock.call(mz.BACKOFF), mock.call(2 * mz.BACKOFF)])
+        self.assertEqual([(r['event'], r['attempt']) for r in self.job_events('M')],
+                         [('sent', 1)] * 3 + [('outcome', 1)])
+        self.stage('local')
+        self.stage('control')
+        self.assertEqual(self.stage('read')['counts']['M'],
+                         dict(requests=4, attempts=2, failed_jobs=0, length_cuts=0))
+
+    def test_three_interrupted_starts_preserve_the_first_cloud_attempt(self):
+        self.prepare()
+        self.stage('smoke')
+        self.cloud.side_effect = KeyboardInterrupt
+        for _ in range(3):
+            with self.assertRaises(KeyboardInterrupt):
+                self.stage('cloud')
+        self.cloud.side_effect = None
+        self.assertTrue(self.stage('cloud')['complete'])
+        self.assertEqual([(r['event'], r['attempt']) for r in self.job_events('M')],
+                         [('sent', 1)] * 4 + [('outcome', 1)])
+
+    def test_cloud_credentials_refused_once_without_key_in_journal_or_stop(self):
+        self.prepare()
+        self.stage('smoke')
+        for status in (401, 403):
+            self.cloud.last_failure_meta = dict(kind='http_status', http_status=status)
+            self.cloud.side_effect = self.t.tp.TrialProviderError('invented private value', retryable=False)
+            with self.assertRaisesRegex(SystemExit, '^refused: credential$'):
+                self.stage('cloud')
+        self.assertEqual([(r['event'], r['attempt']) for r in self.job_events('M')], [('sent', 1)] * 2)
+        self.assertNotIn('invented private value', (self.out/'requests.jsonl').read_text())
+
+    def test_cloud_transport_retries_debit_shared_cap(self):
+        self.enterContext(mock.patch.dict(self.t.CAPS, cloud=4))
+        self.prepare()
+        self.stage('smoke')
+        self.cloud.side_effect = self.t.tp.TrialProviderError('HTTP 429')
+        stop = self.stage('cloud', sleep=mock.Mock())
+        self.assertFalse(stop['complete'])
+        self.assertIn('cloud cap', stop['stop'])
+        self.assertEqual(stop['requests'], 4)
+        self.assertEqual([(r['event'], r['attempt']) for r in self.job_events('M')], [('sent', 1)] * 2)
+        self.assertEqual(self.stage('cloud'), stop)
+
+    def test_only_three_received_bad_replies_exhaust_the_job(self):
+        self.prepare()
+        self.stage('smoke')
+        kinds = iter(['connection', 'timeout', 'not_json', 'http_status', 'connection', 'empty', 'length'])
+        def reply(*args, **kwargs):
+            kind = next(kinds, None)
+            if kind is None:
+                return self.labels
+            self.cloud.last_failure_meta = dict(kind=kind)
+            raise self.t.tp.TrialProviderError('invented failure')
+        self.cloud.side_effect = reply
+        sleep = mock.Mock()
+        self.assertTrue(self.stage('cloud', sleep=sleep)['complete'])
+        self.assertEqual(sleep.call_args_list, [mock.call(mz.BACKOFF), mock.call(2 * mz.BACKOFF)] * 2)
+        events = self.job_events('M')
+        self.assertEqual([r['attempt'] for r in events if r['event'] == 'sent'], [1, 1, 1, 2, 2, 2, 3])
+        self.assertEqual(events[-1]['event'], 'outcome')
+        self.assertEqual(events[-1]['labels'], [None] * 5)
+        self.assertTrue(events[-1]['cut'])
+
+    def test_cloud_smoke_reports_its_own_ceiling(self):
+        self.prepare()
+        self.cloud.side_effect = KeyboardInterrupt
+        for _ in range(6):
+            with self.assertRaises(KeyboardInterrupt):
+                self.stage('smoke')
+        stop = self.stage('smoke')
+        self.assertFalse(stop['complete'])
+        self.assertIn('smoke', stop['stop'])
+        self.assertIn('6', stop['stop'])
 
     def test_freeze_stops_if_rebuilt_counts_drift(self):
         self.sections['invented', 'section']['sentences'].append('extra')
@@ -295,7 +432,10 @@ class StageTests(unittest.TestCase):
             self.stage('smoke')
         self.assertEqual(len(self.server.chats), 1)
         self.server.route('GET', '/running', running(self.t.ALIAS))
-        self.assertFalse(self.stage('smoke')['complete'])
+        stop = self.stage('smoke')
+        self.assertFalse(stop['complete'])
+        self.assertIn('smoke', stop['stop'])
+        self.assertIn('2', stop['stop'])
         self.assertEqual(len(self.server.chats), 2)
         with self.assertRaisesRegex(SystemExit, 'smoke'):
             self.stage('cloud')
@@ -347,3 +487,9 @@ class RivalTests(unittest.TestCase):
             diff = mz.diff_ci(main, values[name])
             self.assertEqual(got['reader_beyond_rival'][name],
                              dict(**diff, beaten=bool(diff['point'] > 0 and diff['ci'][0] > 0)))
+
+class RecordTests(unittest.TestCase):
+    def test_confirmed_threshold_includes_the_readings_header(self):
+        from experiments import moves_targets as t
+        threshold = t.preregistration.require_confirmed(t.GATE)['threshold']
+        self.assertIn('exhaustive, in this order, unrounded; a kappa that is not a number meets no bar', threshold)
