@@ -787,6 +787,14 @@ class DocReviewTest(PageBase):
         with self.assertRaises(Refusal):
             rp.summary(self.out, path)
 
+    def test_template_summary_requires_doc_identity_even_with_legacy_sha(self):
+        _, _, key = self.built()
+        answer = {'schema': 'doc-review-answers/1', 'page_sha256': key['page_sha256'], 'answers': {}}
+        file = self.root / 'answers.json'
+        file.write_text(json.dumps({rp.PAGE: answer}))
+        with self.assertRaises(Refusal):
+            rp.summary(self.out, file)
+
     def test_wrong_anchor_is_refused(self):
         for damage in (lambda r: r['paragraphs'][0].update(index=99),
                        lambda r: r['paragraphs'][0].update(index=0),

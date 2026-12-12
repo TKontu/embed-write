@@ -970,10 +970,13 @@ def summary(out, answers, page=PAGE) -> dict:
     keys = [json.loads(k.read_text(encoding='utf-8')) for k in sorted(Path(out).glob(f'key-{page}-*.json'))]
     saved = json.loads(Path(answers).read_text(encoding='utf-8')) if Path(answers).exists() else {}
     answer = (saved.get(page) if isinstance(saved, dict) else None) or {}
+    if not isinstance(answer, dict):
+        raise Refusal('answers: not in the expected shape')
+    template_answer = 'doc_id' in answer or answer.get('schema') == 'doc-review-answers/1'
     if answer:
         sha = answer.get('page_sha256')
-        if 'doc_id' in answer:
-            doc = re.fullmatch(re.escape(page) + r':([0-9a-f]{64})', str(answer['doc_id']))
+        if template_answer:
+            doc = re.fullmatch(re.escape(page) + r':([0-9a-f]{64})', str(answer.get('doc_id', '')))
             if not doc or sha is not None and doc[1] != sha:
                 raise Refusal('answers: saved for a different build of the page')
             sha = doc[1]
@@ -988,7 +991,7 @@ def summary(out, answers, page=PAGE) -> dict:
     marks, notes = answer.get('marks') or {}, answer.get('notes') or {}
     if not isinstance(marks, dict) or not isinstance(notes, dict):
         raise Refusal('answers: not in the expected shape')
-    if 'doc_id' in answer:
+    if template_answer:
         if answer.get('schema') != 'doc-review-answers/1' or not isinstance(answer.get('answers'), dict):
             raise Refusal('answers: not in the expected shape')
         marks, notes = {}, {}
