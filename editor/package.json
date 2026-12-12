@@ -29,7 +29,8 @@
     "bench:weak": "node bench/weak-browser.js",
     "bench:provenance": "node bench/provenance-browser.js",
     "bench:select": "node bench/select-browser.js",
-    "bench:ribbon": "node bench/ribbon-browser.js"
+    "bench:ribbon": "node bench/ribbon-browser.js",
+    "bench:overview": "node bench/overview-browser.js"
   },
   "dependencies": {
     "@milkdown/core": "7.23.0",
