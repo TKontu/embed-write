@@ -52,3 +52,54 @@ test('a decorated paragraph node matches the tint selector; section does not', (
   const section = el('section');
   for (const level of ['paragraph', 'sentence']) assert.ok(!section.matches(tintRule(level).sel));
 });
+
+// RE-06/RE-07: provisional against confirmed. The browser side is bench/state-browser.js.
+const provisional = (level) => `.signal[data-signal-level="${level}"][data-signal-layer="provisional"]`;
+const provisionalRule = (level) => rules.find((r) => r.sel.split(',').map((s) => s.trim()).includes(provisional(level)));
+const declarations = (body) => Object.fromEntries(body.split(';').map((d) => d.trim()).filter(Boolean)
+  .map((d) => [d.slice(0, d.indexOf(':')).trim(), d.slice(d.indexOf(':') + 1).trim().replace(/\s+/g, ' ')]));
+const mixOf = (percent) => `color-mix(in srgb, var(--signal-color, transparent) ${percent}%, transparent)`;
+
+for (const level of ['paragraph', 'sentence']) {
+  test(`RE-06 ${level}: provisional is an 8% tint with a 1px dashed outline drawn inside the box, nothing else`, () => {
+    const r = provisionalRule(level);
+    assert.ok(r, `no provisional rule for ${level}`);
+    assert.deepEqual(declarations(r.body), { 'background-color': mixOf(8), outline: `1px dashed ${mixOf(60)}`, 'outline-offset': '-1px' });
+  });
+
+  test(`RE-06 ${level}: confirmed is the base rule, the 18% tint without an outline`, () => {
+    assert.deepEqual(declarations(tintRule(level).body), { 'background-color': mixOf(18) });
+    assert.ok(provisionalRule(level), 'the provisional rule is a separate one');
+    assert.notEqual(provisionalRule(level), tintRule(level));
+  });
+}
+
+test('RE-06: the state is selected by data-signal-layer="provisional" only', () => {
+  assert.ok(!/signal-provisional|signal-confirmed/.test(code), 'the class is also on expert corrections');
+  assert.deepEqual([...new Set([...code.matchAll(/data-signal-layer[^\]]*/g)].map((m) => m[0]))], ['data-signal-layer="provisional"']);
+});
+
+test('RE-07: no rule sets a property that takes space or plays over time', () => {
+  const allowed = new Set(['opacity', 'background-color', 'outline', 'outline-offset']);
+  const used = rules.flatMap((r) => Object.keys(declarations(r.body)));
+  assert.ok(used.includes('outline'), 'the provisional outline is there');
+  assert.deepEqual(used.filter((p) => !allowed.has(p)), []);
+  assert.ok(!code.includes('@'), 'no at-rule, so no keyframes and no theme branch');
+});
+
+test('RE-06: the provisional rule matches provisional paragraph and sentence signals; not confirmed, corrected or section ones', () => {
+  const el = (level, layer) => {
+    const e = document.createElement('p');
+    e.className = 'signal signal-provisional signal-strong'; // the class an expert correction in the demo carries too
+    e.setAttribute('data-signal-level', level);
+    e.setAttribute('data-signal-layer', layer);
+    return e;
+  };
+  const { sel } = provisionalRule('paragraph') ?? {};
+  assert.ok(sel);
+  for (const level of ['paragraph', 'sentence']) {
+    assert.ok(el(level, 'provisional').matches(sel));
+    for (const layer of ['confirmed', 'expert correction']) assert.ok(!el(level, layer).matches(sel), layer);
+  }
+  assert.ok(!el('section', 'provisional').matches(sel));
+});

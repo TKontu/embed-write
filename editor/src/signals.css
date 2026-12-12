@@ -17,6 +17,17 @@
   background-color: color-mix(in srgb, var(--signal-color, transparent) 18%, transparent);
 }
 
+/* RE-06/RE-07: a provisional result is lighter and has a dashed edge; confirmed is the rule above as it
+   stands. An outline inside the box takes no space, so going from one to the other moves nothing. It
+   selects on the layer attribute: the demo's expert corrections carry the class signal-provisional too.
+   Opacity stays the channel of confidence (RE-08). 8% and 60% are provisional under G-09. */
+.signal[data-signal-level="paragraph"][data-signal-layer="provisional"],
+.signal[data-signal-level="sentence"][data-signal-layer="provisional"] {
+  background-color: color-mix(in srgb, var(--signal-color, transparent) 8%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--signal-color, transparent) 60%, transparent);
+  outline-offset: -1px;
+}
+
 /* LG-06: neutral cases. Kind "other" takes legend.other from the legend stylesheet. Unlabeled text
    (no signal) carries no .signal class, and a kind that is neither a genre move nor "other" gets no
    --signal-color; both fall back to transparent above, so no colour is invented (I3). */
