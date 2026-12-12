@@ -20,7 +20,8 @@
     "smoke:served": "node demo/served-check.js",
     "profile:fp03": "node bench/fp03-profile.js",
     "bench:typing": "node bench/typing-latency.js",
-    "bench:typing-analysis": "node bench/typing-latency.js --analysis"
+    "bench:typing-analysis": "node bench/typing-latency.js --analysis",
+    "bench:memory": "node bench/memory-browser.js"
   },
   "dependencies": {
     "@milkdown/core": "7.23.0",
