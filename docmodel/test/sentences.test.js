@@ -63,3 +63,13 @@ test('injected segmenter used', () => {
   assert.deepEqual(layer.sentences(block('a b. c\n')).map((s) => [s.text, s.start]),
     [['a', 0], ['b.', 2], ['c', 5]]);
 });
+
+test('EP-03: the cache stays at its limit over many edits', () => {
+  const layer = createSentenceLayer({ maxEntries: 50 });
+  const sizes = new Set();
+  for (let i = 0; i < 5000; i += 1) {
+    layer.sentences(block(`Draft number ${i}. It has two sentences.\n`), 'b1');
+    if (i >= 49) sizes.add(layer.size);
+  }
+  assert.deepEqual([...sizes], [50]);
+});
