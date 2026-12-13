@@ -32,7 +32,7 @@ Track E can start today. Track R decides whether the project continues.
 
 | Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |
 |---|---|---|---|---|---|---|
-| `todo-01-experiments.md` | Gates G-01 to G-12 | 104 | 71 | 17 | 16 | 19 |
+| `todo-01-experiments.md` | Gates G-01 to G-12 | 105 | 72 | 17 | 16 | 19 |
 | `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 22 |
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 27 | 27 | 0 | 0 | 26 |
 | `todo-04-analysis.md` | Pattern model, two-layer analysis | 47 | 45 | 0 | 2 | 18 |
@@ -41,7 +41,7 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
 | `todo-09-corpus.md` | Reference corpus, annotation, source items | 63 | 48 | 11 | 4 | 29 |
-| **Total** | | **426** | **364** | **39** | **23** | **142** |
+| **Total** | | **427** | **365** | **39** | **23** | **142** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -759,3 +759,5 @@ If G-01 fails, the Track E work on the document model and editor is still a usab
   **Output owed:** a fable-reviewed evaluation, then the top 2 or 3 frozen as rows before any build (D-034), the gold-set page among them if it is recommended. The operator runs an external research search and will pass its results: the evaluation leaves room for them. **To settle in it** (the planner's note): D-085 item (2) and MV-31's frozen rule say the linear probe gives no move label in the product and is not tried again for sentence moves; whether a gate that only abstains, or a head on contextual embeddings, is another question is to be decided openly, by a recorded decision. MV-32 is not held up by this: its step 1 is at work (A276).
   **IN-10 done** for the demo page (A275, PR #1314, merge 74e0f04, reviewed head 3314607; review-lens ready, 0 material; at main 74e0f04 the gate 4708 run, 4 skipped, OK, lease 80fec5aa26, and the editor tests 1184 run, 1 skipped, 0 failed). Behaviour change: the demo's panel offers "Correct label" only on the selected passage.
 - **R313, part 244 (2026-12-13, supervised round 13; the round stays open for PR #922 and the A6, A124, A196 and A217 ledger items):** **The operator's request of part 243 is evaluated** (PR #1317; written and audited by two strong-model sessions, LLM-built; about 213 values recomputed, 0 differ; `docs/discovery/live-labelling-evaluation-r313.md`, with a section kept for the operator's external research). In short: agreement between language models is all that has been measured, so no idea can yet be shown to raise precision; on this machine the local reader takes about 0.16 s a sentence (inferred from one run with whole-second stamps), so it is near live; the probe cannot label, but after the fact its disagreement marks the reader's less sure labels (agreement with the cloud readers' agreed move 0.930 against 0.675 on MV-20's sections); smoothing lowers agreement; a small trained model is kept for a machine without a graphics card. **Decision D-086** (amends D-085 item (2); the loop manager's concurrence is owed and is a start condition of MV-34's lane). **Frozen before any build** (D-034): **MV-33**, **MV-34**, **MV-35**. **MV-32 step 1 merged** (A276, PR #1316, merge 56c68e8, reviewed head 1138551; strong-model review ready, 0 material); its step 2 is at work (A277, a Claude lane, D-008). **Owed by the operator:** whether a 24 GB graphics card can be assumed where the product runs (dashboard item `target-machine`). Behaviour change: none.
+
+- **R313, part 245 (2026-12-13, supervised round 14; the round stays open for PR #922 and the A6, A124, A196 and A217 ledger items):** **Found: the nightly job on GitHub has failed every night for weeks** (last green 2026-11-24); no record named it. Its cause is the job's own set-up, not the code: it installs none of the pinned packages and runs a Python too old for them. **New row LP-16** (`docs/todo-01-experiments.md`) repairs it and has every takeoff read the last nightly run; its lane starts after this part merges. Every gate reported in these parts was the local one, so none of them is affected. **Still running, not taken over:** A277 (MV-32 step 2, the analysis lane; at 11:19 UTC no request sent, card c0 is held by another project's lease) and A278 (MV-33 step 1). No analysis row can be added beside them: MV-34 and MV-35 wait for MV-32's reading by their own frozen order. Behaviour change: none.
