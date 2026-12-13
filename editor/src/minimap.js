@@ -2,6 +2,7 @@
 // OV-01: document minimap — the move sequence of the whole report as one strip. Colours come only
 // from LG-02 legendCss rules keyed on data-signal-kind (invariant I3); nothing here sets a colour.
 // Production caller: editor/demo/app.js (D-009 thin demo); AP-01 wires it in the app. O(blocks).
+import { isBlockMove } from './block-moves.js';
 
 /**
  * @typedef {{ move: string, start: number, count: number }} MinimapSegment
@@ -10,7 +11,8 @@
 
 /**
  * One segment per run of consecutive top-level blocks with the same move, in document order.
- * The first entry for a block wins; entries outside [0, blockCount) are ignored.
+ * The first paragraph-level move for a block wins. Entries of other overlays or levels,
+ * entries without a move id and entries outside [0, blockCount) are ignored.
  * @param {Array<{ block: number, move: string }>} moves sidecar entries (examples/demo/*.moves.json)
  * @param {number} blockCount number of top-level blocks in the document
  * @param {Iterable<string>} [knownIds] genre move ids; when given, other ids map to `other`
@@ -21,7 +23,7 @@ export function minimapSegments(moves, blockCount, knownIds) {
   /** @type {(string | undefined)[]} */
   const perBlock = new Array(Math.max(0, blockCount));
   for (const e of moves) {
-    if (!Number.isInteger(e.block) || e.block < 0 || e.block >= blockCount) continue;
+    if (!isBlockMove(e) || e.block < 0 || e.block >= blockCount) continue;
     if (perBlock[e.block] !== undefined) continue;
     perBlock[e.block] = known && !known.has(e.move) ? 'other' : e.move;
   }
