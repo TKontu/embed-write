@@ -33,17 +33,23 @@ Points the row leaves open, settled here before any request and before any phras
 - **Half left out.** Under "for a only", or where b has no group or no readable category, a group or phrase that
   belongs to b has nowhere to go: the group goes to no merge, the phrase "fits none".
 - **SORT.** A group given twice with one letter counts as doubled, with two letters as missing.
-- **MERGE.** A line without four parts is passed over, and its groups show as missing. A category without a name or a
-  definition, or whose last part is no list of numbers, breaks a rule. Categories without a group are dropped before
-  the rules are tried. A number given twice in one category is doubled too. Names are compared without case. Each of
-  the two passes beside is asked once; an unreadable one is given as such. In their ``ari`` the last line is a class.
+- **MERGE.** Only the row's two grounds make a reply unreadable. A line without four parts is passed over, as is one
+  whose name or definition is empty (counted), and its groups show as missing. A last part that is no list of numbers
+  gives its line no group (counted): a category is then dropped, the last line ignored, and groups that so lack a place
+  are missing. Categories without a group are dropped before the rules are tried. A number given twice in one category
+  is doubled too. Names are compared without case. Each of the two passes beside is asked once; an unreadable one is
+  given as such. In their ``ari`` the last line is a class; a half of one group has none.
 - **PLACE.** In a cut reply nothing parses. Two equal lines for a phrase are one answer; a line that repeats a number
   gives it once. First tries are split near equal, later tries are cut at 20. Moved phrases are asked after their own
   half, with three tries of their own.
 - **Shares by half** are by the question the answer was given to. "Fits none" is of the answers placed in either half
   or fitting none; "unplaced" and "moved" are of all its answers.
 - **b not sealed.** Its bars are read first, then a's with every X as "fits none". Where b is sealed but no mark has a
-  mean share of 0.01, so that none can go on, marks are treated as under "for a only".
+  mean share of 0.01, so that none can go on, marks are treated as under "for a only". The words "marks from the lists
+  only" stand, as the row says, wherever b gave no entry that goes on: also where its marks were looked at and the
+  limit of 10 cut them off. ``marks_looked_at`` in the result tells the two apart; ``candidates.json`` names the cut.
+- **A stopped seal.** Where a stop left ``codebook.json`` without ``seal.json``, ``seal`` makes the codebook again and
+  writes the seal only if the file is the same byte for byte; a differing one is refused and left as it is.
 - **Examples and vectors** use the vectors as clustered. "One annotator's" is either annotator's. The codebook keeps a
   sentence's place (document, section, number in it) and not its text. Entries are numbered roles first, then marks.
 - **Where the seal's hashes stand on main.** ``compare`` looks for both in any file under ``docs/`` of origin/main.
@@ -644,13 +650,16 @@ def parse_merge(text, numbers):
             rows.pop()  # a table's rule, or its head
             dressed += 1
     shown_, taken, repairs = set(numbers), set(), Counter(dressed=dressed)
-    twice, broken, categories, none = set(), False, [], []
+    twice, categories, none = set(), [], []
     for last in (False, True):  # the last line only after every category, wherever it stands
         for name, definition, test, cell in rows:
             if (name.casefold() == 'none') != last:
                 continue
+            if not last and not (name and definition):
+                repairs['incomplete'] += 1
+                continue
             given = _numbers(cell)
-            broken |= given is None
+            repairs['no_list'] += given is None
             mine = []
             for n in given or ():
                 if n not in shown_:
@@ -669,10 +678,11 @@ def parse_merge(text, numbers):
     missing = sorted(shown_ - taken)
     repairs.update(missing=len(missing), doubled=len(twice))
     names = [' '.join(c['name'].casefold().split()) for c in categories]
-    broken |= (len(categories) > MAX_CATEGORIES or len(set(names)) < len(names) or any(
-        not c['name'] or not c['definition'] or not c['test'].startswith('Does it') for c in categories))
+    broken = (len(categories) > MAX_CATEGORIES or len(set(names)) < len(names)
+              or any(not c['test'].startswith('Does it') for c in categories))
     return dict(categories=categories, none=sorted(none + missing),
-                repairs={k: repairs[k] for k in ('missing', 'doubled', 'not_shown', 'emptied', 'dressed')},
+                repairs={k: repairs[k] for k in ('missing', 'doubled', 'not_shown', 'emptied', 'no_list', 'incomplete',
+                                                 'dressed')},
                 readable=not broken and (len(missing) + len(twice)) / len(shown_) <= REPAIRS_BAR)
 
 
@@ -1022,8 +1032,8 @@ def prior_list(path=None):
 
 
 def seal(work, held, out):
-    if any((out/name).exists() for name in ('codebook.json', 'seal.json')):
-        raise SystemExit('refused: codebook.json exists; nothing in it is changed')
+    if (out/'seal.json').exists():
+        raise SystemExit('refused: seal.json exists; nothing in the codebook is changed')
     if not (LIST_2.is_file() and ms.on_main(LIST_2)):
         raise SystemExit('refused: list 2 does not stand on main')
     prior_list()
@@ -1032,8 +1042,12 @@ def seal(work, held, out):
         raise SystemExit(f'refused: reading ({s.number}) holds, so nothing is sealed; the stage read gives it')
     entries = entries_of(held, s, _vectors(out, held))
     hashes = dict(groups_sha256=mz.ec.sha256(out/'groups.json'), list_2_sha256=mz.ec.sha256(LIST_2))
-    mt._publish(out/'codebook.json', dict(row='MV-41', freeze_sha256=work.digest, **hashes, made_by=QUALIFIER,
-                                          marks_sealed=s.b_kept, entries=entries))
+    book = dict(row='MV-41', freeze_sha256=work.digest, **hashes, made_by=QUALIFIER, marks_sealed=s.b_kept,
+                entries=entries)
+    if not (out/'codebook.json').exists():
+        mt._publish(out/'codebook.json', book)
+    elif (out/'codebook.json').read_bytes() != (json.dumps(book, indent=2, allow_nan=False) + '\n').encode():
+        raise SystemExit('refused: codebook.json exists and differs; nothing in it is changed')
     result = dict(complete=True, codebook_sha256=mz.ec.sha256(out/'codebook.json'), **hashes,
                   roles=sum(e['kind'] == 'role' for e in entries), marks=sum(e['kind'] == 'mark' for e in entries),
                   roles_at_the_bar=sum(e['kind'] == 'role' and e['mean_share'] >= FULL for e in entries),
@@ -1394,7 +1408,8 @@ def read(work, held, out):
             for c in LIST_1 if c['name'] in PUBLISHED]))
     mt._publish(out/'candidates.json', dict(row='MV-41', made_by=QUALIFIER, **filled))
     result = common | dict(number=3, reading=reading(3, found['roles'], found['marks'])) | tail | dict(
-        judged_by=JUDGED_BY, seal={k: sealed[k] for k in ('codebook_sha256', 'list_2_sha256', 'roles', 'marks')},
+        judged_by=JUDGED_BY, marks_looked_at=_marks_judged(book),
+        seal={k: sealed[k] for k in ('codebook_sha256', 'list_2_sha256', 'roles', 'marks')},
         settled_by_the_third=held_v['settled_by_the_third'],
         verdicts={w: dict(Counter(x['verdict'] or 'not looked at' for x in its.values())) for w, its in lines.items()},
         why_not_found={w: dict(Counter(x['line'] for x in its.values() if 'line' in x)) for w, its in lines.items()},
@@ -1538,7 +1553,8 @@ def _merge(work, held):
             order = [its[i] for i in np.random.default_rng(seed).permutation(len(its))]
             got = parse_merge(work.reply(f'beside_{half}_{seed}', 1, 0, merge_prompt(half, order)),
                               [g['number'] for g in its])
-            result['beside'][half].append(mi.ari(labels(first), labels(got)) if got['readable'] else None)
+            result['beside'][half].append(  # one group has no pair, and so no ``ari``
+                mi.ari(labels(first), labels(got)) if got['readable'] and len(its) > 1 else None)
     return result
 
 

@@ -981,15 +981,17 @@ class StageTests(unittest.TestCase):
         got = self.stage('read')
         self.assertEqual((got['number'], got['reading']), (
             3, 'a candidate codebook: 5 roles and 0 marks found by discovery go on, marks from the lists only'))
-        self.assertEqual(got['verdicts']['1'], {'none': 14, 'not looked at': 5})
+        self.assertFalse(got['marks_looked_at'])
+        self.assertEqual(got['verdicts'][1], {'none': 14, 'not looked at': 5})
 
-    def test_marks_that_were_looked_at_and_cut_off_by_the_limit_are_not_from_the_lists_only(self):
+    def test_marks_that_were_looked_at_and_cut_off_by_the_limit_are_told_apart_from_marks_not_looked_at(self):
         with mock.patch.object(t, 'LIMITS', dict(role=14, mark=0)):
             self.upto('seal')
             self.compared()
             got = self.stage('read')
-        self.assertEqual(got['reading'], 'a candidate codebook: 5 roles and 0 marks found by discovery go on')
-        self.assertNotIn('not looked at', got['verdicts']['1'])
+        self.assertTrue(got['reading'].endswith(', marks from the lists only'))  # the row: b gave no entry that goes on
+        self.assertTrue(got['marks_looked_at'])
+        self.assertNotIn('not looked at', got['verdicts'][1])
         cut = json.loads((self.out/'candidates.json').read_text())['marks']['cut']
         self.assertEqual(sum(c['source'] == 'discovery' for c in cut), 3)
 
