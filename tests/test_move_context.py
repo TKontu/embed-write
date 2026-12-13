@@ -469,6 +469,7 @@ class StageTests(unittest.TestCase):
                 self.assertEqual(self.sent(), [('smoke_P', 0), ('smoke_I', 0)][:len(script)])
 
     def test_sections_in_drawn_order_each_arm_whole_in_the_drawn_order_and_never_arm_s(self):
+        self.enterContext(mock.patch.dict(t.SEEDS, order=1))  # a seed that draws both orders for these four sections
         frozen = self.prepare()
         self.stage('smoke')
         self.assertTrue(self.stage('local')['complete'])
@@ -611,7 +612,7 @@ class ModuleTests(unittest.TestCase):
         notes = Path(t.__file__).parents[1]/'docs/discovery'
         for digests, name in ((t.MV20_SHA256, 'moves-targets-r313.md'), (t.MV32_SHA256, 'move-local-r313.md')):
             for file, digest in digests.items():
-                self.assertRegex((notes/name).read_text(), rf'(?m)^{re.escape(file)}[= ]{digest}$')
+                self.assertRegex((notes/name).read_text(), rf'(?m)^{re.escape(file)}[= ]+{digest}$')
 
     def test_command_line(self):
         with mock.patch.object(t, 'run', return_value=dict(complete=False, stop='cap')) as run, \
