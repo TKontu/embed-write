@@ -94,6 +94,45 @@ class PromptTests(unittest.TestCase):
                     'report | do | x', 'Other | do | x', 'none\n' + GREET, '123 | do | x'):
             self.assertIsNone(t.parse_functions(bad, mo.MOVES[:-1]), bad)
 
+    def test_a_definition_written_as_a_question_gives_the_rows_procedure_line(self):
+        from experiments import move_categories as t
+        for asked in ('Does it welcome the reader?', 'does it  Welcome the reader', 'DOES IT welcome the reader.?',
+                      'Welcome the reader?', 'welcome the reader. ?'):
+            got = t.parse_functions(f'greet | {asked} | Does it say a farewell?', mo.MOVES[:-1])
+            self.assertEqual(got, [dict(name='greet', definition='welcome the reader', **{'not': 'say a farewell'})], asked)
+            lines = t.extended(INVENTORY, got).splitlines()
+            self.assertIn('1. Does it welcome the reader? Then greet.', lines)
+            self.assertIn('- greet: Welcome the reader. Not: Say a farewell.', lines)
+        for bad in ('Does it?', 'Does it ?', 'does it ...?', '?', 'Does it welcome? Or greet the reader?',
+                    'Does it welcome the reader? If so, greet.'):
+            self.assertIsNone(t.parse_functions(f'greet | {bad} | a farewell', mo.MOVES[:-1]), bad)
+        self.assertIsNone(t.parse_functions('greet | welcome the reader | Does it?', mo.MOVES[:-1]))
+
+    def test_harmless_dressing_of_a_group_reply_is_read(self):
+        from experiments import move_categories as t
+        rest = GREET.removeprefix('greet')
+        for name in ('`greet`', '"greet"', "'greet'", '\u201cgreet\u201d', '\u2018Greet\u2019', '**`greet`**'):
+            self.assertEqual(t.parse_functions(name + rest, mo.MOVES[:-1]), NEW, name)
+        for reply in (f'```\n{GREET}\n```', f'```text\n{GREET}\n```', f'Functions:\n\n{GREET}', f'## New functions\n{GREET}',
+                      f'```\nFunctions:\n{GREET}\n```', f'Functions:\n```\n{GREET}\n```',
+                      f'name | definition | not\n{GREET}', f'**Name** | **Definition** | **What it is not**\n{GREET}',
+                      f'name | definition | not\n--- | :--- | ---\n{GREET}', f'---|---|---\n{GREET}'):
+            self.assertEqual(t.parse_functions(reply, mo.MOVES[:-1]), NEW, reply)
+        self.assertEqual(t.parse_functions('```\nnone\n```', mo.MOVES[:-1]), [])
+
+    def test_any_other_dressing_stays_unreadable(self):
+        from experiments import move_categories as t
+        second = 'part | say goodbye | a greeting'
+        five = '\n'.join(f'{n} | do {n} | not' for n in ('aa', 'bb', 'cc', 'dd', 'ee'))
+        for bad in ('Functions:', f'Here they are.\nFunctions:\n{GREET}', f'{GREET}\nAnd one more:\n{second}',
+                    f'{GREET}\nThat is all.', f'none\n{GREET}', f'Functions:\nnone', f'Functions:\n{five}',
+                    f'- greet: welcome the reader\n{second}', f'1. greet: welcome the reader\n{second}',
+                    f'Functions:\nname | definition | not\n{GREET}', f'{GREET}\nname | definition | not',
+                    f'{GREET}\n---|---|---\n{second}', 'name | definition | not', f'`greet{GREET[5:]}',
+                    f'"greet\'{GREET[5:]}', f'`report`{GREET[5:]}', f'a warm greeting{GREET[5:]}', f'| {GREET} |',
+                    '```\n```'):
+            self.assertIsNone(t.parse_functions(bad, mo.MOVES[:-1]), bad)
+
     def test_group_lists_shuffled_phrases_and_cluster_numbers_only_when_steady(self):
         from experiments import move_categories as t
         phrases = [(f'phrase {i}', i % 3) for i in range(7)]
@@ -205,6 +244,15 @@ class ReadingTests(unittest.TestCase):
         # Two functions, or two candidates, are never counted as one.
         got = t.propose([self.entry('hedge', 'candidates', .1, 1), self.entry('cite', 'candidates', .2, 1)])
         self.assertEqual([g['name'] for g in got], ['cite', 'hedge'])
+
+    def test_a_function_with_a_candidates_name_is_marked_whether_or_not_that_candidate_entered(self):
+        from experiments import move_categories as t
+        self.assertEqual([g['name'] for g in t.propose([self.entry('hedge', 'data', .3, 1)])], ['hedge (from group)'])
+        got = t.propose([self.entry('hedge', 'data', .3, 1), self.entry('hedge', 'candidates', .2, 2),
+                         self.entry('greet', 'data', .1, 3)])
+        self.assertEqual([g['name'] for g in got], ['hedge (from group)', 'hedge', 'greet'])
+        self.assertEqual(t.decide(dict(data=dict(M=0., D=0.)), got[:1])[1],
+                         'categories are missing: hedge (from group)')
 
     def test_at_most_three_by_the_share_both_readers_give(self):
         from experiments import move_categories as t
