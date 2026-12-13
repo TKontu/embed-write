@@ -565,6 +565,7 @@ class ClientTests(unittest.TestCase):
             self.assertFalse(got.exception.length)  # so it is sent again
         got, _ = self.ask(D, {k: v for k, v in self.body().items() if k != 'model'})
         self.assertIsNone(got['model'])  # a body that is read and names no model still stops the row
+        self.assertEqual(self.ask(D, self.body() | dict(model=''))[0]['model'], '')  # as does an empty name
         got, _ = self.ask(D, self.body(text=''))  # an empty reply was read: one of the three
         self.assertEqual((got['text'], got['model']), ('', 'deepseek-v4-flash-x'))
 
@@ -900,6 +901,129 @@ class SendingTests(World):
             self.stage('smoke', M)
         self.assertEqual(len(self.asked), n)
 
+    def lose(self, whys, marks=False):
+        """Lose the next smokes of one task, one for each reason, and answer everything else."""
+        whys = list(whys)
+        self.turn = lambda r, text: mr._Lost(whys.pop(0)) if whys and ('Question: ' in text) == marks else None
+
+    def sent(self, reader):
+        return [e['arm'] for e in self.events(reader) if e['event'] == 'sent']
+
+    def test_a_lost_smoke_is_sent_once_more_by_the_same_command(self):
+        for why in ('connection', 'http 502', 'the body is not JSON', 'no_choices, 1039'):
+            with self.subTest(why), tempfile.TemporaryDirectory(dir=self.out) as out, \
+                    mock.patch.object(type(self), 'run_out', Path(out)/'run'):
+                self.listed()
+                self.lose([why])
+                with self.assertRaisesRegex(SystemExit, r'^waiting: the smoke of roles was lost \(.*once more$'):
+                    self.stage('smoke', M)
+                self.assertEqual(self.sent(M), ['smoke:roles', 'smoke:marks'])  # the other task's is not held back
+                self.assertFalse((self.run_out/'smoke-M.json').exists())
+                self.assertTrue(self.stage('smoke', M)['complete'])
+                self.assertEqual(self.sent(M), ['smoke:roles', 'smoke:marks', 'smoke:roles'])
+                self.assertEqual(len({e['prompt_sha256'] for e in self.events(M)
+                                      if e['event'] == 'sent' and e['arm'] == 'smoke:roles'}), 1)
+                self.assertTrue(json.loads((self.run_out/'smoke-M.json').read_bytes())['passed'])
+                self.stage('smoke', M)  # nothing is sent after both have passed
+                self.assertEqual(len(self.sent(M)), 3)
+
+    def test_a_smoke_lost_twice_is_sent_no_more_and_holds_only_itself_back(self):
+        for marks, (gone, other) in ((False, ('roles', 'marks')), (True, ('marks', 'roles'))):
+            with self.subTest(gone), tempfile.TemporaryDirectory(dir=self.out) as out, \
+                    mock.patch.object(type(self), 'run_out', Path(out)/'run'):
+                self.listed()
+                self.lose(['connection', 'timeout'], marks)
+                with self.assertRaisesRegex(SystemExit, 'waiting'):
+                    self.stage('smoke', M)
+                for _ in range(2):  # the second call sends nothing
+                    with self.assertRaisesRegex(SystemExit, f'^stopped: the smoke of {gone} was lost twice.*planner'):
+                        self.stage('smoke', M)
+                self.assertEqual(sorted(self.sent(M)), sorted([f'smoke:{gone}'] * 2 + [f'smoke:{other}']))
+                self.assertEqual([e['arm'] for e in self.events(M) if e['event'] == 'outcome'], [f'smoke:{other}'])
+                self.assertTrue(self.stage('smoke', D)['complete'])
+                for reader in (M, D):  # the other stages wait on every smoke
+                    with self.assertRaisesRegex(SystemExit, 'smoke'):
+                        self.stage('label', reader, number=1)
+                self.assertFalse([x for r in (M, D) for x in self.sent(r) if not x.startswith('smoke')])
+
+    def test_a_stopped_smoke_is_told_before_a_waiting_one(self):
+        self.listed()
+        lost = {'smoke:marks': (True, 'connection'), 'smoke:roles': (False, 'timeout')}  # waiting is named first here
+        with mock.patch.object(t._Run, 'lost_smokes', lambda me: lost):
+            with self.assertRaisesRegex(SystemExit, r'^stopped: the smoke of roles .*planner decides; waiting: the smoke of marks '):
+                self.stage('smoke', M)
+
+    def test_both_tasks_of_a_reader_may_each_be_lost_once(self):
+        self.listed()
+        self.turn = lambda r, text: mr._Lost('connection')
+        with self.assertRaisesRegex(SystemExit, 'the smoke of roles .*the smoke of marks '):
+            self.stage('smoke', D)
+        self.turn = None
+        self.assertTrue(self.stage('smoke', D)['complete'])  # four requests, over 1.35 times two
+        self.stage('smoke', M)
+        self.turn = lambda r, text: dict(text='no line')
+        got = self.stage('label', D, number=1)
+        self.assertEqual(got['stop'], 'attempts cap; no reading, the planner decides')
+        first = got['first_requests']
+        self.assertEqual(got['requests'], (first['smoke'] + first['set1']) * 135 // 100)  # the four are in it
+
+    def test_one_readers_lost_smoke_does_not_hold_the_others_back(self):
+        self.listed()
+        self.lose(['connection'])
+        with self.assertRaisesRegex(SystemExit, 'waiting'):
+            self.stage('smoke', M)
+        self.assertTrue(self.stage('smoke', D)['complete'])
+        with self.assertRaisesRegex(SystemExit, 'smokes of both'):
+            self.stage('label', D, number=1)
+        self.assertTrue(self.stage('smoke', M)['complete'])
+        self.assertTrue(all(x['complete'] for x in self.label(1)))
+
+    def test_a_smoke_answered_and_not_passing_is_never_sent_again(self):
+        for first in ([], ['connection']):  # at once, or after the one more
+            with self.subTest(first), tempfile.TemporaryDirectory(dir=self.out) as out, \
+                    mock.patch.object(type(self), 'run_out', Path(out)/'run'):
+                self.listed()
+                self.lose(first)
+                if first:
+                    with self.assertRaisesRegex(SystemExit, 'waiting'):
+                        self.stage('smoke', M)
+                self.turn = lambda r, text: None if 'Question: ' in text else dict(text='well')
+                for _ in range(2):
+                    with self.assertRaisesRegex(SystemExit, 'a smoke did not pass'):
+                        self.stage('smoke', M)
+                self.assertEqual(self.sent(M).count('smoke:roles'), len(first) + 1)
+
+    def test_a_smoke_that_timed_out_or_met_another_status_stops_as_before(self):
+        for why in ('timeout', 'http 504', 'http 429', 'other', 'unknown', 'http_status, x'):
+            with self.subTest(why), tempfile.TemporaryDirectory(dir=self.out) as out, \
+                    mock.patch.object(type(self), 'run_out', Path(out)/'run'):
+                self.listed()
+                self.lose([why])
+                for _ in range(2):
+                    with self.assertRaisesRegex(SystemExit, '^stopped: .*smoke'):
+                        self.stage('smoke', M)
+                self.assertEqual(self.sent(M), ['smoke:roles'])
+
+    def test_a_smoke_whose_command_died_is_not_sent_again(self):
+        self.listed()
+        with mock.patch.object(Fake, 'ask', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.stage('smoke', M)
+        with self.assertRaisesRegex(SystemExit, 'a smoke did not pass'):
+            self.stage('smoke', M)
+        self.assertEqual(self.sent(M), ['smoke:roles'])
+
+    def test_a_lost_smoke_counts_toward_the_money(self):
+        self.listed()
+        snapshot = json.loads((self.run_out/'freeze.json').read_bytes())
+        work = t._Run(self.run_out, 'z', D, snapshot, Fake(self, D), dict(smoke=2))
+        snapshot['cap_usd'] = 1.5 * t.cost(snapshot['given']['price'], *work.worst('x'))
+        self.turn = lambda r, text: mr._Lost('connection')
+        with self.assertRaises(SystemExit):
+            work.request('smoke:roles', 0, 1, 'x')
+        with self.assertRaisesRegex(t._Capped, 'spend'):
+            work.request('smoke:roles', 0, 1, 'x')
+        self.assertEqual(len(self.asked), 1)
+
     def test_three_attempts_and_then_the_job_is_unanswered(self):
         self.to_set_1()
         self.asked.clear()
@@ -1008,9 +1132,20 @@ class SendingTests(World):
 
     def test_a_reply_that_names_no_model_stops(self):
         self.listed()
-        self.turn = lambda r, text: dict(text='x', model=None)
-        with self.assertRaisesRegex(SystemExit, 'model'):
-            self.stage('smoke', M)
+        for reader, model in ((M, None), (D, '')):
+            self.turn = lambda r, text: dict(text='x', model=model)
+            for _ in range(2):
+                with self.assertRaisesRegex(SystemExit, 'names no model'):
+                    self.stage('smoke', reader)
+            self.assertEqual(len(self.sent(reader)), 1)
+
+    def test_an_empty_model_beside_an_answer_that_passes_publishes_no_smoke(self):
+        self.listed()
+        for reader in (M, D):
+            with mock.patch.object(Fake, 'ask', lambda me, text, ask=Fake.ask: ask(me, text) | dict(model='')):
+                with self.assertRaisesRegex(SystemExit, 'names no model'):
+                    self.stage('smoke', reader)
+            self.assertFalse((self.run_out/f'smoke-{reader}.json').exists())
 
     def test_a_refusal_for_length_stops(self):
         self.to_set_1()
