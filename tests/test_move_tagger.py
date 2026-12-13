@@ -471,9 +471,12 @@ class StageTests(unittest.TestCase):
         self.assertEqual({(e['rate'], e['stop']) for e in finals}, {(5e-5, 4)})  # what the stand-in is best at
         hard = [e for e in trained if e['kind'] == 'hard']
         self.assertEqual([(e['folds'], e['seed']) for e in hard], [(set(range(5)) - {k}, 36001) for k in range(5)])
+        reads = [e for e in self.stand.log if e['what'] == 'probabilities' and e['model']['seed'] == 36000]
+        self.assertEqual([e['folds'] for e in reads],  # the set-aside fold, never the test fold
+                         [{(k + 1) % 5} for k in range(5) for _ in range(3 * 12)])
         for e in self.stand.log:
             if e['what'] == 'probabilities' and e['model']['seed'] == 36000:
-                self.assertEqual((len(e['folds']), e['stored']), (1, 0))  # the set-aside fold
+                self.assertEqual(e['stored'], 0)
             elif e['what'] == 'probabilities' and len(e['folds']) == 1:
                 self.assertEqual(e['stored'], 15)  # a test fold
         self.assertEqual([(e['device'], e['models']) for e in self.stand.log if e['what'] == 'clock'],
