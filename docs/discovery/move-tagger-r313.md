@@ -1,6 +1,6 @@
 # MV-36 · Does an encoder that reads the whole section give the moves two language models agree on?
 
-The rule is row MV-36 of `docs/todo-09-corpus.md` (D-088). The run and its reading, unaudited, are under "The run (step 2)". The sections before it are step 1's (R313/A282, 2026-12-13), written before anything was trained on the stored labels. The record is `experiments/preregistration/move_tagger.json`; it counts from its strong-model review and merge (D-034). Every label is a language model's.
+The rule is row MV-36 of `docs/todo-09-corpus.md` (D-088). The run and its reading, audited (D-023), are under "The run (step 2)". The sections before it are step 1's (R313/A282, 2026-12-13), written before anything was trained on the stored labels. The record is `experiments/preregistration/move_tagger.json`; it counts from its strong-model review and merge (D-034). Every label is a language model's.
 
 ## What exists
 
@@ -43,7 +43,7 @@ The folds are MV-31's. Tokens per section, separators and start token counted: m
 
 ## The run (step 2)
 
-R313/A284, 2026-12-13. **Unaudited: the D-023 audit comes before this reading is reported.**
+R313/A284, 2026-12-13. **D-023 audit (a strong model, LLM-built, one auditor, its own script; PR #1340, issuecomment-7678178802): passes with notes, 1 material, taken in under "Each seed alone".** 791 values recomputed against the stored results and 662 table cells checked, 0 differ; no figure and not the reading changed.
 
 **Reading (4), verbatim:** "the section tagger is clearly better than the probe; it is not shown to come as near the local reader as the bar asks". Its qualifier: "against labels of two language models, which also trained it; documents held out; no expert or operator judgment". The row gives it with Q's interval, -0.107 to -0.017, and with whether its upper end is under 0: **it is**.
 
@@ -64,7 +64,7 @@ Intervals are 95 %, from 2,000 resamples of whole documents. Figures are rounded
 How the reading falls out, in the row's order:
 
 - (1) does not hold: every final model's loss is a number, and the lowest training agreement is 0.901, over the floor of 0.60.
-- (2) does not hold: the lower end of (a), 0.665, meets its bar of 0.55, but the lower end of Q, -0.107, is not above -0.10. It misses by 0.007.
+- (2) does not hold: the lower end of (a), 0.665, meets its bar of 0.55, but the lower end of Q, -0.107, is not above -0.10. It misses by 0.007. Seed 36001 decides the side: see "Each seed alone".
 - (3) does not hold: the upper end of P, 0.303, is not under 0.10.
 - (4) holds: the lower end of P, 0.240, is above 0.10.
 
@@ -113,9 +113,9 @@ All ran in bfloat16 autocast on an NVIDIA RTX A2000 12GB (card 4).
 
 ### Beside, deciding nothing
 
-**Each seed alone**, kappa against the agreed move: 36001 0.537, 36002 0.702, 36003 0.696; the three together 0.696. Seed 36001 is far lower. Two of its five models (test folds 0 and 2) also fit their training sentences less well than the rest. Why was not looked into: the row asks for no such figure.
+**Each seed alone**, kappa against the agreed move: 36001 0.537, 36002 0.702, 36003 0.696; the three together 0.696. Seed 36001 is far lower, and the side of Q's bar on which the reading falls rests on it (the audit's figures, exploratory, deciding nothing). Its five models give 0.428, 0.734, 0.243, 0.595 and 0.694 on their own test folds; the ten of the other seeds 0.663 to 0.732. All five start late: their training loss in the second epoch, 1.84 to 1.90, is that of giving every sentence the class shares of the training set, where nine of the other ten are at 1.19 to 1.41; those of folds 0 and 2 leave it so late that the schedule ends first. Every stored model is finite and none is far from the published weights, so this is a stalled start at the highest rate offered, tied to the seed; its cause is not known and nothing was trained again. The floor of reading (1) does not catch it: the model that fits 0.901 of its training sentences gives 0.243 held out. Without seed 36001 the mean of the other two gives (a) 0.711 [0.679, 0.736], P 0.286 [0.254, 0.318] and Q -0.046 [-0.090, -0.004], which would meet the bars of reading (2). The frozen rule takes the mean of the three, so reading (4) stands. What holds either way: Q's upper end is under 0, so the tagger is under the local reader on these sentences, by about 0.05 to 0.06; whether by less than 0.10 is not settled at this size.
 
-**The arm trained on agreed sentences only** (hard labels, seed 36001, the chosen pair): 0.623.
+**The arm trained on agreed sentences only** (hard labels, seed 36001, the chosen pair): 0.623. One seed, the one that starts late, against the mean of three: this does not show that soft targets are better.
 
 **Kappa with each reader**, `other` a class of its own:
 
@@ -124,7 +124,7 @@ All ran in bfloat16 autocast on an NVIDIA RTX A2000 12GB (card 4).
 | all both readers labelled (4,153) | 0.574 | 0.577 | | | 0.679 |
 | MV-20's sections (925) | 0.561 | 0.569 | 0.583 | 0.653 | 0.679 |
 
-**Report and describe as one move:** T with the agreed move 0.685; M with D 0.688.
+**Report and describe as one move:** T with the agreed move 0.685; M with D 0.688 (the first on the 3,063 agreed sentences, the second on all 4,153; not the same sentences).
 
 **Per move**, on the 3,063 agreed sentences; macro-F1 over the eight moves 0.706:
 
@@ -205,6 +205,10 @@ All ran in bfloat16 autocast on an NVIDIA RTX A2000 12GB (card 4).
 The card was shared with other jobs' leases and the machine was busy, so these times are for this box as it then was.
 
 MV-32's labels of L were not compared with the tagger: the frozen module does not read them.
+
+### As a baseline (the audit's wording)
+
+As a baseline on the old scheme: the figures to lay beside a new scheme's are kappa of T with each reader on all 4,153 sentences, 0.574 and 0.577, beside 0.679 between the two readers; the tagger is about 0.10 under what the readers reach with each other, from about 3,300 training sentences of 38 or 39 documents. (a), 0.696, is on the sentences where the readers agree, the easier ones, and is not to be laid beside a kappa between two readers or beside D-093's bar of 0.6 between readers. None of these is a share of right labels. None carries over to other categories, other readers, yes/no marks, stretches of long sections or other subject areas. The mean of three holds weak models of one seed, so 0.696 is under what three sound models would give (two give 0.711), the three single-seed figures are not a spread between sound models, and the bands of highest probability are those of this mean, not a calibration. The times are for this box under load.
 
 ### Limits, verbatim from the record
 
