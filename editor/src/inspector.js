@@ -370,7 +370,8 @@ export function renderMethodTexts(doc, genre) {
  * @param {(el: Element) => RegisterFlag | null} [getRegister] IN-04: register flag for a move mark.
  * @param {(el: Element, label: string) => void} [onCorrect] IN-05: adds the "Correct label"
  *   control to a paragraph-level move mark's panel (`data-signal-level` absent or `paragraph`);
- *   called with the chosen genre move id on Save.
+ *   called with the chosen genre move id on Save. IN-09: a mark of any other level gets a line
+ *   saying that labels are corrected at the paragraph level.
  */
 export function mountInspector(editorDom, mount, getGenre, getEvidence, getSupport, getRegister, onCorrect) {
   const doc = mount.ownerDocument;
@@ -392,6 +393,12 @@ export function mountInspector(editorDom, mount, getGenre, getEvidence, getSuppo
       // IN-06: right after the "Method" link, before any evidence section, so that Save stays in view.
       panel.querySelector(':scope > a')?.after(renderCorrectionControl(doc, { moves, current: info.methodId,
         onSave: (id) => onCorrect(target, id) }));
+    } else if (el && info && onCorrect) {
+      // IN-09: say where a label is corrected, in the place of the control.
+      const hint = doc.createElement('p');
+      hint.className = 'inspector-correct-hint';
+      hint.textContent = 'Labels are corrected at the paragraph level.';
+      panel.querySelector(':scope > a')?.after(hint);
     }
     mount.replaceChildren(panel);
   };
