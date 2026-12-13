@@ -163,3 +163,76 @@ test('(f) demo wiring: correcting a block relabels the mark and the inspector sa
     inspector.destroy();
   });
 });
+
+// IN-08: a correction is a paragraph's label, so it relabels the block's paragraph-level move entry
+// only. Made-up lists and labels; no person judged anything.
+const mixedLevels = () => [
+  { block: 0, move: 'method', level: 'sentence', sentence: 0 },
+  { block: 0, move: 'context' },
+  { block: 0, move: 'gap', level: 'section' },
+  { block: 0, overlay: 'register', kind: 'long-sentence' },
+  { block: 1, move: 'gap', level: 'section' },
+];
+const expertRecord = (block, label, timestamp = 1, previous = null) => ({ block, label, previous, source: 'expert', timestamp });
+
+test('IN-08 (1) a correction relabels the paragraph-level move entry only', () => {
+  assert.deepEqual(applyCorrections(mixedLevels(), [expertRecord(0, 'finding')]), [
+    { block: 0, move: 'method', level: 'sentence', sentence: 0, layer: 'provisional' },
+    { block: 0, move: 'finding', layer: 'expert correction', previous: 'context' },
+    { block: 0, move: 'gap', level: 'section', layer: 'provisional' },
+    { block: 0, overlay: 'register', kind: 'long-sentence', layer: 'provisional' },
+    { block: 1, move: 'gap', level: 'section', layer: 'provisional' },
+  ]);
+});
+
+test('IN-08 (2) addCorrection stores the paragraph-level label as previous, not the first move entry', () => {
+  assert.deepEqual(addCorrection([], mixedLevels(), 0, 'finding', 1), [expertRecord(0, 'finding', 1, 'context')]);
+  // A null entry is passed over, as before.
+  assert.deepEqual(addCorrection([], [null, ...mixedLevels()], 0, 'finding', 1), [expertRecord(0, 'finding', 1, 'context')]);
+});
+
+test('IN-08 (3) a block with only a section-level move entry: previous null, entry unchanged', () => {
+  const corrections = addCorrection([], mixedLevels(), 1, 'finding', 1);
+  // One comparison, so that a failure shows both the record and the entry.
+  assert.deepEqual({ corrections, entry: applyCorrections(mixedLevels(), corrections)[4] }, {
+    corrections: [expertRecord(1, 'finding', 1, null)],
+    entry: { block: 1, move: 'gap', level: 'section', layer: 'provisional' },
+  });
+});
+
+test('IN-08 (4) an entry with an empty move does not throw under a correction', () => {
+  /** @type {any[] | undefined} */
+  let out;
+  assert.doesNotThrow(() => { out = applyCorrections([{ block: 0, move: '' }], [expertRecord(0, 'finding')]); });
+  assert.deepEqual(out, [{ block: 0, move: '', layer: 'provisional' }]);
+});
+
+test('IN-08 (5) guard: overlay and level written out, the later correction, no mutation, plain lists as before', () => {
+  const corrections = [expertRecord(0, 'method', 2), expertRecord(0, 'finding', 1), expertRecord(2, 'gap', 3)];
+  const written = [{ block: 0, move: 'context', overlay: 'moves', level: 'paragraph' }, { block: 1, move: 'context', overlay: 'moves' },
+    { block: 2, move: 'method', level: 'paragraph' }];
+  const plain = [{ block: 0, move: 'context' }, { block: 1, move: 'context' }, { block: 2, move: 'method' }];
+  const before = structuredClone({ corrections, written, plain });
+  assert.deepEqual(applyCorrections(written, corrections), [
+    { block: 0, move: 'method', overlay: 'moves', level: 'paragraph', layer: 'expert correction', previous: 'context' },
+    { block: 1, move: 'context', overlay: 'moves', layer: 'provisional' },
+    { block: 2, move: 'gap', level: 'paragraph', layer: 'expert correction', previous: 'method' },
+  ]);
+  assert.deepEqual(applyCorrections(plain, corrections), [
+    { block: 0, move: 'method', layer: 'expert correction', previous: 'context' },
+    { block: 1, move: 'context', layer: 'provisional' },
+    { block: 2, move: 'gap', layer: 'expert correction', previous: 'method' },
+  ]);
+  for (const list of [written, plain]) {
+    assert.deepEqual(addCorrection(corrections, list, 2, 'finding', 4), [...corrections, expertRecord(2, 'finding', 4, 'method')]);
+  }
+  assert.deepEqual({ corrections, written, plain }, before);
+});
+
+test('IN-08 (8) guard: without corrections every sample entry is only marked provisional', () => {
+  for (const n of [1, 2, 3]) {
+    const sidecar = JSON.parse(readFileSync(join(dir, `synthetic-sample-${n}.moves.json`), 'utf8'));
+    assert.ok(sidecar.length > 0);
+    assert.deepEqual(applyCorrections(sidecar, []), sidecar.map((e) => ({ ...e, layer: 'provisional' })), `sample ${n}`);
+  }
+});
