@@ -3,6 +3,7 @@
 // unsupported claims and off-register passages have no data source in the demo yet (residual).
 // No colours are set here (invariant I3). Production caller: editor/demo/app.js; AP-01 wires the
 // app. O(blocks + moves).
+import { isBlockMove } from './block-moves.js';
 
 /**
  * @typedef {{ kind: 'missing-move' | 'unlabeled', moveId?: string, block?: number, text: string }} Issue
@@ -10,8 +11,8 @@
 
 /**
  * Missing moves in genre order, then one entry per run of unlabeled blocks in document order.
- * Sidecar entries with move ids the genre does not know are ignored (they neither count as present
- * nor label a block); entries outside [0, blockCount) are ignored.
+ * Only paragraph-level moves with known ids count. Entries of other overlays or levels,
+ * entries without a known move id and entries outside [0, blockCount) are ignored.
  * @param {Array<{ block: number, move: string }>} moves
  * @param {number} blockCount
  * @param {any} genre parsed genre file
@@ -23,8 +24,8 @@ export function openIssues(moves, blockCount, genre) {
   const present = new Set();
   const labeled = new Array(Math.max(0, blockCount)).fill(false);
   for (const e of moves) {
-    if (!known.has(e.move)) continue;
-    if (!Number.isInteger(e.block) || e.block < 0 || e.block >= blockCount) continue;
+    if (!isBlockMove(e) || !known.has(e.move)) continue;
+    if (e.block < 0 || e.block >= blockCount) continue;
     present.add(e.move);
     labeled[e.block] = true;
   }

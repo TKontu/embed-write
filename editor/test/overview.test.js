@@ -85,3 +85,46 @@ test('(c) PUT /api/corrections: missing genre.json -> 404 JSON, malformed -> 400
     rmSync(store, { recursive: true, force: true });
   }
 });
+
+function readOverview(moves, blockCount) {
+  const minimapMount = document.createElement('div');
+  const issuesMount = document.createElement('div');
+  refreshOverview({ minimapMount, issuesMount, moves, blockCount, genre, onNavigate: () => {} });
+  return {
+    segments: segs(minimapMount),
+    issues: [...issuesMount.querySelectorAll('li')].map((li) => ({
+      text: li.textContent, block: li.querySelector('button')?.dataset.block,
+    })),
+  };
+}
+
+test('OV-07: the overview draws the paragraph move and lists the three remaining blocks as one passage', () => {
+  const moves = [
+    { block: 0, overlay: 'register', kind: 'formal' },
+    { block: 0, move: 'context' },
+    { block: 1, move: 'gap', level: 'section' },
+    { block: 2, overlay: 'support', kind: 'unsupported-claim' },
+  ];
+  assert.deepEqual(readOverview(moves, 4), {
+    segments: ['context:0+1', 'unlabeled:1+3'],
+    issues: [
+      { text: 'Missing move: Gap', block: undefined },
+      { text: 'Missing move: Method', block: undefined },
+      { text: 'Missing move: Finding', block: undefined },
+      { text: 'Unlabeled passage', block: '1' },
+    ],
+  });
+});
+
+test('OV-07: each shipped sample draws the same segments and issues as its paragraph moves alone', async () => {
+  const { parseMarkdown } = await import('docmodel');
+  for (const n of [1, 2, 3]) {
+    const sample = join(dir, 'synthetic-sample-' + n);
+    const moves = JSON.parse(readFileSync(sample + '.moves.json', 'utf8'));
+    const blockCount = parseMarkdown(readFileSync(sample + '.md', 'utf8')).childCount;
+    const paragraphs = moves.filter(({ block, move, overlay, level }) =>
+      Number.isInteger(block) && typeof move === 'string' && move.length > 0
+      && [undefined, 'moves'].includes(overlay) && [undefined, 'paragraph'].includes(level));
+    assert.deepEqual(readOverview(moves, blockCount), readOverview(paragraphs, blockCount), 'sample ' + n);
+  }
+});

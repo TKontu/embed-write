@@ -5,24 +5,13 @@
 // statistics (architecture: sequence model, transition statistics first). Colours come only from
 // legendCss rules keyed on data-signal-kind (I3); the caption says pattern fit, not a verdict (I8).
 // Production caller: editor/demo/app.js; AP-01 wires it in the app. O(samples x moves).
+import { isBlockMove } from './block-moves.js';
 import { renderMinimap } from './minimap.js';
 
 /**
  * @typedef {{ from: string | null, to: string, count: number, of: number }} SequenceStep
  * `from` is null for the first step (count = samples starting with `to`, of = all samples).
  */
-
-/**
- * OV-06: is this sidecar entry a block move, i.e. a move label of a whole paragraph-level block?
- * Entries of other overlays and the section-level and sentence-level move entries are not steps of
- * the sequence. 'moves' and 'paragraph' are DEFAULT_OVERLAY and DEFAULT_GRANULARITY of
- * decorations.js, written out because importing them would pull ProseMirror into this pure module.
- * @param {any} e
- * @returns {boolean}
- */
-const isBlockMove = (e) => Number.isInteger(e.block) && typeof e.move === 'string' && e.move !== ''
-  && (e.overlay === undefined || e.overlay === 'moves')
-  && (e.level === undefined || e.level === 'paragraph');
 
 /**
  * Collapse a moves.json label list into its run sequence of move ids, in block order. Block moves
