@@ -1,0 +1,7088 @@
+{
+ "item": "RE-13: the demo's overlay button, its overlay and level selectors and its legend",
+ "environment": "headless Chromium over CDP; made-up labels, no analysis produced them; no person judged whether the marks are understood (G-09)",
+ "document": "LLM-built synthetic, generated deterministically (bench/overlay-rule.js): 12 blocks, level-2 headings at 0, 4 and 8, paragraphs of two sentences of 20 words",
+ "page": "the demo's own page at its default address, served by startServer on temporary folders; an empty browser storage at each load",
+ "stated": {
+  "viewport": {
+   "width": 1366,
+   "height": 768,
+   "scale": 1
+  },
+  "themes": [
+   "light",
+   "dark"
+  ],
+  "block_top_px": 200,
+  "wheel_px": 100,
+  "open_ms": 10000,
+  "sidecar": [
+   {
+    "block": 1,
+    "overlay": "moves",
+    "level": "paragraph",
+    "move": "context"
+   },
+   {
+    "block": 4,
+    "overlay": "moves",
+    "level": "section",
+    "move": "method"
+   },
+   {
+    "block": 9,
+    "sentence": 1,
+    "overlay": "moves",
+    "level": "sentence",
+    "move": "finding"
+   },
+   {
+    "block": 2,
+    "overlay": "register",
+    "level": "paragraph",
+    "kind": "formal"
+   },
+   {
+    "block": 8,
+    "overlay": "register",
+    "level": "section",
+    "kind": "formal"
+   },
+   {
+    "block": 5,
+    "sentence": 0,
+    "overlay": "register",
+    "level": "sentence",
+    "kind": "formal"
+   },
+   {
+    "block": 6,
+    "overlay": "support",
+    "level": "paragraph",
+    "kind": "unsupported-claim"
+   },
+   {
+    "block": 0,
+    "overlay": "support",
+    "level": "section",
+    "kind": "unsupported-claim"
+   },
+   {
+    "block": 10,
+    "sentence": 1,
+    "overlay": "support",
+    "level": "sentence",
+    "kind": "unsupported-claim"
+   },
+   {
+    "block": 11,
+    "overlay": "redundancy",
+    "level": "paragraph",
+    "kind": "repeats-earlier"
+   },
+   {
+    "block": 4,
+    "overlay": "redundancy",
+    "level": "section",
+    "kind": "repeats-earlier"
+   },
+   {
+    "block": 3,
+    "sentence": 0,
+    "overlay": "redundancy",
+    "level": "sentence",
+    "kind": "repeats-earlier"
+   }
+  ],
+  "marks": {
+   "moves/section": {
+    "blocks": [
+     4,
+     5,
+     6,
+     7
+    ],
+    "kind": "method",
+    "text": null
+   },
+   "moves/paragraph": {
+    "blocks": [
+     1
+    ],
+    "kind": "context",
+    "text": null
+   },
+   "moves/sentence": {
+    "blocks": [
+     9
+    ],
+    "kind": "finding",
+    "text": "review context block draft signal review result draft overlay draft context model the signal the claim editor the argument claim."
+   },
+   "register/section": {
+    "blocks": [
+     8,
+     9,
+     10,
+     11
+    ],
+    "kind": "formal",
+    "text": null
+   },
+   "register/paragraph": {
+    "blocks": [
+     2
+    ],
+    "kind": "formal",
+    "text": null
+   },
+   "register/sentence": {
+    "blocks": [
+     5
+    ],
+    "kind": "formal",
+    "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim."
+   },
+   "support/section": {
+    "blocks": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "kind": "unsupported-claim",
+    "text": null
+   },
+   "support/paragraph": {
+    "blocks": [
+     6
+    ],
+    "kind": "unsupported-claim",
+    "text": null
+   },
+   "support/sentence": {
+    "blocks": [
+     10
+    ],
+    "kind": "unsupported-claim",
+    "text": "the register structure support reader paragraph model section section section claim argument result claim text method the evidence measure register."
+   },
+   "redundancy/section": {
+    "blocks": [
+     4,
+     5,
+     6,
+     7
+    ],
+    "kind": "repeats-earlier",
+    "text": null
+   },
+   "redundancy/paragraph": {
+    "blocks": [
+     11
+    ],
+    "kind": "repeats-earlier",
+    "text": null
+   },
+   "redundancy/sentence": {
+    "blocks": [
+     3
+    ],
+    "kind": "repeats-earlier",
+    "text": "argument structure signal editor result paragraph the claim text text support structure model measure paragraph claim the claim text register."
+   },
+   "topic/section": null,
+   "topic/paragraph": null,
+   "topic/sentence": null
+  },
+  "bench_style": ".editor .ProseMirror { caret-color: transparent !important; outline: none !important }",
+  "reference_style": ".signal, .move { background: none !important; outline: none !important; box-shadow: none !important; text-decoration: none !important }\n.signal::before { content: none !important }",
+  "controls": {
+   "look": ".signal, .move { background: none !important; outline: none !important; box-shadow: none !important; padding-left: 0 !important }\n.signal::before { content: none !important }",
+   "legend": ".legend-panel { display: none }",
+   "bar": ".bar { position: static }",
+   "choice": "a capturing change listener on window that stops the event"
+  }
+ },
+ "notes": {
+  "parts": "the faults of each part; none is a pass; failed: what failed, by name",
+  "boxes": "[left, top, right, bottom] in CSS pixels of the window; window.bar: the top bar's lower edge; at_point: the topmost element in the middle of a box",
+  "seen": "elements: per marked element the pixels read (its line boxes, 12 px wider to the left, in the window below the bar), how many differ by more than 2 of 255 between on and off, and the largest difference; at the sentence level those two figures are on against the first reference shot (the overlay on, reference_style in place) and are judged, on_against_off is recorded and not judged, and reference_shots_differing counts any difference at all between the two reference shots; elsewhere: the rest of #editor without the marked blocks; scroll: with the overlay on and off; bar_lower_edge: the same; the lower one is used",
+  "off_at_the_sentence_level": "under each sentence pair of seen, marks_off_and_again: the marks after the press for the off shot and after the second press; no browser control",
+  "legend": "one entry per scroll position of the side column; first_in_view_at_step: 0 is without the wheel",
+  "controls": "true: every reading the control names that had passed in the run proper failed under it; already_failed: those that had failed there too, for which the control shows nothing",
+  "not_judged": "text_left_in_block_1 (the first line of block 1 moves sideways with its mark), everything under at_the_top_not_judged, the mark's status line in kept"
+ },
+ "commit": "18ba8affe4932be620514ca627db4f2b5375aa25",
+ "browser": "Chrome/141.0.7390.37",
+ "node": "v22.23.2",
+ "os": "linux 7.0.0-48-generic",
+ "math_threads": {
+  "OPENBLAS_NUM_THREADS": "2",
+  "OMP_NUM_THREADS": "2",
+  "MKL_NUM_THREADS": "2"
+ },
+ "started": "2026-12-13T02:33:21.860Z",
+ "reading": "failed: light: seen: the mark, dark: seen: the mark",
+ "expected_404": {
+  "/api/support/overlay-1.md": 14,
+  "/api/register/overlay-1.md": 14,
+  "/api/sections/overlay-1.md": 14,
+  "/api/placement/overlay-1.md": 14,
+  "/api/support/overlay-2.md": 2,
+  "/api/register/overlay-2.md": 2,
+  "/api/sections/overlay-2.md": 2,
+  "/api/placement/overlay-2.md": 2
+ },
+ "runs": [
+  {
+   "theme": "light",
+   "results": {
+    "controls in reach": "pass",
+    "selection": "pass",
+    "seen: the mark": "fail",
+    "seen: elsewhere": "pass",
+    "off at the sentence level": "pass",
+    "off and on": "pass",
+    "kept": "pass",
+    "legend": "pass",
+    "document": "pass"
+   },
+   "failed": {
+    "seen: the mark": [
+     "register/section",
+     "register/paragraph",
+     "register/sentence",
+     "support/section",
+     "support/paragraph",
+     "support/sentence",
+     "redundancy/section",
+     "redundancy/paragraph",
+     "redundancy/sentence"
+    ]
+   },
+   "controls": {
+    "look": true,
+    "choice": true,
+    "legend": true,
+    "bar": true
+   },
+   "already_failed": {
+    "look": [],
+    "choice": [],
+    "legend": [],
+    "bar": []
+   },
+   "parts": {
+    "controls in reach": [],
+    "selection": [],
+    "seen: the mark": [
+     {
+      "fault": "no pixel differs",
+      "of": "register/section",
+      "block": 8,
+      "pixels": 27230,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "register/section",
+      "block": 9,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "register/section",
+      "block": 10,
+      "pixels": 53682,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "register/section",
+      "block": 11,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "register/paragraph",
+      "block": 2,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "register/sentence",
+      "block": 5,
+      "pixels": 18506,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/section",
+      "block": 0,
+      "pixels": 27230,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/section",
+      "block": 1,
+      "pixels": 53682,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/section",
+      "block": 2,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/section",
+      "block": 3,
+      "pixels": 53682,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/paragraph",
+      "block": 6,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/sentence",
+      "block": 10,
+      "pixels": 19247,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/section",
+      "block": 4,
+      "pixels": 26452,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/section",
+      "block": 5,
+      "pixels": 53682,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/section",
+      "block": 6,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/section",
+      "block": 7,
+      "pixels": 53682,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/paragraph",
+      "block": 11,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/sentence",
+      "block": 3,
+      "pixels": 18145,
+      "largest_difference": 0
+     }
+    ],
+    "seen: elsewhere": [],
+    "off at the sentence level": [],
+    "off and on": [],
+    "kept": [],
+    "legend": [],
+    "document": []
+   },
+   "figures": {
+    "premises": {
+     "overlay_on": true,
+     "page_height": 1443,
+     "window_height": 768,
+     "last_lines": [
+      {
+       "block": 1,
+       "share": 0.44287173202614377,
+       "height": 67.5,
+       "characters": 277
+      },
+      {
+       "block": 2,
+       "share": 0.27879901960784315,
+       "height": 67.5,
+       "characters": 265
+      },
+      {
+       "block": 3,
+       "share": 0.3457516339869281,
+       "height": 67.5,
+       "characters": 271
+      },
+      {
+       "block": 5,
+       "share": 0.46948529411764706,
+       "height": 67.5,
+       "characters": 281
+      },
+      {
+       "block": 6,
+       "share": 0.4287581699346405,
+       "height": 67.5,
+       "characters": 277
+      },
+      {
+       "block": 7,
+       "share": 0.46282679738562094,
+       "height": 67.5,
+       "characters": 281
+      },
+      {
+       "block": 9,
+       "share": 0.4001838235294118,
+       "height": 67.5,
+       "characters": 277
+      },
+      {
+       "block": 10,
+       "share": 0.5662173202614379,
+       "height": 67.5,
+       "characters": 282
+      },
+      {
+       "block": 11,
+       "share": 0.47930964052287583,
+       "height": 67.5,
+       "characters": 279
+      }
+     ]
+    },
+    "controls_in_reach": {
+     "top": {
+      "places": {
+       "button": {
+        "box": [
+         370.453125,
+         9,
+         457.953125,
+         65.5
+        ],
+        "hit": true,
+        "at_point": "button#overlay-btn",
+        "text": "Overlay off"
+       },
+       "overlay": {
+        "box": [
+         657,
+         33.75,
+         769,
+         63.25
+        ],
+        "hit": true,
+        "at_point": "select#overlay-select",
+        "text": null
+       },
+       "level": {
+        "box": [
+         469.203125,
+         33.75,
+         572.203125,
+         63.25
+        ],
+        "hit": true,
+        "at_point": "select#granularity-select",
+        "text": null
+       }
+      },
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": 75.5
+      },
+      "scroll": 0
+     },
+     "end": {
+      "places": {
+       "button": {
+        "box": [
+         370.453125,
+         9,
+         457.953125,
+         65.5
+        ],
+        "hit": true,
+        "at_point": "button#overlay-btn",
+        "text": "Overlay off"
+       },
+       "overlay": {
+        "box": [
+         657,
+         33.75,
+         769,
+         63.25
+        ],
+        "hit": true,
+        "at_point": "select#overlay-select",
+        "text": null
+       },
+       "level": {
+        "box": [
+         469.203125,
+         33.75,
+         572.203125,
+         63.25
+        ],
+        "hit": true,
+        "at_point": "select#granularity-select",
+        "text": null
+       }
+      },
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": 75.5
+      },
+      "scroll": 675
+     },
+     "options": {
+      "overlay": [
+       "moves",
+       "register",
+       "support",
+       "redundancy",
+       "topic"
+      ],
+      "level": [
+       "section",
+       "paragraph",
+       "sentence"
+      ]
+     }
+    },
+    "selection": {
+     "moves/section": {
+      "marks": [
+       {
+        "block": 4,
+        "text": "section paragraph editor claim",
+        "overlay": "moves",
+        "level": "section",
+        "kind": "method"
+       },
+       {
+        "block": 5,
+        "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim. claim sample signal of reader editor writing reader draft evidence the signal claim the sample revision evidence measure overlay section.",
+        "overlay": "moves",
+        "level": "section",
+        "kind": "method"
+       },
+       {
+        "block": 6,
+        "text": "claim of overlay register register method editor the model measure the review draft model argument editor block writing signal the. paragraph section section of text model context structure writing overlay method method overlay text topic review support measure claim evidence.",
+        "overlay": "moves",
+        "level": "section",
+        "kind": "method"
+       },
+       {
+        "block": 7,
+        "text": "revision support review support evidence result draft argument claim revision register draft section block of claim measure the editor result. signal of block writing method writing argument sample of editor topic editor review signal revision model evidence topic argument reader.",
+        "overlay": "moves",
+        "level": "section",
+        "kind": "method"
+       }
+      ],
+      "selects": {
+       "overlay": "moves",
+       "level": "section"
+      },
+      "status": "Showing section-level labels (moves overlay, section level)"
+     },
+     "moves/paragraph": {
+      "marks": [
+       {
+        "block": 1,
+        "text": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+        "overlay": "moves",
+        "level": "paragraph",
+        "kind": "context"
+       }
+      ],
+      "selects": {
+       "overlay": "moves",
+       "level": "paragraph"
+      },
+      "status": "Showing paragraph-level labels (moves overlay, paragraph level)"
+     },
+     "moves/sentence": {
+      "marks": [
+       {
+        "block": 9,
+        "text": "review context block draft signal review result draft overlay draft context model the signal the claim editor the argument claim.",
+        "overlay": "moves",
+        "level": "sentence",
+        "kind": "finding"
+       }
+      ],
+      "selects": {
+       "overlay": "moves",
+       "level": "sentence"
+      },
+      "status": "Showing sentence-level labels (moves overlay, sentence level)"
+     },
+     "register/section": {
+      "marks": [
+       {
+        "block": 8,
+        "text": "writing writing method context",
+        "overlay": "register",
+        "level": "section",
+        "kind": "formal"
+       },
+       {
+        "block": 9,
+        "text": "editor review sample evidence review writing signal review the method topic model analysis evidence structure writing analysis the reader evidence. review context block draft signal review result draft overlay draft context model the signal the claim editor the argument claim.",
+        "overlay": "register",
+        "level": "section",
+        "kind": "formal"
+       },
+       {
+        "block": 10,
+        "text": "analysis argument signal of topic model writing evidence revision model review text signal claim draft model the sample topic method. the register structure support reader paragraph model section section section claim argument result claim text method the evidence measure register.",
+        "overlay": "register",
+        "level": "section",
+        "kind": "formal"
+       },
+       {
+        "block": 11,
+        "text": "method result signal paragraph argument model evidence reader measure of topic topic revision register the method signal the paragraph topic. draft signal structure of register evidence support method signal reader section of claim register argument block the model editor claim.",
+        "overlay": "register",
+        "level": "section",
+        "kind": "formal"
+       }
+      ],
+      "selects": {
+       "overlay": "register",
+       "level": "section"
+      },
+      "status": "Showing section-level labels (register overlay, section level)"
+     },
+     "register/paragraph": {
+      "marks": [
+       {
+        "block": 2,
+        "text": "claim of claim evidence block structure draft signal context topic overlay the draft evidence reader method section structure of method. draft topic the topic structure draft of the block writing reader sample block revision overlay block argument topic the reader.",
+        "overlay": "register",
+        "level": "paragraph",
+        "kind": "formal"
+       }
+      ],
+      "selects": {
+       "overlay": "register",
+       "level": "paragraph"
+      },
+      "status": "Showing paragraph-level labels (register overlay, paragraph level)"
+     },
+     "register/sentence": {
+      "marks": [
+       {
+        "block": 5,
+        "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim.",
+        "overlay": "register",
+        "level": "sentence",
+        "kind": "formal"
+       }
+      ],
+      "selects": {
+       "overlay": "register",
+       "level": "sentence"
+      },
+      "status": "Showing sentence-level labels (register overlay, sentence level)"
+     },
+     "support/section": {
+      "marks": [
+       {
+        "block": 0,
+        "text": "the method overlay result",
+        "overlay": "support",
+        "level": "section",
+        "kind": "unsupported-claim"
+       },
+       {
+        "block": 1,
+        "text": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+        "overlay": "support",
+        "level": "section",
+        "kind": "unsupported-claim"
+       },
+       {
+        "block": 2,
+        "text": "claim of claim evidence block structure draft signal context topic overlay the draft evidence reader method section structure of method. draft topic the topic structure draft of the block writing reader sample block revision overlay block argument topic the reader.",
+        "overlay": "support",
+        "level": "section",
+        "kind": "unsupported-claim"
+       },
+       {
+        "block": 3,
+        "text": "argument structure signal editor result paragraph the claim text text support structure model measure paragraph claim the claim text register. argument signal of the paragraph draft register editor the the reader block the review section analysis draft the sample editor.",
+        "overlay": "support",
+        "level": "section",
+        "kind": "unsupported-claim"
+       }
+      ],
+      "selects": {
+       "overlay": "support",
+       "level": "section"
+      },
+      "status": "Showing section-level labels (support overlay, section level)"
+     },
+     "support/paragraph": {
+      "marks": [
+       {
+        "block": 6,
+        "text": "claim of overlay register register method editor the model measure the review draft model argument editor block writing signal the. paragraph section section of text model context structure writing overlay method method overlay text topic review support measure claim evidence.",
+        "overlay": "support",
+        "level": "paragraph",
+        "kind": "unsupported-claim"
+       }
+      ],
+      "selects": {
+       "overlay": "support",
+       "level": "paragraph"
+      },
+      "status": "Showing paragraph-level labels (support overlay, paragraph level)"
+     },
+     "support/sentence": {
+      "marks": [
+       {
+        "block": 10,
+        "text": "the register structure support reader paragraph model section section section claim argument result claim text method the evidence measure register.",
+        "overlay": "support",
+        "level": "sentence",
+        "kind": "unsupported-claim"
+       }
+      ],
+      "selects": {
+       "overlay": "support",
+       "level": "sentence"
+      },
+      "status": "Showing sentence-level labels (support overlay, sentence level)"
+     },
+     "redundancy/section": {
+      "marks": [
+       {
+        "block": 4,
+        "text": "section paragraph editor claim",
+        "overlay": "redundancy",
+        "level": "section",
+        "kind": "repeats-earlier"
+       },
+       {
+        "block": 5,
+        "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim. claim sample signal of reader editor writing reader draft evidence the signal claim the sample revision evidence measure overlay section.",
+        "overlay": "redundancy",
+        "level": "section",
+        "kind": "repeats-earlier"
+       },
+       {
+        "block": 6,
+        "text": "claim of overlay register register method editor the model measure the review draft model argument editor block writing signal the. paragraph section section of text model context structure writing overlay method method overlay text topic review support measure claim evidence.",
+        "overlay": "redundancy",
+        "level": "section",
+        "kind": "repeats-earlier"
+       },
+       {
+        "block": 7,
+        "text": "revision support review support evidence result draft argument claim revision register draft section block of claim measure the editor result. signal of block writing method writing argument sample of editor topic editor review signal revision model evidence topic argument reader.",
+        "overlay": "redundancy",
+        "level": "section",
+        "kind": "repeats-earlier"
+       }
+      ],
+      "selects": {
+       "overlay": "redundancy",
+       "level": "section"
+      },
+      "status": "Showing section-level labels (redundancy overlay, section level)"
+     },
+     "redundancy/paragraph": {
+      "marks": [
+       {
+        "block": 11,
+        "text": "method result signal paragraph argument model evidence reader measure of topic topic revision register the method signal the paragraph topic. draft signal structure of register evidence support method signal reader section of claim register argument block the model editor claim.",
+        "overlay": "redundancy",
+        "level": "paragraph",
+        "kind": "repeats-earlier"
+       }
+      ],
+      "selects": {
+       "overlay": "redundancy",
+       "level": "paragraph"
+      },
+      "status": "Showing paragraph-level labels (redundancy overlay, paragraph level)"
+     },
+     "redundancy/sentence": {
+      "marks": [
+       {
+        "block": 3,
+        "text": "argument structure signal editor result paragraph the claim text text support structure model measure paragraph claim the claim text register.",
+        "overlay": "redundancy",
+        "level": "sentence",
+        "kind": "repeats-earlier"
+       }
+      ],
+      "selects": {
+       "overlay": "redundancy",
+       "level": "sentence"
+      },
+      "status": "Showing sentence-level labels (redundancy overlay, sentence level)"
+     },
+     "topic/section": {
+      "marks": [],
+      "selects": {
+       "overlay": "topic",
+       "level": "section"
+      },
+      "status": "Showing section-level labels (topic overlay has no entries in this sample, section level)"
+     },
+     "topic/paragraph": {
+      "marks": [],
+      "selects": {
+       "overlay": "topic",
+       "level": "paragraph"
+      },
+      "status": "Showing paragraph-level labels (topic overlay has no entries in this sample, paragraph level)"
+     },
+     "topic/sentence": {
+      "marks": [],
+      "selects": {
+       "overlay": "topic",
+       "level": "sentence"
+      },
+      "status": "Showing sentence-level labels (topic overlay has no entries in this sample, sentence level)"
+     }
+    },
+    "seen": {
+     "moves/section": {
+      "elements": [
+       {
+        "block": 4,
+        "pixels": 26452,
+        "differing": 3378,
+        "largest_difference": 255
+       },
+       {
+        "block": 5,
+        "pixels": 53682,
+        "differing": 13407,
+        "largest_difference": 255
+       },
+       {
+        "block": 6,
+        "pixels": 52904,
+        "differing": 13331,
+        "largest_difference": 255
+       },
+       {
+        "block": 7,
+        "pixels": 53682,
+        "differing": 13342,
+        "largest_difference": 255
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 376940,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 4,
+       "lines": [
+        [
+         146.75,
+         200.140625,
+         911.75,
+         233.890625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -129.625,
+       923,
+       811.15625
+      ],
+      "scroll": [
+       591,
+       591
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "moves/paragraph": {
+      "elements": [
+       {
+        "block": 1,
+        "pixels": 53682,
+        "differing": 51185,
+        "largest_difference": 255
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 456223,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 1,
+       "lines": [
+        [
+         146.75,
+         199.96875,
+         911.75,
+         267.46875
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       121.375,
+       923,
+       1062.15625
+      ],
+      "scroll": [
+       340,
+       340
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "moves/sentence": {
+      "elements": [
+       {
+        "block": 9,
+        "pixels": 16321,
+        "differing": 14232,
+        "largest_difference": 211,
+        "on_against_off": {
+         "differing": 14978,
+         "largest_difference": 255
+        },
+        "reference_shots_differing": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 496400,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 9,
+       "lines": [
+        [
+         389.984375,
+         518.65625,
+         871.515625,
+         536.65625
+        ],
+        [
+         146.75,
+         541.15625,
+         497.53125,
+         559.15625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -191.625,
+       923,
+       749.15625
+      ],
+      "scroll": [
+       653,
+       653
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ],
+      "under_the_reference": {
+       "lines": [
+        [
+         389.984375,
+         518.65625,
+         871.515625,
+         536.65625
+        ],
+        [
+         146.75,
+         541.15625,
+         497.53125,
+         559.15625
+        ]
+       ],
+       "scroll": 653
+      },
+      "marks_off_and_again": {
+       "off": [],
+       "again": [
+        {
+         "block": 9,
+         "text": "review context block draft signal review result draft overlay draft context model the signal the claim editor the argument claim.",
+         "overlay": "moves",
+         "level": "sentence",
+         "kind": "finding"
+        }
+       ]
+      }
+     },
+     "register/section": {
+      "elements": [
+       {
+        "block": 8,
+        "pixels": 27230,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 9,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 10,
+        "pixels": 53682,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 11,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 362756,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 8,
+       "lines": [
+        [
+         146.75,
+         441.734375,
+         911.75,
+         475.484375
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -191.625,
+       923,
+       749.15625
+      ],
+      "scroll": [
+       653,
+       653
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "register/paragraph": {
+      "elements": [
+       {
+        "block": 2,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 510584,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 2,
+       "lines": [
+        [
+         146.75,
+         200.46875,
+         911.75,
+         267.96875
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       39.375,
+       923,
+       980.15625
+      ],
+      "scroll": [
+       422,
+       422
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "register/sentence": {
+      "elements": [
+       {
+        "block": 5,
+        "pixels": 18506,
+        "differing": 0,
+        "largest_difference": 0,
+        "on_against_off": {
+         "differing": 0,
+         "largest_difference": 0
+        },
+        "reference_shots_differing": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 501139,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 5,
+       "lines": [
+        [
+         146.75,
+         199.5625,
+         884.234375,
+         217.5625
+        ],
+        [
+         146.75,
+         222.0625,
+         356.734375,
+         240.0625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -184.625,
+       923,
+       756.15625
+      ],
+      "scroll": [
+       646,
+       646
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ],
+      "under_the_reference": {
+       "lines": [
+        [
+         146.75,
+         199.5625,
+         884.234375,
+         217.5625
+        ],
+        [
+         146.75,
+         222.0625,
+         356.734375,
+         240.0625
+        ]
+       ],
+       "scroll": 646
+      },
+      "marks_off_and_again": {
+       "off": [],
+       "again": [
+        {
+         "block": 5,
+         "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim.",
+         "overlay": "register",
+         "level": "sentence",
+         "kind": "formal"
+        }
+       ]
+      }
+     },
+     "support/section": {
+      "elements": [
+       {
+        "block": 0,
+        "pixels": 27230,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 1,
+        "pixels": 53682,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 2,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 3,
+        "pixels": 53682,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 281603,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 0,
+       "lines": [
+        [
+         146.75,
+         199.546875,
+         911.75,
+         233.296875
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       173.375,
+       923,
+       1114.15625
+      ],
+      "scroll": [
+       288,
+       288
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "support/paragraph": {
+      "elements": [
+       {
+        "block": 6,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 496400,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 6,
+       "lines": [
+        [
+         146.75,
+         273.0625,
+         911.75,
+         340.5625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -191.625,
+       923,
+       749.15625
+      ],
+      "scroll": [
+       653,
+       653
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "support/sentence": {
+      "elements": [
+       {
+        "block": 10,
+        "pixels": 19247,
+        "differing": 0,
+        "largest_difference": 0,
+        "on_against_off": {
+         "differing": 79,
+         "largest_difference": 64
+        },
+        "reference_shots_differing": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 495623,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 10,
+       "lines": [
+        [
+         293.84375,
+         601.15625,
+         847.09375,
+         619.15625
+        ],
+        [
+         146.75,
+         623.65625,
+         579.90625,
+         641.65625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -191.625,
+       923,
+       749.15625
+      ],
+      "scroll": [
+       653,
+       653
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ],
+      "under_the_reference": {
+       "lines": [
+        [
+         293.84375,
+         601.15625,
+         847.09375,
+         619.15625
+        ],
+        [
+         146.75,
+         623.65625,
+         579.90625,
+         641.65625
+        ]
+       ],
+       "scroll": 653
+      },
+      "marks_off_and_again": {
+       "off": [],
+       "again": [
+        {
+         "block": 10,
+         "text": "the register structure support reader paragraph model section section section claim argument result claim text method the evidence measure register.",
+         "overlay": "support",
+         "level": "sentence",
+         "kind": "unsupported-claim"
+        }
+       ]
+      }
+     },
+     "redundancy/section": {
+      "elements": [
+       {
+        "block": 4,
+        "pixels": 26452,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 5,
+        "pixels": 53682,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 6,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 7,
+        "pixels": 53682,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 376940,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 4,
+       "lines": [
+        [
+         146.75,
+         200.140625,
+         911.75,
+         233.890625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -129.625,
+       923,
+       811.15625
+      ],
+      "scroll": [
+       591,
+       591
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "redundancy/paragraph": {
+      "elements": [
+       {
+        "block": 11,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 496400,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 11,
+       "lines": [
+        [
+         146.75,
+         659.15625,
+         911.75,
+         726.65625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -191.625,
+       923,
+       749.15625
+      ],
+      "scroll": [
+       653,
+       653
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "redundancy/sentence": {
+      "elements": [
+       {
+        "block": 3,
+        "pixels": 18145,
+        "differing": 0,
+        "largest_difference": 0,
+        "on_against_off": {
+         "differing": 0,
+         "largest_difference": 0
+        },
+        "reference_shots_differing": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 509807,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 3,
+       "lines": [
+        [
+         146.75,
+         199.96875,
+         888.421875,
+         217.96875
+        ],
+        [
+         146.75,
+         222.46875,
+         333.375,
+         240.46875
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -45.625,
+       923,
+       895.15625
+      ],
+      "scroll": [
+       507,
+       507
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ],
+      "under_the_reference": {
+       "lines": [
+        [
+         146.75,
+         199.96875,
+         888.421875,
+         217.96875
+        ],
+        [
+         146.75,
+         222.46875,
+         333.375,
+         240.46875
+        ]
+       ],
+       "scroll": 507
+      },
+      "marks_off_and_again": {
+       "off": [],
+       "again": [
+        {
+         "block": 3,
+         "text": "argument structure signal editor result paragraph the claim text text support structure model measure paragraph claim the claim text register.",
+         "overlay": "redundancy",
+         "level": "sentence",
+         "kind": "repeats-earlier"
+        }
+       ]
+      }
+     }
+    },
+    "off_and_on": {
+     "before": {
+      "marks": [
+       {
+        "block": 1,
+        "text": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+        "overlay": "moves",
+        "level": "paragraph",
+        "kind": "context"
+       }
+      ],
+      "label": "Overlay off",
+      "pressed": "false",
+      "boxes": [
+       [
+        146.75,
+        487.546875,
+        911.75,
+        521.296875
+       ],
+       [
+        146.75,
+        539.96875,
+        911.75,
+        607.46875
+       ],
+       [
+        146.75,
+        622.46875,
+        911.75,
+        689.96875
+       ],
+       [
+        146.75,
+        704.96875,
+        911.75,
+        772.46875
+       ],
+       [
+        146.75,
+        791.140625,
+        911.75,
+        824.890625
+       ],
+       [
+        146.75,
+        843.5625,
+        911.75,
+        911.0625
+       ],
+       [
+        146.75,
+        926.0625,
+        911.75,
+        993.5625
+       ],
+       [
+        146.75,
+        1008.5625,
+        911.75,
+        1076.0625
+       ],
+       [
+        146.75,
+        1094.734375,
+        911.75,
+        1128.484375
+       ],
+       [
+        146.75,
+        1147.15625,
+        911.75,
+        1214.65625
+       ],
+       [
+        146.75,
+        1229.65625,
+        911.75,
+        1297.15625
+       ],
+       [
+        146.75,
+        1312.15625,
+        911.75,
+        1379.65625
+       ]
+      ],
+      "text_left_in_block_1": 155,
+      "scroll": 0,
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": 53
+      }
+     },
+     "off": {
+      "marks": [],
+      "label": "Overlay on",
+      "pressed": "true",
+      "boxes": [
+       [
+        146.75,
+        487.546875,
+        911.75,
+        521.296875
+       ],
+       [
+        146.75,
+        539.96875,
+        911.75,
+        607.46875
+       ],
+       [
+        146.75,
+        622.46875,
+        911.75,
+        689.96875
+       ],
+       [
+        146.75,
+        704.96875,
+        911.75,
+        772.46875
+       ],
+       [
+        146.75,
+        791.140625,
+        911.75,
+        824.890625
+       ],
+       [
+        146.75,
+        843.5625,
+        911.75,
+        911.0625
+       ],
+       [
+        146.75,
+        926.0625,
+        911.75,
+        993.5625
+       ],
+       [
+        146.75,
+        1008.5625,
+        911.75,
+        1076.0625
+       ],
+       [
+        146.75,
+        1094.734375,
+        911.75,
+        1128.484375
+       ],
+       [
+        146.75,
+        1147.15625,
+        911.75,
+        1214.65625
+       ],
+       [
+        146.75,
+        1229.65625,
+        911.75,
+        1297.15625
+       ],
+       [
+        146.75,
+        1312.15625,
+        911.75,
+        1379.65625
+       ]
+      ],
+      "text_left_in_block_1": 146.75,
+      "scroll": 0,
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": 53
+      }
+     },
+     "again": {
+      "marks": [
+       {
+        "block": 1,
+        "text": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+        "overlay": "moves",
+        "level": "paragraph",
+        "kind": "context"
+       }
+      ],
+      "label": "Overlay off",
+      "pressed": "false",
+      "boxes": [
+       [
+        146.75,
+        487.546875,
+        911.75,
+        521.296875
+       ],
+       [
+        146.75,
+        539.96875,
+        911.75,
+        607.46875
+       ],
+       [
+        146.75,
+        622.46875,
+        911.75,
+        689.96875
+       ],
+       [
+        146.75,
+        704.96875,
+        911.75,
+        772.46875
+       ],
+       [
+        146.75,
+        791.140625,
+        911.75,
+        824.890625
+       ],
+       [
+        146.75,
+        843.5625,
+        911.75,
+        911.0625
+       ],
+       [
+        146.75,
+        926.0625,
+        911.75,
+        993.5625
+       ],
+       [
+        146.75,
+        1008.5625,
+        911.75,
+        1076.0625
+       ],
+       [
+        146.75,
+        1094.734375,
+        911.75,
+        1128.484375
+       ],
+       [
+        146.75,
+        1147.15625,
+        911.75,
+        1214.65625
+       ],
+       [
+        146.75,
+        1229.65625,
+        911.75,
+        1297.15625
+       ],
+       [
+        146.75,
+        1312.15625,
+        911.75,
+        1379.65625
+       ]
+      ],
+      "text_left_in_block_1": 155,
+      "scroll": 0,
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": 53
+      }
+     }
+    },
+    "kept": {
+     "marks": [
+      {
+       "block": 5,
+       "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim.",
+       "overlay": "register",
+       "level": "sentence",
+       "kind": "formal"
+      }
+     ],
+     "selects": {
+      "overlay": "register",
+      "level": "sentence"
+     },
+     "status": "Loaded overlay-2.md — 12 provisional labels; register overlay, sentence level",
+     "opened": true,
+     "ms": 45
+    },
+    "legend": {
+     "at_the_end": [
+      {
+       "scroll_top": 0,
+       "page_scroll": 675,
+       "window": {
+        "width": 1366,
+        "height": 768,
+        "bar": 75.5
+       },
+       "column": [
+        945.5,
+        63.75,
+        1215.5,
+        700.625
+       ],
+       "places": {
+        "context swatch": {
+         "box": [
+          961.5,
+          246.75,
+          977,
+          262.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "context name": {
+         "box": [
+          984.5,
+          243.25,
+          1199.5,
+          265.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Context"
+        },
+        "context definition": {
+         "box": [
+          984.5,
+          273.25,
+          1199.5,
+          309.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Sets out the background the report starts from."
+        },
+        "gap swatch": {
+         "box": [
+          961.5,
+          318.75,
+          977,
+          334.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "gap name": {
+         "box": [
+          984.5,
+          315.25,
+          1199.5,
+          337.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Gap"
+        },
+        "gap definition": {
+         "box": [
+          984.5,
+          345.25,
+          1199.5,
+          381.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Names what is missing or unresolved in the background."
+        },
+        "method swatch": {
+         "box": [
+          961.5,
+          390.75,
+          977,
+          406.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "method name": {
+         "box": [
+          984.5,
+          387.25,
+          1199.5,
+          409.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Method"
+        },
+        "method definition": {
+         "box": [
+          984.5,
+          417.25,
+          1199.5,
+          435.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Describes how the work was carried out."
+        },
+        "finding swatch": {
+         "box": [
+          961.5,
+          444.75,
+          977,
+          460.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "finding name": {
+         "box": [
+          984.5,
+          441.25,
+          1199.5,
+          463.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Finding"
+        },
+        "finding definition": {
+         "box": [
+          984.5,
+          471.25,
+          1199.5,
+          489.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "States what the work found."
+        },
+        "other swatch": {
+         "box": [
+          961.5,
+          498.75,
+          977,
+          514.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "other name": {
+         "box": [
+          984.5,
+          495.25,
+          1199.5,
+          517.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Other"
+        }
+       },
+       "pixels": {
+        "context swatch": [
+         79,
+         124,
+         172
+        ],
+        "gap swatch": [
+         192,
+         80,
+         77
+        ],
+        "method swatch": [
+         79,
+         157,
+         105
+        ],
+        "finding swatch": [
+         208,
+         139,
+         44
+        ],
+        "other swatch": [
+         154,
+         154,
+         154
+        ]
+       }
+      },
+      {
+       "scroll_top": 0,
+       "page_scroll": 675,
+       "window": {
+        "width": 1366,
+        "height": 768,
+        "bar": 75.5
+       },
+       "column": [
+        945.5,
+        63.75,
+        1215.5,
+        700.625
+       ],
+       "places": {
+        "context swatch": {
+         "box": [
+          961.5,
+          246.75,
+          977,
+          262.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "context name": {
+         "box": [
+          984.5,
+          243.25,
+          1199.5,
+          265.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Context"
+        },
+        "context definition": {
+         "box": [
+          984.5,
+          273.25,
+          1199.5,
+          309.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Sets out the background the report starts from."
+        },
+        "gap swatch": {
+         "box": [
+          961.5,
+          318.75,
+          977,
+          334.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "gap name": {
+         "box": [
+          984.5,
+          315.25,
+          1199.5,
+          337.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Gap"
+        },
+        "gap definition": {
+         "box": [
+          984.5,
+          345.25,
+          1199.5,
+          381.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Names what is missing or unresolved in the background."
+        },
+        "method swatch": {
+         "box": [
+          961.5,
+          390.75,
+          977,
+          406.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "method name": {
+         "box": [
+          984.5,
+          387.25,
+          1199.5,
+          409.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Method"
+        },
+        "method definition": {
+         "box": [
+          984.5,
+          417.25,
+          1199.5,
+          435.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Describes how the work was carried out."
+        },
+        "finding swatch": {
+         "box": [
+          961.5,
+          444.75,
+          977,
+          460.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "finding name": {
+         "box": [
+          984.5,
+          441.25,
+          1199.5,
+          463.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Finding"
+        },
+        "finding definition": {
+         "box": [
+          984.5,
+          471.25,
+          1199.5,
+          489.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "States what the work found."
+        },
+        "other swatch": {
+         "box": [
+          961.5,
+          498.75,
+          977,
+          514.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "other name": {
+         "box": [
+          984.5,
+          495.25,
+          1199.5,
+          517.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Other"
+        }
+       },
+       "pixels": {
+        "context swatch": [
+         79,
+         124,
+         172
+        ],
+        "gap swatch": [
+         192,
+         80,
+         77
+        ],
+        "method swatch": [
+         79,
+         157,
+         105
+        ],
+        "finding swatch": [
+         208,
+         139,
+         44
+        ],
+        "other swatch": [
+         154,
+         154,
+         154
+        ]
+       }
+      }
+     ],
+     "first_in_view_at_step": {
+      "context swatch": 0,
+      "context name": 0,
+      "context definition": 0,
+      "gap swatch": 0,
+      "gap name": 0,
+      "gap definition": 0,
+      "method swatch": 0,
+      "method name": 0,
+      "method definition": 0,
+      "finding swatch": 0,
+      "finding name": 0,
+      "finding definition": 0,
+      "other swatch": 0,
+      "other name": 0
+     },
+     "wheel_needed": false,
+     "at_the_top_not_judged": {
+      "not_readable": [
+       "gap definition",
+       "method swatch",
+       "method name",
+       "method definition",
+       "finding swatch",
+       "finding name",
+       "finding definition",
+       "other swatch",
+       "other name"
+      ],
+      "faults": [
+       {
+        "fault": "outside the window",
+        "of": "gap definition",
+        "read": [
+         984.5,
+         765.375,
+         1199.5,
+         801.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "gap definition",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "method swatch",
+        "read": [
+         961.5,
+         810.875,
+         977,
+         826.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "method swatch",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "method name",
+        "read": [
+         984.5,
+         807.375,
+         1199.5,
+         829.875
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "method name",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "method definition",
+        "read": [
+         984.5,
+         837.375,
+         1199.5,
+         855.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "method definition",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "finding swatch",
+        "read": [
+         961.5,
+         864.875,
+         977,
+         880.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "finding swatch",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "finding name",
+        "read": [
+         984.5,
+         861.375,
+         1199.5,
+         883.875
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "finding name",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "finding definition",
+        "read": [
+         984.5,
+         891.375,
+         1199.5,
+         909.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "finding definition",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "other swatch",
+        "read": [
+         961.5,
+         918.875,
+         977,
+         934.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "other swatch",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "other name",
+        "read": [
+         984.5,
+         915.375,
+         1199.5,
+         937.875
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "other name",
+        "read": null
+       }
+      ],
+      "read": [
+       {
+        "scroll_top": 0,
+        "page_scroll": 0,
+        "window": {
+         "width": 1366,
+         "height": 768,
+         "bar": 75.5
+        },
+        "column": [
+         945.5,
+         483.875,
+         1215.5,
+         1120.75
+        ],
+        "places": {
+         "context swatch": {
+          "box": [
+           961.5,
+           666.875,
+           977,
+           682.375
+          ],
+          "hit": true,
+          "at_point": "span.legend-swatch",
+          "text": ""
+         },
+         "context name": {
+          "box": [
+           984.5,
+           663.375,
+           1199.5,
+           685.875
+          ],
+          "hit": true,
+          "at_point": "span.legend-name",
+          "text": "Context"
+         },
+         "context definition": {
+          "box": [
+           984.5,
+           693.375,
+           1199.5,
+           729.375
+          ],
+          "hit": true,
+          "at_point": "span.legend-definition",
+          "text": "Sets out the background the report starts from."
+         },
+         "gap swatch": {
+          "box": [
+           961.5,
+           738.875,
+           977,
+           754.375
+          ],
+          "hit": true,
+          "at_point": "span.legend-swatch",
+          "text": ""
+         },
+         "gap name": {
+          "box": [
+           984.5,
+           735.375,
+           1199.5,
+           757.875
+          ],
+          "hit": true,
+          "at_point": "span.legend-name",
+          "text": "Gap"
+         },
+         "gap definition": {
+          "box": [
+           984.5,
+           765.375,
+           1199.5,
+           801.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "Names what is missing or unresolved in the background."
+         },
+         "method swatch": {
+          "box": [
+           961.5,
+           810.875,
+           977,
+           826.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": ""
+         },
+         "method name": {
+          "box": [
+           984.5,
+           807.375,
+           1199.5,
+           829.875
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "Method"
+         },
+         "method definition": {
+          "box": [
+           984.5,
+           837.375,
+           1199.5,
+           855.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "Describes how the work was carried out."
+         },
+         "finding swatch": {
+          "box": [
+           961.5,
+           864.875,
+           977,
+           880.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": ""
+         },
+         "finding name": {
+          "box": [
+           984.5,
+           861.375,
+           1199.5,
+           883.875
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "Finding"
+         },
+         "finding definition": {
+          "box": [
+           984.5,
+           891.375,
+           1199.5,
+           909.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "States what the work found."
+         },
+         "other swatch": {
+          "box": [
+           961.5,
+           918.875,
+           977,
+           934.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": ""
+         },
+         "other name": {
+          "box": [
+           984.5,
+           915.375,
+           1199.5,
+           937.875
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "Other"
+         }
+        },
+        "pixels": {
+         "context swatch": [
+          79,
+          124,
+          172
+         ],
+         "gap swatch": [
+          192,
+          80,
+          77
+         ],
+         "method swatch": null,
+         "finding swatch": null,
+         "other swatch": null
+        }
+       }
+      ]
+     }
+    },
+    "document": {
+     "steps_per_transaction": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "markdown_characters": [
+      2607,
+      2607
+     ]
+    }
+   },
+   "controls_detail": {
+    "look": {
+     "faults": [
+      {
+       "fault": "no pixel differs",
+       "of": "moves/section",
+       "block": 4,
+       "pixels": 26452,
+       "largest_difference": 0
+      },
+      {
+       "fault": "no pixel differs",
+       "of": "moves/section",
+       "block": 5,
+       "pixels": 53682,
+       "largest_difference": 0
+      },
+      {
+       "fault": "no pixel differs",
+       "of": "moves/section",
+       "block": 6,
+       "pixels": 52904,
+       "largest_difference": 0
+      },
+      {
+       "fault": "no pixel differs",
+       "of": "moves/section",
+       "block": 7,
+       "pixels": 53682,
+       "largest_difference": 0
+      },
+      {
+       "fault": "no pixel differs",
+       "of": "moves/paragraph",
+       "block": 1,
+       "pixels": 53682,
+       "largest_difference": 0
+      },
+      {
+       "fault": "no pixel differs",
+       "of": "moves/sentence",
+       "block": 9,
+       "pixels": 16150,
+       "largest_difference": 0
+      }
+     ],
+     "figures": {
+      "moves/section": {
+       "elements": [
+        {
+         "block": 4,
+         "pixels": 26452,
+         "differing": 0,
+         "largest_difference": 0
+        },
+        {
+         "block": 5,
+         "pixels": 53682,
+         "differing": 0,
+         "largest_difference": 0
+        },
+        {
+         "block": 6,
+         "pixels": 52904,
+         "differing": 0,
+         "largest_difference": 0
+        },
+        {
+         "block": 7,
+         "pixels": 53682,
+         "differing": 0,
+         "largest_difference": 0
+        }
+       ],
+       "not_in_the_window": [],
+       "elsewhere": {
+        "pixels": 376940,
+        "differing": 0,
+        "largest_difference": 0,
+        "within": null
+       },
+       "first_element": {
+        "block": 4,
+        "lines": [
+         [
+          146.75,
+          200.140625,
+          911.75,
+          233.890625
+         ]
+        ]
+       },
+       "editor": [
+        135.5,
+        -129.625,
+        923,
+        811.15625
+       ],
+       "scroll": [
+        591,
+        591
+       ],
+       "bar_lower_edge": [
+        53,
+        53
+       ]
+      },
+      "moves/paragraph": {
+       "elements": [
+        {
+         "block": 1,
+         "pixels": 53682,
+         "differing": 0,
+         "largest_difference": 0
+        }
+       ],
+       "not_in_the_window": [],
+       "elsewhere": {
+        "pixels": 456223,
+        "differing": 0,
+        "largest_difference": 0,
+        "within": null
+       },
+       "first_element": {
+        "block": 1,
+        "lines": [
+         [
+          146.75,
+          199.96875,
+          911.75,
+          267.46875
+         ]
+        ]
+       },
+       "editor": [
+        135.5,
+        121.375,
+        923,
+        1062.15625
+       ],
+       "scroll": [
+        340,
+        340
+       ],
+       "bar_lower_edge": [
+        53,
+        53
+       ]
+      },
+      "moves/sentence": {
+       "elements": [
+        {
+         "block": 9,
+         "pixels": 16150,
+         "differing": 0,
+         "largest_difference": 0,
+         "on_against_off": {
+          "differing": 278,
+          "largest_difference": 67
+         },
+         "reference_shots_differing": 0
+        }
+       ],
+       "not_in_the_window": [],
+       "elsewhere": {
+        "pixels": 496400,
+        "differing": 0,
+        "largest_difference": 0,
+        "within": null
+       },
+       "first_element": {
+        "block": 9,
+        "lines": [
+         [
+          389.984375,
+          518.65625,
+          907.90625,
+          536.65625
+         ],
+         [
+          146.75,
+          541.15625,
+          452.890625,
+          559.15625
+         ]
+        ]
+       },
+       "editor": [
+        135.5,
+        -191.625,
+        923,
+        749.15625
+       ],
+       "scroll": [
+        653,
+        653
+       ],
+       "bar_lower_edge": [
+        53,
+        53
+       ],
+       "under_the_reference": {
+        "lines": [
+         [
+          389.984375,
+          518.65625,
+          907.90625,
+          536.65625
+         ],
+         [
+          146.75,
+          541.15625,
+          452.890625,
+          559.15625
+         ]
+        ],
+        "scroll": 653
+       },
+       "marks_off_and_again": {
+        "off": [],
+        "again": [
+         {
+          "block": 9,
+          "text": "review context block draft signal review result draft overlay draft context model the signal the claim editor the argument claim.",
+          "overlay": "moves",
+          "level": "sentence",
+          "kind": "finding"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "choice": {
+     "faults": [
+      {
+       "fault": "blocks",
+       "of": "moves/section",
+       "read": [
+        1
+       ],
+       "stated": [
+        4,
+        5,
+        6,
+        7
+       ]
+      },
+      {
+       "fault": "level",
+       "of": "moves/section",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "section"
+      },
+      {
+       "fault": "kind",
+       "of": "moves/section",
+       "read": [
+        "context"
+       ],
+       "stated": "method"
+      },
+      {
+       "fault": "status line",
+       "of": "moves/section",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "sentence",
+       "of": "moves/sentence",
+       "read": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+       "blocks": [
+        1
+       ]
+      },
+      {
+       "fault": "level",
+       "of": "moves/sentence",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "sentence"
+      },
+      {
+       "fault": "kind",
+       "of": "moves/sentence",
+       "read": [
+        "context"
+       ],
+       "stated": "finding"
+      },
+      {
+       "fault": "status line",
+       "of": "moves/sentence",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "register/section",
+       "read": [
+        1
+       ],
+       "stated": [
+        8,
+        9,
+        10,
+        11
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "register/section",
+       "read": [
+        "moves"
+       ],
+       "stated": "register"
+      },
+      {
+       "fault": "level",
+       "of": "register/section",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "section"
+      },
+      {
+       "fault": "kind",
+       "of": "register/section",
+       "read": [
+        "context"
+       ],
+       "stated": "formal"
+      },
+      {
+       "fault": "status line",
+       "of": "register/section",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "register/paragraph",
+       "read": [
+        1
+       ],
+       "stated": [
+        2
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "register/paragraph",
+       "read": [
+        "moves"
+       ],
+       "stated": "register"
+      },
+      {
+       "fault": "kind",
+       "of": "register/paragraph",
+       "read": [
+        "context"
+       ],
+       "stated": "formal"
+      },
+      {
+       "fault": "status line",
+       "of": "register/paragraph",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "sentence",
+       "of": "register/sentence",
+       "read": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+       "blocks": [
+        1
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "register/sentence",
+       "read": [
+        "moves"
+       ],
+       "stated": "register"
+      },
+      {
+       "fault": "level",
+       "of": "register/sentence",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "sentence"
+      },
+      {
+       "fault": "kind",
+       "of": "register/sentence",
+       "read": [
+        "context"
+       ],
+       "stated": "formal"
+      },
+      {
+       "fault": "status line",
+       "of": "register/sentence",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "support/section",
+       "read": [
+        1
+       ],
+       "stated": [
+        0,
+        1,
+        2,
+        3
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "support/section",
+       "read": [
+        "moves"
+       ],
+       "stated": "support"
+      },
+      {
+       "fault": "level",
+       "of": "support/section",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "section"
+      },
+      {
+       "fault": "kind",
+       "of": "support/section",
+       "read": [
+        "context"
+       ],
+       "stated": "unsupported-claim"
+      },
+      {
+       "fault": "status line",
+       "of": "support/section",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "support/paragraph",
+       "read": [
+        1
+       ],
+       "stated": [
+        6
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "support/paragraph",
+       "read": [
+        "moves"
+       ],
+       "stated": "support"
+      },
+      {
+       "fault": "kind",
+       "of": "support/paragraph",
+       "read": [
+        "context"
+       ],
+       "stated": "unsupported-claim"
+      },
+      {
+       "fault": "status line",
+       "of": "support/paragraph",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "sentence",
+       "of": "support/sentence",
+       "read": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+       "blocks": [
+        1
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "support/sentence",
+       "read": [
+        "moves"
+       ],
+       "stated": "support"
+      },
+      {
+       "fault": "level",
+       "of": "support/sentence",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "sentence"
+      },
+      {
+       "fault": "kind",
+       "of": "support/sentence",
+       "read": [
+        "context"
+       ],
+       "stated": "unsupported-claim"
+      },
+      {
+       "fault": "status line",
+       "of": "support/sentence",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "redundancy/section",
+       "read": [
+        1
+       ],
+       "stated": [
+        4,
+        5,
+        6,
+        7
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "redundancy/section",
+       "read": [
+        "moves"
+       ],
+       "stated": "redundancy"
+      },
+      {
+       "fault": "level",
+       "of": "redundancy/section",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "section"
+      },
+      {
+       "fault": "kind",
+       "of": "redundancy/section",
+       "read": [
+        "context"
+       ],
+       "stated": "repeats-earlier"
+      },
+      {
+       "fault": "status line",
+       "of": "redundancy/section",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "redundancy/paragraph",
+       "read": [
+        1
+       ],
+       "stated": [
+        11
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "redundancy/paragraph",
+       "read": [
+        "moves"
+       ],
+       "stated": "redundancy"
+      },
+      {
+       "fault": "kind",
+       "of": "redundancy/paragraph",
+       "read": [
+        "context"
+       ],
+       "stated": "repeats-earlier"
+      },
+      {
+       "fault": "status line",
+       "of": "redundancy/paragraph",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "sentence",
+       "of": "redundancy/sentence",
+       "read": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+       "blocks": [
+        1
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "redundancy/sentence",
+       "read": [
+        "moves"
+       ],
+       "stated": "redundancy"
+      },
+      {
+       "fault": "level",
+       "of": "redundancy/sentence",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "sentence"
+      },
+      {
+       "fault": "kind",
+       "of": "redundancy/sentence",
+       "read": [
+        "context"
+       ],
+       "stated": "repeats-earlier"
+      },
+      {
+       "fault": "status line",
+       "of": "redundancy/sentence",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "marks where none is stated",
+       "of": "topic/section",
+       "read": [
+        1
+       ]
+      },
+      {
+       "fault": "status line",
+       "of": "topic/section",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "marks where none is stated",
+       "of": "topic/paragraph",
+       "read": [
+        1
+       ]
+      },
+      {
+       "fault": "status line",
+       "of": "topic/paragraph",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "marks where none is stated",
+       "of": "topic/sentence",
+       "read": [
+        1
+       ]
+      },
+      {
+       "fault": "status line",
+       "of": "topic/sentence",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      }
+     ]
+    },
+    "legend": {
+     "faults": [
+      {
+       "fault": "no box",
+       "of": "context swatch",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "context name",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "context definition",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "gap swatch",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "gap name",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "gap definition",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "method swatch",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "method name",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "method definition",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "finding swatch",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "finding name",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "finding definition",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "other swatch",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "other name",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "bar": {
+     "faults": [
+      {
+       "fault": "outside the window",
+       "of": "button at the end",
+       "read": [
+        370.453125,
+        -666,
+        457.953125,
+        -609.5
+       ]
+      },
+      {
+       "fault": "covered",
+       "of": "button at the end",
+       "read": null
+      },
+      {
+       "fault": "outside the window",
+       "of": "overlay at the end",
+       "read": [
+        657,
+        -641.25,
+        769,
+        -611.75
+       ]
+      },
+      {
+       "fault": "covered",
+       "of": "overlay at the end",
+       "read": null
+      },
+      {
+       "fault": "outside the window",
+       "of": "level at the end",
+       "read": [
+        469.203125,
+        -641.25,
+        572.203125,
+        -611.75
+       ]
+      },
+      {
+       "fault": "covered",
+       "of": "level at the end",
+       "read": null
+      }
+     ],
+     "read": {
+      "places": {
+       "button": {
+        "box": [
+         370.453125,
+         -666,
+         457.953125,
+         -609.5
+        ],
+        "hit": false,
+        "at_point": null,
+        "text": "Overlay off"
+       },
+       "overlay": {
+        "box": [
+         657,
+         -641.25,
+         769,
+         -611.75
+        ],
+        "hit": false,
+        "at_point": null,
+        "text": null
+       },
+       "level": {
+        "box": [
+         469.203125,
+         -641.25,
+         572.203125,
+         -611.75
+        ],
+        "hit": false,
+        "at_point": null,
+        "text": null
+       }
+      },
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": -599.5
+      },
+      "scroll": 675
+     }
+    }
+   }
+  },
+  {
+   "theme": "dark",
+   "results": {
+    "controls in reach": "pass",
+    "selection": "pass",
+    "seen: the mark": "fail",
+    "seen: elsewhere": "pass",
+    "off at the sentence level": "pass",
+    "off and on": "pass",
+    "kept": "pass",
+    "legend": "pass",
+    "document": "pass"
+   },
+   "failed": {
+    "seen: the mark": [
+     "register/section",
+     "register/paragraph",
+     "register/sentence",
+     "support/section",
+     "support/paragraph",
+     "support/sentence",
+     "redundancy/section",
+     "redundancy/paragraph",
+     "redundancy/sentence"
+    ]
+   },
+   "controls": {
+    "look": true,
+    "choice": true,
+    "legend": true,
+    "bar": true
+   },
+   "already_failed": {
+    "look": [],
+    "choice": [],
+    "legend": [],
+    "bar": []
+   },
+   "parts": {
+    "controls in reach": [],
+    "selection": [],
+    "seen: the mark": [
+     {
+      "fault": "no pixel differs",
+      "of": "register/section",
+      "block": 8,
+      "pixels": 27230,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "register/section",
+      "block": 9,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "register/section",
+      "block": 10,
+      "pixels": 53682,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "register/section",
+      "block": 11,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "register/paragraph",
+      "block": 2,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "register/sentence",
+      "block": 5,
+      "pixels": 18506,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/section",
+      "block": 0,
+      "pixels": 27230,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/section",
+      "block": 1,
+      "pixels": 53682,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/section",
+      "block": 2,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/section",
+      "block": 3,
+      "pixels": 53682,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/paragraph",
+      "block": 6,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "support/sentence",
+      "block": 10,
+      "pixels": 19247,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/section",
+      "block": 4,
+      "pixels": 26452,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/section",
+      "block": 5,
+      "pixels": 53682,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/section",
+      "block": 6,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/section",
+      "block": 7,
+      "pixels": 53682,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/paragraph",
+      "block": 11,
+      "pixels": 52904,
+      "largest_difference": 0
+     },
+     {
+      "fault": "no pixel differs",
+      "of": "redundancy/sentence",
+      "block": 3,
+      "pixels": 18145,
+      "largest_difference": 0
+     }
+    ],
+    "seen: elsewhere": [],
+    "off at the sentence level": [],
+    "off and on": [],
+    "kept": [],
+    "legend": [],
+    "document": []
+   },
+   "figures": {
+    "premises": {
+     "overlay_on": true,
+     "page_height": 1443,
+     "window_height": 768,
+     "last_lines": [
+      {
+       "block": 1,
+       "share": 0.44287173202614377,
+       "height": 67.5,
+       "characters": 277
+      },
+      {
+       "block": 2,
+       "share": 0.27879901960784315,
+       "height": 67.5,
+       "characters": 265
+      },
+      {
+       "block": 3,
+       "share": 0.3457516339869281,
+       "height": 67.5,
+       "characters": 271
+      },
+      {
+       "block": 5,
+       "share": 0.46948529411764706,
+       "height": 67.5,
+       "characters": 281
+      },
+      {
+       "block": 6,
+       "share": 0.4287581699346405,
+       "height": 67.5,
+       "characters": 277
+      },
+      {
+       "block": 7,
+       "share": 0.46282679738562094,
+       "height": 67.5,
+       "characters": 281
+      },
+      {
+       "block": 9,
+       "share": 0.4001838235294118,
+       "height": 67.5,
+       "characters": 277
+      },
+      {
+       "block": 10,
+       "share": 0.5662173202614379,
+       "height": 67.5,
+       "characters": 282
+      },
+      {
+       "block": 11,
+       "share": 0.47930964052287583,
+       "height": 67.5,
+       "characters": 279
+      }
+     ]
+    },
+    "controls_in_reach": {
+     "top": {
+      "places": {
+       "button": {
+        "box": [
+         370.453125,
+         9,
+         457.953125,
+         65.5
+        ],
+        "hit": true,
+        "at_point": "button#overlay-btn",
+        "text": "Overlay off"
+       },
+       "overlay": {
+        "box": [
+         657,
+         33.75,
+         769,
+         63.25
+        ],
+        "hit": true,
+        "at_point": "select#overlay-select",
+        "text": null
+       },
+       "level": {
+        "box": [
+         469.203125,
+         33.75,
+         572.203125,
+         63.25
+        ],
+        "hit": true,
+        "at_point": "select#granularity-select",
+        "text": null
+       }
+      },
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": 75.5
+      },
+      "scroll": 0
+     },
+     "end": {
+      "places": {
+       "button": {
+        "box": [
+         370.453125,
+         9,
+         457.953125,
+         65.5
+        ],
+        "hit": true,
+        "at_point": "button#overlay-btn",
+        "text": "Overlay off"
+       },
+       "overlay": {
+        "box": [
+         657,
+         33.75,
+         769,
+         63.25
+        ],
+        "hit": true,
+        "at_point": "select#overlay-select",
+        "text": null
+       },
+       "level": {
+        "box": [
+         469.203125,
+         33.75,
+         572.203125,
+         63.25
+        ],
+        "hit": true,
+        "at_point": "select#granularity-select",
+        "text": null
+       }
+      },
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": 75.5
+      },
+      "scroll": 675
+     },
+     "options": {
+      "overlay": [
+       "moves",
+       "register",
+       "support",
+       "redundancy",
+       "topic"
+      ],
+      "level": [
+       "section",
+       "paragraph",
+       "sentence"
+      ]
+     }
+    },
+    "selection": {
+     "moves/section": {
+      "marks": [
+       {
+        "block": 4,
+        "text": "section paragraph editor claim",
+        "overlay": "moves",
+        "level": "section",
+        "kind": "method"
+       },
+       {
+        "block": 5,
+        "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim. claim sample signal of reader editor writing reader draft evidence the signal claim the sample revision evidence measure overlay section.",
+        "overlay": "moves",
+        "level": "section",
+        "kind": "method"
+       },
+       {
+        "block": 6,
+        "text": "claim of overlay register register method editor the model measure the review draft model argument editor block writing signal the. paragraph section section of text model context structure writing overlay method method overlay text topic review support measure claim evidence.",
+        "overlay": "moves",
+        "level": "section",
+        "kind": "method"
+       },
+       {
+        "block": 7,
+        "text": "revision support review support evidence result draft argument claim revision register draft section block of claim measure the editor result. signal of block writing method writing argument sample of editor topic editor review signal revision model evidence topic argument reader.",
+        "overlay": "moves",
+        "level": "section",
+        "kind": "method"
+       }
+      ],
+      "selects": {
+       "overlay": "moves",
+       "level": "section"
+      },
+      "status": "Showing section-level labels (moves overlay, section level)"
+     },
+     "moves/paragraph": {
+      "marks": [
+       {
+        "block": 1,
+        "text": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+        "overlay": "moves",
+        "level": "paragraph",
+        "kind": "context"
+       }
+      ],
+      "selects": {
+       "overlay": "moves",
+       "level": "paragraph"
+      },
+      "status": "Showing paragraph-level labels (moves overlay, paragraph level)"
+     },
+     "moves/sentence": {
+      "marks": [
+       {
+        "block": 9,
+        "text": "review context block draft signal review result draft overlay draft context model the signal the claim editor the argument claim.",
+        "overlay": "moves",
+        "level": "sentence",
+        "kind": "finding"
+       }
+      ],
+      "selects": {
+       "overlay": "moves",
+       "level": "sentence"
+      },
+      "status": "Showing sentence-level labels (moves overlay, sentence level)"
+     },
+     "register/section": {
+      "marks": [
+       {
+        "block": 8,
+        "text": "writing writing method context",
+        "overlay": "register",
+        "level": "section",
+        "kind": "formal"
+       },
+       {
+        "block": 9,
+        "text": "editor review sample evidence review writing signal review the method topic model analysis evidence structure writing analysis the reader evidence. review context block draft signal review result draft overlay draft context model the signal the claim editor the argument claim.",
+        "overlay": "register",
+        "level": "section",
+        "kind": "formal"
+       },
+       {
+        "block": 10,
+        "text": "analysis argument signal of topic model writing evidence revision model review text signal claim draft model the sample topic method. the register structure support reader paragraph model section section section claim argument result claim text method the evidence measure register.",
+        "overlay": "register",
+        "level": "section",
+        "kind": "formal"
+       },
+       {
+        "block": 11,
+        "text": "method result signal paragraph argument model evidence reader measure of topic topic revision register the method signal the paragraph topic. draft signal structure of register evidence support method signal reader section of claim register argument block the model editor claim.",
+        "overlay": "register",
+        "level": "section",
+        "kind": "formal"
+       }
+      ],
+      "selects": {
+       "overlay": "register",
+       "level": "section"
+      },
+      "status": "Showing section-level labels (register overlay, section level)"
+     },
+     "register/paragraph": {
+      "marks": [
+       {
+        "block": 2,
+        "text": "claim of claim evidence block structure draft signal context topic overlay the draft evidence reader method section structure of method. draft topic the topic structure draft of the block writing reader sample block revision overlay block argument topic the reader.",
+        "overlay": "register",
+        "level": "paragraph",
+        "kind": "formal"
+       }
+      ],
+      "selects": {
+       "overlay": "register",
+       "level": "paragraph"
+      },
+      "status": "Showing paragraph-level labels (register overlay, paragraph level)"
+     },
+     "register/sentence": {
+      "marks": [
+       {
+        "block": 5,
+        "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim.",
+        "overlay": "register",
+        "level": "sentence",
+        "kind": "formal"
+       }
+      ],
+      "selects": {
+       "overlay": "register",
+       "level": "sentence"
+      },
+      "status": "Showing sentence-level labels (register overlay, sentence level)"
+     },
+     "support/section": {
+      "marks": [
+       {
+        "block": 0,
+        "text": "the method overlay result",
+        "overlay": "support",
+        "level": "section",
+        "kind": "unsupported-claim"
+       },
+       {
+        "block": 1,
+        "text": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+        "overlay": "support",
+        "level": "section",
+        "kind": "unsupported-claim"
+       },
+       {
+        "block": 2,
+        "text": "claim of claim evidence block structure draft signal context topic overlay the draft evidence reader method section structure of method. draft topic the topic structure draft of the block writing reader sample block revision overlay block argument topic the reader.",
+        "overlay": "support",
+        "level": "section",
+        "kind": "unsupported-claim"
+       },
+       {
+        "block": 3,
+        "text": "argument structure signal editor result paragraph the claim text text support structure model measure paragraph claim the claim text register. argument signal of the paragraph draft register editor the the reader block the review section analysis draft the sample editor.",
+        "overlay": "support",
+        "level": "section",
+        "kind": "unsupported-claim"
+       }
+      ],
+      "selects": {
+       "overlay": "support",
+       "level": "section"
+      },
+      "status": "Showing section-level labels (support overlay, section level)"
+     },
+     "support/paragraph": {
+      "marks": [
+       {
+        "block": 6,
+        "text": "claim of overlay register register method editor the model measure the review draft model argument editor block writing signal the. paragraph section section of text model context structure writing overlay method method overlay text topic review support measure claim evidence.",
+        "overlay": "support",
+        "level": "paragraph",
+        "kind": "unsupported-claim"
+       }
+      ],
+      "selects": {
+       "overlay": "support",
+       "level": "paragraph"
+      },
+      "status": "Showing paragraph-level labels (support overlay, paragraph level)"
+     },
+     "support/sentence": {
+      "marks": [
+       {
+        "block": 10,
+        "text": "the register structure support reader paragraph model section section section claim argument result claim text method the evidence measure register.",
+        "overlay": "support",
+        "level": "sentence",
+        "kind": "unsupported-claim"
+       }
+      ],
+      "selects": {
+       "overlay": "support",
+       "level": "sentence"
+      },
+      "status": "Showing sentence-level labels (support overlay, sentence level)"
+     },
+     "redundancy/section": {
+      "marks": [
+       {
+        "block": 4,
+        "text": "section paragraph editor claim",
+        "overlay": "redundancy",
+        "level": "section",
+        "kind": "repeats-earlier"
+       },
+       {
+        "block": 5,
+        "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim. claim sample signal of reader editor writing reader draft evidence the signal claim the sample revision evidence measure overlay section.",
+        "overlay": "redundancy",
+        "level": "section",
+        "kind": "repeats-earlier"
+       },
+       {
+        "block": 6,
+        "text": "claim of overlay register register method editor the model measure the review draft model argument editor block writing signal the. paragraph section section of text model context structure writing overlay method method overlay text topic review support measure claim evidence.",
+        "overlay": "redundancy",
+        "level": "section",
+        "kind": "repeats-earlier"
+       },
+       {
+        "block": 7,
+        "text": "revision support review support evidence result draft argument claim revision register draft section block of claim measure the editor result. signal of block writing method writing argument sample of editor topic editor review signal revision model evidence topic argument reader.",
+        "overlay": "redundancy",
+        "level": "section",
+        "kind": "repeats-earlier"
+       }
+      ],
+      "selects": {
+       "overlay": "redundancy",
+       "level": "section"
+      },
+      "status": "Showing section-level labels (redundancy overlay, section level)"
+     },
+     "redundancy/paragraph": {
+      "marks": [
+       {
+        "block": 11,
+        "text": "method result signal paragraph argument model evidence reader measure of topic topic revision register the method signal the paragraph topic. draft signal structure of register evidence support method signal reader section of claim register argument block the model editor claim.",
+        "overlay": "redundancy",
+        "level": "paragraph",
+        "kind": "repeats-earlier"
+       }
+      ],
+      "selects": {
+       "overlay": "redundancy",
+       "level": "paragraph"
+      },
+      "status": "Showing paragraph-level labels (redundancy overlay, paragraph level)"
+     },
+     "redundancy/sentence": {
+      "marks": [
+       {
+        "block": 3,
+        "text": "argument structure signal editor result paragraph the claim text text support structure model measure paragraph claim the claim text register.",
+        "overlay": "redundancy",
+        "level": "sentence",
+        "kind": "repeats-earlier"
+       }
+      ],
+      "selects": {
+       "overlay": "redundancy",
+       "level": "sentence"
+      },
+      "status": "Showing sentence-level labels (redundancy overlay, sentence level)"
+     },
+     "topic/section": {
+      "marks": [],
+      "selects": {
+       "overlay": "topic",
+       "level": "section"
+      },
+      "status": "Showing section-level labels (topic overlay has no entries in this sample, section level)"
+     },
+     "topic/paragraph": {
+      "marks": [],
+      "selects": {
+       "overlay": "topic",
+       "level": "paragraph"
+      },
+      "status": "Showing paragraph-level labels (topic overlay has no entries in this sample, paragraph level)"
+     },
+     "topic/sentence": {
+      "marks": [],
+      "selects": {
+       "overlay": "topic",
+       "level": "sentence"
+      },
+      "status": "Showing sentence-level labels (topic overlay has no entries in this sample, sentence level)"
+     }
+    },
+    "seen": {
+     "moves/section": {
+      "elements": [
+       {
+        "block": 4,
+        "pixels": 26452,
+        "differing": 3393,
+        "largest_difference": 237
+       },
+       {
+        "block": 5,
+        "pixels": 53682,
+        "differing": 13471,
+        "largest_difference": 237
+       },
+       {
+        "block": 6,
+        "pixels": 52904,
+        "differing": 13395,
+        "largest_difference": 237
+       },
+       {
+        "block": 7,
+        "pixels": 53682,
+        "differing": 13414,
+        "largest_difference": 237
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 376940,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 4,
+       "lines": [
+        [
+         146.75,
+         200.140625,
+         911.75,
+         233.890625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -129.625,
+       923,
+       811.15625
+      ],
+      "scroll": [
+       591,
+       591
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "moves/paragraph": {
+      "elements": [
+       {
+        "block": 1,
+        "pixels": 53682,
+        "differing": 51154,
+        "largest_difference": 237
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 456223,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 1,
+       "lines": [
+        [
+         146.75,
+         199.96875,
+         911.75,
+         267.46875
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       121.375,
+       923,
+       1062.15625
+      ],
+      "scroll": [
+       340,
+       340
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "moves/sentence": {
+      "elements": [
+       {
+        "block": 9,
+        "pixels": 16321,
+        "differing": 13997,
+        "largest_difference": 190,
+        "on_against_off": {
+         "differing": 14971,
+         "largest_difference": 237
+        },
+        "reference_shots_differing": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 496400,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 9,
+       "lines": [
+        [
+         389.984375,
+         518.65625,
+         871.515625,
+         536.65625
+        ],
+        [
+         146.75,
+         541.15625,
+         497.53125,
+         559.15625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -191.625,
+       923,
+       749.15625
+      ],
+      "scroll": [
+       653,
+       653
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ],
+      "under_the_reference": {
+       "lines": [
+        [
+         389.984375,
+         518.65625,
+         871.515625,
+         536.65625
+        ],
+        [
+         146.75,
+         541.15625,
+         497.53125,
+         559.15625
+        ]
+       ],
+       "scroll": 653
+      },
+      "marks_off_and_again": {
+       "off": [],
+       "again": [
+        {
+         "block": 9,
+         "text": "review context block draft signal review result draft overlay draft context model the signal the claim editor the argument claim.",
+         "overlay": "moves",
+         "level": "sentence",
+         "kind": "finding"
+        }
+       ]
+      }
+     },
+     "register/section": {
+      "elements": [
+       {
+        "block": 8,
+        "pixels": 27230,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 9,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 10,
+        "pixels": 53682,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 11,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 362756,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 8,
+       "lines": [
+        [
+         146.75,
+         441.734375,
+         911.75,
+         475.484375
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -191.625,
+       923,
+       749.15625
+      ],
+      "scroll": [
+       653,
+       653
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "register/paragraph": {
+      "elements": [
+       {
+        "block": 2,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 510584,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 2,
+       "lines": [
+        [
+         146.75,
+         200.46875,
+         911.75,
+         267.96875
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       39.375,
+       923,
+       980.15625
+      ],
+      "scroll": [
+       422,
+       422
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "register/sentence": {
+      "elements": [
+       {
+        "block": 5,
+        "pixels": 18506,
+        "differing": 0,
+        "largest_difference": 0,
+        "on_against_off": {
+         "differing": 0,
+         "largest_difference": 0
+        },
+        "reference_shots_differing": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 501139,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 5,
+       "lines": [
+        [
+         146.75,
+         199.5625,
+         884.234375,
+         217.5625
+        ],
+        [
+         146.75,
+         222.0625,
+         356.734375,
+         240.0625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -184.625,
+       923,
+       756.15625
+      ],
+      "scroll": [
+       646,
+       646
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ],
+      "under_the_reference": {
+       "lines": [
+        [
+         146.75,
+         199.5625,
+         884.234375,
+         217.5625
+        ],
+        [
+         146.75,
+         222.0625,
+         356.734375,
+         240.0625
+        ]
+       ],
+       "scroll": 646
+      },
+      "marks_off_and_again": {
+       "off": [],
+       "again": [
+        {
+         "block": 5,
+         "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim.",
+         "overlay": "register",
+         "level": "sentence",
+         "kind": "formal"
+        }
+       ]
+      }
+     },
+     "support/section": {
+      "elements": [
+       {
+        "block": 0,
+        "pixels": 27230,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 1,
+        "pixels": 53682,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 2,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 3,
+        "pixels": 53682,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 281603,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 0,
+       "lines": [
+        [
+         146.75,
+         199.546875,
+         911.75,
+         233.296875
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       173.375,
+       923,
+       1114.15625
+      ],
+      "scroll": [
+       288,
+       288
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "support/paragraph": {
+      "elements": [
+       {
+        "block": 6,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 496400,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 6,
+       "lines": [
+        [
+         146.75,
+         273.0625,
+         911.75,
+         340.5625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -191.625,
+       923,
+       749.15625
+      ],
+      "scroll": [
+       653,
+       653
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "support/sentence": {
+      "elements": [
+       {
+        "block": 10,
+        "pixels": 19247,
+        "differing": 0,
+        "largest_difference": 0,
+        "on_against_off": {
+         "differing": 78,
+         "largest_difference": 68
+        },
+        "reference_shots_differing": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 495623,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 10,
+       "lines": [
+        [
+         293.84375,
+         601.15625,
+         847.09375,
+         619.15625
+        ],
+        [
+         146.75,
+         623.65625,
+         579.90625,
+         641.65625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -191.625,
+       923,
+       749.15625
+      ],
+      "scroll": [
+       653,
+       653
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ],
+      "under_the_reference": {
+       "lines": [
+        [
+         293.84375,
+         601.15625,
+         847.09375,
+         619.15625
+        ],
+        [
+         146.75,
+         623.65625,
+         579.90625,
+         641.65625
+        ]
+       ],
+       "scroll": 653
+      },
+      "marks_off_and_again": {
+       "off": [],
+       "again": [
+        {
+         "block": 10,
+         "text": "the register structure support reader paragraph model section section section claim argument result claim text method the evidence measure register.",
+         "overlay": "support",
+         "level": "sentence",
+         "kind": "unsupported-claim"
+        }
+       ]
+      }
+     },
+     "redundancy/section": {
+      "elements": [
+       {
+        "block": 4,
+        "pixels": 26452,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 5,
+        "pixels": 53682,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 6,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       },
+       {
+        "block": 7,
+        "pixels": 53682,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 376940,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 4,
+       "lines": [
+        [
+         146.75,
+         200.140625,
+         911.75,
+         233.890625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -129.625,
+       923,
+       811.15625
+      ],
+      "scroll": [
+       591,
+       591
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "redundancy/paragraph": {
+      "elements": [
+       {
+        "block": 11,
+        "pixels": 52904,
+        "differing": 0,
+        "largest_difference": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 496400,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 11,
+       "lines": [
+        [
+         146.75,
+         659.15625,
+         911.75,
+         726.65625
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -191.625,
+       923,
+       749.15625
+      ],
+      "scroll": [
+       653,
+       653
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ]
+     },
+     "redundancy/sentence": {
+      "elements": [
+       {
+        "block": 3,
+        "pixels": 18145,
+        "differing": 0,
+        "largest_difference": 0,
+        "on_against_off": {
+         "differing": 0,
+         "largest_difference": 0
+        },
+        "reference_shots_differing": 0
+       }
+      ],
+      "not_in_the_window": [],
+      "elsewhere": {
+       "pixels": 509807,
+       "differing": 0,
+       "largest_difference": 0,
+       "within": null
+      },
+      "first_element": {
+       "block": 3,
+       "lines": [
+        [
+         146.75,
+         199.96875,
+         888.421875,
+         217.96875
+        ],
+        [
+         146.75,
+         222.46875,
+         333.375,
+         240.46875
+        ]
+       ]
+      },
+      "editor": [
+       135.5,
+       -45.625,
+       923,
+       895.15625
+      ],
+      "scroll": [
+       507,
+       507
+      ],
+      "bar_lower_edge": [
+       53,
+       53
+      ],
+      "under_the_reference": {
+       "lines": [
+        [
+         146.75,
+         199.96875,
+         888.421875,
+         217.96875
+        ],
+        [
+         146.75,
+         222.46875,
+         333.375,
+         240.46875
+        ]
+       ],
+       "scroll": 507
+      },
+      "marks_off_and_again": {
+       "off": [],
+       "again": [
+        {
+         "block": 3,
+         "text": "argument structure signal editor result paragraph the claim text text support structure model measure paragraph claim the claim text register.",
+         "overlay": "redundancy",
+         "level": "sentence",
+         "kind": "repeats-earlier"
+        }
+       ]
+      }
+     }
+    },
+    "off_and_on": {
+     "before": {
+      "marks": [
+       {
+        "block": 1,
+        "text": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+        "overlay": "moves",
+        "level": "paragraph",
+        "kind": "context"
+       }
+      ],
+      "label": "Overlay off",
+      "pressed": "false",
+      "boxes": [
+       [
+        146.75,
+        487.546875,
+        911.75,
+        521.296875
+       ],
+       [
+        146.75,
+        539.96875,
+        911.75,
+        607.46875
+       ],
+       [
+        146.75,
+        622.46875,
+        911.75,
+        689.96875
+       ],
+       [
+        146.75,
+        704.96875,
+        911.75,
+        772.46875
+       ],
+       [
+        146.75,
+        791.140625,
+        911.75,
+        824.890625
+       ],
+       [
+        146.75,
+        843.5625,
+        911.75,
+        911.0625
+       ],
+       [
+        146.75,
+        926.0625,
+        911.75,
+        993.5625
+       ],
+       [
+        146.75,
+        1008.5625,
+        911.75,
+        1076.0625
+       ],
+       [
+        146.75,
+        1094.734375,
+        911.75,
+        1128.484375
+       ],
+       [
+        146.75,
+        1147.15625,
+        911.75,
+        1214.65625
+       ],
+       [
+        146.75,
+        1229.65625,
+        911.75,
+        1297.15625
+       ],
+       [
+        146.75,
+        1312.15625,
+        911.75,
+        1379.65625
+       ]
+      ],
+      "text_left_in_block_1": 155,
+      "scroll": 0,
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": 53
+      }
+     },
+     "off": {
+      "marks": [],
+      "label": "Overlay on",
+      "pressed": "true",
+      "boxes": [
+       [
+        146.75,
+        487.546875,
+        911.75,
+        521.296875
+       ],
+       [
+        146.75,
+        539.96875,
+        911.75,
+        607.46875
+       ],
+       [
+        146.75,
+        622.46875,
+        911.75,
+        689.96875
+       ],
+       [
+        146.75,
+        704.96875,
+        911.75,
+        772.46875
+       ],
+       [
+        146.75,
+        791.140625,
+        911.75,
+        824.890625
+       ],
+       [
+        146.75,
+        843.5625,
+        911.75,
+        911.0625
+       ],
+       [
+        146.75,
+        926.0625,
+        911.75,
+        993.5625
+       ],
+       [
+        146.75,
+        1008.5625,
+        911.75,
+        1076.0625
+       ],
+       [
+        146.75,
+        1094.734375,
+        911.75,
+        1128.484375
+       ],
+       [
+        146.75,
+        1147.15625,
+        911.75,
+        1214.65625
+       ],
+       [
+        146.75,
+        1229.65625,
+        911.75,
+        1297.15625
+       ],
+       [
+        146.75,
+        1312.15625,
+        911.75,
+        1379.65625
+       ]
+      ],
+      "text_left_in_block_1": 146.75,
+      "scroll": 0,
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": 53
+      }
+     },
+     "again": {
+      "marks": [
+       {
+        "block": 1,
+        "text": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+        "overlay": "moves",
+        "level": "paragraph",
+        "kind": "context"
+       }
+      ],
+      "label": "Overlay off",
+      "pressed": "false",
+      "boxes": [
+       [
+        146.75,
+        487.546875,
+        911.75,
+        521.296875
+       ],
+       [
+        146.75,
+        539.96875,
+        911.75,
+        607.46875
+       ],
+       [
+        146.75,
+        622.46875,
+        911.75,
+        689.96875
+       ],
+       [
+        146.75,
+        704.96875,
+        911.75,
+        772.46875
+       ],
+       [
+        146.75,
+        791.140625,
+        911.75,
+        824.890625
+       ],
+       [
+        146.75,
+        843.5625,
+        911.75,
+        911.0625
+       ],
+       [
+        146.75,
+        926.0625,
+        911.75,
+        993.5625
+       ],
+       [
+        146.75,
+        1008.5625,
+        911.75,
+        1076.0625
+       ],
+       [
+        146.75,
+        1094.734375,
+        911.75,
+        1128.484375
+       ],
+       [
+        146.75,
+        1147.15625,
+        911.75,
+        1214.65625
+       ],
+       [
+        146.75,
+        1229.65625,
+        911.75,
+        1297.15625
+       ],
+       [
+        146.75,
+        1312.15625,
+        911.75,
+        1379.65625
+       ]
+      ],
+      "text_left_in_block_1": 155,
+      "scroll": 0,
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": 53
+      }
+     }
+    },
+    "kept": {
+     "marks": [
+      {
+       "block": 5,
+       "text": "reader result model evidence model support claim method signal context argument writing topic section method context revision draft text claim.",
+       "overlay": "register",
+       "level": "sentence",
+       "kind": "formal"
+      }
+     ],
+     "selects": {
+      "overlay": "register",
+      "level": "sentence"
+     },
+     "status": "Loaded overlay-2.md — 12 provisional labels; register overlay, sentence level",
+     "opened": true,
+     "ms": 46
+    },
+    "legend": {
+     "at_the_end": [
+      {
+       "scroll_top": 0,
+       "page_scroll": 675,
+       "window": {
+        "width": 1366,
+        "height": 768,
+        "bar": 75.5
+       },
+       "column": [
+        945.5,
+        63.75,
+        1215.5,
+        700.625
+       ],
+       "places": {
+        "context swatch": {
+         "box": [
+          961.5,
+          246.75,
+          977,
+          262.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "context name": {
+         "box": [
+          984.5,
+          243.25,
+          1199.5,
+          265.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Context"
+        },
+        "context definition": {
+         "box": [
+          984.5,
+          273.25,
+          1199.5,
+          309.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Sets out the background the report starts from."
+        },
+        "gap swatch": {
+         "box": [
+          961.5,
+          318.75,
+          977,
+          334.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "gap name": {
+         "box": [
+          984.5,
+          315.25,
+          1199.5,
+          337.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Gap"
+        },
+        "gap definition": {
+         "box": [
+          984.5,
+          345.25,
+          1199.5,
+          381.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Names what is missing or unresolved in the background."
+        },
+        "method swatch": {
+         "box": [
+          961.5,
+          390.75,
+          977,
+          406.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "method name": {
+         "box": [
+          984.5,
+          387.25,
+          1199.5,
+          409.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Method"
+        },
+        "method definition": {
+         "box": [
+          984.5,
+          417.25,
+          1199.5,
+          435.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Describes how the work was carried out."
+        },
+        "finding swatch": {
+         "box": [
+          961.5,
+          444.75,
+          977,
+          460.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "finding name": {
+         "box": [
+          984.5,
+          441.25,
+          1199.5,
+          463.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Finding"
+        },
+        "finding definition": {
+         "box": [
+          984.5,
+          471.25,
+          1199.5,
+          489.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "States what the work found."
+        },
+        "other swatch": {
+         "box": [
+          961.5,
+          498.75,
+          977,
+          514.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "other name": {
+         "box": [
+          984.5,
+          495.25,
+          1199.5,
+          517.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Other"
+        }
+       },
+       "pixels": {
+        "context swatch": [
+         79,
+         124,
+         172
+        ],
+        "gap swatch": [
+         192,
+         80,
+         77
+        ],
+        "method swatch": [
+         79,
+         157,
+         105
+        ],
+        "finding swatch": [
+         208,
+         139,
+         44
+        ],
+        "other swatch": [
+         154,
+         154,
+         154
+        ]
+       }
+      },
+      {
+       "scroll_top": 0,
+       "page_scroll": 675,
+       "window": {
+        "width": 1366,
+        "height": 768,
+        "bar": 75.5
+       },
+       "column": [
+        945.5,
+        63.75,
+        1215.5,
+        700.625
+       ],
+       "places": {
+        "context swatch": {
+         "box": [
+          961.5,
+          246.75,
+          977,
+          262.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "context name": {
+         "box": [
+          984.5,
+          243.25,
+          1199.5,
+          265.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Context"
+        },
+        "context definition": {
+         "box": [
+          984.5,
+          273.25,
+          1199.5,
+          309.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Sets out the background the report starts from."
+        },
+        "gap swatch": {
+         "box": [
+          961.5,
+          318.75,
+          977,
+          334.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "gap name": {
+         "box": [
+          984.5,
+          315.25,
+          1199.5,
+          337.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Gap"
+        },
+        "gap definition": {
+         "box": [
+          984.5,
+          345.25,
+          1199.5,
+          381.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Names what is missing or unresolved in the background."
+        },
+        "method swatch": {
+         "box": [
+          961.5,
+          390.75,
+          977,
+          406.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "method name": {
+         "box": [
+          984.5,
+          387.25,
+          1199.5,
+          409.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Method"
+        },
+        "method definition": {
+         "box": [
+          984.5,
+          417.25,
+          1199.5,
+          435.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "Describes how the work was carried out."
+        },
+        "finding swatch": {
+         "box": [
+          961.5,
+          444.75,
+          977,
+          460.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "finding name": {
+         "box": [
+          984.5,
+          441.25,
+          1199.5,
+          463.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Finding"
+        },
+        "finding definition": {
+         "box": [
+          984.5,
+          471.25,
+          1199.5,
+          489.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-definition",
+         "text": "States what the work found."
+        },
+        "other swatch": {
+         "box": [
+          961.5,
+          498.75,
+          977,
+          514.25
+         ],
+         "hit": true,
+         "at_point": "span.legend-swatch",
+         "text": ""
+        },
+        "other name": {
+         "box": [
+          984.5,
+          495.25,
+          1199.5,
+          517.75
+         ],
+         "hit": true,
+         "at_point": "span.legend-name",
+         "text": "Other"
+        }
+       },
+       "pixels": {
+        "context swatch": [
+         79,
+         124,
+         172
+        ],
+        "gap swatch": [
+         192,
+         80,
+         77
+        ],
+        "method swatch": [
+         79,
+         157,
+         105
+        ],
+        "finding swatch": [
+         208,
+         139,
+         44
+        ],
+        "other swatch": [
+         154,
+         154,
+         154
+        ]
+       }
+      }
+     ],
+     "first_in_view_at_step": {
+      "context swatch": 0,
+      "context name": 0,
+      "context definition": 0,
+      "gap swatch": 0,
+      "gap name": 0,
+      "gap definition": 0,
+      "method swatch": 0,
+      "method name": 0,
+      "method definition": 0,
+      "finding swatch": 0,
+      "finding name": 0,
+      "finding definition": 0,
+      "other swatch": 0,
+      "other name": 0
+     },
+     "wheel_needed": false,
+     "at_the_top_not_judged": {
+      "not_readable": [
+       "gap definition",
+       "method swatch",
+       "method name",
+       "method definition",
+       "finding swatch",
+       "finding name",
+       "finding definition",
+       "other swatch",
+       "other name"
+      ],
+      "faults": [
+       {
+        "fault": "outside the window",
+        "of": "gap definition",
+        "read": [
+         984.5,
+         765.375,
+         1199.5,
+         801.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "gap definition",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "method swatch",
+        "read": [
+         961.5,
+         810.875,
+         977,
+         826.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "method swatch",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "method name",
+        "read": [
+         984.5,
+         807.375,
+         1199.5,
+         829.875
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "method name",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "method definition",
+        "read": [
+         984.5,
+         837.375,
+         1199.5,
+         855.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "method definition",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "finding swatch",
+        "read": [
+         961.5,
+         864.875,
+         977,
+         880.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "finding swatch",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "finding name",
+        "read": [
+         984.5,
+         861.375,
+         1199.5,
+         883.875
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "finding name",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "finding definition",
+        "read": [
+         984.5,
+         891.375,
+         1199.5,
+         909.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "finding definition",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "other swatch",
+        "read": [
+         961.5,
+         918.875,
+         977,
+         934.375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "other swatch",
+        "read": null
+       },
+       {
+        "fault": "outside the window",
+        "of": "other name",
+        "read": [
+         984.5,
+         915.375,
+         1199.5,
+         937.875
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "other name",
+        "read": null
+       }
+      ],
+      "read": [
+       {
+        "scroll_top": 0,
+        "page_scroll": 0,
+        "window": {
+         "width": 1366,
+         "height": 768,
+         "bar": 75.5
+        },
+        "column": [
+         945.5,
+         483.875,
+         1215.5,
+         1120.75
+        ],
+        "places": {
+         "context swatch": {
+          "box": [
+           961.5,
+           666.875,
+           977,
+           682.375
+          ],
+          "hit": true,
+          "at_point": "span.legend-swatch",
+          "text": ""
+         },
+         "context name": {
+          "box": [
+           984.5,
+           663.375,
+           1199.5,
+           685.875
+          ],
+          "hit": true,
+          "at_point": "span.legend-name",
+          "text": "Context"
+         },
+         "context definition": {
+          "box": [
+           984.5,
+           693.375,
+           1199.5,
+           729.375
+          ],
+          "hit": true,
+          "at_point": "span.legend-definition",
+          "text": "Sets out the background the report starts from."
+         },
+         "gap swatch": {
+          "box": [
+           961.5,
+           738.875,
+           977,
+           754.375
+          ],
+          "hit": true,
+          "at_point": "span.legend-swatch",
+          "text": ""
+         },
+         "gap name": {
+          "box": [
+           984.5,
+           735.375,
+           1199.5,
+           757.875
+          ],
+          "hit": true,
+          "at_point": "span.legend-name",
+          "text": "Gap"
+         },
+         "gap definition": {
+          "box": [
+           984.5,
+           765.375,
+           1199.5,
+           801.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "Names what is missing or unresolved in the background."
+         },
+         "method swatch": {
+          "box": [
+           961.5,
+           810.875,
+           977,
+           826.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": ""
+         },
+         "method name": {
+          "box": [
+           984.5,
+           807.375,
+           1199.5,
+           829.875
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "Method"
+         },
+         "method definition": {
+          "box": [
+           984.5,
+           837.375,
+           1199.5,
+           855.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "Describes how the work was carried out."
+         },
+         "finding swatch": {
+          "box": [
+           961.5,
+           864.875,
+           977,
+           880.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": ""
+         },
+         "finding name": {
+          "box": [
+           984.5,
+           861.375,
+           1199.5,
+           883.875
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "Finding"
+         },
+         "finding definition": {
+          "box": [
+           984.5,
+           891.375,
+           1199.5,
+           909.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "States what the work found."
+         },
+         "other swatch": {
+          "box": [
+           961.5,
+           918.875,
+           977,
+           934.375
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": ""
+         },
+         "other name": {
+          "box": [
+           984.5,
+           915.375,
+           1199.5,
+           937.875
+          ],
+          "hit": false,
+          "at_point": null,
+          "text": "Other"
+         }
+        },
+        "pixels": {
+         "context swatch": [
+          79,
+          124,
+          172
+         ],
+         "gap swatch": [
+          192,
+          80,
+          77
+         ],
+         "method swatch": null,
+         "finding swatch": null,
+         "other swatch": null
+        }
+       }
+      ]
+     }
+    },
+    "document": {
+     "steps_per_transaction": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "markdown_characters": [
+      2607,
+      2607
+     ]
+    }
+   },
+   "controls_detail": {
+    "look": {
+     "faults": [
+      {
+       "fault": "no pixel differs",
+       "of": "moves/section",
+       "block": 4,
+       "pixels": 26452,
+       "largest_difference": 0
+      },
+      {
+       "fault": "no pixel differs",
+       "of": "moves/section",
+       "block": 5,
+       "pixels": 53682,
+       "largest_difference": 0
+      },
+      {
+       "fault": "no pixel differs",
+       "of": "moves/section",
+       "block": 6,
+       "pixels": 52904,
+       "largest_difference": 0
+      },
+      {
+       "fault": "no pixel differs",
+       "of": "moves/section",
+       "block": 7,
+       "pixels": 53682,
+       "largest_difference": 0
+      },
+      {
+       "fault": "no pixel differs",
+       "of": "moves/paragraph",
+       "block": 1,
+       "pixels": 53682,
+       "largest_difference": 0
+      },
+      {
+       "fault": "no pixel differs",
+       "of": "moves/sentence",
+       "block": 9,
+       "pixels": 16150,
+       "largest_difference": 0
+      }
+     ],
+     "figures": {
+      "moves/section": {
+       "elements": [
+        {
+         "block": 4,
+         "pixels": 26452,
+         "differing": 0,
+         "largest_difference": 0
+        },
+        {
+         "block": 5,
+         "pixels": 53682,
+         "differing": 0,
+         "largest_difference": 0
+        },
+        {
+         "block": 6,
+         "pixels": 52904,
+         "differing": 0,
+         "largest_difference": 0
+        },
+        {
+         "block": 7,
+         "pixels": 53682,
+         "differing": 0,
+         "largest_difference": 0
+        }
+       ],
+       "not_in_the_window": [],
+       "elsewhere": {
+        "pixels": 376940,
+        "differing": 0,
+        "largest_difference": 0,
+        "within": null
+       },
+       "first_element": {
+        "block": 4,
+        "lines": [
+         [
+          146.75,
+          200.140625,
+          911.75,
+          233.890625
+         ]
+        ]
+       },
+       "editor": [
+        135.5,
+        -129.625,
+        923,
+        811.15625
+       ],
+       "scroll": [
+        591,
+        591
+       ],
+       "bar_lower_edge": [
+        53,
+        53
+       ]
+      },
+      "moves/paragraph": {
+       "elements": [
+        {
+         "block": 1,
+         "pixels": 53682,
+         "differing": 0,
+         "largest_difference": 0
+        }
+       ],
+       "not_in_the_window": [],
+       "elsewhere": {
+        "pixels": 456223,
+        "differing": 0,
+        "largest_difference": 0,
+        "within": null
+       },
+       "first_element": {
+        "block": 1,
+        "lines": [
+         [
+          146.75,
+          199.96875,
+          911.75,
+          267.46875
+         ]
+        ]
+       },
+       "editor": [
+        135.5,
+        121.375,
+        923,
+        1062.15625
+       ],
+       "scroll": [
+        340,
+        340
+       ],
+       "bar_lower_edge": [
+        53,
+        53
+       ]
+      },
+      "moves/sentence": {
+       "elements": [
+        {
+         "block": 9,
+         "pixels": 16150,
+         "differing": 0,
+         "largest_difference": 0,
+         "on_against_off": {
+          "differing": 279,
+          "largest_difference": 68
+         },
+         "reference_shots_differing": 0
+        }
+       ],
+       "not_in_the_window": [],
+       "elsewhere": {
+        "pixels": 496400,
+        "differing": 0,
+        "largest_difference": 0,
+        "within": null
+       },
+       "first_element": {
+        "block": 9,
+        "lines": [
+         [
+          389.984375,
+          518.65625,
+          907.90625,
+          536.65625
+         ],
+         [
+          146.75,
+          541.15625,
+          452.890625,
+          559.15625
+         ]
+        ]
+       },
+       "editor": [
+        135.5,
+        -191.625,
+        923,
+        749.15625
+       ],
+       "scroll": [
+        653,
+        653
+       ],
+       "bar_lower_edge": [
+        53,
+        53
+       ],
+       "under_the_reference": {
+        "lines": [
+         [
+          389.984375,
+          518.65625,
+          907.90625,
+          536.65625
+         ],
+         [
+          146.75,
+          541.15625,
+          452.890625,
+          559.15625
+         ]
+        ],
+        "scroll": 653
+       },
+       "marks_off_and_again": {
+        "off": [],
+        "again": [
+         {
+          "block": 9,
+          "text": "review context block draft signal review result draft overlay draft context model the signal the claim editor the argument claim.",
+          "overlay": "moves",
+          "level": "sentence",
+          "kind": "finding"
+         }
+        ]
+       }
+      }
+     }
+    },
+    "choice": {
+     "faults": [
+      {
+       "fault": "blocks",
+       "of": "moves/section",
+       "read": [
+        1
+       ],
+       "stated": [
+        4,
+        5,
+        6,
+        7
+       ]
+      },
+      {
+       "fault": "level",
+       "of": "moves/section",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "section"
+      },
+      {
+       "fault": "kind",
+       "of": "moves/section",
+       "read": [
+        "context"
+       ],
+       "stated": "method"
+      },
+      {
+       "fault": "status line",
+       "of": "moves/section",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "sentence",
+       "of": "moves/sentence",
+       "read": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+       "blocks": [
+        1
+       ]
+      },
+      {
+       "fault": "level",
+       "of": "moves/sentence",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "sentence"
+      },
+      {
+       "fault": "kind",
+       "of": "moves/sentence",
+       "read": [
+        "context"
+       ],
+       "stated": "finding"
+      },
+      {
+       "fault": "status line",
+       "of": "moves/sentence",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "register/section",
+       "read": [
+        1
+       ],
+       "stated": [
+        8,
+        9,
+        10,
+        11
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "register/section",
+       "read": [
+        "moves"
+       ],
+       "stated": "register"
+      },
+      {
+       "fault": "level",
+       "of": "register/section",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "section"
+      },
+      {
+       "fault": "kind",
+       "of": "register/section",
+       "read": [
+        "context"
+       ],
+       "stated": "formal"
+      },
+      {
+       "fault": "status line",
+       "of": "register/section",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "register/paragraph",
+       "read": [
+        1
+       ],
+       "stated": [
+        2
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "register/paragraph",
+       "read": [
+        "moves"
+       ],
+       "stated": "register"
+      },
+      {
+       "fault": "kind",
+       "of": "register/paragraph",
+       "read": [
+        "context"
+       ],
+       "stated": "formal"
+      },
+      {
+       "fault": "status line",
+       "of": "register/paragraph",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "sentence",
+       "of": "register/sentence",
+       "read": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+       "blocks": [
+        1
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "register/sentence",
+       "read": [
+        "moves"
+       ],
+       "stated": "register"
+      },
+      {
+       "fault": "level",
+       "of": "register/sentence",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "sentence"
+      },
+      {
+       "fault": "kind",
+       "of": "register/sentence",
+       "read": [
+        "context"
+       ],
+       "stated": "formal"
+      },
+      {
+       "fault": "status line",
+       "of": "register/sentence",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "support/section",
+       "read": [
+        1
+       ],
+       "stated": [
+        0,
+        1,
+        2,
+        3
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "support/section",
+       "read": [
+        "moves"
+       ],
+       "stated": "support"
+      },
+      {
+       "fault": "level",
+       "of": "support/section",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "section"
+      },
+      {
+       "fault": "kind",
+       "of": "support/section",
+       "read": [
+        "context"
+       ],
+       "stated": "unsupported-claim"
+      },
+      {
+       "fault": "status line",
+       "of": "support/section",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "support/paragraph",
+       "read": [
+        1
+       ],
+       "stated": [
+        6
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "support/paragraph",
+       "read": [
+        "moves"
+       ],
+       "stated": "support"
+      },
+      {
+       "fault": "kind",
+       "of": "support/paragraph",
+       "read": [
+        "context"
+       ],
+       "stated": "unsupported-claim"
+      },
+      {
+       "fault": "status line",
+       "of": "support/paragraph",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "sentence",
+       "of": "support/sentence",
+       "read": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+       "blocks": [
+        1
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "support/sentence",
+       "read": [
+        "moves"
+       ],
+       "stated": "support"
+      },
+      {
+       "fault": "level",
+       "of": "support/sentence",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "sentence"
+      },
+      {
+       "fault": "kind",
+       "of": "support/sentence",
+       "read": [
+        "context"
+       ],
+       "stated": "unsupported-claim"
+      },
+      {
+       "fault": "status line",
+       "of": "support/sentence",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "redundancy/section",
+       "read": [
+        1
+       ],
+       "stated": [
+        4,
+        5,
+        6,
+        7
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "redundancy/section",
+       "read": [
+        "moves"
+       ],
+       "stated": "redundancy"
+      },
+      {
+       "fault": "level",
+       "of": "redundancy/section",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "section"
+      },
+      {
+       "fault": "kind",
+       "of": "redundancy/section",
+       "read": [
+        "context"
+       ],
+       "stated": "repeats-earlier"
+      },
+      {
+       "fault": "status line",
+       "of": "redundancy/section",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "blocks",
+       "of": "redundancy/paragraph",
+       "read": [
+        1
+       ],
+       "stated": [
+        11
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "redundancy/paragraph",
+       "read": [
+        "moves"
+       ],
+       "stated": "redundancy"
+      },
+      {
+       "fault": "kind",
+       "of": "redundancy/paragraph",
+       "read": [
+        "context"
+       ],
+       "stated": "repeats-earlier"
+      },
+      {
+       "fault": "status line",
+       "of": "redundancy/paragraph",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "sentence",
+       "of": "redundancy/sentence",
+       "read": "analysis argument context analysis signal sample evidence signal text reader reader measure method result topic method revision the argument the. topic context argument method analysis measure editor paragraph method of of register claim overlay topic of model the the writing.",
+       "blocks": [
+        1
+       ]
+      },
+      {
+       "fault": "overlay",
+       "of": "redundancy/sentence",
+       "read": [
+        "moves"
+       ],
+       "stated": "redundancy"
+      },
+      {
+       "fault": "level",
+       "of": "redundancy/sentence",
+       "read": [
+        "paragraph"
+       ],
+       "stated": "sentence"
+      },
+      {
+       "fault": "kind",
+       "of": "redundancy/sentence",
+       "read": [
+        "context"
+       ],
+       "stated": "repeats-earlier"
+      },
+      {
+       "fault": "status line",
+       "of": "redundancy/sentence",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "marks where none is stated",
+       "of": "topic/section",
+       "read": [
+        1
+       ]
+      },
+      {
+       "fault": "status line",
+       "of": "topic/section",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "marks where none is stated",
+       "of": "topic/paragraph",
+       "read": [
+        1
+       ]
+      },
+      {
+       "fault": "status line",
+       "of": "topic/paragraph",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      },
+      {
+       "fault": "marks where none is stated",
+       "of": "topic/sentence",
+       "read": [
+        1
+       ]
+      },
+      {
+       "fault": "status line",
+       "of": "topic/sentence",
+       "read": "Loaded overlay-1.md — 12 provisional labels; moves overlay, paragraph level"
+      }
+     ]
+    },
+    "legend": {
+     "faults": [
+      {
+       "fault": "no box",
+       "of": "context swatch",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "context name",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "context definition",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "gap swatch",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "gap name",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "gap definition",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "method swatch",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "method name",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "method definition",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "finding swatch",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "finding name",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "finding definition",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "other swatch",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "fault": "no box",
+       "of": "other name",
+       "read": [
+        0,
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    "bar": {
+     "faults": [
+      {
+       "fault": "outside the window",
+       "of": "button at the end",
+       "read": [
+        370.453125,
+        -666,
+        457.953125,
+        -609.5
+       ]
+      },
+      {
+       "fault": "covered",
+       "of": "button at the end",
+       "read": null
+      },
+      {
+       "fault": "outside the window",
+       "of": "overlay at the end",
+       "read": [
+        657,
+        -641.25,
+        769,
+        -611.75
+       ]
+      },
+      {
+       "fault": "covered",
+       "of": "overlay at the end",
+       "read": null
+      },
+      {
+       "fault": "outside the window",
+       "of": "level at the end",
+       "read": [
+        469.203125,
+        -641.25,
+        572.203125,
+        -611.75
+       ]
+      },
+      {
+       "fault": "covered",
+       "of": "level at the end",
+       "read": null
+      }
+     ],
+     "read": {
+      "places": {
+       "button": {
+        "box": [
+         370.453125,
+         -666,
+         457.953125,
+         -609.5
+        ],
+        "hit": false,
+        "at_point": null,
+        "text": "Overlay off"
+       },
+       "overlay": {
+        "box": [
+         657,
+         -641.25,
+         769,
+         -611.75
+        ],
+        "hit": false,
+        "at_point": null,
+        "text": null
+       },
+       "level": {
+        "box": [
+         469.203125,
+         -641.25,
+         572.203125,
+         -611.75
+        ],
+        "hit": false,
+        "at_point": null,
+        "text": null
+       }
+      },
+      "window": {
+       "width": 1366,
+       "height": 768,
+       "bar": -599.5
+      },
+      "scroll": 675
+     }
+    }
+   }
+  }
+ ],
+ "ended": "2026-12-13T02:34:11.168Z"
+}
