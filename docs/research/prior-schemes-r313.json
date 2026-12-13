@@ -1,0 +1,960 @@
+{
+ "source": "docs/research/prior-schemes-r313.md",
+ "source_sha256": "8b92afcc650671027c8d86aef49f59bb50f93b1b0a567383edc3a11c620365b4",
+ "note": "Transcribed by a language model from the study of MV-45; definitions are the study's words",
+ "categories": [
+  {
+   "number": 1,
+   "scheme": "Argumentative Zoning (AZ)",
+   "name": "Aim",
+   "definition": "States the specific goal of this paper",
+   "kind": "role"
+  },
+  {
+   "number": 2,
+   "scheme": "Argumentative Zoning (AZ)",
+   "name": "Textual",
+   "definition": "Says how the paper or section is laid out",
+   "kind": "role"
+  },
+  {
+   "number": 3,
+   "scheme": "Argumentative Zoning (AZ)",
+   "name": "Own",
+   "definition": "Neutral account of the authors' own work: method, results and discussion together",
+   "kind": "role"
+  },
+  {
+   "number": 4,
+   "scheme": "Argumentative Zoning (AZ)",
+   "name": "Background",
+   "definition": "Knowledge the field generally accepts",
+   "kind": "role"
+  },
+  {
+   "number": 5,
+   "scheme": "Argumentative Zoning (AZ)",
+   "name": "Contrast",
+   "definition": "Compares with other work, or names its weakness",
+   "kind": "role",
+   "kind_note": "Role; the comparison alone could be a mark"
+  },
+  {
+   "number": 6,
+   "scheme": "Argumentative Zoning (AZ)",
+   "name": "Basis",
+   "definition": "Agrees with other work or builds on it",
+   "kind": "role",
+   "kind_note": "Role; close to a citation function"
+  },
+  {
+   "number": 7,
+   "scheme": "Argumentative Zoning (AZ)",
+   "name": "Other",
+   "definition": "Neutral account of other researchers' work",
+   "kind": "role",
+   "kind_note": "Role; whose work it is could be a mark"
+  },
+  {
+   "number": 8,
+   "scheme": "AZ-II",
+   "name": "AIM",
+   "definition": "The specific goal or hypothesis of this paper",
+   "kind": "role"
+  },
+  {
+   "number": 9,
+   "scheme": "AZ-II",
+   "name": "NOV_ADV",
+   "definition": "What is new or better in the authors' approach",
+   "kind": "role",
+   "kind_note": "Role; could be a mark"
+  },
+  {
+   "number": 10,
+   "scheme": "AZ-II",
+   "name": "CO_GRO",
+   "definition": "Common ground: nobody's particular knowledge claim",
+   "kind": "role"
+  },
+  {
+   "number": 11,
+   "scheme": "AZ-II",
+   "name": "OTHR",
+   "definition": "Neutral account of a claim that belongs to somebody else",
+   "kind": "role",
+   "kind_note": "Role; whose claim it is could be a mark"
+  },
+  {
+   "number": 12,
+   "scheme": "AZ-II",
+   "name": "PREV_OWN",
+   "definition": "Neutral account of the authors' own earlier claim",
+   "kind": "role",
+   "kind_note": "Role; as above (whose claim it is could be a mark)"
+  },
+  {
+   "number": 13,
+   "scheme": "AZ-II",
+   "name": "OWN_MTHD",
+   "definition": "The method of this work",
+   "kind": "role"
+  },
+  {
+   "number": 14,
+   "scheme": "AZ-II",
+   "name": "OWN_FAIL",
+   "definition": "Something tried in this work that did not succeed",
+   "kind": "role",
+   "kind_note": "Role; could be a mark"
+  },
+  {
+   "number": 15,
+   "scheme": "AZ-II",
+   "name": "OWN_RES",
+   "definition": "A measured or objective outcome of this work",
+   "kind": "role"
+  },
+  {
+   "number": 16,
+   "scheme": "AZ-II",
+   "name": "OWN_CONC",
+   "definition": "A finding or conclusion that needed reasoning, not just a reading",
+   "kind": "role"
+  },
+  {
+   "number": 17,
+   "scheme": "AZ-II",
+   "name": "CODI",
+   "definition": "Neutral comparison with another solution",
+   "kind": "role",
+   "kind_note": "Role; could be a mark"
+  },
+  {
+   "number": 18,
+   "scheme": "AZ-II",
+   "name": "GAP_WEAK",
+   "definition": "A gap in the field, or a problem with others' solutions",
+   "kind": "role"
+  },
+  {
+   "number": 19,
+   "scheme": "AZ-II",
+   "name": "ANTISUPP",
+   "definition": "Clashes with others' results or theory, or claims to beat them",
+   "kind": "role",
+   "kind_note": "Role; close to a citation function"
+  },
+  {
+   "number": 20,
+   "scheme": "AZ-II",
+   "name": "SUPPORT",
+   "definition": "Other work and this work back each other",
+   "kind": "role",
+   "kind_note": "Role; close to a citation function"
+  },
+  {
+   "number": 21,
+   "scheme": "AZ-II",
+   "name": "USE",
+   "definition": "Other work is used in this work",
+   "kind": "role",
+   "kind_note": "Role; close to a citation function"
+  },
+  {
+   "number": 22,
+   "scheme": "AZ-II",
+   "name": "FUT",
+   "definition": "Future work, the authors' own or in general",
+   "kind": "role"
+  },
+  {
+   "number": 23,
+   "scheme": "CoreSC",
+   "name": "Hypothesis",
+   "definition": "A statement not yet confirmed",
+   "kind": "role",
+   "kind_note": "Role; also what a hedge mark catches"
+  },
+  {
+   "number": 24,
+   "scheme": "CoreSC",
+   "name": "Motivation",
+   "definition": "Why the investigation is done",
+   "kind": "role"
+  },
+  {
+   "number": 25,
+   "scheme": "CoreSC",
+   "name": "Background",
+   "definition": "Accepted knowledge and earlier work",
+   "kind": "role"
+  },
+  {
+   "number": 26,
+   "scheme": "CoreSC",
+   "name": "Goal",
+   "definition": "The state the investigation aims at",
+   "kind": "role"
+  },
+  {
+   "number": 27,
+   "scheme": "CoreSC",
+   "name": "Object",
+   "definition": "The thing that is the product or main theme of the work",
+   "kind": "role"
+  },
+  {
+   "number": 28,
+   "scheme": "CoreSC",
+   "name": "Method",
+   "definition": "The means used to reach the goal, or a method of earlier work",
+   "kind": "role"
+  },
+  {
+   "number": 29,
+   "scheme": "CoreSC",
+   "name": "Experiment",
+   "definition": "An experimental method",
+   "kind": "role"
+  },
+  {
+   "number": 30,
+   "scheme": "CoreSC",
+   "name": "Model",
+   "definition": "A theoretical model or framework",
+   "kind": "role"
+  },
+  {
+   "number": 31,
+   "scheme": "CoreSC",
+   "name": "Observation",
+   "definition": "Data or phenomena as recorded",
+   "kind": "role"
+  },
+  {
+   "number": 32,
+   "scheme": "CoreSC",
+   "name": "Result",
+   "definition": "A factual statement about what came out",
+   "kind": "role"
+  },
+  {
+   "number": 33,
+   "scheme": "CoreSC",
+   "name": "Conclusion",
+   "definition": "What is inferred from observations and results",
+   "kind": "role"
+  },
+  {
+   "number": 34,
+   "scheme": "CoreSC",
+   "name": "Second layer: new or old; advantage or disadvantage",
+   "definition": "Whether a method or object is new, and whether a good or bad side of it is named",
+   "kind": "mark"
+  },
+  {
+   "number": 35,
+   "scheme": "PubMed-RCT",
+   "name": "Background",
+   "definition": "What was known before",
+   "kind": "role"
+  },
+  {
+   "number": 36,
+   "scheme": "PubMed-RCT",
+   "name": "Objective",
+   "definition": "What the trial set out to find",
+   "kind": "role"
+  },
+  {
+   "number": 37,
+   "scheme": "PubMed-RCT",
+   "name": "Methods",
+   "definition": "How the trial was done",
+   "kind": "role"
+  },
+  {
+   "number": 38,
+   "scheme": "PubMed-RCT",
+   "name": "Results",
+   "definition": "What was measured",
+   "kind": "role"
+  },
+  {
+   "number": 39,
+   "scheme": "PubMed-RCT",
+   "name": "Conclusions",
+   "definition": "What the authors conclude",
+   "kind": "role"
+  },
+  {
+   "number": 40,
+   "scheme": "CSAbstruct",
+   "name": "Background",
+   "definition": "The field, the problem, earlier work",
+   "kind": "role"
+  },
+  {
+   "number": 41,
+   "scheme": "CSAbstruct",
+   "name": "Objective",
+   "definition": "What the paper sets out to do",
+   "kind": "role"
+  },
+  {
+   "number": 42,
+   "scheme": "CSAbstruct",
+   "name": "Method",
+   "definition": "How it is done",
+   "kind": "role"
+  },
+  {
+   "number": 43,
+   "scheme": "CSAbstruct",
+   "name": "Result",
+   "definition": "What came out",
+   "kind": "role"
+  },
+  {
+   "number": 44,
+   "scheme": "CSAbstruct",
+   "name": "Other",
+   "definition": "None of the four",
+   "kind": "role",
+   "kind_note": "Role (a rest class)",
+   "rest": true
+  },
+  {
+   "number": 45,
+   "scheme": "Swales' CARS",
+   "name": "1.1 Claiming centrality",
+   "definition": "Says the topic matters or draws much interest",
+   "kind": "role",
+   "kind_note": "Role; importance alone could be a mark"
+  },
+  {
+   "number": 46,
+   "scheme": "Swales' CARS",
+   "name": "1.2 Topic generalisations",
+   "definition": "Sets the context or defines a term, without a citation",
+   "kind": "role"
+  },
+  {
+   "number": 47,
+   "scheme": "Swales' CARS",
+   "name": "1.3 Reviewing previous research",
+   "definition": "Says what was found and by whom; a citation decides",
+   "kind": "role",
+   "kind_note": "Role; the citation itself is a mark"
+  },
+  {
+   "number": 48,
+   "scheme": "Swales' CARS",
+   "name": "2.1A Counter-claiming",
+   "definition": "Says earlier work is wrong",
+   "kind": "role"
+  },
+  {
+   "number": 49,
+   "scheme": "Swales' CARS",
+   "name": "2.1B Indicating a gap",
+   "definition": "Says something is missing",
+   "kind": "role"
+  },
+  {
+   "number": 50,
+   "scheme": "Swales' CARS",
+   "name": "2.1C Raising a question",
+   "definition": "Says something is unclear",
+   "kind": "role"
+  },
+  {
+   "number": 51,
+   "scheme": "Swales' CARS",
+   "name": "2.1D Continuing a tradition",
+   "definition": "Says earlier work needs extending",
+   "kind": "role"
+  },
+  {
+   "number": 52,
+   "scheme": "Swales' CARS",
+   "name": "3.1A Outlining purposes",
+   "definition": "Gives the aim, question or hypothesis",
+   "kind": "role"
+  },
+  {
+   "number": 53,
+   "scheme": "Swales' CARS",
+   "name": "3.1B Announcing present research",
+   "definition": "Describes this study and why its method was chosen",
+   "kind": "role"
+  },
+  {
+   "number": 54,
+   "scheme": "Swales' CARS",
+   "name": "3.2 Announcing principal findings",
+   "definition": "Sums up the main findings or their implications",
+   "kind": "role"
+  },
+  {
+   "number": 55,
+   "scheme": "Swales' CARS",
+   "name": "3.3 Indicating structure",
+   "definition": "Says how the rest of the article is laid out",
+   "kind": "role"
+  },
+  {
+   "number": 56,
+   "scheme": "RAAMove",
+   "name": "Background",
+   "definition": "Background",
+   "kind": "role"
+  },
+  {
+   "number": 57,
+   "scheme": "RAAMove",
+   "name": "Gap",
+   "definition": "Gap",
+   "kind": "role"
+  },
+  {
+   "number": 58,
+   "scheme": "RAAMove",
+   "name": "Purpose",
+   "definition": "Purpose",
+   "kind": "role"
+  },
+  {
+   "number": 59,
+   "scheme": "RAAMove",
+   "name": "Method",
+   "definition": "Method",
+   "kind": "role"
+  },
+  {
+   "number": 60,
+   "scheme": "RAAMove",
+   "name": "Result",
+   "definition": "Result",
+   "kind": "role"
+  },
+  {
+   "number": 61,
+   "scheme": "RAAMove",
+   "name": "Conclusion",
+   "definition": "sums up or goes beyond",
+   "kind": "role"
+  },
+  {
+   "number": 62,
+   "scheme": "RAAMove",
+   "name": "Implication",
+   "definition": "drawn, not stated",
+   "kind": "role"
+  },
+  {
+   "number": 63,
+   "scheme": "RAAMove",
+   "name": "Contribution",
+   "definition": "value in theory or practice",
+   "kind": "role"
+  },
+  {
+   "number": 64,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "State of the field, with a citation",
+   "definition": "State of the field, with a citation",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 65,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "State of the field, without a citation",
+   "definition": "State of the field, without a citation",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 66,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "Cited work described",
+   "definition": "Cited work described",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 67,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "Cited work compared",
+   "definition": "Cited work compared",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 68,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "Cited work praised",
+   "definition": "Cited work praised",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 69,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "Cited work criticised",
+   "definition": "Cited work criticised",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 70,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "Own work described",
+   "definition": "Own work described",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 71,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "Own work built on others'",
+   "definition": "Own work built on others'",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 72,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "Own work like or unlike others'",
+   "definition": "Own work like or unlike others'",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 73,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "Own work filling a gap",
+   "definition": "Own work filling a gap",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 74,
+   "scheme": "Related-work labels (Casey et al. 2019)",
+   "name": "Text layout",
+   "definition": "Text layout",
+   "kind": "role",
+   "kind_note": "Roles; several fold a mark (cites, praises, criticises) into the role"
+  },
+  {
+   "number": 75,
+   "scheme": "Hyland's metadiscourse",
+   "name": "Transitions",
+   "definition": "Link main clauses by meaning (and, but, thus)",
+   "kind": "mark"
+  },
+  {
+   "number": 76,
+   "scheme": "Hyland's metadiscourse",
+   "name": "Frame markers",
+   "definition": "Name a step, a sequence or a stage of the text",
+   "kind": "mark",
+   "kind_note": "Mark; a role when the whole sentence does it"
+  },
+  {
+   "number": 77,
+   "scheme": "Hyland's metadiscourse",
+   "name": "Endophoric markers",
+   "definition": "Point to another part of the same text",
+   "kind": "mark",
+   "kind_note": "Mark; a role when the whole sentence does it"
+  },
+  {
+   "number": 78,
+   "scheme": "Hyland's metadiscourse",
+   "name": "Evidentials",
+   "definition": "Point to a source outside the text",
+   "kind": "mark"
+  },
+  {
+   "number": 79,
+   "scheme": "Hyland's metadiscourse",
+   "name": "Code glosses",
+   "definition": "Explain or exemplify what was just said",
+   "kind": "mark",
+   "kind_note": "Mark; a role when the whole sentence does it"
+  },
+  {
+   "number": 80,
+   "scheme": "Hyland's metadiscourse",
+   "name": "Hedges",
+   "definition": "Hold back full commitment to a statement",
+   "kind": "mark"
+  },
+  {
+   "number": 81,
+   "scheme": "Hyland's metadiscourse",
+   "name": "Boosters",
+   "definition": "Stress force or certainty",
+   "kind": "mark"
+  },
+  {
+   "number": 82,
+   "scheme": "Hyland's metadiscourse",
+   "name": "Attitude markers",
+   "definition": "Show the writer's feeling or judgement about a statement",
+   "kind": "mark"
+  },
+  {
+   "number": 83,
+   "scheme": "Hyland's metadiscourse",
+   "name": "Engagement markers",
+   "definition": "Address the reader or draw them in",
+   "kind": "mark"
+  },
+  {
+   "number": 84,
+   "scheme": "Hyland's metadiscourse",
+   "name": "Self mentions",
+   "definition": "Refer to the authors themselves",
+   "kind": "mark"
+  },
+  {
+   "number": 85,
+   "scheme": "BioScope",
+   "name": "speculation",
+   "definition": "A cue word says that something is uncertain or only possible; its reach in the sentence is marked too. A question counts only if it holds such a word",
+   "kind": "mark"
+  },
+  {
+   "number": 86,
+   "scheme": "BioScope",
+   "name": "negation",
+   "definition": "A cue word says that something does not exist or did not happen",
+   "kind": "mark"
+  },
+  {
+   "number": 87,
+   "scheme": "CoNLL-2010",
+   "name": "uncertain sentence, biology",
+   "definition": "The sentence holds at least one hedge cue",
+   "kind": "mark"
+  },
+  {
+   "number": 88,
+   "scheme": "CoNLL-2010",
+   "name": "weasel, Wikipedia",
+   "definition": "The wording suggests something important but is vague, evasive or without a source. Also covers sweeping generalisation, superlatives and \"clearly\", which Hyland would call a booster",
+   "kind": "mark"
+  },
+  {
+   "number": 89,
+   "scheme": "Szeged",
+   "name": "epistemic",
+   "definition": "Possible, but not known to be true or false",
+   "kind": "mark"
+  },
+  {
+   "number": 90,
+   "scheme": "Szeged",
+   "name": "doxastic",
+   "definition": "Somebody believes it",
+   "kind": "mark"
+  },
+  {
+   "number": 91,
+   "scheme": "Szeged",
+   "name": "investigation",
+   "definition": "It is being examined, the answer is not in yet",
+   "kind": "mark",
+   "kind_note": "Mark; \"we examined\" may also be a role"
+  },
+  {
+   "number": 92,
+   "scheme": "Szeged",
+   "name": "condition",
+   "definition": "True only if something else is",
+   "kind": "mark"
+  },
+  {
+   "number": 93,
+   "scheme": "Pei and Jurgens 2021",
+   "name": "Sentence-level certainty",
+   "definition": "How certain a finding sounds, on a six-point scale",
+   "kind": "mark",
+   "kind_note": "Mark (a scale, not a yes or no)"
+  },
+  {
+   "number": 94,
+   "scheme": "Pei and Jurgens 2021",
+   "name": "Aspect-level certainty",
+   "definition": "Whether number, extent, probability, condition, suggestion or framing is present, and stated as certain or uncertain",
+   "kind": "mark"
+  },
+  {
+   "number": 95,
+   "scheme": "Teufel (citation function)",
+   "name": "Weak",
+   "definition": "Names a weakness of the cited work",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 96,
+   "scheme": "Teufel (citation function)",
+   "name": "CoCoGM",
+   "definition": "Neutral comparison of goals or methods",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 97,
+   "scheme": "Teufel (citation function)",
+   "name": "CoCo-",
+   "definition": "Says own work is better than the cited work",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 98,
+   "scheme": "Teufel (citation function)",
+   "name": "CoCoR0",
+   "definition": "Neutral comparison of results",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 99,
+   "scheme": "Teufel (citation function)",
+   "name": "CoCoXY",
+   "definition": "Compares two cited works with each other",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 100,
+   "scheme": "Teufel (citation function)",
+   "name": "PBas",
+   "definition": "The cited work is the starting point",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 101,
+   "scheme": "Teufel (citation function)",
+   "name": "PUse",
+   "definition": "Uses its tools, data or definitions as they are",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 102,
+   "scheme": "Teufel (citation function)",
+   "name": "PModi",
+   "definition": "Uses them with changes",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 103,
+   "scheme": "Teufel (citation function)",
+   "name": "PMot",
+   "definition": "Speaks well of it to motivate own work",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 104,
+   "scheme": "Teufel (citation function)",
+   "name": "PSim",
+   "definition": "Says own and cited work are alike",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 105,
+   "scheme": "Teufel (citation function)",
+   "name": "PSup",
+   "definition": "Own and cited work back each other",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 106,
+   "scheme": "Teufel (citation function)",
+   "name": "Neut",
+   "definition": "Neutral mention, or too little to tell; 62.7 % of citations",
+   "kind": "neither",
+   "kind_note": "Kind of citation (a rest class). In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark.",
+   "rest": true
+  },
+  {
+   "number": 107,
+   "scheme": "Jurgens (citation function)",
+   "name": "Background",
+   "definition": "Gives information relevant to the field",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 108,
+   "scheme": "Jurgens (citation function)",
+   "name": "Motivation",
+   "definition": "Shows why data, goals or methods are needed",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 109,
+   "scheme": "Jurgens (citation function)",
+   "name": "Uses",
+   "definition": "Uses the cited data or methods",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 110,
+   "scheme": "Jurgens (citation function)",
+   "name": "Extension",
+   "definition": "Develops them further",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 111,
+   "scheme": "Jurgens (citation function)",
+   "name": "Comparison or contrast",
+   "definition": "States likeness or difference",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 112,
+   "scheme": "Jurgens (citation function)",
+   "name": "Future",
+   "definition": "Names the cited work as a path for later",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 113,
+   "scheme": "SciCite (citation function)",
+   "name": "Background",
+   "definition": "Gives context on a problem, concept or topic",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 114,
+   "scheme": "SciCite (citation function)",
+   "name": "Method",
+   "definition": "Uses a method, tool, approach or dataset",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 115,
+   "scheme": "SciCite (citation function)",
+   "name": "Result comparison",
+   "definition": "Compares own results with those of others",
+   "kind": "neither",
+   "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+  },
+  {
+   "number": 116,
+   "scheme": "Essays",
+   "name": "major claim",
+   "definition": "The author's stand on the topic",
+   "kind": "role"
+  },
+  {
+   "number": 117,
+   "scheme": "Essays",
+   "name": "claim",
+   "definition": "The central statement of one argument, for or against the stand",
+   "kind": "role"
+  },
+  {
+   "number": 118,
+   "scheme": "Essays",
+   "name": "premise",
+   "definition": "A reason given for a claim or another premise",
+   "kind": "role"
+  },
+  {
+   "number": 119,
+   "scheme": "Sci-Arg",
+   "name": "own claim",
+   "definition": "An argued statement about the authors' own work",
+   "kind": "role"
+  },
+  {
+   "number": 120,
+   "scheme": "Sci-Arg",
+   "name": "background claim",
+   "definition": "An argued statement about related work or common practice",
+   "kind": "role",
+   "kind_note": "Role; whose claim it is could be a mark"
+  },
+  {
+   "number": 121,
+   "scheme": "Sci-Arg",
+   "name": "data",
+   "definition": "A fact, reference or example given for or against a claim",
+   "kind": "role"
+  },
+  {
+   "number": 122,
+   "scheme": "AbstRCT",
+   "name": "claim",
+   "definition": "The authors' concluding statement on the outcome of the trial; a major claim is the more general one",
+   "kind": "role"
+  },
+  {
+   "number": 123,
+   "scheme": "AbstRCT",
+   "name": "evidence",
+   "definition": "An observation or measurement that backs or attacks a claim",
+   "kind": "role"
+  },
+  {
+   "number": 124,
+   "scheme": "Achakulvisut et al. 2019",
+   "name": "Biomedical claim",
+   "definition": "Says something is better, proposes something new, or reports a new finding or cause",
+   "kind": "mark",
+   "kind_note": "Yes/no label, so a mark in form; a role in content"
+  },
+  {
+   "number": 125,
+   "scheme": "Levy et al. 2014",
+   "name": "Context-dependent claim",
+   "definition": "A short general statement for or against a given topic",
+   "kind": "neither",
+   "kind_note": "Neither: needs a topic"
+  },
+  {
+   "number": 126,
+   "scheme": "ClaimBuster",
+   "name": "check-worthy factual",
+   "definition": "A factual claim the public would want checked",
+   "kind": "mark"
+  },
+  {
+   "number": 127,
+   "scheme": "ClaimBuster",
+   "name": "unimportant factual",
+   "definition": "A factual claim not worth checking",
+   "kind": "mark"
+  },
+  {
+   "number": 128,
+   "scheme": "ClaimBuster",
+   "name": "non-factual",
+   "definition": "Opinion, belief, or most questions",
+   "kind": "mark"
+  }
+ ]
+}
