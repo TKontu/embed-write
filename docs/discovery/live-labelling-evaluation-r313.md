@@ -236,7 +236,7 @@ Rows **MV-33**, **MV-34** and **MV-35** stand in `docs/todo-09-corpus.md` after 
 
 ## 8. Re-evaluation after the operator's research (R313, part 248)
 
-2026-12-13. Written by the planner of supervised round 16 on the strong model (LLM-built), on the operator's instruction, with D-087 in hand ("We can deploy any models needed"). Reviewed by one strong-model reviewer who wrote none of it, before merge (D-034). No request was sent to any model and nothing was computed for it: every figure of this project quoted here was already in section 3 or in MV-27's and MV-31's records. Sections 1 to 5 and 7 are left as they were written; where this section differs, this section holds.
+2026-12-13. Written by the planner of supervised round 16 on the strong model (LLM-built), on the operator's instruction, with D-087 in hand ("We can deploy any models needed"). Reviewed by one strong-model reviewer who wrote none of it, before merge (D-034): needs-fix, 6 material findings, all in the wording of row MV-36 and of the note on MV-33, all applied; every figure quoted from the research and from this project's records was checked and holds. No request was sent to any model and nothing was computed for it: every figure of this project quoted here was already in section 3 or in MV-27's and MV-31's records. Sections 1 to 5 and 7 are left as they were written; where this section differs, this section holds.
 
 ### For the operator, in short
 
@@ -255,7 +255,7 @@ Rows **MV-33**, **MV-34** and **MV-35** stand in `docs/todo-09-corpus.md` after 
 
 - **How good a tagger is on this corpus.** Its high figures are on abstracts with a fixed order of roles. Here the label changes at more than half of the gaps between sentences and order is not shown (SQ-03, SQ-04). The full-paper figures it cites are far lower, and it says so.
 - **Whether prompted readers are as weak here as in its benchmarks.** The 36 to 46 F1 are zero- or few-shot models of 8 to 12 B parameters on abstracts, without definitions of the kind our inventory gives. Our local reader is larger, reads the section with a decision procedure, and agrees with two cloud readers nearly as they agree with each other (MV-20). So "a tagger beats a prompted model by 25 to 45 points" is not expected here; "a tagger comes near the reader at a small part of the time" is the claim worth testing.
-- **Whether 4,153 sentences are enough.** It recommends 10,000 to 30,000 and cites one study that reached high accuracy from a few thousand. MV-36 is run on what is stored; a reading under its bars may be the size, and its row says that.
+- **Whether 4,153 sentences are enough.** It recommends 10,000 to 30,000 and cites one study that reached high accuracy from a few thousand sentences (person-made labels, a fine-tuned large model). MV-36 is run on what is stored; a reading under its bars may be the size, and its row says that.
 - **Its latency figures** are derived from throughput, as it says. MV-36 measures them.
 
 ### The new ranking
@@ -274,13 +274,14 @@ Rows **MV-33**, **MV-34** and **MV-35** stand in `docs/todo-09-corpus.md` after 
 ### The choices made in MV-36, and why
 
 - **MV-31's population and folds, unchanged,** so the tagger's kappa stands beside 0.406 and 0.424 without a second look at different data.
-- **Soft targets from two hard labels.** The research asks for the readers' probabilities; none is stored, and getting them means reading the corpus again. The mean of two one-hot labels keeps a split as a split and uses all 4,105 doubly labelled sentences. An arm on agreed labels only stands beside.
+- **Soft targets from two hard labels.** The research asks for the readers' probabilities; none is stored, and getting them means reading the corpus again. The mean of two one-hot labels keeps a split as a split and uses all 4,153 sentences (4,105 with a move from both readers). An arm on agreed labels only stands beside.
 - **No heading, no place, no neighbour's label in the input.** The report warns that place features learn document templates and that neighbours' gold labels inflate scores by 5 to 20 points; heading and document were the rivals the probe did not beat in MV-10. The encoder still sees where a sentence stands in its section, because it reads the section; that is the method, and the limits name it.
 - **Rate and epochs chosen inside the training folds.** Part 243's rows tuned nothing. A fine-tuned model with one fixed, unlucky setting would read "does not work" for the wrong reason, so two rates and the number of epochs are chosen on a set-aside training fold, never on a test fold.
 - **The comparison with the local reader is the weak part.** The tagger is trained on M's and D's labels and scored against them; L learnt from neither. Q can flatter the tagger. The bar on Q is therefore tighter than MV-32's, reading (2) leads to no product use, and MV-33's `read` scores both against the marker.
 
 ### What I am least sure of here
 
+- **Whether the settings train the model at all.** About 160 sections per fold give few optimiser updates; the reviewer's points (updates of 2 sections, a third rate, no 16-bit floats, one schedule for the inner and the final models) are in the row, from knowledge of such models and not from a run here.
 - **Whether the bars are in the right place.** 0.55 and -0.10 are set without any fit to look at, and the first could be too low to mean "usable" or the second too kind for the reason just given.
 - **Whether training on 160-odd sections per fold is stable.** Three seeds and an averaged prediction are the guard; each seed is reported alone.
 - **Not asking for a larger gold set now.** The research's size is right for what it wants to do. I hold it back because the first sitting has not happened and 15 older marks are still owed; if the operator would rather label for some hours at once, that is theirs to say, and the row for it can be frozen the same day.
