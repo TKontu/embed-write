@@ -369,16 +369,29 @@ export function renderMethodTexts(doc, genre) {
  * @param {(el: Element) => SupportView | null} [getSupport] IN-03: support flag for a move mark.
  * @param {(el: Element) => RegisterFlag | null} [getRegister] IN-04: register flag for a move mark.
  * @param {(el: Element, label: string) => void} [onCorrect] IN-05: adds the "Correct label"
- *   control to a paragraph-level move mark's panel (`data-signal-level` absent or `paragraph`);
- *   called with the chosen genre move id on Save. IN-09: a mark of any other level gets a line
- *   saying that labels are corrected at the paragraph level.
+ *   control to the panel of the selected mark when it is paragraph-level (`data-signal-level`
+ *   absent or `paragraph`); called with the chosen genre move id on Save. IN-10: a paragraph-level
+ *   mark that is not the selected one gets a line saying to click it first. IN-09: a mark of any
+ *   other level gets a line saying that labels are corrected at the paragraph level.
  */
 export function mountInspector(editorDom, mount, getGenre, getEvidence, getSupport, getRegister, onCorrect) {
   const doc = mount.ownerDocument;
-  /** @type {Element | null} */
-  let selected = null;
-  /** @param {Element | null} el */
-  const show = (el) => {
+  /** @type {any} the view last given to `update` */
+  let lastView = null;
+  // IN-10: looked up each time, since the editor may have redrawn the mark's element since.
+  /** @returns {Element | null} the mark at the selection's start */
+  const selectedMark = () => {
+    if (!lastView) return null;
+    try {
+      const { node } = lastView.domAtPos(lastView.state.selection.from);
+      const base = node && node.nodeType === 1 ? node : node && node.parentElement;
+      return base && typeof base.closest === 'function' ? base.closest('[data-signal-kind]') : null;
+    } catch { return null; }
+  };
+  /** @param {Element | null} pointed the mark under the mouse, or null for the selected one */
+  const show = (pointed) => {
+    const selected = selectedMark();
+    const el = pointed ?? selected;
     const info = el ? inspectSignal(signalAttrs(el), getGenre()) : null;
     const ev = el && info && getEvidence ? getEvidence(el) : null;
     const sup = el && info && getSupport ? getSupport(el) : null;
@@ -386,7 +399,7 @@ export function mountInspector(editorDom, mount, getGenre, getEvidence, getSuppo
     const panel = renderInspector(doc, info, ev, sup, reg);
     // IN-08: a correction is a paragraph's label, so a section or sentence mark has no control.
     const level = el?.getAttribute('data-signal-level') ?? 'paragraph';
-    if (el && info && onCorrect && level === 'paragraph') {
+    if (el && info && onCorrect && level === 'paragraph' && el === selected) {
       const genre = getGenre();
       const moves = genre && Array.isArray(genre.moves) ? genre.moves : [];
       const target = el;
@@ -394,10 +407,11 @@ export function mountInspector(editorDom, mount, getGenre, getEvidence, getSuppo
       panel.querySelector(':scope > a')?.after(renderCorrectionControl(doc, { moves, current: info.methodId,
         onSave: (id) => onCorrect(target, id) }));
     } else if (el && info && onCorrect) {
-      // IN-09: say where a label is corrected, in the place of the control.
+      // IN-09, IN-10: say where or how a label is corrected, in the place of the control.
       const hint = doc.createElement('p');
       hint.className = 'inspector-correct-hint';
-      hint.textContent = 'Labels are corrected at the paragraph level.';
+      hint.textContent = level === 'paragraph' ? 'Click the passage to correct its label.'
+        : 'Labels are corrected at the paragraph level.';
       panel.querySelector(':scope > a')?.after(hint);
     }
     mount.replaceChildren(panel);
@@ -406,23 +420,17 @@ export function mountInspector(editorDom, mount, getGenre, getEvidence, getSuppo
   const over = (e) => {
     const t = /** @type {any} */ (e.target);
     const el = t && typeof t.closest === 'function' ? t.closest('[data-signal-kind]') : null;
-    show(el && editorDom.contains(el) ? el : selected);
+    show(el && editorDom.contains(el) ? el : null);
   };
-  const leave = () => show(selected);
+  const leave = () => show(null);
   editorDom.addEventListener('mouseover', over);
   editorDom.addEventListener('mouseleave', leave);
   show(null);
   return {
     /** @param {any} view */
     update(view) {
-      let el = null;
-      try {
-        const { node } = view.domAtPos(view.state.selection.from);
-        const base = node && node.nodeType === 1 ? node : node && node.parentElement;
-        el = base && typeof base.closest === 'function' ? base.closest('[data-signal-kind]') : null;
-      } catch { el = null; }
-      selected = el;
-      show(el);
+      lastView = view;
+      show(null);
     },
     destroy() {
       editorDom.removeEventListener('mouseover', over);

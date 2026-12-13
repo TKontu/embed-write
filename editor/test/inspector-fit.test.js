@@ -31,7 +31,7 @@ const EVIDENCE = { from: 'context', to: 'method', count: 1, of: 1 };
 const SUPPORT = { evidence: { block: 1, candidates: [{ block: 3, score: 0.4 }] }, excerptOf: () => 'a passage' };
 const REGISTER = { block: 1, feature: 'sentence length' };
 
-/** The panel after pointing at the second of two marks, with or without the three sections. */
+/** The panel after selecting (IN-10) and pointing at the second of two marks, with or without the three sections. */
 function pointed({ sections, previous, onCorrect = () => {} }) {
   const dom = document.createElement('div');
   const mount = document.createElement('div');
@@ -44,6 +44,7 @@ function pointed({ sections, previous, onCorrect = () => {} }) {
   if (previous) mark.setAttribute('data-signal-previous', previous);
   const give = (value) => () => (sections ? value : null);
   const inspector = mountInspector(dom, mount, () => genre, give(EVIDENCE), give(SUPPORT), give(REGISTER), onCorrect);
+  inspector.update({ domAtPos: () => ({ node: mark, offset: 0 }), state: { selection: { from: 1 } } });
   mark.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
   const panel = mount.querySelector('.inspector');
   return { panel, mark, inspector, order: [...panel.children].map((el) => el.className || el.tagName.toLowerCase()) };

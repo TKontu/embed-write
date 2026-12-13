@@ -300,8 +300,8 @@ async function inTheme(cdp, errors, url, theme, genre) {
   /** @type {Record<number, any>} */
   const pointedAt = {};
   for (const block of [10, 11, 7]) { pointedAt[block] = await point(cdp, block); pointed[block] = await facts(); }
-  // 3
-  await point(cdp, 10);
+  // 3: clicked, since IN-10 offers the select and Save on the selected passage only
+  await click(cdp, 10);
   const places = await call(cdp, 'places');
   const boxes = await call(cdp, 'boxes');
   const selectionThen = await call(cdp, 'selection');
@@ -313,13 +313,15 @@ async function inTheme(cdp, errors, url, theme, genre) {
   if (part) await mouse(cdp, 'mouseMoved', part);
   await call(cdp, 'settle');
   const onPanel = part ? await facts() : null;
-  // recorded, not judged: the way from block 10 to Save with the selection elsewhere; nothing is clicked
+  // recorded, not judged: the way from block 10 towards Save with the selection elsewhere; nothing is clicked.
+  // Since IN-10 there is no Save with block 10 only pointed at, so the mouse goes to the panel.
   await point(cdp, 10);
   const valueAt10 = valueOf(await facts());
-  const way = await aim(cdp, await call(cdp, 'control', 'save'));
+  const saveThere = await call(cdp, 'control', 'save');
+  const way = await aim(cdp, saveThere);
   if (way.at) await mouse(cdp, 'mouseMoved', way.at);
   await call(cdp, 'settle');
-  const fallback = { selection: await call(cdp, 'selection'), value_at_block_10: valueAt10, mouse_moved_to: way.to === 'the control' ? 'where Save stood' : 'the panel (Save stood outside the window)', mouse_at: way.at, value_then: valueOf(await facts()) };
+  const fallback = { selection: await call(cdp, 'selection'), value_at_block_10: valueAt10, mouse_moved_to: way.to === 'the control' ? 'where Save stood' : saveThere ? 'the panel (Save stood outside the window)' : 'the middle of the panel\'s part in the window (no Save in the panel with block 10 only pointed at)', mouse_at: way.at, value_then: valueOf(await facts()) };
   // 5
   const findingClick = await click(cdp, 30);
   const link = await pressControl(cdp, 'method link');
@@ -345,7 +347,7 @@ async function inTheme(cdp, errors, url, theme, genre) {
     'method text': judgeMethod(methodText, methodWindow.window, finding), correct: judgeCorrect(correction.r, colour), document: judgeDocument(before, after, steps), kept: judgeKept(kept) };
 
   await open(cdp, errors, url, theme);
-  await point(cdp, 10);
+  await click(cdp, 10);
   await call(cdp, 'style', controlCss.panel);
   await call(cdp, 'settle');
   const a = { places: await call(cdp, 'places'), window: await call(cdp, 'win') };

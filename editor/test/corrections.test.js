@@ -12,6 +12,7 @@ setupDom();
 const { createEditor } = await import('../src/index.js');
 const { moveOverlayPlugin } = await import('../demo/overlay.js');
 const { startServer } = await import('../demo/server.js');
+const { TextSelection } = await import('@milkdown/prose/state');
 const { mountInspector, renderCorrectionControl } = await import('../src/inspector.js');
 const { resolveMoveLabel, applyCorrections, addCorrection, checkCorrections, EXPERT_LAYER } = await import('../src/corrections.js');
 
@@ -145,6 +146,9 @@ test('(f) demo wiring: correcting a block relabels the mark and the inspector sa
     view.dispatch(view.state.tr.setMeta('demo:loaded', true));
     const markAt = (b) => [...root.querySelectorAll('[data-signal-kind]')].find((m) => blockOf(m) === b);
     const hover = (b) => markAt(b).dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+    // IN-10: the control is the selected passage's, so block 0 is selected first.
+    view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(1))));
+    inspector.update(view);
     hover(0);
     assert.equal(markAt(0).getAttribute('data-move'), 'context');
     const select = mount.querySelector('.inspector-correct-select');
