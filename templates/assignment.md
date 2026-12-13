@@ -7,6 +7,8 @@
 - Premises: <1–3 beliefs the objective rests on, each with the command or file:line that checks it>
 - Expected files and editable records: <ownership; name shared seams>
 - Resources / artifacts: <permitted services, exclusive ownership, provisioned data or none>
+- Model unload: <for a lane that loads a llama-swap model: the model, and the step that unloads it when the
+  run ends, fails or stops (command in AGENTS.md, "Local compute"; D-089); otherwise N/A>
 - Acceptance: <observable behavior and expected results>
 - Connections / scale: <production caller of each new public symbol, producer/consumer of each data
   shape (or "unwired by design" plus the item that wires it); bounds on memory, batch sizes and
