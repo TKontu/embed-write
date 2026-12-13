@@ -1,7 +1,8 @@
-"""MV-22 page (D-078 to D-080): three sections with the sentence moves two language models agreed on.
+"""MV-22 page (D-078 to D-080): three sections with the sentence moves two language models agreed on, in one colour
+per move (MV-25, D-084).
 
 LLM-built labels, MV-20's stored outcomes of arms L and D; no expert or operator judged one, and nothing here sends a
-request. The row in ``docs/todo-09-corpus.md`` fixes every rule and word below. Commands, in order::
+request. The two rows in ``docs/todo-09-corpus.md`` fix every rule and word below. Commands, in order::
 
     python -m service.review_moves freeze  --out OUT
     python -m service.review_moves build   --out OUT --root ROOT [--page ID]
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 from pathlib import Path
 import time
@@ -30,6 +32,7 @@ from service.review_calibration import Refusal
 from service.review_pages import _register
 
 PAGE = 'moves-r313'
+TEMPLATE_SHA = 'e15c64a161c6d3d623393fa2db67d345b4680faec23ed6bbc04022f3db7467d7'  # MV-25: reviewserver 1ecd950
 SECTIONS, MIN_WORDS, MAX_WORDS = 3, 250, 600
 ARMS = ('L', 'D')
 REQUESTS_SHA = '42fa5df01ae0d324daaaa38e047abc658c3fb182362b6d9490a0291210df6550'  # MV-20's run record
@@ -155,7 +158,8 @@ def _words_outside(text, spans) -> int:
 
 
 def page_data(sections, labels, definitions) -> dict:
-    """The template's document, the counts and the answer choices. ``labels``: (L, D) pairs per section."""
+    """The template's document, the counts and the answer choices. ``labels``: (L, D) pairs per section;
+    ``definitions``: the inventory, whose order is the legend's."""
     blocks, notes, questions, reasons, total, outside = [], [], [], Counter(), 0, 0
     for n, (section, pairs) in enumerate(zip(sections, labels, strict=True), 1):
         heading = rp.show(section['heading'] or '')
@@ -181,11 +185,12 @@ def page_data(sections, labels, definitions) -> dict:
             for start, end, move in _runs(text, spans, [next(moves) for _ in spans]):
                 notes.append({'id': f'm{len(notes) + 1:02d}', 'side': 'left', 'kind': 'move', 'block': block,
                               'start': rp._utf16(text[:start]), 'end': rp._utf16(text[:end]),
-                              'title': move, 'body': definitions[move]})
+                              'title': move, 'body': definitions[move], 'category': move})
     unmarked = sum(reasons.values())
     view = {'schema': 'doc-review/1', 'title': TITLE,
             'subtitle': SUBTITLE.format(unmarked=unmarked, sentences=total)
             + (NOT_ASKED.format(words=outside) if outside else ''),
+            'categories': [{'key': move, 'label': move.capitalize()} for move in definitions],
             'blocks': blocks, 'annotations': questions + notes}
     return {'view': view, 'choices': {q['id']: {o: o for o in OPTIONS} for q in questions},
             'counts': {'words': [section_words(s) for s in sections], 'sentences': total, 'marked': total - unmarked,
@@ -253,6 +258,9 @@ def build(out, root, page=PAGE) -> dict:
     """Build and register the page from the frozen choice; its key goes to OUT first. Returns counts only."""
     out, root = Path(out), Path(root).resolve()
     path, code = rp.build_checks(out, root, page)
+    template = rp.TEMPLATE.read_bytes()
+    if hashlib.sha256(template).hexdigest() != TEMPLATE_SHA:
+        raise Refusal('refused: the template file is not the one the row names')
     frozen = json.loads(path.read_text(encoding='utf-8'))
     loaded = load_sections()
     choice = _choice(loaded)
@@ -261,7 +269,7 @@ def build(out, root, page=PAGE) -> dict:
     sections = [loaded['sections'][s['drawn']] for s in choice['sections']]
     labels = load_labels(loaded)
     data = page_data(sections, [labels[s['key']] for s in sections], loaded['inventory'])
-    html, page_sha, template_sha = rp.render_doc_review(page, data['view'], rp.TEMPLATE.read_bytes())
+    html, page_sha, template_sha = rp.render_doc_review(page, data['view'], template)
     key = {'page': page, 'page_sha256': page_sha, 'template_sha256': template_sha, 'freeze_sha256': ec.sha256(path),
            'code': code, 'choices': data['choices'], 'counts': data['counts']}
     (out / f'key-{page}-{page_sha[:12]}.json').write_text(json.dumps(key, indent=1, ensure_ascii=False) + '\n',
