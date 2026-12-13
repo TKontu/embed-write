@@ -13,12 +13,25 @@ import { renderMinimap } from './minimap.js';
  */
 
 /**
- * Collapse a moves.json label list into its run sequence of move ids, in block order.
+ * OV-06: is this sidecar entry a block move, i.e. a move label of a whole paragraph-level block?
+ * Entries of other overlays and the section-level and sentence-level move entries are not steps of
+ * the sequence. 'moves' and 'paragraph' are DEFAULT_OVERLAY and DEFAULT_GRANULARITY of
+ * decorations.js, written out because importing them would pull ProseMirror into this pure module.
+ * @param {any} e
+ * @returns {boolean}
+ */
+const isBlockMove = (e) => Number.isInteger(e.block) && typeof e.move === 'string' && e.move !== ''
+  && (e.overlay === undefined || e.overlay === 'moves')
+  && (e.level === undefined || e.level === 'paragraph');
+
+/**
+ * Collapse a moves.json label list into its run sequence of move ids, in block order. Block moves
+ * only (OV-06).
  * @param {Array<{ block: number, move: string }>} moves
  * @returns {string[]}
  */
 export function moveSequence(moves) {
-  const sorted = [...(moves ?? [])].filter((e) => Number.isInteger(e.block))
+  const sorted = [...(moves ?? [])].filter(isBlockMove)
     .sort((a, b) => a.block - b.block);
   /** @type {string[]} */
   const out = [];
@@ -78,12 +91,12 @@ export function sequenceEvidence(stats, prev, move) {
 
 /**
  * IN-02: the previous run's move before the run holding `block`, in moveSequence order; null when
- * that run opens the draft; undefined when `block` carries no label. Pure.
+ * that run opens the draft; undefined when `block` carries no block move. Pure.
  * @param {Array<{ block: number, move: string }>} moves @param {number} block
  * @returns {string | null | undefined}
  */
 export function previousMove(moves, block) {
-  const sorted = [...(moves ?? [])].filter((e) => Number.isInteger(e.block))
+  const sorted = [...(moves ?? [])].filter(isBlockMove)
     .sort((a, b) => a.block - b.block);
   if (!sorted.some((e) => e.block === block)) return undefined;
   /** @type {string[]} */
@@ -132,12 +145,12 @@ export function typicalSequence(sequences, order = []) {
 
 /**
  * IN-02 demo wiring: the named evidence for the move labelled on top-level `block` of the draft,
- * or null when the block has no label. Production caller: editor/demo/app.js. Pure.
+ * or null when the block has no block move. Production caller: editor/demo/app.js. Pure.
  * @param {TransitionStats} stats @param {Array<{ block: number, move: string }>} draftMoves
  * @param {number} block @param {any} genre
  */
 export function blockEvidence(stats, draftMoves, block, genre) {
-  const entry = (draftMoves ?? []).find((e) => e.block === block);
+  const entry = (draftMoves ?? []).find((e) => e.block === block && isBlockMove(e));
   const prev = previousMove(draftMoves, block);
   if (!entry || prev === undefined) return null;
   const names = new Map((genre?.moves ?? []).map((/** @type {any} */ m) => [m.id, m.name ?? m.id]));
