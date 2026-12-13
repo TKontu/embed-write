@@ -1,6 +1,6 @@
 # MV-24 step 1 · Windows of sentence groups against single sentences
 
-**Status: the one `read` has been run (R313/A263). It is unaudited: the D-023 audit comes before the reading is reported.** Its figures are in "The read" below; the sections before it were written before the run and are unchanged. The rule is frozen in row MV-24 of `docs/todo-09-corpus.md`. By its order the module is reviewed and merged first, then read once in a lane of its own, and the D-023 audit comes before the reading is reported. The reference is the labels of two language models; no expert or operator judged anything.
+**Status: the one `read` has been run (R313/A263) and the D-023 audit passes (PR #1289, issuecomment-7666843867).** Its figures are in "The read" below; the sections before it were written before the run and are unchanged. The rule is frozen in row MV-24 of `docs/todo-09-corpus.md`. By its order the module is reviewed and merged first, then read once in a lane of its own, and the D-023 audit comes before the reading is reported. The reference is the labels of two language models; no expert or operator judged anything.
 
 ## The command
 
@@ -51,7 +51,7 @@ The command line is the module's only caller, by design: the row's step 2 is to 
 
 ## The read
 
-**Unaudited: the D-023 audit comes before the reading is reported.** Run once, on the first start, with the command above at commit `a1cbeaca7cbde2af9b0a3483df66ecf6a23099e2`. All figures are from `results.json`, rounded to three places; the module took the reading from the unrounded ones.
+**Audited (D-023), 0 material findings.** Run once, on the first start, with the command above at commit `a1cbeaca7cbde2af9b0a3483df66ecf6a23099e2`. All figures are from `results.json`, rounded to three places; the module took the reading from the unrounded ones.
 
 **Reading (3), verbatim:** "windows see where moves change, no better than neighbouring sentences".
 
@@ -118,3 +118,8 @@ The shares are over the 40 documents with a used place of either kind. No resamp
 - 8.9 s and a peak of 238,456 KiB, both by the module's own measure; `/usr/bin/time` is not installed on this machine.
 - `experiments/move_windows.py` sha256 `54470a61b345456adda7192494cb061db5c5d7f60e90fa8459a8090457c33550`.
 - `/work/embed-write/output/moves/mv24-r313/results.json` sha256 `c74c8c228d4218906c081daa1ae463bcc94a6bb8d14abcf3d9ca598f7e062d08`.
+
+### Two cautions from the audit
+
+- Part of w = 3's deficit goes with windows cut off on one side. Post hoc and deciding nothing: with equal numbers of sentences on both sides AUC(3) is 0.722 and the difference to w = 1 is -0.029 (-0.058 to 0.0004). The shape figure above shows only that a paragraph's shape does not predict a change.
+- The reference was labelled sentence by sentence, which favours w = 1 by construction.
