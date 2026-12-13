@@ -59,6 +59,22 @@ class LayerReconciler:
         signal = self.current(node_id, level, kind)
         return signal.layer if signal is not None else "empty"
 
+    def remove(self, signal: Signal, content_hash: str) -> bool:
+        """Drop this very signal if it is still stored under this hash, in O(1).
+
+        Compares by object, so an equal signal from another offer stays.
+        Returns whether an entry was removed. SlowPath calls it (LY-09).
+        """
+        if not isinstance(signal, Signal):
+            raise TypeError("signal must be a Signal")
+        _validate_hash(content_hash)
+        key = (signal.node_id, signal.level, signal.kind)
+        entry = self._entries.get(key)
+        if entry is None or entry[0] is not signal or entry[1] != content_hash:
+            return False
+        del self._entries[key]
+        return True
+
     def invalidate(self, node_id: str, content_hash: str) -> None:
         """Drop this node's entries for other content hashes.
 

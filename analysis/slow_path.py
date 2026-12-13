@@ -9,10 +9,18 @@ JSON SHA-256 includes section identity, preventing cross-section Signal reuse.
 Callers must include all review dependencies, e.g. model/prompt version, in context.
 
 At most max_pending jobs (running plus queued), max_workers reviews and
-cache_entries cached batches are retained. Per-section guard/reconciler state
-lasts for this instance's lifetime. Text/context/signal byte sizes and signals per
-review are not bounded; large-document latency is untested. submit hashes and
-copies inputs synchronously but never waits for review or available capacity.
+cache_entries cached batches are retained. LY-09: each review identity (section_id)
+also retains its guard hash and the signals it published last, until forget drops
+it; a later publication removes what its result no longer contains. State is thus
+O(identities not forgotten + signals of their last results), not O(edits), plus
+entries no identity owns: those an injected reconciler held or was offered, and
+those of a publication that failed part way. One publication costs O(signals of
+the new result + signals the identity held), never a scan of all live entries.
+forget is unwired by design until LY-01 calls it when a node is deleted.
+
+Text/context/signal byte sizes, signals per review and the number of identities
+are not bounded; large-document latency is untested. submit hashes and copies
+inputs synchronously but never waits for review or available capacity.
 """
 from concurrent.futures import Future, ThreadPoolExecutor
 from copy import deepcopy
@@ -43,9 +51,13 @@ def _json(value):
                       ensure_ascii=False, allow_nan=False)
 
 
-def _inputs(section_id, text, context):
+def _validate_section_id(section_id):
     if not isinstance(section_id, str) or not section_id:
         raise ValueError('section_id must be a nonempty string')
+
+
+def _inputs(section_id, text, context):
+    _validate_section_id(section_id)
     if not isinstance(text, str):
         raise TypeError('text must be a string')
     encoded = _json(context)
@@ -69,8 +81,9 @@ class SlowPath:
     Input/lifecycle errors raise synchronously. Futures cannot cancel admitted
     jobs, so tickets and capacity are always released. shutdown waits by default;
     wait=False cannot stop an already running injected review. An optional
-    reconciler transfers exclusive access to this instance; callers must not
-    access it concurrently. shutdown must be called from the owning thread,
+    reconciler must be a LayerReconciler and transfers exclusive access to this
+    instance; callers must not access it concurrently, and entries it already
+    held are never removed here. shutdown must be called from the owning thread,
     not a review or Future callback.
     """
 
@@ -81,6 +94,8 @@ class SlowPath:
                 raise ValueError(f'{name} must be an int >= 1')
         if not callable(review):
             raise TypeError('review must be callable')
+        if reconciler is not None and not isinstance(reconciler, LayerReconciler):
+            raise TypeError('reconciler must be a LayerReconciler')
         if label_store is not None and (not isinstance(model_version, str) or not model_version):
             raise ValueError('model_version must be a non-empty str when label_store is given')
         self._review = review
@@ -90,6 +105,10 @@ class SlowPath:
         self._cache = SlowLayerCache(cache_entries)
         self._guard = StalenessGuard()
         self._reconciler = reconciler if reconciler is not None else LayerReconciler()
+        # LY-09: section_id -> {key: (published signal, content hash)} and the
+        # reverse key -> section_id; every key has one owner, its last publisher.
+        self._held = {}
+        self._owner = {}
         self._lock = Lock()
         self._executor = ThreadPoolExecutor(max_workers=max_workers)
         self._max_pending = max_pending
@@ -112,7 +131,7 @@ class SlowPath:
             self._guard.note_edit(section_id, revision)
             cached = self._cache.get(content, context_hash)
             if cached is not None:
-                self._publish(cached, content)
+                self._publish(section_id, cached, content)
                 return _ready('cached')
             if self._pending >= self._max_pending:
                 return _ready('busy')
@@ -121,7 +140,7 @@ class SlowPath:
             result = Future()
             result.set_running_or_notify_cancel()
             try:
-                self._executor.submit(self._run, text, snapshot, content,
+                self._executor.submit(self._run, section_id, text, snapshot, content,
                                       context_hash, ticket, result)
             except Exception:
                 self._pending -= 1
@@ -129,9 +148,47 @@ class SlowPath:
                 raise
             return result
 
-    def _publish(self, signals, content):
+    def _publish(self, section_id, signals, content):
+        """Offer a whole result, then drop what this identity no longer has.
+
+        Called under the lock. If an offer fails, ownership is left as it was.
+        """
+        published = {}
         for signal in signals:
-            self._reconciler.offer(deepcopy(signal), content)
+            signal = deepcopy(signal)
+            self._reconciler.offer(signal, content)
+            published[signal.node_id, signal.level, signal.kind] = (signal, content)
+        for key in published:
+            owner = self._owner.get(key)
+            if owner is not None and owner != section_id:
+                self._disown(owner, key)
+            self._owner[key] = section_id
+        previous = self._held.pop(section_id, {})
+        if published:
+            self._held[section_id] = published
+        for key, entry in previous.items():
+            if key not in published:
+                del self._owner[key]
+                self._reconciler.remove(*entry)
+
+    def _disown(self, section_id, key):
+        held = self._held[section_id]
+        del held[key]
+        if not held:
+            del self._held[section_id]
+
+    def forget(self, section_id):
+        """Drop a removed section: the signals it owns and its guard state.
+
+        A review still running ends stale, unless submit or note_edit reports
+        the same text and context again first. The bounded cache is kept, so the
+        same submission may later be served from it. Unknown identities are a
+        no-op; allowed after shutdown.
+        """
+        _validate_section_id(section_id)
+        with self._lock:
+            self._guard.forget(section_id)
+            self._publish(section_id, (), None)
 
     def _store(self, signals):
         # DS-01: accepted fresh verdicts only; cached replays never reach here.
@@ -142,7 +199,7 @@ class SlowPath:
                                separators=(',', ':'), ensure_ascii=False, allow_nan=False)
             self._label_store.append(signal.node_id, label, self._model_version, self._clock())
 
-    def _run(self, text, context, content, context_hash, ticket, result):
+    def _run(self, section_id, text, context, content, context_hash, ticket, result):
         error = None
         try:
             signals = tuple(self._review(text, context))
@@ -155,7 +212,7 @@ class SlowPath:
             accepted = self._guard.accept(ticket)
             try:
                 if error is None and accepted:
-                    self._publish(signals, content)
+                    self._publish(section_id, signals, content)
                     self._store(signals)
                     self._cache.put(content, context_hash, signals)
             except Exception as exc:

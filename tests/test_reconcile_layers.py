@@ -119,6 +119,40 @@ class LayerReconcilerTests(unittest.TestCase):
                     operation()
                 self.assertIs(self.store.current(*self.key), item)
 
+    def test_remove_drops_only_the_stored_signal_at_its_hash(self):
+        item, other = signal("confirmed"), signal("confirmed", node_id="n2")
+        self.store.offer(item, "a")
+        self.store.offer(other, "a")
+        twin = signal("confirmed")
+        self.assertEqual(twin, item)
+        # Another hash, an equal but different object, an unknown key.
+        for args in ((item, "b"), (twin, "a"), (signal(kind="support"), "a")):
+            with self.subTest(args=args):
+                self.assertFalse(self.store.remove(*args))
+                self.assertIs(self.store.current(*self.key), item)
+        self.assertTrue(self.store.remove(item, "a"))
+        self.assertEqual(self.store.state(*self.key), "empty")
+        self.assertFalse(self.store.remove(item, "a"))
+        self.assertIs(self.store.current("n2", "sentence", "move"), other)
+
+    def test_remove_leaves_a_later_entry(self):
+        for later, content in ((signal(), "b"), (signal("confirmed"), "a")):
+            with self.subTest(layer=later.layer, content=content):
+                item = signal("confirmed")
+                self.store.offer(item, "a")
+                self.store.offer(later, content)
+                self.assertFalse(self.store.remove(item, "a"))
+                self.assertIs(self.store.current(*self.key), later)
+
+    def test_remove_rejects_invalid_input_without_mutation(self):
+        item = signal("confirmed")
+        self.store.offer(item, "a")
+        for args, error in (((None, "a"), TypeError), ((item, None), TypeError),
+                            ((item, ""), ValueError)):
+            with self.subTest(args=args), self.assertRaises(error):
+                self.store.remove(*args)
+            self.assertIs(self.store.current(*self.key), item)
+
 
 if __name__ == "__main__":
     unittest.main()

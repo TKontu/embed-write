@@ -4,11 +4,13 @@ import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Event
 from unittest.mock import Mock
 
 from analysis.label_precedence import resolve_labels
 from analysis.label_store import CandidateLabelStore
+from analysis.reconcile_layers import LayerReconciler
 from analysis.signals import Signal
 
 if importlib.util.find_spec('analysis.slow_path'):
@@ -240,3 +242,360 @@ class SlowPathLabelStoreTests(unittest.TestCase):
         self.addCleanup(path.shutdown)
         self.assertEqual(path.submit('s', 'text', {}).result(1), 'accepted')
         self.assertFalse(os.path.exists(self.file))
+
+
+WAIT = 5  # seconds; the limit of every wait below
+
+
+def word_signals(text, context):
+    """One sentence signal per word: 'a' or 'a=value'."""
+    return [Signal(word.split('=')[0], 'sentence', 'move', word, .8, 'synthetic',
+                   'provisional', '2026-12-13T00:00:00Z') for word in text.split()]
+
+
+class FailingReconciler(LayerReconciler):
+    """Refuse to take signals of the nodes in ``refused``."""
+
+    def __init__(self):
+        super().__init__()
+        self.refused = set()
+
+    def offer(self, signal, content_hash):
+        if signal.node_id in self.refused:
+            raise RuntimeError('offer failed')
+        return super().offer(signal, content_hash)
+
+
+class ForgetCase(unittest.TestCase):
+    def make(self, review=word_signals, **kwargs):
+        self.reconciler = kwargs.setdefault('reconciler', LayerReconciler())
+        path = SlowPath(review, **kwargs)
+        self.addCleanup(path.shutdown)
+        return path
+
+    def held(self, **kwargs):
+        """A path whose reviews with context {'hold': True} wait for release."""
+        started, release = Event(), Event()
+        def review(text, context):
+            if context.get('hold'):
+                started.set()
+                if not release.wait(WAIT):
+                    raise TimeoutError('test did not release review')
+            return word_signals(text, context)
+        path = self.make(review, **kwargs)
+        self.addCleanup(release.set)
+        return path, started, release
+
+    def review(self, path, section, text, expected='accepted'):
+        self.assertEqual(path.submit(section, text, {}).result(WAIT), expected)
+
+    def get(self, path, node):
+        return path.current(node, 'sentence', 'move')
+
+    def assert_live(self, path, expected):
+        """Exactly these nodes have an entry (white box), each readable."""
+        self.assertEqual(sorted(key[0] for key in self.reconciler._entries),
+                         sorted(expected.split()))
+        for node in expected.split():
+            self.assertIsNotNone(self.get(path, node))
+
+
+class SlowPathRemovalTests(ForgetCase):
+    """LY-09: an accepted result replaces what its section published before."""
+
+    def test_deleted_sentence_is_gone_after_accepted_review(self):
+        path = self.make()
+        self.review(path, 's', 'a b c')
+        self.review(path, 's', 'a b')
+        self.assertIsNone(self.get(path, 'c'))
+        self.assert_live(path, 'a b')
+
+    def test_deleted_sentence_is_gone_after_cached_review(self):
+        path = self.make()
+        self.review(path, 's', 'a b')
+        self.review(path, 's', 'a b c')
+        self.review(path, 's', 'a b', 'cached')
+        self.assert_live(path, 'a b')
+
+    def test_empty_result_clears(self):
+        path = self.make()
+        self.review(path, 's', 'a b')
+        self.review(path, 's', '')
+        self.assert_live(path, '')
+
+    def test_live_entries_do_not_grow_with_edits(self):
+        path = self.make()
+        self.review(path, 's', 'a b c')
+        for number in range(2000):
+            self.review(path, 's', f'a x{number}')
+        self.assertEqual(len(self.reconciler._entries), 2)
+
+    def test_other_reconciler_types_are_refused(self):
+        for other in (object(), {}, Mock(), LayerReconciler):
+            with self.subTest(other=other), self.assertRaises(TypeError):
+                SlowPath(word_signals, reconciler=other).shutdown()
+
+    def test_owner_removes_key_an_earlier_owner_still_lists(self):
+        path = self.make()
+        self.review(path, 's1', 'a m')
+        self.review(path, 's2', 'b m')
+        self.review(path, 's2', 'b')
+        self.assert_live(path, 'a b')
+
+    def test_moved_sentence_survives_its_old_section(self):
+        path = self.make()
+        self.review(path, 's1', 'a m')
+        self.review(path, 's2', 'b m')
+        self.review(path, 's1', 'a')
+        self.assert_live(path, 'a b m')
+
+    def test_ownership_moves_back_when_published_again(self):
+        path = self.make()
+        self.review(path, 's1', 'a m')
+        self.review(path, 's2', 'b m')
+        self.review(path, 's1', 'a m', 'cached')
+        self.review(path, 's2', 'b')
+        self.assert_live(path, 'a b m')
+        self.review(path, 's1', 'a')
+        self.assert_live(path, 'a b')
+
+    def test_sentence_reviewed_by_itself_survives_its_section(self):
+        path = self.make()
+        self.review(path, 's', 'a b')
+        self.review(path, 'a', 'a')
+        self.review(path, 's', 'b')
+        self.assert_live(path, 'a b')
+
+    def test_later_entry_of_another_source_survives(self):
+        for layer in ('provisional', 'confirmed'):
+            with self.subTest(layer=layer):
+                path = self.make()
+                self.review(path, 's', 'a b')
+                later = replace(word_signals('b=later', {})[0], layer=layer)
+                self.reconciler.offer(later, 'another hash')
+                self.review(path, 's', 'a')
+                self.assertEqual(self.get(path, 'b'), later)
+
+    def test_omitted_key_leaves_the_list_though_its_entry_stays(self):
+        path = self.make()
+        self.review(path, 's', 'a b')
+        published, content = self.reconciler._entries[('b', 'sentence', 'move')]
+        self.reconciler.offer(word_signals('b=later', {})[0], 'another hash')
+        self.review(path, 's', 'a')
+        self.reconciler.offer(published, content)
+        self.review(path, 's', 'a x')
+        self.assert_live(path, 'a b x')
+
+    def test_stale_failed_invalid_and_busy_reviews_remove_nothing(self):
+        started, release = Event(), Event()
+        def review(text, context):
+            if text == 'fail':
+                raise ValueError('review failed')
+            if text == 'invalid':
+                return word_signals('a', context) + [None]
+            if text == 'hold':
+                started.set()
+                if not release.wait(WAIT):
+                    raise TimeoutError('test did not release review')
+            return word_signals(text, context)
+        path = self.make(review, max_pending=1)
+        self.addCleanup(release.set)
+        self.review(path, 's', 'a b c')
+        for text, error in (('fail', ValueError), ('invalid', TypeError)):
+            with self.assertRaises(error):
+                path.submit('s', text, {}).result(WAIT)
+            self.assert_live(path, 'a b c')
+        stale = path.submit('s', 'hold', {})
+        self.assertTrue(started.wait(WAIT))
+        self.review(path, 's', 'a', 'busy')
+        self.assert_live(path, 'a b c')
+        release.set()
+        self.assertEqual(stale.result(WAIT), 'stale')
+        self.assert_live(path, 'a b c')
+
+    def test_failed_offer_removes_nothing(self):
+        path = self.make(reconciler=FailingReconciler())
+        self.review(path, 's', 'a b')
+        self.review(path, 's', 'a c')
+        self.reconciler.refused = {'b'}
+        with self.assertRaisesRegex(RuntimeError, 'offer failed'):
+            path.submit('s', 'a=new b', {}).result(WAIT)
+        with self.assertRaisesRegex(RuntimeError, 'offer failed'):
+            path.submit('s', 'a b', {})  # from the cache: raised by submit itself
+        self.assertIsNotNone(self.get(path, 'c'))
+
+    def test_failed_offer_keeps_the_list_and_owns_nothing_new(self):
+        path = self.make(reconciler=FailingReconciler())
+        self.review(path, 's', 'a b c')
+        self.reconciler.refused = {'b'}
+        with self.assertRaisesRegex(RuntimeError, 'offer failed'):
+            path.submit('s', 'a=new x b', {}).result(WAIT)
+        self.assert_live(path, 'a b c x')
+        self.assertEqual(self.get(path, 'a').value, 'a=new')
+        self.review(path, 's', 'd')
+        # b and c were still listed; a=new and x belong to no identity.
+        self.assert_live(path, 'a d x')
+
+    def test_entries_of_an_injected_reconciler_stay(self):
+        reconciler = LayerReconciler()
+        for layer, node in (('confirmed', 'y'), ('provisional', 'z')):
+            reconciler.offer(replace(word_signals(node, {})[0], layer=layer), 'hash')
+        path = self.make(reconciler=reconciler)
+        self.review(path, 's', 'a b')
+        self.review(path, 's', '')
+        self.assertIsNotNone(self.get(path, 'y'))
+        self.assertIsNotNone(self.get(path, 'z'))
+
+    def test_last_of_two_accepted_reviews_of_one_revision_decides(self):
+        started, release = Event(), Event()
+        calls = iter((('a b', True), ('a c', False)))
+        def review(text, context):
+            result, hold = next(calls)
+            if hold:
+                started.set()
+                if not release.wait(WAIT):
+                    raise TimeoutError('test did not release review')
+            return word_signals(result, context)
+        path = self.make(review)
+        self.addCleanup(release.set)
+        first = path.submit('s', 'text', {})
+        self.assertTrue(started.wait(WAIT))
+        self.review(path, 's', 'text')
+        self.assert_live(path, 'a c')
+        release.set()
+        self.assertEqual(first.result(WAIT), 'accepted')
+        self.assert_live(path, 'a b')
+
+    def test_reader_waits_for_the_whole_publication(self):
+        entered, release = Event(), Event()
+        class Slow(LayerReconciler):
+            def offer(self, signal, content_hash):
+                if signal.value == 'a=new':
+                    entered.set()
+                    if not release.wait(WAIT):
+                        raise TimeoutError('test did not release offer')
+                return super().offer(signal, content_hash)
+        path = self.make(reconciler=Slow())
+        self.addCleanup(release.set)
+        self.review(path, 's', 'a b')
+        future = path.submit('s', 'a=new', {})
+        self.assertTrue(entered.wait(WAIT))
+        with ThreadPoolExecutor(1) as pool:
+            reader = pool.submit(self.get, path, 'b')
+            try:
+                with self.assertRaises(TimeoutError):
+                    reader.result(.1)
+            finally:
+                release.set()
+            self.assertIsNone(reader.result(WAIT))
+        self.assertEqual(future.result(WAIT), 'accepted')
+
+
+class SlowPathForgetTests(ForgetCase):
+    """LY-09: a removed section is dropped whole."""
+
+    def test_forget_removes_what_the_identity_owns_and_nothing_else(self):
+        reconciler = LayerReconciler()
+        reconciler.offer(replace(word_signals('z', {})[0], layer='confirmed'), 'hash')
+        path = self.make(reconciler=reconciler)
+        self.review(path, 's1', 'a m p')
+        self.review(path, 's2', 'b m')
+        later = word_signals('p=later', {})[0]
+        self.reconciler.offer(later, 'another hash')
+        path.forget('s1')
+        self.assert_live(path, 'b m p z')
+        self.assertEqual(self.get(path, 'p'), later)
+        path.forget('s1')
+        self.assert_live(path, 'b m p z')
+        path.forget('s2')
+        self.assert_live(path, 'p z')
+
+    def test_forget_releases_all_state_of_the_identity(self):
+        path = self.make()
+        for number in range(50):
+            self.review(path, f's{number}', f'a{number} shared')
+            path.forget(f's{number}')
+        # White-box check of the memory bound.
+        self.assertEqual((self.reconciler._entries, path._held, path._owner,
+                          path._guard._current, path._guard._tickets),
+                         ({}, {}, {}, {}, {}))
+
+    def test_forget_during_review_ends_stale_and_releases_the_slot(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = os.path.join(folder, 'labels.jsonl')
+            path, started, release = self.held(
+                max_pending=1, label_store=CandidateLabelStore(file),
+                model_version='synthetic-v1')
+            future = path.submit('s', 'a b', {'hold': True})
+            self.assertTrue(started.wait(WAIT))
+            path.forget('s')
+            release.set()
+            self.assertEqual(future.result(WAIT), 'stale')
+            self.assertEqual(path.discard_count, 1)
+            self.assert_live(path, '')
+            self.assertFalse(os.path.exists(file))
+            # Not cached either: the same submission is reviewed, in the freed slot.
+            self.assertEqual(path.submit('s', 'a b', {'hold': True}).result(WAIT),
+                             'accepted')
+            self.assertEqual(path.discard_count, 1)
+            self.assert_live(path, 'a b')
+
+    def test_same_input_reported_again_keeps_the_running_review(self):
+        for again in ('note_edit', 'submit'):
+            with self.subTest(again=again):
+                path, started, release = self.held()
+                future = path.submit('s', 'a b', {'hold': True})
+                self.assertTrue(started.wait(WAIT))
+                path.forget('s')
+                second = getattr(path, again)('s', 'a b', {'hold': True})
+                release.set()
+                self.assertEqual(future.result(WAIT), 'accepted')
+                if second is not None:
+                    self.assertEqual(second.result(WAIT), 'accepted')
+                self.assertEqual(path.discard_count, 0)
+                self.assert_live(path, 'a b')
+
+    def test_same_submission_after_forget_is_served_from_the_cache(self):
+        path = self.make()
+        self.review(path, 's', 'a b')
+        path.forget('s')
+        self.assert_live(path, '')
+        self.review(path, 's', 'a b', 'cached')
+        self.assert_live(path, 'a b')
+        self.review(path, 's', 'a')
+        self.assert_live(path, 'a')
+
+    def test_unknown_identity_is_a_no_op_also_after_shutdown(self):
+        path = self.make()
+        self.review(path, 's', 'a')
+        path.forget('unknown')
+        path.shutdown()
+        path.forget('unknown')
+        self.assert_live(path, 'a')
+        path.forget('s')
+        self.assert_live(path, '')
+
+    def test_invalid_identity_raises(self):
+        path = self.make()
+        for invalid in ('', None, 1, ['s']):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                path.forget(invalid)
+
+
+class SlowPathRemovalLabelTests(unittest.TestCase):
+    """Removals write no label record; LY-09 changes nothing in DS-01."""
+    setUp = SlowPathLabelStoreTests.setUp
+    make = SlowPathLabelStoreTests.make
+    records = SlowPathLabelStoreTests.records
+
+    def test_removal_stores_nothing(self):
+        path = self.make(word_signals)
+        for text, expected in (('a b c', 3), ('a', 4), ('a b c', 4), ('', 4)):
+            path.submit('s', text, {}).result(WAIT)
+            self.assertEqual(len(self.records()), expected)
+
+    def test_forget_stores_nothing(self):
+        path = self.make(word_signals)
+        path.submit('s', 'a b', {}).result(WAIT)
+        path.forget('s')
+        self.assertEqual(len(self.records()), 2)
