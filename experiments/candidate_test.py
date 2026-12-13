@@ -39,12 +39,11 @@ planner settled in part 258 stand in the row and are not repeated. The first fiv
   the name is neither "itself" nor judged the same, and the rule then stays.
 - **A lost smoke** (259) ends the command with ``waiting:``, and the same command sends it once more. Lost again,
   whatever the loss, that reader and task is sent no more and the planner decides; the reader's other smoke goes on in
-  the same call. "No reply came" is taken as MV-40's rule (c) defines it, which the row follows: the connection refused
-  or broken, or an HTTP 5xx; with a body that is not JSON or carries no answer. A first loss by timeout, HTTP 504 among
-  them, by any other status, or with a command that died stops the reader at once, as does a smoke that was answered
-  and does not pass.
-- **The 1.35 and a smoke.** Of two smokes it allows no third request, so a resend could never be sent under it. The
-  smokes are bounded by "once more" alone, and every one counts in the total that holds for all later stages.
+  the same call. Sent once more: connection refused or broken, an HTTP 5xx other than 504, a body that is not JSON, a
+  JSON body without an answer. Every other loss stops as before: a timeout, HTTP 504, any other status, a failure of no
+  known kind. No listing wait applies; these readers have none.
+- **The 1.35 and a smoke.** The 1.35 does not hold a smoke back; a smoke is sent at most twice per reader and task;
+  each smoke sent, the resent ones too, counts in the 1.35 for the later stages and toward the money.
 - **A revision or sameness reply** is kept by its hash when it is first read, in a file beside it, and one that was
   replaced is refused. So a sameness reply without one sound line is mended once, in a file of its own,
   ``.reply-2.txt``; unsound twice, nobody said "same" and the revision is dropped. The crosswalk's are mended in place.
@@ -1023,8 +1022,9 @@ class _SmokeLost(SystemExit):
 
 
 def _once_more(why):
-    """Whether a smoke lost for this reason may be sent once more: not after a timeout or a status other than 5xx."""
-    return why not in ('timeout', 'http 504') and (not why.startswith('http ') or why.startswith('http 5'))
+    """Whether a smoke lost for this reason may be sent once more: a closed list, every other loss stops."""
+    return why in ('connection', 'the body is not JSON') or bool(re.fullmatch(r'http 5\d\d', why)) and why != 'http 504' \
+        or why == 'no_choices' or why.startswith('no_choices,')
 
 
 class _Run:
@@ -1385,7 +1385,7 @@ def smoke(work, reader, client):
         ends = [f"{'waiting' if again else 'stopped'}: the smoke of {arm.split(':')[1]} was lost " + (
             f'({why}); the same command sends it once more' if again else f'twice ({why}); the planner decides')
             for arm, (again, why) in lost.items()]
-        raise SystemExit('; '.join(ends))
+        raise SystemExit('; '.join(sorted(ends, key=lambda end: not end.startswith('stopped'))))
     name = f'smoke-{reader}.json'
     if result['complete'] and not (work.out/name).exists():
         work.publish(name, dict(passed=True, model=run.of('reply')[0]['model']))
