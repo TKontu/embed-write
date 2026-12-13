@@ -222,7 +222,7 @@ Rules:
 - **Division of labour.** The fast layer computes features and similarity; whether it also gives a provisional move is open (D-040 does not specify). The slow layer owns judgments and explanations; whether it confirms moves is open (D-040 does not specify). The slow layer mostly adds flags to a stable picture.
 - **Triage.** Only uncertain units and edited sections go to the slow layer; what makes a unit uncertain is open (D-040 does not specify).
 - **Staleness.** A slow result for text that has since changed is discarded.
-- **Distillation.** Whether the embedding probe of D-040 (trained on the readers' agreed move labels) serves as a distilled head in the product is open (D-040 does not specify).
+- **Distillation.** The linear embedding probe of D-040 (trained on the readers' agreed move labels) does not serve as a distilled head in the product (D-085, after MV-31); offline move notes come from a local language model, if MV-32 does not read against it.
 - **Visibility policy** is set by the measured disagreement rate (gate G-04): low disagreement shows provisional results immediately; high disagreement hides them until confirmed. What disagreement means for moves (D-040 does not specify) and for graded epistemic scores (D-026 does not specify) is open.
 
 → `todo-04-analysis.md`

@@ -1290,3 +1290,13 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the answer is the operator's; the order is the loop manager's; the readings, rows, bars and thresholds are the planner's.
 - **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-069, D-078 to D-083.
 - **Overturn:** the operator any item; the loop manager any of the planner's choices (D-031).
+
+## D-085 — Offline move notes come from a local language model, not from the probe on the stored vectors (2026-12-13, planner, supervised round 12; delegated, D-031)
+
+- **Asked by:** MV-31's frozen rule. Its reading (4), audited: "the vectors carry part of these moves, not enough to stand in for a reader" (kappa 0.406 [0.378, 0.431] against moves two language models agree on, bar 0.50; no expert or operator judgment). The architecture left the roles of D-040's two instruments open.
+- **Decision:** (1) where the product gives move notes offline (I9), the reader is a local language model; the one to confirm is MV-20's L, `c0.qwen4-35b-a3b-iq4`. (2) The linear probe on the stored BGE-M3 vectors gives no move label in the product, provisional ones included, and is not tried again for sentence moves.
+- **Why L:** on MV-20's 40 sections it agrees with the two cloud readers at kappa 0.583 and 0.653, where they agree with each other at 0.680, and one request takes about 1 s. Language models against each other; the one person who looked is the operator, on three short sections of sentences L and a cloud reader agreed on (D-084).
+- **Holds only if:** MV-32 does not read "does not hold". Until it is read, nothing in the product is built on L.
+- **What it does not say:** that the moves are right; that no probe could work (one encoder, one linear model); which computer the product runs on. A 35B model needs a large graphics card, so a smaller machine is a question of its own.
+- **Unchanged:** D-019, D-023, D-034, D-039, D-050, D-078, D-084. The fast layer keeps its other signals; whether it shows any provisional move stays with G-04.
+- **Overturn:** the operator or the loop manager (D-031).
