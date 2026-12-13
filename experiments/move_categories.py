@@ -17,8 +17,12 @@ Points the row leaves open, settled here before any request:
 
 - A question of the decision procedure is the definition with its verbs in base form ("Does it mark how sure ...?").
   ``group`` is asked for definitions that already complete that question.
-- A ``group`` reply is read strictly: at most four lines of three fields, or "none". A name of the inventory, a name
-  given twice or any other line makes it unreadable, and it is asked again as a job of any arm is.
+- A ``group`` reply is read strictly: at most four lines of three fields, or "none". Only harmless dressing is dropped:
+  quotes or backticks round a name, code fences, and one heading before the functions (a line without "|", or a
+  table's head). A definition written as a question loses its "Does it" and its "?". A name of the inventory, a name
+  given twice, a "?" left in a definition or any other line makes the reply unreadable, and it is asked again as a job
+  of any arm is.
+- A function of ``group`` that has a candidate's name is proposed as "<name> (from group)", entered candidate or not.
 - ``nmi`` per k is the median over the 20 seeds, as in MV-09.
 - The one-against-the-rest kappa rests on the sentences both readers answered in the arm. Resamples in which it is
   not a number are left out of the interval and counted, as in MV-20.
@@ -199,18 +203,50 @@ def group_prompt(inventory, phrases, steady):
             .replace('{clusters}', CLUSTERS if steady else '').replace('{phrases}', '\n'.join(lines)))
 
 
+def _completes(text):
+    """The text that completes "Does it ...?", when it was written as that question; '' if nothing is left."""
+    text = re.sub(r'^does it\b\s*', '', text.rstrip('?. \t'), flags=re.I)
+    return text[:1].lower() + text[1:]
+
+
+def _fields(line):
+    return [f.strip() for f in re.sub(r'^(?:\d+[.)]|[-*])\s+', '', line).replace('**', '').split('|')]
+
+
+def _rule(fields):
+    return len(fields) == 3 and all(re.fullmatch(r':?-{3,}:?', f) for f in fields)
+
+
+def _header(fields):
+    return [mi._norm(f) for f in fields] in (['name', 'definition', 'not'], ['name', 'definition', 'what it is not'])
+
+
+def _without_heading(lines):
+    """The lines after one heading: a line without "|" that is no list item and not "none", or a table's head."""
+    if '|' not in lines[0]:
+        return lines if re.match(r'(?:\d+[.)]|[-*])\s', lines[0]) or mi._norm(lines[0]) == 'none' else lines[1:]
+    if _header(_fields(lines[0])):
+        lines = lines[1:]
+    return lines[1:] if lines and _rule(_fields(lines[0])) else lines
+
+
 def parse_functions(reply, names):
     """The functions of a ``group`` reply, [] for "none", or None when it cannot be read."""
-    lines = [line.strip() for line in (reply or '').splitlines() if line.strip()]
+    lines = [line.strip() for line in (reply or '').splitlines()]
+    lines = [line for line in lines if line and not re.fullmatch(r'```\w*', line)]
     if len(lines) == 1 and mi._norm(lines[0]) == 'none':
         return []
     taken, found = {mi._norm(n) for n in (*names, mi.OTHER)}, []
-    for line in lines:
-        fields = [f.strip() for f in re.sub(r'^(?:\d+[.)]|[-*])\s+', '', line).replace('**', '').split('|')]
-        if len(fields) != 3 or not all(fields) or not re.fullmatch(r'[A-Za-z]+(?:[ -][A-Za-z]+)?', fields[0]):
+    for line in _without_heading(lines) if lines else []:
+        fields = _fields(line)
+        if len(fields) != 3 or not all(fields) or _header(fields):
             return None
-        name, definition, other = fields[0].lower(), *(f[0].lower() + f[1:].rstrip('.') for f in fields[1:])
-        if not definition or not other or mi._norm(name) in taken:
+        name = re.sub(r'^(?:`(.*)`|"(.*)"|\'(.*)\'|\u201c(.*)\u201d|\u2018(.*)\u2019)$',
+                      lambda m: next(g for g in m.groups() if g is not None), fields[0]).lower()
+        definition, other = _completes(fields[1]), fields[2]
+        other = _completes(other) if re.match(r'does it\b', other, re.I) else other[0].lower() + other[1:].rstrip('.')
+        if not re.fullmatch(r'[a-z]+(?:[ -][a-z]+)?', name) or not definition or '?' in definition or not other \
+                or mi._norm(name) in taken:
             return None
         taken.add(mi._norm(name))
         found.append({'name': name, 'definition': definition, 'not': other})
@@ -521,8 +557,8 @@ def propose(entered):
         else:
             alone.append(dict(f, also=[]))
     for f in alone:
-        if f['name'] in {c['name'] for c in candidates}:
-            f['name'] += ' (from group)'  # the same word for other sentences
+        if f['name'] in {c['name'] for c in CANDIDATES}:
+            f['name'] += ' (from group)'  # a candidate's word under another definition
     return sorted([*candidates, *alone], key=lambda f: -f['both_unsettled'])[:MAX_PROPOSED]
 
 
