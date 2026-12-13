@@ -32,27 +32,34 @@ two readers; a prompt is built when it is sent or counted. Each reader has a jou
 run at once; the journal is appended and flushed per request, and no job with an outcome is sent again.
 
 Readings of the draft where it leaves a point open, each the closest to its words that I found. The points that the
-planner settled in part 258 stand in the row and are not repeated. The first four are new with them:
+planner settled in part 258 stand in the row and are not repeated. The first five came with parts 258 and 259:
 
 - **The rule on examples** is decided from the list that goes on and from MV-41's verdicts alone, so it stays left out
   on set 2 and in the person check where *illustrate* came out too rare on set 1. A discovered role that only bears
   the name is neither "itself" nor judged the same, and the rule then stays.
-- **A lost smoke** stops the row, also one whose body is not JSON: "one smoke request per reader and task".
+- **A lost smoke** (259) ends the command with ``waiting:``, and the same command sends it once more. Lost again,
+  whatever the loss, that reader and task is sent no more and the planner decides; the reader's other smoke goes on in
+  the same call. "No reply came" is taken as MV-40's rule (c) defines it, which the row follows: the connection refused
+  or broken, or an HTTP 5xx; with a body that is not JSON or carries no answer. A first loss by timeout, HTTP 504 among
+  them, by any other status, or with a command that died stops the reader at once, as does a smoke that was answered
+  and does not pass.
+- **The 1.35 and a smoke.** Of two smokes it allows no third request, so a resend could never be sent under it. The
+  smokes are bounded by "once more" alone, and every one counts in the total that holds for all later stages.
 - **A revision or sameness reply** is kept by its hash when it is first read, in a file beside it, and one that was
   replaced is refused. So a sameness reply without one sound line is mended once, in a file of its own,
   ``.reply-2.txt``; unsound twice, nobody said "same" and the revision is dropped. The crosswalk's are mended in place.
 - **The record** carries the module's own texts as frozen, under ``texts``: ``revise``, ``crosswalk``, ``neighbours``.
 - **A job** is answered whole or not at all: after three replies with a missing or unknown line every sentence of the
   request is unanswered, as in every earlier row of M and D. A numbered line outside the items spoils a reply (MV-38).
-- **A lost request** ends the command with ``waiting:`` and the next call sends it again. A body that is JSON but names
-  no model is read, and stops the row.
+- **A lost request** ends the command with ``waiting:`` and the next call sends it again. A body that carries an
+  answer and names no model, or names it with an empty string, is read and stops the row.
 - **Money.** Before each request to D its worst case, the bound of its text and a reply of full length, is added to what
   was spent. A reply counts at the provider's tokens, one without them and a lost request at the worst case. A count
   over the bound stops the row, since the bound is then none. M's tokens are logged and have no cap.
 - **The bound** is ``tokens_per_byte`` times the UTF-8 bytes, and 64 a request for what the provider adds. A revision's
   words are taken at the bytes a word has in the longest sealed or listed wording. Replies are bounded as whole replies
   with the longest name. First requests only: later attempts are what the factor 1.5 is for.
-- **The model field** is compared with the reader's first, smokes included; a reply that names no model stops too.
+- **The model field** is compared with the reader's first, smokes included.
 - **No share** means none or 0 in step F's pass. "The loop manager's five" and D-090's nine are known by list 1. The
   entry *describe* of list 1 is the last role also where it has a share; a discovered entry of that name is not.
 - **Doubled names** skip a number that would double another name.
@@ -1011,6 +1018,15 @@ class _Capped(Exception):
     """A cap leaves no room for the next request."""
 
 
+class _SmokeLost(SystemExit):
+    """A smoke was lost in a way that leaves the reader's other smoke free to go on."""
+
+
+def _once_more(why):
+    """Whether a smoke lost for this reason may be sent once more: not after a timeout or a status other than 5xx."""
+    return why not in ('timeout', 'http 504') and (not why.startswith('http ') or why.startswith('http 5'))
+
+
 class _Run:
     """One reader's journal under one freeze, its caps and its client. ``first``: first requests of each stage."""
     def __init__(self, out, digest, reader, snapshot, client=None, first=None):
@@ -1054,21 +1070,33 @@ class _Run:
         if self.of('refused'):
             raise SystemExit('stopped: a request was refused for its length; the planner decides')
         replies, worst = self.of('reply'), [e['worst'] for e in self.of('sent')]
-        if any(e['model'] is None or e['model'] != replies[0]['model'] for e in replies):
+        if any(not e['model'] or e['model'] != replies[0]['model'] for e in replies):
             raise SystemExit('stopped: a reply names no model, or another model than the first; the planner decides')
         if any(a > b for e in replies for a, b in zip(e['tokens'], worst[e['number'] - 1])):
             raise SystemExit('stopped: a reply has more tokens than the bound allows; the planner decides')
 
-    def check(self):
+    def lost_smokes(self):
+        """{smoke that was lost: (whether it may be sent once more, why it was lost last)}, the others left out."""
+        its = defaultdict(list)
+        for e in self.events:
+            if e['arm'].startswith('smoke'):
+                its[e['arm']].append(e)
+        return {arm: (len(x) == 2, x[-1]['why']) for arm, x in its.items()
+                if [e['event'] for e in x] in (['sent', 'lost'], ['sent', 'lost'] * 2) and _once_more(x[1]['why'])}
+
+    def check(self, smoking=False):
+        """Stop where a smoke has not passed; while ``smoking``, a lost one does not hold the reader's other back."""
         self.sound()
-        passed = {e['arm'] for e in self.of('outcome') if None not in e['labels']}
-        if any(e['arm'].startswith('smoke') and e['arm'] not in passed for e in self.of('sent')):
+        fine = {e['arm'] for e in self.of('outcome') if None not in e['labels']} | set(
+            self.lost_smokes() if smoking else ())
+        if any(e['arm'].startswith('smoke') and e['arm'] not in fine for e in self.of('sent')):
             raise SystemExit('stopped: a smoke did not pass; the planner decides through a new reviewed freeze')
 
     def request(self, arm, job, attempt, text):
         """The text of one reply, '' where it was cut; or the end of the command."""
         stages = {e['arm'].split(':')[0] for e in self.of('sent')} | {arm.split(':')[0]}
-        if self.used() >= allowed(self.first, stages):
+        smoking = arm.startswith('smoke')
+        if not smoking and self.used() >= allowed(self.first, stages):
             raise _Capped('attempts cap')
         worst = self.worst(text)
         if self.reader == PAID and self.spent(worst) > self.snapshot['cap_usd']:
@@ -1081,8 +1109,10 @@ class _Run:
             self.write('refused' if e.length else 'lost', **about, why=str(e))
             if e.length:
                 raise SystemExit(f'stopped: refused for its length ({e}); the planner decides') from None
-            end = 'stopped: the smoke was lost' if arm.startswith('smoke') else 'waiting'
-            raise SystemExit(f'{end}: {e}') from None
+            if arm in self.lost_smokes():
+                raise _SmokeLost(str(e)) from None
+            raise SystemExit(f'stopped: the smoke was lost ({e}); the planner decides' if smoking else
+                             f'waiting: {e}') from None
         reported = got['prompt_tokens'], got['completion_tokens']
         self.write('reply', **about, number=self.used(), text='' if got['cut'] else got['text'] or '', cut=got['cut'],
                    seconds=got['seconds'], model=got['model'], reported=reported,
@@ -1111,7 +1141,7 @@ class _Run:
                                labels=labels if full else [None] * len(labels))
                     break
                 replies[i].append(self.request(arm, i, len(replies[i]) + 1, text))
-        self.check()
+        self.check(arm.startswith('smoke'))
 
     def collected(self, arm, n):
         """The labels of all n jobs of an arm, in their order."""
@@ -1257,13 +1287,15 @@ class _Work:
 
     def send(self, reader, stage, roles, marks, client):
         run = self.run(reader)
-        run.check()
+        run.check(stage == 'smoke')
         done = {e['arm'].split(':')[0] for e in run.of('sent')}
         run.client, run.first = client, self.first(reader, sorted(done | {stage}))
         stop = None
         try:
             for arm in self.arms(reader, stage, roles, marks):
-                run.ask(*arm)
+                if run.lost_smokes().get(arm[0], (True,))[0]:  # one lost twice is sent no more
+                    with contextlib.suppress(_SmokeLost):  # told below, after the reader's other smoke
+                        run.ask(*arm)
         except _Capped as e:
             stop = f'{e}; no reading, the planner decides'
         return dict(complete=stop is None, requests=run.used(), first_requests=run.first, tokens=run.tokens(),
@@ -1348,8 +1380,12 @@ def candidates(work):
 
 def smoke(work, reader, client):
     run = work.run(reader)
-    run.check()
     result = work.send(reader, 'smoke', *work.asked(1), client)
+    if result['complete'] and (lost := run.lost_smokes()):
+        ends = [f"{'waiting' if again else 'stopped'}: the smoke of {arm.split(':')[1]} was lost " + (
+            f'({why}); the same command sends it once more' if again else f'twice ({why}); the planner decides')
+            for arm, (again, why) in lost.items()]
+        raise SystemExit('; '.join(ends))
     name = f'smoke-{reader}.json'
     if result['complete'] and not (work.out/name).exists():
         work.publish(name, dict(passed=True, model=run.of('reply')[0]['model']))
