@@ -163,6 +163,27 @@ class TrainingTests(unittest.TestCase):
         np.testing.assert_array_equal(np.concatenate(self.engine.probabilities(model, test)),
                                       np.concatenate(self.engine.probabilities(again, test)))
 
+    @unittest.skipUnless(t.MODEL_DIR.is_dir(), 'the published model is not on this machine')
+    def test_the_clock_times_every_section_and_gives_the_threads_back(self):
+        tokenizer = t.load_tokenizer(t.MODEL_DIR)
+        engine = t.Engine(lambda: ModernBertModel(ModernBertConfig(
+            vocab_size=50368, hidden_size=48, intermediate_size=96, num_hidden_layers=1, num_attention_heads=4,
+            max_position_embeddings=256, attn_implementation='sdpa')), 'cpu')
+        texts, before_it = [[['The kettle is warm.', 'A lid fits.'], ['Glaze it.']], [['It is dry.']]], []
+        real = torch.set_num_threads
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [Path(tmp)/f'{seed}.safetensors' for seed in (1, 2, 3)]
+            for seed, path in zip((1, 2, 3), paths):
+                engine.save(engine._net(seed), path)
+            threads = torch.get_num_threads()
+            with mock.patch.object(torch, 'set_num_threads', lambda n: (before_it.append(n), real(n))):
+                for some in (paths[:1], paths):
+                    got = engine.clock(some, texts, tokenizer, 'cpu')
+                    self.assertEqual(len(got), len(texts))
+                    self.assertTrue(all(np.isfinite(x) and x > 0 for x in got))
+        self.assertEqual(before_it, [t.CPU_THREADS, threads] * 2)
+        self.assertEqual(torch.get_num_threads(), threads)
+
     def test_never_half_precision_on_the_cpu_or_a_card(self):
         self.assertEqual(self.engine.precision, '32-bit')
         with mock.patch.object(torch.cuda, 'is_bf16_supported', return_value=True):
