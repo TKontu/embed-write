@@ -124,13 +124,13 @@ def view(*frames):
 
 class ItemTests(unittest.TestCase):
     paragraphs = [dict(start=0, window=[2, 1], random=[1, 2]), dict(start=5, window=[1, 2], random=[2, 1])]
-    texts = ['A  runs.', 'B &amp;lt; C.', 'D\nsits.', 'E.', 'F.', 'G.', 'H.', 'I.']
+    texts = ['A  runs.', 'B $\\\\%$ C.', 'D\nsits.', 'E.', 'F.', 'G.', 'H.', 'I.']
 
     def test_an_item_is_its_sentences_each_normed_once_and_joined_by_one_space(self):
         of = lambda arm: t.items_of(self.texts, self.paragraphs, arm)
-        self.assertEqual(of('W'), ['A runs. B &lt; C.', 'D sits.', 'G.', 'H. I.'])
-        self.assertEqual(of('R'), ['A runs.', 'B &lt; C. D sits.', 'G. H.', 'I.'])
-        self.assertEqual(of('S'), ['A runs.', 'B &lt; C.', 'D sits.', 'G.', 'H.', 'I.'])
+        self.assertEqual(of('W'), ['A runs. B $\\%$ C.', 'D sits.', 'G.', 'H. I.'])
+        self.assertEqual(of('R'), ['A runs.', 'B $\\%$ C. D sits.', 'G. H.', 'I.'])
+        self.assertEqual(of('S'), ['A runs.', 'B $\\%$ C.', 'D sits.', 'G.', 'H.', 'I.'])
 
     def test_the_prompt_is_mv20s_with_one_line_more(self):
         shown = view(self.texts[:3], self.texts[3:5], self.texts[5:])
@@ -142,7 +142,8 @@ class ItemTests(unittest.TestCase):
         self.assertIn(f'nothing else.\n\n{line}\n\nHeading: Glazes\n\n', new)
         self.assertEqual(new.replace(line + '\n\n', ''), old)
         segments = t.prompt(shown, t.items_of(self.texts, self.paragraphs, 'W'), rendered)
-        self.assertTrue(segments.endswith('\n\nSentences to label:\n1. SENTENCE: A runs. B &lt; C.\n2. SENTENCE: D sits.\n'
+        self.assertTrue(segments.endswith('\n\nSentences to label:\n'
+                                          '1. SENTENCE: A runs. B $\\%$ C.\n2. SENTENCE: D sits.\n'
                                           '3. SENTENCE: G.\n4. SENTENCE: H. I.\n'))
         self.assertEqual(segments.split('Sentences to label:')[0], new.split('Sentences to label:')[0])
 
@@ -174,7 +175,8 @@ class FigureTests(unittest.TestCase):
     def rows(self, seed=4, n=60, docs='cab', none=.1):
         rng = np.random.default_rng(seed)
         pick = lambda: None if rng.random() < none else ('report', 'explain', 'support')[rng.integers(3)]
-        return [dict(doc=docs[i % len(docs)], wide=bool(i % 2), **{a: (pick(), pick()) for a in 'SWR'}) for i in range(n)]
+        return [dict(doc=docs[i % len(docs)], wide=bool(i % 2), **{a: (pick(), pick()) for a in 'SWR'})
+                for i in range(n)]
 
     def test_the_difference_and_its_document_bootstrap(self):
         rows = self.rows()
@@ -283,7 +285,8 @@ class BesideTests(unittest.TestCase):
         self.assertEqual(got['beside']['wide']['sentences'], 7)
 
     def test_items_labelled_unlike_most_of_their_sentences(self):
-        sections = [dict(section=['a', 'k'], paragraphs=[dict(start=0, window=[3, 2, 2, 2, 1], random=[1, 2, 2, 2, 3])])]
+        paragraph = dict(start=0, window=[3, 2, 2, 2, 1], random=[1, 2, 2, 2, 3])
+        sections = [dict(section=['a', 'k'], paragraphs=[paragraph])]
         s = ['report', 'report', 'explain', 'report', 'explain', 'support', 'support', None, None, 'orient']
         w = ['explain', 'orient', 'support', 'report', 'report']
         labels = {'S': dict(M=[s], D=[s]), 'W': dict(M=[w], D=[[None] * 5]), 'R': dict(M=[w], D=[w])}
@@ -342,7 +345,8 @@ class StageTests(unittest.TestCase):
                 text = [f'Kettle {doc} {k} thing {i}.' for i in range(12)]
                 self.sections[key] = dict(sentences=sids, paragraphs=[0, 1, 2])
                 self.views[key] = view(text[:5], text[5:9], text[9:])
-                topics = [0] * 12 if doc == 'd' else [0, 0, 1, 2, 2, 0, 1, 2, 3, 4, 4, 5]
+                topics = {'d': [0] * 12, 'practice': [0, 0, 1, 2, 3, 0, 0, 1, 2, 4, 4, 5]}.get(
+                    doc, [0, 0, 1, 2, 2, 0, 1, 2, 3, 4, 4, 5])
                 self.vectors |= dict(zip(sids, along(*topics)))
         paths = {k: self.root/k for k in ('frame.jsonl', 'vectors', 'inventory', 'mv10_freeze')}
         for p in paths.values():
@@ -399,7 +403,8 @@ class StageTests(unittest.TestCase):
         self.assertEqual((frozen['threshold'], frozen['first_requests']), (.5, 56))
         self.assertEqual(frozen['jobs'], dict(smoke_M=1, smoke_D=1, M=32, D=24))
         self.assertEqual(frozen['seeds'], dict(draw=26001, random_cuts=26002, order=26003, interval=26004))
-        self.assertEqual((frozen['caps'], frozen['smoke_caps'], frozen['attempts']), (dict(cloud=1200), dict(cloud=6), 3))
+        self.assertEqual((frozen['caps'], frozen['smoke_caps'], frozen['attempts']),
+                         (dict(cloud=1200), dict(cloud=6), 3))
         self.assertEqual(frozen['module_sha256'], mz.ec.sha256(t.__file__))
         for name in ('move_windows.py', 'moves_targets.py', 'moves_zones.py', 'trial_provider.py'):
             self.assertIn(name, frozen['reused_sha256'])
@@ -449,8 +454,8 @@ class StageTests(unittest.TestCase):
                     jobs = [j for j in plan.jobs[reader] if (j.section, j.arm) == (tuple(s['section']), arm)]
                     self.assertEqual([j.chunk for j in jobs], mz.chunks(items, width))
                     listed = [x for j in jobs for x in re.findall(r'^\d+\. SENTENCE: (.*)$', j.prompt, re.M)]
-                    self.assertEqual(listed, t.items_of(
-                        [x for p in self.views[j.section]['paragraphs'] for x in p['frame']], s['paragraphs'], arm))
+                    texts = [x for p in self.views[tuple(s['section'])]['paragraphs'] for x in p['frame']]
+                    self.assertEqual(listed, t.items_of(texts, s['paragraphs'], arm))
 
     def test_request_stages_refuse_without_the_record_on_main_the_freeze_or_this_module(self):
         self.prepare()
@@ -498,9 +503,9 @@ class StageTests(unittest.TestCase):
         self.assertFalse(self.sent)
         self.assertTrue(self.stage('smoke')['complete'])
         self.assertEqual([p for p, _ in self.sent], ['minimax', 'deepseek'])
-        for _, prompt in self.sent:
+        for (_, prompt), items in zip(self.sent, (5, 9)):  # nine window segments: two chunks for M, one for D
             self.assertIn('1. SENTENCE: Kettle practice 1 thing 0. Kettle practice 1 thing 1.\n2. SENTENCE', prompt)
-            self.assertEqual(len(re.findall('SENTENCE: ', prompt)), 5)
+            self.assertEqual(len(re.findall('SENTENCE: ', prompt)), items)
 
     def test_one_pass_sends_every_job_once_with_the_trial_settings_and_reads_once(self):
         self.prepare()
