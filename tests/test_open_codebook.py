@@ -628,6 +628,19 @@ class StageTests(unittest.TestCase):
         self.assertFalse(self.server.srv.requests)
         self.assertFalse(self.journal())
 
+    def test_every_stage_refuses_where_mv40s_freeze_or_module_is_not_the_one_this_freeze_pins(self):
+        self.freeze()
+        (self.source/'freeze.json').write_text('{"made": "again"}')
+        for stage in self.EVERY:
+            with self.subTest(stage), self.assertRaisesRegex(SystemExit, 'rebuilt plan differs'):
+                self.stage(*stage)
+        (self.out/'freeze.json').unlink()
+        self.freeze()  # made anew, it takes the new one and refuses the old
+        self.assertTrue(self.stage('smoke')['complete'])
+        (self.source/'freeze.json').write_text('{}')
+        with self.assertRaisesRegex(SystemExit, 'rebuilt plan differs'):
+            self.stage('groups')
+
     def test_every_sending_stage_refuses_without_a_granted_lease_on_the_model(self):
         self.freeze()
         for stage in self.SENDING:
@@ -674,6 +687,11 @@ class StageTests(unittest.TestCase):
         self.assertEqual([e['arm'] for e in self.journal('sent')], [f'smoke_{n}' for n in t.PROMPTS])
         body = self.server.chats[0]['body']
         self.assertEqual((body['model'], body['temperature'], body['max_tokens']), (G, 0, mt.LOCAL.MAX_TOKENS))
+
+    def test_mv40s_attempt_under_its_earlier_freeze_is_not_counted_here(self):
+        self.upto('smoke')
+        self.assertEqual(t._Run(self.out, mz.ec.sha256(self.out/'freeze.json')).used(), 6)
+        self.assertEqual(self.stage('groups') and self.stage('sort')['requests'], 7)
 
     def test_a_smoke_that_does_not_parse_or_is_lost_stops_everything(self):
         for script in (['no'], [500]):
@@ -1251,10 +1269,6 @@ class ModuleTests(unittest.TestCase):
                                             dict(section=['d0', 's'], position=5, area=1)])
         self.assertEqual((got['answers'], got['only_a']), (answers, True))
         self.assertEqual(got['b_missing'], dict(L='of L', E='of E'))
-
-    def test_mv40s_loss_of_a_smoke_is_not_this_rows(self):
-        self.assertFalse(hasattr(t._own._Run, 'smoke') and t._Run.smoke is t._own._Run.smoke)
-        self.assertEqual(t._Run.used(type('R', (), dict(events={'codebook': []}, of=lambda *a: []))()), 0)
 
     def test_the_record_pins_mv40s_new_freeze_module_and_record_and_not_the_old(self):
         record, other = (json.loads((preregistration.DEFAULT_ROOT/f'{g}.json').read_text()) for g in (t.GATE, ol.GATE))

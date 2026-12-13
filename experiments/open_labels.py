@@ -24,16 +24,29 @@ Points the row leaves open, settled here before any request:
 - **Order of the stages.** Both smokes come before either pass, and a smoke that does not pass stops both annotators:
   the row sends nothing more then, and L's answers would fall with the freeze. E's pass waits until every job of L has
   an outcome. The smokes refuse without MV-41's record too, since the row freezes MV-41 before the first request.
-- **A smoke** is one request whatever comes of it; lost in transport it is not sent again. "The longest prompt" is the
-  one with the most words. Its line keeps counts and no phrase. It also stops if the gateway counts fewer prompt tokens
-  than the prompt has words: such a prompt was not taken whole. Where the gateway gives no count the line says null, and
-  the lane shows it another way. A model's context size is the lane's to record.
+- **A smoke** is one request with the prompt of the most words; its line keeps counts and no phrase. By the planner's
+  decision after the first smoke of L (part 258) it passes if the prompt was taken whole, the reply is not cut, every
+  a-line parses and no b-line is doubled or in another form; absent and empty b-lines are counted and shown. An answered
+  smoke is never sent again. One for which no reply came (the connection refused or broken, or an HTTP 5xx) ends the
+  command with ``waiting:``, and the same command then sends it once more, after ``GET /v1/models`` has answered twice
+  two minutes apart; until then the other annotator's smoke waits. A timeout, HTTP 504 (the gateway's own timeout) among
+  them, any other status, and a smoke whose command died before an outcome stop for the planner, as does a second loss.
+  The smoke also stops if the gateway counts fewer prompt tokens than the prompt has words: such a prompt was not taken
+  whole. Where the gateway gives no count the line says null, and the lane shows it another way. A model's context size
+  is the lane's to record.
 - **Parsing.** Markdown bold or italics may stand around "<n>a:" or around the whole line, and a list mark before it. An
   answer without a letter or a digit is missing. A line for a number that was not asked is no answer and spoils none. A
   reply cut for length answers nothing, as in MV-20.
+- **Why a line did not parse.** Every reply's event counts the four reasons of the decision for a and for b, the first
+  that is true of each line; they add up to the lines that did not parse. To see another form, list marks (a number
+  with "." or ")" among them, where a number follows it) and bold are taken off the start of a line. A line that begins
+  with anything else before its number ("(1b)", "Sentence 1b") shows as no line. The lines of a cut reply in the run are
+  not read and count as no line; the event's ``cut`` tells them apart. ``read`` counts the replies that stand.
 - **Attempts.** The three attempts of a job are its replies. A request lost in transport ends the command with
   ``waiting:``, counts toward the cap and not toward the three. Of two replies with as many a-lines the earlier stands,
-  with its own b-lines. HTTP 400 and 413 are a refusal for length, which stops that journal for the planner.
+  with its own b-lines. HTTP 400 and 413 are a refusal for length, which stops that journal for the planner. The one
+  attempt made under the earlier freeze counts toward the cap as the constant ``SPENT_BEFORE``: its journal is kept
+  with that freeze, and this freeze's begins empty.
 - **Lease and card.** ``gq status`` is read before every request: the lane's own lease must stand there as granted and
   name the model asked, else the stage is refused. The request may load its model over any model on card c0 that no
   lease names (D-089). It waits for a leased one, for one whose name gives no card, for its own model while it is
@@ -63,6 +76,7 @@ from pathlib import Path
 import re
 import statistics
 import tempfile
+import time
 import unicodedata
 
 import numpy as np
@@ -82,6 +96,8 @@ ROOT, OUT = mt.ROOT, mt.OUT.with_name('mv40-r313')
 CODEBOOK = preregistration.DEFAULT_ROOT/'open_codebook.json'  # row MV-41's record, frozen before the first request
 ALIASES = {'L': mt.ALIAS, 'E': 'c0.gemma-26b'}
 SEED, CAP = 40001, 1000
+SPENT_BEFORE = 1  # attempts of the cap made under an earlier freeze: the smoke of L of 2026-12-13
+LISTING_GAP = 120  # seconds between the two answers of the listing before a lost smoke is sent once more
 MIN_SENTENCES, MAX_WORDS, LONG = 5, 6000, 40
 UNCUT, STRETCH, PER_REQUEST, OPERATOR_STRETCHES = 25, 20, 10, 10
 TARGETS = dict(discovery=3000, test=900)
@@ -369,7 +385,8 @@ def _build(root):
         words=dict(as_sent=sum(lengths), longest=lengths[longest]),
         local={arm: dict(base=mt.BASE, alias=alias, timeout=local.TIMEOUT, max_tokens=local.MAX_TOKENS, temperature=0,
                          presence_penalty=local.PRESENCE_PENALTY) for arm, alias in ALIASES.items()},
-        attempts=mz.ATTEMPTS, cap=CAP, seed=SEED, targets=TARGETS, operator_stretches=OPERATOR_STRETCHES,
+        attempts=mz.ATTEMPTS, cap=CAP, attempts_under_earlier_freezes=SPENT_BEFORE, seed=SEED, targets=TARGETS,
+        operator_stretches=OPERATOR_STRETCHES,
         bars=dict(without_a=WITHOUT_A_BAR, collapse=COLLAPSE_BAR, nothing=NOTHING_BAR, top=TOP))
     return Plan(snapshot, jobs, prompt_of, rows)
 
@@ -434,22 +451,48 @@ def _confirmed(root, out, record_root):
 _LINE = re.compile(r'(?:(?:[-*+•]|\d+[.)])\s+)*(\*{1,3}|_{1,3})?(\d+)([ab])(\*{1,3}|_{1,3})?\s*:(.*)')
 
 
-def parse(reply, n):
-    """(the a-answers, the b-answers) of sentences 1 to n; a missing or doubled line is None."""
-    found = defaultdict(list)
+# The number a line begins with, once list marks and bold are taken off its start.
+_NUMBER = re.compile(r'(?:[-+•*]\s+|\d+[.)][*_]*\s+|[*_])*(\d+)')
+REASONS = ('doubled', 'empty', 'another form', 'no line')
+
+
+def _found(reply):
+    """({(letter, number): the answers of its lines}, the numbers that begin a line which counts for no letter)."""
+    found, others = defaultdict(list), set()
     for line in reply.splitlines():
-        if not (m := _LINE.fullmatch(line.strip())):
+        line = line.strip()
+        if not (m := _LINE.fullmatch(line)):
+            if m := _NUMBER.match(line):
+                others.add(int(m[1]))
             continue
         mark, number, letter, closed, answer = m.groups()
         answer = answer.strip()
         if mark and not closed:  # the bold goes on past the colon, or to the end of the line
             answer = answer.removeprefix(mark) if answer.startswith(mark) else answer.removesuffix(mark)
         found[letter, int(number)].append(answer.strip())
+    return found, others
 
-    def one(letter, i):
-        got = found[letter, i]
-        return got[0] if len(got) == 1 and any(c.isalnum() for c in got[0]) else None
-    return tuple([one(letter, i) for i in range(1, n + 1)] for letter in 'ab')
+
+def _reason(answers, other):
+    """Why a line did not parse, the first of the row's four that is true; None where it did."""
+    if len(answers) > 1:
+        return 'doubled'
+    if answers:
+        return None if any(c.isalnum() for c in answers[0]) else 'empty'
+    return 'another form' if other else 'no line'
+
+
+def parse(reply, n):
+    """(the a-answers, the b-answers) of sentences 1 to n; a missing or doubled line is None."""
+    found, _ = _found(reply)
+    return tuple([None if _reason(found[x, i], False) else found[x, i][0] for i in range(1, n + 1)] for x in 'ab')
+
+
+def missing(reply, n):
+    """{letter: {reason: how many of its lines did not parse for it}}."""
+    found, others = _found(reply)
+    counts = {x: Counter(_reason(found[x, i], i in others) for i in range(1, n + 1)) for x in 'ab'}
+    return {x: {reason: its[reason] for reason in REASONS} for x, its in counts.items()}
 
 
 def normal(text):
@@ -502,6 +545,18 @@ class _Reader:
         if any(card_of(model) is None or model in named for model in there if model != self.alias):
             raise SystemExit('waiting: card c0 holds a leased model or one that names no card')
 
+    def listed_twice(self):
+        """When ``GET /v1/models`` answered, two times two minutes apart; stops where one does not."""
+        times = []
+        for wait in (0, LISTING_GAP):
+            if wait:
+                time.sleep(wait)
+            if self.module.loaded(self.client, self.alias)[1]['models'].get('ids') is None:
+                raise SystemExit("waiting: the gateway's model listing does not answer; the smoke is not sent again "
+                                 'yet')
+            times.append(mz._now())
+        return times
+
     def ask(self, text):
         self.tokens = None
         try:
@@ -519,6 +574,11 @@ def _prompt_tokens(raw):
     return got if isinstance(got, int) else None
 
 
+def _no_reply(why):
+    """Whether a request was lost so that no reply came, by the decision's words: a timeout is none of these."""
+    return why == 'connection' or bool(re.fullmatch(r'http 5\d\d', why)) and why != 'http 504'
+
+
 class _Run:
     """The two journals under one freeze, one cap and one annotator's requests."""
     def __init__(self, out, digest, jobs):
@@ -532,7 +592,12 @@ class _Run:
         return {e['job'] for e in self.of('corpus', 'outcome') if e['arm'] == arm}
 
     def used(self):
+        """The requests sent under this freeze."""
         return sum(len(self.of(name, 'sent')) for name in self.events)
+
+    def spent(self):
+        """The attempts of the cap, those under an earlier freeze included."""
+        return SPENT_BEFORE + self.used()
 
     def write(self, name, event, **fields):
         row = dict(event=event, **fields, freeze_sha256=self.digest, at=mz._now(), lease_id=self.reader.lease,
@@ -543,16 +608,23 @@ class _Run:
             os.fsync(log.fileno())
         self.events[name].append(row)
 
-    def request(self, name, text, **job):
-        """One request; its reply, or the end of the command."""
+    def send(self, name, text, about=None, **job):
+        """One request; its reply, or ``mr._Lost`` once the loss is written. ``about``: more to say of the sending."""
         self.reader.ready()
-        self.write(name, 'sent', **job)  # reserves capacity even if the process dies before the reply
+        self.write(name, 'sent', **job, **about or {})  # reserves capacity even if the process dies before the reply
         try:
             return self.reader.ask(text)
         except mr._Lost as e:
             self.write(name, 'refused' if e.length else 'lost', **job, why=str(e))
             if e.length:
                 raise SystemExit(f'stopped: refused for length ({e}); the planner decides') from None
+            raise
+
+    def request(self, name, text, **job):
+        """One request; its reply, or the end of the command."""
+        try:
+            return self.send(name, text, **job)
+        except mr._Lost as e:
             if job['arm'].startswith('smoke'):
                 raise SystemExit(f'stopped: the smoke was lost ({e}); the planner decides') from None
             raise SystemExit(f'waiting: {e}') from None
@@ -564,54 +636,74 @@ class _Run:
         replies = defaultdict(list)
         for e in mine:
             if e['event'] == 'attempt':
-                replies[e['job']].append((e['a'], e['b']))
+                replies[e['job']].append((e['a'], e['b'], e['missing']))
         for i, job in enumerate(jobs):
             n = job.chunk[1] - job.chunk[0]
             while i not in done:
-                if self.used() + reserve >= CAP:
+                if self.spent() + reserve >= CAP:
                     return False
                 about = dict(arm=arm, **which, job=i, attempt=len(replies[i]) + 1)
                 reply = self.request(name, prompt_of(i), **about)
-                got = parse('' if reply['cut'] else reply['text'] or '', n)
+                said = '' if reply['cut'] else reply['text'] or ''
+                got = *parse(said, n), missing(said, n)
                 replies[i].append(got)
                 last = None not in got[0] or len(replies[i]) == mz.ATTEMPTS
-                a, b = min(replies[i], key=lambda x: x[0].count(None)) if last else got  # the earlier of equals
-                self.write(name, 'outcome' if last else 'attempt', **about, a=a, b=b, cut=reply['cut'],
+                a, b, why = min(replies[i], key=lambda x: x[0].count(None)) if last else got  # the earlier of equals
+                self.write(name, 'outcome' if last else 'attempt', **about, a=a, b=b, missing=why, cut=reply['cut'],
                            seconds=reply['seconds'], prompt_tokens=self.reader.tokens)
                 if last:
                     done.add(i)
         return True
 
+    def may_resend(self, name):
+        """Whether a smoke was sent once and no reply came, so that it may be sent once more."""
+        its = [e for e in self.events['corpus'] if e['arm'] == name]
+        return [e['event'] for e in its] == ['sent', 'lost'] and _no_reply(its[1]['why'])
+
     def check_smokes(self):
-        """Stop if a smoke was sent and did not pass, or the corpus's journal holds a refusal for length."""
+        """Stop if a smoke was sent and neither passed nor may be sent once more, or at a refusal for length."""
         if self.of('corpus', 'refused'):
             raise SystemExit('stopped: a request was refused for length; the planner decides')
         passed = {e['arm'] for e in self.of('corpus', 'outcome') if e.get('passed')}
-        if any(e['arm'].startswith('smoke_') and e['arm'] not in passed for e in self.of('corpus', 'sent')):
+        if any(e['arm'].startswith('smoke_') and e['arm'] not in passed and not self.may_resend(e['arm'])
+               for e in self.of('corpus', 'sent')):
             raise SystemExit('stopped: a smoke did not pass; the planner decides through a new reviewed freeze')
         return passed
 
     def smoke(self, arm, plan):
         name, text = f'smoke_{arm}', plan.prompt(plan.snapshot['smoke'])
         if name not in self.check_smokes():
-            job = plan.jobs[plan.snapshot['smoke']]
-            n, about = job.chunk[1] - job.chunk[0], dict(arm=name, job=0, attempt=1)
-            reply = self.request('corpus', text, **about)
+            for other in ALIASES:
+                if other != arm and self.may_resend(f'smoke_{other}'):
+                    raise SystemExit(f'waiting: the lost smoke of {other} is sent once more first')
+            job, again = plan.jobs[plan.snapshot['smoke']], self.may_resend(name)
+            n, about = job.chunk[1] - job.chunk[0], dict(arm=name, job=0, attempt=2 if again else 1)
+            listed = dict(listing_answered=self.reader.listed_twice()) if again else {}
+            try:
+                reply = self.send('corpus', text, listed, **about)
+            except mr._Lost as e:
+                if self.may_resend(name):
+                    raise SystemExit(f'waiting: the smoke was lost ({e}); the same command sends it once more'
+                                     ) from None
+                raise SystemExit(f'stopped: the smoke was lost ({e}); the planner decides') from None
             a, b = parse(reply['text'] or '', n)
+            why = missing(reply['text'] or '', n)
             words, tokens = len(text.split()), self.reader.tokens
             whole = tokens is None or tokens >= words
-            passed = whole and not reply['cut'] and None not in a + b
+            passed = whole and not reply['cut'] and None not in a and not (why['b']['doubled'] or
+                                                                           why['b']['another form'])
             self.write('corpus', 'outcome', **about, passed=passed, cut=reply['cut'], seconds=reply['seconds'],
-                       sentences=n, a_lines=n - a.count(None), b_lines=n - b.count(None), words=words,
+                       sentences=n, a_lines=n - a.count(None), b_lines=n - b.count(None), missing=why, words=words,
                        prompt_tokens=tokens)
             if not whole:
                 raise SystemExit(f'stopped: {tokens} prompt tokens for {words} words, so the prompt was not taken '
                                  'whole; the planner decides')
             if not passed:
-                raise SystemExit('stopped: the smoke did not parse whole; the planner decides through a new reviewed '
-                                 'freeze')
+                raise SystemExit(f"stopped: the smoke did not pass (cut: {reply['cut']}; lines that did not parse: "
+                                 f'{json.dumps(why)}); the planner decides through a new reviewed freeze')
         last = next(e for e in self.of('corpus', 'outcome') if e['arm'] == name)
-        return dict(complete=True, requests=self.used()) | {k: last[k] for k in ('seconds', 'words', 'prompt_tokens')}
+        return dict(complete=True, requests=self.used()) | {k: last[k] for k in (
+            'seconds', 'words', 'prompt_tokens', 'sentences', 'a_lines', 'b_lines', 'missing')}
 
     def annotate(self, arm, plan, documents):
         if self.check_smokes() != {f'smoke_{x}' for x in ALIASES}:
@@ -704,6 +796,15 @@ def _collected(work, name, arm, jobs, **which):
     return tuple([x for i in range(len(jobs)) for x in held[i][letter]] for letter in 'ab')
 
 
+def _with_reasons(work, name, arm, figures):
+    """The figures of one annotator with why lines of its standing replies did not parse, in counts."""
+    its = [e['missing'] for e in work.of(name, 'outcome') if e['arm'] == arm]
+    why = {x: {reason: sum(e[x][reason] for e in its) for reason in REASONS} for x in 'ab'}
+    n = figures['sentences']
+    return dict(lines_that_did_not_parse=why, without_b=dict(
+        all=_share(sum(why['b'].values()), n), by_reason={reason: _share(k, n) for reason, k in why['b'].items()}))
+
+
 def _requests(work, name):
     out = {}
     for arm in ALIASES:
@@ -719,7 +820,7 @@ def _publish(work, name, file, result):
     if (work.out/file).exists():
         raise SystemExit(f'refused: {file} exists')
     result = dict(row='MV-40', freeze_sha256=work.digest) | result | dict(
-        requests=_requests(work, name), attempts_of_the_cap=work.used(),
+        requests=_requests(work, name), attempts_of_the_cap=work.spent(),
         lease_ids=sorted({e['lease_id'] for e in work.events[name]}))
     mt._publish(work.out/file, result)
     return result
@@ -727,7 +828,10 @@ def _publish(work, name, file, result):
 
 def _read(work, plan):
     answers = {arm: _collected(work, 'corpus', arm, plan.jobs) for arm in ALIASES}
-    return _publish(work, 'corpus', 'results.json', summarize(plan.rows, answers))
+    result = summarize(plan.rows, answers)
+    for arm, its in result['annotators'].items():
+        its |= _with_reasons(work, 'corpus', arm, its['all'])
+    return _publish(work, 'corpus', 'results.json', result)
 
 
 def _read_operator(work, documents):
@@ -736,6 +840,7 @@ def _read_operator(work, documents):
     for arm in ALIASES:
         each = [_collected(work, 'operator', arm, d.jobs, document=d.sha256) for d in documents]
         got[arm] = figures(*([x for answers in each for x in answers[i]] for i in (0, 1)))
+        got[arm] |= _with_reasons(work, 'operator', arm, got[arm])
     return _publish(work, 'operator', 'results-operator.json', dict(
         stratum="the operator's documents, in no figure of the corpus", documents=len(documents),
         stretches=sum(len(d.stretches) for d in documents), annotators=got))
