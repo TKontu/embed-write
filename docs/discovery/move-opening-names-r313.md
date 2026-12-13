@@ -1,6 +1,6 @@
 # SQ-07 · Which moves open sections more or less often than their later paragraphs?
 
-R313/A272, 2026-12-13. **Status:** unaudited, the D-023 audit comes before the reading is reported.
+R313/A272, 2026-12-13. **Status:** audited; the D-023 strong-model audit passes with notes, 0 material (PR #1308, issuecomment-7669839972; LLM-built audit, no person judged a label). Its notes are at the end.
 
 **Reading (5)**
 
@@ -135,3 +135,12 @@ module_sha256=979c41f13bddbf5a47fb5be73be26f5bda379ee0f7be56de98791d7eca49fb4e
 private_results=/work/embed-write/output/moves/sq07-r313/results.json
 results_sha256=c77cdd12ced2b54494eb8d5b1904f9b17b72f627e30d4f6021da7bf6962dfa80
 ```
+
+## Notes from the audit
+
+Post hoc and deciding nothing; the reading and every figure above stand as read.
+
+- For *orient* both readers' intervals lie above zero; M's point figure (2209/22140 = 0.09977) is 0.0002 under the floor that was frozen before the read. The floor is not moved.
+- The reading is close to others. With one document left out, M's *orient* figure is at or above 0.10 in 17 of 32 cases (0.086 to 0.114), D's in all 32. D's *orient* upper end (0.2011) is the only interval end outside the bar of reading (4); over 200 other seeds it is below 0.20 in 70 %. Readings (4) and (5) have the same consequence.
+- The share table's pooled differences for *orient* (0.103 for M, 0.110 for D) pass 0.10 but are not the frozen figure, which weighs each section equally.
+- The pooled figure mixes two ways of asking. M's *orient* figure is 0.062 on MV-27's sections and 0.143 on MV-28's (D 0.114 and 0.120), so it is lower where a place at the head of the list should favour the opening.
