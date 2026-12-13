@@ -1,0 +1,161 @@
+{
+  "gate": "move_segments",
+  "row": "MV-26",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034); no request before that. The module refuses every request stage and the read until this file stands on origin/main byte for byte.",
+  "confirmed_by": "Planner-frozen MV-26 under D-084 (D-031). R313/A264 submits this record in PR #1292 for strong-model review under D-034. The confirmation is that review and the planner's merge of PR #1292, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-13T06:18:16Z",
+  "opt_in": "Row MV-26: text of the asked sections goes to the two trial models of D-019, MiniMax-M3 and deepseek-v4-flash, as in MV-23 (D-084), with at most 1,200 attempts. No local model is asked. The operator or the loop manager may withdraw this before step 2.",
+  "freeze_path": "output/moves/mv26-r313/freeze.json",
+  "freeze_sha256": "31eefb172e713087787a2ed12fb9d066bb228a9b7dedb611d73e0e0649b63355",
+  "module_sha256": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+  "rule_source": "docs/todo-09-corpus.md, MV-26, frozen in PR #1290; population, cuts, arms, metric, threshold, consequences, beside, caps_rule, order, limits and known_before_freeze are the row's text",
+  "population": "MV-20's 918 eligible sections less its 40 and less every drawn section and neighbour of SQ-06: 776 sections in 37 documents. Documents sorted by raw `doc_id`, `rng = numpy.random.default_rng(26001)`, for each one `rng.permutation` of its sections in key order, the first three taken (fewer if fewer): 89 sections. `freeze` stops on other counts.",
+  "cuts": "MV-24's score for w = 1; a gap is cut when its score is above T. T is the 1 - 164/317 quantile (linear) of MV-24's 317 used-gap scores, 0.799251 to six places, so it cuts as often as the readers changed move there; `freeze` recomputes it and stops on another value. *Window cuts* (W): those. *Random cuts* (R): the paragraph's segment lengths in another order, drawn with equal chance from the distinct orders other than W's, listed sorted as `orders`: `orders[rng.integers(len(orders))]` with one `rng = default_rng(26002)`, one call per asked paragraph in draw and reading order; other paragraphs draw nothing. Only paragraphs whose segments differ in length can differ between W and R; only their sentences are asked for, in every arm: 986 sentences, 608 segments per cut, 186 paragraphs, 75 sections, 35 documents.",
+  "arms": "W, R and single sentences (S), each read by M and D (D-019's trial models, `moves_zones.SETTINGS_2`, chunks over a section's asked items in reading order, `moves_zones.LIMITS[p][0]` items each), the eight moves, MV-20's display with the heading and whole section as context. An item is the segment's sentences, each through `moves_zones.norm`, joined by one space. One line is added to `moves_zones.PROMPT_MOVE`, the same in all arms, as a paragraph of its own directly before `{items}`; no other wording changes, and target lines stay `k. SENTENCE:`. The line: \"A numbered item may hold several sentences that stand together; give the whole item one move.\" Text of the asked sections goes to the two trial models under D-019, as in MV-23; the operator or the loop manager may withdraw that before step 2. First requests: 855. Order of sending: one `default_rng(26003)`, `permutation(3)` into (S, W, R) once per asked section in draw order, the same for both readers, and jobs queued in that order, so that a drift of a provider does not fall on one arm. A smoke of the first W chunk per reader on MV-16's first development section, at most 6 requests, counted in the cap, decides nothing and may repair only transport or parsing, through a new reviewed freeze.",
+  "metric": "every sentence takes its item's label; `moves_inventory.kappa` between M and D. A job without an outcome leaves its items unanswered. The main figure is kappa(W) minus kappa(R) on the sentences both readers answered in both arms. Interval: 95 % percentile (linear, as MV-24), documents with such a sentence sorted by raw `doc_id`, n of them, `default_rng(26004).integers(0, n, size=(2000, n))`, weighted by the draw's counts; a resample that is not a number is left out and counted. Unrounded; a figure that is not a number meets no bar.",
+  "threshold": "(1) \"the readers do not answer steadily\" if a reader leaves more than 0.10 of the items of W or of R unanswered; (2) \"readers agree more on segments cut where neighbouring sentences differ than on random cuts\" if the difference is at least 0.05 and its lower end above 0; (3) \"these cuts do not help the readers by 0.10 or more; a smaller gain is not excluded\" if the upper end is under 0.10; (4) \"cannot tell at this size\".",
+  "consequences": "(2): if kappa(W) is also at least kappa(S), as point figures on the sentences answered in all three arms, one row that shows the operator's page with these segments beside the present highlights; if not, the planner decides. (3): these cuts are not used; the next boundary row lets the readers mark the boundaries themselves. (1), (4): the planner decides. No reading changes the page or the inventory by itself.",
+  "beside": "kappa(S), and W and R minus it, on the sentences answered in all three arms; the main figure on sentences in a segment of two or more sentences in W or in R; per reader and cut the share of items of two or more sentences given another label than most of their sentences got in S (a tie counts as the same label); unanswered share per arm and reader; agreement per move.",
+  "caps_rule": "1,200 cloud attempts in all, 3 per job; `freeze` stops if the first requests pass 950; a reached cap decides no reading and is the planner's to decide (D-064). One pass, resumable journal, no job with an outcome sent again. No local model is asked. Heavy maths under `cpu:N` with its thread cap (D-081).",
+  "order": "step 1, no request: `experiments/move_segments.py` (`freeze`, `smoke`, `cloud`, `read`; caller: its command line), tests first on invented data and fakes, `output/moves/mv26-r313/freeze.json` (private) and the record `experiments/preregistration/move_segments.json`; strong-model review and merge before any request. Step 2, a lane: the smoke, the pass and one `read`; then the D-023 audit before the reading is reported. Step 2 comes after MV-23's requests have ended: the categories go first (D-084).",
+  "limits": "LLM-on-LLM, no person judged a boundary; agreement is not correctness, and a better boundary that does not raise agreement is missed here; one random draw of cuts; three of four segments in MV-20's sections are one sentence long, so W and R share much; the interval covers documents, not the draw of cuts; T and the vectors come from one model and one set of sections; documents with many sections are held to three; a true gain under about 0.07 is likely to be missed; the stand-in has no noise between requests, so the real standard error is likely larger.",
+  "known_before_freeze": "Seen when freezing: MV-24's audited figures; on MV-20's stored labels a stand-in, on the 478 sentences of its paragraphs with segments of unequal length, each segment given the reader's own most frequent sentence label: kappa(L, D) 0.628 on these cuts, 0.658 on single sentences, and cuts minus random cuts -0.027 over 40 random draws (bootstrap standard error about 0.035), so \"not shown\" is a likely outcome; and the counts below. No label of any section of this draw, and no text. Seen by the executor while building: the counts and the threshold in this record, the numbers of jobs and the lengths of the cuts; no text of a section and no label of any section of this draw.",
+  "executor_choices": [
+    "One reader's jobs of the three arms stand in one queue, section by section; MiniMax's queue is sent before DeepSeek's. The journal names the reader, the plan knows the arm of each job.",
+    "The attempts of a job are its replies. A request lost in transport counts toward the cap and not toward the three, and three losses in a row stop the pass to be resumed, as in MV-20.",
+    "A reply with a numbered line outside the items asked for is no answer and uses an attempt. An item may hold several sentences, and a reader that labels sentence by sentence would number on past the last item, with its first labels on the wrong items. Added by the planner after the strong-model review of PR #1292 (M1), before any request, in a new freeze; only the module hash changed in it.",
+    "\"A job without an outcome\" is one whose three attempts gave no full answer: all its items are unanswered. While a job has not been tried to its end (a stop, a reached cap), `read` refuses.",
+    "The smoke asks for the items the pass would ask for: segments of paragraphs whose segments differ in length.",
+    "Beside: the figures with S and the agreement per move rest on the sentences answered in all three arms. The differences from S have intervals by the main figure's method; the kappas per move have none. An item is set against the labels its sentences got in S from the same reader; a tie for the most frequent one counts as the same label whatever the item got, and the ties where the item got none of the tied labels are counted. Items without an answer, or with no sentence answered in S, are left out and counted."
+  ],
+  "prompt": {
+    "line": "A numbered item may hold several sentences that stand together; give the whole item one move.",
+    "template": "You read one section of a document of one of many kinds: its heading and its full text in reading order, with paragraph breaks. Unnumbered text is context only.\n\nAssign each numbered sentence exactly one move from the inventory below: the role the sentence plays for the reader at that point of the text. Follow the decision procedure when more than one move seems to fit.\n\n{inventory}\n\nReply with one line per sentence, in the form \"<number>: <move name>\", using only the move names above, and nothing else.\n\nA numbered item may hold several sentences that stand together; give the whole item one move.\n\n{items}",
+    "full": "You read one section of a document of one of many kinds: its heading and its full text in reading order, with paragraph breaks. Unnumbered text is context only.\n\nAssign each numbered sentence exactly one move from the inventory below: the role the sentence plays for the reader at that point of the text. Follow the decision procedure when more than one move seems to fit.\n\nInventory (move name: definition; what it is not):\n- apparatus: Text that serves the document as an object rather than its argument: titles, author and affiliation lines, credits and thanks, navigation, captions, list lead-ins, references and notices. Not: A sentence that announces or frames the content that follows (that is orient).\n- orient: Tells the reader what the text or the coming part is about, why it matters, or what it is going to do, so the reader knows where they are. Not: Giving the content itself; a statement of how something is (describe) or of what was found (report).\n- describe: Says plainly what something is, how it is made up, how it is done or what state it is in: definitions, set-ups, procedures, settings and background facts. Not: Saying why or how something comes about (explain), or the outcome of an investigation or event (report).\n- explain: Gives the reason, cause or mechanism behind something: why it is so or how it comes about, including steps of a derivation or argument. Not: Offering a separate case, figure or source as backing for a point (support), or stating the point itself as a conclusion (conclude).\n- report: States what was observed, measured, found or happened: a result, a figure, an event or an outcome. Not: A standing description of how something is (describe), or the writer's judgment of what the result means (conclude).\n- support: Backs up a point made nearby with evidence, an example, an illustration, a comparison or a reference to another source. Not: The point being backed (conclude or explain), or a qualification that limits it (qualify).\n- qualify: Limits, contrasts or warns about something just said: a caveat, an exception, an objection, a condition, an assumption or a counterpoint. Not: A plain further fact (describe) or a new main point of the writer (conclude).\n- conclude: States the writer's own position: a conclusion, judgment, evaluation, emphasis, summary or recommendation of what should be done. Not: A reason given for it (explain) or evidence for it (support).\n- other: Anything that fits none of the moves above, or that cannot be read as a sentence of the text.\nDecision procedure (ask in order; take the first move whose question is answered yes):\n1. Is it about the document as an object (title, credits, navigation, caption, list lead-in, reference, notice) rather than its content? Then apparatus.\n2. Does it mainly tell the reader what the text or the coming part is about or will do? Then orient.\n3. Does it limit, contrast with, warn about or make an exception to something just said? Then qualify.\n4. Is it there to back up a nearby point with evidence, an example, a comparison or a source? Then support.\n5. Does it state the writer's own conclusion, judgment, summary or recommendation? Then conclude.\n6. Does it give the reason, cause or mechanism of something? Then explain.\n7. Does it state what was observed, measured, found or happened? Then report.\n8. Does it say plainly what something is, how it is made up or done, or its state? Then describe.\n9. Otherwise: other.\n\nReply with one line per sentence, in the form \"<number>: <move name>\", using only the move names above, and nothing else.\n\nA numbered item may hold several sentences that stand together; give the whole item one move.\n\nHeading: <heading>\n\n<the section's paragraphs in reading order, a blank line between them>\n\nSentences to label:\n<k>. SENTENCE: <the item: its sentences in reading order, joined by one space>\n"
+  },
+  "counts": {
+    "population": {
+      "sections": 776,
+      "documents": 37,
+      "drawn": 89
+    },
+    "asked": {
+      "sentences": 986,
+      "segments": 608,
+      "paragraphs": 186,
+      "sections": 75,
+      "documents": 35
+    }
+  },
+  "threshold_of_the_cuts": 0.7992512457852426,
+  "first_requests": 855,
+  "first_requests_stop": 950,
+  "jobs": {
+    "smoke_M": 1,
+    "smoke_D": 1,
+    "M": 529,
+    "D": 326
+  },
+  "caps": {
+    "cloud": 1200
+  },
+  "smoke_caps": {
+    "cloud": 6
+  },
+  "attempts": 3,
+  "chunks": {
+    "M": 5,
+    "D": 10
+  },
+  "cloud": {
+    "minimax": {
+      "model": "MiniMax-M3",
+      "temperature": 0,
+      "max_tokens": 4096,
+      "timeout": 300.0,
+      "reasoning": {
+        "reasoning_split": true
+      },
+      "extra_body": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    "deepseek": {
+      "model": "deepseek-v4-flash",
+      "temperature": 0,
+      "max_tokens": 1024,
+      "timeout": 120,
+      "reasoning": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    }
+  },
+  "seeds": {
+    "draw": 26001,
+    "random_cuts": 26002,
+    "order": 26003,
+    "interval": 26004
+  },
+  "draws": 2000,
+  "bars": {
+    "unanswered": 0.1,
+    "gain": 0.05,
+    "ruled_out": 0.1
+  },
+  "prompts_sha256": {
+    "smoke_M": "c5383e55991a894266316eeec7b2b1b779b6d1aa50f1a8deb477688d3fa030cb",
+    "smoke_D": "9a425c7a087ca285460194acb4d0fa22b59f5275a38d390633e20342dbad5abc",
+    "M": "b52ff2ef9a2bb9bf0ff7525d51b7a44f8ef555e38604431d88e301a945877793",
+    "D": "bb456beaaa5129385128a19b6320ea057fd15c04946cc615406e1f8552e4306d"
+  },
+  "reused_sha256": {
+    "move_windows.py": "54470a61b345456adda7192494cb061db5c5d7f60e90fa8459a8090457c33550",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "move_order.py": "9e3401817f851bee61dccc17b35b06163aa3fe8a9210399dd25f59931765b1c5",
+    "move_paragraphs.py": "44fe035222c11130c26f2312db45bbe0669c050f1c4adbc0b33a9fe16345ccbb",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
+    "trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121",
+    "annotation_sample.py": "623ffe876e4245fecf9be69619cf56d08b103fc190909d45f170a7cd178be882",
+    "epistemic_frame.py": "ad8f6e2daed960f1ef5c5f86e466d189bd8abcb0b850de94e4e5fd384a16cc64",
+    "placement_recovery.py": "bb389702521394720c8fe9f2e761cd112728062ae0e5206dabceb928a1b9fc52"
+  },
+  "inputs_sha256": {
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "mv09_freeze": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300",
+    "inventory": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca",
+    "mv09_results": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69",
+    "mv09_labels": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea",
+    "converted_sources": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f",
+    "mv10_freeze": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones_freeze": "0b99fe2c29307873842292f727fc4ccacc6f4c175e83fb93144d7df5798eed18",
+    "zone_file": "f708df21d87621d6a170e7b16d2568a5474a491b4c525fe62b7f3141e7e565cf",
+    "mv16_freeze": "c5ce5e66532ef360b8b46b2ae727d9a126440bd3cebf44ae9d72b3c5d0309b1d",
+    "sq06_freeze.json": "957494ff984e14cc9bdf80fe52e558575b10cd7a3e944c38d8761de03ac9c665",
+    "mv20_freeze.json": "5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83",
+    "mv20_requests.jsonl": "42fa5df01ae0d324daaaa38e047abc658c3fb182362b6d9490a0291210df6550",
+    "mv20_results.json": "4fa49d881bf389af5e950d92ed1fdb2add3e70c82740c7095e8c8b97c11c2e5d"
+  },
+  "mv16_record_sha256": "dd7d5c1abbe716a2e8b579cff1b65e40718beed798b7c1dc974e7d11da239767",
+  "thread_caps": {
+    "OPENBLAS_NUM_THREADS": "2",
+    "OMP_NUM_THREADS": "2",
+    "MKL_NUM_THREADS": "2"
+  },
+  "commands": [
+    "freeze",
+    "smoke",
+    "cloud",
+    "read"
+  ]
+}
