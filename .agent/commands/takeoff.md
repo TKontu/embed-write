@@ -5,6 +5,8 @@ Read project AGENTS.md and `.agent/config.toml`; follow [the protocol](../../SPE
 Read the project AGENTS.md, `.agent/config.toml`, README orientation and canonical backlog/frontier.
 Inspect Git status, known default-branch revision, recent commits and open PRs read-only. Report stale
 remote knowledge or unavailable PR access. Do not mutate a dirty checkout during orientation.
+Read the last nightly run's conclusion (`gh run list --workflow nightly --limit 1`) and report a
+failure with its first failing step (`gh run view RUN_ID`).
 
 Read the optional handoff. Compare its Main-SHA with known main: equal=current, ancestor=stale,
 otherwise invalid. Reconstruct missing/stale information from Git, backlog and PR evidence. Inspect
