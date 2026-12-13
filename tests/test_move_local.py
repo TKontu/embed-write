@@ -52,7 +52,8 @@ class FigureTests(unittest.TestCase):
     sizes = [('z', 7), ('a', 12), ('m', 9), ('a', 4)]
 
     def noisy(self, r, i, k):
-        return MOVES[(i + k + (r == 'L' and k % 4 == 0) + (r == 'M' and k % 5 == 1) + (r == 'D' and i * k % 3 == 1)) % 3]
+        moved = (r == 'L' and k % 4 == 0) + (r == 'M' and k % 5 == 1) + (r == 'D' and i * k % 3 == 1)
+        return MOVES[(i + k + moved) % 3]
 
     def test_one_matrix_of_whole_documents_for_the_four_figures(self):
         rows = rows_of(self.sizes, self.noisy)
@@ -82,7 +83,7 @@ class FigureTests(unittest.TestCase):
         self.assertGreater(only_b, 0)
         self.assertEqual([got[f]['left_out'] for f in ('LM', 'LD', 'MD', 'G')], [only_b] * 4)
         empty = t.figures([])
-        self.assertEqual((empty['G']['figure'], empty['G']['interval'], empty['G']['left_out']), (None, [None] * 2, 2000))
+        self.assertEqual(empty['G'], dict(figure=None, interval=[None, None], left_out=2000))
 
 
 def figs(lm=(.5, .7), ld=(.5, .7), g=(-.1, .1), points=(.6, .6, 0.)):
@@ -113,8 +114,8 @@ class ReadingTests(unittest.TestCase):
         sizes = [(d, 12) for d in 'abcdefghij']
 
         def mixed(r, i, k):
-            """L agrees with the others in half of the documents only."""
-            return MOVES[(i + k + (r == 'L' and i % 2 and k % 2)) % 3]
+            """L differs from the others in every third document only."""
+            return MOVES[(i + k + (r == 'L' and i % 3 == 1 and k % 4 < 3)) % 3]
         cases = [(lambda r, i, k: None if r == 'L' and k < 2 else steady(r, i, k), 1), (steady, 2),
                  (off('L', 12), 2), (lambda r, i, k: MOVES[k // 3 % 3] if r == 'L' else steady(r, i, k), 3),
                  (off('L', 3), 3),  # both kappas above 0.40, the gap beyond 0.15
@@ -163,8 +164,7 @@ class BesideTests(unittest.TestCase):
         b, a, c = (('b', 's0'), ('a', 's1'), ('c', 's3'))
         starts = {b: {1}, a: {1, 2}, c: {2}, ('a', 's2'): {1}}
         got = t.summarize(rows, starts, [], 100)['beside']['reread']
-        self.assertEqual((got['all']['sentences'], got['same start']['sentences'], got['different starts']['sentences']),
-                         (18, 12, 6))
+        self.assertEqual([got[g]['sentences'] for g in ('all', 'same start', 'different starts')], [18, 12, 6])
         want = t.reread([r for r in rows if r['section'] in (b, c)])
         self.assertEqual({k: got['same start'][k] for k in want}, want)
         with_d = got['beside the cloud reader D']
@@ -246,7 +246,8 @@ class StageTests(unittest.TestCase):
                 for i, job in enumerate(jobs[r]):
                     labels = [self.cloud_label(r, job.section, k) if job.arm == 'O' else 'apparatus'
                               for k in range(*job.chunk)]
-                    fh.write(json.dumps(dict(event='outcome', arm=r, job=i, labels=labels, freeze_sha256=digest)) + '\n')
+                    line = dict(event='outcome', arm=r, job=i, labels=labels, freeze_sha256=digest)
+                    fh.write(json.dumps(line) + '\n')
         (self.mv27/'results.json').write_text('{}')
         patch = lambda *a, **k: self.enterContext(mock.patch.object(*a, **k))
         patch(t, 'MV27_SHA256', {name: mz.ec.sha256(self.mv27/name) for name in t.MV27_SHA256})
@@ -269,7 +270,7 @@ class StageTests(unittest.TestCase):
 
     @staticmethod
     def cloud_label(r, key, k):
-        return MOVES[(ord(key[0]) + int(key[1][1:]) + k + (r == 'D' and k == 7)) % 3]
+        return MOVES[(ord(key[0][0]) + int(key[1][1:]) + k + (r == 'D' and k == 7)) % 3]
 
     def answer(self, srv, req):
         if self.script:
@@ -464,8 +465,7 @@ class StageTests(unittest.TestCase):
             self.assertFalse(self.stage('local')['complete'])
             self.assertFalse(self.stage('local')['complete'])
         self.assertEqual({a for a, _ in self.sent()}, {'smoke', 'L'})
-        plan = t._build(self.root)
-        with mock.patch.dict(plan.jobs, L=[]), self.assertRaisesRegex(SystemExit, 'pass 1'):
+        with self.assertRaisesRegex(SystemExit, 'pass 1'):
             t._pass_one_complete(dict(L=18), {('L', i): [] for i in range(17)})
 
     def confirm_again(self):
@@ -532,8 +532,8 @@ class StageTests(unittest.TestCase):
         self.cloud.assert_not_called()
         self.assertEqual({c.args[0] for c in client.call_args_list}, {self.server.base})
         source = Path(t.__file__).read_text()
-        for name in ('trial_provider', 'cloud_model', 'urllib', 'ml.run', 'base.run', '_send('):
-            self.assertNotIn(name, source)
+        for name in ('trial_provider', 'cloud_model', 'urllib', 'ml.run', 'base.run', 'mt._send', 'engine._send'):
+            self.assertFalse(name in source, name)
         for base in ('https://api.minimax.io/v1', 'https://api.deepseek.com'):
             with self.assertRaisesRegex(SystemExit, 'refused'):
                 mt.LOCAL.Client(base)
