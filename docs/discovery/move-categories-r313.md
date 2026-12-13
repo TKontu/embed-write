@@ -25,7 +25,7 @@ These are the row's counts; `freeze` stops on others.
 
 No k is steady: each misses both bounds. So `group` gets no cluster numbers. This stops nothing and says nothing for or against a missing category. Sentence vectors carry topic as well as function, and the row expected "steady" to be hard to reach at this size. The NMI figures rise with k and have no chance level beside them, so they show no link by themselves.
 
-Run under `cpu:4` with OpenBLAS, OpenMP and MKL capped at 4 threads (D-081), NumPy 2.5.5: 0.6 s for the clustering, peak memory of the whole process 195 MB, vectors memory-mapped and one document held at a time.
+Run under `cpu:4` with OpenBLAS, OpenMP and MKL capped at 4 threads (D-081), NumPy 2.5.5: 1.5 s for the clustering, peak memory of the whole process 195 MB, vectors memory-mapped and one document held at a time.
 
 ## Planned first requests
 
@@ -43,7 +43,8 @@ The row stops the freeze above 450 first requests and caps all attempts at 600, 
 
 - A question of the decision procedure is the definition with its verbs in base form ("Does it mark how sure ...?"). `group` is asked for definitions that already complete that question.
 - The "Not:" clause of each candidate is the executor's wording; the definitions are the row's, word for word.
-- A `group` reply is read strictly: at most four lines of three fields, or "none". Anything else, a name of the inventory or a name given twice is asked again; after three unreadable replies the stage stops for the planner.
+- A `group` reply is read strictly: at most four lines of three fields, or "none". Only harmless dressing is dropped: quotes or backticks round a name, code fences, and one heading before the functions (a line without "|", or a table's head). A definition written as a question loses its "Does it" and its "?", so the procedure line is always "Does it <definition>? Then <name>." Anything else, a "?" left in a definition, a name of the inventory or a name given twice is asked again; after three unreadable replies the stage stops for the planner.
+- A function of `group` with a candidate's name is proposed as "<name> (from group)", whether or not that candidate entered.
 - NMI per k is the median over the 20 seeds, as in MV-09.
 - A category's kappa rests on the sentences both readers answered in its arm. Resamples in which it is not a number are left out of the interval and counted.
 - The share that orders the proposals is of all 188 unsettled sentences of half B, answered or not.
@@ -52,10 +53,13 @@ The row stops the freeze above 450 first requests and caps all attempts at 600, 
 
 ## For the reviewer
 
+- The freeze, clusters and record were made again on 2026-12-13, because the review of PR #1288 changed how a `group` reply is read and one name in the result, and with them the module's digest; counts, prompt hashes and cluster figures are the same, and no request had been sent. The first pair is kept in `output/moves/mv23-r313-superseded-76cd623/`.
+- Left as they are: a missing cloud key ends in a traceback before anything is sent (the code is in a pinned module); and the functions of `group` are listed in base form beside moves in the third person (cosmetic).
 - The eight moves stay as they are, so some of their definitions still claim what a candidate names: *support* lists examples, comparisons and references, *describe* definitions and procedures, *conclude* evaluation, *orient* why something matters. The candidates are asked for first. The row's ratio bar guards against a category that only redraws settled sentences.
 - Every request stage refuses until the record stands byte for byte on `origin/main`, as last fetched. A change to the module or to a pinned module needs a new freeze, new clusters and a new record.
 
 ```
-freeze_sha256=76cd62305354b1a7e1e5afbd2c570a3e51f2e20b66b3251b3e5242c92e67b4a6
-clusters_sha256=23917ba5ba850ec0ef130968839a109a21c728acbb3b737d2987315ba75a0d41
+freeze_sha256=091fe2c0f44c35b110404de4e23a8bb5fd62799aa3baf1d3da5d5309743d18c5
+clusters_sha256=765879cc1eb8af16218bf52f3107d819b1e443db74ab06d27d6c79c4ccf18cb7
+module_sha256=64109c03d3375d83ceaae5be32441a835649aadf20c06c3092fb5260f4bbbdbc
 ```
