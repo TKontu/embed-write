@@ -1,8 +1,8 @@
-"""MV-22 page (D-078 to D-080): three sections with the sentence moves two language models agreed on, in one colour
-per move (MV-25, D-084).
+"""MV-22 page (D-078 to D-080): three sections with agreed moves in colour and disagreements between two moves in grey
+(MV-25, MV-29, D-084).
 
 LLM-built labels, MV-20's stored outcomes of arms L and D; no expert or operator judged one, and nothing here sends a
-request. The two rows in ``docs/todo-09-corpus.md`` fix every rule and word below. Commands, in order::
+request. The rows in ``docs/todo-09-corpus.md`` fix every rule and word below. Commands, in order::
 
     python -m service.review_moves freeze  --out OUT
     python -m service.review_moves build   --out OUT --root ROOT [--page ID]
@@ -45,9 +45,13 @@ RULE = {'a': f'{MIN_WORDS} to {MAX_WORDS} words over the source paragraphs of th
         'd': 'the report is not the one of OP-01\'s first or second freeze'}
 
 TITLE = 'Notes on the sentences of three sections'
-SUBTITLE = ('Three sections from three documents; the rest of each is left out, and the text is rough as converted. '
-            'Two language models made the notes and nobody has checked them. {unmarked} of the {sentences} sentences '
-            'they were asked about have no note because the models differed, gave no answer or chose "other".')
+_INTRO = ('Three sections from three documents; the rest of each is left out, and the text is rough as converted. '
+         'Two language models made the notes and nobody has checked them. ')
+_FROZEN_SUBTITLE = (_INTRO + '{unmarked} of the {sentences} sentences they were asked about have no note because the '
+                   'models differed, gave no answer or chose "other".')
+SUBTITLE = (_INTRO + 'Where the two models chose different notes, the sentence is marked as unsettled and names both '
+            '({split} of the {sentences} sentences).')
+_NO_NOTE = ' {unmarked} have no note because a model gave no answer or chose "other".'
 NOT_ASKED = ' Another {words} words have no note because the models were not asked about them.'  # left out at 0
 QUESTION = 'Do the notes on the highlighted sentences say what those sentences do in this section?'
 QUESTION_BODY = 'If a note seems wrong or unclear, say which one in the text field.'
@@ -131,23 +135,17 @@ def agreement(pairs) -> tuple[int, int]:
 
 # --- page ---------------------------------------------------------------------------------------------------------
 
-def _reason(pair) -> str | None:
-    """Why a sentence has no note; None when it has one."""
-    if None in pair:
-        return 'no answer'
-    return 'differ' if pair[0] != pair[1] else 'other' if pair[0] == mz.OTHER else None
-
-
 def _runs(text, spans, moves) -> list[list]:
-    """[start, end, move] per highlight: neighbours with one move join when only whitespace stands between them."""
+    """Group neighbouring equal moves or move pairs over whitespace; count the sentences in each highlight."""
     runs = []
     for (start, end), move in zip(spans, moves, strict=True):
         if move is None:
             continue
         if runs and runs[-1][2] == move and not text[runs[-1][1]:start].strip():
             runs[-1][1] = end
+            runs[-1][3] += 1
         else:
-            runs.append([start, end, move])
+            runs.append([start, end, move, 1])
     return runs
 
 
@@ -161,18 +159,27 @@ def page_data(sections, labels, definitions) -> dict:
     """The template's document, the counts and the answer choices. ``labels``: (L, D) pairs per section;
     ``definitions``: the inventory, whose order is the legend's."""
     blocks, notes, questions, reasons, total, outside = [], [], [], Counter(), 0, 0
+    order = {move: i for i, move in enumerate(definitions)}
+    agreed_notes = unsettled_notes = marked = split = 0
     for n, (section, pairs) in enumerate(zip(sections, labels, strict=True), 1):
         heading = rp.show(section['heading'] or '')
         if not heading:
             raise Refusal('refused: a section has no heading to ask its question on')
         if len(pairs) != sum(len(p['frame']) for p in section['paragraphs']):
             raise Refusal('refused: labels and sentences differ in number')
-        why = [_reason(p) for p in pairs]
-        if any(w is None and p[0] not in definitions for w, p in zip(why, pairs)):
-            raise Refusal('refused: a label is not in the inventory')
-        reasons.update(w for w in why if w)
+        moves = []
+        for pair in pairs:
+            if None in pair or mz.OTHER in pair:
+                reasons['no answer' if None in pair else 'other'] += 1
+                moves.append(None)
+            elif any(move not in order for move in pair):
+                raise Refusal('refused: a label is not in the inventory')
+            elif pair[0] == pair[1]:
+                moves.append(pair[0])
+            else:
+                moves.append(tuple(sorted(pair, key=order.__getitem__)))
         total += len(pairs)
-        moves = iter([None if w else p[0] for w, p in zip(why, pairs)])
+        section_moves = iter(moves)
         blocks.append({'id': f's{n}-heading', 'type': 'h2', 'text': heading})
         questions.append({'id': f'q{n}', 'side': 'right', 'kind': 'question', 'block': f's{n}-heading',
                           'title': QUESTION, 'body': QUESTION_BODY, 'options': list(OPTIONS)})
@@ -182,18 +189,33 @@ def page_data(sections, labels, definitions) -> dict:
                 raise Refusal('refused: a sentence is not in its paragraph')
             blocks.append({'id': block, 'type': 'p', 'text': text})
             outside += _words_outside(text, spans)
-            for start, end, move in _runs(text, spans, [next(moves) for _ in spans]):
-                notes.append({'id': f'm{len(notes) + 1:02d}', 'side': 'left', 'kind': 'move', 'block': block,
+            for start, end, move, count in _runs(text, spans, [next(section_moves) for _ in spans]):
+                if isinstance(move, tuple):
+                    a, b = move
+                    split += count
+                    unsettled_notes += 1
+                    note_id, category, title = f'u{unsettled_notes:02d}', 'unsettled', f'{a} or {b}'
+                    body = f'The two models differed here: one chose "{a}", the other "{b}". Neither is settled.'
+                else:
+                    marked += count
+                    agreed_notes += 1
+                    note_id, category, title, body = f'm{agreed_notes:02d}', move, move, definitions[move]
+                notes.append({'id': note_id, 'side': 'left', 'kind': 'move', 'block': block,
                               'start': rp._utf16(text[:start]), 'end': rp._utf16(text[:end]),
-                              'title': move, 'body': definitions[move], 'category': move})
+                              'title': title, 'body': body, 'category': category})
     unmarked = sum(reasons.values())
+    if marked + split + unmarked != total:
+        raise Refusal('refused: highlight coverage does not match the labelled sentences')
     view = {'schema': 'doc-review/1', 'title': TITLE,
-            'subtitle': SUBTITLE.format(unmarked=unmarked, sentences=total)
+            'subtitle': SUBTITLE.format(split=split, sentences=total)
+            + (_NO_NOTE.format(unmarked=unmarked) if unmarked else '')
             + (NOT_ASKED.format(words=outside) if outside else ''),
-            'categories': [{'key': move, 'label': move.capitalize()} for move in definitions],
+            'categories': [{'key': move, 'label': move.capitalize()} for move in definitions]
+            + [{'key': 'unsettled', 'label': 'Unsettled', 'color': '#BBBBBB'}],
             'blocks': blocks, 'annotations': questions + notes}
     return {'view': view, 'choices': {q['id']: {o: o for o in OPTIONS} for q in questions},
-            'counts': {'words': [section_words(s) for s in sections], 'sentences': total, 'marked': total - unmarked,
+            'counts': {'words': [section_words(s) for s in sections], 'sentences': total, 'marked': marked,
+                       'unsettled': split,
                        'unmarked': {r: reasons[r] for r in ('differ', 'no answer', 'other')},
                        'words_not_asked': outside, 'highlights': len(notes), 'questions': len(questions)}}
 
@@ -247,8 +269,8 @@ def _choice(loaded) -> dict:
 def freeze(out) -> dict:
     """Choose the three sections by rule, from text and counts only, and write OUT/freeze.json once."""
     record = {'row': 'MV-22', 'page': PAGE, 'rule': RULE, **_choice(load_sections()),
-              'wording': {'title': TITLE, 'subtitle': SUBTITLE + NOT_ASKED, 'question': QUESTION, 'body': QUESTION_BODY,
-                          'options': OPTIONS},
+              'wording': {'title': TITLE, 'subtitle': _FROZEN_SUBTITLE + NOT_ASKED, 'question': QUESTION,
+                          'body': QUESTION_BODY, 'options': OPTIONS},
               'code': rp.code_commit(), 'frozen_at': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
     rp.write_freeze(out, record)
     return record
@@ -269,6 +291,9 @@ def build(out, root, page=PAGE) -> dict:
     sections = [loaded['sections'][s['drawn']] for s in choice['sections']]
     labels = load_labels(loaded)
     data = page_data(sections, [labels[s['key']] for s in sections], loaded['inventory'])
+    counts = data['counts']
+    if counts['unsettled'] != 14 or any(counts['unmarked'].values()):
+        raise Refusal('refused: MV-29 requires exactly 14 unsettled sentences and no unmarked sentences')
     html, page_sha, template_sha = rp.render_doc_review(page, data['view'], template)
     key = {'page': page, 'page_sha256': page_sha, 'template_sha256': template_sha, 'freeze_sha256': ec.sha256(path),
            'code': code, 'choices': data['choices'], 'counts': data['counts']}
