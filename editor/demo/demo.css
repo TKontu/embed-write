@@ -71,6 +71,14 @@ body {
   top: 4.25rem;
 }
 
+/* IN-07: no taller than the window below its sticky place, with a scroll of its own, so that the "Method" link
+   does not scroll the page. A placement page's side panel keeps DE-08's rules. */
+.legend:not(.placement-side) {
+  box-sizing: border-box;
+  max-height: calc(100vh - 4.25rem);
+  overflow-y: auto;
+}
+
 .legend h2 {
   font-size: 1rem;
   margin: 0 0 0.35rem;

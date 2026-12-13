@@ -313,6 +313,15 @@ export function renderInspector(doc, info, evidence = null, support = null, regi
   const link = doc.createElement('a');
   link.href = `#${anchorId(info.methodId)}`;
   link.textContent = 'Method';
+  // IN-07: the browser's own jump would scroll the page and take the passage away; scroll only what must.
+  link.addEventListener('click', (e) => {
+    const name = doc.getElementById(anchorId(info.methodId));
+    if (typeof name?.scrollIntoView !== 'function') return;
+    e.preventDefault();
+    const definition = name.nextElementSibling;
+    if (definition?.matches('dd')) definition.scrollIntoView({ block: 'nearest' });
+    name.scrollIntoView({ block: 'nearest' });
+  });
   aside.append(dl);
   if (info.previous !== undefined) {
     const p = doc.createElement('p');
