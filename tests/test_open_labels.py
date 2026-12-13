@@ -302,7 +302,9 @@ SHAPES = dict(
     empty_a=(good(8, {4: ['3a:']}), WHOLE[:4] + ['3a0'] + WHOLE[5:], [], False),
     a_figure=(['1987 plonks wobbled', '1987a: plonk', '1987b:', '17a: plonk', '0a: plonk', '16a: plonk', '16 plonks',
                *good(8)], ['#?', '#a', '#b0', '#a', '#a', '16a', '16?', *WHOLE],
-              [dict(line='#a', equal=True, nothing=[False] * 3)], True),
+              [], True),
+    a_figure_doubled=(['1987a: plonk', '17b: plonk', *good(8), '1987a: nothing'], ['#a', '#b', *WHOLE, '#a'],
+                      [dict(line='#a', equal=False, nothing=[False, True])], True),
     b_behind_a=(good(8, {4: ['3a: plonk 3b : wobbly'], 5: []}), WHOLE[:4] + ['3a[3b]'] + WHOLE[6:], [], True),
     b_in_brackets=(good(8, {5: ['(3b: wobbly)']}), WHOLE[:5] + ['-[3b]'] + WHOLE[6:], [], True),
     b_after_its_number=(good(8, {5: ['3 - 3b: wobbly']}), WHOLE[:5] + ['3?[3b]'] + WHOLE[6:], [], False),
@@ -554,7 +556,7 @@ class StageTests(unittest.TestCase):
                                                     temperature=0, presence_penalty=0))
         self.assertEqual(frozen['local']['L'], frozen['local']['E'] | dict(alias=L))
         self.assertEqual((frozen['cap'], frozen['attempts'], frozen['seed']), (1000, 3, 40001))
-        self.assertEqual(frozen['attempts_under_earlier_freezes'], 1)
+        self.assertEqual(frozen['attempts_under_earlier_freezes'], 2)
         self.assertEqual(frozen['earlier_sha256'].keys(), t.EARLIER.keys())
         self.assertEqual(frozen['module_sha256'], mz.ec.sha256(t.__file__))
         for word in ('Kettle', 'Glazes', ' thing', 'Unframed', 'Pottery', 'Baking'):

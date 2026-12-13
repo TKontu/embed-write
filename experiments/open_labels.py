@@ -24,16 +24,16 @@ Points the row leaves open, settled here before any request:
 - **Order of the stages.** Both smokes come before either pass, and a smoke that does not pass stops both annotators:
   the row sends nothing more then, and L's answers would fall with the freeze. E's pass waits until every job of L has
   an outcome. The smokes refuse without MV-41's record too, since the row freezes MV-41 before the first request.
-- **A smoke** is one request with the prompt of the most words; its line keeps counts and no phrase. By the planner's
-  decision after the first smoke of L (part 258) it passes if the prompt was taken whole, the reply is not cut, every
-  a-line parses and no b-line is doubled or in another form; absent and empty b-lines are counted and shown. An answered
-  smoke is never sent again. One for which no reply came (the connection refused or broken, or an HTTP 5xx) ends the
-  command with ``waiting:``, and the same command then sends it once more, after ``GET /v1/models`` has answered twice
-  two minutes apart; until then the other annotator's smoke waits. A timeout, HTTP 504 (the gateway's own timeout) among
-  them, any other status, and a smoke whose command died before an outcome stop for the planner, as does a second loss.
-  The smoke also stops if the gateway counts fewer prompt tokens than the prompt has words: such a prompt was not taken
-  whole. Where the gateway gives no count the line says null, and the lane shows it another way. A model's context size
-  is the lane's to record.
+- **A smoke** is one request with the prompt of the most words; its line keeps counts and tags and no phrase. By the
+  planner's decision after the first smoke of L (part 258) it passes if the prompt was taken whole, the reply is not
+  cut, every a-line parses and no b-line is doubled or in another form; absent and empty b-lines are counted and shown.
+  An answered smoke is never sent again. One for which no reply came (the connection refused or broken, or an HTTP 5xx)
+  ends the command with ``waiting:``, and the same command then sends it once more, after ``GET /v1/models`` has
+  answered twice two minutes apart; until then the other annotator's smoke waits. A timeout, HTTP 504 (the gateway's
+  own timeout) among them, any other status, and a smoke whose command died before an outcome stop for the planner, as
+  does a second loss. The smoke also stops if the gateway counts fewer prompt tokens than the prompt has words: such a
+  prompt was not taken whole. Where the gateway gives no count the line says null, and the lane shows it another way. A
+  model's context size is the lane's to record.
 - **Parsing.** Markdown bold or italics may stand around "<n>a:" or around the whole line, and a list mark before it. An
   answer without a letter or a digit is missing. A line for a number that was not asked is no answer and spoils none. A
   reply cut for length answers nothing, as in MV-20.
@@ -42,11 +42,22 @@ Points the row leaves open, settled here before any request:
   with "." or ")" among them, where a number follows it) and bold are taken off the start of a line. A line that begins
   with anything else before its number ("(1b)", "Sentence 1b") shows as no line. The lines of a cut reply in the run are
   not read and count as no line; the event's ``cut`` tells them apart. ``read`` counts the replies that stand.
+- **The shape of a smoke's reply** (part 259, D-095) stands in the smoke's outcome event alone, as ``shape``; no
+  command prints it and the smoke's verdict does not look at it. ``entries`` holds the first 200, ``entries_in_all``
+  the count of all, ``doubled`` the number and letter of two or more lines, with ``equal`` for all of them and
+  ``nothing`` for each in its order. Read here where the row leaves it open: several further tags stand in one pair of
+  brackets in their order, repeats kept (``-[3a 3b]``); they are looked for in the whole of a line that counts for no
+  letter. A further tag is the number, the letter, spaces or none and the colon, as the row words it: "5B:", "5 b:" and
+  bold closed before the colon ("**5b**:") inside a line give none. ``doubled`` covers the whole reply, also past the
+  first 200 and for numbers that were not asked; two lines of different numbers written ``#`` are not doubled. Equal is
+  equal in the normal form, which drops digits and marks, so two answers without a letter are equal. A number from 1 to
+  twice the sentences asked is written also where it is a figure that begins a line of text. A cut reply shows its
+  shape too.
 - **Attempts.** The three attempts of a job are its replies. A request lost in transport ends the command with
   ``waiting:``, counts toward the cap and not toward the three. Of two replies with as many a-lines the earlier stands,
-  with its own b-lines. HTTP 400 and 413 are a refusal for length, which stops that journal for the planner. The one
-  attempt made under the earlier freeze counts toward the cap as the constant ``SPENT_BEFORE``: its journal is kept
-  with that freeze, and this freeze's begins empty.
+  with its own b-lines. HTTP 400 and 413 are a refusal for length, which stops that journal for the planner. The two
+  attempts made under the two earlier freezes count toward the cap as the constant ``SPENT_BEFORE``: each journal is
+  kept with its freeze, and this freeze's begins empty.
 - **Lease and card.** ``gq status`` is read before every request: the lane's own lease must stand there as granted and
   name the model asked, else the stage is refused. The request may load its model over any model on card c0 that no
   lease names (D-089). It waits for a leased one, for one whose name gives no card, for its own model while it is
@@ -96,7 +107,8 @@ ROOT, OUT = mt.ROOT, mt.OUT.with_name('mv40-r313')
 CODEBOOK = preregistration.DEFAULT_ROOT/'open_codebook.json'  # row MV-41's record, frozen before the first request
 ALIASES = {'L': mt.ALIAS, 'E': 'c0.gemma-26b'}
 SEED, CAP = 40001, 1000
-SPENT_BEFORE = 1  # attempts of the cap made under an earlier freeze: the smoke of L of 2026-12-13
+SPENT_BEFORE = 2  # attempts of the cap made under earlier freezes: the two smokes of L of 2026-12-13
+SHAPE_ENTRIES = 200  # lines of a smoke's reply whose form its event shows
 LISTING_GAP = 120  # seconds between the two answers of the listing before a lost smoke is sent once more
 MIN_SENTENCES, MAX_WORDS, LONG = 5, 6000, 40
 UNCUT, STRETCH, PER_REQUEST, OPERATOR_STRETCHES = 25, 20, 10, 10
@@ -453,24 +465,40 @@ _LINE = re.compile(r'(?:(?:[-*+•]|\d+[.)])\s+)*(\*{1,3}|_{1,3})?(\d+)([ab])(\*
 
 # The number a line begins with, once list marks and bold are taken off its start.
 _NUMBER = re.compile(r'(?:[-+•*]\s+|\d+[.)][*_]*\s+|[*_])*(\d+)')
+# A further "<number><letter>:" inside a line; a number of ten digits is none of the asked.
+_TAG = re.compile(r'(?<!\d)(\d{1,9})([ab])\s*:')
 REASONS = ('doubled', 'empty', 'another form', 'no line')
 
 
-def _found(reply):
-    """({(letter, number): the answers of its lines}, the numbers that begin a line which counts for no letter)."""
-    found, others = defaultdict(list), set()
+def _lines(reply):
+    """Each line of a reply that is not empty, in order: (its text, its number, its letter, its answer). Letter and
+    answer are None where it begins with a number and counts for no letter, the number too where it does not."""
     for line in reply.splitlines():
         line = line.strip()
         if not (m := _LINE.fullmatch(line)):
-            if m := _NUMBER.match(line):
-                others.add(int(m[1]))
+            if line:
+                yield line, int(m[1]) if (m := _NUMBER.match(line)) else None, None, None
             continue
         mark, number, letter, closed, answer = m.groups()
         answer = answer.strip()
         if mark and not closed:  # the bold goes on past the colon, or to the end of the line
             answer = answer.removeprefix(mark) if answer.startswith(mark) else answer.removesuffix(mark)
-        found[letter, int(number)].append(answer.strip())
+        yield line, int(number), letter, answer.strip()
+
+
+def _found(reply):
+    """({(letter, number): the answers of its lines}, the numbers that begin a line which counts for no letter)."""
+    found, others = defaultdict(list), set()
+    for _, number, letter, answer in _lines(reply):
+        if letter:
+            found[letter, number].append(answer)
+        elif number is not None:
+            others.add(number)
     return found, others
+
+
+def _is_empty(answer):
+    return not any(c.isalnum() for c in answer)
 
 
 def _reason(answers, other):
@@ -478,7 +506,7 @@ def _reason(answers, other):
     if len(answers) > 1:
         return 'doubled'
     if answers:
-        return None if any(c.isalnum() for c in answers[0]) else 'empty'
+        return 'empty' if _is_empty(answers[0]) else None
     return 'another form' if other else 'no line'
 
 
@@ -503,6 +531,24 @@ def normal(text):
 
 def is_nothing(text):
     return normal(text) in ('nothing', 'nothing notable')
+
+
+def shape(reply, n):
+    """The form of a smoke's reply to n sentences without its words (D-095): tags, counts, true and false."""
+    number = lambda i: str(i) if 1 <= i <= 2 * n else '#'  # so that no figure of the text gets in
+    entries, answers = [], defaultdict(list)
+    for line, i, letter, answer in _lines(reply):
+        if letter:
+            entry = f'{number(i)}{letter}'
+            answers[i, entry].append(answer)
+            entry += '0' if _is_empty(answer) else ''
+        else:
+            entry = '-' if i is None else f'{number(i)}?'
+        tags = [f'{int(m[1])}{m[2]}' for m in _TAG.finditer(answer if letter else line) if 1 <= int(m[1]) <= n]
+        entries.append(entry + (f"[{' '.join(tags)}]" if tags else ''))
+    return dict(entries=entries[:SHAPE_ENTRIES], entries_in_all=len(entries),
+                doubled=[dict(line=tag, equal=len(set(map(normal, its))) == 1, nothing=[is_nothing(x) for x in its])
+                         for (_, tag), its in answers.items() if len(its) > 1])
 
 
 # --- sending ------------------------------------------------------------------------------------------------------
@@ -596,7 +642,7 @@ class _Run:
         return sum(len(self.of(name, 'sent')) for name in self.events)
 
     def spent(self):
-        """The attempts of the cap, those under an earlier freeze included."""
+        """The attempts of the cap, those under earlier freezes included."""
         return SPENT_BEFORE + self.used()
 
     def write(self, name, event, **fields):
@@ -694,7 +740,7 @@ class _Run:
                                                                            why['b']['another form'])
             self.write('corpus', 'outcome', **about, passed=passed, cut=reply['cut'], seconds=reply['seconds'],
                        sentences=n, a_lines=n - a.count(None), b_lines=n - b.count(None), missing=why, words=words,
-                       prompt_tokens=tokens)
+                       prompt_tokens=tokens, shape=shape(reply['text'] or '', n))
             if not whole:
                 raise SystemExit(f'stopped: {tokens} prompt tokens for {words} words, so the prompt was not taken '
                                  'whole; the planner decides')
@@ -796,9 +842,11 @@ def _collected(work, name, arm, jobs, **which):
     return tuple([x for i in range(len(jobs)) for x in held[i][letter]] for letter in 'ab')
 
 
-def _with_reasons(work, name, arm, figures):
-    """The figures of one annotator with why lines of its standing replies did not parse, in counts."""
-    its = [e['missing'] for e in work.of(name, 'outcome') if e['arm'] == arm]
+def _with_reasons(work, name, arm, figures, documents=None):
+    """The figures of one annotator with why lines of its standing replies did not parse, in counts. ``documents``: the
+    sha256 of those that count, where the journal is the operator's."""
+    its = [e['missing'] for e in work.of(name, 'outcome')
+           if e['arm'] == arm and (documents is None or e['document'] in documents)]
     why = {x: {reason: sum(e[x][reason] for e in its) for reason in REASONS} for x in 'ab'}
     n = figures['sentences']
     return dict(lines_that_did_not_parse=why, without_b=dict(
@@ -840,7 +888,7 @@ def _read_operator(work, documents):
     for arm in ALIASES:
         each = [_collected(work, 'operator', arm, d.jobs, document=d.sha256) for d in documents]
         got[arm] = figures(*([x for answers in each for x in answers[i]] for i in (0, 1)))
-        got[arm] |= _with_reasons(work, 'operator', arm, got[arm])
+        got[arm] |= _with_reasons(work, 'operator', arm, got[arm], {d.sha256 for d in documents})
     return _publish(work, 'operator', 'results-operator.json', dict(
         stratum="the operator's documents, in no figure of the corpus", documents=len(documents),
         stretches=sum(len(d.stretches) for d in documents), annotators=got))
