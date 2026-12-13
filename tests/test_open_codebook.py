@@ -450,13 +450,15 @@ class StageTests(unittest.TestCase):
         patch(t, 'MODEL_DIR', self.model)
         patch(t, 'SOURCE', self.source)
         self.number, self.only_a = 3, False
+        self.b_missing = {arm: dict.fromkeys(ol.REASONS, 0) for arm in 'LE'}
         self.n = 120
         self.answers = {arm: ([phrase_of(ROLES[i % 5], i // 5, arm) for i in range(self.n)],
                               [phrase_of(MARKS[i % 3], i // 3, arm) if i % 4 else 'nothing' for i in range(self.n)])
                         for arm in 'LE'}
         patch(t, 'annotated', side_effect=lambda root, record_root: dict(
             sentences=[dict(section=[f'd{i // 10:02d}', 's0'], position=i % 10, area=1 + (i // 10) % AREAS)
-                       for i in range(self.n)], answers=self.answers, only_a=self.only_a, inputs=dict(freeze='x')))
+                       for i in range(self.n)], answers=self.answers, only_a=self.only_a, b_missing=self.b_missing,
+            inputs=dict(freeze='x')))
         patch(t, 'embedded', side_effect=self.vectors)
         self.on_main = patch(t.ms, 'on_main', return_value=True)
         self.recorded = patch(t, 'recorded_on_main', return_value=True)
@@ -1136,6 +1138,68 @@ class StageTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'exists'):
             self.stage('read')
 
+    def without_b(self, **gone):
+        """The last sentences of an annotator lose their b-line, with their reasons."""
+        for arm, its in gone.items():
+            n = sum(its.values())
+            a, b = self.answers[arm]
+            self.answers[arm] = (a, b[:self.n - n] + [None] * n)
+            self.b_missing[arm] = dict.fromkeys(ol.REASONS, 0) | its
+
+    def test_the_share_without_a_b_line_stands_beside_every_marks_share(self):
+        self.without_b(L={'no line': 10, 'empty': 2, 'another form': 1}, E={'doubled': 12})  # 13 and 12 of 120
+        self.upto('seal')
+        sealed = (self.out/'codebook.json').read_bytes()
+        self.compared()
+        got = self.stage('read')
+        whole = got['b_lines_missing']
+        self.assertEqual(whole['annotators']['L'], dict(
+            sentences=13, by_reason={'doubled': 0, 'empty': 2, 'another form': 1, 'no line': 10}, given_an_a=120,
+            share=13 / 120))
+        self.assertEqual(whole['annotators']['E']['share'], .1)  # at the bar, not over it
+        self.assertEqual((whole['words'], whole['over']), ('b-lines missing for over 0.10', ['L']))
+        beside = dict(share=dict(L=13 / 120, E=.1), words='b-lines missing for over 0.10')
+        sent, compared = (json.loads((self.out/f'{name}.json').read_text()) for name in ('candidates', 'comparison'))
+        rows = [(kind == 'marks', x) for kind in ('roles', 'marks') for part in ('goes', 'cut', 'passed_over')
+                for x in sent[kind][part]]
+        rows += [(x['kind'] == 'mark', x) for x in compared['entries']]
+        rows += [(x['kind'] == 'mark', x) for its in compared['lists'].values() for x in its.values()]
+        seen = 0
+        for mark, row in rows:
+            if mark and row.get('mean_share') is not None:
+                self.assertEqual(row['b_lines_missing'], beside)
+                seen += 1
+            else:
+                self.assertNotIn('b_lines_missing', row)
+        self.assertGreater(seen, 6)
+        self.assertEqual((self.out/'codebook.json').read_bytes(), sealed)
+        self.assertNotIn('b_lines_missing', sealed.decode())
+
+    def test_the_bar_is_of_the_sentences_given_an_a(self):
+        a, b = self.answers['E']
+        self.answers['E'] = ([None] * 10 + a[10:], b)
+        self.without_b(E={'no line': 12})  # .1 of the 120 sentences, and over .1 of the 110 with an a
+        self.upto('groups')
+        held = json.loads((self.out/'groups.json').read_text())
+        got = t.b_lines_missing(held)
+        self.assertEqual((got['annotators']['E']['share'], got['over']), (12 / 110, ['E']))
+        self.assertEqual((got['annotators']['L']['share'], got['annotators']['L']['sentences']), (0, 0))
+
+    def test_no_words_where_neither_annotator_is_over_the_bar_and_the_figure_also_without_a_comparison(self):
+        self.without_b(L={'no line': 3})
+        self.rules['sort'] = lambda prompt: 'no'
+        self.upto('sort')
+        got = self.stage('read')
+        self.assertEqual((got['number'], got['b_lines_missing']['words'], got['b_lines_missing']['over']), (1, None, []))
+        self.assertEqual(got['b_lines_missing']['annotators']['L']['share'], 3 / 120)
+
+    def test_the_bar_and_its_words_are_frozen_and_the_rows(self):
+        self.freeze()
+        frozen = json.loads((self.out/'freeze.json').read_text())
+        self.assertEqual(frozen['b_lines_missing'], dict(
+            over=.1, of='the sentences the annotator gave an a', words='b-lines missing for over 0.10'))
+        self.assertIn('"b-lines missing for over 0.10"', (REPO/'docs/todo-09-corpus.md').read_text())
+
     def test_read_refuses_before_the_comparison_ended(self):
         self.upto('seal')
         with self.assertRaisesRegex(SystemExit, 'no reading'):
@@ -1176,7 +1240,8 @@ class ModuleTests(unittest.TestCase):
         answers = {'L': (['x', None, 'y'], ['b'] * 3), 'E': (['z'] * 3, ['b'] * 3)}
         with mock.patch.object(ol, '_confirmed', return_value=(plan, 'digest')) as confirmed, \
                 mock.patch.object(ol, '_Run'), mock.patch.object(t, 'read_results', return_value=dict(
-                    reading='the open labels can be consolidated, for a only (E)')), \
+                    reading='the open labels can be consolidated, for a only (E)', annotators={
+                        arm: dict(lines_that_did_not_parse=dict(a=1, b=f'of {arm}')) for arm in 'LE'})), \
                 mock.patch.object(ol, '_collected', side_effect=lambda work, name, arm, jobs: answers[arm]), \
                 mock.patch.object(mz.ec, 'sha256', return_value='h'):
             got = t.annotated('root', 'records')
@@ -1185,6 +1250,18 @@ class ModuleTests(unittest.TestCase):
                                             dict(section=['d1', 's'], position=1, area=2),
                                             dict(section=['d0', 's'], position=5, area=1)])
         self.assertEqual((got['answers'], got['only_a']), (answers, True))
+        self.assertEqual(got['b_missing'], dict(L='of L', E='of E'))
+
+    def test_mv40s_loss_of_a_smoke_is_not_this_rows(self):
+        self.assertFalse(hasattr(t._own._Run, 'smoke') and t._Run.smoke is t._own._Run.smoke)
+        self.assertEqual(t._Run.used(type('R', (), dict(events={'codebook': []}, of=lambda *a: []))()), 0)
+
+    def test_the_record_pins_mv40s_new_freeze_module_and_record_and_not_the_old(self):
+        record, other = (json.loads((preregistration.DEFAULT_ROOT/f'{g}.json').read_text()) for g in (t.GATE, ol.GATE))
+        self.assertEqual(record['mv40'], dict(
+            freeze_sha256=other['freeze_sha256'], module_sha256=mz.ec.sha256(ol.__file__),
+            record_sha256=mz.ec.sha256(preregistration.DEFAULT_ROOT/f'{ol.GATE}.json')))
+        self.assertNotEqual(record['mv40']['freeze_sha256'], other['smokes_under_earlier_freezes'][0]['freeze_sha256'])
 
     def test_command_line(self):
         for argv, want in ((['smoke'], ('smoke', None)), (['groups'], ('groups', None)), (['place'], ('place', None)),
