@@ -397,7 +397,8 @@ class ContinueTest(unittest.TestCase):
             out.mkdir()
             lines = [r for r in mz._log(whole / 'first.jsonl')]
             outs = [r for r in lines if r.get('event') == 'outcome']
-            three = next(r['key'] for r in outs if r['attempts'] == 3)
+            # the log's order is the worker threads'; a job answered at attempt 3 also has three attempts
+            three = next(r['key'] for r in outs if r['attempts'] == 3 and not any(r['labels']))
             good = next(r['key'] for r in outs if r['attempts'] == 1 and all(r['labels']))
             once = next(r['key'] for r in outs if r['attempts'] == 2)
             keep = []
