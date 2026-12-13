@@ -31,7 +31,8 @@
     "bench:select": "node bench/select-browser.js",
     "bench:ribbon": "node bench/ribbon-browser.js",
     "bench:overview": "node bench/overview-browser.js",
-    "bench:inspector": "node bench/inspector-browser.js"
+    "bench:inspector": "node bench/inspector-browser.js",
+    "bench:overlay": "node bench/overlay-browser.js"
   },
   "dependencies": {
     "@milkdown/core": "7.23.0",
