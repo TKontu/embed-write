@@ -223,6 +223,47 @@ class ParseTests(unittest.TestCase):
             with self.subTest(line):
                 self.assertEqual(self.one(line), ([None], [None]))
 
+    def why(self, *lines, n=1):
+        """Each reason's count, the ones of none left out."""
+        return {x: {k: v for k, v in its.items() if v} for x, its in t.missing('\n'.join(lines), n).items()}
+
+    def test_each_reason_of_a_line_that_did_not_parse(self):
+        good = '1a: gives a step'
+        for lines, want in (
+                (['1b: x', '1b: x'], 'doubled'), (['1b: -', '1b:'], 'doubled'),
+                (['1b: x', '**1b:** x', '1 b: x'], 'doubled'),
+                (['1b:'], 'empty'), (['1b: -'], 'empty'), (['- **1b:** **'], 'empty'), (['1b: ...', '1 b: x'], 'empty'),
+                (['1 b: x'], 'another form'), (['1b x'], 'another form'), (['1: x'], 'another form'),
+                (['1. x'], 'another form'), (['- **1** x'], 'another form'), (['* 1) b: x'], 'another form'),
+                (['1c: x'], 'another form'), (['1. 1b x'], 'another form'), (['**2.** 1b x'], 'another form'),
+                (['1B: x'], 'another form'), (['1. SENTENCE: x'], 'another form'),
+                ([], 'no line'), (['b: x'], 'no line'), (['11b: x'], 'no line'), (['2b: x'], 'no line'),
+                (['So 1b: x'], 'no line'), (['2. 11 x'], 'no line')):
+            with self.subTest(lines=lines):
+                self.assertEqual(self.why(good, *lines), dict(a={}, b={want: 1}))
+        self.assertEqual(self.why(good, '1b: nothing'), dict(a={}, b={}))
+
+    def test_a_line_with_the_number_alone_counts_for_both_letters_only_where_both_are_missing(self):
+        self.assertEqual(self.why('1: x'), dict(a={'another form': 1}, b={'another form': 1}))
+        self.assertEqual(self.why('1: x', '1b: y'), dict(a={'another form': 1}, b={}))
+        self.assertEqual(self.why('1: x', '1a:', '1b: y', '1b: z'), dict(a={'empty': 1}, b={'doubled': 1}))
+
+    def test_the_reasons_are_the_rows_and_add_up_to_the_lines_that_did_not_parse(self):
+        for reason in t.REASONS:
+            self.assertIn(f'*{reason}*', the_row())
+        rng = np.random.default_rng(3)
+        shapes = ('{n}{x}: ok', '{n}{x}:', '{n} {x}: ok', '**{n}{x}:** ok', '{n}. ok', '- {n}{x} ok', '', '{n}c: ok')
+        for _ in range(200):
+            n = int(rng.integers(1, 11))
+            reply = '\n'.join(shapes[rng.integers(len(shapes))].format(n=rng.integers(1, 13), x='ab'[rng.integers(2)])
+                              for _ in range(25))
+            got = t.missing(reply, n)
+            self.assertEqual([list(its) for its in got.values()], [list(t.REASONS)] * 2)
+            self.assertEqual([sum(its.values()) for its in got.values()], [x.count(None) for x in t.parse(reply, n)])
+
+    def test_a_long_run_of_marks_is_read_at_once(self):
+        self.assertEqual(self.why('*' * 5000 + 'x', '* ' * 2000 + 'x', '1. ' * 2000 + 'x')['b'], {'another form': 1})
+
     def test_a_long_answer_is_kept_whole(self):
         long = ' '.join(f'w{i}' for i in range(40))
         self.assertEqual(self.one(f'1a: {long}')[0], [long])
@@ -373,6 +414,8 @@ class StageTests(unittest.TestCase):
         got = self.script.pop(0) if self.script else {}
         if isinstance(got, int):
             return got, {}, {}
+        if got == 'broken':
+            raise ConnectionError  # the server closes the connection without a reply
         self.card = [(req['body']['model'], 'ready')]
         content = got if isinstance(got, str) else self.reply(req['body']['messages'][0]['content'], got.get('drop', ()))
         finish = 'stop' if isinstance(got, str) else got.get('finish', 'stop')
@@ -429,6 +472,7 @@ class StageTests(unittest.TestCase):
                                                     temperature=0, presence_penalty=0))
         self.assertEqual(frozen['local']['L'], frozen['local']['E'] | dict(alias=L))
         self.assertEqual((frozen['cap'], frozen['attempts'], frozen['seed']), (1000, 3, 40001))
+        self.assertEqual(frozen['attempts_under_earlier_freezes'], 1)
         self.assertEqual(frozen['earlier_sha256'].keys(), t.EARLIER.keys())
         self.assertEqual(frozen['module_sha256'], mz.ec.sha256(t.__file__))
         for word in ('Kettle', 'Glazes', ' thing', 'Unframed', 'Pottery', 'Baking'):
@@ -581,20 +625,148 @@ class StageTests(unittest.TestCase):
                              dict(model=alias, temperature=0, max_tokens=16384, presence_penalty=0))
             self.assertEqual([m['role'] for m in body['messages']], ['user'])
 
-    def test_a_smoke_that_does_not_parse_whole_stops_everything(self):
-        cases = dict(b=[{}, dict(drop=[1])], a=[dict(drop=[0])], cut=[dict(finish='length')], lost=[500],
-                     long=[400], later=[{}, 413])
-        for name, script in cases.items():
+    def stopped(self):
+        """No sending stage goes on, and none sends."""
+        before = len(self.server.chats)
+        for stage in self.EVERY[:4]:
+            with self.assertRaisesRegex(SystemExit, 'planner'):
+                self.stage(*stage)
+        self.assertEqual(len(self.server.chats), before)
+
+    def lines(self, change):
+        """A smoke's reply with its third line pair's b changed, or any line by ``change``."""
+        plan = t._build(self.root)
+        return '\n'.join(change(self.reply(plan.prompt(plan.snapshot['smoke'])).splitlines()))
+
+    def test_a_smoke_that_does_not_parse_or_is_cut_stops_everything(self):
+        b = lambda *new: (lambda lines: lines[:5] + list(new) + lines[6:])  # in the place of 3b
+        a = lambda *new: (lambda lines: lines[:4] + list(new) + lines[5:])  # in the place of 3a
+        cases = dict(
+            doubled_b=([b('3b: x', '3b: y')], dict(b='doubled')), other_b=([b('3 b: x')], dict(b='another form')),
+            bare_b=([b('3. x')], dict(b='another form')), no_a=([a()], dict(a='no line')),
+            empty_a=([a('3a: -')], dict(a='empty')), doubled_a=([a('3a: x', '3a: y')], dict(a='doubled')),
+            other_a=([a('3a x')], dict(a='another form')), second=([list, a()], dict(a='no line')),
+            cut=([dict(finish='length')], {}))
+        for name, (script, why) in cases.items():
             self.out = self.root/f'moves/mv40-{name}'
             self.prepare()
-            self.script = list(script)
+            self.script = [x if isinstance(x, dict) else self.lines(x) for x in script]
             with self.subTest(name), self.assertRaisesRegex(SystemExit, 'planner'):
                 self.smokes()
-            before = len(self.server.chats)
-            for stage in self.EVERY[:4]:
+            last = self.journal()[-1]
+            self.assertEqual((last['event'], last['passed']), ('outcome', False))
+            for letter in 'ab':
+                want = dict.fromkeys(t.REASONS, 0) | ({why[letter]: 1} if letter in why else {})
+                self.assertEqual((last['missing'][letter], last[f'{letter}_lines']),
+                                 (want, last['sentences'] - sum(want.values())))
+            self.stopped()
+
+    def test_b_lines_that_are_absent_or_empty_are_shown_and_stop_nothing(self):
+        for name, change, why in (
+                ('one', lambda lines: lines[:5] + lines[6:], {'no line': 1}),
+                ('all', lambda lines: lines[::2], {'no line': 10}),
+                ('both', lambda lines: lines[:5] + ['3b: -', *lines[7:]], None),
+                ('empty', lambda lines: [x if i % 2 == 0 else x.split(':')[0] + ':' for i, x in enumerate(lines)],
+                 {'empty': 10})):
+            self.out = self.root/f'moves/mv40-{name}'
+            self.prepare()
+            self.script = [self.lines(change)]
+            if why is None:  # 3b empty, and 4a gone: an a-line still stops it
                 with self.assertRaisesRegex(SystemExit, 'planner'):
-                    self.stage(*stage)
-            self.assertEqual(len(self.server.chats), before)
+                    self.stage('smoke', 'L')
+                continue
+            n = self.asked(t._build(self.root).prompt(t._build(self.root).snapshot['smoke']))
+            why = {k: min(v, len(n)) for k, v in why.items()}
+            with self.subTest(name):
+                got = self.stage('smoke', 'L')
+                none = dict.fromkeys(t.REASONS, 0)
+                self.assertEqual(got['missing'], dict(a=none, b=none | why))
+                self.assertEqual((got['a_lines'], got['b_lines']), (len(n), len(n) - sum(why.values())))
+                self.assertTrue(self.stage('smoke', 'E')['complete'])
+                self.assertFalse(self.script)
+
+    def test_a_smoke_without_a_reply_is_sent_once_more_after_the_listing_answered_twice(self):
+        for name, loss, why in (('http', 502, 'http 502'), ('broken', 'broken', 'connection')):
+            self.out = self.root/f'moves/mv40-{name}'
+            self.prepare()
+            self.script = [loss]
+            listed = lambda: [r['path'] for r in self.server.srv.requests].count('/v1/models')
+            with mock.patch.object(t.time, 'sleep') as slept:
+                with self.subTest(name), self.assertRaisesRegex(SystemExit, f'^waiting.*{why}.*once more'):
+                    self.stage('smoke', 'L')
+                slept.assert_not_called()
+                with self.assertRaisesRegex(SystemExit, 'waiting.*smoke of L'):  # nothing for the other before it
+                    self.stage('smoke', 'E')
+                with self.assertRaisesRegex(SystemExit, 'smokes of both'):
+                    self.stage('annotate', 'L')
+                before, at = len(self.journal()), listed()
+                slept.side_effect = lambda seconds: self.assertEqual(listed(), at + 1)
+                self.assertTrue(self.stage('smoke', 'L')['complete'])
+                slept.assert_called_once_with(120)
+            new = self.journal()[before:]
+            self.assertEqual([(e['event'], e['attempt']) for e in new], [('sent', 2), ('outcome', 2)])
+            self.assertEqual(len(new[0]['listing_answered']), 2)
+            got = self.stage('smoke', 'E')
+            self.assertEqual((got['requests'], len(self.sent())), (3, 3))  # each counts
+
+    def test_a_smoke_lost_twice_is_not_sent_a_third_time(self):
+        self.prepare()
+        self.script = [502, 'broken']
+        with mock.patch.object(t.time, 'sleep'):
+            with self.assertRaisesRegex(SystemExit, '^waiting'):
+                self.stage('smoke', 'L')
+            with self.assertRaisesRegex(SystemExit, '^stopped.*planner'):
+                self.stage('smoke', 'L')
+            self.assertEqual(len(self.sent('smoke_L')), 2)
+            self.stopped()
+
+    def test_each_annotators_smoke_may_be_sent_once_more(self):
+        self.prepare()
+        self.script = [503, {}, 'broken', {}]
+        with mock.patch.object(t.time, 'sleep'):
+            for arm in 'LLEE':
+                with contextlib.suppress(SystemExit):
+                    self.stage('smoke', arm)
+        self.assertEqual([(e['arm'], e['event']) for e in self.journal()],
+                         [(f'smoke_{arm}', e) for arm in 'LE' for e in ('sent', 'lost', 'sent', 'outcome')])
+
+    def test_a_listing_that_does_not_answer_twice_keeps_the_smoke_back(self):
+        self.prepare()
+        self.script = [502]
+        with self.assertRaisesRegex(SystemExit, '^waiting'):
+            self.stage('smoke', 'L')
+        good, down = self.server.srv.routes['GET', '/v1/models'], lambda srv, req: (502, {}, {})
+        for first, second in ((down, good), (good, down)):
+            self.server.route('GET', '/v1/models', first)
+            with mock.patch.object(t.time, 'sleep', side_effect=lambda s, second=second: self.server.route(
+                    'GET', '/v1/models', second)), self.assertRaisesRegex(SystemExit, '^waiting.*listing'):
+                self.stage('smoke', 'L')
+        self.assertEqual(len(self.sent()), 1)
+        self.server.route('GET', '/v1/models', good)
+        with mock.patch.object(t.time, 'sleep'):
+            self.assertTrue(self.stage('smoke', 'L')['complete'])
+
+    def test_a_timeout_a_refusal_an_answer_and_a_torn_run_are_never_sent_again(self):
+        down = lambda why: mock.patch.object(mt.LOCAL.Client, 'chat', side_effect=mt.LOCAL.EndpointDown(why))
+        for i, (why, how) in enumerate((('timeout', down('timeout')), ('http 504', down('http 504')),
+                                        ('http 404', down('http 404')), ('redirect', down('redirect refused')),
+                                        ('length', down('http 413')), ('killed', mock.patch.object(
+                                            mt.LOCAL.Client, 'chat', side_effect=KeyboardInterrupt)))):
+            self.out = self.root/f'moves/mv40-{i}'
+            self.prepare()
+            with self.subTest(why), how, self.assertRaises((SystemExit, KeyboardInterrupt)) as got:
+                self.stage('smoke', 'L')
+            if why != 'killed':
+                self.assertRegex(str(got.exception), '^stopped.*planner')
+            with mock.patch.object(t.time, 'sleep', side_effect=AssertionError):
+                self.stopped()
+            self.assertEqual(len(self.sent()), 1)
+        self.out = self.root/'moves/mv40-answered'
+        self.prepare()
+        self.script = ['no line at all']
+        with self.assertRaisesRegex(SystemExit, '^stopped'):
+            self.stage('smoke', 'L')
+        self.stopped()
 
     def test_a_smoke_whose_prompt_was_not_taken_whole_stops_for_the_planner(self):
         self.prepare()
@@ -635,6 +807,10 @@ class StageTests(unittest.TestCase):
         kept = of(1)[-1]
         self.assertIsNone(kept['a'][0])  # the earlier of the two replies that lack one a
         self.assertIsNone(kept['b'][1])
+        none = dict.fromkeys(t.REASONS, 0)
+        self.assertEqual(kept['missing'], dict(a=none | {'no line': 1}, b=none | {'no line': 1}))  # of what stands
+        self.assertEqual(of(1)[1]['missing']['a']['no line'], 3)
+        self.assertEqual(of(0)[-1]['missing'], dict(a=none, b=none | {'no line': 2}))
         self.assertTrue(all(kept['a'][1:]))
         self.assertEqual([e['event'] for e in of(2)], ['sent', 'attempt', 'sent', 'outcome'])
         self.assertEqual((of(2)[1]['cut'], set(of(2)[1]['a'])), (True, {None}))
@@ -642,7 +818,7 @@ class StageTests(unittest.TestCase):
     def test_a_stopped_pass_is_resumed_and_no_finished_job_is_sent_again(self):
         self.prepare()
         self.smokes()
-        self.script = [{}, dict(drop=[0]), 500]
+        self.script = [{}, dict(drop=[0]), 500]  # a loss in the pass is as it was
         with self.assertRaisesRegex(SystemExit, '^waiting.*500'):
             self.stage('annotate', 'L')
         self.assertEqual([(e['event'], e['job'], e['attempt']) for e in self.journal('L')],
@@ -672,7 +848,7 @@ class StageTests(unittest.TestCase):
             self.smokes()
             for _ in range(2):
                 got = self.stage('annotate', 'L')
-                self.assertEqual((got['complete'], len(self.sent())), (False, 5))
+                self.assertEqual((got['complete'], len(self.sent())), (False, 4))  # one was spent before this freeze
                 self.assertIn('planner', got['stop'])
 
     def test_a_journal_of_another_freeze_or_a_torn_line_and_a_second_run_are_refused(self):
@@ -713,6 +889,21 @@ class StageTests(unittest.TestCase):
             self.assertNotIn(word, (self.out/'results.json').read_text())
         with self.assertRaisesRegex(SystemExit, 'exists'):
             self.stage('read')
+
+    def test_read_gives_the_reasons_and_the_share_without_a_b_line(self):
+        self.prepare()
+        self.smokes()
+        self.script = [dict(drop=[1]), self.lines(lambda lines: ['1 a: x'])]  # a job whose standing reply comes later
+        self.stage('annotate', 'L')
+        self.stage('annotate', 'E')
+        got = self.stage('read')
+        n = got['annotators']['L']['all']['sentences']
+        none = dict.fromkeys(t.REASONS, 0)
+        self.assertEqual(got['annotators']['E']['lines_that_did_not_parse'], dict(a=none, b=none))
+        self.assertEqual(got['annotators']['L']['lines_that_did_not_parse'], dict(a=none, b=none | {'no line': 1}))
+        self.assertEqual(got['annotators']['L']['without_b'], dict(all=1 / n, by_reason={
+            k: v / n for k, v in (none | {'no line': 1}).items()}))
+        self.assertEqual(got['attempts_of_the_cap'], len(self.sent()) + 1)
 
     # --- the operator's documents
 
@@ -772,6 +963,7 @@ class StageTests(unittest.TestCase):
         mine = self.stage('read', folder=folder)
         self.assertEqual(mine['documents'], 2)
         self.assertNotIn('reading', mine)
+        self.assertEqual(mine['annotators']['L']['without_b']['all'], 0)
         self.assertEqual(mine['annotators']['L']['sentences'], mine['annotators']['L']['answered_a'])
         self.assertNotIn('potter', (self.out/'results-operator.json').read_text())
         self.assertNotIn('one.md', (self.out/'requests-operator.jsonl').read_text())
@@ -783,7 +975,7 @@ class StageTests(unittest.TestCase):
     def test_the_operators_documents_leave_the_cap_to_the_corpus(self):
         self.prepare()
         n = len(t._build(self.root).jobs)
-        with mock.patch.object(t, 'CAP', 2 + 2 * n + 3):
+        with mock.patch.object(t, 'CAP', 1 + 2 + 2 * n + 3):
             (self.out/'freeze.json').unlink()
             self.prepare()
             self.smokes()
@@ -798,6 +990,8 @@ class StageTests(unittest.TestCase):
 class ModuleTests(unittest.TestCase):
     def test_the_rows_constants(self):
         self.assertEqual((t.SEED, t.CAP, t.JOBS, t.TARGETS), (40001, 1000, 364, dict(discovery=3000, test=900)))
+        self.assertEqual((t.SPENT_BEFORE, t.LISTING_GAP), (1, 120))
+        self.assertEqual(t.REASONS, ('doubled', 'empty', 'another form', 'no line'))
         self.assertEqual(t.ALIASES, dict(L=L, E=E))
         self.assertEqual((t.MIN_SENTENCES, t.MAX_WORDS), (5, 6000))
         p = t.POPULATION
@@ -853,6 +1047,14 @@ class RecordTests(unittest.TestCase):
         for field in ('pool', 'split_and_draw', 'operators_documents', 'annotators', 'never_training_data', 'threshold',
                       'leads_to', 'limits', 'caps_and_card', 'order'):
             self.assertIn(record[field], the_row(), field)
+        self.assertIn(record['changed_before_this_freeze'], the_row())
+        self.assertIn('10 of 10 a-lines', record['freeze_made_again'])
+        self.assertIn('8 of 10 b-lines', record['freeze_made_again'])
+        self.assertIn('not kept', record['freeze_made_again'])
+        self.assertEqual([(x['arm'], x['a_lines'], x['b_lines'], x['sentences'], x['passed'])
+                          for x in record['smokes_under_earlier_freezes']], [('L', 10, 8, 10, False)])
+        self.assertNotEqual(record['smokes_under_earlier_freezes'][0]['freeze_sha256'], record['freeze_sha256'])
+        self.assertEqual(record['attempts_under_earlier_freezes'], t.SPENT_BEFORE)
         self.assertEqual((record['counts'], record['cap'], record['seed'], record['first_requests']),
                          (t.POPULATION, t.CAP, t.SEED, dict(L=t.JOBS, E=t.JOBS)))
 

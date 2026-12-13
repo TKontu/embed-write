@@ -16,7 +16,8 @@ no person judges anything here, and a candidate is not a finding. The journal an
 names and are private; no stage prints a phrase, an entry's name or a listed category's, only counts and hashes.
 
 The client, the lease and card rule, the journal and the freeze are MV-40's, run here from a private instance of
-``open_labels`` with this row's alias, so that module and its record stay as they are.
+``open_labels`` with this row's alias, so that module and its record stay as they are. MV-40's changed rule on a lost
+smoke (part 258) is not this row's: a lost smoke still stops it.
 
 Memory: at most 12,028 answers and their vectors of 1,024 float32 are held at once, embedded in batches of 64. The
 journal is appended and flushed per request. Each stage replays the journal from its start: a reply is found again by
@@ -42,6 +43,12 @@ Points the row leaves open, settled here before any request and before any phras
 - **PLACE.** In a cut reply nothing parses. Two equal lines for a phrase are one answer; a line that repeats a number
   gives it once. First tries are split near equal, later tries are cut at 20. Moved phrases are asked after their own
   half, with three tries of their own.
+- **Lines left out of b** (the planner's decision under MV-40, part 258, and issuecomment-7680398604). A mark's share
+  counts over the sentences with a b line, so lines left out raise it. ``read`` gives for each annotator the sentences
+  without a b line, by MV-40's four reasons, over the sentences it gave an a, "an a" as under *Answers*; where that is
+  over 0.10 for either, the words "b-lines missing for over 0.10" stand with it. The whole figure is in
+  ``results.json``; both shares and the words stand in every row of ``comparison.json`` and ``candidates.json`` that
+  gives a mark's share. The sealed codebook does not hold them. They decide nothing.
 - **Shares by half** are by the question the answer was given to. "Fits none" is of the answers placed in either half
   or fitting none; "unplaced" and "moved" are of all its answers.
 - **b not sealed.** Its bars are read first, then a's with every X as "fits none". Where b is sealed but no mark has a
@@ -110,6 +117,7 @@ NUMBER_SEED, BESIDE_SEEDS, TRY_SEEDS, JUDGE_SEEDS = 41000, (41001, 41002), (4100
 SHOWN, PER_REQUEST, MAX_CATEGORIES, MAX_MARKS, REPAIRS_BAR = 12, 20, 20, 3, .10
 UNPLACED_BAR, NONE_BAR, FULL, LOW, MIN_ROLES = .10, .30, .03, .01, 4
 LIMITS = dict(role=14, mark=10)
+B_LINES = dict(over=.10, of='the sentences the annotator gave an a', words='b-lines missing for over 0.10')
 PRIOR, RESTS = dict(role=81, mark=25, neither=22), (44, 106)
 HALVES, OTHER, KIND = ('a', 'b'), dict(a='b', b='a'), dict(a='role', b='mark')
 ARMS = tuple(ol.ALIASES)
@@ -514,6 +522,7 @@ def annotated(root, record_root):
                    for (section, at), row in zip(where, plan.rows, strict=True)],
         answers={arm: ol._collected(work, 'corpus', arm, plan.jobs) for arm in ARMS},
         only_a='for a only' in got['reading'],
+        b_missing={arm: got['annotators'][arm]['lines_that_did_not_parse']['b'] for arm in ARMS},
         inputs=dict(freeze=digest, results=mz.ec.sha256(SOURCE/'results.json'),
                     journal=mz.ec.sha256(SOURCE/'requests-corpus.jsonl')))
 
@@ -565,6 +574,7 @@ def groups(root, out, digest, record_root):
         vectors_sha256={half: mz.ec.sha256(out/f'vectors-{half}.npy') for half in vectors},
         thread_caps={k: os.environ.get(k) for k in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS')},
         lease_id=os.environ.get('GQ_LEASE'), sentences=sentences,
+        b_missing=given['b_missing'],
         b_lines={arm: [i for i, b in enumerate(given['answers'][arm][1]) if b is not None] for arm in ARMS},
         answers={half: [{k: x[k] for k in ('arm', 'sentence', 'phrase', 'group')} for x in rows]
                  for half, rows in answers.items()}, wordings=words, groups=listed, beside=beside))
@@ -954,6 +964,21 @@ def shares(held, kind, its):
 
 def _mean(share):
     return sum(share.values()) / len(share)
+
+
+def b_lines_missing(held):
+    """{annotators: the sentences without a b line by reason, over those given an a; over: who passes the bar}."""
+    given = {arm: len(its) for arm, its in _base(held, 'role').items()}
+    each = {arm: dict(sentences=sum(why.values()), by_reason=why, given_an_a=given[arm],
+                      share=ol._share(sum(why.values()), given[arm])) for arm, why in held['b_missing'].items()}
+    over = [arm for arm, x in each.items() if x['share'] is not None and x['share'] > B_LINES['over']]
+    return dict(annotators=each, over=over, words=B_LINES['words'] if over else None)
+
+
+def _beside_marks(rows, missing):
+    """The rows of marks, each that gives a share with the b lines missing beside it."""
+    beside = dict(share={arm: x['share'] for arm, x in missing['annotators'].items()}, words=missing['words'])
+    return [x | dict(b_lines_missing=beside) if x.get('mean_share') is not None else x for x in rows]
 
 
 # --- step E -------------------------------------------------------------------------------------------------------
@@ -1364,9 +1389,10 @@ def _beside(held, s, entries):
 def read(work, held, out):
     if (out/'results.json').exists():
         raise SystemExit('refused: results.json exists')
-    s = state_of(work, held)
+    s, no_b = state_of(work, held), b_lines_missing(held)
     common = dict(row='MV-41', freeze_sha256=work.digest, order='the D-023 audit comes before this reading is reported')
     tail = dict(qualifier=QUALIFIER, leads_to=LEADS_TO[s.number - 1], halves=s.figures, only_a=held['only_a'],
+                b_lines_missing=no_b,
                 attempts_of_the_cap=work.used(), lost=len(work.of(NAME, 'lost')),
                 length_cuts=sum(e['cut'] for e in work.of(NAME, 'outcome')),
                 lease_ids=sorted({e['lease_id'] for e in work.events[NAME]}))
@@ -1394,6 +1420,9 @@ def read(work, held, out):
     prior = [c | got['lines'][2, c['number']] for c in lists[2] if (2, c['number']) in got['lines']]
     shares_1 = {n: x for (w, n), x in got['lines'].items() if w == 1}
     filled = {f'{kind}s': fill(kind, LIMITS[kind], entries, verdicts[1], prior, named, shares_1) for kind in LIMITS}
+    filled['marks'] = {part: _beside_marks(its, no_b) for part, its in filled['marks'].items()}
+    for w, its in lines.items():
+        lines[w] = {n: _beside_marks([x], no_b)[0] if x['kind'] == 'mark' else x for n, x in its.items()}
     found = {name: sum(c['source'] == 'discovery' for c in x['goes']) for name, x in filled.items()}
     fate = fates(verdicts[1], [e['number'] for e in entries])
     by_number = {e['number']: e for e in entries}
@@ -1403,7 +1432,8 @@ def read(work, held, out):
              for its in [[n for n, x in fate['of'].items() if x == word]]}
     words['new'] = dict(entries=len(fate['new']), mean_shares=[by_number[n]['mean_share'] for n in fate['new']])
     mt._publish(out/'comparison.json', dict(
-        row='MV-41', judged_by=JUDGED_BY, lists=lines, fates=fate, entries=entries, published=[
+        row='MV-41', judged_by=JUDGED_BY, lists=lines, fates=fate, entries=[
+            _beside_marks([e], no_b)[0] if e['kind'] == 'mark' else e for e in entries], published=[
             dict(PUBLISHED[c['name']], category=c['name'], entries=list(verdicts[1].get(c['number'], (None, ()))[1]))
             for c in LIST_1 if c['name'] in PUBLISHED]))
     mt._publish(out/'candidates.json', dict(row='MV-41', made_by=QUALIFIER, **filled))
@@ -1506,7 +1536,7 @@ def _build(root):
         most=dict(categories=MAX_CATEGORIES, marks_of_a_phrase=MAX_MARKS),
         bars=dict(repairs=REPAIRS_BAR, unplaced=UNPLACED_BAR, fits_none=NONE_BAR, full=FULL, low=LOW,
                   roles=MIN_ROLES), limits=LIMITS, readings=READINGS, qualifier=QUALIFIER, lines=LINES,
-        published=PUBLISHED)
+        published=PUBLISHED, b_lines_missing=B_LINES)
     return ol.Plan(json.loads(json.dumps(snapshot)), None, None, None)
 
 
