@@ -106,8 +106,8 @@ test('(e) demo wiring: mouseover on a decorated block and selection update the p
   }
 });
 
-/** IN-08: the panel after pointing at one mark of the given level (null: no level attribute), with onCorrect given. */
-function pointedAt(level) {
+/** IN-08: the panel after pointing at one mark of the given level (null: no level attribute), with onCorrect given unless `correct` is false. */
+function pointedAt(level, correct = true) {
   const dom = document.createElement('div');
   const mount = document.createElement('div');
   const mark = dom.appendChild(document.createElement('p'));
@@ -115,7 +115,8 @@ function pointedAt(level) {
   if (level === null) mark.removeAttribute('data-signal-level');
   else mark.setAttribute('data-signal-level', level);
   const calls = [];
-  mountInspector(dom, mount, () => genre, undefined, undefined, undefined, (el, id) => calls.push([el, id]));
+  mountInspector(dom, mount, () => genre, undefined, undefined, undefined,
+    correct ? (el, id) => calls.push([el, id]) : undefined);
   mark.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
   return { mark, calls, panel: mount.querySelector('.inspector') };
 }
@@ -146,5 +147,31 @@ test('IN-08 (7) guard: a paragraph-level mark, or one without a level, shows the
     assert.equal(calls.length, 1);
     assert.equal(calls[0][0], mark);
     assert.equal(calls[0][1], 'finding');
+  }
+});
+
+test('IN-09 (5) a sentence-level or section-level mark says where labels are corrected, after the Method link', () => {
+  const seen = {};
+  for (const level of ['sentence', 'section']) {
+    const { panel } = pointedAt(level);
+    const hints = [...panel.querySelectorAll('.inspector-correct-hint')];
+    seen[level] = {
+      hints: hints.map((p) => [p.tagName, p.textContent]),
+      afterMethod: hints.length > 0 && panel.querySelector(':scope > a').nextElementSibling === hints[0],
+      controls: panel.querySelectorAll('.inspector-correct, .inspector-correct-save').length,
+    };
+  }
+  const want = { hints: [['P', 'Labels are corrected at the paragraph level.']], afterMethod: true, controls: 0 };
+  // Both levels in one comparison, so that a failure shows each.
+  assert.deepEqual(seen, { sentence: want, section: want });
+});
+
+test('IN-09 (6) guard: no hint beside the control, and neither without onCorrect', () => {
+  const count = (panel) => ['.inspector-correct', '.inspector-correct-hint'].map((s) => panel.querySelectorAll(s).length);
+  for (const level of ['paragraph', null]) assert.deepEqual(count(pointedAt(level).panel), [1, 0], String(level));
+  for (const level of ['paragraph', null, 'sentence', 'section']) {
+    const { panel } = pointedAt(level, false);
+    assert.deepEqual(facts(panel), ['Move', 'Context', '1', 'provisional'], String(level));
+    assert.deepEqual(count(panel), [0, 0], String(level));
   }
 });
