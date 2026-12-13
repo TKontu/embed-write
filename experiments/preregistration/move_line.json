@@ -1,0 +1,158 @@
+{
+  "gate": "move_line",
+  "row": "MV-27",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034); no request before that. The module refuses every request stage and the read until this file stands on origin/main byte for byte.",
+  "confirmed_by": "Planner-frozen MV-27 under D-084 (D-031). R313/A267 submits this record in PR #1295 for strong-model review under D-034. The confirmation is that review and the planner's merge of PR #1295, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-13T06:39:13Z",
+  "opt_in": "Row MV-27: text of the drawn sections goes to the two trial models of D-019, MiniMax-M3 and deepseek-v4-flash, as in MV-23 and MV-26, with at most 1,400 attempts. No local model is asked. The operator or the loop manager may withdraw this before step 2.",
+  "freeze_path": "output/moves/mv27-r313/freeze.json",
+  "freeze_sha256": "c5a6d8b7c23d1c84166d63ef3b3f6167d498dec1448ab7d3ec2bdeffbc2c1510",
+  "module_sha256": "41b91c0ad36d2fde69d64b617f112e489ed7b385ddeb10cd085dd15d809ac9f3",
+  "rule_source": "docs/todo-09-corpus.md, MV-27, frozen in PR #1294; population, arms, replacements, metric, threshold, consequences, beside, caps_rule, order, limits and known_before_freeze are the row's text",
+  "population": "MV-26's 776 sections less its 89 drawn ones: 687 sections in 22 documents (nine of them hold one or two). Documents sorted by raw `doc_id`, `rng = numpy.random.default_rng(27001)`, for each one `rng.permutation` of its sections in key order, the first five taken (fewer if fewer): 76 sections, 1,531 sentences. `freeze` stops on other counts.",
+  "arms": "O, the inventory as it is; N, the same with the replacements below and nothing else changed. Each is read by M and D (D-019's trial models, `moves_zones.SETTINGS_2`, chunks of `moves_zones.LIMITS[p][0]`), every sentence of the section, with MV-20's display and `moves_zones.PROMPT_MOVE` unchanged. First requests: 1,052. Order of sending: one `default_rng(27002)`, `permutation(2)` into (O, N) once per section in draw order, the same for both readers, jobs queued in that order, sections in draw order, MiniMax's queue whole before DeepSeek's; a reply with a numbered line outside the items asked for is no answer (as MV-26). Text of the drawn sections goes to the two trial models under D-019, as in MV-23 and MV-26; the operator or the loop manager may withdraw that before step 2.",
+  "replacements": "- report, definition: \"States something that happened, was done, or was observed or measured at a particular time or in a particular case: an event, an action, a measurement or a result.\" Not: \"What holds in general or as a standing state, even when it carries a number (describe), or a claim that carries the writer's own assessment (conclude).\"\n- describe, definition: \"Says what something is, how it is made up, how it is done, or what holds in general or as a standing state: definitions, set-ups, procedures, settings, standing facts and figures.\" Not: \"Saying why or how something comes about (explain), or one particular event, action, measurement or result (report).\"\n- conclude, definition: \"States the writer's own assessment, which a reader could dispute: a judgment, evaluation, interpretation, emphasis, summary or recommendation of what should be done.\" Not: \"A reason given for it (explain), evidence for it (support), or an event, result or standing fact given without an assessment, however striking (report or describe).\"\n- step 5: \"Does it state the writer's own assessment, which a reader could dispute: a judgment, an interpretation, a summary or a recommendation? Then conclude.\" Step 7: \"Does it state something that happened, was done, or was observed or measured at a particular time or in a particular case, and not what holds in general or as a standing state? Then report.\" Step 8: \"Does it say what something is, how it is made up or done, or what holds in general or as a standing state, with or without figures? Then describe.\"",
+  "metric": "`moves_inventory.kappa` between M and D; the main figure is kappa(N) minus kappa(O) on the sentences both readers answered in both arms. A job without an outcome leaves its sentences unanswered. Interval: 95 % percentile (linear), documents with such a sentence sorted by raw `doc_id`, n of them, `default_rng(27003).integers(0, n, size=(2000, n))`, weighted by the draw's counts; a resample that is not a number is left out and counted. Unrounded; a figure that is not a number meets no bar.",
+  "threshold": "(1) \"the readers do not answer steadily\" if a reader leaves more than 0.10 of the sentences of O or of N unanswered; (2) \"the redrawn line makes the readers agree more\" if the difference is at least 0.03, its lower end is above 0, and for each reader and each of report, describe and conclude, its share of the sentences that reader answered in N is at least half its share of those it answered in O (without this, a line that nearly empties a move could pass); (3) \"the redrawn line does not help by 0.05 or more; a smaller gain is not excluded\" if the upper end is under 0.05; (4) \"cannot tell at this size\".",
+  "consequences": "(2) the redrawn wording is proposed as the inventory's, with one row that rebuilds the operator's page with it after a D-023 audit; nothing changes before that row. (3) the wording stays and this line is not redrawn again; the next row shows a split between two moves as a split instead of hiding it. (1), (4): the planner decides.",
+  "beside": "the share of sentences on which M and D split over each of the two pairs, in O and in N; kappa of each arm, and of O with report and describe as one move; agreement and shares per move, arm and reader; which move each reader's changed sentences leave and enter; the main figure with each document left out in turn; unanswered shares.",
+  "caps_rule": "1,400 cloud attempts in all, 3 per job, of which a smoke of at most 4 (the first chunk of N on MV-16's first development section, per reader; it decides nothing and may repair only transport or parsing, through a new reviewed freeze); `freeze` stops if the first requests pass 1,100; a reached cap decides no reading and is the planner's to decide (D-064). One pass, resumable journal, no job with an outcome sent again. No local model is asked. Heavy maths under `cpu:N` with its thread cap (D-081).",
+  "order": "step 1, no request: `experiments/move_line.py` (`freeze`, `smoke`, `cloud`, `read`; caller: its command line), tests first on invented data and fakes, `output/moves/mv27-r313/freeze.json` (private) and the record `experiments/preregistration/move_line.json`; strong-model review and merge before any request. Step 2, a lane: the smoke, the pass and one `read`, after MV-26's requests have ended; then the D-023 audit before the reading is reported.",
+  "limits": "LLM-on-LLM, no person judged a label; agreement is not correctness, and a sharper rule can make two readers agree on the wrong move; the wording came from sentences of MV-20's sections, and 15 of this draw's 22 documents are among MV-20's documents, though no section is shared; 22 documents, nine with one or two sections, so few documents carry the figure; the interval covers documents, not a second run of the readers; three definitions and three steps change together, so a gain is not traced to one of them; the unchanged \"Not:\" clauses of the other moves keep the old sense of report and conclude; at a standard error of 0.013 to 0.02 a true gain of 0.05 reads (2) in about 71 to 94 % of runs, one of 0.03 in a third to a half; reading (3) also comes out when the line makes agreement worse, so the figure is always given with it; the operator's page rests on L and D, this row on M and D.",
+  "known_before_freeze": "Seen when freezing: MV-23's figures; counts of disagreeing pairs on MV-20's labels, summed over its three reader pairs: describe against report 148, conclude against report 73, describe against orient 62, describe against explain 60; the same two pairs lead when only (L, M) and (L, D) are summed, MV-21's rule. On those labels, calling report and describe one move changes kappa by +0.009 to +0.019, so a merge gains little and no merged arm is asked. The planner read 68 of MV-20's sentences on which readers split over the two pairs (development data, not asked again): one-off events and standing facts go both ways between report and describe, and a claim that carries the writer's assessment goes both ways between conclude and report. Noise guide: M against its re-read, each with D, gives a paired bootstrap standard error of 0.023 on 257 sentences, about 0.013 to 0.02 at this row's size; a lower bound, since D is fixed in it. No label and no text of any section of this draw. Seen by the executor while building: the counts in this record, the numbers of jobs, the sending orders and the inventory; no text of a section and no label of any section of this draw.",
+  "executor_choices": [
+    "The attempts of a job are its replies. A request lost in transport counts toward the cap and not toward the three, and three losses in a row stop the pass to be resumed, as in MV-20 and MV-26.",
+    "\"A job without an outcome\" is one whose three attempts gave no full answer: all its sentences are unanswered. While a job has not been tried to its end (a stop, a reached cap), `read` refuses.",
+    "The smoke's ceiling of four requests is for both readers together. A smoke that reaches it stops for the planner.",
+    "The share floor of reading (2) is taken over the sentences that reader answered in that arm, whatever the other reader or arm did. A move the reader never used in O cannot fall below half of that.",
+    "Beside: the splits, the kappas and the agreement per move rest on the main figure's sentences, the shares on those of the share floor, and a reader's changed sentences on those it answered in both arms. The figure without one document is a point figure, the documents numbered from 1 in the main figure's order.",
+    "The sender, the checks before it and the reading of the journal are MV-26's, run from a private instance of `move_segments` with this row's plan, arms, seeds and caps; no reused module is changed."
+  ],
+  "prompt": {
+    "template": "You read one section of a document of one of many kinds: its heading and its full text in reading order, with paragraph breaks. Unnumbered text is context only.\n\nAssign each numbered sentence exactly one move from the inventory below: the role the sentence plays for the reader at that point of the text. Follow the decision procedure when more than one move seems to fit.\n\n{inventory}\n\nReply with one line per sentence, in the form \"<number>: <move name>\", using only the move names above, and nothing else.\n\n{items}",
+    "items": "Heading: <heading>\n\n<the section's paragraphs in reading order, a blank line between them>\n\nSentences to label:\n<k>. SENTENCE: <the sentence>\n",
+    "inventories": {
+      "O": "Inventory (move name: definition; what it is not):\n- apparatus: Text that serves the document as an object rather than its argument: titles, author and affiliation lines, credits and thanks, navigation, captions, list lead-ins, references and notices. Not: A sentence that announces or frames the content that follows (that is orient).\n- orient: Tells the reader what the text or the coming part is about, why it matters, or what it is going to do, so the reader knows where they are. Not: Giving the content itself; a statement of how something is (describe) or of what was found (report).\n- describe: Says plainly what something is, how it is made up, how it is done or what state it is in: definitions, set-ups, procedures, settings and background facts. Not: Saying why or how something comes about (explain), or the outcome of an investigation or event (report).\n- explain: Gives the reason, cause or mechanism behind something: why it is so or how it comes about, including steps of a derivation or argument. Not: Offering a separate case, figure or source as backing for a point (support), or stating the point itself as a conclusion (conclude).\n- report: States what was observed, measured, found or happened: a result, a figure, an event or an outcome. Not: A standing description of how something is (describe), or the writer's judgment of what the result means (conclude).\n- support: Backs up a point made nearby with evidence, an example, an illustration, a comparison or a reference to another source. Not: The point being backed (conclude or explain), or a qualification that limits it (qualify).\n- qualify: Limits, contrasts or warns about something just said: a caveat, an exception, an objection, a condition, an assumption or a counterpoint. Not: A plain further fact (describe) or a new main point of the writer (conclude).\n- conclude: States the writer's own position: a conclusion, judgment, evaluation, emphasis, summary or recommendation of what should be done. Not: A reason given for it (explain) or evidence for it (support).\n- other: Anything that fits none of the moves above, or that cannot be read as a sentence of the text.\nDecision procedure (ask in order; take the first move whose question is answered yes):\n1. Is it about the document as an object (title, credits, navigation, caption, list lead-in, reference, notice) rather than its content? Then apparatus.\n2. Does it mainly tell the reader what the text or the coming part is about or will do? Then orient.\n3. Does it limit, contrast with, warn about or make an exception to something just said? Then qualify.\n4. Is it there to back up a nearby point with evidence, an example, a comparison or a source? Then support.\n5. Does it state the writer's own conclusion, judgment, summary or recommendation? Then conclude.\n6. Does it give the reason, cause or mechanism of something? Then explain.\n7. Does it state what was observed, measured, found or happened? Then report.\n8. Does it say plainly what something is, how it is made up or done, or its state? Then describe.\n9. Otherwise: other.",
+      "N": "Inventory (move name: definition; what it is not):\n- apparatus: Text that serves the document as an object rather than its argument: titles, author and affiliation lines, credits and thanks, navigation, captions, list lead-ins, references and notices. Not: A sentence that announces or frames the content that follows (that is orient).\n- orient: Tells the reader what the text or the coming part is about, why it matters, or what it is going to do, so the reader knows where they are. Not: Giving the content itself; a statement of how something is (describe) or of what was found (report).\n- describe: Says what something is, how it is made up, how it is done, or what holds in general or as a standing state: definitions, set-ups, procedures, settings, standing facts and figures. Not: Saying why or how something comes about (explain), or one particular event, action, measurement or result (report).\n- explain: Gives the reason, cause or mechanism behind something: why it is so or how it comes about, including steps of a derivation or argument. Not: Offering a separate case, figure or source as backing for a point (support), or stating the point itself as a conclusion (conclude).\n- report: States something that happened, was done, or was observed or measured at a particular time or in a particular case: an event, an action, a measurement or a result. Not: What holds in general or as a standing state, even when it carries a number (describe), or a claim that carries the writer's own assessment (conclude).\n- support: Backs up a point made nearby with evidence, an example, an illustration, a comparison or a reference to another source. Not: The point being backed (conclude or explain), or a qualification that limits it (qualify).\n- qualify: Limits, contrasts or warns about something just said: a caveat, an exception, an objection, a condition, an assumption or a counterpoint. Not: A plain further fact (describe) or a new main point of the writer (conclude).\n- conclude: States the writer's own assessment, which a reader could dispute: a judgment, evaluation, interpretation, emphasis, summary or recommendation of what should be done. Not: A reason given for it (explain), evidence for it (support), or an event, result or standing fact given without an assessment, however striking (report or describe).\n- other: Anything that fits none of the moves above, or that cannot be read as a sentence of the text.\nDecision procedure (ask in order; take the first move whose question is answered yes):\n1. Is it about the document as an object (title, credits, navigation, caption, list lead-in, reference, notice) rather than its content? Then apparatus.\n2. Does it mainly tell the reader what the text or the coming part is about or will do? Then orient.\n3. Does it limit, contrast with, warn about or make an exception to something just said? Then qualify.\n4. Is it there to back up a nearby point with evidence, an example, a comparison or a source? Then support.\n5. Does it state the writer's own assessment, which a reader could dispute: a judgment, an interpretation, a summary or a recommendation? Then conclude.\n6. Does it give the reason, cause or mechanism of something? Then explain.\n7. Does it state something that happened, was done, or was observed or measured at a particular time or in a particular case, and not what holds in general or as a standing state? Then report.\n8. Does it say what something is, how it is made up or done, or what holds in general or as a standing state, with or without figures? Then describe.\n9. Otherwise: other."
+    }
+  },
+  "counts": {
+    "sections": 687,
+    "documents": 22,
+    "drawn": 76,
+    "sentences": 1531
+  },
+  "first_requests": 1052,
+  "first_requests_stop": 1100,
+  "jobs": {
+    "smoke_M": 1,
+    "smoke_D": 1,
+    "M": 674,
+    "D": 378
+  },
+  "caps": {
+    "cloud": 1400
+  },
+  "smoke_caps": {
+    "cloud": 4
+  },
+  "attempts": 3,
+  "chunks": {
+    "M": 5,
+    "D": 10
+  },
+  "cloud": {
+    "minimax": {
+      "model": "MiniMax-M3",
+      "temperature": 0,
+      "max_tokens": 4096,
+      "timeout": 300.0,
+      "reasoning": {
+        "reasoning_split": true
+      },
+      "extra_body": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    "deepseek": {
+      "model": "deepseek-v4-flash",
+      "temperature": 0,
+      "max_tokens": 1024,
+      "timeout": 120,
+      "reasoning": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    }
+  },
+  "seeds": {
+    "draw": 27001,
+    "order": 27002,
+    "interval": 27003
+  },
+  "draws": 2000,
+  "bars": {
+    "unanswered": 0.1,
+    "gain": 0.03,
+    "share_floor": 0.5,
+    "ruled_out": 0.05
+  },
+  "inventories_sha256": {
+    "O": "c988b3c5488ae61de3f0bf0f5b3be150bf1d285dbda79f332ec35c8725edfae6",
+    "N": "04842a013a52a26fbe12b628114ba7b9559411a406861d8bee09e641465e9749"
+  },
+  "prompts_sha256": {
+    "smoke_M": "c6cafbe5d878b6c006887b5df54b307a5d239cd565025f5a858b3150866e6616",
+    "smoke_D": "1e464b704c934e85773470018489a57de747d9dd2ef008904ce6dd6795f3e1a4",
+    "M": "dd6488c0b6e0b6077a09b29fd4cd799cc46328f406a62494906c3d278955ca43",
+    "D": "264384376e9cc0236b4f21d83c07f0703e61bf0c90ce8d1e8e1dcc0f0030c1ea"
+  },
+  "reused_sha256": {
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "move_windows.py": "54470a61b345456adda7192494cb061db5c5d7f60e90fa8459a8090457c33550",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "move_order.py": "9e3401817f851bee61dccc17b35b06163aa3fe8a9210399dd25f59931765b1c5",
+    "move_paragraphs.py": "44fe035222c11130c26f2312db45bbe0669c050f1c4adbc0b33a9fe16345ccbb",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
+    "trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121",
+    "annotation_sample.py": "623ffe876e4245fecf9be69619cf56d08b103fc190909d45f170a7cd178be882",
+    "epistemic_frame.py": "ad8f6e2daed960f1ef5c5f86e466d189bd8abcb0b850de94e4e5fd384a16cc64",
+    "placement_recovery.py": "bb389702521394720c8fe9f2e761cd112728062ae0e5206dabceb928a1b9fc52"
+  },
+  "inputs_sha256": {
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "mv09_freeze": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300",
+    "inventory": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca",
+    "mv09_results": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69",
+    "mv09_labels": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea",
+    "converted_sources": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f",
+    "mv10_freeze": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones_freeze": "0b99fe2c29307873842292f727fc4ccacc6f4c175e83fb93144d7df5798eed18",
+    "zone_file": "f708df21d87621d6a170e7b16d2568a5474a491b4c525fe62b7f3141e7e565cf",
+    "mv16_freeze": "c5ce5e66532ef360b8b46b2ae727d9a126440bd3cebf44ae9d72b3c5d0309b1d",
+    "sq06_freeze": "957494ff984e14cc9bdf80fe52e558575b10cd7a3e944c38d8761de03ac9c665",
+    "mv26_freeze": "31eefb172e713087787a2ed12fb9d066bb228a9b7dedb611d73e0e0649b63355"
+  },
+  "mv16_record_sha256": "dd7d5c1abbe716a2e8b579cff1b65e40718beed798b7c1dc974e7d11da239767",
+  "thread_caps": {
+    "OPENBLAS_NUM_THREADS": "2",
+    "OMP_NUM_THREADS": "2",
+    "MKL_NUM_THREADS": "2"
+  },
+  "commands": [
+    "freeze",
+    "smoke",
+    "cloud",
+    "read"
+  ]
+}
