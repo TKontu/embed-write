@@ -109,6 +109,41 @@ class StalenessGuardTests(unittest.TestCase):
         self.assertEqual(len(self.guard._tickets), 0)
         self.assertEqual(len(self.guard._current), 1)
 
+    def test_forgotten_node_rejects_its_open_ticket_once(self):
+        ticket = self.guard.start('node', 'h1')
+        other = self.guard.start('other', 'h1')
+        self.guard.forget('node')
+        self.assertFalse(self.guard.accept(ticket))
+        self.assertEqual(self.guard.discard_count, 1)
+        with self.assertRaises(ValueError):
+            self.guard.accept(ticket)
+        self.assertEqual(self.guard.discard_count, 1)
+        self.assertTrue(self.guard.accept(other))
+
+    def test_forget_releases_storage_and_unknown_is_a_no_op(self):
+        ticket = self.guard.start('node', 'h1')
+        for _ in range(2):
+            self.guard.forget('node')
+        self.guard.forget('unknown')
+        self.guard.accept(ticket)
+        self.assertEqual((self.guard._current, self.guard._tickets), ({}, {}))
+
+    def test_content_reported_again_after_forget_decides(self):
+        for content, expected in (('h1', True), ('h2', False)):
+            with self.subTest(content=content):
+                ticket = self.guard.start('node', 'h1')
+                self.guard.forget('node')
+                self.guard.note_edit('node', content)
+                self.assertEqual(self.guard.accept(ticket), expected)
+                self.guard.forget('node')
+
+    def test_forget_rejects_invalid_node(self):
+        ticket = self.guard.start('node', 'h1')
+        for invalid, error in ((None, TypeError), (1, TypeError), ('', ValueError)):
+            with self.subTest(invalid=invalid), self.assertRaises(error):
+                self.guard.forget(invalid)
+        self.assertTrue(self.guard.accept(ticket))
+
 
 if __name__ == '__main__':
     unittest.main()
