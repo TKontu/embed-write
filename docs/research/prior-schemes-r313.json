@@ -697,7 +697,7 @@
    "scheme": "Teufel (citation function)",
    "name": "Weak",
    "definition": "Names a weakness of the cited work",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -705,7 +705,7 @@
    "scheme": "Teufel (citation function)",
    "name": "CoCoGM",
    "definition": "Neutral comparison of goals or methods",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -713,7 +713,7 @@
    "scheme": "Teufel (citation function)",
    "name": "CoCo-",
    "definition": "Says own work is better than the cited work",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -721,7 +721,7 @@
    "scheme": "Teufel (citation function)",
    "name": "CoCoR0",
    "definition": "Neutral comparison of results",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -729,7 +729,7 @@
    "scheme": "Teufel (citation function)",
    "name": "CoCoXY",
    "definition": "Compares two cited works with each other",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -737,7 +737,7 @@
    "scheme": "Teufel (citation function)",
    "name": "PBas",
    "definition": "The cited work is the starting point",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -745,7 +745,7 @@
    "scheme": "Teufel (citation function)",
    "name": "PUse",
    "definition": "Uses its tools, data or definitions as they are",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -753,7 +753,7 @@
    "scheme": "Teufel (citation function)",
    "name": "PModi",
    "definition": "Uses them with changes",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -761,7 +761,7 @@
    "scheme": "Teufel (citation function)",
    "name": "PMot",
    "definition": "Speaks well of it to motivate own work",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -769,7 +769,7 @@
    "scheme": "Teufel (citation function)",
    "name": "PSim",
    "definition": "Says own and cited work are alike",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -777,7 +777,7 @@
    "scheme": "Teufel (citation function)",
    "name": "PSup",
    "definition": "Own and cited work back each other",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -785,7 +785,7 @@
    "scheme": "Teufel (citation function)",
    "name": "Neut",
    "definition": "Neutral mention, or too little to tell; 62.7 % of citations",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation (a rest class). In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -793,7 +793,7 @@
    "scheme": "Jurgens (citation function)",
    "name": "Background",
    "definition": "Gives information relevant to the field",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -801,7 +801,7 @@
    "scheme": "Jurgens (citation function)",
    "name": "Motivation",
    "definition": "Shows why data, goals or methods are needed",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -809,7 +809,7 @@
    "scheme": "Jurgens (citation function)",
    "name": "Uses",
    "definition": "Uses the cited data or methods",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -817,7 +817,7 @@
    "scheme": "Jurgens (citation function)",
    "name": "Extension",
    "definition": "Develops them further",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -825,7 +825,7 @@
    "scheme": "Jurgens (citation function)",
    "name": "Comparison or contrast",
    "definition": "States likeness or difference",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -833,7 +833,7 @@
    "scheme": "Jurgens (citation function)",
    "name": "Future",
    "definition": "Names the cited work as a path for later",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -841,7 +841,7 @@
    "scheme": "SciCite (citation function)",
    "name": "Background",
    "definition": "Gives context on a problem, concept or topic",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -849,7 +849,7 @@
    "scheme": "SciCite (citation function)",
    "name": "Method",
    "definition": "Uses a method, tool, approach or dataset",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -857,7 +857,7 @@
    "scheme": "SciCite (citation function)",
    "name": "Result comparison",
    "definition": "Compares own results with those of others",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Kind of citation. In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
   },
   {
@@ -930,7 +930,7 @@
    "scheme": "Levy et al. 2014",
    "name": "Context-dependent claim",
    "definition": "A short general statement for or against a given topic",
-   "kind": "role",
+   "kind": "neither",
    "kind_note": "Neither: needs a topic"
   },
   {
