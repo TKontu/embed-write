@@ -214,17 +214,17 @@ Rows **MV-33**, **MV-34** and **MV-35** stand in `docs/todo-09-corpus.md` after 
 
 ## 6. Where the operator's external research goes
 
-**Not yet received.** When it arrives it is folded in here, each finding with its source, and the table says which conclusion it could change. Until then the right-hand column holds my own recollection of the literature, **from memory and unchecked**; none of it carries any conclusion above.
+**Received on 2026-12-13** and committed as the operator placed it: `docs/research/Live Rhetorical-Move Labelling on One Local Box_ Methods, Costs and Measurement.md` (PR #1324). It is folded in below; the re-evaluation it led to is section 8, and the decision is D-088. The research's figures are other people's measurements on other data, quoted from the report with its finding numbers and not checked against the papers by this project. The earlier table's column "from memory, unchecked" is replaced by what the report says.
 
-| Question for the research | Conclusion here it could change | From memory, unchecked |
+| Question for the research | What the report says (its finding or section) | Conclusion here it changes |
 | --- | --- | --- |
-| How well do fine-tuned small encoders or SetFit do on rhetorical-move or zone labels with a few thousand noisy labels, and how far below a large model? | Idea 1's rank (5th) and its guessed 0.50 to 0.60 | Sequential sentence classification on abstracts reaches high F1 with fine-tuned encoders that read neighbouring sentences; full-text zoning is clearly harder. SetFit is strongest with a few dozen examples per class |
-| How much does context add for sentence-level discourse labels in full papers, not abstracts? | Idea 3's drop; what to expect of MV-35 | Gains of several points on abstracts, where roles run in long ordered blocks; less clear where roles alternate |
-| Are a local model's own probabilities or its self-agreement over repeated reads good abstention signals, and better than an external probe? | Idea 5's rank; which flag MV-34's successor tries | Both are used; verbal or token confidence of language models tends to be overconfident and needs calibration on labelled data |
-| What agreement do trained people reach with each other on eight-way move schemes? | MV-33's bars of 0.70 and 0.80 | Reported kappas for zoning schemes lie roughly between 0.55 and 0.75; if two people agree on about three sentences in four, a model cannot be shown to do better, and 0.80 strict would be out of reach, which is why MV-33 has a lenient rate |
-| What speeds do models of this class reach on CPU only or on small cards, and are there smaller models that keep the agreement? | The live target for machine B; whether idea 1 is needed at all | Not recalled with any figure worth writing down |
-| Does label smoothing (a CRF layer, a majority filter) help when labels change at more than half of the gaps? | Idea 6's drop | Its gains are reported on data with long runs |
-| Does training on labels two models agree on beat training on one model's labels? | How idea 1 would pick its labels | Filtering by agreement trades size for cleanliness and biases towards easy cases; MV-31 saw 0.406 on agreed labels against 0.32 to 0.34 on one reader's (different test sets, not comparable as they stand) |
+| How well do fine-tuned small encoders or SetFit do on rhetorical-move or zone labels with noisy labels, and how far below a large model? | An encoder fine-tuned on all sentences of a text together: 83.1 F1 on CSAbstruct, 92.9 on PubMed-RCT (finding 1). Frozen sentence vectors with a sequence layer: 37 to 56 F1 on CSAbstruct (finding 2). Prompted 8 to 12 B models: 36 to 46 F1 there (finding 3). All on abstracts; on full papers the best models reach about 58 % accuracy (ART) and 84 F1 (DRI), and the report expects "~70-80% accuracy" on a report scheme. Students are reported at or above a noisy teacher (section 1a). SetFit reads one sentence and "inherits the context blindness" of the probe | **Idea 1's rank: from fifth to second, and its row is MV-36.** The guess of kappa 0.50 to 0.60 and "bounded by its teacher" are withdrawn as reasons (section 8) |
+| How much does context add for sentence labels in full papers? | About 4 F1 from joint encoding on CSAbstruct against the same encoder reading sentences apart; full-paper models read the whole paper; the section is "the natural unit" (finding 1, section 1b) | Idea 3 stays closed as a linear head on stored vectors (finding 2 points the same way). Context goes into the encoder, as section 2 said it should if idea 1 is built |
+| Are a model's own probabilities good abstention signals? | Scoring the label set gives better discrimination than free generation (AUROC 0.74 to 0.77 against 0.57 to 0.66) and no better accuracy; calibration depends on the scoring rule and needs labelled data (finding 5, section 1c) | Idea 5 stays "later"; its use is as the background reader's confidence and as soft labels for a student, both after MV-36 |
+| What agreement do trained people reach on such schemes? | Kappa 0.71 (argumentative zoning, 7 categories), 0.65 and 0.71 (15 categories; 0.75 when collapsed), 0.55 to 0.57 (CoreSC, 11), 0.66 (DRI) (finding 4) | MV-33's bars are not moved; a strict rate of 0.80 may be out of reach for any reader, which its lenient rate allows for (section 8) |
+| What speeds on CPU only or small cards? | For the encoder, a throughput-derived estimate of 16 to 45 ms of GPU compute for a section of 2,000 tokens, "not a measured latency"; CPU "much slower; benchmark it" (section 3) | The question of machine B is closed by D-087. MV-36 measures the encoder's time per section here |
+| Does label smoothing help where labels change often? | A CRF "did not help" on CSAbstruct (78.5 against 78.8); hysteresis is advised for a steady display, not for accuracy (finding 1, section 3) | Idea 6 stays dropped as a labeller |
+| Does training on labels two models agree on beat one model's labels? | Soft labels from both teachers, agreement as a weight, "do not throw away all disagreements" (section 1e) | MV-36 trains on the mean of the two readers' labels; an arm on agreed labels only stands beside |
 
 ## 7. What I am least sure of
 
@@ -233,3 +233,55 @@ Rows **MV-33**, **MV-34** and **MV-35** stand in `docs/todo-09-corpus.md` after 
 - **The timing inference.** 0.16 s per sentence comes from whole-second stamps of one run on a shared machine, and the reuse of the section prefix is inferred from first-against-later requests, not read from the gateway.
 - **The guessed gains** of ideas 1, 3 and 5. None rests on a figure of this project.
 - **Closing the contextual head.** The evidence does not answer it, and D-086 closes it by choice on a guessed gain. I drop it on usefulness, not on proof that it fails.
+
+## 8. Re-evaluation after the operator's research (R313, part 248)
+
+2026-12-13. Written by the planner of supervised round 16 on the strong model (LLM-built), on the operator's instruction, with D-087 in hand ("We can deploy any models needed"). Reviewed by one strong-model reviewer who wrote none of it, before merge (D-034). No request was sent to any model and nothing was computed for it: every figure of this project quoted here was already in section 3 or in MV-27's and MV-31's records. Sections 1 to 5 and 7 are left as they were written; where this section differs, this section holds.
+
+### For the operator, in short
+
+1. **Your research changes the ranking: a model that reads the whole section and is trained on our stored labels is now the next thing to test, and its row is frozen (MV-36).** We had only tried the weakest form of a small model (a linear head on stored sentence vectors, kappa 0.406) and had ranked a trained encoder fifth on a guess. The published gap between those two kinds of model is large. The test needs no new labels and no request to a language model: 4,153 sentences already carry both cloud readers' labels.
+2. **It does not change what comes first: the blind page (MV-33).** A small model trained on the language models' labels copies their mistakes, and the research says the same: only person-made labels show them. The page is live.
+3. **We do not merge moves and do not enlarge the gold set yet.** On our own labels, merging report and describe moves agreement by one or two hundredths. A gold set of about 100 sentences per move is the right size for per-move precision and for calibrating a model, and costs 6 to 10 hours by the research's estimate; we ask for it, if at all, after the first sitting is read.
+
+### Where part 243's evaluation was wrong or thin
+
+- **"It is bounded by its teacher" (ranking, idea 1).** A guess stated as a reason. The report cites work in which students match or beat a noisy teacher, with a simple argument: a student that fits labels right more often than wrong recovers the majority answer. Whether that happens here cannot be told from the models' labels: a student that corrects its teachers and one that copies them look alike against those teachers. So the claim is withdrawn in both directions, and MV-36's readings say what they are scored against.
+- **"Guessed: kappa 0.50 to 0.60" for a fine-tuned encoder.** It rested on no figure. The report gives 55.65 F1 for frozen vectors with a sequence layer against 83.1 for joint fine-tuning on one benchmark, and 37.43 for a smaller frozen encoder. Those are F1 against people's labels on abstracts, not kappa against two language models on report sections, so no number carries over; the direction does, and it is against the guess.
+- **The machine as a start condition.** Idea 1 was parked "after the operator's answer on the machine". D-087 answers it, and the encoder in question (149 million parameters) would have fitted a small machine as well.
+- **Not wrong, and kept:** precision has never been measured (the report: LLM-only conclusions "pointed the wrong way" at a kappa of 0.57 in one study); a linear head on stored vectors gives no label (finding 2); smoothing does not raise agreement (the CRF result); the sentence is the unit (finding 7, as MV-28 read).
+
+### What the research cannot tell us
+
+- **How good a tagger is on this corpus.** Its high figures are on abstracts with a fixed order of roles. Here the label changes at more than half of the gaps between sentences and order is not shown (SQ-03, SQ-04). The full-paper figures it cites are far lower, and it says so.
+- **Whether prompted readers are as weak here as in its benchmarks.** The 36 to 46 F1 are zero- or few-shot models of 8 to 12 B parameters on abstracts, without definitions of the kind our inventory gives. Our local reader is larger, reads the section with a decision procedure, and agrees with two cloud readers nearly as they agree with each other (MV-20). So "a tagger beats a prompted model by 25 to 45 points" is not expected here; "a tagger comes near the reader at a small part of the time" is the claim worth testing.
+- **Whether 4,153 sentences are enough.** It recommends 10,000 to 30,000 and cites one study that reached high accuracy from a few thousand. MV-36 is run on what is stored; a reading under its bars may be the size, and its row says that.
+- **Its latency figures** are derived from throughput, as it says. MV-36 measures them.
+
+### The new ranking
+
+| Rank | What | Was | Why it moved | Row |
+| ---: | --- | --- | --- | --- |
+| 1 | The blind gold page | 1 | Unchanged; the research agrees that only it shows shared errors | MV-33, live |
+| 2 | A fine-tuned encoder that reads the section, trained on both readers' labels | 5 | The published gap to frozen vectors; D-087; testable now without a request | **MV-36**, frozen here |
+| 3 | What an edit re-reads for the local reader | 2 | Still needed while the reader is the labeller, and as the background reader after; the research's own cache key is sentence and section | MV-35, unchanged |
+| 4 | A warning on the reader's label | 3 | If MV-36 reads for the tagger, its own probability is the more natural warning; the probe's flag is still one cheap test | MV-34, unchanged, its conditions stand |
+| 5 | The reader scores the label set | 4 | A source of soft labels and of the background reader's confidence; needs log-probabilities from the gateway | Later, after MV-36 |
+| – | A larger gold set (about 100 per predicted move), calibration, a deferral threshold, more labels from the rest of the corpus, online learning | not ranked | Each is the research's and each needs MV-33's or MV-36's reading first | Rows frozen then (D-088 items 3 and 8) |
+| – | Merging moves | not ranked | Our own figures: +0.009 to +0.019 for report with describe; MV-27 "cannot tell"; the operator's view was that categories are missing (D-084) | None; figures beside in MV-36 and MV-33 |
+| – | A linear head with context; smoothing; the probe's label where it is confident | 6, 7, dropped | Unchanged | Closed |
+
+### The choices made in MV-36, and why
+
+- **MV-31's population and folds, unchanged,** so the tagger's kappa stands beside 0.406 and 0.424 without a second look at different data.
+- **Soft targets from two hard labels.** The research asks for the readers' probabilities; none is stored, and getting them means reading the corpus again. The mean of two one-hot labels keeps a split as a split and uses all 4,105 doubly labelled sentences. An arm on agreed labels only stands beside.
+- **No heading, no place, no neighbour's label in the input.** The report warns that place features learn document templates and that neighbours' gold labels inflate scores by 5 to 20 points; heading and document were the rivals the probe did not beat in MV-10. The encoder still sees where a sentence stands in its section, because it reads the section; that is the method, and the limits name it.
+- **Rate and epochs chosen inside the training folds.** Part 243's rows tuned nothing. A fine-tuned model with one fixed, unlucky setting would read "does not work" for the wrong reason, so two rates and the number of epochs are chosen on a set-aside training fold, never on a test fold.
+- **The comparison with the local reader is the weak part.** The tagger is trained on M's and D's labels and scored against them; L learnt from neither. Q can flatter the tagger. The bar on Q is therefore tighter than MV-32's, reading (2) leads to no product use, and MV-33's `read` scores both against the marker.
+
+### What I am least sure of here
+
+- **Whether the bars are in the right place.** 0.55 and -0.10 are set without any fit to look at, and the first could be too low to mean "usable" or the second too kind for the reason just given.
+- **Whether training on 160-odd sections per fold is stable.** Three seeds and an averaged prediction are the guard; each seed is reported alone.
+- **Not asking for a larger gold set now.** The research's size is right for what it wants to do. I hold it back because the first sitting has not happened and 15 older marks are still owed; if the operator would rather label for some hours at once, that is theirs to say, and the row for it can be frozen the same day.
+
