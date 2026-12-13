@@ -533,6 +533,24 @@ class StageTests(unittest.TestCase):
         arm = t._build(self.root).jobs['M'][0].arm
         self.assertEqual(self.stage('read')['unanswered_share'][arm]['M'], 5 / (64 if arm == 'S' else 40))
 
+    def test_a_reply_numbered_on_past_the_items_is_no_answer(self):
+        self.prepare()
+        self.stage('smoke')
+        lines = lambda numbers: '\n'.join(f'{i}. report' for i in numbers)
+        # One line per sentence where the items hold several, then a line 0; then one line per item, with a preamble.
+        self.readers['minimax'].script = [lines(range(1, 9)), lines(range(6)), 'The moves:\n' + lines(range(1, 6))]
+        self.assertTrue(self.stage('cloud')['complete'])
+        first = [e for e in self.journal() if (e['arm'], e['job']) == ('M', 0)]
+        self.assertEqual([e['event'] for e in first], ['sent', 'attempt', 'sent', 'attempt', 'sent', 'outcome'])
+        self.assertEqual(first[-1]['labels'], ['report'] * 5)
+
+    def test_only_this_rows_engine_refuses_numbers_past_the_items(self):
+        reply = '1. report\n[2] explain\n3) report'
+        self.assertEqual(t.engine.mz.parse_labels(reply, 3, mw.MOVES), ['report', 'explain', 'report'])
+        self.assertEqual(t.engine.mz.parse_labels(reply, 2, mw.MOVES), [None, None])
+        self.assertEqual(mz.parse_labels(reply, 2, mw.MOVES), ['report', 'explain'])
+        self.assertIs(mt.mz, mz)
+
     def test_resumption_sends_no_finished_job_again(self):
         self.prepare()
         self.stage('smoke')

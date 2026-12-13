@@ -20,11 +20,13 @@ Points the row leaves open, settled here before any request:
   DeepSeek's. The journal names the reader, the plan knows the arm of each job.
 - The attempts of a job are its replies. A request lost in transport counts toward the cap and not toward the three,
   and three losses in a row stop the pass to be resumed, as in MV-20.
+- A reply with a numbered line outside the items asked for is no answer and uses an attempt: an item may hold several
+  sentences, and a reader that labels sentence by sentence would number on past the last item.
 - "A job without an outcome" is one whose three attempts gave no full answer: all its items are unanswered. While a
   job has not been tried to its end (a stop, a reached cap), ``read`` refuses.
 - The smoke asks for the items the pass would ask for: segments of paragraphs whose segments differ in length.
-- Beside: the figures with S rest on the sentences answered in all three arms, the agreement per move too, and have
-  intervals by the main figure's method. An item is set against the labels its sentences got in S from the same
+- Beside: the figures with S rest on the sentences answered in all three arms, the agreement per move too. The
+  differences from S have intervals by the main figure's method; the kappas per move have none. An item is set against the labels its sentences got in S from the same
   reader; a tie for the most frequent one counts as the same label whatever the item got, and the ties where the item
   got none of the tied labels are counted. Items without an answer, or with no sentence answered in S, are left out
   and counted.
@@ -83,6 +85,20 @@ NOT_USED = 'these cuts are not used; the next boundary row lets the readers mark
 engine = budget._private_module(mt)
 engine.GATE, engine.CAPS, engine.SMOKE_CAPS, engine.PROVIDER = GATE, CAPS, SMOKE_CAPS, READERS
 engine.STAGES = {'smoke': tuple(f'smoke_{r}' for r in READERS), 'cloud': tuple(READERS)}
+
+
+class _Zones:
+    """``moves_zones`` for this row's sender, whose replies may hold no numbered line outside the items asked for."""
+    def __getattr__(self, name):
+        return getattr(mz, name)
+
+    @staticmethod
+    def parse_labels(reply, n, names):
+        numbers = [int(bracketed or bare) for bracketed, bare, _ in mi._LINE.findall(reply)]
+        return mz.parse_labels(reply, n, names) if all(1 <= k <= n for k in numbers) else [None] * n
+
+
+engine.mz = _Zones()
 
 
 @dataclass(frozen=True)
