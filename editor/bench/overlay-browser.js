@@ -6,6 +6,7 @@
 // Usage, under a cpu:2 lease: npm run bench:overlay                the one full run, at a clean commit
 //                             npm run bench:overlay -- --trial     the same without a record
 //                             ... --premises                       with --trial: reads the premises alone
+//                             ... --record NAME                    name of the recorded run (default RE-13-overlay-browser)
 //                             ... --shots DIR                      also saves the screenshots, outside the repository
 // save, stopBrowser, pageErrors, mouse, pressAt, place and the shutdown are copied from inspector-browser.js, which
 // runs on import.
@@ -17,7 +18,7 @@ import { connect, findChrome, removeDir, res, stopChrome, waitFor } from '../dem
 import { DEFAULT_DIR, REPO_DIR, startServer } from '../demo/server.js';
 import { THEMES } from './provenance-rule.js';
 import { decodePng } from './state-rule.js';
-import { BLOCKS, FIRST, KEPT, MARKED_PAIRS, NAMED, PAIRS, PARTS, PASS, SAMPLES, alreadyFailed, caught, controlCss, expected404, firstInView, judgeDocument, judgeKept, judgeLegend, judgeOffOn, judgeOffSentence, judgePremises, judgeReach, judgeReachAt, judgeSeen, judgeSelection, markdown, moves, nameOf, reading, referenceCss, stated } from './overlay-rule.js';
+import { BLOCKS, FIRST, KEPT, MARKED_PAIRS, NAMED, PAIRS, PARTS, PASS, SAMPLES, alreadyFailed, caught, controlCss, expected404, firstInView, judgeDocument, judgeKept, judgeLegend, judgeNeutral, judgeOffOn, judgeOffSentence, judgePremises, judgeReach, judgeReachAt, judgeSeen, judgeSelection, markdown, moves, nameOf, reading, referenceCss, stated } from './overlay-rule.js';
 
 /** @typedef {import('../demo/cdp.js').Cdp} Cdp @typedef {import('./overlay-rule.js').Pair} Pair */
 const VIEWPORT = { width: 1366, height: 768, scale: 1 };
@@ -25,7 +26,9 @@ const TOP_PX = 200;
 const WHEEL_PX = 100;
 const OPEN_MS = 10_000;
 const LIMIT_MS = 10 * 60_000;
-const outFile = join(REPO_DIR, 'experiments', 'results', 'RE-13-overlay-browser.json');
+const recordAt = process.argv.indexOf('--record');
+const recordName = recordAt >= 0 ? process.argv[recordAt + 1] ?? '' : 'RE-13-overlay-browser';
+const outFile = join(REPO_DIR, 'experiments', 'results', `${recordName}.json`);
 const trial = process.argv.includes('--trial');
 const premisesOnly = trial && process.argv.includes('--premises');
 const shotsAt = process.argv.indexOf('--shots');
@@ -134,6 +137,12 @@ function pageSide(demo) {
       const first = marked()[0];
       if (first) window.scrollTo(0, scrollY + first.getClientRects()[0].top - top);
       return scrollY;
+    },
+    neutral: () => {
+      const first = marked()[0];
+      if (!first) return null;
+      const style = getComputedStyle(first);
+      return { outline: style.outlineColor, colour: style.color };
     },
     seen: () => {
       const elements = marked();
@@ -248,8 +257,8 @@ async function selection(cdp) {
   return { read, faults: PAIRS.flatMap((pair) => judgeSelection(pair, read[nameOf(pair)])) };
 }
 
-/** Pairs looked at with the overlay on and off, a sentence pair also with its look taken off in between. @param {Cdp} cdp @param {Pair[]} pairs @param {string} label */
-async function seen(cdp, pairs, label) {
+/** Pairs looked at with the overlay on and off, a sentence pair also with its look taken off in between. @param {Cdp} cdp @param {Pair[]} pairs @param {string} label @param {boolean} readNeutral */
+async function seen(cdp, pairs, label, readNeutral = false) {
   /** @type {any[]} */
   const mark = [];
   /** @type {any[]} */
@@ -264,6 +273,7 @@ async function seen(cdp, pairs, label) {
     await call(cdp, 'bring', TOP_PX);
     await call(cdp, 'settle');
     const on = await call(cdp, 'seen');
+    const neutral = readNeutral && pair.level !== 'section' ? { neutral: await call(cdp, 'neutral') } : {};
     const first = await shoot(cdp, `${label}-${pair.overlay}-${pair.level}-on`);
     /** @type {any} */
     let reference = null;
@@ -290,7 +300,7 @@ async function seen(cdp, pairs, label) {
     const judged = judgeSeen(pair, first, second, { ...on, window: { ...on.window, bar: bars.includes(null) ? null : Math.max(...bars) } }, reference);
     mark.push(...judged.mark);
     elsewhere.push(...judged.elsewhere);
-    figures[name] = { ...judged.figures, first_element: on.elements[0] ?? null, editor: on.editor, scroll: [on.scroll, scrolled], bar_lower_edge: bars,
+    figures[name] = { ...judged.figures, ...neutral, first_element: on.elements[0] ?? null, editor: on.editor, scroll: [on.scroll, scrolled], bar_lower_edge: bars,
       ...(reference ? { under_the_reference: { lines: reference.lines, scroll: reference.scroll }, marks_off_and_again: marks } : {}) };
   }
   return { mark, elsewhere, offSentence, figures };
@@ -357,7 +367,9 @@ async function inTheme(cdp, errors, url, theme, genre) {
   // 2
   const selected = await selection(cdp);
   // 3
-  const looked = await seen(cdp, MARKED_PAIRS, theme);
+  const looked = await seen(cdp, MARKED_PAIRS, theme, true);
+  const neutral = MARKED_PAIRS.filter((p) => p.level !== 'section').flatMap((p) =>
+    judgeNeutral(p, looked.figures[nameOf(p)].neutral, genre, theme));
   // 4
   await choose(cdp, FIRST);
   await call(cdp, 'scrollTo', 0);
@@ -387,7 +399,7 @@ async function inTheme(cdp, errors, url, theme, genre) {
   const atEnd = await legend(cdp, true, `${theme}-legend-end`);
   pageErrors(errors);
   /** @type {Record<string, any[]>} */
-  const parts = { 'controls in reach': judgeReach(reach), selection: selected.faults, 'seen: the mark': looked.mark, 'seen: elsewhere': looked.elsewhere, 'off at the sentence level': looked.offSentence,
+  const parts = { neutral, 'controls in reach': judgeReach(reach), selection: selected.faults, 'seen: the mark': looked.mark, 'seen: elsewhere': looked.elsewhere, 'off at the sentence level': looked.offSentence,
     'off and on': judgeOffOn(/** @type {any} */ (states)), kept: judgeKept(kept), legend: judgeLegend(atEnd, genre), document: judgeDocument(before, after, steps) };
 
   /** @type {Record<string, any>} */
@@ -411,6 +423,12 @@ async function inTheme(cdp, errors, url, theme, genre) {
   await call(cdp, 'settle');
   const d = await reachAt(cdp, 'end');
   under.bar = { faults: judgeReachAt(d, 'end'), read: d };
+  await open(cdp, errors, url, theme);
+  await call(cdp, 'style', controlCss.transparent);
+  await call(cdp, 'settle');
+  const transparentPairs = MARKED_PAIRS.filter((p) => NAMED.transparent.names.includes(nameOf(p)));
+  const e = await seen(cdp, transparentPairs, `${theme}-control-transparent`);
+  under.transparent = { faults: e.mark, figures: e.figures };
   pageErrors(errors);
 
   const first = firstInView(atEnd);
@@ -425,6 +443,7 @@ async function inTheme(cdp, errors, url, theme, genre) {
 }
 
 async function main() {
+  if (!/^(?!--)[A-Za-z0-9-]+$/.test(recordName)) throw new Error('--record needs a name of letters, digits and -');
   const bin = findChrome();
   if (!bin) throw new Error('no Chromium found (set CHROME_BIN)');
   if (shots) {
@@ -452,7 +471,7 @@ async function main() {
     return 0;
   }
   Object.assign(record, {
-    item: 'RE-13: the demo\'s overlay button, its overlay and level selectors and its legend', environment: 'headless Chromium over CDP; made-up labels, no analysis produced them; no person judged whether the marks are understood (G-09)',
+    item: recordName, bench: 'RE-13 overlay and legend checks with RE-14 neutral marks', environment: 'headless Chromium over CDP; made-up labels, no analysis produced them; no person judged whether the marks are understood (G-09)',
     document: 'LLM-built synthetic, generated deterministically (bench/overlay-rule.js): 12 blocks, level-2 headings at 0, 4 and 8, paragraphs of two sentences of 20 words',
     page: 'the demo\'s own page at its default address, served by startServer on temporary folders; an empty browser storage at each load',
     stated: { viewport: VIEWPORT, themes: THEMES, block_top_px: TOP_PX, wheel_px: WHEEL_PX, open_ms: OPEN_MS, sidecar: moves(), marks: Object.fromEntries(PAIRS.map((p) => [nameOf(p), stated(p)])), bench_style: QUIET,
@@ -461,12 +480,13 @@ async function main() {
       parts: 'the faults of each part; none is a pass; failed: what failed, by name',
       boxes: '[left, top, right, bottom] in CSS pixels of the window; window.bar: the top bar\'s lower edge; at_point: the topmost element in the middle of a box',
       seen: 'elements: per marked element the pixels read (its line boxes, 12 px wider to the left, in the window below the bar), how many differ by more than 2 of 255 between on and off, and the largest difference; at the sentence level those two figures are on against the first reference shot (the overlay on, reference_style in place) and are judged, on_against_off is recorded and not judged, and reference_shots_differing counts any difference at all between the two reference shots; elsewhere: the rest of #editor without the marked blocks; scroll: with the overlay on and off; bar_lower_edge: the same; the lower one is used',
+      neutral: 'under each paragraph and sentence pair of seen: computed outline and text colours of the first mark; compare outline RGB to text RGB, or the stored move colour for this theme, within 2 of 255 per channel, with positive alpha',
       off_at_the_sentence_level: 'under each sentence pair of seen, marks_off_and_again: the marks after the press for the off shot and after the second press; no browser control',
       legend: 'one entry per scroll position of the side column; first_in_view_at_step: 0 is without the wheel',
       controls: 'true: every reading the control names that had passed in the run proper failed under it; already_failed: those that had failed there too, for which the control shows nothing',
       not_judged: 'text_left_in_block_1 (the first line of block 1 moves sideways with its mark), everything under at_the_top_not_judged, the mark\'s status line in kept',
     },
-    commit, browser, node: process.version, os: `${platform()} ${release()}`,
+    commit, lease: process.env.GQ_LEASE ?? null, browser, node: process.version, os: `${platform()} ${release()}`,
     math_threads: Object.fromEntries(['OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS'].map((k) => [k, process.env[k] ?? null])),
     started, reading: 'not finished', expected_404: {}, runs: [],
   });
