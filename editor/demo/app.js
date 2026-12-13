@@ -962,12 +962,12 @@ let inspectorEl = null;
 /** @type {HTMLElement | null} */
 let methodTextsEl = null;
 
-/** IN-01: the inspector panel and the anchored method texts, at the top of the legend column. */
+/** IN-01/IN-06: the inspector panel, first in the legend column, and the anchored method texts after the legend. */
 function inspectorMount() {
   if (!inspectorEl) {
     inspectorEl = document.createElement('div');
     inspectorEl.className = 'inspector-mount';
-    ui.legendMount.before(inspectorEl);
+    ui.aside.prepend(inspectorEl);
     methodTextsEl = renderMethodTexts(document, genre);
     ui.legendMount.after(methodTextsEl);
   }

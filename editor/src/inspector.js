@@ -377,7 +377,8 @@ export function mountInspector(editorDom, mount, getGenre, getEvidence, getSuppo
       const genre = getGenre();
       const moves = genre && Array.isArray(genre.moves) ? genre.moves : [];
       const target = el;
-      panel.append(renderCorrectionControl(doc, { moves, current: info.methodId,
+      // IN-06: right after the "Method" link, before any evidence section, so that Save stays in view.
+      panel.querySelector(':scope > a')?.after(renderCorrectionControl(doc, { moves, current: info.methodId,
         onSave: (id) => onCorrect(target, id) }));
     }
     mount.replaceChildren(panel);
