@@ -7,6 +7,7 @@ reported apart, never as a gate pass::
 """
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -188,6 +189,13 @@ class PublishedModelTests(unittest.TestCase):
         self.assertEqual((encoder.config.hidden_size, encoder.config._attn_implementation), (768, 'sdpa'))
         self.assertEqual({p.dtype for p in encoder.parameters()}, {torch.float32})
         self.assertFalse([m for m in encoder.modules() if isinstance(m, torch.nn.Dropout) and m.p])
+
+    def test_no_code_is_fetched_for_the_encoder(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop('USE_HUB_KERNELS', None)  # the library fetches compiled kernels unless told not to
+            encoder = t.published_encoder()
+            self.assertFalse(encoder.use_kernels)
+            self.assertFalse(encoder.train().use_kernels)
 
 
 if __name__ == '__main__':
