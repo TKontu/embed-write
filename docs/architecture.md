@@ -159,7 +159,7 @@ register stay a later layer (G-12).
 ```
 
 Which instrument of the recovery test (the LLM readers or the embedding probe) serves the fast
-layer and which the slow layer is open (D-040 does not specify). The grounds flag resumes after the primary focus works;
+layer and which the slow layer is open (D-040 does not specify), except that the probe gives no move label in the product (D-085). The grounds flag resumes after the primary focus works;
 no new critic work until then (D-039). Colour and legend are detailed in section 5.7.
 
 ---
@@ -194,7 +194,7 @@ Local service with a content-hash cache. The unit is chosen by the D-026 compari
 
 Built in D-039's order; each part is made to work before the next is relied on:
 
-1. **Move assignment.** LLM readers given the inventory and a probe on the stored sentence embeddings trained on their agreed labels (D-040). These are the two instruments of the recovery test; their roles in the fast and slow layers are open (D-040 does not specify). Rows MV-08 and MV-11 give each sentence its paragraph and section; how a paragraph or section gets a move is open.
+1. **Move assignment.** LLM readers given the inventory and a probe on the stored sentence embeddings trained on their agreed labels (D-040). These are the two instruments of the recovery test; their roles in the fast and slow layers are open (D-040 does not specify), except that the probe gives no move label in the product (D-085). Rows MV-08 and MV-11 give each sentence its paragraph and section; how a paragraph or section gets a move is open.
 2. **Epistemic dimension scorers (features).** The marker scorer and the BGE-M3 concept-direction projections of D-026 stay as D-026 defines them; the four EP-52 probe scores serve as features of moves and as a rival in the recovery test (D-040).
 3. **Structure model.** Typical sequences and mixtures of moves inside paragraphs and sections and per kind of document. Starts simple (transition statistics, `analysis/transitions.py`, and the detectors) so its judgments are explainable; patterns, not one role per paragraph. Its rows are written when MV-08 and MV-09 are merged; the work follows the MV-10 run (D-040).
 4. **Placement.** Whether a sentence fits its paragraph better than another, first tested by perturbation (a sentence moved to another paragraph of the same document) against a rival that uses topical similarity alone.
@@ -222,7 +222,7 @@ Rules:
 - **Division of labour.** The fast layer computes features and similarity; whether it also gives a provisional move is open (D-040 does not specify). The slow layer owns judgments and explanations; whether it confirms moves is open (D-040 does not specify). The slow layer mostly adds flags to a stable picture.
 - **Triage.** Only uncertain units and edited sections go to the slow layer; what makes a unit uncertain is open (D-040 does not specify).
 - **Staleness.** A slow result for text that has since changed is discarded.
-- **Distillation.** The linear embedding probe of D-040 (trained on the readers' agreed move labels) does not serve as a distilled head in the product (D-085, after MV-31); offline move notes come from a local language model, if MV-32 does not read against it.
+- **Distillation.** The linear embedding probe of D-040 (trained on the readers' agreed move labels) does not serve as a distilled head and gives no move label in the product (D-085, after MV-31). Where the product gives move notes on the user's own machine (I9), the reader is a local language model, if MV-32 does not read against it; in the fast or the slow layer is open.
 - **Visibility policy** is set by the measured disagreement rate (gate G-04): low disagreement shows provisional results immediately; high disagreement hides them until confirmed. What disagreement means for moves (D-040 does not specify) and for graded epistemic scores (D-026 does not specify) is open.
 
 → `todo-04-analysis.md`
@@ -231,7 +231,7 @@ Rules:
 
 | Signal | Fast layer | Slow layer | Gate |
 |---|---|---|---|
-| **Move** | open (D-040 does not specify; the embedding probe is a recovery-test instrument) | open (the LLM readers are the other instrument) | recovery test MV-10 (not a gate), G-04 |
+| **Move** | open (not the embedding probe, D-085) | open (the LLM readers are the other instrument) | recovery test MV-10 (not a gate), G-04 |
 | **Structure fit** | Structure model over move labels | LLM review of section structure | G-05 |
 | **Placement** | Fit of a sentence to its paragraph against the others | open (D-040 does not specify; rows written when MV-08 and MV-09 are merged, the work follows the MV-10 run) | none yet |
 | **Epistemic dimensions** (features of moves) | Linguistic markers + concept-direction projections | open (D-026 does not specify) | G-01, G-04 |
