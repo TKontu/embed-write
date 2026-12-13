@@ -1,0 +1,266 @@
+{
+  "gate": "move_categories",
+  "row": "MV-23",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034); no request before that. The module refuses every request stage until this file stands on origin/main byte for byte.",
+  "confirmed_by": "Planner-frozen MV-23 under D-084 (D-031). R313/A260 submits this record in PR #1288 for strong-model review under D-034. The confirmation is that review and the planner's merge of PR #1288, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-13T05:43:51Z",
+  "opt_in": "D-084 extends D-078 item 4 to MV-23: corpus text goes to the two trial models of D-019, MiniMax-M3 and deepseek-v4-flash, as in MV-20, with at most 600 attempts. No local model is asked. The operator or the loop manager may withdraw this before step 2.",
+  "freeze_path": "output/moves/mv23-r313/freeze.json",
+  "freeze_sha256": "091fe2c0f44c35b110404de4e23a8bb5fd62799aa3baf1d3da5d5309743d18c5",
+  "clusters_path": "output/moves/mv23-r313/clusters.json",
+  "clusters_sha256": "765879cc1eb8af16218bf52f3107d819b1e443db74ab06d27d6c79c4ccf18cb7",
+  "module_sha256": "64109c03d3375d83ceaae5be32441a835649aadf20c06c3092fb5260f4bbbdbc",
+  "freeze_made_again": "The review of PR #1288 asked for changes to the reading of group replies and to one name in the result, before any request. The module digest changed, so freeze and clusters were made again; counts, prompt hashes and cluster figures are the same. The first pair is kept in output/moves/mv23-r313-superseded-76cd623/.",
+  "rule_source": "docs/todo-09-corpus.md, MV-23, frozen in PR #1284; the texts below are the row's",
+  "question": "readers disagree because (i) a function has no name in the inventory, or (ii) two existing moves overlap. Under (i) a new category takes a fair share of the unsettled sentences and two readers give it to the same ones. Under (ii) no new category does, or one only redraws sentences the readers had already settled. A third cause, plain reader noise, is not tested here.",
+  "population": "MV-20's 926 (40 sections, 40 documents), arms `L`, `M`, `D` of the new display, from its journal under its `freeze_sha256`. *Settled*: all three gave the same one of the eight moves. *Unsettled*: every other sentence (an `other` or no answer included). MV-16's and MV-09's labels are not used: the first had the display that loses targets, the second no section context. **Halves by document:** the 40 documents sorted by raw document id (`doc_id`, as MV-20's draw sorts them), `numpy.random.default_rng(23001).permutation(40)`; the first 20 are half A (categories are made there), the rest half B (they are checked there): 198 unsettled and 275 settled sentences in A, 188 and 265 in B; `freeze` stops on other counts.",
+  "steps": "**Step 1, no request:** `experiments/move_categories.py` (`freeze`, `clusters`, `name`, `group`, `label`, `read`; caller: its command line), tests first on invented data. `clusters`: half A's unsettled sentences, `moves_zones.centred_vectors` scaled to unit length, `moves_inventory.kmeans` for k in 4, 6, 8, seeds 0 to 19; per k the median `ari` over seed pairs and `nmi` against document and against the pair of moves L and D gave; `cluster_reading` with MV-09's bounds says whether a clustering is steady. The numbers passed on are the best k's, seed 0. MV-09's document bound was set on thousands of sentences; at this size chance alone comes near it, so \"steady\" is hard to reach. It describes: sentence vectors carry topic as well as function, so a steady cluster is no category by itself, and an unsteady one stops nothing. Private output in `output/moves/mv23-r313/`.\n  - **Step 2, requests, after a strong-model review and merge of the confirmed record:** readers M and D (D-019's trial models, `moves_zones.SETTINGS_2`), section context and target lines as MV-20's display, chunks of `moves_zones.LIMITS`.\n    - `name`, half A: the unsettled sentences only; the readers are not told that, nor shown the inventory. Each reader says in at most eight words what the sentence does for the reader of the section, not what it is about.\n    - `group`, one D request: the phrases, with the inventory, shuffled (`default_rng(23003)`), and the steady clusters' numbers if there are any. It returns at most four functions the eight moves do not name, each with a name, a one-sentence definition and what it is not, or none. It is not shown the candidates below. The reply is hashed before `label`.\n    - `label`, half B, every sentence, both readers, two arms in `PROMPT_MOVE`: *data* (the eight moves and the functions of `group`; left out if there are none) and *candidates* (the eight and the nine below). New categories stand before \"Otherwise: other\" in the list, and the decision procedure asks for them first, in the stated order, each as \"Does it <definition>? Then <name>.\" The confirmed record fixes the full prompts, with a \"Not:\" clause for each candidate.",
+  "candidates": "*hedge*: marks how sure the writer is of a claim (may, seems, probably) without naming an exception. *cite*: says that a statement or finding is someone else's and whose. *define*: says what a term or symbol means in this text. *compare*: sets two or more things side by side to show a likeness or difference. *motivate*: says what is missing, unsolved or needed, and so why the work is done. *method*: says what the writers did or how a thing is to be done, step by step. *signpost*: points to another part of the text or marks the passage from one part to the next. *illustrate*: gives one concrete case of something general. *evaluate*: says how good, bad, strong or weak something is.",
+  "metric": "**A category enters** when, in its arm on half B: each reader gives it to at least 5 % of the unsettled sentences it answered; its one-against-the-rest kappa between M and D over all answered sentences is at least 0.40 with the document-bootstrap interval's lower end (95 % percentile interval; the half's documents sorted by raw `doc_id`, n of them, `default_rng(23004).integers(0, n, size=(2000, n))`, kappa weighted by the draw's counts) above 0.20; for each reader its share among the unsettled sentences that reader answered is at least twice its share among the settled ones (without this, a category asked first could only redraw settled sentences and still enter); and the sentences both give it come from at least 5 documents.",
+  "threshold": "(1) \"the readers do not answer steadily\" if a reader leaves more than 0.10 of half B unanswered in an arm that was run; (2) \"categories are missing: <names>\" if at least one enters in either arm; (3) \"no tried category enters: a missing category is not shown; the gaps may be overlaps between existing moves or reader noise\". Figures are unrounded and one that is not a number meets no bar. A function of `group` and a candidate both entering and given to the same sentences (Jaccard of the jointly given sentences at least 0.5) count as one, under the candidate's name. At most three are proposed, by share of the unsettled sentences both readers give them.",
+  "consequences": "(2) one row that reads the eight and the entered categories on fresh sections beside the eight alone, before the inventory changes; (3) a row on the two most confused pairs, merging or redrawing the line, also on fresh sections; (1) the planner decides.",
+  "beside": "overall kappa(M, D) per arm against MV-20's kappa(M, D) on the same sentences (with more labels kappa may fall without harm); which old move each entered category takes its sentences from; the same figures with \"unsettled\" as L and D differing, the operator page's rule; which candidates `group` found unprompted; counts per reader.",
+  "caps_rule": "600 cloud attempts in all, 3 per job; a reached cap decides no reading and is the planner's to decide (D-064). `freeze` stops if the first requests could pass 450. One pass, resumable journal, no job with an outcome sent again. No local model is asked, so no model lease is needed; heavy local maths goes under `cpu:N` with its thread cap (D-081).",
+  "limits": "LLM-on-LLM; D makes the functions and also labels, and M and D also helped to settle which sentences count as unsettled; half B's old labels were seen by the rule, not its texts by `group`; nine to thirteen chances for a category to enter, with no correction, which is why a fresh-section row follows; agreement shows that a category can be used, not that a person needs it; an entered *hedge* or *cite* may be a feature laid over a move rather than a move of its own (D-039).",
+  "known_before_freeze": "**Frozen before any build (the planner's, D-031, 2026-12-13).** Seen when freezing: the label counts quoted in D-084, MV-20's audited figures, the records of SQ-03 to SQ-06 on the same labels, the inventory, and the reviewer's counts per half (PR #1284); no sentence, and no label of a single sentence. Seen by the executor while building: the counts per half, the number of chunks and the cluster figures; no sentence, and no label of a single sentence.",
+  "executor_choices": [
+    "A question of the decision procedure is the definition with its verbs in base form (\"Does it mark how sure ...?\"). ``group`` is asked for definitions that already complete that question.",
+    "A ``group`` reply is read strictly: at most four lines of three fields, or \"none\". Only harmless dressing is dropped: quotes or backticks round a name, code fences, and one heading before the functions (a line without \"|\", or a table's head). A definition written as a question loses its \"Does it\" and its \"?\". A name of the inventory, a name given twice, a \"?\" left in a definition or any other line makes the reply unreadable, and it is asked again as a job of any arm is.",
+    "A function of ``group`` that has a candidate's name is proposed as \"<name> (from group)\", entered candidate or not.",
+    "``nmi`` per k is the median over the 20 seeds, as in MV-09.",
+    "The one-against-the-rest kappa rests on the sentences both readers answered in the arm. Resamples in which it is not a number are left out of the interval and counted, as in MV-20.",
+    "The share that orders the proposals is of all unsettled sentences of half B, answered or not.",
+    "The attempts of a job are its replies. A request lost in transport counts toward the cap and not toward the three, and three losses in a row stop the pass to be resumed, as in MV-20.",
+    "The \"Not:\" clause of each candidate is the executor's wording; the definitions are the row's, word for word.",
+    "The order of sending: name by M then D; label the data arm, then the candidates arm, each by M then D.",
+    "No smoke: the row has none."
+  ],
+  "prompts": {
+    "name": "You read one section of a document of one of many kinds: its heading and its full text in reading order, with paragraph breaks. Unnumbered text is context only.\n\nFor each sentence listed under \"Sentences to label\", say in at most eight words what the sentence does for the reader of the section, not what it is about.\n\nReply with one line per sentence, in the form \"<number>: <phrase>\", and nothing else.\n\n{items}",
+    "group": "Readers of sections of documents of many kinds said in a few words what single sentences do for the reader of the section. Their phrases are listed below in shuffled order.\n\nThere is already an inventory of moves. A move is the role a sentence plays for the reader at that point of the text.\n\n{inventory}\n\nWhich functions do the phrases name that none of the moves above names? Return at most four, or none if the moves above cover the phrases. A function is a role in the text, not a topic.\n\nReply with one line per function, in the form \"<name> | <definition> | <what it is not>\", and nothing else. The name is one or two lower-case words and is not a move name above. The definition is one sentence that completes the question \"Does it ...?\", so it begins with a verb in its base form. What it is not is one short sentence that names the nearest move and the difference. If there is no such function, reply with the single word \"none\".\n\n{clusters}Phrases:\n{phrases}",
+    "group_clusters_sentence_if_steady": "The number in square brackets after a phrase is the cluster its sentence fell into when the sentences were grouped by their vectors. Such clusters carry topic as well as function.\n\n",
+    "group_phrase_line": "<number>. <phrase>, and \" [<cluster>]\" after it only if the clusters are steady. They are not, so the clusters sentence and the numbers are left out.",
+    "inventory": "Inventory (move name: definition; what it is not):\n- apparatus: Text that serves the document as an object rather than its argument: titles, author and affiliation lines, credits and thanks, navigation, captions, list lead-ins, references and notices. Not: A sentence that announces or frames the content that follows (that is orient).\n- orient: Tells the reader what the text or the coming part is about, why it matters, or what it is going to do, so the reader knows where they are. Not: Giving the content itself; a statement of how something is (describe) or of what was found (report).\n- describe: Says plainly what something is, how it is made up, how it is done or what state it is in: definitions, set-ups, procedures, settings and background facts. Not: Saying why or how something comes about (explain), or the outcome of an investigation or event (report).\n- explain: Gives the reason, cause or mechanism behind something: why it is so or how it comes about, including steps of a derivation or argument. Not: Offering a separate case, figure or source as backing for a point (support), or stating the point itself as a conclusion (conclude).\n- report: States what was observed, measured, found or happened: a result, a figure, an event or an outcome. Not: A standing description of how something is (describe), or the writer's judgment of what the result means (conclude).\n- support: Backs up a point made nearby with evidence, an example, an illustration, a comparison or a reference to another source. Not: The point being backed (conclude or explain), or a qualification that limits it (qualify).\n- qualify: Limits, contrasts or warns about something just said: a caveat, an exception, an objection, a condition, an assumption or a counterpoint. Not: A plain further fact (describe) or a new main point of the writer (conclude).\n- conclude: States the writer's own position: a conclusion, judgment, evaluation, emphasis, summary or recommendation of what should be done. Not: A reason given for it (explain) or evidence for it (support).\n- other: Anything that fits none of the moves above, or that cannot be read as a sentence of the text.\nDecision procedure (ask in order; take the first move whose question is answered yes):\n1. Is it about the document as an object (title, credits, navigation, caption, list lead-in, reference, notice) rather than its content? Then apparatus.\n2. Does it mainly tell the reader what the text or the coming part is about or will do? Then orient.\n3. Does it limit, contrast with, warn about or make an exception to something just said? Then qualify.\n4. Is it there to back up a nearby point with evidence, an example, a comparison or a source? Then support.\n5. Does it state the writer's own conclusion, judgment, summary or recommendation? Then conclude.\n6. Does it give the reason, cause or mechanism of something? Then explain.\n7. Does it state what was observed, measured, found or happened? Then report.\n8. Does it say plainly what something is, how it is made up or done, or its state? Then describe.\n9. Otherwise: other.",
+    "items": "Heading: <heading>\n\n<the section's paragraphs in reading order>\n\nSentences to label:\n<k>. SENTENCE: <sentence>",
+    "label_candidates": "You read one section of a document of one of many kinds: its heading and its full text in reading order, with paragraph breaks. Unnumbered text is context only.\n\nAssign each numbered sentence exactly one move from the inventory below: the role the sentence plays for the reader at that point of the text. Follow the decision procedure when more than one move seems to fit.\n\nInventory (move name: definition; what it is not):\n- apparatus: Text that serves the document as an object rather than its argument: titles, author and affiliation lines, credits and thanks, navigation, captions, list lead-ins, references and notices. Not: A sentence that announces or frames the content that follows (that is orient).\n- orient: Tells the reader what the text or the coming part is about, why it matters, or what it is going to do, so the reader knows where they are. Not: Giving the content itself; a statement of how something is (describe) or of what was found (report).\n- describe: Says plainly what something is, how it is made up, how it is done or what state it is in: definitions, set-ups, procedures, settings and background facts. Not: Saying why or how something comes about (explain), or the outcome of an investigation or event (report).\n- explain: Gives the reason, cause or mechanism behind something: why it is so or how it comes about, including steps of a derivation or argument. Not: Offering a separate case, figure or source as backing for a point (support), or stating the point itself as a conclusion (conclude).\n- report: States what was observed, measured, found or happened: a result, a figure, an event or an outcome. Not: A standing description of how something is (describe), or the writer's judgment of what the result means (conclude).\n- support: Backs up a point made nearby with evidence, an example, an illustration, a comparison or a reference to another source. Not: The point being backed (conclude or explain), or a qualification that limits it (qualify).\n- qualify: Limits, contrasts or warns about something just said: a caveat, an exception, an objection, a condition, an assumption or a counterpoint. Not: A plain further fact (describe) or a new main point of the writer (conclude).\n- conclude: States the writer's own position: a conclusion, judgment, evaluation, emphasis, summary or recommendation of what should be done. Not: A reason given for it (explain) or evidence for it (support).\n- hedge: Marks how sure the writer is of a claim (may, seems, probably) without naming an exception. Not: A condition, exception or counterpoint that limits what was said (that is qualify).\n- cite: Says that a statement or finding is someone else's and whose. Not: An entry in a list of references (that is apparatus), or a finding of the writers themselves (report).\n- define: Says what a term or symbol means in this text. Not: Saying what a thing is like or how it is made up, when no term is given its meaning (that is describe).\n- compare: Sets two or more things side by side to show a likeness or difference. Not: An objection or exception to something just said (that is qualify).\n- motivate: Says what is missing, unsolved or needed, and so why the work is done. Not: Saying what the text or the coming part will do (that is orient), or the cause of something in the subject itself (explain).\n- method: Says what the writers did or how a thing is to be done, step by step. Not: What came out of it (that is report), or what something is or how it is made up (describe).\n- signpost: Points to another part of the text or marks the passage from one part to the next. Not: Saying what the text or the coming part is about (that is orient), or pointing to a source outside the text (cite).\n- illustrate: Gives one concrete case of something general. Not: Evidence that a point is true (that is support), or a single event with no general point beside it (report).\n- evaluate: Says how good, bad, strong or weak something is. Not: A result given without a judgment of it (that is report), or a recommendation of what should be done (conclude).\n- other: Anything that fits none of the moves above, or that cannot be read as a sentence of the text.\nDecision procedure (ask in order; take the first move whose question is answered yes):\n1. Does it mark how sure the writer is of a claim (may, seems, probably) without naming an exception? Then hedge.\n2. Does it say that a statement or finding is someone else's and whose? Then cite.\n3. Does it say what a term or symbol means in this text? Then define.\n4. Does it set two or more things side by side to show a likeness or difference? Then compare.\n5. Does it say what is missing, unsolved or needed, and so why the work is done? Then motivate.\n6. Does it say what the writers did or how a thing is to be done, step by step? Then method.\n7. Does it point to another part of the text or mark the passage from one part to the next? Then signpost.\n8. Does it give one concrete case of something general? Then illustrate.\n9. Does it say how good, bad, strong or weak something is? Then evaluate.\n10. Is it about the document as an object (title, credits, navigation, caption, list lead-in, reference, notice) rather than its content? Then apparatus.\n11. Does it mainly tell the reader what the text or the coming part is about or will do? Then orient.\n12. Does it limit, contrast with, warn about or make an exception to something just said? Then qualify.\n13. Is it there to back up a nearby point with evidence, an example, a comparison or a source? Then support.\n14. Does it state the writer's own conclusion, judgment, summary or recommendation? Then conclude.\n15. Does it give the reason, cause or mechanism of something? Then explain.\n16. Does it state what was observed, measured, found or happened? Then report.\n17. Does it say plainly what something is, how it is made up or done, or its state? Then describe.\n18. Otherwise: other.\n\nReply with one line per sentence, in the form \"<number>: <move name>\", using only the move names above, and nothing else.\n\n{items}",
+    "label_data": "As label_candidates, with the functions of group in place of the nine candidates: \"- <name>: <definition> Not: <what it is not>\" before \"- other:\", and \"Does it <definition>? Then <name>.\" first in the procedure, in the order of the reply. Left out if the reply is \"none\"."
+  },
+  "counts": {
+    "A": {
+      "documents": 20,
+      "sentences": 473,
+      "unsettled": 198,
+      "settled": 275
+    },
+    "B": {
+      "documents": 20,
+      "sentences": 453,
+      "unsettled": 188,
+      "settled": 265
+    }
+  },
+  "jobs": {
+    "name_M": 47,
+    "name_D": 29,
+    "group": 1,
+    "data_M": 98,
+    "data_D": 55,
+    "candidates_M": 98,
+    "candidates_D": 55
+  },
+  "first_requests": 383,
+  "first_requests_stop": 450,
+  "caps": {
+    "cloud": 600
+  },
+  "attempts": 3,
+  "chunks": {
+    "M": 5,
+    "D": 10
+  },
+  "cloud": {
+    "minimax": {
+      "model": "MiniMax-M3",
+      "temperature": 0,
+      "max_tokens": 4096,
+      "timeout": 300.0,
+      "reasoning": {
+        "reasoning_split": true
+      },
+      "extra_body": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    "deepseek": {
+      "model": "deepseek-v4-flash",
+      "temperature": 0,
+      "max_tokens": 1024,
+      "timeout": 120,
+      "reasoning": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    }
+  },
+  "seeds": {
+    "halves": 23001,
+    "phrases": 23003,
+    "interval": 23004,
+    "kmeans": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ]
+  },
+  "draws": 2000,
+  "k_grid": [
+    4,
+    6,
+    8
+  ],
+  "bars": {
+    "unanswered": 0.1,
+    "share": 0.05,
+    "kappa": 0.4,
+    "lower": 0.2,
+    "ratio": 2,
+    "documents": 5,
+    "same": 0.5,
+    "functions": 4,
+    "proposed": 3
+  },
+  "clusters": {
+    "steady": false,
+    "best_k": 4,
+    "bounds": {
+      "ari_min": 0.4,
+      "nmi_document": 0.15
+    },
+    "rows": {
+      "4": {
+        "median_ari": 0.1796261612419882,
+        "min_ari": 0.047649289649777334,
+        "max_ari": 0.4427474866338815,
+        "nmi_document": 0.15568252148968706,
+        "nmi_moves": 0.20533800640972677,
+        "sizes": [
+          51,
+          55,
+          46,
+          46
+        ],
+        "steady": false
+      },
+      "6": {
+        "median_ari": 0.12980505509427176,
+        "min_ari": 0.05090525710787593,
+        "max_ari": 0.28454608756863725,
+        "nmi_document": 0.209430866272386,
+        "nmi_moves": 0.2636527832017848,
+        "sizes": [
+          31,
+          28,
+          28,
+          29,
+          37,
+          45
+        ],
+        "steady": false
+      },
+      "8": {
+        "median_ari": 0.11407847137787161,
+        "min_ari": 0.03740535456274864,
+        "max_ari": 0.23869996065561735,
+        "nmi_document": 0.25729141145390844,
+        "nmi_moves": 0.3144664401509185,
+        "sizes": [
+          20,
+          20,
+          24,
+          18,
+          33,
+          34,
+          18,
+          31
+        ],
+        "steady": false
+      }
+    },
+    "thread_caps": {
+      "OPENBLAS_NUM_THREADS": "4",
+      "OMP_NUM_THREADS": "4",
+      "MKL_NUM_THREADS": "4"
+    }
+  },
+  "prompts_sha256": {
+    "name_M": "2080868d3f3afc8deaaad7fdda9d7092dfc658d7f1d1c0b9746fcf046b0d10e9",
+    "name_D": "d8470795af45574f5fc38c664ba9fcd74a31c93f1578188ae40d4e52bc56b0bf",
+    "candidates_M": "19f1a04aa9fa8c97420bac19c3c99b742221568c197fe6b7be5fb379b451617e",
+    "candidates_D": "c11fd6f0841f37bdf8de91427b320e40428ba4c49781e748b5e012d11147a975"
+  },
+  "templates_sha256": {
+    "name": "2a45fd8626d22e1697c189553c1ea8c61732743a34e1f8659c3f130e6f4f855f",
+    "group": "b3f6877306f9fb9fd11d7dbfd5dde9ba33930b5fbe81aed99c92987424014e1a",
+    "group_clusters": "fae374aa91e1bb38512f701e87122e32f257f6103a8bb446fc60e2d0d26df3e2",
+    "move": "14788fec5bf4ec622fa1c086c5c2ab906483b03b1c818841fffede4ecc9a0eeb",
+    "inventory": "c988b3c5488ae61de3f0bf0f5b3be150bf1d285dbda79f332ec35c8725edfae6",
+    "candidates": "da42bd91e20e659ce733c0de4ce6359ceb86ce673547c239985b5c55c07afa66"
+  },
+  "reused_sha256": {
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "move_order.py": "9e3401817f851bee61dccc17b35b06163aa3fe8a9210399dd25f59931765b1c5",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
+    "trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a",
+    "epistemic_stats.py": "bdfaba64bbe23cefdaffb1723da3e7f8c3c036ef783bab687dc67ce3da34b32b",
+    "placement_recovery.py": "bb389702521394720c8fe9f2e761cd112728062ae0e5206dabceb928a1b9fc52"
+  },
+  "inputs_sha256": {
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "mv09_freeze": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300",
+    "inventory": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca",
+    "mv09_results": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69",
+    "mv09_labels": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea",
+    "converted_sources": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f",
+    "mv10_freeze": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones_freeze": "0b99fe2c29307873842292f727fc4ccacc6f4c175e83fb93144d7df5798eed18",
+    "zone_file": "f708df21d87621d6a170e7b16d2568a5474a491b4c525fe62b7f3141e7e565cf",
+    "mv20_freeze.json": "5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83",
+    "mv20_requests.jsonl": "42fa5df01ae0d324daaaa38e047abc658c3fb182362b6d9490a0291210df6550",
+    "mv20_results.json": "4fa49d881bf389af5e950d92ed1fdb2add3e70c82740c7095e8c8b97c11c2e5d"
+  },
+  "mv16_record_sha256": "dd7d5c1abbe716a2e8b579cff1b65e40718beed798b7c1dc974e7d11da239767",
+  "commands": [
+    "freeze",
+    "clusters",
+    "name",
+    "group",
+    "label",
+    "read"
+  ]
+}
