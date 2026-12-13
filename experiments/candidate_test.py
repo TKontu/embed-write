@@ -31,22 +31,21 @@ Memory: the text of the sections of both sets is held (about 110 sections), at m
 two readers; a prompt is built when it is sent or counted. Each reader has a journal and a lock of its own, so both can
 run at once; the journal is appended and flushed per request, and no job with an outcome is sent again.
 
-Readings of the draft where it leaves a point open, each the closest to its words that I found. The first six may
-matter to a result and are put to the planner before the freeze:
+Readings of the draft where it leaves a point open, each the closest to its words that I found. The points that the
+planner settled in part 258 stand in the row and are not repeated. The first four are new with them:
 
-- **The rule on examples** is the inventory's last line, as in MV-38, also where *illustrate* is among the roles, which
-  it then works against: "a sentence given as an example takes the role of what it says itself".
-- **A mark of list 2** is asked by its test alone, "Does it fit the definition of <name>?", and the request shows no
-  definition. Roles have theirs in the inventory.
-- **A merged role's person check** uses the line of the partner, under whose name it stands.
-- **The sameness brief** is MV-41's with the old wording as entry 1 and the new as category 1. A listed category shows
-  no test there, so the new test stands after its definition, as it does for an entry.
-- **A revised mark of D-091** keeps its "no" line; only the question is replaced.
-- **The share given to other or to a role not left** is of all sentences of the role set, unanswered ones included.
+- **The rule on examples** is decided from the list that goes on and from MV-41's verdicts alone, so it stays left out
+  on set 2 and in the person check where *illustrate* came out too rare on set 1. A discovered role that only bears
+  the name is neither "itself" nor judged the same, and the rule then stays.
+- **A lost smoke** stops the row, also one whose body is not JSON: "one smoke request per reader and task".
+- **A revision or sameness reply** is kept by its hash when it is first read, in a file beside it, and one that was
+  replaced is refused. So a sameness reply without one sound line is mended once, in a file of its own,
+  ``.reply-2.txt``; unsound twice, nobody said "same" and the revision is dropped. The crosswalk's are mended in place.
+- **The record** carries the module's own texts as frozen, under ``texts``: ``revise``, ``crosswalk``, ``neighbours``.
 - **A job** is answered whole or not at all: after three replies with a missing or unknown line every sentence of the
   request is unanswered, as in every earlier row of M and D. A numbered line outside the items spoils a reply (MV-38).
-- **Attempts.** The three of a job are its replies. A request lost in transport ends the command with ``waiting:``,
-  counts toward the cap and is sent again by the next call; a lost smoke stops the row, as in MV-40.
+- **A lost request** ends the command with ``waiting:`` and the next call sends it again. A body that is JSON but names
+  no model is read, and stops the row.
 - **Money.** Before each request to D its worst case, the bound of its text and a reply of full length, is added to what
   was spent. A reply counts at the provider's tokens, one without them and a lost request at the worst case. A count
   over the bound stops the row, since the bound is then none. M's tokens are logged and have no cap.
@@ -125,6 +124,9 @@ CROSSWALK = {'reference': 'apparatus', 'set-up': 'orient', 'describe': 'describe
              'result': 'report', 'explain': 'explain', 'limit': 'qualify', 'counter': 'qualify', 'conclude': 'conclude'}
 EXAMPLES = 'A sentence given as an example or as evidence takes the role of what it says itself.'
 NO = 'it does not.'
+NO_STAYS = 'The no line is fixed and stays as it is:'  # to the reviser of a mark
+BOTH_ASKED = 'Both are asked with this fixed line: no: {no}'  # under both wordings of a mark
+NEIGHBOURS = 'Context before: {before}\n   SENTENCE: {sentence}\n   Context after: {after}'  # a mark's display
 NO_LINES = {  # MV-39's, for D-091's five
     'hedged': 'it is asserted plainly, it only gives a permission or a condition, or it makes no statement.',
     'boosted': 'it is asserted plainly, or such a word only states a fact, as in a rule or a proof.',
@@ -150,6 +152,7 @@ NOT_MADE = 'not made yet; it is added later under its own heading'
 AGREES, DISAGREES = "agrees with the person's marks", "does not agree with the person's marks"
 UNCHECKED = 'not checked against a person'
 EASIER = 'the easier sentences'
+OWN_TEXTS = ('revise', 'crosswalk', 'neighbours')  # the module's, which the record carries in full
 BASELINE = dict(name=str, source=str, revision=str, licence=str, classes=list, kind=str, scores=str, max_tokens=int,
                 pad_token_id=int)  # and ``threshold``, a number or null
 
@@ -303,6 +306,15 @@ def ask_order(goes, verdicts):
     return out + sorted(rest, key=fixed) + last
 
 
+def keeps_examples(goes, verdicts, list_1):
+    """Whether MV-38's line on examples stands: not where *illustrate*, as itself or as the entry that MV-41's judges
+    call the same, is among the roles."""
+    its = next(c['number'] for c in list_1 if c['name'] == 'illustrate')
+    verdict, on = verdicts.get(its, ('none', ()))
+    return not any(x['source'] == 'list 1' and x['number'] == its or
+                   x['source'] == 'discovery' and verdict == 'same' and x['number'] in on for x in goes)
+
+
 def worded(x, book, list_1, prior):
     """Definition and test of one that goes on, word for word as sealed or listed."""
     its = {'discovery': book['entries'], 'list 1': list_1, 'list 2': prior}[x['source']]
@@ -313,14 +325,14 @@ def worded(x, book, list_1, prior):
 
 # --- prompts and replies ------------------------------------------------------------------------------------------
 
-def inventory(roles, other):
-    """MV-38's inventory text with these roles."""
+def inventory(roles, other, examples=True):
+    """MV-38's inventory text with these roles; ``examples``: whether its last line stands."""
     return '\n'.join([
         'Inventory (role name: definition):', *(f"- {r['name']}: {r['definition']}" for r in roles),
         f'- {OTHER}: {other}',
         'Decision procedure (ask in order; take the first role whose question is answered yes):',
         *(f"{k}. {r['test']} Then {r['name']}." for k, r in enumerate(roles, 1)),
-        f'{len(roles) + 1}. Otherwise: {OTHER}.', EXAMPLES])
+        f'{len(roles) + 1}. Otherwise: {OTHER}.', *([EXAMPLES] if examples else [])])
 
 
 def role_prompt(view, chunk, text):
@@ -338,13 +350,15 @@ def mark_display(view, i):
     """One sentence with the mapped one before it and after it in its section."""
     texts = mt._frame(view)
     beside = lambda k: texts[k] if 0 <= k < len(texts) else '(none)'
-    return f'Context before: {beside(i - 1)}\n   SENTENCE: {texts[i]}\n   Context after: {beside(i + 1)}'
+    return NEIGHBOURS.format(before=beside(i - 1), sentence=texts[i], after=beside(i + 1))
 
 
 def mark_prompt(items, mark):
-    """EP-45's prompt with the mark's question and "no" line; ``items``: (view, place) of each sentence."""
+    """EP-45's prompt with the mark's question and "no" line, and for a mark of list 2 its definition as a "yes" line,
+    since its test only names it; ``items``: (view, place) of each sentence."""
     shown = '\n'.join(f'{k}. {mark_display(view, i)}' for k, (view, i) in enumerate(items, 1))
-    return ep45._PROMPT.format(question=mark['test'], define=f"no: {mark['no']}", items=shown)
+    yes = f"yes: {mark['definition']}\n" if mark.get('source') == 'list 2' else ''
+    return ep45._PROMPT.format(question=mark['test'], define=f"{yes}no: {mark['no']}", items=shown)
 
 
 def _answers(reply, n):
@@ -601,8 +615,8 @@ def settle(one, two=None, stands=frozenset()):
     out['left'] = [i for i in one.asked if roles[i]['outcome'] in OUTCOMES[:2] or roles[i].get('into') == i]
     held = {i for i in one.asked if roles[i]['outcome'] != OUTCOMES[3]}
     if one.asked:
-        out['outside'] = {r: sum(x is not None and x not in held for x in base.roles[r]) / len(base.docs)
-                          for r in READERS}
+        answered = {r: [x for x in base.roles[r] if x is not None] for r in READERS}  # some, since the roles are steady
+        out['outside'] = {r: sum(x not in held for x in its) / len(its) for r, its in answered.items()}
     enough = len(out['left']) >= MIN_ROLES
     return out | dict(reading=4 if not enough else 2 if max(out['outside'].values()) <= OUTSIDE_BAR else 3)
 
@@ -674,14 +688,15 @@ def stand_in(its, key, said):
 
 
 def person_figures(asked, person, groups, lines):
-    """MV-38's third condition for each role left. ``groups``: role left -> the roles that count as it; ``lines``: its
-    old name, or None; ``person``: the marker's move of each sentence, or None."""
+    """MV-38's third condition for each role left. ``groups``: role left -> the roles that count as it; ``lines``:
+    role -> its old name, or None; ``person``: the marker's move of each sentence, or None."""
     out = {}
     for i, group in groups.items():
         given = [p for p, a, b in zip(person, *(asked[r] for r in READERS)) if a in group and b in group]
         its = [p for p in given if p is not None and p != 'support']
-        share = sum(p == lines[i] for p in its) / len(its) if its and lines[i] else None
-        out[i] = dict(sentences=len(its), left_out=len(given) - len(its), share=share, line=lines[i],
+        old = {k: lines[k] for k in group}
+        share = sum(p in old.values() for p in its) / len(its) if its and any(old.values()) else None
+        out[i] = dict(sentences=len(its), left_out=len(given) - len(its), share=share, lines=old,
                       state=UNCHECKED if share is None or len(its) < PERSON_LEAST else
                       AGREES if share >= PERSON_BAR else DISAGREES)
     return out
@@ -750,13 +765,14 @@ def _max_tokens(reader):
 
 
 def longest(wordings, list_1, prior):
-    """Stand-ins with the longest name, definition and test of any wording, or of a revision if that is longer."""
+    """Stand-ins with the longest name, definition and test of any wording, or of a revision if that is longer; as a
+    mark it is one of list 2, which has the most lines."""
     its = [*wordings, *list_1, *(dict(p, test=f"Does it fit the definition of {p['name']}?") for p in prior)]
     size = lambda text: len(text.encode())
     per_word = max(size(x[k]) / len(x[k].split()) for x in its for k in ('definition', 'test') if x[k].split())
     most = lambda k, words: 'x' * max(max(size(x[k]) for x in its), math.ceil(words * (per_word + 1)))
     return dict(name='x' * (max(size(x['name']) for x in its) + 3), definition=most('definition', DEFINITION_WORDS),
-                test=most('test', TEST_WORDS), no=max(NO_LINES.values(), key=size))
+                test=most('test', TEST_WORDS), no=max(NO_LINES.values(), key=size), source='list 2')
 
 
 def bound(src, worst, given):
@@ -906,7 +922,8 @@ def _build(root, given, baselines):
                   person_least=PERSON_LEAST), seeds=dict(intervals=SEEDS, split=SPLIT_SEED), draws=DRAWS,
         revision=dict(shown=SHOWN, per_document=PER_DOCUMENT, definition=DEFINITION_WORDS, test=TEST_WORDS),
         texts=dict(move=mz.PROMPT_MOVE, examples=EXAMPLES, other=src.other, mark=ep45._PROMPT, no=NO, no_lines=NO_LINES,
-                   revise=REVISE, crosswalk=CROSS, fixed_lines=CROSSWALK, rule_takes_out=TAKEN_OUT, rule_left=LEFT),
+                   revise=REVISE, crosswalk=CROSS, neighbours=NEIGHBOURS, no_stays=NO_STAYS, both_asked=BOTH_ASKED,
+                   fixed_lines=CROSSWALK, rule_takes_out=TAKEN_OUT, rule_left=LEFT),
         readings=dict(roles=ROLE_READINGS, marks=MARK_READINGS, qualifier=QUALIFIER))
     return Plan(json.loads(json.dumps(snapshot, allow_nan=False)), src, book)
 
@@ -940,8 +957,13 @@ def _confirmed(root, out, record_root):
         return _build(root, held['given'], held['baselines'])
     _own._build = again
     plan, digest = _own._confirmed(root, out, record_root)
-    opt_in = str(preregistration.load(GATE, root=record_root).get('opt_in', ''))
-    if any(d not in opt_in for d in ('D-019', 'D-094')):
+    record = preregistration.load(GATE, root=record_root)
+    if record.get('row') != 'MV-42':
+        raise SystemExit("refused: the record's row is not exactly MV-42, which MV-41's compare looks for")
+    held, texts = record.get('texts'), plan.snapshot['texts']
+    if not isinstance(held, dict) or any(held.get(k) != texts[k] for k in OWN_TEXTS):
+        raise SystemExit(f"refused: the record does not carry the module's own texts in full: {', '.join(OWN_TEXTS)}")
+    if any(d not in str(record.get('opt_in', '')) for d in ('D-019', 'D-094')):
         raise SystemExit('refused: the opt_in does not cite D-019 and D-094')
     return plan, digest
 
@@ -978,7 +1000,9 @@ class Reader(mr._Cloud):
     def ask(self, text):
         _Json.body = None
         reply = super().ask(self.reader, text)
-        body = _Json.body if isinstance(_Json.body, dict) else {}
+        body = _Json.body
+        if not isinstance(body, dict):  # no JSON, so no model field: it counts as lost, not as a reply
+            raise mr._Lost('the body is not JSON')
         usage = tp.reply_meta(None, body.get('usage'))
         return reply | dict(model=body.get('model'), **{k: usage[k] for k in ('prompt_tokens', 'completion_tokens')})
 
@@ -1112,7 +1136,7 @@ class _Work:
     """One call of a stage: the plan, the files written so far and the journals."""
     def __init__(self, out, plan, digest):
         self.out, self.src, self.book, self.snapshot, self.digest = out, plan.src, plan.book, plan.snapshot, digest
-        self._list, self._runs = None, {}
+        self._list, self._runs, self.read = None, {}, {}  # ``read``: {session's reply: its hash}
 
     # files
 
@@ -1163,6 +1187,27 @@ class _Work:
             raise SystemExit(f"waiting: {', '.join(missing)}: no reply yet")
         return [(self.out/name).read_text(encoding='utf-8') for name in names]
 
+    def once(self, name):
+        """A session's reply, kept by its hash from the first reading on; a replaced one is refused."""
+        path = self.out/name
+        if not path.is_file():
+            raise SystemExit(f'waiting: {name}: no reply yet')
+        raw = path.read_bytes()
+        first = self.held(f'{name}.read.json')
+        if first is None:
+            self.publish(f'{name}.read.json', dict(sha256=_sha(raw)))
+        elif first['sha256'] != _sha(raw):
+            raise SystemExit(f'refused: {name} was replaced after it was read; a further reply has a file of its own')
+        self.read[name] = _sha(raw)
+        return raw.decode('utf-8', 'replace')
+
+    def twice(self, names, parse):
+        """What ``parse`` makes of the first reply, or of the second where the first is unreadable; None twice."""
+        for name in names:
+            if (got := parse(self.once(name))) is not None:
+                return got
+        return None
+
     # candidates
 
     def row(self, key):
@@ -1188,7 +1233,7 @@ class _Work:
     def arms(self, reader, stage, roles, marks):
         """(arm, jobs, prompt of a job, parser) of every arm of a stage, roles first."""
         views, names = self.src.views, [r['name'] for r in roles]
-        text, numbers = inventory(roles, self.src.other), [0, *(r['number'] for r in roles)]
+        text, numbers = inventory(roles, self.src.other, self.list['examples']), [0, *(r['number'] for r in roles)]
         stretches = dict(smoke=[self.src.smoke], person=self.src.person).get(stage) or self.src.sets[int(stage[3:])]
         one = slice(1 if stage == 'smoke' else None)
 
@@ -1276,7 +1321,8 @@ def candidates(work):
         goes = sent[f'{kind}s']['goes']
         if len(goes) > limit:
             raise SystemExit(f'refused: more than {limit} {kind}s were sent on')
-        goes = ask_order(goes, verdicts) if kind == 'role' else goes
+        if kind == 'role':
+            out['examples'], goes = keeps_examples(goes, verdicts, other.LIST_1), ask_order(goes, verdicts)
         rows = [dict(number=i, kind=kind) | worded(x, work.book, other.LIST_1, prior) | dict(
             name=name, source=x['source'], source_number=x['number'], mark=x['mark'], share_in_mv41=x['mean_share'])
             for i, (x, name) in enumerate(zip(goes, renamed([x['name'] for x in goes], kind == 'role')), 1)]
@@ -1295,7 +1341,7 @@ def candidates(work):
                for stage in ('smoke', 'set1') for r in READERS}
     digest = work.publish('list.json', dict(codebook_sha256=work.snapshot['given']['codebook_sha256'],
                                             mv41_results_sha256=mz.ec.sha256(path), prompts_sha256=digests,
-                                            inventory=inventory(out['roles'], work.src.other), **out))
+                                            inventory=inventory(out['roles'], work.src.other, out['examples']), **out))
     return dict(complete=True, roles=len(out['roles']), marks=len(out['marks']), list_sha256=digest,
                 first_requests={r: work.first(r, ['smoke', 'set1']) for r in READERS})
 
@@ -1341,7 +1387,9 @@ def revise(work, step):
                 view, place = work.src.views[rows[i][0]], rows[i][1]
                 seen = role_display(view, place) if kind == 'role' else mark_display(view, place)
                 its.append(f"--- {k} ---\n{seen}\nOne reader: {said('M', i)}\nThe other: {said('D', i)}")
-            parts = dict(kind=kind, category=_first_lines(work.row(key)), sentences='\n\n'.join(its), partner='' if
+            category = _first_lines(work.row(key)) + (
+                f"\n{NO_STAYS}\nno: {work.row(key)['no']}" if kind == 'mark' else '')
+            parts = dict(kind=kind, category=category, sentences='\n\n'.join(its), partner='' if
                          partner is None else '\nTHE ROLE it was most often swapped with\n' +
                          _first_lines(work.row(('role', partner))) + '\n')
             work.text(f'revise-{_name(key)}.txt', _filled(REVISE, **parts))
@@ -1349,10 +1397,7 @@ def revise(work, step):
 
     def new(key):
         """('stands' so far or why not, the new wording)."""
-        name = f'revise-{_name(key)}.reply'
-        got = parse_revision(work.replies([f'{name}-1.txt'])[0])
-        if got is None:
-            got = parse_revision(work.replies([f'{name}-2.txt'])[0])  # an unreadable reply is asked once more
+        got = work.twice([f'revise-{_name(key)}.reply-{k}.txt' for k in (1, 2)], parse_revision)
         return ('unreadable', None) if got is None else ('unchanged', got) if unchanged(work.row(key), got) else \
             ('stands', got)
     got = {key: new(key) for key in keys}
@@ -1362,18 +1407,26 @@ def revise(work, step):
         definition=f"{got[key][1]['definition']} Test: {got[key][1]['test']}")])
     if step == 'same':
         for key in open_:
-            work.text(f'same-{_name(key)}.txt', _mv41().brief(*pair(key), 0))
+            line = '\n\n' + BOTH_ASKED.format(no=work.row(key)['no']) if key[0] == 'mark' else ''
+            work.text(f'same-{_name(key)}.txt', _mv41().brief(*pair(key), 0) + line)
         return dict(complete=True, briefs=len(open_), why_not=dict(Counter(why for why, _ in got.values()
                                                                            if why != 'stands')))
+
+    def verdict(key, text):
+        try:
+            return _mv41().parse_verdicts(text, *pair(key), _name(key))[1][0]
+        except SystemExit:  # its refusal of a reply without one sound line
+            return None
     for key in open_:
         name = f'same-{_name(key)}'
-        verdict, _ = _mv41().parse_verdicts(work.replies([f'{name}.reply.txt'])[0], *pair(key), name)[1]
-        if verdict != 'same':
-            got[key] = 'another thing', got[key][1]
+        said = work.twice([f'{name}.reply.txt', f'{name}.reply-2.txt'], lambda text: verdict(key, text))
+        if said != 'same':
+            got[key] = 'no sound verdict' if said is None else 'another thing', got[key][1]
     stands = [key for key in keys if got[key][0] == 'stands']
     digest = work.publish('revisions.json', dict(
         stand=[dict(kind=k, number=n, new=got[k, n][1]) for k, n in stands],
-        end={_name(key): why for key, (why, _) in got.items()}, asks=asked_again(one, stands)))
+        end={_name(key): why for key, (why, _) in got.items()}, asks=asked_again(one, stands),
+        replies_sha256=work.read))
     return dict(complete=True, stand=len(stands), revisions_sha256=digest,
                 why_not=dict(Counter(why for why, _ in got.values() if why != 'stands')))
 
@@ -1551,12 +1604,14 @@ def marks(work, step, reader, path, client_of):
     groups = {i: sorted({i, *(k for m in got['merges'] if m['passes'] and m['into'] == i for k in m['roles'])})
               for i in got['left']}
     fixed = {i: CROSSWALK[next(c['name'] for c in _mv41().LIST_1 if c['number'] == r['source_number'])]
-             for i, r in by_number.items() if r['source'] == 'list 1' and r['source_number'] > 5 and i in groups}
-    open_ = [i for i in groups if i not in fixed]
+             for i, r in by_number.items() if r['source'] == 'list 1' and r['source_number'] > 5}
+    members = [i for i in by_number if any(i in its for its in groups.values())]  # each has a line of its own
+    fixed = {i: x for i, x in fixed.items() if i in members}
+    open_ = [i for i in members if i not in fixed]
     if step == 'briefs':
         old = '\n'.join(f"- {m['name']}: {m['definition']} Not: {m['not']}" for m in work.src.moves)
-        new = '\n'.join(f"{i}. {by_number[i]['name']}: " + ' '.join(
-            f"{by_number[k]['definition']} Test: {by_number[k]['test']}" for k in groups[i]) for i in open_)
+        new = '\n'.join(f"{i}. {by_number[i]['name']}: {by_number[i]['definition']} Test: {by_number[i]['test']}"
+                        for i in open_)
         for k in (1, 2):
             work.text(f'crosswalk-{k}.txt', _filled(CROSS, old=old, new=new))
         return dict(complete=True, briefs=2, roles=len(open_))
@@ -1570,7 +1625,8 @@ def marks(work, step, reader, path, client_of):
                                  'session mends it')
             said.append({int(n): names[form(x)] for n, x in its})
         lines = fixed | {i: said[0][i] if said[0][i] == said[1][i] else None for i in open_}
-        digest = work.publish('crosswalk.json', dict(lines={str(i): x for i, x in lines.items()}, roles=list(groups)))
+        digest = work.publish('crosswalk.json', dict(lines={str(i): x for i, x in lines.items()}, groups={
+            str(i): its for i, its in groups.items()}))
         return dict(complete=True, roles=len(lines), without_a_line=sum(x is None for x in lines.values()),
                     crosswalk_sha256=digest)
     crosswalk = work.held('crosswalk.json')
@@ -1587,7 +1643,8 @@ def marks(work, step, reader, path, client_of):
         raise SystemExit(f'refused: {len(unknown)} kinds of mark are no old move')
     figures = person_figures(asked, person, groups, {int(i): x for i, x in crosswalk['lines'].items()})
     digest = work.publish('person.json', dict(heading='The check against a person, added beside the reading', roles=[
-        dict(x, name=by_number[i]['name'], number=i) for i, x in figures.items()],
+        dict(x, name=by_number[i]['name'], number=i, lines={by_number[k]['name']: old for k, old in x['lines'].items()})
+        for i, x in figures.items()],
         marked=sum(x is not None for x in person), sentences=len(person)))
     return dict(complete=True, roles=dict(Counter(x['state'] for x in figures.values())), person_sha256=digest)
 

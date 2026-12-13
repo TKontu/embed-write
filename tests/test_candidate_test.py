@@ -635,7 +635,8 @@ class World(unittest.TestCase):
         self.codebook = sha('codebook.json')
         write('seal.json', dict(codebook_sha256=self.codebook, list_2_sha256=mz.ec.sha256(self.stand_in.LIST_2)))
         self.main |= {self.codebook, mz.ec.sha256(self.stand_in.LIST_2)}
-        roles = [goes('discovery', i, e['mean_share']) for i, e in enumerate(ENTRIES[:5], 1)] + [goes('list 1', 7), *self.MORE]
+        roles = [goes('discovery', i, e['mean_share']) for i, e in enumerate(ENTRIES[:5], 1)] + [
+            goes('list 1', 7), *self.MORE]
         write('candidates.json', dict(row='MV-41', roles=dict(goes=roles, cut=[]), marks=dict(goes=self.MARKS, cut=[])))
         write('comparison.json', dict(lists={'1': {str(c['number']): dict(
             verdict='none', entries=[]) for c in LIST_1} | {'18': dict(verdict='same', entries=[7])} | {
@@ -988,8 +989,9 @@ class SendingTests(World):
         self.asked.clear()
         self.turn = lambda r, text: dict(text='') if 'Vase d0 0 stands.\n2. SENTENCE' in text else None
         self.stage('label', D, number=1)
-        self.assertEqual(sum(e['event'] == 'reply' and e['job'] == 0 and e['arm'] == 'set1:roles'
-                             for e in self.events(D)), sum('Vase d0 0 stands.\n2. SENTENCE' in x for _, x in self.asked))
+        its = [e for e in self.events(D) if e['event'] == 'reply' and (e['arm'], e['job']) == ('set1:roles', 0)]
+        self.assertEqual(len(its), 3)
+        self.assertEqual(sum('Vase d0 0 stands.\n2. SENTENCE' in x for _, x in self.asked), 3)
         self.assertFalse([e for e in self.events(D) if e['event'] == 'lost'])
 
     def test_a_changed_model_field_stops_and_stays_stopped(self):
@@ -1372,7 +1374,8 @@ class List2MarkTests(World):
         its = [x for _, x in self.asked if 'definition of Glossy?' in x]
         self.assertTrue(its)
         for text in its:
-            self.assertIn('Question: Does it fit the definition of Glossy?\nyes: Has a shine.\nno: it does not.\n', text)
+            self.assertIn('Question: Does it fit the definition of Glossy?\nyes: Has a shine.\nno: it does not.\n',
+                          text)
         for text in (x for _, x in self.asked if 'Does it seem sparkly?' in x):
             self.assertIn('Question: Does it seem sparkly?\nno: it does not.\n', text)
         self.asked.clear()
@@ -1382,7 +1385,8 @@ class List2MarkTests(World):
         its = [x for _, x in self.asked if 'Question: ' in x]
         self.assertTrue(its)
         for text in its:
-            self.assertIn('Question: Does it bear REVISED marks?\nyes: Is of the REVISED sort.\nno: it does not.\n', text)
+            self.assertIn('Question: Does it bear REVISED marks?\nyes: Is of the REVISED sort.\nno: it does not.\n',
+                          text)
 
 
 class Mv41Tests(World):
@@ -1435,7 +1439,8 @@ class Mv41Tests(World):
         named = {c['name']: c for c in open_codebook.LIST_1} | {e['name']: e for e in ENTRIES}
         for x in its['roles'] + its['marks']:
             if x['source'] != 'list 2':
-                self.assertEqual((x['definition'], x['test']), tuple(named[x['name']][k] for k in ('definition', 'test')))
+                want = named[x['name']]
+                self.assertEqual((x['definition'], x['test']), (want['definition'], want['test']))
         self.assertEqual(its['roles'][0]['definition'], 'Holds a vase up.')
 
     def test_a_revision_goes_through_its_brief_and_its_parser(self):
