@@ -1420,7 +1420,7 @@ class Mv41Tests(World):
         (self.book/'verdicts.json').write_text(json.dumps({
             '1': self.VERDICTS_1, '2': {'1': ('none', ()), '2': ('none', ())}, 'codebook_sha256': self.codebook,
             'settled_by_the_third': {}}))
-        other.read(work, dict(only_a=False, beside={}), self.book)
+        other.read(work, dict(only_a=False, beside={}, answers=dict(a=[]), b_missing={}), self.book)
 
     def test_the_files_it_writes_are_read_word_for_word(self):
         sent = json.loads((self.book/'candidates.json').read_bytes())

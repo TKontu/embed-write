@@ -1424,3 +1424,12 @@ expert judged anything; none is gate evidence.
 - **Not covered:** MiniMax spend, for which no cap was given; rows before MV-40.
 - **Unchanged:** D-019 (which cloud models, for trials), I9, D-069, D-092, D-093.
 - **Overturn:** the operator the cap; the operator or the loop manager the planner's choices.
+
+## D-095 — MV-40's smoke: the rule changed once after its first reply, then kept; a smoke's outcome shows the reply's shape without its words (2026-12-13, planner under D-031 and D-034; supervised rounds 6 and 8 after the restart, parts 258 and 259)
+
+- **Why:** the smoke of annotator L under MV-40's first freeze gave 10 of 10 a-lines and 8 of 10 b-lines and stopped the run. The reply was not kept and until MV-42 is frozen nobody opens a reply's phrases but MV-41's module and its auditor.
+- **Part 258 (recorded here after the fact):** the smoke stops on a cut reply, a prompt not taken whole, a missing a-line and a b-line that is doubled or in another form; absent or empty b-lines are counted and stop nothing; every line that does not parse is journaled by reason; a smoke without a reply may be sent once more. Decided after seeing 8 of 10; it loosens a check of form, no reading and no bar. Freezes made again (PR #1350, strong-model review).
+- **Part 259:** the second smoke of L, under that freeze, gave the same counts: one b-line doubled, one absent. **The rule is not loosened a second time.** A further freeze adds only the *shape* of a smoke's reply to its outcome (row MV-40, point (d)): tags, counts and true/false, no word. What follows from each shape is written in the row before it is seen.
+- **Bound by:** D-094 point 4 if an annotator is replaced or kept for a only; that step needs its own entry here.
+- **Unchanged:** MV-40's prompt, draw, order, readings, bars and cap; D-031, D-034, D-064, D-092.
+- **Overturn:** the operator or the loop manager.
