@@ -178,8 +178,12 @@ class BlindCodeTest(unittest.TestCase):
         names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
         names |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
         names |= {a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
-        self.assertFalse(names & {'load_labels', 'label_pairs', 'agreement', '_events', 'load_sections', '_confirmed',
-                                  '_stage_setup', 'check_pinned', 'REQUESTS_SHA'})
+        self.assertFalse(names & {'load_labels', 'label_pairs', 'agreement', '_events', '_confirmed', '_stage_setup',
+                                  'check_pinned', 'REQUESTS_SHA'})
+        taken = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == 'service.review_moves'
+                 for a in n.names}
+        self.assertEqual(taken, {'TEMPLATE_SHA', 'op01_reports', 'section_words', 'sentence_spans'})
+        self.assertNotIn('review_moves', names)
         prose = {id(n.body[0].value) for n in ast.walk(tree)
                  if isinstance(n, (ast.Module, ast.FunctionDef)) and ast.get_docstring(n, False)}
         strings = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
@@ -212,12 +216,14 @@ class LoadTest(unittest.TestCase):
         views = lambda root, record, secs, keys: self.assertEqual(set(secs), set(keys)) or {
             k: {'heading': k[1], 'paragraphs': []} for k in keys}
 
+        record = {'inputs': {n: {'path': n, 'sha256': n[0] * 64} for n in rg.INPUTS}}
+
         def check(record, root, names):
             self.checked += names
             return {n: self.base / f'{n}.json' for n in names}
         for target, name, value in (
                 (rg.mt, 'OUT', self.base), (rg.mz, 'check_inputs', check), (rg.mz, 'section_views', views),
-                (rg.mz, 'read_membership', lambda path: iter(rows)), (rg.mz, 'load_record', lambda *a: {}),
+                (rg.mz, 'read_membership', lambda path: iter(rows)), (rg.mz, 'load_record', lambda *a: record),
                 (rg.preregistration, 'require_confirmed', lambda gate: {'freeze_sha256': self.sha})):
             patch = mock.patch.object(target, name, value)
             patch.start()
