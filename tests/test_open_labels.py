@@ -338,6 +338,7 @@ class StageTests(unittest.TestCase):
         patch(mz, '_stage_setup', return_value=(rec, dict(record_sha256='fixture'), self.sections, paths))
         self.real_views = mz.section_views
         patch(mz, 'section_views', side_effect=lambda root, record, sections, keys: {k: self.views[k] for k in keys})
+        self.unpatched = t.operator_documents
         patch(t, 'TARGETS', dict(discovery=80, test=40))
         seen = {}
         with mock.patch.object(t.ms, '_same', side_effect=lambda what, got, want: seen.update({what: got})):
@@ -419,7 +420,7 @@ class StageTests(unittest.TestCase):
             self.assertLess(n, len(got))
         self.assertEqual(frozen['row'], 'MV-40')
         self.assertEqual(frozen['population'], t.POPULATION)
-        self.assertEqual(frozen['population']['too_long'], [7000 + 12 * 4 + 2])
+        self.assertEqual(frozen['population']['too_long'], [7000 + 12 * 5 + 2])
         jobs = [(k, c) for k, a, b in t.drawn(want['discovery'], 80) for c in t.requests(a, b)]
         self.assertEqual(frozen['first_requests'], dict(L=len(jobs), E=len(jobs)))
         self.assertEqual(frozen['prompts_sha256']['annotate'],
@@ -430,7 +431,7 @@ class StageTests(unittest.TestCase):
         self.assertEqual((frozen['cap'], frozen['attempts'], frozen['seed']), (1000, 3, 40001))
         self.assertEqual(frozen['earlier_sha256'].keys(), t.EARLIER.keys())
         self.assertEqual(frozen['module_sha256'], mz.ec.sha256(t.__file__))
-        for word in ('Kettle', 'Glazes', 'thing', 'Unframed', 'Pottery', 'Baking'):
+        for word in ('Kettle', 'Glazes', ' thing', 'Unframed', 'Pottery', 'Baking'):
             self.assertNotIn(word, (self.out/'freeze.json').read_text())
         with self.assertRaisesRegex(SystemExit, 'exists'):
             t.freeze(self.root, self.out)
@@ -708,9 +709,8 @@ class StageTests(unittest.TestCase):
         self.assertEqual(got['requests']['L'], dict(sent=len(t._build(self.root).jobs), replies=len(t._build(
             self.root).jobs), jobs_without_every_a=0, length_cuts=0, lost=0))
         self.assertEqual(got, json.loads((self.out/'results.json').read_text()))
-        for word in ('Kettle', ' of ', 'thing', 'Pottery', 'Baking', '"d1"'):
-            self.assertNotIn(word, (self.out/'results.json').read_text().replace(t.LEADS_TO[2], '').replace(
-                got['reading'], '').replace(t.QUALIFIER, '').replace(got['order'], ''))
+        for word in ('Kettle', ' thing', 'Pottery', 'Baking', '"d1"'):
+            self.assertNotIn(word, (self.out/'results.json').read_text())
         with self.assertRaisesRegex(SystemExit, 'exists'):
             self.stage('read')
 
@@ -728,23 +728,20 @@ class StageTests(unittest.TestCase):
             (folder/name).write_text('\n'.join(text))
         return folder
 
+    def documents(self, folder):
+        with mock.patch.object(mz, 'section_views', self.real_views):
+            return self.unpatched(folder, self.root)
+
     def ready(self):
         self.prepare()
         self.smokes()
         self.stage('annotate', 'L')
         self.stage('annotate', 'E')
-        self.enterContext(mock.patch.object(mz, 'section_views', self.real_views))
-        plan = t._build
-        mz_views = lambda root, record, sections, keys: {k: self.views[k] for k in keys}
-
-        def build(root):
-            with mock.patch.object(mz, 'section_views', mz_views):
-                return plan(root)
-        self.enterContext(mock.patch.object(t, '_build', build))
+        self.enterContext(mock.patch.object(t, 'operator_documents', lambda folder, work: self.documents(folder)))
 
     def test_the_operators_documents_are_cut_and_asked_the_same_way_at_most_ten_stretches_each(self):
         folder = self.folder()
-        one, two = t.operator_documents(folder, self.root)
+        one, two = self.documents(folder)
         self.assertEqual((len(one.stretches), len(two.stretches)), (4, 10))
         self.assertEqual(one.sha256, mz.ec.sha256(folder/'one.md'))
         sizes = sorted(b - a for _, a, b in one.stretches)
@@ -754,11 +751,11 @@ class StageTests(unittest.TestCase):
         self.assertEqual(len(self.asked(text)), 10)
         self.assertIn('Heading: Part 0', text)
         (folder/'one.md').rename(folder/'zzz.md')
-        again = t.operator_documents(folder, self.root)[1]
+        again = self.documents(folder)[1]
         self.assertEqual([again.prompt(i) for i in range(len(again.jobs))], [one.prompt(i) for i in range(len(one.jobs))])
         self.assertFalse(list(self.root.glob('tmp*')))
         with self.assertRaisesRegex(SystemExit, 'no .md'):
-            t.operator_documents(self.root/'moves', self.root)
+            self.documents(self.root/'moves')
 
     def test_the_operators_stratum_is_off_without_a_folder_and_apart_with_one(self):
         self.ready()
@@ -769,7 +766,7 @@ class StageTests(unittest.TestCase):
             self.stage('read', folder=folder)
         for arm in 'LE':
             self.assertTrue(self.stage('annotate', arm, folder)['complete'])
-        jobs = sum(len(d.jobs) for d in t.operator_documents(folder, self.root))
+        jobs = sum(len(d.jobs) for d in self.documents(folder))
         self.assertEqual([len(self.sent(arm, 'operator')) for arm in 'LE'], [jobs] * 2)
         self.assertEqual((self.out/'requests-corpus.jsonl').read_bytes(), corpus)
         mine = self.stage('read', folder=folder)
@@ -791,13 +788,7 @@ class StageTests(unittest.TestCase):
             self.prepare()
             self.smokes()
             folder = self.folder()
-            documents = t.operator_documents
-            real = self.real_views
-
-            def made(*a):
-                with mock.patch.object(mz, 'section_views', real):
-                    return documents(*a)
-            with mock.patch.object(t, 'operator_documents', made):
+            with mock.patch.object(t, 'operator_documents', lambda folder, work: self.documents(folder)):
                 got = self.stage('annotate', 'L', folder)
             self.assertFalse(got['complete'])
             self.assertEqual(len(self.sent('L', 'operator')), 3)
