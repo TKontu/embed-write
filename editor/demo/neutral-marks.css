@@ -1,0 +1,5 @@
+.editor .signal[data-signal-overlay="register"],
+.editor .signal[data-signal-overlay="support"],
+.editor .signal[data-signal-overlay="redundancy"] {
+  --signal-color: currentColor;
+}

@@ -26,8 +26,9 @@ export const nameOf = (/** @type {Pair} */ { overlay, level }) => `${overlay}/${
 /** The pair the demo opens with, and the one chosen before the second sample. */
 export const FIRST = { overlay: 'moves', level: 'paragraph' };
 export const KEPT = { overlay: 'register', level: 'sentence' };
-export const PARTS = ['controls in reach', 'selection', 'seen: the mark', 'seen: elsewhere', 'off at the sentence level', 'off and on', 'kept', 'legend', 'document'];
-export const CONTROLS = ['look', 'choice', 'legend', 'bar'];
+export const PARTS = ['controls in reach', 'selection', 'seen: the mark', 'seen: elsewhere', 'off at the sentence level', 'off and on', 'kept', 'legend', 'document', 'neutral'];
+export const CONTROLS = ['look', 'choice', 'legend', 'bar', 'transparent'];
+const NEUTRAL_OVERLAYS = ['register', 'support', 'redundancy'];
 export const PASS = 'all parts pass';
 export const SAYS_NOTHING = 'a control was missed: the check says nothing';
 export const UNEQUAL_REFERENCE = 'blocked: the two reference shots of a sentence pair differ in its mark';
@@ -284,16 +285,45 @@ export function judgeLegend(steps, genre) {
   });
 }
 
+// The two computed forms Chromium emits for this fixture. Preserve sub-channel precision.
+const component = String.raw`(\d*\.?\d+(?:e[+-]?\d+)?)`;
+const outlineForm = new RegExp(`^color\\(srgb ${component} ${component} ${component} / ${component}\\)$`);
+const textForm = /^rgb\((\d+), (\d+), (\d+)\)$/;
+
+/** The first marked paragraph or sentence compared with its text colour or stored move colour.
+ * @param {Pair} pair @param {{ outline: string, colour: string } | null} mark @param {any} genre @param {string} theme @returns {Faults} */
+export function judgeNeutral(pair, mark, genre, theme) {
+  const of = nameOf(pair);
+  const mix = outlineForm.exec(mark?.outline ?? '');
+  const text = textForm.exec(mark?.colour ?? '');
+  if (!mix || !text) return [nothingRead(of)];
+  const [r, g, b, alpha] = mix.slice(1).map(Number);
+  const rgb = text.slice(1).map(Number);
+  if ([r, g, b, alpha].some((v) => !(v >= 0 && v <= 1)) || rgb.some((v) => v > 255)) return [nothingRead(of)];
+  if (alpha === 0) return [{ fault: 'transparent', of }];
+  let expected = rgb;
+  if (pair.overlay === 'moves') {
+    const colors = theme === 'dark' ? genre.legend.dark?.colors ?? genre.legend.colors : genre.legend.colors;
+    const kind = stated(pair)?.kind;
+    if (!kind || !colors[kind]) return [nothingRead(of)];
+    expected = parseColour(colors[kind]);
+  }
+  const read = [r, g, b].map((v) => v * 255);
+  return distance(read, expected) <= TOLERANCE ? [] : [{ fault: 'colour', of, read, expected }];
+}
+
 /** The controls' stylesheets, appended last; `choice` is a listener that stops the event. */
 export const controlCss = {
   look: '.signal, .move { background: none !important; outline: none !important; box-shadow: none !important; padding-left: 0 !important }\n.signal::before { content: none !important }',
   legend: '.legend-panel { display: none }',
   bar: '.bar { position: static }',
+  transparent: NEUTRAL_OVERLAYS.map((overlay) => `.signal[data-signal-overlay="${overlay}"]`).join(', ') + ' { --signal-color: transparent !important }',
 };
 /** The reference at the sentence level: the mark's look taken off, its padding and so every letter's place kept. */
 export const referenceCss = '.signal, .move { background: none !important; outline: none !important; box-shadow: none !important; text-decoration: none !important }\n.signal::before { content: none !important }';
 /** The readings each control has to fail: the part and their names. @type {Record<string, { part: string, names: string[] }>} */
 export const NAMED = {
+  transparent: { part: 'seen: the mark', names: MARKED_PAIRS.filter((p) => NEUTRAL_OVERLAYS.includes(p.overlay)).map(nameOf) },
   look: { part: 'seen: the mark', names: LEVELS.map((level) => nameOf({ overlay: 'moves', level })) },
   choice: { part: 'selection', names: PAIRS.map(nameOf).filter((n) => n !== nameOf(FIRST)) },
   legend: { part: 'legend', names: LEGEND_ITEMS.map((i) => i.name) },

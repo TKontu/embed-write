@@ -265,13 +265,14 @@ test('premises: the overlay on, a page taller than the window and short last lin
 
 const parts = () => /** @type {Record<string, Any[]>} */ (Object.fromEntries(PARTS.map((p) => [p, []])));
 test('controls: caught when every named reading that had passed fails', () => {
-  assert.deepEqual(CONTROLS, ['look', 'choice', 'legend', 'bar']);
+  assert.deepEqual(CONTROLS, ['look', 'choice', 'legend', 'bar', 'transparent']);
   /** @type {Record<string, [string, string[], string]>} */
   const named = {
     look: ['seen: the mark', ['moves/section', 'moves/paragraph', 'moves/sentence'], 'no pixel differs'],
     choice: ['selection', PAIRS.map(nameOf).filter((n) => n !== 'moves/paragraph'), 'blocks'],
     legend: ['legend', LEGEND_ITEMS.map((i) => i.name), 'no box'],
-    bar: ['controls in reach', ['button at the end', 'overlay at the end', 'level at the end'], 'outside the window'] };
+    bar: ['controls in reach', ['button at the end', 'overlay at the end', 'level at the end'], 'outside the window'],
+    transparent: ['seen: the mark', ['register', 'support', 'redundancy'].flatMap((overlay) => LEVELS.map((level) => nameOf({ overlay, level }))), 'no pixel differs'] };
   for (const [control, [part, names, fault]] of Object.entries(named)) {
     const faults = names.map((n) => ({ fault, of: n }));
     assert.deepEqual(alreadyFailed(parts())[control], []);
@@ -395,4 +396,29 @@ test('only the 404 answers of the two samples are expected', () => {
     assert.equal(expected404(`exception: Error: 404 http://127.0.0.1:4321/api/sections/${sample}`), false);
   }
   assert.equal(expected404(log('/api/sections/other.md')), false);
+});
+
+test('neutral reads the first outline as sRGB against text or the theme’s stored move colour', async () => {
+  const { judgeNeutral } = await import('../bench/overlay-rule.js');
+  assert.ok(PARTS.includes('neutral'));
+  const pair = { overlay: 'register', level: 'paragraph' };
+  const outline = 'color(srgb 0.2 0.4 0.6 / 0.6)';
+  const colour = 'rgb(51, 102, 153)';
+  const read = (/** @type {Any} */ value) => of(judgeNeutral(pair, value, genre, 'light'));
+  assert.deepEqual(read({ outline, colour }), []);
+  assert.deepEqual(read({ outline, colour: 'rgb(49, 104, 151)' }), [], 'inclusive two-channel-unit tolerance');
+  assert.deepEqual(read({ outline: 'color(srgb 0.209 0.4 0.6 / 0.6)', colour }), [['colour', nameOf(pair)]], 'no rounding');
+  assert.deepEqual(read({ outline: 'color(srgb 0.2 0.4 0.6 / 0)', colour }), [['transparent', nameOf(pair)]]);
+  for (const value of [null, { colour }, { outline }, { outline: colour, colour }, { outline, colour: '#336699' }]) {
+    assert.deepEqual(read(value), [['nothing read', nameOf(pair)]]);
+  }
+
+  const move = { overlay: 'moves', level: 'sentence' }; // The fixture’s kind here is finding.
+  const coloured = copy(genre);
+  coloured.legend.colors.finding = '#336699';
+  const mark = { outline, colour: 'rgb(0, 0, 0)' };
+  for (const theme of ['light', 'dark']) assert.deepEqual(judgeNeutral(move, mark, coloured, theme), []);
+  coloured.legend.dark = { colors: { finding: '#996633' } };
+  assert.deepEqual(of(judgeNeutral(move, mark, coloured, 'dark')), [['colour', nameOf(move)]]);
+  assert.deepEqual(judgeNeutral(move, { ...mark, outline: 'color(srgb 0.6 0.4 0.2 / 0.6)' }, coloured, 'dark'), []);
 });

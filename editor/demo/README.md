@@ -17,6 +17,8 @@ Hovering a move mark, or putting the cursor in one, fills the signal inspector (
 The inspector also shows sequence evidence (IN-02): "<move> follows <previous move> in K of N samples" (or "opens the report"), counted over the synthetic, LLM-built demo samples — pattern fit, not a verdict.
 The inspector also shows candidate evidence (IN-03) for a block with a support flag from `<sample>.support.json` (synthetic, LLM-built; no support model runs): each candidate block number, a short excerpt and score, or "No candidate evidence found" — pattern fit, not a verdict.
 
+The demo links `neutral-marks.css` so register, support and redundancy marks use the surrounding text colour.
+
 ## Insert bar (BH-08, slice 1)
 
 `npm run demo` shows a row of buttons above the editor (`insert-bar.js`): insert table (3 columns by
