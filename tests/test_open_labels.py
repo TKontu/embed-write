@@ -276,6 +276,88 @@ class ParseTests(unittest.TestCase):
             self.assertFalse(t.is_nothing(text))
 
 
+def good(n, change=None):
+    """The lines of a reply to n sentences that parses whole, some of them replaced: {index: its new lines}."""
+    lines = [f'{i}{x}: {x} of it' for i in range(1, n + 1) for x in 'ab']
+    return [y for at, x in enumerate(lines) for y in (change or {}).get(at, [x])]
+
+
+# Replies to eight sentences, in invented words: their lines, the entries that differ from a whole reply's, the doubled
+# numbers and letters, and whether the smoke passes, which is what the module before point (d) said of each.
+WHOLE = [f'{i}{x}' for i in range(1, 9) for x in 'ab']
+SHAPES = dict(
+    whole=(good(8), WHOLE, [], True),
+    equal_twice=(good(8, {5: ['3b: Wobbly, blue!', '**3b:** wobbly blue']}), WHOLE[:5] + ['3b'] * 2 + WHOLE[6:],
+                 [dict(line='3b', equal=True, nothing=[False, False])], False),
+    wrong_number=(good(8, {5: ['3b: wobbly'], 7: ['3b: plonk']}), WHOLE[:7] + ['3b'] + WHOLE[8:],
+                  [dict(line='3b', equal=False, nothing=[False, False])], False),
+    nothing_twice=(good(8, {5: ['3b: nothing', '3b: Nothing notable.'], 7: []}),
+                   WHOLE[:5] + ['3b'] * 2 + WHOLE[6:7] + WHOLE[8:],
+                   [dict(line='3b', equal=False, nothing=[True, True])], False),
+    nothing_once=(good(8, {5: ['3b: nothing', '3b: plonk']}), WHOLE[:5] + ['3b'] * 2 + WHOLE[6:],
+                  [dict(line='3b', equal=False, nothing=[True, False])], False),
+    another_form=(good(8, {5: ['3 b: wobbly']}), WHOLE[:5] + ['3?'] + WHOLE[6:], [], False),
+    other_lines=(['Wobbly plonk follows:', '', '  ', *good(8), '---'], ['-', *WHOLE, '-'], [], True),
+    empty_b=(good(8, {5: ['3b: -']}), WHOLE[:5] + ['3b0'] + WHOLE[6:], [], True),
+    empty_a=(good(8, {4: ['3a:']}), WHOLE[:4] + ['3a0'] + WHOLE[5:], [], False),
+    a_figure=(['1987 plonks wobbled', '1987a: plonk', '1987b:', '17a: plonk', '0a: plonk', '16a: plonk', '16 plonks',
+               *good(8)], ['#?', '#a', '#b0', '#a', '#a', '16a', '16?', *WHOLE],
+              [dict(line='#a', equal=True, nothing=[False] * 3)], True),
+    b_behind_a=(good(8, {4: ['3a: plonk 3b : wobbly'], 5: []}), WHOLE[:4] + ['3a[3b]'] + WHOLE[6:], [], True),
+    b_in_brackets=(good(8, {5: ['(3b: wobbly)']}), WHOLE[:5] + ['-[3b]'] + WHOLE[6:], [], True),
+    b_after_its_number=(good(8, {5: ['3 - 3b: wobbly']}), WHOLE[:5] + ['3?[3b]'] + WHOLE[6:], [], False),
+    both_on_one_line=(good(8, {4: ['Plonk 3a: x 3b: y 11b: z 1987a: z 3c: z'], 5: []}),
+                      WHOLE[:4] + ['-[3a 3b]'] + WHOLE[6:], [], False),
+    nothing_at_all=([], [], [], False))
+
+
+class ShapeTests(unittest.TestCase):
+    """Point (d) of the planner's decision of part 259 (D-095): the reply's form, and none of its words."""
+
+    def test_the_shape_of_each_reply(self):
+        for name, (lines, entries, doubled, _) in SHAPES.items():
+            with self.subTest(name):
+                self.assertEqual(t.shape('\n'.join(lines), 8), dict(
+                    entries=entries, entries_in_all=len(entries), doubled=doubled))
+
+    def test_the_first_200_entries_are_kept_with_the_count_of_all_and_every_doubled_line(self):
+        got = t.shape('\n'.join(['plonk'] * 199 + ['1a: x', '1b: y', *['wobbly'] * 100, '1b: y']), 10)
+        self.assertEqual((got['entries'], got['entries_in_all']), (['-'] * 199 + ['1a'], 302))
+        self.assertEqual(got['doubled'], [dict(line='1b', equal=True, nothing=[False, False])])
+
+    def test_a_number_is_written_from_1_to_twice_the_sentences_asked_and_a_tag_to_those_asked(self):
+        for n in (1, 5, 10):
+            for number, want in ((0, '#'), (1, '1'), (2 * n, str(2 * n)), (2 * n + 1, '#')):
+                self.assertEqual(t.shape(f'{number}a: x\n{number} x', n)['entries'], [f'{want}a', f'{want}?'])
+            got = t.shape(f'x {n}a: x {n + 1}a: x 0b: x 1{"0" * 5000}a:', n)
+            self.assertEqual(got['entries'], [f'-[{n}a]'])
+
+    def test_a_further_tag_is_the_rows_number_letter_colon_alone(self):
+        for text, want in (('x 5b: y', '-[5b]'), ('x 5b  : y', '-[5b]'), ('x **5b:** y', '-[5b]'), ('x"5b:"', '-[5b]'),
+                           ('x 5 b: y', '-'), ('x 5b y', '-'), ('x 5B: y', '-'), ('x **5b**: y', '-'), ('x 15b: y', '-'),
+                           ('1a: x 5b: y 5b: z', '1a[5b 5b]'), ('1a: 5b:', '1a[5b]'), ('1a: x 5b, y', '1a')):
+            with self.subTest(text):
+                self.assertEqual(t.shape(text, 10)['entries'], [want])
+
+    def test_the_entries_are_the_parsers_own_lines(self):
+        rng = np.random.default_rng(4)
+        parts = ('{n}{x}: ok', '{n}{x}:', '{n} {x}: ok', '**{n}{x}:** ok', '{n}. ok', '- {n}{x} ok', '', 'ok', '{n}c: ok')
+        for _ in range(200):
+            reply = '\n'.join(parts[rng.integers(len(parts))].format(n=rng.integers(1, 21), x='ab'[rng.integers(2)])
+                              for _ in range(30))
+            got, (found, others) = t.shape(reply, 10), t._found(reply)
+            self.assertEqual(Counter(e.removesuffix('0') if re.search('[ab]0$', e) else e for e in got['entries']
+                                     if e[-1] in 'ab0'), Counter({f'{n}{x}': len(its) for (x, n), its in found.items()}))
+            self.assertEqual({int(e[:-1]) for e in got['entries'] if e.endswith('?')}, others)
+            self.assertEqual({d['line']: len(d['nothing']) for d in got['doubled']},
+                             {f'{n}{x}': len(its) for (x, n), its in found.items() if len(its) > 1})
+
+    def test_the_rows_words(self):
+        for text in ('(`-[5b]`, `5a[5b]`)', 'The first 200 entries are kept', '1 to twice the sentences asked'):
+            self.assertIn(text, the_row())
+        self.assertEqual(t.SHAPE_ENTRIES, 200)
+
+
 # --- figures and readings -----------------------------------------------------------------------------------------
 
 def distinct(n):
@@ -661,6 +743,50 @@ class StageTests(unittest.TestCase):
                                  (want, last['sentences'] - sum(want.values())))
             self.stopped()
 
+    def smoked(self, name, lines):
+        """The outcome event of a smoke of L under a freeze of its own whose reply is these lines, and what it printed."""
+        self.out = self.root/f'moves/mv40-{name}'
+        self.prepare()
+        self.script = ['\n'.join(lines)]
+        try:
+            said = json.dumps(self.stage('smoke', 'L'))
+        except SystemExit as e:
+            said = str(e)
+        return self.journal()[-1], said
+
+    def test_the_smokes_verdict_on_each_shape_is_what_it_was_before(self):
+        for name, (lines, _, _, passed) in SHAPES.items():
+            with self.subTest(name):
+                got, said = self.smoked(name, lines)
+                self.assertEqual((got['event'], got['sentences'], got['passed']), ('outcome', 8, passed))
+                self.assertEqual(said.startswith('stopped: the smoke did not pass'), not passed)
+
+    def test_the_smokes_event_shows_the_shape_and_no_word_of_the_reply(self):
+        old = {'event', 'arm', 'job', 'attempt', 'passed', 'cut', 'seconds', 'sentences', 'a_lines', 'b_lines', 'missing',
+               'words', 'prompt_tokens', 'freeze_sha256', 'at', 'lease_id', 'listing'}
+        tag = re.compile(r'(-|(\d\d?|#)([ab]0?|\?))(\[\d\d?[ab]( \d\d?[ab])*\])?')
+        for name, (lines, entries, doubled, _) in SHAPES.items():
+            got, said = self.smoked(name, lines)
+            with self.subTest(name):
+                self.assertEqual(set(got), old | {'shape'})
+                self.assertEqual(got['shape'], dict(entries=entries, entries_in_all=len(entries), doubled=doubled))
+                for entry in got['shape']['entries'] + [x['line'] for x in got['shape']['doubled']]:
+                    self.assertRegex(entry, f'^(?:{tag.pattern})$')
+                for x in got['shape']['doubled']:
+                    self.assertEqual({type(v) for v in (x['equal'], *x['nothing'])}, {bool})
+                self.assertNotIn('1987', json.dumps(got['shape']))  # a digest or a time can hold it by chance
+                for word in ('plonk', 'wobbl', 'blue', 'of it', 'notable'):
+                    self.assertNotIn(word, json.dumps(got).lower())
+                    self.assertNotIn(word, said.lower())
+                self.assertNotIn('shape', said)  # the event alone holds it
+
+    def test_the_runs_events_hold_no_shape(self):
+        self.prepare()
+        self.smokes()
+        self.stage('annotate', 'L')
+        self.assertEqual([('shape' in e) for e in self.journal()], [e['event'] == 'outcome' and e['arm'] != 'L'
+                                                                    for e in self.journal()])
+
     def test_b_lines_that_are_absent_or_empty_are_shown_and_stop_nothing(self):
         for name, change, why in (
                 ('one', lambda lines: lines[:5] + lines[6:], {'no line': 1}),
@@ -848,7 +974,7 @@ class StageTests(unittest.TestCase):
             self.smokes()
             for _ in range(2):
                 got = self.stage('annotate', 'L')
-                self.assertEqual((got['complete'], len(self.sent())), (False, 4))  # one was spent before this freeze
+                self.assertEqual((got['complete'], len(self.sent())), (False, 3))  # two were spent before this freeze
                 self.assertIn('planner', got['stop'])
 
     def test_a_journal_of_another_freeze_or_a_torn_line_and_a_second_run_are_refused(self):
@@ -903,7 +1029,7 @@ class StageTests(unittest.TestCase):
         self.assertEqual(got['annotators']['L']['lines_that_did_not_parse'], dict(a=none, b=none | {'no line': 1}))
         self.assertEqual(got['annotators']['L']['without_b'], dict(all=1 / n, by_reason={
             k: v / n for k, v in (none | {'no line': 1}).items()}))
-        self.assertEqual(got['attempts_of_the_cap'], len(self.sent()) + 1)
+        self.assertEqual(got['attempts_of_the_cap'], len(self.sent()) + 2)
 
     # --- the operator's documents
 
@@ -972,10 +1098,23 @@ class StageTests(unittest.TestCase):
         self.stage('annotate', 'L', folder)
         self.assertEqual(len(self.sent('L', 'operator')), jobs)
 
+    def test_the_operators_reasons_are_those_of_the_documents_in_the_folder(self):
+        self.ready()
+        folder = self.folder()
+        self.script = [dict(drop=[1])]  # a b-line of the first document is left out
+        self.stage('annotate', 'L', folder)
+        self.stage('annotate', 'E', folder)
+        (folder/'one.md').write_text((folder/'one.md').read_text().replace('today', 'tomorrow'))  # another document now
+        for arm in 'LE':
+            self.stage('annotate', arm, folder)
+        got = self.stage('read', folder=folder)['annotators']['L']
+        self.assertEqual(sum(got['lines_that_did_not_parse']['b'].values()), got['sentences'] - got['answered_b'])
+        self.assertEqual(got['without_b']['all'], 0)
+
     def test_the_operators_documents_leave_the_cap_to_the_corpus(self):
         self.prepare()
         n = len(t._build(self.root).jobs)
-        with mock.patch.object(t, 'CAP', 1 + 2 + 2 * n + 3):
+        with mock.patch.object(t, 'CAP', 2 + 2 + 2 * n + 3):
             (self.out/'freeze.json').unlink()
             self.prepare()
             self.smokes()
@@ -990,7 +1129,7 @@ class StageTests(unittest.TestCase):
 class ModuleTests(unittest.TestCase):
     def test_the_rows_constants(self):
         self.assertEqual((t.SEED, t.CAP, t.JOBS, t.TARGETS), (40001, 1000, 364, dict(discovery=3000, test=900)))
-        self.assertEqual((t.SPENT_BEFORE, t.LISTING_GAP), (1, 120))
+        self.assertEqual((t.SPENT_BEFORE, t.LISTING_GAP, t.CAP - t.SPENT_BEFORE), (2, 120, 998))
         self.assertEqual(t.REASONS, ('doubled', 'empty', 'another form', 'no line'))
         self.assertEqual(t.ALIASES, dict(L=L, E=E))
         self.assertEqual((t.MIN_SENTENCES, t.MAX_WORDS), (5, 6000))
@@ -1047,13 +1186,28 @@ class RecordTests(unittest.TestCase):
         for field in ('pool', 'split_and_draw', 'operators_documents', 'annotators', 'never_training_data', 'threshold',
                       'leads_to', 'limits', 'caps_and_card', 'order'):
             self.assertIn(record[field], the_row(), field)
-        self.assertIn(record['changed_before_this_freeze'], the_row())
-        self.assertIn('10 of 10 a-lines', record['freeze_made_again'])
-        self.assertIn('8 of 10 b-lines', record['freeze_made_again'])
-        self.assertIn('not kept', record['freeze_made_again'])
-        self.assertEqual([(x['arm'], x['a_lines'], x['b_lines'], x['sentences'], x['passed'])
-                          for x in record['smokes_under_earlier_freezes']], [('L', 10, 8, 10, False)])
-        self.assertNotEqual(record['smokes_under_earlier_freezes'][0]['freeze_sha256'], record['freeze_sha256'])
+        self.assertIn('D-095', record['confirmed_by'])
+        before = record['changed_before_this_freeze']
+        self.assertEqual([x.split('**')[1] for x in before], [
+            "Smoke L did not pass; the planner's decision (D-031, 2026-12-13, part 258).",
+            "Smoke L did not pass a second time; the planner's decision (D-031, 2026-12-13, part 259)."])
+        for text in before:
+            self.assertIn(f'  - {text}\n', the_row())
+        said = record['said_before_the_shape_is_seen']
+        self.assertTrue(said.startswith('**Said before the shape is seen:** (i) if the third smoke passes'))
+        self.assertTrue(said.endswith('(iv) goes before (ii) and (iii); anything else, the planner decides and says why.'))
+        self.assertIn(said, before[1])
+        self.assertEqual(len(record['freeze_made_again']), 2)
+        for text in ('rule was not changed', 'D-095', 'not kept', 'nobody read'):
+            self.assertIn(text, record['freeze_made_again'][1])
+        for text in ('spaces allowed before the colon', '(iv) goes before (ii) and (iii)', 'issuecomment-7681366587'):
+            self.assertIn(text, ' '.join(record['settled_after_the_review']))
+        smokes = record['smokes_under_earlier_freezes']
+        self.assertEqual([(x['arm'], x['a_lines'], x['b_lines'], x['sentences'], x['passed']) for x in smokes],
+                         [('L', 10, 8, 10, False)] * 2)
+        self.assertEqual(smokes[1]['missing'], dict(a=dict.fromkeys(t.REASONS, 0), b={
+            'doubled': 1, 'empty': 0, 'another form': 0, 'no line': 1}))
+        self.assertEqual(len({record['freeze_sha256'], *(x['freeze_sha256'] for x in smokes)}), 3)
         self.assertEqual(record['attempts_under_earlier_freezes'], t.SPENT_BEFORE)
         self.assertEqual((record['counts'], record['cap'], record['seed'], record['first_requests']),
                          (t.POPULATION, t.CAP, t.SEED, dict(L=t.JOBS, E=t.JOBS)))

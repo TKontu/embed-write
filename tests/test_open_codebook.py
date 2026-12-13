@@ -688,7 +688,7 @@ class StageTests(unittest.TestCase):
         body = self.server.chats[0]['body']
         self.assertEqual((body['model'], body['temperature'], body['max_tokens']), (G, 0, mt.LOCAL.MAX_TOKENS))
 
-    def test_mv40s_attempt_under_its_earlier_freeze_is_not_counted_here(self):
+    def test_mv40s_attempts_under_its_earlier_freezes_are_not_counted_here(self):
         self.upto('smoke')
         self.assertEqual(t._Run(self.out, mz.ec.sha256(self.out/'freeze.json')).used(), 6)
         self.assertEqual(self.stage('groups') and self.stage('sort')['requests'], 7)
@@ -1277,7 +1277,9 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(record['mv40'], dict(
             freeze_sha256=other['freeze_sha256'], module_sha256=mz.ec.sha256(ol.__file__),
             record_sha256=mz.ec.sha256(preregistration.DEFAULT_ROOT/f'{ol.GATE}.json')))
-        self.assertNotEqual(record['mv40']['freeze_sha256'], other['smokes_under_earlier_freezes'][0]['freeze_sha256'])
+        earlier = [x['freeze_sha256'] for x in other['smokes_under_earlier_freezes']]
+        self.assertEqual(len({record['mv40']['freeze_sha256'], *earlier}), 3)  # neither of the two before it
+        self.assertEqual(len(record['freeze_made_again']), 3)
 
     def test_command_line(self):
         for argv, want in ((['smoke'], ('smoke', None)), (['groups'], ('groups', None)), (['place'], ('place', None)),
