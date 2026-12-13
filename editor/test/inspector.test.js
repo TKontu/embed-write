@@ -106,7 +106,10 @@ test('(e) demo wiring: mouseover on a decorated block and selection update the p
   }
 });
 
-/** IN-08: the panel after pointing at one mark of the given level (null: no level attribute), with onCorrect given unless `correct` is false. */
+/** A view whose selection starts in the element `find` returns at the time of the lookup. */
+const viewAt = (find) => ({ domAtPos: () => ({ node: find(), offset: 0 }), state: { selection: { from: 1 } } });
+
+/** IN-08: the panel after selecting (IN-10) and pointing at one mark of the given level (null: no level attribute), with onCorrect given unless `correct` is false. */
 function pointedAt(level, correct = true) {
   const dom = document.createElement('div');
   const mount = document.createElement('div');
@@ -115,8 +118,9 @@ function pointedAt(level, correct = true) {
   if (level === null) mark.removeAttribute('data-signal-level');
   else mark.setAttribute('data-signal-level', level);
   const calls = [];
-  mountInspector(dom, mount, () => genre, undefined, undefined, undefined,
+  const inspector = mountInspector(dom, mount, () => genre, undefined, undefined, undefined,
     correct ? (el, id) => calls.push([el, id]) : undefined);
+  inspector.update(viewAt(() => mark));
   mark.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
   return { mark, calls, panel: mount.querySelector('.inspector') };
 }
@@ -173,5 +177,166 @@ test('IN-09 (6) guard: no hint beside the control, and neither without onCorrect
     const { panel } = pointedAt(level, false);
     assert.deepEqual(facts(panel), ['Move', 'Context', '1', 'provisional'], String(level));
     assert.deepEqual(count(panel), [0, 0], String(level));
+  }
+});
+
+// IN-10: the control stands on the selected passage only; one only pointed at says to click it first.
+const CLICK_FIRST = 'Click the passage to correct its label.';
+const PARAGRAPH_ONLY = 'Labels are corrected at the paragraph level.';
+
+/** Marks of the given [kind, level] pairs in one editor element, with the recorded calls of onCorrect. */
+function marksOf(pairs, correct = true) {
+  const dom = document.createElement('div');
+  const mount = document.createElement('div');
+  for (const [kind, level] of pairs) {
+    const mark = dom.appendChild(document.createElement('p'));
+    for (const [k, v] of Object.entries(overlayAttrs(kind))) mark.setAttribute(k, v);
+    if (level === null) mark.removeAttribute('data-signal-level');
+    else mark.setAttribute('data-signal-level', level);
+  }
+  const calls = [];
+  const inspector = mountInspector(dom, mount, () => genre, undefined, undefined, undefined,
+    correct ? (el, id) => calls.push([el, id]) : undefined);
+  return { dom, mount, calls, inspector, select: (i) => inspector.update(viewAt(() => dom.children[i])) };
+}
+
+const point = (el) => el.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+const leave = (dom) => dom.dispatchEvent(new window.MouseEvent('mouseleave'));
+/** What stands in the control's place: the lines, the number of controls, the label chosen, whether it follows the link. */
+const offered = (mount) => {
+  const things = [...mount.querySelectorAll('.inspector-correct-hint, .inspector-correct')];
+  return {
+    value: mount.querySelector('dd[data-field="value"]')?.textContent ?? null,
+    lines: things.filter((el) => el.matches('p.inspector-correct-hint')).map((el) => el.textContent),
+    controls: things.filter((el) => el.matches('.inspector-correct')).length,
+    chosen: mount.querySelector('.inspector-correct-select')?.value ?? null,
+    afterMethod: things.length > 0 && mount.querySelector('.inspector > a')?.nextElementSibling === things[0],
+  };
+};
+const line = (value, text = CLICK_FIRST) => ({ value, lines: [text], controls: 0, chosen: null, afterMethod: true });
+const control = (value, chosen) => ({ value, lines: [], controls: 1, chosen, afterMethod: true });
+const save = (mount, label) => {
+  mount.querySelector('.inspector-correct-select').value = label;
+  mount.querySelector('.inspector-correct-save').click();
+};
+
+test('IN-10 (1) a paragraph-level mark only pointed at says to click it first and has no control', () => {
+  const seen = {};
+  for (const level of ['paragraph', null]) {
+    const { dom, mount, select } = marksOf([['context', level], ['method', level]]);
+    select(0);
+    point(dom.children[1]);
+    seen[String(level)] = offered(mount);
+  }
+  assert.deepEqual(seen, { paragraph: line('Method'), null: line('Method') });
+});
+
+test('IN-10 (2) guard: after the mouseleave the selected mark has its control and Save names it', () => {
+  const { dom, mount, calls, select } = marksOf([['context', 'paragraph'], ['method', 'paragraph']]);
+  select(0);
+  point(dom.children[1]);
+  leave(dom);
+  assert.deepEqual(offered(mount), control('Context', 'context'));
+  save(mount, 'finding');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], dom.children[0]);
+  assert.equal(calls[0][1], 'finding');
+});
+
+test('IN-10 (3) guard: pointing at the selected mark itself shows its control', () => {
+  const { dom, mount, select } = marksOf([['context', 'paragraph'], ['method', 'paragraph']]);
+  select(1);
+  point(dom.children[1]);
+  assert.deepEqual(offered(mount), control('Method', 'method'));
+});
+
+test('IN-10 (4) before any update a paragraph-level mark says to click it first', () => {
+  const { dom, mount } = marksOf([['context', 'paragraph']]);
+  point(dom.children[0]);
+  assert.deepEqual(offered(mount), line('Context'));
+});
+
+/** The second mark selected, then its element replaced by an equal new one without an update. */
+function redrawn() {
+  const all = marksOf([['context', 'paragraph'], ['method', 'paragraph']]);
+  all.select(1);
+  const old = all.dom.children[1];
+  const fresh = old.cloneNode(true);
+  old.replaceWith(fresh);
+  return { ...all, old, fresh };
+}
+
+test('IN-10 (5) guard: pointing at the redrawn element of the selected mark shows the control and Save names it', () => {
+  const { mount, calls, fresh } = redrawn();
+  point(fresh);
+  assert.deepEqual(offered(mount), control('Method', 'method'));
+  save(mount, 'finding');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], fresh);
+});
+
+test('IN-10 (5b) a mouseleave after a redraw falls back to the new element, not the old one', () => {
+  const { dom, mount, calls, old, fresh } = redrawn();
+  leave(dom);
+  assert.deepEqual(offered(mount), control('Method', 'method'));
+  save(mount, 'finding');
+  assert.equal(calls.length, 1);
+  assert.notEqual(calls[0][0], old, 'Save names the element the editor has taken away');
+  assert.equal(calls[0][0], fresh);
+});
+
+test('IN-10 (5c) a selection from one mark into the next counts as selecting the first', async () => {
+  const root = document.body.appendChild(document.createElement('div'));
+  const mount = document.body.appendChild(document.createElement('div'));
+  const editor = await createEditor({ root, markdown: 'Cranes lift crates at dawn.\n\nEach crate was weighed twice.\n' });
+  try {
+    const { view } = editor;
+    const calls = [];
+    const inspector = mountInspector(view.dom, mount, () => genre, undefined, undefined, undefined, (el, id) => calls.push([el, id]));
+    const two = [{ block: 0, move: 'context' }, { block: 1, move: 'method' }];
+    view.updateState(view.state.reconfigure({ plugins: [...view.state.plugins,
+      moveOverlayPlugin(() => two, () => genre), inspectorPlugin(Plugin, () => inspector)] }));
+    view.dispatch(view.state.tr.setMeta('demo:loaded', true));
+    const second = view.state.doc.child(0).nodeSize;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3, second + 4)));
+    const [a, b] = root.querySelectorAll('[data-signal-kind]');
+    const seen = {};
+    point(b);
+    seen.pointed = offered(mount);
+    leave(view.dom);
+    seen.left = offered(mount);
+    assert.deepEqual(seen, { pointed: line('Method'), left: control('Context', 'context') });
+    save(mount, 'finding');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], a);
+    inspector.destroy();
+  } finally {
+    await editor.destroy();
+    root.remove();
+    mount.remove();
+  }
+});
+
+test('IN-10 (6) guard: other levels keep their own line, selected or not, and without onCorrect nothing is offered', () => {
+  for (const level of ['sentence', 'section']) {
+    const { dom, mount, select } = marksOf([['context', 'paragraph'], ['method', level]]);
+    select(0);
+    point(dom.children[1]);
+    assert.deepEqual(offered(mount), line('Method', PARAGRAPH_ONLY), `${level}, not selected`);
+    select(1);
+    assert.deepEqual(offered(mount), line('Method', PARAGRAPH_ONLY), `${level}, selected`);
+    point(dom.children[1]);
+    assert.deepEqual(offered(mount), line('Method', PARAGRAPH_ONLY), `${level}, selected and pointed at`);
+  }
+  const none = { value: 'Method', lines: [], controls: 0, chosen: null, afterMethod: false };
+  for (const level of ['paragraph', null, 'sentence', 'section']) {
+    const { dom, mount, select } = marksOf([['context', 'paragraph'], ['method', level]], false);
+    point(dom.children[1]);
+    assert.deepEqual(offered(mount), none, `${level}, before any update`);
+    select(0);
+    point(dom.children[1]);
+    assert.deepEqual(offered(mount), none, `${level}, not selected`);
+    select(1);
+    assert.deepEqual(offered(mount), none, `${level}, selected`);
   }
 });
