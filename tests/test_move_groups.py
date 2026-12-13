@@ -264,14 +264,14 @@ class BesideTests(unittest.TestCase):
         return t.summarize(rows, planted(rows, lambda a, r, i, j, n: said.get((a, r, i, j), default[:n])))
 
     def test_unanswered_shares_per_arm_and_reader_and_by_paragraph_length(self):
-        rows = [section('a', 3, 5), section('b', 8)]
+        rows = [section('a', 3, 4), section('b', 8)]
         got = self.summary(rows, {('S', 'M', 0, 0): None, ('G', 'D', 1, 0): None})
-        self.assertEqual(got['unanswered_share'], dict(S=dict(M=3 / 16, D=0), G=dict(M=0, D=8 / 16)))
+        self.assertEqual(got['unanswered_share'], dict(S=dict(M=3 / 15, D=0), G=dict(M=0, D=8 / 15)))
         by = got['beside']['unanswered_by_length']
         self.assertEqual(by['2 to 3'], dict(S=dict(M=1, D=0), G=dict(M=0, D=0)))
         self.assertEqual(by['4 to 6'], dict(S=dict(M=0, D=0), G=dict(M=0, D=0)))
         self.assertEqual(by['7 or more'], dict(S=dict(M=0, D=0), G=dict(M=0, D=1)))
-        self.assertEqual((got['figure']['gaps'], got['figure']['documents']), (4, 1))
+        self.assertEqual((got['figure']['gaps'], got['figure']['documents']), (3, 1))
 
     def test_cut_shares_and_raw_agreement_rest_on_the_main_figures_gaps(self):
         rows = [section('a', 5, 2)]
