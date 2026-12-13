@@ -228,7 +228,7 @@ class StageTests(unittest.TestCase):
         views = {k: dict(heading='Kettles', paragraphs=[
             dict(text=' '.join(text(k, p) for p in part), frame=[text(k, p) for p in part])
             for part in (range(6), range(6, 12))]) for k in keys}
-        # The first six sentences of a section are unsettled: L and D differ on three, one has no answer, two other.
+        # The first six sentences of a section are unsettled: L says otherwise than D, gives no answer, or says other.
         old = dict(L=['report'] * 3 + [None, 'other', 'other'], M=['report'] * 6, D=['describe'] * 3 + ['report'] * 3)
         labels = {r: [first + ['explain'] * 6 for _ in keys] for r, first in old.items()}
         self.enterContext(mock.patch.object(mo, 'stored', return_value=dict(labels=labels)))
@@ -374,7 +374,7 @@ class StageTests(unittest.TestCase):
                 self.stage(stage)
         self.factory.assert_not_called()
 
-    def test_stages_in_order_each_job_once_and_no_old_half_in_the_wrong_stage(self):
+    def test_stages_in_order_each_job_once_and_each_half_in_its_own_stage(self):
         self.prepare()
         for stage, needs in (('group', 'name'), ('label', 'group')):
             with self.assertRaisesRegex(SystemExit, needs):
@@ -467,7 +467,7 @@ class StageTests(unittest.TestCase):
         self.assertEqual(beside['taken_from']['hedge'], dict(L=dict(report=12), M=dict(report=12), D=dict(describe=12)))
         self.assertEqual(beside['found_unprompted'], dict(hedge=['greet']))
         self.assertEqual(beside['kappa_MD']['candidates']['n'], 72)
-        # L and D differ on four of a section's first six (one without L's answer) and on both other sentences.
+        # L and D differ on all six unsettled sentences of a section: L's missing answer and its two others count too.
         self.assertEqual(beside['unsettled_as_L_and_D_differ']['unsettled'], 36)
         self.assertEqual(beside['labels']['candidates']['M']['hedge'], 12)
         self.assertEqual(got['counts']['candidates_M'], dict(requests=18, attempts=18, failed_jobs=0, length_cuts=0))
