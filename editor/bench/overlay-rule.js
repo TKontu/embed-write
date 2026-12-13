@@ -26,10 +26,11 @@ export const nameOf = (/** @type {Pair} */ { overlay, level }) => `${overlay}/${
 /** The pair the demo opens with, and the one chosen before the second sample. */
 export const FIRST = { overlay: 'moves', level: 'paragraph' };
 export const KEPT = { overlay: 'register', level: 'sentence' };
-export const PARTS = ['controls in reach', 'selection', 'seen: the mark', 'seen: elsewhere', 'off and on', 'kept', 'legend', 'document'];
+export const PARTS = ['controls in reach', 'selection', 'seen: the mark', 'seen: elsewhere', 'off at the sentence level', 'off and on', 'kept', 'legend', 'document'];
 export const CONTROLS = ['look', 'choice', 'legend', 'bar'];
 export const PASS = 'all parts pass';
 export const SAYS_NOTHING = 'a control was missed: the check says nothing';
+export const UNEQUAL_REFERENCE = 'blocked: the two reference shots of a sentence pair differ in its mark';
 /** Stated before any run: a pixel differs by more than 2 of 255; px to the left for the ribbon; largest movements. */
 export const TOLERANCE = 2;
 export const RIBBON_PX = 12;
@@ -156,13 +157,18 @@ const widened = (/** @type {Box} */ [left, ...rest]) => [left - RIBBON_PX, ...re
  * the blocks they lie in, `editor`: the box of #editor, all with the overlay on; `window.bar`: the bar's lower edge.
  * @param {Pair} pair @param {Shot | null} on @param {Shot | null} off
  * @param {{ window: Win | null, editor: Box | null, elements: Array<{ block: number, lines: Box[] }>, blocks: Box[] } | null} r
+ * @param {{ first: Shot | null, second: Shot | null } | null} [reference] at the sentence level, whose first clause is read
+ *   against it: switching off takes the span away and Chromium draws the same letters anew. Two shots with the overlay
+ *   on and the mark's look taken off (`referenceCss`); they must be equal in the mark, or the pair is not judged.
  * @returns {{ mark: Faults, elsewhere: Faults, figures: Record<string, any> }} the two clauses apart
  */
-export function judgeSeen(pair, on, off, r) {
+export function judgeSeen(pair, on, off, r, reference = null) {
   const of = nameOf(pair);
   if (!on || !off || !r?.window || r.window.bar === null || !r.elements.length) return { mark: [nothingRead(of)], elsewhere: [nothingRead(of)], figures: {} };
   const win = r.window;
   const differs = (/** @type {number} */ x, /** @type {number} */ y) => distance(on.at(x, y), off.at(x, y));
+  const inLine = pair.level === 'sentence';
+  const [r1, r2] = [reference?.first ?? null, reference?.second ?? null];
   const inside = (/** @type {Box[]} */ boxes, /** @type {number} */ x, /** @type {number} */ y) => boxes.some((b) => x >= b[0] && x < b[2] && y >= b[1] && y < b[3]);
   const cutAll = (/** @type {Box[]} */ boxes) => /** @type {Box[]} */ (boxes.map((b) => cut(b, win) && cut(widened(b), win)).filter(Boolean));
   /** @type {Faults} */
@@ -171,6 +177,7 @@ export function judgeSeen(pair, on, off, r) {
   const unseen = [];
   /** @type {Array<Record<string, any>>} */
   const elements = [];
+  if (inLine && !(r1 && r2)) mark.push({ fault: 'no reference shot', of });
   r.elements.forEach(({ block, lines }, i) => {
     const parts = cutAll(lines);
     if (!parts.length) {
@@ -179,17 +186,28 @@ export function judgeSeen(pair, on, off, r) {
       return;
     }
     let [pixels, differing, largest] = [0, 0, 0];
+    let [offDiffering, offLargest, unequal] = [0, 0, 0];
     parts.forEach((b, k) => {
       for (let y = b[1]; y < b[3]; y += 1) for (let x = b[0]; x < b[2]; x += 1) {
         if (inside(parts.slice(0, k), x, y)) continue;
-        const d = differs(x, y);
+        const toOff = differs(x, y);
+        const d = !inLine ? toOff : r1 ? distance(on.at(x, y), r1.at(x, y)) : 0;
         pixels += 1;
         largest = Math.max(largest, d);
         if (d > TOLERANCE) differing += 1;
+        offLargest = Math.max(offLargest, toOff);
+        if (toOff > TOLERANCE) offDiffering += 1;
+        if (inLine && r1 && r2 && distance(r1.at(x, y), r2.at(x, y)) > 0) unequal += 1;
       }
     });
-    elements.push({ block, pixels, differing, largest_difference: largest });
-    if (!differing) mark.push({ fault: 'no pixel differs', of, block, pixels, largest_difference: largest });
+    if (inLine && !(r1 && r2)) {
+      elements.push({ block, pixels, on_against_off: { differing: offDiffering, largest_difference: offLargest } });
+      return;
+    }
+    elements.push({ block, pixels, differing, largest_difference: largest,
+      ...(inLine ? { on_against_off: { differing: offDiffering, largest_difference: offLargest }, reference_shots_differing: unequal } : {}) });
+    if (unequal) mark.push({ fault: 'the reference shots differ', of, block, differing: unequal });
+    else if (!differing) mark.push({ fault: 'no pixel differs', of, block, pixels, largest_difference: largest });
   });
   const area = r.editor && cut(r.editor, win);
   const own = cutAll(r.blocks);
@@ -230,6 +248,13 @@ export function judgeOffOn(r) {
   return [...step(r?.before, r?.off, 'off', 'Overlay on', 'true'), ...step(r?.off, r?.again, 'on again', 'Overlay off', 'false')];
 }
 
+/** A sentence pair's marks after the press for the off shot and after the second press. @param {Pair} pair @param {{ off: Mark[] | null, again: Mark[] | null } | null} r @returns {Faults} */
+export function judgeOffSentence(pair, r) {
+  const of = nameOf(pair);
+  if (!r?.off || !r.again) return [nothingRead(of)];
+  return [...(r.off.length ? [{ fault: 'a mark while off', of, read: r.off.map((m) => m.block) }] : []), ...judgeMarks(pair, r.again)];
+}
+
 /** (`register`, `sentence`) after the second sample was chosen. @param {(Shown & { opened: boolean }) | null} r `opened`: the new sample's editor, name and status line came within 10 s @returns {Faults} */
 export const judgeKept = (r) => (r ? [...(r.opened === true ? [] : [{ fault: 'the second sample did not open', of: nameOf(KEPT), status: r.status }]), ...judgeMarks(KEPT, r.marks), ...judgeSelects(KEPT, r.selects)]
   : [nothingRead(nameOf(KEPT))]);
@@ -265,6 +290,8 @@ export const controlCss = {
   legend: '.legend-panel { display: none }',
   bar: '.bar { position: static }',
 };
+/** The reference at the sentence level: the mark's look taken off, its padding and so every letter's place kept. */
+export const referenceCss = '.signal, .move { background: none !important; outline: none !important; box-shadow: none !important; text-decoration: none !important }\n.signal::before { content: none !important }';
 /** The readings each control has to fail: the part and their names. @type {Record<string, { part: string, names: string[] }>} */
 export const NAMED = {
   look: { part: 'seen: the mark', names: LEVELS.map((level) => nameOf({ overlay: 'moves', level })) },
@@ -275,7 +302,7 @@ export const NAMED = {
 /** Which named readings of each control had failed in the run proper: for those the control shows nothing. @param {Record<string, Faults>} parts @returns {Record<string, string[]>} */
 export const alreadyFailed = (parts) => Object.fromEntries(CONTROLS.map((c) => [c, NAMED[c].names.filter((n) => parts[NAMED[c].part].some((f) => f.of === n))]));
 /** A reading that is missing shows nothing. */
-const MISSING = ['nothing read', 'not there', 'no part in the window'];
+const MISSING = ['nothing read', 'not there', 'no part in the window', 'no reference shot', 'the reference shots differ'];
 /** Whether every named reading that passed in the run proper fails under the control. @param {string} control @param {Record<string, Faults>} parts of the run proper @param {Faults} faults under the control */
 export function caught(control, parts, faults) {
   const before = alreadyFailed(parts)[control];
@@ -289,6 +316,7 @@ export function caught(control, parts, faults) {
 export function reading(runs) {
   if (!same(runs.map((r) => r.theme).sort(), [...THEMES].sort())) throw new Error('not both themes, once each');
   for (const r of runs) for (const p of PARTS) if (!Array.isArray(r.parts[p])) throw new Error(`not judged: ${r.theme}: ${p}`);
+  if (runs.some((r) => r.parts['seen: the mark'].some((f) => f.fault === 'the reference shots differ'))) return UNEQUAL_REFERENCE;
   if (runs.some((r) => CONTROLS.some((c) => r.controls[c] !== true))) return SAYS_NOTHING;
   const failed = runs.flatMap((r) => PARTS.filter((p) => r.parts[p].length).map((p) => `${r.theme}: ${p}`));
   return failed.length ? `failed: ${failed.join(', ')}` : PASS;

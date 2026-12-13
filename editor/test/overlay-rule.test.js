@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { moveDecorations, splitSentences } from '../demo/overlay.js';
 import { GRANULARITIES, OVERLAYS as DEMO_OVERLAYS } from '../src/decorations.js';
-import { BLOCKS, CONTROLS, LEGEND_ITEMS, LEVELS, MARKED_PAIRS, OVERLAYS, PAIRS, PARTS, PASS, SAMPLES, SAYS_NOTHING, alreadyFailed, caught, controlCss, expected404, judgeDocument, judgeKept, judgeLegend, judgeOffOn, judgePremises, judgeReach, judgeSeen, judgeSelection, markdown, moves, nameOf, reading, sentences, stated } from '../bench/overlay-rule.js';
+import { BLOCKS, CONTROLS, LEGEND_ITEMS, LEVELS, MARKED_PAIRS, OVERLAYS, PAIRS, PARTS, PASS, SAMPLES, SAYS_NOTHING, UNEQUAL_REFERENCE, alreadyFailed, caught, controlCss, expected404, judgeDocument, judgeKept, judgeLegend, judgeOffOn, judgeOffSentence, judgePremises, judgeReach, judgeSeen, judgeSelection, markdown, moves, nameOf, reading, referenceCss, sentences, stated } from '../bench/overlay-rule.js';
 
 /** @typedef {any} Any */
 const genre = JSON.parse(readFileSync(new URL('../../examples/demo/genre.json', import.meta.url), 'utf8'));
@@ -313,6 +313,77 @@ test('reading: every part of both themes, a missed control says nothing', () => 
     delete unread[0].parts[part];
     assert.throws(() => reading(unread), /not judged: light: /);
   }
+});
+
+const SENTENCES = ['moves', 'register', 'support', 'redundancy'].map((overlay) => ({ overlay, level: 'sentence' }));
+test('seen at the sentence level: on against the reference shots, never against off', () => {
+  const line = () => ({ ...view(), editor: [100, 190, 820, 610], elements: [{ block: 9, lines: [[500, 200, 800, 215], [120, 215, 300, 230]] }], blocks: [[120, 200, 800, 230]] });
+  const inMark = { '200,220': [200, 200, 203] };
+  for (const pair of SENTENCES) {
+    const name = nameOf(pair);
+    const seen = (/** @type {Any} */ on, /** @type {Any} */ off, /** @type {Any} */ r1, /** @type {Any} */ r2) => judgeSeen(pair, shot(on), shot(off), line(), { first: r1 && shot(r1), second: r2 && shot(r2) });
+
+    const ok = seen(inMark, { '200,220': [200, 200, 203], '600,210': [0, 0, 0], '601,210': [0, 0, 0] }, {}, {});
+    assert.deepEqual([ok.mark, ok.elsewhere], [[], []], 'a good reading');
+    const [element] = ok.figures.elements;
+    assert.deepEqual([element.block, element.differing, element.largest_difference], [9, 1, 3], 'judged: on against reference');
+    assert.deepEqual(element.on_against_off, { differing: 2, largest_difference: 200 }, 'recorded: on against off');
+    assert.equal(element.reference_shots_differing, 0);
+
+    const equal = seen({}, inMark, {}, {});
+    assert.deepEqual(of(equal.mark), [['no pixel differs', name]], 'on equal to the reference, though off differs');
+    assert.deepEqual(equal.elsewhere, []);
+    assert.deepEqual(of(seen({ '200,220': [200, 200, 202] }, {}, {}, {}).mark), [['no pixel differs', name]], '2 of 255 is no difference');
+
+    const unequal = seen(inMark, {}, {}, { '600,210': [200, 200, 201] });
+    assert.deepEqual(unequal.mark.map((f) => [f.fault, f.of, f.differing]), [['the reference shots differ', name, 1]], 'any difference, not the limit of 2');
+    assert.deepEqual(unequal.elsewhere, []);
+    assert.deepEqual(seen(inMark, {}, {}, { '600,400': [0, 0, 0] }).mark, [], 'outside the mark\'s box the two are not compared');
+
+    for (const [r1, r2] of [[null, {}], [{}, null], [null, null]]) {
+      const missing = seen(inMark, {}, r1, r2);
+      assert.deepEqual([of(missing.mark), missing.elsewhere], [[['no reference shot', name]], []]);
+    }
+    assert.deepEqual(of(judgeSeen(pair, shot(inMark), shot(), line()).mark), [['no reference shot', name]]);
+
+    assert.deepEqual(of(seen({ ...inMark, '500,600': [0, 0, 0] }, {}, { '500,600': [0, 0, 0] }, { '500,600': [0, 0, 0] }).elsewhere), [['pixels differ elsewhere', name]], 'elsewhere is on against off');
+    assert.deepEqual(seen(inMark, {}, { '500,600': [0, 0, 0] }, {}).elsewhere, [], 'and not against the reference');
+  }
+  const block = judgeSeen(PAIR, shot(good()), shot(), view(), { first: shot(good()), second: shot() });
+  assert.deepEqual(block.mark, [], 'at the other levels on against off, as frozen');
+  assert.ok(!('on_against_off' in block.figures.elements[0]));
+  assert.equal(referenceCss, '.signal, .move { background: none !important; outline: none !important; box-shadow: none !important; text-decoration: none !important }\n.signal::before { content: none !important }');
+});
+
+test('off at the sentence level: no mark after the press, the stated sentence back after the second', () => {
+  for (const pair of SENTENCES) {
+    const name = nameOf(pair);
+    const read = () => /** @type {Any} */ ({ off: [], again: shown(pair).marks });
+    assert.deepEqual(judgeOffSentence(pair, read()), []);
+    assert.deepEqual(of(judgeOffSentence(pair, { ...read(), off: shown(pair).marks })), [['a mark while off', name]]);
+    assert.deepEqual(of(judgeOffSentence(pair, { ...read(), off: [{ block: 0, text: '', overlay: null, level: null, kind: 'x' }] })), [['a mark while off', name]]);
+    assert.deepEqual(of(judgeOffSentence(pair, { ...read(), again: [] })), [['sentence', name]], 'no mark back');
+    for (const text of [sentences(9)[0], `${stated(pair)?.text} more`, stated(pair)?.text?.slice(0, -1)]) {
+      const r = read();
+      r.again[0].text = text;
+      assert.deepEqual(of(judgeOffSentence(pair, r)), [['sentence', name]], 'exactly the stated sentence');
+    }
+    assert.deepEqual(of(judgeOffSentence(pair, { ...read(), off: null })), [['nothing read', name]]);
+    assert.deepEqual(of(judgeOffSentence(pair, { ...read(), again: null })), [['nothing read', name]]);
+    assert.deepEqual(of(judgeOffSentence(pair, null)), [['nothing read', name]]);
+  }
+  assert.ok(PARTS.includes('off at the sentence level'));
+});
+
+test('unequal or missing reference shots catch no control, and unequal ones leave no reading', () => {
+  const faults = ['section', 'paragraph'].map((l) => ({ fault: 'no pixel differs', of: `moves/${l}` }));
+  for (const fault of ['the reference shots differ', 'no reference shot']) assert.equal(caught('look', parts(), [...faults, { fault, of: 'moves/sentence' }]), false);
+  const runs = copy(both());
+  runs[1].parts['seen: the mark'] = [{ fault: 'the reference shots differ', of: 'support/sentence' }];
+  assert.equal(reading(runs), UNEQUAL_REFERENCE);
+  runs[0].controls.look = false;
+  assert.equal(reading(runs), UNEQUAL_REFERENCE);
+  assert.match(UNEQUAL_REFERENCE, /^blocked/);
 });
 
 test('only the 404 answers of the two samples are expected', () => {

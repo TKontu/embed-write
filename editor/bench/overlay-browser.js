@@ -17,7 +17,7 @@ import { connect, findChrome, removeDir, res, stopChrome, waitFor } from '../dem
 import { DEFAULT_DIR, REPO_DIR, startServer } from '../demo/server.js';
 import { THEMES } from './provenance-rule.js';
 import { decodePng } from './state-rule.js';
-import { BLOCKS, FIRST, KEPT, MARKED_PAIRS, NAMED, PAIRS, PARTS, PASS, SAMPLES, alreadyFailed, caught, controlCss, expected404, firstInView, judgeDocument, judgeKept, judgeLegend, judgeOffOn, judgePremises, judgeReach, judgeReachAt, judgeSeen, judgeSelection, markdown, moves, nameOf, reading, stated } from './overlay-rule.js';
+import { BLOCKS, FIRST, KEPT, MARKED_PAIRS, NAMED, PAIRS, PARTS, PASS, SAMPLES, alreadyFailed, caught, controlCss, expected404, firstInView, judgeDocument, judgeKept, judgeLegend, judgeOffOn, judgeOffSentence, judgePremises, judgeReach, judgeReachAt, judgeSeen, judgeSelection, markdown, moves, nameOf, reading, referenceCss, stated } from './overlay-rule.js';
 
 /** @typedef {import('../demo/cdp.js').Cdp} Cdp @typedef {import('./overlay-rule.js').Pair} Pair */
 const VIEWPORT = { width: 1366, height: 768, scale: 1 };
@@ -162,6 +162,15 @@ function pageSide(demo) {
     },
     columnTop: () => { if (column()) column().scrollTop = 0; },
     style: (/** @type {string} */ css) => { const s = document.createElement('style'); s.textContent = css; document.head.append(s); },
+    /** The reference stylesheet, appended last or, for null, removed. @param {string | null} css */
+    reference: (css) => {
+      one('#overlay-reference')?.remove();
+      if (css === null) return;
+      const s = document.createElement('style');
+      s.id = 'overlay-reference';
+      s.textContent = css;
+      document.head.append(s);
+    },
     stopChoosing: () => window.addEventListener('change', (e) => e.stopImmediatePropagation(), true),
   };
 }
@@ -239,12 +248,14 @@ async function selection(cdp) {
   return { read, faults: PAIRS.flatMap((pair) => judgeSelection(pair, read[nameOf(pair)])) };
 }
 
-/** Pairs looked at with the overlay on and off. @param {Cdp} cdp @param {Pair[]} pairs @param {string} label */
+/** Pairs looked at with the overlay on and off, a sentence pair also with its look taken off in between. @param {Cdp} cdp @param {Pair[]} pairs @param {string} label */
 async function seen(cdp, pairs, label) {
   /** @type {any[]} */
   const mark = [];
   /** @type {any[]} */
   const elsewhere = [];
+  /** @type {any[]} */
+  const offSentence = [];
   /** @type {Record<string, any>} */
   const figures = {};
   for (const pair of pairs) {
@@ -254,19 +265,35 @@ async function seen(cdp, pairs, label) {
     await call(cdp, 'settle');
     const on = await call(cdp, 'seen');
     const first = await shoot(cdp, `${label}-${pair.overlay}-${pair.level}-on`);
+    /** @type {any} */
+    let reference = null;
+    if (pair.level === 'sentence') {
+      await call(cdp, 'reference', referenceCss);
+      await call(cdp, 'settle');
+      const under = await call(cdp, 'seen');
+      const r1 = await shoot(cdp, `${label}-${pair.overlay}-${pair.level}-reference-1`);
+      const r2 = await shoot(cdp, `${label}-${pair.overlay}-${pair.level}-reference-2`);
+      await call(cdp, 'reference', null);
+      await call(cdp, 'settle');
+      reference = { first: r1, second: r2, lines: under.elements[0]?.lines ?? null, scroll: under.scroll };
+    }
     await pressButton(cdp);
     const scrolled = await call(cdp, 'scrollTo', on.scroll);
     await call(cdp, 'settle');
     const off = await call(cdp, 'seen');
     const second = await shoot(cdp, `${label}-${pair.overlay}-${pair.level}-off`);
+    const offMarks = reference && (await call(cdp, 'shown')).marks;
     await pressButton(cdp);
+    const marks = reference && { off: offMarks, again: (await call(cdp, 'shown')).marks };
+    if (marks) offSentence.push(...judgeOffSentence(pair, marks));
     const bars = [on.window.bar, off.window.bar];
-    const judged = judgeSeen(pair, first, second, { ...on, window: { ...on.window, bar: bars.includes(null) ? null : Math.max(...bars) } });
+    const judged = judgeSeen(pair, first, second, { ...on, window: { ...on.window, bar: bars.includes(null) ? null : Math.max(...bars) } }, reference);
     mark.push(...judged.mark);
     elsewhere.push(...judged.elsewhere);
-    figures[name] = { ...judged.figures, first_element: on.elements[0] ?? null, editor: on.editor, scroll: [on.scroll, scrolled], bar_lower_edge: bars };
+    figures[name] = { ...judged.figures, first_element: on.elements[0] ?? null, editor: on.editor, scroll: [on.scroll, scrolled], bar_lower_edge: bars,
+      ...(reference ? { under_the_reference: { lines: reference.lines, scroll: reference.scroll }, marks_off_and_again: marks } : {}) };
   }
-  return { mark, elsewhere, figures };
+  return { mark, elsewhere, offSentence, figures };
 }
 
 /** The legend at the page's present place, at `scrollTop` 0 and, with `wheel`, after each turn of the wheel. @param {Cdp} cdp @param {boolean} wheel @param {string} [label] */
@@ -360,7 +387,7 @@ async function inTheme(cdp, errors, url, theme, genre) {
   const atEnd = await legend(cdp, true, `${theme}-legend-end`);
   pageErrors(errors);
   /** @type {Record<string, any[]>} */
-  const parts = { 'controls in reach': judgeReach(reach), selection: selected.faults, 'seen: the mark': looked.mark, 'seen: elsewhere': looked.elsewhere,
+  const parts = { 'controls in reach': judgeReach(reach), selection: selected.faults, 'seen: the mark': looked.mark, 'seen: elsewhere': looked.elsewhere, 'off at the sentence level': looked.offSentence,
     'off and on': judgeOffOn(/** @type {any} */ (states)), kept: judgeKept(kept), legend: judgeLegend(atEnd, genre), document: judgeDocument(before, after, steps) };
 
   /** @type {Record<string, any>} */
@@ -429,11 +456,12 @@ async function main() {
     document: 'LLM-built synthetic, generated deterministically (bench/overlay-rule.js): 12 blocks, level-2 headings at 0, 4 and 8, paragraphs of two sentences of 20 words',
     page: 'the demo\'s own page at its default address, served by startServer on temporary folders; an empty browser storage at each load',
     stated: { viewport: VIEWPORT, themes: THEMES, block_top_px: TOP_PX, wheel_px: WHEEL_PX, open_ms: OPEN_MS, sidecar: moves(), marks: Object.fromEntries(PAIRS.map((p) => [nameOf(p), stated(p)])), bench_style: QUIET,
-      controls: { ...controlCss, choice: 'a capturing change listener on window that stops the event' } },
+      reference_style: referenceCss, controls: { ...controlCss, choice: 'a capturing change listener on window that stops the event' } },
     notes: {
       parts: 'the faults of each part; none is a pass; failed: what failed, by name',
       boxes: '[left, top, right, bottom] in CSS pixels of the window; window.bar: the top bar\'s lower edge; at_point: the topmost element in the middle of a box',
-      seen: 'elements: per marked element the pixels read (its line boxes, 12 px wider to the left, in the window below the bar), how many differ by more than 2 of 255 between on and off, and the largest difference; elsewhere: the rest of #editor without the marked blocks; scroll: with the overlay on and off; bar_lower_edge: the same; the lower one is used',
+      seen: 'elements: per marked element the pixels read (its line boxes, 12 px wider to the left, in the window below the bar), how many differ by more than 2 of 255 between on and off, and the largest difference; at the sentence level those two figures are on against the first reference shot (the overlay on, reference_style in place) and are judged, on_against_off is recorded and not judged, and reference_shots_differing counts any difference at all between the two reference shots; elsewhere: the rest of #editor without the marked blocks; scroll: with the overlay on and off; bar_lower_edge: the same; the lower one is used',
+      off_at_the_sentence_level: 'under each sentence pair of seen, marks_off_and_again: the marks after the press for the off shot and after the second press; no browser control',
       legend: 'one entry per scroll position of the side column; first_in_view_at_step: 0 is without the wheel',
       controls: 'true: every reading the control names that had passed in the run proper failed under it; already_failed: those that had failed there too, for which the control shows nothing',
       not_judged: 'text_left_in_block_1 (the first line of block 1 moves sideways with its mark), everything under at_the_top_not_judged, the mark\'s status line in kept',
