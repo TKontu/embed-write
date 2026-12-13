@@ -440,6 +440,8 @@ async function load(name) {
   editor.view.updateState(editor.view.state.reconfigure({
     // DE-10: undo and redo keys over the history src/index.js installs (never a second history plugin).
     plugins: [keymap({ 'Mod-z': undo, 'Mod-Shift-z': redo }), ...editor.view.state.plugins, plugin, inspectorPlugin(Plugin, () => current),
+      // IN-07: a changed selection puts the side column back to its top, where the inspector is.
+      new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.selection.eq(prev.selection)) ui.aside.scrollTop = 0; } }) }),
       // ED-05: a changed document schedules the autosave.
       new Plugin({ view: () => ({ update: (view, prev) => { if (!view.state.doc.eq(prev.doc)) edited(); } }) }),
       // BH-08: the insert bar's buttons follow the cursor (each command asked without dispatch).
