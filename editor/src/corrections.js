@@ -107,13 +107,15 @@ export function applyCorrections(entries, corrections) {
 
 /**
  * Pure: the correction list plus one expert record for `block` (previous = the label of the
- * block's first paragraph-level move entry in the sidecar, else null). Inputs are not mutated.
+ * block's first paragraph-level move entry in the sidecar). Throws a RangeError when the block has
+ * no such entry, since the correction would relabel nothing (IN-09). Inputs are not mutated.
  * Production caller: editor/demo/app.js.
  * @param {Correction[]} corrections @param {any[]} sidecar @param {number} block @param {string} label
  * @param {number} [now] ms timestamp @returns {Correction[]}
  */
 export function addCorrection(corrections, sidecar, block, label, now = Date.now()) {
   const entry = sidecar.find((e) => e && isBlockMove(e) && e.block === block);
-  const record = { block, label, previous: entry ? entry.move : null, source: /** @type {'expert'} */ ('expert'), timestamp: now };
+  if (!entry) throw new RangeError(`block ${block} has no paragraph-level move label to correct`);
+  const record = { block, label, previous: entry.move, source: /** @type {'expert'} */ ('expert'), timestamp: now };
   return checkCorrections([...corrections, record]);
 }

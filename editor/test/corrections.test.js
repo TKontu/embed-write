@@ -13,7 +13,7 @@ const { createEditor } = await import('../src/index.js');
 const { moveOverlayPlugin } = await import('../demo/overlay.js');
 const { startServer } = await import('../demo/server.js');
 const { mountInspector, renderCorrectionControl } = await import('../src/inspector.js');
-const { resolveMoveLabel, applyCorrections, addCorrection, EXPERT_LAYER } = await import('../src/corrections.js');
+const { resolveMoveLabel, applyCorrections, addCorrection, checkCorrections, EXPERT_LAYER } = await import('../src/corrections.js');
 
 const dir = fileURLToPath(new URL('../../examples/demo/', import.meta.url));
 const genre = JSON.parse(readFileSync(join(dir, 'genre.json'), 'utf8'));
@@ -192,7 +192,8 @@ test('IN-08 (2) addCorrection stores the paragraph-level label as previous, not 
 });
 
 test('IN-08 (3) a block with only a section-level move entry: previous null, entry unchanged', () => {
-  const corrections = addCorrection([], mixedLevels(), 1, 'finding', 1);
+  // Written out: since IN-09 addCorrection refuses it, but an older store may hold it.
+  const corrections = [expertRecord(1, 'finding', 1, null)];
   // One comparison, so that a failure shows both the record and the entry.
   assert.deepEqual({ corrections, entry: applyCorrections(mixedLevels(), corrections)[4] }, {
     corrections: [expertRecord(1, 'finding', 1, null)],
@@ -235,4 +236,33 @@ test('IN-08 (8) guard: without corrections every sample entry is only marked pro
     assert.ok(sidecar.length > 0);
     assert.deepEqual(applyCorrections(sidecar, []), sidecar.map((e) => ({ ...e, layer: 'provisional' })), `sample ${n}`);
   }
+});
+
+// IN-09: a correction that would relabel nothing is refused. Made-up lists and labels.
+const refusal = (block) => ({ name: 'RangeError', message: `block ${block} has no paragraph-level move label to correct` });
+
+test('IN-09 (1) addCorrection refuses a block with only a section-level move entry, inputs untouched', () => {
+  const sidecar = mixedLevels();
+  const corrections = [expertRecord(0, 'finding', 1, 'context')];
+  const before = structuredClone({ sidecar, corrections });
+  assert.throws(() => addCorrection(corrections, sidecar, 1, 'finding', 2), refusal(1));
+  assert.throws(() => addCorrection(corrections, sidecar, 1, 'finding', 2), RangeError);
+  assert.deepEqual({ sidecar, corrections }, before);
+});
+
+test('IN-09 (2) the same refusal for an empty sidecar, an unnamed block and an empty move', () => {
+  for (const [sidecar, block] of [[[], 5], [mixedLevels(), 7], [[{ block: 2, move: '' }], 2]]) {
+    assert.throws(() => addCorrection([], sidecar, block, 'finding', 1), refusal(block));
+  }
+});
+
+test('IN-09 (3) guard: a block with a paragraph-level label is recorded after the corrections given', () => {
+  const given = [expertRecord(0, 'method', 1, 'context')];
+  assert.deepEqual(addCorrection(given, mixedLevels(), 0, 'finding', 2), [...given, expertRecord(0, 'finding', 2, 'context')]);
+});
+
+test('IN-09 (4) guard: a stored record with previous null is still valid and changes nothing', () => {
+  const stored = [expertRecord(1, 'finding', 1, null)];
+  assert.deepEqual(checkCorrections(stored, new Set(genre.moves.map((m) => m.id))), stored);
+  assert.deepEqual(applyCorrections(mixedLevels(), stored)[4], { block: 1, move: 'gap', level: 'section', layer: 'provisional' });
 });
