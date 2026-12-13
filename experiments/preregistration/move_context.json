@@ -1,0 +1,145 @@
+{
+  "gate": "move_context",
+  "row": "MV-35",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034); no request before that, the smoke included. The module refuses smoke, local and read until this file stands on origin/main byte for byte.",
+  "confirmed_by": "Planner-frozen MV-35 under D-085 (D-031). R313/A285 submits this record, in the PR of branch task/r313-mv35-step1, for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-13T17:04:41Z",
+  "alias": "c0.qwen4-35b-a3b-iq4",
+  "lease_claim": "llm=c0.qwen4-35b-a3b-iq4",
+  "opt_in": "Row MV-35 and D-085, whose item (1) names this alias as the local reader; both are the planner's under D-031, not the operator's words. No cloud request: corpus text stays on this machine's own gateway. The operator or the loop manager may withdraw this before step 2.",
+  "freeze_path": "output/moves/mv35-r313/freeze.json",
+  "freeze_sha256": "271b01248985b2480fc1b865569b03ee5fe4cb46a26b97b7ebf7faf7d40a0ae9",
+  "module_sha256": "e13ea0f6886944eaa644740ca30f23a9eb3ceece3ff764ce64942a2b26f8e8e4",
+  "rule_source": "docs/todo-09-corpus.md, MV-35, frozen before any build; population, arms, metric, threshold, bars_rule, consequences, beside, limits, caps_and_card, order and known_before_freeze are the row's text",
+  "population": "MV-20's 40 main sections, 926 sentences, 322 paragraphs with a frame sentence (112 of them with one), 40 documents; `freeze` stops on other counts or on another sha256 of MV-20's files.",
+  "arms": "S, the section: MV-20's stored arm L, not sent again. P, the paragraph: `moves_targets._prompt` with one change, the text above `Sentences to label:` is the heading and the sentence's own source paragraph only; one request per paragraph, in chunks of 5 where it holds more. I, the sentence alone: the same prompt with no heading and no text above the list, one sentence per request. Reader, settings, inventory, parser and attempts are MV-20's local arm. The order of P and I per section is drawn with `default_rng(35001)`. One request at a time.",
+  "metric": "for X in P, I: D(X) = the mean of kappa(L in X, M) and kappa(L in X, D) minus the same mean for S, on the sentences answered in all three arms and by M and D, computed anew in each resample. Interval: 95 % percentile (linear), documents sorted by raw `doc_id`, `default_rng(35002).integers(0, n, size=(2000, n))`, one matrix for all. An arm's unanswered share is over all 926. Unrounded.",
+  "threshold": "(1) \"the local reader does not answer steadily with less context\" if P and I each leave more than 0.10 unanswered; (2) \"the sentence alone is enough\" if I is answered to 0.90 and the lower end of D(I) is above -0.05; (3) \"the paragraph is enough; the sentence alone is not shown to be\" if P is answered to 0.90 and the lower end of D(P) is above -0.05; (4) \"the reader needs the section\" if the upper end of D(P) is under -0.05; (5) \"cannot tell at this size\". Every reading carries \"against two cloud language models that saw the whole section, 40 sections of 40 documents, no expert or operator judgment\".",
+  "bars_rule": "0.05 is the evaluation's: it is the size of MV-27's interval for a change of wording on one reader pair (-0.047 to 0.061) and under MV-20's gap between the local and the cloud pairs (0.06); a loss smaller than re-reading noise is not a loss a user could see. The interval's lower end must clear it, and how often that happens depends on a width nobody has measured for L: by the audit's simulation, if label changes are independent between sentences the half-width is about 0.02 and a true loss of 0.02 still reads \"enough\" in 67 to 96 of 100 runs; at MV-27's half-width (0.054) a true loss of 0 reads \"enough\" only about half the time and the rest reads (5). The row says both.",
+  "consequences": "(2) a note is cached by the sentence's own hash, an edit re-reads the edited sentence only, a document is read in any order and batch, and the prompt is a few dozen words: the architecture's cache line for moves is proposed so; (3) the key is the sentence's hash with its paragraph's, and an edit re-reads one paragraph; (4) the key holds the section, an edit re-reads it (about 3 to 4 s on this machine), and the product does not re-show a changed note for an unedited sentence without a reason: the planner proposes the rule; (1), (5) the planner decides. In every case the engineering row that wires the cache (LY-01's successor) takes its key from here.",
+  "beside": "the share of sentences whose move in P and in I differs from S, beside L's share of changed moves between MV-32's two passes (its re-read noise, on other sections); kappa of each arm with S; D(X) by place in the paragraph and for paragraphs of one sentence apart; per move; seconds per request and per sentence in each arm, first and later requests apart; each arm against MV-33's marks, if they exist by then.",
+  "limits": "the reference readers saw the whole section, so a reader with less context that is equally right can still agree less: the bar is one-sided on purpose and MV-33's marks are the only cure; arm I differs from S in two things at once, the context and one sentence per request instead of five, and the row cannot part them; S was read once, a day earlier, and the gateway's own variation (MV-32's second pass) is inside every difference; 40 sections, one per document; seconds are whole-second stamps on a shared machine.",
+  "caps_and_card": "first requests are 926 for I and one per chunk of 5 inside each of the 322 paragraphs for P, 360 by count, so 1,286 (`freeze` stops on other numbers); 1,900 attempts in all, 3 per job, a smoke of two requests included (one of each arm on MV-16's first development section, deciding nothing, repairing only transport or parsing through a new reviewed freeze); a reached cap decides no reading (D-064). Requests only under a granted `gq run -c llm=c0.qwen4-35b-a3b-iq4` lease, card c0 only, MV-20's card rule with D-083's exception; estimate 30 minutes (arm I's 926 short prompts share no section text and may each cost a first request's 1.4 s). Resumable journal, no job with an outcome sent again.",
+  "order": "after MV-32 is read and is not (1) or (3). Step 1, no request: `experiments/move_context.py` (`freeze`, `smoke`, `local`, `read`; caller: its command line), tests first on invented data and fakes, `output/moves/mv35-r313/freeze.json` (private) and the record `experiments/preregistration/move_context.json`; strong-model review and merge before any request. Step 2, a lane: the smoke, the two arms, one `read`, the record `docs/discovery/move-context-r313.md`; then the D-023 audit before the reading is reported. Nothing pinned by an earlier freeze is changed. — check: tests with fixed seeds (arm P's prompt holds no text of another paragraph and arm I's none but the sentence; every reading reachable in order; a document resampled whole; no cloud transport can be created; refusal on another digest, count or an unconfirmed record); counts and figures only in the PR, no corpus text, document id or title; gate.",
+  "known_before_freeze": "Seen when freezing: MV-20's figures and journal times (0.70 s per request, 1.38 s for a section's first, about 0.5 s later), the section 3 list of the evaluation, MV-28's arm S (one paragraph per request, cloud readers, kappa 0.686), and the count of arm P's requests (360, the audit's and the evaluation's, from paragraph sizes alone). Expected: a small loss for the sentence alone, so reading (3) or (5). Not seen: any label of L with less than the section in view.",
+  "known_since": "Added to the row's list, read before this freeze. MV-32's reading (2), \"the local reader holds on sections it had not read\", on labels of three language models, 76 sections of 22 documents, no expert or operator judgment; its D-023 audit passed with notes, 0 material (PR #1333, issuecomment-7676235818). kappa(L, M) 0.635 [0.583, 0.693], kappa(L, D) 0.707 [0.664, 0.751], kappa(M, D) 0.671 [0.627, 0.717], G 0.000 [-0.030, 0.026]; L left 0.004 unanswered; L gave the same move twice on 0.945 [0.914, 0.976] of 434 sentences (kappa 0.933), so 0.055 changed, both passes in one start. Still not seen: any label of L with less than the section in view.",
+  "notes_for_the_reading": [
+    "The instructions stay MV-20's in both arms ('the same prompt'), also their opening, which says that a heading and the full text of a section follow. That is untrue for P and I, and a loss may come from it.",
+    "The row says of reading (2) that 'the prompt is a few dozen words'. That is the sentence's share: with the instructions and the inventory, which are the same in every request, arm I's prompt holds about 636 words on average and arm P's about 758.",
+    "1 of the 926 sentences runs over a paragraph break. It stays whole among the items of arm P, as in arms S and I, so its end is text of the next paragraph; what stands above the list is its own paragraph only.",
+    "Arm S was read with MV-20's own parser, which let a numbered line outside the items asked for pass; P and I are read with MV-27's stricter rule (planner's choice d).",
+    "The drawn order puts P first in 15 of the 40 sections and I first in 25."
+  ],
+  "planner_choices": [
+    "(a) A start is one run of the `local` command, numbered and written on every journal line as in `move_local`.",
+    "(b) Sections go in MV-20's drawn order; within a section the one drawn arm is sent whole, then the other.",
+    "(c) The card rule in the module is `move_local._card`'s; another unleased model on card c0 is removed outside the module under D-089. The module never unloads a model: in step 2 the lane does it.",
+    "(d) A reply with a numbered line outside the items asked for is no answer."
+  ],
+  "executor_choices": [
+    "The smoke is the first chunk of the first paragraph with a frame sentence for P, then the first sentence for I, lines at start 0. Each is one request whatever comes of it; without a full answer or a reply it is not sent again and the arms do not start without a new reviewed freeze.",
+    "The three attempts of a job are its replies. A request lost in transport counts toward the cap and not toward the three, and stops the start at once as waiting.",
+    "A job whose three replies gave no full answer has an outcome: its sentences are unanswered. While a job has none (a stop, a reached cap), `read` refuses.",
+    "`freeze` also stops if the replayed labels do not give MV-20's three stored kappas, or if MV-32 read (1) or (3).",
+    "The module sees that it runs under a lease, not what the lease claims; step 2's packet names the claim.",
+    "Beside: kappa and the changed sentences of P and I against S rest on the sentences answered in both; the losses by place (alone in its paragraph, else first, inner, last) and the figures per move on the main figures' sentences. Every interval has a matrix drawn the same way for its own number of documents.",
+    "Seconds are differences of the journal's whole-second stamps in all three arms; the client's own clock stands beside them for P and I. A first request is the first attempt of a section's first job in that arm; seconds per sentence are the seconds of all replies over the jobs' sentences.",
+    "MV-33's marks did not exist at the freeze, so the module does not read them. If they exist when step 2 runs, that figure is made from the two journals outside the module, or by MV-33's own `read`, whose row names it too."
+  ],
+  "prompt": {
+    "template": "You read one section of a document of one of many kinds: its heading and its full text in reading order, with paragraph breaks. Unnumbered text is context only.\n\nAssign each numbered sentence exactly one move from the inventory below: the role the sentence plays for the reader at that point of the text. Follow the decision procedure when more than one move seems to fit.\n\n{inventory}\n\nReply with one line per sentence, in the form \"<number>: <move name>\", using only the move names above, and nothing else.\n\n{items}",
+    "items": {
+      "P": "Heading: <heading>\n\n<the sentence's own source paragraph>\n\nSentences to label:\n<k>. SENTENCE: <the sentence>\n",
+      "I": "Sentences to label:\n1. SENTENCE: <the sentence>\n"
+    },
+    "inventory": "Inventory (move name: definition; what it is not):\n- apparatus: Text that serves the document as an object rather than its argument: titles, author and affiliation lines, credits and thanks, navigation, captions, list lead-ins, references and notices. Not: A sentence that announces or frames the content that follows (that is orient).\n- orient: Tells the reader what the text or the coming part is about, why it matters, or what it is going to do, so the reader knows where they are. Not: Giving the content itself; a statement of how something is (describe) or of what was found (report).\n- describe: Says plainly what something is, how it is made up, how it is done or what state it is in: definitions, set-ups, procedures, settings and background facts. Not: Saying why or how something comes about (explain), or the outcome of an investigation or event (report).\n- explain: Gives the reason, cause or mechanism behind something: why it is so or how it comes about, including steps of a derivation or argument. Not: Offering a separate case, figure or source as backing for a point (support), or stating the point itself as a conclusion (conclude).\n- report: States what was observed, measured, found or happened: a result, a figure, an event or an outcome. Not: A standing description of how something is (describe), or the writer's judgment of what the result means (conclude).\n- support: Backs up a point made nearby with evidence, an example, an illustration, a comparison or a reference to another source. Not: The point being backed (conclude or explain), or a qualification that limits it (qualify).\n- qualify: Limits, contrasts or warns about something just said: a caveat, an exception, an objection, a condition, an assumption or a counterpoint. Not: A plain further fact (describe) or a new main point of the writer (conclude).\n- conclude: States the writer's own position: a conclusion, judgment, evaluation, emphasis, summary or recommendation of what should be done. Not: A reason given for it (explain) or evidence for it (support).\n- other: Anything that fits none of the moves above, or that cannot be read as a sentence of the text.\nDecision procedure (ask in order; take the first move whose question is answered yes):\n1. Is it about the document as an object (title, credits, navigation, caption, list lead-in, reference, notice) rather than its content? Then apparatus.\n2. Does it mainly tell the reader what the text or the coming part is about or will do? Then orient.\n3. Does it limit, contrast with, warn about or make an exception to something just said? Then qualify.\n4. Is it there to back up a nearby point with evidence, an example, a comparison or a source? Then support.\n5. Does it state the writer's own conclusion, judgment, summary or recommendation? Then conclude.\n6. Does it give the reason, cause or mechanism of something? Then explain.\n7. Does it state what was observed, measured, found or happened? Then report.\n8. Does it say plainly what something is, how it is made up or done, or its state? Then describe.\n9. Otherwise: other."
+  },
+  "counts": {
+    "sections": 40,
+    "documents": 40,
+    "sentences": 926,
+    "paragraphs": 322,
+    "of_one_sentence": 112
+  },
+  "over_a_break": 1,
+  "first_requests": 1286,
+  "jobs": {
+    "smoke_P": 1,
+    "smoke_I": 1,
+    "P": 360,
+    "I": 926
+  },
+  "cap": 1900,
+  "smoke_cap": 2,
+  "attempts": 3,
+  "chunk": 5,
+  "local": {
+    "base": "http://192.168.0.94:9292/v1",
+    "alias": "c0.qwen4-35b-a3b-iq4",
+    "timeout": 900,
+    "max_tokens": 16384,
+    "temperature": 0,
+    "presence_penalty": 0
+  },
+  "seeds": {
+    "order": 35001,
+    "interval": 35002
+  },
+  "draws": 2000,
+  "bars": {
+    "unanswered": 0.1,
+    "loss": -0.05
+  },
+  "mv20_sha256": {
+    "freeze.json": "5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83",
+    "requests.jsonl": "42fa5df01ae0d324daaaa38e047abc658c3fb182362b6d9490a0291210df6550",
+    "results.json": "4fa49d881bf389af5e950d92ed1fdb2add3e70c82740c7095e8c8b97c11c2e5d"
+  },
+  "mv32_sha256": {
+    "results.json": "c7d761ca1c4710edf477a035f1d40d96655331a6525485efa820c0b0951079c6"
+  },
+  "prompts_sha256": {
+    "smoke_P": "a631b5461c4df891712a7137b0137c776b45a8af1cf2984bb5068e82b7074d8b",
+    "smoke_I": "871d1192b7987438efe790ed9bfef67bd89c9b1ef5bf2aa7bb1260dc9acd7582",
+    "P": "ab3f27a0fb2ebba53ab29bff5095a0a21e93a8a604476192430d07d948228017",
+    "I": "9d6e60535838f92da4d2141f843a42cf31acbe27e6890afb39600f1401ac55fe"
+  },
+  "reused_sha256": {
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
+    "trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "move_local.py": "e3858e042d6bb7cbecc7c83eb5933d4e40a2a78698b7536300f194aa964e18b1",
+    "move_line.py": "41b91c0ad36d2fde69d64b617f112e489ed7b385ddeb10cd085dd15d809ac9f3",
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "move_windows.py": "54470a61b345456adda7192494cb061db5c5d7f60e90fa8459a8090457c33550"
+  },
+  "inputs_sha256": {
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "mv09_freeze": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300",
+    "inventory": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca",
+    "mv09_results": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69",
+    "mv09_labels": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea",
+    "converted_sources": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f",
+    "mv10_freeze": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones_freeze": "0b99fe2c29307873842292f727fc4ccacc6f4c175e83fb93144d7df5798eed18",
+    "zone_file": "f708df21d87621d6a170e7b16d2568a5474a491b4c525fe62b7f3141e7e565cf",
+    "mv16_freeze": "c5ce5e66532ef360b8b46b2ae727d9a126440bd3cebf44ae9d72b3c5d0309b1d"
+  },
+  "thread_caps": {
+    "OPENBLAS_NUM_THREADS": "4",
+    "OMP_NUM_THREADS": "4",
+    "MKL_NUM_THREADS": "4"
+  },
+  "commands": [
+    "freeze",
+    "smoke",
+    "local",
+    "read"
+  ]
+}
