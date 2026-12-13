@@ -322,7 +322,8 @@
    "name": "Other",
    "definition": "None of the four",
    "kind": "role",
-   "kind_note": "Role (a rest class)"
+   "kind_note": "Role (a rest class)",
+   "rest": true
   },
   {
    "number": 45,
@@ -786,7 +787,8 @@
    "name": "Neut",
    "definition": "Neutral mention, or too little to tell; 62.7 % of citations",
    "kind": "neither",
-   "kind_note": "Kind of citation (a rest class). In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark."
+   "kind_note": "Kind of citation (a rest class). In our sense these are therefore neither role nor mark as they stand. The nearest use is as kinds of a cites a source mark.",
+   "rest": true
   },
   {
    "number": 107,
