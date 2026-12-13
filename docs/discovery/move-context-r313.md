@@ -1,10 +1,10 @@
 # MV-35 · How much of the section the local reader needs
 
-Rule: row MV-35 of `docs/todo-09-corpus.md`. Record: `experiments/preregistration/move_context.json`, reviewed before any request (PR #1335). Step 1 built the module and the freeze and sent no request; this note is step 2.
+Rule: row MV-35 of `docs/todo-09-corpus.md`. Record: `experiments/preregistration/move_context.json`, reviewed by a strong model (LLM, D-034) before any request (PR #1335). Step 1 built the module and the freeze and sent no request; this note is step 2.
 
 ## The run (step 2)
 
-R313/A286, 2026-12-13. **Unaudited: the D-023 audit comes before the reading is reported.**
+R313/A286, 2026-12-13. **D-023 audit (strong model, LLM-built, one auditor, its own script; leases cd2da7480f and 7403920cff; PR #1337, issuecomment-7677270933): passes with notes, 0 material; 368 values recomputed, 0 differ.** Its three wording notes are taken in below.
 
 **Reading (5), verbatim:** "cannot tell at this size". Its qualifier: "against two cloud language models that saw the whole section, 40 sections of 40 documents, no expert or operator judgment".
 
@@ -54,6 +54,8 @@ Each arm against S, on the sentences answered in both, beside L's own changed mo
 | P | 914 | 40 | 0.693 | 0.643 to 0.739 | 0.256 | 0.217 to 0.297 | 0 |
 | I | 833 | 40 | 0.533 | 0.488 to 0.579 | 0.393 | 0.349 to 0.432 | 0 |
 | MV-32's re-read noise, on other sections | 434 | 22 | | | 0.055 | | |
+
+MV-32's 0.055 is two passes with one prompt in one load of the model. S and the arms here are a day and a load apart, so 0.055 is a floor for the re-read noise inside 0.256 and 0.393, not its size; a re-read after a reload is not measured yet (MV-37).
 
 By the sentence's place in its paragraph ("alone" is a paragraph of one sentence):
 
@@ -124,7 +126,7 @@ Notes of the review of step 1 (PR #1335), which also bear on the figures:
 | I | 926 | 1,110 | 1,110 | 276 | 92 | 92 | 0 |
 | All | 1,288 | 1,494 | 1,494 | 309 | 103 | 103 | 0 |
 
-A failed attempt is a reply that gave no full answer; a failed job is one whose three replies all did, and its sentences are unanswered. Every job was either answered in full by its first reply or failed all three times, so no retry repaired anything. The journal keeps labels and not replies, so why those replies were no full answer cannot be told from it. No request was lost in transport. The cap is 1,900 attempts.
+A failed attempt is a reply that gave no full answer; a failed job is one whose three replies all gave no full answer, and its sentences are unanswered. Every job was either answered in full by its first reply or failed all three times, so no retry repaired anything. The journal keeps labels and not replies, so why those replies were no full answer cannot be told from it. What the journal does show: all 103 failed jobs asked for one sentence. In P, 11 of the 129 one-sentence chunks failed and none of the 231 chunks of two to five; in I, 92 of 926. Of the 129 sentences asked alone in both arms, none is unanswered in both. In this run the unanswered share goes with the one-sentence request, which the row cannot part from the context. No request was lost in transport. The cap is 1,900 attempts.
 
 Every start, in UTC; none waited for the card:
 
