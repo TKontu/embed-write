@@ -1,4 +1,6 @@
-"""MV-22's page on invented text: section rule, marks, page, build and summary. No corpus, no label file."""
+"""The moves page (MV-22, in colour by MV-25) on invented text: section rule, marks, page, build and summary. No
+corpus, no label file."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -9,6 +11,7 @@ from unittest import mock
 from service import review_moves as rm, review_placement as rp
 from service.review_calibration import Refusal
 
+TEMPLATE_SHA = getattr(rm, 'TEMPLATE_SHA', None)  # before a test puts its own in place
 CLEAN = {'commit': 'c' * 40, 'dirty': False}
 MOVES = {'orient': 'Tells the reader where the text is going.', 'report': 'States a result </script><b>x</b>.'}
 
@@ -187,6 +190,52 @@ class MarkTest(unittest.TestCase):
             self.view(secs, labels)
 
 
+class ColourTest(unittest.TestCase):
+    """MV-25: one category per move, and nothing else of MV-22's document changed."""
+    # The eight of the inventory, in its order; the definitions are invented.
+    EIGHT = {name: f'What {name} does.' for name in ('apparatus', 'orient', 'describe', 'explain', 'report', 'support',
+                                                     'qualify', 'conclude')}
+    # sha256 of the document MV-22's builder made of ``mixed()``, taken at main 7d0fa91 before ``categories`` existed.
+    OLD = '45708a6915b890021f064256ba636f0204f90284474b2d10543fb129ae887056'
+
+    def mixed(self):
+        """Joined and split runs, every reason for no note, astral text, loose words and a paragraph without notes."""
+        a, b, c, d = 'The \U0001d465 is so.', sent('b'), sent('c'), sent('d')
+        secs = [section('d0', [para(a, b, c, d), {'text': f'Loose [4] {a} - {b}', 'frame': [a, b]}]), section('d1'),
+                section('d2', [para(a, b, c), {'text': 'A loose line.', 'frame': []}])]
+        pair = lambda move: (move, move)
+        return secs, [[pair('orient'), pair('orient'), ('report', 'orient'), pair('report'), pair('qualify'),
+                       pair('qualify')],
+                      [pair('describe')] * 5 + [pair('explain')] * 6 + [(None, 'report')],
+                      [pair('other'), pair('conclude'), pair('apparatus')]]
+
+    def view(self):
+        return rm.page_data(*self.mixed(), self.EIGHT)['view']
+
+    def test_all_moves_are_categories_in_the_inventorys_order(self):
+        self.assertEqual(self.view().get('categories'), [
+            {'key': 'apparatus', 'label': 'Apparatus'}, {'key': 'orient', 'label': 'Orient'},
+            {'key': 'describe', 'label': 'Describe'}, {'key': 'explain', 'label': 'Explain'},
+            {'key': 'report', 'label': 'Report'}, {'key': 'support', 'label': 'Support'},
+            {'key': 'qualify', 'label': 'Qualify'}, {'key': 'conclude', 'label': 'Conclude'}])
+
+    def test_each_note_has_its_move_as_category_and_a_question_none(self):
+        notes = self.view()['annotations']
+        self.assertEqual({a['side'] for a in notes}, {'left', 'right'})
+        for a in notes:
+            if a['side'] == 'left':
+                self.assertEqual(a.get('category'), a['title'])
+            else:
+                self.assertNotIn('category', a)
+
+    def test_less_the_two_fields_it_is_the_old_document(self):
+        view = self.view()
+        view.pop('categories', None)
+        for a in view['annotations']:
+            a.pop('category', None)
+        self.assertEqual(hashlib.sha256(json.dumps(view, ensure_ascii=False).encode()).hexdigest(), self.OLD)
+
+
 class LabelTest(unittest.TestCase):
     def setUp(self):
         job = lambda k, a, b: SimpleNamespace(section=k, chunk=(a, b))
@@ -226,7 +275,8 @@ class BuildTest(unittest.TestCase):
         self.labels = mock.Mock(side_effect=lambda loaded: {s['key']: same(s, 'report') for s in self.sections})
         for target, name, value in ((rp, 'TEMPLATE', template), (rp, 'code_commit', lambda: CLEAN),
                                     (rm, 'load_sections', lambda: self.loaded), (rm, 'load_labels', self.labels),
-                                    (rm, 'op01_reports', lambda: (set(), {}))):
+                                    (rm, 'op01_reports', lambda: (set(), {})),
+                                    (rm, 'TEMPLATE_SHA', hashlib.sha256(template.read_bytes()).hexdigest())):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -266,6 +316,18 @@ class BuildTest(unittest.TestCase):
         with self.assertRaisesRegex(Refusal, 'differ'):
             rm.build(self.out, self.root)
         self.labels.assert_not_called()
+
+    def test_build_refuses_another_template_before_labels_and_writes_nothing(self):
+        rm.freeze(self.out)
+        rp.TEMPLATE.write_bytes(rp.TEMPLATE.read_bytes() + b'\n')
+        with self.assertRaisesRegex(Refusal, 'template'):
+            rm.build(self.out, self.root)
+        self.labels.assert_not_called()
+        self.assertEqual([p.name for p in self.out.iterdir()], ['freeze.json'])
+        self.assertFalse((self.root / 'pages').exists())
+
+    def test_the_template_is_the_rows(self):
+        self.assertEqual(TEMPLATE_SHA, 'e15c64a161c6d3d623393fa2db67d345b4680faec23ed6bbc04022f3db7467d7')
 
     def test_build_counts_and_hostile_text_stays_text(self):
         got, blob, doc = self.built()
