@@ -1,5 +1,6 @@
 """Offline checks for the GE-04 endpoint boundary."""
 import io
+import ipaddress
 import json
 import unittest
 from unittest.mock import patch
@@ -7,6 +8,24 @@ from unittest.mock import patch
 from generation import llm_client
 from generation.candidates import vary_sampling
 from generation.run_record import SamplingParams, GenerationRunRecord, replay
+
+
+def _later_is_loopback(address):
+    """IPv6Address.is_loopback as later 3.12 releases answer it (seen on 3.12.14)."""
+    mapped = address.ipv4_mapped
+    return mapped.is_loopback if mapped is not None else int(address) == 1
+
+
+def later_release():
+    """Stand in for a later 3.12 on any 3.12 (LP-17)."""
+    return patch.object(ipaddress.IPv6Address, 'is_loopback', property(_later_is_loopback))
+
+
+# dotted and hex spellings of one address, per class
+MAPPED_LOOPBACK = ('::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:127.5.6.7', '::ffff:7f05:607')
+MAPPED_OTHER = ('::ffff:192.168.1.1', '::ffff:c0a8:101',  # private
+                '::ffff:169.254.1.1', '::ffff:a9fe:101',  # link-local
+                '::ffff:8.8.8.8', '::ffff:808:808')  # public
 
 
 class ClientTests(unittest.TestCase):
@@ -91,3 +110,40 @@ class ClientTests(unittest.TestCase):
         record = GenerationRunRecord.build('p', (), 'm', sampling, candidates)
         self.assertEqual(record.candidates, ('17', '18', '19'))
         self.assertTrue(replay(record, lambda p, e, m, s: client.complete(p, s)))
+
+
+class MappedAddressTests(unittest.TestCase):
+    """LP-17: an IPv4-mapped address needs allow_remote on every Python 3.12."""
+
+    def check_remote(self, hosts):
+        for host in hosts:
+            with self.subTest(host=host):
+                url = 'http://[' + host + ']:8000/v1'
+                with self.assertRaisesRegex(ValueError, 'remote'):
+                    llm_client.LLMClient(url, 'm')
+                llm_client.LLMClient(url, 'm', allow_remote=True)
+
+    def test_stand_in_answers_as_a_later_release(self):
+        with later_release():
+            for host in MAPPED_LOOPBACK + ('::1',):
+                self.assertTrue(ipaddress.ip_address(host).is_loopback, host)
+            for host in MAPPED_OTHER + ('::2',):
+                self.assertFalse(ipaddress.ip_address(host).is_loopback, host)
+
+    def test_mapped_loopback_is_remote_on_this_release(self):
+        self.check_remote(MAPPED_LOOPBACK)
+
+    def test_mapped_loopback_is_remote_on_a_later_release(self):
+        with later_release():
+            self.check_remote(MAPPED_LOOPBACK)
+
+    def test_other_mapped_addresses_are_remote(self):
+        self.check_remote(MAPPED_OTHER)
+        with later_release():
+            self.check_remote(MAPPED_OTHER)
+
+    def test_plain_local_hosts_stay_local_on_a_later_release(self):
+        with later_release():
+            for host in ('localhost', '127.0.0.1', '127.23.4.5', '[::1]'):
+                with self.subTest(host=host):
+                    llm_client.LLMClient('http://' + host + '/v1', 'm')

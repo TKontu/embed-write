@@ -6,6 +6,7 @@ optional transport takes a urllib Request and returns a context-managed binary
 response with read(size), allowing offline tests. It owns its network policy.
 The default transport disables proxies and redirects, pins localhost to IPv4
 loopback, and accepts literal loopback IPv4/IPv6 addresses without DNS lookup.
+IPv4-mapped IPv6 addresses (::ffff:127.0.0.1) count as remote.
 Unix-domain socket URL schemes are unsupported by stdlib urllib.
 """
 
@@ -48,7 +49,8 @@ class LLMClient:
             host = '127.0.0.1'
         try:
             address = ipaddress.ip_address(host)
-            local = address.is_loopback
+            # Later 3.12 releases call a mapped loopback address loopback; here it is remote (LP-17).
+            local = address.is_loopback and getattr(address, 'ipv4_mapped', None) is None
         except ValueError:
             local = False
         if not local and allow_remote is not True:

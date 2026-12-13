@@ -53,9 +53,11 @@ def _is_loopback(host: str) -> bool:
     if host in _LOOPBACK_NAMES:
         return True
     try:
-        return ipaddress.ip_address(host.split("%", 1)[0]).is_loopback
+        address = ipaddress.ip_address(host.split("%", 1)[0])
     except ValueError:
         return False
+    # Later 3.12 releases call a mapped loopback address loopback; here it is not local (LP-17).
+    return address.is_loopback and getattr(address, "ipv4_mapped", None) is None
 
 
 def check_host(host: object, port: object, policy: NetworkPolicy) -> None:

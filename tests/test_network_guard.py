@@ -1,8 +1,10 @@
 """SV-05: network guard fails closed (invariant I9)."""
 
+import ipaddress
 import socket
 import threading
 import unittest
+from unittest.mock import patch
 
 from service.network_guard import (
     NetworkGuardError,
@@ -11,6 +13,24 @@ from service.network_guard import (
     check_url,
     guard_sockets,
 )
+
+
+def _later_is_loopback(address):
+    """IPv6Address.is_loopback as later 3.12 releases answer it (seen on 3.12.14)."""
+    mapped = address.ipv4_mapped
+    return mapped.is_loopback if mapped is not None else int(address) == 1
+
+
+def later_release():
+    """Stand in for a later 3.12 on any 3.12 (LP-17)."""
+    return patch.object(ipaddress.IPv6Address, "is_loopback", property(_later_is_loopback))
+
+
+# dotted and hex spellings of one address, per class
+MAPPED_LOOPBACK = ("::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:127.5.6.7", "::ffff:7f05:607")
+MAPPED_OTHER = ("::ffff:192.168.1.1", "::ffff:c0a8:101",  # private
+                "::ffff:169.254.1.1", "::ffff:a9fe:101",  # link-local
+                "::ffff:8.8.8.8", "::ffff:808:808")  # public
 
 
 class DefaultPolicyTest(unittest.TestCase):
@@ -57,6 +77,45 @@ class DefaultPolicyTest(unittest.TestCase):
         for host in ("", None, "  "):
             with self.assertRaises(NetworkGuardError):
                 check_host(host, 80, p)
+
+
+class MappedAddressTest(unittest.TestCase):
+    """LP-17: an IPv4-mapped address is not local on every Python 3.12."""
+
+    def check_denied(self, hosts):
+        p = NetworkPolicy()
+        for host in hosts:
+            for spelling in (host, f"[{host}]", f"{host}%eth0", f"[{host}%eth0]"):
+                with self.subTest(host=spelling), self.assertRaises(NetworkGuardError):
+                    check_host(spelling, 80, p)
+            with self.subTest(url=host), self.assertRaises(NetworkGuardError):
+                check_url(f"http://[{host}]:8080/v1", p)
+            check_host(host, 80, NetworkPolicy.allow_remote([host]))
+
+    def test_stand_in_answers_as_a_later_release(self):
+        with later_release():
+            for host in MAPPED_LOOPBACK + ("::1",):
+                self.assertTrue(ipaddress.ip_address(host).is_loopback, host)
+            for host in MAPPED_OTHER + ("::2",):
+                self.assertFalse(ipaddress.ip_address(host).is_loopback, host)
+
+    def test_mapped_loopback_is_denied_on_this_release(self):
+        self.check_denied(MAPPED_LOOPBACK)
+
+    def test_mapped_loopback_is_denied_on_a_later_release(self):
+        with later_release():
+            self.check_denied(MAPPED_LOOPBACK)
+
+    def test_other_mapped_addresses_are_denied(self):
+        self.check_denied(MAPPED_OTHER)
+        with later_release():
+            self.check_denied(MAPPED_OTHER)
+
+    def test_plain_local_hosts_stay_local_on_a_later_release(self):
+        with later_release():
+            for host in ("localhost", "LOCALHOST.", "127.0.0.1", "127.5.6.7", "::1", "[::1]", "::1%lo"):
+                with self.subTest(host=host):
+                    check_host(host, 80, NetworkPolicy())
 
 
 class GuardSocketsTest(unittest.TestCase):
