@@ -105,3 +105,46 @@ test('(e) demo wiring: mouseover on a decorated block and selection update the p
     mount.remove();
   }
 });
+
+/** IN-08: the panel after pointing at one mark of the given level (null: no level attribute), with onCorrect given. */
+function pointedAt(level) {
+  const dom = document.createElement('div');
+  const mount = document.createElement('div');
+  const mark = dom.appendChild(document.createElement('p'));
+  for (const [k, v] of Object.entries(overlayAttrs('context'))) mark.setAttribute(k, v);
+  if (level === null) mark.removeAttribute('data-signal-level');
+  else mark.setAttribute('data-signal-level', level);
+  const calls = [];
+  mountInspector(dom, mount, () => genre, undefined, undefined, undefined, (el, id) => calls.push([el, id]));
+  mark.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
+  return { mark, calls, panel: mount.querySelector('.inspector') };
+}
+
+const facts = (panel) => ['signal', 'value', 'confidence', 'layer'].map((k) => panel.querySelector(`dd[data-field="${k}"]`)?.textContent);
+
+test('IN-08 (6) a sentence-level or section-level mark shows its facts without a correction control', () => {
+  const controls = {};
+  for (const level of ['sentence', 'section']) {
+    const { panel } = pointedAt(level);
+    assert.deepEqual(facts(panel), ['Move', 'Context', '1', 'provisional'], level);
+    assert.equal(panel.querySelector('a').getAttribute('href'), '#method-context', level);
+    controls[level] = panel.querySelectorAll('.inspector-correct, .inspector-correct-save').length;
+  }
+  // Both levels in one comparison, so that a failure shows each.
+  assert.deepEqual(controls, { sentence: 0, section: 0 });
+});
+
+test('IN-08 (7) guard: a paragraph-level mark, or one without a level, shows the control and Save names the mark', () => {
+  for (const level of ['paragraph', null]) {
+    const { panel, mark, calls } = pointedAt(level);
+    assert.deepEqual(facts(panel), ['Move', 'Context', '1', 'provisional'], String(level));
+    const select = panel.querySelector('.inspector-correct .inspector-correct-select');
+    assert.ok(select, `no control for level ${level}`);
+    assert.equal(select.value, 'context');
+    select.value = 'finding';
+    panel.querySelector('.inspector-correct-save').click();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][0], mark);
+    assert.equal(calls[0][1], 'finding');
+  }
+});
