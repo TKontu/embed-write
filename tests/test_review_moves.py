@@ -393,6 +393,17 @@ class BuildTest(unittest.TestCase):
                 self.assertEqual([p.name for p in self.out.iterdir()], ['freeze.json'])
                 self.assertFalse((self.root / 'pages').exists())
 
+    def test_build_refuses_if_a_labelled_sentence_loses_its_highlight(self):
+        rm.freeze(self.out)
+        runs = rm._runs
+
+        def omit_agreed(text, spans, moves):
+            return [run for run in runs(text, spans, moves) if run[2] != 'report']
+
+        with mock.patch.object(rm, '_runs', omit_agreed), self.assertRaisesRegex(Refusal, 'coverage'):
+            rm.build(self.out, self.root)
+        self.assertEqual([p.name for p in self.out.iterdir()], ['freeze.json'])
+
     def test_build_refuses_a_dirty_checkout(self):
         rm.freeze(self.out)
         with mock.patch.object(rp, 'code_commit', lambda: dict(CLEAN, dirty=True)), self.assertRaises(Refusal):
