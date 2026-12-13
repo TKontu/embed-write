@@ -1,5 +1,5 @@
 """MV-22 page (D-078 to D-080): three sections with agreed moves in colour and disagreements between two moves in grey
-(MV-25, MV-29, D-084).
+(MV-25, MV-29, D-084). The first note of each category carries the explanation, the later ones only their name (MV-30).
 
 LLM-built labels, MV-20's stored outcomes of arms L and D; no expert or operator judged one, and nothing here sends a
 request. The rows in ``docs/todo-09-corpus.md`` fix every rule and word below. Commands, in order::
@@ -45,14 +45,13 @@ RULE = {'a': f'{MIN_WORDS} to {MAX_WORDS} words over the source paragraphs of th
         'd': 'the report is not the one of OP-01\'s first or second freeze'}
 
 TITLE = 'Notes on the sentences of three sections'
-_INTRO = ('Three sections from three documents; the rest of each is left out, and the text is rough as converted. '
-         'Two language models made the notes and nobody has checked them. ')
-_FROZEN_SUBTITLE = (_INTRO + '{unmarked} of the {sentences} sentences they were asked about have no note because the '
-                   'models differed, gave no answer or chose "other".')
-SUBTITLE = (_INTRO + 'Where the two models chose different notes, the sentence is marked as unsettled and names both '
+SUBTITLE = ('Three sections from three documents; the rest of each is left out, and the text is rough as converted. '
+            'Two language models made the notes and nobody has checked them. '
+            'Where the two models chose different notes, the sentence is marked as unsettled and names both '
             '({split} of the {sentences} sentences).')
 _NO_NOTE = ' {unmarked} have no note because a model gave no answer or chose "other".'
 NOT_ASKED = ' Another {words} words have no note because the models were not asked about them.'  # left out at 0
+EXPLAINED = ' Each note is explained where it first appears.'
 QUESTION = 'Do the notes on the highlighted sentences say what those sentences do in this section?'
 QUESTION_BODY = 'If a note seems wrong or unclear, say which one in the text field.'
 OPTIONS = ['Yes, mostly', 'Partly', 'No, mostly not', 'Cannot tell']
@@ -161,6 +160,7 @@ def page_data(sections, labels, definitions) -> dict:
     blocks, notes, questions, reasons, total, outside = [], [], [], Counter(), 0, 0
     order = {move: i for i, move in enumerate(definitions)}
     agreed_notes = unsettled_notes = marked = split = 0
+    explained = set()  # categories whose first note has been written
     for n, (section, pairs) in enumerate(zip(sections, labels, strict=True), 1):
         heading = rp.show(section['heading'] or '')
         if not heading:
@@ -202,14 +202,16 @@ def page_data(sections, labels, definitions) -> dict:
                     note_id, category, title, body = f'm{agreed_notes:02d}', move, move, definitions[move]
                 notes.append({'id': note_id, 'side': 'left', 'kind': 'move', 'block': block,
                               'start': rp._utf16(text[:start]), 'end': rp._utf16(text[:end]),
-                              'title': title, 'body': body, 'category': category})
+                              'title': title, **({} if category in explained else {'body': body}),
+                              'category': category})
+                explained.add(category)
     unmarked = sum(reasons.values())
     if marked + split + unmarked != total:
         raise Refusal('refused: highlight coverage does not match the labelled sentences')
     view = {'schema': 'doc-review/1', 'title': TITLE,
             'subtitle': SUBTITLE.format(split=split, sentences=total)
             + (_NO_NOTE.format(unmarked=unmarked) if unmarked else '')
-            + (NOT_ASKED.format(words=outside) if outside else ''),
+            + (NOT_ASKED.format(words=outside) if outside else '') + EXPLAINED,
             'categories': [{'key': move, 'label': move.capitalize()} for move in definitions]
             + [{'key': 'unsettled', 'label': 'Unsettled', 'color': '#BBBBBB'}],
             'blocks': blocks, 'annotations': questions + notes}
@@ -269,7 +271,7 @@ def _choice(loaded) -> dict:
 def freeze(out) -> dict:
     """Choose the three sections by rule, from text and counts only, and write OUT/freeze.json once."""
     record = {'row': 'MV-22', 'page': PAGE, 'rule': RULE, **_choice(load_sections()),
-              'wording': {'title': TITLE, 'subtitle': _FROZEN_SUBTITLE + NOT_ASKED, 'question': QUESTION,
+              'wording': {'title': TITLE, 'subtitle': SUBTITLE + _NO_NOTE + NOT_ASKED + EXPLAINED, 'question': QUESTION,
                           'body': QUESTION_BODY, 'options': OPTIONS},
               'code': rp.code_commit(), 'frozen_at': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
     rp.write_freeze(out, record)

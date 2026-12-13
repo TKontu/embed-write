@@ -165,7 +165,8 @@ class MarkTest(unittest.TestCase):
                              same(section(paras=[para(a, b)])))
         self.assertEqual(data['counts']['words_not_asked'], 6)
         self.assertTrue(data['view']['subtitle'].endswith(
-            'sentences). Another 6 words have no note because the models were not asked about them.'))
+            'sentences). Another 6 words have no note because the models were not asked about them. '
+            'Each note is explained where it first appears.'))
 
     def test_whole_text_once_and_in_order(self):
         secs = three()
@@ -189,14 +190,14 @@ class MarkTest(unittest.TestCase):
             self.assertEqual(q['body'], 'If a note seems wrong or unclear, say which one in the text field.')
             self.assertEqual(q['options'], ['Yes, mostly', 'Partly', 'No, mostly not', 'Cannot tell'])
             self.assertFalse({'start', 'end', 'quote'} & set(q))
-        for a in view['annotations']:
-            if a['side'] == 'left':
-                self.assertEqual((a['kind'], a['title'], a['body']), ('move', 'report', MOVES['report']))
+        notes = [a for a in view['annotations'] if a['side'] == 'left']
+        self.assertEqual({(a['kind'], a['title']) for a in notes}, {('move', 'report')})
+        self.assertEqual([a.get('body') for a in notes], [MOVES['report']] + [None] * (len(notes) - 1))
         self.assertEqual(view['subtitle'],
                          'Three sections from three documents; the rest of each is left out, and the text is rough as '
                          'converted. Two language models made the notes and nobody has checked them. Where the two '
                          'models chose different notes, the sentence is marked as unsettled and names both '
-                         '(0 of the 36 sentences).')
+                         '(0 of the 36 sentences). Each note is explained where it first appears.')
         self.assertEqual(len({a['id'] for a in view['annotations']}), len(view['annotations']))
 
     def test_refuses_no_heading_wrong_length_and_unknown_move(self):
@@ -217,6 +218,8 @@ class ColourTest(unittest.TestCase):
                                                      'qualify', 'conclude')}
     # sha256 of the document MV-22's builder made of ``mixed()``, taken at main 7d0fa91 before ``categories`` existed.
     OLD = '45708a6915b890021f064256ba636f0204f90284474b2d10543fb129ae887056'
+    # The same of ``repeated()``, taken at main a8bee55 before MV-30 left any explanation out.
+    MV29 = '5ea55300673263508a6c5a23fe6062a615d734c81ac038a37863479e78124229'
 
     def mixed(self):
         """Joined and split runs, every reason for no note, astral text, loose words and a paragraph without notes."""
@@ -251,8 +254,47 @@ class ColourTest(unittest.TestCase):
             else:
                 self.assertNotIn('category', a)
 
+    def with_bodies(self, view):
+        """The document with the explanations MV-30 leaves out put back, each key where MV-29 had it."""
+        for i, a in enumerate(view['annotations']):
+            if a['side'] == 'left' and 'body' not in a:
+                one, _, other = a['title'].partition(' or ')
+                body = (f'The two models differed here: one chose "{one}", the other "{other}". Neither is settled.'
+                        if other else self.EIGHT[one])
+                category = a.pop('category')
+                view['annotations'][i] = {**a, 'body': body, 'category': category}
+        return view
+
+    def repeated(self):
+        """``mixed()`` with unsettled notes of three pairs and settled moves that return in a later section."""
+        secs, labels = self.mixed()
+        labels[1][2] = ('explain', 'describe')
+        labels[2] = [('report', 'orient'), ('orient', 'orient'), ('qualify', 'conclude')]
+        return rm.page_data(secs, labels, self.EIGHT)['view']
+
+    def test_only_the_first_note_of_a_category_is_explained(self):
+        notes = [a for a in self.repeated()['annotations'] if a['side'] == 'left']
+        self.assertEqual([(a['id'], a['category'], 'body' in a) for a in notes], [
+            ('m01', 'orient', True), ('u01', 'unsettled', True), ('m02', 'report', True), ('m03', 'qualify', True),
+            ('m04', 'qualify', False), ('m05', 'describe', True), ('u02', 'unsettled', False),
+            ('m06', 'describe', False), ('m07', 'describe', False), ('m08', 'explain', True),
+            ('m09', 'explain', False), ('u03', 'unsettled', False), ('m10', 'orient', False),
+            ('u04', 'unsettled', False)])
+        self.assertEqual(notes[0]['body'], self.EIGHT['orient'])
+        self.assertEqual(notes[1]['body'], 'The two models differed here: one chose "orient", the other "report". '
+                                           'Neither is settled.')
+
+    def test_with_bodies_back_and_the_last_sentence_removed_it_is_the_mv29_document(self):
+        view = self.with_bodies(self.repeated())
+        last = ' Each note is explained where it first appears.'
+        self.assertTrue(view['subtitle'].endswith(
+            ' 1 have no note because a model gave no answer or chose "other". Another 5 words have no note because '
+            'the models were not asked about them.' + last))
+        view['subtitle'] = view['subtitle'].removesuffix(last)
+        self.assertEqual(hashlib.sha256(json.dumps(view, ensure_ascii=False).encode()).hexdigest(), self.MV29)
+
     def test_only_unsettled_notes_category_and_subtitle_differ_from_mv25(self):
-        view = self.view()
+        view = self.with_bodies(self.view())
         view['annotations'] = [a for a in view['annotations'] if a.get('category') != 'unsettled']
         self.assertEqual(view['categories'].pop()['key'], 'unsettled')
         del view['subtitle']
@@ -261,7 +303,7 @@ class ColourTest(unittest.TestCase):
                          '88489320bbd48197e3682ba8302860652438f0cddfaa399261ea80dc7295b4e3')
 
     def test_less_the_new_fields_and_subtitle_it_is_the_mv22_document(self):
-        view = self.view()
+        view = self.with_bodies(self.view())
         view['annotations'] = [a for a in view['annotations'] if a.get('category') != 'unsettled']
         view['subtitle'] = ('Three sections from three documents; the rest of each is left out, and the text is '
                             'rough as converted. Two language models made the notes and nobody has checked them. '
@@ -340,6 +382,13 @@ class BuildTest(unittest.TestCase):
         rm.freeze(self.out)
         frozen = json.loads((self.out / 'freeze.json').read_text())
         self.assertEqual([s['drawn'] for s in frozen['sections']], [0, 1, 2])
+        self.assertEqual(frozen['wording']['subtitle'],
+                         'Three sections from three documents; the rest of each is left out, and the text is rough as '
+                         'converted. Two language models made the notes and nobody has checked them. Where the two '
+                         'models chose different notes, the sentence is marked as unsettled and names both '
+                         '({split} of the {sentences} sentences). {unmarked} have no note because a model gave no '
+                         'answer or chose "other". Another {words} words have no note because the models were not '
+                         'asked about them. Each note is explained where it first appears.')
         with self.assertRaises(Refusal):
             rm.freeze(self.out)
 
@@ -374,7 +423,8 @@ class BuildTest(unittest.TestCase):
         got, blob, doc = self.built()
         self.assertNotIn('<', blob)
         self.assertEqual(doc['blocks'][0]['text'], self.sections[0]['heading'])
-        self.assertEqual({a['body'] for a in doc['annotations'] if a.get('category') == 'report'}, {MOVES['report']})
+        self.assertEqual([a['body'] for a in doc['annotations'] if a.get('category') == 'report' and 'body' in a],
+                         [MOVES['report']])
         self.assertEqual((got['sentences'], got['marked'], got['highlights'], got['questions']), (36, 22, 10, 3))
         self.assertEqual(got['passed_over'], {'a': 0, 'b': 0, 'c': 0, 'd': 0})
         with self.assertRaisesRegex(Refusal, 'exists'):
