@@ -20,6 +20,9 @@ Choices on points the row leaves open:
   (``passed_over``), by the first condition failed, in the order shown before, (b), (c), (d).
 - Item ids are the sentence numbers; the private key maps each to [drawn section, place among its sentences].
 - Words of a paragraph that stand in no frame sentence are shown and not asked about, as on MV-22's page.
+- A heading that the conversion cut out of a sentence may be shown under the section's real title: the private file
+  OUT/titles.json maps a section's place on the page ("1" is the first) to that title. The cut heading then stands as
+  a line of its own under it. No question, sentence, offset or order changes, nor does the freeze.
 - ``summary`` gives what step 2 waits for (how many are answered, whether all are). The marker's shares per move
   belong to the row's one ``read``.
 
@@ -136,7 +139,10 @@ def page_data(sections, definitions) -> dict:
         heading = rp.show(section['heading'] or '')
         if not heading:
             raise Refusal('refused: a section has no heading')
-        blocks.append({'id': f's{n}-heading', 'type': 'h2', 'text': heading})
+        title = rp.show(section.get('title') or '')
+        blocks.append({'id': f's{n}-heading', 'type': 'h2', 'text': title or heading})
+        if title:
+            blocks.append({'id': f's{n}-cut', 'type': 'p', 'text': heading})
         for k, paragraph in enumerate(section['paragraphs'], 1):
             text, spans, block = rp.show(paragraph['text']), sentence_spans(paragraph), f's{n}-p{k}'
             if spans is None:
@@ -213,6 +219,17 @@ def freeze(out) -> dict:
     return record
 
 
+def _titled(out, sections) -> list:
+    """The sections, with ``title`` where OUT/titles.json gives one. Caller: ``build``, after the choice is checked."""
+    path = Path(out) / 'titles.json'
+    titles = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    places = {str(n) for n in range(1, len(sections) + 1)}
+    if not isinstance(titles, dict) or not set(titles) <= places or not all(
+            isinstance(t, str) and t.strip() for t in titles.values()):
+        raise Refusal('refused: titles.json does not give titles to sections of the page')
+    return [{**s, 'title': titles[str(n)]} if str(n) in titles else s for n, s in enumerate(sections, 1)]
+
+
 def build(out, root, page=PAGE) -> dict:
     """Build and register the page from the frozen choice; its key goes to OUT first. Returns counts only."""
     out, root = Path(out), Path(root).resolve()
@@ -225,7 +242,8 @@ def build(out, root, page=PAGE) -> dict:
     choice = _choice(loaded)
     if any(frozen.get(k) != v for k, v in choice.items()):
         raise Refusal('refused: the sections chosen now differ from the freeze')
-    view = page_data([loaded['sections'][s['drawn']] for s in choice['sections']], loaded['inventory'])
+    sections = _titled(out, [loaded['sections'][s['drawn']] for s in choice['sections']])
+    view = page_data(sections, loaded['inventory'])
     html, page_sha, template_sha = rp.render_doc_review(page, view, template)
     places = [[s['drawn'], pos] for s in choice['sections'] for pos in range(s['sentences'])]
     key = {'page': page, 'page_sha256': page_sha, 'template_sha256': template_sha, 'freeze_sha256': ec.sha256(path),

@@ -172,6 +172,13 @@ class PageTest(unittest.TestCase):
             with self.assertRaises(Refusal):
                 rg.page_data(sections, moves)
 
+    def test_a_title_replaces_the_heading_and_the_heading_stays_as_a_line(self):
+        titled = rg.page_data([dict(self.sections[0], title='STAGE  9'), self.sections[1]], EIGHT)
+        self.assertEqual(titled['annotations'], self.view['annotations'])
+        old = self.view['blocks']
+        self.assertEqual(titled['blocks'], [{'id': 's1-heading', 'type': 'h2', 'text': 'STAGE 9'},
+                                            {'id': 's1-cut', 'type': 'p', 'text': old[0]['text']}, *old[1:]])
+
 
 class BlindCodeTest(unittest.TestCase):
     def test_the_module_names_no_label_source(self):
@@ -277,6 +284,27 @@ class BuildTest(unittest.TestCase):
         path.write_text(json.dumps({rg.PAGE: {'schema': 'doc-review-answers/1', 'doc_id': doc['id'],
                                               'answers': answers, **over}}))
         return path
+
+    def test_titles_change_the_headings_only(self):
+        _, plain = self.built()
+        (self.out / 'titles.json').write_text(json.dumps({'2': 'STAGE 9'}))
+        self.root = self.root.with_name('root2')
+        rg.build(self.out, self.root)
+        html = (self.root / 'pages/moves-gold-r313.html').read_bytes()
+        doc = json.loads(html[len(self.outside[0]):-len(self.outside[1])])
+        self.assertEqual(doc['annotations'], plain['annotations'])
+        changed = [b for b in doc['blocks'] if b not in plain['blocks']]
+        self.assertEqual([(b['id'], b['text']) for b in changed],
+                         [('s2-heading', 'STAGE 9'), ('s2-cut', 'Old harbour walls')])
+        self.assertNotEqual(doc['page_sha256'], plain['page_sha256'])
+
+    def test_titles_for_no_section_or_no_text_refuse(self):
+        rg.freeze(self.out)
+        for titles in ({'8': 'x'}, {'0': 'x'}, {'1': ' '}, {'1': 3}, ['x']):
+            (self.out / 'titles.json').write_text(json.dumps(titles))
+            with self.assertRaisesRegex(Refusal, 'titles'):
+                rg.build(self.out, self.root)
+        self.assertFalse((self.root / 'pages').exists())
 
     def test_freeze_writes_the_sections_once(self):
         rg.freeze(self.out)
