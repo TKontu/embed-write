@@ -1,0 +1,221 @@
+{
+  "gate": "open_labels",
+  "row": "MV-40",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034); no chat request before that, the smokes included. smoke, annotate and read refuse until this file stands on origin/main byte for byte; smoke and annotate also until row MV-41's record, experiments/preregistration/open_codebook.json, stands there.",
+  "confirmed_by": "Planner-frozen MV-40 under D-092 (D-031). R313/A288 submits this record, in the PR of branch task/r313-mv40-step1, for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-13T18:57:58Z",
+  "aliases": {
+    "L": "c0.qwen4-35b-a3b-iq4",
+    "E": "c0.gemma-26b"
+  },
+  "lease_claims": {
+    "L": "llm=c0.qwen4-35b-a3b-iq4",
+    "E": "llm=c0.gemma-26b"
+  },
+  "opt_in": "Row MV-40 under D-092, the operator's direction to discover openly before any new scheme; that both annotators are these two local models is the planner's choice there (D-031). No text leaves the machine. The operator or the loop manager may withdraw this before step 2.",
+  "freeze_path": "output/moves/mv40-r313/freeze.json",
+  "freeze_sha256": "f9e71a12a70a3bb8b82442206bfac7777716715f568fc6c908eeaa99612f9627",
+  "module_sha256": "d5caef883aaf0fcf048357fe001a8cdb68f903e42601261912b0576410394bf4",
+  "rule_source": "docs/todo-09-corpus.md, MV-40, frozen before any build; seen_when_freezing, pool, split_and_draw, operators_documents, annotators, never_training_data, threshold, leads_to, limits, caps_and_card and order are the row's text, whole bullets",
+  "seen_when_freezing": "Seen when freezing: D-090 to D-092, the figures of MV-09, MV-23 and MV-27, and the counts below, from text and stored freezes alone. Not seen: any open phrase about a sentence of this draw.",
+  "known_since": "Nothing was added to the row's list: no open phrase exists, and this step opened no stored label and none of MV-33's answers. It read text, stored freezes and the gateway's model listing (one GET, no chat request; both aliases stood in it).",
+  "metric": "Per annotator, on the 3,007 discovery sentences: the share without an a; the share its ten most frequent a-phrases cover, in the row's normal form; the share whose b is nothing or missing.",
+  "pool": "sections with at least 5 mapped sentences and at most 6,000 words (a longer one has not been shown to fit the readers; 3 are left out), in no development or main section draw of any earlier row: MV-10, MV-15/16, MV-20, SQ-06 with its neighbours, MV-22, MV-26, MV-27, MV-28, MV-32, MV-33, MV-35, MV-36, smokes included. MV-37's draw does not exclude: nobody has read it. Sections and mapped sentences are those of `moves/paragraphs-r313-v2/membership.jsonl` as record `moves_zones_2` pins it (3,021 sections, 40,607 sentences, 65 documents). A section's words are the whitespace-separated words of its heading and its source paragraphs as `moves_zones.section_views` gives them. Counted: the pool holds 1,549 sections, 27,568 sentences, 62 documents; the three left out hold 6,976, 9,888 and 15,542 words, the longest kept 5,509. Two earlier uses are allowed and recorded: single sentences of MV-09's three draws, and the paragraphs of ZP-01 and ZP-14.",
+  "split_and_draw": "areas sorted by name; in each, its documents with a section in the pool sorted by raw `doc_id`, `rng.permutation`, the first to *discovery*, the second to *test*, and so on in turn. A section of up to 25 mapped sentences is one stretch; a longer one of n sentences is cut into m = round(n / 20) stretches at the positions round(i · n / m) for i = 0 to m, both by Python's `round` (a half goes to the even number; 26 to 29 sentences stay one stretch). A document's stretches are listed section by section in the sorted order of the `section_key` strings, a section's stretches in reading order. Every `rng.permutation` is `rng.permutation(len(list))` and gives the order of that list. For *discovery*: first, for each area in turn and each of its discovery documents in id order, a permutation of the document's stretches; then, after the last area, for each area in turn a permutation of its discovery documents in id order. Rounds over the areas in name order take one stretch each: from the area's document, among those with a stretch left, that has given the fewest stretches (ties: the earlier in the area's permutation), the last stretch of its permuted list not yet taken (the list is used from its end). An area with no stretch left is passed over. The draw stops inside a round as soon as the sentences reach 3,000. Then the same for *test* until 900; that half belongs to MV-42 and this row only freezes its list. Counted: **discovery 189 stretches, 3,007 sentences, 126 sections, 33 documents, all 7 areas** (204 to 622 sentences an area, the largest document 0.061); **test 58 stretches, 907 sentences, 47 sections, 29 documents, all 7 areas** (102 to 161 an area). `freeze` stops on other counts, and stores the whole order of each half beyond the stop. The direction's \"about 150 sections\" is met by 189 stretches of 126.",
+  "operators_documents": "if any arrive before this row's requests end, they are read the same way as a stratum of their own, by the two local models only, up to 10 stretches each; they enter no count above and no figure with the corpus. Nothing waits for them.",
+  "annotators": "L, `c0.qwen4-35b-a3b-iq4`, then E, `c0.gemma-26b`, each alone over the whole draw, temperature 0, MV-20's local client and display of the section, each stretch in ceil(length / 10) requests of near equal length, the longer first (21 sentences: 7, 7, 7), since all of L's failed jobs in MV-35 were requests of one sentence: 364 first requests each. E goes through a private instance of the same client whose alias check admits `c0.gemma-26b` by ZP-13's c0 rule; settings are MV-19's for both (max_tokens 16384, timeout 900 s, presence_penalty 0), and the display is `moves_targets._prompt`'s. Neither sees the other's answers.",
+  "prompt": "You read one section of a document of one of many kinds: its heading and its full text in reading order, with paragraph breaks. Unnumbered text is context only.\n\nFor each sentence in the list under the section, answer two questions in your own words.\na: What is this sentence doing for the reader?\nb: What else is notable about how it's written? Say 'nothing' if nothing is.\n\nEach answer has at most 12 words. Write about what the sentence does and how it is written, not about its topic.\n\nReply with two lines per sentence, \"<n>a: <answer>\" and \"<n>b: <answer>\", and nothing else.\n\nTwo examples from an assembly manual for a shelf. They show the form of a reply only, not what to look for:\n1. SENTENCE: Lay the two side boards on the floor with the holes facing up.\n1a: gives the next action to take\n1b: speaks to the reader directly\n2. SENTENCE: The bag holds the screws.\n2a: points out where a part is kept\n2b: nothing\n\n{items}",
+  "items": "Heading: <heading>\n\n<the section's source paragraphs>\n\nSentences to label:\n<k>. SENTENCE: <the sentence>\n",
+  "word_test": [
+    "apparatus",
+    "orient\\w*",
+    "descri\\w*",
+    "explain\\w*",
+    "explanat\\w*",
+    "report\\w*",
+    "support\\w*",
+    "qualif\\w*",
+    "conclu\\w*",
+    "set-?up",
+    "set up",
+    "method\\w*",
+    "result\\w*",
+    "limit\\w*",
+    "counter\\w*",
+    "referenc\\w*",
+    "hedg\\w*",
+    "boost\\w*",
+    "cite",
+    "cites",
+    "cited",
+    "citing",
+    "citation",
+    "citations",
+    "sourc\\w*",
+    "quantif\\w*",
+    "evaluat\\w*",
+    "unsupported",
+    "overreach\\w*",
+    "recommend\\w*",
+    "sequenc\\w*",
+    "timeline\\w*",
+    "caus\\w*",
+    "claim\\w*",
+    "illustrat\\w*",
+    "assum\\w*"
+  ],
+  "never_training_data": "no phrase of this row, and no label derived from one, trains or scores a model. Its output designs the scheme, and at most 3 examples per category go into a later labelling prompt; those sentences are then labelled and scored nowhere.",
+  "threshold": "this row makes data and no category. `read` gives, per annotator: sentences answered to a and b; share of \"nothing\"; distinct phrases; median length; the same per area and for stretches of long sections apart. **Readings (in this order):** (1) \"an annotator does not answer steadily\" if one leaves more than 0.10 of the sentences without an a; (2) \"the answers collapse\" if one gives its ten most frequent a-phrases to more than 0.60 of its sentences, a phrase being the whole answer in NFKC, lower case, with every character that is not a letter or a space removed and spaces collapsed: this catches canned labels only; (3) \"the open labels can be consolidated\", with the words \"for a only\" if an annotator's b is \"nothing\", or missing, for more than 0.95 of its sentences. Every reading carries \"two local language models, 33 documents, 73 % of the sentences from sections of over 40 sentences, no expert or operator judgment\". Beside, deciding nothing: per annotator the share of sentences covered by its ten most frequent first words of a, and of b. A line counts with or without list marks or bold around \"<n>a:\"; a doubled or missing line is missing; an answer over 12 words is kept and counted; \"nothing\" is b in the normal form of reading (2) equal to \"nothing\" or \"nothing notable\". A job is asked again only while an a is missing; after three replies the reply with the most a-lines stands and what it lacks is missing.",
+  "leads_to": "(3) MV-41. (1), (2) the planner decides, before MV-41 is run.",
+  "limits": "the two questions already split function from manner, before any phrase exists; \"for the reader\" asks for a function towards a reader and not, say, for a kind of statement; the allowed \"nothing\" will make b sparse; two models can share a blind spot, and their own training holds schemes of this kind; several sentences a request can make the phrases alike; sections of over 40 sentences, which no reader has been checked on (MV-37 step 2 is held), carry 2,195 of the 3,007 sentences, and 48 of the 126 sections have 5 to 9 sentences; mapped sentences only; a phrase is not a judgment that the sentence does it well.",
+  "caps_and_card": "1,000 attempts in all, 3 per job, smokes included (one request per annotator, its longest prompt, its answer not used as data; the smoke passes only if every a-line and b-line of its reply parses, otherwise nothing more is sent and the planner decides through a new reviewed freeze). Only under a granted `gq run -c llm=c0.<model>` lease, one model at a time, card c0 only, D-089's card rule; estimate 30 minutes each, revised from the smoke's seconds before `annotate` starts. Each model is unloaded when its pass ends, also on failure (D-089). Resumable journal, no job with an outcome sent again. The lane records each model's context size and shows that its longest prompt was taken whole, or stops.",
+  "order": "step 1, no request: `experiments/open_labels.py` (`freeze`, `smoke`, `annotate`, `read`; caller: its command line), tests first on invented data and a loopback reader, `output/moves/mv40-r313/freeze.json` (private), the record `experiments/preregistration/open_labels.json` with the prompt in full; blocked if `c0.gemma-26b` is not among the gateway's models (the gateway's `GET /v1/models` through the client's listing, no chat request; `gq claims` names no model): the planner then puts DeepSeek in its place, corpus text only, through a new reviewed freeze under D-094's cap, which also changes this row's title and leaves the operator's documents to L alone. Strong-model review, MV-41 frozen and merged, then step 2. Phrases stay private: they can quote the text. Until MV-42 is frozen nobody opens the journal's phrases but MV-41's module and its auditor; the planner sees `read`'s counts only. — check: tests with fixed seeds (the draw's counts; no document in both halves; no section of an earlier draw; the word test on the prompt, with each stem caught once; both parsing rules; a missing a or b parsed as missing; refusal without a lease, on another digest or an unconfirmed record); counts and figures only in the PR, no corpus text, phrase, document id or title; gate.",
+  "executor_choices": [
+    "**Order of the stages.** Both smokes come before either pass, and a smoke that does not pass stops both annotators: the row sends nothing more then, and L's answers would fall with the freeze. E's pass waits until every job of L has an outcome. The smokes refuse without MV-41's record too, since the row freezes MV-41 before the first request.",
+    "**A smoke** is one request whatever comes of it; lost in transport it is not sent again. \"The longest prompt\" is the one with the most words. Its line keeps counts and no phrase. It also stops if the gateway counts fewer prompt tokens than the prompt has words: such a prompt was not taken whole. Where the gateway gives no count the line says null, and the lane shows it another way. A model's context size is the lane's to record.",
+    "**Parsing.** Markdown bold or italics may stand around \"<n>a:\" or around the whole line, and a list mark before it. An answer without a letter or a digit is missing. A line for a number that was not asked is no answer and spoils none. A reply cut for length answers nothing, as in MV-20.",
+    "**Attempts.** The three attempts of a job are its replies. A request lost in transport ends the command with ``waiting:``, counts toward the cap and not toward the three. Of two replies with as many a-lines the earlier stands, with its own b-lines. HTTP 400 and 413 are a refusal for length, which stops that journal for the planner.",
+    "**Lease and card.** ``gq status`` is read before every request: the lane's own lease must stand there as granted and name the model asked, else the stage is refused. The request may load its model over any model on card c0 that no lease names (D-089). It waits for a leased one, for one whose name gives no card, for its own model while it is neither ready nor gone, and where the status or the listing is unreadable. The lane unloads, not this module.",
+    "**Figures.** \"Nothing\" is given as a share of the b that were answered and, with the missing ones, of all sentences. Distinct phrases are counted in reading (2)'s normal form, those of b without \"nothing\"; the median length is in words, of b without \"nothing\". The shares of the ten most frequent phrases and first words are of all sentences. A long section has over 40 mapped sentences. Areas are numbered by name.",
+    "**Earlier draws** are read from each row's last freeze; the superseded freezes of MV-20 and MV-26 add no section.",
+    "**The operator's documents** are off unless a folder is given: one Markdown file each. Their sentences are those the second version of the frame's rules keeps, without its rule on words that are rare in the corpus, and without its boilerplate list and hand-set bounds. Each is placed in its paragraph as the corpus's are, under the same limits and cuts. A document gives the first ten stretches of its own list, permuted by a fresh generator of the same seed and used from its end. They are asked after the annotator's corpus pass, stand in a journal of their own under the file's sha256, count toward the cap, and leave room for one request of every corpus job not yet answered. ``read`` with the folder writes their counts to a file of their own, without a reading."
+  ],
+  "counts": {
+    "mapped": {
+      "sections": 3021,
+      "sentences": 40607,
+      "documents": 65
+    },
+    "earlier_sections": 426,
+    "pool": {
+      "sections": 1549,
+      "sentences": 27568,
+      "documents": 62
+    },
+    "too_long": [
+      6976,
+      9888,
+      15542
+    ],
+    "longest_kept": 5509,
+    "discovery": {
+      "stretches": 189,
+      "sentences": 3007,
+      "sections": 126,
+      "documents": 33,
+      "areas": 7,
+      "smallest_area": 204,
+      "largest_area": 622,
+      "largest_document": 0.061,
+      "sentences_of_sections_over_40": 2195,
+      "sections_of_5_to_9": 48
+    },
+    "test": {
+      "stretches": 58,
+      "sentences": 907,
+      "sections": 47,
+      "documents": 29,
+      "areas": 7,
+      "smallest_area": 102,
+      "largest_area": 161,
+      "largest_document": 0.088,
+      "sentences_of_sections_over_40": 669,
+      "sections_of_5_to_9": 17
+    }
+  },
+  "first_requests": {
+    "L": 364,
+    "E": 364
+  },
+  "words": {
+    "as_sent": 791504,
+    "longest": 5751
+  },
+  "cap": 1000,
+  "attempts": 3,
+  "seed": 40001,
+  "bars": {
+    "without_a": 0.1,
+    "collapse": 0.6,
+    "nothing": 0.95,
+    "top": 10
+  },
+  "local": {
+    "L": {
+      "base": "http://192.168.0.94:9292/v1",
+      "alias": "c0.qwen4-35b-a3b-iq4",
+      "timeout": 900,
+      "max_tokens": 16384,
+      "temperature": 0,
+      "presence_penalty": 0
+    },
+    "E": {
+      "base": "http://192.168.0.94:9292/v1",
+      "alias": "c0.gemma-26b",
+      "timeout": 900,
+      "max_tokens": 16384,
+      "temperature": 0,
+      "presence_penalty": 0
+    }
+  },
+  "prompt_sha256": "681bf7fb4e9c32676935567f3bd0c05f0a7cea854ce294622b97267054320bf1",
+  "prompts_sha256": {
+    "smoke": "57d7167ae12fe0bb2867cd585d0f60416459049dc9dcf1d4b576da041bb99d1b",
+    "annotate": "df95c9bd01198a3c05ac85b674d273de97cf59a75a4c9bb6c2d33da32e3ac0d3"
+  },
+  "reused_sha256": {
+    "annotation_sample.py": "623ffe876e4245fecf9be69619cf56d08b103fc190909d45f170a7cd178be882",
+    "epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
+    "epistemic_frame.py": "ad8f6e2daed960f1ef5c5f86e466d189bd8abcb0b850de94e4e5fd384a16cc64",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121",
+    "move_reports.py": "f27ef05bd156f2039d799ff866c1134494dde8e17d05897627b3bfb064486f85",
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_paragraphs.py": "8eb81c84c13884962408cc2f2257321de34cba7a374b3d7ca83a893792e3f376",
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6"
+  },
+  "inputs_sha256": {
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "mv09_freeze": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300",
+    "inventory": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca",
+    "mv09_results": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69",
+    "mv09_labels": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea",
+    "converted_sources": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f",
+    "mv10_freeze": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones_freeze": "0b99fe2c29307873842292f727fc4ccacc6f4c175e83fb93144d7df5798eed18",
+    "zone_file": "f708df21d87621d6a170e7b16d2568a5474a491b4c525fe62b7f3141e7e565cf"
+  },
+  "earlier_sha256": {
+    "zones-r313": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones2-r313": "c5ce5e66532ef360b8b46b2ae727d9a126440bd3cebf44ae9d72b3c5d0309b1d",
+    "mv20-r313": "5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83",
+    "sq06-r313": "957494ff984e14cc9bdf80fe52e558575b10cd7a3e944c38d8761de03ac9c665",
+    "mv22-r313": "2b202ce73fedf6164d10f2f60addde84c30966fdbaf6a38747a79d9a875cf155",
+    "mv26-r313": "31eefb172e713087787a2ed12fb9d066bb228a9b7dedb611d73e0e0649b63355",
+    "mv27-r313": "c5a6d8b7c23d1c84166d63ef3b3f6167d498dec1448ab7d3ec2bdeffbc2c1510",
+    "mv28-r313": "d9ebf5a4556f1865217048b30916b7afc914288640ad058c25cbb00755e8d50a",
+    "mv32-r313": "313a8d9b05b1abc6d7dc42f07450b4c9d07547d318bfb7e4a0abacb494d18a92",
+    "mv33-r313": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b",
+    "mv35-r313": "271b01248985b2480fc1b865569b03ee5fe4cb46a26b97b7ebf7faf7d40a0ae9",
+    "mv36-r313": "e3d5c46573140ddce271a14b75e46b528dfc595a1cfbd008ff311cd9d030a0b1"
+  },
+  "thread_caps": {
+    "OPENBLAS_NUM_THREADS": "4",
+    "OMP_NUM_THREADS": "4",
+    "MKL_NUM_THREADS": "4"
+  },
+  "commands": [
+    "freeze",
+    "smoke L",
+    "smoke E",
+    "annotate L",
+    "annotate E",
+    "read"
+  ]
+}
