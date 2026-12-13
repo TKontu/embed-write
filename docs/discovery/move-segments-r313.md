@@ -49,3 +49,91 @@ Frozen twice, both before any request: the strong-model review (PR #1292, M1) fo
 freeze_sha256=31eefb172e713087787a2ed12fb9d066bb228a9b7dedb611d73e0e0649b63355
 module_sha256=b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799
 ```
+
+## The run (step 2)
+
+R313/A266, 2026-12-13. **Unaudited: the D-023 audit comes before the reading is reported.** The sections above were written before any request and are unchanged.
+
+**Reading (3), verbatim:** "these cuts do not help the readers by 0.10 or more; a smaller gain is not excluded". Its qualifier: "on labels of two language models, 75 sections of 35 documents, no expert or operator judgment".
+
+**Basis:** two LLM readers (M is MiniMax-M3, D is deepseek-v4-flash), 986 sentences in 75 sections of 35 documents. No person judged a boundary. Every kappa is between M and D.
+
+**Leads to** (the row's words for this reading): "these cuts are not used; the next boundary row lets the readers mark the boundaries themselves".
+
+### Kappa of the cuts
+
+W is the window cuts, R the random cuts, S single sentences. Intervals are from 2,000 document resamples. Figures are rounded to 3 places; the reading was taken from the unrounded ones.
+
+| Figure | Sentences used | Sentences | Documents | Kappa, first | Kappa, second | Difference | 95 % interval | Resamples left out |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main: W minus R | both readers answered in W and R | 979 | 35 | 0.647 | 0.629 | 0.018 | -0.056 to 0.093 | 0 |
+
+Reading (2) needs a difference of at least 0.05 and a lower end above 0; neither holds. Reading (3) needs an upper end under 0.10, and the upper end is 0.093. The 986 asked sentences less the 7 of the one failed job (below) give the 979.
+
+Unanswered share of the items (the bar is 0.10, for W and R):
+
+| Arm | M | D |
+| --- | ---: | ---: |
+| S | 0.000 | 0.000 |
+| W | 0.003 | 0.000 |
+| R | 0.000 | 0.000 |
+
+### Beside, deciding nothing
+
+Kappa(S) on the sentences answered in all three arms is 0.654.
+
+| Figure | Sentences used | Sentences | Documents | Kappa, first | Kappa, second | Difference | 95 % interval | Resamples left out |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| W minus S | answered in all three arms | 979 | 35 | 0.647 | 0.654 | -0.007 | -0.054 to 0.037 | 0 |
+| R minus S | answered in all three arms | 979 | 35 | 0.629 | 0.654 | -0.025 | -0.093 to 0.039 | 0 |
+| W minus R, wide | in a segment of two or more sentences in W or in R | 845 | 35 | 0.638 | 0.621 | 0.018 | -0.063 to 0.099 | 0 |
+
+Items of two or more sentences given another label than most of their sentences got in S, from the same reader. A tie counts as the same label, whatever the item got; "ties, none of them" counts the ties where the item got none of the tied labels.
+
+| Cut | Reader | Items | Another label | Share | Ties | Ties, none of them | Item unanswered | No sentence answered in S |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| W | M | 242 | 30 | 0.124 | 95 | 15 | 1 | 0 |
+| W | D | 243 | 20 | 0.082 | 87 | 15 | 0 | 0 |
+| R | M | 243 | 37 | 0.152 | 128 | 25 | 0 | 0 |
+| R | D | 243 | 20 | 0.082 | 129 | 15 | 0 | 0 |
+
+Agreement per move, one against the rest, on the 979 sentences answered in all three arms: kappa (sentences M gave it / D gave it / both). These have no interval.
+
+| Move | S | W | R |
+| --- | ---: | ---: | ---: |
+| apparatus | 0.611 (15 / 27 / 13) | 0.691 (23 / 20 / 15) | 0.853 (25 / 31 / 24) |
+| orient | 0.748 (69 / 77 / 56) | 0.736 (77 / 84 / 61) | 0.671 (75 / 80 / 54) |
+| describe | 0.661 (290 / 339 / 242) | 0.605 (288 / 353 / 235) | 0.627 (268 / 332 / 222) |
+| explain | 0.688 (151 / 125 / 101) | 0.675 (171 / 148 / 116) | 0.649 (192 / 144 / 119) |
+| report | 0.622 (245 / 155 / 139) | 0.621 (186 / 147 / 114) | 0.622 (222 / 174 / 138) |
+| support | 0.489 (39 / 66 / 27) | 0.542 (74 / 75 / 43) | 0.584 (44 / 52 / 29) |
+| qualify | 0.610 (53 / 70 / 39) | 0.687 (58 / 50 / 38) | 0.609 (60 / 60 / 38) |
+| conclude | 0.730 (105 / 116 / 84) | 0.730 (95 / 98 / 73) | 0.554 (89 / 105 / 58) |
+| other | 0.371 (12 / 4 / 3) | 0.543 (7 / 4 / 3) | 0.399 (4 / 1 / 1) |
+
+### Limits, verbatim from the record
+
+"LLM-on-LLM, no person judged a boundary; agreement is not correctness, and a better boundary that does not raise agreement is missed here; one random draw of cuts; three of four segments in MV-20's sections are one sentence long, so W and R share much; the interval covers documents, not the draw of cuts; T and the vectors come from one model and one set of sections; documents with many sections are held to three; a true gain under about 0.07 is likely to be missed; the stand-in has no noise between requests, so the real standard error is likely larger."
+
+### Requests and provenance
+
+| Stage | Reader | Requests | Attempts | Failed jobs | Length cuts |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `smoke` | M | 1 | 1 | 0 | 0 |
+| `smoke` | D | 1 | 1 | 0 | 0 |
+| `cloud` | M | 533 | 533 | 1 | 0 |
+| `cloud` | D | 326 | 326 | 0 | 0 |
+| All | | 861 | 861 | 1 | 0 |
+
+The pass planned 855 first requests; 4 more were second and third attempts on two jobs of M, and no request was lost in transport. One of the two was answered in full at its third attempt; the other, in W, had no full answer after three, so its 2 items count as unanswered. The journal keeps labels and not replies, so why those five replies were no full answer cannot be told from it. The cap is 1,200 attempts. Each stage was run once and completed, with no waiting stop.
+
+- Commit: f847d921da1ea6fa62ef67d8d5fb003a6a13f10c, worktree clean.
+- Times (UTC): `smoke` 06:24:22 to 06:24:30, `cloud` 06:24:35 to 06:38:33, `read` from 06:38:43. The request stages take no lease.
+- `read`: lease 5010123c14 (`cpu:2`), threads capped at 2 (`OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS`, `MKL_NUM_THREADS`), numpy 2.5.5, 9.6 s.
+- Private output in `output/moves/mv26-r313/`, sha256:
+
+```
+freeze.json    31eefb172e713087787a2ed12fb9d066bb228a9b7dedb611d73e0e0649b63355
+requests.jsonl 0aae85c1b6e43344aad5648c7d38f6e033377c969864ed8cbb017568f419ecef
+results.json   43d335ac5cd00908e475656384b6b9227d29a86fc5c82bd529de9d6cfceeb75b
+```
