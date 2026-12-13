@@ -1,0 +1,2060 @@
+{
+ "item": "IN-01 and the demo halves of IN-02 to IN-05: the demo's inspector, its \"Method\" link and its correction",
+ "environment": "headless Chromium over CDP; made-up labels and flags, no analysis produced them; no person judged whether the panel is understood (G-09)",
+ "document": "LLM-built synthetic, generated deterministically (bench/overview-rule.js): block 0 a heading of five words, blocks 1 to 39 paragraphs of 60 words",
+ "page": "the demo's own page at its default address, served by startServer on temporary folders, corrections included",
+ "stated": {
+  "texts": {
+   "values": {
+    "signal": "Move",
+    "value": "Method",
+    "confidence": "1",
+    "layer": "provisional"
+   },
+   "evidence": "Method follows Context in 1 of 1 samples",
+   "candidates": [
+    "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)",
+    "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+   ],
+   "register": [
+    "Feature: sentence length",
+    "Note: longer than usual",
+    "Distance: 0.42"
+   ],
+   "none": "No candidate evidence found",
+   "click": "Context",
+   "corrected": {
+    "value": "Finding",
+    "layer": "expert correction",
+    "text": "Corrected by expert (was Method)"
+   },
+   "record": {
+    "block": 10,
+    "label": "finding",
+    "previous": "method",
+    "source": "expert"
+   }
+  },
+  "support": [
+   {
+    "block": 10,
+    "candidates": [
+     {
+      "block": 3,
+      "score": 0.4
+     },
+     {
+      "block": 12,
+      "score": 0.9
+     }
+    ]
+   },
+   {
+    "block": 11,
+    "candidates": []
+   }
+  ],
+  "register": [
+   {
+    "block": 10,
+    "feature": "sentence length",
+    "note": "longer than usual",
+    "distance": 0.42
+   }
+  ],
+  "colour_of_finding": "#d08b2c",
+  "method_text": {
+   "name": "Finding",
+   "definition": "States what the work found."
+  },
+  "wait_ms": 5000,
+  "block_top_px": 200,
+  "viewport": {
+   "width": 1366,
+   "height": 768,
+   "scale": 1
+  },
+  "themes": [
+   "light",
+   "dark"
+  ],
+  "controls": {
+   "panel": ".inspector { visibility: hidden }",
+   "point": "a capturing mouseover listener on window that stops the event",
+   "method": ".method-texts { display: none }",
+   "correct": "a PUT under /api/corrections/ gets new Response('', { status: 500 })"
+  }
+ },
+ "notes": {
+  "parts": "the faults of each part; none is a pass",
+  "boxes": "[left, top, right, bottom] in CSS pixels of the window; window.bar: the top bar's lower edge; at_point: the topmost element in the middle of a box",
+  "press": "by: how a control of the panel was pressed; out_of_view: why not with the mouse; the link's is recorded, not judged",
+  "correct": "ms: from the press to the last reading, read every animation frame until it reads as stated or 5 s are over",
+  "controls": "true: the reading the control is meant for failed as stated",
+  "already_failed": "the readings of each control that had failed in the run proper too; for those the control shows nothing",
+  "not_judged": "value_after_loading, the boxes of panel and side_column, from_block_10_to_save, block_30_top (how far the press on the link moved the text), every selection",
+  "mouse": "it waits at the window's corner, on the top bar, during each load"
+ },
+ "commit": "987455694861ca9e3d5e79ed228695025d45f2a0",
+ "browser": "Chrome/141.0.7390.37",
+ "node": "v22.23.2",
+ "os": "linux 7.0.0-48-generic",
+ "math_threads": {
+  "OPENBLAS_NUM_THREADS": "2",
+  "OMP_NUM_THREADS": "2",
+  "MKL_NUM_THREADS": "2"
+ },
+ "started": "2026-12-13T00:41:08.668Z",
+ "reading": "failed: light: panel in view, dark: panel in view",
+ "expected_404": {
+  "/api/sections/overview.md": 12,
+  "/api/placement/overview.md": 12
+ },
+ "runs": [
+  {
+   "theme": "light",
+   "results": {
+    "nothing there": "pass",
+    "point": "pass",
+    "panel in view": "fail",
+    "click": "pass",
+    "method text": "pass",
+    "correct": "pass",
+    "document": "pass",
+    "kept": "pass"
+   },
+   "controls": {
+    "panel": true,
+    "point": true,
+    "method": true,
+    "correct": true
+   },
+   "already_failed": {
+    "panel": [
+     "select",
+     "save"
+    ],
+    "point": [],
+    "method": [],
+    "correct": []
+   },
+   "parts": {
+    "nothing there": [],
+    "point": [],
+    "panel in view": [
+     {
+      "fault": "outside the window",
+      "of": "select",
+      "read": [
+       1027.875,
+       860.9375,
+       1095.875,
+       879.9375
+      ]
+     },
+     {
+      "fault": "covered",
+      "of": "select",
+      "read": null
+     },
+     {
+      "fault": "outside the window",
+      "of": "save",
+      "read": [
+       1095.875,
+       859.9375,
+       1142.265625,
+       880.9375
+      ]
+     },
+     {
+      "fault": "covered",
+      "of": "save",
+      "read": null
+     }
+    ],
+    "click": [],
+    "method text": [],
+    "correct": [],
+    "document": [],
+    "kept": []
+   },
+   "figures": {
+    "value_after_loading": "Context",
+    "nothing_there": {
+     "click": {
+      "at": [
+       518.203125,
+       211.0625
+      ],
+      "block_top": 200.0625,
+      "selection": [
+       7,
+       7
+      ]
+     },
+     "facts": {
+      "empty": "No signal here",
+      "values": [],
+      "evidence": null,
+      "candidates": [],
+      "none": null,
+      "register": null,
+      "corrected": null
+     }
+    },
+    "point": {
+     "at": {
+      "7": {
+       "at": [
+        518.203125,
+        211.0625
+       ],
+       "block_top": 200.0625
+      },
+      "10": {
+       "at": [
+        511.7578125,
+        210.5625
+       ],
+       "block_top": 199.5625
+      },
+      "11": {
+       "at": [
+        513.2578125,
+        210.5625
+       ],
+       "block_top": 199.5625
+      }
+     },
+     "facts": {
+      "7": {
+       "empty": "No signal here",
+       "values": [],
+       "evidence": null,
+       "candidates": [],
+       "none": null,
+       "register": null,
+       "corrected": null
+      },
+      "10": {
+       "empty": null,
+       "values": [
+        [
+         "signal",
+         "Move"
+        ],
+        [
+         "value",
+         "Method"
+        ],
+        [
+         "confidence",
+         "1"
+        ],
+        [
+         "layer",
+         "provisional"
+        ]
+       ],
+       "evidence": "Method follows Context in 1 of 1 samples",
+       "candidates": [
+        "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)",
+        "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+       ],
+       "none": null,
+       "register": [
+        "Feature: sentence length",
+        "Note: longer than usual",
+        "Distance: 0.42"
+       ],
+       "corrected": null
+      },
+      "11": {
+       "empty": null,
+       "values": [
+        [
+         "signal",
+         "Move"
+        ],
+        [
+         "value",
+         "Method"
+        ],
+        [
+         "confidence",
+         "1"
+        ],
+        [
+         "layer",
+         "provisional"
+        ]
+       ],
+       "evidence": "Method follows Context in 1 of 1 samples",
+       "candidates": [],
+       "none": "No candidate evidence found",
+       "register": null,
+       "corrected": null
+      }
+     }
+    },
+    "panel_in_view": {
+     "places": {
+      "signal": {
+       "box": [
+        1027.46875,
+        201.25,
+        1199.5,
+        219.25
+       ],
+       "hit": true,
+       "at_point": "dd",
+       "text": "Move"
+      },
+      "value": {
+       "box": [
+        1027.46875,
+        221.125,
+        1199.5,
+        239.125
+       ],
+       "hit": true,
+       "at_point": "dd",
+       "text": "Method"
+      },
+      "confidence": {
+       "box": [
+        1027.46875,
+        241,
+        1199.5,
+        259
+       ],
+       "hit": true,
+       "at_point": "dd",
+       "text": "1"
+      },
+      "layer": {
+       "box": [
+        1027.46875,
+        260.875,
+        1199.5,
+        278.875
+       ],
+       "hit": true,
+       "at_point": "dd",
+       "text": "provisional"
+      },
+      "evidence": {
+       "box": [
+        961.5,
+        409.0625,
+        1199.5,
+        427.0625
+       ],
+       "hit": true,
+       "at_point": "p.inspector-evidence-text",
+       "text": "Method follows Context in 1 of 1 samples"
+      },
+      "candidate 1": {
+       "box": [
+        961.5,
+        527.25,
+        1199.5,
+        581.25
+       ],
+       "hit": true,
+       "at_point": "li.inspector-support-candidate",
+       "text": "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)"
+      },
+      "candidate 2": {
+       "box": [
+        961.5,
+        585.75,
+        1199.5,
+        639.75
+       ],
+       "hit": true,
+       "at_point": "li.inspector-support-candidate",
+       "text": "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+      },
+      "feature": {
+       "box": [
+        961.5,
+        739.9375,
+        1199.5,
+        757.9375
+       ],
+       "hit": true,
+       "at_point": "p.inspector-register-feature",
+       "text": "Feature: sentence length"
+      },
+      "method link": {
+       "box": [
+        961.5,
+        321.875,
+        1001.046875,
+        337.875
+       ],
+       "hit": true,
+       "at_point": "a",
+       "text": "Method"
+      },
+      "select": {
+       "box": [
+        1027.875,
+        860.9375,
+        1095.875,
+        879.9375
+       ],
+       "hit": false,
+       "at_point": null,
+       "text": null
+      },
+      "save": {
+       "box": [
+        1095.875,
+        859.9375,
+        1142.265625,
+        880.9375
+       ],
+       "hit": false,
+       "at_point": null,
+       "text": "Save"
+      }
+     },
+     "panel": [
+      961.5,
+      201.25,
+      1199.5,
+      880.9375
+     ],
+     "side_column": [
+      945.5,
+      63.75,
+      1215.5,
+      1349.5625
+     ],
+     "window": {
+      "width": 1366,
+      "height": 768,
+      "bar": 75.5
+     },
+     "scroll": 1301,
+     "selection": [
+      7,
+      7
+     ]
+    },
+    "click": {
+     "click": {
+      "at": [
+       502.171875,
+       210.5625
+      ],
+      "block_top": 199.5625,
+      "selection": [
+       21,
+       21
+      ]
+     },
+     "on_block": {
+      "empty": null,
+      "values": [
+       [
+        "signal",
+        "Move"
+       ],
+       [
+        "value",
+        "Context"
+       ],
+       [
+        "confidence",
+        "1"
+       ],
+       [
+        "layer",
+        "provisional"
+       ]
+      ],
+      "evidence": "Context follows Method in 1 of 1 samples",
+      "candidates": [],
+      "none": null,
+      "register": null,
+      "corrected": null
+     },
+     "mouse_on_panel_at": [
+      1080.5,
+      345.65625
+     ],
+     "on_panel": {
+      "empty": null,
+      "values": [
+       [
+        "signal",
+        "Move"
+       ],
+       [
+        "value",
+        "Context"
+       ],
+       [
+        "confidence",
+        "1"
+       ],
+       [
+        "layer",
+        "provisional"
+       ]
+      ],
+      "evidence": "Context follows Method in 1 of 1 samples",
+      "candidates": [],
+      "none": null,
+      "register": null,
+      "corrected": null
+     }
+    },
+    "from_block_10_to_save": {
+     "selection": [
+      21,
+      21
+     ],
+     "value_at_block_10": "Method",
+     "mouse_moved_to": "the panel (Save stood outside the window)",
+     "mouse_at": [
+      1080.5,
+      484.625
+     ],
+     "value_then": "Context"
+    },
+    "method_text": {
+     "click": {
+      "at": [
+       527.6484375,
+       210.5625
+      ],
+      "block_top": 199.5625,
+      "selection": [
+       30,
+       30
+      ]
+     },
+     "press": {
+      "by": "mouse",
+      "mouse_at": [
+       981.2734375,
+       329.875
+      ],
+      "mouse_moved_to": "the control",
+      "mouse_on_control": true,
+      "box_before": [
+       961.5,
+       321.875,
+       1001.046875,
+       337.875
+      ],
+      "box_after_move": [
+       961.5,
+       321.875,
+       1001.046875,
+       337.875
+      ],
+      "out_of_view": []
+     },
+     "text": {
+      "name": {
+       "box": [
+        961.5,
+        719.3125,
+        1001.28125,
+        737.3125
+       ],
+       "hit": true,
+       "at_point": "dt#method-finding",
+       "text": "Finding"
+      },
+      "definition": {
+       "box": [
+        1008.78125,
+        719.3125,
+        1199.5,
+        737.3125
+       ],
+       "hit": true,
+       "at_point": "dd",
+       "text": "States what the work found."
+      }
+     },
+     "panel": [
+      961.5,
+      -7.875,
+      1199.5,
+      280.9375
+     ],
+     "side_column": [
+      945.5,
+      -145.375,
+      1215.5,
+      749.5625
+     ],
+     "window": {
+      "width": 1366,
+      "height": 768,
+      "bar": 75.5
+     },
+     "scroll": 3976,
+     "block_30_top": {
+      "before": 199.5625,
+      "after": -330.4375
+     }
+    },
+    "correct": {
+     "clicked": {
+      "at": [
+       511.7578125,
+       210.5625
+      ],
+      "block_top": 199.5625,
+      "selection": [
+       10,
+       10
+      ]
+     },
+     "press": {
+      "by": "its own click()",
+      "mouse_at": [
+       1080.5,
+       484.625
+      ],
+      "mouse_moved_to": "the panel",
+      "mouse_on_control": false,
+      "box_before": [
+       1095.875,
+       859.9375,
+       1142.265625,
+       880.9375
+      ],
+      "box_after_move": [
+       1095.875,
+       859.9375,
+       1142.265625,
+       880.9375
+      ],
+      "out_of_view": [
+       {
+        "fault": "outside the window",
+        "of": "save",
+        "read": [
+         1095.875,
+         859.9375,
+         1142.265625,
+         880.9375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "save",
+        "read": null
+       }
+      ],
+      "select_set_to": "finding"
+     },
+     "r": {
+      "facts": {
+       "empty": null,
+       "values": [
+        [
+         "signal",
+         "Move"
+        ],
+        [
+         "value",
+         "Finding"
+        ],
+        [
+         "confidence",
+         "1"
+        ],
+        [
+         "layer",
+         "expert correction"
+        ]
+       ],
+       "evidence": "No sample has Finding after Method",
+       "candidates": [
+        "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)",
+        "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+       ],
+       "none": null,
+       "register": [
+        "Feature: sentence length",
+        "Note: longer than usual",
+        "Distance: 0.42"
+       ],
+       "corrected": "Corrected by expert (was Method)"
+      },
+      "kind": "finding",
+      "colour": "#d08b2c",
+      "beside": [
+       "method",
+       "method"
+      ],
+      "store": {
+       "files": [
+        "overview.corrections.json"
+       ],
+       "records": [
+        {
+         "block": 10,
+         "label": "finding",
+         "previous": "method",
+         "source": "expert",
+         "timestamp": 1797122470607
+        }
+       ]
+      },
+      "ms": 13.3
+     }
+    },
+    "document": {
+     "steps_per_transaction": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "markdown_characters": [
+      17125,
+      17125
+     ]
+    },
+    "kept": {
+     "store_before_the_click": {
+      "files": [
+       "overview.corrections.json"
+      ],
+      "records": [
+       {
+        "block": 10,
+        "label": "finding",
+        "previous": "method",
+        "source": "expert",
+        "timestamp": 1797122470607
+       }
+      ]
+     },
+     "click": {
+      "at": [
+       511.7578125,
+       210.5625
+      ],
+      "block_top": 199.5625,
+      "selection": [
+       10,
+       10
+      ]
+     },
+     "facts": {
+      "empty": null,
+      "values": [
+       [
+        "signal",
+        "Move"
+       ],
+       [
+        "value",
+        "Finding"
+       ],
+       [
+        "confidence",
+        "1"
+       ],
+       [
+        "layer",
+        "expert correction"
+       ]
+      ],
+      "evidence": "No sample has Finding after Method",
+      "candidates": [
+       "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)",
+       "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+      ],
+      "none": null,
+      "register": [
+       "Feature: sentence length",
+       "Note: longer than usual",
+       "Distance: 0.42"
+      ],
+      "corrected": "Corrected by expert (was Method)"
+     }
+    }
+   },
+   "controls_detail": {
+    "panel": {
+     "places": {
+      "signal": {
+       "box": [
+        1027.46875,
+        201.25,
+        1199.5,
+        219.25
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Move"
+      },
+      "value": {
+       "box": [
+        1027.46875,
+        221.125,
+        1199.5,
+        239.125
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Method"
+      },
+      "confidence": {
+       "box": [
+        1027.46875,
+        241,
+        1199.5,
+        259
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "1"
+      },
+      "layer": {
+       "box": [
+        1027.46875,
+        260.875,
+        1199.5,
+        278.875
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "provisional"
+      },
+      "evidence": {
+       "box": [
+        961.5,
+        409.0625,
+        1199.5,
+        427.0625
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Method follows Context in 1 of 1 samples"
+      },
+      "candidate 1": {
+       "box": [
+        961.5,
+        527.25,
+        1199.5,
+        581.25
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)"
+      },
+      "candidate 2": {
+       "box": [
+        961.5,
+        585.75,
+        1199.5,
+        639.75
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+      },
+      "feature": {
+       "box": [
+        961.5,
+        739.9375,
+        1199.5,
+        757.9375
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Feature: sentence length"
+      },
+      "method link": {
+       "box": [
+        961.5,
+        321.875,
+        1001.046875,
+        337.875
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Method"
+      },
+      "select": {
+       "box": [
+        1027.875,
+        860.9375,
+        1095.875,
+        879.9375
+       ],
+       "hit": false,
+       "at_point": null,
+       "text": null
+      },
+      "save": {
+       "box": [
+        1095.875,
+        859.9375,
+        1142.265625,
+        880.9375
+       ],
+       "hit": false,
+       "at_point": null,
+       "text": "Save"
+      }
+     },
+     "window": {
+      "width": 1366,
+      "height": 768,
+      "bar": 75.5
+     }
+    },
+    "point": {
+     "empty": "No signal here",
+     "values": [],
+     "evidence": null,
+     "candidates": [],
+     "none": null,
+     "register": null,
+     "corrected": null
+    },
+    "method": {
+     "press": {
+      "by": "mouse",
+      "mouse_at": [
+       981.2734375,
+       329.875
+      ],
+      "mouse_moved_to": "the control",
+      "mouse_on_control": true,
+      "box_before": [
+       961.5,
+       321.875,
+       1001.046875,
+       337.875
+      ],
+      "box_after_move": [
+       961.5,
+       321.875,
+       1001.046875,
+       337.875
+      ],
+      "out_of_view": []
+     },
+     "text": {
+      "name": {
+       "box": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "hit": false,
+       "at_point": "header.bar",
+       "text": "Finding"
+      },
+      "definition": {
+       "box": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "hit": false,
+       "at_point": "header.bar",
+       "text": "States what the work found."
+      }
+     },
+     "window": {
+      "width": 1366,
+      "height": 768,
+      "bar": 75.5
+     }
+    },
+    "correct": {
+     "clicked": {
+      "at": [
+       511.7578125,
+       210.5625
+      ],
+      "block_top": 199.5625,
+      "selection": [
+       10,
+       10
+      ]
+     },
+     "press": {
+      "by": "its own click()",
+      "mouse_at": [
+       1080.5,
+       484.625
+      ],
+      "mouse_moved_to": "the panel",
+      "mouse_on_control": false,
+      "box_before": [
+       1095.875,
+       859.9375,
+       1142.265625,
+       880.9375
+      ],
+      "box_after_move": [
+       1095.875,
+       859.9375,
+       1142.265625,
+       880.9375
+      ],
+      "out_of_view": [
+       {
+        "fault": "outside the window",
+        "of": "save",
+        "read": [
+         1095.875,
+         859.9375,
+         1142.265625,
+         880.9375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "save",
+        "read": null
+       }
+      ],
+      "select_set_to": "finding"
+     },
+     "r": {
+      "facts": {
+       "empty": null,
+       "values": [
+        [
+         "signal",
+         "Move"
+        ],
+        [
+         "value",
+         "Method"
+        ],
+        [
+         "confidence",
+         "1"
+        ],
+        [
+         "layer",
+         "provisional"
+        ]
+       ],
+       "evidence": "Method follows Context in 1 of 1 samples",
+       "candidates": [
+        "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)",
+        "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+       ],
+       "none": null,
+       "register": [
+        "Feature: sentence length",
+        "Note: longer than usual",
+        "Distance: 0.42"
+       ],
+       "corrected": null
+      },
+      "kind": "method",
+      "colour": "#4f9d69",
+      "beside": [
+       "method",
+       "method"
+      ],
+      "store": {
+       "files": [],
+       "records": null
+      },
+      "ms": 5013.5
+     }
+    }
+   }
+  },
+  {
+   "theme": "dark",
+   "results": {
+    "nothing there": "pass",
+    "point": "pass",
+    "panel in view": "fail",
+    "click": "pass",
+    "method text": "pass",
+    "correct": "pass",
+    "document": "pass",
+    "kept": "pass"
+   },
+   "controls": {
+    "panel": true,
+    "point": true,
+    "method": true,
+    "correct": true
+   },
+   "already_failed": {
+    "panel": [
+     "select",
+     "save"
+    ],
+    "point": [],
+    "method": [],
+    "correct": []
+   },
+   "parts": {
+    "nothing there": [],
+    "point": [],
+    "panel in view": [
+     {
+      "fault": "outside the window",
+      "of": "select",
+      "read": [
+       1027.875,
+       860.9375,
+       1095.875,
+       879.9375
+      ]
+     },
+     {
+      "fault": "covered",
+      "of": "select",
+      "read": null
+     },
+     {
+      "fault": "outside the window",
+      "of": "save",
+      "read": [
+       1095.875,
+       859.9375,
+       1142.265625,
+       880.9375
+      ]
+     },
+     {
+      "fault": "covered",
+      "of": "save",
+      "read": null
+     }
+    ],
+    "click": [],
+    "method text": [],
+    "correct": [],
+    "document": [],
+    "kept": []
+   },
+   "figures": {
+    "value_after_loading": "Context",
+    "nothing_there": {
+     "click": {
+      "at": [
+       518.203125,
+       211.0625
+      ],
+      "block_top": 200.0625,
+      "selection": [
+       7,
+       7
+      ]
+     },
+     "facts": {
+      "empty": "No signal here",
+      "values": [],
+      "evidence": null,
+      "candidates": [],
+      "none": null,
+      "register": null,
+      "corrected": null
+     }
+    },
+    "point": {
+     "at": {
+      "7": {
+       "at": [
+        518.203125,
+        211.0625
+       ],
+       "block_top": 200.0625
+      },
+      "10": {
+       "at": [
+        511.7578125,
+        210.5625
+       ],
+       "block_top": 199.5625
+      },
+      "11": {
+       "at": [
+        513.2578125,
+        210.5625
+       ],
+       "block_top": 199.5625
+      }
+     },
+     "facts": {
+      "7": {
+       "empty": "No signal here",
+       "values": [],
+       "evidence": null,
+       "candidates": [],
+       "none": null,
+       "register": null,
+       "corrected": null
+      },
+      "10": {
+       "empty": null,
+       "values": [
+        [
+         "signal",
+         "Move"
+        ],
+        [
+         "value",
+         "Method"
+        ],
+        [
+         "confidence",
+         "1"
+        ],
+        [
+         "layer",
+         "provisional"
+        ]
+       ],
+       "evidence": "Method follows Context in 1 of 1 samples",
+       "candidates": [
+        "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)",
+        "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+       ],
+       "none": null,
+       "register": [
+        "Feature: sentence length",
+        "Note: longer than usual",
+        "Distance: 0.42"
+       ],
+       "corrected": null
+      },
+      "11": {
+       "empty": null,
+       "values": [
+        [
+         "signal",
+         "Move"
+        ],
+        [
+         "value",
+         "Method"
+        ],
+        [
+         "confidence",
+         "1"
+        ],
+        [
+         "layer",
+         "provisional"
+        ]
+       ],
+       "evidence": "Method follows Context in 1 of 1 samples",
+       "candidates": [],
+       "none": "No candidate evidence found",
+       "register": null,
+       "corrected": null
+      }
+     }
+    },
+    "panel_in_view": {
+     "places": {
+      "signal": {
+       "box": [
+        1027.46875,
+        201.25,
+        1199.5,
+        219.25
+       ],
+       "hit": true,
+       "at_point": "dd",
+       "text": "Move"
+      },
+      "value": {
+       "box": [
+        1027.46875,
+        221.125,
+        1199.5,
+        239.125
+       ],
+       "hit": true,
+       "at_point": "dd",
+       "text": "Method"
+      },
+      "confidence": {
+       "box": [
+        1027.46875,
+        241,
+        1199.5,
+        259
+       ],
+       "hit": true,
+       "at_point": "dd",
+       "text": "1"
+      },
+      "layer": {
+       "box": [
+        1027.46875,
+        260.875,
+        1199.5,
+        278.875
+       ],
+       "hit": true,
+       "at_point": "dd",
+       "text": "provisional"
+      },
+      "evidence": {
+       "box": [
+        961.5,
+        409.0625,
+        1199.5,
+        427.0625
+       ],
+       "hit": true,
+       "at_point": "p.inspector-evidence-text",
+       "text": "Method follows Context in 1 of 1 samples"
+      },
+      "candidate 1": {
+       "box": [
+        961.5,
+        527.25,
+        1199.5,
+        581.25
+       ],
+       "hit": true,
+       "at_point": "li.inspector-support-candidate",
+       "text": "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)"
+      },
+      "candidate 2": {
+       "box": [
+        961.5,
+        585.75,
+        1199.5,
+        639.75
+       ],
+       "hit": true,
+       "at_point": "li.inspector-support-candidate",
+       "text": "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+      },
+      "feature": {
+       "box": [
+        961.5,
+        739.9375,
+        1199.5,
+        757.9375
+       ],
+       "hit": true,
+       "at_point": "p.inspector-register-feature",
+       "text": "Feature: sentence length"
+      },
+      "method link": {
+       "box": [
+        961.5,
+        321.875,
+        1001.046875,
+        337.875
+       ],
+       "hit": true,
+       "at_point": "a",
+       "text": "Method"
+      },
+      "select": {
+       "box": [
+        1027.875,
+        860.9375,
+        1095.875,
+        879.9375
+       ],
+       "hit": false,
+       "at_point": null,
+       "text": null
+      },
+      "save": {
+       "box": [
+        1095.875,
+        859.9375,
+        1142.265625,
+        880.9375
+       ],
+       "hit": false,
+       "at_point": null,
+       "text": "Save"
+      }
+     },
+     "panel": [
+      961.5,
+      201.25,
+      1199.5,
+      880.9375
+     ],
+     "side_column": [
+      945.5,
+      63.75,
+      1215.5,
+      1349.5625
+     ],
+     "window": {
+      "width": 1366,
+      "height": 768,
+      "bar": 75.5
+     },
+     "scroll": 1301,
+     "selection": [
+      7,
+      7
+     ]
+    },
+    "click": {
+     "click": {
+      "at": [
+       502.171875,
+       210.5625
+      ],
+      "block_top": 199.5625,
+      "selection": [
+       21,
+       21
+      ]
+     },
+     "on_block": {
+      "empty": null,
+      "values": [
+       [
+        "signal",
+        "Move"
+       ],
+       [
+        "value",
+        "Context"
+       ],
+       [
+        "confidence",
+        "1"
+       ],
+       [
+        "layer",
+        "provisional"
+       ]
+      ],
+      "evidence": "Context follows Method in 1 of 1 samples",
+      "candidates": [],
+      "none": null,
+      "register": null,
+      "corrected": null
+     },
+     "mouse_on_panel_at": [
+      1080.5,
+      345.65625
+     ],
+     "on_panel": {
+      "empty": null,
+      "values": [
+       [
+        "signal",
+        "Move"
+       ],
+       [
+        "value",
+        "Context"
+       ],
+       [
+        "confidence",
+        "1"
+       ],
+       [
+        "layer",
+        "provisional"
+       ]
+      ],
+      "evidence": "Context follows Method in 1 of 1 samples",
+      "candidates": [],
+      "none": null,
+      "register": null,
+      "corrected": null
+     }
+    },
+    "from_block_10_to_save": {
+     "selection": [
+      21,
+      21
+     ],
+     "value_at_block_10": "Method",
+     "mouse_moved_to": "the panel (Save stood outside the window)",
+     "mouse_at": [
+      1080.5,
+      484.625
+     ],
+     "value_then": "Context"
+    },
+    "method_text": {
+     "click": {
+      "at": [
+       527.6484375,
+       210.5625
+      ],
+      "block_top": 199.5625,
+      "selection": [
+       30,
+       30
+      ]
+     },
+     "press": {
+      "by": "mouse",
+      "mouse_at": [
+       981.2734375,
+       329.875
+      ],
+      "mouse_moved_to": "the control",
+      "mouse_on_control": true,
+      "box_before": [
+       961.5,
+       321.875,
+       1001.046875,
+       337.875
+      ],
+      "box_after_move": [
+       961.5,
+       321.875,
+       1001.046875,
+       337.875
+      ],
+      "out_of_view": []
+     },
+     "text": {
+      "name": {
+       "box": [
+        961.5,
+        719.3125,
+        1001.28125,
+        737.3125
+       ],
+       "hit": true,
+       "at_point": "dt#method-finding",
+       "text": "Finding"
+      },
+      "definition": {
+       "box": [
+        1008.78125,
+        719.3125,
+        1199.5,
+        737.3125
+       ],
+       "hit": true,
+       "at_point": "dd",
+       "text": "States what the work found."
+      }
+     },
+     "panel": [
+      961.5,
+      -7.875,
+      1199.5,
+      280.9375
+     ],
+     "side_column": [
+      945.5,
+      -145.375,
+      1215.5,
+      749.5625
+     ],
+     "window": {
+      "width": 1366,
+      "height": 768,
+      "bar": 75.5
+     },
+     "scroll": 3976,
+     "block_30_top": {
+      "before": 199.5625,
+      "after": -330.4375
+     }
+    },
+    "correct": {
+     "clicked": {
+      "at": [
+       511.7578125,
+       210.5625
+      ],
+      "block_top": 199.5625,
+      "selection": [
+       10,
+       10
+      ]
+     },
+     "press": {
+      "by": "its own click()",
+      "mouse_at": [
+       1080.5,
+       484.625
+      ],
+      "mouse_moved_to": "the panel",
+      "mouse_on_control": false,
+      "box_before": [
+       1095.875,
+       859.9375,
+       1142.265625,
+       880.9375
+      ],
+      "box_after_move": [
+       1095.875,
+       859.9375,
+       1142.265625,
+       880.9375
+      ],
+      "out_of_view": [
+       {
+        "fault": "outside the window",
+        "of": "save",
+        "read": [
+         1095.875,
+         859.9375,
+         1142.265625,
+         880.9375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "save",
+        "read": null
+       }
+      ],
+      "select_set_to": "finding"
+     },
+     "r": {
+      "facts": {
+       "empty": null,
+       "values": [
+        [
+         "signal",
+         "Move"
+        ],
+        [
+         "value",
+         "Finding"
+        ],
+        [
+         "confidence",
+         "1"
+        ],
+        [
+         "layer",
+         "expert correction"
+        ]
+       ],
+       "evidence": "No sample has Finding after Method",
+       "candidates": [
+        "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)",
+        "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+       ],
+       "none": null,
+       "register": [
+        "Feature: sentence length",
+        "Note: longer than usual",
+        "Distance: 0.42"
+       ],
+       "corrected": "Corrected by expert (was Method)"
+      },
+      "kind": "finding",
+      "colour": "#d08b2c",
+      "beside": [
+       "method",
+       "method"
+      ],
+      "store": {
+       "files": [
+        "overview.corrections.json"
+       ],
+       "records": [
+        {
+         "block": 10,
+         "label": "finding",
+         "previous": "method",
+         "source": "expert",
+         "timestamp": 1797122480306
+        }
+       ]
+      },
+      "ms": 13.8
+     }
+    },
+    "document": {
+     "steps_per_transaction": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "markdown_characters": [
+      17125,
+      17125
+     ]
+    },
+    "kept": {
+     "store_before_the_click": {
+      "files": [
+       "overview.corrections.json"
+      ],
+      "records": [
+       {
+        "block": 10,
+        "label": "finding",
+        "previous": "method",
+        "source": "expert",
+        "timestamp": 1797122480306
+       }
+      ]
+     },
+     "click": {
+      "at": [
+       511.7578125,
+       210.5625
+      ],
+      "block_top": 199.5625,
+      "selection": [
+       10,
+       10
+      ]
+     },
+     "facts": {
+      "empty": null,
+      "values": [
+       [
+        "signal",
+        "Move"
+       ],
+       [
+        "value",
+        "Finding"
+       ],
+       [
+        "confidence",
+        "1"
+       ],
+       [
+        "layer",
+        "expert correction"
+       ]
+      ],
+      "evidence": "No sample has Finding after Method",
+      "candidates": [
+       "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)",
+       "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+      ],
+      "none": null,
+      "register": [
+       "Feature: sentence length",
+       "Note: longer than usual",
+       "Distance: 0.42"
+      ],
+      "corrected": "Corrected by expert (was Method)"
+     }
+    }
+   },
+   "controls_detail": {
+    "panel": {
+     "places": {
+      "signal": {
+       "box": [
+        1027.46875,
+        201.25,
+        1199.5,
+        219.25
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Move"
+      },
+      "value": {
+       "box": [
+        1027.46875,
+        221.125,
+        1199.5,
+        239.125
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Method"
+      },
+      "confidence": {
+       "box": [
+        1027.46875,
+        241,
+        1199.5,
+        259
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "1"
+      },
+      "layer": {
+       "box": [
+        1027.46875,
+        260.875,
+        1199.5,
+        278.875
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "provisional"
+      },
+      "evidence": {
+       "box": [
+        961.5,
+        409.0625,
+        1199.5,
+        427.0625
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Method follows Context in 1 of 1 samples"
+      },
+      "candidate 1": {
+       "box": [
+        961.5,
+        527.25,
+        1199.5,
+        581.25
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)"
+      },
+      "candidate 2": {
+       "box": [
+        961.5,
+        585.75,
+        1199.5,
+        639.75
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+      },
+      "feature": {
+       "box": [
+        961.5,
+        739.9375,
+        1199.5,
+        757.9375
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Feature: sentence length"
+      },
+      "method link": {
+       "box": [
+        961.5,
+        321.875,
+        1001.046875,
+        337.875
+       ],
+       "hit": false,
+       "at_point": "div.inspector-mount",
+       "text": "Method"
+      },
+      "select": {
+       "box": [
+        1027.875,
+        860.9375,
+        1095.875,
+        879.9375
+       ],
+       "hit": false,
+       "at_point": null,
+       "text": null
+      },
+      "save": {
+       "box": [
+        1095.875,
+        859.9375,
+        1142.265625,
+        880.9375
+       ],
+       "hit": false,
+       "at_point": null,
+       "text": "Save"
+      }
+     },
+     "window": {
+      "width": 1366,
+      "height": 768,
+      "bar": 75.5
+     }
+    },
+    "point": {
+     "empty": "No signal here",
+     "values": [],
+     "evidence": null,
+     "candidates": [],
+     "none": null,
+     "register": null,
+     "corrected": null
+    },
+    "method": {
+     "press": {
+      "by": "mouse",
+      "mouse_at": [
+       981.2734375,
+       329.875
+      ],
+      "mouse_moved_to": "the control",
+      "mouse_on_control": true,
+      "box_before": [
+       961.5,
+       321.875,
+       1001.046875,
+       337.875
+      ],
+      "box_after_move": [
+       961.5,
+       321.875,
+       1001.046875,
+       337.875
+      ],
+      "out_of_view": []
+     },
+     "text": {
+      "name": {
+       "box": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "hit": false,
+       "at_point": "header.bar",
+       "text": "Finding"
+      },
+      "definition": {
+       "box": [
+        0,
+        0,
+        0,
+        0
+       ],
+       "hit": false,
+       "at_point": "header.bar",
+       "text": "States what the work found."
+      }
+     },
+     "window": {
+      "width": 1366,
+      "height": 768,
+      "bar": 75.5
+     }
+    },
+    "correct": {
+     "clicked": {
+      "at": [
+       511.7578125,
+       210.5625
+      ],
+      "block_top": 199.5625,
+      "selection": [
+       10,
+       10
+      ]
+     },
+     "press": {
+      "by": "its own click()",
+      "mouse_at": [
+       1080.5,
+       484.625
+      ],
+      "mouse_moved_to": "the panel",
+      "mouse_on_control": false,
+      "box_before": [
+       1095.875,
+       859.9375,
+       1142.265625,
+       880.9375
+      ],
+      "box_after_move": [
+       1095.875,
+       859.9375,
+       1142.265625,
+       880.9375
+      ],
+      "out_of_view": [
+       {
+        "fault": "outside the window",
+        "of": "save",
+        "read": [
+         1095.875,
+         859.9375,
+         1142.265625,
+         880.9375
+        ]
+       },
+       {
+        "fault": "covered",
+        "of": "save",
+        "read": null
+       }
+      ],
+      "select_set_to": "finding"
+     },
+     "r": {
+      "facts": {
+       "empty": null,
+       "values": [
+        [
+         "signal",
+         "Move"
+        ],
+        [
+         "value",
+         "Method"
+        ],
+        [
+         "confidence",
+         "1"
+        ],
+        [
+         "layer",
+         "provisional"
+        ]
+       ],
+       "evidence": "Method follows Context in 1 of 1 samples",
+       "candidates": [
+        "Block 12: \"overlay draft reader section analysis method of result evid…\" (score 0.90)",
+        "Block 3: \"the the analysis review result sample support claim method …\" (score 0.40)"
+       ],
+       "none": null,
+       "register": [
+        "Feature: sentence length",
+        "Note: longer than usual",
+        "Distance: 0.42"
+       ],
+       "corrected": null
+      },
+      "kind": "method",
+      "colour": "#4f9d69",
+      "beside": [
+       "method",
+       "method"
+      ],
+      "store": {
+       "files": [],
+       "records": null
+      },
+      "ms": 5012.8
+     }
+    }
+   }
+  }
+ ],
+ "ended": "2026-12-13T00:41:28.538Z"
+}
