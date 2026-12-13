@@ -4,7 +4,7 @@ Rule: row MV-32 of `docs/todo-09-corpus.md`. Record: `experiments/preregistratio
 
 ## The run (step 2)
 
-R313/A277, 2026-12-13. **Unaudited: the D-023 audit comes before the reading is reported.**
+R313/A277, 2026-12-13. **D-023 audit passed with notes, 0 material** (strong model, LLM-built; PR #1333, issuecomment-7676235818; the notes are under MV-32's `done` line).
 
 **Reading (2), verbatim:** "the local reader holds on sections it had not read". Its qualifier: "on labels of three language models, 76 sections of 22 documents, no expert or operator judgment".
 
