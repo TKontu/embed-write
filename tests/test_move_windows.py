@@ -222,6 +222,12 @@ class BesideTests(unittest.TestCase):
         np.testing.assert_allclose(got['breaks']['interval'], np.quantile(share, [.025, .975]))
         self.assertEqual(got['breaks']['left_out'], 0)
 
+    def test_a_resample_without_both_kinds_of_place_is_left_out_of_every_share(self):
+        sections = [section('report explain', [1, 1], 'a'), section('report explain report', [2, 1], 'b')]
+        got = mw.break_shares(mw.places(sections))
+        only_a = int((np.random.default_rng(24001).integers(0, 2, size=(2000, 2)) == 0).all(axis=1).sum())
+        self.assertEqual({got[k]['left_out'] for k in ('breaks', 'inside', 'difference')}, {only_a})
+
 
 class StoredTests(unittest.TestCase):
     """MV-20's plan and log, invented: labels land on their sentences, and anything missing refuses."""
