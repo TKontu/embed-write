@@ -369,7 +369,8 @@ export function renderMethodTexts(doc, genre) {
  * @param {(el: Element) => SupportView | null} [getSupport] IN-03: support flag for a move mark.
  * @param {(el: Element) => RegisterFlag | null} [getRegister] IN-04: register flag for a move mark.
  * @param {(el: Element, label: string) => void} [onCorrect] IN-05: adds the "Correct label"
- *   control to a move mark's panel; called with the chosen genre move id on Save.
+ *   control to a paragraph-level move mark's panel (`data-signal-level` absent or `paragraph`);
+ *   called with the chosen genre move id on Save.
  */
 export function mountInspector(editorDom, mount, getGenre, getEvidence, getSupport, getRegister, onCorrect) {
   const doc = mount.ownerDocument;
@@ -382,7 +383,9 @@ export function mountInspector(editorDom, mount, getGenre, getEvidence, getSuppo
     const sup = el && info && getSupport ? getSupport(el) : null;
     const reg = el && info && getRegister ? getRegister(el) : null;
     const panel = renderInspector(doc, info, ev, sup, reg);
-    if (el && info && onCorrect) {
+    // IN-08: a correction is a paragraph's label, so a section or sentence mark has no control.
+    const level = el?.getAttribute('data-signal-level') ?? 'paragraph';
+    if (el && info && onCorrect && level === 'paragraph') {
       const genre = getGenre();
       const moves = genre && Array.isArray(genre.moves) ? genre.moves : [];
       const target = el;

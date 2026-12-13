@@ -1,7 +1,7 @@
 // @ts-check
 // OV-07: the one predicate for a sidecar's paragraph-level move labels, without imports. Production
-// callers: comparison.js, minimap.js and issues.js, reached from editor/demo/app.js; AP-01 wires the
-// app. O(1) per entry.
+// callers: comparison.js, minimap.js, issues.js and corrections.js, reached from editor/demo/app.js;
+// AP-01 wires the app. O(1) per entry.
 
 /**
  * OV-06: is this sidecar entry a block move, i.e. a move label of a whole paragraph-level block?

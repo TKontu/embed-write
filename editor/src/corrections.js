@@ -5,6 +5,8 @@
 // later position. Production caller: editor/demo/app.js. The future DS-01/PT-01 consumer and the
 // app-shell wiring (AP-01) are owed. The demo store is a JSON file, not the SQLite edit log.
 
+import { isBlockMove } from './block-moves.js';
+
 /** Ranked highest first. */
 export const SOURCES = Object.freeze(['expert', 'slow_layer', 'fast']);
 const RANK = new Map(SOURCES.map((s, i) => [s, SOURCES.length - i]));
@@ -77,10 +79,11 @@ export function checkCorrections(list, moveIds) {
 }
 
 /**
- * Pure: sidecar entries with each corrected move entry relabelled (`move`, `layer: "expert
- * correction"`, `previous`: the sidecar's label); every other entry is copied with
- * `layer: "provisional"`. Non-move overlays and corrections for blocks with no move entry are left
- * alone. Inputs are not mutated. O(entries + corrections).
+ * Pure: sidecar entries with each corrected block's paragraph-level move entry (isBlockMove)
+ * relabelled (`move`, `layer: "expert correction"`, `previous`: the sidecar's label); every other
+ * entry, section-level and sentence-level moves included, is copied with `layer: "provisional"`.
+ * Corrections for blocks with no paragraph-level move entry change nothing. Inputs are not mutated.
+ * O(entries + corrections).
  * @param {any[]} entries @param {Correction[]} corrections @returns {any[]}
  */
 export function applyCorrections(entries, corrections) {
@@ -94,8 +97,7 @@ export function applyCorrections(entries, corrections) {
     byBlock.set(c.block, list);
   }
   return entries.map((e) => {
-    const isMove = (e.overlay ?? 'moves') === 'moves';
-    const expert = isMove ? byBlock.get(e.block) : undefined;
+    const expert = isBlockMove(e) ? byBlock.get(e.block) : undefined;
     if (!expert) return { ...e, layer: PROVISIONAL_LAYER };
     const win = resolveMoveLabel([{ block: e.block, label: e.move, source: 'fast' }, ...expert]);
     if (!win || win.source !== 'expert') return { ...e, layer: PROVISIONAL_LAYER };
@@ -104,13 +106,14 @@ export function applyCorrections(entries, corrections) {
 }
 
 /**
- * Pure: the correction list plus one expert record for `block` (previous = the sidecar's move
- * label for that block, else null). Inputs are not mutated. Production caller: editor/demo/app.js.
+ * Pure: the correction list plus one expert record for `block` (previous = the label of the
+ * block's first paragraph-level move entry in the sidecar, else null). Inputs are not mutated.
+ * Production caller: editor/demo/app.js.
  * @param {Correction[]} corrections @param {any[]} sidecar @param {number} block @param {string} label
  * @param {number} [now] ms timestamp @returns {Correction[]}
  */
 export function addCorrection(corrections, sidecar, block, label, now = Date.now()) {
-  const entry = sidecar.find((e) => e && e.block === block && (e.overlay ?? 'moves') === 'moves');
+  const entry = sidecar.find((e) => e && isBlockMove(e) && e.block === block);
   const record = { block, label, previous: entry ? entry.move : null, source: /** @type {'expert'} */ ('expert'), timestamp: now };
   return checkCorrections([...corrections, record]);
 }
