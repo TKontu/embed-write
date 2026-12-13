@@ -112,15 +112,35 @@ class MarkTest(unittest.TestCase):
                 out.append((a['title'], raw[a['start'] * 2:a['end'] * 2].decode('utf-16-le')))
         return out, data
 
-    def test_only_agreed_moves_are_marked(self):
-        s = [sent(w) for w in 'abcdef']
-        labels = [('orient', 'orient'), ('orient', 'report'), (None, 'orient'), ('orient', None), ('other', 'other'),
-                  (None, None)]
-        got, data = self.notes([para(*s)], labels)
-        self.assertEqual(got, [('orient', s[0])])
-        self.assertEqual(data['counts']['unmarked'], {'differ': 1, 'no answer': 3, 'other': 1})
-        self.assertEqual((data['counts']['sentences'], data['counts']['marked']), (30, 25))
-        self.assertIn('5 of the 30 sentences they were asked about have no note', data['view']['subtitle'])
+    def test_unsettled_and_unmarked_sentences(self):
+        sentences = [sent(w) for w in 'abcdefg']
+        labels = [('orient', 'orient'), ('report', 'orient'), (None, 'orient'), ('orient', None),
+                  ('other', 'other'), (None, None), ('report', 'other')]
+        got, data = self.notes([para(*sentences)], labels)
+        self.assertEqual(got, [('orient', sentences[0]), ('orient or report', sentences[1])])
+        self.assertEqual(data['counts']['unmarked'], {'differ': 0, 'no answer': 3, 'other': 2})
+        self.assertEqual((data['counts']['sentences'], data['counts']['marked'], data['counts']['unsettled']),
+                         (31, 25, 1))
+        self.assertIn('(1 of the 31 sentences). 5 have no note because a model gave no answer or chose "other".',
+                      data['view']['subtitle'])
+
+    def test_unsettled_runs_follow_pair_inventory_order_whitespace_and_paragraph(self):
+        sentences = list('ABCDEFG')
+        paragraphs = [{'text': 'A B C D [4] E F', 'frame': sentences[:-1]}, para('G')]
+        # Inventory order deliberately differs from alphabetical order.
+        definitions = {'report': 'Results.', 'orient': 'Orientation.', 'support': 'Evidence.'}
+        pairs = [('orient', 'report'), ('report', 'orient'), ('orient', 'support'), ('orient', 'report'),
+                 ('orient', 'report'), ('report', 'report'), ('report', 'orient')]
+        data = rm.page_data([section(paras=paragraphs)], [pairs], definitions)
+        notes = [a for a in data['view']['annotations'] if a['side'] == 'left']
+        self.assertEqual([(a['id'], a['block'], a['start'], a['end'], a['title']) for a in notes], [
+            ('u01', 's1-p1', 0, 3, 'report or orient'), ('u02', 's1-p1', 4, 5, 'orient or support'),
+            ('u03', 's1-p1', 6, 7, 'report or orient'), ('u04', 's1-p1', 12, 13, 'report or orient'),
+            ('m01', 's1-p1', 14, 15, 'report'), ('u05', 's1-p2', 0, 1, 'report or orient')])
+        self.assertEqual(notes[0]['body'], 'The two models differed here: one chose "report", the other "orient". '
+                         'Neither is settled.')
+        self.assertEqual((data['counts']['marked'], data['counts']['unsettled'], data['counts']['highlights']),
+                         (1, 6, 6))
 
     def test_runs_join_across_whitespace_only(self):
         a, b, c, d = (sent(w) for w in 'abcd')
@@ -129,13 +149,13 @@ class MarkTest(unittest.TestCase):
         self.assertEqual(self.notes([{'text': f'{a} [4] {b}', 'frame': [a, b]}], [o, o])[0],
                          [('orient', a), ('orient', b)])
         self.assertEqual(self.notes([para(a), para(b)], [o, o])[0], [('orient', a), ('orient', b)])
-        self.assertEqual(self.notes([para(a, b, c)], [o, ('orient', 'report'), o])[0], [('orient', a), ('orient', c)])
+        self.assertEqual(self.notes([para(a, b, c)], [o, ('orient', 'report'), o])[0], [('orient', a), ('orient or report', b), ('orient', c)])
 
     def test_offsets_are_utf16_units(self):
         a, b = 'The \U0001d465 is so.', sent('b')
         got, data = self.notes([para(a, b)], [('report', 'orient'), ('orient', 'orient')])
-        self.assertEqual(got, [('orient', b)])
-        note = next(x for x in data['view']['annotations'] if x['side'] == 'left')
+        self.assertEqual(got, [('orient or report', a), ('orient', b)])
+        note = next(x for x in data['view']['annotations'] if x['id'] == 'm01')
         self.assertEqual(note['start'], len(a) + 2)
 
     def test_words_the_models_were_not_asked_about_are_stated(self):
@@ -145,7 +165,7 @@ class MarkTest(unittest.TestCase):
                              same(section(paras=[para(a, b)])))
         self.assertEqual(data['counts']['words_not_asked'], 6)
         self.assertTrue(data['view']['subtitle'].endswith(
-            'chose "other". Another 6 words have no note because the models were not asked about them.'))
+            'sentences). Another 6 words have no note because the models were not asked about them.'))
 
     def test_whole_text_once_and_in_order(self):
         secs = three()
@@ -174,9 +194,9 @@ class MarkTest(unittest.TestCase):
                 self.assertEqual((a['kind'], a['title'], a['body']), ('move', 'report', MOVES['report']))
         self.assertEqual(view['subtitle'],
                          'Three sections from three documents; the rest of each is left out, and the text is rough as '
-                         'converted. Two language models made the notes and nobody has checked them. 0 of the 36 '
-                         'sentences they were asked about have no note because the models differed, gave no answer or '
-                         'chose "other".')
+                         'converted. Two language models made the notes and nobody has checked them. Where the two '
+                         'models chose different notes, the sentence is marked as unsettled and names both '
+                         '(0 of the 36 sentences).')
         self.assertEqual(len({a['id'] for a in view['annotations']}), len(view['annotations']))
 
     def test_refuses_no_heading_wrong_length_and_unknown_move(self):
@@ -217,19 +237,37 @@ class ColourTest(unittest.TestCase):
             {'key': 'apparatus', 'label': 'Apparatus'}, {'key': 'orient', 'label': 'Orient'},
             {'key': 'describe', 'label': 'Describe'}, {'key': 'explain', 'label': 'Explain'},
             {'key': 'report', 'label': 'Report'}, {'key': 'support', 'label': 'Support'},
-            {'key': 'qualify', 'label': 'Qualify'}, {'key': 'conclude', 'label': 'Conclude'}])
+            {'key': 'qualify', 'label': 'Qualify'}, {'key': 'conclude', 'label': 'Conclude'},
+            {'key': 'unsettled', 'label': 'Unsettled', 'color': '#BBBBBB'}])
 
     def test_each_note_has_its_move_as_category_and_a_question_none(self):
         notes = self.view()['annotations']
         self.assertEqual({a['side'] for a in notes}, {'left', 'right'})
         for a in notes:
-            if a['side'] == 'left':
+            if a['id'].startswith('u'):
+                self.assertEqual((a['side'], a['kind'], a['category']), ('left', 'move', 'unsettled'))
+            elif a['side'] == 'left':
                 self.assertEqual(a.get('category'), a['title'])
             else:
                 self.assertNotIn('category', a)
 
-    def test_less_the_two_fields_it_is_the_old_document(self):
+    def test_only_unsettled_notes_category_and_subtitle_differ_from_mv25(self):
         view = self.view()
+        view['annotations'] = [a for a in view['annotations'] if a.get('category') != 'unsettled']
+        self.assertEqual(view['categories'].pop()['key'], 'unsettled')
+        del view['subtitle']
+        # The same invented document without its subtitle, built at cec1743 before MV-29.
+        self.assertEqual(hashlib.sha256(json.dumps(view, ensure_ascii=False).encode()).hexdigest(),
+                         '88489320bbd48197e3682ba8302860652438f0cddfaa399261ea80dc7295b4e3')
+
+    def test_less_the_new_fields_and_subtitle_it_is_the_mv22_document(self):
+        view = self.view()
+        view['annotations'] = [a for a in view['annotations'] if a.get('category') != 'unsettled']
+        view['subtitle'] = ('Three sections from three documents; the rest of each is left out, and the text is '
+                            'rough as converted. Two language models made the notes and nobody has checked them. '
+                            '3 of the 21 sentences they were asked about have no note because the models differed, '
+                            'gave no answer or chose "other". Another 5 words have no note because the models '
+                            'were not asked about them.')
         view.pop('categories', None)
         for a in view['annotations']:
             a.pop('category', None)
@@ -272,7 +310,10 @@ class BuildTest(unittest.TestCase):
         self.sections = three()
         self.sections[0]['heading'] = 'Walls </script><img src=x> & more'
         self.loaded = {'sections': self.sections, 'plan': None, 'digest': 'f' * 64, 'inventory': MOVES}
-        self.labels = mock.Mock(side_effect=lambda loaded: {s['key']: same(s, 'report') for s in self.sections})
+        self.pairs = {s['key']: same(s, 'report') for s in self.sections}
+        for index in range(14):
+            self.pairs[self.sections[index // 12]['key']][index % 12] = ('report', 'orient')
+        self.labels = mock.Mock(return_value=self.pairs)
         for target, name, value in ((rp, 'TEMPLATE', template), (rp, 'code_commit', lambda: CLEAN),
                                     (rm, 'load_sections', lambda: self.loaded), (rm, 'load_labels', self.labels),
                                     (rm, 'op01_reports', lambda: (set(), {})),
@@ -333,11 +374,24 @@ class BuildTest(unittest.TestCase):
         got, blob, doc = self.built()
         self.assertNotIn('<', blob)
         self.assertEqual(doc['blocks'][0]['text'], self.sections[0]['heading'])
-        self.assertEqual({a['body'] for a in doc['annotations'] if a['side'] == 'left'}, {MOVES['report']})
-        self.assertEqual((got['sentences'], got['marked'], got['highlights'], got['questions']), (36, 36, 9, 3))
+        self.assertEqual({a['body'] for a in doc['annotations'] if a.get('category') == 'report'}, {MOVES['report']})
+        self.assertEqual((got['sentences'], got['marked'], got['highlights'], got['questions']), (36, 22, 10, 3))
         self.assertEqual(got['passed_over'], {'a': 0, 'b': 0, 'c': 0, 'd': 0})
         with self.assertRaisesRegex(Refusal, 'exists'):
             rm.build(self.out, self.root)
+
+    def test_build_requires_fourteen_unsettled_sentences_and_no_unmarked(self):
+        rm.freeze(self.out)
+        pairs = self.pairs[self.sections[1]['key']]
+        for position, pair in [(1, ('report', 'report')), (2, ('orient', 'report')), (2, ('report', None))]:
+            with self.subTest(position=position, pair=pair):
+                original = pairs[position]
+                pairs[position] = pair
+                with self.assertRaisesRegex(Refusal, 'unsettled|unmarked'):
+                    rm.build(self.out, self.root)
+                pairs[position] = original
+                self.assertEqual([p.name for p in self.out.iterdir()], ['freeze.json'])
+                self.assertFalse((self.root / 'pages').exists())
 
     def test_build_refuses_a_dirty_checkout(self):
         rm.freeze(self.out)
