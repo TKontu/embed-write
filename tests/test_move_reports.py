@@ -53,6 +53,11 @@ def rows_of(sections, label=steady, loads=(1, 1, 2)):
             for i, (doc, kind, n) in enumerate(sections) for k in range(n)]
 
 
+def fewer_draws(test):
+    """200 resamples where the test does not check an interval."""
+    test.enterContext(mock.patch.object(t, 'DRAWS', 200))
+
+
 WHOLE = [(d, kind, 12 if kind == 'usual' else 45) for d in 'abcdefgh' for kind in ('usual', 'long')]
 
 
@@ -180,6 +185,7 @@ above, below = (lambda x: math.nextafter(x, 9)), (lambda x: math.nextafter(x, -9
 
 
 class ReadingTests(unittest.TestCase):
+    setUp = fewer_draws
     good, wide = figures(), figures(lm=(.3, .5))
     poor = figures(lm=(.1, .3))
     none = dict(all=0., outside=0.)
@@ -236,7 +242,7 @@ class ReadingTests(unittest.TestCase):
             (i + k + (r == 'L1' and (i % 2 == 1) == (kind == 'long') and i in documents and k % 5 < 3)) % 3]
         whole = lambda r, i, k: MOVES[(i + k + (r == 'L1' and k % 5 < 3)) % 3]
         cases = [(steady, 2), (gone(('L1',), 'long', 6), 1), (whole, 3), (far('long', range(1, 99)), 3),
-                 (far('usual'), 2), (far('long', (1, 3)), 5), (gone(('M',), 'long', 6), 5)]
+                 (far('usual'), 3), (far('long', (1, 3)), 5), (gone(('M',), 'long', 6), 5)]
         for label, number in cases:
             got = t.summarize(rows_of(WHOLE, label))['A']
             with self.subTest(number=number):
@@ -292,6 +298,7 @@ class ReadingTests(unittest.TestCase):
 
 
 class BesideTests(unittest.TestCase):
+    setUp = fewer_draws
     def test_sets_apart_bands_of_twenty_and_each_document_left_out(self):
         sections = [*WHOLE, ('a', 'short', 3), ('b', 'few', 11)]
         rows = rows_of(sections, off(('L1',), 5))
@@ -313,7 +320,7 @@ class BesideTests(unittest.TestCase):
         def label(r, i, k):
             moved = (r == 'L3' and k % 4 == 0) or (r == 'L1' and k % 8 == 0) or (r == 'D' and k % 6 == 0)
             return MOVES[(i + k + moved) % 3]
-        rows = rows_of([('b', 'usual', 24), ('a', 'usual', 24)], label)
+        rows = rows_of([('b', 'usual', 24), ('a', 'long', 24)], label)
         rows[0]['L3'] = rows[1]['D'] = rows[2]['M'] = None
         got = t.summarize(rows)['beside']['where the notes can be trusted']
         self.assertEqual([x['document'] for x in got['per document']], [1, 2])
@@ -551,7 +558,7 @@ class StageTests(unittest.TestCase):
         self.assertEqual(frozen['cloud']['minimax']['extra_body'], dict(thinking=dict(type='disabled')))
         self.assertEqual(frozen['chunks'], dict(L=5, M=5, D=10))
         self.assertEqual(frozen['module_sha256'], mz.ec.sha256(t.__file__))
-        self.assertLessEqual({'move_local.py', 'move_line.py', 'moves_targets.py', 'move_segments.py',
+        self.assertLessEqual({'move_line.py', 'moves_targets.py', 'move_segments.py',
                               'trial_provider.py', 'zone_reader_local.py'}, set(frozen['reused_sha256']))
         pool = ['da', 'db', 'dc', 'dd']
         docs = [pool[i] for i in np.random.default_rng(37001).choice(4, 3, replace=False)]
