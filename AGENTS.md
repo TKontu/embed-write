@@ -87,6 +87,24 @@ A job under a `cpu:N` lease caps its math threads at N in the command itself
 (`OPENBLAS_NUM_THREADS=N OMP_NUM_THREADS=N MKL_NUM_THREADS=N`), and its run note records the cap
 (D-081): numpy otherwise starts one thread per core of the box, which takes more than the lease and
 runs slower on a loaded machine.
+
+**Card c0 and unloading (D-089).** A lane that holds a granted lease on `llm=c0.<model>` may replace any
+model on card c0 that no lease holds; never anything on c2, never a leased model. A lane that loads a
+llama-swap model unloads it when its run ends, also when the run fails or stops, so an idle model does
+not look like a reserved card to other projects. Between stages that follow each other at once it may
+stay. Unload while a lease on that model is held: as the last step inside the run's own lease, or, when
+the run's module is frozen, in a short lease of its own after the last stage. The key stays out of the
+command line and the logs:
+
+```sh
+/work/gpuqueue/bin/gq run -c llm=c0.<model> -e 1m -n "<row/lane> unload" -- bash -c '
+  . /work/gpuqueue/.env
+  printf "header = \"Authorization: Bearer %s\"\n" "$LLAMASWAP_API_KEY" |
+    curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$1"' _ c0.<model>
+```
+
+Afterwards `gq status` no longer lists the model; the result records that.
+
 Guide: `/work/gpuqueue/README.md`.
 
 ## Unattended rounds
