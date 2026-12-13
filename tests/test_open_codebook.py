@@ -205,11 +205,41 @@ class MergeReplyTests(unittest.TestCase):
                       [self.line(numbers=self.numbers(1, 11)), self.line('greeting', self.numbers(11, 21)), rest],
                       [self.line(f'K{i}', str(i)) for i in range(1, 21)] + [self.line('K21', '21')],
                       [self.line(numbers=self.numbers(1, 18)), rest], ['Here you are.'],
-                      [self.line(numbers=whole), self.line('Step', self.numbers(1, 4)), rest],
-                      [self.line(numbers=whole), self.line('Step', 'the rest'), rest]):
+                      [self.line(numbers=whole), self.line('Step', self.numbers(1, 4)), rest]):
             with self.subTest(lines=lines[0][:40]):
                 numbers = list(range(1, 22)) if len(lines) > 20 else None
                 self.assertFalse(self.parse(*lines, numbers=numbers)['readable'])
+
+    def test_a_cell_that_is_no_list_of_numbers_gives_its_line_no_group_and_breaks_no_rule(self):
+        rest = 'none | - | - | -'
+        for cell in ('the rest', '19 and 20', '19-20', '19; 20', '19, 20 (both small)', 'none'):
+            with self.subTest(cell):
+                got = self.parse(self.line(numbers=self.numbers(1, 19)), self.line('Step', cell), rest)
+                self.assertTrue(got['readable'])  # 2 of 20 missing is not over 0.10
+                self.assertEqual([c['name'] for c in got['categories']], ['Greeting'])
+                self.assertEqual(got['none'], [19, 20])
+                self.assertEqual({k: n for k, n in got['repairs'].items() if n}, dict(missing=2, no_list=1))
+                got = self.parse(self.line(numbers=self.numbers(1, 18)), self.line('Step', cell), rest)
+                self.assertFalse(got['readable'])  # 3 of 20 is: the row's bar on missing groups, and no other ground
+        got = self.parse(self.line(numbers=self.numbers(1, 21)), self.line('Greeting', 'the rest', test='Is it?'), rest)
+        self.assertTrue(got['readable'])  # the rules are tried on the categories that are left
+
+    def test_a_last_line_that_is_no_list_of_numbers_is_ignored(self):
+        for cell, missing in (('none', 0), ('19 and 20', 2)):
+            with self.subTest(cell):
+                got = self.parse(self.line(numbers=self.numbers(1, 21 - missing)), f'none | - | - | {cell}')
+                self.assertTrue(got['readable'])
+                self.assertEqual(got['none'], [19, 20][:missing])
+                self.assertEqual((got['repairs']['no_list'], got['repairs']['missing']), (1, missing))
+
+    def test_a_line_without_a_name_or_a_definition_is_passed_over_and_its_groups_are_missing(self):
+        for part in (dict(name='**'), dict(definition='')):
+            with self.subTest(part):
+                got = self.parse(self.line(numbers=self.numbers(1, 19)), self.line(**dict(
+                    dict(name='Step', numbers='19, 20'), **part)), 'none | - | - | -')
+                self.assertTrue(got['readable'])
+                self.assertEqual((len(got['categories']), got['none']), (1, [19, 20]))
+                self.assertEqual((got['repairs']['missing'], got['repairs']['incomplete']), (2, 1))
 
 
 class PlaceReplyTests(unittest.TestCase):
@@ -717,7 +747,43 @@ class StageTests(unittest.TestCase):
         self.assertEqual(listed[4], [first[i] for i in np.random.default_rng(41001).permutation(len(first))])
         self.assertEqual(got['beside']['a'], [1.0, 1.0])
 
-    def test_reading_1_when_sort_or_the_merge_for_a_stays_unreadable(self):
+    def test_a_half_of_one_group_has_no_ari_and_merge_still_ends(self):
+        def one_b(prompt):
+            said = re.findall(r'^(\d+)\. \[\d+\] (\w+)', prompt, re.M)
+            first = next(n for n, word in said if word in MARKS)
+            return '\n'.join(f'{n}: {"A" if word in ROLES else "B" if n == first else "N"}' for n, word in said)
+        self.rules['sort'] = one_b
+        got = self.upto('merge')
+        self.assertEqual((got['categories']['b'], got['beside']['b']), (1, [None, None]))
+        self.assertEqual(got['beside']['a'], [1.0, 1.0])
+        json.dumps(got, allow_nan=False)  # as main prints it
+
+    def test_reading_1_when_the_merge_for_a_stays_unreadable(self):
+        self.upto('sort')
+        self.script = ['no'] * 3
+        self.assertEqual(self.stage('merge')['readable'], dict(a=False))
+        self.assertFalse(self.journal('sent', 'merge_b'))
+        self.nothing_sealed(1)
+        self.assertEqual(len(self.journal('sent', 'merge_a')), 3)
+
+    def test_reading_1_when_over_a_tenth_of_the_a_answers_stay_unplaced_also_where_2_would_hold(self):
+        def some(prompt):  # no line for "greets", a fifth of the answers; "fits none" for two fifths more
+            answers = dict(re.findall(r'^(\d+)\. (\w+)', prompt.split('\n\nANSWERS\n')[1], re.M))
+            return '\n'.join(re.sub(r': \d+$', ': 0', x) if answers[x.split(':')[0]] in ('warns', 'counts') else x
+                             for x in self.placing(prompt) if answers[x.split(':')[0]] != 'greets')
+        self.rules['place_a'] = some
+        figures = self.upto('place')['figures']['a']
+        self.assertEqual((figures['unplaced_share'], figures['fits_none_share']), (.2, .5))
+        self.nothing_sealed(1)
+
+    def nothing_sealed(self, number):
+        with self.assertRaisesRegex(SystemExit, rf'refused: reading \({number}\)'):
+            self.stage('seal')
+        self.assertFalse((self.out/'codebook.json').exists())
+        got = self.stage('read')
+        self.assertEqual((got['number'], got['reading']), (number, t.READINGS[number - 1]))
+
+    def test_reading_1_when_sort_stays_unreadable(self):
         self.upto('groups')
         self.script = ['no'] * 3
         self.assertFalse(self.stage('sort')['readable'])
@@ -851,6 +917,40 @@ class StageTests(unittest.TestCase):
             self.stage('seal')
         self.assertEqual((self.out/'codebook.json').read_bytes(), before)
 
+    def test_a_stop_between_the_codebook_and_its_seal_is_made_good_and_a_differing_codebook_is_never_replaced(self):
+        self.upto('place')
+        real = mt._publish
+
+        def stopped(path, value):
+            if path.name == 'seal.json':
+                raise KeyboardInterrupt
+            real(path, value)
+        with mock.patch.object(mt, '_publish', side_effect=stopped), self.assertRaises(KeyboardInterrupt):
+            self.stage('seal')
+        path = self.out/'codebook.json'
+        before = path.read_bytes()
+        for changed in (before.replace(b'Kind greets', b'Kind meets'), before + b' '):
+            path.write_bytes(changed)
+            with self.assertRaisesRegex(SystemExit, 'refused: codebook.json exists and differs'):
+                self.stage('seal')
+            self.assertEqual(path.read_bytes(), changed)
+            self.assertFalse((self.out/'seal.json').exists())
+        path.write_bytes(before)
+        got = self.stage('seal')
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual(got['codebook_sha256'], mz.ec.sha256(path))
+        with self.assertRaisesRegex(SystemExit, 'exists'):
+            self.stage('seal')
+        self.mv42()
+        self.assertTrue(self.stage('compare', 'judges')['complete'])
+
+    def test_a_seal_without_its_codebook_is_not_written_anew(self):
+        self.upto('seal')
+        (self.out/'codebook.json').unlink()
+        with self.assertRaisesRegex(SystemExit, 'refused: .*exists'):
+            self.stage('seal')
+        self.assertFalse((self.out/'codebook.json').exists())
+
     def test_reading_2_seals_nothing(self):
         self.rules['place_a'] = lambda p: '\n'.join(
             re.sub(r': \d+$', ': 0', line) if i % 2 else line for i, line in enumerate(self.placing(p)))
@@ -870,6 +970,28 @@ class StageTests(unittest.TestCase):
         state = t.state_of(t._Run(self.out, mz.ec.sha256(self.out/'freeze.json')), t._held(self.out))
         self.assertFalse(state.b_kept)
         self.assertEqual(state.figures['a']['fits_none'], 1)  # the X now counts as "fits none"
+
+    def test_reading_3_with_an_unreadable_merge_for_b_takes_the_marks_from_the_lists_only(self):
+        self.upto('sort')
+        self.script = [None] + ['no'] * 3
+        self.assertEqual(self.stage('merge')['readable'], dict(a=True, b=False))
+        self.stage('place')
+        self.assertEqual((self.stage('seal')['marks'], self.codebook()['marks_sealed']), (0, False))
+        self.compared()
+        got = self.stage('read')
+        self.assertEqual((got['number'], got['reading']), (
+            3, 'a candidate codebook: 5 roles and 0 marks found by discovery go on, marks from the lists only'))
+        self.assertEqual(got['verdicts']['1'], {'none': 14, 'not looked at': 5})
+
+    def test_marks_that_were_looked_at_and_cut_off_by_the_limit_are_not_from_the_lists_only(self):
+        with mock.patch.object(t, 'LIMITS', dict(role=14, mark=0)):
+            self.upto('seal')
+            self.compared()
+            got = self.stage('read')
+        self.assertEqual(got['reading'], 'a candidate codebook: 5 roles and 0 marks found by discovery go on')
+        self.assertNotIn('not looked at', got['verdicts']['1'])
+        cut = json.loads((self.out/'candidates.json').read_text())['marks']['cut']
+        self.assertEqual(sum(c['source'] == 'discovery' for c in cut), 3)
 
     def test_for_a_only_leaves_b_out(self):
         self.only_a = True
@@ -898,12 +1020,18 @@ class StageTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'on main'):
             self.stage('compare', 'judges')
         self.recorded.return_value = True
-        for path in (self.prior, self.out/'codebook.json'):
+        digest = mz.ec.sha256(self.out/'freeze.json')
+        for path, first in ((self.prior, 'rebuilt'), (self.out/'codebook.json', 'codebook.json has another hash'),
+                            (self.out/'groups.json', 'groups.json has another hash')):
             whole = path.read_text()
             path.write_text(whole + ' ')
-            with self.assertRaisesRegex(SystemExit, 'refused'):
-                self.stage('compare', 'judges')
+            with self.subTest(path.name):
+                with self.assertRaisesRegex(SystemExit, f'refused.*{first}'):
+                    self.stage('compare', 'judges')
+                with self.assertRaisesRegex(SystemExit, f'refused: {path.name} has another hash than the seal names'):
+                    t._sealed(self.out, digest)  # the seal's own check, also where the freeze's comes before it
             path.write_text(whole)
+        self.assertEqual(t._sealed(self.out, digest)[0], self.codebook())
         self.stage('compare', 'judges')
 
     def test_the_judges_see_names_definitions_and_tests_only(self):
@@ -960,9 +1088,23 @@ class StageTests(unittest.TestCase):
 
     def test_step_fs_pass_stops_if_it_would_pass_what_is_left(self):
         self.upto('seal')
-        with mock.patch.object(t, 'used_up', return_value=True), self.assertRaisesRegex(SystemExit, 'stopped.*planner'):
-            self.compared()
-        self.assertFalse(self.journal('sent', 'missed_a'))
+        used = len(self.journal('sent'))
+        self.compared()
+        first = {h: len(self.journal('sent', f'missed_{h}')) for h in 'ab'}
+        self.assertTrue(all(first.values()))
+        whole = used + sum(first.values())
+        self.assertEqual(len(self.journal('sent')), whole)
+        for cap in (whole, whole - 1):  # what is left holds the first requests of both halves, or lacks one
+            for path in self.out.iterdir():
+                path.unlink()
+            with self.subTest(cap - whole), mock.patch.object(t, 'CAP', cap):
+                self.upto('seal')
+                if cap == whole:
+                    self.assertTrue(self.compared()['complete'])
+                else:
+                    with self.assertRaisesRegex(SystemExit, 'stopped.*planner'):
+                        self.compared()
+                self.assertEqual(len(self.journal('sent')), whole if cap == whole else used)
 
     # --- the reading
 
