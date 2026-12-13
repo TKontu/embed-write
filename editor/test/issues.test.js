@@ -58,3 +58,29 @@ test('(e) unknown move ids are ignored', () => {
     ids.length, genre);
   assert.deepEqual(issues.map((i) => [i.kind, i.moveId ?? i.block]), [['missing-move', ids[0]], ['unlabeled', 0]]);
 });
+
+test('OV-07: section-only and sentence-only moves leave their moves missing and blocks unlabeled', () => {
+  const moves = [
+    { block: 0, move: 'gap', level: 'section' },
+    { block: 1, move: 'context' },
+    { block: 2, move: 'method', level: 'sentence' },
+    { block: 3, move: 'finding' },
+  ];
+  const issues = openIssues(moves, 4, genre);
+  assert.deepEqual(issues.map((i) => [i.kind, i.moveId ?? i.block]), [
+    ['missing-move', 'gap'], ['missing-move', 'method'], ['unlabeled', 0], ['unlabeled', 2],
+  ]);
+});
+
+test('OV-07: other overlays leave issues unchanged even when they carry a known move id', () => {
+  const moves = [{ block: 0, move: 'context' }];
+  const other = [
+    { block: 1, overlay: 'register', kind: 'formal' },
+    { block: 2, overlay: 'support', kind: 'unsupported-claim' },
+    { block: 3, overlay: 'redundancy', kind: 'repeats-earlier' },
+  ];
+  const expected = openIssues(moves, 4, genre);
+  assert.deepEqual(openIssues([...moves, ...other], 4, genre), expected);
+  const withMove = { ...other[0], move: 'gap' };
+  assert.deepEqual(openIssues([...moves, ...other, withMove], 4, genre), expected);
+});

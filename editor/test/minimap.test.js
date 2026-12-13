@@ -135,3 +135,35 @@ test('OV-04 collapsible strip: collapsed by default, toggles, keeps state on re-
     mount.remove();
   }
 });
+
+test('OV-07: other overlays neither mask a block move nor label a block', () => {
+  for (const overlay of ['register', 'support', 'redundancy']) {
+    const moves = [
+      { block: 0, overlay, kind: 'sample' },
+      { block: 0, move: 'context' },
+      { block: 0, move: 'gap' },
+      { block: 1, overlay, kind: 'sample' },
+      { block: 2, move: '' },
+    ];
+    assert.deepEqual(strip(minimapSegments(moves, 3, ids)), ['context:0+1', 'unlabeled:1+2'], overlay);
+  }
+});
+
+test('OV-07: section and sentence moves do not colour a block or mask its paragraph move', () => {
+  const paragraphs = [{ block: 2, move: 'context' }, { block: 3, move: 'method' }];
+  const otherLevels = [
+    { block: 0, level: 'section', move: 'gap' },
+    { block: 1, level: 'sentence', move: 'finding' },
+    { block: 2, level: 'section', move: 'method' },
+    { block: 3, level: 'sentence', move: 'gap' },
+  ];
+  assert.deepEqual(minimapSegments([...otherLevels, ...paragraphs], 4, ids), minimapSegments(paragraphs, 4, ids));
+});
+
+test('OV-07: explicit paragraph moves use the usual genre labels and unknown ids map to Other', () => {
+  const moves = [{ block: 0, move: 'method' }, { block: 1, move: 'unknown' }];
+  const explicit = moves.map((e) => ({ ...e, overlay: 'moves', level: 'paragraph' }));
+  const expected = minimapSegments(moves, 2, ids);
+  assert.deepEqual(strip(expected), ['method:0+1', 'other:1+1']);
+  assert.deepEqual(minimapSegments(explicit, 2, ids), expected);
+});
