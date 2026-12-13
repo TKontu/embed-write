@@ -6,6 +6,7 @@
 // overview-rule.js. Developer bench, unwired by design; CI has no browser.
 // Usage, under a cpu:2 lease: npm run bench:overview                 the one full run, at a clean commit
 //                             npm run bench:overview -- --trial      the same without a record
+//                             ... --record NAME                      names the record file (letters, digits and -)
 //                             ... --shots DIR                        also saves the screenshots, outside the repository
 // save, stopBrowser and the shutdown are copied from ribbon-browser.js, which runs on import.
 import { execFileSync } from 'node:child_process';
@@ -22,7 +23,9 @@ import { BLOCKS, ENTRIES, PARTS, PASS, PLACE_PX, RUNS, SAMPLE, WIDTH_PX, caught,
 const VIEWPORT = { width: 1366, height: 768, scale: 1 };
 const LIMIT_MS = 5 * 60_000;
 const [SECOND, LAST] = ENTRIES.flatMap((e) => (e.block === null ? [] : [e.block]));
-const outFile = join(REPO_DIR, 'experiments', 'results', 'OV-01-overview-browser.json');
+const recordAt = process.argv.indexOf('--record');
+const recordName = recordAt >= 0 ? process.argv[recordAt + 1] ?? '' : 'OV-01-overview-browser';
+const outFile = join(REPO_DIR, 'experiments', 'results', `${recordName}.json`);
 const trial = process.argv.includes('--trial');
 const shotsAt = process.argv.indexOf('--shots');
 const shots = shotsAt >= 0 ? resolve(process.argv[shotsAt + 1]) : null;
@@ -257,6 +260,7 @@ async function inTheme(cdp, errors, url, theme, colours) {
 }
 
 async function main() {
+  if (!/^(?!--)[A-Za-z0-9-]+$/.test(recordName)) throw new Error('--record needs a name of letters, digits and -');
   const bin = findChrome();
   if (!bin) throw new Error('no Chromium found (set CHROME_BIN)');
   if (shots) {

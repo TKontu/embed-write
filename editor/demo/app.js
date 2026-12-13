@@ -987,8 +987,10 @@ function mountIssues(/** @type {any} */ editor) {
     let pos = 0;
     for (let i = 0; i < block; i += 1) pos += view.state.doc.child(i).nodeSize;
     const sel = Selection.near(view.state.doc.resolve(pos + 1));
-    view.dispatch(view.state.tr.setSelection(sel).scrollIntoView());
+    view.dispatch(view.state.tr.setSelection(sel));
     view.focus();
+    // OV-05: not scrollIntoView, which does nothing before the editor's first focus and ignores the sticky bar.
+    revealBelowHeader(/** @type {HTMLElement | null} */ (view.nodeDOM(pos))?.getBoundingClientRect());
   } });
 }
 

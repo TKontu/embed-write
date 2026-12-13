@@ -1,0 +1,1004 @@
+{
+ "item": "OV-01, OV-04 and the demo half of OV-03: the overview strip, its toggle and the open-issues list of the demo",
+ "environment": "headless Chromium over CDP; made-up labels, no analysis produced them; no person judged whether the strip is useful (G-09)",
+ "document": "LLM-built synthetic, generated deterministically (bench/overview-rule.js): block 0 a heading of five words, blocks 1 to 39 paragraphs of 60 words",
+ "page": "the demo's own page at its default address, served by startServer on temporary folders",
+ "stated": {
+  "pieces": [
+   [
+    "context",
+    6
+   ],
+   [
+    "unlabeled",
+    3
+   ],
+   [
+    "method",
+    12
+   ],
+   [
+    "context",
+    1
+   ],
+   [
+    "finding",
+    12
+   ],
+   [
+    "unlabeled",
+    2
+   ],
+   [
+    "finding",
+    4
+   ]
+  ],
+  "entries": [
+   {
+    "kind": "missing-move",
+    "text": "Missing move: Gap",
+    "button": false,
+    "block": null
+   },
+   {
+    "kind": "unlabeled",
+    "text": "Unlabeled passage",
+    "button": true,
+    "block": 6
+   },
+   {
+    "kind": "unlabeled",
+    "text": "Unlabeled passage",
+    "button": true,
+    "block": 34
+   }
+  ],
+  "width_px": 1,
+  "place_px": 0.01,
+  "colour_of_255": 2,
+  "colours": {
+   "context": "#4f7cac",
+   "gap": "#c0504d",
+   "method": "#4f9d69",
+   "finding": "#d08b2c"
+  },
+  "viewport": {
+   "width": 1366,
+   "height": 768,
+   "scale": 1
+  },
+  "themes": [
+   "light",
+   "dark"
+  ],
+  "controls": {
+   "open": ".minimap[hidden] { display: flex }",
+   "widths": ".minimap-segment { flex-grow: 1 !important }",
+   "cover": "body::after { content: \"\"; position: fixed; inset: 0; z-index: 99999 }",
+   "colours": ".minimap-segment { background: #000 !important }\n.minimap-unlabeled { background: #f0f !important }"
+  }
+ },
+ "notes": {
+  "parts": "the faults of each part; none is a pass",
+  "strip": "inner: the strip's box without its two 1 px borders; pixel: in the middle of the piece; beside: the page 8 px left of the strip",
+  "closed_again": "largest_move_while_open_px is how far the open strip pushed the blocks; it is not judged",
+  "go_to": "line: the box of the block's first text line in the window; at_point: the topmost element in its middle; scroll and top_bar_bottom are not judged",
+  "controls": "true: the reading the control is meant for failed (widths and colours: for every piece; cover: with selection, focus and line as in the run proper)",
+  "cover_already_failed_without_the_control": "not judged; true: the cover reading of this click failed in the run proper too, so the cover control meets its rule without showing that a cover is seen"
+ },
+ "commit": "6709f547a79dc0424f705410933e2def44f0e713",
+ "browser": "Chrome/141.0.7390.37",
+ "node": "v22.23.2",
+ "os": "linux 7.0.0-48-generic",
+ "math_threads": {
+  "OPENBLAS_NUM_THREADS": "2",
+  "OMP_NUM_THREADS": "2",
+  "MKL_NUM_THREADS": "2"
+ },
+ "started": "2026-12-13T00:12:18.372Z",
+ "reading": "all parts pass",
+ "expected_404": {
+  "/api/support/overview.md": 10,
+  "/api/register/overview.md": 10,
+  "/api/sections/overview.md": 10,
+  "/api/placement/overview.md": 10
+ },
+ "runs": [
+  {
+   "theme": "light",
+   "page": [
+    255,
+    255,
+    255
+   ],
+   "results": {
+    "closed": "pass",
+    "open: toggle": "pass",
+    "pieces": "pass",
+    "widths": "pass",
+    "colours": "pass",
+    "closed again": "pass",
+    "list": "pass",
+    "go to last": "pass",
+    "go to second": "pass",
+    "go up": "pass",
+    "document": "pass"
+   },
+   "controls": {
+    "open": true,
+    "widths": true,
+    "cover": true,
+    "colours": true
+   },
+   "cover_already_failed_without_the_control": false,
+   "parts": {
+    "closed": [],
+    "open: toggle": [],
+    "pieces": [],
+    "widths": [],
+    "colours": [],
+    "closed again": [],
+    "list": [],
+    "go to last": [],
+    "go to second": [],
+    "go up": [],
+    "document": []
+   },
+   "figures": {
+    "closed": {
+     "label": "Show minimap",
+     "expanded": "false",
+     "strip_boxes": 0
+    },
+    "opened": {
+     "label": "Hide minimap",
+     "expanded": "true",
+     "strip_boxes": 1
+    },
+    "strip": {
+     "box": [
+      135.5,
+      150.125,
+      1215.5,
+      163.375
+     ],
+     "inner": 1078,
+     "beside": [
+      255,
+      255,
+      255
+     ],
+     "pieces": [
+      {
+       "move": "context",
+       "start": 0,
+       "count": 6,
+       "left": 136.5,
+       "width": 161.703125,
+       "pixel": [
+        79,
+        124,
+        172
+       ],
+       "share": 161.7
+      },
+      {
+       "move": "unlabeled",
+       "start": 6,
+       "count": 3,
+       "left": 298.203125,
+       "width": 80.84375,
+       "pixel": [
+        255,
+        255,
+        255
+       ],
+       "share": 80.85
+      },
+      {
+       "move": "method",
+       "start": 9,
+       "count": 12,
+       "left": 379.046875,
+       "width": 323.40625,
+       "pixel": [
+        79,
+        157,
+        105
+       ],
+       "share": 323.4
+      },
+      {
+       "move": "context",
+       "start": 21,
+       "count": 1,
+       "left": 702.453125,
+       "width": 26.953125,
+       "pixel": [
+        79,
+        124,
+        172
+       ],
+       "share": 26.95
+      },
+      {
+       "move": "finding",
+       "start": 22,
+       "count": 12,
+       "left": 729.40625,
+       "width": 323.40625,
+       "pixel": [
+        208,
+        139,
+        44
+       ],
+       "share": 323.4
+      },
+      {
+       "move": "unlabeled",
+       "start": 34,
+       "count": 2,
+       "left": 1052.8125,
+       "width": 53.90625,
+       "pixel": [
+        255,
+        255,
+        255
+       ],
+       "share": 53.9
+      },
+      {
+       "move": "finding",
+       "start": 36,
+       "count": 4,
+       "left": 1106.71875,
+       "width": 107.796875,
+       "pixel": [
+        208,
+        139,
+        44
+       ],
+       "share": 107.8
+      }
+     ]
+    },
+    "closed_again": {
+     "toggle": {
+      "label": "Show minimap",
+      "expanded": "false",
+      "strip_boxes": 0
+     },
+     "largest_move_px": 0,
+     "largest_move_while_open_px": 13.25
+    },
+    "list": [
+     {
+      "kind": "missing-move",
+      "text": "Missing move: Gap",
+      "button": false,
+      "block": null
+     },
+     {
+      "kind": "unlabeled",
+      "text": "Unlabeled passage",
+      "button": true,
+      "block": 6
+     },
+     {
+      "kind": "unlabeled",
+      "text": "Unlabeled passage",
+      "button": true,
+      "block": 34
+     }
+    ],
+    "go_to": {
+     "last": {
+      "selection": [
+       34,
+       34
+      ],
+      "focus": true,
+      "line": [
+       146.75,
+       114.0625,
+       908.453125,
+       132.0625
+      ],
+      "viewport": [
+       1366,
+       768
+      ],
+      "inside": true,
+      "at_point": "p",
+      "scroll": 3976,
+      "top_bar_bottom": 75.5
+     },
+     "second": {
+      "selection": [
+       6,
+       6
+      ],
+      "focus": true,
+      "line": [
+       146.75,
+       85.0625,
+       896.21875,
+       103.0625
+      ],
+      "viewport": [
+       1366,
+       768
+      ],
+      "inside": true,
+      "at_point": "p",
+      "scroll": 975,
+      "top_bar_bottom": 75.5
+     },
+     "up": {
+      "selection": [
+       6,
+       6
+      ],
+      "focus": true,
+      "line": [
+       146.75,
+       85.0625,
+       896.21875,
+       103.0625
+      ],
+      "viewport": [
+       1366,
+       768
+      ],
+      "inside": true,
+      "at_point": "p",
+      "scroll": 975,
+      "top_bar_bottom": 75.5,
+      "from_scroll": 3976,
+      "button_bottom_before": -3757.625
+     }
+    },
+    "button_hit": {
+     "toggle": [
+      true,
+      true
+     ],
+     "entries": [
+      true,
+      true
+     ]
+    },
+    "steps_per_transaction": [
+     0,
+     0,
+     0
+    ],
+    "markdown_characters": [
+     17125,
+     17125
+    ]
+   },
+   "controls_detail": {
+    "open": [
+     {
+      "fault": "the strip has a box"
+     }
+    ],
+    "widths": [
+     {
+      "fault": "width",
+      "piece": 0,
+      "read": 154,
+      "stated": 161.7
+     },
+     {
+      "fault": "width",
+      "piece": 1,
+      "read": 154,
+      "stated": 80.85
+     },
+     {
+      "fault": "width",
+      "piece": 2,
+      "read": 154,
+      "stated": 323.4
+     },
+     {
+      "fault": "width",
+      "piece": 3,
+      "read": 154,
+      "stated": 26.95
+     },
+     {
+      "fault": "width",
+      "piece": 4,
+      "read": 154,
+      "stated": 323.4
+     },
+     {
+      "fault": "width",
+      "piece": 5,
+      "read": 154,
+      "stated": 53.9
+     },
+     {
+      "fault": "width",
+      "piece": 6,
+      "read": 154,
+      "stated": 107.8
+     }
+    ],
+    "cover": {
+     "selection": [
+      34,
+      34
+     ],
+     "focus": true,
+     "line": [
+      146.75,
+      114.0625,
+      908.453125,
+      132.0625
+     ],
+     "viewport": [
+      1366,
+      768
+     ],
+     "inside": false,
+     "at_point": "body",
+     "scroll": 3976,
+     "top_bar_bottom": 75.5
+    },
+    "colours": [
+     {
+      "fault": "colour",
+      "piece": 0,
+      "read": [
+       0,
+       0,
+       0
+      ],
+      "stated": [
+       79,
+       124,
+       172
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 1,
+      "read": [
+       255,
+       0,
+       255
+      ],
+      "stated": [
+       255,
+       255,
+       255
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 2,
+      "read": [
+       0,
+       0,
+       0
+      ],
+      "stated": [
+       79,
+       157,
+       105
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 3,
+      "read": [
+       0,
+       0,
+       0
+      ],
+      "stated": [
+       79,
+       124,
+       172
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 4,
+      "read": [
+       0,
+       0,
+       0
+      ],
+      "stated": [
+       208,
+       139,
+       44
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 5,
+      "read": [
+       255,
+       0,
+       255
+      ],
+      "stated": [
+       255,
+       255,
+       255
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 6,
+      "read": [
+       0,
+       0,
+       0
+      ],
+      "stated": [
+       208,
+       139,
+       44
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "theme": "dark",
+   "page": [
+    18,
+    18,
+    18
+   ],
+   "results": {
+    "closed": "pass",
+    "open: toggle": "pass",
+    "pieces": "pass",
+    "widths": "pass",
+    "colours": "pass",
+    "closed again": "pass",
+    "list": "pass",
+    "go to last": "pass",
+    "go to second": "pass",
+    "go up": "pass",
+    "document": "pass"
+   },
+   "controls": {
+    "open": true,
+    "widths": true,
+    "cover": true,
+    "colours": true
+   },
+   "cover_already_failed_without_the_control": false,
+   "parts": {
+    "closed": [],
+    "open: toggle": [],
+    "pieces": [],
+    "widths": [],
+    "colours": [],
+    "closed again": [],
+    "list": [],
+    "go to last": [],
+    "go to second": [],
+    "go up": [],
+    "document": []
+   },
+   "figures": {
+    "closed": {
+     "label": "Show minimap",
+     "expanded": "false",
+     "strip_boxes": 0
+    },
+    "opened": {
+     "label": "Hide minimap",
+     "expanded": "true",
+     "strip_boxes": 1
+    },
+    "strip": {
+     "box": [
+      135.5,
+      150.125,
+      1215.5,
+      163.375
+     ],
+     "inner": 1078,
+     "beside": [
+      18,
+      18,
+      18
+     ],
+     "pieces": [
+      {
+       "move": "context",
+       "start": 0,
+       "count": 6,
+       "left": 136.5,
+       "width": 161.703125,
+       "pixel": [
+        79,
+        124,
+        172
+       ],
+       "share": 161.7
+      },
+      {
+       "move": "unlabeled",
+       "start": 6,
+       "count": 3,
+       "left": 298.203125,
+       "width": 80.84375,
+       "pixel": [
+        18,
+        18,
+        18
+       ],
+       "share": 80.85
+      },
+      {
+       "move": "method",
+       "start": 9,
+       "count": 12,
+       "left": 379.046875,
+       "width": 323.40625,
+       "pixel": [
+        79,
+        157,
+        105
+       ],
+       "share": 323.4
+      },
+      {
+       "move": "context",
+       "start": 21,
+       "count": 1,
+       "left": 702.453125,
+       "width": 26.953125,
+       "pixel": [
+        79,
+        124,
+        172
+       ],
+       "share": 26.95
+      },
+      {
+       "move": "finding",
+       "start": 22,
+       "count": 12,
+       "left": 729.40625,
+       "width": 323.40625,
+       "pixel": [
+        208,
+        139,
+        44
+       ],
+       "share": 323.4
+      },
+      {
+       "move": "unlabeled",
+       "start": 34,
+       "count": 2,
+       "left": 1052.8125,
+       "width": 53.90625,
+       "pixel": [
+        18,
+        18,
+        18
+       ],
+       "share": 53.9
+      },
+      {
+       "move": "finding",
+       "start": 36,
+       "count": 4,
+       "left": 1106.71875,
+       "width": 107.796875,
+       "pixel": [
+        208,
+        139,
+        44
+       ],
+       "share": 107.8
+      }
+     ]
+    },
+    "closed_again": {
+     "toggle": {
+      "label": "Show minimap",
+      "expanded": "false",
+      "strip_boxes": 0
+     },
+     "largest_move_px": 0,
+     "largest_move_while_open_px": 13.25
+    },
+    "list": [
+     {
+      "kind": "missing-move",
+      "text": "Missing move: Gap",
+      "button": false,
+      "block": null
+     },
+     {
+      "kind": "unlabeled",
+      "text": "Unlabeled passage",
+      "button": true,
+      "block": 6
+     },
+     {
+      "kind": "unlabeled",
+      "text": "Unlabeled passage",
+      "button": true,
+      "block": 34
+     }
+    ],
+    "go_to": {
+     "last": {
+      "selection": [
+       34,
+       34
+      ],
+      "focus": true,
+      "line": [
+       146.75,
+       114.0625,
+       908.453125,
+       132.0625
+      ],
+      "viewport": [
+       1366,
+       768
+      ],
+      "inside": true,
+      "at_point": "p",
+      "scroll": 3976,
+      "top_bar_bottom": 75.5
+     },
+     "second": {
+      "selection": [
+       6,
+       6
+      ],
+      "focus": true,
+      "line": [
+       146.75,
+       85.0625,
+       896.21875,
+       103.0625
+      ],
+      "viewport": [
+       1366,
+       768
+      ],
+      "inside": true,
+      "at_point": "p",
+      "scroll": 975,
+      "top_bar_bottom": 75.5
+     },
+     "up": {
+      "selection": [
+       6,
+       6
+      ],
+      "focus": true,
+      "line": [
+       146.75,
+       85.0625,
+       896.21875,
+       103.0625
+      ],
+      "viewport": [
+       1366,
+       768
+      ],
+      "inside": true,
+      "at_point": "p",
+      "scroll": 975,
+      "top_bar_bottom": 75.5,
+      "from_scroll": 3976,
+      "button_bottom_before": -3757.625
+     }
+    },
+    "button_hit": {
+     "toggle": [
+      true,
+      true
+     ],
+     "entries": [
+      true,
+      true
+     ]
+    },
+    "steps_per_transaction": [
+     0,
+     0,
+     0
+    ],
+    "markdown_characters": [
+     17125,
+     17125
+    ]
+   },
+   "controls_detail": {
+    "open": [
+     {
+      "fault": "the strip has a box"
+     }
+    ],
+    "widths": [
+     {
+      "fault": "width",
+      "piece": 0,
+      "read": 154,
+      "stated": 161.7
+     },
+     {
+      "fault": "width",
+      "piece": 1,
+      "read": 154,
+      "stated": 80.85
+     },
+     {
+      "fault": "width",
+      "piece": 2,
+      "read": 154,
+      "stated": 323.4
+     },
+     {
+      "fault": "width",
+      "piece": 3,
+      "read": 154,
+      "stated": 26.95
+     },
+     {
+      "fault": "width",
+      "piece": 4,
+      "read": 154,
+      "stated": 323.4
+     },
+     {
+      "fault": "width",
+      "piece": 5,
+      "read": 154,
+      "stated": 53.9
+     },
+     {
+      "fault": "width",
+      "piece": 6,
+      "read": 154,
+      "stated": 107.8
+     }
+    ],
+    "cover": {
+     "selection": [
+      34,
+      34
+     ],
+     "focus": true,
+     "line": [
+      146.75,
+      114.0625,
+      908.453125,
+      132.0625
+     ],
+     "viewport": [
+      1366,
+      768
+     ],
+     "inside": false,
+     "at_point": "body",
+     "scroll": 3976,
+     "top_bar_bottom": 75.5
+    },
+    "colours": [
+     {
+      "fault": "colour",
+      "piece": 0,
+      "read": [
+       0,
+       0,
+       0
+      ],
+      "stated": [
+       79,
+       124,
+       172
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 1,
+      "read": [
+       255,
+       0,
+       255
+      ],
+      "stated": [
+       18,
+       18,
+       18
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 2,
+      "read": [
+       0,
+       0,
+       0
+      ],
+      "stated": [
+       79,
+       157,
+       105
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 3,
+      "read": [
+       0,
+       0,
+       0
+      ],
+      "stated": [
+       79,
+       124,
+       172
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 4,
+      "read": [
+       0,
+       0,
+       0
+      ],
+      "stated": [
+       208,
+       139,
+       44
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 5,
+      "read": [
+       255,
+       0,
+       255
+      ],
+      "stated": [
+       18,
+       18,
+       18
+      ]
+     },
+     {
+      "fault": "colour",
+      "piece": 6,
+      "read": [
+       0,
+       0,
+       0
+      ],
+      "stated": [
+       208,
+       139,
+       44
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "ended": "2026-12-13T00:12:26.160Z"
+}
