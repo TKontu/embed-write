@@ -1,7 +1,7 @@
 """MV-42 on an invented codebook, invented text and fake readers: nothing is sent, and no private text is opened. Only
 the counts of the two sets are taken from MV-40's private freeze, where it is there."""
+from collections import defaultdict
 import contextlib
-import importlib.util
 import io
 import json
 from pathlib import Path
@@ -18,9 +18,11 @@ from experiments import move_reports as mr
 from experiments import moves_inventory as mi
 from experiments import moves_targets as mt
 from experiments import moves_zones as mz
+from experiments import open_codebook
 
 REPO = Path(t.__file__).parents[1]
 M, D = 'M', 'D'
+NEIGHBOURS = 'Context before: {before}\n   SENTENCE: {sentence}\n   Context after: {after}'  # of a mark
 
 
 def the_row(name, after):
@@ -175,6 +177,8 @@ class PromptTests(unittest.TestCase):
             'answered yes):', '1. Does it lead? Then alpha.', '2. Does it follow? Then alpha two.',
             '3. Otherwise: other.', 'A sentence given as an example or as evidence takes the role of what it says '
             'itself.')))
+        self.assertEqual(t.inventory(self.ROLES, 'Anything else.', examples=False) + '\n' + t.EXAMPLES,
+                         t.inventory(self.ROLES, 'Anything else.'))  # the whole line goes, and nothing else
         for line in ('Inventory (role name: definition):', t.EXAMPLES,
                      'Decision procedure (ask in order; take the first role whose question is answered yes):'):
             self.assertIn(line, the_row('MV-38', 'MV-39'))
@@ -189,6 +193,25 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(shown, '1. Context before: (none)\n   SENTENCE: Pot one.\n   Context after: Pot two.\n'
                                 '2. Context before: Pot two.\n   SENTENCE: Pot three.\n   Context after: (none)')
         self.assertNotIn('Pots', got)
+
+    def test_a_mark_of_list_2_shows_its_definition_above_the_no_line(self):
+        mark = dict(test='Does it fit the definition of Glossy?', no=t.NO, definition='Has a {shine}.')
+        got = t.mark_prompt([(self.VIEW, 0)], mark | dict(source='list 2'))
+        self.assertIn('Question: Does it fit the definition of Glossy?\nyes: Has a {shine}.\nno: it does not.\n', got)
+        for source in ('list 1', 'discovery'):
+            self.assertNotIn('shine', t.mark_prompt([(self.VIEW, 0)], mark | dict(source=source)))
+
+    def test_the_rule_on_examples_goes_where_illustrate_is_among_the_roles(self):
+        its, five = [goes('discovery', 3, .1), goes('discovery', 2, .2)], goes('list 1', 4)
+        kept = lambda roles, verdicts: t.keeps_examples(roles, verdicts, LIST_1)
+        self.assertTrue(kept(its, {}))
+        self.assertFalse(kept([*its, five], {4: ('none', ())}))
+        self.assertFalse(kept(its, {4: ('same', (3,))}))
+        self.assertTrue(kept(its, {4: ('same', (1,))}))  # that entry does not go on
+        self.assertTrue(kept([goes('list 1', 3), goes('list 2', 1)], {4: ('same', (3,))}))  # another list's number 3
+        for verdict in ('part', 'spread'):
+            self.assertTrue(kept(its, {4: (verdict, (3,))}))
+        self.assertTrue(kept([*its, goes('discovery', 1, .3, name='illustrate')], {}))  # only the name is the same
 
     def test_the_no_lines_are_mv39s_for_d091s_five_only(self):
         self.assertEqual(set(t.NO_LINES), set(FIRST))
@@ -290,7 +313,11 @@ class SettleTests(unittest.TestCase):
     def test_the_role_readings_in_their_order(self):
         asked = (1, 2, 3, 4, 5)
         one = lambda *more: t.settle(labels(pairs(*FIVE_GOOD, *more), asked))
-        self.assertEqual(one((None, 0, 56), (0, 0, 400))['reading'], 2 if 400 / 956 <= .25 else 3)
+        self.assertEqual(one((None, 0, 56), (0, 0, 400))['reading'], 3)  # 400 of M's 900, 456 of D's 956
+        # 166 and 167 of the 666 and 667 that M answered, under and over a quarter; of all 716 and 717 both are under
+        self.assertEqual(one((None, 1, 50), (0, 0, 166))['reading'], 2)
+        self.assertEqual(one((None, 1, 50), (0, 0, 167))['reading'], 3)
+        self.assertEqual(one((None, 1, 50), (0, 0, 167))['outside'], {M: 167 / 667, D: 167 / 717})
         self.assertEqual(one((None, 1, 56))['reading'], 1)  # 56 of 556
         self.assertEqual(one((None, 1, 55))['reading'], 2)  # 55 of 555 is under 0.10
         self.assertEqual(one((0, 0, 166))['reading'], 2)
@@ -500,7 +527,8 @@ class Body:
 
     def open(self, req, timeout):
         self.sent = json.loads(req.data)
-        return contextlib.closing(SimpleNamespace(read=lambda: json.dumps(self.body).encode(), close=lambda: None))
+        raw = self.body if isinstance(self.body, bytes) else json.dumps(self.body).encode()
+        return contextlib.closing(SimpleNamespace(read=lambda: raw, close=lambda: None))
 
 
 class ClientTests(unittest.TestCase):
@@ -529,6 +557,16 @@ class ClientTests(unittest.TestCase):
     def test_no_choices_is_no_reply(self):
         with self.assertRaises(mr._Lost):
             self.ask(D, dict(model='x', base_resp=dict(status_code=1)))
+
+    def test_a_body_that_is_not_json_is_lost_and_no_reply(self):
+        for raw in (b'', b'<html>bad gateway</html>', b'{"model": "m-1", "choi', b'\xff\xfe'):
+            with self.assertRaises(mr._Lost) as got:
+                self.ask(D, raw)
+            self.assertFalse(got.exception.length)  # so it is sent again
+        got, _ = self.ask(D, {k: v for k, v in self.body().items() if k != 'model'})
+        self.assertIsNone(got['model'])  # a body that is read and names no model still stops the row
+        got, _ = self.ask(D, self.body(text=''))  # an empty reply was read: one of the three
+        self.assertEqual((got['text'], got['model']), ('', 'deepseek-v4-flash-x'))
 
 
 # --- the stages, end to end ---------------------------------------------------------------------------------------
@@ -562,6 +600,7 @@ class Fake:
 
 class World(unittest.TestCase):
     MARKS = [goes('discovery', 6, .2), goes('list 1', 18)]
+    MORE, VERDICTS = (), {}  # further roles that go on, and verdicts of MV-41's judges besides the planted one
 
     def setUp(self):
         self.out = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -596,10 +635,12 @@ class World(unittest.TestCase):
         self.codebook = sha('codebook.json')
         write('seal.json', dict(codebook_sha256=self.codebook, list_2_sha256=mz.ec.sha256(self.stand_in.LIST_2)))
         self.main |= {self.codebook, mz.ec.sha256(self.stand_in.LIST_2)}
-        roles = [goes('discovery', i, e['mean_share']) for i, e in enumerate(ENTRIES[:5], 1)] + [goes('list 1', 7)]
+        roles = [goes('discovery', i, e['mean_share']) for i, e in enumerate(ENTRIES[:5], 1)] + [
+            goes('list 1', 7), *self.MORE]
         write('candidates.json', dict(row='MV-41', roles=dict(goes=roles, cut=[]), marks=dict(goes=self.MARKS, cut=[])))
         write('comparison.json', dict(lists={'1': {str(c['number']): dict(
-            verdict='none', entries=[]) for c in LIST_1} | {'18': dict(verdict='same', entries=[7])}, '2': {}}))
+            verdict='none', entries=[]) for c in LIST_1} | {'18': dict(verdict='same', entries=[7])} | {
+                str(n): dict(verdict=v, entries=list(its)) for n, (v, its) in self.VERDICTS.items()}, '2': {}}))
         write('results.json', dict(number=3, seal=dict(codebook_sha256=self.codebook), files_sha256={
             n: sha(n) for n in ('candidates.json', 'comparison.json')}))
 
@@ -621,7 +662,8 @@ class World(unittest.TestCase):
     def record(self, **changes):
         value = dict(gate=t.GATE, row='MV-42', threshold='x', metric='x', confirmed_by='x',
                      confirmed_at='2026-12-20T00:00:00Z', aliases=t.ALIASES, opt_in='D-019, D-092, D-094',
-                     freeze_sha256=mz.ec.sha256(self.run_out/'freeze.json'), module_sha256=mz.ec.sha256(t.__file__))
+                     freeze_sha256=mz.ec.sha256(self.run_out/'freeze.json'), module_sha256=mz.ec.sha256(t.__file__),
+                     texts=dict(revise=t.REVISE, crosswalk=t.CROSS, neighbours=NEIGHBOURS))
         (self.records/f'{t.GATE}.json').write_text(json.dumps(value | changes))
 
     def stage(self, *args, **more):
@@ -714,6 +756,26 @@ class FreezeTests(World):
         with self.assertRaisesRegex(SystemExit, 'exists'):
             self.freeze()
 
+    def test_the_modules_own_texts_stand_in_the_freeze_in_full(self):
+        texts = self.freeze()['texts']
+        self.assertEqual((texts['revise'], texts['crosswalk'], texts['neighbours']), (t.REVISE, t.CROSS, NEIGHBOURS))
+        shown = t.mark_display(view_of('z', 3), 1)
+        self.assertEqual(shown, NEIGHBOURS.format(before='Vase z 0 stands.', sentence='Vase z 1 stands.',
+                                                    after='Vase z 2 stands.'))
+        for line in (texts['no_stays'], texts['both_asked']):
+            self.assertIn(line.split('{')[0], the_row('MV-42', 'MV-43'))
+
+    def test_the_bound_counts_the_yes_line_of_a_list_2_mark(self):
+        worst = t.longest(ENTRIES, LIST_1, PRIOR)
+        sent = []
+        real = t.tokens_of
+        with mock.patch.object(t, 'tokens_of', lambda text, rate: sent.append(text) or real(text, rate)):
+            t.bound(self.sources, worst, self.GIVEN)
+        asked = [x for x in sent if 'Question: ' in x]
+        self.assertTrue(asked)
+        for text in asked:
+            self.assertIn(f"\nyes: {worst['definition']}\nno: ", text)
+
     def test_the_bound_is_over_what_is_then_sent(self):
         self.to_set_1()
         self.label(1)
@@ -747,6 +809,13 @@ class RefusalTests(World):
         self.refused('module differs')
         self.record(opt_in='D-092')
         self.refused('D-019')
+        for row in (None, 'MV-41', 'MV-42 '):  # MV-41's compare looks for exactly this
+            self.record(row=row)
+            self.refused('row')
+        texts = dict(revise=t.REVISE, crosswalk=t.CROSS, neighbours=NEIGHBOURS)
+        for held in (None, {k: texts[k] for k in ('revise', 'crosswalk')}, texts | dict(revise=t.REVISE[:-1])):
+            self.record(texts=held)
+            self.refused('in full')
 
     def test_nothing_is_sent_before_the_lists_hash_stands_on_main(self):
         self.freeze()
@@ -885,6 +954,46 @@ class SendingTests(World):
         with self.assertRaisesRegex(SystemExit, 'no outcome'):
             self.stage('read', None)
 
+    def test_a_garbled_body_is_sent_again_and_costs_none_of_the_three(self):
+        self.to_set_1()
+        opener = Body(b'<html>')
+        with mock.patch.dict('os.environ', DEEPSEEK_API_KEY='k-invented'), \
+                mock.patch('urllib.request.build_opener', lambda *a: opener):
+            garbled = t.Reader(D)
+
+        class Once(Fake):
+            def ask(its, text):
+                its.n = getattr(its, 'n', 0) + 1
+                return garbled.ask(text) if its.n == 3 else super().ask(text)
+        for _ in range(3):  # the same job, garbled on the first request of each call but the first
+            with self.assertRaisesRegex(SystemExit, 'waiting'):
+                t.run('label', D, None, self.run_out, self.records, reader_of=lambda r: Once(self, r))
+        got = self.stage('label', D, number=1)
+        self.assertTrue(got['complete'])
+        events = self.events(D)
+        lost = [e for e in events if e['event'] == 'lost']
+        self.assertEqual((len(lost), {e['attempt'] for e in lost}), (3, {1}))
+        self.assertEqual(got['requests'], sum(got['first_requests'].values()) + 3)  # each counts toward the 1.35
+        snapshot = json.loads((self.run_out/'freeze.json').read_bytes())
+        worst = [e['worst'] for e in events if e['event'] == 'sent' and any(
+            (x['arm'], x['job']) == (e['arm'], e['job']) for x in lost)]
+        replies = sum(e['event'] == 'reply' for e in events)
+        self.assertGreaterEqual(len(worst), 3)
+        run = t._Run(self.run_out, events[0]['freeze_sha256'], D, snapshot)
+        most = [w for e, w in zip([e for e in events if e['event'] in ('lost', 'reply')],
+                                  [e['worst'] for e in events if e['event'] == 'sent']) if e['event'] == 'lost']
+        self.assertEqual(run.tokens(), (10 * replies + sum(a for a, _ in most), 5 * replies + sum(b for _, b in most)))
+
+    def test_a_body_whose_lines_do_not_parse_is_one_of_the_three(self):
+        self.to_set_1()
+        self.asked.clear()
+        self.turn = lambda r, text: dict(text='') if 'Vase d0 0 stands.\n2. SENTENCE' in text else None
+        self.stage('label', D, number=1)
+        its = [e for e in self.events(D) if e['event'] == 'reply' and (e['arm'], e['job']) == ('set1:roles', 0)]
+        self.assertEqual(len(its), 3)
+        self.assertEqual(sum('Vase d0 0 stands.\n2. SENTENCE' in x for _, x in self.asked), 3)
+        self.assertFalse([e for e in self.events(D) if e['event'] == 'lost'])
+
     def test_a_changed_model_field_stops_and_stays_stopped(self):
         self.to_set_1()
         self.turn = lambda r, text: dict(text='x', model='m-2')
@@ -948,7 +1057,11 @@ class WholeRunTests(World):
         self.assertIn('name: omega', text)
         self.assertRegex(text, 'One reader: (omega|other)')
         self.assertNotRegex(text, 'MiniMax|deepseek|kappa|share')
-        self.assertIn('Context before:', (self.run_out/'revise-mark-2.txt').read_text())
+        self.assertNotIn('no line', text)
+        text = (self.run_out/'revise-mark-2.txt').read_text()
+        self.assertIn('Context before:', text)
+        self.assertIn('test: Does it do quantified things?\nThe no line is fixed and stays as it is:\nno: '
+                      + t.NO_LINES['quantified'] + '\n', text)
         self.silent(self.revise())
         with self.assertRaisesRegex(SystemExit, 'no outcome'):
             self.stage('read', None)
@@ -995,9 +1108,62 @@ class WholeRunTests(World):
         self.assertEqual((got['stand'], got['why_not']), (0, {'another thing': 2}))
         brief_text = (self.run_out/'same-role-1.txt').read_text()
         self.assertIn('Does it seem omega?', brief_text)
-        self.assertIn('Does it bear REVISED marks?', brief_text)  # the new test too, not only the definition
+        self.assertIn('1. [role] omega: Is of the REVISED sort. Test: Does it bear REVISED marks?', brief_text)
+        self.assertNotIn('fixed line', brief_text)
+        self.assertTrue((self.run_out/'same-mark-2.txt').read_text().endswith(
+            '\n\nBoth are asked with this fixed line: no: ' + t.NO_LINES['quantified']))
         with self.assertRaisesRegex(SystemExit, 'exists'):
             self.stage('revise', 'settle')
+
+    def test_a_reply_that_was_read_cannot_be_replaced(self):
+        self.to_the_end_of_labels()
+        self.stage('revise', 'briefs')
+        one, two = (self.run_out/f'revise-{x}.reply-1.txt' for x in ('role-1', 'mark-2'))
+        good = 'definition: Is of the REVISED sort.\ntest: Does it bear REVISED marks?'
+        one.write_text('no')
+        with self.assertRaisesRegex(SystemExit, 'waiting.*role-1.reply-2'):
+            self.stage('revise', 'same')
+        one.write_text(good)  # a second try in the place of the first
+        with self.assertRaisesRegex(SystemExit, 'refused: revise-role-1.reply-1.txt.*replaced'):
+            self.stage('revise', 'same')
+        one.write_text('no')
+        (self.run_out/'revise-role-1.reply-2.txt').write_text(good)
+        two.write_text(good)
+        self.assertEqual(self.stage('revise', 'same')['briefs'], 2)
+        two.write_text(good.replace('marks', 'signs'))
+        with self.assertRaisesRegex(SystemExit, 'refused: revise-mark-2.reply-1.txt.*replaced'):
+            self.stage('revise', 'settle')
+        two.write_text(good)
+        first = self.run_out/'same-role-1.reply.txt'
+        first.write_text('1 | part | 1 | it is wider')
+        with self.assertRaisesRegex(SystemExit, 'waiting.*same-mark-2'):
+            self.stage('revise', 'settle')
+        (self.run_out/'same-mark-2.reply.txt').write_text('1 | same | 1 | it is')
+        first.write_text('1 | same | 1 | it is')
+        with self.assertRaisesRegex(SystemExit, 'refused: same-role-1.reply.txt.*replaced'):
+            self.stage('revise', 'settle')
+        first.write_text('1 | part | 1 | it is wider')
+        got = self.stage('revise', 'settle')
+        self.assertEqual((got['stand'], got['why_not']), (1, {'another thing': 1}))
+        held = json.loads((self.run_out/'revisions.json').read_bytes())['replies_sha256']
+        self.assertEqual(held, {p.name: mz.ec.sha256(p) for p in self.run_out.glob('*.reply*.txt')})
+        self.assertEqual(len(held), 5)
+
+    def test_a_sameness_reply_without_a_sound_line_is_mended_once_in_a_file_of_its_own(self):
+        self.to_the_end_of_labels()
+        self.stage('revise', 'briefs')
+        for x in ('role-1', 'mark-2'):
+            (self.run_out/f'revise-{x}.reply-1.txt').write_text(
+                'definition: Is of the REVISED sort.\ntest: Does it bear REVISED marks?')
+        self.stage('revise', 'same')
+        for x in ('role-1', 'mark-2'):
+            (self.run_out/f'same-{x}.reply.txt').write_text('they are alike')
+        (self.run_out/'same-role-1.reply-2.txt').write_text('1 | same | 1 | it is')
+        with self.assertRaisesRegex(SystemExit, 'waiting.*same-mark-2.reply-2'):
+            self.stage('revise', 'settle')
+        (self.run_out/'same-mark-2.reply-2.txt').write_text('they are alike')
+        got = self.stage('revise', 'settle')
+        self.assertEqual((got['stand'], got['why_not']), (1, {'no sound verdict': 1}))
 
     def test_baselines_and_the_rule_stand_in_only_by_the_rows_rule(self):
         self.to_the_end_of_labels(baselines=[self.READY])
@@ -1020,7 +1186,7 @@ class WholeRunTests(World):
         self.assertIn('rule', quantified)
         self.assertFalse(quantified['rule']['stands_in'])
 
-    def test_two_roles_merge_and_a_rare_one_names_what_the_other_reader_gave(self):
+    def swapped(self):
         names = ['alpha', 'beta', 'gamma', 'delta', 'omega', 'alpha', 'other', 'beta', 'gamma', 'delta']
 
         def say(reader, question, text):
@@ -1036,7 +1202,10 @@ class WholeRunTests(World):
         self.say = say
         self.to_the_end_of_labels()
         self.revise(same='spread')
-        got = self.silent(self.stage('read', None))
+        return self.silent(self.stage('read', None))
+
+    def test_two_roles_merge_and_a_rare_one_names_what_the_other_reader_gave(self):
+        got = self.swapped()
         its = json.loads((self.run_out/'results.json').read_bytes())
         rows = {x['name']: x for x in its['candidates']}
         self.assertEqual([rows[x]['outcome'] for x in ('delta', 'omega')], ['merged'] * 2)
@@ -1046,6 +1215,31 @@ class WholeRunTests(World):
         self.assertEqual(rows['describe']['too_rare'] | dict(sentences=None), dict(
             set=1, sentences=None, the_other_gave=dict(beta=1), most_often='beta'))
         self.assertEqual({x['reading'] for x in its['candidates'] if x['kind'] == 'mark'}, {'too rare'})
+
+    def test_a_merged_role_takes_the_crosswalk_lines_of_both_its_roles(self):
+        self.swapped()
+        roles = {x['name']: x['number'] for x in json.loads((self.run_out/'list.json').read_bytes())['roles']}
+        t.MV33_RECORD.write_text('read')
+        self.stage('marks', 'briefs')
+        brief_text = (self.run_out/'crosswalk-1.txt').read_text()
+        for name in ('delta', 'omega'):  # each is asked by itself, so that each can have a line
+            self.assertIn(f"\n{roles[name]}. {name}: Is of the {name} sort. Test: Does it seem {name}?", brief_text)
+        given = {name: 'none' for name in roles} | dict(delta='report', omega='explain')
+        numbers = re.findall(r'^(\d+)\. ', brief_text[brief_text.index('NEW'):], re.M)
+        self.assertEqual(len(numbers), 5)  # alpha, beta, gamma and the two; describe is not left
+        by_number = {str(n): given[name] for name, n in roles.items()}
+        for i in (1, 2):
+            (self.run_out/f'crosswalk-{i}.reply.txt').write_text('\n'.join(f'{n} | {by_number[n]}' for n in numbers))
+        self.assertEqual(self.silent(self.stage('marks', 'crosswalk'))['without_a_line'], 3)
+        for reader in (M, D):
+            self.stage('marks', 'ask', reader=reader)
+        its = [i for i in range(24) if i % 10 in (3, 4, 9)]
+        self.score({i: 'explain' if k % 2 else 'report' for k, i in enumerate(its)})
+        rows = json.loads((self.run_out/'person.json').read_bytes())['roles']
+        both = next(x for x in rows if x['name'] in ('delta', 'omega'))
+        self.assertEqual(both['lines'], dict(delta='report', omega='explain'))
+        self.assertEqual((both['sentences'], both['share']), (len(its), 1.))
+        self.assertEqual(len(rows), 4)
 
     def test_unsteady_roles_give_no_role_an_outcome_and_the_marks_theirs(self):
         planted = self.say
@@ -1092,6 +1286,12 @@ class WholeRunTests(World):
         self.assertEqual(self.silent(self.stage('marks', 'crosswalk'))['without_a_line'], 1)
         for reader in (M, D):
             self.silent(self.stage('marks', 'ask', reader=reader))
+        got = self.score({i: 'report' for i in range(23)})
+        self.assertEqual(sum(got['roles'].values()), 5)
+        self.assertEqual((self.run_out/'results.json').read_bytes(), held)
+
+    def score(self, marks):
+        """The stage on a person's invented marks, {sentence: old move}."""
         its = [[0, i] for i in range(24)]
         options = {x: x for x in (*t.MOVES, 'none of these')}
         (self.person/'freeze.json').write_text(json.dumps(dict(sections=[dict(drawn=0, key=['p', 's'], sentences=24)])))
@@ -1102,10 +1302,8 @@ class WholeRunTests(World):
         answers = self.out/'answers.json'
         answers.write_text(json.dumps({'moves-gold-r313': dict(
             schema='doc-review-answers/1', doc_id=f'moves-gold-r313:{page}',
-            answers={f'q{i}': dict(choice='report') for i in range(23)})}))
-        got = self.silent(self.stage('marks', 'score', file=answers))
-        self.assertEqual(sum(got['roles'].values()), 5)
-        self.assertEqual((self.run_out/'results.json').read_bytes(), held)
+            answers={f'q{i}': dict(choice=x) for i, x in marks.items()})}))
+        return self.silent(self.stage('marks', 'score', file=answers))
 
     def test_agreement_with_the_person(self):
         ask = {M: [1] * 8 + [2] * 8 + [3] * 9 + [1], D: [1] * 8 + [2] * 8 + [3] * 9 + [2]}
@@ -1114,25 +1312,168 @@ class WholeRunTests(World):
         self.assertEqual([got[i]['state'] for i in (1, 2, 3)], [t.AGREES, t.UNCHECKED, t.DISAGREES])
         self.assertEqual((got[1]['share'], got[2]['sentences'], got[2]['left_out']), (.5, 7, 1))
         self.assertEqual(t.person_figures(ask, person, {1: [1]}, {1: None})[1]['state'], t.UNCHECKED)
-        merged = t.person_figures(ask, person, {2: [1, 2]}, {2: 'report'})[2]
-        self.assertEqual(merged['sentences'], 16)  # 8 and 7, and the one on which the readers took the two apart
+        merged = lambda one, two: t.person_figures(ask, person, {2: [1, 2]}, {1: one, 2: two})[2]
+        got = merged('report', 'report')
+        self.assertEqual(got['sentences'], 16)  # 8 and 7, and the one on which the readers took the two apart
+        self.assertEqual((got['share'], got['lines']), (12 / 16, {1: 'report', 2: 'report'}))
+        self.assertEqual((merged(None, 'report')['share'], merged(None, 'report')['state']), (12 / 16, t.AGREES))
+        self.assertEqual(merged(None, None)['state'], t.UNCHECKED)
+        person[4:8] = ['explain'] * 4  # marks that only the first role's old name matches
+        self.assertEqual(merged('explain', 'report')['share'], 1.)
+        self.assertEqual(merged(None, 'report')['share'], 12 / 16)
 
 
-@unittest.skipUnless(importlib.util.find_spec('experiments.open_codebook'), "MV-41's module is not on this branch")
-class Mv41Tests(unittest.TestCase):
-    """What this row takes from MV-41's module is there in the shape the stand-in above gives it."""
+class ExamplesTests(World):
+    """MV-38's line on examples, in every request for roles."""
+    def prompts(self):
+        self.to_set_1()
+        self.label(1)
+        self.revise()
+        self.label(2)
+        self.stage('read', None)
+        t.MV33_RECORD.write_text('read')
+        self.stage('marks', 'briefs')
+        text = (self.run_out/'crosswalk-1.txt').read_text()
+        for i in (1, 2):
+            (self.run_out/f'crosswalk-{i}.reply.txt').write_text('\n'.join(
+                f'{n} | none' for n in re.findall(r'^(\d+)\. ', text[text.index('NEW'):], re.M)))
+        self.stage('marks', 'crosswalk')
+        for reader in (M, D):
+            self.stage('marks', 'ask', reader=reader)
+        its = [x for _, x in self.asked if 'Question: ' not in x]
+        for shown in ('Vase e 0', 'Vase d0 0', 'REVISED', 'Vase p 0'):  # the smoke, both sets and the person check
+            self.assertTrue([x for x in its if shown in x], shown)
+        return [t.EXAMPLES in x for x in its]
+
+    def test_it_stands_where_illustrate_is_not_among_the_roles(self):
+        self.assertTrue(all(self.prompts()))
+
+    def test_it_is_left_out_where_illustrate_goes_on_as_itself_though_set_2_does_not_ask_it(self):
+        self.MORE = (goes('list 1', 4),)
+        self.seal()
+        self.assertFalse(any(self.prompts()))
+        self.assertNotIn('illustrate', [x for _, x in self.asked if 'Vase p 0' in x][0])  # it was too rare
+
+    def test_it_is_left_out_under_a_name_judged_the_same(self):
+        self.VERDICTS = {4: ('same', (2,))}
+        self.seal()
+        self.assertFalse(any(self.prompts()))
+
+
+class List2MarkTests(World):
+    MARKS = [goes('list 2', 2, .05), goes('discovery', 6, .2)]
+
+    def say(self, reader, question, text):
+        if question and 'Glossy' in question:
+            return lambda s: 'yes' if self.number(s) % 4 == (1 if reader == D else 0) else 'no'
+        return super().say(reader, question, text)
+
+    def test_its_definition_stands_above_the_no_line_and_is_the_new_one_after_a_revision(self):
+        self.to_set_1()
+        self.label(1)
+        its = [x for _, x in self.asked if 'definition of Glossy?' in x]
+        self.assertTrue(its)
+        for text in its:
+            self.assertIn('Question: Does it fit the definition of Glossy?\nyes: Has a shine.\nno: it does not.\n',
+                          text)
+        for text in (x for _, x in self.asked if 'Does it seem sparkly?' in x):
+            self.assertIn('Question: Does it seem sparkly?\nno: it does not.\n', text)
+        self.asked.clear()
+        self.revise()
+        self.assertIn('stays as it is:\nno: it does not.\n', (self.run_out/'revise-mark-1.txt').read_text())
+        self.label(2)
+        its = [x for _, x in self.asked if 'Question: ' in x]
+        self.assertTrue(its)
+        for text in its:
+            self.assertIn('Question: Does it bear REVISED marks?\nyes: Is of the REVISED sort.\nno: it does not.\n',
+                          text)
+
+
+class Mv41Tests(World):
+    """What this row takes from MV-41's module is there in the shape the stand-in above gives it, and the files that
+    its own ``seal``, ``fill`` and ``read`` write on invented entries are the ones this row reads."""
+    VERDICTS_1 = dict.fromkeys(range(1, 20), ('same', (1,))) | {
+        1: ('none', ()), 2: ('part', (2,)), 3: ('spread', (3, 4)), 4: ('same', (2,)), 5: ('none', ()),
+        7: ('none', ()), 11: ('spread', (4,)), 15: ('none', ()), 16: ('same', (6,)), 17: ('same', (6,)),
+        18: ('same', (7,)), 19: ('same', (6,))}
+
+    def seal(self):
+        other = self.stand_in = open_codebook
+        entries = [e | dict(place=i, groups=[i], one_annotator_only=False, too_few_documents=False, examples=[])
+                   for i, e in enumerate(ENTRIES, 1)]
+        share = lambda x: dict(share=dict(L=x, E=x), mean_share=x)
+        lines = {(1, 1): .12, (1, 5): 0., (1, 7): .25, (1, 15): .01, (2, 1): .02, (2, 2): .03}
+        pass_ = dict(lines={k: share(x) | dict(line='missed' if x else 'absent') for k, x in lines.items()},
+                     named={}, unplaced=dict(a=0, b=0), asked=dict(a=0, b=0))
+        for name, value in dict(
+                OUT=self.book, LIST_2=self.book/'list-2.json', PRIOR=dict(role=1, mark=1), RESTS=(),
+                state_of=lambda *a: SimpleNamespace(number=3, b_kept=True, figures={}), _vectors=lambda *a: {},
+                entries_of=lambda *a: entries, missed=lambda *a: pass_, _beside=lambda *a: {},
+                recorded_on_main=lambda digest: digest in self.main).items():
+            self.enterContext(mock.patch.object(other, name, value))
+        other.LIST_2.write_text(json.dumps([{k: v for k, v in x.items() if k != 'number'} for x in PRIOR]))
+        (self.book/'groups.json').write_text('{}')
+        work = SimpleNamespace(digest='f' * 64, used=lambda: 0, of=lambda *a: [], events=defaultdict(list))
+        sealed = other.seal(work, {}, self.book)
+        self.codebook = sealed['codebook_sha256']
+        self.main |= {self.codebook, sealed['list_2_sha256']}
+        (self.book/'verdicts.json').write_text(json.dumps({
+            '1': self.VERDICTS_1, '2': {'1': ('none', ()), '2': ('none', ())}, 'codebook_sha256': self.codebook,
+            'settled_by_the_third': {}}))
+        other.read(work, dict(only_a=False, beside={}), self.book)
+
+    def test_the_files_it_writes_are_read_word_for_word(self):
+        sent = json.loads((self.book/'candidates.json').read_bytes())
+        self.assertEqual({x['rule'] for kind in ('roles', 'marks') for x in sent[kind]['goes']}, {1, 2, 3, 4})
+        got = self.listed()
+        its = json.loads((self.run_out/'list.json').read_bytes())
+        self.assertEqual((got['roles'], got['marks']), (12, 4))
+        self.assertEqual([x['name'] for x in its['roles']], [
+            'Plinth', 'omega', 'delta', 'limit', 'gamma', 'causal claim', 'recommend', 'sequence', 'beta', 'alpha',
+            'assumption', 'describe'])
+        self.assertEqual([(x['name'], x['source'], x['rule']) for x in its['marks']], [
+            ('sparkly', 'discovery', False), ('wobbly', 'discovery', True), ('hedged', 'list 1', False),
+            ('Glossy', 'list 2', False)])
+        self.assertEqual([x['no'] for x in its['marks']], [t.NO, t.NO, t.NO_LINES['hedged'], t.NO])
+        self.assertIs(its['examples'], False)  # illustrate is "same" as beta, which goes on
+        named = {c['name']: c for c in open_codebook.LIST_1} | {e['name']: e for e in ENTRIES}
+        for x in its['roles'] + its['marks']:
+            if x['source'] != 'list 2':
+                want = named[x['name']]
+                self.assertEqual((x['definition'], x['test']), (want['definition'], want['test']))
+        self.assertEqual(its['roles'][0]['definition'], 'Holds a vase up.')
+
+    def test_a_revision_goes_through_its_brief_and_its_parser(self):
+        self.to_set_1()
+        self.label(1)
+        got = self.revise()
+        self.assertGreater(got['stand'], 0)
+        text = next(iter(self.run_out.glob('same-role-?.txt'))).read_text()
+        self.assertIn('ENTRIES\n1. [role] ', text)
+        self.assertIn('Is of the REVISED sort. Test: Does it bear REVISED marks?', text)
+
+    def test_another_list_2_or_comparison_is_refused(self):
+        self.freeze()
+        self.record()
+        path = self.book/'comparison.json'
+        path.write_text(path.read_text() + ' ')
+        with self.assertRaisesRegex(SystemExit, 'comparison.json'):
+            self.stage('candidates', None)
+        open_codebook.LIST_2.write_text('[]')
+        with self.assertRaisesRegex(SystemExit, 'list 2'):
+            self.stage('candidates', None)
+
     def test_lists_brief_and_parser(self):
         other = t._mv41()
         self.assertEqual([c['name'] for c in other.LIST_1], list(FIVE + NINE + FIRST))
         self.assertEqual({c['number'] for c in other.LIST_1 if c['name'] in t.D090}, set(range(6, 15)))
         self.assertEqual(dict(t.LIMITS), dict(other.LIMITS))
-        for name in ('prior_list', 'recorded_on_main', 'OUT', 'LIST_2'):
-            self.assertTrue(hasattr(other, name))
         for kind in ('role', 'mark'):
             old = [dict(number=1, kind=kind, name='alpha', definition='Is old.', test='Does it age?')]
             new = [dict(number=1, kind=kind, name='alpha', definition='Is new. Test: Does it shine?')]
             text = other.brief(old, new, 0)
-            for part in ('Does it age?', 'Does it shine?'):
+            for part in ('1. [%s] alpha: Is old. Test: Does it age?' % kind,
+                         '1. [%s] alpha: Is new. Test: Does it shine?' % kind):
                 self.assertIn(part, text)
             self.assertEqual(other.parse_verdicts('1 | same | 1 | so', old, new, 'x')[1][0], 'same')
             self.assertEqual(other.parse_verdicts('1 | none | - | so', old, new, 'x')[1][0], 'none')
