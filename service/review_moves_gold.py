@@ -40,10 +40,12 @@ from experiments import moves_zones as mz
 from experiments import preregistration
 from service import review_placement as rp
 from service.review_calibration import Refusal
-from service.review_moves import TEMPLATE_SHA, op01_reports, section_words, sentence_spans
+from service.review_moves import op01_reports, section_words, sentence_spans
 from service.review_pages import _register
 
 PAGE = 'moves-gold-r313'
+# The repaired template (step 1b: reviewserver 6fa8976); ``review_moves`` keeps the one its own page was built on.
+TEMPLATE_SHA = '4156d19bed656117bf8ef8afa03dd280d0dcf2bdeda96e60056c9c35d734def9'
 SHOWN = rp.DATA / 'moves/mv22-r313/freeze.json'  # the three sections of ``moves-r313``
 INPUTS = ('membership', 'frame.jsonl', 'converted_sources', 'inventory')  # of the record MV-20 drew from
 ENOUGH, LEAST = 150, 100  # sentences: sections are taken until the first, under the second stop

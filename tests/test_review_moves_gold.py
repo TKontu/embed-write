@@ -12,6 +12,7 @@ from unittest import mock
 from service import review_moves as rm, review_moves_gold as rg, review_placement as rp
 from service.review_calibration import Refusal
 
+TEMPLATE_SHA = getattr(rg, 'TEMPLATE_SHA', None)  # before a test puts its own in place
 CLEAN = {'commit': 'c' * 40, 'dirty': False}
 ALLOWED = {'id', 'side', 'kind', 'block', 'start', 'end', 'title', 'body', 'options', 'status'}
 # The eight names of the inventory, in its order (not the alphabet's); the definitions are invented.
@@ -182,7 +183,7 @@ class BlindCodeTest(unittest.TestCase):
                                   'check_pinned', 'REQUESTS_SHA'})
         taken = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == 'service.review_moves'
                  for a in n.names}
-        self.assertEqual(taken, {'TEMPLATE_SHA', 'op01_reports', 'section_words', 'sentence_spans'})
+        self.assertEqual(taken, {'op01_reports', 'section_words', 'sentence_spans'})  # the template pin is its own
         self.assertNotIn('review_moves', names)
         prose = {id(n.body[0].value) for n in ast.walk(tree)
                  if isinstance(n, (ast.Module, ast.FunctionDef)) and ast.get_docstring(n, False)}
@@ -319,6 +320,18 @@ class BuildTest(unittest.TestCase):
         with self.assertRaisesRegex(Refusal, 'template'):
             rg.build(self.out, self.root)
         self.assertEqual([p.name for p in self.out.iterdir()], ['freeze.json'])
+
+    def test_the_template_pin_is_the_modules_own_and_mv22s_stays(self):
+        self.assertEqual(TEMPLATE_SHA, '4156d19bed656117bf8ef8afa03dd280d0dcf2bdeda96e60056c9c35d734def9')
+        self.assertEqual(rm.TEMPLATE_SHA, 'e15c64a161c6d3d623393fa2db67d345b4680faec23ed6bbc04022f3db7467d7')
+
+    def test_a_template_mv22_accepts_is_refused_here(self):
+        rg.freeze(self.out)
+        rp.TEMPLATE.write_bytes(rp.TEMPLATE.read_bytes() + b'\n')
+        with mock.patch.object(rm, 'TEMPLATE_SHA', hashlib.sha256(rp.TEMPLATE.read_bytes()).hexdigest()), \
+                self.assertRaisesRegex(Refusal, 'template'):
+            rg.build(self.out, self.root)
+        self.assertFalse((self.root / 'pages').exists())
 
     def test_build_registers_the_blind_page_and_keeps_the_key_private(self):
         got, doc = self.built()
