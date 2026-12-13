@@ -1144,6 +1144,8 @@ class StageTests(unittest.TestCase):
             t.main(['compare', 'pass'])
             t.main(['read'])
         text = seen.getvalue() + (self.out/'results.json').read_text()
+        self.assertIn('d00', re.sub(r'\b[0-9a-f]{64}\b', '', 'f' * 61 + 'd00 ["d00", "s0"]'))
+        text = re.sub(r'\b[0-9a-f]{64}\b', '', text)  # a sha256 can hold 'd00' by chance; a document id cannot hide in one
         for word in ('Kind', 'the reader', *ROLES, *MARKS, 'Prior', 'd00', 'Does it'):
             self.assertNotIn(word, text)
         got = json.loads((self.out/'results.json').read_text())
