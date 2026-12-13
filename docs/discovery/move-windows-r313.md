@@ -121,5 +121,5 @@ The shares are over the 40 documents with a used place of either kind. No resamp
 
 ### Two cautions from the audit
 
-- Part of w = 3's deficit goes with windows cut off on one side. Post hoc and deciding nothing: with equal numbers of sentences on both sides AUC(3) is 0.722 and the difference to w = 1 is -0.029 (-0.058 to 0.0004). The shape figure above shows only that a paragraph's shape does not predict a change.
+- Part of w = 3's deficit goes with windows cut off on one side. Post hoc and deciding nothing: with equal numbers of sentences on both sides AUC(3) is 0.722 and the difference to w = 1 is -0.029 (-0.058 to 0.0004). The planner adds: the shape figure above shows only that a paragraph's shape does not predict a change.
 - The reference was labelled sentence by sentence, which favours w = 1 by construction.
