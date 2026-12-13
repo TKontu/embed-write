@@ -910,7 +910,7 @@ class SendingTests(World):
         return [e['arm'] for e in self.events(reader) if e['event'] == 'sent']
 
     def test_a_lost_smoke_is_sent_once_more_by_the_same_command(self):
-        for why in ('connection', 'http 502', 'other', 'the body is not JSON', 'no_choices, 1039'):
+        for why in ('connection', 'http 502', 'the body is not JSON', 'no_choices, 1039'):
             with self.subTest(why), tempfile.TemporaryDirectory(dir=self.out) as out, \
                     mock.patch.object(type(self), 'run_out', Path(out)/'run'):
                 self.listed()
@@ -945,6 +945,13 @@ class SendingTests(World):
                     with self.assertRaisesRegex(SystemExit, 'smoke'):
                         self.stage('label', reader, number=1)
                 self.assertFalse([x for r in (M, D) for x in self.sent(r) if not x.startswith('smoke')])
+
+    def test_a_stopped_smoke_is_told_before_a_waiting_one(self):
+        self.listed()
+        lost = {'smoke:marks': (True, 'connection'), 'smoke:roles': (False, 'timeout')}  # waiting is named first here
+        with mock.patch.object(t._Run, 'lost_smokes', lambda me: lost):
+            with self.assertRaisesRegex(SystemExit, r'^stopped: the smoke of roles .*planner decides; waiting: the smoke of marks '):
+                self.stage('smoke', M)
 
     def test_both_tasks_of_a_reader_may_each_be_lost_once(self):
         self.listed()
@@ -987,7 +994,7 @@ class SendingTests(World):
                 self.assertEqual(self.sent(M).count('smoke:roles'), len(first) + 1)
 
     def test_a_smoke_that_timed_out_or_met_another_status_stops_as_before(self):
-        for why in ('timeout', 'http 504', 'http 429'):
+        for why in ('timeout', 'http 504', 'http 429', 'other', 'unknown', 'http_status, x'):
             with self.subTest(why), tempfile.TemporaryDirectory(dir=self.out) as out, \
                     mock.patch.object(type(self), 'run_out', Path(out)/'run'):
                 self.listed()
@@ -1131,6 +1138,14 @@ class SendingTests(World):
                 with self.assertRaisesRegex(SystemExit, 'names no model'):
                     self.stage('smoke', reader)
             self.assertEqual(len(self.sent(reader)), 1)
+
+    def test_an_empty_model_beside_an_answer_that_passes_publishes_no_smoke(self):
+        self.listed()
+        for reader in (M, D):
+            with mock.patch.object(Fake, 'ask', lambda me, text, ask=Fake.ask: ask(me, text) | dict(model='')):
+                with self.assertRaisesRegex(SystemExit, 'names no model'):
+                    self.stage('smoke', reader)
+            self.assertFalse((self.run_out/f'smoke-{reader}.json').exists())
 
     def test_a_refusal_for_length_stops(self):
         self.to_set_1()
