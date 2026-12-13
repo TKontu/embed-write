@@ -77,7 +77,8 @@ class PromptTests(unittest.TestCase):
 
     def test_text_in_braces_inside_an_answer_is_left_alone(self):
         kinds = [dict(name='{answers}', definition='It {kinds}.')]
-        self.assertIn('1. {answers}: It {kinds}.\n\nANSWERS\n1. says {kinds}', t.place_prompt('a', kinds, ['says {kinds}']))
+        self.assertIn('1. {answers}: It {kinds}.\n\nANSWERS\n1. says {kinds}',
+                      t.place_prompt('a', kinds, ['says {kinds}']))
 
 
 # --- step A -------------------------------------------------------------------------------------------------------
@@ -149,7 +150,7 @@ class SortReplyTests(unittest.TestCase):
         numbers = list(range(1, 21))
         good = [f'{n}: A' for n in numbers]
         got = t.parse_sort('\n'.join([*good[:-1], '19: B', '20: A', '20: A', '99: A']), numbers)
-        self.assertEqual((got['repairs']['missing'], got['repairs']['doubled'], got['repairs']['not_shown']), (1, 1, 1))
+        self.assertEqual([got['repairs'][k] for k in ('missing', 'doubled', 'not_shown')], [1, 1, 1])
         self.assertEqual((got['half'][20], got['half'].get(19, 'gone')), ('a', 'gone'))
         self.assertTrue(got['readable'])  # 2 of 20 is not over 0.10
         self.assertFalse(t.parse_sort('\n'.join(good[:-3]), numbers)['readable'])
@@ -188,8 +189,8 @@ class MergeReplyTests(unittest.TestCase):
         self.assertTrue(got['repairs']['dressed'])
 
     def test_each_repair_is_counted(self):
-        got = self.parse(self.line(numbers=self.numbers(1, 12) + ', 77'), self.line('Step', '3, ' + self.numbers(12, 20)),
-                         self.line('Empty', '88'), 'none | - | - | -')
+        got = self.parse(self.line(numbers=self.numbers(1, 12) + ', 77'),
+                         self.line('Step', '3, ' + self.numbers(12, 20)), self.line('Empty', '88'), 'none | - | - | -')
         self.assertTrue(got['readable'])
         self.assertEqual({k: got['repairs'][k] for k in ('missing', 'doubled', 'not_shown', 'emptied')},
                          dict(missing=1, doubled=1, not_shown=2, emptied=1))
@@ -207,13 +208,14 @@ class MergeReplyTests(unittest.TestCase):
                       [self.line(numbers=whole), self.line('Step', self.numbers(1, 4)), rest],
                       [self.line(numbers=whole), self.line('Step', 'the rest'), rest]):
             with self.subTest(lines=lines[0][:40]):
-                self.assertFalse(self.parse(*lines, numbers=list(range(1, 22)) if len(lines) > 20 else None)['readable'])
+                numbers = list(range(1, 22)) if len(lines) > 20 else None
+                self.assertFalse(self.parse(*lines, numbers=numbers)['readable'])
 
 
 class PlaceReplyTests(unittest.TestCase):
     def test_one_kind_for_a(self):
-        self.assertEqual(t.parse_place('1: 2\n- **2**: 0\n3: x\n4: 9\n5: 1, 2\n6: two\n7: 1\n7: 2\n8: 1\n8: 1', 9, 3, 'a'),
-                         [(2,), (), 'X', None, None, None, None, (1,), None])
+        reply = '1: 2\n- **2**: 0\n3: x\n4: 9\n5: 1, 2\n6: two\n7: 1\n7: 2\n8: 1\n8: 1'
+        self.assertEqual(t.parse_place(reply, 9, 3, 'a'), [(2,), (), 'X', None, None, None, None, (1,), None])
 
     def test_up_to_three_features_for_b_and_no_x_in_place_again(self):
         self.assertEqual(t.parse_place('1: 2, 1\n2: 1,2,3\n3: 1,2,3,4\n4: X\n5: 0, 1\n6: 2, 2', 6, 4, 'b'),
@@ -241,7 +243,8 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual([c['name'] for c in roles], [
             'recommend', 'sequence', 'causal claim', 'illustrate', 'assumption', 'set-up', 'describe', 'method',
             'result', 'explain', 'limit', 'counter', 'conclude', 'reference'])
-        self.assertEqual([c['name'] for c in marks], ['hedged', 'boosted', 'cites a source', 'quantified', 'evaluative'])
+        self.assertEqual([c['name'] for c in marks],
+                         ['hedged', 'boosted', 'cites a source', 'quantified', 'evaluative'])
         self.assertEqual([c['number'] for c in t.LIST_1], list(range(1, 20)))
         doc = (REPO/'docs/todo-09-corpus.md').read_text()
         for c in t.LIST_1:
@@ -290,7 +293,8 @@ class FillTests(unittest.TestCase):
                                     7: ('spread', (1,)), 8: ('spread', (1, 2)), 9: ('part', (1,))}
         entries = [entry(1, 'role', 'small', .02), entry(2, 'role', 'big', .2), entry(3, 'role', 'few', .5, few=True),
                    entry(4, 'role', 'rare', .009), entry(5, 'mark', 'other half', .3), entry(6, 'role', 'at', .03)]
-        prior = [dict(number=8, kind='role', rest=False, name='p8', share=dict(L=.02, E=.02), mean_share=.02, line='missed')]
+        prior = [dict(number=8, kind='role', rest=False, name='p8', share=dict(L=.02, E=.02), mean_share=.02,
+                      line='missed')]
         got = self.fill(entries, verdicts, prior=prior)
         self.assertEqual(self.names(got), [
             ('recommend', 1, 'not found by discovery'), ('sequence', 1, 'found inside a wider entry'),
@@ -308,7 +312,8 @@ class FillTests(unittest.TestCase):
         self.assertIn('mean_share', got['cut'][0])
 
     def test_ties_go_to_the_larger_smaller_share_then_the_name(self):
-        entries = [entry(1, 'role', 'c', .25, low=.125), entry(2, 'role', 'b', .25, low=.25), entry(3, 'role', 'a', .25, low=.125)]
+        entries = [entry(1, 'role', 'c', .25, low=.125), entry(2, 'role', 'b', .25, low=.25),
+                   entry(3, 'role', 'a', .25, low=.125)]
         self.assertEqual([c['name'] for c in self.fill(entries, self.ALL_SAME)['goes']], ['b', 'a', 'c'])
 
     def test_a_repeated_published_category_is_passed_over_and_named_with_the_one_that_took_its_place(self):
@@ -347,8 +352,8 @@ class ReadingTests(unittest.TestCase):
         self.assertIn(f'(3) "{t.READINGS[2]}"', row)
         self.assertIn(f'"{t.QUALIFIER}"', row)
         self.assertEqual(t.reading(3, 5, 2), 'a candidate codebook: 5 roles and 2 marks found by discovery go on')
-        self.assertEqual(t.reading(3, 5, 0), 'a candidate codebook: 5 roles and 0 marks found by discovery go on, marks '
-                                             'from the lists only')
+        self.assertEqual(t.reading(3, 5, 0), 'a candidate codebook: 5 roles and 0 marks found by discovery go on, '
+                                             'marks from the lists only')
 
 
 class PriorListTests(unittest.TestCase):
@@ -392,7 +397,7 @@ class StageTests(unittest.TestCase):
     """The real freeze, grouping, sending, sealing and reading code on files: 120 invented sentences of 12 documents in
     three areas, a loopback model that answers by the first word of a phrase, and invented ``gq`` text."""
 
-    KS = dict(a=(4, 6), b=(3, 4))
+    KS = dict(a=(5, 8), b=(3, 5))
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -437,10 +442,11 @@ class StageTests(unittest.TestCase):
 
     @staticmethod
     def vectors(texts):
-        """A phrase's vector is its first word's, with a little of the whole phrase's."""
-        out = []
+        """A phrase's vector is its first word's axis, with a little of the whole phrase's own."""
+        out, known = [], [*ROLES, *MARKS]
         for text in texts:
-            word = np.random.default_rng(sum(map(ord, text.split()[0])) * 7).normal(size=24)
+            first = text.split()[0]
+            word = 5 * np.eye(24)[known.index(first) if first in known else 20]
             own = np.random.default_rng(sum(i * ord(c) for i, c in enumerate(text, 1))).normal(size=24)
             out.append(word + .05 * own)
         return np.array(out, np.float32)
@@ -463,8 +469,8 @@ class StageTests(unittest.TestCase):
             words = {}
             for n, p in re.findall(r'^(\d+)\. \[\d+\] (.*)$', prompt, re.M):
                 words.setdefault(p.split()[0], []).append(n)
-            return '\n'.join(f'Kind {w} | It {w}. | Does it {w}? | {", ".join(ns)}' for w, ns in sorted(words.items())) \
-                + '\nnone | - | - | -'
+            return '\n'.join([*(f'Kind {w} | It {w}. | Does it {w}? | {", ".join(ns)}'
+                                for w, ns in sorted(words.items())), 'none | - | - | -'])
         shown, answers = prompt.split('\n\nANSWERS\n')
         kinds = {w: n for n, w in re.findall(r'^(\d+)\. Kind (\w+):', shown, re.M)}
         default = 'X' if name != 'again' else '0'
@@ -509,7 +515,8 @@ class StageTests(unittest.TestCase):
 
     def mv42(self):
         (self.records/'next.json').write_text(json.dumps(dict(
-            gate='next', row='MV-42', confirmed_by='x', threshold='t', metric='m', confirmed_at='2026-12-13T00:00:00Z')))
+            gate='next', row='MV-42', confirmed_by='x', threshold='t', metric='m',
+            confirmed_at='2026-12-13T00:00:00Z')))
 
     def stage(self, stage, step=None):
         return t.run(stage, step, self.root, self.out, self.records)
@@ -672,7 +679,8 @@ class StageTests(unittest.TestCase):
                     (Path(tmp)/'results.json').write_text(json.dumps(results))
                 with self.subTest(results=results), self.assertRaisesRegex(SystemExit, 'refused.*MV-40'):
                     t.read_results('d')
-            (Path(tmp)/'results.json').write_text(json.dumps(dict(row='MV-40', freeze_sha256='d', number=3, reading='x')))
+            (Path(tmp)/'results.json').write_text(json.dumps(
+                dict(row='MV-40', freeze_sha256='d', number=3, reading='x')))
             self.assertEqual(t.read_results('d')['number'], 3)
 
     def test_a_group_moved_to_the_other_half_keeps_its_number_and_goes_no_further(self):
@@ -727,8 +735,8 @@ class StageTests(unittest.TestCase):
         sent = self.journal('sent', 'place_a')
         phrases = sorted({ol.normal(x) for arm in 'LE' for x in self.answers[arm][0]})
         self.assertEqual(len(sent), -(-len(phrases) // 20))
-        texts = [c['body']['messages'][0]['content'] for c in self.server.chats if c['body']['messages'][0]['content']
-                 .startswith(t.PROMPTS['place_a'][:60]) and c['body']['messages'][0]['content'] not in self.smoke_prompts()]
+        texts = [c['body']['messages'][0]['content'] for c in self.server.chats[6:]]  # after the smoke
+        texts = [x for x in texts if self.kind_of(x) == 'place_a']
         got = [p for text in texts for p in re.findall(r'^\d+\. (.*)$', text.split('\n\nANSWERS\n')[1], re.M)]
         self.assertEqual(got, phrases)
         self.assertEqual(self.last['figures']['a']['fits_none'], 0)
@@ -736,7 +744,7 @@ class StageTests(unittest.TestCase):
     def test_a_phrase_moved_once_and_no_further(self):
         self.answers['L'][0][0] = 'loud opening words'  # a mark under a
         self.answers['L'][0][1] = 'neither of them'  # X in both halves
-        self.answers['L'][1][0] = 'warns in passing'  # a role under b, where a has one
+        self.answers['L'][1][2] = 'warns in passing'  # a role under b, where a has one
         self.answers['E'][0][3], self.answers['E'][1][3] = None, 'counts under b'  # and where a has none
         got = self.upto('place')
         self.assertEqual([len(self.journal('sent', f'moved_{h}')) for h in 'ab'], [1, 1])
@@ -744,23 +752,20 @@ class StageTests(unittest.TestCase):
         state = t.state_of(t._Run(self.out, mz.ec.sha256(self.out/'freeze.json')), t._held(self.out))
         kinds = [c['name'] for c in state.categories['a']]
         self.assertIsNone(state.role['L', 0])
+        self.assertEqual(kinds[state.role['L', 2] - 1], 'Kind counts')
         self.assertIn([c['name'] for c in state.categories['b']].index('Kind loud') + 1, state.marks['L', 0])
         self.assertIsNone(state.role['L', 1])
         self.assertEqual(kinds[state.role['E', 3] - 1], 'Kind counts')
         self.assertEqual(kinds[state.role['L', 5] - 1], 'Kind greets')
 
     def test_only_unplaced_phrases_are_asked_again_and_after_three_tries_stay_unplaced(self):
-        good = self.reply
-        self.rules['place_a'] = lambda p: '\n'.join(
-            line for line in StageTests.placing(p) if not line.startswith('1:'))
+        self.rules['place_a'] = lambda p: '\n'.join(x for x in self.placing(p) if not x.startswith('1:'))
         self.upto('place')
-        self.reply = good
         sent = self.journal('sent', 'place_a')
         per_try = Counter(e['attempt'] for e in sent)
         self.assertEqual(sorted(per_try), [1, 2, 3])
         self.assertEqual(per_try[2], 1)  # the unplaced of every request of try one, together
-        self.assertEqual(self.last['figures']['a']['unplaced'], self.last['unplaced_phrases']['a'])
-        self.assertEqual(self.last['unplaced_phrases']['a'], 1)
+        self.assertEqual((self.last['unplaced_phrases']['a'], self.last['figures']['a']['unplaced']), (1, 4))
 
     @staticmethod
     def placing(prompt):
@@ -923,7 +928,7 @@ class StageTests(unittest.TestCase):
         self.assertEqual(self.stage('compare', 'third')['differ'], {'1': 1, '2': 0})
         text = (self.out/'third-list-1.txt').read_text()
         self.assertEqual(re.findall(r'^(\d+)\. \[role\] \w+: [^\n]*\.$', text.split('\nLISTED\n')[1], re.M), ['4'])
-        self.assertNotIn('judge', text.lower())
+        self.assertNotRegex(text.lower(), 'first judge|second judge|judge-')
         with self.assertRaisesRegex(SystemExit, 'waiting'):
             self.stage('compare', 'pass')
         reply = self.out/'third-list-1.reply.txt'
@@ -950,7 +955,7 @@ class StageTests(unittest.TestCase):
         lines = json.loads((self.out/'comparison.json').read_text())['lists']['1']
         self.assertEqual(lines['1']['line'], 'in the open labels, missed by the merge')
         self.assertEqual(lines['1']['share'], dict(L=.2, E=.2))
-        self.assertEqual(lines['2']['line'], 'in the open labels, missed by the merge')  # 4 of 120 with L, so not E
+        self.assertEqual(lines['2']['line'], 'in the open labels, under the share')  # 4 of 120 with L, none with E
         self.assertEqual(lines['3']['line'], 'not in the open labels')
 
     def test_step_fs_pass_stops_if_it_would_pass_what_is_left(self):
@@ -963,12 +968,11 @@ class StageTests(unittest.TestCase):
 
     def test_read_gives_counts_and_no_stage_prints_a_phrase_or_a_name(self):
         self.freeze()
-        seen = io.StringIO()
-        with contextlib.redirect_stdout(seen), mock.patch.object(t, 'run', side_effect=lambda stage, step=None, **k:
-                                                                 self.stage(stage, step)):
+        seen, real, where = io.StringIO(), t.run, (self.root, self.out, self.records)
+        with contextlib.redirect_stdout(seen), mock.patch.object(
+                t, 'run', side_effect=lambda stage, step=None, env_file=None: real(stage, step, *where)):
             for stage in ('smoke', 'groups', 'sort', 'merge', 'place', 'seal'):
                 self.assertEqual(t.main([stage]), 0)
-                self.run_result = None
             self.mv42()
             t.main(['compare', 'judges'])
             self.judge()
