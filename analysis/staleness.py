@@ -2,8 +2,8 @@
 
 In-memory, synchronous and not thread-safe. The caller supplies content hashes
 and reports edits in order. Storage is O(tracked nodes + open tickets), with
-unbounded individual string sizes. Completion releases each ticket; current
-hashes remain for the lifetime of the guard. No corpus or model is loaded.
+unbounded individual string sizes. Completion releases each ticket; a
+current hash remains until forget drops its node. No corpus or model is loaded.
 """
 
 
@@ -24,7 +24,7 @@ class StalenessGuard:
 
     @property
     def discard_count(self) -> int:
-        """Number of completed reviews rejected for changed content."""
+        """Number of completed reviews rejected for changed content or a forgotten node."""
         return self._discard_count
 
     def start(self, node_id: str, content_hash: str) -> object:
@@ -46,9 +46,19 @@ class StalenessGuard:
         _validate_string(content_hash, 'content_hash')
         self._current[node_id] = content_hash
 
+    def forget(self, node_id: str) -> None:
+        """Drop a node's current hash; an unknown node is a no-op.
+
+        Its open tickets are then rejected and counted by accept, unless the
+        same content is reported again first. SlowPath calls it (LY-09).
+        """
+        _validate_string(node_id, 'node_id')
+        self._current.pop(node_id, None)
+
     def accept(self, ticket: object) -> bool:
         """Consume a ticket, accepting only a matching current content hash.
 
+        A ticket of a forgotten node matches nothing: it is rejected and counted.
         Unknown, foreign or consumed tickets raise ValueError; invalid types
         raise TypeError. These errors do not increment the discard counter.
         """
@@ -58,7 +68,7 @@ class StalenessGuard:
             node_id, content_hash = self._tickets.pop(ticket)
         except KeyError:
             raise ValueError('unknown or already consumed ticket') from None
-        accepted = self._current[node_id] == content_hash
+        accepted = self._current.get(node_id) == content_hash
         if not accepted:
             self._discard_count += 1
         return accepted
