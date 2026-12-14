@@ -663,7 +663,7 @@ class StageTests(unittest.TestCase):
                 t.CLIENT.check_alias(alias)
         self.assertEqual(t.CLIENT.check_alias(G), G)
         self.assertEqual((t.CLIENT.MAX_TOKENS, t.CLIENT.TIMEOUT), (mt.LOCAL.MAX_TOKENS, mt.LOCAL.TIMEOUT))
-        self.assertEqual(ol.ALIASES, dict(L='c0.qwen3.8-27b', E='c0.gemma-26b'))  # MV-40's module is untouched
+        self.assertEqual(ol.ALIASES, dict(L='c0.qwen3.8-27b-hq', E='c0.gemma-26b'))  # this row's client leaves MV-40's as they are
 
     # --- the smoke
 
@@ -1278,10 +1278,12 @@ class ModuleTests(unittest.TestCase):
             freeze_sha256=other['freeze_sha256'], module_sha256=mz.ec.sha256(ol.__file__),
             record_sha256=mz.ec.sha256(preregistration.DEFAULT_ROOT/f'{ol.GATE}.json')))
         earlier = [x['freeze_sha256'] for x in other['smokes_under_earlier_freezes']]
-        self.assertEqual(len({record['mv40']['freeze_sha256'], *earlier}), 4)  # none of the three before it
+        fourth = '93438136264fda4fb5e12626143cd3159fa4e45cced926b333cd9f9c9137d4ec'  # no smoke was sent under it
+        self.assertEqual(len({record['mv40']['freeze_sha256'], fourth, *earlier}), 5)  # none of the four before it
         self.assertEqual(record['reused_sha256']['open_labels.py'], record['mv40']['module_sha256'])
-        self.assertEqual(len(record['freeze_made_again']), 4)
+        self.assertEqual(len(record['freeze_made_again']), 5)
         self.assertIn('D-096', record['freeze_made_again'][3])
+        self.assertIn('D-097', record['freeze_made_again'][4])
 
     def test_command_line(self):
         for argv, want in ((['smoke'], ('smoke', None)), (['groups'], ('groups', None)), (['place'], ('place', None)),

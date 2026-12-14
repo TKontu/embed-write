@@ -24,9 +24,11 @@ from tests.test_move_reports import GLIMMER, ON_C2, status
 from tests.test_zone_reader_local import FakeServer, models, running_many
 
 REPO = Path(t.__file__).parents[1]
-L, E = 'c0.qwen3.8-27b', 'c0.gemma-26b'
+L, E = 'c0.qwen3.8-27b-hq', 'c0.gemma-26b'
 OLD_L = 'c0.qwen4-35b-a3b-iq4'  # the first annotator before D-096
+NARROW_L = 'c0.qwen3.8-27b'  # the first annotator from D-096 to D-097, sent nothing
 THIRD_FREEZE = '2b30fa16a7e14ab3dd4fb8367a1c124d7f6522798bd680f2a7e1810bced9aec4'  # the last one with OLD_L
+FOURTH_FREEZE = '93438136264fda4fb5e12626143cd3159fa4e45cced926b333cd9f9c9137d4ec'  # the one with NARROW_L
 
 
 def the_row():
@@ -601,6 +603,7 @@ class StageTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, 'open_labels'):
                 self.stage(*stage)
             for wrong in (dict(opt_in='D-019'), dict(aliases=dict(L=L)), dict(aliases=dict(L=OLD_L, E=E)),
+                          dict(aliases=dict(L=NARROW_L, E=E)),
                           dict(freeze_sha256='x'),
                           dict(module_sha256='x'), dict(confirmed_by='')):
                 self.confirm(**wrong)
@@ -662,31 +665,42 @@ class StageTests(unittest.TestCase):
         self.assertFalse(self.server.chats)
         self.assertFalse(self.journal())
 
-    def test_a_lease_on_the_first_annotators_old_model_is_refused_by_every_sending_stage(self):
+    def test_a_lease_on_an_old_model_of_the_first_annotator_is_refused_by_every_sending_stage(self):
         self.prepare()
-        old = ('aaaaaaaa01', 'granted', f'llm={OLD_L}')
-        self.leases = [old]
-        with self.assertRaisesRegex(SystemExit, f'^refused.*llm={re.escape(L)}$'):
-            self.stage('smoke', 'L')
-        self.leases = None
-        self.smokes()
-        before, self.leases = len(self.server.chats), [old]
-        with self.assertRaisesRegex(SystemExit, f'^refused.*llm={re.escape(L)}$'):
-            self.stage('annotate', 'L')
-        self.assertEqual(len(self.server.chats), before)
+        old = [[('aaaaaaaa01', 'granted', f'llm={alias}')] for alias in (OLD_L, NARROW_L)]
+        for stage in ('smoke', 'annotate'):
+            before = len(self.server.chats)
+            for self.leases in old:
+                with self.subTest(stage, leases=self.leases), \
+                        self.assertRaisesRegex(SystemExit, f'^refused.*llm={re.escape(L)}$'):
+                    self.stage(stage, 'L')
+            self.assertEqual(len(self.server.chats), before)
+            self.leases = None
+            if stage == 'smoke':
+                self.smokes()
 
     def test_every_request_of_the_first_annotator_asks_its_new_model_and_the_seconds_are_unchanged(self):
         self.prepare()
-        self.server.route('GET', '/v1/models', models(L, OLD_L, E, GLIMMER))  # the old one is still served
+        self.server.route('GET', '/v1/models', models(L, OLD_L, NARROW_L, E, GLIMMER))  # the old ones are still served
         self.smokes()
         self.stage('annotate', 'L')
         self.stage('annotate', 'E')
         n = len(t._build(self.root).jobs)
         self.assertEqual([c['body']['model'] for c in self.server.chats], [L, E, *[L] * n, *[E] * n])
 
-    def test_a_first_annotator_that_is_not_served_waits_though_its_old_model_is(self):
+    def test_a_reply_under_the_name_the_gateway_passes_on_is_taken(self):
         self.prepare()
-        self.server.route('GET', '/v1/models', models(OLD_L, E, GLIMMER))
+
+        def named(srv, req):
+            status_, body, headers = self.answer(srv, req)
+            return status_, body | dict(model='qwen3.8-27b'), headers  # the server's own name, not the alias asked
+        self.server.route('POST', '/v1/chat/completions', named)
+        self.assertTrue(self.stage('smoke', 'L')['complete'])
+        self.assertEqual([c['body']['model'] for c in self.server.chats], [L])
+
+    def test_a_first_annotator_that_is_not_served_waits_though_its_old_models_are(self):
+        self.prepare()
+        self.server.route('GET', '/v1/models', models(OLD_L, NARROW_L, E, GLIMMER))
         with self.assertRaisesRegex(SystemExit, '^waiting.*not served'):
             self.stage('smoke', 'L')
         self.assertFalse(self.server.chats)
@@ -1021,6 +1035,7 @@ class StageTests(unittest.TestCase):
         whole = path.read_text()
         for text, why in ((whole.replace(mz.ec.sha256(self.out/'freeze.json'), 'x'), 'another freeze'),
                           (whole.replace(mz.ec.sha256(self.out/'freeze.json'), THIRD_FREEZE), 'another freeze'),
+                          (whole.replace(mz.ec.sha256(self.out/'freeze.json'), FOURTH_FREEZE), 'another freeze'),
                           (whole[:-1], 'incomplete')):
             path.write_text(text)
             with self.assertRaisesRegex(SystemExit, why):
@@ -1191,13 +1206,14 @@ class ModuleTests(unittest.TestCase):
                 self.assertEqual(getattr(mine, name), getattr(mt.LOCAL, name))
             self.assertEqual((mine.MAX_TOKENS, mine.TIMEOUT, mine.PRESENCE_PENALTY), (16384, 900, 0))
             self.assertEqual(mine.check_alias(alias), alias)
-            for wrong in (other, OLD_L, GLIMMER, alias.replace('c0.', 'c2.'), f'{alias}-split', alias[3:]):
+            for wrong in (other, OLD_L, NARROW_L, GLIMMER, alias.replace('c0.', 'c2.'), f'{alias}-fast',
+                          f'{alias}-split', alias[3:]):
                 with self.subTest(arm, wrong=wrong), self.assertRaises(SystemExit):
                     mine.check_alias(wrong)
 
     def test_mv20s_own_client_and_alias_are_untouched(self):
         self.assertEqual((mt.ALIAS, mt.LOCAL.check_alias(OLD_L)), (OLD_L, OLD_L))
-        for alias in (L, E):
+        for alias in (L, NARROW_L, E):
             with self.assertRaises(SystemExit):
                 mt.LOCAL.check_alias(alias)
 
@@ -1227,11 +1243,11 @@ class RecordTests(unittest.TestCase):
         for field in ('pool', 'split_and_draw', 'operators_documents', 'annotators', 'never_training_data', 'threshold',
                       'leads_to', 'limits', 'caps_and_card', 'order'):
             said = record[field]
-            if field == 'annotators':  # the row's older words but for the first annotator's alias (D-096)
-                self.assertEqual((said.count(L), said.count(OLD_L)), (1, 0))
+            if field == 'annotators':  # the row's older words but for the first annotator's alias (D-096, D-097)
+                self.assertEqual((said.count(L), said.count(NARROW_L), said.count(OLD_L)), (1, 1, 0))
                 said = said.replace(L, OLD_L)
             self.assertIn(said, the_row(), field)
-        for decision in ('D-095', 'D-096'):
+        for decision in ('D-095', 'D-096', 'D-097', '262'):
             self.assertIn(decision, record['confirmed_by'])
         self.assertEqual(record['lease_claims'], dict(L=f'llm={L}', E=f'llm={E}'))
         self.assertEqual({arm: x['alias'] for arm, x in record['local'].items()}, t.ALIASES)
@@ -1239,7 +1255,8 @@ class RecordTests(unittest.TestCase):
         self.assertEqual([x.split('**')[1] for x in before], [
             "Smoke L did not pass; the planner's decision (D-031, 2026-12-13, part 258).",
             "Smoke L did not pass a second time; the planner's decision (D-031, 2026-12-13, part 259).",
-            "Smoke L did not pass a third time; the shape; the planner's decision (D-031, D-096, 2026-12-14, part 261)."])
+            "Smoke L did not pass a third time; the shape; the planner's decision (D-031, D-096, 2026-12-14, part 261).",
+            "N's smoke was not sent; the planner's decision (D-031, D-097, 2026-12-14, part 262)."])
         for text in before:
             self.assertIn(f'  - {text}\n', the_row())
         said = record['said_before_the_shape_is_seen']
@@ -1250,10 +1267,16 @@ class RecordTests(unittest.TestCase):
         self.assertTrue(said.startswith("**Said before N's smoke is seen:** the frozen smoke rule and the shape apply"))
         self.assertTrue(said.endswith("(D in the annotator's place, corpus text only) is then open."))
         self.assertIn(said, before[2])
-        for text in (L, OLD_L, 'D-096', 'called N'):
+        for text in (L, OLD_L, f'{NARROW_L} ', 'D-096', 'D-097', 'called N', "all of L's failed jobs in MV-35",
+                     f'that L was {OLD_L}'):
             self.assertIn(text, record['first_annotator'])
+        for text in ('32,768', '16,384', 'Q4_K_XL', 'does not state', 'thinking', 'low reasoning effort', 'another server',
+                     'not measured'):
+            self.assertIn(text, record['what_differs_between_the_two_aliases'])
         self.assertIn('family', record['known_limit_of_the_first_annotator'])
-        self.assertEqual(len(record['freeze_made_again']), 3)
+        self.assertEqual(len(record['freeze_made_again']), 4)
+        for text in ('D-097', '16,384', '24,225', 'nothing was sent', 'No rule was changed', L):
+            self.assertIn(text, record['freeze_made_again'][3])
         for text in ('(iii)', 'D-096', 'No rule was changed', 'not kept', 'nobody read'):
             self.assertIn(text, record['freeze_made_again'][2])
         for text in ('rule was not changed', 'D-095', 'not kept', 'nobody read'):
@@ -1273,7 +1296,7 @@ class RecordTests(unittest.TestCase):
             [dict(line='2b', equal=False, nothing=[False, False])]))
         self.assertIn(f"`{' '.join(shape['entries'])}`", the_row())
         self.assertEqual(smokes[2]['freeze_sha256'], THIRD_FREEZE)
-        self.assertEqual(len({record['freeze_sha256'], *(x['freeze_sha256'] for x in smokes)}), 4)
+        self.assertEqual(len({record['freeze_sha256'], FOURTH_FREEZE, *(x['freeze_sha256'] for x in smokes)}), 5)
         self.assertEqual(record['attempts_under_earlier_freezes'], t.SPENT_BEFORE)
         self.assertEqual((record['counts'], record['cap'], record['seed'], record['first_requests']),
                          (t.POPULATION, t.CAP, t.SEED, dict(L=t.JOBS, E=t.JOBS)))
