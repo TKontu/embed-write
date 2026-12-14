@@ -1,0 +1,374 @@
+{
+  "gate": "move_tagger_pair",
+  "row": "MV-54",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034). The module refuses every stage after freeze until this file stands on origin/main byte for byte.",
+  "confirmed_by": "Drafted by lane R313/A324 under D-102 and D-105 (D-031). Submitted in the PR of branch task/r313-mv54 for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-14T13:17:00Z",
+  "freeze_path": "output/moves/mv54-r313/freeze.json",
+  "freeze_sha256": "c91cfd3df444dc2d57e0c84ab2f384ba6f5bd7d61e798bd4e26d07fb3919c100",
+  "frozen_at_commit": "969907c0a1cebfad9efc291356e6ba49a03be898",
+  "rule_source": "docs/todo-09-corpus.md, MV-54; the texts from population to limits are the row's.",
+  "population": "MV-36's sentences, sections, documents, move labels, folds and input, unchanged: 4,153 sentences of 48 documents, 3,063 with an agreed move. The second task is the zone of a sentence's paragraph, one of six (frame, grounding, method, findings, reasoning, verdict) or `other`, as two cloud readers, MiniMax and DeepSeek, gave it in ZP-01 and, with the same prompt, in ZP-14: language models' labels, no person's. Each sentence of a paragraph takes the paragraph's zone, joined by the stored sentence id: 2,184 sentences in 155 of the 204 sections and 45 documents have both readers' zone, and 1,454 sentences of 42 documents have the same one of the six from both.",
+  "training": "MV-36's encoder, loop, schedule, rate and epochs (those its search chose for each test fold: 1e-4; 12, 11, 10, 12, 12 of 12 epochs), with one linear layer for the moves (nine classes) and one for the zones (seven) on the same state of each sentence. Three arms: the moves alone, the zones alone, and both (*shared*), whose loss is the sum of the two heads' losses, weight 1 each; no weight, rate or epoch is tuned. A head's target is the mean of its two readers' one-hot labels and its loss the mean over the section's sentences that have one; a sentence without a label for a task carries no loss for that task, and a section without any still counts in the order and the updates. All arms read the same sections, so they make the same number of updates. Three models for each arm and test fold, seeds 54001 to 54003, the same in every arm. MV-47's stalled rule (epoch 3, 0.95 of the class-share loss) judges each head by its own loss; a model counts for a head if that head did not stall, and while a head has fewer than three the next seed of its arm is trained, 54005 the last. Every model is stored and counted.",
+  "metric": "For each head, D = kappa of the shared models with the agreed label minus kappa of the models trained for that head alone, each side the mean probabilities of its three models in each fold, all sentences read by models that never saw their document and pooled over the folds: 3,063 sentences for the moves, 1,454 for the zones; `other` from a model is a miss. Interval: 95 % percentile from 2,000 resamples of whole documents (`default_rng(36100)` for the moves, as MV-36; `default_rng(54100)` for the zones), both sides in the same resample. Margin of loss that counts as disturbance: 0.03 for the moves, 0.05 for the zones.",
+  "threshold": "(1) \"not decided: a model did not train\" (a model that counts has a loss that is no number, one trained alone misses MV-36's floor of 0.60 on its own training sentences, or a head has fewer than three models in a fold; the reason names the arm); (2) \"sharing the encoder costs a head more than its margin\" if for at least one head D is at or under minus its margin and the upper end of D is under 0, the head named; (3) \"sharing the encoder costs neither head its margin\" if for both heads the lower end of D is above minus the margin; (4) \"cannot tell at this size\".",
+  "bars": "0.03 is half of what MV-36's tagger lacks to the local reader (0.06): a smaller loss would not change what the tagger is good for. It is above the 0.02 of MV-47, because an interval like that row's (about 0.012 to each side) must fit between the margin and no loss. 0.05 for the zones, because they have under half the sentences and fewer documents, so a smaller loss could hardly be shown or excluded. A shared model under the floor is not a fault but what the row looks for, so the floor holds for the models trained alone.",
+  "consequences": "MV-46 only, and nothing under the new scheme is decided here. (2) its freeze fixes a rule for weighting or splitting before any fit, and keeps a separate model as the other choice for a head that loses; (3) its freeze may start from one shared encoder with equal weights and needs no arm for weighting; (4) its outline stands as it is; on every reading each head is still trained alone once, as the outline says; (1) the planner decides. No product use on any reading.",
+  "beside": "kappa of each side; each place among the three models alone; stalled starts by arm and head (more of them in the shared arm is a cost the readings do not see); each head's agreement on its own training sentences.",
+  "limits": "MV-36's, all of them, on the same documents read again. Two tasks, and MV-46 plans more; zones and moves are related, and the same two readers gave both, so two unrelated tasks could disturb each other more. A zone belongs to a paragraph and is given to its sentences, so sentences of one paragraph are not independent evidence; whole documents are resampled. Half the sentences have no zone. Rate and epochs were chosen for the moves alone: the zones alone may be under-trained, and a gain from sharing is not claimed. The interval holds documents, not seeds: with three models a side the seeds alone may move D, by how much MV-49 tells for means of three; its figure is given beside the reading when it is there. Equal weights only.",
+  "known_before_freeze": "MV-36's record with its audit; MV-47's result, unaudited; the counts of the zone labels by class and fold. Of MV-49's and MV-50's models only training times. No fit of this encoder on the zones.",
+  "chosen_by_the_lane": [
+    "Every model has both heads, also one that is trained for a single task: the head without a task has no target, so it adds no loss, and a seed gives all three arms the same start, dropout and order of sections.",
+    "A sentence without a label for a task adds nothing to that task's mean. A section without any label for a task adds a loss of 0 for it and still counts in the order and the updates, as in MV-36.",
+    "A zone is joined to a sentence by the stored sentence id, through the paragraph that holds it; zones of sentences MV-36 does not hold are left aside. ``freeze`` stops on other counts, or if a paragraph stands in both zone sets.",
+    "Stalled starts are judged for each head by itself, and a model counts for a head if that head did not stall. The first three seeds that count for a head are its three; a seed past the third is trained only if a head needs it.",
+    "The zones' share loss is taken over all training sections, those without a zone label giving 0, as their epoch loss.",
+    "The floor holds for models trained alone. A shared model under it is no fault: that is what the row looks for.",
+    "The models of one test fold lie in one folder with a lock of its own, so that two jobs can run on two cards.",
+    "ZP-01's labels are read by its own functions without its check of the harness file, which ZP-16 extended after the freeze; the files themselves are checked by the digests ZP-02's record pins, ZP-14's two by those below."
+  ],
+  "module_sha256": "1e33a75fe2f93f8e68aacc780a2b87999e8cce18789ca9bb432586dd7946f940",
+  "reused_sha256": {
+    "move_probe.py": "94c548623bf468671c5fa533b1a3e877ae30dec4f78b8efd22c6899f06f0b58a",
+    "move_groups.py": "b20c03199c2dd41aee94e360ecd62e17271018676f58bb66e73e6f7d95d40a2d",
+    "move_line.py": "41b91c0ad36d2fde69d64b617f112e489ed7b385ddeb10cd085dd15d809ac9f3",
+    "move_opening_names.py": "979c41f13bddbf5a47fb5be73be26f5bda379ee0f7be56de98791d7eca49fb4e",
+    "move_order.py": "9e3401817f851bee61dccc17b35b06163aa3fe8a9210399dd25f59931765b1c5",
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7",
+    "public_roles_fit.py": "e81deec6822f5158958024fab6be55dbeab6b0ff4d57686a0b5554c9f66bc307",
+    "move_tagger.py": "a94e4320cd6e23367b64158fc83182eb312b08cc694a21c3d23b07e9901d8202",
+    "move_tagger_wide.py": "8395738b7fb8c2a0593db0edd151117c1b6b6a60120664904af6cad6f0f6830f",
+    "move_tagger_spread.py": "03afc0a07282d469e52887bbd90153da6d645393748f220836646ecf2fe1ca6c",
+    "zone_context.py": "cb0d6f3bd44a7fdeb9fa435a16a13f2b0a6983b1b81fa713c23b22c30a0bca47",
+    "zone_probe.py": "add315647cbb08d1d817ec0f22ea204c679ca71bea8e8be9e252002741b10b45"
+  },
+  "inputs_sha256": {
+    "MV-20": {
+      "freeze.json": "5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83",
+      "requests.jsonl": "42fa5df01ae0d324daaaa38e047abc658c3fb182362b6d9490a0291210df6550",
+      "results.json": "4fa49d881bf389af5e950d92ed1fdb2add3e70c82740c7095e8c8b97c11c2e5d"
+    },
+    "MV-27": {
+      "freeze.json": "c5a6d8b7c23d1c84166d63ef3b3f6167d498dec1448ab7d3ec2bdeffbc2c1510",
+      "requests.jsonl": "4346f369a2210f4faf0be01b09ebdb216a3e1ccdfa09e9b2453a22b2082c35df",
+      "results.json": "487295ad40cad20de5d8f6b2dba52c50585df154a512540dfee03652399b791a"
+    },
+    "MV-28": {
+      "freeze.json": "d9ebf5a4556f1865217048b30916b7afc914288640ad058c25cbb00755e8d50a",
+      "requests.jsonl": "9d7fc7ce48897eaff7cf6da9f81414d967840cff365b8ddfad03fce600aa349d",
+      "results.json": "1bbcadbe30911e75b9e4d21758bb2181940643e6bc48a95ebf322217c8a46ec9"
+    },
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d"
+  },
+  "mv31_sha256": {
+    "results.json": "0fbba755d5ea6e19a1b303ebf7cd8d3e154db89a6f5fdddaef50da6b316b24cd"
+  },
+  "mv36_sha256": {
+    "freeze.json": "e3d5c46573140ddce271a14b75e46b528dfc595a1cfbd008ff311cd9d030a0b1",
+    "final-0-36001.json": "35d71a7b07754b84385b67d3c08ed6cdeb62d6642b3bf4224655535431165065",
+    "final-1-36001.json": "5a22a6ba62a0d46a07f9c72555cc0d3fa367478180d4df8f0699087fb8b39227",
+    "final-2-36001.json": "ada3c52c3f550a7c34ef7c1cdae0875aab5823c7af4628038d6fcb5d49b5a62a",
+    "final-3-36001.json": "b48e06c72a255938d6144c8bcf33fae749a5ad51f25b85023802837f95777e05",
+    "final-4-36001.json": "3dcea999cac8bff0467ce4f98ca632e322c7d642be478095a34fb754c23aae5c"
+  },
+  "counts": {
+    "sentences": 4153,
+    "documents": 48,
+    "sections": 204,
+    "frame_sentences": 4358,
+    "both_answered": 4153,
+    "both_a_move": 4105,
+    "agreed": 3063,
+    "agreed_by_source": {
+      "MV-20": 681,
+      "MV-27": 1125,
+      "MV-28": 1257
+    },
+    "mv20": {
+      "sections": 40,
+      "sentences": 926,
+      "answered_by_L": 925,
+      "agreed_and_answered_by_L": 680
+    },
+    "folds": [
+      {
+        "fold": 0,
+        "documents": 9,
+        "agreed": 609
+      },
+      {
+        "fold": 1,
+        "documents": 9,
+        "agreed": 606
+      },
+      {
+        "fold": 2,
+        "documents": 10,
+        "agreed": 615
+      },
+      {
+        "fold": 3,
+        "documents": 10,
+        "agreed": 616
+      },
+      {
+        "fold": 4,
+        "documents": 10,
+        "agreed": 617
+      }
+    ]
+  },
+  "token_ids_sha256": "5ff892abd58da863fbc7cf0b5715792d60d219577111fbf89c39412f22a823b5",
+  "labels_sha256": "9f6c6acbbe821ccd5a2dbafef3a104004238002e1127a7340ef57eed71311942",
+  "model": {
+    "name": "answerdotai/ModernBERT-base",
+    "revision": "8949b909ec900327062f0ebf497f51aef5e6f0c8",
+    "path": "/work/embed-write-train/ModernBERT-base/8949b909ec900327062f0ebf497f51aef5e6f0c8",
+    "files_sha256": {
+      "config.json": "1609d59e627c33eaed524b4f01e546d42e84190a079a5a5ded84b212c41c324f",
+      "model.safetensors": "340ac08b74eef0d7bdec2d7981a6a3d4249bf0e6aab60634b72ad02c2b8023a9",
+      "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+      "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+      "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+    }
+  },
+  "environment": {
+    "path": "/work/embed-write-train/venv/bin/python",
+    "python": "3.12.3",
+    "packages": {
+      "annotated-doc": "0.0.7",
+      "annotated-types": "0.8.0",
+      "anyio": "4.16.0",
+      "click": "8.5.1",
+      "cuda-bindings": "13.5.1",
+      "cuda-pathfinder": "1.9.1",
+      "cuda-toolkit": "13.2.2",
+      "filelock": "4.5.3",
+      "fsspec": "2026.9.0",
+      "h11": "0.16.0",
+      "hf-xet": "1.8.2",
+      "httpcore2": "2.18.1",
+      "httpx2": "2.18.1",
+      "huggingface_hub": "2.7.0",
+      "idna": "3.22",
+      "jinja2": "3.1.6",
+      "kernels": "0.19.1",
+      "markdown-it-py": "4.3.0",
+      "markupsafe": "3.0.4",
+      "mdurl": "0.1.2",
+      "mpmath": "1.3.0",
+      "networkx": "3.7",
+      "numpy": "2.5.5",
+      "nvidia-cublas": "13.4.1.3",
+      "nvidia-cuda-cccl": "13.3.5.0.6",
+      "nvidia-cuda-cupti": "13.2.86",
+      "nvidia-cuda-nvrtc": "13.2.86",
+      "nvidia-cuda-runtime": "13.2.86",
+      "nvidia-cudnn-cu13": "9.26.0.51",
+      "nvidia-cufft": "12.2.0.57",
+      "nvidia-cufile": "1.17.1.22",
+      "nvidia-cusolver": "12.2.0.11",
+      "nvidia-cusparse": "12.7.10.12",
+      "nvidia-cusparselt-cu13": "0.8.1",
+      "nvidia-nccl-cu13": "2.30.7",
+      "nvidia-nvjitlink": "13.5.79",
+      "nvidia-nvshmem-cu13": "3.7.2",
+      "nvidia-nvtx": "13.2.86",
+      "packaging": "26.4",
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "pygments": "2.21.0",
+      "pysbd": "0.3.4",
+      "pyyaml": "6.0.4",
+      "regex": "2026.12.10",
+      "rich": "15.0.0",
+      "safetensors": "0.8.0",
+      "setuptools": "84.2.1",
+      "shellingham": "1.5.4",
+      "sympy": "1.14.0",
+      "tokenizers": "0.23.3",
+      "tomlkit": "0.15.3",
+      "torch": "2.15.0",
+      "tqdm": "4.70.1",
+      "transformers": "5.27.1",
+      "triton": "3.9.0",
+      "truststore": "0.10.5",
+      "typer": "0.29.3",
+      "typing-inspection": "0.4.5",
+      "typing_extensions": "4.16.0"
+    }
+  },
+  "mv36_settings": {
+    "rates": [
+      2e-05,
+      5e-05,
+      0.0001
+    ],
+    "epochs": 12,
+    "search_seed": 36000,
+    "final_seeds": [
+      36001,
+      36002,
+      36003
+    ],
+    "agreed_only_seed": 36001,
+    "optimiser": "AdamW",
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "epsilon": 1e-08,
+    "weight_decay": 0.01,
+    "sections_per_update": 2,
+    "warm_up": 0.1,
+    "clip": 1.0,
+    "dropout": 0.1,
+    "classes": [
+      "apparatus",
+      "orient",
+      "describe",
+      "explain",
+      "report",
+      "support",
+      "qualify",
+      "conclude",
+      "other"
+    ],
+    "token_limit": 8000,
+    "attention": "sdpa",
+    "hub_kernels": false,
+    "weights": "32-bit",
+    "mixed_precision": "bfloat16 autocast of the encoder if the card gives it, else 32-bit; never float16",
+    "draws": 2000,
+    "interval_seed": 36100,
+    "interval_seed_mv20": 36101,
+    "arm_C": 0.4242,
+    "cpu_threads": 8
+  },
+  "chosen": [
+    [
+      0.0001,
+      12
+    ],
+    [
+      0.0001,
+      11
+    ],
+    [
+      0.0001,
+      10
+    ],
+    [
+      0.0001,
+      12
+    ],
+    [
+      0.0001,
+      12
+    ]
+  ],
+  "zone_inputs_sha256": {
+    "zp01 freeze.json": "6f2e9519f55e227545ae51500efc6cacc8a6f48d7c6e13cc28905a2823967d16",
+    "zp01 labelling.json": "b8ba2e9f3830f29ba59a22306bbbda3a582b873c79f33a6130818af5e31e41b4",
+    "zp01 results.json": "1f930642f9789519d623e13c5dcf8cdc356927f68ccb668e5d95db8ee0ed4104",
+    "zp01 first.jsonl": "a51089e57b368465d74b5b1bb07fd59f7b97fc995375afbddea26e895e0167c2",
+    "zp01 rest.jsonl": "84b5215c2909b9dfcdf5d718d512658a78752ed23eb9c1ff2f040ab42461fcaf",
+    "zone_probe record": "a03cb112ddeb6de86fb07d8f38bb164d6ffe7fb8603edaf3f23214966453b144",
+    "zp14 freeze.json": "17c01ff36951d76a3d765e80673ead46f12c6d3078d8f0a4cefc872ed01a9d85",
+    "zp14 label/first.jsonl": "57ffc4117702f64781d4f39429ea015fae13af422b404624bdf453455c4eccb4"
+  },
+  "zone_counts": {
+    "sentences": 2184,
+    "sections": 155,
+    "documents": 45,
+    "agreed": 1454,
+    "agreed_documents": 42,
+    "agreed_by_fold": [
+      260,
+      251,
+      344,
+      298,
+      301
+    ],
+    "agreed_by_zone": {
+      "frame": {
+        "sentences": 343,
+        "documents": 29
+      },
+      "grounding": {
+        "sentences": 221,
+        "documents": 25
+      },
+      "method": {
+        "sentences": 122,
+        "documents": 11
+      },
+      "findings": {
+        "sentences": 360,
+        "documents": 21
+      },
+      "reasoning": {
+        "sentences": 342,
+        "documents": 29
+      },
+      "verdict": {
+        "sentences": 66,
+        "documents": 13
+      }
+    }
+  },
+  "zone_labels_sha256": "c6edc6e17fb338c86f79378520703e99fb1e30aec55da9720aabfa3d42e1d0d0",
+  "settings": {
+    "loss_weights": {
+      "moves": 1,
+      "zones": 1
+    },
+    "seeds": [
+      54001,
+      54002,
+      54003
+    ],
+    "replacement_seeds": [
+      54004,
+      54005
+    ],
+    "models_a_side": 3,
+    "stalled": {
+      "epoch_of_mv36s_12": 3,
+      "share": 0.95
+    },
+    "trained": 0.6,
+    "bars": {
+      "moves": 0.03,
+      "zones": 0.05
+    },
+    "draws": 2000,
+    "interval_seeds": {
+      "moves": 36100,
+      "zones": 54100
+    }
+  },
+  "class_share_loss": {
+    "moves": [
+      1.834424,
+      1.851632,
+      1.844036,
+      1.863331,
+      1.870219
+    ],
+    "zones": [
+      1.313529,
+      1.261905,
+      1.285534,
+      1.301072,
+      1.31559
+    ]
+  }
+}
