@@ -359,7 +359,7 @@ class BuildTest(unittest.TestCase):
         self.assertEqual([p.name for p in self.out.iterdir()], ['freeze.json'])
 
     def test_the_template_pin_is_the_modules_own_and_mv22s_stays(self):
-        self.assertEqual(TEMPLATE_SHA, '4156d19bed656117bf8ef8afa03dd280d0dcf2bdeda96e60056c9c35d734def9')
+        self.assertEqual(TEMPLATE_SHA, '4ae06ca19afceb65d6568fd083bf71e2f6020dab6d96ac06582bdcad6c9ba0a6')
         self.assertEqual(rm.TEMPLATE_SHA, 'e15c64a161c6d3d623393fa2db67d345b4680faec23ed6bbc04022f3db7467d7')
 
     def test_a_template_mv22_accepts_is_refused_here(self):
