@@ -1,4 +1,4 @@
-# MV-41, second attempt · Open codebook: the merge held for roles, not for marks; 18 roles are sealed
+# MV-41, second attempt · Open codebook: the merge was readable for roles, not for marks; 18 roles are sealed
 
 Steps C to E, the run (R313/A315, 2026-12-14; Claude lane, D-008), by "The second attempt at MERGE" (D-104) in row MV-41 of `docs/todo-09-corpus.md`. The record is `experiments/preregistration/open_codebook_keyed.json`. **Unaudited: the D-023 audit comes before anything here is relied on.** Everything here is LLM-built and counted by code; no person judged anything. No phrase, reply or name of a category was opened; this page holds counts and hashes only.
 
@@ -18,7 +18,7 @@ Steps C to E, the run (R313/A315, 2026-12-14; Claude lane, D-008), by "The secon
 
 ## The main doubt: the roles depend on the order of the groups
 
-The merge for a was asked twice more with the same groups in another order. These passes decide nothing by the rule. Their agreement with the standing one over the 36 groups is **`ari` 0.139 and 0.070**, where 1 is the same grouping and 0 is what chance gives. All three replies were readable. So which groups make one role is, to a large degree, an outcome of the order in which the model saw them. The audit and whoever reads MV-42 should know this.
+The merge for a was asked twice more with the same groups in another order. These passes decide nothing by the rule. Their agreement with the standing one over the 36 groups is **`ari` 0.139 and 0.070**, where 1 is the same grouping and 0 is what chance gives. All three replies were readable; both passes beside kept 20 kinds against the standing 18. By the review's shuffling (20,000 draws, standard deviation 0.039) 0.139 is above chance and 0.070 cannot be told from it. So which groups make one role is, to a large degree, an outcome of the order in which the model saw them. The audit and whoever reads MV-42 should know this.
 
 ## MERGE, by try
 
@@ -37,7 +37,7 @@ The merge for a was asked twice more with the same groups in another order. Thes
 - **G1's smoke:** `is_in` true, `context` 16,384 (read from the server), `merge_a_taken_whole` true, `without_schema` false. It passed for a and for b at the first try.
 - **The merge for a** listed 20 kinds, the most allowed; 2 held no group and were dropped, which leaves **18 categories**. No group is missing or without a kind.
 - **No catch-all kind among the groups:** the largest category holds 7 of the 36 groups (0.194), the next ones 5, 3 and 3; 10 of the 18 hold one group each.
-- **The merge for b failed by honest zeros alone:** 0.359, 0.462 and 0.436 of the groups were given 0, "fits no feature", where 0.10 is allowed. The reply's form was kept each time. This is the case the review named: the old form did not count "none" toward the bar. Whether the old bar would have let b through was not tried, and nothing is changed for it.
+- **The merge for b failed on two rules in every try.** First, 0.359, 0.462 and 0.436 of the groups were given 0, "fits no feature", where 0.10 is allowed. Second, 1, 1 and 4 of the 20 kinds (tries 1, 2 and 3; all of them hold a group) have a test that does not start as the rule asks, which alone makes a reply unreadable; in the three replies for a it is 0, 0 and 0. The module's events do not count the second rule; the review of PR #1390 found it in the journal. So the marks were not lost only because 0 counts toward the bar: without that count no try would have been readable either. The outcome is the same, and nothing is changed for it.
 - **The first attempt's failure did not return:** no group was doubled. Whether the new form alone did that is not shown, since nothing else was compared.
 
 ## PLACE and the seal
