@@ -1,0 +1,328 @@
+{
+  "gate": "open_labels_more",
+  "row": "MV-56",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034). The module refuses every stage after freeze until this file stands on origin/main byte for byte; place also until the hashes of MV-41's seal stand there.",
+  "confirmed_by": "Drafted by lane R313/A333 under D-107 (D-031). Submitted in the PR of branch task/r313-mv56 for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-14T15:55:00Z",
+  "aliases": {
+    "L": "c0.qwen3.8-27b-hq"
+  },
+  "readers": {
+    "L": "c0.qwen3.8-27b-hq",
+    "D": "deepseek-flash"
+  },
+  "lease_claims": {
+    "L": "llm=c0.qwen3.8-27b-hq",
+    "place": "llm=c0.granite-4.1-30b"
+  },
+  "opt_in": "Row MV-56 under D-107, by the protocol of D-092 and D-098. Corpus text goes to DeepSeek (reader D) by D-094 and D-098, which go further than D-019's exception for trials, under D-094's cap; no text of the operator's own goes there. The operator or the loop manager may withdraw this before step 2.",
+  "freeze_path": "output/moves/mv56-r313/freeze.json",
+  "freeze_sha256": "282b098eebb987a62d3ca216f1bb26d0ad3d7716e702a990e76ddc8522741c63",
+  "module_sha256": "d6595385d01185b2bbf156be29c756cf2ab9bbb3f8c52997fe4cc2de09e3fd9f",
+  "rule_source": "docs/todo-09-corpus.md, MV-56; population, threshold and limits are the row's text word for word. Where the row says \"unchanged\" the rule is experiments/preregistration/open_labels.json.",
+  "metric": "Part 1: per reader, on the 2,006 sentences, MV-40's figures. Part 2: for a and for b apart, the share of the new answers that fit no entry of MV-41's sealed codebook less the same share of MV-41's own answers, both over the 15 documents of this sample.",
+  "population": "the stretches that follow MV-40's stop in its frozen order of the discovery half, taken in that order until the sentences first reach 2,000. Left out beforehand, by section key: every section drawn since MV-40 by another row. Of the rows frozen since, only MV-51 drew sections of its own, all under five sentences, so none of this order; the rows on MV-36's encoder (MV-47, MV-49, MV-50, MV-52 to MV-55) use MV-36's sections, which MV-40's pool leaves out; MV-42 takes the test half alone; MV-48, whose files this lane may not open, reads stored labels by its title; MV-37, frozen before MV-40 but read since, holds 2 sections (4 stretches, 81 sentences) of this order, and they are left out. Counted: beyond the stop 998 stretches, 12,735 sentences; **drawn 124 stretches, 2,006 sentences, 95 sections, 15 documents, 5 of the 7 areas** (360 to 535 sentences an area, the largest document 0.133); left for MV-44 870 stretches, 10,648 sentences. **Fresh sentences, not fresh documents:** MV-40's draw used up 17 of its 33 discovery documents and two areas, and MV-37's sections take the 18th, so all 124 stretches come from documents MV-40 read, and 50 of them (1,007 sentences) from 28 sections it read in part. No document of the test half is in the plan. `freeze` stops on other counts.",
+  "threshold": "MV-40's figures and its three readings, bars and order unchanged, on this sample, with MV-40's own figures beside: (1) over 0.10 of the sentences without an a from one reader; (2) over 0.60 of one reader's sentences in its ten most frequent a-phrases; (3) \"the open labels can be consolidated\" otherwise. The ten most frequent phrases take a larger share of a smaller sample, so that figure is not compared with MV-40's as if the sizes were equal. Every reading carries \"one local language model and one cloud language model, 15 documents of five of the seven areas, all of them among MV-40's 33, 69 % of the sentences from sections of over 40 sentences, no expert or operator judgment\".",
+  "limits": "MV-40's, all of them. No new document and two areas missing, so a kind that only other documents hold is not found here, and (3) of part 2 says nothing about them. 15 documents carry part 2's interval, which is then too narrow. Half the sentences stand in sections of which the readers saw the whole text for MV-40. D may not be the same model as in MV-40: the provider's page of 2026-12-14 says that `deepseek-flash` is now served by DeepSeek-V4.1-Flash-1214, the replies name no version, and a difference in part 2 can come from that; each reader's share that fits none can be taken from the private file. An answer that fits no entry can be a new kind, a vague answer or G1's slip, and the share does not tell them apart. G1 places as it did for MV-41, checked by nobody before the audit.",
+  "leads_to": [
+    "the planner decides",
+    "the planner decides",
+    "part 2 of this row, once MV-41 has sealed its codebook"
+  ],
+  "readings_2": [
+    "not decided: the new answers could not be placed",
+    "the codebook leaves more of the new answers without a place than of its own",
+    "the codebook has a place for the new answers about as often as for its own",
+    "cannot tell at this size"
+  ],
+  "leads_to_2": [
+    "the planner decides",
+    "the planner is told before MV-43's page is made, and decides on a row that looks at the answers without a place; no sealed entry and no candidate of MV-42 changes",
+    "MV-43 and MV-44 go on with no further open reading of this half for this reason",
+    "the planner decides; this sample is not read again for it"
+  ],
+  "qualifier_2": "placed by one local language model, the one that placed MV-41's answers; 15 documents, all of them read for the codebook too; no expert or operator judgment",
+  "part_2": {
+    "placer": "c0.granite-4.1-30b",
+    "margin": 0.05,
+    "unplaced": 0.1,
+    "seed": 56001,
+    "draws": 2000,
+    "readings": [
+      "not decided: the new answers could not be placed",
+      "the codebook leaves more of the new answers without a place than of its own",
+      "the codebook has a place for the new answers about as often as for its own",
+      "cannot tell at this size"
+    ],
+    "leads_to": [
+      "the planner decides",
+      "the planner is told before MV-43's page is made, and decides on a row that looks at the answers without a place; no sealed entry and no candidate of MV-42 changes",
+      "MV-43 and MV-44 go on with no further open reading of this half for this reason",
+      "the planner decides; this sample is not read again for it"
+    ],
+    "qualifier": "placed by one local language model, the one that placed MV-41's answers; 15 documents, all of them read for the codebook too; no expert or operator judgment"
+  },
+  "counts": {
+    "mapped": {
+      "sections": 3021,
+      "sentences": 40607,
+      "documents": 65
+    },
+    "earlier_sections": 426,
+    "pool": {
+      "sections": 1549,
+      "sentences": 27568,
+      "documents": 62
+    },
+    "too_long": [
+      6976,
+      9888,
+      15542
+    ],
+    "longest_kept": 5509,
+    "discovery": {
+      "stretches": 124,
+      "sentences": 2006,
+      "sections": 95,
+      "documents": 15,
+      "areas": 5,
+      "smallest_area": 360,
+      "largest_area": 535,
+      "largest_document": 0.133,
+      "sentences_of_sections_over_40": 1388,
+      "sections_of_5_to_9": 34
+    },
+    "beyond_mv40": {
+      "beyond_its_stop": {
+        "stretches": 998,
+        "sentences": 12735,
+        "sections": 859
+      },
+      "drawn_since_by_another_row": {
+        "mv37-r313": {
+          "stretches": 4,
+          "sentences": 81,
+          "sections": 2
+        },
+        "mv51-r313": {
+          "stretches": 0,
+          "sentences": 0,
+          "sections": 0
+        }
+      },
+      "documents_with_a_stretch_left": 15,
+      "from_sections_mv40_read": {
+        "stretches": 50,
+        "sentences": 1007,
+        "sections": 28
+      },
+      "from_documents_mv40_read": {
+        "stretches": 124,
+        "sentences": 2006,
+        "sections": 95
+      },
+      "left_after_this_row": {
+        "stretches": 870,
+        "sentences": 10648,
+        "sections": 783
+      }
+    }
+  },
+  "target": 2000,
+  "first_requests": {
+    "L": 245,
+    "D": 245
+  },
+  "words": {
+    "as_sent": 497138,
+    "longest": 5829
+  },
+  "beginnings": {
+    "pairs_alike": 39,
+    "not_checked": 6
+  },
+  "cap": 1200,
+  "attempts": 3,
+  "bars": {
+    "without_a": 0.1,
+    "collapse": 0.6,
+    "nothing": 0.95,
+    "top": 10,
+    "smoke": 0.9
+  },
+  "price": {
+    "input_per_million": 0.3,
+    "output_per_million": 1.2,
+    "read_on": "2026-12-14",
+    "page": "https://api-docs.deepseek.com/quick_start/pricing",
+    "basis": "peak hours, no cache hit"
+  },
+  "estimate": {
+    "tokens_in": 1005934,
+    "tokens_out": 161280,
+    "usd": 0.4953162,
+    "cap_usd": 0.7429743
+  },
+  "line_usd": {
+    "MV-40, spent": 0.59,
+    "MV-41, the cap of G3": 0.15,
+    "MV-42, the cap its review reckoned": 5.2,
+    "MV-44, a rough figure": 7.1,
+    "this_row": 0.7429743,
+    "sum": 13.7829743,
+    "most": 18.0
+  },
+  "local": {
+    "L": {
+      "base": "http://192.168.0.94:9292/v1",
+      "alias": "c0.qwen3.8-27b-hq",
+      "timeout": 900,
+      "max_tokens": 4096,
+      "temperature": 0,
+      "presence_penalty": 0
+    }
+  },
+  "cloud": {
+    "D": {
+      "base": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "timeout": 300,
+      "max_tokens": 4096,
+      "temperature": 0,
+      "thinking": {
+        "type": "disabled"
+      },
+      "response_format": {
+        "type": "json_object"
+      }
+    }
+  },
+  "what_follows": {
+    "L: a and b, D: a and b, E: not asked": {
+      "readers": [
+        "L",
+        "D"
+      ],
+      "b_from": [
+        "L",
+        "D"
+      ],
+      "gives": "both passes and a reading"
+    },
+    "L: a and b, D: a only, E: not asked": {
+      "readers": [
+        "L",
+        "D"
+      ],
+      "b_from": [
+        "L"
+      ],
+      "gives": "both passes and a reading"
+    },
+    "L: a and b, D: not in, E: not asked": {
+      "readers": [
+        "L"
+      ],
+      "b_from": [
+        "L"
+      ],
+      "gives": "its pass and counts, no reading; the planner decides"
+    },
+    "L: a only, D: a and b, E: not asked": {
+      "readers": [
+        "L",
+        "D"
+      ],
+      "b_from": [
+        "D"
+      ],
+      "gives": "both passes and a reading"
+    },
+    "L: a only, D: a only, E: not asked": {
+      "readers": [
+        "L",
+        "D"
+      ],
+      "b_from": [],
+      "gives": "both passes and a reading"
+    },
+    "L: a only, D: not in, E: not asked": {
+      "readers": [
+        "L"
+      ],
+      "b_from": [],
+      "gives": "its pass and counts, no reading; the planner decides"
+    },
+    "L: not in, D: a and b, E: not asked": {
+      "readers": [
+        "D"
+      ],
+      "b_from": [
+        "D"
+      ],
+      "gives": "its pass and counts, no reading; the planner decides"
+    },
+    "L: not in, D: a only, E: not asked": {
+      "readers": [
+        "D"
+      ],
+      "b_from": [],
+      "gives": "its pass and counts, no reading; the planner decides"
+    },
+    "L: not in, D: not in, E: not asked": {
+      "readers": [],
+      "b_from": [],
+      "gives": "nothing runs; the planner decides"
+    }
+  },
+  "prompt": "You read one section of a document of one of many kinds: its heading and its full text in reading order, with paragraph breaks. Unnumbered text is context only.\n\nFor each sentence in the list under the section, answer two questions in your own words.\na: What is this sentence doing for the reader?\nb: What else is notable about how it's written? Say 'nothing' if nothing is.\n\nEach answer has at most 12 words. Write about what the sentence does and how it is written, not about its topic.\n\nReply with one JSON object and nothing else. It has one entry per sentence in the list: \"id\" is the sentence's number, \"starts\" its first three words, copied, \"doing\" your answer to a, \"notable\" your answer to b.\n\nTwo examples from an assembly manual for a shelf. They show the form of a reply only, not what to look for:\n1. SENTENCE: Lay the two side boards on the floor with the holes facing up.\n2. SENTENCE: The bag holds the screws.\n{\"answers\": [{\"id\": 1, \"starts\": \"Lay the two\", \"doing\": \"gives the next action to take\", \"notable\": \"speaks to the reader directly\"}, {\"id\": 2, \"starts\": \"The bag holds\", \"doing\": \"points out where a part is kept\", \"notable\": \"nothing\"}]}\n\n{items}",
+  "prompt_sha256": "9c0bebd27998a6fb687c00cf8e30f50d3cc959752e88af7ae660b6df14a2402a",
+  "prompts_sha256": {
+    "smoke": "f25377bc5f686b4f38e08b903676b1ed74c4ce493760ae7893b906817d2a135c",
+    "annotate": "422f46624f903f49aad1015c9980cdc495307e172d8230425b97fd60e8625d6e"
+  },
+  "freezes_sha256": {
+    "mv40-r313": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588",
+    "mv37-r313": "f888cc808ab1acbfbeee71c78509c550f5afafb42e029cb4d46798f99932f1c3",
+    "mv51-r313": "ddfb82c7a765c1d73c200b820a0658df1f0eb492f41f20233eb0a4feb714bddd"
+  },
+  "mv40_results_sha256": "11732f95f9db635a7f72b374e9da7bc61dae775a511595ba78087c2fb16d449b",
+  "mv41": {
+    "record_sha256": "9ebeff1ff004e299c1df5985cc9643c6f07abd71cbdc5d5297451820fa26d3f5",
+    "freeze_sha256": "3f15127f90a05b5ba355f6db02bb8a955980a7d02948911f7bbd79f6815be392"
+  },
+  "reused_sha256": {
+    "annotation_sample.py": "623ffe876e4245fecf9be69619cf56d08b103fc190909d45f170a7cd178be882",
+    "epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
+    "epistemic_frame.py": "ad8f6e2daed960f1ef5c5f86e466d189bd8abcb0b850de94e4e5fd384a16cc64",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121",
+    "move_reports.py": "f27ef05bd156f2039d799ff866c1134494dde8e17d05897627b3bfb064486f85",
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_paragraphs.py": "8eb81c84c13884962408cc2f2257321de34cba7a374b3d7ca83a893792e3f376",
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a",
+    "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
+    "open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "open_codebook.py": "62e42cc04c67e0cffd08f581b28e24fe4217751683a54532d5aec1297b35b43e",
+    "open_codebook_keyed.py": "fdae5b3683f76832a18df16b635c05eb4c4edb8f5c6aa66c1426962a398e3a47"
+  },
+  "inputs_sha256": {
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "mv09_freeze": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300",
+    "inventory": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca",
+    "mv09_results": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69",
+    "mv09_labels": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea",
+    "converted_sources": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f",
+    "mv10_freeze": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones_freeze": "0b99fe2c29307873842292f727fc4ccacc6f4c175e83fb93144d7df5798eed18",
+    "zone_file": "f708df21d87621d6a170e7b16d2568a5474a491b4c525fe62b7f3141e7e565cf"
+  },
+  "requests_sent": "None. No model was asked and no phrase or reply was opened for this record.",
+  "never_training_data": "no phrase of this row, and no label derived from one, trains or scores a model (D-093 C)."
+}

@@ -41,7 +41,7 @@ LIST_1 = tuple(dict(number=i, kind='role' if i < 15 else 'mark', name=name, test
 PRIOR = [dict(number=1, kind='role', scheme='Z', name='Plinth', definition='Holds a vase up.', rest=False),
          dict(number=2, kind='mark', scheme='Z', name='Glossy', definition='Has a shine.', rest=False)]
 ENTRIES = [dict(number=i, kind=kind, name=name, definition=f'Is of the {name} sort.', test=f'Does it seem {name}?',
-                share=dict(L=s, E=s), mean_share=s) for i, (kind, name, s) in enumerate((
+                share=dict(L=s, D=s), mean_share=s) for i, (kind, name, s) in enumerate((
                     ('role', 'alpha', .30), ('role', 'beta', .20), ('role', 'gamma', .10), ('role', 'delta', .05),
                     ('role', 'omega', .04), ('mark', 'sparkly', .20), ('mark', 'wobbly', .10)), 1)]
 
@@ -544,7 +544,7 @@ class ClientTests(unittest.TestCase):
                     choices=[dict(finish_reason=finish, message=dict(content=text))])
 
     def test_the_wrapped_client_gives_the_model_field_and_the_tokens(self):
-        for reader, name in ((M, 'MiniMax-M3'), (D, 'deepseek-v4-flash')):
+        for reader, name in ((M, 'MiniMax-M3'), (D, 'deepseek-flash')):
             got, sent = self.ask(reader, self.body())
             self.assertEqual((got['text'], got['cut'], got['model'], got['prompt_tokens'], got['completion_tokens']),
                              ('1: other', False, 'deepseek-v4-flash-x', 7, 3))
@@ -554,6 +554,13 @@ class ClientTests(unittest.TestCase):
 
     def test_the_pinned_client_is_left_as_it_is(self):
         self.assertIs(t.tp.json, json)
+        self.assertEqual(t.tp.PROVIDERS['deepseek'][2], 'deepseek-v4-flash')
+
+    def test_d_is_the_model_that_mv40_asked_and_is_still_asked_for_plain_text(self):
+        self.assertEqual(t.ALIASES, {M: 'MiniMax-M3', D: t.ol.READERS['D']})
+        _, sent = self.ask(D, self.body())
+        self.assertEqual((sent['model'], sent['thinking']), ('deepseek-flash', {'type': 'disabled'}))
+        self.assertNotIn('response_format', sent)  # MV-40's, for its JSON replies
 
     def test_no_choices_is_no_reply(self):
         with self.assertRaises(mr._Lost):
@@ -602,6 +609,7 @@ class Fake:
 
 class World(unittest.TestCase):
     MARKS = [goes('discovery', 6, .2), goes('list 1', 18)]
+    ENTRIES, ANNOTATORS = ENTRIES, ('L', 'D')  # MV-41's sealed entries and its readers
     MORE, VERDICTS = (), {}  # further roles that go on, and verdicts of MV-41's judges besides the planted one
 
     def setUp(self):
@@ -632,12 +640,12 @@ class World(unittest.TestCase):
 
     def seal(self):
         write = lambda name, value: (self.book/name).write_text(json.dumps(value))
-        write('codebook.json', dict(row='MV-41', entries=ENTRIES))
+        write('codebook.json', dict(row='MV-41', readers=[dict(reader=x) for x in self.ANNOTATORS], entries=self.ENTRIES))
         sha = lambda name: mz.ec.sha256(self.book/name)
         self.codebook = sha('codebook.json')
         write('seal.json', dict(codebook_sha256=self.codebook, list_2_sha256=mz.ec.sha256(self.stand_in.LIST_2)))
         self.main |= {self.codebook, mz.ec.sha256(self.stand_in.LIST_2)}
-        roles = [goes('discovery', i, e['mean_share']) for i, e in enumerate(ENTRIES[:5], 1)] + [
+        roles = [goes('discovery', i, e['mean_share']) for i, e in enumerate(self.ENTRIES[:5], 1)] + [
             goes('list 1', 7), *self.MORE]
         write('candidates.json', dict(row='MV-41', roles=dict(goes=roles, cut=[]), marks=dict(goes=self.MARKS, cut=[])))
         write('comparison.json', dict(lists={'1': {str(c['number']): dict(
@@ -1537,7 +1545,7 @@ class Mv41Tests(World):
         other = self.stand_in = open_codebook_keyed.book
         entries = [e | dict(place=i, groups=[i], one_annotator_only=False, too_few_documents=False, examples=[])
                    for i, e in enumerate(ENTRIES, 1)]
-        share = lambda x: dict(share=dict(L=x, E=x), mean_share=x)
+        share = lambda x: dict(share=dict(L=x, D=x), mean_share=x)
         lines = {(1, 1): .12, (1, 5): 0., (1, 7): .25, (1, 15): .01, (2, 1): .02, (2, 2): .03}
         pass_ = dict(lines={k: share(x) | dict(line='missed' if x else 'absent') for k, x in lines.items()},
                      named={}, unplaced=dict(a=0, b=0), asked=dict(a=0, b=0))
@@ -1550,8 +1558,8 @@ class Mv41Tests(World):
         other.LIST_2.write_text(json.dumps([{k: v for k, v in x.items() if k != 'number'} for x in PRIOR]))
         (self.book/'groups.json').write_text('{}')
         work = SimpleNamespace(digest='f' * 64, merger='G1', used=lambda: 0, of=lambda *a: [], events=defaultdict(list))
-        held = dict(readers=[dict(reader='L', alias='l', parts=['a', 'b']), dict(reader='E', alias='e', parts=['a', 'b'])],
-                    b_from=['L', 'E'], only_a=False, beside={}, answers=dict(a=[]), b_missing={})
+        held = dict(readers=[dict(reader='L', alias='l', parts=['a', 'b']), dict(reader='D', alias='d', parts=['a', 'b'])],
+                    b_from=['L', 'D'], only_a=False, beside={}, answers=dict(a=[]), b_missing={})
         sealed = other.seal(work, held, self.book)
         self.codebook = sealed['codebook_sha256']
         self.main |= {self.codebook, sealed['list_2_sha256']}
@@ -1649,6 +1657,67 @@ class KeyedModuleTests(unittest.TestCase):
         got = t._reused()
         for module in (open_codebook, open_codebook_keyed):
             self.assertEqual(got.get(Path(module.__file__).name), mz.ec.sha256(module.__file__))
+
+
+class QualifierTests(World):
+    """What every reading says of the codebook: who helped to find it, and from how many orders it comes."""
+    HELPED = 'one of the two readers also helped to find the categories'
+    ORDERS = ('the roles come from one order of the groups; two other orders agreed with it by adjusted Rand index '
+              '0.139 and 0.070')
+
+    def readings(self):
+        self.to_set_1()
+        self.label(1)
+        self.revise(same='part')
+        printed = self.stage('read', None)
+        return printed, json.loads((self.run_out/'results.json').read_bytes())
+
+    def test_every_reading_carries_both_and_the_freeze_pins_them(self):
+        printed, its = self.readings()
+        pinned = json.loads((self.run_out/'freeze.json').read_bytes())['readings']['qualifier']
+        marks = [x for x in its['candidates'] if x['kind'] == 'mark']
+        self.assertTrue(marks)
+        for got in (pinned['roles'], its['roles']['qualifier'], printed['roles']['qualifier']):
+            self.assertEqual(got, f'{t.QUALIFIER}; {self.HELPED}; {self.ORDERS}')
+        for got in (pinned['marks'], its['qualifier'], printed['qualifier'], *(x['qualifier'] for x in marks)):
+            self.assertEqual(got, f'{t.QUALIFIER}; {self.HELPED}')
+
+    def test_the_words_are_the_rows(self):
+        for words in (self.HELPED, self.ORDERS):
+            self.assertIn(words, the_row('MV-42', 'MV-43'))
+
+    def test_d_did_not_help_where_it_is_none_of_mv41s_readers(self):
+        self.ANNOTATORS, self.ENTRIES = ('L', 'E'), [e | dict(share=dict(L=.0, E=2 * e['mean_share'])) for e in ENTRIES]
+        self.seal()
+        _, its = self.readings()
+        self.assertEqual(its['roles']['qualifier'], f'{t.QUALIFIER}; {self.ORDERS}')
+        self.assertEqual(its['qualifier'], t.QUALIFIER)
+        self.assertFalse(any(x.get('only_d_in_mv41') for x in its['candidates']))
+
+
+class SharesInMv41Tests(World):
+    """Beside each candidate that is an entry of MV-41: its share with each reader there, and whether only D's answers
+    hold it. It decides nothing."""
+    MARKS = [goes('discovery', 6, .2), goes('discovery', 7, .1), goes('list 1', 18)]
+    SHARES = {1: dict(L=.0099, D=.5901), 2: dict(L=.01, D=.39), 3: dict(L=.2, D=.0), 4: dict(L=.05, D=.05),
+              5: dict(L=.04, D=.04), 6: dict(D=.2), 7: dict(L=.1)}  # the marks are under "b from one reader"
+    ENTRIES = [dict(e, share=share) for e, share in zip(ENTRIES, SHARES.values())]
+
+    def test_the_shares_stand_beside_and_name_what_only_d_holds(self):
+        self.to_set_1()
+        self.label(1)
+        self.revise(same='part')
+        self.stage('read', None)
+        listed, its = (json.loads((self.run_out/f'{name}.json').read_bytes()) for name in ('list', 'results'))
+        for rows in (listed['roles'] + listed['marks'], its['candidates']):
+            rows = {x['name']: x for x in rows}
+            for e in self.ENTRIES:
+                self.assertEqual(rows[e['name']]['shares_in_mv41'], e['share'], e['name'])
+                self.assertIs(rows[e['name']]['only_d_in_mv41'], e['name'] in ('alpha', 'sparkly'), e['name'])
+            for name in ('describe', 'quantified'):  # of list 1, so no entry of MV-41
+                self.assertNotIn('shares_in_mv41', rows[name])
+                self.assertNotIn('only_d_in_mv41', rows[name])
+        self.assertNotRegex(''.join(text for _, text in self.asked), r'in_mv41|\.59')
 
 
 class ClassifierTests(unittest.TestCase):
