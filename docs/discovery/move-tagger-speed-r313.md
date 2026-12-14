@@ -1,6 +1,6 @@
 # MV-55 · How long does MV-36's encoder take to give a section's moves?
 
-The rule is row MV-55 of `docs/todo-09-corpus.md` (D-107). The run and its reading, unaudited, are under "The run (step 2)". The sections before it are step 1's (R313/A331, 2026-12-14), written before any stored model was timed. The record is `experiments/preregistration/move_tagger_speed.json`; it counts from its strong-model review and merge (D-034). The row measures time only and says nothing about whether a move is right.
+The rule is row MV-55 of `docs/todo-09-corpus.md` (D-107). The run and its reading, audited, are under "The run (step 2)". The sections before it are step 1's (R313/A331, 2026-12-14), written before any stored model was timed. The record is `experiments/preregistration/move_tagger_speed.json`; it counts from its strong-model review and merge (D-034). The row measures time only and says nothing about whether a move is right.
 
 ## What exists
 
@@ -49,13 +49,13 @@ What the lane chose where the row is silent is in the module's docstring and in 
 
 ## The run (step 2)
 
-R313/A332, 2026-12-14. **Unaudited, the D-023 audit comes before the reading is reported.**
+R313/A332, 2026-12-14. **Audited (D-023, 2026-12-14, issuecomment-7706436246 on PR #1393, LLM-built): 233 values checked, 0 differ.**
 
 **Reading (3), verbatim:** "a small card gives the moves in time, the CPU alone does not". Its qualifier: "on a shared box, one encoder size, nine classes; no word on whether a move is right".
 
 **Leads to** (the module's words): "the planner proposes for section 5.5 a move on every edit where there is a card, and in the background without one; MV-46's freeze keeps the base size unless a larger one is timed on the A2000 too".
 
-**Basis:** 25 drawn sections of MV-36 and one made-up report of 29 of its sections (640 sentences), one model; time only, no label. Every answer was a number.
+**Basis:** 25 drawn sections of MV-36 and one made-up report of 29 of its sections (640 sentences), one model; time only, no label. Every answer in the timed series was a number; for the 20 extra cold starts the module keeps no such check.
 
 ### What decides
 
@@ -75,6 +75,7 @@ MV-36's own precision: bfloat16 autocast on a card, 32-bit on the CPU. Of the CP
 
 - A bin of six sections has 180 times on a card and 60 on the CPU, the longest section 30 and 10, a report 10 and 5. **A 95th percentile from 5 or 10 rounds is close to the slowest time.**
 - The CPU's W with 8 threads is above the one with 4 because of one slow round. The five rounds one at a time took 17.6, 18.7, 17.9, 17.9 and 126.2 s, in batches 23.0, 24.3, 24.3, 24.5 and 77.1 s.
+- By the audit the reading is the same under four other ways to take the 95th percentile and without that round.
 - The reading does not rest on that round: with 8 threads the median is over the bars too, 1.93 s for the longest section and 17.9 s for the report. Only the median of the shortest quarter, 0.267 s, is under 0.3 s; its 95th percentile, 0.307, is not.
 
 ### Beside, deciding nothing
