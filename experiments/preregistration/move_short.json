@@ -1,0 +1,90 @@
+{
+  "gate": "move_short",
+  "row": "MV-51",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034); no request before that, the smoke included. The module refuses every stage after freeze until this file stands on origin/main byte for byte, and read also until row MV-42 is ticked there.",
+  "confirmed_by": "Drafted and submitted by lane R313/A318 on the operator's order of 2026-12-14 (D-102, D-031) for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-14T10:07:12Z",
+  "opt_in": "D-085: the local reader, on this machine's gateway. D-019's trial models are not asked: no cloud request.",
+  "freeze_path": "output/moves/mv51-r313/freeze.json",
+  "freeze_sha256": "ddfb82c7a765c1d73c200b820a0658df1f0eb492f41f20233eb0a4feb714bddd",
+  "module_sha256": "a9c2791b72d554ee47f0c085dd5b3ce470c67ed2c3a3dd0142132dffac85e1f3",
+  "alias": "c0.qwen4-35b-a3b-iq4",
+  "lease_claim": "llm=c0.qwen4-35b-a3b-iq4",
+  "rule_source": "docs/todo-09-corpus.md, MV-51; the texts from population to caps_and_card are the row's.",
+  "population": "the corpus's mapped sections (3,021 sections, 40,607 sentences, 65 documents; `moves_zones_2`) less every section (i) in a section draw of an earlier row, as MV-40's `earlier` lists them (426 sections, 9,692 sentences), (ii) of MV-37's 16 documents as read (181 sections, 4,014 sentences), (iii) in MV-40's frozen order of either half, drawn or not (1,549 sections, 27,568 sentences), and less (iv) every other section of the 29 documents of the test half. Of what is left, the sections of one to four mapped sentences: **812 sections, 1,812 sentences, 17 documents**, none of them one of MV-37's 16; 293 sections of one sentence, 191 of two, 175 of three, 153 of four. One document holds 593 sections and 1,253 sentences (69 %), the next 275 sentences, nine documents fewer than ten. `freeze` stops on other counts and on another sha256 of MV-37's or MV-40's freeze.",
+  "passes": "L only: `moves_targets.ALIAS` with MV-20's local client, settings, display (`moves_targets._prompt`, inventory as it is), one request a section, 812 a pass, one at a time, in the order of raw `doc_id` and then reading order. Passes 1 and 2 under one lease, the same prompts in the same order, pass 1 refused unless its first request opens a new load; then D-089's unload; pass 3, the same again, under a second lease, refused unless it opens a new load. A load is numbered as in MV-37 and every journal line carries its number. First requests: 2,436, and one smoke.",
+  "metric": "S, the share of sentences with the same label in pass 1 and pass 3, on those answered in both whose two requests ran in different loads; beside it the same share for passes 1 and 2 on the sentences whose two requests ran in one load, and S minus that share, which is what the reload adds to the reader's own variation. Each on two sets: *all* sentences, and *the rest*, those outside the largest document. Interval: 95 % percentile (linear), the 17 documents sorted by raw `doc_id`, `default_rng(51001).integers(0, 17, size=(2000, 17))`, whole documents, one matrix for every figure; a resample that is not a number is left out and counted. Unrounded; a figure that is not a number meets no bar.",
+  "threshold": "(1) \"the local reader does not answer steadily in very short sections\" if pass 1 leaves more than 0.10 of the sentences of either set unanswered; (2) \"in very short sections a second read after a reload gives the same labels\" if the lower end of S is above 0.90 on both sets; (3) \"in very short sections a second read after a reload changes more than one label in ten\" if the upper end of S is under 0.90 on both sets; (4) \"cannot tell at this size\", also whenever fewer than 0.90 of the sentences of either set enter S and (1) does not hold. Every reading carries \"on labels of one language model under the old moves, sections of one to four sentences in 17 documents, one of which holds 69 % of the sentences, one reload, no expert or operator judgment\", and the share of passes 1 and 2 with the difference.",
+  "consequences": "(1): the planner decides whether very short sections get a label at all. (2): the rule for storing labels needs no exception for very short sections. (3): a label in a very short section is stored once and not asked again while its text stands, and the planner writes that into the cache rule MV-35 leads to. (4): the planner decides, and this row is not run again for it. No reading says that a label is right, and none changes MV-37's part B, MV-42 or MV-44.",
+  "limits": "the labels are in the old set of moves; that steadiness carries over to another list of categories is an expectation and no finding. Very short sections hold 1,043 of the 3,021 sections but 2,402 of the 40,607 sentences. The set is what the other rows left, not a sample: one document carries 69 % of it, and the set without it has 559 sentences, half of them in one other document. By a simulation on these document sizes (400 runs each, spread between documents 0.02) reading (2) comes in 88 of 100 runs at a true share of 0.95, 51 at 0.93 and 2 at 0.90, and reading (3) in 19 at 0.88 and 86 at 0.84; with a spread of 0.05, (2) in 51 at 0.95 and (3) in 58 at 0.84. So only a clear answer is settled. A reader that gives nearly every sentence one label is steady and useless: the share of the commonest label stands beside. One reload, one card, one day. MV-09, which drew single sentences and no sections, holds 37 of these sentences in its freeze; paragraphs used by ZP-01 and ZP-14 were not counted. Neither touches how steady L is.",
+  "caps_and_card": "3,000 requests in all, 3 per job, the smoke (the longest prompt, one request, deciding nothing) included; a reached cap decides no reading (D-064). Only under a granted `gq run -c llm=c0.qwen4-35b-a3b-iq4` lease; the card rule is D-103's, in the module's own client. Estimates at MV-37's pace of 0.8 s a request by the clock, waiting for `gq status` included: smoke 5 min, passes 1 and 2 30 min (22 expected), pass 3 15 min (11 expected). The jobs follow one another through a script, since a second lease on L, also a queued one, makes the module wait. L is unloaded after each (D-089).",
+  "counts": {
+    "unread": {
+      "sections": 812,
+      "sentences": 1812,
+      "documents": 17
+    },
+    "largest": {
+      "sections": 593,
+      "sentences": 1253
+    },
+    "by_size": {
+      "1": 293,
+      "2": 191,
+      "3": 175,
+      "4": 153
+    }
+  },
+  "jobs": {
+    "L1": 812,
+    "L2": 812,
+    "L3": 812
+  },
+  "words": {
+    "as_sent_a_pass": 632114,
+    "longest": 1571
+  },
+  "cap": 3000,
+  "seed": 51001,
+  "draws": 2000,
+  "bars": {
+    "unanswered": 0.1,
+    "entering": 0.9,
+    "same": 0.9
+  },
+  "earlier_sha256": {
+    "zones-r313": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones2-r313": "c5ce5e66532ef360b8b46b2ae727d9a126440bd3cebf44ae9d72b3c5d0309b1d",
+    "mv20-r313": "5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83",
+    "sq06-r313": "957494ff984e14cc9bdf80fe52e558575b10cd7a3e944c38d8761de03ac9c665",
+    "mv22-r313": "2b202ce73fedf6164d10f2f60addde84c30966fdbaf6a38747a79d9a875cf155",
+    "mv26-r313": "31eefb172e713087787a2ed12fb9d066bb228a9b7dedb611d73e0e0649b63355",
+    "mv27-r313": "c5a6d8b7c23d1c84166d63ef3b3f6167d498dec1448ab7d3ec2bdeffbc2c1510",
+    "mv28-r313": "d9ebf5a4556f1865217048b30916b7afc914288640ad058c25cbb00755e8d50a",
+    "mv32-r313": "313a8d9b05b1abc6d7dc42f07450b4c9d07547d318bfb7e4a0abacb494d18a92",
+    "mv33-r313": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b",
+    "mv35-r313": "271b01248985b2480fc1b865569b03ee5fe4cb46a26b97b7ebf7faf7d40a0ae9",
+    "mv36-r313": "e3d5c46573140ddce271a14b75e46b528dfc595a1cfbd008ff311cd9d030a0b1",
+    "mv37-r313": "f888cc808ab1acbfbeee71c78509c550f5afafb42e029cb4d46798f99932f1c3",
+    "mv40-r313": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588"
+  },
+  "reused_sha256": {
+    "move_reports.py": "f27ef05bd156f2039d799ff866c1134494dde8e17d05897627b3bfb064486f85",
+    "open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "move_line.py": "41b91c0ad36d2fde69d64b617f112e489ed7b385ddeb10cd085dd15d809ac9f3",
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "move_windows.py": "54470a61b345456adda7192494cb061db5c5d7f60e90fa8459a8090457c33550",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542"
+  },
+  "prompts_sha256": {
+    "L1": "c8254ee5e29ecaf15b728d779e3b45f90f993f83fb24ed440a0bddbad373ab28",
+    "L2": "c8254ee5e29ecaf15b728d779e3b45f90f993f83fb24ed440a0bddbad373ab28",
+    "L3": "c8254ee5e29ecaf15b728d779e3b45f90f993f83fb24ed440a0bddbad373ab28",
+    "smoke_L": "e3c0d5fe247a16871993d324222382419951474548121b2369f0cc404275da52"
+  }
+}
