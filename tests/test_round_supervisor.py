@@ -1878,5 +1878,139 @@ class UsageLimitTests(unittest.TestCase):
             self.assertEqual((sup.t.limit_bound_only, sup.t.bound_paused_s), (False, 0.0))
 
 
+class AgyRunnerTests(unittest.TestCase):
+    def test_config_from_supports_agy_and_defaults_strong_model(self):
+        cfg = rs.config_from({"supervisor": {"runner": "agy"}})
+        self.assertEqual(cfg.runner, "agy")
+        self.assertEqual(cfg.strong_model, "gemini-4-neon-high")
+        custom = rs.config_from({"supervisor": {"runner": "agy", "strong_model": "gemini-4-neon-xhigh"}})
+        self.assertEqual(custom.strong_model, "gemini-4-neon-xhigh")
+        over = rs.config_from({"supervisor": {}}, runner_override="agy")
+        self.assertEqual((over.runner, over.strong_model), ("agy", "gemini-4-neon-high"))
+        rs._WARNED.clear()
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            bad = rs.config_from({"supervisor": {"runner": "bogus"}})
+        self.assertEqual(bad.runner, "claude")
+        self.assertIn("runner must be one of", buf.getvalue())
+
+    def test_permission_args_for_agy(self):
+        self.assertEqual(
+            rs.permission_args({}, "agy"),
+            ("--mode", "auto", "--dangerously-skip-permissions"),
+        )
+        self.assertEqual(
+            rs.permission_args({"supervisor": {"permission_mode": "accept-edits"}}, "agy"),
+            ("--mode", "accept-edits"),
+        )
+        self.assertEqual(rs.permission_args({}, "claude"), ("--permission-mode", "auto"))
+
+    def test_herdr_start_for_agy_uses_kind_agy_without_claude_flags(self):
+        calls = []
+
+        def fake_run(cmd, _t):
+            calls.append(cmd)
+            return 0, json.dumps({"result": {}})
+
+        herdr = rs.Herdr(fake_run, runner="agy")
+        herdr.start("p1", "ignored-uuid", 3, ["--mode", "auto", "--dangerously-skip-permissions"])
+        self.assertEqual(len(calls), 1)
+        cmd = calls[0]
+        self.assertIn("--kind", cmd)
+        self.assertEqual(cmd[cmd.index("--kind") + 1], "agy")
+        self.assertNotIn("--session-id", cmd)
+        self.assertNotIn("-n", cmd)
+        self.assertEqual(cmd[-3:], ["--mode", "auto", "--dangerously-skip-permissions"])
+
+    def test_newest_activity_for_agy_reads_brain_logs(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, "AGY_BRAIN", Path(tmp)):
+            self.assertEqual(rs.newest_activity("missing", T0, runner="agy"), T0)
+            logs = Path(tmp) / "conv-123" / ".system_generated" / "logs"
+            logs.mkdir(parents=True)
+            tr = logs / "transcript.jsonl"
+            tr.write_text("{}\n")
+            os.utime(tr, (T0 + 500, T0 + 500))
+            self.assertEqual(rs.newest_activity("conv-123", T0, runner="agy"), T0 + 500)
+
+    def test_adopt_skips_other_runner_and_keeps_round_monotonic(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, "STATE", Path(tmp)):
+            rs._dump(
+                Path(tmp) / "current.json",
+                {
+                    "round": 24,
+                    "session": "claude-uuid",
+                    "tab": "w1E:t1QD",
+                    "started": T0,
+                    "usage_limit": {"had_limit": True, "limited_since": T0, "limit_until": T0 + 99999},
+                },
+            )
+            sup = rs.Supervisor(rs.Config(runner="agy"), [], herdr=FakeHerdr([]))
+            with mock.patch.object(rs, "log"):
+                self.assertFalse(sup.adopt())
+            self.assertEqual(sup.t.round, 24)
+            self.assertIsNone(sup.t.limited_since)
+
+    def test_begin_round_on_agy_captures_conversation_id_and_prepends_guidance(self):
+        prompts = []
+
+        class AgyHerdr(FakeHerdr):
+            def __init__(self):
+                super().__init__([
+                    {
+                        "name": rs.AGENT,
+                        "agent": "agy",
+                        "agent_status": "idle",
+                        "cwd": str(rs.ROOT),
+                        "agent_session": {"agent": "agy", "value": "conv-abc-123"},
+                    }
+                ])
+                self.started = []
+
+            def new_tab(self):
+                return "t9", "p9"
+
+            def start(self, pane, session, round_no, extra):
+                self.started.append((pane, session, round_no, extra))
+
+            def prompt(self, text):
+                prompts.append(text)
+                return 0, ""
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(rs, "STATE", Path(tmp)),
+            mock.patch.object(rs, "main_sha", return_value="deadbeef"),
+            mock.patch.object(rs, "last_strategic", return_value=T0 + 100),
+            mock.patch.object(rs.time, "time", return_value=T0 + 200),
+            mock.patch.object(rs.time, "sleep"),
+            mock.patch.object(rs, "news"),
+            mock.patch.object(rs, "log"),
+        ):
+            herdr = AgyHerdr()
+            sup = rs.Supervisor(rs.Config(runner="agy", strong_model="gemini-4-neon-high"), [], herdr=herdr)
+            sup.begin_round(25)
+            self.assertEqual(sup.session, "conv-abc-123")
+            cur = rs._load(Path(tmp) / "current.json")
+            self.assertEqual(cur["runner"], "agy")
+            self.assertEqual(cur["session"], "conv-abc-123")
+            self.assertEqual(len(prompts), 1)
+            self.assertIn("RUNNER OVERRIDE (D-108)", prompts[0])
+            self.assertIn("agy -p --mode auto --dangerously-skip-permissions", prompts[0])
+
+    def test_preflight_checks_matching_runner_only(self):
+        claude_busy = [{"agent": "claude", "cwd": str(rs.ROOT), "name": "other", "pane_id": "p2", "agent_status": "working"}]
+        agy_busy = [{"agent": "agy", "cwd": str(rs.ROOT), "name": "other", "pane_id": "p2", "agent_status": "working"}]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(rs, "STATE", Path(tmp)),
+            mock.patch.dict(os.environ, {"HERDR_ENV": "1", "HERDR_WORKSPACE_ID": "w1", "HERDR_PANE_ID": "p1"}),
+        ):
+            # A busy Claude session does not block an agy supervisor.
+            rs.Supervisor(rs.Config(runner="agy"), [], herdr=FakeHerdr(claude_busy)).preflight(allow_other=False)
+            # A busy agy session in another pane blocks unless allow_other=True.
+            with self.assertRaises(SystemExit):
+                rs.Supervisor(rs.Config(runner="agy"), [], herdr=FakeHerdr(agy_busy)).preflight(allow_other=False)
+
+
 if __name__ == "__main__":
     unittest.main()

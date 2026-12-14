@@ -202,12 +202,16 @@ extend a round forever. `run --set KEY=SECONDS` shortens any timer for a trial.
 
 ## Configuration
 
-The supervisor reads `.agent/config.toml`: `[project] default_branch` (default `main`) and an
-optional `[supervisor] permission_mode` (default `auto`). Unattended sessions cannot answer
-approval dialogs, so the mode must let a round run; the watchdog refuses any dialog left open.
-Merges still follow `[policy] merge_authority`: when it is not the planner's, approved PRs are
-parked in `HANDOFF.md` and on the dashboard as owed to the operator. `--claude-arg` adds flags to
-every session.
+The supervisor reads `.agent/config.toml`: `[project] default_branch` (default `main`), an optional
+`[supervisor] runner` (`claude` by default, or `agy` per D-108; also overridable via `--runner` on
+`run` and `up`), and an optional `[supervisor] permission_mode` (default `auto`). Unattended
+sessions cannot answer approval dialogs, so the mode must let a round run; the watchdog refuses any
+dialog left open. When `runner = "agy"`, the supervisor starts `--kind agy` in Herdr with
+`--mode auto --dangerously-skip-permissions`, tracks activity from
+`~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/*.jsonl`, and prepends
+D-108's `agy` lane guidance to the round prompt. Merges still follow `[policy] merge_authority`:
+when it is not the planner's, approved PRs are parked in `HANDOFF.md` and on the dashboard as owed
+to the operator. `--claude-arg` / `--agent-arg` adds flags to every session.
 
 Herdr agent names are global across projects, so every name the supervisor uses carries the repo
 slug: `[supervisor] name` if set, else the checkout's directory name (lowercased, non-alphanumerics

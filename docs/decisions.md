@@ -1590,3 +1590,11 @@ expert judged anything; none is gate evidence.
   3. The seeds already queued (A316, A320) and the frozen rows MV-49 to MV-54 run to their end; nothing is withdrawn.
 - **Changed:** D-105 item 2's list of preferred filler ("a wider encoder search, extra seeds or folds for frozen rows"), as far as it names old-scheme rows; D-106's raised item. **Unchanged:** D-023, D-034, D-069, D-089, D-092 to D-094, D-102, D-105 otherwise.
 - **Overturn:** the operator or the loop manager.
+
+## D-108 — Autonomous loop and executor lanes may run on `agy` while Claude and Codex are at their limits (2026-12-14, operator ruling)
+
+- **Context:** Claude hit its weekly usage limit until `2026-12-18 14:02 UTC` and Codex is unavailable until `2026-12-19` (D-008). `scripts/round_supervisor.py` previously supported only `--kind claude`.
+- **Ruling:** Add an `agy` runner mode (`[supervisor] runner = "agy"`, CLI `--runner agy`) to `scripts/round_supervisor.py` using `herdr agent start ... --kind agy`, `agy` brain transcript activity tracking (`~/.gemini/antigravity-cli/brain/<session>/.system_generated/logs/*.jsonl`), and `agy -p --mode auto --dangerously-skip-permissions -- "<task>"` for executor lanes. Set `runner = "agy"` and `strong_model = "gemini-4-neon-high"` in `.agent/config.toml` and start the autonomous loop on `agy`.
+- **Changed:** D-001 / D-008 / D-014 for the period while Claude and Codex are unavailable: planning, review, merge and executor lanes run on `agy`, with `gemini-4-neon-high` as the strong model for diagnosing/strategic rounds and high-risk reviews.
+- **Unchanged:** D-002 / D-010 (merge authority and `merge_guard.py`), D-023, D-069, D-079, D-080, D-089, D-102, D-107, and all Claude defaults when `runner = "claude"`.
+- **Overturn:** the operator, by switching `[supervisor] runner` back to `"claude"` (and restoring `strong_model`) in `.agent/config.toml`.
