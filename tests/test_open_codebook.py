@@ -1859,6 +1859,38 @@ class ModuleTests(unittest.TestCase):
             self.assertEqual(got['b_missing'], dict(D='of D'))
             self.assertEqual(got['inputs']['journals'], dict(L='L/requests-corpus.jsonl', D='D/requests-corpus.jsonl'))
 
+    def test_what_mv40s_own_read_writes_is_what_this_row_takes(self):
+        jobs = [mt.Job(('d1', 's'), (0, 2), None), mt.Job(('d0', 's'), (5, 6), None)]
+        rows = [dict(area=2, long=False)] * 2 + [dict(area=1, long=False)]
+        plan = ol.Plan({}, jobs, None, rows)
+        blank = {x: dict.fromkeys(ol.REASONS, 0) for x in 'ab'}
+        for b_of, reading, b_from in (('LD', '', ['L', 'D']), ('D', ', b from one reader', ['D']),
+                                      ('', ', for a only', [])):
+            with self.subTest(b_of), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.object(t, 'SOURCE', Path(tmp)), \
+                    mock.patch.object(ol, '_confirmed', return_value=(plan, 'digest')), \
+                    mock.patch.object(ol, 'COLLAPSE_BAR', 1):
+                for arm in 'LD':
+                    n = iter('uvw')
+                    its = [dict(arm=f'smoke_{arm}', job=0, a=[True] * 2, b=[True if arm in b_of else None] * 2)]
+                    for i, job in enumerate(jobs):
+                        size = job.chunk[1] - job.chunk[0]
+                        its.append(dict(arm=arm, job=i, a=[f'{arm} {next(n)}' for _ in range(size)],
+                                        b=['short' if arm in b_of else None] * size))
+                    (Path(tmp)/arm).mkdir()
+                    (Path(tmp)/arm/'requests-corpus.jsonl').write_text(''.join(json.dumps(dict(
+                        event='outcome', missing=blank, from_two_replies=0, cut=False, ids_not_asked=0, model='m',
+                        prompt_tokens=1, completion_tokens=1, lease_id='x', freeze_sha256='digest') | x) + '\n'
+                        for x in its))
+                ol._read({arm: ol._Labels(Path(tmp), 'digest', arm) for arm in ol.READERS}, plan)
+                got = t.annotated('root', 'records')
+                self.assertTrue(json.loads((Path(tmp)/'results.json').read_text())['reading'].endswith(
+                    'consolidated' + reading))
+            self.assertEqual([x['reader'] for x in got['readers']], ['L', 'D'])
+            self.assertEqual((got['b_from'], list(got['b_missing'])), (b_from, list(b_from)))
+            self.assertEqual(got['answers']['D'][0], ['D u', 'D v', 'D w'])
+            self.assertEqual(len(t.answers_of(got['answers'], got['b_from'])['b']), 3 * len(b_from))
+
     def test_the_record_pins_mv40s_freeze_module_and_record_of_d098(self):
         record, other = (json.loads((preregistration.DEFAULT_ROOT/f'{g}.json').read_text()) for g in (t.GATE, ol.GATE))
         self.assertEqual(record['mv40'], dict(
