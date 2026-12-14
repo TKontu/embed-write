@@ -21,6 +21,11 @@ and flushed per request.
 
 Points the row leaves open, settled here before any request:
 
+- **The first annotator** is ``c0.qwen3.8-27b`` since the fourth freeze (D-096, part 261; the row calls it N), in the
+  place of ``c0.qwen4-35b-a3b-iq4``, to which the three smokes of the earlier freezes went. The letter L stays its name
+  in stages, jobs and journals, so what is said here of L holds for it, unless an earlier smoke is meant. No rule
+  changed with it. Like E it has a private instance of MV-20's client with MV-20's settings, which asks its alias alone;
+  MV-20's own client and alias are untouched.
 - **Order of the stages.** Both smokes come before either pass, and a smoke that does not pass stops both annotators:
   the row sends nothing more then, and L's answers would fall with the freeze. E's pass waits until every job of L has
   an outcome. The smokes refuse without MV-41's record too, since the row freezes MV-41 before the first request.
@@ -55,8 +60,8 @@ Points the row leaves open, settled here before any request:
   shape too.
 - **Attempts.** The three attempts of a job are its replies. A request lost in transport ends the command with
   ``waiting:``, counts toward the cap and not toward the three. Of two replies with as many a-lines the earlier stands,
-  with its own b-lines. HTTP 400 and 413 are a refusal for length, which stops that journal for the planner. The two
-  attempts made under the two earlier freezes count toward the cap as the constant ``SPENT_BEFORE``: each journal is
+  with its own b-lines. HTTP 400 and 413 are a refusal for length, which stops that journal for the planner. The three
+  attempts made under the three earlier freezes count toward the cap as the constant ``SPENT_BEFORE``: each journal is
   kept with its freeze, and this freeze's begins empty.
 - **Lease and card.** ``gq status`` is read before every request: the lane's own lease must stand there as granted and
   name the model asked, else the stage is refused. The request may load its model over any model on card c0 that no
@@ -105,9 +110,9 @@ from experiments import preregistration
 GATE = 'open_labels'
 ROOT, OUT = mt.ROOT, mt.OUT.with_name('mv40-r313')
 CODEBOOK = preregistration.DEFAULT_ROOT/'open_codebook.json'  # row MV-41's record, frozen before the first request
-ALIASES = {'L': mt.ALIAS, 'E': 'c0.gemma-26b'}
+ALIASES = {'L': 'c0.qwen3.8-27b', 'E': 'c0.gemma-26b'}  # L is the row's N (D-096)
 SEED, CAP = 40001, 1000
-SPENT_BEFORE = 2  # attempts of the cap made under earlier freezes: the two smokes of L of 2026-12-13
+SPENT_BEFORE = 3  # attempts of the cap made under earlier freezes: the smokes of the first L, 2026-12-13 and 14
 SHAPE_ENTRIES = 200  # lines of a smoke's reply whose form its event shows
 LISTING_GAP = 120  # seconds between the two answers of the listing before a lost smoke is sent once more
 MIN_SENTENCES, MAX_WORDS, LONG = 5, 6000, 40
@@ -162,21 +167,21 @@ QUALIFIER = ('two local language models, 33 documents, 73 % of the sentences fro
              'expert or operator judgment')
 
 
-def _second_client():
-    """MV-20's local client again, for E: ZP-13's rule for card c0, and no alias but E's."""
+def _second_client(arm='E'):
+    """MV-20's local client again, for one annotator: ZP-13's rule for card c0, and no alias but the annotator's."""
     client = budget._private_module(mv18.zrl)
     client.MAX_TOKENS, client.TIMEOUT = mt.LOCAL.MAX_TOKENS, mt.LOCAL.TIMEOUT
     rule = client.check_alias
 
     def check_alias(alias):
-        if rule(alias) != ALIASES['E']:
-            raise SystemExit(f"refused: this client asks only {ALIASES['E']}")
+        if rule(alias) != ALIASES[arm]:
+            raise SystemExit(f'refused: this client asks only {ALIASES[arm]}')
         return alias
     client.check_alias = check_alias
     return client
 
 
-CLIENTS = {'L': mt.LOCAL, 'E': _second_client()}
+CLIENTS = {arm: _second_client(arm) for arm in ALIASES}
 
 
 @dataclass
