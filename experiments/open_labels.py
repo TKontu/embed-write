@@ -1,72 +1,63 @@
-"""MV-40: what do two local models say, in their own words, that each sentence does, and what do they find notable in
-how it is written (D-092 steps 1 and 2)?
+"""MV-40: what do two models say, in their own words, that each sentence does, and what do they find notable in how it
+is written (D-092 steps 1 and 2), asked by the protocol of D-098?
 
-The rule and the prompt are frozen in row MV-40 of ``docs/todo-09-corpus.md``. Caller: its own command line, unwired by
-design (a discovery run) until step 2 runs it::
+The rule and the prompt are frozen in row MV-40 of ``docs/todo-09-corpus.md``, "The protocol of D-098". Caller: its
+own command line, unwired by design (a discovery run) until step 2 runs it::
 
     python -m experiments.open_labels freeze
-    python -m experiments.open_labels smoke {L,E}
-    python -m experiments.open_labels annotate {L,E} [--operator-folder DIR]
+    python -m experiments.open_labels smoke {L,D,E}
+    python -m experiments.open_labels annotate {L,D,E} [--operator-folder DIR]
     python -m experiments.open_labels read [--operator-folder DIR]
 
 ``freeze`` makes no request and runs before the record is reviewed. The other stages refuse until the confirmed record
-stands on ``origin/main`` as it stands here. L and E are local language models; nobody judges anything here, and no
-phrase or label of this row trains or scores a model (D-093 C). The journals hold the phrases, which can quote the
-text: they are private, and until MV-42 is frozen only MV-41's module and its auditor open them. ``read`` writes and
-prints counts and never a phrase.
+stands on ``origin/main`` as it stands here. L and E are local language models, D is DeepSeek (corpus text only,
+D-019, D-094); nobody judges anything here, and no phrase or label of this row trains or scores a model (D-093 C). The
+journals hold the phrases, which can quote the text: they are private, and until MV-42 is frozen only MV-41's module
+and its auditor open them. ``read`` writes and prints counts and never a phrase.
 
-Memory: section texts are read one document at a time, and the drawn discovery sections' text is held (126 sections). A
-prompt repeats its whole section, so it is built when it is sent or hashed and never kept. The journals are appended
+**For MV-41.** Each reader has a folder of its own, ``<out>/<letter>/``, with ``requests-corpus.jsonl``: per job one
+event ``outcome`` whose ``arm`` is the letter, with the lists ``a`` and ``b`` in sentence order, None where an answer
+is missing. (A smoke's ``arm`` is ``smoke_<letter>``; its lists hold true for an answer and no word.) ``results.json``
+names under ``readers`` each reader whose answers stand, with ``reader`` (the letter), ``alias`` and ``parts`` (``a``,
+and ``b`` where its b is used), and under ``annotators`` its figures, ``missing_by_reason`` among them. A reader whose
+b did not pass the smoke has only None in ``b``; what it said stands under ``b_apart`` and is used for nothing.
+``number`` and ``reading`` are null where fewer than two readers are in.
+
+Memory: section texts are read one document at a time, and the drawn discovery sections' text is held (126 sections).
+A prompt repeats its whole section, so it is built when it is sent or hashed and never kept. The journals are appended
 and flushed per request.
 
 Points the row leaves open, settled here before any request:
 
-- **The first annotator** is ``c0.qwen3.8-27b`` since the fourth freeze (D-096, part 261; the row calls it N), in the
-  place of ``c0.qwen4-35b-a3b-iq4``, to which the three smokes of the earlier freezes went. The letter L stays its name
-  in stages, jobs and journals, so what is said here of L holds for it, unless an earlier smoke is meant. No rule
-  changed with it. Like E it has a private instance of MV-20's client with MV-20's settings, which asks its alias alone;
-  MV-20's own client and alias are untouched.
-- **Order of the stages.** Both smokes come before either pass, and a smoke that does not pass stops both annotators:
-  the row sends nothing more then, and L's answers would fall with the freeze. E's pass waits until every job of L has
-  an outcome. The smokes refuse without MV-41's record too, since the row freezes MV-41 before the first request.
-- **A smoke** is one request with the prompt of the most words; its line keeps counts and tags and no phrase. By the
-  planner's decision after the first smoke of L (part 258) it passes if the prompt was taken whole, the reply is not
-  cut, every a-line parses and no b-line is doubled or in another form; absent and empty b-lines are counted and shown.
-  An answered smoke is never sent again. One for which no reply came (the connection refused or broken, or an HTTP 5xx)
-  ends the command with ``waiting:``, and the same command then sends it once more, after ``GET /v1/models`` has
-  answered twice two minutes apart; until then the other annotator's smoke waits. A timeout, HTTP 504 (the gateway's
-  own timeout) among them, any other status, and a smoke whose command died before an outcome stop for the planner, as
-  does a second loss. The smoke also stops if the gateway counts fewer prompt tokens than the prompt has words: such a
-  prompt was not taken whole. Where the gateway gives no count the line says null, and the lane shows it another way. A
-  model's context size is the lane's to record.
-- **Parsing.** Markdown bold or italics may stand around "<n>a:" or around the whole line, and a list mark before it. An
-  answer without a letter or a digit is missing. A line for a number that was not asked is no answer and spoils none. A
-  reply cut for length answers nothing, as in MV-20.
-- **Why a line did not parse.** Every reply's event counts the four reasons of the decision for a and for b, the first
-  that is true of each line; they add up to the lines that did not parse. To see another form, list marks (a number
-  with "." or ")" among them, where a number follows it) and bold are taken off the start of a line. A line that begins
-  with anything else before its number ("(1b)", "Sentence 1b") shows as no line. The lines of a cut reply in the run are
-  not read and count as no line; the event's ``cut`` tells them apart. ``read`` counts the replies that stand.
-- **The shape of a smoke's reply** (part 259, D-095) stands in the smoke's outcome event alone, as ``shape``; no
-  command prints it and the smoke's verdict does not look at it. ``entries`` holds the first 200, ``entries_in_all``
-  the count of all, ``doubled`` the number and letter of two or more lines, with ``equal`` for all of them and
-  ``nothing`` for each in its order. Read here where the row leaves it open: several further tags stand in one pair of
-  brackets in their order, repeats kept (``-[3a 3b]``); they are looked for in the whole of a line that counts for no
-  letter. A further tag is the number, the letter, spaces or none and the colon, as the row words it: "5B:", "5 b:" and
-  bold closed before the colon ("**5b**:") inside a line give none. ``doubled`` covers the whole reply, also past the
-  first 200 and for numbers that were not asked; two lines of different numbers written ``#`` are not doubled. Equal is
-  equal in the normal form, which drops digits and marks, so two answers without a letter are equal. A number from 1 to
-  twice the sentences asked is written also where it is a figure that begins a line of text. A cut reply shows its
-  shape too.
-- **Attempts.** The three attempts of a job are its replies. A request lost in transport ends the command with
-  ``waiting:``, counts toward the cap and not toward the three. Of two replies with as many a-lines the earlier stands,
-  with its own b-lines. HTTP 400 and 413 are a refusal for length, which stops that journal for the planner. The three
-  attempts made under the three earlier freezes count toward the cap as the constant ``SPENT_BEFORE``: each journal is
-  kept with its freeze, and this freeze's begins empty.
-- **Lease and card.** ``gq status`` is read before every request: the lane's own lease must stand there as granted and
-  name the model asked, else the stage is refused. The request may load its model over any model on card c0 that no
-  lease names (D-089). It waits for a leased one, for one whose name gives no card, for its own model while it is
-  neither ready nor gone, and where the status or the listing is unreadable. The lane unloads, not this module.
+- **The letters.** ``ALIASES`` holds the two local readers, as MV-41's module takes it; ``READERS`` holds all three.
+- **What a reply says.** It is read as JSON as it stands: an object in a code fence or behind a sentence is no JSON.
+  An object without a list ``answers`` gives nothing. An entry whose id was not asked is left aside and counted; the
+  sentence it may have meant is then *not given*. A field that is no text, or is absent, is *empty*.
+- **The beginning of a sentence.** Three words are counted as the text's, between spaces, and compared in the normal
+  form, whole words only; so a figure or a dash among them counts as a word and is not compared. ``starts`` must reach
+  at least as far as the sentence's own first three words do in that form. Pairs that begin alike are counted in that
+  form too.
+- **The reason** of a missing answer is that of the last reply in which it was asked for.
+- **A refusal.** HTTP 400 with the schema drops the schema for the rest of that reader's run, and the request goes out
+  again as the same try. HTTP 400 without it, or 413, is the server's answer and no loss: a try that holds nothing
+  (*no JSON*). So a reader that cannot take the longest prompt is not *in*, and no outcome is left without a
+  consequence.
+- **A lost request** (no connection, a timeout, any other status, for D also a body without ``choices``) is sent again
+  after a minute, twice at most. Each counts toward the cap. A request whose command died before the reply is one
+  sent.
+- **A smoke** is sent once: a finished one is shown again from the journal. It keeps no phrase. ``words`` and
+  ``prompt_tokens`` stand side by side, so that the lane can show that the prompt was taken whole.
+- **Lease and card** (L and E). ``gq status`` is read before every request: the lane's own lease must stand there as
+  granted and name the model asked, else the stage is refused. The request may load its model over any model on card
+  c0 that no lease names (D-089). It waits for a leased one, for one whose name gives no card, for its own model while
+  it is neither ready nor gone, and where the status or the listing is unreadable. The lane unloads, not this module.
+  D needs none of it.
+- **D's money.** Every request is held at its worst before it is sent: one token per byte of the prompt and 64 beside,
+  since no token is shorter than a byte, and the whole of ``max_tokens``. A reply that reports its tokens is counted
+  at those; one that reports none, a lost and a refused request stay at the worst. The estimate takes two tokens a
+  word in and 80 a sentence out, the planner's rough figures.
+- **D's client** is a private instance of ``trial_provider`` with another model name and ``response_format``; the
+  module itself, which nine records pin, is unchanged. Its key is the environment's, else ``--env-file``'s.
 - **Figures.** "Nothing" is given as a share of the b that were answered and, with the missing ones, of all sentences.
   Distinct phrases are counted in reading (2)'s normal form, those of b without "nothing"; the median length is in
   words, of b without "nothing". The shares of the ten most frequent phrases and first words are of all sentences. A
@@ -76,15 +67,16 @@ Points the row leaves open, settled here before any request:
   second version of the frame's rules keeps, without its rule on words that are rare in the corpus, and without its
   boilerplate list and hand-set bounds. Each is placed in its paragraph as the corpus's are, under the same limits and
   cuts. A document gives the first ten stretches of its own list, permuted by a fresh generator of the same seed and
-  used from its end. They are asked after the annotator's corpus pass, stand in a journal of their own under the
-  file's sha256, count toward the cap, and leave room for one request of every corpus job not yet answered. ``read``
-  with the folder writes their counts to a file of their own, without a reading.
+  used from its end. A local reader is asked them after its corpus pass; they stand in a journal of their own under
+  the file's sha256 and count toward its cap. ``read`` with the folder writes the counts of the local readers that are
+  in to a file of their own, without a reading. D is never asked them.
 """
 import argparse
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 import hashlib
 from importlib import import_module
+from itertools import product
 import json
 import math
 import os
@@ -106,15 +98,21 @@ from experiments import moves_reader_local as mv18
 from experiments import moves_targets as mt
 from experiments import moves_zones as mz
 from experiments import preregistration
+from experiments import trial_provider as tp
 
 GATE = 'open_labels'
 ROOT, OUT = mt.ROOT, mt.OUT.with_name('mv40-r313')
 CODEBOOK = preregistration.DEFAULT_ROOT/'open_codebook.json'  # row MV-41's record, frozen before the first request
-ALIASES = {'L': 'c0.qwen3.8-27b', 'E': 'c0.gemma-26b'}  # L is the row's N (D-096)
-SEED, CAP = 40001, 1000
-SPENT_BEFORE = 3  # attempts of the cap made under earlier freezes: the smokes of the first L, 2026-12-13 and 14
-SHAPE_ENTRIES = 200  # lines of a smoke's reply whose form its event shows
-LISTING_GAP = 120  # seconds between the two answers of the listing before a lost smoke is sent once more
+ALIASES = {'L': 'c0.qwen3.8-27b-hq', 'E': 'c0.gemma-26b'}  # the local readers (D-097)
+PAID = 'D'
+READERS = {'L': ALIASES['L'], PAID: 'deepseek-flash', 'E': ALIASES['E']}  # E only where L or D is not in
+SEED, CAP = 40001, 1200  # requests a reader, everything sent counted
+SPENT_BEFORE = 3  # smokes sent under earlier freezes to a model that is no reader here; recorded, not counted
+MAX_TOKENS, CLOUD_TIMEOUT, RESENDS, WAIT = 4096, 300, 2, 60
+PRICE = dict(input_per_million=.30, output_per_million=1.20, read_on='2026-12-14',
+             page='https://api-docs.deepseek.com/quick_start/pricing', basis='peak hours, no cache hit')
+TOKENS_A_WORD, TOKENS_A_SENTENCE, OVERHEAD = 2, 80, 64
+CAP_FACTOR, MOST_USD = 1.5, 3.
 MIN_SENTENCES, MAX_WORDS, LONG = 5, 6000, 40
 UNCUT, STRETCH, PER_REQUEST, OPERATOR_STRETCHES = 25, 20, 10, 10
 TARGETS = dict(discovery=3000, test=900)
@@ -143,15 +141,15 @@ b: What else is notable about how it's written? Say 'nothing' if nothing is.
 
 Each answer has at most 12 words. Write about what the sentence does and how it is written, not about its topic.
 
-Reply with two lines per sentence, "<n>a: <answer>" and "<n>b: <answer>", and nothing else.
+Reply with one JSON object and nothing else. It has one entry per sentence in the list: "id" is the sentence's number, \
+"starts" its first three words, copied, "doing" your answer to a, "notable" your answer to b.
 
 Two examples from an assembly manual for a shelf. They show the form of a reply only, not what to look for:
 1. SENTENCE: Lay the two side boards on the floor with the holes facing up.
-1a: gives the next action to take
-1b: speaks to the reader directly
 2. SENTENCE: The bag holds the screws.
-2a: points out where a part is kept
-2b: nothing
+{"answers": [{"id": 1, "starts": "Lay the two", "doing": "gives the next action to take", "notable": "speaks to the \
+reader directly"}, {"id": 2, "starts": "The bag holds", "doing": "points out where a part is kept", "notable": \
+"nothing"}]}
 
 {items}'''
 STEMS = ('apparatus', r'orient\w*', r'descri\w*', r'explain\w*', r'explanat\w*', r'report\w*', r'support\w*',
@@ -161,10 +159,11 @@ STEMS = ('apparatus', r'orient\w*', r'descri\w*', r'explain\w*', r'explanat\w*',
          r'timeline\w*', r'caus\w*', r'claim\w*', r'illustrat\w*', r'assum\w*')
 
 WITHOUT_A_BAR, COLLAPSE_BAR, NOTHING_BAR, TOP = .10, .60, .95, 10
+SMOKE_TENTHS = 9  # of the sentences of a smoke that must have a part
 READINGS = ('an annotator does not answer steadily', 'the answers collapse', 'the open labels can be consolidated')
 LEADS_TO = ('the planner decides, before MV-41 is run', 'the planner decides, before MV-41 is run', 'MV-41')
-QUALIFIER = ('two local language models, 33 documents, 73 % of the sentences from sections of over 40 sentences, no '
-             'expert or operator judgment')
+QUALIFIER = ('33 documents, 73 % of the sentences from sections of over 40 sentences, no expert or operator judgment')
+REASONS = ('not given', 'doubled', 'wrong beginning', 'empty', 'no JSON')
 
 
 def _second_client(arm='E'):
@@ -182,14 +181,17 @@ def _second_client(arm='E'):
 
 
 CLIENTS = {arm: _second_client(arm) for arm in ALIASES}
+for _client in CLIENTS.values():
+    _client.MAX_TOKENS = MAX_TOKENS
 
 
 @dataclass
 class Plan:
     snapshot: dict
     jobs: list  # without their prompts
-    prompt: object  # job number -> the prompt, built anew
+    prompt: object  # job number and the numbers of the sentences asked -> the prompt, built anew
     rows: list
+    sentences: object = None  # job number -> its sentences as shown
 
 
 @dataclass
@@ -199,6 +201,7 @@ class Document:
     stretches: list
     jobs: list
     prompt: object
+    sentences: object
 
 
 # --- the draw -----------------------------------------------------------------------------------------------------
@@ -303,11 +306,16 @@ def _counts(stretches, sizes, area_of):
 
 # --- the prompt ---------------------------------------------------------------------------------------------------
 
-def prompt(view, chunk):
-    """The row's prompt over MV-20's display of the section and of the sentences asked."""
+def prompt(view, chunk, ids=None):
+    """The row's prompt over MV-20's display of the section and of the sentences asked; ``ids``: only these of them,
+    each under its own number."""
     before, after = mz.PROMPT_MOVE.replace('{inventory}', '').split('{items}')
     shown = mt._prompt(view, chunk, '', 'L')
-    return PROMPT.replace('{items}', shown[len(before):len(shown) - len(after)])
+    *lines, end = shown[len(before):len(shown) - len(after)].split('\n')
+    if ids is not None:
+        n = chunk[1] - chunk[0]
+        lines[-n:] = [lines[i - 1 - n] for i in ids]
+    return PROMPT.replace('{items}', '\n'.join([*lines, end]))
 
 
 def own_words(n):
@@ -328,6 +336,35 @@ def check_words():
 
 # --- plan ---------------------------------------------------------------------------------------------------------
 
+def normal(text):
+    """The row's normal form: NFKC, lower case, letters and single spaces only."""
+    text = unicodedata.normalize('NFKC', text).lower()
+    return ' '.join(''.join(c for c in text if c.isalpha() or c.isspace()).split())
+
+
+def _beginning(sentence):
+    return normal(' '.join(sentence.split()[:3]))
+
+
+def beginnings(jobs):
+    """``jobs``: the sentences of each. How many pairs of one job begin with the same three words, and how many
+    sentences are not checked since those hold no letter."""
+    each = [Counter(map(_beginning, texts)) for texts in jobs]
+    return dict(pairs_alike=sum(math.comb(n, 2) for its in each for words, n in its.items() if words),
+                not_checked=sum(its[''] for its in each))
+
+
+def usd(tokens_in, tokens_out):
+    return (tokens_in * PRICE['input_per_million'] + tokens_out * PRICE['output_per_million']) / 10 ** 6
+
+
+def estimate(words, sentences):
+    """D's tokens and cost for prompts of so many words that ask so many sentences, and its cap (D-094)."""
+    tokens = words * TOKENS_A_WORD, sentences * TOKENS_A_SENTENCE
+    return dict(tokens_in=tokens[0], tokens_out=tokens[1], usd=usd(*tokens),
+                cap_usd=min(MOST_USD, CAP_FACTOR * usd(*tokens)))
+
+
 def _module_hash():
     return mz.ec.sha256(__file__)
 
@@ -346,7 +383,7 @@ def _checked_views(root, record, sections, keys):
 def _reused():
     names = ('annotation_sample', 'epistemic_corpus', 'epistemic_frame', 'membership', 'move_reports', 'move_segments',
              'moves_inventory', 'moves_paragraphs', 'moves_reader_budget', 'moves_reader_local', 'moves_targets',
-             'moves_zones', 'zone_reader_local')
+             'moves_zones', 'trial_provider', 'zone_reader_local')
     return {f'{name}.py': mz.ec.sha256(import_module(f'experiments.{name}').__file__) for name in names}
 
 
@@ -381,8 +418,11 @@ def _build(root):
     ms._same('first request', len(jobs), JOBS)
     views = _checked_views(root, record, sections, sorted({key for key, _, _ in halves['discovery']}))
 
-    def prompt_of(i):
-        return prompt(views[jobs[i].section], jobs[i].chunk)
+    def prompt_of(i, ids=None):
+        return prompt(views[jobs[i].section], jobs[i].chunk, ids)
+
+    def sentences_of(i):
+        return mt._frame(views[jobs[i].section])[slice(*jobs[i].chunk)]
     lengths = [len(prompt_of(i).split()) for i in range(len(jobs))]
     longest = int(np.argmax(lengths))
     number = {area: i for i, area in enumerate(sorted(set(area_of.values())), 1)}
@@ -395,17 +435,22 @@ def _build(root):
         earlier_sha256=digests, population=POPULATION,
         **{half: dict(drawn=len(halves[half]), order=[dict(section=list(key), start=start, end=end)
                                                       for key, start, end in order[half]]) for half in TARGETS},
-        first_requests=dict.fromkeys(ALIASES, len(jobs)), smoke=longest,
+        first_requests=dict.fromkeys(READERS, len(jobs)), smoke=longest,
         prompt_sha256=hashlib.sha256(PROMPT.encode()).hexdigest(),
         prompts_sha256={name: mt._digest(mt.Job(None, None, prompt_of(i)) for i in chosen)
                         for name, chosen in (('smoke', [longest]), ('annotate', range(len(jobs))))},
         words=dict(as_sent=sum(lengths), longest=lengths[longest]),
-        local={arm: dict(base=mt.BASE, alias=alias, timeout=local.TIMEOUT, max_tokens=local.MAX_TOKENS, temperature=0,
+        local={arm: dict(base=mt.BASE, alias=alias, timeout=local.TIMEOUT, max_tokens=MAX_TOKENS, temperature=0,
                          presence_penalty=local.PRESENCE_PENALTY) for arm, alias in ALIASES.items()},
+        cloud={PAID: _cloud_settings()}, price=PRICE,
+        estimate=estimate(sum(lengths) + lengths[longest],
+                          sum(job.chunk[1] - job.chunk[0] for job in [*jobs, jobs[longest]])),
+        beginnings=beginnings(map(sentences_of, range(len(jobs)))), what_follows=outcomes(),
         attempts=mz.ATTEMPTS, cap=CAP, attempts_under_earlier_freezes=SPENT_BEFORE, seed=SEED, targets=TARGETS,
         operator_stretches=OPERATOR_STRETCHES,
-        bars=dict(without_a=WITHOUT_A_BAR, collapse=COLLAPSE_BAR, nothing=NOTHING_BAR, top=TOP))
-    return Plan(snapshot, jobs, prompt_of, rows)
+        bars=dict(without_a=WITHOUT_A_BAR, collapse=COLLAPSE_BAR, nothing=NOTHING_BAR, top=TOP,
+                  smoke=SMOKE_TENTHS / 10))
+    return Plan(snapshot, jobs, prompt_of, rows, sentences_of)
 
 
 def freeze(root=ROOT, out=OUT):
@@ -437,7 +482,10 @@ def operator_documents(folder, work):
         stretches = listed[::-1][:OPERATOR_STRETCHES]
         jobs = [mt.Job(key, chunk, None) for key, start, end in stretches for chunk in requests(start, end)]
         out[digest] = Document(digest, stretches, jobs,
-                               lambda i, jobs=jobs, views=views: prompt(views[jobs[i].section], jobs[i].chunk))
+                               lambda i, ids=None, jobs=jobs, views=views: prompt(views[jobs[i].section], jobs[i].chunk,
+                                                                                  ids),
+                               lambda i, jobs=jobs, views=views: mt._frame(
+                                   views[jobs[i].section])[slice(*jobs[i].chunk)])
     if not out:
         raise SystemExit('refused: the folder holds no .md file')
     return list(out.values())
@@ -465,113 +513,83 @@ def _confirmed(root, out, record_root):
 
 # --- replies ------------------------------------------------------------------------------------------------------
 
-_LINE = re.compile(r'(?:(?:[-*+•]|\d+[.)])\s+)*(\*{1,3}|_{1,3})?(\d+)([ab])(\*{1,3}|_{1,3})?\s*:(.*)')
+def schema(ids):
+    """The JSON schema of a reply to these sentences: their ids in their order, and the four fields."""
+    text, fields = dict(type='string'), ('id', 'starts', 'doing', 'notable')
+    entries = [dict(type='object', properties=dict(id=dict(type='integer', const=i), starts=text, doing=text,
+                                                   notable=text), required=list(fields), additionalProperties=False)
+               for i in ids]
+    answers = dict(type='array', prefixItems=entries, minItems=len(entries), maxItems=len(entries))
+    return dict(type='json_schema', json_schema=dict(name='answers', strict=True, schema=dict(
+        type='object', properties=dict(answers=answers), required=['answers'], additionalProperties=False)))
 
 
-# The number a line begins with, once list marks and bold are taken off its start.
-_NUMBER = re.compile(r'(?:[-+•*]\s+|\d+[.)][*_]*\s+|[*_])*(\d+)')
-# A further "<number><letter>:" inside a line; a number of ten digits is none of the asked.
-_TAG = re.compile(r'(?<!\d)(\d{1,9})([ab])\s*:')
-REASONS = ('doubled', 'empty', 'another form', 'no line')
+def _begins(starts, sentence):
+    """Whether ``starts`` is the beginning of the sentence, by the row's rule."""
+    need = _beginning(sentence).split()
+    if not need:
+        return True
+    if not isinstance(starts, str) or len(starts.split()) < min(3, len(sentence.split())):
+        return False
+    got = normal(starts).split()
+    return len(got) >= len(need) and got == normal(sentence).split()[:len(got)]
 
 
-def _lines(reply):
-    """Each line of a reply that is not empty, in order: (its text, its number, its letter, its answer). Letter and
-    answer are None where it begins with a number and counts for no letter, the number too where it does not."""
-    for line in reply.splitlines():
-        line = line.strip()
-        if not (m := _LINE.fullmatch(line)):
-            if line:
-                yield line, int(m[1]) if (m := _NUMBER.match(line)) else None, None, None
-            continue
-        mark, number, letter, closed, answer = m.groups()
-        answer = answer.strip()
-        if mark and not closed:  # the bold goes on past the colon, or to the end of the line
-            answer = answer.removeprefix(mark) if answer.startswith(mark) else answer.removesuffix(mark)
-        yield line, int(number), letter, answer.strip()
-
-
-def _found(reply):
-    """({(letter, number): the answers of its lines}, the numbers that begin a line which counts for no letter)."""
-    found, others = defaultdict(list), set()
-    for _, number, letter, answer in _lines(reply):
-        if letter:
-            found[letter, number].append(answer)
-        elif number is not None:
-            others.add(number)
-    return found, others
-
-
-def _is_empty(answer):
-    return not any(c.isalnum() for c in answer)
-
-
-def _reason(answers, other):
-    """Why a line did not parse, the first of the row's four that is true; None where it did."""
-    if len(answers) > 1:
-        return 'doubled'
-    if answers:
-        return 'empty' if _is_empty(answers[0]) else None
-    return 'another form' if other else 'no line'
-
-
-def parse(reply, n):
-    """(the a-answers, the b-answers) of sentences 1 to n; a missing or doubled line is None."""
-    found, _ = _found(reply)
-    return tuple([None if _reason(found[x, i], False) else found[x, i][0] for i in range(1, n + 1)] for x in 'ab')
-
-
-def missing(reply, n):
-    """{letter: {reason: how many of its lines did not parse for it}}."""
-    found, others = _found(reply)
-    counts = {x: Counter(_reason(found[x, i], i in others) for i in range(1, n + 1)) for x in 'ab'}
-    return {x: {reason: its[reason] for reason in REASONS} for x, its in counts.items()}
-
-
-def normal(text):
-    """The row's normal form: NFKC, lower case, letters and single spaces only."""
-    text = unicodedata.normalize('NFKC', text).lower()
-    return ' '.join(''.join(c for c in text if c.isalpha() or c.isspace()).split())
+def parse(reply, sentences):
+    """``sentences``: {number asked: its text}. (the answers that count, why the others do not, both as {letter:
+    {number: ...}}, and how many entries name no number asked)."""
+    held, entries, others = None, defaultdict(list), 0
+    if not reply['cut']:
+        try:
+            held = json.loads(reply['text'] or '')
+        except (ValueError, RecursionError):
+            pass
+    its = held.get('answers') if isinstance(held, dict) else None
+    number = {str(i): i for i in sentences}
+    for entry in its if isinstance(its, list) else ():
+        i = entry.get('id') if isinstance(entry, dict) else None
+        i = number.get(i) if isinstance(i, str) else i if type(i) in (int, float) and i in sentences else None
+        if i is None:
+            others += 1
+        else:
+            entries[i].append(entry)
+    got, why = dict(a={}, b={}), dict(a={}, b={})
+    for i, text in sentences.items():
+        its = entries[i]
+        reason = ('no JSON' if not isinstance(held, dict) else 'not given' if not its else
+                  'doubled' if len(its) > 1 else None if _begins(its[0].get('starts'), text) else 'wrong beginning')
+        for letter, field in (('a', 'doing'), ('b', 'notable')):
+            answer = None if reason else its[0].get(field)
+            if isinstance(answer, str) and any(c.isalnum() for c in answer):
+                got[letter][i] = answer.strip()
+            else:
+                why[letter][i] = reason or 'empty'
+    return got, why, others
 
 
 def is_nothing(text):
     return normal(text) in ('nothing', 'nothing notable')
 
 
-def shape(reply, n):
-    """The form of a smoke's reply to n sentences without its words (D-095): tags, counts, true and false."""
-    number = lambda i: str(i) if 1 <= i <= 2 * n else '#'  # so that no figure of the text gets in
-    entries, answers = [], defaultdict(list)
-    for line, i, letter, answer in _lines(reply):
-        if letter:
-            entry = f'{number(i)}{letter}'
-            answers[i, entry].append(answer)
-            entry += '0' if _is_empty(answer) else ''
-        else:
-            entry = '-' if i is None else f'{number(i)}?'
-        tags = [f'{int(m[1])}{m[2]}' for m in _TAG.finditer(answer if letter else line) if 1 <= int(m[1]) <= n]
-        entries.append(entry + (f"[{' '.join(tags)}]" if tags else ''))
-    return dict(entries=entries[:SHAPE_ENTRIES], entries_in_all=len(entries),
-                doubled=[dict(line=tag, equal=len(set(map(normal, its))) == 1, nothing=[is_nothing(x) for x in its])
-                         for (_, tag), its in answers.items() if len(its) > 1])
-
-
-# --- sending ------------------------------------------------------------------------------------------------------
+# --- the readers --------------------------------------------------------------------------------------------------
 
 class _Reader:
     """One annotator: the lease, the card and its client."""
     def __init__(self, arm, env_file):
-        self.alias, self.module, self.tokens, self.listing = ALIASES[arm], CLIENTS[arm], None, None
+        self.alias, self.module, self.listing = ALIASES[arm], CLIENTS[arm], None
+        self.tokens = self.completion = self.form = None
         self.lease = os.environ.get('GQ_LEASE', '').strip()
         if not self.lease:
             raise SystemExit('refused: a sending stage requires a gq lease')
         reader = self
 
         class Client(self.module.Client):
-            def _open(self, url, data=None):  # keeps the prompt tokens of a reply, which ``chat`` drops
+            def _open(self, url, data=None):  # sends the form, and keeps the tokens of a reply, which ``chat`` drops
+                if data and reader.form:
+                    data = json.dumps(json.loads(data) | dict(response_format=reader.form)).encode()
                 status, raw = super()._open(url, data)
                 if data:
-                    reader.tokens = _prompt_tokens(raw)
+                    reader.tokens, reader.completion = _usage(_loads(raw))
                 return status, raw
         self.client = Client(mt.BASE, env_file)
         if self.client.ep['gateway'] and not self.client.key:
@@ -596,20 +614,9 @@ class _Reader:
         if any(card_of(model) is None or model in named for model in there if model != self.alias):
             raise SystemExit('waiting: card c0 holds a leased model or one that names no card')
 
-    def listed_twice(self):
-        """When ``GET /v1/models`` answered, two times two minutes apart; stops where one does not."""
-        times = []
-        for wait in (0, LISTING_GAP):
-            if wait:
-                time.sleep(wait)
-            if self.module.loaded(self.client, self.alias)[1]['models'].get('ids') is None:
-                raise SystemExit("waiting: the gateway's model listing does not answer; the smoke is not sent again "
-                                 'yet')
-            times.append(mz._now())
-        return times
-
-    def ask(self, text):
-        self.tokens = None
+    def ask(self, text, form=None):
+        """The reply; ``form``: the ``response_format`` to send with it."""
+        self.tokens, self.completion, self.form = None, None, form
         try:
             return self.client.chat(self.alias, text)
         except self.module.EndpointDown as e:
@@ -617,174 +624,295 @@ class _Reader:
             raise mr._Lost(str(e), int(code[1]) if code else None) from None
 
 
-def _prompt_tokens(raw):
+def _usage(body):
+    """(prompt tokens, completion tokens) that the body of a reply reports, each None where it does not."""
+    usage = tp.reply_meta(None, body.get('usage') if isinstance(body, dict) else None)
+    return usage['prompt_tokens'], usage['completion_tokens']
+
+
+def _loads(raw):
     try:
-        got = json.loads(raw)['usage']['prompt_tokens']
-    except (ValueError, KeyError, TypeError):
+        return json.loads(raw)
+    except ValueError:
         return None
-    return got if isinstance(got, int) else None
 
 
-def _no_reply(why):
-    """Whether a request was lost so that no reply came, by the decision's words: a timeout is none of these."""
-    return why == 'connection' or bool(re.fullmatch(r'http 5\d\d', why)) and why != 'http 504'
+class _Json:
+    """``json`` for D's client; keeps the last body it read."""
+    dumps, body = staticmethod(json.dumps), None
+
+    @classmethod
+    def loads(cls, raw):
+        cls.body = json.loads(raw)
+        return cls.body
+
+
+_trial = budget._private_module(tp)
+_trial.TrialProviderError, _trial.json = tp.TrialProviderError, _Json
+_trial.PROVIDERS['deepseek'] = (*tp.PROVIDERS['deepseek'][:2], READERS[PAID], tp.PROVIDERS['deepseek'][3])
+_trial._REASONING_OFF['deepseek']['response_format'] = dict(type='json_object')
+
+
+def _cloud_settings():
+    return dict(base=_trial.PROVIDERS['deepseek'][1], model=READERS[PAID], timeout=CLOUD_TIMEOUT, max_tokens=MAX_TOKENS,
+                temperature=0, **_trial._REASONING_OFF['deepseek'])
+
+
+class _Cloud(mr._Cloud):
+    """D through MV-27's transport: no lease, no card."""
+    lease = listing = None
+
+    def __init__(self, env_file=None):
+        super().__init__()
+        _trial._ENV_FILE = env_file or tp._ENV_FILE
+        try:
+            self.models['deepseek'] = _trial.cloud_model('deepseek', timeout=CLOUD_TIMEOUT, max_tokens=MAX_TOKENS)
+        except tp.TrialProviderError as e:  # its text names no value
+            raise SystemExit(f'refused: credential: {e}') from None
+
+    def ready(self):
+        pass
+
+    def ask(self, text, form=None):
+        _Json.body = self.tokens = self.completion = None
+        reply = super().ask(PAID, text)
+        self.tokens, self.completion = _usage(_Json.body)
+        return reply | dict(model=_Json.body.get('model') if isinstance(_Json.body, dict) else None)
+
+
+# --- what follows a smoke -----------------------------------------------------------------------------------------
+
+def passed(a, b):
+    """The parts of a smoke that pass, '' where the reader is not in."""
+    need = math.ceil(SMOKE_TENTHS * len(a) / 10)
+    has_a, has_b = (len(x) - x.count(None) >= need for x in (a, b))
+    return ('ab' if has_b else 'a') if has_a else ''
+
+
+def calls_e(parts):
+    """Whether E may be asked; ``parts``: each reader's parts that passed, None before its smoke ended."""
+    return '' in (parts['L'], parts[PAID])
+
+
+def follow(parts):
+    """The row's "What follows": the readers of the result, and those whose b is used."""
+    for arm in ('L', PAID, *('E' if calls_e(parts) else '')):
+        if parts[arm] is None:
+            raise SystemExit(f'refused: the smoke of {arm} comes first')
+    its = [arm for arm in ('L', PAID, *('E' if calls_e(parts) else '')) if parts[arm]]
+    return its, [arm for arm in its if parts[arm] == 'ab']
+
+
+def outcomes():
+    """Every outcome of the smokes with its one consequence, for the freeze."""
+    out, says = {}, {'ab': 'a and b', 'a': 'a only', '': 'not in', None: 'not asked'}
+    for l, d, e in product(('ab', 'a', ''), ('ab', 'a', ''), ('ab', 'a', '', None)):
+        parts = {'L': l, PAID: d, 'E': e}
+        if (e is None) != calls_e(parts):
+            its, with_b = follow(parts)
+            out[', '.join(f'{arm}: {says[x]}' for arm, x in parts.items())] = dict(
+                readers=its, b_from=with_b, gives=('nothing runs; the planner decides',
+                                                   'its pass and counts, no reading; the planner decides',
+                                                   'both passes and a reading')[len(its)])
+    return out
+
+
+# --- sending ------------------------------------------------------------------------------------------------------
+
+class _Capped(Exception):
+    """A cap leaves no room for the next request."""
 
 
 class _Run:
-    """The two journals under one freeze, one cap and one annotator's requests."""
-    def __init__(self, out, digest, jobs):
-        self.out, self.digest, self.reader, self.jobs = out, digest, None, jobs
+    """The journals under one freeze in one folder, and one reader's requests. MV-41's module builds on it."""
+    def __init__(self, out, digest, reader=None):
+        self.out, self.digest, self.reader = out, digest, reader
         self.events = {name: mr._events(out, name, digest) for name in ('corpus', 'operator')}
 
     def of(self, name, event):
         return [e for e in self.events[name] if e['event'] == event]
 
-    def answered(self, arm):
-        return {e['job'] for e in self.of('corpus', 'outcome') if e['arm'] == arm}
-
     def used(self):
         """The requests sent under this freeze."""
         return sum(len(self.of(name, 'sent')) for name in self.events)
 
-    def spent(self):
-        """The attempts of the cap, those under earlier freezes included."""
-        return SPENT_BEFORE + self.used()
-
     def write(self, name, event, **fields):
         row = dict(event=event, **fields, freeze_sha256=self.digest, at=mz._now(), lease_id=self.reader.lease,
                    listing=self.reader.listing)
-        with (self.out/f'requests-{name}.jsonl').open('a', encoding='utf-8') as log:
-            log.write(json.dumps(row, allow_nan=False) + '\n')
-            log.flush()
+        with (self.out/f'requests-{name}.jsonl').open('ab', buffering=0) as log:  # a line at once: others read it
+            log.write((json.dumps(row, allow_nan=False) + '\n').encode())
             os.fsync(log.fileno())
         self.events[name].append(row)
 
-    def send(self, name, text, about=None, **job):
-        """One request; its reply, or ``mr._Lost`` once the loss is written. ``about``: more to say of the sending."""
+    def request(self, name, text, **job):
+        """One request; its reply, or the end of the command. For MV-41's module: this row sends by ``_Labels.send``."""
         self.reader.ready()
-        self.write(name, 'sent', **job, **about or {})  # reserves capacity even if the process dies before the reply
+        self.write(name, 'sent', **job)  # reserves capacity even if the process dies before the reply
         try:
             return self.reader.ask(text)
         except mr._Lost as e:
             self.write(name, 'refused' if e.length else 'lost', **job, why=str(e))
             if e.length:
                 raise SystemExit(f'stopped: refused for length ({e}); the planner decides') from None
-            raise
-
-    def request(self, name, text, **job):
-        """One request; its reply, or the end of the command."""
-        try:
-            return self.send(name, text, **job)
-        except mr._Lost as e:
             if job['arm'].startswith('smoke'):
                 raise SystemExit(f'stopped: the smoke was lost ({e}); the planner decides') from None
             raise SystemExit(f'waiting: {e}') from None
 
-    def ask_all(self, name, arm, jobs, prompt_of, reserve=0, **which):
-        """Ask every job without an outcome; whether the cap left room for all. ``reserve``: requests kept free."""
-        mine = [e for e in self.events[name] if e['arm'] == arm and all(e[k] == v for k, v in which.items())]
-        done = {e['job'] for e in mine if e['event'] == 'outcome'}
-        replies = defaultdict(list)
-        for e in mine:
-            if e['event'] == 'attempt':
-                replies[e['job']].append((e['a'], e['b'], e['missing']))
-        for i, job in enumerate(jobs):
-            n = job.chunk[1] - job.chunk[0]
-            while i not in done:
-                if self.spent() + reserve >= CAP:
-                    return False
-                about = dict(arm=arm, **which, job=i, attempt=len(replies[i]) + 1)
-                reply = self.request(name, prompt_of(i), **about)
-                said = '' if reply['cut'] else reply['text'] or ''
-                got = *parse(said, n), missing(said, n)
-                replies[i].append(got)
-                last = None not in got[0] or len(replies[i]) == mz.ATTEMPTS
-                a, b, why = min(replies[i], key=lambda x: x[0].count(None)) if last else got  # the earlier of equals
-                self.write(name, 'outcome' if last else 'attempt', **about, a=a, b=b, missing=why, cut=reply['cut'],
-                           seconds=reply['seconds'], prompt_tokens=self.reader.tokens)
-                if last:
-                    done.add(i)
-        return True
 
-    def may_resend(self, name):
-        """Whether a smoke was sent once and no reply came, so that it may be sent once more."""
-        its = [e for e in self.events['corpus'] if e['arm'] == name]
-        return [e['event'] for e in its] == ['sent', 'lost'] and _no_reply(its[1]['why'])
+class _Labels(_Run):
+    """One reader of this row, in its own folder."""
+    def __init__(self, out, digest, arm, reader=None, cap_usd=None):
+        super().__init__(out/arm, digest, reader)
+        self.arm, self.cap_usd = arm, cap_usd
 
-    def check_smokes(self):
-        """Stop if a smoke was sent and neither passed nor may be sent once more, or at a refusal for length."""
-        if self.of('corpus', 'refused'):
-            raise SystemExit('stopped: a request was refused for length; the planner decides')
-        passed = {e['arm'] for e in self.of('corpus', 'outcome') if e.get('passed')}
-        if any(e['arm'].startswith('smoke_') and e['arm'] not in passed and not self.may_resend(e['arm'])
-               for e in self.of('corpus', 'sent')):
-            raise SystemExit('stopped: a smoke did not pass; the planner decides through a new reviewed freeze')
-        return passed
+    def without_schema(self):
+        return any(self.of(name, 'schema refused') for name in self.events)
 
-    def smoke(self, arm, plan):
-        name, text = f'smoke_{arm}', plan.prompt(plan.snapshot['smoke'])
-        if name not in self.check_smokes():
-            for other in ALIASES:
-                if other != arm and self.may_resend(f'smoke_{other}'):
-                    raise SystemExit(f'waiting: the lost smoke of {other} is sent once more first')
-            job, again = plan.jobs[plan.snapshot['smoke']], self.may_resend(name)
-            n, about = job.chunk[1] - job.chunk[0], dict(arm=name, job=0, attempt=2 if again else 1)
-            listed = dict(listing_answered=self.reader.listed_twice()) if again else {}
+    def parts(self):
+        """The parts that passed this reader's smoke, None before it ended."""
+        done = [e for e in self.of('corpus', 'outcome') if e['arm'] == f'smoke_{self.arm}']
+        return passed(done[0]['a'], done[0]['b']) if done else None
+
+    def cost(self, worst=None, charged=None):
+        """D's spend with one more request at its ``worst``, or with the last one at what its reply ``charged``."""
+        each = []
+        for e in (e for its in self.events.values() for e in its):
+            if 'worst' in e:
+                each.append(e['worst'])
+            elif 'charged' in e:
+                each[-1] = e['charged']
+        if worst:
+            each.append(worst)
+        if charged:
+            each[-1] = charged
+        return usd(*map(sum, zip((0, 0), *each)))
+
+    def send(self, name, text, ids, **about):
+        """One request, sent until it is answered; a refusal is an answer that holds nothing."""
+        lost = 0
+        while True:
+            if self.used() >= CAP:
+                raise _Capped(f'{CAP} requests')
+            more, form = {}, None
+            if self.arm == PAID:
+                worst = [len(text.encode()) + OVERHEAD, MAX_TOKENS]
+                more = dict(worst=worst, cost_usd=self.cost(worst))
+                if more['cost_usd'] > self.cap_usd:
+                    raise _Capped(f'{self.cap_usd:.2f} USD')
+            elif not self.without_schema():
+                form = schema(ids)
+            self.reader.ready()
+            self.write(name, 'sent', **about, asked=len(ids), schema=form is not None, **more)  # before the request
             try:
-                reply = self.send('corpus', text, listed, **about)
+                return self.reader.ask(text, form)
             except mr._Lost as e:
-                if self.may_resend(name):
-                    raise SystemExit(f'waiting: the smoke was lost ({e}); the same command sends it once more'
-                                     ) from None
-                raise SystemExit(f'stopped: the smoke was lost ({e}); the planner decides') from None
-            a, b = parse(reply['text'] or '', n)
-            why = missing(reply['text'] or '', n)
-            words, tokens = len(text.split()), self.reader.tokens
-            whole = tokens is None or tokens >= words
-            passed = whole and not reply['cut'] and None not in a and not (why['b']['doubled'] or
-                                                                           why['b']['another form'])
-            self.write('corpus', 'outcome', **about, passed=passed, cut=reply['cut'], seconds=reply['seconds'],
-                       sentences=n, a_lines=n - a.count(None), b_lines=n - b.count(None), missing=why, words=words,
-                       prompt_tokens=tokens, shape=shape(reply['text'] or '', n))
-            if not whole:
-                raise SystemExit(f'stopped: {tokens} prompt tokens for {words} words, so the prompt was not taken '
-                                 'whole; the planner decides')
-            if not passed:
-                raise SystemExit(f"stopped: the smoke did not pass (cut: {reply['cut']}; lines that did not parse: "
-                                 f'{json.dumps(why)}); the planner decides through a new reviewed freeze')
-        last = next(e for e in self.of('corpus', 'outcome') if e['arm'] == name)
-        return dict(complete=True, requests=self.used()) | {k: last[k] for k in (
-            'seconds', 'words', 'prompt_tokens', 'sentences', 'a_lines', 'b_lines', 'missing')}
+                if form and str(e) == 'http 400':
+                    self.write(name, 'schema refused', **about)
+                    continue
+                self.write(name, 'refused' if e.length else 'lost', **about, why=str(e))
+                if e.length:
+                    return dict(text='', cut=False, seconds=None, model=None)
+                if lost == RESENDS:
+                    raise SystemExit(f'waiting: {e}') from None
+            lost += 1
+            time.sleep(WAIT)
 
-    def annotate(self, arm, plan, documents):
-        if self.check_smokes() != {f'smoke_{x}' for x in ALIASES}:
-            raise SystemExit('refused: the smokes of both annotators come first')
-        if arm == 'E' and len(self.answered('L')) < len(plan.jobs):
-            raise SystemExit('refused: L first, and it has a job without an outcome')
-        complete = self.ask_all('corpus', arm, plan.jobs, plan.prompt)
-        if documents and complete:
-            if self.of('operator', 'refused'):
-                raise SystemExit("stopped: a request on the operator's documents was refused for length; the planner "
-                                 'decides')
-            reserve = sum(len(plan.jobs) - len(self.answered(x)) for x in ALIASES)
-            complete = all(self.ask_all('operator', arm, d.jobs, d.prompt, reserve, document=d.sha256)
-                           for d in documents)
-        return dict(complete=complete, requests=self.used()) | (
-            {} if complete else dict(stop='cap; the planner decides'))
+    def job(self, name, arm, i, source, parts='ab', **which):
+        """Ask one job, then again by number what it lacks of ``parts``, three tries in all; its outcome event."""
+        about = dict(arm=arm, **which, job=i)
+        mine = [e for e in self.events[name] if all(e[k] == v for k, v in about.items())]
+        if done := [e for e in mine if e['event'] == 'outcome']:
+            return done[0]
+        sentences = dict(enumerate(source.sentences(i), 1))
+        tries = [e for e in mine if e['event'] == 'attempt']
+        blank = dict.fromkeys('ab', [None] * len(sentences)) | dict(reasons=dict(a={}, b={}))
+        while True:
+            held = tries[-1] if tries else blank
+            ids = [k for k in sentences if any(held[x][k - 1] is None for x in parts)]
+            say = about | dict(attempt=len(tries) + 1)
+            reply = self.send(name, source.prompt(i, ids), ids, **say)
+            got, why, others = parse(reply, {k: sentences[k] for k in ids})
+            if arm != self.arm:  # a smoke keeps no phrase
+                got = {x: dict.fromkeys(its, True) for x, its in got.items()}
+            now = {x: [got[x].get(k) if old is None else old for k, old in enumerate(held[x], 1)] for x in 'ab'}
+            reasons = {x: {str(k): why[x].get(k) or held['reasons'][x][str(k)]
+                           for k, answer in enumerate(now[x], 1) if answer is None} for x in 'ab'}
+            tries.append(now | dict(reasons=reasons))
+            last = len(tries) == mz.ATTEMPTS or not any(None in now[x] for x in parts)
+            if last and parts == 'a':
+                now |= dict(b=[None] * len(sentences), b_apart=now['b'])
+            self.write(name, 'outcome' if last else 'attempt', **say, **now, reasons=reasons, missing=_counted(reasons),
+                       ids_not_asked=others, from_two_replies=_from_two(tries), cut=reply['cut'],
+                       seconds=reply['seconds'], model=reply['model'], prompt_tokens=self.reader.tokens,
+                       completion_tokens=self.reader.completion, **self.charge(name))
+            if last:
+                return self.events[name][-1]
+
+    def charge(self, name):
+        if self.arm != PAID:
+            return {}
+        worst = next(e['worst'] for e in reversed(self.events[name]) if 'worst' in e)
+        charged = [w if t is None else t for t, w in zip((self.reader.tokens, self.reader.completion), worst)]
+        return dict(charged=charged, cost_usd=self.cost(charged=charged))
+
+    def smoke(self, plan):
+        i = plan.snapshot['smoke']
+        got = self.job('corpus', f'smoke_{self.arm}', i, plan)
+        n, parts = len(got['a']), self.parts()
+        return dict(complete=True, reader=self.arm, is_in=bool(parts), parts=list(parts), sentences=n,
+                    given={x: n - got[x].count(None) for x in 'ab'}, words=len(plan.prompt(i).split())) | {
+            k: got[k] for k in ('missing', 'attempt', 'model')} | self.so_far() | dict(
+            replies=[{k: e[k] for k in ('prompt_tokens', 'completion_tokens', 'seconds', 'cut')}
+                     for e in self.events['corpus'] if e['arm'] == got['arm'] and 'completion_tokens' in e])
+
+    def annotate(self, plan, documents):
+        parts = self.parts()
+        if not parts:
+            raise SystemExit(f'refused: the smoke of {self.arm} comes first' if parts is None else
+                             f'refused: {self.arm} is not in, so its pass does not run')
+        for i in range(len(plan.jobs)):
+            self.job('corpus', self.arm, i, plan, parts)
+        for document in documents:
+            for i in range(len(document.jobs)):
+                self.job('operator', self.arm, i, document, parts, document=document.sha256)
+        return dict(complete=True) | self.so_far()
+
+    def so_far(self):
+        return dict(requests=self.used()) | (dict(cost_usd=self.cost(), cap_usd=self.cap_usd) if self.arm == PAID else
+                                             dict(without_schema=self.without_schema()))
+
+
+def _counted(reasons):
+    return {x: dict.fromkeys(REASONS, 0) | Counter(its.values()) for x, its in reasons.items()}
+
+
+def _from_two(tries):
+    """How many sentences have their two answers from two replies."""
+    first = lambda x, k: next((t for t, its in enumerate(tries) if its[x][k] is not None), None)
+    return sum(None not in (pair := (first('a', k), first('b', k))) and pair[0] != pair[1]
+               for k in range(len(tries[0]['a'])))
 
 
 def run(stage, arm=None, root=ROOT, out=OUT, record_root=preregistration.DEFAULT_ROOT, env_file=None, folder=None):
+    if arm == PAID and folder:
+        raise SystemExit("refused: the operator's documents go to a local reader only")
     plan, digest = _confirmed(root, out, record_root)
-    if stage != 'read' and not (CODEBOOK.is_file() and ms.on_main(CODEBOOK)):
+    cap_usd = plan.snapshot['estimate']['cap_usd']
+    if stage == 'read':
+        works = {x: _Labels(out, digest, x, cap_usd=cap_usd) for x in READERS}
+        return _read_operator(works, operator_documents(folder, out)) if folder else _read(works, plan)
+    if not (CODEBOOK.is_file() and ms.on_main(CODEBOOK)):
         raise SystemExit(f"refused: row MV-41's record, {CODEBOOK.name}, does not stand on main")
-    with mv18._exclusive(out):
-        work = _Run(out, digest, plan.jobs)
-        if stage != 'read':
-            work.reader = _Reader(arm, env_file)
+    if arm == 'E' and not calls_e({x: _Labels(out, digest, x).parts() for x in READERS}):
+        raise SystemExit('refused: E is asked only after a finished smoke left L or D not in')
+    (out/arm).mkdir(mode=0o700, exist_ok=True)
+    with mv18._exclusive(out/arm):
+        work = _Labels(out, digest, arm, _Cloud(env_file) if arm == PAID else _Reader(arm, env_file), cap_usd)
         documents = operator_documents(folder, out) if folder else []
-        if stage == 'read':
-            return _read_operator(work, documents) if documents else _read(work, plan)
-        return work.smoke(arm, plan) if stage == 'smoke' else work.annotate(arm, plan, documents)
+        try:
+            return work.smoke(plan) if stage == 'smoke' else work.annotate(plan, documents)
+        except _Capped as e:
+            return dict(complete=False, stop=f'cap of {e}; the planner decides') | work.so_far()
 
 
 # --- figures ------------------------------------------------------------------------------------------------------
@@ -794,48 +922,65 @@ def _share(part, whole):
 
 
 def figures(a, b):
-    """Counts of one annotator's answers to both questions on the same sentences; None is a missing answer."""
-    n, some_a, some_b = len(a), [x for x in a if x is not None], [x for x in b if x is not None]
-    notable = [x for x in some_b if not is_nothing(x)]
+    """Counts of one annotator's answers on the same sentences; None is a missing answer. ``b`` None: a alone."""
+    n, some_a = len(a), [x for x in a if x is not None]
     length = lambda texts: statistics.median(len(x.split()) for x in texts) if texts else None
 
     def top(values):
         return _share(sum(count for _, count in Counter(values).most_common(TOP)), n)
     first = lambda texts: [(normal(x).split() or [''])[0] for x in texts]
-    return dict(sentences=n, answered_a=len(some_a), answered_b=len(some_b), without_a=_share(n - len(some_a), n),
-                nothing=_share(len(some_b) - len(notable), len(some_b)), nothing_or_missing=_share(n - len(notable), n),
-                distinct_a=len(set(map(normal, some_a))), distinct_b=len(set(map(normal, notable))),
-                median_words_a=length(some_a), median_words_b=length(notable),
-                over_12_words_a=sum(len(x.split()) > 12 for x in some_a),
-                over_12_words_b=sum(len(x.split()) > 12 for x in some_b),
-                ten_phrases_a=top(map(normal, some_a)), ten_first_words_a=top(first(some_a)),
-                ten_first_words_b=top(first(some_b)))
+    got = dict(sentences=n, answered_a=len(some_a), without_a=_share(n - len(some_a), n),
+               distinct_a=len(set(map(normal, some_a))), median_words_a=length(some_a),
+               over_12_words_a=sum(len(x.split()) > 12 for x in some_a), ten_phrases_a=top(map(normal, some_a)),
+               ten_first_words_a=top(first(some_a)))
+    if b is None:
+        return got
+    some_b = [x for x in b if x is not None]
+    notable = [x for x in some_b if not is_nothing(x)]
+    return got | dict(answered_b=len(some_b), without_b=_share(n - len(some_b), n),
+                      nothing=_share(len(some_b) - len(notable), len(some_b)),
+                      nothing_or_missing=_share(n - len(notable), n), distinct_b=len(set(map(normal, notable))),
+                      median_words_b=length(notable), over_12_words_b=sum(len(x.split()) > 12 for x in some_b),
+                      ten_first_words_b=top(first(some_b)))
+
+
+def qualifier(names):
+    """The row's words on every reading, for these readers."""
+    local = sum(arm != PAID for arm in names)
+    return ' and '.join(['two local language models'] if local == 2 else
+                        ['one local language model'] * local + ['one cloud language model'] * (PAID in names)
+                        ) + ', ' + QUALIFIER
 
 
 def decide(of):
-    """The first reading whose condition holds; ``of``: each annotator's figures over every sentence."""
-    over = lambda figure, bar: [arm for arm, f in of.items() if f[figure] > bar]
+    """The first reading whose condition holds; ``of``: each reader's figures over every sentence, those of b only where
+    its b is used. Under two readers there is none."""
+    if len(of) < 2:
+        return dict(number=None, reading=None, leads_to='the planner decides')
+    over = lambda figure, bar: [arm for arm, f in of.items() if f.get(figure, 0) > bar]
     unsteady, canned, silent = over('without_a', WITHOUT_A_BAR), over('ten_phrases_a', COLLAPSE_BAR), \
         over('nothing_or_missing', NOTHING_BAR)
+    with_b = sum('answered_b' in f for f in of.values())
     number, why = (1, unsteady) if unsteady else (2, canned) if canned else (3, silent)
-    reading = READINGS[number - 1] + (', for a only' if number == 3 and silent else '') + (
-        f" ({' and '.join(why)})" if why else '')
-    return dict(number=number, reading=reading, qualifier=QUALIFIER, leads_to=LEADS_TO[number - 1])
+    reading = READINGS[number - 1] + (', for a only' if number == 3 and silent or not with_b else '') + (
+        f" ({' and '.join(why)})" if why else '') + (', b from one reader' if with_b == 1 else '')
+    return dict(number=number, reading=reading, leads_to=LEADS_TO[number - 1])
 
 
 def summarize(rows, answers):
-    """``rows``: each sentence's area and whether its section is long; ``answers``: per annotator its a and its b."""
+    """``rows``: each sentence's area and whether its section is long; ``answers``: per reader its a and its b, or None
+    where its b is not used."""
     def of(arm, chosen):
         a, b = answers[arm]
         picked = [i for i, r in enumerate(rows) if chosen(r)]
-        return figures([a[i] for i in picked], [b[i] for i in picked])
+        return figures([a[i] for i in picked], b and [b[i] for i in picked])
     got = {arm: dict(all=of(arm, lambda r: True),
                      areas=[dict(area=x) | of(arm, lambda r: r['area'] == x)
                             for x in sorted({r['area'] for r in rows})],
                      long_sections=of(arm, lambda r: r['long']), other_sections=of(arm, lambda r: not r['long']))
            for arm in answers}
     return dict(order='the D-023 audit comes before this reading is reported', annotators=got,
-                **decide({arm: x['all'] for arm, x in got.items()}))
+                qualifier=qualifier(answers) if answers else None, **decide({arm: x['all'] for arm, x in got.items()}))
 
 
 def _collected(work, name, arm, jobs, **which):
@@ -847,72 +992,84 @@ def _collected(work, name, arm, jobs, **which):
     return tuple([x for i in range(len(jobs)) for x in held[i][letter]] for letter in 'ab')
 
 
-def _with_reasons(work, name, arm, figures, documents=None):
-    """The figures of one annotator with why lines of its standing replies did not parse, in counts. ``documents``: the
-    sha256 of those that count, where the journal is the operator's."""
-    its = [e['missing'] for e in work.of(name, 'outcome')
-           if e['arm'] == arm and (documents is None or e['document'] in documents)]
-    why = {x: {reason: sum(e[x][reason] for e in its) for reason in REASONS} for x in 'ab'}
-    n = figures['sentences']
-    return dict(lines_that_did_not_parse=why, without_b=dict(
-        all=_share(sum(why['b'].values()), n), by_reason={reason: _share(k, n) for reason, k in why['b'].items()}))
+def _with_reasons(work, name, parts, documents=None):
+    """Why answers of one reader are missing, in counts, and how many sentences have theirs from two replies.
+    ``documents``: the sha256 of those that count, where the journal is the operator's."""
+    its = [e for e in work.of(name, 'outcome')
+           if e['arm'] == work.arm and (documents is None or e['document'] in documents)]
+    return dict(missing_by_reason={x: {reason: sum(e['missing'][x][reason] for e in its) for reason in REASONS}
+                                   for x in parts},
+                from_two_replies=sum(e['from_two_replies'] for e in its) if parts == 'ab' else None)
 
 
 def _requests(work, name):
-    out = {}
-    for arm in ALIASES:
-        log = [e for e in work.events[name] if e['arm'] == arm]
-        out[arm] = dict(sent=sum(e['event'] == 'sent' for e in log),
-                        replies=sum(e['event'] in ('attempt', 'outcome') for e in log),
-                        jobs_without_every_a=sum(e['event'] == 'outcome' and None in e['a'] for e in log),
-                        length_cuts=sum(bool(e.get('cut')) for e in log), lost=sum(e['event'] == 'lost' for e in log))
-    return out
+    log = work.events[name]
+    said = [e for e in log if e['event'] in ('attempt', 'outcome')]
+    return dict(sent=len(work.of(name, 'sent')), tries=len(said), lost=len(work.of(name, 'lost')),
+                refused=len(work.of(name, 'refused')), cut=sum(e['cut'] for e in said),
+                ids_not_asked=sum(e['ids_not_asked'] for e in said), models=sorted({str(e['model']) for e in said}),
+                prompt_tokens=sum(e['prompt_tokens'] or 0 for e in said),
+                completion_tokens=sum(e['completion_tokens'] or 0 for e in said),
+                replies_without_tokens=sum(None in (e['prompt_tokens'], e['completion_tokens']) for e in said)
+                ) | work.so_far()
 
 
-def _publish(work, name, file, result):
-    if (work.out/file).exists():
+def _publish(works, name, file, names, held):
+    out = works['L'].out.parent
+    if (out/file).exists():
         raise SystemExit(f'refused: {file} exists')
-    result = dict(row='MV-40', freeze_sha256=work.digest) | result | dict(
-        requests=_requests(work, name), attempts_of_the_cap=work.spent(),
-        lease_ids=sorted({e['lease_id'] for e in work.events[name]}))
-    mt._publish(work.out/file, result)
+    result = dict(row='MV-40', freeze_sha256=works['L'].digest,
+                  readers=[dict(reader=x, alias=READERS[x], parts=list(works[x].parts())) for x in names])
+    result |= held | dict(
+        requests={x: _requests(work, name) for x, work in works.items() if work.events[name]},
+        lease_ids=sorted({e['lease_id'] for work in works.values() for e in work.events[name] if e['lease_id']}))
+    mt._publish(out/file, result)
     return result
 
 
-def _read(work, plan):
-    answers = {arm: _collected(work, 'corpus', arm, plan.jobs) for arm in ALIASES}
+def _read(works, plan):
+    names, with_b = follow({x: work.parts() for x, work in works.items()})
+    answers = {}
+    for x in names:
+        a, b = _collected(works[x], 'corpus', x, plan.jobs)
+        answers[x] = a, b if x in with_b else None
     result = summarize(plan.rows, answers)
-    for arm, its in result['annotators'].items():
-        its |= _with_reasons(work, 'corpus', arm, its['all'])
-    return _publish(work, 'corpus', 'results.json', result)
+    for x, its in result['annotators'].items():
+        its |= _with_reasons(works[x], 'corpus', works[x].parts())
+    return _publish(works, 'corpus', 'results.json', names, result)
 
 
-def _read_operator(work, documents):
+def _read_operator(works, documents):
     """The operator's documents apart: counts, no reading, nothing with the corpus."""
-    got = {}
-    for arm in ALIASES:
-        each = [_collected(work, 'operator', arm, d.jobs, document=d.sha256) for d in documents]
-        got[arm] = figures(*([x for answers in each for x in answers[i]] for i in (0, 1)))
-        got[arm] |= _with_reasons(work, 'operator', arm, got[arm], {d.sha256 for d in documents})
-    return _publish(work, 'operator', 'results-operator.json', dict(
+    names, with_b = follow({x: work.parts() for x, work in works.items()})
+    got, names = {}, [x for x in names if x != PAID]
+    if not names:
+        raise SystemExit('refused: no local reader is in')
+    for x in names:
+        each = [_collected(works[x], 'operator', x, d.jobs, document=d.sha256) for d in documents]
+        a, b = ([y for answers in each for y in answers[i]] for i in (0, 1))
+        got[x] = figures(a, b if x in with_b else None) | _with_reasons(
+            works[x], 'operator', works[x].parts(), {d.sha256 for d in documents})
+    return _publish(works, 'operator', 'results-operator.json', names, dict(
         stratum="the operator's documents, in no figure of the corpus", documents=len(documents),
         stretches=sum(len(d.stretches) for d in documents), annotators=got))
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='MV-40: open labels of two local models; see the module docstring.')
+    parser = argparse.ArgumentParser(description='MV-40: open labels of two models; see the module docstring.')
     stages = parser.add_subparsers(dest='stage', required=True)
     for name in ('freeze', 'smoke', 'annotate', 'read'):
         sub = stages.add_parser(name)
         if name in ('smoke', 'annotate'):
-            sub.add_argument('arm', choices=tuple(ALIASES))
-            sub.add_argument('--env-file', type=Path, help="the local gateway's key")
+            sub.add_argument('arm', choices=tuple(READERS))
+            sub.add_argument('--env-file', type=Path, help="the file with the reader's key")
         if name in ('annotate', 'read'):
             sub.add_argument('--operator-folder', type=Path, help="the operator's documents, as Markdown")
     args = parser.parse_args(argv)
     if args.stage == 'freeze':
         snapshot = freeze()
-        result = {k: snapshot[k] for k in ('population', 'words', 'first_requests', 'cap')} | {
+        result = {k: snapshot[k] for k in ('population', 'words', 'first_requests', 'estimate', 'beginnings',
+                                           'cap')} | {
             'freeze_sha256': mz.ec.sha256(OUT/'freeze.json')}
     else:
         result = run(args.stage, getattr(args, 'arm', None), env_file=getattr(args, 'env_file', None),

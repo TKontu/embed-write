@@ -511,6 +511,7 @@ class StageTests(unittest.TestCase):
             t._build(self.root)
         patch(t, 'POPULATION', seen['population'])
         patch(t, 'JOBS', seen['first request'])
+        patch(t, 'CAP_FACTOR', 100)  # a few jobs' estimate is less than one request at its worst
         self.on_main = t.ms.on_main
         self.merged = patch(t.ms, 'on_main', return_value=True)
         self.codebook = self.root/'open_codebook.json'
@@ -977,7 +978,11 @@ class StageTests(unittest.TestCase):
         with mock.patch.dict(os.environ, DEEPSEEK_API_KEY=''), self.assertRaisesRegex(SystemExit, '^refused: credential'):
             self.stage('smoke', 'D')
         self.assertFalse(self.journal('D'))
-        self.stage('smoke', 'D')
+        (self.root/'keys').write_text('DEEPSEEK_API_KEY=invented-key\n')
+        with mock.patch.dict(os.environ):
+            del os.environ['DEEPSEEK_API_KEY']
+            t.run('smoke', 'D', self.root, self.out, self.root, env_file=self.root/'keys')
+        self.assertEqual(len(self.cloud.chats), 1)
         self.assertNotIn('invented-key', (self.out/'D/requests-corpus.jsonl').read_text())
 
     def test_every_reader_gets_the_same_prompts_and_no_answer_of_another(self):
@@ -1089,10 +1094,10 @@ class StageTests(unittest.TestCase):
             self.stage('read')
 
     def test_read_after_the_fallback(self):
-        no_b = [lambda its: [x | dict(notable='') for x in its]] * 3
+        no_b = [lambda its: [x | dict(notable='') for x in its]] * 3  # below, 2: the invented answers are alike
         for name, gone, after, names, number, words in (
-                ('e', 'L', [], 'DE', 3, 'one local language model and one cloud language model'),
-                ('b', 'D', no_b, 'LE', 3, 'two local language models'),
+                ('e', 'L', [], 'DE', 2, 'one local language model and one cloud language model'),
+                ('b', 'D', no_b, 'LE', 2, 'two local language models'),
                 ('alone', 'L', ['{}'] * 3, 'D', None, 'one cloud language model'),
                 ('e alone', 'LD', [], 'E', None, 'one local language model'),
                 ('none', 'LD', ['{}'] * 3, '', None, None)):
