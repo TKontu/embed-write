@@ -1,0 +1,315 @@
+{
+  "gate": "open_codebook_keyed",
+  "row": "MV-41",
+  "status": "Record of the freeze of the second attempt at MERGE (D-104). It takes effect only when the strong-model review passes and the planner merges it (D-034); no chat request before that, the smokes included. Every stage but freeze refuses until this file stands on origin/main byte for byte; G1 and G2 are asked only under a granted gq lease on the model, G3 only with its key, under its cap and for phrases from corpus text.",
+  "confirmed_by": "Planner-frozen MV-41 under D-092; second attempt at MERGE by the loop manager's ruling on MV-41-repair-2 (D-104; D-098, D-031). R313/A314 submits this record, in the PR of branch task/r313-mv41-keyed-merge, for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-14T09:37:56Z",
+  "aliases": {
+    "G1": "c0.granite-4.1-30b",
+    "G2": "c0.gemma-26b",
+    "G3": "deepseek-flash"
+  },
+  "lease_claims": {
+    "G1": "llm=c0.granite-4.1-30b",
+    "G2": "llm=c0.gemma-26b",
+    "G3": null
+  },
+  "opt_in": "Row MV-41 under D-092 and D-093 B1; the second attempt and its makers by the ruling recorded as D-104, G3 (DeepSeek) within the operator's budget of D-094 and for phrases from corpus text alone. The operator or the loop manager may withdraw this before the smoke.",
+  "freeze_path": "output/moves/mv41b-r313/freeze.json",
+  "freeze_sha256": "3f15127f90a05b5ba355f6db02bb8a955980a7d02948911f7bbd79f6815be392",
+  "module_sha256": "fdae5b3683f76832a18df16b635c05eb4c4edb8f5c6aa66c1426962a398e3a47",
+  "threshold": "**0 counts as missing under the bar of 0.10:** a MERGE is unreadable if the groups without a counting entry and those given 0 are together over 0.10 of the groups shown. But 0 is an answer: such a group is not asked again, and in a readable MERGE it belongs to no category, as a missing one does.",
+  "metric": "share of the groups shown that have no counting entry or are given 0, per MERGE; then the readings of the row, unchanged",
+  "rule": {
+    "status": "It replaces, for this row, what it names here; where it is silent the old row stands. It is written after the counts of the first attempt were seen (36 categories for 36 groups, then 0.861 and 0.278 missing or doubled) and before any request under it; no reply and no phrase was opened. The first attempt's reading (1) stays on record as the first attempt, and every later reading says that it is the second attempt and that the form was changed after seeing counts of the first.",
+    "stays": "**Stays as it was:** `groups.json` and its numbering, SORT's outcome (read from the first attempt's journal, every file of that folder pinned by hash, no request repeated), the phrases shown, the instruction's text but for the reply's form, the limit of 20, the bar of 0.10, three tries and their seeds, the two passes beside, PLACE, the seal, the judges' brief, step F, the readings and their order, the cap of 1,600, which this attempt counts anew.",
+    "reply": "**The reply is keyed by group.** At most 20 kinds, each with its number, name, definition and test, and then exactly one entry per group shown, its id fixed by the schema, with one kind number or 0 for none. In the rules of both prompts \"goes in the list \"none\"\" becomes \"gets the number 0\", and the paragraph that begins \"Reply with one JSON object\" becomes:",
+    "again_text": "**Groups asked again** get the first paragraph of their half's prompt and then this:",
+    "counting": "**What counts.** A group has a counting entry if it is given once with the number of a sound kind or with 0. *Not given*, *doubled* (given more than once, also with the same number) and *no such kind* (a number that names no sound kind, or no number) are the reasons why not, counted for every reply; an entry for a group that was not shown is counted and left aside. This replaces \"a group given twice stays with the first category that names it\". A kind is sound if it has a name, a definition and a number from 1 to 20 that no other kind of the reply has; another is counted and takes no group.",
+    "zero": "**0 counts as missing under the bar of 0.10:** a MERGE is unreadable if the groups without a counting entry and those given 0 are together over 0.10 of the groups shown. But 0 is an answer: such a group is not asked again, and in a readable MERGE it belongs to no category, as a missing one does.",
+    "kinds": "**Kinds that hold nothing, and the rules.** A kind that no group names is dropped and counted. The names (none twice) and the tests (\"Does it\") are then tried on the kinds that are left; the limit of 20 is tried on the kinds the reply lists, dropped ones included. All groups in one kind is a readable MERGE, which reading (2) then meets with fewer than four roles; a kind for each group is readable up to 20 groups and breaks the limit above that.",
+    "tries": "**Three tries.** The first asks for all groups by number. Groups without a counting entry are asked again by their numbers, only those, beside the kinds that stand, on the second try in the order of `default_rng(41003).permutation`, on the third of `41004`. Where the kinds do not stand (no JSON, no sound kind, a rule on the kinds broken) or 0 alone passes 0.10, nothing is kept and all groups are asked again, in that try's order. After three tries the bar decides. A pass beside is one reply, without asking again.",
+    "makers": "**Makers of MERGE, in this fixed order,** each with its own smoke and three tries: G1 `c0.granite-4.1-30b`; G2 `c0.gemma-26b`, once, only if G1 is not in or its MERGE for a stays unreadable; G3 DeepSeek `deepseek-flash`, thinking off, only if G2 is not in or fails likewise; then it stops, with reading (1). The maker whose MERGE for a is readable makes the MERGE for b and the passes beside too; if its MERGE for b stays unreadable, no other is asked, and the row says what follows for b.",
+    "planner": "**The planner's choices (D-031):** only MERGE moves to G2 or G3. SORT's outcome stands, and PLACE and step F stay with G1, whose smoke of them passed in the first attempt, so that few requests go to the cloud; this holds also where G1 is not in for MERGE now. It changes \"One maker does the whole row\" in D-099's repair; the result names the maker of each step.",
+    "g3_text": "**What G3 sees:** only phrases that come from corpus text, never one from the operator's own documents. The module looks every phrase up in MV-40's corpus journals, by the hashes `groups.json` names, and refuses G3 otherwise. DeepSeek, if it merges, also wrote part of the phrases (reader D of MV-40) and judges in MV-42, so the codebook, its phrases and its test are then not independent; the reading says so.",
+    "smoke": "**Smoke, per maker, on the first attempt's invented phrases:** MERGE for a (60 groups) and for b (45), each with three tries. A maker is *in* if the one for a is readable and every prompt of it was taken whole, with a context of at least 16,384 tokens (read from the server for G1 and G2; for G3 the same bound is put on its prompts). The one for b is reported and stops nothing.",
+    "follows": "**What follows, for every outcome, no further freeze:** not in, or MERGE for a unreadable: the next maker is smoked, after G3 the planner decides. In: it merges. Readable for a: it merges b, and G1 places. A command that is not due is refused and sends nothing.",
+    "cost": "**Cost of G3 (D-094):** at most 16 requests (smoke and MERGE of both halves with three tries each, four passes beside), expected 136,022 tokens in (two a word) and 45,800 out (20 a group, 100 a kind), at 0.30 and 1.20 USD a million (peak hours, no cache hit; read at https://api-docs.deepseek.com/quick_start/pricing on 2026-12-14): 0.096 USD, and a cap of 1.5 times that, 0.144 USD. With it the line's total would be 0.72 USD after MV-40's 0.58. The module adds up the tokens reported, failed tries included, and stops before a request that could pass the cap; the planner then decides.",
+    "card": "**Card rule:** that of D-103, `[ac]` and a number, stands in the module itself, so no launcher is needed. G3 needs neither lease nor card.",
+    "sealed": "**The sealed file** is `codebook.json` in the private folder `output/moves/mv41b-r313/`, with `seal.json` beside it, of the form of the first module's; only `made_by_model` now names the maker of SORT, MERGE and PLACE. **For MV-42, not changed here:** `_mv41` in `experiments/candidate_test.py`, which its `_codebook` reads through, must give `experiments.open_codebook_keyed.book` in the place of `experiments.open_codebook`, and its `_reused` must pin `open_codebook_keyed.py` as well.",
+    "commands_text": "**Module:** `experiments/open_codebook_keyed.py` (`freeze`, `smoke`, `merge`, `place`, `seal`, `compare`, `read`; caller: its command line), which runs `experiments/open_codebook.py` from a private instance; that file and its record are unchanged. Record: `experiments/preregistration/open_codebook_keyed.json`."
+  },
+  "seen_when_freezing": "Counts of the first attempt, its audit on PR #1373 (issuecomment-7693253092) and lengths of prompts. Not opened by the lane: any reply, phrase or category name, list 2, anything of MV-48.",
+  "differs_from_the_first_freeze": {
+    "fields": [
+      "attempt",
+      "estimate",
+      "first_attempt",
+      "makers",
+      "merges",
+      "module_sha256",
+      "must_pass",
+      "placer",
+      "price",
+      "prompts",
+      "prompts_sha256",
+      "qualifier",
+      "reasons_of_merge",
+      "reused_sha256",
+      "smokes",
+      "what_follows"
+    ],
+    "gone": []
+  },
+  "first_record": {
+    "path": "experiments/preregistration/open_codebook.json",
+    "holds": "what is unchanged in full: the brief, list 1, the readings, the bars, steps A, B and D to F"
+  },
+  "largest_number_of_requests": {
+    "smokes": 18,
+    "merge_for_a": 9,
+    "merge_for_b": 3,
+    "passes_beside": 4,
+    "place": "520 first requests at 20 phrases, at most three tries each",
+    "all_stages": 1600,
+    "note": "resends of lost requests and one refused schema a local maker count toward the cap"
+  },
+  "first_attempt": {
+    "files_sha256": {
+      "groups.json": "864349ce752fd9ff772c557ba6a653d1380878e21ce9da94d4d3498a97311e3a",
+      "vectors-a.npy": "21d14d7555c462e6e1ab02bbaf01d291cf399e14d25ae28e39f3bb2a51f08ac5",
+      "vectors-b.npy": "dc3e9b02e1f2cff75be6bfc96054da691cfc9aeb388743592a038ab9d9d3fbda",
+      "freeze.json": "8334a648be6f2c93f0af1f0eeea77ec96caebf2f323b77c218d8958efab5126d",
+      "requests-codebook.jsonl": "9ba5a90daef3866d5fb06683f867f59a6bcdb25a06b663021f454c10fffb333d",
+      "results.json": "9bd7b29b7e2067eeb12f040ec58a326b52c8807b233d60654f91e8285b98f159"
+    },
+    "module_sha256": "62e42cc04c67e0cffd08f581b28e24fe4217751683a54532d5aec1297b35b43e",
+    "number": 1,
+    "smoke_of_the_placer": {
+      "sort": true,
+      "merge_a": true,
+      "merge_b": true,
+      "place_a": true,
+      "place_b": true,
+      "again": true
+    }
+  },
+  "prompts": {
+    "sort": "Readers of many documents were asked two questions about single sentences.\nA: What is this sentence doing for the reader?\nB: What else is notable about how it's written?\nBelow are numbered groups of their answers. Each shows the number of answers in it and some of them.\n\nFor each group, say which question its answers fit: A if they say what a sentence does, B if they say how it is written, N if they say neither or have nothing in common.\n\nReply with one JSON object and nothing else. It has one entry per group: \"id\" is the group's number, \"starts\" the first three words of its first answer, copied, \"fits\" the letter A, B or N.\n{\"answers\": [{\"id\": <group number>, \"starts\": \"<three words>\", \"fits\": \"<A, B or N>\"}]}\n\n{groups}",
+    "merge_a": "Readers of many documents said in their own words what single sentences do for the reader. Their answers were put into numbered groups by likeness. Each group shows the number of answers in it and some of them. The grouping is rough: two groups may say the same thing.\n\nPut the groups together into kinds of sentence, by what the sentence does for the reader and not by topic.\n- Put groups together when they say the same thing in other words.\n- Keep them apart when they do not, also when one of them is small.\n- Two kinds must differ enough for a careful reader to tell which one a sentence belongs to.\n- Use every group number once. A group that fits no kind gets the number 0.\n- Make at most 20 kinds.\n\nReply with one JSON object and nothing else. It lists the kinds, numbered from 1, and then has one entry per group: \"id\" is the group's number, \"kind\" the number of its kind, or 0.\n{\"kinds\": [{\"number\": <kind number>, \"name\": \"<one to three words>\", \"definition\": \"<one sentence>\", \"test\": \"<a yes/no question that starts with Does it and can be answered from the sentence and its section>\"}], \"groups\": [{\"id\": <group number>, \"kind\": <kind number or 0>}]}\n\n{groups}",
+    "merge_b": "Readers of many documents said in their own words what is notable about how single sentences are written. Their answers were put into numbered groups by likeness. Each group shows the number of answers in it and some of them. The grouping is rough: two groups may say the same thing.\n\nPut the groups together into features of writing, by how the sentence is written and not by topic. One sentence can have several features.\n- Put groups together when they say the same thing in other words.\n- Keep them apart when they do not, also when one of them is small.\n- A careful reader must be able to say yes or no to each feature for any sentence.\n- Use every group number once. A group that fits no feature gets the number 0.\n- Make at most 20 features.\n\nReply with one JSON object and nothing else. It lists the features, numbered from 1, and then has one entry per group: \"id\" is the group's number, \"kind\" the number of its feature, or 0.\n{\"kinds\": [{\"number\": <feature number>, \"name\": \"<one to three words>\", \"definition\": \"<one sentence>\", \"test\": \"<a yes/no question that starts with Does it and can be answered from the sentence and the ones beside it>\"}], \"groups\": [{\"id\": <group number>, \"kind\": <feature number or 0>}]}\n\n{groups}",
+    "place_a": "Below are numbered kinds of sentence, by what the sentence does for the reader, and then a list of answers. Each answer was given by a reader who was asked what one sentence does.\n\nFor each answer, give the number of the kind it fits best. Give 0 if it fits none. Give X if it only says how the sentence is written, not what it does.\n\nReply with one JSON object and nothing else. It has one entry per answer: \"id\" is the answer's number, \"starts\" its first three words, copied, \"fits\" a list with the one kind number, or [0], or [\"X\"].\n{\"answers\": [{\"id\": <answer number>, \"starts\": \"<three words>\", \"fits\": [<kind number>]}]}\n\nKINDS\n{kinds}\n\nANSWERS\n{answers}",
+    "place_b": "Below are numbered features of writing, and then a list of answers. Each answer was given by a reader who was asked what is notable about how one sentence is written.\n\nFor each answer, give the numbers of the features it names, at most three, with commas between them. Give 0 if it names none. Give X if it only says what the sentence does for the reader, not how it is written.\n\nReply with one JSON object and nothing else. It has one entry per answer: \"id\" is the answer's number, \"starts\" its first three words, copied, \"fits\" a list of the feature numbers, or [0], or [\"X\"].\n{\"answers\": [{\"id\": <answer number>, \"starts\": \"<three words>\", \"fits\": [<feature numbers>]}]}\n\nFEATURES\n{features}\n\nANSWERS\n{answers}",
+    "again": "Below are numbered kinds of sentence, by what the sentence does for the reader, and then a list of answers. Each answer was given by a reader who was asked what one sentence does.\n\nFor each answer, give the numbers of the kinds it fits, the best first, at most three, with commas between them. Give 0 if it fits none.\n\nReply with one JSON object and nothing else. It has one entry per answer: \"id\" is the answer's number, \"starts\" its first three words, copied, \"fits\" a list of the kind numbers, or [0].\n{\"answers\": [{\"id\": <answer number>, \"starts\": \"<three words>\", \"fits\": [<kind numbers>]}]}\n\nKINDS\n{kinds}\n\nANSWERS\n{answers}",
+    "merge_a_again": "Readers of many documents said in their own words what single sentences do for the reader. Their answers were put into numbered groups by likeness. Each group shows the number of answers in it and some of them. The grouping is rough: two groups may say the same thing.\n\nThe groups were then put together into the kinds of sentence under KINDS. The groups under GROUPS still have none. Give each the number of the kind it belongs to, by what the sentence does for the reader and not by topic. A group that fits no kind gets the number 0.\n\nReply with one JSON object and nothing else. It has one entry per group under GROUPS: \"id\" is the group's number, \"kind\" the number of its kind, or 0.\n{\"groups\": [{\"id\": <group number>, \"kind\": <kind number or 0>}]}\n\nKINDS\n{kinds}\n\nGROUPS\n{groups}",
+    "merge_b_again": "Readers of many documents said in their own words what is notable about how single sentences are written. Their answers were put into numbered groups by likeness. Each group shows the number of answers in it and some of them. The grouping is rough: two groups may say the same thing.\n\nThe groups were then put together into the features of writing under KINDS. The groups under GROUPS still have none. Give each the number of the feature it belongs to, by how the sentence is written and not by topic. A group that fits no feature gets the number 0.\n\nReply with one JSON object and nothing else. It has one entry per group under GROUPS: \"id\" is the group's number, \"kind\" the number of its feature, or 0.\n{\"groups\": [{\"id\": <group number>, \"kind\": <feature number or 0>}]}\n\nKINDS\n{kinds}\n\nGROUPS\n{groups}"
+  },
+  "prompts_sha256": {
+    "sort": "79b91a04bde87de68e41e638382b9d035bb3d642fbb4b3bde83dda426727b60e",
+    "merge_a": "d9bf271b22c19c7c0b8832a114c0b5dc1875abe4e9e6c2f8414dd6d79c85c119",
+    "merge_b": "587e6ccbc4ef30af355a72ece404877dbbc9fc10021a6edecf0f2b3d2a7ff4b6",
+    "place_a": "42dc15594593d84a789cc5e53eb917fde004b26d3cef0f0a888e440ae71eb634",
+    "place_b": "d06b9ecdd894a59b8adb976a97722ee0e1cbcedad0a077704e831f4d1e1a2745",
+    "again": "e6354e7ad49d408d0de5f7db99d1d12eb87ba5b58d6fbf2c45ec1411f10c244f",
+    "merge_a_again": "0e430c5f1e7b84c5c274a1edf69e14039e4f1cfe70279eb36e7a6ce378d40f86",
+    "merge_b_again": "067b9c287e3fa35d95efd99c4bef16ec8e06016d36158d9b33c67d6906cb2f55",
+    "brief": "c36af73c1008bb4e8da5f0eefc90f5b141950324f34a96ae37524ef361e1fcad"
+  },
+  "smokes": {
+    "merge_a": {
+      "sha256": "a1f9b3d67ae54f5cdd4ad1cdd9b87de7ddfc020c370ac991a52c223f72bc03cd",
+      "words": 6812,
+      "characters": 36979
+    },
+    "merge_b": {
+      "sha256": "1e12b6d88ad9714c1056344b824e9d5f39a5dc1baae251018ddba8b1aa39f97c",
+      "words": 6790,
+      "characters": 38048
+    }
+  },
+  "merges": {
+    "a": {
+      "sha256": "495232b3b2c3e892a92300d0a272b355b350fe7543bbaf9927fb5e000cc9cc92",
+      "words": 2827,
+      "characters": 19313,
+      "groups": 36
+    },
+    "b": {
+      "sha256": "70d2e8b2b5c5cac28e5638d74ac3d0df264f095fe2738c3514823cf031e19c3d",
+      "words": 2614,
+      "characters": 17302,
+      "groups": 39
+    }
+  },
+  "makers": {
+    "G1": {
+      "base": "http://192.168.0.94:9292/v1",
+      "alias": "c0.granite-4.1-30b",
+      "timeout": 900,
+      "max_tokens": 4096,
+      "temperature": 0,
+      "presence_penalty": 0
+    },
+    "G2": {
+      "base": "http://192.168.0.94:9292/v1",
+      "alias": "c0.gemma-26b",
+      "timeout": 900,
+      "max_tokens": 4096,
+      "temperature": 0,
+      "presence_penalty": 0
+    },
+    "G3": {
+      "base": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "timeout": 300,
+      "max_tokens": 4096,
+      "temperature": 0,
+      "thinking": {
+        "type": "disabled"
+      },
+      "response_format": {
+        "type": "json_object"
+      },
+      "alias": "deepseek-flash"
+    }
+  },
+  "placer": "G1",
+  "must_pass": [
+    "merge_a"
+  ],
+  "what_follows": {
+    "G1": {
+      "not in": "G2 is smoked",
+      "in": "G1 merges",
+      "its merge for a unreadable": "G2 is smoked",
+      "its merge for a readable": "G1 merges b, G1 places"
+    },
+    "G2": {
+      "not in": "G3 is smoked",
+      "in": "G2 merges",
+      "its merge for a unreadable": "G3 is smoked",
+      "its merge for a readable": "G2 merges b, G1 places"
+    },
+    "G3": {
+      "not in": "the planner decides",
+      "in": "G3 merges",
+      "its merge for a unreadable": "the planner decides",
+      "its merge for a readable": "G3 merges b, G1 places"
+    }
+  },
+  "reasons_of_merge": [
+    "not given",
+    "doubled",
+    "no such kind",
+    "no JSON"
+  ],
+  "price": {
+    "input_per_million": 0.3,
+    "output_per_million": 1.2,
+    "read_on": "2026-12-14",
+    "page": "https://api-docs.deepseek.com/quick_start/pricing",
+    "basis": "peak hours, no cache hit"
+  },
+  "estimate": {
+    "requests": 16,
+    "tokens_in": 136022,
+    "tokens_out": 45800,
+    "usd": 0.09576660000000001,
+    "cap_usd": 0.1436499,
+    "spent_before_usd": 0.58
+  },
+  "qualifier": {
+    "G1": "made by a local language model from the phrases of {readers} on 33 documents; no expert or operator judgment; a candidate is not a finding; the second attempt at MERGE, whose reply was given another form after counts of the first attempt were seen",
+    "G2": "made by two local language models, one for the merge and one for the rest, from the phrases of {readers} on 33 documents; no expert or operator judgment; a candidate is not a finding; the second attempt at MERGE, whose reply was given another form after counts of the first attempt were seen",
+    "G3": "made by a local language model and, for the merge, a cloud language model, which also wrote part of the phrases and judges in MV-42, so that the codebook, its phrases and its test are not independent, from the phrases of {readers} on 33 documents; no expert or operator judgment; a candidate is not a finding; the second attempt at MERGE, whose reply was given another form after counts of the first attempt were seen",
+    "None": "sorted by a local language model and merged by none of the makers asked, from the phrases of {readers} on 33 documents; no expert or operator judgment; a candidate is not a finding; the second attempt at MERGE, whose reply was given another form after counts of the first attempt were seen"
+  },
+  "readings": [
+    "the phrases cannot be sorted by this model",
+    "the open labels give no usable roles",
+    "a candidate codebook: <n> roles and <m> marks found by discovery go on"
+  ],
+  "bars": {
+    "repairs": 0.1,
+    "unplaced": 0.1,
+    "fits_none": 0.3,
+    "full": 0.03,
+    "low": 0.01,
+    "roles": 4
+  },
+  "most": {
+    "categories": 20,
+    "marks_of_a_phrase": 3
+  },
+  "seeds": {
+    "numbers": 41000,
+    "beside": [
+      41001,
+      41002
+    ],
+    "tries": [
+      41003,
+      41004
+    ],
+    "judges": [
+      41005,
+      41006
+    ],
+    "place": {
+      "a": 41007,
+      "b": 41008
+    }
+  },
+  "attempts": 3,
+  "cap": 1600,
+  "place_max": 1000,
+  "context": 16384,
+  "length": 40000,
+  "limits": {
+    "role": 14,
+    "mark": 10
+  },
+  "mv40": {
+    "freeze_sha256": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588",
+    "module_sha256": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "record_sha256": "2994dc935edfe0c46d51f4e467abfdd2932257c8899215809163a39530c0a142"
+  },
+  "reused_sha256": {
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "move_reports.py": "f27ef05bd156f2039d799ff866c1134494dde8e17d05897627b3bfb064486f85",
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
+    "open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a",
+    "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
+    "service/candidates.py": "0ee5b767096821a87ceb74c4cb5b6adb97b28210381b5c7c63a8bc12f22aeb59",
+    "service/embedder.py": "6b68ef6e4a6f43928a0d6fde16bdf12c2467f553225b459190f0aac38cefc04a",
+    "service/normalize.py": "74ed72c8077727e8b3967a0fa8cf38fe3bbbbba9dc001fa0c073b76fd24c0826",
+    "open_codebook.py": "62e42cc04c67e0cffd08f581b28e24fe4217751683a54532d5aec1297b35b43e"
+  },
+  "model_files_sha256": {
+    "model.onnx": "97142bef4a6909ffd37adb83c63caa47a8f71f8bf8800f01734f388b98034769",
+    "model.onnx.data": "303112e49a08e26e450d7cf90c3fecf2978983433432db4d1bdc5eb2ecd8e1f0",
+    "tokenizer.json": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08"
+  },
+  "commands": [
+    "freeze",
+    "smoke G1",
+    "merge G1",
+    "smoke G2",
+    "merge G2",
+    "smoke G3",
+    "merge G3",
+    "place",
+    "seal",
+    "compare judges",
+    "compare third",
+    "compare pass",
+    "read",
+    "place --operator"
+  ]
+}
