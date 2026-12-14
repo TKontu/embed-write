@@ -216,8 +216,8 @@ class EntryTests(unittest.TestCase):
                     self.assertEqual((got, why[1]), ({}, out))
                 else:
                     self.assertEqual(got, {1: want})
-        got, why, _ = t.entries(replied(*((1, 'greets the reader', [x]) for x in (1,)), (2, 'warns of a', [1, 2, 3, 4])),
-                                self.SHOWN, t.Form('place_b', [1, 2, 3, 4], 4))
+        got, why, _ = self.entries((1, 'greets the reader', [1]), (2, 'warns of a', [1, 2, 3, 4]), which='place_b',
+                                   kinds=4)
         self.assertEqual((got, why[2]), ({1: (1,)}, out))  # four are too many
 
     def test_the_schema_fixes_the_fields_the_ids_and_what_fits_may_hold(self):
@@ -250,10 +250,9 @@ class PartTests(unittest.TestCase):
 
     def test_fewer_items_where_the_prompt_would_be_too_long(self):
         text = lambda part: 'x' * (3000 * len(part))
-        for again in (False, True):
+        for again, want in ((False, [10, 10, 10, 10]), (True, [13, 13, 13, 1])):  # 13 make 39,000 characters
             got = t.parts(list(range(40)), 20, again, text)
-            self.assertEqual(sum(got, []), list(range(40)))
-            self.assertEqual(max(map(len, got)), 13)  # 39,000 characters
+            self.assertEqual((sum(got, []), [len(x) for x in got]), (list(range(40)), want))
         self.assertEqual([len(x) for x in t.parts([1], 20, False, lambda part: 'x' * 40000)], [1])
         with self.assertRaisesRegex(SystemExit, 'stopped.*planner'):
             t.parts([1], 20, False, lambda part: 'x' * 40001)
@@ -328,7 +327,7 @@ class MergeReplyTests(unittest.TestCase):
     def test_an_entry_without_a_name_or_a_definition_is_passed_over_and_its_groups_are_missing(self):
         for part in (dict(name=' '), dict(definition=''), dict(name=None), dict(definition=7)):
             with self.subTest(part):
-                got = self.parse(kind(groups=self.span(1, 19)), kind(**dict(dict(name='Step', groups=[19, 20]), **part)))
+                got = self.parse(kind(groups=self.span(1, 19)), kind(**dict(name='Step', groups=[19, 20]) | part))
                 self.assertTrue(got['readable'])
                 self.assertEqual((len(got['categories']), got['none']), (1, [19, 20]))
                 self.assertEqual((got['repairs']['missing'], got['repairs']['incomplete']), (2, 1))
@@ -674,8 +673,9 @@ class StageTests(unittest.TestCase):
 
     def confirm(self, **overrides):
         (self.records/'open_codebook.json').write_text(json.dumps(dict(
-            gate='open_codebook', aliases=dict(G1=G, G2=G2), opt_in='MV-41 under D-092', confirmed_by='fixture', threshold='t',
-            metric='m', confirmed_at='2026-12-13T00:00:00Z', freeze_sha256=mz.ec.sha256(self.out/'freeze.json'),
+            gate='open_codebook', aliases=dict(G1=G, G2=G2), opt_in='MV-41 under D-092', confirmed_by='fixture',
+            threshold='t', metric='m', confirmed_at='2026-12-13T00:00:00Z',
+            freeze_sha256=mz.ec.sha256(self.out/'freeze.json'),
             module_sha256=mz.ec.sha256(t.__file__)) | overrides))
 
     def mv42(self):
@@ -731,7 +731,8 @@ class StageTests(unittest.TestCase):
 
     SENDING = (('smoke', 'G1'), ('sort', None), ('merge', None), ('place', None), ('place', 'operator'),
                ('compare', 'pass'))
-    EVERY = SENDING + (('smoke', 'G2'), ('groups', None), ('seal', None), ('compare', 'judges'), ('compare', 'third'), ('read', None))
+    EVERY = SENDING + (('smoke', 'G2'), ('groups', None), ('seal', None), ('compare', 'judges'), ('compare', 'third'),
+                       ('read', None))
 
     # --- refusals
 
@@ -1608,14 +1609,15 @@ class StageTests(unittest.TestCase):
             t.main(['read'])
         text = seen.getvalue() + (self.out/'results.json').read_text()
         self.assertIn('d00', re.sub(r'\b[0-9a-f]{64}\b', '', 'f' * 61 + 'd00 ["d00", "s0"]'))
-        text = re.sub(r'\b[0-9a-f]{64}\b', '', text)  # a sha256 can hold 'd00' by chance; a document id cannot hide in one
+        # a sha256 can hold 'd00' by chance; a document id cannot hide in one
+        text = re.sub(r'\b[0-9a-f]{64}\b', '', text)
         for word in ('Kind', 'the reader', *ROLES, *MARKS, 'Prior', 'd00', 'Does it'):
-            self.assertNotIn(word, text)
+            self.assertNotIn(word, text.replace('cloud language model', ''))
         got = json.loads((self.out/'results.json').read_text())
         self.assertEqual((got['number'], got['reading'].split(':')[0]), (3, 'a candidate codebook'))
         self.assertEqual(got['qualifier'], t.qualifier(self.readers))
         self.assertEqual((got['readers'], got['made_by_model']), (self.readers, G))
-        self.assertEqual(got['phrases_shown'], dict(merge_a=12, merge_b=12))
+        self.assertEqual(got['phrases_shown'], dict(a=12, b=12))
         self.assertIn('place_a', got['replies'])
         goes = json.loads((self.out/'candidates.json').read_text())
         self.assertEqual([c['rule'] for c in goes['roles']['goes']], [1] * 5 + [2] * 5 + [3] * 4)
@@ -1677,7 +1679,8 @@ class StageTests(unittest.TestCase):
         self.rules['sort'] = lambda prompt: 'no'
         self.upto('sort')
         got = self.stage('read')
-        self.assertEqual((got['number'], got['b_lines_missing']['words'], got['b_lines_missing']['over']), (1, None, []))
+        missing = got['b_lines_missing']
+        self.assertEqual((got['number'], missing['words'], missing['over']), (1, None, []))
         self.assertEqual(got['b_lines_missing']['annotators']['L']['share'], 3 / 120)
 
     def test_the_bar_and_its_words_are_frozen_and_the_rows(self):
@@ -1865,7 +1868,8 @@ class ModuleTests(unittest.TestCase):
         self.assertIn('D-099', record['why_this_freeze'])
 
     def test_command_line(self):
-        for argv, want in ((['smoke', 'G2'], ('smoke', 'G2')), (['groups'], ('groups', None)), (['place'], ('place', None)),
+        for argv, want in ((['smoke', 'G2'], ('smoke', 'G2')), (['groups'], ('groups', None)),
+                           (['place'], ('place', None)),
                            (['place', '--operator'], ('place', 'operator')), (['compare', 'pass'], ('compare', 'pass')),
                            (['read'], ('read', None))):
             with mock.patch.object(t, 'run', return_value=dict(complete=False)) as run, \
