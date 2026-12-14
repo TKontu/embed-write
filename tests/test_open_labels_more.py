@@ -77,6 +77,11 @@ class PartOneTests(without_tests(first.StageTests, 'Labels')):
     def stage(self, stage, arm=None):
         return t.run(stage, arm, self.root, self.out, self.root)
 
+    def entries(self, prompt):
+        """The answers say the sentence's numbers in letters, so that they differ in the normal form too."""
+        spelt = str.maketrans('0123456789', 'bcdfghjklm')
+        return [x | {k: x[k].translate(spelt) for k in ('doing', 'notable')} for x in super().entries(prompt)]
+
     def drawn_now(self, frozen):
         its = frozen['discovery']
         return [(tuple(x['section']), x['start'], x['end']) for x in its['order'][:its['drawn']]]
