@@ -113,7 +113,8 @@ class PageTest(unittest.TestCase):
         self.assertEqual(list(inspect.signature(rg.page_data).parameters), ['sections', 'definitions'])
 
     def test_no_field_a_model_answer_could_stand_in(self):
-        self.assertEqual(set(self.view), {'schema', 'title', 'subtitle', 'meta', 'blocks', 'annotations'})
+        self.assertEqual(set(self.view), {'schema', 'title', 'subtitle', 'meta', 'option_hints', 'blocks',
+                                          'annotations'})
         for a in self.view['annotations']:
             self.assertLessEqual(set(a), ALLOWED)
             self.assertEqual((a['side'], a['kind']), ('right', 'question'))
@@ -128,7 +129,8 @@ class PageTest(unittest.TestCase):
     def test_a_smuggled_key_or_category_refuses(self):
         rg.check_blind(self.view)
         item = self.view['annotations'][0]
-        for bad in (dict(self.view, categories=[]), dict(self.view, labels=[]),
+        for bad in (dict(self.view, categories=[]),
+                    dict(self.view, option_hints={'report': 'a model said so'}), dict(self.view, labels=[]),
                     dict(self.view, annotations=[dict(item, category='report')]),
                     dict(self.view, annotations=[dict(item, fields={'L': 'report'})]),
                     dict(self.view, annotations=[dict(item, side='left')])):
@@ -149,6 +151,13 @@ class PageTest(unittest.TestCase):
         self.assertEqual(list(self.view['meta'].values()),
                          ['the eight moves are defined after the last section',
                           'about 150 sentences take about 45 to 60 minutes and can be done in two sittings'])
+
+    def test_every_option_has_one_short_hint_and_no_bubble_holds_it(self):
+        hints = self.view['option_hints']
+        for a in self.view['annotations']:
+            self.assertEqual(a['options'], list(hints))
+            self.assertFalse([h for h in hints.values() if h in a['body']])
+        self.assertTrue(all(0 < len(h) <= 100 and '\n' not in h for h in hints.values()))
 
     def test_every_frame_sentence_is_one_highlight_in_reading_order(self):
         blocks = {b['id']: b['text'].encode('utf-16-le') for b in self.view['blocks']}

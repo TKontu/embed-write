@@ -69,8 +69,20 @@ META = {'Definitions': 'the eight moves are defined after the last section',
 QUESTION = 'What does this sentence do here?'
 NONE = 'none of these'
 DEFINITIONS = 'The eight moves'
+# One line per option, the inventory's definition shortened: the template shows it on hover, on focus and in its menu
+# (the operator, 2026-12-14). Display only: the stored answer stays the option's name.
+HINTS = {
+    'apparatus': 'the document as an object: title, credits, navigation, caption, list lead-in, reference, notice',
+    'orient': 'tells what the text or the coming part is about, why it matters or what it will do',
+    'describe': 'says plainly what something is, how it is made up or done, or what state it is in',
+    'explain': 'gives the reason, cause or mechanism behind something',
+    'report': 'states what was observed, measured, found or happened',
+    'support': 'backs up a nearby point with evidence, an example, a comparison or a source',
+    'qualify': 'limits, contrasts or warns about something just said',
+    'conclude': "states the writer's own conclusion, judgment, summary or recommendation",
+    NONE: 'fits none of the eight moves'}
 BASIS = 'one marker, no model\'s answer in view'
-VIEW_KEYS = {'schema', 'title', 'subtitle', 'meta', 'blocks', 'annotations'}
+VIEW_KEYS = {'schema', 'title', 'subtitle', 'meta', 'option_hints', 'blocks', 'annotations'}
 ITEM_KEYS = {'id', 'side', 'kind', 'block', 'start', 'end', 'title', 'body', 'options', 'status'}
 
 
@@ -125,6 +137,8 @@ def check_blind(view) -> None:
     """Refuse a document with any field beyond the row's, where a model's answer could stand."""
     if set(view) != VIEW_KEYS:
         raise Refusal('refused: the page data has a field the row does not name')
+    if view['option_hints'] != HINTS:
+        raise Refusal('refused: the option hints are not the fixed ones')
     if any(not set(a) <= ITEM_KEYS or (a['side'], a['kind']) != ('right', 'question') for a in view['annotations']):
         raise Refusal('refused: an item is not a plain question')
 
@@ -132,8 +146,8 @@ def check_blind(view) -> None:
 def page_data(sections, definitions) -> dict:
     """The template's document: the sections whole, one question on each frame sentence, then the definitions.
     ``definitions``: the inventory, whose order is the options'."""
-    if len(definitions) != 8:
-        raise Refusal('refused: the inventory does not hold eight moves')
+    if [*definitions, NONE] != list(HINTS):
+        raise Refusal('refused: the inventory does not hold the eight moves')
     blocks, items, total = [], [], sum(map(_sentences, sections))
     for n, section in enumerate(sections, 1):
         heading = rp.show(section['heading'] or '')
@@ -157,8 +171,8 @@ def page_data(sections, definitions) -> dict:
     blocks.append({'id': 'moves-heading', 'type': 'h2', 'text': DEFINITIONS})
     blocks += [{'id': f'move-{k}', 'type': 'p', 'text': f'{name}: {definition}'}
                for k, (name, definition) in enumerate(definitions.items(), 1)]
-    view = {'schema': 'doc-review/1', 'title': TITLE, 'subtitle': SUBTITLE, 'meta': dict(META), 'blocks': blocks,
-            'annotations': items}
+    view = {'schema': 'doc-review/1', 'title': TITLE, 'subtitle': SUBTITLE, 'meta': dict(META),
+            'option_hints': dict(HINTS), 'blocks': blocks, 'annotations': items}
     check_blind(view)
     return view
 
