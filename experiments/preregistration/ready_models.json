@@ -1,0 +1,230 @@
+{
+ "gate": "ready_models",
+ "status": "Step 1 record. It takes effect only when the strong-model review passes and it is merged (D-034); no prediction on our sentences before that. The module refuses predict and read until this file stands on origin/main byte for byte.",
+ "confirmed_by": "Planner-drafted MV-48 under D-101 (D-031), completed by lane R313/A308, which submits this record in the PR of branch task/r313-mv48-module for strong-model review under D-034. The confirmation is that review and the merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+ "confirmed_at": "2026-12-14T08:28:25Z",
+ "freeze_path": "output/moves/mv48-r313/freeze.json",
+ "rule_source": "docs/todo-09-corpus.md, MV-48 (PR #1368); the texts from models_rule to limits are the row's",
+ "models_rule": "from MV-45's document alone, at most one hedge detector and two taggers of sentence roles (PubMed-RCT or CSAbstruct), only with a licence that allows this use as that document gives it and a published checkpoint with classes and, if it gives scores, a published threshold. Public weights are fetched once, pinned by revision and sha256, never with code from the publisher run on our text unless read first, and run offline. A kind without such a model is left out and said so. Input: in the form MV-42 takes, where one exists (ONNX with a `tokenizer.json`, the sentence alone); a model that needs its neighbours gets the section's frame sentences in order, as its publisher describes, fixed in the freeze. Environment: the runtime's or MV-36's training environment as pinned; a new package only outside `requirements.txt` and outside that environment, named in the freeze.",
+ "labels_rule": "the taggers on MV-36's 4,153 sentences with M's and D's stored moves. The hedge detector only if two readers' stored labels exist that mark doubt or certainty per sentence, under a freeze that names both readers; the lane names the row and counts them before the freeze, without scoring. If there are none, the detector is left out.",
+ "crosswalk_rule": "per model, which published class stands for which stored label, or for none, fixed in the freeze from the published class definitions and our labels' definitions, with no prediction in view; the counts per move of MV-36's record are public and known. One crosswalk, no alternatives.",
+ "metric": "per mapped label, yes or no: kappa of the model with M, with D, and kappa(M, D), on the sentences both answered, interval by whole documents as in MV-36; for a tagger also its kappa over the mapped labels together, and recall and precision.",
+ "threshold": "(1) \"already does well on the old label\" if its kappa with each reader is at least 0.60 and at least kappa(M, D) minus 0.05; (2) \"does not stand in for a head on the old label\" if the upper end of the interval with either reader is under 0.60; (3) \"cannot tell at this size\". Each carries \"against labels of two language models under the old scheme; no expert or operator judgment\". A kappa that is not a number meets no bar; that label reads (3) and says so. No label mapped: no reading, said so.",
+ "consequences": "nothing is replaced or skipped by this row: MV-42's own baselines decide under the new scheme, chosen by a session that has not seen this row's figures. If every mapped label reads (2), MV-46 plans for a head everywhere unless MV-42 says otherwise.",
+ "limits": "models trained on abstracts or biomedical text are read on other kinds of document; classes and labels were made for different purposes, so a low figure can be the crosswalk's; nothing is tuned.",
+ "chosen_by_the_lane": [
+  "One hedge detector and no tagger of sentence roles: the study finds no licence stated for any ready tagger of PubMed-RCT or CSAbstruct roles. The 4,153 sentences of MV-36 therefore get no prediction here.",
+  "Of the two hedge detectors with a licence and classes, the one trained on biology, news and Wikipedia, not the one made for social media.",
+  "Label source EP-45, not EP-48 or EP-52 and no pooling: it alone holds sentences with and without a word of the hedge word list, and its readers saw the sentence alone, as the model does.",
+  "Answered means yes or no; all three kappas and intervals use the sentences both readers answered so. A sentence the model gives no class is a miss.",
+  "A sentence is hedged if any word has a class mapped to hedged; no threshold, the publisher gives none. Any of the three kappas not being a number gives reading (3).",
+  "Input as the publisher's library builds it, 128 pieces at most; the rest of a longer sentence is not read. 32-bit, where the library uses mixed precision on a card.",
+  "Interval seed 48000. The unweighted figures decide, as in MV-36; the figures weighted back to the corpus and the counts stand beside and decide nothing."
+ ],
+ "known_before_freeze": "No prediction on a stored sentence was made and no label was counted per class by this lane. Seen while looking for the label source: the published design note docs/discovery/probe-gate-design-r313.md, which gives counts per answer for this question (EP-45's sentences with a listed word: 268 yes and 7 no from both; EP-48: 203 yes from M, 92 from D) and scores of the project's own probes; also MV-36's public counts. The model was run only on the card's example and on invented sentences.",
+ "limits_of_this_freeze": [
+  "Half the sentences were drawn for holding a listed hedge word, and there both readers say yes almost always: the unweighted kappas are easier to raise than in the corpus.",
+  "The model was trained partly on a corpus whose cue words overlap with such lists.",
+  "The question is whether a sentence is hedged, under EP-45's wording, not the wording of a later scheme."
+ ],
+ "not_available": "No ONNX file and no tokenizer.json is published for this model: PyTorch weights, loaded as tensors only, and the published vocabulary.",
+ "commands": {
+  "before": "git fetch origin   # from a checkout of a main that holds this record; the stages compare it with origin/main",
+  "predict": "/work/gpuqueue/bin/gq run -c gpu.3090#0 -e 5m -n \"embed-write MV-48 predict\" -- env OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write-train/venv/bin/python -m experiments.ready_models predict",
+  "read": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-48 read\" -- env OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.ready_models read"
+ },
+ "row": "MV-48",
+ "module_sha256": "16a8140ef35a6abe7d5b42e07ec3d78fec15ac74ff7e6bb39f15a2985e07810d",
+ "reused_sha256": {
+  "epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
+  "epistemic_stats.py": "bdfaba64bbe23cefdaffb1723da3e7f8c3c036ef783bab687dc67ce3da34b32b",
+  "move_probe.py": "94c548623bf468671c5fa533b1a3e877ae30dec4f78b8efd22c6899f06f0b58a",
+  "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+  "move_tagger.py": "a94e4320cd6e23367b64158fc83182eb312b08cc694a21c3d23b07e9901d8202",
+  "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+  "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+  "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+  "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+  "preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7",
+  "epistemic_probe_vs_direction.py": "847e1ef0da06f4d89999192d73c1b713da93862d112457b27e58077dba58d418"
+ },
+ "model": {
+  "name": "jeniakim/hedgehog",
+  "revision": "d3a64a1c24dce72e4a52c63570f7faa744678f55",
+  "licence": "MIT, as the model card states it; trained on the Szeged Uncertainty Corpus (CC BY-SA)",
+  "path": "/work/embed-write-train/ready/hedgehog/d3a64a1c24dce72e4a52c63570f7faa744678f55",
+  "files_sha256": {
+   "README.md": "3e643c0e5aee1ef988785b7bac2d32892e894e4bda82b2c646c3cb712420747c",
+   "config.json": "8dce0c630f7ce1cd1f281f8869a5e686116cff6d2d84d1f137836a3065b3fa6e",
+   "model_args.json": "31ae5fd070606bae93f17538ccaa305a606e287a0e04012560aaac0f9e0a802e",
+   "pytorch_model.bin": "df0a11db02a0be2fe4699cf9944088f411a269f046bc3f6e615293803d57bb8e",
+   "special_tokens_map.json": "303df45a03609e4ead04bc3dc1536d0ab19b5358db685b6f3da123d05ec200e3",
+   "tokenizer_config.json": "3491eae8d679217046dff60dd97425e5645b32a8f104e7d2330c37ad259cef68",
+   "vocab.txt": "eeaa9875b23b04b4c54ef759d03db9d1ba1554838f8fb26c5d96fa551df93d02"
+  },
+  "classes": [
+   "C",
+   "D",
+   "E",
+   "I",
+   "N"
+  ],
+  "threshold": "none: a word has the class with the highest output"
+ },
+ "left_out": {
+  "gubartz/cls_scibert_pubmed_rct": "tagger of roles; the study finds no licence stated",
+  "typeof/distilbert_base_uncased_csabstruct": "tagger of roles; the study finds no licence stated",
+  "titipata/detecting-scientific-claim": "has a tagger of roles; the study finds no licence stated",
+  "ChrisLiewJY/BERTweet-Hedge": "MIT, but the row takes one hedge detector and this one was made for social media"
+ },
+ "crosswalk": {
+  "C": {
+   "label": null,
+   "published": "certain: not a cue of uncertainty",
+   "why": "the card gives it to every word that is no cue"
+  },
+  "D": {
+   "label": "hedged",
+   "published": "doxastic: the proposition expresses beliefs and hypotheses",
+   "why": "a statement given as a belief or a hypothesis limits the writer's commitment, which our definition counts as hedged"
+  },
+  "E": {
+   "label": "hedged",
+   "published": "epistemic: possible, but its truth cannot be decided at the moment",
+   "why": "the writer signals uncertainty; the published example word is one of our definition's own"
+  },
+  "I": {
+   "label": null,
+   "published": "investigation: its truth is in the process of being determined",
+   "why": "\"examined\" asserts plainly that something was looked into; the writer signals no uncertainty"
+  },
+  "N": {
+   "label": null,
+   "published": "condition: true or false depending on another proposition",
+   "why": "a conditional is asserted plainly; it says on what something depends, not that the writer is unsure"
+  }
+ },
+ "labels": {
+  "hedged": {
+   "question": "Is the statement of the sentence hedged?",
+   "definition": "yes: the writer signals uncertainty or limits their commitment (perhaps, may, seems, likely, suggests). no: it is asserted plainly, without such a signal, or there is no statement.",
+   "source": "EP-45, dimension hedged_asserted"
+  },
+  "source": "EP-45",
+  "readers": {
+   "M": "minimax",
+   "D": "deepseek"
+  },
+  "files_sha256": {
+   "freeze.json": "6ef1d9c207dc64b8af967c0d108d39fa234eb881e8ad5a835ace1fa00248ba96",
+   "labels.jsonl": "19639a35c65b305a655bf629b6e9df6e377485ed845c08dbcba32f23171d3980",
+   "sample.jsonl": "4e6767b17c09760f734f4c7a800e1d3bcc1544bcaec8157f6fd36176bf5452b3"
+  },
+  "prompts_sha256": "b00601cf1ef01b0415db9045d58cab391b5b123918392bdc0cebc7d590103608"
+ },
+ "counts": {
+  "sentences": 600,
+  "documents": 60,
+  "with_a_listed_word": 300,
+  "without": 300,
+  "both_answered_yes_or_no": 590,
+  "documents_of_these": 60,
+  "these_with_a_listed_word": 297
+ },
+ "pieces": {
+  "longest": 128,
+  "sentences_cut": 4,
+  "words": 16410,
+  "words_cut": 82
+ },
+ "token_ids_sha256": "e44884a9c0d201b5b38c51648f7887eea85262c35b91c7b8ba64bde2c0479cc6",
+ "labels_sha256": "86a366745d565eff695a4bf53d494e9bb313c9456cd7bde0896022e41bcef9f8",
+ "environment": {
+  "path": "/work/embed-write-train/venv/bin/python",
+  "python": "3.12.3",
+  "packages": {
+   "annotated-doc": "0.0.7",
+   "annotated-types": "0.8.0",
+   "anyio": "4.16.0",
+   "click": "8.5.1",
+   "cuda-bindings": "13.5.1",
+   "cuda-pathfinder": "1.9.1",
+   "cuda-toolkit": "13.2.2",
+   "filelock": "4.5.3",
+   "fsspec": "2026.9.0",
+   "h11": "0.16.0",
+   "hf-xet": "1.8.2",
+   "httpcore2": "2.18.1",
+   "httpx2": "2.18.1",
+   "huggingface_hub": "2.7.0",
+   "idna": "3.22",
+   "jinja2": "3.1.6",
+   "kernels": "0.19.1",
+   "markdown-it-py": "4.3.0",
+   "markupsafe": "3.0.4",
+   "mdurl": "0.1.2",
+   "mpmath": "1.3.0",
+   "networkx": "3.7",
+   "numpy": "2.5.5",
+   "nvidia-cublas": "13.4.1.3",
+   "nvidia-cuda-cccl": "13.3.5.0.6",
+   "nvidia-cuda-cupti": "13.2.86",
+   "nvidia-cuda-nvrtc": "13.2.86",
+   "nvidia-cuda-runtime": "13.2.86",
+   "nvidia-cudnn-cu13": "9.26.0.51",
+   "nvidia-cufft": "12.2.0.57",
+   "nvidia-cufile": "1.17.1.22",
+   "nvidia-cusolver": "12.2.0.11",
+   "nvidia-cusparse": "12.7.10.12",
+   "nvidia-cusparselt-cu13": "0.8.1",
+   "nvidia-nccl-cu13": "2.30.7",
+   "nvidia-nvjitlink": "13.5.79",
+   "nvidia-nvshmem-cu13": "3.7.2",
+   "nvidia-nvtx": "13.2.86",
+   "packaging": "26.4",
+   "pydantic": "2.14.4",
+   "pydantic_core": "2.50.5",
+   "pygments": "2.21.0",
+   "pysbd": "0.3.4",
+   "pyyaml": "6.0.4",
+   "regex": "2026.12.10",
+   "rich": "15.0.0",
+   "safetensors": "0.8.0",
+   "setuptools": "84.2.1",
+   "shellingham": "1.5.4",
+   "sympy": "1.14.0",
+   "tokenizers": "0.23.3",
+   "tomlkit": "0.15.3",
+   "torch": "2.15.0",
+   "tqdm": "4.70.1",
+   "transformers": "5.27.1",
+   "triton": "3.9.0",
+   "truststore": "0.10.5",
+   "typer": "0.29.3",
+   "typing-inspection": "0.4.5",
+   "typing_extensions": "4.16.0"
+  }
+ },
+ "settings": {
+  "batch": 64,
+  "pieces": 128,
+  "weights": "32-bit",
+  "attention": "sdpa",
+  "hub_kernels": false,
+  "threshold": null,
+  "interval_seed": 48000,
+  "draws": 2000
+ },
+ "bars": {
+  "kappa": 0.6,
+  "under_the_readers": 0.05
+ },
+ "readings": {
+  "1": "already does well on the old label",
+  "2": "does not stand in for a head on the old label",
+  "3": "cannot tell at this size"
+ },
+ "qualifier": "against labels of two language models under the old scheme; no expert or operator judgment",
+ "basis": "half of the sentences were drawn for holding a word of the project's hedge word list, so not a corpus rate",
+ "freeze_sha256": "019cd1dcc1b3e3b7e0e4a7e7a129af747637f511dc85ca10c96e87ee48c71486"
+}
