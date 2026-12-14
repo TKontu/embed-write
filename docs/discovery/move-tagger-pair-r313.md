@@ -65,3 +65,51 @@ $GQ run -c cpu:4 -e 5m -n "embed-write MV-54 read" -- $GATE read
 - The training tests (`tests/test_move_tagger_pair_training.py`) run in the training environment, apart from the gate, which skips them. There a planted second task that wants the same room in a very narrow encoder takes the moves' kappa from 1.00 to 0.21; random labels leave it at 1.00. In a wider small encoder the same second task disturbed nothing, which is why the planted case is narrow.
 
 What the lane chose where the row is silent is in the module's docstring and in the record under `chosen_by_the_lane`. Limits are the row's.
+
+## Step 2 run and reading (unaudited)
+
+Run by lane R313/A327 (2026-12-14) from clean commit `8d0cba35b289ff09a49e60b4267018f52ddfca35` (merge of PR #1385, with `origin/main` fetched), using the second freeze `output/moves/mv54-r313/freeze.json` (sha256 `70e3b3bf72177df97866e3b113b09df078dba819acd417426b97145cd340b77b`; `output/moves/mv54-r313-superseded-969907c/` was neither used nor edited). `read` was run once.
+
+**UNAUDITED:** the D-023 audit comes before this reading is reported.
+
+- **Reading (1):** `"not decided: a model did not train; stalled starts: moves arm, head moves 2 of 17, zones arm, head zones 22 of 25, shared arm, head moves 1 of 16, shared arm, head zones 1 of 16"`.
+- **Reference:** against LLM-built labels of two language models (MiniMax and DeepSeek in MV-20/MV-27/MV-28 for moves and ZP-01/ZP-14 for zones), which also trained the models; documents held out; no expert or operator judgment.
+- **Leads to:** the planner decides. No product use.
+- **Why (short folds):** the `zones` arm finished with fewer than three non-stalled models in all five test folds (fold 0: 1, fold 1: 1, fold 2: 1, fold 3: 0, fold 4: 0). As preregistered, `predict` read no test fold and wrote no predictions, and `read` produced no test-fold `D`, leave-out, or `each_place_alone` figures (`figures: null`, `each_place_alone: null`).
+- **MV-49:** MV-49's figure for means of three is not cited here (not checked on `main`, per packet non-goal; reading (1) produced no test-fold `D` figures).
+
+### Stalled starts by arm and head
+
+Stalled rule: epoch-3 training loss at or above `0.95` of the fold's class-share loss, judged per head. Every model (58 total) had finite losses (`finite: true`).
+
+| Arm | Head | Models trained | Stalled | Non-stalled | Non-stalled by fold (0–4) |
+| --- | --- | ---: | ---: | ---: | --- |
+| `moves` | `moves` | 17 | 2 | 15 | 3, 3, 3, 3, 3 |
+| `zones` | `zones` | 25 | 22 | 3 | 1, 1, 1, 0, 0 |
+| `shared` | `moves` | 16 | 1 | 15 | 3, 3, 3, 3, 3 |
+| `shared` | `zones` | 16 | 1 | 15 | 3, 3, 3, 3, 3 |
+
+The `shared` arm had fewer stalled starts (1 of 16 on each head, the same model `fold-0/shared-54002`) than either single-task arm (`moves`: 2 of 17, `fold-1/moves-54001` and `fold-4/moves-54001`; `zones`: 22 of 25).
+
+### Beside, deciding nothing
+
+- **Kappa of each side and each place alone:** none (`figures: null`, `each_place_alone: null`; `predict` read no test fold).
+- **Agreement on own training sentences (counted non-stalled models):**
+  - `moves` arm, `moves` head: 15 of 15 models = `1.000` (all met MV-36's `0.60` floor).
+  - `zones` arm, `zones` head: 3 of 3 models = `1.000` (all met MV-36's `0.60` floor).
+  - `shared` arm, `moves` head: 15 of 15 models = `1.000`.
+  - `shared` arm, `zones` head: 15 of 15 models = `1.000`.
+
+### Execution log
+
+All stages ran with thread caps `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4` (D-081) and `PYTHONDONTWRITEBYTECODE=1`. No language model was loaded; unload N/A. Private result file: `output/moves/mv54-r313/results.json`, sha256 `e5f57c5a3f83d18fe2b09f2b362abf8a08b51cb83093d01df976eddb99e26bc3`.
+
+| Stage | Lease | Claim | Start–end (UTC) | Exit | Log |
+| --- | --- | --- | --- | ---: | --- |
+| `fit 0` | `2091bbb5d8` | `gpu.3090:1`, `cpu:4` | `19:49:50Z–20:15:11Z` | 0 | `/tmp/a327/fit0.log` |
+| `fit 1` | `cd4ab1849a` | `gpu.3090:1`, `cpu:4` | `19:52:46Z–20:17:14Z` | 0 | `/tmp/a327/fit1.log` |
+| `fit 2` | `621c0ff0b7` | `gpu.3090:1`, `cpu:4` | `20:15:12Z–20:35:26Z` | 0 | `/tmp/a327/fit2.log` |
+| `fit 3` | `2edcb54113` | `gpu.3090:1`, `cpu:4` | `20:17:14Z–20:41:23Z` | 0 | `/tmp/a327/fit3.log` |
+| `fit 4` | `2e77576071` | `gpu.3090:1`, `cpu:4` | `20:35:26Z–21:07:44Z` | 0 | `/tmp/a327/fit4.log` |
+| `predict` | `fe330b0e1e` | `gpu.3090:1`, `cpu:4` | `21:07:49Z–21:08:27Z` | 0 | `/tmp/a327/predict.log` |
+| `read` | `08ada5e353` | `cpu:4` | `21:17:27Z–21:17:36Z` | 0 | `/tmp/a327/read.log` |
