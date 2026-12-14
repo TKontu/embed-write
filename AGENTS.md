@@ -88,6 +88,12 @@ A job under a `cpu:N` lease caps its math threads at N in the command itself
 (D-081): numpy otherwise starts one thread per core of the box, which takes more than the lease and
 runs slower on a loaded machine.
 
+**Keep the queue stocked (D-102).** While runnable frozen work exists, at least one job of this project is
+queued or running for each of c0, the second 3090 and the CPU. Submit a job as soon as its inputs exist and
+let `gq` decide the order; chain dependent steps with a lane-side script that waits for its input (a review,
+merge or audit counts as input where the row demands it) and then queues itself. Freeze and review two or
+three runs ahead. An empty queue is reported in the news as an issue.
+
 **Card c0 and unloading (D-089).** A lane that holds a granted lease on `llm=c0.<model>` may replace any
 model on card c0 that no lease holds; never anything on c2, never a leased model. A lane that loads a
 llama-swap model unloads it when its run ends, also when the run fails or stops, so an idle model does
