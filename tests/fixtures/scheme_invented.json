@@ -1,0 +1,34 @@
+{
+  "candidates": [
+    {"kind": "role", "name": "alpha", "definition": "The sentence sets the scene for the walk.", "test": "Could a walker read it before leaving?", "question": "Is this one role, and is the name right?"},
+    {"kind": "role", "name": "beta", "definition": "The sentence tells what the walker met on the way", "test": "Does something happen in it?", "question": "Does this differ enough from setting the scene?"},
+    {"kind": "mark", "name": "gamma", "definition": "The sentence counts something.", "test": "Is there a number that could be checked?", "question": "Is counting worth a mark of its own?"}
+  ],
+  "not_shown": ["kept-away-1", "kept-away-2"],
+  "meta": {"Examples": "invented, to try the page"},
+  "sections": [
+    {"document": "invented-1", "heading": "The path to the mill", "paragraphs": [
+      {"text": "The path to the mill starts behind the old school and follows the stream. It is dry in summer. Boots are wise all the same, since the cows use it too.",
+       "sentences": [
+         {"text": "The path to the mill starts behind the old school and follows the stream.", "role": "alpha"},
+         {"text": "It is dry in summer."},
+         {"text": "Boots are wise all the same, since the cows use it too."}]},
+      {"text": "(Map on the school wall.)", "sentences": []},
+      {"text": "At the second gate we met a man with three geese. He asked the way to the fair. Nobody knew of a fair, and the geese had no opinion.",
+       "sentences": [
+         {"text": "At the second gate we met a man with three geese.", "role": "beta", "marks": ["gamma"]},
+         {"text": "He asked the way to the fair."},
+         {"text": "Nobody knew of a fair, and the geese had no opinion."}]}]},
+    {"document": "invented-2", "heading": "An evening at the lock", "paragraphs": [
+      {"text": "The sign 𝑥 marks the lock. The lock closes at dusk, and boats wait below it until morning. The keeper lives in the yellow house.",
+       "sentences": [
+         {"text": "The sign 𝑥 marks the lock."},
+         {"text": "The lock closes at dusk, and boats wait below it until morning.", "role": "alpha"},
+         {"text": "The keeper lives in the yellow house."}]},
+      {"text": "That evening eleven boats were waiting. One of them drifted loose and turned slowly in the basin. The keeper came out with a lamp and a long hook.",
+       "sentences": [
+         {"text": "That evening eleven boats were waiting.", "marks": ["gamma"]},
+         {"text": "One of them drifted loose and turned slowly in the basin.", "role": "beta"},
+         {"text": "The keeper came out with a lamp and a long hook."}]}]}
+  ]
+}
