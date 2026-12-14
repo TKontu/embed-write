@@ -1433,3 +1433,15 @@ expert judged anything; none is gate evidence.
 - **Bound by:** D-094 point 4 if an annotator is replaced or kept for a only; that step needs its own entry here.
 - **Unchanged:** MV-40's prompt, draw, order, readings, bars and cap; D-031, D-034, D-064, D-092.
 - **Overturn:** the operator or the loop manager.
+
+## D-096 — MV-40: annotator L is replaced by `c0.qwen3.8-27b` after the third smoke's shape; L for a only is the fallback (2026-12-14, planner under D-031 and D-034; supervised round 12, a diagnosing round, part 261)
+
+- **What the shape showed:** the third smoke of L (`c0.qwen4-35b-a3b-iq4`, lane A298, third freeze) did not pass: 10 of 10 a-lines, 8 of 10 b-lines, one b-line doubled, one absent. Its entries run `2a 2b 3a 2b 4a`: two `2b` lines that are not equal, the second where 3's b-line would stand, and no b-line for 3. No bracketed tag. Tags and true/false only; no reply was kept or read, and nobody judged anything.
+- **The case:** (iii) of row MV-40's "Said before the shape is seen" (D-095), after (iv) and (ii) were ruled out by the shape: L's b-lines are not trusted by number.
+- **Decided:** of the two ways (iii) names, the replacement first. The first annotator becomes N, `c0.qwen3.8-27b`: local, card c0, another family than E (`c0.gemma-26b`), neither MV-41's G nor MV-42's M or D. Only the alias changes; the smoke rule is not loosened and no reading, bar, prompt or cap changes. 3 attempts are carried as used.
+- **Why not L for a only at once:** MV-40 asks what two models say of a and of b; with L for a only every b rests on one model, which changes what MV-41 is built from. That is taken only after one other model has been tried.
+- **Said before N's smoke is seen:** N's smoke alone, then the planner decides from its shape. Passed: the rest of step 2 with N and E. Not passed by a b-line: no third model; a reviewed freeze keeps N for a only and E alone gives b, said in the row's title, in MV-41 and in the reading. Anything else: the planner decides and says why, D-094 point 4 open.
+- **Known limit:** N is of L's family (Qwen), so a slip of the family would come back; one smoke shows whether it does on this job, not how often over the run. The run's own counts of lines that do not parse stay the measure.
+- **How:** a reviewed freeze of MV-40 (its fourth) and of MV-41 (its fifth, since it pins MV-40's), strong-model review (D-014), lane R313/A299; no chat request before the merge.
+- **Unchanged:** D-019, D-023, D-031, D-034, D-064, D-069, D-089, D-092, D-094, D-095.
+- **Overturn:** the operator or the loop manager.
