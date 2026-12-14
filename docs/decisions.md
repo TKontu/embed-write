@@ -1457,3 +1457,17 @@ expert judged anything; none is gate evidence.
 - **How:** a reviewed freeze of MV-40 (its fifth) and of MV-41 (its sixth), strong-model review (D-014), lane R313/A301; no chat request before the merge.
 - **Unchanged:** D-019, D-023, D-031, D-034, D-064, D-069, D-089, D-092, D-094, D-095, D-096 but for the alias.
 - **Overturn:** the operator or the loop manager.
+
+## D-098 — MV-40: the format is fixed, not the model: JSON answers keyed by sentence, missing ones sent again by number; DeepSeek is the second reader now; no further freeze after a failed local smoke (2026-12-14, operator; assessed and passed by the loop manager, recorded by the planner in supervised round 14, part 263)
+
+- **The operator's words, verbatim as passed, about 05:20 UTC:** "As recommended". What was recommended, as passed: MV-40 gave no open answer in about nine hours, through three failed smokes and a context limit; the failure is one of format, not of science. (1) Fix the format and not the model: structured output keyed by sentence, fewer sentences a request or both, so that a wrong number, a doubled or a missing line cannot occur or is caught and sent again by its number; questions, sample, independence of the readers and the anchoring rules stay; a minimal freeze, reviewed once. (2) DeepSeek now, as the second and independent reader, under D-094's cap, estimated first and logged. (3) If the next local smoke fails, the fallback already decided and no further freeze cycle. Aim: open answers today.
+- **How it is applied (the planner's, D-031):** row MV-40, "The protocol of D-098" (part 263), written before any request under it.
+  1. One freeze holds three readers: L, `c0.qwen3.8-27b-hq` (D-097); D, DeepSeek (`deepseek-flash`, thinking off); E, `c0.gemma-26b`, only as the fallback. What happens after each outcome of a smoke is in the freeze, so no outcome needs a new one.
+  2. D waits for no local smoke and no card.
+  3. A slip in single entries no longer fails a smoke: entries are sent again by number, three tries in all.
+- **Replaces:** D-094 point 4 for MV-40 ("stays with two local models"); the smoke rule of D-095 and the cases of D-096 and D-097 "said before N's smoke is seen", since the line format they speak of is gone. No smoke of N was seen when this was written.
+- **What it costs, said now:** D is also a judge in MV-42 and helps to make what it judges there; MV-42 says so in its freeze and its reading. The operator's own documents are read by the local reader alone, never by D.
+- **Lane A301** (the alias alone, D-097) was at work when this came. It ends by itself; its PR is closed unmerged, since the freeze of D-098 replaces its own.
+- **Found the same day, for MV-41:** G, `c0.granite-4.1-30b`, is served with 16,384 tokens per slot in 2 slots (read from the server under a lease, 05:07 UTC; no chat request). MV-41's full-size SORT prompt alone has about 15,400 words, so it does not fit with an answer. MV-41 also has to take its readers from MV-40's result instead of the fixed pair L and E. Both are mended in one reviewed freeze of MV-41, before its first request and before any phrase is opened; MV-40 does not wait for it.
+- **Unchanged:** D-019, D-023, D-031, D-034, D-064, D-069, D-089, D-092, D-093, the 20 USD of D-094.
+- **Overturn:** the operator; the loop manager the planner's choices.
