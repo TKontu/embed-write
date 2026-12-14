@@ -73,14 +73,14 @@ DEFINITIONS = 'The eight moves'
 # (the operator, 2026-12-14). Display only: the stored answer stays the option's name.
 HINTS = {
     'apparatus': 'the document as an object: title, credits, navigation, caption, list lead-in, reference, notice',
-    'orient': 'tells what the text or the coming part is about, why it matters or what it will do',
-    'describe': 'says plainly what something is, how it is made up or done, or what state it is in',
-    'explain': 'gives the reason, cause or mechanism behind something',
-    'report': 'states what was observed, measured, found or happened',
-    'support': 'backs up a nearby point with evidence, an example, a comparison or a source',
-    'qualify': 'limits, contrasts or warns about something just said',
-    'conclude': "states the writer's own conclusion, judgment, summary or recommendation",
-    NONE: 'fits none of the eight moves'}
+    'orient': 'tells what the text or the coming part is about, why it matters or what it is going to do',
+    'describe': 'what something is, how it is made up or done, or its state: definitions, set-ups, background facts',
+    'explain': 'gives the reason, cause or mechanism behind something, or a step of a derivation or argument',
+    'report': 'states what was observed, measured, found or happened: a result, figure, event or outcome',
+    'support': 'backs up a point made nearby with evidence, an example, a comparison or another source',
+    'qualify': 'limits or contrasts what was just said: caveat, exception, objection, condition, assumption',
+    'conclude': "the writer's own position: conclusion, judgment, evaluation, emphasis, summary, recommendation",
+    NONE: 'fits none of the eight moves, or cannot be read as a sentence of the text'}
 BASIS = 'one marker, no model\'s answer in view'
 VIEW_KEYS = {'schema', 'title', 'subtitle', 'meta', 'option_hints', 'blocks', 'annotations'}
 ITEM_KEYS = {'id', 'side', 'kind', 'block', 'start', 'end', 'title', 'body', 'options', 'status'}
