@@ -272,7 +272,8 @@ def _cell(plan, digest, cell, engine=None, weights=False):
             line = _checked(folder, name, digest, want, weights)
             left = sum(not any(folder.glob(f'share-{round(100 * q)}-{k}-*.json')) for _, q, k in cells([draw]))
             _tell(f'{folder.name}/{name}', line, left)
-        return line | dict(name=f'{folder.name}/{name}', draw=draw, share=share, stalled=wide.stalled(line, base, judged))
+        return line | dict(name=f'{folder.name}/{name}', draw=draw, share=share,
+                           stalled=wide.stalled(line, base, judged))
     return wide.chain(range(first, first + SETTINGS['MV-50']['tries']), 1, line_of)
 
 
