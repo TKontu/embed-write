@@ -50,3 +50,95 @@ $GQ run -c cpu:4 -e 5m -n "embed-write MV-50 read" -- $GATE MV-50 read
 - Tests of the scaled schedule and of one whole `fit` job with a small random encoder: `tests/test_move_tagger_spread_training.py`, run in the training environment on a card, apart from the gate, which skips them.
 
 What the lane chose where the rows are silent is in the module's docstring and in the records under `chosen_by_the_lane`. Limits are the rows'.
+
+## The run (step 2)
+
+R313/A321, 2026-12-14. **Unaudited: the D-023 audit comes before either reading is reported.**
+
+**Basis (both rows):** LLM-built labels of two language models, M (MiniMax-M3) and D (deepseek-v4-flash), which also trained the tagger; 3,063 agreed sentences of 48 documents, whole documents held out; no expert or operator judgment. A kappa here is agreement with two language models, not correctness. Both freezes and records stood unchanged on `origin/main`, and the frozen module (`03afc0a07282d469e52887bbd90153da6d645393748f220836646ecf2fe1ca6c`) was not changed. Each `read` ran once.
+
+### MV-49 · Seed spread and stalled starts
+
+- **Reading (3), verbatim:** "other seeds alone move a mean of two models by 0.02 or more".
+- **Qualifier:** "against labels of two language models, which also trained it; documents held out; no expert or operator judgment".
+- **Leads to:** "MV-47's reading keeps its words and is reported with Z beside it; MV-46's freeze takes a bar of at least Z, or means of more models". On every reading the share of stalled starts goes to MV-46 for the number of seeds and replacements it plans. MV-47's frozen rule and reading are not changed by this row.
+- **Leave-one-seed-out rule (planner's note #1 on PR #1376, frozen code unchanged):** Z is also taken 15 times, each over the splits in which no model of one given seed enters either side's mean.
+- **Private result:** `output/moves/mv49-r313/results.json`, sha256 `f739d65b88a4b4b6a8bc2916e7cba7d8f1a309d5f4b6f8168795f6574057f7a3`.
+
+**Main figures (rounded to 4 places; the reading used unrounded values):**
+
+- **Z (means of 2, stalled rule applied; decides):** `0.0325` (`0.032516`); 15 leave-one-seed-out values range `0.0248 to 0.0365` (`0.024794 to 0.036511`) — all 16 values are at least 0.02; SD of one mean `0.0118`; share of distances ≥ 0.02 is `22.7%` (`0.2275`); splits left out `13` of 2,000 (`0.65%`).
+- **Share of stalled starts:** `20 of 75` (`26.7%`, `0.2667`), 95 % whole-seed resample interval `13.3% to 40.0%` (`0.1333 to 0.4000`, 0 resamples left out). By fold (0 to 4): `2, 4, 2, 6, 6`. By seed (36004 to 36018): `1, 3, 4, 0, 0, 1, 0, 1, 2, 1, 3, 0, 1, 0, 3`.
+- **Reading order:** (1) does not hold — all 75 models have finite losses, all 55 non-stalled models clear MV-36's training-agreement floor of 0.60 (lowest `0.9771`), and only `13` of 2,000 splits (under a tenth) were left out for means of two; (2) does not hold (Z and all 15 leave-one-seed-out values are ≥ 0.02); (3) holds.
+
+**Beside, deciding nothing:**
+
+| Rule | Models per side | Z (95th pct) | Leave-one-seed-out range | SD of one mean | Share ≥ 0.02 | Splits left out (of 2,000) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stalled rule applied | 1 | 0.0699 | 0.0453 to 0.0728 | 0.0235 | 44.0 % | 0 |
+| **Stalled rule applied (decides)** | **2** | **0.0325** | **0.0248 to 0.0365** | **0.0118** | **22.7 %** | **13** |
+| Stalled rule applied | 3 | 0.0202 | 0.0168 to 0.0216 | 0.0072 | 5.3 % | 272 |
+| As trained (stalled included) | 1 | 0.1945 | 0.1589 to 0.2005 | 0.0679 | 79.0 % | 0 |
+| As trained (stalled included) | 2 | 0.0944 | 0.0720 to 0.1015 | 0.0321 | 61.1 % | 0 |
+| As trained (stalled included) | 3 | 0.0604 | 0.0489 to 0.0627 | 0.0213 | 48.4 % | 0 |
+
+Each seed's pooled kappa as trained (36004 to 36018, stalled folds included):
+
+| Seed | 36004 | 36005 | 36006 | 36007 | 36008 | 36009 | 36010 | 36011 | 36012 | 36013 | 36014 | 36015 | 36016 | 36017 | 36018 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stalled folds | 1 | 3 | 4 | 0 | 0 | 1 | 0 | 1 | 2 | 1 | 3 | 0 | 1 | 0 | 3 |
+| Kappa | 0.656 | 0.604 | 0.530 | 0.682 | 0.695 | 0.672 | 0.688 | 0.668 | 0.643 | 0.642 | 0.535 | 0.694 | 0.634 | 0.707 | 0.487 |
+
+Per-model test-fold kappa summary across the 75 models (full 75-row table in private `results.json`): 55 non-stalled models `0.3533 to 0.7304` (median `0.6846`); 20 stalled models `0.2519 to 0.6885` (median `0.5588`). By fold (non-stalled count and range / stalled count and range): fold 0: `13` (`0.6090–0.6738`) / `2` (`0.4055–0.6289`); fold 1: `11` (`0.6436–0.7304`) / `4` (`0.3969–0.6885`); fold 2: `13` (`0.3533–0.6959`) / `2` (`0.3562–0.6666`); fold 3: `9` (`0.4960–0.7231`) / `6` (`0.3313–0.6826`); fold 4: `9` (`0.6975–0.7299`) / `6` (`0.2519–0.6601`).
+
+**A316 model provenance:** all 75 MV-49 models (seeds `36004..36018` × 5 folds: 75 `final-*.json` + 75 `final-*.safetensors`, 0 prediction files) in `output/moves/mv36-extra-seeds-r313/` were trained by lane R313/A316 using `/work/embed-write/.agent-runs/R313/extra_seeds.py` (sha256 `7e6e856cb0e361f2229b3352688c4089b7c27461a8ee8f3512964600e9f19bde`) under three `gq` leases, all exit 0: `ff6eb304db` (seeds 36004–36008, log `/work/embed-write/.agent-runs/R313/A316-36004.log`), `373abae533` (seeds 36009–36013, log `/work/embed-write/.agent-runs/R313/A316-36009.log`), and `8b26952dcb` (seeds 36014–36018, log `/work/embed-write/.agent-runs/R313/A316-36014.log`). `MV-49 extra` was never run.
+
+### MV-50 · Labelled documents needed
+
+- **Reading (2), verbatim:** "the last doubling of documents still gives a gain worth having".
+- **Qualifier:** "against labels of two language models, which also trained it; documents held out; no expert or operator judgment".
+- **Leads to:** "MV-44 plans for at least as many documents as here, and its freeze weighs more against their cost". No product use on any reading.
+- **Note beside the reading (per row's Bars):** MV-49 finds seeds alone move a mean of two models by Z = `0.0325` (≥ 0.02); here five models a share are averaged and their spread over draws is included in D's resample interval.
+- **Private result:** `output/moves/mv50-r313/results.json`, sha256 `36c99a32205995c944f9a3a02c8868a02c8cbcf08834478aea6ee752b5af1def`.
+
+**Main figures (rounded to 4 places; 2,000 resamples of whole documents and draws, 0 left out; the reading used unrounded values):**
+
+- **D = K(whole) − K(half) (decides):** `0.0717` (`0.071694`), 95 % interval `0.0278 to 0.1223` (`0.027752 to 0.122295`).
+- **Reading order:** (1) does not hold — all 100 counting models (75 MV-50 + 25 MV-49 whole-share) have finite losses and clear MV-36's training-agreement floor of 0.60 (MV-50 lowest `0.9985`, MV-49 lowest `0.9771`), no cell stalled five times (at most 2 stalls in one cell), and every fold had at least 9 non-stalled MV-49 models (≥ 5 required); (2) holds — the lower end of D (`0.0278`) is above 0 and D (`0.0717`) is at least 0.02.
+
+**K(s) by share and beside figures:**
+
+| Share | Docs (mean) | Sections (mean) | Labelled sentences (mean) | K(s) | 95 % interval | SD over 5 draws | Each draw (0 to 4) | Stalled / fitted |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 0.25 | 10.0 | 41.2 | 844.4 | 0.4515 | 0.3685 to 0.5190 | 0.0902 | 0.415, 0.547, 0.481, 0.314, 0.500 | 0 / 25 |
+| 0.50 | 19.4 | 81.8 | 1,659.9 | 0.6020 | 0.5475 to 0.6475 | 0.0508 | 0.651, 0.620, 0.634, 0.524, 0.580 | 0 / 25 |
+| 0.75 | 29.0 | 126.5 | 2,574.4 | 0.6624 | 0.6278 to 0.6929 | 0.0270 | 0.685, 0.658, 0.680, 0.618, 0.671 | 4 / 29 |
+| 1.00 | 38.4 | — | 3,322.4 | 0.6737 | 0.6425 to 0.7006 | 0.0180 | 0.661, 0.697, 0.673, 0.686, 0.652 | from MV-49 |
+
+Gains of whole over each smaller share (0 resamples left out):
+
+| Comparison | Gain | 95 % interval |
+| --- | ---: | ---: |
+| K(whole) − K(quarter) | 0.2222 | 0.1511 to 0.3049 |
+| **D = K(whole) − K(half) (decides)** | **0.0717** | **0.0278 to 0.1223** |
+| K(whole) − K(three quarters) | 0.0113 | -0.0162 to 0.0411 |
+
+Four MV-50 fits stalled (all at share 0.75) and were refitted with the same documents: `draw-1/share-75-3-50110`, `draw-3/share-75-2-50130`, `draw-3/share-75-4-50130`, and `draw-3/share-75-4-50131` (79 models fitted in total for 75 counting models).
+
+### Run log (R313/A321)
+
+Every stage ran under a `gq` lease with math threads capped at 4 (`OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, D-081). MV-50 `fit` leases were submitted at `-e 55m` and revised from the pace line (planner's note #2; `/tmp/a321/revise.log`). No language model was loaded; model unload is N/A.
+
+| Stage | Exit | Lease | Claim | Card | Start (UTC) | End (UTC) | Models | Logs |
+| --- | ---: | --- | --- | --- | --- | --- | ---: | --- |
+| MV-50 fit draw 0 | 0 | `92848e4ff3` | `gpu.3090:1`, `cpu:4` | `cuda=0` | 14:00:20 | 14:48:12 | 15 | `/tmp/a321/fit0.{out,err,exit}` |
+| MV-50 fit draw 1 | 0 | `cdef867031` | `gpu.3090:1`, `cpu:4` | `cuda=0` | 12:07:09 | 13:11:12 | 16 | `/tmp/a321/fit1.{out,err,exit}` |
+| MV-50 fit draw 2 | 0 | `9a7ce2e14d` | `gpu.3090:1`, `cpu:4` | `cuda=1` | 12:07:28 | 13:08:45 | 15 | `/tmp/a321/fit2.{out,err,exit}` |
+| MV-50 fit draw 3 | 0 | `29c0f257c4` | `gpu.3090:1`, `cpu:4` | `cuda=1` | 13:08:45 | 14:06:28 | 18 | `/tmp/a321/fit3.{out,err,exit}` |
+| MV-50 fit draw 4 | 0 | `fcd3384b16` | `gpu.3090:1`, `cpu:4` | `cuda=0` | 13:11:12 | 14:00:20 | 15 | `/tmp/a321/fit4.{out,err,exit}` |
+| MV-49 predict | 0 | `55b67a9830` | `gpu.3090:1`, `cpu:4` | `cuda=0` | 22:33:52 | 22:42:17 | 75 | `/tmp/a321/predict49.{out,err,exit}` |
+| MV-49 read | 0 | `e9a9368d84` | `cpu:4` | — | 22:42:17 | 22:45:48 | 75 | `/tmp/a321/read49.{out,err,exit}` |
+| MV-50 predict | 0 | `92a44827e1` | `gpu.3090:1`, `cpu:4` | `cuda=0` | 22:52:26 | 23:02:05 | 75 | `/tmp/a321/predict50.{out,err,exit}` |
+| MV-50 read | 0 | `e0c2f749ed` | `cpu:4` | — | 23:02:06 | 23:02:59 | 75 | `/tmp/a321/read50.{out,err,exit}` |
+
+Chain log: `/tmp/a321/chain.log` (ended cleanly `2026-12-14T23:02:59Z`). Five missing gate tests from PR #1376's review were added to `tests/test_move_tagger_spread.py` (tests only; module, records and freezes unchanged).
