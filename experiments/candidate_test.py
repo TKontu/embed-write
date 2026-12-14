@@ -199,8 +199,9 @@ THE NEW ONE
 
 
 def _mv41():
-    """MV-41's module: list 1 and 2, the judges' brief, its parser, and the look at main."""
-    return import_module('experiments.open_codebook')
+    """MV-41's module as its second attempt runs it (D-104): the folder of the seal, list 1 and 2, the judges' brief,
+    its parser, and the look at main."""
+    return import_module('experiments.open_codebook_keyed').book
 
 
 def _today():
@@ -846,7 +847,7 @@ def _module_hash():
 
 def _reused():
     modules = (budget, budget.mv18, ep45, es, mc, mi, mr, ms, mt, mw, mz, mz.ec, ol, tp, preregistration, onnx, rp,
-               _mv41())
+               _mv41(), import_module('experiments.open_codebook_keyed'))  # the first is open_codebook.py's file
     return {Path(m.__file__).name: mz.ec.sha256(m.__file__) for m in modules if getattr(m, '__file__', None)}
 
 
