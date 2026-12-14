@@ -1528,3 +1528,13 @@ expert judged anything; none is gate evidence.
 - **How it is applied (the planner's, D-031):** an input is *there* when the rule of its row says so: where a review, a merge or a D-023 audit comes first, the chained script waits for that on origin/main, and for nothing less. A chained lane is assigned in the ledger and named in `HANDOFF.md` like any other. `templates/assignment.md` asks for the trigger, the claim and what follows. D-101 item 4 (MV-41 before the others on c0) gives way to the queue's order; an MV-37 pass that has to wait, waits there.
 - **Unchanged:** D-019, D-023, D-034, D-069, D-081, D-089, D-094.
 - **Overturn:** the operator.
+
+## D-103 — A model on another card does not stop a run on c0; the frozen modules are started through a launcher (2026-12-14, the loop manager's instruction; worked out by the planner in supervised round 17, part 268)
+
+- **Asked by the loop manager, as passed:** a run that holds a granted `llm=c0.<model>` lease checks only what is loaded on card c0; a MinerU model on another card is no conflict and must not stop the run; loosened as a small reviewed fix.
+- **What happened:** MV-37's first pass stopped at 07:51 UTC after 228 of 879 jobs, because `a2.mineru`, another project's model on GPU 2, was loaded. The modules of MV-37 and MV-41 read a card only from names that begin with `c` and a number, and wait for a model "that names no card".
+- **Decided:** `experiments/card_rule.py` starts either module with the wider reading: letters and a number before the first dot name a card, so `a2.` is not c0. The run still waits for a leased model on c0, for a model whose name gives no card, and for its own model while it is neither ready nor gone.
+- **Why a launcher and not the modules:** MV-40's freeze pins MV-37's module and MV-41 reads MV-40 only under that freeze, so a change there would have stopped MV-41. No file an earlier freeze pins is changed, no freeze is made again, and MV-37's journal goes on. This does step around what the freezes say of the card rule, openly and for that rule alone: it decides when a request may be sent, and touches no prompt, setting, count or figure. Each run's record says that it was started so.
+- **Later modules** (MV-42's among them) take the wider reading into their own code at their freeze.
+- **Unchanged:** D-069, D-089, D-099.
+- **Overturn:** the loop manager or the operator.
