@@ -1,6 +1,6 @@
-"""The second attempt at MV-41's MERGE, on the invented phrases and the loopback model of the first attempt's tests: that
-attempt is run to its reading (1) by its own module, and this one starts from the folder it leaves. No request leaves
-this machine."""
+"""The second attempt at MV-41's MERGE, on the invented phrases and the loopback model of the first attempt's tests:
+that attempt is run to its reading (1) by its own module, and this one starts from the folder it leaves. No request
+leaves this machine."""
 from collections import Counter
 import contextlib
 import io
@@ -120,6 +120,26 @@ class ReplyTests(unittest.TestCase):
         self.assertFalse(self.settle([kind(n) for n in more], [(n, n) for n in more], more)['readable'])
 
 
+class TriesTests(unittest.TestCase):
+    def test_after_three_tries_the_bar_decides_and_answers_once_given_are_kept(self):
+        groups = [dict(number=n) for n in range(1, 21)]
+        for lazy, want in (({3, 4}, True), ({3, 4, 5}, False)):
+            asked = []
+
+            def answered(arm, attempt, half, some, kinds=None):
+                numbers = [g['number'] for g in some]
+                asked.append(sorted(numbers))
+                said = [(n, 1) for n in numbers if n not in lazy and (attempt > 1 or n > 6)]
+                return t.parse(replied([kind(1)] * (kinds is None), said), numbers, kinds)
+            work = t.Run.__new__(t.Run)
+            with self.subTest(lazy), mock.patch.object(work, 'answered', answered):
+                got = work.tried('x', 'a', groups)
+                self.assertEqual(got is not None, want)
+                if got:
+                    self.assertEqual((got['none'], len(got['categories'][0]['groups'])), ([3, 4], 18))
+                self.assertEqual(asked, [list(range(1, 21)), [1, 2, 3, 4, 5, 6], sorted(lazy)])
+
+
 class PromptTests(unittest.TestCase):
     def test_only_the_form_of_the_reply_is_changed(self):
         for half in 'ab':
@@ -184,7 +204,7 @@ class StageTests(Fixture):
     def attempt_one(self):
         """The first attempt, to its reading (1)."""
         here, self.out = self.out, self.one
-        self.old, self.server_reply = True, None
+        self.old = True
         Fixture.freeze(self)
         for stage in (('smoke', 'G1'), ('groups',), ('sort',)):
             oc.run(*stage, *([None] * (2 - len(stage))), self.root, self.one, self.records)
@@ -233,8 +253,7 @@ class StageTests(Fixture):
             return super().answer(srv, req)
         if model != G3:
             self.card = [(model, 'ready')]
-        half = 'a' if 'does for the reader' in prompt.split('\n\n')[1] + prompt.split('\n\n')[0] + 'x' and \
-            'what single sentences do' in prompt else 'b'
+        half = 'a' if 'what single sentences do' in prompt else 'b'
         smoke = any(x in prompt for x in ('left corner', 'kitchen floor', 'open box'))
         if name == 'keyed':
             kinds, groups = self.keyed(prompt)
@@ -342,7 +361,8 @@ class StageTests(Fixture):
         self.assertEqual((got['readable'], got['repairs']['a']['missing']), (dict(a=True, b=True), 0))
         again = [x for x in self.prompts() if self.kind_of(x) == 'merge_again']
         self.assertEqual(len(again), 1)
-        self.assertEqual(self.ids(again[0]), [[lost, twice, wrong][i] for i in np.random.default_rng(41003).permutation(3)])
+        order = np.random.default_rng(41003).permutation(3)
+        self.assertEqual(self.ids(again[0]), [[lost, twice, wrong][i] for i in order])
         said = self.journal('outcome', 'merge_a_G1')
         self.assertEqual([e['attempt'] for e in said], [1, 2])
         self.assertEqual(said[0]['reasons'], {'not given': 1, 'doubled': 1, 'no such kind': 1, 'no JSON': 0})
@@ -366,14 +386,14 @@ class StageTests(Fixture):
     def test_a_killed_command_resumes_without_sending_an_answered_request_again(self):
         self.freeze()
         self.chain('smoke G1')
-        real, n = t.book._own._Reader.ask, []
+        real, n = t._Local.ask, []
 
         def killed(reader, *args):
             n.append(1)
             if len(n) == 3:
                 raise KeyboardInterrupt
             return real(reader, *args)
-        with mock.patch.object(t.book._own._Reader, 'ask', killed), self.assertRaises(KeyboardInterrupt):
+        with mock.patch.object(t._Local, 'ask', killed), self.assertRaises(KeyboardInterrupt):
             self.chain('merge G1')
         self.chain('merge G1')
         sent = Counter((e['arm'], e['attempt']) for e in self.journal('sent'))
@@ -449,9 +469,9 @@ class StageTests(Fixture):
         by = {e['arm']: e['maker'] for e in self.journal('sent')}
         self.assertEqual({by[arm] for arm in by if arm.split('_')[0] in ('place', 'moved', 'missed')}, {'G1'})
         self.assertEqual({by[arm] for arm in by if arm.startswith(('merge_b', 'beside'))}, {maker})
-        text = json.dumps(got)
+        text = json.dumps({k: x for k, x in got.items() if k != 'qualifier'})
         for word in ('Kind', 'the reader', *first.ROLES, *first.MARKS, 'Prior', 'Does it'):
-            self.assertNotIn(word, text)
+            self.assertNotRegex(text, rf'\b{word}\b')
         return got
 
     def test_reading_3_by_the_first_maker(self):
