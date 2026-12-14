@@ -1,6 +1,7 @@
 """MV-57 on invented schemes, invented text and two readers on loopback: no model is asked, no private text opened."""
 import contextlib
 import copy
+import hashlib
 import http.server
 import io
 import json
@@ -13,7 +14,12 @@ from unittest import mock
 
 from experiments import candidate_test as t
 from experiments import closed_labelling as c
+from experiments import move_reports as mr
+from experiments import moves_targets as mt
+from tests.test_move_reports import status
 
+MINE, OTHERS, C2 = 'c0.clay-1', 'c0.mud-9', 'c2.clay-1'
+LEASE = 'aaaaaaaa01'
 ROLES, MARKS = ('zorp', 'blick', 'quaff'), ('glim', 'frob')
 
 
@@ -50,14 +56,31 @@ GATES = dict(kappa=dict(least=.6), soft=dict(most_without=.1), relabel=dict(shar
 
 
 class Potter(http.server.BaseHTTPRequestHandler):
-    """A reader that looks for the invented words. On a sentence with *odd* the second one says blick."""
+    """A reader that looks for the invented words. On a sentence with *odd* the second one says blick. As a gateway it
+    lists its models and what is loaded; a request loads the model it names."""
+    def do_GET(self):
+        its = self.server
+        its.gets.append(self.path)
+        got = dict(data=[dict(id=x) for x in its.models]) if self.path == '/v1/models' else dict(
+            running=its.card and [dict(model=m, state=s) for m, s in its.card])
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(got).encode())
+
     def do_POST(self):
         its, body = self.server, json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         prompt = body['messages'][0]['content']
         its.prompts.append(prompt)
+        its.bodies.append(body)
         if its.fails and its.fails.pop(0):
             self.send_response(503)
             self.end_headers()
+            return
+        its.card = [(body['model'], 'ready')]
+        if its.empty and its.empty.pop(0):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{}')
             return
         reply = json.dumps(dict(model=its.named or body['model'], usage=dict(prompt_tokens=10, completion_tokens=5),
                                 choices=[dict(finish_reason='stop', message=dict(content=self.answer(prompt)))]))
@@ -83,6 +106,7 @@ class Potter(http.server.BaseHTTPRequestHandler):
 def potter(second=False):
     with http.server.ThreadingHTTPServer(('127.0.0.1', 0), Potter) as its:
         its.prompts, its.fails, its.mute, its.named, its.second = [], [], None, None, second
+        its.gets, its.bodies, its.empty, its.models, its.card = [], [], [], (MINE, OTHERS, C2), []
         threading.Thread(target=its.serve_forever, daemon=True).start()
         yield its
         its.shutdown()
@@ -182,6 +206,52 @@ class InputTests(Bench):
         (self.folder/'scheme.json').write_text('{"other": "a", "other": "b"}')
         with self.assertRaisesRegex(SystemExit, 'twice'):
             c._json(self.folder/'scheme.json', 'the scheme')
+
+    def test_a_field_that_stands_twice_in_a_line_of_the_sections_is_refused(self):
+        self.plan()
+        (self.out/'plan.json').unlink()
+        whole = (self.folder/'sections.jsonl').read_text()
+        for a, b in (('"area": "pans"', '"area": "pots", "area": "pans"'),
+                     ('"text": "Pot d1', '"text": "", "text": "Pot d1')):  # on line 2; the second inside a paragraph
+            (self.folder/'sections.jsonl').write_text(whole.replace(a, b, 1))
+            self.refused('section 2 has a field twice', 'plan', *(x for n, f in (
+                ('scheme', 'scheme.json'), ('config', 'config.json'), ('sections', 'sections.jsonl'))
+                for x in (f'--{n}', str(self.folder/f))))
+
+    def test_a_stretch_is_two_places_of_its_section_the_first_below_the_second(self):
+        for bad in (None, 3, [1], [1, 2, 3], [2, 2], [3, 1], [-1, 2], [0, 8], [0., 2], [False, 2], ['0', 2]):
+            self.sections = pottery()
+            self.sections[1]['stretch'] = bad
+            with self.subTest(bad=bad):
+                self.refused('section 2: stretch')
+
+    def test_overlapping_stretches_of_one_section_are_refused(self):
+        for one, two in (([0, 4], [3, 7]), ([3, 7], [0, 4]), ([0, 7], [2, 3]), (None, [2, 3]), ([2, 3], [2, 3])):
+            self.sections = pottery()
+            self.sections.append(copy.deepcopy(self.sections[0]))
+            for s, x in ((self.sections[0], one), (self.sections[-1], two)):
+                s.update(dict(stretch=x) if x else {})
+            with self.subTest(one=one, two=two):
+                self.refused('overlap')
+
+    def test_two_stretches_of_one_section_show_the_same_section(self):
+        for spoil in (dict(heading='Pans'), dict(area='pans'), dict(paragraphs=pottery()[1]['paragraphs'])):
+            self.sections = pottery()
+            self.sections.append(copy.deepcopy(self.sections[0]) | dict(stretch=[4, 7]) | spoil)
+            self.sections[0]['stretch'] = [0, 4]
+            self.refused('differ')
+
+    def test_an_example_from_a_section_of_which_a_stretch_is_labelled_is_refused(self):
+        self.sections[3]['stretch'] = [0, 2]
+        self.scheme['marks'][1]['examples'][0] |= dict(doc='d3', section='s3')
+        self.refused('marks 2: example 1.*labelled')
+
+    def test_a_local_reader_is_on_c0_and_has_no_address_in_the_config(self):
+        for more, why in ((dict(model=C2), 'c0'), (dict(model='clay-1'), 'c0'), (dict(model='c0.clay-split'), 'c0'),
+                          (dict(base_url='http://127.0.0.1:1/v1'), 'address')):
+            self.config['readers'][0] = reader(1, MINE) | dict(provider='local', base_url=None) | more
+            with self.subTest(more=more):
+                self.refused(f'reader 1.*{why}')
 
     def test_an_example_from_a_section_with_spaces_in_its_key_is_still_refused(self):
         self.scheme['marks'][1]['examples'][0] |= dict(doc='d3 ', section=' s3')
@@ -321,7 +391,9 @@ class GateTests(unittest.TestCase):
         self.assertFalse(c.gate_relabel(pairs, least=.95)['holds'])
         silent = {('A', 'roles'): [(1, 1)] + [(1, None)] * 99}
         self.assertFalse(c.gate_relabel(silent, least=.9)['holds'])
-        self.assertFalse(c.gate_relabel({('A', 'roles'): [(None, None)] * 10}, least=0)['tasks'][0]['identical'])
+        for nothing in ([(None, None)] * 10, [(1, None)] * 10, []):  # no pair to compare: no bar lets it hold, 0 neither
+            self.assertFalse(c.gate_relabel({('A', 'roles'): nothing}, least=0)['holds'])
+        self.assertTrue(c.gate_relabel({('A', 'roles'): [(1, 2)]}, least=0)['holds'])
         self.assertFalse(c.gate_relabel({('A', 'roles'): [(None, 1)]}, least=.9)['holds'])
 
     def test_6_the_sample_is_drawn_by_seed_from_the_main_requests(self):
@@ -475,6 +547,157 @@ class RunTests(Bench):
         with mock.patch.object(c.Sections, 'view', view):
             self.call('label', 'A')
         self.assertEqual(set(held), {1})
+
+
+class StretchTests(Bench):
+    def test_without_a_stretch_every_prompt_count_and_table_line_is_as_before_stretches(self):
+        """The digests were taken at 635c74c, before the field existed."""
+        self.whole()
+        digest = lambda x: hashlib.sha256(x).hexdigest()
+        self.assertEqual(digest('\0'.join(self.a.prompts + self.b.prompts).encode()),
+                         '947b2dd9d8e56142f7679f4b052e7bb470ab8486f724990fe474ee918dbdce57')
+        self.assertEqual(digest((self.out/'table.jsonl').read_bytes()),
+                         'c62ccc246d93c4427f9f72ae31e3ce1fa12dc58fafbbe03e403f7eb49d3b08e7')
+        held = json.loads((self.out/'plan.json').read_text())
+        self.assertEqual(held['population'], {'main': dict(sections=8, sentences=52, documents=6),
+                                              'top-up': dict(sections=1, sentences=5, documents=1)})
+        self.assertEqual(held['first_requests'], {k: dict(label=58, relabel=7) for k in 'AB'})
+
+    def test_only_the_stretch_is_asked_in_the_prompt_of_the_whole_section(self):
+        view, its = pottery()[0], scheme()
+        self.sections = pottery()
+        self.sections[0]['stretch'] = [2, 5]
+        self.config['readers'][0] |= dict(marks_a_request=2)
+        self.plan()
+        self.call('label', 'A')
+        mine = [p for p in self.a.prompts if 'Pot d0s00' in p or 'SENTENCE: Pot d0s0' in p]
+        first = [c.role_prompt(view, (2, 5), its)] + [
+            c.mark_prompt(view, x, m) for m in its['marks'] for x in ((2, 4), (4, 5))]
+        self.assertEqual(sorted(set(mine)), sorted(first))
+        self.assertIn('Pot d0s00 is zorp.', mine[0])  # context, and not among the sentences asked
+        self.assertNotIn('SENTENCE: Pot d0s00', mine[0])
+        self.assertIn('Context before: Pot d0s01 is', next(p for p in mine if 'SENTENCE: Pot d0s02' in p and 'Context' in p))
+
+    def test_stretches_alone_are_counted_tabled_and_drawn_and_stay_in_one_fold(self):
+        self.sections = pottery()
+        self.sections.append(copy.deepcopy(self.sections[0]) | dict(stretch=[5, 7]))
+        self.sections[0]['stretch'] = [1, 3]
+        self.config['gates']['audit']['number'] = 49
+        _, report, table = self.whole()
+        its = [x for x in table if (x['doc'], x['section']) == ('d0', 's0')]
+        self.assertEqual([x['sentence'] for x in its], [1, 2, 5, 6])
+        self.assertEqual([x['role']['A'] for x in its], ['zorp', 'blick', 'zorp', 'blick'])
+        self.assertEqual(len({x['fold'] for x in table if x['doc'] == 'd0'}), 1)
+        self.assertEqual(report['sentences'], dict(main=49, top_up=5))
+        self.assertEqual(sum(report['gates']['8 folds']['main_sentences']), 49)
+        self.assertEqual(report['gates']['3 kappa']['categories'][0]['sentences'], 49)
+        held = json.loads((self.out/'plan.json').read_text())
+        self.assertEqual(held['population']['main'], dict(sections=8, sentences=49, documents=6))
+        audit = json.loads((self.out/'audit.json').read_text())['sentences']
+        shown = {x['sentence']: x['shown'] for x in audit if (x['doc'], x['section']) == ('d0', 's0')}
+        self.assertLessEqual(set(shown), {1, 2, 5, 6})
+        self.assertTrue(shown)
+        for j, text in shown.items():
+            self.assertIn(f'SENTENCE: Pot d0s0{j} is', text)
+
+
+class LocalTests(Bench):
+    """The first reader behind a gateway on loopback, with invented ``gq status`` text."""
+    def setUp(self):
+        super().setUp()
+        self.config['readers'][0] |= dict(provider='local', model=MINE, base_url=None)
+        patch = lambda *a, **k: self.enterContext(mock.patch.object(*a, **k))
+        patch(mt, 'BASE', f'http://127.0.0.1:{self.a.server_port}/v1')
+        self.enterContext(mock.patch.dict('os.environ', GQ_LEASE=LEASE))
+        self.leases = [(LEASE, 'granted', f'llm={MINE}')]
+        self.status = patch(mr, '_gq_status', side_effect=lambda: status(*self.leases))
+
+    def test_the_whole_way_with_a_stretch_stopped_and_resumed_once(self):
+        self.sections[0]['stretch'] = [2, 6]
+        self.plan()
+        self.a.fails = [False] * 7 + [True]
+        self.refused('^waiting', 'label', 'A')
+        _, got = self.call('label', 'A')
+        self.assertEqual((got['complete'], got['lost'], got['sent']), (True, 1, got['replies'] + 1))
+        self.assertEqual(self.a.prompts[7], self.a.prompts[8])
+        self.assertEqual(self.status.call_count, got['sent'])  # the lease is looked at before every request
+        self.call('label', 'B')
+        _, printed = self.call('report')
+        self.assertTrue(all(g['holds'] for g in printed['gates'].values()))
+        table = [json.loads(x) for x in (self.out/'table.jsonl').read_text().splitlines()]
+        self.assertEqual((len(table), [x['sentence'] for x in table[:4]]), (54, [2, 3, 4, 5]))
+        for key, lease in (('A', LEASE), ('B', None)):
+            its = [json.loads(x) for x in (self.out/f'requests-{key}.jsonl').read_text().splitlines()]
+            self.assertEqual({e.get('lease_id') for e in its}, {lease})
+
+    def test_the_body_holds_the_models_settings_of_the_config(self):
+        self.plan()
+        self.call('label', 'A')
+        body = {k: v for k, v in self.a.bodies[0].items() if k != 'messages'}
+        self.assertEqual(body, dict(model=MINE, temperature=0, max_tokens=256, presence_penalty=0))
+        its = c.Local('A', self.config['readers'][0])
+        self.assertEqual(its.client.timeout, 10)
+        self.assertEqual(self.events('A', 'reply')[0]['tokens'], [10, 5])
+
+    def test_without_its_own_granted_lease_on_the_model_nothing_is_sent(self):
+        self.plan()
+        for name in ('', ' '):
+            with mock.patch.dict('os.environ', GQ_LEASE=name):
+                self.refused('^refused.*lease', 'label', 'A')
+        for leases in ([], [(LEASE, 'queued', f'llm={MINE}')], [(LEASE, 'granted', f'llm={OTHERS}')],
+                       [(LEASE, 'granted', f'llm={C2}')], [(LEASE, 'granted', 'cpu:4')],
+                       [('bbbbbbbb02', 'granted', f'llm={MINE}')]):
+            self.leases = leases
+            with self.subTest(leases=leases):
+                self.refused('^refused.*lease', 'label', 'A')
+        self.assertEqual((self.a.prompts, self.a.gets), ([], []))
+        self.assertFalse((self.out/'requests-A.jsonl').exists())
+
+    def test_a_lease_that_ends_between_two_requests_stops_the_next_one(self):
+        self.plan()
+        self.status.side_effect = [status(*self.leases)] * 3 + [status()]
+        self.refused('^refused.*lease', 'label', 'A')
+        self.assertEqual((len(self.a.prompts), len(self.events('A', 'sent'))), (3, 3))
+
+    def test_it_waits_for_the_status_the_listing_and_a_leased_model_and_loads_over_an_unleased_one(self):
+        self.plan()
+        self.status.side_effect = lambda: 'gq: broker unreachable'
+        self.refused('^waiting.*gq status', 'label', 'A')
+        self.status.side_effect = lambda: status(*self.leases)
+        mine, other = self.leases[0], ('bbbbbbbb02', 'queued', f'llm={OTHERS}')
+        for card, leases, models in ((None, [mine], (MINE,)), ([(OTHERS, 'ready')], [mine, other], (MINE, OTHERS)),
+                                     ([('both-cards', 'ready')], [mine], (MINE,)),
+                                     ([(MINE, 'starting')], [mine], (MINE,)), ([], [mine], (OTHERS,))):
+            self.a.card, self.leases, self.a.models = card, leases, models
+            with self.subTest(card=card, models=models):
+                self.refused('^waiting', 'label', 'A')
+        self.assertEqual(self.a.prompts, [])
+        self.assertFalse((self.out/'requests-A.jsonl').exists())
+        self.a.models, self.leases = (MINE, OTHERS), [mine]
+        self.a.card = [(OTHERS, 'ready'), (C2, 'ready'), ('a2.kiln', 'ready')]  # D-103: a2 is a card, and not c0
+        _, got = self.call('label', 'A')
+        self.assertTrue(got['complete'])
+
+    def test_a_body_without_an_answer_is_lost_and_not_the_end(self):
+        self.plan()
+        self.a.empty = [False, True]
+        self.refused('^waiting', 'label', 'A')
+        _, got = self.call('label', 'A')
+        self.assertEqual((got['complete'], got['lost']), (True, 1))
+
+    def test_two_local_readers_each_ask_their_own_model(self):
+        self.config['readers'][1] |= dict(provider='local', model=OTHERS, base_url=None, max_tokens=99)
+        a, b = (c.Local(k, x) for k, x in zip(c.KEYS, self.config['readers']))
+        self.assertEqual((a.alias, b.alias), (MINE, OTHERS))
+        self.assertEqual((a.module.MAX_TOKENS, b.module.MAX_TOKENS), (256, 99))
+        self.assertEqual(c.ol.ALIASES.keys(), {'L', 'E'})  # the module that records pin is left as it is
+
+    def test_the_rule_of_the_record_on_main_is_for_the_cloud_alone(self):
+        self.plan()
+        with mock.patch.object(c._own, '_mv41', side_effect=AssertionError('asked')), \
+                mock.patch.object(c._Work, 'plan', lambda its: json.loads((self.out/'plan.json').read_text())):
+            _, got = self.call('label', 'A')
+        self.assertTrue(got['complete'])
 
 
 class RowTests(unittest.TestCase):
