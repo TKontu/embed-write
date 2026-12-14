@@ -65,6 +65,10 @@ def _share(x):
     return _number(x) and x <= 1
 
 
+def _above(x):
+    return _number(x) and x > 0
+
+
 def _count(x):
     return isinstance(x, int) and not isinstance(x, bool) and x > 0
 
@@ -86,12 +90,12 @@ CATEGORY = dict(name=_text, definition=_text, test=_text, examples=_list)
 MARK = CATEGORY | dict(no=_text, yes_line=_flag)  # ``yes_line``: MV-42's line with the definition above the no line
 SCHEME = dict(other=_text, examples_line=_flag, roles=_list, marks=_list)  # ``examples_line``: whether MV-42's stands
 READER = dict(provider=_text, model=_text, timeout=_count, max_tokens=_count, roles_a_request=_count,
-              marks_a_request=_count, tokens_per_byte=_number)  # and ``base_url``, ``price``, ``cap_usd``, each or null
-PRICE = dict(input_per_million=_number, output_per_million=_number)
+              marks_a_request=_count, tokens_per_byte=_above)  # and ``base_url``, ``price``, ``cap_usd``, each or null
+PRICE = dict(input_per_million=_above, output_per_million=_above)
 GATES = dict(kappa=dict(least=_number), soft=dict(most_without=_share),
              relabel=dict(share=_share, least=_share, seed=_seed),
              examples=dict(least=_count, documents=_count, areas=_count, seed=_seed),
-             folds=dict(number=_count, seed=_seed), audit=dict(number=_count, seed=_seed))
+             folds=dict(number=lambda x: _count(x) and x > 1, seed=_seed), audit=dict(number=_count, seed=_seed))
 
 
 def _need(value, fields, where):
@@ -179,11 +183,11 @@ class Sections:
             raise SystemExit('refused: a section stands twice in the list')
         if not any(self.main):
             raise SystemExit('refused: the list has no main section')
-        keys = set(self.keys)
+        keys = {(d.strip(), s.strip()) for d, s in self.keys}
         for kind in ('roles', 'marks'):
             for i, x in enumerate(scheme[kind], 1):
                 for k, e in enumerate(x['examples'], 1):
-                    if (e['doc'], e['section']) in keys:
+                    if (e['doc'].strip(), e['section'].strip()) in keys:
                         raise SystemExit(f'refused: {kind} {i}: example {k} is from a section that is to be labelled')
 
     def view(self, i):
@@ -308,7 +312,7 @@ def gate_relabel(pairs, *, least):
     for (reader, task), both in pairs.items():
         full = [x for x in both if None not in x]
         same = sum(a == b for a, b in full)
-        share = same / len(full) if full else None
+        share = same / len(both) if both else None  # a missing answer is not the same answer
         its.append(dict(reader=reader, task=task, compared=len(full), identical=same, unanswered=len(both) - len(full),
                         share=share, holds=share is not None and share >= least))
     return dict(holds=all(x['holds'] for x in its), least=least, tasks=its)
@@ -365,7 +369,11 @@ def gate_audit(pool, *, number, seed):
 def _json(path, name):
     if not Path(path).is_file():
         raise SystemExit(f'refused: the file of {name} is missing')
-    return json.loads(Path(path).read_bytes())
+    def once(pairs):
+        if len({k for k, _ in pairs}) < len(pairs):
+            raise SystemExit(f'refused: {name} has a field twice in one object')
+        return dict(pairs)
+    return json.loads(Path(path).read_bytes(), object_pairs_hook=once)
 
 
 def _put(path, lines):
@@ -556,7 +564,8 @@ def report(out):
                 requests={key: run.summary() for key, run in runs.items()})
     _put(out/'report.json', [json.dumps(full, indent=1, ensure_ascii=False, allow_nan=False)])
     short = {name: dict(holds=g['holds'], **({'missed_by': [f"{x['kind']} {x['number']}" for x in g['categories']
-                                                           if not x['holds']]} if 'categories' in g else {}))
+                                                           if not x['holds']]} if 'categories' in g else {}),
+                        **(dict(only='the sample was drawn; nobody has read it') if name.startswith('9') else {}))
              for name, g in gates.items()}
     return {k: full[k] for k in ('plan_sha256', 'table_sha256', 'audit_sha256', 'sentences', 'unanswered')} | dict(
         gates=short)

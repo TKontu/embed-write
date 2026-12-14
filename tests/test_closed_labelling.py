@@ -167,6 +167,26 @@ class InputTests(Bench):
         self.scheme['roles'][0]['name'] = 'Other'
         self.refused('means no role')
 
+    def test_a_reply_length_or_a_price_that_is_not_above_zero_is_refused(self):
+        for spoil in (lambda x: x.update(tokens_per_byte=0), lambda x: x.update(price=dict(input_per_million=0, output_per_million=1), cap_usd=1),
+                      lambda x: x.update(price=dict(input_per_million=1, output_per_million=0), cap_usd=1)):
+            self.config = dict(readers=[reader(1, 'clay-1'), reader(2, 'mud-2')], gates=copy.deepcopy(GATES))
+            spoil(self.config['readers'][0])
+            self.refused('reader 1')
+
+    def test_one_fold_is_refused(self):
+        self.config['gates']['folds']['number'] = 1
+        self.refused('folds')
+
+    def test_a_field_that_stands_twice_in_the_scheme_is_refused(self):
+        (self.folder/'scheme.json').write_text('{"other": "a", "other": "b"}')
+        with self.assertRaisesRegex(SystemExit, 'twice'):
+            c._json(self.folder/'scheme.json', 'the scheme')
+
+    def test_an_example_from_a_section_with_spaces_in_its_key_is_still_refused(self):
+        self.scheme['marks'][1]['examples'][0] |= dict(doc='d3 ', section=' s3')
+        self.refused('marks 2: example 1.*labelled')
+
     def test_an_example_from_a_section_to_be_labelled_is_refused(self):
         self.scheme['marks'][1]['examples'][0] |= dict(doc='d3', section='s3')
         self.refused('marks 2: example 1.*labelled')
@@ -220,12 +240,12 @@ class InputTests(Bench):
             self.refused('record on main', 'label', 'A')
 
     def test_a_cloud_reader_takes_the_model_of_the_config_and_leaves_the_trial_client_as_it_is(self):
-        before = dict(c.tp.PROVIDERS)
+        before = dict(c.tp.PROVIDERS), dict(t._trial.PROVIDERS)
         with mock.patch.dict('os.environ', MINIMAX_API_KEY='invented'):
             its = c.Reader('A', reader(1, 'some-model') | dict(provider='minimax', base_url=None))
         model, = its.models.values()
         self.assertEqual((model.model_id, model.provider), ('some-model', 'minimax'))
-        self.assertEqual((c.tp.PROVIDERS, t._trial.PROVIDERS), (before, before))
+        self.assertEqual((c.tp.PROVIDERS, t._trial.PROVIDERS), before)
 
 
 class PromptTests(unittest.TestCase):
@@ -297,8 +317,11 @@ class GateTests(unittest.TestCase):
         got = c.gate_relabel(pairs, least=.9)
         self.assertTrue(got['holds'])
         self.assertEqual([(x['compared'], x['identical'], x['unanswered'], x['share']) for x in got['tasks']],
-                         [(10, 9, 0, .9), (9, 9, 1, 1.)])
+                         [(10, 9, 0, .9), (9, 9, 1, .9)])
         self.assertFalse(c.gate_relabel(pairs, least=.95)['holds'])
+        silent = {('A', 'roles'): [(1, 1)] + [(1, None)] * 99}
+        self.assertFalse(c.gate_relabel(silent, least=.9)['holds'])
+        self.assertFalse(c.gate_relabel({('A', 'roles'): [(None, None)] * 10}, least=0)['tasks'][0]['identical'])
         self.assertFalse(c.gate_relabel({('A', 'roles'): [(None, 1)]}, least=.9)['holds'])
 
     def test_6_the_sample_is_drawn_by_seed_from_the_main_requests(self):
@@ -350,6 +373,7 @@ class RunTests(Bench):
         self.assertEqual({k: g['holds'] for k, g in report['gates'].items()}, {
             '3 kappa': True, '4 soft labels': True, '6 relabelled': True, '7 examples': True, '8 folds': True,
             '9 audit sample': True})
+        self.assertEqual(printed['gates']['9 audit sample'], dict(holds=True, only='the sample was drawn; nobody has read it'))
         self.assertEqual(report['roles'], [*ROLES, 'other'])
         odd = next(x for x in table if (x['doc'], x['sentence']) == ('d2', 1))
         self.assertEqual(odd['role'], dict(A='zorp', B='blick', soft=dict(zorp=.5, blick=.5)))
@@ -424,7 +448,7 @@ class RunTests(Bench):
         self.assertEqual(len(self.a.prompts), 5)
 
     def test_the_spend_cap_stops_before_the_request_that_could_pass_it(self):
-        self.config['readers'][0] |= dict(price=dict(input_per_million=0., output_per_million=1000.), cap_usd=.27)
+        self.config['readers'][0] |= dict(price=dict(input_per_million=1e-9, output_per_million=1000.), cap_usd=.27)
         self.plan()  # at worst 256 tokens out, 0.256 USD; a reply takes 5, 0.005
         code, got = self.call('label', 'A')
         self.assertEqual((code, got['complete'], got['sent']), (2, False, 3))

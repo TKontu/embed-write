@@ -38,10 +38,10 @@ $PY -m experiments.closed_labelling report --out $OUT
 | --- | --- | --- |
 | 3 kappa | `kappa`: `least` | every role and mark has at least this kappa, on the main sentences both readers answered (for marks yes or no) |
 | 4 soft labels | `soft`: `most_without` | in every task at most this share of the main sentences has no soft label |
-| 6 relabelled | `relabel`: `share`, `least`, `seed` | each reader gave at least this share of the sentences the same answer twice, in every task |
+| 6 relabelled | `relabel`: `share`, `least`, `seed` | each reader gave at least this share of the relabelled sentences the same answer twice, in every task; a sentence with a missing answer counts as not the same, and the unanswered count stays in the report |
 | 7 examples | `examples`: `least`, `documents`, `areas`, `seed` | every category has that many sentences that both readers gave it, with top-ups |
 | 8 folds | `folds`: `number`, `seed` | every document stands in one fold and every fold has main sentences; a document in two folds is refused |
-| 9 audit sample | `audit`: `number`, `seed` | the sample could be drawn; its reading is a strong model's work |
+| 9 audit sample | `audit`: `number`, `seed` | the sample could be drawn (the screen says only that); its reading is a strong model's work |
 
 Gates (1) and (2) are the scheme file and the two journals. Gate (5) needs a person.
 
@@ -77,6 +77,11 @@ It shows that the path works. It says nothing about any reader, scheme or bar.
    - the part labelled twice is whole requests, sent again word for word, so it shows how steady a reader is on the same request and nothing about other neighbours in it;
    - a request of marks stops at the end of its section, unlike in MV-42;
    - the examples stand after the inventory (roles) and before the line on the reply (marks);
-   - the audit sample shows the reader of it both answers.
+   - the audit sample shows the reader of it both answers;
+   - gate (6) divides by all relabelled sentences, so a missing answer counts against the reader: is that the share wanted?
 7. **A smoke:** the tool has no stage for it; a list of one section in a folder of its own does it.
 8. **Taken from MV-42 without a choice here:** three tries a request, whole answers or none, requests capped at 1.35 times the first ones.
+9. **Still open, also for MV-44:**
+   - a third reader as the other way to settle a disagreement (D-093 C 4);
+   - gate (4)'s own measure: the tool counts only the main sentences without a soft label;
+   - whether the two readers are truly different models: only the `model` names of the config tell them apart, the `model` fields of their replies are not compared.
