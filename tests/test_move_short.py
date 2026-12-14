@@ -261,6 +261,7 @@ class StageTests(unittest.TestCase):
     def test_the_card_rule_of_d103_is_the_modules_own(self):
         self.prepare()
         for card, leases in (([('both-cards', 'ready')], []), ([('qwen3.8-27b-split', 'ready')], []),
+                             ([('b1.other', 'ready')], []),
                              ([(OTHER_C0, 'ready')], [('bbbbbbbb02', 'queued', f'llm={OTHER_C0}')]),
                              ([], [('bbbbbbbb02', 'queued', f'llm={mt.ALIAS}')])):
             self.card, self.leases = card, [MINE, *leases]
@@ -277,6 +278,9 @@ class ModuleTests(unittest.TestCase):
                          ('move_reports', 879, 3300, {'M', 'D'}))
         self.assertIsNone(mt.LOCAL.card_of('a2.mineru'))
         self.assertEqual((t._own.mt.LOCAL.MAX_TOKENS, t._own.mt.LOCAL.TIMEOUT), (mt.LOCAL.MAX_TOKENS, mt.LOCAL.TIMEOUT))
+
+    def test_the_cap_that_stops_the_run_is_the_frozen_one(self):
+        self.assertEqual(t._own.CAPS, dict(local=t.CAP))
 
     def test_mv42_is_read_once_its_row_is_ticked_on_main(self):
         for text, want in (('- [x] **MV-42** `[A]` Which', True), ('- [ ] **MV-42** `[A]` Which', False),
