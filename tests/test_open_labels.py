@@ -33,7 +33,7 @@ THIRD_FREEZE = '2b30fa16a7e14ab3dd4fb8367a1c124d7f6522798bd680f2a7e1810bced9aec4
 
 def the_row():
     text = (REPO/'docs/todo-09-corpus.md').read_text()
-    return text[text.index('- [ ] **MV-40**'):text.index('- [ ] **MV-41**')]
+    return text[re.search(r'^- \[[ x]\] \*\*MV-40\*\*', text, re.M).start():re.search(r'^- \[[ x]\] \*\*MV-41\*\*', text, re.M).start()]
 
 
 
