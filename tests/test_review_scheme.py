@@ -1,0 +1,181 @@
+"""The page of MV-43 on invented roles, marks and text: every candidate shown, in the margin only, the text whole and
+in order, no document kept away, build and summary. No corpus, no real candidate."""
+import contextlib
+import copy
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from service import review_placement as rp, review_scheme as rs
+from service.review_calibration import Refusal
+
+FIXTURE = Path(__file__).parent / 'fixtures/scheme_invented.json'
+CLEAN = {'commit': 'c' * 40, 'dirty': False}
+
+
+def scheme():
+    return json.loads(FIXTURE.read_text(encoding='utf-8'))
+
+
+class PageTest(unittest.TestCase):
+    def setUp(self):
+        self.data = scheme()
+        self.view, self.shows = rs.page_data(self.data)
+
+    def refuses(self, pattern, change):
+        data = copy.deepcopy(self.data)
+        change(data)
+        with self.assertRaisesRegex(Refusal, pattern):
+            rs.page_data(data)
+
+    def test_each_example_is_highlighted_in_place_in_reading_order(self):
+        blocks = {b['id']: b['text'].encode('utf-16-le') for b in self.view['blocks']}
+        got = [(self.shows[a['id']], blocks[a['block']][2 * a['start']:2 * a['end']].decode('utf-16-le'))
+               for a in self.view['annotations']]
+        want = [(name, s['text']) for sec in self.data['sections'] for p in sec['paragraphs'] for s in p['sentences']
+                for name in ([s['role']] if 'role' in s else []) + s.get('marks', [])]
+        self.assertEqual(got, want)
+        self.assertEqual(len(self.shows), 6)
+
+    def test_the_text_is_whole_and_in_order(self):
+        self.assertEqual([(b['type'], b['text']) for b in self.view['blocks']],
+                         [pair for s in self.data['sections']
+                          for pair in [('h2', s['heading']), *(('p', p['text']) for p in s['paragraphs'])]])
+        self.assertEqual(len({b['id'] for b in self.view['blocks']}), len(self.view['blocks']))
+
+    def test_the_bubble_holds_name_definition_test_question_and_choices(self):
+        first, second = self.view['annotations'][:2]
+        self.assertEqual((first['title'], second['title']), ('Role: alpha (1 of 2)',
+                                                             'Role: beta (1 of 2)'))
+        self.assertEqual(first['body'], 'Definition: The sentence sets the scene for the walk. Test: Could a walker '
+                                        'read it before leaving? Question: Is this one role, and is the name right?')
+        self.assertIn('on the way. Test: ', second['body'])  # a missing full stop is added
+        self.assertEqual(self.view['annotations'][2]['title'], 'Mark: gamma (1 of 2)')
+        for a in self.view['annotations']:
+            self.assertEqual((a['side'], a['kind'], a['status']), ('right', 'question', 'open'))
+            self.assertEqual(a['options'], ['Keep', 'Rename', 'Merge with another', 'Split', 'Drop'])
+        self.assertEqual(list(self.view['option_hints']), self.view['annotations'][0]['options'])
+
+    def test_no_candidate_shows_outside_the_margin(self):
+        self.assertNotIn('categories', self.view)  # the template prints them in a strip above the text
+        rest = json.dumps({k: v for k, v in self.view.items() if k != 'annotations'}, ensure_ascii=False)
+        for c in self.data['candidates']:
+            for field in ('name', 'definition', 'test', 'question'):
+                self.assertNotIn(c[field], rest)
+
+    def test_a_caveat_goes_in_meta_and_may_not_name_a_candidate(self):
+        self.assertEqual(self.view['meta']['Examples'], 'invented, to try the page')
+        for meta in ({'Note': 'Alpha is weak'}, {'gamma': 'few'}, {'Note': self.data['candidates'][1]['question']}):
+            self.refuses('meta', lambda d: d.update(meta=meta))
+        self.refuses('meta', lambda d: d.update(meta=['x']))
+        self.data['meta'] = {'Note': 'alphabetical'}  # a whole word counts, not a part of one
+        rs.page_data(self.data)
+
+    def test_a_candidate_without_an_example_refuses_by_name(self):
+        self.refuses('delta', lambda d: d['candidates'].append(dict(d['candidates'][0], name='delta')))
+
+    def test_a_document_not_to_be_shown_refuses(self):
+        self.refuses('not to be shown', lambda d: d['sections'][1].update(document='kept-away-2'))
+        self.refuses('not to be shown', lambda d: d['sections'][1].update(document=' kept-away-2 '))
+        self.refuses('not_shown', lambda d: d.pop('not_shown'))
+        self.refuses('not_shown', lambda d: d.update(not_shown=[]))
+        self.refuses('not_shown', lambda d: d.update(not_shown=[7]))
+
+    def test_malformed_input_refuses(self):
+        sentence = lambda d, n=0: d['sections'][0]['paragraphs'][0]['sentences'][n]
+        for pattern, change in (
+                ('not a proposed role', lambda d: sentence(d).update(role='omega')),
+                ('not a proposed role', lambda d: sentence(d).update(role='gamma')),
+                ('not a proposed mark', lambda d: sentence(d).update(marks=['alpha'])),
+                ('twice', lambda d: sentence(d).update(marks=['gamma', 'gamma'])),
+                ('marks', lambda d: sentence(d).update(marks='gamma')),
+                ('mark', lambda d: sentence(d).update(mark='gamma')),  # a misspelt key loses no example
+                ('paragraph', lambda d: sentence(d, 1).update(text='Not there.')),
+                ('heading', lambda d: d['sections'][0].update(heading=' ')),
+                ('test', lambda d: d['candidates'][0].pop('test')),
+                ('kind', lambda d: d['candidates'][0].update(kind='move')),
+                ('twice', lambda d: d['candidates'][2].update(name='Alpha')),
+                ('sections', lambda d: d.update(sections={}))):
+            with self.subTest(pattern):
+                self.refuses(pattern, change)
+
+
+class BuildTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        self.out, self.root, template = base / 'out', base / 'root', base / 'index.html'
+        self.outside = (b'<!doctype html><script type="application/json" id="review-data">', b'</script><p>end')
+        template.write_bytes(self.outside[0] + b'\n{}\n' + self.outside[1])
+        self.out.mkdir()
+        (self.out / 'freeze.json').write_bytes(FIXTURE.read_bytes())
+        for target, name, value in ((rp, 'TEMPLATE', template), (rp, 'code_commit', lambda: CLEAN),
+                                    (rs, 'TEMPLATE_SHA', hashlib.sha256(template.read_bytes()).hexdigest())):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def built(self):
+        got = rs.build(self.out, self.root)
+        html = (self.root / f'pages/{rs.PAGE}.html').read_bytes()
+        self.assertTrue(html.startswith(self.outside[0]) and html.endswith(self.outside[1]))
+        return got, json.loads(html[len(self.outside[0]):-len(self.outside[1])])
+
+    def save(self, doc, answers):
+        path = self.root / 'answers.json'
+        path.write_text(json.dumps({rs.PAGE: {'schema': 'doc-review-answers/1', 'doc_id': doc['id'],
+                                              'answers': answers}}))
+        return path
+
+    def test_build_registers_the_page_and_keeps_its_key_private(self):
+        got, doc = self.built()
+        self.assertEqual((got['candidates'], got['examples'], got['sections']), (3, 6, 2))
+        self.assertEqual(json.loads((self.root / 'pages.json').read_text()), {rs.PAGE: rs.TITLE})
+        self.assertEqual(len(list(self.out.glob('key-*.json'))), 1)
+        self.assertEqual(doc['schema'], 'doc-review/1')
+        with self.assertRaisesRegex(Refusal, 'exists'):
+            rs.build(self.out, self.root)
+
+    def test_a_refused_build_writes_nothing(self):
+        for change in (lambda: rp.TEMPLATE.write_bytes(rp.TEMPLATE.read_bytes() + b'\n'),
+                       lambda: (self.out / 'freeze.json').write_text('{'),
+                       lambda: (self.out / 'freeze.json').unlink()):
+            change()
+            with self.assertRaises(Refusal):
+                rs.build(self.out, self.root)
+            self.assertFalse(self.root.exists() or list(self.out.glob('key-*')))
+
+    def test_summary_prints_counts_only(self):
+        _, doc = self.built()
+        before = rs.summary(self.out, self.root / 'answers.json')
+        self.assertEqual((before['candidates'], before['candidates_answered'], before['complete']), (3, 0, False))
+        # alpha, beta, gamma, alpha, gamma, beta
+        ids = [a['id'] for a in doc['annotations']]
+        path = self.save(doc, {ids[0]: {'choice': 'Rename', 'note': 'private words'}, ids[3]: {'choice': 'Keep'},
+                               ids[1]: {'choice': 'Drop'}, ids[2]: {'choice': None, 'note': 'unsure'}})
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            rs.main(['summary', '--out', str(self.out), '--answers', str(path)])
+        self.assertEqual(json.loads(printed.getvalue()), {
+            'candidates': 3, 'candidates_answered': 2, 'complete': False, 'answered_in_two_ways': 1, 'examples': 6,
+            'examples_answered': 3, 'comments': 2,
+            'choices': {'Keep': 1, 'Rename': 1, 'Merge with another': 0, 'Split': 0, 'Drop': 1}})
+        got = rs.summary(self.out, self.save(doc, {i: {'choice': 'Keep', 'note': ''} for i in ids[:3]}))
+        self.assertEqual((got['complete'], got['answered_in_two_ways'], got['comments']), (True, 0, 0))
+
+    def test_summary_refuses_another_build_and_malformed_answers(self):
+        _, doc = self.built()
+        first = doc['annotations'][0]['id']
+        for over, answers in (({'id': rs.PAGE + ':' + 'd' * 64}, {}), ({}, {'x': {'choice': 'Keep'}}),
+                              ({}, {first: {'choice': 'Other'}}), ({}, {first: {'choice': None, 'note': 5}})):
+            with self.subTest(answers=answers), self.assertRaises(Refusal):
+                rs.summary(self.out, self.save({**doc, **over}, answers))
+
+
+if __name__ == '__main__':
+    unittest.main()
