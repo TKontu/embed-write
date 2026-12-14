@@ -1538,3 +1538,17 @@ expert judged anything; none is gate evidence.
 - **Later modules** (MV-42's among them) take this reading (`[ac]` and a number, nothing wider) into their own code at their freeze.
 - **Unchanged:** D-069, D-089, D-099.
 - **Overturn:** the loop manager or the operator.
+
+## D-104 — MV-41 gets a second attempt at MERGE, its reply keyed by group; then `c0.gemma-26b`, then DeepSeek, and no further cycle (2026-12-14, the loop manager's ruling on the planner's recommendation; recorded in supervised round 18, part 270)
+
+- **What happened:** MV-41's first run ended in its reading (1), "the phrases cannot be sorted by this model" (PR #1373; D-023 audit passes with notes, 90 values recomputed, 0 differ). In three tries `c0.granite-4.1-30b` gave 36 kinds for 36 groups, then put 0.861 and 0.278 of the groups in two kinds or in none, where 0.10 was allowed. SORT was readable. The audit points to the reply's form together with this model: lists of group numbers per kind let a group stand in two lists. Which of the two is at fault was not tested.
+- **The ruling, verbatim as passed:** "yes, as recommended (standing practice, and in line with the operator's D-098 'fix the format, not the model'). Repair MV-41 with a reply keyed by group, so each of the 36 groups maps to exactly one category and a doubled assignment is structurally impossible or caught and resent. If that fails, run gemma-26b once on c0 under a lease, unloading after. If that fails too, use DeepSeek within the D-094 cap rather than another cycle. Keep any re-freeze minimal, with one review, and queue the run in gq as soon as it's merged."
+- **How it is applied (the planner's, D-031):**
+  1. One new module and one freeze hold all three makers and what follows each outcome (lane R313/A314); the run lane A315 waits for the record on main and then queues itself (D-102).
+  2. Only MERGE moves to the second or third maker. SORT's outcome stands, and PLACE and step F stay with the first model, whose smoke of them passed. This changes "one maker does the whole row" in D-099's repair; the result names the maker of each step.
+  3. DeepSeek as a maker sees only phrases that come from corpus text, none from the operator's own documents. Its estimate and the row's own cap stand in the freeze (D-094).
+  4. Grouping, questions, limits, bars, tries and readings stay. The first reading (1) stays on record; a later one says that it is the second attempt and that the form was changed after counts of the first were seen.
+- **What it costs, said now:** if DeepSeek merges, it wrote part of the phrases (reader D of MV-40), made the categories from them, and judges them in MV-42. The codebook and its test are then not independent, and MV-42 has to say so.
+- **Ratified by the planner:** the first run's lane went on although MV-40's page did not state the hash of its results as the packet assumed; the row's 12 characters and lane A304's result agreed, and the audit hashed the file itself.
+- **Unchanged:** D-019, D-023, D-034, D-069, D-089, D-092 to D-094, otherwise D-099, D-103.
+- **Overturn:** the loop manager or the operator.

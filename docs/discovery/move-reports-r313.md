@@ -48,8 +48,8 @@ Lane A312's stages were started through `experiments/card_rule.py` (D-103). Its 
 
 ## Limits
 
-- **Pass 1 spans three loads, not one.** The two stops above cut it. Pass 2 ran wholly in load 4, so only the last 339 jobs of pass 1 (1,558 sentences) share a load with pass 2. The row's share of the same move in passes 1 and 2 will rest on those sentences alone, and they are the last in the drawn order, not a random part.
-- Pass 3 ran wholly in load 5, so every sentence answered in passes 1 and 3 was read in two different loads, as part B asks.
+- **Pass 1 spans three loads, not one.** The two stops above cut it. Pass 2 ran wholly in load 4, so only the last 339 jobs of pass 1 (1,558 sentences) share a load with pass 2. The row's share of the same move in passes 1 and 2 will rest on those sentences alone, and they are the last in the drawn order, not a random part. They lie in 7 of the 16 documents, so S minus that share compares different sets of documents and cannot be put down to the reload. The frozen rule permits the resumption.
+- Pass 3 ran wholly in load 5, so every sentence answered in passes 1 and 3 was read in two different loads, as part B asks. The module will still print "one reload"; pass 1 was read in three loads.
 - **Sections also used by MV-40** (D-092, choice 5), counted from the two freezes: 14 of the 181 sections stand in its discovery half and were read there, 16 stand in its test half, and none in both.
 - The labels are in the old set of moves, which D-092 has put up for replacement.
 - One model, one card, one day.
