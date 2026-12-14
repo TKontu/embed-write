@@ -177,7 +177,8 @@ class InputTests(Bench):
 
     def test_sections_are_checked(self):
         for spoil, why in ((lambda s: s.append(s[0]), 'twice'), (lambda s: s[1].pop('area'), 'area'),
-                           (lambda s: s[1].update(use='spare'), 'use'), (lambda s: s[1].update(paragraphs=[]), 'sentence'),
+                           (lambda s: s[1].update(use='spare'), 'use'),
+                           (lambda s: s[1].update(paragraphs=[]), 'sentence'),
                            (lambda s: [x.update(use='top-up') for x in s], 'main')):
             self.sections = pottery()
             spoil(self.sections)
@@ -194,6 +195,7 @@ class InputTests(Bench):
         a, b = self.config['readers']
         for its, why in (([a], 'two readers'), ([a, b | dict(model=a['model'])], 'same model'),
                          ([a, b | dict(base_url='http://192.0.2.1/v1')], 'loopback'),
+                         ([a, b | dict(base_url=None)], 'loopback'),
                          ([a, b | dict(provider='elsewhere')], 'provider'),
                          ([a, b | dict(price=dict(input_per_million=1., output_per_million=1.))], 'cap'),
                          ([a, dict(b, provider='deepseek', base_url=None)], 'price')):
@@ -217,6 +219,14 @@ class InputTests(Bench):
         with mock.patch.object(c, 'Reader', side_effect=AssertionError('built')):
             self.refused('record on main', 'label', 'A')
 
+    def test_a_cloud_reader_takes_the_model_of_the_config_and_leaves_the_trial_client_as_it_is(self):
+        before = dict(c.tp.PROVIDERS)
+        with mock.patch.dict('os.environ', MINIMAX_API_KEY='invented'):
+            its = c.Reader('A', reader(1, 'some-model') | dict(provider='minimax', base_url=None))
+        model, = its.models.values()
+        self.assertEqual((model.model_id, model.provider), ('some-model', 'minimax'))
+        self.assertEqual((c.tp.PROVIDERS, t._trial.PROVIDERS), (before, before))
+
 
 class PromptTests(unittest.TestCase):
     VIEW = dict(heading='Pots', paragraphs=[dict(text='Pot one. Loose. Pot two.', frame=['Pot one.', 'Pot two.'])])
@@ -230,8 +240,9 @@ class PromptTests(unittest.TestCase):
             self.assertEqual(c.role_prompt(self.VIEW, (0, 2), bare | dict(examples_line=line)),
                              t.role_prompt(self.VIEW, (0, 2), its))
         for mark in bare['marks']:
-            old = {k: mark[k] for k in ('test', 'no', 'definition')} | (dict(source='list 2') if mark['yes_line'] else {})
-            self.assertEqual(c.mark_prompt(self.VIEW, (0, 2), mark), t.mark_prompt([(self.VIEW, 0), (self.VIEW, 1)], old))
+            old = dict(mark, source='list 2' if mark['yes_line'] else 'discovery')
+            self.assertEqual(c.mark_prompt(self.VIEW, (0, 2), mark),
+                             t.mark_prompt([(self.VIEW, 0), (self.VIEW, 1)], old))
 
     def test_the_examples_are_all_that_is_added(self):
         full, bare = scheme(), scheme()
@@ -310,7 +321,8 @@ class GateTests(unittest.TestCase):
         self.assertEqual((len(tops), set(tops) <= {3, 4, 5}, set(sum(tops.values(), []))), (2, True, {'q'}))
         self.assertTrue(got['holds'])
         for least, more in ((5, {}), (3, dict(documents=4)), (3, dict(areas=3))):
-            self.assertFalse(c.gate_examples({'q': [0, 3, 4, 5]}, docs, areas, main, least=least, **bars | more)[0]['holds'])
+            got, _ = c.gate_examples({'q': [0, 3, 4, 5]}, docs, areas, main, least=least, **bars | more)
+            self.assertFalse(got['holds'])
 
     def test_8_folds_hold_whole_documents(self):
         sizes = dict(d0=30, d1=10, d2=10, d3=10, e0=0)
