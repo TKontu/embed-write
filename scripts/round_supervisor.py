@@ -281,6 +281,8 @@ decisions in HANDOFF.md.
   obstacle no lane can work around, use --outcome halt --cause <code> --reason "<why>"; the
   supervisor then runs a diagnosing round first (D-012). Then end your turn; a new session takes
   the next round.
+  Unless it is a halt, complete refuses while c0 or c2 has no queued or running gq lease of this
+  project (D-102): queue a frozen run there, or add --queue-empty-reason "<why none can run>".
 """
 STRATEGIC_PROMPT = """STRATEGIC ROUND (D-014, once a day, on the strong model). Before planning:
 1. Re-read docs/architecture.md (goal, gates, phasing, risks) and docs/decisions.md, then compare
@@ -1270,8 +1272,78 @@ def up(run_args: Sequence[str], herdr: Herdr | None = None) -> int:
     return 0
 
 
+GQ = "/work/gpuqueue/bin/gq"
+CARDS = {"c0": "1", "c2": "0"}  # llama-swap's card name -> the GPU number gq uses
+LEASE_RE = re.compile(
+    r"^  \S+  (?:granted|queued)\s+(?P<holder>[^/\n]+)/\S+\s+(?P<claims>\S.*?)\s+"
+    r"(?:until |#[\d?]+ in queue).*(?:\n {14}note: (?P<note>.*))?", re.M)
+
+
+def empty_cards(text: str, worktrees: set[str]) -> list[str]:
+    """Cards with no granted or queued lease of this project in a `gq status` text.
+
+    A lease is ours when its note begins with the project's name, or its holder (gq takes the
+    checkout's directory name) is the project or one of its worktrees. A lease on a 3090 that names
+    no card fills one card that has nothing else, as the text does not say which it gets.
+    Raises ValueError when the text cannot be read.
+    """
+    head = re.search(r"^Leases(?: \((\d+) active\):|: none active)$", text, re.M)
+    leases = list(LEASE_RE.finditer(text, head.end())) if head else []
+    if not head or len(leases) != int(head[1] or 0):
+        raise ValueError("the leases in `gq status` could not be read")
+    slug, taken, floating = NAMES["slug"], set(), 0
+    for lease in leases:
+        if not ((lease["note"] or "").lower().startswith(slug)
+                or lease["holder"] in {slug, *worktrees}):
+            continue
+        claims = lease["claims"]
+        named = {card for card, gpu in CARDS.items()
+                 if re.search(rf"(?:llm=|->){card}\.|gpu\.3090#{gpu}\b", claims)}
+        if re.search(r"gpu\.3090:2\b", claims):
+            named = set(CARDS)
+        taken |= named
+        floating += not named and bool(re.search(r"llm=|gpu\.3090\b", claims))
+    return [card for card in CARDS if card not in taken][floating:]
+
+
+def check_queue(reason: str, run: Run) -> int:
+    """D-102: 0 when the round may end, else the exit code. A broken broker never stops the loop."""
+    rc, out = run([GQ, "status"], 30)
+    _, trees = run(["git", "worktree", "list", "--porcelain"], 30)
+    try:
+        if rc:
+            raise ValueError(out.strip() or f"gq exited with {rc}")
+        empty = empty_cards(out, {Path(p).name for p in re.findall(r"^worktree (.+)$", trees, re.M)})
+    except ValueError as exc:
+        print(f"warning: queue not checked (D-102): {exc}", file=sys.stderr)
+        return 0
+    reason = " ".join(reason.split())
+    notes = [f"Queue empty on {card}: {reason or 'no job of ours is queued or running there.'}"
+             for card in empty]
+    if any(len(text) > NOTE_MAX for text in notes):
+        room = NOTE_MAX - len("Queue empty on c0: ")
+        print(f"--queue-empty-reason is too long; shorten it to {room} characters", file=sys.stderr)
+        return 2
+    current = (_load(STATE / "current.json") or {}).get("round")
+    posted = {e.get("text") for e in read_news()
+              if e.get("kind") == "issue" and e.get("round") == current}
+    for text in notes:
+        if text not in posted:
+            news("issue", text, "D-102")
+    if not empty or reason:
+        return 0
+    print(
+        f"queue empty: no {NAMES['slug']} lease is queued or granted on {' or '.join(empty)} (D-102). "
+        f"Queue a frozen run there ({GQ} run -c llm=c0.<model> or gpu.3090#1 for c0, "
+        "llm=c2.<model> or gpu.3090#0 for c2; begin its note with "
+        f"\"{NAMES['slug']}\") and run complete again. If nothing frozen can run, add "
+        '--queue-empty-reason "<why>"; it is posted as an issue.', file=sys.stderr)
+    return 1
+
+
 def complete(
-    outcome: str, reason: str, run: Run = _run, *, cause: str = "", until: str = ""
+    outcome: str, reason: str, run: Run = _run, *, cause: str = "", until: str = "",
+    queue_empty_reason: str = "",
 ) -> int:
     """Called by the orchestrator as its last action; refuses an unfinished handoff."""
     cur = _load(STATE / "current.json")
@@ -1306,6 +1378,8 @@ def complete(
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=datetime.timezone.utc)
         payload["until"] = stamp.timestamp()
+    if outcome != "halt" and (refused := check_queue(queue_empty_reason, run)):
+        return refused
     _dump(STATE / "complete.json", payload)
     news("round", f"Round {cur['round']} complete" + (f": halt, {reason}" if reason else ""))
     print(f"round {cur['round']} recorded complete ({outcome}); end your turn")
@@ -1383,6 +1457,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     done_p.add_argument("--reason", default="")
     done_p.add_argument("--cause", default="", help="short cause code, e.g. executor-limit")
     done_p.add_argument("--until", default="", help="wait: ISO time the cause clears")
+    done_p.add_argument("--queue-empty-reason", default="",
+                        help="why nothing frozen can run on a card without a job of ours (D-102)")
     args = parser.parse_args(argv)
 
     if args.cmd == "note":
@@ -1407,7 +1483,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         Supervisor(cfg, args.claude_arg, prompt=prompt, trial=bool(args.prompt_file)).run(allow_other=args.allow_other)
         return 0
     if args.cmd == "complete":
-        return complete(args.outcome, args.reason, cause=args.cause, until=args.until)
+        return complete(args.outcome, args.reason, cause=args.cause, until=args.until,
+                        queue_empty_reason=args.queue_empty_reason)
     if args.cmd == "status":
         return status()
     STATE.mkdir(parents=True, exist_ok=True)

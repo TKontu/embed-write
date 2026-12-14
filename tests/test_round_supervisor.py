@@ -1,6 +1,8 @@
 """The optional round supervisor: completion, carry-safe recycling and the no-endless-wait bound."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -676,6 +678,160 @@ class StateTests(unittest.TestCase):
         self.open_round(1.0)
         (self.tmp / "HANDOFF.md").write_text((ROOT / "templates/handoff.md").read_text())
         self.assertEqual(rs.complete("continue", ""), 1)
+
+
+GQ_BUSY = """GPUs:
+  0  NVIDIA GeForce RTX 3090      4.2/24 GB  util  39%  core 47°C  hotspot 68°C  VRAM 68°C
+  1  NVIDIA GeForce RTX 3090      4.2/24 GB  util  47%  core 66°C  hotspot 79°C  VRAM 82°C
+  ! GPU 3 is PAUSED, no new leases: overheating (90 C core, fan at 100%) until its cooling is fixed
+llama-swap models: none loaded
+Leases (5 active):
+  2a3818b563  granted  particlesimulation-m1-076/dev    gpu.a2000#4:2GB              until 12:42 (3h09m left)
+              note: particlesimulation M1-076 (R26/A5) 2 mm splash run cfl00625
+  3cfa7ec101  granted  r313-a309/dev                    gpu.3090#0 cpu:8             until 11:33 (2h00m left)
+              note: embed-write R313/A309 MV-47 smoke and fit
+  834d230d4e  queued   selectors/dev                    cpu:4                        #2 in queue, predicted start 09:36, needs 8m
+              note: llama-swap-deploy: selector sim tests
+  ff6eb304db  granted  r313-a316/dev                    gpu.3090#1 cpu:4             until 10:33 (1h00m left)
+              note: embed-write R313/A316 MV-36 extra seeds 36004 to 36008
+  069ab99b17  queued   r313-a320/dev                    gpu.3090#0 cpu:4             #6 in queue, predicted start 11:33, needs 1h10m
+              note: embed-write R313/A320 MV-36 extra seeds 36019 to 36023
+"""  # recorded from `gq status` on 2026-12-14, shortened to five leases
+GQ_C0 = "r313-a316/dev                    gpu.3090#1"  # the one lease of ours on c0 above
+
+
+class QueueCheckTests(unittest.TestCase):
+    """D-102: a round does not end with no job of ours on c0 or c2. Never calls the real broker."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        for name, value in (("STATE", self.tmp), ("ROOT", self.tmp),
+                            ("NAMES", {**rs.NAMES, "slug": "embed-write"})):
+            patcher = mock.patch.object(rs, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        (self.tmp / "current.json").write_text(
+            json.dumps({"round": 7, "session": "s", "tab": "t", "started": 1.0}))
+        (self.tmp / "HANDOFF.md").write_text("x")
+
+    def complete(self, gq, outcome="continue", rc=0, **kw):
+        """rc of `complete` with `gq status` answering (rc, gq); output in self.err."""
+        self.asked = 0
+
+        def run(cmd, _timeout):
+            if cmd[0] == rs.GQ:
+                self.assertEqual(list(cmd[1:]), ["status"])
+                self.asked += 1
+                return rc, gq
+            if cmd[0] == "git":
+                return 0, "worktree /work/embed-write\nHEAD 1\n\nworktree /w/r313-a306\nHEAD 2\n"
+            return 0, ""
+
+        if outcome != "continue":
+            kw = {"cause": "c", **kw}
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            got = rs.complete(outcome, "why" if outcome != "continue" else "", run, **kw)
+        self.err = err.getvalue()
+        return got
+
+    def issues(self):
+        return [e["text"] for e in rs.read_news() if e["kind"] == "issue"]
+
+    def done(self):
+        return (self.tmp / "complete.json").exists()
+
+    def test_both_cards_busy_passes_with_the_sentinel_a_running_supervisor_knows(self):
+        self.assertEqual(self.complete(GQ_BUSY), 0)
+        self.assertEqual((self.asked, self.issues(), self.err), (1, [], ""))
+        self.assertEqual(set(rs.read_sentinel(7)), {"round", "outcome", "reason", "at"})
+
+    def test_an_empty_card_refuses_with_one_note_and_says_what_to_do(self):
+        text = GQ_BUSY.replace(GQ_C0, GQ_C0.replace("3090#1", "a2000#2"))
+        for outcome in ("continue", "wait", "continue"):  # a repeat posts nothing new
+            self.assertEqual(self.complete(text, outcome), 1)
+        self.assertFalse(self.done())
+        self.assertEqual(len(self.issues()), 1)
+        self.assertRegex(self.issues()[0], r"(?i)^queue empty on c0\b")
+        for part in ("c0", "gq run", "--queue-empty-reason"):
+            self.assertIn(part, self.err)
+        self.assertEqual(self.complete(GQ_BUSY), 0)  # a job was queued
+
+    def test_no_leases_at_all_names_both_cards(self):
+        self.assertEqual(self.complete("GPUs:\nLeases: none active\n"), 1)
+        self.assertEqual(len(self.issues()), 2)
+        self.assertIn("c0", self.issues()[0])
+        self.assertIn("c2", self.issues()[1])
+
+    def test_a_queued_lease_counts(self):
+        only_queued = GQ_BUSY.replace("gpu.3090#0 cpu:8 ", "cpu:8            ")
+        self.assertEqual(self.complete(only_queued), 0)
+
+    def test_another_projects_lease_does_not_count(self):
+        text = GQ_BUSY.replace("r313-a316/", "otherproj/").replace(
+            "embed-write R313/A316", "otherproj for embed-write")
+        self.assertEqual(self.complete(text), 1)
+        self.assertEqual(len(self.issues()), 1)
+
+    def test_a_lane_worktree_counts_without_the_note_prefix(self):
+        # 2026-12-14: MV-37 held c0 all morning under notes beginning "MV-37 R313/A306"
+        text = GQ_BUSY.replace("r313-a316/", "r313-a306/").replace(
+            "embed-write R313/A316", "MV-37 R313/A306")
+        self.assertEqual(self.complete(text), 0)
+
+    def test_claims_name_their_card(self):
+        for claims, cards in {
+            "llm=c0.gemma-26b": {"c0"}, "llm=c2.inkling-2-mini": {"c2"},
+            "gpu.3090#1:6GB": {"c0"}, "llm=gemma-26b->c0.gemma-26b": {"c0"},
+            "gpu.3090:2": {"c0", "c2"}, "gpu.a2000#4:2GB cpu:4": set(),
+        }.items():
+            text = ("Leases (1 active):\n  ab  granted  embed-write/dev  "
+                    f"{claims}   until 10:33 (1h00m left)\n")
+            self.assertEqual({"c0", "c2"} - set(rs.empty_cards(text, set())), cards, claims)
+
+    def test_a_lease_without_a_card_fills_one_empty_card(self):
+        for claim in ("gpu.3090:1", "gpu.3090", "llm=gemma-26b"):
+            free = ("  {}  queued   embed-write/dev  " + claim +
+                    "   #? in queue, predicted start ?, needs 8m\n")
+            one = "Leases (1 active):\n" + free.format("ab")
+            two = "Leases (2 active):\n" + free.format("ab") + free.format("cd")
+            self.assertEqual(len(rs.empty_cards(one, set())), 1, claim)
+            self.assertEqual(rs.empty_cards(two, set()), [], claim)
+
+    def test_the_option_passes_and_its_reason_is_in_the_note(self):
+        text = GQ_BUSY.replace(GQ_C0, GQ_C0.replace("3090#1", "a2000#2"))
+        self.assertEqual(self.complete(text, queue_empty_reason="  "), 1)
+        self.assertEqual(self.complete(text, queue_empty_reason="x" * 140), 2)
+        self.assertFalse(self.done())
+        for _ in range(2):
+            self.assertEqual(self.complete(text, queue_empty_reason="MV-42 awaits review"), 0)
+        told = [t for t in self.issues() if "MV-42 awaits review" in t]
+        self.assertEqual(len(told), 1)
+        self.assertIn("c0", told[0])
+        self.assertLessEqual(len(told[0]), rs.NOTE_MAX)
+        self.assertTrue(self.done())
+
+    def test_the_command_line_passes_the_option(self):
+        with mock.patch.object(rs, "complete", return_value=0) as called:
+            rs.main(["complete", "--outcome", "continue", "--queue-empty-reason", "r"])
+        self.assertEqual(called.call_args.kwargs["queue_empty_reason"], "r")
+
+    def test_a_broker_down_or_an_unreadable_answer_warns_and_passes(self):
+        for rc, text in ((1, "gq: broker unreachable"), (0, ""), (0, "something new"),
+                         (0, GQ_BUSY.replace("(5 active)", "(6 active)"))):
+            self.assertEqual(self.complete(text, rc=rc), 0)
+            self.assertIn("warning", self.err)
+            self.assertEqual(self.issues(), [])
+
+    def test_halt_is_never_refused(self):
+        self.assertEqual(self.complete("Leases: none active\n", "halt"), 0)
+        self.assertEqual((self.asked, self.issues()), (0, []))
+
+    def test_the_round_prompt_tells_of_the_check(self):
+        prompt = rs.ROUND_PROMPT.format(round=1, script="s", lane_prefix=rs.LANE_PREFIX)
+        self.assertIn("--queue-empty-reason", prompt)
 
 
 class HerdrTests(unittest.TestCase):
