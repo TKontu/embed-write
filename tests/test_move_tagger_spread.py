@@ -105,6 +105,25 @@ class SpreadTests(unittest.TestCase):
         one = lambda seeds: kappa(t.classes(p[seeds].mean(0)), truth)
         self.assertAlmostEqual(got['rule'][2]['Z'], abs(one(order[:2]) - one(order[7:9])), 12)
 
+    def test_a_seed_is_left_out_with_the_splits_in_which_its_model_enters_a_mean(self):
+        p, truth, fold, stalled = self.given(.4, [(1, 4), (3, 9)])
+        with mock.patch.object(s, 'SPLITS', 60):
+            got = s.spread(p, truth, fold, stalled)['rule'][2]
+        rng, splits = np.random.default_rng(49000), []
+        for _ in range(60):
+            order = rng.permutation(15)
+            sides, kappas = [s.side(x, stalled, 2) for x in (order[:7], order[7:14])], []
+            for chosen in sides:
+                mean = np.array([p[chosen[k], i].mean(0) for i, k in enumerate(fold)])
+                kappas.append(kappa(t.classes(mean), truth))
+            splits.append((abs(kappas[0] - kappas[1]), set(np.ravel(sides)), set(order[:14])))
+        def values(at):
+            return [np.percentile([x[0] for x in splits if i not in x[at]], 95) for i in range(15)
+                    if any(i not in x[at] for x in splits)]
+        entered, drawn = values(1), values(2)
+        np.testing.assert_allclose(got['without_one_seed'], [min(entered), max(entered)])
+        self.assertFalse(np.allclose([min(entered), max(entered)], [min(drawn), max(drawn)]))
+
     def test_the_share_of_stalled_starts_resamples_whole_seeds(self):
         stalled = np.zeros((5, 15), bool)
         stalled[:, 2] = True
@@ -127,6 +146,12 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(read(.02, .02, .03), 3)
         self.assertEqual(read(.019, .01, .02), 4)
         self.assertEqual(read(.021, self.below, .03), 4)
+
+    def test_the_floor_holds_for_a_model_that_did_not_stall(self):
+        line = lambda **other: dict(name='m', finite=True, stalled=False, agreement=.6) | other
+        self.assertEqual(s._untrained([line(), line(stalled=True, agreement=.1)]), [])
+        for low in (math.nextafter(.6, 0), None):
+            self.assertEqual(len(s._untrained([line(agreement=low)])), 1)
 
     def test_mv50s_readings_in_order(self):
         def read(figure, low, high, why=()):
@@ -338,6 +363,31 @@ class StageTests(unittest.TestCase):
         got = self.results('MV-49')['reading']
         self.assertEqual((got['number'], len(got['why'])), (1, 5))
 
+    def test_a_model_under_the_floor_reads_one(self):
+        self.prepare()
+        self.stage('MV-49', 'extra', s.SEEDS)
+        path = self.extra/'final-2-36009.json'
+        path.write_text(json.dumps(json.loads(path.read_bytes()) | dict(agreement=math.nextafter(.6, 0))))
+        self.stage('MV-49', 'predict')
+        got = self.results('MV-49')['reading']
+        self.assertEqual((got['number'], len(got['why'])), (1, 1))
+        self.assertIn('final-2-36009: under the floor', got['why'][0])
+
+    def test_more_than_a_tenth_of_the_splits_left_out_reads_one(self):
+        self.prepare()
+        self.stage('MV-49', 'extra', s.SEEDS)
+        self.stage('MV-49', 'predict')
+        figures = s.spread
+        for left_out, not_decided in ((4, False), (5, True)):  # of 40
+            def changed(*given):
+                out = figures(*given)
+                out['rule'][2]['left_out'] = left_out
+                return out
+            with self.subTest(left_out), mock.patch.object(s, 'spread', side_effect=changed):
+                got = self.results('MV-49')['reading']
+                self.assertEqual((got['number'] == 1, len(got['why'])), (not_decided, int(not_decided)))
+                (self.out['MV-49']/'results.json').unlink()
+
     def test_another_models_weights_or_pair_refuse(self):
         self.prepare()
         self.stage('MV-49', 'extra', s.SEEDS)
@@ -373,6 +423,26 @@ class StageTests(unittest.TestCase):
         self.stand.log.clear()
         self.stage('MV-50', 'fit', [1])
         self.assertEqual([e['seed'] for e in self.stand.log if e['what'] == 'train'], [50111])
+        self.assertEqual(self.tests_read(), [])
+
+    def test_a_smaller_share_is_judged_at_the_same_place_of_its_longer_schedule(self):
+        self.prepare()
+        trained = self.stand.train
+
+        def slow(units, *rest):  # no better than the class shares through epoch 3, well trained after it
+            model, info = trained(units, *rest)
+            base = w.class_share_loss(units)
+            return model, info | dict(losses=[base] * 3 + info['losses'][3:])
+        with mock.patch.object(self.stand, 'train', side_effect=slow):
+            self.stage('MV-50', 'fit', [0])
+        self.assertEqual([e['seed'] for e in self.stand.log if e['what'] == 'train'], [50100] * 15)
+
+    def test_another_models_weights_refuse_mv50s_predict(self):
+        self.prepare()
+        self.fit_all()
+        (self.out['MV-50']/'draw-3'/'share-75-4-50130.safetensors').write_text('other')
+        with self.assertRaisesRegex(SystemExit, 'share-75-4-50130'):
+            self.stage('MV-50', 'predict')
         self.assertEqual(self.tests_read(), [])
 
     def test_mv50_from_the_fits_to_its_one_read(self):
