@@ -1484,3 +1484,18 @@ expert judged anything; none is gate evidence.
 - **Changed in D-092:** choice 1 as far as it has MV-41 frozen before MV-40's first request. The text of the repair is merged before that request under D-098; the freeze may follow it, made by a lane that opens nothing of MV-40's.
 - **Unchanged:** D-019, D-023, D-031, D-034, D-064, D-069, D-089, otherwise D-092 to D-094 as D-098 leaves them, D-098; every bar and reading of MV-41 and MV-42.
 - **Overturn:** the operator or the loop manager.
+
+## D-100 — A person's marks are a touchpoint at about 60 % certainty, not ground truth (2026-12-14, operator; passed with its consequences by the loop manager, worked out by the planner in supervised round 16, part 266)
+
+- **The operator's words, verbatim as passed, about 07:05 UTC:** "I am afraid that a human judge is also unreliable in this kind of review. we should not take the human judge responses as ground truth. Rather calibration with 60% or so certainty. A touchpoint."
+- **Consequences, as passed:** (1) MV-33's readings and gate (5) of D-093 C are recast: person agreement is read beside model agreement, with the person's own expected noise stated (published agreement between trained people on schemes of this kind: kappa 0.55 to 0.71, D-088). No bar treats the person as truth, and a gap between model and person within that noise is no failure. (2) A sentence on which the person and both models disagree is a sign of an ambiguous sentence, a candidate for a definition fix, and no model error. (3) Where useful, the person's marks enter as one more soft vote of weight about 0.6, never as an override. Frozen rows change by a reviewed note only; MV-33's page and its questions stay.
+- **What 60 % does to the old bars (the planner's arithmetic, not a measurement):** if the person's one choice is right about 6 times in 10, a reader that is always right agrees with it on about 0.60 of the sentences. MV-33's strict bars of 0.70 and 0.80 and gate (5)'s 0.8 would then fail a perfect reader. They decide nothing any more.
+- **How it is applied (the planner's, D-031):**
+  1. **MV-33:** all its figures are computed as frozen. Its five readings are printed beside, marked "under the bars before D-100", and decide nothing. The note in the row says what is read instead.
+  2. **Gate (5) of D-093 C** becomes: person agreement on the leading categories is reported beside the two readers' agreement with each other, with the person's noise; a category on which it falls below what that noise explains goes to the one revision of its definition that gate (3) allows. It stops no labelling and drops no category by itself.
+  3. **Soft vote:** a later row may use it, says so in its freeze, and scores nothing on a sentence whose person vote it trained on.
+  4. **Later person slices** (D-088 item 3) are sized and read as touchpoints.
+  5. Statements in rows MV-34 to MV-37 that only MV-33's marks can show which reader is right, or that they are "the only cure", are read with this decision: the marks can show a large fault, not who is right on a sentence.
+- **What nothing here gives:** a measured reliability of this person. 60 % is the operator's estimate; a second marking of the same sentences would measure it, and is not asked for.
+- **Changed:** D-093 C(5); D-088 as far as it calls the person's marks gold or lets a reading hang on them; the bars and "Leads to" of MV-33. **Unchanged:** D-023, D-034, D-039, D-079, D-080, the other gates of D-093; the `[H]` decisions, which are the operator's choices about the product and scheme and no measurements; G-01 to G-04, whose definitions this does not touch.
+- **Overturn:** the operator; the loop manager the planner's choices.
