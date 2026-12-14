@@ -1445,3 +1445,15 @@ expert judged anything; none is gate evidence.
 - **How:** a reviewed freeze of MV-40 (its fourth) and of MV-41 (its fifth, since it pins MV-40's), strong-model review (D-014), lane R313/A299; no chat request before the merge.
 - **Unchanged:** D-019, D-023, D-031, D-034, D-064, D-069, D-089, D-092, D-094, D-095.
 - **Overturn:** the operator or the loop manager.
+
+## D-097 — MV-40: the first annotator N is asked as `c0.qwen3.8-27b-hq`, the same model served with enough context (2026-12-14, planner under D-031 and D-034; supervised round 13, part 262)
+
+- **Why:** D-096 put `c0.qwen3.8-27b` in L's place, and row MV-40 asks that N's context hold 24,225 tokens (the longest prompt, 7,841 by the old model's count, and an answer of up to 16,384). Lane A300 read 16,384 per slot and sent nothing. No smoke of N was seen when this was decided.
+- **Decided:** the condition is kept; the alias becomes `c0.qwen3.8-27b-hq`. By the gateway's configuration: Qwen3.8-27B, card c0, 32,768 tokens for a request. The server is asked before the smoke.
+- **What differs beside the context:** another server, a quantisation the configuration does not state (the first alias: Q4_K_XL), and thinking switched off by the gateway, where the first alias has low reasoning effort. So it is the same model in another serving, not the same annotator; D-096's "no third model" is counted as not used up by it; as neither was asked anything, no result is lost or chosen by this.
+- **Not taken:** dropping the condition (an answer cut at the context's end would be caught only after it is sent); a smaller max_tokens (a setting of both annotators, frozen); a change to the gateway's configuration (shared with other projects, not ours).
+- **Bound by:** D-096's "Said before N's smoke is seen", word for word; a smoke not passed by a b-line leads to N for a only, not to another alias or model.
+- **Roles:** neither E, MV-41's G nor a judge of MV-42 (M, D). ZP-13's run and the public roles record name the `c2.` alias of the same server; they are other rows with other questions.
+- **How:** a reviewed freeze of MV-40 (its fifth) and of MV-41 (its sixth), strong-model review (D-014), lane R313/A301; no chat request before the merge.
+- **Unchanged:** D-019, D-023, D-031, D-034, D-064, D-069, D-089, D-092, D-094, D-095, D-096 but for the alias.
+- **Overturn:** the operator or the loop manager.
