@@ -1,9 +1,9 @@
 {
   "gate": "open_codebook",
   "row": "MV-41",
-  "status": "Record of the fourth freeze. It takes effect only when the strong-model review passes and the planner merges it (D-034); no chat request before that, the smoke included. Every stage but freeze refuses until this file stands on origin/main byte for byte; every sending stage also without a granted gq lease on the model. Row MV-40's next request waits for this file on main.",
-  "confirmed_by": "Planner-frozen MV-41 under D-092, with the planner's decisions under MV-40 of parts 258 and 259 (D-031, D-095). R313/A296 submits this record, in the PR of branch task/r313-mv40-shape, for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
-  "confirmed_at": "2026-12-13T22:36:32Z",
+  "status": "Record of the fifth freeze. It takes effect only when the strong-model review passes and the planner merges it (D-034); no chat request before that, the smoke included. Every stage but freeze refuses until this file stands on origin/main byte for byte; every sending stage also without a granted gq lease on the model. Row MV-40's next request waits for this file on main.",
+  "confirmed_by": "Planner-frozen MV-41 under D-092, with the planner's decisions under MV-40 of parts 258, 259 and 261 (D-031, D-095, D-096). R313/A299 submits this record, in the PR of branch task/r313-mv40-annotator, for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-14T04:26:03Z",
   "aliases": {
     "G": "c0.granite-4.1-30b"
   },
@@ -12,7 +12,7 @@
   },
   "opt_in": "Row MV-41 under D-092, the operator's direction to discover openly before any new scheme, and D-093 B1; that this local model merges is the planner's choice there (D-031). No text leaves the machine: the model gets phrases only, and the judges names, definitions and tests. The operator or the loop manager may withdraw this before step 2.",
   "freeze_path": "output/moves/mv41-r313/freeze.json",
-  "freeze_sha256": "a7b286a5e4c853b32e585f6f85ed9eed94eebe14b2256ecb94a4aaf8a5bb54fb",
+  "freeze_sha256": "ebde4441e0fe97bf7280743bd4411b008d7000493b1d7490b2a1adb9d7ca2362",
   "module_sha256": "26cd7efc2342d4cfca64c234c5cea6115b689626832bf319dabe2f6c1bff616c",
   "b_lines_missing": {
     "over": 0.1,
@@ -22,11 +22,12 @@
   "freeze_made_again": [
     "The strong-model review of PR #1346 (issuecomment-7679682047) found that the module made a MERGE reply unreadable on a ground the row does not name, and asked for smaller repairs. The module changed, so the freeze was made again, before any request and before any open phrase exists; the module's sha256 is the only field that differs. The first freeze (sha256 85ce097ef82e1af2f1a62aff6267ae55a815b3f3ff20994ed7b0d720ab6a8bd3, module 2c0c38424a3d1fe3f664814a544baf209a398b9f7dc67fdd5038ccc368d861af) was never confirmed or used and is kept in output/moves/mv41-r313-superseded-95f77f9/.",
     "Made a third time by R313/A294, before any request of this row: MV-40's module and record were changed by the planner's decision of part 258, and this freeze pins both. The second freeze (sha256 8bf77d33833ae3c8f659c07d41f5a52b8fd72dc22547dc650c278c6a1c0887cd, module 4335af415c057d51df2a72cc237eefbeb0cb04f09383d2ad5b906d06431aa680) was merged and never used; it is kept in output/moves/mv41-r313-superseded-c9630fd/. The new one differs in the pinned hashes (module_sha256, mv40, reused_sha256 of open_labels.py) and in the new field b_lines_missing, the figure carried beside the marks, and in nothing else.",
-    "Made a fourth time by R313/A296, before any request of this row: MV-40's module and record were changed by the planner's decision of part 259 (D-095), which adds the shape of a smoke's reply to MV-40's smoke outcome and changes no rule, and this freeze pins both. This row's module is the same file as before; its own smokes are its own code and show no shape. The third freeze (sha256 58f1f8de7f829a024f221c5c79a7b99ee8f2c76f10d80ad5cc91cb4f26f9dd54) was merged and never used; it is kept in output/moves/mv41-r313-superseded-6101e6c/. The new one differs in the three hashes under mv40 and in reused_sha256 of open_labels.py, and in nothing else."
+    "Made a fourth time by R313/A296, before any request of this row: MV-40's module and record were changed by the planner's decision of part 259 (D-095), which adds the shape of a smoke's reply to MV-40's smoke outcome and changes no rule, and this freeze pins both. This row's module is the same file as before; its own smokes are its own code and show no shape. The third freeze (sha256 58f1f8de7f829a024f221c5c79a7b99ee8f2c76f10d80ad5cc91cb4f26f9dd54) was merged and never used; it is kept in output/moves/mv41-r313-superseded-6101e6c/. The new one differs in the three hashes under mv40 and in reused_sha256 of open_labels.py, and in nothing else.",
+    "Made a fifth time by R313/A299, before any request of this row: MV-40's first annotator, L here and there, became c0.qwen3.8-27b in the place of c0.qwen4-35b-a3b-iq4 by the planner's decision of part 261 (D-096), so MV-40's module, freeze and record changed, and this freeze pins all three. No rule of either row changed. This row's module is the same file as before. The fourth freeze (sha256 a7b286a5e4c853b32e585f6f85ed9eed94eebe14b2256ecb94a4aaf8a5bb54fb) was merged and never used; it is kept in output/moves/mv41-r313-superseded-83781b6/. The new one differs in the three hashes under mv40 and in reused_sha256 of open_labels.py, and in nothing else."
   ],
   "rule_source": "docs/todo-09-corpus.md, MV-41, frozen before MV-40's first request; seen_when_freezing to order are the row's text, whole bullets, less their headings",
   "seen_when_freezing": "Seen when freezing: D-090 to D-094, row MV-40, the figures of MV-09, MV-23 and MV-27. Not seen: any open phrase (none exists), MV-45's document. The row's strong-model review (PR #1344) simulated step A on invented template phrases: a kind at 3 % kept a group of its own, one at 1 % did not, and groups followed wording more than kind.",
-  "known_since": "No open phrase was kept or read. MV-40 has sent two requests, both smokes of L, whose counts (10 of 10 a-lines and 8 of 10 b-lines parsed, both times; of the second, one b-line doubled and one absent) were seen before this freeze; neither reply's text was kept. This step opened no phrase or codebook, and neither MV-45's document nor the list of its categories; that list was hashed only. No request was sent to any model.",
+  "known_since": "No open phrase was kept or read. MV-40 has sent three requests, all smokes of its earlier first annotator (c0.qwen4-35b-a3b-iq4), whose counts (10 of 10 a-lines and 8 of 10 b-lines parsed, each time; of the second and the third, one b-line doubled and one absent) and, of the third, the shape in tags and true or false were seen before this freeze; no reply's text was kept. The new first annotator has been sent nothing in MV-40. This step opened no phrase or codebook, and neither MV-45's document nor the list of its categories; that list was hashed only. No chat request was sent to any model.",
   "metric": "Over MV-40's 3,007 discovery sentences: the share of the a-answers that stay unplaced after three tries; the share that fits none, of those placed or fitting none; and per entry the mean of the two annotators' shares of sentences.",
   "input": "the outcomes of annotators L and E in MV-40's corpus journal `requests-corpus.jsonl`, under its confirmed freeze, only if its `read` gave reading (3). An *answer* is one sentence's a or b from one annotator; \"nothing\" and a missing line are no answers. A *phrase* is a distinct answer in the normal form of MV-40's reading (2); one that is empty in that form is no answer. The form glues hyphenated words, so G and the embedding model get the phrase's *wording*: the most frequent raw answer of that form, spaces collapsed (tie: alphabetical). If MV-40 reads \"for a only\", the b side is left out: no mark is discovered, D-091's five count as \"not found by discovery\" without a verdict, list 2's marks are not looked at, and the result says so.",
   "who_makes_it": "G, `c0.granite-4.1-30b`: local, and neither an annotator (L, E) nor a judge of MV-42 (M, D). Temperature 0, MV-40's settings, through a private instance of the same client whose alias check admits this alias alone.",
@@ -418,9 +419,9 @@
     }
   },
   "mv40": {
-    "freeze_sha256": "2b30fa16a7e14ab3dd4fb8367a1c124d7f6522798bd680f2a7e1810bced9aec4",
-    "module_sha256": "17774bafb10168aebb8ba13600d29c0706855c826c10f4dbee11867eb2c34021",
-    "record_sha256": "6308addbd65aba79a9235e58398d7f2aed1c3383bf8bbd38fe51c762c8739f99"
+    "freeze_sha256": "93438136264fda4fb5e12626143cd3159fa4e45cced926b333cd9f9c9137d4ec",
+    "module_sha256": "9ba0088966962291e9c02b59d0e159a0185f3b210d1a42ed0dc09fc770bdee33",
+    "record_sha256": "510982b7394de17f18053ee621b0a138152d2e03c357c308a5087c562bb8c7cd"
   },
   "model_files_sha256": {
     "model.onnx": "97142bef4a6909ffd37adb83c63caa47a8f71f8bf8800f01734f388b98034769",
@@ -436,7 +437,7 @@
     "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
     "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
     "epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
-    "open_labels.py": "17774bafb10168aebb8ba13600d29c0706855c826c10f4dbee11867eb2c34021",
+    "open_labels.py": "9ba0088966962291e9c02b59d0e159a0185f3b210d1a42ed0dc09fc770bdee33",
     "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
     "service/candidates.py": "0ee5b767096821a87ceb74c4cb5b6adb97b28210381b5c7c63a8bc12f22aeb59",
     "service/embedder.py": "6b68ef6e4a6f43928a0d6fde16bdf12c2467f553225b459190f0aac38cefc04a",
