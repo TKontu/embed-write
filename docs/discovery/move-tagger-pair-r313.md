@@ -5,7 +5,8 @@ The rule is row MV-54 of `docs/todo-09-corpus.md` (D-102, D-105). This is step 1
 ## What exists
 
 - `experiments/move_tagger_pair.py` with `freeze`, `fit`, `predict` and `read`. Every stage after `freeze` refuses until the record stands on main. Training is MV-36's own loop, the stalled rule MV-47's own function; no file an earlier freeze pins is changed.
-- One freeze (private): `output/moves/mv54-r313/freeze.json`, sha256 `c91cfd3df444dc2d57e0c84ab2f384ba6f5bd7d61e798bd4e26d07fb3919c100`, made at commit 969907c under lease e9b35943bd.
+- The freeze that counts (private): `output/moves/mv54-r313/freeze.json`, sha256 `70e3b3bf72177df97866e3b113b09df078dba819acd417426b97145cd340b77b`, made at commit 7000eaa under lease 73fabeed9e.
+- It is the second. The review of PR #1385 found that readings (2) and (3) could stand on seed noise: D compares means of three models, and its interval resamples documents only. Both readings now also need D with each of the three places left out on both sides, the reading's text gives the stalled starts by arm and head, and reading (3) only says that this row gives no reason for a weighting arm. Only the module's digest and the setting that names the deciding values differ between the freezes. The first, sha256 `c91cfd3df444dc2d57e0c84ab2f384ba6f5bd7d61e798bd4e26d07fb3919c100` (commit 969907c, lease e9b35943bd), is kept in `output/moves/mv54-r313-superseded-969907c/`.
 - Nothing was trained on stored labels and no test-fold figure exists.
 
 ## The second task, chosen by counts
