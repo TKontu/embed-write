@@ -1,0 +1,239 @@
+{
+  "gate": "move_tagger_speed",
+  "row": "MV-55",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034). The module refuses every stage after freeze until this file stands on origin/main byte for byte.",
+  "confirmed_by": "Drafted by lane R313/A331 under D-107 (D-031). Submitted in the PR of branch task/r313-mv55 for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-14T14:51:00Z",
+  "freeze_path": "output/moves/mv55-r313/freeze.json",
+  "freeze_sha256": "3d6d34e3c9008c1ccdeec2b8d70356267d8ec7002885ae62edda227cccc3cd9d",
+  "frozen_at_commit": "5452e6405cedbb0ffce51355513e0457eb58ab5f",
+  "rule_source": "docs/todo-09-corpus.md, MV-55; the texts from population to known_before_freeze are the row's.",
+  "population": "MV-36's 204 sections, their frame sentences as MV-36 reads them (checked by its digest of the token numbers); no label. By length in tokens, the longest section (1,855) is a bin of its own and the other 203 are cut into four equal quarters, of each of which `default_rng(55000)` draws 6: 25 sections. A *report* is the first sections in the order of `default_rng(55001)` that together reach 625 sentences, the mean of the corpus (40,607 mapped sentences in 65 documents): 29 sections, 640 sentences, 20,018 tokens.",
+  "arms": "Model: MV-36's first final model (fold 0, seed 36001), taken by its number and not by any figure; the time does not depend on how good its weights are. Machines: an RTX 3090, an RTX A2000, the CPU with 1, 4 and 8 threads. Precision on a card: bfloat16 autocast (MV-36's own), 32-bit (MV-36's other), and the encoder's weights in bfloat16 (the one added); on the CPU 32-bit (MV-36's own there). A section alone, as an edit gives it; a report one section at a time and in batches of 8.",
+  "metric": "Seconds from the sentences as text to the probabilities on the CPU. Warm: the first round of every series is thrown away; then 30 rounds over the 25 sections and 10 over the report on a card, 10 and 5 on the CPU, in a new order each round; median and 95th percentile (linear) per length bin and for the report. Cold, apart: five fresh processes a machine, each from before the training library is imported to the answer for the longest section, with the parts (library, load, first section). S is the largest of the five bins' 95th percentiles; W is the 95th percentile for the report by the faster of its two ways. The load average and `gq status` before and after are recorded, not controlled beyond the lease.",
+  "threshold": "At MV-36's own precision, a machine is *in time* if S is at most 0.3 s and W at most 10 s. (1) \"not decided: a pass gave an answer that is no number\"; (2) \"the CPU alone gives the moves in time\" if the CPU with 8 threads is in time; (3) \"a small card gives the moves in time, the CPU alone does not\" if the A2000 is; (4) \"only the large card gives the moves in time\" if the 3090 is; (5) \"no machine here gives the moves in time\". Every reading carries \"on a shared box, one encoder size, nine classes; no word on whether a move is right\" and names S and W of every machine.",
+  "bars": "Both are proposals of this row, for the planner or the operator to change before the merge. 0.3 s for a section after an edit: a note that comes within about a third of a second still seems to follow from the edit, and it leaves room under one second for the editor's own delay and drawing, which are not timed here. 10 s for a whole report: opening a report is done once, and about ten seconds is a wait a person sits through without turning to something else. The 95th percentile, because the slow edits are the ones that are noticed.",
+  "consequences": "(2) the planner proposes for section 5.5 that a move may be given on every edit without a card; MV-46's freeze needs no smaller encoder for speed. (3) the planner proposes for section 5.5 a move on every edit where there is a card, and in the background without one; MV-46's freeze keeps the base size unless a larger one is timed on the A2000 too. (4) the planner proposes for section 5.5 that the encoder works in the background; MV-46's freeze adds a smaller encoder as an arm. (5) the encoder stays out of the fast layer of section 5.5; before MV-46's freeze a row times a smaller encoder or another runtime. (1) the planner decides. Section 5.5 itself changes only by a decision, and whether a fast move is shown is G-04's question, not this row's.",
+  "beside": "The other precisions, the CPU with 1 and 4 threads, both ways for the report, the cold starts and the peak memory on a card.",
+  "limits": "a shared box: other leases run at the same time, so the times are upper bounds under load and not a clean benchmark; this box's CPU and cards, not a user's computer; one model size; the old scheme's nine classes in one head (more heads add little, which is not measured); no section over 1,855 tokens, while reports hold longer ones, so S says nothing about those; the longest bin is one section, and with few rounds a 95th percentile is close to the slowest time; the report is made of MV-36's sections (nearly all of 10 to 40 sentences), not one real report; passes follow each other at once, while a card that has gone idle between edits may take longer; a cold start finds the weight file just read and loads the published weights before ours; one model, where MV-36's prediction is the mean of three; the weights are trained, but speed was not a reason to pick them.",
+  "known_before_freeze": "MV-36's own times over its 204 sections, one model, a section at a time, published in `docs/discovery/move-tagger-r313.md`: on the A2000 median 0.049 s and 95th percentile 0.097 s, on the CPU with 8 threads 0.442 s and 0.974 s. So (3) is expected, and (2) would be a surprise. Not known: the 3090, 1 and 4 threads, the other precisions, the length bins, cold starts, a whole report. This lane ran the stored model on a few invented sentences to see that it loads, and looked at no time.",
+  "chosen_by_the_lane": [
+    "A time runs from the section's sentences as text to the probabilities on the CPU: tokenising, the pass, the copy back.",
+    "The weights are MV-36's stored file, known by its digest as it lay there at the freeze; the line beside it, which holds the model's agreement with its training labels, is not opened.",
+    "Each precision is timed in a fresh process; a cold start is counted there from before the training library is imported to the answer for the longest section. The other cold starts are further fresh processes at MV-36's own precision. The weight file has been read just before for its digest, so the disk is not in it. MV-36's loader reads the published weights first and then ours, which a product would not do.",
+    "Within a round every section is passed once, in an order drawn anew, so that a busy minute falls on all lengths. The first round of every series is thrown away.",
+    "A batch pads to its longest section; a report's sections are put in batches by length.",
+    "A report's time is that of the faster of the two ways, one section at a time or batches, by 95th percentile."
+  ],
+  "module_sha256": "972baa78434440c44f6d3e92f3d3c62a0ed8ad4365d1b123f894e6222ae2d8f1",
+  "reused_sha256": {
+    "move_tagger.py": "a94e4320cd6e23367b64158fc83182eb312b08cc694a21c3d23b07e9901d8202",
+    "move_probe.py": "94c548623bf468671c5fa533b1a3e877ae30dec4f78b8efd22c6899f06f0b58a",
+    "move_groups.py": "b20c03199c2dd41aee94e360ecd62e17271018676f58bb66e73e6f7d95d40a2d",
+    "move_line.py": "41b91c0ad36d2fde69d64b617f112e489ed7b385ddeb10cd085dd15d809ac9f3",
+    "move_opening_names.py": "979c41f13bddbf5a47fb5be73be26f5bda379ee0f7be56de98791d7eca49fb4e",
+    "move_order.py": "9e3401817f851bee61dccc17b35b06163aa3fe8a9210399dd25f59931765b1c5",
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7",
+    "public_roles_fit.py": "e81deec6822f5158958024fab6be55dbeab6b0ff4d57686a0b5554c9f66bc307"
+  },
+  "mv36_sha256": {
+    "freeze.json": "e3d5c46573140ddce271a14b75e46b528dfc595a1cfbd008ff311cd9d030a0b1",
+    "final-0-36001.safetensors": "1572c5d4e48c8b558b443629c96a298dbbdfcc947ab8097137f34b426bf09c2d"
+  },
+  "token_ids_sha256": "5ff892abd58da863fbc7cf0b5715792d60d219577111fbf89c39412f22a823b5",
+  "model": {
+    "name": "answerdotai/ModernBERT-base",
+    "revision": "8949b909ec900327062f0ebf497f51aef5e6f0c8",
+    "path": "/work/embed-write-train/ModernBERT-base/8949b909ec900327062f0ebf497f51aef5e6f0c8",
+    "files_sha256": {
+      "config.json": "1609d59e627c33eaed524b4f01e546d42e84190a079a5a5ded84b212c41c324f",
+      "model.safetensors": "340ac08b74eef0d7bdec2d7981a6a3d4249bf0e6aab60634b72ad02c2b8023a9",
+      "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+      "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+      "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+    }
+  },
+  "environment": {
+    "path": "/work/embed-write-train/venv/bin/python",
+    "python": "3.12.3",
+    "packages": {
+      "annotated-doc": "0.0.7",
+      "annotated-types": "0.8.0",
+      "anyio": "4.16.0",
+      "click": "8.5.1",
+      "cuda-bindings": "13.5.1",
+      "cuda-pathfinder": "1.9.1",
+      "cuda-toolkit": "13.2.2",
+      "filelock": "4.5.3",
+      "fsspec": "2026.9.0",
+      "h11": "0.16.0",
+      "hf-xet": "1.8.2",
+      "httpcore2": "2.18.1",
+      "httpx2": "2.18.1",
+      "huggingface_hub": "2.7.0",
+      "idna": "3.22",
+      "jinja2": "3.1.6",
+      "kernels": "0.19.1",
+      "markdown-it-py": "4.3.0",
+      "markupsafe": "3.0.4",
+      "mdurl": "0.1.2",
+      "mpmath": "1.3.0",
+      "networkx": "3.7",
+      "numpy": "2.5.5",
+      "nvidia-cublas": "13.4.1.3",
+      "nvidia-cuda-cccl": "13.3.5.0.6",
+      "nvidia-cuda-cupti": "13.2.86",
+      "nvidia-cuda-nvrtc": "13.2.86",
+      "nvidia-cuda-runtime": "13.2.86",
+      "nvidia-cudnn-cu13": "9.26.0.51",
+      "nvidia-cufft": "12.2.0.57",
+      "nvidia-cufile": "1.17.1.22",
+      "nvidia-cusolver": "12.2.0.11",
+      "nvidia-cusparse": "12.7.10.12",
+      "nvidia-cusparselt-cu13": "0.8.1",
+      "nvidia-nccl-cu13": "2.30.7",
+      "nvidia-nvjitlink": "13.5.79",
+      "nvidia-nvshmem-cu13": "3.7.2",
+      "nvidia-nvtx": "13.2.86",
+      "packaging": "26.4",
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "pygments": "2.21.0",
+      "pysbd": "0.3.4",
+      "pyyaml": "6.0.4",
+      "regex": "2026.12.10",
+      "rich": "15.0.0",
+      "safetensors": "0.8.0",
+      "setuptools": "84.2.1",
+      "shellingham": "1.5.4",
+      "sympy": "1.14.0",
+      "tokenizers": "0.23.3",
+      "tomlkit": "0.15.3",
+      "torch": "2.15.0",
+      "tqdm": "4.70.1",
+      "transformers": "5.27.1",
+      "triton": "3.9.0",
+      "truststore": "0.10.5",
+      "typer": "0.29.3",
+      "typing-inspection": "0.4.5",
+      "typing_extensions": "4.16.0"
+    }
+  },
+  "settings": {
+    "draw_seed": 55000,
+    "report_seed": 55001,
+    "order_seed": 55002,
+    "sections_per_quarter": 6,
+    "report_sentences": 625,
+    "batch": 8,
+    "rounds_thrown_away": 1,
+    "cold_starts": 5,
+    "machines": {
+      "gpu.3090": {
+        "card": "RTX 3090",
+        "threads": 4,
+        "precisions": [
+          "bfloat16 autocast",
+          "32-bit",
+          "bfloat16 weights"
+        ],
+        "section_repeats": 30,
+        "report_repeats": 10
+      },
+      "gpu.a2000": {
+        "card": "RTX A2000",
+        "threads": 4,
+        "precisions": [
+          "bfloat16 autocast",
+          "32-bit",
+          "bfloat16 weights"
+        ],
+        "section_repeats": 30,
+        "report_repeats": 10
+      },
+      "cpu-1": {
+        "card": null,
+        "threads": 1,
+        "precisions": [
+          "32-bit"
+        ],
+        "section_repeats": 10,
+        "report_repeats": 5
+      },
+      "cpu-4": {
+        "card": null,
+        "threads": 4,
+        "precisions": [
+          "32-bit"
+        ],
+        "section_repeats": 10,
+        "report_repeats": 5
+      },
+      "cpu-8": {
+        "card": null,
+        "threads": 8,
+        "precisions": [
+          "32-bit"
+        ],
+        "section_repeats": 10,
+        "report_repeats": 5
+      }
+    }
+  },
+  "counts": {
+    "sections": 204,
+    "bins": {
+      "shortest quarter": {
+        "sections": 6,
+        "sentences": 71,
+        "tokens": 1959,
+        "shortest": 219,
+        "longest": 369
+      },
+      "second quarter": {
+        "sections": 6,
+        "sentences": 100,
+        "tokens": 3002,
+        "shortest": 432,
+        "longest": 591
+      },
+      "third quarter": {
+        "sections": 6,
+        "sentences": 149,
+        "tokens": 4054,
+        "shortest": 604,
+        "longest": 733
+      },
+      "longest quarter": {
+        "sections": 6,
+        "sentences": 185,
+        "tokens": 6039,
+        "shortest": 775,
+        "longest": 1486
+      },
+      "longest section": {
+        "sections": 1,
+        "sentences": 36,
+        "tokens": 1855,
+        "shortest": 1855,
+        "longest": 1855
+      }
+    },
+    "report": {
+      "sections": 29,
+      "sentences": 640,
+      "tokens": 20018,
+      "shortest": 234,
+      "longest": 1486
+    }
+  },
+  "bars_seconds": {
+    "section_seconds": 0.3,
+    "report_seconds": 10.0
+  }
+}
