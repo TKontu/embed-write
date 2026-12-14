@@ -17,8 +17,31 @@ Herdr pane (`HERDR_ENV=1`) in the project root.
 2. The orchestrator's last action is `round_supervisor.py complete --outcome continue`. It refuses
    unless `HANDOFF.md` was written this round and passes `python3 scripts/round.py check-handoff`.
    Herdr's `idle` is never taken as completion, because an orchestrator waiting on CI is idle too.
+   It also refuses, except for a halt, while card c0 or c2 has no job of this project (below).
 3. The supervisor sends `/exit`, closes only the tab it created, waits `gap_s`, and starts the next
    round. A new process replaces `/clear`, so the fresh context holds by construction.
+
+## The queue check (D-102)
+
+`complete --outcome continue` and `wait` read `gq status`. Each of c0 (GPU 1: `llm=c0.*`,
+`gpu.3090#1`) and c2 (GPU 0: `llm=c2.*`, `gpu.3090#0`) needs a granted or queued lease of this
+project. For a card without one, `complete` posts the issue "Queue empty on <card>" once per round
+and refuses. Queue a frozen run and repeat the command, or, if nothing frozen can run, say why:
+
+```sh
+python3 scripts/round_supervisor.py complete --outcome continue --queue-empty-reason "<why>"
+```
+
+The reason goes into the issue note (at most 121 characters). `halt` is never refused.
+
+- A lease is ours when its note begins with the project's name (`[supervisor] name`), or when its
+  holder is the project or one of its git worktrees. So begin every note with `embed-write`,
+  above all for a job started outside a worktree.
+- `gpu.3090:2` counts for both cards. A lease that names no card (`gpu.3090:1`, `llm=<plain name>`
+  still queued) counts for one card that has nothing else.
+- If the broker cannot be reached or its answer cannot be read, `complete` warns and goes on.
+- The check does not know what is frozen, starts no job and does not look at the CPU; AGENTS.md
+  leaves those to the planner.
 
 ## Live work
 
