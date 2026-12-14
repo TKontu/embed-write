@@ -11,11 +11,14 @@ sections, the readers and every gate's number come in as files, and a missing on
 The forms of the files stand in ``docs/discovery/closed-labelling-tool-r313.md``, the table's in row MV-57. ``plan``
 stores the hashes of the three files and of the code, and the later stages refuse if one has changed, so the gates'
 numbers are fixed before the first label. A cloud reader gets nothing before the hash of ``plan.json`` stands in a
-record on ``origin/main``.
+record on ``origin/main``. A local one, behind the gateway, gets nothing without the lane's own granted ``gq`` lease on
+its model, looked at before every request: MV-40's client and rules (D-069, D-089), through a private instance of
+``open_labels.py``, whose file is unchanged too, with D-103's reading of a card. The lane unloads, not this module.
 
 Prompts, replies, journal, money and the rule on the ``model`` field are MV-42's, through a private instance of
 ``candidate_test.py``, whose file is unchanged. Two things differ: the scheme's examples stand in the prompt, and no
-request crosses two sections, of marks either.
+request crosses two sections, of marks either. A line of the sections may name a stretch of its section: the prompts
+still show the whole section, and only the stretch is asked, counted, put in the table and drawn.
 
 Everything in DIR is private: it holds names, document ids and, in the audit sample, text. What is printed names no
 category, document or text. Memory: the text of one section at a time; of every sentence its labels, of every request
@@ -24,6 +27,7 @@ its journal line.
 import argparse
 from collections import Counter
 from fractions import Fraction
+import hashlib
 import json
 import math
 import os
@@ -33,17 +37,20 @@ from urllib.parse import urlsplit
 import numpy as np
 
 from experiments import candidate_test
+from experiments import card_rule
 from experiments import move_reports as mr
 from experiments import moves_reader_budget as budget
 from experiments import moves_targets as mt
 from experiments import moves_zones as mz
+from experiments import open_labels as ol
 from experiments import trial_provider as tp
+from experiments import zone_reader_local as zrl
 from service.network_guard import NetworkGuardError, NetworkPolicy, check_url
 
 REPO = Path(__file__).resolve().parents[1]
 KEYS = ('A', 'B')  # the two readers, in the order of the config
 USES = ('main', 'top-up')
-LOOPBACK = 'loopback'
+LOOPBACK, LOCAL = 'loopback', 'local'
 NO_KEY = 'no-credential-on-loopback'
 
 _own = budget._private_module(candidate_test)
@@ -136,7 +143,7 @@ def check_config(config):
     for i, x in enumerate(readers, 1):
         where = f'reader {i}'
         _need(x, READER, where)
-        if x['provider'] not in (LOOPBACK, *tp.PROVIDERS):
+        if x['provider'] not in (LOOPBACK, LOCAL, *tp.PROVIDERS):
             raise SystemExit(f'refused: {where}: unknown provider')
         if x['provider'] == LOOPBACK:
             try:
@@ -144,7 +151,12 @@ def check_config(config):
             except NetworkGuardError:
                 raise SystemExit(f'refused: {where}: its base_url is not on loopback') from None
         elif x.get('base_url') is not None:
-            raise SystemExit(f'refused: {where}: a cloud provider has its own address')
+            raise SystemExit(f'refused: {where}: a cloud provider and the gateway have their own address')
+        if x['provider'] == LOCAL:
+            try:
+                zrl.check_alias(x['model'])
+            except SystemExit:
+                raise SystemExit(f'refused: {where}: a local model is an alias on card c0, no split one') from None
         if x.get('price') is None and x['provider'] == 'deepseek':
             raise SystemExit(f'refused: {where}: this provider needs a price and a cap (D-094)')
         if x.get('price') is not None:
@@ -158,16 +170,30 @@ def check_config(config):
     return config
 
 
+def _once(name):
+    """A hook for ``json`` that refuses a field given twice."""
+    def once(pairs):
+        if len({k for k, _ in pairs}) < len(pairs):
+            raise SystemExit(f'refused: {name} has a field twice in one object')
+        return dict(pairs)
+    return once
+
+
+def _stretch(x, n):
+    return isinstance(x, list) and len(x) == 2 and all(type(k) is int for k in x) and 0 <= x[0] < x[1] <= n
+
+
 class Sections:
-    """The file of sections, one JSON object a line. Holds where each begins and what it counts, and one text."""
+    """The file of sections, one JSON object a line. Holds where each begins, its ``spans`` (the places of its sentences
+    that are labelled, half-open: its stretch, or all), and one text."""
     def __init__(self, path, scheme):
-        self.path, self.at, self.keys, self.areas, self.main, self.sizes = path, [], [], [], [], []
-        self.last = (None, None)
+        self.path, self.at, self.keys, self.areas, self.main, self.spans = path, [], [], [], [], []
+        self.last, spans, shown = (None, None), {}, {}
         with path.open('rb') as lines:
             at = 0
             for i, line in enumerate(lines, 1):
-                x = _need(json.loads(line), dict(doc=_text, section=_text, area=_text, use=lambda u: u in USES,
-                                                 paragraphs=_list), f'section {i}')
+                x = _need(json.loads(line, object_pairs_hook=_once(f'section {i}')), dict(
+                    doc=_text, section=_text, area=_text, use=lambda u: u in USES, paragraphs=_list), f'section {i}')
                 for p in x['paragraphs']:
                     _need(p, dict(text=_text, frame=lambda f: _list(f) and all(map(_text, f))),
                           f'section {i}: a paragraph')
@@ -175,12 +201,20 @@ class Sections:
                 self.keys.append((x['doc'], x['section']))
                 self.areas.append(x['area'])
                 self.main.append(x['use'] == 'main')
-                self.sizes.append(len(mt._frame(x)))
                 at += len(line)
-                if not self.sizes[-1]:
+                n = len(mt._frame(x))
+                if not n:
                     raise SystemExit(f'refused: section {i} has no sentence')
-        if len(set(self.keys)) < len(self.keys):
-            raise SystemExit('refused: a section stands twice in the list')
+                if 'stretch' in x and not _stretch(x['stretch'], n):
+                    raise SystemExit(f'refused: section {i}: stretch is not two places in it, in order')
+                a, b = x.get('stretch', (0, n))
+                self.spans.append((a, b))
+                if any(a < d and c < b for c, d in spans.setdefault(self.keys[-1], [])):
+                    raise SystemExit('refused: a section stands twice in the list, or its stretches overlap')
+                spans[self.keys[-1]].append((a, b))
+                same = hashlib.sha256(json.dumps([x['area'], x.get('heading'), x['paragraphs']]).encode()).digest()
+                if shown.setdefault(self.keys[-1], same) != same:
+                    raise SystemExit('refused: two stretches of one section differ in its area, heading or paragraphs')
         if not any(self.main):
             raise SystemExit('refused: the list has no main section')
         keys = {(d.strip(), s.strip()) for d, s in self.keys}
@@ -247,8 +281,26 @@ class Reader(_own.Reader):
             raise SystemExit(f'refused: credential: {e}') from None
 
 
+_gateway = budget._private_module(ol)  # MV-40's local reader; the model and settings of each reader are put in it
+
+
+class Local(_gateway._Reader):
+    """One reader behind the gateway, by its config; ``ready`` looks at the lease and the card."""
+    def __init__(self, key, config):
+        _gateway.ALIASES[key] = config['model']
+        client = _gateway.CLIENTS[key] = _gateway._second_client(key)
+        client.MAX_TOKENS, client.TIMEOUT, client.card_of = config['max_tokens'], config['timeout'], card_rule.card_of
+        super().__init__(key, None)
+
+    def ask(self, text):
+        got = super().ask(text)
+        if got['text'] is None:
+            raise mr._Lost('the body holds no answer')
+        return got | dict(prompt_tokens=self.tokens, completion_tokens=self.completion)
+
+
 class _Run(_own._Run):
-    """MV-42's journal with this reader's own reply length, price and cap."""
+    """MV-42's journal with this reader's own reply length, price and cap, and a local one's lease."""
     def __init__(self, out, digest, key, config, client=None, first=None):
         super().__init__(out, digest, key, dict(given=dict(price=config.get('price'))), client, first)
         self.config = config
@@ -256,9 +308,14 @@ class _Run(_own._Run):
     def worst(self, text):
         return _own.tokens_of(text, self.config['tokens_per_byte']), self.config['max_tokens']
 
+    def write(self, event, **fields):
+        super().write(event, **fields, **(dict(lease_id=self.client.lease) if isinstance(self.client, Local) else {}))
+
     def request(self, arm, job, attempt, text):
         if self.config.get('price') and self.spent(self.worst(text)) > self.config['cap_usd']:
             raise _own._Capped('spend cap')
+        if isinstance(self.client, Local):
+            self.client.ready()
         return super().request(arm, job, attempt, text)
 
     def summary(self):
@@ -313,8 +370,9 @@ def gate_relabel(pairs, *, least):
         full = [x for x in both if None not in x]
         same = sum(a == b for a, b in full)
         share = same / len(both) if both else None  # a missing answer is not the same answer
+        holds = bool(full) and share >= least  # with nothing to compare no bar lets it hold, 0 neither
         its.append(dict(reader=reader, task=task, compared=len(full), identical=same, unanswered=len(both) - len(full),
-                        share=share, holds=share is not None and share >= least))
+                        share=share, holds=holds))
     return dict(holds=all(x['holds'] for x in its), least=least, tasks=its)
 
 
@@ -369,11 +427,7 @@ def gate_audit(pool, *, number, seed):
 def _json(path, name):
     if not Path(path).is_file():
         raise SystemExit(f'refused: the file of {name} is missing')
-    def once(pairs):
-        if len({k for k, _ in pairs}) < len(pairs):
-            raise SystemExit(f'refused: {name} has a field twice in one object')
-        return dict(pairs)
-    return json.loads(Path(path).read_bytes(), object_pairs_hook=once)
+    return json.loads(Path(path).read_bytes(), object_pairs_hook=_once(name))
 
 
 def _put(path, lines):
@@ -400,9 +454,10 @@ class _Work:
         self.tasks = ['roles', *(f'mark {k}' for k in range(1, len(self.scheme['marks']) + 1))]
 
     def jobs(self, key, task):
-        """(section, chunk) of every request of a task; none crosses two sections."""
+        """(line of the sections, chunk) of every request of a task; none crosses two sections or stretches."""
         size = self.config[key]['roles_a_request' if task == 'roles' else 'marks_a_request']
-        return [(i, chunk) for i, n in enumerate(self.sections.sizes) for chunk in mz.chunks(n, size)]
+        return [(i, (start + a, start + b)) for i, (start, end) in enumerate(self.sections.spans)
+                for a, b in mz.chunks(end - start, size)]
 
     def again(self, key, task):
         """The places in ``jobs`` of the requests that are sent a second time: of main sections, drawn by seed."""
@@ -438,9 +493,11 @@ class _Work:
         s = self.sections
 
         def size(use):
-            its = [(key, n) for key, n, m in zip(s.keys, s.sizes, s.main) if m == use]
-            return dict(sections=len(its), sentences=sum(n for _, n in its), documents=len({key[0] for key, _ in its}))
-        code = {Path(p).name: mz.ec.sha256(p) for p in (__file__, candidate_test.__file__)} | _own._reused()
+            its = [(key, b - a) for key, (a, b), m in zip(s.keys, s.spans, s.main) if m == use]
+            return dict(sections=len({key for key, _ in its}), sentences=sum(n for _, n in its),
+                        documents=len({key[0] for key, _ in its}))
+        code = {Path(p).name: mz.ec.sha256(p) for p in (
+            __file__, candidate_test.__file__, card_rule.__file__, zrl.__file__)} | _own._reused()
         return dict(row='MV-57', files=self.files, sha256={k: mz.ec.sha256(p) for k, p in self.files.items()},
                     code_sha256=code, categories={k: len(self.scheme[k]) for k in ('roles', 'marks')},
                     population={'main': size(True), 'top-up': size(False)},
@@ -472,10 +529,11 @@ def _planned(out):
 def label(out, key):
     work, digest = _planned(out)
     config = work.config[key]
-    if config['provider'] != LOOPBACK and not _own._mv41().recorded_on_main(digest):
+    if config['provider'] not in (LOOPBACK, LOCAL) and not _own._mv41().recorded_on_main(digest):
         raise SystemExit('refused: the hash of plan.json stands in no record on main, and this reader is in the cloud')
     with mr._locked(out, key):
-        run = _Run(out, digest, key, config, Reader(key, config), work.first(key))
+        client = (Local if config['provider'] == LOCAL else Reader)(key, config)
+        run = _Run(out, digest, key, config, client, work.first(key))
         run.check()
         stop = None
         try:
@@ -497,7 +555,7 @@ def report(out):
         said = {key: {arm: run.collected(arm, len(jobs)) for arm, jobs, _, _ in work.arms(key)}
                 for key, run in runs.items()}
     s, tasks, marks = work.sections, work.tasks, work.scheme['marks']
-    rows = [(i, j) for i, n in enumerate(s.sizes) for j in range(n)]
+    rows = [(i, j) for i, span in enumerate(s.spans) for j in range(*span)]
     main, docs, areas = ([of(i) for i, _ in rows] for of in (
         s.main.__getitem__, lambda i: s.keys[i][0], s.areas.__getitem__))
     names = [OTHER, *(r['name'] for r in work.scheme['roles'])]
