@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 17 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 64 | 49 | 11 | 4 | 29 |
-| **Total** | | **429** | **367** | **39** | **23** | **144** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 66 | 51 | 11 | 4 | 29 |
+| **Total** | | **431** | **369** | **39** | **23** | **144** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -84,6 +84,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 ---
 
 ## Critical path
+
+**Standing since 2026-12-14 (D-101, D-102, the operator's; part 268):** the `gq` queue is kept stocked for c0, the second 3090 and the CPU, and decides what runs next; lanes chain themselves; freezes run two or three jobs ahead. Beside the line below run **MV-37**'s local half, **MV-47** (a wider search for MV-36's encoder) and **MV-48** (ready public models on stored labels).
 
 **From 2026-12-13, newest (D-092, the operator's; part 255):** **MV-33** first and unchanged. Then the categories, discovered before they are fixed: **MV-40** (two local models describe 3,007 sentences in their own words), **MV-41** (a codebook from that, beside D-090's roles and D-091's marks), **MV-42** (the test on at least 907 sentences of other documents), **MV-43** (the operator edits the scheme), **MV-44** (the frozen scheme, labelled behind nine gates), **MV-46** (one shared encoder, a head per task; D-093). **MV-45**, the desk study of published schemes, is done (part 256). **MV-41**'s rules and record are on main (part 258), but the first request of MV-40's step 2, the smoke of one annotator, did not pass; the module and both freezes are mended first (A294). **MV-36** is read: the old-scheme baseline. **MV-38**, **MV-39** and **MV-37** step 2 are held. The next paragraph is history where it differs.
 

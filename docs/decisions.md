@@ -1500,3 +1500,31 @@ expert judged anything; none is gate evidence.
 - **What nothing here gives:** a measured reliability of this person. 60 % is the operator's estimate; a second marking of the same sentences would measure it, and is not asked for.
 - **Changed:** D-093 C(5); D-090's condition that a role agrees with MV-33's marks, which is reported and no longer merges or drops one; D-088 as far as it calls the person's marks gold or lets a reading hang on them; the bars and "Leads to" of MV-33. **Unchanged:** D-023, D-034, D-039, D-079, D-080, the other gates of D-093; the `[H]` decisions, which are the operator's choices about the product and scheme and no measurements; the architecture's gates, G-02 (blind preference) and G-08 (the expert) among them: this decision is about marks that put sentences into categories.
 - **Overturn:** the operator; the loop manager the planner's choices.
+
+## D-101 — Idle cards get work that does not wait for the new scheme: MV-37's local half is released, rows MV-47 and MV-48 are opened (2026-12-14, planner under D-031, on the operator's question; supervised round 17, part 268)
+
+- **The operator's words, verbatim as passed, 07:45 UTC:** "Why there is no run ongoing, there is free compute (rtx 3090's)? would we not benefit?" With it came four candidates in the loop manager's order: MV-41 as soon as MV-40 is checked, ready public models, MV-37, a wider search for MV-36; rows already frozen first.
+- **Why the cards stood idle:** one analysis lane was planned at a time, and its last hours need no card. D-090 choice 3 and the close of MV-36 ("no row retrains on it") kept the old-scheme work back.
+- **Decided:**
+  1. **MV-37, local half only, now** (lane R313/A306): frozen and merged already. This amends the planner's own D-090 choice 3. Its labels are of the old moves; what outlives the scheme is whether notes survive a reload and how the reader does on long sections. The cloud half (about 3.4 million words) stays held, so no reading yet.
+  2. **MV-47**, a wider search for MV-36's encoder on the same folds. This amends the planner's closing decision under MV-36 for this one row: it adds no label, and its use is MV-46's grid and the stalled-start rule, beside a fairer old-scheme baseline.
+  3. **MV-48**, ready public models against the stored labels, without touching MV-42's own choice of baselines.
+  4. MV-41 has card c0 before any of these; the two rows use the other card (GPU 0, c2) only under a granted lease.
+- **Not done:** no freeze or review is skipped to fill a card. The second card is idle until MV-47 or MV-48 is reviewed.
+- **A slip, for the record:** at this round's takeoff the planner printed five lines of section 1 and the section headings of `docs/research/prior-schemes-r313.md`, which it is to leave closed until MV-42 is frozen: names of published schemes, two category names and agreement figures between people, no definition. MV-41's packet was already written and is unchanged, and the planner chooses nothing in MV-41. The judges of MV-41's step F are other sessions.
+- **Unchanged:** D-019, D-023, D-034, D-069, D-089, D-092 to D-094, D-099.
+- **Overturn:** the operator or the loop manager.
+
+## D-102 — The queue is kept stocked and decides what runs next (2026-12-14, operator; passed with its points by the loop manager, recorded by the planner in supervised round 17, part 268)
+
+- **The operator's words, verbatim as passed, about 07:50 UTC:** "We should have stuff in queue all the time and the queue should handle what runs next."
+- **Standing rule for every round, as passed with it:**
+  1. At any time at least one job of this project is queued or running for each kind of resource we can use (card c0, card c2 or another free 3090, cpu), whenever runnable work that is already frozen exists.
+  2. A job is submitted as soon as its inputs exist, with `gq run` and an honest estimate, and does not wait for a planner's turn. The priority and arrival order of `gq` decide what runs next.
+  3. Dependent steps are chained: a script on the lane's side waits for its input and then queues itself, so that a finished job is followed by the next without a round boundary.
+  4. Freezes and reviews are done ahead, for the next two or three runs, so that the queue does not run dry for want of a frozen row.
+  5. Every job still unloads its llama-swap model when done and never runs outside a lease (D-069, D-089).
+  6. "Queue empty for embed-write" is reported in the news as an issue if it happens.
+- **How it is applied (the planner's, D-031):** an input is *there* when the rule of its row says so: where a review, a merge or a D-023 audit comes first, the chained script waits for that on origin/main, and for nothing less. A chained lane is assigned in the ledger and named in `HANDOFF.md` like any other. `templates/assignment.md` asks for the trigger, the claim and what follows. D-101 item 4 (MV-41 before the others on c0) gives way to the queue's order; an MV-37 pass that has to wait, waits there.
+- **Unchanged:** D-019, D-023, D-034, D-069, D-081, D-089, D-094.
+- **Overturn:** the operator.
