@@ -663,7 +663,7 @@ class StageTests(unittest.TestCase):
                 t.CLIENT.check_alias(alias)
         self.assertEqual(t.CLIENT.check_alias(G), G)
         self.assertEqual((t.CLIENT.MAX_TOKENS, t.CLIENT.TIMEOUT), (mt.LOCAL.MAX_TOKENS, mt.LOCAL.TIMEOUT))
-        self.assertEqual(ol.ALIASES, dict(L='c0.qwen3.8-27b', E='c0.gemma-26b'))  # MV-40's module is untouched
+        self.assertEqual(ol.ALIASES, dict(L='c0.qwen3.8-27b-hq', E='c0.gemma-26b'))  # MV-40's module is untouched
 
     # --- the smoke
 
@@ -1174,7 +1174,8 @@ class StageTests(unittest.TestCase):
         got = self.stage('read')
         whole = got['b_lines_missing']
         self.assertEqual(whole['annotators']['L'], dict(
-            sentences=13, by_reason={'doubled': 0, 'empty': 2, 'another form': 1, 'no line': 10}, given_an_a=120,
+            sentences=13, given_an_a=120,
+            by_reason=dict.fromkeys(ol.REASONS, 0) | {'empty': 2, 'another form': 1, 'no line': 10},
             share=13 / 120))
         self.assertEqual(whole['annotators']['E']['share'], .1)  # at the bar, not over it
         self.assertEqual((whole['words'], whole['over']), ('b-lines missing for over 0.10', ['L']))
@@ -1272,11 +1273,12 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual((got['answers'], got['only_a']), (answers, True))
         self.assertEqual(got['b_missing'], dict(L='of L', E='of E'))
 
-    def test_the_record_pins_mv40s_new_freeze_module_and_record_and_not_the_old(self):
+    def test_the_record_pins_mv40s_freeze_before_d098_until_this_row_is_mended(self):
         record, other = (json.loads((preregistration.DEFAULT_ROOT/f'{g}.json').read_text()) for g in (t.GATE, ol.GATE))
-        self.assertEqual(record['mv40'], dict(
-            freeze_sha256=other['freeze_sha256'], module_sha256=mz.ec.sha256(ol.__file__),
-            record_sha256=mz.ec.sha256(preregistration.DEFAULT_ROOT/f'{ol.GATE}.json')))
+        self.assertEqual({k: v[:12] for k, v in record['mv40'].items()}, dict(
+            freeze_sha256='93438136264f', module_sha256='9ba008896696', record_sha256='510982b7394d'))
+        self.assertNotEqual(record['mv40']['module_sha256'], mz.ec.sha256(ol.__file__))  # so its stages refuse (D-098)
+        self.assertNotEqual(record['mv40']['freeze_sha256'], other['freeze_sha256'])
         earlier = [x['freeze_sha256'] for x in other['smokes_under_earlier_freezes']]
         self.assertEqual(len({record['mv40']['freeze_sha256'], *earlier}), 4)  # none of the three before it
         self.assertEqual(record['reused_sha256']['open_labels.py'], record['mv40']['module_sha256'])
