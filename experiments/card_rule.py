@@ -23,8 +23,9 @@ MODULES = dict(move_reports=move_reports, open_codebook=open_codebook)
 
 
 def card_of(model):
-    """The card an alias names (``c0.x`` -> ``c0``, ``a2.x`` -> ``a2``), or None where it names none."""
-    m = re.match(r'([a-z]+\d+)\.', model) if isinstance(model, str) else None
+    """The card an alias names (``c0.x`` -> ``c0``, ``a2.x`` -> ``a2``), or None where it names none. Only ``a`` and ``c``: in
+    ``qwen3.8-27b`` the number is a version and no card."""
+    m = re.match(r'([ac]\d+)\.', model) if isinstance(model, str) else None
     return m and m[1]
 
 

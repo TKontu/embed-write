@@ -27,7 +27,7 @@ def launched(case, name):
 class Names(unittest.TestCase):
     def test_a_name_gives_its_card_or_none(self):
         self.assertEqual([t.card_of(x) for x in ('c0.x', 'c2.x', 'a2.mineru', 'a10.big')], ['c0', 'c2', 'a2', 'a10'])
-        for name in ('both-cards', 'Qwen3.8-27B-split', 'a2', '.c2', 'A2.x', '', None, 3):
+        for name in ('both-cards', 'Qwen3.8-27B-split', 'qwen3.8-27b-split', 'llama3.1-70b', 'phi3.5', 'a2', '.c2', 'A2.x', '', None, 3):
             self.assertIsNone(t.card_of(name), name)
 
     def test_another_module_or_none_is_refused(self):
@@ -54,7 +54,8 @@ class Reports(_without_tests(_holder(test_move_reports, 'stage', 'prepare', 'jou
         with self.assertRaisesRegex(SystemExit, '^waiting: card c0'):  # the module alone: what stopped the run
             self.stage('smoke local')
         launched(self, 'move_reports')
-        for card, leases in (([('both-cards', 'ready')], []), ([(mt.ALIAS, 'starting')], []),
+        for card, leases in (([('both-cards', 'ready')], []), ([('qwen3.8-27b-split', 'ready')], []),
+                             ([(mt.ALIAS, 'starting')], []),
                              ([(OTHER_C0, 'ready')], [('bbbbbbbb02', 'queued', f'llm={OTHER_C0}')])):
             self.card, self.leases = card, [MINE, *leases]
             with self.subTest(card=card), self.assertRaisesRegex(SystemExit, '^waiting'):
@@ -72,7 +73,8 @@ class Codebook(_without_tests(_holder(test_open_codebook, 'stage', 'freeze', 'jo
         with self.assertRaisesRegex(SystemExit, '^waiting: card c0'):
             self.stage('smoke', 'G1')
         launched(self, 'open_codebook')
-        for card, leases in (([('both-cards', 'ready')], []),
+        for card, leases in (([('both-cards', 'ready')], []), ([('qwen3.8-27b-split', 'ready')], []),
+                             ([(test_open_codebook.G, 'starting')], []),
                              ([(GLIMMER, 'ready')], [('bbbbbbbb02', 'granted', f'llm={GLIMMER}')])):
             self.card, self.leases = card, [mine, *leases]
             with self.subTest(card=card), self.assertRaisesRegex(SystemExit, '^waiting'):
