@@ -19,6 +19,7 @@ from experiments import moves_inventory as mi
 from experiments import moves_targets as mt
 from experiments import moves_zones as mz
 from experiments import open_codebook
+from experiments import open_codebook_keyed
 
 REPO = Path(t.__file__).parents[1]
 M, D = 'M', 'D'
@@ -1533,7 +1534,7 @@ class Mv41Tests(World):
         18: ('same', (7,)), 19: ('same', (6,))}
 
     def seal(self):
-        other = self.stand_in = open_codebook
+        other = self.stand_in = open_codebook_keyed.book
         entries = [e | dict(place=i, groups=[i], one_annotator_only=False, too_few_documents=False, examples=[])
                    for i, e in enumerate(ENTRIES, 1)]
         share = lambda x: dict(share=dict(L=x, E=x), mean_share=x)
@@ -1548,7 +1549,7 @@ class Mv41Tests(World):
             self.enterContext(mock.patch.object(other, name, value))
         other.LIST_2.write_text(json.dumps([{k: v for k, v in x.items() if k != 'number'} for x in PRIOR]))
         (self.book/'groups.json').write_text('{}')
-        work = SimpleNamespace(digest='f' * 64, used=lambda: 0, of=lambda *a: [], events=defaultdict(list))
+        work = SimpleNamespace(digest='f' * 64, merger='G1', used=lambda: 0, of=lambda *a: [], events=defaultdict(list))
         held = dict(readers=[dict(reader='L', alias='l', parts=['a', 'b']), dict(reader='E', alias='e', parts=['a', 'b'])],
                     b_from=['L', 'E'], only_a=False, beside={}, answers=dict(a=[]), b_missing={})
         sealed = other.seal(work, held, self.book)
@@ -1573,7 +1574,7 @@ class Mv41Tests(World):
             ('Glossy', 'list 2', False)])
         self.assertEqual([x['no'] for x in its['marks']], [t.NO, t.NO, t.NO_LINES['hedged'], t.NO])
         self.assertIs(its['examples'], False)  # illustrate is "same" as beta, which goes on
-        named = {c['name']: c for c in open_codebook.LIST_1} | {e['name']: e for e in ENTRIES}
+        named = {c['name']: c for c in self.stand_in.LIST_1} | {e['name']: e for e in ENTRIES}
         for x in its['roles'] + its['marks']:
             if x['source'] != 'list 2':
                 want = named[x['name']]
@@ -1596,7 +1597,7 @@ class Mv41Tests(World):
         path.write_text(path.read_text() + ' ')
         with self.assertRaisesRegex(SystemExit, 'comparison.json'):
             self.stage('candidates', None)
-        open_codebook.LIST_2.write_text('[]')
+        self.stand_in.LIST_2.write_text('[]')
         with self.assertRaisesRegex(SystemExit, 'list 2'):
             self.stage('candidates', None)
 
@@ -1614,6 +1615,40 @@ class Mv41Tests(World):
                 self.assertIn(part, text)
             self.assertEqual(other.parse_verdicts('1 | same | 1 | so', old, new, 'x')[1][0], 'same')
             self.assertEqual(other.parse_verdicts('1 | none | - | so', old, new, 'x')[1][0], 'none')
+
+
+class KeyedModuleTests(unittest.TestCase):
+    """MV-41's codebook is the one its second attempt seals (D-104), on invented files in two invented folders."""
+
+    def setUp(self):
+        out = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.first, self.second = out/'first', out/'second'
+        for module, folder in ((open_codebook, self.first), (open_codebook_keyed.book, self.second)):
+            folder.mkdir()
+            for name, value in dict(OUT=folder, LIST_2=out/'list-2.json', recorded_on_main=lambda digest: True).items():
+                self.enterContext(mock.patch.object(module, name, value))
+        (out/'list-2.json').write_text('[]')
+
+    def seal(self, folder):
+        path = folder/'codebook.json'
+        path.write_text(json.dumps(dict(row='MV-41', entries=ENTRIES, folder=folder.name)))
+        digest = mz.ec.sha256(path)
+        (folder/'seal.json').write_text(json.dumps(dict(
+            codebook_sha256=digest, list_2_sha256=mz.ec.sha256(folder.parent/'list-2.json'))))
+        return digest
+
+    def test_the_codebook_is_the_one_of_the_second_attempts_folder(self):
+        self.seal(self.first)
+        self.assertEqual(t._codebook(self.seal(self.second), len(ENTRIES))['folder'], 'second')
+
+    def test_one_sealed_only_in_the_first_attempts_folder_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, 'has sealed no codebook'):
+            t._codebook(self.seal(self.first), len(ENTRIES))
+
+    def test_both_module_files_are_pinned(self):
+        got = t._reused()
+        for module in (open_codebook, open_codebook_keyed):
+            self.assertEqual(got.get(Path(module.__file__).name), mz.ec.sha256(module.__file__))
 
 
 class ClassifierTests(unittest.TestCase):
