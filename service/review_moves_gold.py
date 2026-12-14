@@ -47,8 +47,8 @@ from service.review_moves import op01_reports, section_words, sentence_spans
 from service.review_pages import _register
 
 PAGE = 'moves-gold-r313'
-# The repaired template (step 1b: reviewserver 6fa8976); ``review_moves`` keeps the one its own page was built on.
-TEMPLATE_SHA = '4156d19bed656117bf8ef8afa03dd280d0dcf2bdeda96e60056c9c35d734def9'
+# The template with option hints (reviewserver 6114c92); ``review_moves`` keeps the one its own page was built on.
+TEMPLATE_SHA = '4ae06ca19afceb65d6568fd083bf71e2f6020dab6d96ac06582bdcad6c9ba0a6'
 SHOWN = rp.DATA / 'moves/mv22-r313/freeze.json'  # the three sections of ``moves-r313``
 INPUTS = ('membership', 'frame.jsonl', 'converted_sources', 'inventory')  # of the record MV-20 drew from
 ENOUGH, LEAST = 150, 100  # sentences: sections are taken until the first, under the second stop
@@ -69,8 +69,20 @@ META = {'Definitions': 'the eight moves are defined after the last section',
 QUESTION = 'What does this sentence do here?'
 NONE = 'none of these'
 DEFINITIONS = 'The eight moves'
+# One line per option, the inventory's definition shortened: the template shows it on hover, on focus and in its menu
+# (the operator, 2026-12-14). Display only: the stored answer stays the option's name.
+HINTS = {
+    'apparatus': 'the document as an object: title, credits, navigation, caption, list lead-in, reference, notice',
+    'orient': 'tells what the text or the coming part is about, why it matters or what it is going to do',
+    'describe': 'what something is, how it is made up or done, or its state: definitions, set-ups, background facts',
+    'explain': 'gives the reason, cause or mechanism behind something, or a step of a derivation or argument',
+    'report': 'states what was observed, measured, found or happened: a result, figure, event or outcome',
+    'support': 'backs up a point made nearby with evidence, an example, a comparison or another source',
+    'qualify': 'limits or contrasts what was just said: caveat, exception, objection, condition, assumption',
+    'conclude': "the writer's own position: conclusion, judgment, evaluation, emphasis, summary, recommendation",
+    NONE: 'fits none of the eight moves, or cannot be read as a sentence of the text'}
 BASIS = 'one marker, no model\'s answer in view'
-VIEW_KEYS = {'schema', 'title', 'subtitle', 'meta', 'blocks', 'annotations'}
+VIEW_KEYS = {'schema', 'title', 'subtitle', 'meta', 'option_hints', 'blocks', 'annotations'}
 ITEM_KEYS = {'id', 'side', 'kind', 'block', 'start', 'end', 'title', 'body', 'options', 'status'}
 
 
@@ -125,6 +137,8 @@ def check_blind(view) -> None:
     """Refuse a document with any field beyond the row's, where a model's answer could stand."""
     if set(view) != VIEW_KEYS:
         raise Refusal('refused: the page data has a field the row does not name')
+    if view['option_hints'] != HINTS:
+        raise Refusal('refused: the option hints are not the fixed ones')
     if any(not set(a) <= ITEM_KEYS or (a['side'], a['kind']) != ('right', 'question') for a in view['annotations']):
         raise Refusal('refused: an item is not a plain question')
 
@@ -132,8 +146,8 @@ def check_blind(view) -> None:
 def page_data(sections, definitions) -> dict:
     """The template's document: the sections whole, one question on each frame sentence, then the definitions.
     ``definitions``: the inventory, whose order is the options'."""
-    if len(definitions) != 8:
-        raise Refusal('refused: the inventory does not hold eight moves')
+    if [*definitions, NONE] != list(HINTS):
+        raise Refusal('refused: the inventory does not hold the eight moves')
     blocks, items, total = [], [], sum(map(_sentences, sections))
     for n, section in enumerate(sections, 1):
         heading = rp.show(section['heading'] or '')
@@ -157,8 +171,8 @@ def page_data(sections, definitions) -> dict:
     blocks.append({'id': 'moves-heading', 'type': 'h2', 'text': DEFINITIONS})
     blocks += [{'id': f'move-{k}', 'type': 'p', 'text': f'{name}: {definition}'}
                for k, (name, definition) in enumerate(definitions.items(), 1)]
-    view = {'schema': 'doc-review/1', 'title': TITLE, 'subtitle': SUBTITLE, 'meta': dict(META), 'blocks': blocks,
-            'annotations': items}
+    view = {'schema': 'doc-review/1', 'title': TITLE, 'subtitle': SUBTITLE, 'meta': dict(META),
+            'option_hints': dict(HINTS), 'blocks': blocks, 'annotations': items}
     check_blind(view)
     return view
 
