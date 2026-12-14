@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import io
 import json
+import unittest
 from unittest import mock
 
 from experiments import candidate_test as t
@@ -25,7 +26,8 @@ class Scheme(invented.World):
     def setUp(self):
         super().setUp()
         self.sources.person = [((HIDDEN, 's'), 0, 24)]
-        (self.person/'freeze.json').write_text(json.dumps(dict(sections=[dict(drawn=0, key=[HIDDEN, 's'], sentences=24)])))
+        (self.person/'freeze.json').write_text(json.dumps(dict(sections=[
+            dict(drawn=0, key=[HIDDEN, 's'], sentences=24)])))
 
     def say(self, reader, question, text):
         if question:
@@ -46,7 +48,7 @@ class Scheme(invented.World):
         return self.stage('read', None)
 
     def draft(self, name='draft', **changes):
-        what = dict(sections=2, examples=3, longest_words=400, seed=7) | changes
+        what = dict(sections=2, examples=6, longest_words=400, seed=7) | changes
         got = si.draft(self.out/name, **what, root=None, source=self.run_out, record_root=self.records)
         return got, *(json.loads((self.out/name/f).read_bytes()) for f in (si.DRAFT, si.BESIDE))
 
@@ -65,8 +67,8 @@ class DraftTests(Scheme):
     def test_the_roles_left_and_the_marks_alike_stand_as_decided_and_the_rest_beside(self):
         got, data, beside = self.draft()
         its = {c['name']: c for c in data['candidates']}
-        into = next(m for m in json.loads((self.run_out/'results.json').read_bytes())['roles']['merges'])
-        kept = {n: name for n, name in zip(into['roles'], into['names'])}[into['into']]
+        merge, = json.loads((self.run_out/'results.json').read_bytes())['roles']['merges']
+        kept = dict(zip(merge['roles'], merge['names']))[merge['into']]
         other = ({'delta', 'omega'} - {kept}).pop()
         self.assertEqual(set(its), {'alpha', 'beta', 'gamma', 'describe', kept, 'sparkly', 'quantified'})
         self.assertEqual([c['kind'] for c in data['candidates']], ['role'] * 5 + ['mark'] * 2)
@@ -74,10 +76,11 @@ class DraftTests(Scheme):
                          ('Is of the alpha sort.', 'Does it seem alpha?'))
         self.assertEqual((its['quantified']['definition'], its['quantified']['test']),
                          ('Is of the REVISED sort.', 'Does it bear REVISED marks?'))  # results.json has the old one
-        self.assertEqual(its[kept]['definition'], f'Is of the REVISED sort. Joined with {other}: Is of the REVISED sort.')
+        self.assertEqual(its[kept]['definition'],
+                         f'Is of the REVISED sort. Joined with {other}: Is of the REVISED sort.')
         self.assertIn(f'for {other}: Does it bear REVISED marks?', its[kept]['test'])
         self.assertIn('“alpha”', its['alpha']['question'])
-        self.assertNotEqual(its['alpha']['question'].replace('alpha', ''), its['sparkly']['question'].replace('sparkly', ''))
+        self.assertIn('true of a sentence', its['sparkly']['question'])
         self.assertEqual([(x['name'], x['reason']) for x in beside['dropped']], [('method', t.RARE)])
         self.assertEqual(next(x for x in beside['candidates'] if x['name'] == kept)['joined_from'], [kept, other])
         self.assertEqual((got['candidates'], got['dropped']), (7, 1))
@@ -115,12 +118,12 @@ class DraftTests(Scheme):
                 else:  # decided on set 2, so the labels under the old wording give no example
                     self.assertGreaterEqual(i, 20)
                     self.assertTrue(i % 4 == 0 if name == 'quantified' else i % 10 in (3, 4, 9))
-        self.assertTrue({self.number(x) < 20 for _, x in examples(data, 'alpha')}, {True, False})
+        self.assertEqual({self.number(x) < 20 for _, x in examples(data, 'alpha')}, {True, False})
         for section in data['sections']:  # whole sections, each sentence in its paragraph
             self.assertEqual(sum(len(p['sentences']) for p in section['paragraphs']), 40)
 
     def test_a_document_of_mv33_is_never_drawn(self):
-        _, data, beside = self.draft(sections=12, examples=16)
+        _, data, _ = self.draft(sections=12, examples=16)
         self.assertEqual(data['not_shown'], [HIDDEN])
         self.assertEqual({d for d, _ in examples(data, 'describe')}, {'d1', 'd2', 'd3'})
         with mock.patch.object(si, '_hidden', lambda work: ['p']):
@@ -153,7 +156,7 @@ class DraftTests(Scheme):
     def test_the_bounds_hold_and_the_seed_gives_the_bytes(self):
         got, data, _ = self.draft()
         self.assertEqual((got['sections'], len(data['sections'])), (2, 2))
-        self.assertTrue(all(len(examples(data, c['name'])) == 3 for c in data['candidates']))
+        self.assertTrue(all(len(examples(data, c['name'])) == 6 for c in data['candidates']))
         self.draft('again')
         self.draft('third', seed=8)
         raw = lambda name: [(self.out/name/f).read_bytes() for f in (si.DRAFT, si.BESIDE)]
@@ -172,7 +175,7 @@ class DraftTests(Scheme):
         with mock.patch.multiple(rp, TEMPLATE=template, code_commit=lambda: dict(commit='c' * 40, dirty=False)), \
                 mock.patch.object(rs, 'TEMPLATE_SHA', hashlib.sha256(template.read_bytes()).hexdigest()):
             got = rs.build(out, root)
-        self.assertEqual((got['candidates'], got['examples'], got['sections']), (7, 21, 2))
+        self.assertEqual((got['candidates'], got['examples'], got['sections']), (7, 42, 2))
 
     def test_it_refuses_without_its_inputs_and_for_a_result_that_is_not_the_labels(self):
         path = self.person/'freeze.json'
@@ -182,8 +185,8 @@ class DraftTests(Scheme):
         path.write_text('{}')
         path = self.run_out/'results.json'
         result = json.loads(path.read_bytes())
-        result['candidates'][0]['outcome'] = 'passed'
-        path.write_text(json.dumps(result | dict(candidates=[dict(x, outcome=t.OUTCOMES[3]) for x in result['candidates']])))
+        result['candidates'][0]['outcome'] = t.OUTCOMES[3]
+        path.write_text(json.dumps(result))
         with self.assertRaisesRegex(Refusal, 'labels'):
             self.draft()
         path.unlink()
@@ -216,5 +219,4 @@ class NoDraftTests(Scheme):
 
 
 if __name__ == '__main__':
-    import unittest
     unittest.main()
