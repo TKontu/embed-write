@@ -66,16 +66,16 @@ $GQ run -c cpu:4 -e 5m -n "embed-write MV-54 read" -- $GATE read
 
 What the lane chose where the row is silent is in the module's docstring and in the record under `chosen_by_the_lane`. Limits are the row's.
 
-## Step 2 run and reading (unaudited)
+## Step 2 run and reading (audited)
 
 Run by lane R313/A327 (2026-12-14) from clean commit `8d0cba35b289ff09a49e60b4267018f52ddfca35` (merge of PR #1385, with `origin/main` fetched), using the second freeze `output/moves/mv54-r313/freeze.json` (sha256 `70e3b3bf72177df97866e3b113b09df078dba819acd417426b97145cd340b77b`; `output/moves/mv54-r313-superseded-969907c/` was neither used nor edited). `read` was run once.
 
-**UNAUDITED:** the D-023 audit comes before this reading is reported.
+**D-023 audit passed (2026-12-14, part 278, PR #1401 `issuecomment-7714979369`, LLM-built, no person confirmed it):** 17 audited items independently recomputed from all 58 raw fold JSONs, `freeze.json`, `results.json` and execution logs; 0 differ. **Planner decision on reading (1) (D-031, D-107):** MV-54 is closed without a rerun — it is an old-scheme row (D-107 forbids further old-scheme reruns/filler), and the zones-alone stall rate (22 of 25 starts at the moves-tuned learning rate vs 1 of 16 on each head of the shared arm) is carried forward to MV-46's freeze so each single-task arm gets its own rate/stall check. No product use.
 
 - **Reading (1):** `"not decided: a model did not train; stalled starts: moves arm, head moves 2 of 17, zones arm, head zones 22 of 25, shared arm, head moves 1 of 16, shared arm, head zones 1 of 16"`.
 - **Reference:** against LLM-built labels of two language models (MiniMax and DeepSeek in MV-20/MV-27/MV-28 for moves and ZP-01/ZP-14 for zones), which also trained the models; documents held out; no expert or operator judgment.
 - **Leads to:** the planner decides. No product use.
-- **Why (short folds):** the `zones` arm finished with fewer than three non-stalled models in all five test folds (fold 0: 1, fold 1: 1, fold 2: 1, fold 3: 0, fold 4: 0). As preregistered, `predict` read no test fold and wrote no predictions, and `read` produced no test-fold `D`, leave-out, or `each_place_alone` figures (`figures: null`, `each_place_alone: null`).
+- **Why (short folds):** the `zones` arm finished with fewer than three non-stalled models in all five test folds (fold 0: 1, fold 1: 1, fold 2: 1, fold 3: 0, fold 4: 0). As preregistered, `predict` read no test fold and wrote no predictions, and `read` produced no test-fold `D`, leave-out, or `each_place_alone` figures (`figures: null`, `beside_deciding_nothing.each_place_alone: null`).
 - **MV-49:** MV-49's figure for means of three is not cited here (not checked on `main`, per packet non-goal; reading (1) produced no test-fold `D` figures).
 
 ### Stalled starts by arm and head
