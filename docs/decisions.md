@@ -1472,3 +1472,15 @@ expert judged anything; none is gate evidence.
 - **Owed, not done here:** MV-41's and MV-42's rows still speak of the readers L and E; MV-41's repair takes the readers and "b from one reader" from MV-40's result, and MV-42 gets its statement on D, each before its own first request.
 - **Unchanged:** D-019, D-023, D-031, D-034, D-064, D-069, D-089, D-092 but for choice 4, D-093, D-094 but for point 4.
 - **Overturn:** the operator; the loop manager the planner's choices.
+
+## D-099 — MV-41 repaired before its first request: SORT in parts, MERGE bounded, JSON replies, readers from MV-40's result, a second maker, no further freeze after a smoke (2026-12-14, planner under D-031 and D-034; supervised round 15, part 264)
+
+- **Asked:** D-098 left owed that MV-41's maker `c0.granite-4.1-30b` is served with 16,384 tokens a request, too few for the SORT prompt, and that MV-41 takes its readers and "b from one reader" from MV-40's result.
+- **Decided:** row MV-41, "The repair before the first request". The maker stays and its requests shrink: SORT judges each group by itself and is cut into parts; MERGE must see all groups and shows fewer phrases of each where it would not fit. The replies become JSON; in SORT and PLACE each entry is checked by number and first words, in MERGE the group numbers only for being shown, doubled or missing (step D places every phrase afresh). `c0.gemma-26b` (65,536 tokens, read 2026-12-14) makes the codebook only if the first maker fails its smoke and it was not itself a reader of MV-40. What follows every smoke is in the freeze.
+- **Why not `c0.gemma-26b` at once, whose context holds everything:** it is MV-40's fallback reader, and a maker should not merge its own phrases; whether it is called is known only after MV-40's smokes.
+- **Why JSON, which D-098 ordered for MV-40 only:** the same failure, a line under a wrong number, would here move a phrase to a wrong category unseen. It is changed now, before a request, so that it costs no further cycle.
+- **Cost, said now:** where phrases are long, MERGE sees fewer than 12 of a group; the number is in the result.
+- **MV-42** states that D, if it was a reader in MV-40, also helped to find what it judges.
+- **Changed in D-092:** choice 1 as far as it has MV-41 frozen before MV-40's first request. The text of the repair is merged before that request under D-098; the freeze may follow it, made by a lane that opens nothing of MV-40's.
+- **Unchanged:** D-019, D-023, D-031, D-034, D-064, D-069, D-089, otherwise D-092 to D-094 as D-098 leaves them, D-098; every bar and reading of MV-41 and MV-42.
+- **Overturn:** the operator or the loop manager.
