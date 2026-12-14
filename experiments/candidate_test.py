@@ -65,6 +65,9 @@ planner settled in part 258 stand in the row and are not repeated. The first fiv
 - **Split sentences of a mark** are those with a yes and a no; *unsure* is no side.
 - **A baseline** is a sentence classifier in ONNX with a ``tokenizer.json``; any other form needs an adapter before the
   freeze. It sees the sentence alone. Its class is the most probable one, or the one at or over its threshold.
+- **What a reading says of the codebook** stands in the freeze: that D, where it was a reader of MV-41, helped to find the
+  categories, and of the roles that they come from one order of the groups. ``shares_in_mv41`` and ``only_d_in_mv41``
+  stand beside each candidate that is an entry of MV-41, from the sealed codebook, and decide nothing.
 - **MV-33 is read** when its record ``docs/discovery/move-gold-r313.md`` stands on main.
 - **The long sections** of "beside" have over 40 mapped sentences; documents are given by their number in id order.
 """
@@ -107,8 +110,8 @@ REPO = Path(__file__).resolve().parents[1]
 ROOT, SOURCE, OUT = ol.ROOT, ol.OUT, ol.OUT.with_name('mv42-r313')
 MV33, MV33_RECORD = ol.OUT.with_name('mv33-r313'), REPO/'docs/discovery/move-gold-r313.md'
 READERS = {'M': 'minimax', 'D': 'deepseek'}
-ALIASES = {reader: tp.PROVIDERS[p][2] for reader, p in READERS.items()}
 PAID = 'D'  # the reader whose spend D-094 caps
+ALIASES = {'M': tp.PROVIDERS['minimax'][2], PAID: ol.READERS[ol.PAID]}  # D as MV-40 asked it
 
 TARGETS = (1500, 2500)  # sentences at which set 1 ends, and both together
 COUNTS = {1: dict(stretches=94, sentences=1501, sections=65, documents=29),
@@ -116,6 +119,7 @@ COUNTS = {1: dict(stretches=94, sentences=1501, sections=65, documents=29),
 SECTIONS_IN_BOTH, PERSON = 14, dict(sections=7, sentences=152)
 LIMITS, MARKS_A_REQUEST, ATTEMPTS = dict(role=14, mark=10), 10, mz.ATTEMPTS
 SHARE_BAR, KAPPA_BAR, KEEP_KAPPA, KEEP_SHARE = .03, .60, .50, .015
+HELD_BAR = .01  # a share in MV-41 under this does not hold an entry
 GONE_BAR, OUTSIDE_BAR, MIN_ROLES = .10, .25, 5
 MODEL_MARGIN, PERSON_BAR, PERSON_LEAST = .05, .50, 8
 SEEDS, SPLIT_SEED, DRAWS = {1: 42001, 2: 42002}, 42003, 2000
@@ -154,6 +158,9 @@ MARK_READINGS = ('not answered steadily', 'too rare', 'two readers use this mark
                  'two readers do not use this mark alike')
 QUALIFIER = ('two cloud language models, 29 documents (22 for what set 2 decided, none of them new), about three '
              'quarters of the sentences from sections of over 40, no expert or operator judgment')
+HELPED = 'one of the two readers also helped to find the categories'  # where D is among MV-41's readers
+ONE_ORDER = ('the roles come from one order of the groups; two other orders agreed with it by adjusted Rand index 0.139 '
+             'and 0.070')  # said of the roles only
 NOT_MADE = 'not made yet; it is added later under its own heading'
 AGREES, DISAGREES = "agrees with the person's marks", "does not agree with the person's marks"
 UNCHECKED = 'not checked against a person'
@@ -328,6 +335,19 @@ def worded(x, book, list_1, prior):
     found = next(c for c in its if c['number'] == x['number'])
     test = f"Does it fit the definition of {found['name']}?" if x['source'] == 'list 2' else found['test']
     return dict(name=x['name'], definition=found['definition'], test=test)
+
+
+def in_mv41(share):
+    """What stands beside an entry of MV-41 and decides nothing: its share with each reader there (of a mark under
+    "b from one reader" only that reader's), and whether only D's answers hold it."""
+    return dict(shares_in_mv41=share, only_d_in_mv41=PAID in share and all(
+        x < HELD_BAR for reader, x in share.items() if reader != PAID))
+
+
+def qualifiers(book):
+    """What every reading carries, of the roles and of each mark."""
+    marks = '; '.join([QUALIFIER, *([HELPED] if PAID in (x['reader'] for x in book['readers']) else [])])
+    return dict(roles=f'{marks}; {ONE_ORDER}', marks=marks)
 
 
 # --- prompts and replies ------------------------------------------------------------------------------------------
@@ -931,7 +951,7 @@ def _build(root, given, baselines):
         texts=dict(move=mz.PROMPT_MOVE, examples=EXAMPLES, other=src.other, mark=ep45._PROMPT, no=NO, no_lines=NO_LINES,
                    revise=REVISE, crosswalk=CROSS, neighbours=NEIGHBOURS, no_stays=NO_STAYS, both_asked=BOTH_ASKED,
                    fixed_lines=CROSSWALK, rule_takes_out=TAKEN_OUT, rule_left=LEFT),
-        readings=dict(roles=ROLE_READINGS, marks=MARK_READINGS, qualifier=QUALIFIER))
+        readings=dict(roles=ROLE_READINGS, marks=MARK_READINGS, qualifier=qualifiers(book)))
     return Plan(json.loads(json.dumps(snapshot, allow_nan=False)), src, book)
 
 
@@ -979,6 +999,7 @@ def _confirmed(root, out, record_root):
 
 _trial = budget._private_module(tp)  # the pinned trial client, run so that the body of a reply can be seen
 _trial.TrialProviderError = tp.TrialProviderError
+_trial.PROVIDERS['deepseek'] = (*tp.PROVIDERS['deepseek'][:2], ALIASES[PAID], tp.PROVIDERS['deepseek'][3])
 
 
 class _Json:
@@ -1348,7 +1369,7 @@ def candidates(work):
     sent = json.loads((other.OUT/'candidates.json').read_bytes())
     verdicts = {int(n): (x['verdict'], tuple(x['entries'])) for n, x in
                 json.loads((other.OUT/'comparison.json').read_bytes())['lists']['1'].items()}
-    prior, out = other.prior_list(), {}
+    prior, out, entries = other.prior_list(), {}, {e['number']: e for e in work.book['entries']}
     quantified = next(c['number'] for c in other.LIST_1 if c['name'] == 'quantified')
     for kind, limit in LIMITS.items():
         goes = sent[f'{kind}s']['goes']
@@ -1357,7 +1378,8 @@ def candidates(work):
         if kind == 'role':
             out['examples'], goes = keeps_examples(goes, verdicts, other.LIST_1), ask_order(goes, verdicts)
         rows = [dict(number=i, kind=kind) | worded(x, work.book, other.LIST_1, prior) | dict(
-            name=name, source=x['source'], source_number=x['number'], mark=x['mark'], share_in_mv41=x['mean_share'])
+            name=name, source=x['source'], source_number=x['number'], mark=x['mark'], share_in_mv41=x['mean_share'],
+            **(in_mv41(entries[x['number']]['share']) if x['source'] == 'discovery' else {}))
             for i, (x, name) in enumerate(zip(goes, renamed([x['name'] for x in goes], kind == 'role')), 1)]
         if kind == 'mark':
             verdict, on = verdicts.get(quantified, ('none', ()))
@@ -1561,7 +1583,7 @@ def read(work):
     sets = {1: one} | ({2: two} if two is not None else {})
     W = {n: weights(its.docs, SEEDS[n]) for n, its in sets.items()}
     base, ended = sets[got['role_set']], (work.held('revisions.json') or {}).get('end', {})
-    rows = []
+    rows, qualifier = [], work.snapshot['readings']['qualifier']
     for key in [('role', i) for i in one.asked] + [('mark', j) for j in sorted(one.marks)]:
         kind, number = key
         row, x = work.row(key), got[f'{kind}s'][number]
@@ -1574,7 +1596,8 @@ def read(work):
                 f |= dict(unsure={r: its[r].count('unsure') for r in READERS},
                           unanswered={r: its[r].count(None) for r in READERS})
         out = dict(kind=kind, number=number, name=row['name'], definition=row['definition'], test=row['test'],
-                   mark=row['mark'], share_in_mv41=row['share_in_mv41'], figures=figures,
+                   mark=row['mark'], share_in_mv41=row['share_in_mv41'],
+                   **{k: row[k] for k in ('shares_in_mv41', 'only_d_in_mv41') if k in row}, figures=figures,
                    decided_on_set=x.get('set'), **{k: v for k, v in x.items() if k not in ('set', 'number')})
         if f'{_name(key)}' in ended:
             out['revision'] = ended[_name(key)]
@@ -1597,6 +1620,7 @@ def read(work):
         if kind == 'mark':
             out['reading'] = '; '.join([MARK_READINGS[x['number'] - 1],
                                         *(w for name, w in stand if out[name]['stands_in'])])
+            out['qualifier'] = qualifier['marks']
         rows.append(out)
     merges = []
     for m in got['merges']:
@@ -1608,8 +1632,9 @@ def read(work):
     near_names = [f"{x['name']} ({', '.join(near_)})" for x in rows
                   if (near_ := x['figures'].get(f"set {x['decided_on_set'] or 1}", {}).get('near_the_line'))]
     result = dict(
-        order='the D-023 audit comes before this reading is reported', qualifier=QUALIFIER,
-        roles=dict(number=got['reading'], reading=reading, left=[work.row(('role', i))['name'] for i in got['left']],
+        order='the D-023 audit comes before this reading is reported', qualifier=qualifier['marks'],
+        roles=dict(number=got['reading'], reading=reading, qualifier=qualifier['roles'],
+                   left=[work.row(('role', i))['name'] for i in got['left']],
                    role_set=got['role_set'], outside=got['outside'], merges=merges,
                    sets={f'set {n}': dict(
                        overall(its, W[n]), unanswered={r: gone(its.roles[r]) for r in READERS},
@@ -1622,7 +1647,8 @@ def read(work):
         list_sha256=mz.ec.sha256(work.out/'list.json'))
     digest = work.publish('results.json', result)
     return dict(
-        complete=True, results_sha256=digest, qualifier=QUALIFIER, roles=dict(number=got['reading'], reading=reading),
+        complete=True, results_sha256=digest, qualifier=qualifier['marks'],
+        roles=dict(number=got['reading'], reading=reading, qualifier=qualifier['roles']),
         marks={str(x['number']): x['reading'] for x in rows if x['kind'] == 'mark'},
         outcomes={kind: dict(Counter(x['outcome'] for x in rows if x['kind'] == kind)) for kind in LIMITS},
         decided_on_set_2=len(result['decided_on_set_2']), near_the_line=len(near_names),
