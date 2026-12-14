@@ -1293,7 +1293,7 @@ def empty_cards(text: str, worktrees: set[str]) -> list[str]:
         raise ValueError("the leases in `gq status` could not be read")
     slug, taken, floating = NAMES["slug"], set(), 0
     for lease in leases:
-        if not ((lease["note"] or "").lower().startswith(slug)
+        if not (re.match(rf"{re.escape(slug)}\b", lease["note"] or "", re.I)
                 or lease["holder"] in {slug, *worktrees}):
             continue
         claims = lease["claims"]
@@ -1308,14 +1308,17 @@ def empty_cards(text: str, worktrees: set[str]) -> list[str]:
 
 def check_queue(reason: str, run: Run) -> int:
     """D-102: 0 when the round may end, else the exit code. A broken broker never stops the loop."""
-    rc, out = run([GQ, "status"], 30)
-    _, trees = run(["git", "worktree", "list", "--porcelain"], 30)
     try:
+        rc, out = run([GQ, "status"], 30)
+        _, trees = run(["git", "worktree", "list", "--porcelain"], 30)
         if rc:
             raise ValueError(out.strip() or f"gq exited with {rc}")
         empty = empty_cards(out, {Path(p).name for p in re.findall(r"^worktree (.+)$", trees, re.M)})
-    except ValueError as exc:
-        print(f"warning: queue not checked (D-102): {exc}", file=sys.stderr)
+        current = (_load(STATE / "current.json") or {}).get("round")
+        posted = {e.get("text") for e in read_news()
+                  if e.get("kind") == "issue" and e.get("round") == current}
+    except Exception as exc:  # whatever cannot be read, the round must be able to end
+        print(f"warning: queue not checked (D-102): {type(exc).__name__}: {exc}", file=sys.stderr)
         return 0
     reason = " ".join(reason.split())
     notes = [f"Queue empty on {card}: {reason or 'no job of ours is queued or running there.'}"
@@ -1324,9 +1327,6 @@ def check_queue(reason: str, run: Run) -> int:
         room = NOTE_MAX - len("Queue empty on c0: ")
         print(f"--queue-empty-reason is too long; shorten it to {room} characters", file=sys.stderr)
         return 2
-    current = (_load(STATE / "current.json") or {}).get("round")
-    posted = {e.get("text") for e in read_news()
-              if e.get("kind") == "issue" and e.get("round") == current}
     for text in notes:
         if text not in posted:
             news("issue", text, "D-102")
