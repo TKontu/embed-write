@@ -1,67 +1,133 @@
 {
   "gate": "open_codebook",
   "row": "MV-41",
-  "status": "Record of the fifth freeze. It takes effect only when the strong-model review passes and the planner merges it (D-034); no chat request before that, the smoke included. Every stage but freeze refuses until this file stands on origin/main byte for byte; every sending stage also without a granted gq lease on the model. Row MV-40's next request waits for this file on main.",
-  "confirmed_by": "Planner-frozen MV-41 under D-092, with the planner's decisions under MV-40 of parts 258, 259 and 261 (D-031, D-095, D-096). R313/A299 submits this record, in the PR of branch task/r313-mv40-annotator, for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
-  "confirmed_at": "2026-12-14T04:26:03Z",
+  "status": "Record of the freeze of D-099. It takes effect only when the strong-model review passes and the planner merges it (D-034); no chat request before that, the smokes included. Every stage but freeze refuses until this file stands on origin/main byte for byte; every sending stage also without a granted gq lease on the maker it asks.",
+  "confirmed_by": "Planner-frozen MV-41 under D-092, repaired by D-099 (part 264, D-031) before its first request. R313/A303 submits this record, in the PR of branch task/r313-mv41-repair, for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-14T06:18:13Z",
   "aliases": {
-    "G": "c0.granite-4.1-30b"
+    "G1": "c0.granite-4.1-30b",
+    "G2": "c0.gemma-26b"
   },
   "lease_claims": {
-    "G": "llm=c0.granite-4.1-30b"
+    "G1": "llm=c0.granite-4.1-30b",
+    "G2": "llm=c0.gemma-26b"
   },
-  "opt_in": "Row MV-41 under D-092, the operator's direction to discover openly before any new scheme, and D-093 B1; that this local model merges is the planner's choice there (D-031). No text leaves the machine: the model gets phrases only, and the judges names, definitions and tests. The operator or the loop manager may withdraw this before step 2.",
+  "opt_in": "Row MV-41 under D-092, the operator's direction to discover openly before any new scheme, and D-093 B1; that a local model merges, and which, is the planner's choice there and in D-099 (D-031). No text leaves the machine: the maker gets phrases only, and the judges names, definitions and tests. The operator or the loop manager may withdraw this before the smoke.",
   "freeze_path": "output/moves/mv41-r313/freeze.json",
-  "freeze_sha256": "ebde4441e0fe97bf7280743bd4411b008d7000493b1d7490b2a1adb9d7ca2362",
-  "module_sha256": "26cd7efc2342d4cfca64c234c5cea6115b689626832bf319dabe2f6c1bff616c",
-  "b_lines_missing": {
-    "over": 0.1,
-    "of": "the sentences the annotator gave an a",
-    "words": "b-lines missing for over 0.10"
+  "freeze_sha256": "8334a648be6f2c93f0af1f0eeea77ec96caebf2f323b77c218d8958efab5126d",
+  "module_sha256": "62e42cc04c67e0cffd08f581b28e24fe4217751683a54532d5aec1297b35b43e",
+  "why_this_freeze": "D-098 left owed that the maker c0.granite-4.1-30b is served with 16,384 tokens a request, too few for the old SORT prompt, and that this row takes its readers and \"b from one reader\" from MV-40's result. D-099 repairs both before the first request: SORT in parts, MERGE under a length bound, replies in JSON checked by number and first words, a second maker, and one consequence for every outcome of a smoke, so that no outcome needs another freeze. This freeze pins MV-40's freeze, module and record as merged under D-098 (PR #1361).",
+  "earlier_freezes": {
+    "says": "No request of this row was sent under any earlier freeze: none of their folders holds a journal. All are superseded by this one.",
+    "freezes": [
+      {
+        "freeze_sha256": "85ce097ef82e1af2f1a62aff6267ae55a815b3f3ff20994ed7b0d720ab6a8bd3",
+        "module_sha256": "2c0c38424a3d1fe3f664814a544baf209a398b9f7dc67fdd5038ccc368d861af",
+        "kept_in": "output/moves/mv41-r313-superseded-95f77f9/",
+        "requests_sent": 0
+      },
+      {
+        "freeze_sha256": "8bf77d33833ae3c8f659c07d41f5a52b8fd72dc22547dc650c278c6a1c0887cd",
+        "module_sha256": "4335af415c057d51df2a72cc237eefbeb0cb04f09383d2ad5b906d06431aa680",
+        "kept_in": "output/moves/mv41-r313-superseded-c9630fd/",
+        "requests_sent": 0
+      },
+      {
+        "freeze_sha256": "58f1f8de7f829a024f221c5c79a7b99ee8f2c76f10d80ad5cc91cb4f26f9dd54",
+        "module_sha256": "26cd7efc2342d4cfca64c234c5cea6115b689626832bf319dabe2f6c1bff616c",
+        "kept_in": "output/moves/mv41-r313-superseded-6101e6c/",
+        "requests_sent": 0
+      },
+      {
+        "freeze_sha256": "a7b286a5e4c853b32e585f6f85ed9eed94eebe14b2256ecb94a4aaf8a5bb54fb",
+        "module_sha256": "26cd7efc2342d4cfca64c234c5cea6115b689626832bf319dabe2f6c1bff616c",
+        "kept_in": "output/moves/mv41-r313-superseded-83781b6/",
+        "requests_sent": 0
+      },
+      {
+        "freeze_sha256": "ebde4441e0fe97bf7280743bd4411b008d7000493b1d7490b2a1adb9d7ca2362",
+        "module_sha256": "26cd7efc2342d4cfca64c234c5cea6115b689626832bf319dabe2f6c1bff616c",
+        "kept_in": "output/moves/mv41-r313-superseded-dacd24f/",
+        "requests_sent": 0
+      },
+      {
+        "freeze_sha256": "1ef277aecd7bc0aadf569de673e8dfaacebb35bbc407279bd078b260bea94e18",
+        "module_sha256": "26cd7efc2342d4cfca64c234c5cea6115b689626832bf319dabe2f6c1bff616c",
+        "kept_in": "output/moves/mv41-r313-superseded-1ef277a/",
+        "requests_sent": 0,
+        "note": "made by R313/A301 (PR #1359, closed unmerged); never confirmed"
+      }
+    ]
   },
-  "freeze_made_again": [
-    "The strong-model review of PR #1346 (issuecomment-7679682047) found that the module made a MERGE reply unreadable on a ground the row does not name, and asked for smaller repairs. The module changed, so the freeze was made again, before any request and before any open phrase exists; the module's sha256 is the only field that differs. The first freeze (sha256 85ce097ef82e1af2f1a62aff6267ae55a815b3f3ff20994ed7b0d720ab6a8bd3, module 2c0c38424a3d1fe3f664814a544baf209a398b9f7dc67fdd5038ccc368d861af) was never confirmed or used and is kept in output/moves/mv41-r313-superseded-95f77f9/.",
-    "Made a third time by R313/A294, before any request of this row: MV-40's module and record were changed by the planner's decision of part 258, and this freeze pins both. The second freeze (sha256 8bf77d33833ae3c8f659c07d41f5a52b8fd72dc22547dc650c278c6a1c0887cd, module 4335af415c057d51df2a72cc237eefbeb0cb04f09383d2ad5b906d06431aa680) was merged and never used; it is kept in output/moves/mv41-r313-superseded-c9630fd/. The new one differs in the pinned hashes (module_sha256, mv40, reused_sha256 of open_labels.py) and in the new field b_lines_missing, the figure carried beside the marks, and in nothing else.",
-    "Made a fourth time by R313/A296, before any request of this row: MV-40's module and record were changed by the planner's decision of part 259 (D-095), which adds the shape of a smoke's reply to MV-40's smoke outcome and changes no rule, and this freeze pins both. This row's module is the same file as before; its own smokes are its own code and show no shape. The third freeze (sha256 58f1f8de7f829a024f221c5c79a7b99ee8f2c76f10d80ad5cc91cb4f26f9dd54) was merged and never used; it is kept in output/moves/mv41-r313-superseded-6101e6c/. The new one differs in the three hashes under mv40 and in reused_sha256 of open_labels.py, and in nothing else.",
-    "Made a fifth time by R313/A299, before any request of this row: MV-40's first annotator, L here and there, became c0.qwen3.8-27b in the place of c0.qwen4-35b-a3b-iq4 by the planner's decision of part 261 (D-096), so MV-40's module, freeze and record changed, and this freeze pins all three. No rule of either row changed. This row's module is the same file as before. The fourth freeze (sha256 a7b286a5e4c853b32e585f6f85ed9eed94eebe14b2256ecb94a4aaf8a5bb54fb) was merged and never used; it is kept in output/moves/mv41-r313-superseded-83781b6/. The new one differs in the three hashes under mv40 and in reused_sha256 of open_labels.py, and in nothing else."
-  ],
-  "rule_source": "docs/todo-09-corpus.md, MV-41, frozen before MV-40's first request; seen_when_freezing to order are the row's text, whole bullets, less their headings",
-  "seen_when_freezing": "Seen when freezing: D-090 to D-094, row MV-40, the figures of MV-09, MV-23 and MV-27. Not seen: any open phrase (none exists), MV-45's document. The row's strong-model review (PR #1344) simulated step A on invented template phrases: a kind at 3 % kept a group of its own, one at 1 % did not, and groups followed wording more than kind.",
-  "known_since": "No open phrase was kept or read. MV-40 has sent three requests, all smokes of its earlier first annotator (c0.qwen4-35b-a3b-iq4), whose counts (10 of 10 a-lines and 8 of 10 b-lines parsed, each time; of the second and the third, one b-line doubled and one absent) and, of the third, the shape in tags and true or false were seen before this freeze; no reply's text was kept. The new first annotator has been sent nothing in MV-40. This step opened no phrase or codebook, and neither MV-45's document nor the list of its categories; that list was hashed only. No chat request was sent to any model.",
-  "metric": "Over MV-40's 3,007 discovery sentences: the share of the a-answers that stay unplaced after three tries; the share that fits none, of those placed or fitting none; and per entry the mean of the two annotators' shares of sentences.",
+  "known_since": "Frozen 2026-12-14T06:17:26Z; the module was committed at 06:16:15Z (5a08183) and has not changed since. MV-40's run under D-098 had begun by then: in its folder the journals of L and D stood from 06:16Z, D's growing. So open phrases of D may already have existed when this freeze was made (D-099 allows it: the text of the repair was merged before MV-40's first request under D-098, PR #1360). This lane looked at the names, sizes and times of those files only: it opened no journal and no result of MV-40, saw no outcome of its smokes, and no phrase, reply or count of them entered this freeze. The freeze hashes MV-40's freeze.json, module and record. What MV-40's three earlier smokes showed (counts and, of the third, tags) was known from the row. This lane opened neither MV-45's document nor the list of its categories; that list was hashed only. No chat request was sent to any model and no model was loaded; the gateway's model listing (a GET) names both makers.",
+  "d_also_judges": "Where D (DeepSeek) is among MV-40's readers, it helped to find what it later judges: D is also one of MV-42's two judges. MV-42 says so in its own freeze and reading (D-098, D-099).",
+  "rule_source": "docs/todo-09-corpus.md, MV-41. The fields repair_* are the bullets of \"The repair before the first request\" (part 264), whole and word for word; they go before everything else here. input to settled_after_the_review are the row's text as it stood, whole bullets, less their headings: \"L and E\" and \"both annotators\" in them mean the readers by repair_readers, and G the maker by repair_who_makes_it. rule_before_the_repair holds the bullets of which the repair replaces a part, named in repair_no_longer_in_force; the rest of them stands.",
+  "repair_no_longer_in_force": "**No longer in force for this row, by name:** SORT as one request and its second and third tries over all groups; doubled groups as repairs of SORT; the line formats and how a line parses; the smoke's SORT with 105 groups; \"if one does not parse nothing more is sent, and the planner decides through a new reviewed freeze\"; the stop for good when a request is refused for its length; \"a lost smoke stops the row\"; 90 minutes; and \"frozen before MV-40's first request\" with MV-40's step 2 waiting for this row (see Order below).",
+  "repair_why": "**Why:** G is served with 16,384 tokens a request and the SORT smoke alone has 15,429 words; MV-40's readers are no longer L and E by rule (D-098); and MV-40 lost a day to line formats, so the replies here become JSON before they are tried, not after.",
+  "repair_readers": "**Readers.** \"L and E\", \"both annotators\", \"each annotator\" mean the readers that the field `readers` of MV-40's `results.json` names, in the order L, D, E, each with the parts (a, b) that stand. `groups` refuses without reading (3), without that field, or on other than two readers whose a stands. In the qualifier \"two local language models' phrases\" becomes \"the phrases of\" the two, each called local or cloud as it is.",
+  "repair_b_from_one_reader": "**b from one reader.** The b half then holds that reader's b-answers only, less its own mean. A mark's share is that reader's, and stands wherever a mean, a smaller share or \"with each annotator\" is asked; \"one annotator only\" is not said of marks, \"b from one reader\" is, in every mark's entry, in every candidate that is a mark and in the reading. An a-answer of the other reader whose phrase goes over to b fits none, since that reader has no b-line to count over; this is counted per answer, so a phrase both gave keeps its marks for the reader with b and fits none for the other. There is no kappa between readers for marks, and examples of a mark are that reader's. \"For a only\" stays as it is.",
+  "repair_who_makes_it": "**Who makes it:** G1, `c0.granite-4.1-30b`; G2, `c0.gemma-26b`, only if G1 is not in and E is not among the readers. Neither is an annotator or a judge of MV-42 then. Nobody else is asked. One maker does the whole row, step F too; the result names it. Each is asked under its own lease.",
+  "repair_context": "**Context.** max_tokens 4,096. Before a maker's smoke the lane reads its context per request from the server (GET, recorded): under 16,384, it is not in, and nothing is sent to it. A reply that is cut counts for nothing.",
+  "repair_length": "**Length, every prompt:** at most 40,000 characters as sent. SORT and PLACE take fewer groups or answers a request where that is needed; MERGE as below. If step F's kinds with one answer do not fit, that half's pass is not sent and the planner decides. HTTP 400 without the schema, or 413, is one of the three tries and holds nothing, in the smoke and in the run. Where over 0.10 of a half's phrases stay unplaced in step F's pass, \"not in the open labels\" is said of no category of that half; \"not settled, over 0.10 of the phrases unplaced\" stands in its place.",
+  "repair_sort": "**SORT in parts:** the groups in their numbers' order, in ceil(N / 35) requests of near equal length, the longer first. Groups without a counting entry are asked again, only those, at most 35 a request, in the order of `default_rng(41003).permutation` on the second try and `41004` on the third. SORT is unreadable if over 0.10 of all groups then have no entry; otherwise such a group stays in its own half. No group sees the others of another request, which the question does not need.",
+  "repair_merge": "**MERGE stays one request a half,** since it must see all groups. At most 40,000 characters as sent: every group shows 12 phrases, or the largest smaller number, one for all groups of the request, with which the prompt fits (at least 1; if 1 does not fit, the planner decides). The number is recorded and given in the result. By a stand-in tokenizer (bge-m3's) the old smoke had 4.3 characters a token, so 40,000 are about 9,400 tokens; they fit beside the answer down to 3.3.",
+  "repair_place": "**PLACE** gets its phrases in a drawn order and not the alphabet's, `default_rng(41007).permutation` for a and `41008` for b, drawn over the half's phrases in alphabetical order; in step F the half's phrases as step D left them, in alphabetical order, are drawn anew with the same seed. Neighbours in the alphabet begin alike, and `starts` would not tell them apart. Moved phrases keep that order. What is asked again is asked as above, 20 a request.",
+  "repair_what_counts": "**What counts.** In SORT and PLACE an entry counts by MV-40's rule for an entry (part 263: id asked and given once, `starts` equal to the beginning of the group's first phrase or of the answer, a phrase under three words whole), and if `fits` holds only what that prompt allows; a bare number or letter counts as a list of one, a number given twice once. Reasons are counted as there. `starts` is compared and dropped. Entries of one request that begin with the same three words are not told apart; their pairs are counted. In MERGE the repairs stand as above, read from the fields: a group twice, a number not shown, a missing group, a kind without a group, an entry without name or definition. MERGE is asked up to three times in the orders above.",
+  "repair_schema": "**The schema** goes with each request: the fields, in SORT and PLACE the ids asked, and what `fits` may hold. Refused with HTTP 400, the request goes out once more without it and so does the rest of that maker's run, recorded, as in MV-40.",
+  "repair_smoke": "**Smoke, per maker, on invented phrases:** the six prompts at full size (SORT with 35 groups of 12 phrases, MERGE with 60 and 45 groups under the 40,000 characters, PLACE and PLACE AGAIN as above), each with the three tries of its own rule. SORT, MERGE for a and PLACE for a *pass* if SORT and MERGE are readable and at least 18 of the 20 phrases are placed. A maker is *in* if these three pass and the prompt of MERGE for a was taken whole: its reported tokens are at least its words and, with 4,096 more, within the context read; no tokens reported, not in. The other three are asked and reported and stop nothing: b's own bars and the count of unplaced phrases speak for them in the run.",
+  "repair_what_follows": "**What follows, for every outcome, no further freeze:** G1 is in: it makes the codebook. G1 is not in and E is not a reader: G2 is smoked; if in, it makes it. Otherwise nothing is sent and the planner decides.",
+  "repair_transport": "**Transport:** as MV-40's of part 263: a request lost without a reply is none of the three tries, is sent again up to twice after a wait, then the command ends with `waiting:` and the same command goes on. This holds for the smoke too.",
+  "repair_caps": "**Caps:** 1,600 in all and the stops at 1,000 and at what is left stay; both smokes and every request sent count, and the 400 of the schema. Estimate 150 minutes, since an entry is longer than a line; revised after the first 20 requests.",
+  "repair_order": "**Order:** step 1 again, no request: module, tests first, one freeze, its record, one strong-model review. The freeze pins MV-40's freeze, module and record as merged under D-098, so it is made after that merge. This text is merged before MV-40's first request under D-098; the freeze may come after it, and MV-40 does not wait for it. The lane opens no journal and no result of MV-40 before this freeze is merged, and the record says whether phrases existed by then. The old parsers go.",
+  "repair_operators_documents": "**The operator's documents:** the local readers' answers only, with the parts that stand; without a local reader whose answers stand, none.",
+  "repair_prompt_passages": "**Replies, one JSON object each.** The prompts stay byte for byte but for these passages. In both MERGE prompts \"goes on the last line\" becomes \"goes in the list \"none\"\". In SORT the paragraph that begins \"Reply with one line per group\", in MERGE the one that begins \"Reply with one line per\" down to \"The last line is: \u2026\", in PLACE and PLACE AGAIN the one that begins \"Reply with one line per answer\", become:\n\nSORT\nReply with one JSON object and nothing else. It has one entry per group: \"id\" is the group's number, \"starts\" the first three words of its first answer, copied, \"fits\" the letter A, B or N.\n{\"answers\": [{\"id\": <group number>, \"starts\": \"<three words>\", \"fits\": \"<A, B or N>\"}]}\n\nMERGE, for a\nReply with one JSON object and nothing else. It has one entry per kind, and the numbers of the groups that fit no kind, if any:\n{\"kinds\": [{\"name\": \"<one to three words>\", \"definition\": \"<one sentence>\", \"test\": \"<a yes/no question that starts with Does it and can be answered from the sentence and its section>\", \"groups\": [<group numbers>]}], \"none\": [<group numbers>]}\n\nMERGE, for b\nReply with one JSON object and nothing else. It has one entry per feature, and the numbers of the groups that fit no feature, if any:\n{\"kinds\": [{\"name\": \"<one to three words>\", \"definition\": \"<one sentence>\", \"test\": \"<a yes/no question that starts with Does it and can be answered from the sentence and the ones beside it>\", \"groups\": [<group numbers>]}], \"none\": [<group numbers>]}\n\nPLACE, for a\nReply with one JSON object and nothing else. It has one entry per answer: \"id\" is the answer's number, \"starts\" its first three words, copied, \"fits\" a list with the one kind number, or [0], or [\"X\"].\n{\"answers\": [{\"id\": <answer number>, \"starts\": \"<three words>\", \"fits\": [<kind number>]}]}\n\nPLACE, for b\nReply with one JSON object and nothing else. It has one entry per answer: \"id\" is the answer's number, \"starts\" its first three words, copied, \"fits\" a list of the feature numbers, or [0], or [\"X\"].\n{\"answers\": [{\"id\": <answer number>, \"starts\": \"<three words>\", \"fits\": [<feature numbers>]}]}\n\nPLACE AGAIN, for a\nReply with one JSON object and nothing else. It has one entry per answer: \"id\" is the answer's number, \"starts\" its first three words, copied, \"fits\" a list of the kind numbers, or [0].\n{\"answers\": [{\"id\": <answer number>, \"starts\": \"<three words>\", \"fits\": [<kind numbers>]}]}",
   "input": "the outcomes of annotators L and E in MV-40's corpus journal `requests-corpus.jsonl`, under its confirmed freeze, only if its `read` gave reading (3). An *answer* is one sentence's a or b from one annotator; \"nothing\" and a missing line are no answers. A *phrase* is a distinct answer in the normal form of MV-40's reading (2); one that is empty in that form is no answer. The form glues hyphenated words, so G and the embedding model get the phrase's *wording*: the most frequent raw answer of that form, spaces collapsed (tie: alphabetical). If MV-40 reads \"for a only\", the b side is left out: no mark is discovered, D-091's five count as \"not found by discovery\" without a verdict, list 2's marks are not looked at, and the result says so.",
-  "who_makes_it": "G, `c0.granite-4.1-30b`: local, and neither an annotator (L, E) nor a judge of MV-42 (M, D). Temperature 0, MV-40's settings, through a private instance of the same client whose alias check admits this alias alone.",
+  "seen_when_freezing": "Seen when freezing: D-090 to D-094, row MV-40, the figures of MV-09, MV-23 and MV-27. Not seen: any open phrase (none exists), MV-45's document. The row's strong-model review (PR #1344) simulated step A on invented template phrases: a kind at 3 % kept a group of its own, one at 1 % did not, and groups followed wording more than kind.",
   "step_a": "the a-answers and the b-answers apart. Every phrase's wording is embedded with `bge-m3` by `epistemic_corpus.bge_m3(model_dir, threads=8)`, level sentence, batches of 64. Each answer is a row, float32, in this order: L's rows, then E's, each in the freeze's order of sentences; so a common phrase weighs more. Each annotator's mean is subtracted and rows scaled to unit length (`moves_inventory.centre` with the annotator in the document's place), so that a group is less one annotator's style. `moves_inventory.kmeans`, seeds 0 to 9, k in 30, 45, 60 for a and 20, 30, 45 for b. Stability of a k: the median `ari` over its 45 seed pairs. The k with the highest is taken (tie: the larger), and of its seeds the one with the highest mean `ari` to the others (tie: the lower seed). A cluster without rows is no group. An unsteady grouping stops nothing: the groups are only the merge pass's reading aid, and every phrase is placed afresh in step D. Given beside: every k's stability, sizes, `nmi` with annotator, document and area.",
   "group_numbers": "the groups of both halves together, a's before b's and each by its lowest row, are put in the order of `default_rng(41000).permutation(N)` and numbered 1 to N in that order. A group keeps its number through SORT and MERGE, also in the other half, and every request lists its groups by number unless an order is named.",
-  "step_b": "G says of each group whether it answers question a, question b or neither. A group in the wrong half goes to the other half's merge; \"neither\" goes to none. Both are counted in groups and answers.",
   "step_c": "G puts the groups together into categories with a name, a definition and a one-line test. That reply stands. Beside, deciding nothing: the same request twice more with the groups in another order (`default_rng(41001)`, then `41002`), and the `ari` of their categories with the first over the groups.",
   "what_g_sees": "its number, its number of answers, and the wordings of up to 12 phrases: those with the most answers in the group (tie: the smaller squared distance of the phrase's nearest row to the group's mean, both as clustered; then alphabetical). A phrase both annotators gave is two kinds of row and can stand in two groups. No text, sentence, document, area or annotator.",
-  "step_d": "each phrase is placed by G in the merged categories of its half, whatever its group: a role phrase in one, a mark phrase in up to three. \"X\" (it answers the other question) is asked once more in the other half; a second \"X\" is \"fits none\". Where the b half is absent or not sealed, an \"X\" on an a-phrase counts as \"fits none\" and b-phrases already moved to a stay there. Phrases in alphabetical order of their normal form, ceil(phrases / 20) requests of near equal length, the longer first. This moves single phrases, where step B moves groups. A sentence's role with an annotator is the place of its a-phrase, or of its b-phrase if that was moved and the a has none; its marks are the places of its b-phrase, with those of a moved a-phrase.",
-  "reading_a_reply": "SORT: a group with no readable line, or with two that differ, is missing. MERGE: at most 20 categories, no name twice, a test that starts with \"Does it\"; a table's head, list marks, quotes, bold or a code fence around its lines are dropped; a group given twice stays with the first category that names it, a number that was not shown is dropped, and a missing group goes to the last line; a category left without a group is dropped. All repairs are counted. Either reply is unreadable if over 0.10 of its groups are missing or doubled together, or a rule on the categories is broken; it is then asked again. At temperature 0 a second try may repeat the first, so tries two and three list the groups in the orders of `default_rng(41003)` and `41004`. After SORT, a missing group stays in its own half. In PLACE a line that does not parse, or names a number that was not shown, leaves that phrase unplaced; only unplaced phrases are asked again, in their old order, 20 a request; after three tries they stay *unplaced*, which is not \"fits none\".",
-  "step_e": "refused unless list 2 below stands on origin/main: `codebook.json`, private, with per entry: name, definition, test; its share with L and with E, over the sentences that annotator gave an a (marks: over those with a b line, \"nothing\" included); its share per area; \"one annotator only\" if the other's share is under 0.01; and examples: the sentences both annotators' answers place in it (one annotator's, if there are fewer than three documents of those), one per document, nearest first to the mean of the entry's answer vectors by the mean of the sentence's own, up to 5 and at least 3 from 3 documents, else \"too few documents\". Its sha256 and that of list 2 are written into the run's record on main. **Nothing in it is changed after that,** not to fit a comparison either. The module prints counts and the hash, never a name.",
-  "order_with_mv42": "MV-42 is frozen and merged after the seal and before anybody opens the codebook; `compare` refuses until MV-42's record stands on origin/main. The planner sees counts only until then.",
   "filling": "(1) roles only: each of the loop manager's five that is not \"same\", marked \"not found by discovery\" (none), \"found inside a wider entry\" (part) or \"found in part\" (spread); (2) entries with a mean share of the two annotators of at least 0.03, the largest first; (3) categories of D-090 and D-091 with the verdict none, in those decisions' order, marked \"not found by discovery\"; one that is spread over a single entry too, marked \"found in part\"; (4) list 2 \"missed by the merge\", by mean share, marked \"from prior work\", passing over one if at least half of the answers G gave it in step F's pass also went to a list 2 category already taken, and naming it with the one that took its place; (5) entries from 0.01 to under 0.03, the largest first. What the limit cuts off is named with its share. Ties: the larger smaller share, then the name. An entry with too few documents goes on only in (5), after the others. Entries under 0.01 do not go on. The mean share decides, so an entry of one annotator only can go on, under its mark.",
   "threshold": "(1) \"the phrases cannot be sorted by this model\" if SORT or the first MERGE for a stays unreadable after three tries, or over 0.10 of the a-answers stay unplaced after three tries each; (2) \"the open labels give no usable roles\" if \"fits none\" takes over 0.30 of the a-answers that were placed or fit none, or fewer than four roles have a mean share of at least 0.03; (3) \"a candidate codebook: <n> roles and <m> marks found by discovery go on\". If the b half alone misses a bar of (1), or its \"fits none\" passes 0.30, its entries are not sealed and (3) carries \"marks from the lists only\", as it does where b gave no entry that goes on; the marks are then treated as under \"for a only\". Every reading carries the shares of \"fits none\", unplaced and moved answers per half, and \"made by a local language model from two local language models' phrases on 33 documents; no expert or operator judgment; a candidate is not a finding\". (1) and (2) are read before the seal, and then nothing is sealed. A reached cap, the stop before `place` or a pass that did not end decides no reading; the planner decides (D-064).",
   "leads_to": "(3) MV-42. (1), (2) the planner decides.",
   "beside": "per entry the share of L's sentences that E gives it too, and kappa(L, E) (two free descriptions, so low agreement is expected and no bar is set); the share of answers whose place is the category of their group; `nmi` of role with document and area; which entries sit on the same sentences (marks); MV-23's and MV-27's published figures beside entries close to what they tried.",
-  "operators_documents": "if any were read: their phrases are placed by PLACE in the sealed codebook, counted in a file of their own, and change nothing in it.",
-  "departures": "the one merge pass is now three kinds of request, SORT, MERGE and PLACE, since a group is too coarse to give a share or to move a single phrase; G sees list 2 once, after the seal; D-090's and D-091's dropped categories may still go on to the test, since discovery by what two models mention can miss what the operator asked for.",
   "limits": "one model merges, and its own training holds schemes of this kind; the order of the groups can change the merge, which the two further passes show and do not repair; up to 12 phrases stand for a group, so a rare kind inside a big group can be lost, and only step F's last pass looks for it, against known lists: a kind that is rare, new and lost is not found by anything here; shares are of what annotators chose to mention, not of what is there, so a mark's share is a lower bound at best; an answer of 12 words names one function or two, so a second role of a sentence is mostly lost; G alone places every phrase and so decides every share, checked by nobody before the audit; in list 2, 16 categories have only their name for a definition and 3 a fragment, 11 of them split by the transcriber from one sentence, so they are judged by name; the judges compare wording, not use, so two entries that read alike may be used differently; up to five of the 14 role places go to candidates without any evidence from discovery; the strong model may know the published schemes; the candidates of (1), (3) and (4) can overlap with discovered ones, and MV-42's freeze says in which order roles are asked; 14 and 10 are the planner's limits.",
-  "caps_and_card": "1,600 attempts in all, 3 per request, the smoke included; step D's `place` stops before it starts if its first requests would pass 1,000, and step F's pass if its own would pass what is left. One smoke on invented phrases at full size, before any real phrase is sent: one request for each of the six prompts, SORT with 105 groups of 12 phrases, MERGE with 60 and 45, PLACE with 20 kinds or features and 20 phrases, PLACE AGAIN with 137 kinds and 20 phrases; if one does not parse nothing more is sent, and the planner decides through a new reviewed freeze. Only under `gq run -c llm=c0.granite-4.1-30b`, card c0, D-089's rule, unloaded at the end, also on failure; estimate 90 minutes, revised after the first 20 requests. `groups` under `cpu:8` with the thread caps (D-081). Resumable journal; no request with an outcome is sent again. The lane shows that the longest prompt was taken whole, or stops.",
-  "order": "step 1, no request: `experiments/open_codebook.py` (`freeze`, `smoke`, `groups`, `sort`, `merge`, `place`, `seal`, `compare`, `read`; caller: its command line), tests first on invented phrases and a loopback model, the private `output/moves/mv41-r313/freeze.json` (hashes of MV-40's freeze and module, the embedding model's files, the prompts, the judges' brief, list 1 and every constant above), the record `experiments/preregistration/open_codebook.json` with the prompts, the judges' brief and list 1 in full. Strong-model review and merge; then MV-40's step 2; then, after MV-40's `read`, this row's steps A to E in one lane; MV-42's freeze; step F; the D-023 audit, which may open phrases, before the reading is reported. — check: tests with fixed seeds (the word test on all six prompts; k and seed chosen by the rule, ties included; one numbering over both halves, kept by a moved group; each repair of a reply counted; a reached cap gives no reading; a planted grouping found again; a group and a phrase moved to the other half once and no further; every reading reachable in order; the filling order with more candidates than places; `seal` refuses to write twice and `compare` refuses on another hash or without MV-42's record; every sending stage refuses without a lease, on another digest or without its record on origin/main; no name or phrase printed); counts only in the PR, no phrase, entry name, corpus text, document id or title; gate.",
+  "departures": "the one merge pass is now three kinds of request, SORT, MERGE and PLACE, since a group is too coarse to give a share or to move a single phrase; G sees list 2 once, after the seal; D-090's and D-091's dropped categories may still go on to the test, since discovery by what two models mention can miss what the operator asked for.",
+  "order_with_mv42": "MV-42 is frozen and merged after the seal and before anybody opens the codebook; `compare` refuses until MV-42's record stands on origin/main. The planner sees counts only until then.",
   "list_1_source": "Roles: the loop manager's five, then D-090's nine with the draft MV-38's questions. Marks: D-091's five with the draft MV-39's questions. The five, worded here: *recommend* \"Does it say what should be done, or advise for or against something?\"; *sequence* \"Does it place events or steps in their order in time?\"; *causal claim* \"Does it state that one thing brings about, changes or prevents another?\"; *illustrate* \"Does it give one concrete case of something general?\"; *assumption* \"Does it state something taken as given, without showing it, on which other statements rest?\".\n    - *List 2.* `docs/research/prior-schemes-r313.json`: every category of MV-45's document, with scheme, name, definition as the document words it, and role, mark or neither as the document says (128: 81 roles, 25 marks, 22 neither). The judges get it in its own order under its schemes' names, since some definitions lean on the one before. A category that is neither is judged against roles and gets its line in the record, but no place in (4) below; nor does a rest class (`rest: true`). One that the document calls both follows its first word. A session that is neither the planner's nor this row's lane draws it up and another checks it against the document; it is merged before the seal and not changed after. `compare` refuses on another hash than the seal's.\n    - *Who judges:* two separate sessions of the strong model (D-014), neither of which wrote or ran this row, opened a phrase, audited MV-40, or drew up or checked list 2. Each gets the brief below, the sealed names, definitions and tests, every entry under its number in the codebook but shown in the order of `default_rng(41005).permutation` (first judge) or `41006` (second), and the listed categories; nothing else: no phrase, example, share or the other's answer. For list 2, the entries are the sealed ones and then the categories of list 1, numbered on from them. The brief, exact:\n\n    ```text\n    You compare two lists of categories for sentences. ENTRIES is the first list, LISTED the second. Judge by the wording of the names, definitions and questions alone. Do not look for where a list comes from, and do not open any other file.\n\n    For each category in LISTED give one verdict and the numbers of the entries it rests on:\n    - same: one entry asks the same thing. A careful reader would say yes to both for nearly the same sentences.\n    - part: one entry is wider and holds all of it.\n    - spread: one or more entries each hold a part of it, and none holds all of it.\n    - none: no entry holds any real part of it.\n    Take the first verdict that is true, in that order. Compare roles with roles and marks with marks.\n\n    Reply with one line per category and nothing else:\n    <listed number> | <same, part, spread or none> | <entry numbers with commas between them, or -> | <reason, at most 20 words>\n\n    ENTRIES\n    {entries}\n\n    LISTED\n    {listed}\n    ```\n\n      An entry is written \"<n>. [role or mark] <name>: <definition> Test: <test>\" (a category of list 1 has its question as test and that question as a statement for definition; one of list 2 among the entries does not occur), a listed category \"<n>. [role or mark] <name>: <definition>\" with its scheme's name on a line above the first of the scheme; *neither* is written as role. Where the two differ in the verdict or the entries, a third such session gets the brief, the entries in the first judge's order, that category and both answers without their authors, and takes one of the two as it stands. The number so settled is given. These are verdicts of language models on wording alone, and the result says so.\n    - *The words of D-092:* a D-090 or D-091 category is kept (same), split (spread over two or more), narrowed (spread, one entry), merged (part, or two of them the same entry) or dropped (none); an entry that no category of D-090 or D-091 touches is new. Each with its count and its shares.\n    - *Why discovery did not produce it:* one more pass over all phrases of each half, one per half for both lists together: G sees the sealed entries and, after them, the listed categories with the verdict none, name and definition alike (list 1's definition is its question as a statement), and gives up to three numbers; PLACE AGAIN for a, PLACE for b, where \"X\" counts as none. A share of at least 0.01 with each annotator: \"in the open labels, missed by the merge\". Above 0 with either: \"in the open labels, under the share\". Otherwise: \"not in the open labels\", which cannot tell a thing absent from these texts from one neither annotator noticed, and is written so. *Part* and *spread* explain themselves. This is after the seal, so G's seeing list 2 here touches no entry.",
   "settled_after_the_review": [
     "In filling rule (4), \"a list 2 category already taken\" means one and the same category; of several, the one with the most such answers is named (tie: the lower number). Settled by the planner, blind, after the review's last minor point (PR #1344, issuecomment-7678608057).",
     "\"b-lines missing for over 0.10\" stands where, for either annotator, the sentences without a b-line, all four reasons together, are over 0.10 of those it gave an a. Settled by the planner after the last review of PR #1348 (issuecomment-7680398604)."
   ],
+  "b_lines_missing": {
+    "over": 0.1,
+    "of": "the sentences the annotator gave an a",
+    "words": "b-lines missing for over 0.10"
+  },
+  "metric": "Over MV-40's 3,007 discovery sentences: the share of the a-answers that stay unplaced after three tries; the share that fits none, of those placed or fitting none; and per entry the mean of the two readers' shares of sentences. For a mark under \"b from one reader\" that reader's share stands for the mean.",
+  "rule_before_the_repair": {
+    "step_b": "G says of each group whether it answers question a, question b or neither. A group in the wrong half goes to the other half's merge; \"neither\" goes to none. Both are counted in groups and answers.",
+    "step_d": "each phrase is placed by G in the merged categories of its half, whatever its group: a role phrase in one, a mark phrase in up to three. \"X\" (it answers the other question) is asked once more in the other half; a second \"X\" is \"fits none\". Where the b half is absent or not sealed, an \"X\" on an a-phrase counts as \"fits none\" and b-phrases already moved to a stay there. Phrases in alphabetical order of their normal form, ceil(phrases / 20) requests of near equal length, the longer first. This moves single phrases, where step B moves groups. A sentence's role with an annotator is the place of its a-phrase, or of its b-phrase if that was moved and the a has none; its marks are the places of its b-phrase, with those of a moved a-phrase.",
+    "reading_a_reply": "SORT: a group with no readable line, or with two that differ, is missing. MERGE: at most 20 categories, no name twice, a test that starts with \"Does it\"; a table's head, list marks, quotes, bold or a code fence around its lines are dropped; a group given twice stays with the first category that names it, a number that was not shown is dropped, and a missing group goes to the last line; a category left without a group is dropped. All repairs are counted. Either reply is unreadable if over 0.10 of its groups are missing or doubled together, or a rule on the categories is broken; it is then asked again. At temperature 0 a second try may repeat the first, so tries two and three list the groups in the orders of `default_rng(41003)` and `41004`. After SORT, a missing group stays in its own half. In PLACE a line that does not parse, or names a number that was not shown, leaves that phrase unplaced; only unplaced phrases are asked again, in their old order, 20 a request; after three tries they stay *unplaced*, which is not \"fits none\".",
+    "step_e": "refused unless list 2 below stands on origin/main: `codebook.json`, private, with per entry: name, definition, test; its share with L and with E, over the sentences that annotator gave an a (marks: over those with a b line, \"nothing\" included); its share per area; \"one annotator only\" if the other's share is under 0.01; and examples: the sentences both annotators' answers place in it (one annotator's, if there are fewer than three documents of those), one per document, nearest first to the mean of the entry's answer vectors by the mean of the sentence's own, up to 5 and at least 3 from 3 documents, else \"too few documents\". Its sha256 and that of list 2 are written into the run's record on main. **Nothing in it is changed after that,** not to fit a comparison either. The module prints counts and the hash, never a name.",
+    "who_makes_it": "G, `c0.granite-4.1-30b`: local, and neither an annotator (L, E) nor a judge of MV-42 (M, D). Temperature 0, MV-40's settings, through a private instance of the same client whose alias check admits this alias alone.",
+    "operators_documents": "if any were read: their phrases are placed by PLACE in the sealed codebook, counted in a file of their own, and change nothing in it.",
+    "caps_and_card": "1,600 attempts in all, 3 per request, the smoke included; step D's `place` stops before it starts if its first requests would pass 1,000, and step F's pass if its own would pass what is left. One smoke on invented phrases at full size, before any real phrase is sent: one request for each of the six prompts, SORT with 105 groups of 12 phrases, MERGE with 60 and 45, PLACE with 20 kinds or features and 20 phrases, PLACE AGAIN with 137 kinds and 20 phrases; if one does not parse nothing more is sent, and the planner decides through a new reviewed freeze. Only under `gq run -c llm=c0.granite-4.1-30b`, card c0, D-089's rule, unloaded at the end, also on failure; estimate 90 minutes, revised after the first 20 requests. `groups` under `cpu:8` with the thread caps (D-081). Resumable journal; no request with an outcome is sent again. The lane shows that the longest prompt was taken whole, or stops.",
+    "order": "step 1, no request: `experiments/open_codebook.py` (`freeze`, `smoke`, `groups`, `sort`, `merge`, `place`, `seal`, `compare`, `read`; caller: its command line), tests first on invented phrases and a loopback model, the private `output/moves/mv41-r313/freeze.json` (hashes of MV-40's freeze and module, the embedding model's files, the prompts, the judges' brief, list 1 and every constant above), the record `experiments/preregistration/open_codebook.json` with the prompts, the judges' brief and list 1 in full. Strong-model review and merge; then MV-40's step 2; then, after MV-40's `read`, this row's steps A to E in one lane; MV-42's freeze; step F; the D-023 audit, which may open phrases, before the reading is reported. \u2014 check: tests with fixed seeds (the word test on all six prompts; k and seed chosen by the rule, ties included; one numbering over both halves, kept by a moved group; each repair of a reply counted; a reached cap gives no reading; a planted grouping found again; a group and a phrase moved to the other half once and no further; every reading reachable in order; the filling order with more candidates than places; `seal` refuses to write twice and `compare` refuses on another hash or without MV-42's record; every sending stage refuses without a lease, on another digest or without its record on origin/main; no name or phrase printed); counts only in the PR, no phrase, entry name, corpus text, document id or title; gate."
+  },
   "executor_choices": [
+    "**Settled by the planner after the review:** in filling rule (4), \"a list 2 category already taken\" means one and the same category; of several, the one with the most such answers is named (tie: the lower number).",
     "**Prompts.** The capital lines of the row's block (\"SORT\", \"MERGE, for a\" and so on) are its labels and are not sent.",
     "**Answers.** \"Nothing\" is no answer under a either. Phrases and wordings are made for a and b apart. A sentence \"has an a\" if its a is an answer, and \"has a b line\" if one was read, \"nothing\" included; a share counts only sentences that stand in its denominator.",
+    "**Readers.** ``readers`` of ``groups.json`` names MV-40's two, in the order L, D, E; ``b_from`` those whose b is used: none under \"for a only\", which goes before \"b from one reader\" where both would hold.",
+    "**b from one reader.** An a-phrase that went over to b and that no reader with b gave fits none as a phrase too, so step F asks it in a. One that both gave stays in b and is asked there only; the other reader's answers of it fit none and count for no category of b. The words stand as ``note`` in a mark's entry and candidate; ``share`` names whose.",
     "**Half left out.** Under \"for a only\", or where b has no group or no readable category, a group or phrase that belongs to b has nowhere to go: the group goes to no merge, the phrase \"fits none\".",
-    "**SORT.** A group given twice with one letter counts as doubled, with two letters as missing.",
-    "**MERGE.** Only the row's two grounds make a reply unreadable. A line without four parts is passed over, as is one whose name or definition is empty (counted), and its groups show as missing. A last part that is no list of numbers gives its line no group (counted): a category is then dropped, the last line ignored, and groups that so lack a place are missing. Categories without a group are dropped before the rules are tried. A number given twice in one category is doubled too. Names are compared without case. Each of the two passes beside is asked once; an unreadable one is given as such. In their ``ari`` the last line is a class; a half of one group has none.",
-    "**PLACE.** In a cut reply nothing parses. Two equal lines for a phrase are one answer; a line that repeats a number gives it once. First tries are split near equal, later tries are cut at 20. Moved phrases are asked after their own half, with three tries of their own.",
-    "**Lines left out of b** (the planner's decision under MV-40, part 258, and issuecomment-7680398604). A mark's share counts over the sentences with a b line, so lines left out raise it. ``read`` gives for each annotator the sentences without a b line, by MV-40's four reasons, over the sentences it gave an a, \"an a\" as under *Answers*; where that is over 0.10 for either, the words \"b-lines missing for over 0.10\" stand with it. The whole figure is in ``results.json``; both shares and the words stand in every row of ``comparison.json`` and ``candidates.json`` that gives a mark's share. The sealed codebook does not hold them. They decide nothing.",
+    "**Who makes it.** ``smoke G1`` may come before or after ``groups``; ``smoke G2`` needs ``groups`` first, which names the readers; until then ``then`` after a G1 that is not in says \"G2 is smoked\" without knowing of E. The context is ``n_ctx`` of ``GET /upstream/<alias>/props``, read under the lease (it loads the model) and journaled; where it cannot be read the command waits. A maker under the bound is *not in* and gets no request. All six prompts are tried whatever the others gave.",
+    "**Length.** Where a part of SORT or PLACE would pass 40,000 characters the whole try is cut at the next smaller number of items with which every part fits. Where one item does not fit, the command stops for the planner; in step F the other half's pass is sent first.",
+    "**Entries** go through MV-40's own parser, so an entry counts by the same code. ``fits`` is taken exactly: capital letters, whole numbers that were shown, no mixture with 0 or X; anything else is *outside what the prompt allows*, a reason beside MV-40's. Reasons and pairs of equal beginnings stand in each reply's event and are added up over all tries. JSON in a code fence is no JSON, as there.",
+    "**MERGE.** Only the row's two grounds make a reply unreadable. An entry whose ``groups`` is no list gives its kind no group (counted), and a kind without a group is dropped before the rules are tried. A number given twice in one kind is doubled too. Names are compared without case; runs of white space in a name, definition or test become one space, since each is shown on one line later. Each of the two passes beside is asked once; an unreadable one is given as such. In their ``ari`` the list \"none\" is a class; a half of one group has none.",
+    "**PLACE.** First tries are split near equal, later tries are cut at 20. Moved phrases are asked after their own half, with three tries of their own.",
+    "**Lines left out of b** (the planner's decision under MV-40, part 258, and issuecomment-7680398604). A mark's share counts over the sentences with a b line, so lines left out raise it. ``read`` gives for each annotator the sentences without a b line, by MV-40's reasons, over the sentences it gave an a, \"an a\" as under *Answers*; where that is over 0.10 for either, the words \"b-lines missing for over 0.10\" stand with it. The whole figure is in ``results.json``; both shares and the words stand in every row of ``comparison.json`` and ``candidates.json`` that gives a mark's share. The sealed codebook does not hold them. They decide nothing.",
     "**Shares by half** are by the question the answer was given to. \"Fits none\" is of the answers placed in either half or fitting none; \"unplaced\" and \"moved\" are of all its answers.",
     "**b not sealed.** Its bars are read first, then a's with every X as \"fits none\". Where b is sealed but no mark has a mean share of 0.01, so that none can go on, marks are treated as under \"for a only\". The words \"marks from the lists only\" stand, as the row says, wherever b gave no entry that goes on: also where its marks were looked at and the limit of 10 cut them off. ``marks_looked_at`` in the result tells the two apart; ``candidates.json`` names the cut.",
     "**A stopped seal.** Where a stop left ``codebook.json`` without ``seal.json``, ``seal`` makes the codebook again and writes the seal only if the file is the same byte for byte; a differing one is refused and left as it is.",
@@ -73,19 +139,18 @@
     "**Step F's pass** asks the phrases as step D left them: one moved, and not given back by a second X, is asked in the other half. Any phrase of a sentence there counts for it. Shares are over the sentences of step E's.",
     "**Filling.** Rule (4) weighs answers, not phrases; a category cut off by the limit has taken no place.",
     "**Beside:** MV-23's and MV-27's figures are given with the list 1 category they tried, and so with its entries.",
-    "**Losses.** A request lost in transport ends the command with ``waiting:``, counts toward the cap and not toward the three tries; a lost smoke stops the row. A lane that loses the same request twice stops and reports, as the review of PR #1343 asks. The lane records the model's context size and unloads the model, not this module.",
-    "**The operator's documents** come last, after step F's pass, so that they take no request from the row's own. Their replies stand in the same journal under arms of their own and count toward the cap."
+    "**The operator's documents** come last, after step F's pass, so that they take no request from the row's own. Their replies stand in the same journal under arms of their own and count toward the cap. Only local readers' answers are taken; a mark is counted for those with b.",
+    "**Left to the lane:** it unloads the model, not this module, and revises its estimate after the first 20 requests."
   ],
   "prompts": {
-    "sort": "Readers of many documents were asked two questions about single sentences.\nA: What is this sentence doing for the reader?\nB: What else is notable about how it's written?\nBelow are numbered groups of their answers. Each shows the number of answers in it and some of them.\n\nFor each group, say which question its answers fit: A if they say what a sentence does, B if they say how it is written, N if they say neither or have nothing in common.\n\nReply with one line per group, \"<n>: A\", \"<n>: B\" or \"<n>: N\", and nothing else.\n\n{groups}",
-    "merge_a": "Readers of many documents said in their own words what single sentences do for the reader. Their answers were put into numbered groups by likeness. Each group shows the number of answers in it and some of them. The grouping is rough: two groups may say the same thing.\n\nPut the groups together into kinds of sentence, by what the sentence does for the reader and not by topic.\n- Put groups together when they say the same thing in other words.\n- Keep them apart when they do not, also when one of them is small.\n- Two kinds must differ enough for a careful reader to tell which one a sentence belongs to.\n- Use every group number once. A group that fits no kind goes on the last line.\n- Make at most 20 kinds.\n\nReply with one line per kind and nothing else, four parts with \"|\" between them:\n<name, one to three words> | <definition, one sentence> | <a yes/no question that starts with \"Does it\" and can be answered from the sentence and its section> | <group numbers with commas between them>\nThe last line is: none | - | - | <group numbers, or ->\n\n{groups}",
-    "merge_b": "Readers of many documents said in their own words what is notable about how single sentences are written. Their answers were put into numbered groups by likeness. Each group shows the number of answers in it and some of them. The grouping is rough: two groups may say the same thing.\n\nPut the groups together into features of writing, by how the sentence is written and not by topic. One sentence can have several features.\n- Put groups together when they say the same thing in other words.\n- Keep them apart when they do not, also when one of them is small.\n- A careful reader must be able to say yes or no to each feature for any sentence.\n- Use every group number once. A group that fits no feature goes on the last line.\n- Make at most 20 features.\n\nReply with one line per feature and nothing else, four parts with \"|\" between them:\n<name, one to three words> | <definition, one sentence> | <a yes/no question that starts with \"Does it\" and can be answered from the sentence and the ones beside it> | <group numbers with commas between them>\nThe last line is: none | - | - | <group numbers, or ->\n\n{groups}",
-    "place_a": "Below are numbered kinds of sentence, by what the sentence does for the reader, and then a list of answers. Each answer was given by a reader who was asked what one sentence does.\n\nFor each answer, give the number of the kind it fits best. Give 0 if it fits none. Give X if it only says how the sentence is written, not what it does.\n\nReply with one line per answer, \"<answer number>: <kind number, 0 or X>\", and nothing else.\n\nKINDS\n{kinds}\n\nANSWERS\n{answers}",
-    "place_b": "Below are numbered features of writing, and then a list of answers. Each answer was given by a reader who was asked what is notable about how one sentence is written.\n\nFor each answer, give the numbers of the features it names, at most three, with commas between them. Give 0 if it names none. Give X if it only says what the sentence does for the reader, not how it is written.\n\nReply with one line per answer, \"<answer number>: <feature numbers, 0 or X>\", and nothing else.\n\nFEATURES\n{features}\n\nANSWERS\n{answers}",
-    "again": "Below are numbered kinds of sentence, by what the sentence does for the reader, and then a list of answers. Each answer was given by a reader who was asked what one sentence does.\n\nFor each answer, give the numbers of the kinds it fits, the best first, at most three, with commas between them. Give 0 if it fits none.\n\nReply with one line per answer, \"<answer number>: <kind numbers or 0>\", and nothing else.\n\nKINDS\n{kinds}\n\nANSWERS\n{answers}"
+    "sort": "Readers of many documents were asked two questions about single sentences.\nA: What is this sentence doing for the reader?\nB: What else is notable about how it's written?\nBelow are numbered groups of their answers. Each shows the number of answers in it and some of them.\n\nFor each group, say which question its answers fit: A if they say what a sentence does, B if they say how it is written, N if they say neither or have nothing in common.\n\nReply with one JSON object and nothing else. It has one entry per group: \"id\" is the group's number, \"starts\" the first three words of its first answer, copied, \"fits\" the letter A, B or N.\n{\"answers\": [{\"id\": <group number>, \"starts\": \"<three words>\", \"fits\": \"<A, B or N>\"}]}\n\n{groups}",
+    "merge_a": "Readers of many documents said in their own words what single sentences do for the reader. Their answers were put into numbered groups by likeness. Each group shows the number of answers in it and some of them. The grouping is rough: two groups may say the same thing.\n\nPut the groups together into kinds of sentence, by what the sentence does for the reader and not by topic.\n- Put groups together when they say the same thing in other words.\n- Keep them apart when they do not, also when one of them is small.\n- Two kinds must differ enough for a careful reader to tell which one a sentence belongs to.\n- Use every group number once. A group that fits no kind goes in the list \"none\".\n- Make at most 20 kinds.\n\nReply with one JSON object and nothing else. It has one entry per kind, and the numbers of the groups that fit no kind, if any:\n{\"kinds\": [{\"name\": \"<one to three words>\", \"definition\": \"<one sentence>\", \"test\": \"<a yes/no question that starts with Does it and can be answered from the sentence and its section>\", \"groups\": [<group numbers>]}], \"none\": [<group numbers>]}\n\n{groups}",
+    "merge_b": "Readers of many documents said in their own words what is notable about how single sentences are written. Their answers were put into numbered groups by likeness. Each group shows the number of answers in it and some of them. The grouping is rough: two groups may say the same thing.\n\nPut the groups together into features of writing, by how the sentence is written and not by topic. One sentence can have several features.\n- Put groups together when they say the same thing in other words.\n- Keep them apart when they do not, also when one of them is small.\n- A careful reader must be able to say yes or no to each feature for any sentence.\n- Use every group number once. A group that fits no feature goes in the list \"none\".\n- Make at most 20 features.\n\nReply with one JSON object and nothing else. It has one entry per feature, and the numbers of the groups that fit no feature, if any:\n{\"kinds\": [{\"name\": \"<one to three words>\", \"definition\": \"<one sentence>\", \"test\": \"<a yes/no question that starts with Does it and can be answered from the sentence and the ones beside it>\", \"groups\": [<group numbers>]}], \"none\": [<group numbers>]}\n\n{groups}",
+    "place_a": "Below are numbered kinds of sentence, by what the sentence does for the reader, and then a list of answers. Each answer was given by a reader who was asked what one sentence does.\n\nFor each answer, give the number of the kind it fits best. Give 0 if it fits none. Give X if it only says how the sentence is written, not what it does.\n\nReply with one JSON object and nothing else. It has one entry per answer: \"id\" is the answer's number, \"starts\" its first three words, copied, \"fits\" a list with the one kind number, or [0], or [\"X\"].\n{\"answers\": [{\"id\": <answer number>, \"starts\": \"<three words>\", \"fits\": [<kind number>]}]}\n\nKINDS\n{kinds}\n\nANSWERS\n{answers}",
+    "place_b": "Below are numbered features of writing, and then a list of answers. Each answer was given by a reader who was asked what is notable about how one sentence is written.\n\nFor each answer, give the numbers of the features it names, at most three, with commas between them. Give 0 if it names none. Give X if it only says what the sentence does for the reader, not how it is written.\n\nReply with one JSON object and nothing else. It has one entry per answer: \"id\" is the answer's number, \"starts\" its first three words, copied, \"fits\" a list of the feature numbers, or [0], or [\"X\"].\n{\"answers\": [{\"id\": <answer number>, \"starts\": \"<three words>\", \"fits\": [<feature numbers>]}]}\n\nFEATURES\n{features}\n\nANSWERS\n{answers}",
+    "again": "Below are numbered kinds of sentence, by what the sentence does for the reader, and then a list of answers. Each answer was given by a reader who was asked what one sentence does.\n\nFor each answer, give the numbers of the kinds it fits, the best first, at most three, with commas between them. Give 0 if it fits none.\n\nReply with one JSON object and nothing else. It has one entry per answer: \"id\" is the answer's number, \"starts\" its first three words, copied, \"fits\" a list of the kind numbers, or [0].\n{\"answers\": [{\"id\": <answer number>, \"starts\": \"<three words>\", \"fits\": [<kind numbers>]}]}\n\nKINDS\n{kinds}\n\nANSWERS\n{answers}"
   },
   "brief": "You compare two lists of categories for sentences. ENTRIES is the first list, LISTED the second. Judge by the wording of the names, definitions and questions alone. Do not look for where a list comes from, and do not open any other file.\n\nFor each category in LISTED give one verdict and the numbers of the entries it rests on:\n- same: one entry asks the same thing. A careful reader would say yes to both for nearly the same sentences.\n- part: one entry is wider and holds all of it.\n- spread: one or more entries each hold a part of it, and none holds all of it.\n- none: no entry holds any real part of it.\nTake the first verdict that is true, in that order. Compare roles with roles and marks with marks.\n\nReply with one line per category and nothing else:\n<listed number> | <same, part, spread or none> | <entry numbers with commas between them, or -> | <reason, at most 20 words>\n\nENTRIES\n{entries}\n\nLISTED\n{listed}",
-  "third_session_lines": "\n\nTWO ANSWERS\nEach category in LISTED has been given two answers, shown below. For each category take one of the two as it stands, with its verdict and its entry numbers, and no third one.\n\n{answers}",
   "list_1": [
     {
       "number": 1,
@@ -234,50 +299,97 @@
       106
     ]
   },
+  "third_session_lines": "\n\nTWO ANSWERS\nEach category in LISTED has been given two answers, shown below. For each category take one of the two as it stands, with its verdict and its entry numbers, and no third one.\n\n{answers}",
   "word_test": "the 36 stems of experiments/preregistration/open_labels.json, word_test; each of the six prompts passes, what is filled in braces left out",
   "prompts_sha256": {
-    "sort": "041acc3c333f396bab8b8d04e6ac7003f21e9cb8e975b123f78034505ea6a6ee",
-    "merge_a": "06550e0145e2d35d376d67a6d78dde4f2779cfb60adb4b7d47d38a86587fd7de",
-    "merge_b": "91dcea61a33088412a88b816b8d9bc0fcfc518c04c212b9e928cb7f464b8d821",
-    "place_a": "cc168f3ce3de2c572ef7bb9af4d056337f02718f148324ecd9855a9f3103ebf4",
-    "place_b": "bcc4f80dad5e011e8acc131e923a95117ac4494ad401488329e6332991fac3cf",
-    "again": "4512f94615c0b85df07c8548979eb3f5b665dc5f815cbeb875a7a262c0d572ef",
+    "sort": "79b91a04bde87de68e41e638382b9d035bb3d642fbb4b3bde83dda426727b60e",
+    "merge_a": "0be6bcda02bb651574357086a70ce0e1ec23ad7d4406537eba7f3204e3a4ada4",
+    "merge_b": "dd808ff8d1bc5772122aef497a4a090dc3bdb881b4d393fc7be41849e2700f47",
+    "place_a": "42dc15594593d84a789cc5e53eb917fde004b26d3cef0f0a888e440ae71eb634",
+    "place_b": "d06b9ecdd894a59b8adb976a97722ee0e1cbcedad0a077704e831f4d1e1a2745",
+    "again": "e6354e7ad49d408d0de5f7db99d1d12eb87ba5b58d6fbf2c45ec1411f10c244f",
     "brief": "c36af73c1008bb4e8da5f0eefc90f5b141950324f34a96ae37524ef361e1fcad"
   },
   "smokes": {
     "sort": {
-      "sha256": "9c7a5397628f1e942388a322c7235a1022141afb0d686a2e1b7749c6069b308e",
-      "words": 15429
+      "sha256": "a6528d9cda70155b30896990fb1375ec7b2fb50a145390df01adc53c99143092",
+      "words": 5241,
+      "characters": 28843
     },
     "merge_a": {
-      "sha256": "35f83566688578178345c972284506190540d2691acf5d07f753cc58d992d077",
-      "words": 8962
+      "sha256": "73af643d79d7177f283a7d4ed815fcde853968311ffd9eae0406934104438818",
+      "words": 6798,
+      "characters": 36899
     },
     "merge_b": {
-      "sha256": "e72e03dfb57cadc5bef034151ce6a2b4c0038280c679b668a97094604b5edd4a",
-      "words": 6780
+      "sha256": "b18d9376b939cba707bfab8492d59ab4805d085b939374163a1313a9c44d4fb0",
+      "words": 6776,
+      "characters": 37962
     },
     "place_a": {
-      "sha256": "1fdf2b69c2fc0527a87d8b3f9add0025d1f76c5a79fdc12d2593ce8690d165d9",
-      "words": 625
+      "sha256": "33dcdfbe47e791f07ab6311761c842f4e2c938fc912cb19770a4b962deb152ac",
+      "words": 656,
+      "characters": 3567
     },
     "place_b": {
-      "sha256": "1914f06af93009dc2021f8f9a3c8cc18c9c03617c8b8362878dd9ad9d7d32d7f",
-      "words": 631
+      "sha256": "9c11a2072863291b51dda0448015f6b6518fa105cf0d51477816b5c3113377c0",
+      "words": 661,
+      "characters": 3694
     },
     "again": {
-      "sha256": "9b1bb36dd97d5b8bc3158463209f2f6394e951c97c6512ca012601726c40e6c4",
-      "words": 2256
+      "sha256": "0bceb8704af1c3b10c24194c1ec18cb502c93678fd5cd836d3982e270d250f54",
+      "words": 2285,
+      "characters": 13071
     }
   },
-  "local": {
-    "base": "http://192.168.0.94:9292/v1",
-    "alias": "c0.granite-4.1-30b",
-    "timeout": 900,
-    "max_tokens": 16384,
-    "temperature": 0,
-    "presence_penalty": 0
+  "makers": {
+    "G1": {
+      "base": "http://192.168.0.94:9292/v1",
+      "alias": "c0.granite-4.1-30b",
+      "timeout": 900,
+      "max_tokens": 4096,
+      "temperature": 0,
+      "presence_penalty": 0
+    },
+    "G2": {
+      "base": "http://192.168.0.94:9292/v1",
+      "alias": "c0.gemma-26b",
+      "timeout": 900,
+      "max_tokens": 4096,
+      "temperature": 0,
+      "presence_penalty": 0
+    }
   },
+  "context": 16384,
+  "length": 40000,
+  "sort_most": 35,
+  "must_pass": [
+    "sort",
+    "merge_a",
+    "place_a"
+  ],
+  "placed": 18,
+  "reasons": [
+    "not given",
+    "doubled",
+    "wrong beginning",
+    "empty",
+    "no JSON",
+    "outside what the prompt allows"
+  ],
+  "what_follows": {
+    "G1: in, E a reader: no, G2: not smoked": "G1",
+    "G1: in, E a reader: yes, G2: not smoked": "G1",
+    "G1: not in, E a reader: yes, G2: not smoked": "the planner decides",
+    "G1: not in, E a reader: no, G2: not smoked": "G2 is smoked",
+    "G1: not in, E a reader: no, G2: in": "G2",
+    "G1: not in, E a reader: no, G2: not in": "the planner decides"
+  },
+  "transport": {
+    "resends": 2,
+    "wait": 60
+  },
+  "one_b": "b from one reader",
   "groups": {
     "ks": {
       "a": [
@@ -320,7 +432,11 @@
     "judges": [
       41005,
       41006
-    ]
+    ],
+    "place": {
+      "a": 41007,
+      "b": 41008
+    }
   },
   "cap": 1600,
   "place_max": 1000,
@@ -343,11 +459,12 @@
     "the open labels give no usable roles",
     "a candidate codebook: <n> roles and <m> marks found by discovery go on"
   ],
-  "qualifier": "made by a local language model from two local language models' phrases on 33 documents; no expert or operator judgment; a candidate is not a finding",
+  "qualifier": "made by a local language model from the phrases of {readers} on 33 documents; no expert or operator judgment; a candidate is not a finding",
   "lines": {
     "missed": "in the open labels, missed by the merge",
     "under": "in the open labels, under the share",
-    "absent": "not in the open labels"
+    "absent": "not in the open labels",
+    "unsettled": "not settled, over 0.10 of the phrases unplaced"
   },
   "published": {
     "sequence": {
@@ -419,9 +536,9 @@
     }
   },
   "mv40": {
-    "freeze_sha256": "93438136264fda4fb5e12626143cd3159fa4e45cced926b333cd9f9c9137d4ec",
-    "module_sha256": "9ba0088966962291e9c02b59d0e159a0185f3b210d1a42ed0dc09fc770bdee33",
-    "record_sha256": "510982b7394de17f18053ee621b0a138152d2e03c357c308a5087c562bb8c7cd"
+    "freeze_sha256": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588",
+    "module_sha256": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "record_sha256": "2994dc935edfe0c46d51f4e467abfdd2932257c8899215809163a39530c0a142"
   },
   "model_files_sha256": {
     "model.onnx": "97142bef4a6909ffd37adb83c63caa47a8f71f8bf8800f01734f388b98034769",
@@ -437,7 +554,8 @@
     "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
     "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
     "epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
-    "open_labels.py": "9ba0088966962291e9c02b59d0e159a0185f3b210d1a42ed0dc09fc770bdee33",
+    "open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a",
     "zone_reader_local.py": "6606273844913f45d02a04e02e610f2a8e741b4da63ce3e4cfce693846e7bae6",
     "service/candidates.py": "0ee5b767096821a87ceb74c4cb5b6adb97b28210381b5c7c63a8bc12f22aeb59",
     "service/embedder.py": "6b68ef6e4a6f43928a0d6fde16bdf12c2467f553225b459190f0aac38cefc04a",
@@ -453,7 +571,8 @@
   },
   "commands": [
     "freeze",
-    "smoke",
+    "smoke G1",
+    "smoke G2",
     "groups",
     "sort",
     "merge",
@@ -464,5 +583,6 @@
     "compare pass",
     "read",
     "place --operator"
-  ]
+  ],
+  "estimate_minutes": 150
 }
