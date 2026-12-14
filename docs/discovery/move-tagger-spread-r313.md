@@ -51,9 +51,9 @@ $GQ run -c cpu:4 -e 5m -n "embed-write MV-50 read" -- $GATE MV-50 read
 
 What the lane chose where the rows are silent is in the module's docstring and in the records under `chosen_by_the_lane`. Limits are the rows'.
 
-## The run (step 2)
+## The run (step 2, audited)
 
-R313/A321, 2026-12-14. **Unaudited: the D-023 audit comes before either reading is reported.**
+R313/A321, 2026-12-14. **D-023 audit passed with notes (2026-12-14, part 279, PR #1404 `issuecomment-7717516511`, LLM-built, no person confirmed it):** 1,117 checks/values independently recomputed from all 75 A316 model JSONs, 79 MV-50 model JSONs, both `predictions.{json,npz}` files, freezes, `results.json` and logs; 0 mismatches. **Note for MV-52 and MV-53 (planner ruling, part 272 / `issuecomment-7701255391`):** MV-49's Z for means of three under the stalled rule is `0.020186` (`0.0202 ≥ 0.02`), so MV-52 and MV-53's bar for reading (2) is raised to `0.020186` and any reading (3) is reported with Z beside it and taken as open.
 
 **Basis (both rows):** LLM-built labels of two language models, M (MiniMax-M3) and D (deepseek-v4-flash), which also trained the tagger; 3,063 agreed sentences of 48 documents, whole documents held out; no expert or operator judgment. A kappa here is agreement with two language models, not correctness. Both freezes and records stood unchanged on `origin/main`, and the frozen module (`03afc0a07282d469e52887bbd90153da6d645393748f220836646ecf2fe1ca6c`) was not changed. Each `read` ran once.
 
@@ -104,7 +104,7 @@ Per-model test-fold kappa summary across the 75 models (full 75-row table in pri
 **Main figures (rounded to 4 places; 2,000 resamples of whole documents and draws, 0 left out; the reading used unrounded values):**
 
 - **D = K(whole) − K(half) (decides):** `0.0717` (`0.071694`), 95 % interval `0.0278 to 0.1223` (`0.027752 to 0.122295`).
-- **Reading order:** (1) does not hold — all 100 counting models (75 MV-50 + 25 MV-49 whole-share) have finite losses and clear MV-36's training-agreement floor of 0.60 (MV-50 lowest `0.9985`, MV-49 lowest `0.9771`), no cell stalled five times (at most 2 stalls in one cell), and every fold had at least 9 non-stalled MV-49 models (≥ 5 required); (2) holds — the lower end of D (`0.0278`) is above 0 and D (`0.0717`) is at least 0.02.
+- **Reading order:** (1) does not hold — all 100 counting models (75 MV-50 + 25 MV-49 whole-share) have finite losses and clear MV-36's training-agreement floor of 0.60 (MV-50 lowest `0.9985`, MV-49 whole-share lowest `0.9996`; across all 55 non-stalled MV-49 models lowest `0.9771`), no cell stalled five times (at most 2 stalls in one cell), and every fold had at least 9 non-stalled MV-49 models (≥ 5 required); (2) holds — the lower end of D (`0.0278`) is above 0 and D (`0.0717`) is at least 0.02.
 
 **K(s) by share and beside figures:**
 
