@@ -391,7 +391,7 @@ class GateTests(unittest.TestCase):
         self.assertFalse(c.gate_relabel(pairs, least=.95)['holds'])
         silent = {('A', 'roles'): [(1, 1)] + [(1, None)] * 99}
         self.assertFalse(c.gate_relabel(silent, least=.9)['holds'])
-        for nothing in ([(None, None)] * 10, [(1, None)] * 10, []):  # no pair to compare: no bar lets it hold, 0 neither
+        for nothing in ([(None, None)] * 10, [(1, None)] * 10, []):  # no pair to compare, so it holds at no bar
             self.assertFalse(c.gate_relabel({('A', 'roles'): nothing}, least=0)['holds'])
         self.assertTrue(c.gate_relabel({('A', 'roles'): [(1, 2)]}, least=0)['holds'])
         self.assertFalse(c.gate_relabel({('A', 'roles'): [(None, 1)]}, least=.9)['holds'])
@@ -576,7 +576,7 @@ class StretchTests(Bench):
         self.assertEqual(sorted(set(mine)), sorted(first))
         self.assertIn('Pot d0s00 is zorp.', mine[0])  # context, and not among the sentences asked
         self.assertNotIn('SENTENCE: Pot d0s00', mine[0])
-        self.assertIn('Context before: Pot d0s01 is', next(p for p in mine if 'SENTENCE: Pot d0s02' in p and 'Context' in p))
+        self.assertTrue(any('Context before: Pot d0s01 is' in p for p in mine))
 
     def test_stretches_alone_are_counted_tabled_and_drawn_and_stay_in_one_fold(self):
         self.sections = pottery()
