@@ -686,17 +686,17 @@ GQ_BUSY = """GPUs:
   ! GPU 3 is PAUSED, no new leases: overheating (90 C core, fan at 100%) until its cooling is fixed
 llama-swap models: none loaded
 Leases (5 active):
-  2a3818b563  granted  particlesimulation-m1-076/dev    gpu.a2000#4:2GB              until 12:42 (3h09m left)
-              note: particlesimulation M1-076 (R26/A5) 2 mm splash run cfl00625
+  2a3818b563  granted  example-project-lane-0001/dev    gpu.a2000#4:2GB              until 12:42 (3h09m left)
+              note: example-project L0001 (R1/A1) a made-up simulation run
   3cfa7ec101  granted  r313-a309/dev                    gpu.3090#0 cpu:8             until 11:33 (2h00m left)
               note: embed-write R313/A309 MV-47 smoke and fit
-  834d230d4e  queued   selectors/dev                    cpu:4                        #2 in queue, predicted start 09:36, needs 8m
-              note: llama-swap-deploy: selector sim tests
+  834d230d4e  queued   example-b/dev                    cpu:4                        #2 in queue, predicted start 09:36, needs 8m
+              note: example-b: made-up unit tests
   ff6eb304db  granted  r313-a316/dev                    gpu.3090#1 cpu:4             until 10:33 (1h00m left)
               note: embed-write R313/A316 MV-36 extra seeds 36004 to 36008
   069ab99b17  queued   r313-a320/dev                    gpu.3090#0 cpu:4             #6 in queue, predicted start 11:33, needs 1h10m
               note: embed-write R313/A320 MV-36 extra seeds 36019 to 36023
-"""  # recorded from `gq status` on 2026-12-14, shortened to five leases
+"""  # recorded from `gq status` on 2026-12-14, shortened to five leases, other projects made up
 GQ_C0 = "r313-a316/dev                    gpu.3090#1"  # the one lease of ours on c0 above
 
 
@@ -717,14 +717,16 @@ class QueueCheckTests(unittest.TestCase):
         (self.tmp / "HANDOFF.md").write_text("x")
 
     def complete(self, gq, outcome="continue", rc=0, **kw):
-        """rc of `complete` with `gq status` answering (rc, gq); output in self.err."""
-        self.asked = 0
+        """rc of `complete` with `gq status` answering (rc, gq); output in self.err.
 
-        def run(cmd, _timeout):
+        With gq None the command at rs.GQ, which the test replaces, is really run.
+        """
+        calls = []  # checked below: the queue check catches what is raised in here
+
+        def run(cmd, timeout):
             if cmd[0] == rs.GQ:
-                self.assertEqual(list(cmd[1:]), ["status"])
-                self.asked += 1
-                return rc, gq
+                calls.append((*cmd[1:], timeout))
+                return (rc, gq) if isinstance(gq, str) else rs._run(cmd, timeout)
             if cmd[0] == "git":
                 return 0, "worktree /work/embed-write\nHEAD 1\n\nworktree /w/r313-a306\nHEAD 2\n"
             return 0, ""
@@ -735,6 +737,8 @@ class QueueCheckTests(unittest.TestCase):
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             got = rs.complete(outcome, "why" if outcome != "continue" else "", run, **kw)
         self.err = err.getvalue()
+        self.asked = len(calls)
+        self.assertLessEqual(set(calls), {("status", 30)})  # a broker that hangs is cut off
         return got
 
     def issues(self):
@@ -824,6 +828,41 @@ class QueueCheckTests(unittest.TestCase):
             self.assertEqual(self.complete(text, rc=rc), 0)
             self.assertIn("warning", self.err)
             self.assertEqual(self.issues(), [])
+
+    def test_gq_output_that_is_no_text_warns_and_passes(self):
+        fake = self.tmp / "gq"
+        fake.write_text("#!/bin/sh\nprintf '\\377\\376'\n")
+        fake.chmod(0o755)
+        with mock.patch.object(rs, "GQ", str(fake)):
+            self.assertEqual(self.complete(None), 0)
+        self.assertIn("warning", self.err)
+        self.assertEqual((self.asked, self.issues(), self.done()), (1, [], True))
+
+    def test_a_news_line_that_is_no_object_warns_and_passes(self):
+        for line in ("5", "null", '["issue"]', '"issue"'):
+            (self.tmp / "news.jsonl").write_text(line + "\n")
+            (self.tmp / "complete.json").unlink(missing_ok=True)
+            self.assertEqual(self.complete("Leases: none active\n"), 0, line)
+            self.assertIn("warning", self.err)
+            self.assertTrue(self.done())
+
+    def test_a_note_of_an_earlier_round_does_not_stop_this_rounds(self):
+        for number in (7, 8):
+            (self.tmp / "current.json").write_text(json.dumps({"round": number, "started": 1.0}))
+            self.assertEqual(self.complete("Leases: none active\n"), 1)
+        self.assertEqual([e["round"] for e in rs.read_news()], [7, 7, 8, 8])
+
+    def test_the_note_prefix_ends_at_a_word_boundary(self):
+        for name, ours in (("embed-write", True), ("Embed-Write:", True),
+                           ("embed-writer", False), ("embed-write2", False)):
+            text = GQ_BUSY.replace("note: embed-write R313/A316", f"note: {name} R313/A316")
+            self.assertEqual(rs.empty_cards(text, set()), [] if ours else ["c0"], name)
+
+    def test_the_recorded_text_names_no_other_project(self):
+        for lease in rs.LEASE_RE.finditer(GQ_BUSY):
+            if not lease["note"].startswith("embed-write "):
+                self.assertTrue(lease["holder"].startswith("example-"), lease["holder"])
+                self.assertTrue(lease["note"].startswith("example-"), lease["note"])
 
     def test_halt_is_never_refused(self):
         self.assertEqual(self.complete("Leases: none active\n", "halt"), 0)
