@@ -1885,8 +1885,10 @@ class AgyRunnerTests(unittest.TestCase):
         self.assertEqual(cfg.strong_model, "gemini-4-neon-high")
         custom = rs.config_from({"supervisor": {"runner": "agy", "strong_model": "gemini-4-neon-xhigh"}})
         self.assertEqual(custom.strong_model, "gemini-4-neon-xhigh")
-        over = rs.config_from({"supervisor": {}}, runner_override="agy")
-        self.assertEqual((over.runner, over.strong_model), ("agy", "gemini-4-neon-high"))
+        over = rs.config_from({"supervisor": {"runner": "agy", "strong_model": "gemini-4-neon-high"}}, runner_override="claude")
+        self.assertEqual((over.runner, over.strong_model), ("claude", "claude-fable-5-2"))
+        same_over = rs.config_from({"supervisor": {"runner": "agy", "strong_model": "gemini-4-neon-xhigh"}}, runner_override="agy")
+        self.assertEqual((same_over.runner, same_over.strong_model), ("agy", "gemini-4-neon-xhigh"))
         rs._WARNED.clear()
         buf = io.StringIO()
         with contextlib.redirect_stderr(buf):
@@ -1931,6 +1933,16 @@ class AgyRunnerTests(unittest.TestCase):
             tr.write_text("{}\n")
             os.utime(tr, (T0 + 500, T0 + 500))
             self.assertEqual(rs.newest_activity("conv-123", T0, runner="agy"), T0 + 500)
+            # Subagent transcript newer than parent counts as activity too.
+            subs = Path(tmp) / "conv-123" / ".system_generated" / "subagents"
+            subs.mkdir(parents=True)
+            (subs / "sub-999.json").write_text("{}")
+            sub_logs = Path(tmp) / "sub-999" / ".system_generated" / "logs"
+            sub_logs.mkdir(parents=True)
+            sub_tr = sub_logs / "transcript.jsonl"
+            sub_tr.write_text("{}\n")
+            os.utime(sub_tr, (T0 + 800, T0 + 800))
+            self.assertEqual(rs.newest_activity("conv-123", T0, runner="agy"), T0 + 800)
 
     def test_adopt_skips_other_runner_and_keeps_round_monotonic(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, "STATE", Path(tmp)):
@@ -1949,8 +1961,19 @@ class AgyRunnerTests(unittest.TestCase):
                 self.assertFalse(sup.adopt())
             self.assertEqual(sup.t.round, 24)
             self.assertIsNone(sup.t.limited_since)
+            # If the old runner's agent is still live, switching runners refuses rather than colliding.
+            live_old = [{"name": rs.AGENT, "agent": "claude", "cwd": str(rs.ROOT), "agent_status": "idle"}]
+            sup2 = rs.Supervisor(rs.Config(runner="agy"), [], herdr=FakeHerdr(live_old))
+            with self.assertRaises(SystemExit):
+                sup2.adopt()
+            # If the agent belongs to another repo, cwd guard fires first.
+            other_repo = [{"name": rs.AGENT, "agent": "claude", "cwd": "/other/repo", "agent_status": "idle"}]
+            sup3 = rs.Supervisor(rs.Config(runner="agy"), [], herdr=FakeHerdr(other_repo))
+            with self.assertRaises(SystemExit) as ctx:
+                sup3.adopt()
+            self.assertIn("/other/repo", str(ctx.exception))
 
-    def test_begin_round_on_agy_captures_conversation_id_and_prepends_guidance(self):
+    def test_begin_round_on_agy_handles_null_agent_session_and_observe_persists_it(self):
         prompts = []
 
         class AgyHerdr(FakeHerdr):
@@ -1961,7 +1984,7 @@ class AgyRunnerTests(unittest.TestCase):
                         "agent": "agy",
                         "agent_status": "idle",
                         "cwd": str(rs.ROOT),
-                        "agent_session": {"agent": "agy", "value": "conv-abc-123"},
+                        "agent_session": None,
                     }
                 ])
                 self.started = []
@@ -1976,6 +1999,9 @@ class AgyRunnerTests(unittest.TestCase):
                 prompts.append(text)
                 return 0, ""
 
+            def screen(self):
+                return ""
+
         with (
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.object(rs, "STATE", Path(tmp)),
@@ -1989,25 +2015,31 @@ class AgyRunnerTests(unittest.TestCase):
             herdr = AgyHerdr()
             sup = rs.Supervisor(rs.Config(runner="agy", strong_model="gemini-4-neon-high"), [], herdr=herdr)
             sup.begin_round(25)
+            self.assertEqual(len(prompts), 1)
+            self.assertIn("RUNNER OVERRIDE (D-108)", prompts[0])
+            self.assertIn("agy -p --mode auto --dangerously-skip-permissions", prompts[0])
+            # Once agent_session populates later, observe() captures and persists it.
+            herdr.listed[0]["agent_session"] = {"agent": "agy", "value": "conv-abc-123"}
+            sup.observe(T0 + 260)
             self.assertEqual(sup.session, "conv-abc-123")
             cur = rs._load(Path(tmp) / "current.json")
             self.assertEqual(cur["runner"], "agy")
             self.assertEqual(cur["session"], "conv-abc-123")
-            self.assertEqual(len(prompts), 1)
-            self.assertIn("RUNNER OVERRIDE (D-108)", prompts[0])
-            self.assertIn("agy -p --mode auto --dangerously-skip-permissions", prompts[0])
 
-    def test_preflight_checks_matching_runner_only(self):
+    def test_preflight_blocks_any_working_runner_in_root(self):
         claude_busy = [{"agent": "claude", "cwd": str(rs.ROOT), "name": "other", "pane_id": "p2", "agent_status": "working"}]
         agy_busy = [{"agent": "agy", "cwd": str(rs.ROOT), "name": "other", "pane_id": "p2", "agent_status": "working"}]
+        claude_idle = [{"agent": "claude", "cwd": str(rs.ROOT), "name": "other", "pane_id": "p2", "agent_status": "idle"}]
         with (
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.object(rs, "STATE", Path(tmp)),
             mock.patch.dict(os.environ, {"HERDR_ENV": "1", "HERDR_WORKSPACE_ID": "w1", "HERDR_PANE_ID": "p1"}),
         ):
-            # A busy Claude session does not block an agy supervisor.
-            rs.Supervisor(rs.Config(runner="agy"), [], herdr=FakeHerdr(claude_busy)).preflight(allow_other=False)
-            # A busy agy session in another pane blocks unless allow_other=True.
+            # Idle sessions do not block.
+            rs.Supervisor(rs.Config(runner="agy"), [], herdr=FakeHerdr(claude_idle)).preflight(allow_other=False)
+            # Any working session (claude or agy) in ROOT blocks unless allow_other=True.
+            with self.assertRaises(SystemExit):
+                rs.Supervisor(rs.Config(runner="agy"), [], herdr=FakeHerdr(claude_busy)).preflight(allow_other=False)
             with self.assertRaises(SystemExit):
                 rs.Supervisor(rs.Config(runner="agy"), [], herdr=FakeHerdr(agy_busy)).preflight(allow_other=False)
 

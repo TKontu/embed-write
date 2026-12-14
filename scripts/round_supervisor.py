@@ -753,8 +753,14 @@ def newest_activity(session: str, floor: float, *, runner: str = "claude") -> fl
     if runner == "agy":
         if not session:
             return floor
-        logs_dir = AGY_BRAIN / session / ".system_generated" / "logs"
-        paths = list(logs_dir.glob("*.jsonl")) if logs_dir.is_dir() else []
+        sys_dir = AGY_BRAIN / session / ".system_generated"
+        paths = list((sys_dir / "logs").glob("*.jsonl")) if (sys_dir / "logs").is_dir() else []
+        sub_dir = sys_dir / "subagents"
+        if sub_dir.is_dir():
+            for meta in sub_dir.glob("*.json"):
+                sub_logs = AGY_BRAIN / meta.stem / ".system_generated" / "logs"
+                if sub_logs.is_dir():
+                    paths.extend(sub_logs.glob("*.jsonl"))
         return max([floor, *(p.stat().st_mtime for p in paths if p.exists())])
     base = PROJECT_LOGS
     paths = [base / f"{session}.jsonl", *(base / session / "subagents").glob("**/*.jsonl")]
@@ -811,14 +817,14 @@ class Supervisor:
         others = [
             a.get("name") or a.get("pane_id")
             for a in self.herdr.agents()
-            if a.get("agent") == self.cfg.runner
+            if a.get("agent") in RUNNERS
             and a.get("cwd") == str(ROOT)
             and a.get("name") != AGENT
             and a.get("pane_id") != os.environ.get("HERDR_PANE_ID")
             and a.get("agent_status") == "working"
         ]
         if others and not allow_other:
-            sys.exit(f"refusing: other {self.cfg.runner} sessions are working in {ROOT}: {others}")
+            sys.exit(f"refusing: other agent sessions are working in {ROOT}: {others}")
 
     def begin_round(self, round_no: int) -> None:
         (STATE / "complete.json").unlink(missing_ok=True)
@@ -856,7 +862,7 @@ class Supervisor:
                 kind = "normal"
         if self.cfg.runner == "agy":
             live = self.herdr.agent()
-            conv = (live or {}).get("agent_session", {}).get("value") if isinstance(live, dict) else None
+            conv = ((live or {}).get("agent_session") or {}).get("value") if isinstance(live, dict) else None
             if isinstance(conv, str) and conv:
                 self.session = conv
                 cur = _load(STATE / "current.json")
@@ -886,8 +892,15 @@ class Supervisor:
         agent = self.herdr.agent()
         if not cur:
             return False
+        if agent and agent.get("cwd") not in (None, str(ROOT)):
+            sys.exit(f"refusing: agent {AGENT} belongs to {agent.get('cwd')}; set [supervisor] name")
         cur_runner = cur.get("runner", "claude")
         if cur_runner != self.cfg.runner:
+            if agent is not None:
+                sys.exit(
+                    f"refusing: live {cur_runner} agent {AGENT} still exists; "
+                    f"stop it before switching to {self.cfg.runner}"
+                )
             prev_round = int(cur.get("round") or 0)
             if prev_round > self.t.round:
                 self.t.round = prev_round
@@ -895,8 +908,6 @@ class Supervisor:
             return False
         if agent is None and not cur.get("usage_limit", {}).get("had_limit"):
             return False
-        if agent and agent.get("cwd") not in (None, str(ROOT)):
-            sys.exit(f"refusing: agent {AGENT} belongs to {agent.get('cwd')}; set [supervisor] name")
         self.session, self.tab = cur["session"], cur["tab"]
         now = time.time()
         self.t = Tracker(round=cur["round"], started=cur["started"], last_progress=now,
@@ -928,6 +939,10 @@ class Supervisor:
             conv = (agent.get("agent_session") or {}).get("value")
             if isinstance(conv, str) and conv and conv != self.session:
                 self.session = conv
+                cur = _load(STATE / "current.json")
+                if cur is not None:
+                    cur["session"] = conv
+                    _dump(STATE / "current.json", cur)
         activity = newest_activity(self.session, self.t.started, runner=self.cfg.runner)
         notice = limit_notice(self.herdr.screen()) if status is not None else None
         first_seen = self.t.limit_first_seen.setdefault(notice, now) if notice else now
@@ -1482,14 +1497,15 @@ def dry_run(cfg: Config) -> int:
 def config_from(project: dict[str, Any], *, runner_override: str | None = None) -> Config:
     """Config defaults, with `[supervisor]` `runner` and `strong_model` from .agent/config.toml."""
     supervisor = supervisor_section(project)
-    raw_runner = runner_override if runner_override is not None else supervisor.get("runner", "claude")
+    cfg_runner = supervisor.get("runner", "claude")
+    raw_runner = runner_override if runner_override is not None else cfg_runner
     if isinstance(raw_runner, str) and raw_runner in RUNNERS:
         runner = raw_runner
     else:
         warn_once(f"[supervisor] runner must be one of {RUNNERS}, got {raw_runner!r}; using claude")
         runner = "claude"
     strong = DEFAULT_STRONG_MODEL[runner]
-    if "strong_model" in supervisor:
+    if "strong_model" in supervisor and (runner_override is None or runner_override == cfg_runner):
         val = supervisor["strong_model"]
         if isinstance(val, str) and val:
             strong = val
