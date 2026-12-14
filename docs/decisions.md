@@ -1481,7 +1481,7 @@ expert judged anything; none is gate evidence.
 - **Why JSON, which D-098 ordered for MV-40 only:** the same failure, a line under a wrong number, would here move a phrase to a wrong category unseen. It is changed now, before a request, so that it costs no further cycle.
 - **Cost, said now:** where phrases are long, MERGE sees fewer than 12 of a group; the number is in the result.
 - **MV-42** states that D, if it was a reader in MV-40, also helped to find what it judges.
-- **Changed in D-092:** choice 1 as far as it has MV-41 frozen before MV-40's first request. The text of the repair is merged before that request under D-098; the freeze may follow it, made by a lane that opens nothing of MV-40's.
+- **Changed in D-092:** choice 1 as far as it has MV-41 frozen before MV-40's first request. The text of the repair is merged before that request under D-098; the freeze may follow it, made by a lane that opens no journal and no result of MV-40.
 - **Unchanged:** D-019, D-023, D-031, D-034, D-064, D-069, D-089, otherwise D-092 to D-094 as D-098 leaves them, D-098; every bar and reading of MV-41 and MV-42.
 - **Overturn:** the operator or the loop manager.
 

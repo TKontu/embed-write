@@ -1549,13 +1549,15 @@ class Mv41Tests(World):
         other.LIST_2.write_text(json.dumps([{k: v for k, v in x.items() if k != 'number'} for x in PRIOR]))
         (self.book/'groups.json').write_text('{}')
         work = SimpleNamespace(digest='f' * 64, used=lambda: 0, of=lambda *a: [], events=defaultdict(list))
-        sealed = other.seal(work, {}, self.book)
+        held = dict(readers=[dict(reader='L', alias='l', parts=['a', 'b']), dict(reader='E', alias='e', parts=['a', 'b'])],
+                    b_from=['L', 'E'], only_a=False, beside={}, answers=dict(a=[]), b_missing={})
+        sealed = other.seal(work, held, self.book)
         self.codebook = sealed['codebook_sha256']
         self.main |= {self.codebook, sealed['list_2_sha256']}
         (self.book/'verdicts.json').write_text(json.dumps({
             '1': self.VERDICTS_1, '2': {'1': ('none', ()), '2': ('none', ())}, 'codebook_sha256': self.codebook,
             'settled_by_the_third': {}}))
-        other.read(work, dict(only_a=False, beside={}, answers=dict(a=[]), b_missing={}), self.book)
+        other.read(work, held, self.book)
 
     def test_the_files_it_writes_are_read_word_for_word(self):
         sent = json.loads((self.book/'candidates.json').read_bytes())

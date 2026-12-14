@@ -1,23 +1,26 @@
 """MV-41: which roles and marks do MV-40's open labels come to, and how do they differ from D-090's and D-091's?
 
-The rule, the six prompts and the judges' brief are frozen in row MV-41 of ``docs/todo-09-corpus.md``. Caller: its own
-command line, unwired by design (a discovery run) until step 2 runs it::
+The rule, the six prompts and the judges' brief are frozen in row MV-41 of ``docs/todo-09-corpus.md``, as "The repair
+before the first request" (D-099) leaves them. Caller: its own command line, unwired by design (a discovery run) until
+its steps A to E are run::
 
     python -m experiments.open_codebook freeze
-    python -m experiments.open_codebook smoke | sort | merge | place [--operator]      # G, under its lease
-    python -m experiments.open_codebook groups                                         # cpu:8, thread caps 8
+    python -m experiments.open_codebook smoke {G1,G2}                             # each maker under its own lease
+    python -m experiments.open_codebook sort | merge | place [--operator]         # the maker that is in
+    python -m experiments.open_codebook groups                                    # cpu:8, thread caps 8
     python -m experiments.open_codebook seal
-    python -m experiments.open_codebook compare {judges,third,pass}                    # only ``pass`` asks G
+    python -m experiments.open_codebook compare {judges,third,pass}               # only ``pass`` asks the maker
     python -m experiments.open_codebook read
 
 ``freeze`` makes no request and runs before the record is reviewed. Every other stage refuses until the confirmed
-record stands on ``origin/main`` as it stands here. G is a local language model and the judges are language models:
-no person judges anything here, and a candidate is not a finding. The journal and the files beside it hold phrases and
-names and are private; no stage prints a phrase, an entry's name or a listed category's, only counts and hashes.
+record stands on ``origin/main`` as it stands here. The maker, G1 or G2, is a local language model and the judges are
+language models: no person judges anything here, and a candidate is not a finding. The journal and the files beside it
+hold phrases and names and are private; no stage prints a phrase, an entry's name or a listed category's, only counts
+and hashes.
 
-The client, the lease and card rule, the journal and the freeze are MV-40's, run here from a private instance of
-``open_labels`` with this row's alias, so that module and its record stay as they are. MV-40's changed rule on a lost
-smoke (part 258) is not this row's: a lost smoke still stops it.
+The client, the lease and card rule, the transport, the journal and the freeze are MV-40's, run here from a private
+instance of ``open_labels`` with this row's makers, so that module and its record stay as they are. A lost request is
+sent again, the schema is dropped and a refusal uses a try exactly as there (``_Labels.send``).
 
 Memory: at most 12,028 answers and their vectors of 1,024 float32 are held at once, embedded in batches of 64. The
 journal is appended and flushed per request. Each stage replays the journal from its start: a reply is found again by
@@ -31,21 +34,35 @@ Points the row leaves open, settled here before any request and before any phras
 - **Answers.** "Nothing" is no answer under a either. Phrases and wordings are made for a and b apart. A sentence "has
   an a" if its a is an answer, and "has a b line" if one was read, "nothing" included; a share counts only sentences
   that stand in its denominator.
+- **Readers.** ``readers`` of ``groups.json`` names MV-40's two, in the order L, D, E; ``b_from`` those whose b is
+  used: none under "for a only", which goes before "b from one reader" where both would hold.
+- **b from one reader.** An a-phrase that went over to b and that no reader with b gave fits none as a phrase too, so
+  step F asks it in a. One that both gave stays in b and is asked there only; the other reader's answers of it fit none
+  and count for no category of b. The words stand as ``note`` in a mark's entry and candidate; ``share`` names whose.
 - **Half left out.** Under "for a only", or where b has no group or no readable category, a group or phrase that
   belongs to b has nowhere to go: the group goes to no merge, the phrase "fits none".
-- **SORT.** A group given twice with one letter counts as doubled, with two letters as missing.
-- **MERGE.** Only the row's two grounds make a reply unreadable. A line without four parts is passed over, as is one
-  whose name or definition is empty (counted), and its groups show as missing. A last part that is no list of numbers
-  gives its line no group (counted): a category is then dropped, the last line ignored, and groups that so lack a place
-  are missing. Categories without a group are dropped before the rules are tried. A number given twice in one category
-  is doubled too. Names are compared without case. Each of the two passes beside is asked once; an unreadable one is
-  given as such. In their ``ari`` the last line is a class; a half of one group has none.
-- **PLACE.** In a cut reply nothing parses. Two equal lines for a phrase are one answer; a line that repeats a number
-  gives it once. First tries are split near equal, later tries are cut at 20. Moved phrases are asked after their own
-  half, with three tries of their own.
+- **Who makes it.** ``smoke G1`` may come before or after ``groups``; ``smoke G2`` needs ``groups`` first, which names
+  the readers; until then ``then`` after a G1 that is not in says "G2 is smoked" without knowing of E. The context is
+  ``n_ctx`` of ``GET /upstream/<alias>/props``, read under the lease (it loads the model) and journaled; where it cannot
+  be read the command waits. A maker under the bound is *not in* and gets no request. All six prompts are tried
+  whatever the others gave.
+- **Length.** Where a part of SORT or PLACE would pass 40,000 characters the whole try is cut at the next smaller number
+  of items with which every part fits. Where one item does not fit, the command stops for the planner; in step F the
+  other half's pass is sent first.
+- **Entries** go through MV-40's own parser, so an entry counts by the same code. ``fits`` is taken exactly: capital
+  letters, whole numbers that were shown, no mixture with 0 or X; anything else is *outside what the prompt allows*, a
+  reason beside MV-40's. Reasons and pairs of equal beginnings stand in each reply's event and are added up over all
+  tries. JSON in a code fence is no JSON, as there.
+- **MERGE.** Only the row's two grounds make a reply unreadable. An entry whose ``groups`` is no list gives its kind no
+  group (counted), and a kind without a group is dropped before the rules are tried. A number given twice in one kind is
+  doubled too. Names are compared without case; runs of white space in a name, definition or test become one space,
+  since each is shown on one line later. Each of the two passes beside is asked once; an unreadable one is given as
+  such. In their ``ari`` the list "none" is a class; a half of one group has none.
+- **PLACE.** First tries are split near equal, later tries are cut at 20. Moved phrases are asked after their own half,
+  with three tries of their own.
 - **Lines left out of b** (the planner's decision under MV-40, part 258, and issuecomment-7680398604). A mark's share
   counts over the sentences with a b line, so lines left out raise it. ``read`` gives for each annotator the sentences
-  without a b line, by MV-40's four reasons, over the sentences it gave an a, "an a" as under *Answers*; where that is
+  without a b line, by MV-40's reasons, over the sentences it gave an a, "an a" as under *Answers*; where that is
   over 0.10 for either, the words "b-lines missing for over 0.10" stand with it. The whole figure is in
   ``results.json``; both shares and the words stand in every row of ``comparison.json`` and ``candidates.json`` that
   gives a mark's share. The sealed codebook does not hold them. They decide nothing.
@@ -74,11 +91,10 @@ Points the row leaves open, settled here before any request and before any phras
   other half. Any phrase of a sentence there counts for it. Shares are over the sentences of step E's.
 - **Filling.** Rule (4) weighs answers, not phrases; a category cut off by the limit has taken no place.
 - **Beside:** MV-23's and MV-27's figures are given with the list 1 category they tried, and so with its entries.
-- **Losses.** A request lost in transport ends the command with ``waiting:``, counts toward the cap and not toward the
-  three tries; a lost smoke stops the row. A lane that loses the same request twice stops and reports, as the review of
-  PR #1343 asks. The lane records the model's context size and unloads the model, not this module.
 - **The operator's documents** come last, after step F's pass, so that they take no request from the row's own. Their
-  replies stand in the same journal under arms of their own and count toward the cap.
+  replies stand in the same journal under arms of their own and count toward the cap. Only local readers' answers are
+  taken; a mark is counted for those with b.
+- **Left to the lane:** it unloads the model, not this module, and revises its estimate after the first 20 requests.
 """
 import argparse
 from collections import Counter, defaultdict
@@ -106,30 +122,35 @@ from experiments import preregistration
 from service.vectors import Level
 
 GATE, NAME = 'open_codebook', 'codebook'
-ALIAS = 'c0.granite-4.1-30b'
+MAKERS = {'G1': 'c0.granite-4.1-30b', 'G2': 'c0.gemma-26b'}  # G2 only where G1 is not in and E is no reader
 ROOT, SOURCE, OUT = ol.ROOT, ol.OUT, ol.OUT.with_name('mv41-r313')
 LIST_2 = Path(__file__).parents[1]/'docs/research/prior-schemes-r313.json'
 MODEL_DIR = Path('~/.cache/embed-write/models/bge-m3').expanduser()
 MODEL_FILES = ('model.onnx', 'model.onnx.data', 'tokenizer.json')
 CAP, PLACE_MAX, ATTEMPTS = 1600, 1000, 3
+CONTEXT, LENGTH = 16384, 40000  # tokens a request a maker must be served with; characters of a prompt as sent
 KS, SEEDS, THREADS, BATCH = dict(a=(30, 45, 60), b=(20, 30, 45)), range(10), 8, 64
 NUMBER_SEED, BESIDE_SEEDS, TRY_SEEDS, JUDGE_SEEDS = 41000, (41001, 41002), (41003, 41004), (41005, 41006)
-SHOWN, PER_REQUEST, MAX_CATEGORIES, MAX_MARKS, REPAIRS_BAR = 12, 20, 20, 3, .10
+PLACE_SEEDS = dict(a=41007, b=41008)
+SHOWN, SORT_MOST, PER_REQUEST, MAX_CATEGORIES, MAX_MARKS, REPAIRS_BAR = 12, 35, 20, 20, 3, .10
+MUST_PASS, PLACED = ('sort', 'merge_a', 'place_a'), 18  # of a maker's smoke; phrases of 20
 UNPLACED_BAR, NONE_BAR, FULL, LOW, MIN_ROLES = .10, .30, .03, .01, 4
 LIMITS = dict(role=14, mark=10)
 B_LINES = dict(over=.10, of='the sentences the annotator gave an a', words='b-lines missing for over 0.10')
 PRIOR, RESTS = dict(role=81, mark=25, neither=22), (44, 106)
 HALVES, OTHER, KIND = ('a', 'b'), dict(a='b', b='a'), dict(a='role', b='mark')
-ARMS = tuple(ol.ALIASES)
+OUTSIDE = 'outside what the prompt allows'  # of ``fits``, beside MV-40's reasons
+REASONS = (*ol.REASONS, OUTSIDE)
+ONE_B, PLANNER = 'b from one reader', 'the planner decides'
 
 READINGS = ('the phrases cannot be sorted by this model', 'the open labels give no usable roles',
             'a candidate codebook: <n> roles and <m> marks found by discovery go on')
 LEADS_TO = ('the planner decides', 'the planner decides', 'MV-42')
-QUALIFIER = ("made by a local language model from two local language models' phrases on 33 documents; no expert or "
-             'operator judgment; a candidate is not a finding')
+QUALIFIER = ('made by a local language model from the phrases of {readers} on 33 documents; no expert or operator '
+             'judgment; a candidate is not a finding')
 JUDGED_BY = 'verdicts of language models on wording alone'
 LINES = dict(missed='in the open labels, missed by the merge', under='in the open labels, under the share',
-             absent='not in the open labels')
+             absent='not in the open labels', unsettled='not settled, over 0.10 of the phrases unplaced')
 
 PROMPTS = {
     'sort': '''\
@@ -141,7 +162,9 @@ Below are numbered groups of their answers. Each shows the number of answers in 
 For each group, say which question its answers fit: A if they say what a sentence does, B if they say how it is \
 written, N if they say neither or have nothing in common.
 
-Reply with one line per group, "<n>: A", "<n>: B" or "<n>: N", and nothing else.
+Reply with one JSON object and nothing else. It has one entry per group: "id" is the group's number, "starts" the \
+first three words of its first answer, copied, "fits" the letter A, B or N.
+{"answers": [{"id": <group number>, "starts": "<three words>", "fits": "<A, B or N>"}]}
 
 {groups}''',
     'merge_a': '''\
@@ -153,13 +176,14 @@ Put the groups together into kinds of sentence, by what the sentence does for th
 - Put groups together when they say the same thing in other words.
 - Keep them apart when they do not, also when one of them is small.
 - Two kinds must differ enough for a careful reader to tell which one a sentence belongs to.
-- Use every group number once. A group that fits no kind goes on the last line.
+- Use every group number once. A group that fits no kind goes in the list "none".
 - Make at most 20 kinds.
 
-Reply with one line per kind and nothing else, four parts with "|" between them:
-<name, one to three words> | <definition, one sentence> | <a yes/no question that starts with "Does it" and can be \
-answered from the sentence and its section> | <group numbers with commas between them>
-The last line is: none | - | - | <group numbers, or ->
+Reply with one JSON object and nothing else. It has one entry per kind, and the numbers of the groups that fit no \
+kind, if any:
+{"kinds": [{"name": "<one to three words>", "definition": "<one sentence>", "test": "<a yes/no question that starts \
+with Does it and can be answered from the sentence and its section>", "groups": [<group numbers>]}], "none": \
+[<group numbers>]}
 
 {groups}''',
     'merge_b': '''\
@@ -172,13 +196,14 @@ have several features.
 - Put groups together when they say the same thing in other words.
 - Keep them apart when they do not, also when one of them is small.
 - A careful reader must be able to say yes or no to each feature for any sentence.
-- Use every group number once. A group that fits no feature goes on the last line.
+- Use every group number once. A group that fits no feature goes in the list "none".
 - Make at most 20 features.
 
-Reply with one line per feature and nothing else, four parts with "|" between them:
-<name, one to three words> | <definition, one sentence> | <a yes/no question that starts with "Does it" and can be \
-answered from the sentence and the ones beside it> | <group numbers with commas between them>
-The last line is: none | - | - | <group numbers, or ->
+Reply with one JSON object and nothing else. It has one entry per feature, and the numbers of the groups that fit no \
+feature, if any:
+{"kinds": [{"name": "<one to three words>", "definition": "<one sentence>", "test": "<a yes/no question that starts \
+with Does it and can be answered from the sentence and the ones beside it>", "groups": [<group numbers>]}], "none": \
+[<group numbers>]}
 
 {groups}''',
     'place_a': '''\
@@ -188,7 +213,9 @@ answer was given by a reader who was asked what one sentence does.
 For each answer, give the number of the kind it fits best. Give 0 if it fits none. Give X if it only says how the \
 sentence is written, not what it does.
 
-Reply with one line per answer, "<answer number>: <kind number, 0 or X>", and nothing else.
+Reply with one JSON object and nothing else. It has one entry per answer: "id" is the answer's number, "starts" its \
+first three words, copied, "fits" a list with the one kind number, or [0], or ["X"].
+{"answers": [{"id": <answer number>, "starts": "<three words>", "fits": [<kind number>]}]}
 
 KINDS
 {kinds}
@@ -202,7 +229,9 @@ what is notable about how one sentence is written.
 For each answer, give the numbers of the features it names, at most three, with commas between them. Give 0 if it \
 names none. Give X if it only says what the sentence does for the reader, not how it is written.
 
-Reply with one line per answer, "<answer number>: <feature numbers, 0 or X>", and nothing else.
+Reply with one JSON object and nothing else. It has one entry per answer: "id" is the answer's number, "starts" its \
+first three words, copied, "fits" a list of the feature numbers, or [0], or ["X"].
+{"answers": [{"id": <answer number>, "starts": "<three words>", "fits": [<feature numbers>]}]}
 
 FEATURES
 {features}
@@ -216,7 +245,9 @@ answer was given by a reader who was asked what one sentence does.
 For each answer, give the numbers of the kinds it fits, the best first, at most three, with commas between them. \
 Give 0 if it fits none.
 
-Reply with one line per answer, "<answer number>: <kind numbers or 0>", and nothing else.
+Reply with one JSON object and nothing else. It has one entry per answer: "id" is the answer's number, "starts" its \
+first three words, copied, "fits" a list of the kind numbers, or [0].
+{"answers": [{"id": <answer number>, "starts": "<three words>", "fits": [<kind numbers>]}]}
 
 KINDS
 {kinds}
@@ -340,23 +371,12 @@ PUBLISHED = {'sequence': dict(row='MV-23', share=[.037, .048], kappa=.615, note=
 
 # --- the private instance of MV-40's module -----------------------------------------------------------------------
 
-_own = budget._private_module(ol)  # its client, lease and card rule, journal, freeze and confirmation, for this row
-
-
-def _client():
-    """MV-20's local client once more, for G: ZP-13's rule for card c0, and no alias but G's."""
-    client = _own._second_client()
-
-    def check_alias(alias):
-        if mv18.zrl.check_alias(alias) != ALIAS:
-            raise SystemExit(f'refused: this client asks only {ALIAS}')
-        return alias
-    client.check_alias = check_alias
-    return client
-
-
-CLIENT = _client()
-_own.GATE, _own.ALIASES, _own.CLIENTS = GATE, {'G': ALIAS}, {'G': CLIENT}
+_own = budget._private_module(ol)  # its client, lease and card rule, transport, journal, freeze and confirmation
+_own.GATE, _own.ALIASES, _own.CAP = GATE, MAKERS, CAP
+_own.CLIENTS = {maker: _own._second_client(maker) for maker in MAKERS}
+for _client in _own.CLIENTS.values():
+    _client.MAX_TOKENS = ol.MAX_TOKENS
+_own.schema = lambda form: form.schema()
 _own._build, _own._module_hash = lambda root: _build(root), lambda: mz.ec.sha256(__file__)
 
 
@@ -372,16 +392,41 @@ def check_words():
             raise SystemExit(f'refused: prompt {name} fails the word test on {found}')
 
 
-def _group_lines(groups):
-    return '\n'.join(f"{g['number']}. [{g['answers']}] {'; '.join(g['shown'])}" for g in groups)
+def _group_lines(groups, most=SHOWN):
+    return '\n'.join(f"{g['number']}. [{g['answers']}] {'; '.join(g['shown'][:most])}" for g in groups)
 
 
 def sort_prompt(groups):
     return _filled(PROMPTS['sort'], groups=_group_lines(groups))
 
 
-def merge_prompt(half, groups):
-    return _filled(PROMPTS[f'merge_{half}'], groups=_group_lines(groups))
+def merge_prompt(half, groups, most=SHOWN):
+    return _filled(PROMPTS[f'merge_{half}'], groups=_group_lines(groups, most))
+
+
+class _TooLong(SystemExit):
+    """A prompt that passes the bound however few items it shows."""
+
+
+def merge_shown(half, groups):
+    """How many phrases every group of a MERGE shows: 12, or the most with which the prompt fits."""
+    for most in range(SHOWN, 0, -1):
+        if len(merge_prompt(half, groups, most)) <= LENGTH:
+            return most
+    raise _TooLong(f'stopped: the merge of {half} passes {LENGTH} characters with one phrase a group; {PLANNER}')
+
+
+def parts(its, most, again, prompt_of):
+    """The items in requests of at most ``most``, fewer where a prompt would pass the bound: of near equal length with
+    the longer first, or, when asked ``again``, cut at that number."""
+    for size in range(most, 0, -1) if its else ():
+        cut = [its[i:i + size] for i in range(0, len(its), size)] if again else \
+            [[its[i] for i in part] for part in np.array_split(np.arange(len(its)), math.ceil(len(its) / size))]
+        if all(len(prompt_of(part)) <= LENGTH for part in cut):
+            return cut
+    if its:
+        raise _TooLong(f'stopped: a prompt passes {LENGTH} characters with one item; {PLANNER}')
+    return []
 
 
 def place_prompt(which, kinds, texts):
@@ -392,8 +437,8 @@ def place_prompt(which, kinds, texts):
                    answers=answers)
 
 
-def smoke_prompts():
-    """The six prompts at full size on invented phrases of twelve words about putting a shelf together."""
+def smoke_inputs():
+    """What the six prompts show at full size: invented phrases of twelve words about putting a shelf together."""
     does = ('gives the next action', 'shows where to find', 'warns about damage to', 'greets and thanks for',
             'lists the tools for', 'names the finished look', 'tells how long takes', 'offers another way with',
             'asks to check again', 'repeats an earlier step', 'says who can help', 'gives the size of',
@@ -426,11 +471,18 @@ def smoke_prompts():
 
     def answers(half):
         return [g['shown'][n % 12] for n, g in enumerate(groups) if g['half'] == half][:PER_REQUEST]
-    return [('sort', sort_prompt(groups)), *((f'merge_{h}', merge_prompt(h, [g for g in groups if g['half'] == h]))
-                                             for h in HALVES),
-            ('place_a', place_prompt('a', kinds(does, 20), answers('a'))),
-            ('place_b', place_prompt('b', kinds(looks, 20), answers('b'))),
-            ('again', place_prompt('again', kinds(does, 137), answers('a')))]
+    return dict(sort=groups[:SORT_MOST], **{f'merge_{h}': [g for g in groups if g['half'] == h] for h in HALVES},
+                place_a=(kinds(does, 20), answers('a')), place_b=(kinds(looks, 20), answers('b')),
+                again=(kinds(does, 137), answers('a')))
+
+
+def smoke_prompts():
+    """The first request of each of the six, as sent."""
+    its = smoke_inputs()
+    merges = [(f'merge_{h}', merge_prompt(h, its[f'merge_{h}'], merge_shown(h, its[f'merge_{h}']))) for h in HALVES]
+    return [('sort', sort_prompt(its['sort'])), *merges,
+            *((name, place_prompt(name.removeprefix('place_'), *its[name]))
+              for name in ('place_a', 'place_b', 'again'))]
 
 
 # --- step A -------------------------------------------------------------------------------------------------------
@@ -443,10 +495,11 @@ def wordings(raws):
     return {phrase: min(c, key=lambda text: (-c[text], text)) for phrase, c in counts.items()}
 
 
-def answers_of(answers):
-    """{half: every answer as its annotator, sentence, phrase and raw text}, L's before E's, in the sentences' order."""
-    return {half: [dict(arm=arm, sentence=i, phrase=ol.normal(raw), raw=raw) for arm in ARMS
-                   for i, raw in enumerate(answers[arm][at])
+def answers_of(answers, b_from):
+    """{half: every answer as its annotator, sentence, phrase and raw text}, the first reader's before the second's, in
+    the sentences' order; b of the readers whose b is used."""
+    return {half: [dict(arm=arm, sentence=i, phrase=ol.normal(raw), raw=raw)
+                   for arm in (answers if half == 'a' else b_from) for i, raw in enumerate(answers[arm][at])
                    if raw is not None and ol.normal(raw) and not ol.is_nothing(raw)]
             for at, half in enumerate(HALVES)}
 
@@ -501,30 +554,40 @@ def embedded(texts):
 
 
 def read_results(digest):
-    """MV-40's ``read``, only under its confirmed freeze and with its third reading."""
+    """MV-40's ``read``, only under its confirmed freeze, with its third reading and two readers whose a stands."""
     path = SOURCE/'results.json'
     if not path.is_file():
         raise SystemExit('refused: MV-40 has no reading')
     got = json.loads(path.read_bytes())
     if (got.get('row'), got.get('freeze_sha256'), got.get('number')) != ('MV-40', digest, 3):
         raise SystemExit("refused: MV-40's reading is not its third, or of another freeze")
-    return got
+    return got | dict(readers=_two(got.get('readers')))
+
+
+def _two(listed):
+    """The readers of MV-40's result in the order L, D, E, each with its alias and the parts that stand."""
+    its = {x.get('reader'): x for x in listed or () if isinstance(x, dict) and 'a' in x.get('parts', ())}
+    if len(its) != 2 or len(listed) != 2 or any(ol.READERS.get(arm) != x.get('alias') for arm, x in its.items()):
+        raise SystemExit("refused: MV-40's result does not name two of its readers whose a stands")
+    return [dict(reader=arm, alias=alias, parts=[x for x in HALVES if x in its[arm]['parts']])
+            for arm, alias in ol.READERS.items() if arm in its]
 
 
 def annotated(root, record_root):
-    """MV-40's sentences in the order of its freeze, and both annotators' a and b on them."""
+    """MV-40's sentences in the order of its freeze, its two readers and their a and b on them."""
     plan, digest = ol._confirmed(root, SOURCE, record_root)
     got = read_results(digest)
-    work = ol._Run(SOURCE, digest, plan.jobs)
     where = [(job.section, at) for job in plan.jobs for at in range(*job.chunk)]
+    arms = [x['reader'] for x in got['readers']]
+    with_b = [x['reader'] for x in got['readers'] if 'b' in x['parts']]
     return dict(
         sentences=[dict(section=list(section), position=at, area=row['area'])
                    for (section, at), row in zip(where, plan.rows, strict=True)],
-        answers={arm: ol._collected(work, 'corpus', arm, plan.jobs) for arm in ARMS},
-        only_a='for a only' in got['reading'],
-        b_missing={arm: got['annotators'][arm]['lines_that_did_not_parse']['b'] for arm in ARMS},
+        answers={arm: ol._collected(ol._Run(SOURCE/arm, digest), 'corpus', arm, plan.jobs) for arm in arms},
+        readers=got['readers'], b_from=[] if 'for a only' in got['reading'] else with_b,
+        b_missing={arm: got['annotators'][arm]['missing_by_reason']['b'] for arm in with_b},
         inputs=dict(freeze=digest, results=mz.ec.sha256(SOURCE/'results.json'),
-                    journal=mz.ec.sha256(SOURCE/'requests-corpus.jsonl')))
+                    journals={arm: mz.ec.sha256(SOURCE/arm/'requests-corpus.jsonl') for arm in arms}))
 
 
 def _number(x):
@@ -536,9 +599,8 @@ def groups(root, out, digest, record_root):
     if (out/'groups.json').exists():
         raise SystemExit('refused: groups.json exists')
     given = annotated(root, record_root)
-    answers, sentences = answers_of(given['answers']), given['sentences']
-    if given['only_a']:
-        answers['b'] = []
+    answers, sentences, b_from = answers_of(given['answers'], given['b_from']), given['sentences'], given['b_from']
+    names = [x['reader'] for x in given['readers']]
     words, labels, vectors, beside = {}, {}, {}, {}
     for half in HALVES:
         rows = answers[half]
@@ -549,7 +611,7 @@ def groups(root, out, digest, record_root):
         listed = sorted(words[half])
         at = {phrase: i for i, phrase in enumerate(listed)}
         X = embedded([words[half][p] for p in listed])[[at[x['phrase']] for x in rows]]
-        arms = np.array([ARMS.index(x['arm']) for x in rows])
+        arms = np.array([names.index(x['arm']) for x in rows])
         vectors[half] = mi.centre(X, arms)
         got = grouping(X, KS[half])
         labels[half] = got['labels']
@@ -570,12 +632,14 @@ def groups(root, out, digest, record_root):
     for half, X in vectors.items():
         np.save(out/f'vectors-{half}.npy', X)
     mt._publish(out/'groups.json', dict(
-        row='MV-41', freeze_sha256=digest, inputs_sha256=given['inputs'], only_a=given['only_a'],
+        row='MV-41', freeze_sha256=digest, inputs_sha256=given['inputs'], readers=given['readers'],
+        b_from=b_from, only_a=not b_from,
         vectors_sha256={half: mz.ec.sha256(out/f'vectors-{half}.npy') for half in vectors},
         thread_caps={k: os.environ.get(k) for k in ('OPENBLAS_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS')},
         lease_id=os.environ.get('GQ_LEASE'), sentences=sentences,
         b_missing=given['b_missing'],
-        b_lines={arm: [i for i, b in enumerate(given['answers'][arm][1]) if b is not None] for arm in ARMS},
+        b_lines={arm: [i for i, b in enumerate(given['answers'][arm][1]) if b is not None]
+                 for arm in b_from},
         answers={half: [{k: x[k] for k in ('arm', 'sentence', 'phrase', 'group')} for x in rows]
                  for half, rows in answers.items()}, wordings=words, groups=listed, beside=beside))
     return dict(complete=True, groups={half: sum(g['half'] == half for g in listed) for half in HALVES},
@@ -591,129 +655,120 @@ def _held(out):
 
 # --- replies ------------------------------------------------------------------------------------------------------
 
-_MARK = re.compile(r'^(?:[-+•]|\*(?!\*))\s+')
-_QUOTES = '"\'`*_“”‘’ '
+@dataclass
+class Form:
+    """What one request asks for: the numbers shown and, in PLACE, how many kinds; its reply's schema."""
+    which: str
+    ids: list
+    kinds: int = 0
+
+    def __len__(self):
+        return len(self.ids)
+
+    def most(self):
+        return 1 if self.which == 'place_a' else MAX_MARKS
+
+    def letters(self):
+        return ('A', 'B', 'N') if self.which == 'sort' else () if self.which == 'again' else ('X',)
+
+    def schema(self):
+        """The ``response_format``: the fields, and in SORT and PLACE the ids asked and what ``fits`` may hold."""
+        text = dict(type='string')
+        shut = lambda **fields: dict(type='object', properties=fields, required=list(fields),
+                                     additionalProperties=False)
+        if self.which.startswith('merge'):
+            numbers = dict(type='array', items=dict(enum=list(self.ids)))
+            whole = shut(kinds=dict(type='array', items=shut(name=text, definition=text, test=text, groups=numbers)),
+                         none=numbers)
+        else:
+            fits = dict(enum=list(self.letters())) if self.which == 'sort' else dict(
+                type='array', items=dict(enum=[*range(self.kinds + 1), *self.letters()]), minItems=1,
+                maxItems=self.most())
+            whole = shut(answers=dict(
+                type='array', prefixItems=[shut(id=dict(type='integer', const=i), starts=text, fits=fits)
+                                           for i in self.ids], minItems=len(self), maxItems=len(self)))
+        return dict(type='json_schema', json_schema=dict(name='answers', strict=True, schema=whole))
+
+    def read(self, fits):
+        """What an entry says: in SORT the half or 'none', in PLACE its kinds, () for none or 'X'; None where ``fits``
+        holds anything the prompt does not allow. A bare value is a list of one, a value given twice counts once."""
+        its = fits if isinstance(fits, list) else [fits]
+        if any(type(x) not in (int, str) for x in its):
+            return None
+        its = list(dict.fromkeys(its))
+        if len(its) == 1 and its[0] in self.letters():
+            return dict(A='a', B='b', N='none', X='X')[its[0]]
+        if self.which == 'sort' or any(type(x) is str for x in its):
+            return None
+        if its == [0]:
+            return ()
+        return tuple(its) if 1 <= len(its) <= self.most() and all(1 <= x <= self.kinds for x in its) else None
 
 
-def _lines(text):
-    """(a reply's lines without blank ones, code fences and list marks; how many were so changed or left out)."""
-    out, dressed = [], 0
-    for line in text.splitlines():
-        line = line.strip()
-        if line.startswith('```'):
-            dressed += 1
-        elif line:
-            bare = _MARK.sub('', line)
-            dressed += bare != line
-            out.append(bare)
-    return out, dressed
+def _json(text):
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError):
+        return None
 
 
-def _plain(text):
-    """The lines of a reply that holds numbers and letters only, without quotes and bold."""
-    out, dressed = _lines(text)
-    bare = [re.sub(r'["`*_“”]', '', line).strip() for line in out]
-    return bare, dressed + sum(a != b for a, b in zip(out, bare))
-
-
-def parse_sort(text, numbers):
-    """Which half each group belongs to (None: neither); a missing one is not in it."""
-    lines, dressed = _plain(text)
-    found, shown_, unknown = defaultdict(list), set(numbers), 0
-    for line in lines:
-        if m := re.fullmatch(r'(\d+)\s*:\s*([ABN])\.?', line, re.I):
-            if int(m[1]) in shown_:
-                found[int(m[1])].append(m[2].upper())
-            else:
-                unknown += 1
-    half = {n: dict(A='a', B='b', N=None)[its[0]] for n, its in found.items() if len(set(its)) == 1}
-    missing, doubled = len(shown_) - len(half), sum(len(found[n]) > 1 for n in half)
-    return dict(half=half, repairs=dict(missing=missing, doubled=doubled, not_shown=unknown, dressed=dressed),
-                readable=missing + doubled == 0 or (missing + doubled) / len(shown_) <= REPAIRS_BAR)
-
-
-def _numbers(cell):
-    """The numbers of a list; [] for "-", None for anything else."""
-    if cell in ('-', '–', '—', ''):
-        return []
-    return [int(x) for x in re.findall(r'\d+', cell)] if re.fullmatch(r'\d+(?:\s*,\s*\d+)*\s*[,.]?', cell) else None
+def entries(text, shown, form):
+    """``shown``: {number: the text whose beginning an entry copies}. ({number: what it fits}, {number: why it has no
+    counting entry}, how many entries name no number asked), by MV-40's rule for an entry."""
+    held, its = _json(text), []
+    if isinstance(held, dict):  # each entry's ``fits`` goes by its place through the field MV-40's parser reads
+        its = held['answers'] if isinstance(held.get('answers'), list) else []
+        plain = lambda x: x if type(x) in (int, float, str) else None
+        held = dict(answers=[dict(id=plain(x.get('id')), starts=plain(x.get('starts')), doing=f'{at}')
+                             if isinstance(x, dict) else None for at, x in enumerate(its)])
+    got, why, others = ol.parse(dict(text=json.dumps(held if isinstance(held, dict) else None), cut=False), shown)
+    said = {n: form.read(its[int(at)].get('fits')) for n, at in got['a'].items()}
+    return {n: x for n, x in said.items() if x is not None}, \
+        why['a'] | {n: OUTSIDE for n, x in said.items() if x is None}, others
 
 
 def parse_merge(text, numbers):
-    """The categories of a reply with their groups, the groups on its last line, and every repair counted."""
-    lines, dressed = _lines(text)
-    rows = []
-    for line in lines:
-        if line.startswith('|') or line.endswith('|'):
-            line, dressed = line.strip('|'), dressed + 1
-        raw = [x.strip() for x in line.split('|')]
-        if len(raw) != 4:
-            continue
-        cells = [x.strip(_QUOTES) for x in raw]
-        dressed += cells != raw
-        cells[0], changed = re.subn(r'^\d+[.)]\s+', '', cells[0])
-        rows.append(cells)
-        dressed += changed
-        if all(re.fullmatch(r':?-{3,}:?', x) for x in raw) or (
-                len(rows) == 1 and cells[0].casefold() != 'none' and cells[3] and not cells[2].startswith('Does it')
-                and not re.search(r'\d|^[-–—]$', cells[3])):
-            rows.pop()  # a table's rule, or its head
-            dressed += 1
-    shown_, taken, repairs = set(numbers), set(), Counter(dressed=dressed)
-    twice, categories, none = set(), [], []
-    for last in (False, True):  # the last line only after every category, wherever it stands
-        for name, definition, test, cell in rows:
-            if (name.casefold() == 'none') != last:
-                continue
-            if not last and not (name and definition):
-                repairs['incomplete'] += 1
-                continue
-            given = _numbers(cell)
-            repairs['no_list'] += given is None
-            mine = []
-            for n in given or ():
-                if n not in shown_:
-                    repairs['not_shown'] += 1
-                elif n in taken:
-                    twice.add(n)
-                else:
-                    taken.add(n)
-                    mine.append(n)
-            if last:
-                none += mine
-            elif mine:
-                categories.append(dict(name=name, definition=definition, test=test, groups=mine))
-            elif given is not None:
-                repairs['emptied'] += 1
-    missing = sorted(shown_ - taken)
+    """The categories of a reply with their groups, the groups in its list "none", and every repair counted."""
+    held = _json(text)
+    kinds, last = ((held.get(x) for x in ('kinds', 'none')) if isinstance(held, dict) else (None, None))
+    words = lambda x: ' '.join(x.split()) if isinstance(x, str) else ''
+    number, taken, twice, repairs = {str(n): n for n in numbers}, set(), set(), Counter()
+
+    def groups(given):
+        """Those of a list that no list before it took."""
+        mine = []
+        for x in given:
+            n = number.get(str(x)) if type(x) in (int, str) else None
+            if n is None:
+                repairs['not_shown'] += 1
+            elif n in taken:
+                twice.add(n)
+            else:
+                taken.add(n)
+                mine.append(n)
+        return mine
+    categories = []
+    for entry in kinds if isinstance(kinds, list) else ():
+        name, definition, test = (words(entry.get(x)) if isinstance(entry, dict) else ''
+                                  for x in ('name', 'definition', 'test'))
+        if not (name and definition):
+            repairs['incomplete'] += 1
+        elif not isinstance(entry.get('groups'), list):
+            repairs['no_list'] += 1
+        elif mine := groups(entry['groups']):
+            categories.append(dict(name=name, definition=definition, test=test, groups=mine))
+        else:
+            repairs['emptied'] += 1
+    none = groups(last if isinstance(last, list) else ())
+    missing = sorted(set(numbers) - taken)
     repairs.update(missing=len(missing), doubled=len(twice))
-    names = [' '.join(c['name'].casefold().split()) for c in categories]
+    names = [c['name'].casefold() for c in categories]
     broken = (len(categories) > MAX_CATEGORIES or len(set(names)) < len(names)
               or any(not c['test'].startswith('Does it') for c in categories))
     return dict(categories=categories, none=sorted(none + missing),
-                repairs={k: repairs[k] for k in ('missing', 'doubled', 'not_shown', 'emptied', 'no_list', 'incomplete',
-                                                 'dressed')},
-                readable=not broken and (len(missing) + len(twice)) / len(shown_) <= REPAIRS_BAR)
-
-
-def parse_place(text, n, kinds, which):
-    """For each of the n answers: the numbers of its kinds, () for none, 'X', or None where it stays unplaced."""
-    most = 1 if which == 'a' else MAX_MARKS
-    found = defaultdict(set)
-    for line in _plain(text)[0]:
-        if not (m := re.match(r'(\d+)\s*:\s*(.*)', line)):
-            continue
-        said, got = m[2].strip().rstrip('.'), None
-        if said.upper() == 'X':
-            got = 'X' if which != 'again' else None
-        elif re.fullmatch(r'\d+(?:\s*,\s*\d+)*', said):
-            given = [int(x) for x in said.split(',')]
-            if given == [0]:
-                got = ()
-            elif len(given) <= most and all(1 <= x <= kinds for x in given):
-                got = tuple(dict.fromkeys(given))
-        found[int(m[1])].add(got)
-    return [next(iter(found[i])) if len(found[i]) == 1 else None for i in range(1, n + 1)]
+                repairs={k: repairs[k] for k in ('missing', 'doubled', 'not_shown', 'emptied', 'no_list',
+                                                 'incomplete')},
+                readable=not broken and (len(missing) + len(twice)) / len(numbers) <= REPAIRS_BAR)
 
 
 # --- sending ------------------------------------------------------------------------------------------------------
@@ -722,19 +777,18 @@ class _Unasked(Exception):
     """A reply that is not in the journal, in a stage that does not ask for it."""
 
 
-class _Capped(Exception):
-    """The cap is reached."""
-
-
-class _Run(_own._Run):
+class _Run(_own._Labels):
     """The journal under one freeze and one cap, replayed from its start; ``asks``: the arms this stage may ask."""
-    def __init__(self, out, digest, asks=()):
-        self.out, self.digest, self.reader, self.asks = out, digest, None, asks
+    def __init__(self, out, digest, asks=(), maker=None):
+        self.out, self.digest, self.reader, self.asks, self.arm = out, digest, None, asks, maker
         self.events = {NAME: mr._events(out, NAME, digest)}
         self.held = {(e['arm'], e['attempt'], e['job']): e for e in self.of(NAME, 'outcome')}
 
-    def reply(self, arm, attempt, job, text):
-        """The reply to one request, from the journal or from G."""
+    def without_schema(self):
+        return any(e['maker'] == self.arm for e in self.of(NAME, 'schema refused'))
+
+    def reply(self, arm, attempt, job, text, form, counts):
+        """The reply to one request, from the journal or from the maker; ``counts``: what its event says of it."""
         about = dict(arm=arm, attempt=attempt, job=job, prompt_sha256=hashlib.sha256(text.encode()).hexdigest())
         if held := self.held.get((arm, attempt, job)):
             if held['prompt_sha256'] != about['prompt_sha256']:
@@ -742,83 +796,189 @@ class _Run(_own._Run):
             return held['reply']
         if arm not in self.asks:
             raise _Unasked(arm)
-        if self.used() >= CAP:
-            raise _Capped
-        got = self.request(NAME, text, **about)
+        about |= dict(maker=self.arm)
+        got = self.send(NAME, text, form, **about)
         words = '' if got['cut'] else got['text'] or ''
-        self.write(NAME, 'outcome', **about, reply=words, cut=got['cut'], seconds=got['seconds'],
-                   words=len(text.split()), prompt_tokens=self.reader.tokens)
+        self.write(NAME, 'outcome', **about, reply=words, cut=got['cut'], seconds=got['seconds'], model=got['model'],
+                   words=len(text.split()), characters=len(text), prompt_tokens=self.reader.tokens, **counts(words))
         self.held[arm, attempt, job] = self.events[NAME][-1]
         return words
 
     def begun(self, *arms):
         return any(e['arm'] in arms for e in self.of(NAME, 'sent'))
 
-    def check(self, sending):
-        """Stop where a smoke failed or a prompt was refused for its length, and before the smokes passed."""
-        if self.of(NAME, 'refused'):
-            raise SystemExit('stopped: a request was refused for length; the planner decides')
-        passed = {e['arm'] for e in self.of(NAME, 'smoked') if e['passed']}
-        if any(e['arm'].startswith('smoke_') and e['arm'] not in passed for e in self.of(NAME, 'sent')):
-            raise SystemExit('stopped: a smoke did not pass; the planner decides through a new reviewed freeze')
-        if sending and len(passed) < len(PROMPTS):
-            raise SystemExit('refused: the smoke of all six prompts comes first')
+    def context(self):
+        """The tokens the maker is served with for one request, from the server's own properties (a GET)."""
+        self.reader.ready()
+        try:
+            held = self.reader.client.get_json(f'/upstream/{self.reader.alias}/props')[1]
+        except self.reader.module.EndpointDown as e:
+            raise SystemExit(f'waiting: the context of {self.arm} cannot be read ({e})') from None
+        given = held.get('default_generation_settings') if isinstance(held, dict) else None
+        tokens = given.get('n_ctx') if isinstance(given, dict) else None
+        if type(tokens) is not int:
+            raise SystemExit(f'waiting: the server gives no context of {self.arm}')
+        return tokens
 
     def smoke(self):
-        self.check(False)
-        for name, text in smoke_prompts():
-            arm = f'smoke_{name}'
-            if self.begun(arm):
-                continue
-            reply = self.reply(arm, 1, 0, text)
-            numbers = [int(n) for n in re.findall(r'^(\d+)\. \[\d+\] ', text, re.M)]
-            if name == 'sort':
-                parsed = parse_sort(reply, numbers)['readable']
-            elif name.startswith('merge'):
-                parsed = parse_merge(reply, numbers)['readable']
-            else:
-                kinds = len(re.findall(r'^\d+\. ', text.split('\n\nANSWERS\n')[0], re.M))
-                parsed = None not in parse_place(reply, PER_REQUEST, kinds, name.removeprefix('place_'))
-            held = self.held[arm, 1, 0]
-            whole = held['prompt_tokens'] is None or held['prompt_tokens'] >= held['words']
-            self.write(NAME, 'smoked', arm=arm, parsed=parsed, whole=whole, passed=parsed and whole)
-            self.check(False)
-        return dict(complete=True, smokes={e['arm']: {k: e[k] for k in ('words', 'prompt_tokens', 'seconds')}
-                                           for e in self.of(NAME, 'outcome') if e['arm'].startswith('smoke_')})
+        """One maker's smoke: the six at full size, each with the tries of its own rule; only three must pass."""
+        if not self.smoked(self.arm):
+            at = next((e for e in self.of(NAME, 'context') if e['maker'] == self.arm), None)
+            if at is None:
+                self.write(NAME, 'context', maker=self.arm, tokens=self.context())
+                at = self.events[NAME][-1]
+            passed, whole = {}, False
+            if at['tokens'] >= CONTEXT:
+                its, arm = smoke_inputs(), f'smoke_{self.arm}_'
+                passed['sort'] = self.sort(arm + 'sort', its['sort']) is not None
+                for h in HALVES:
+                    passed[f'merge_{h}'] = self.merge(f'{arm}merge_{h}', h, its[f'merge_{h}']) is not None
+                for name in ('place_a', 'place_b', 'again'):
+                    kinds, texts = its[name]
+                    got = self.place(arm + name, list(enumerate(texts)), kinds, name.removeprefix('place_'))
+                    passed[name] = sum(x is not None for x in got.values()) >= PLACED
+                last = [e for e in self.of(NAME, 'outcome') if e['arm'] == f'{arm}merge_a'][-1]
+                whole = last['prompt_tokens'] is not None and \
+                    last['words'] <= last['prompt_tokens'] <= at['tokens'] - ol.MAX_TOKENS
+            self.write(NAME, 'smoked', maker=self.arm, context=at['tokens'], passed=passed, merge_a_taken_whole=whole,
+                       is_in=whole and all(passed[name] for name in MUST_PASS))
+        done = self.smoked(self.arm)
+        return {k: done[k] for k in ('maker', 'is_in', 'context', 'passed', 'merge_a_taken_whole')} | dict(
+            complete=True, without_schema=self.without_schema(), then=self.then(), requests=self.used(),
+            phrases_shown=phrases_shown(self, f'smoke_{self.arm}_merge_'), replies=tally(self, f'smoke_{self.arm}_'),
+            smokes=[{k: e[k] for k in ('arm', 'attempt', 'words', 'characters', 'prompt_tokens', 'seconds', 'cut')}
+                    for e in self.of(NAME, 'outcome') if e['arm'].startswith(f'smoke_{self.arm}_')])
 
-    def until_readable(self, arm, its, prompt_of, parse):
-        """Up to three tries of a SORT or MERGE, the second and third with the groups in another order."""
+    def smoked(self, maker):
+        return next((e for e in self.of(NAME, 'smoked') if e['maker'] == maker), None)
+
+    def then(self):
+        """What follows from the smokes so far; whether E is a reader is known once ``groups`` has run."""
+        its = {maker: (self.smoked(maker) or {}).get('is_in') for maker in MAKERS}
+        if its['G1'] is not False:
+            return follows(its['G1'], False, None)
+        return follows(False, any(x['reader'] == 'E' for x in _held(self.out)['readers']), its['G2']) \
+            if (self.out/'groups.json').is_file() else 'G2 is smoked'
+
+    def allowed(self, smoked):
+        """The maker this command may ask; ``smoked``: the one it smokes, None where it asks for the row's own sake."""
+        if smoked and (smoked == 'G1' or self.smoked(smoked)):
+            return smoked  # a finished smoke is shown again
+        if smoked and self.smoked('G1'):
+            _held(self.out)  # names the readers, E among them or not
+        then = self.then()
+        if then != (f'{smoked} is smoked' if smoked else maker_of(self)):
+            raise SystemExit(f'refused: what follows from the smokes so far is: {then}')
+        return smoked or then
+
+    def settle(self, arm, its, most, ask, seeds=(None,) * ATTEMPTS):
+        """{key: what its entry says}, in up to three tries of only the items without a counting entry; those that
+        stay without one are not in it. ``its``: (key, item); ``ask``: (the prompt, its form, {number: the text whose
+        beginning is copied}) of some of them; ``seeds``: the order of each try, None for the items' own."""
+        got, left = {}, list(its)
+        for attempt, seed in enumerate(seeds, 1):
+            listed = left if seed is None else _drawn(seed, left)
+            for job, part in enumerate(parts(listed, most, attempt > 1, lambda some: ask(some)[0])):
+                text, form, shown = ask(part)
+
+                def counts(words):
+                    _, why, others = entries(words, shown, form)
+                    return dict(missing=dict.fromkeys(REASONS, 0) | Counter(why.values()), ids_not_asked=others,
+                                pairs_alike=ol.beginnings([list(shown.values())])['pairs_alike'])
+                said = entries(self.reply(arm, attempt, job, text, form, counts), shown, form)[0]
+                got |= {key: said[n] for (key, _), n in zip(part, shown, strict=True) if n in said}
+            left = [x for x in left if x[0] not in got]
+        return got
+
+    def sort(self, arm, groups):
+        """{group: its half, or 'none'}, or None where over 0.10 of the groups stay without an entry."""
+        def ask(some):
+            return sort_prompt([g for _, g in some]), Form('sort', [n for n, _ in some]), \
+                {n: g['shown'][0] for n, g in some}
+        got = self.settle(arm, [(g['number'], g) for g in groups], SORT_MOST, ask, (None, *TRY_SEEDS))
+        return got if (len(groups) - len(got)) / len(groups) <= REPAIRS_BAR else None
+
+    def merge(self, arm, half, groups):
+        """The first readable of up to three tries, the second and third with the groups in another order, or None."""
         for attempt, seed in enumerate((None, *TRY_SEEDS), 1):
-            order = its if seed is None else [its[i] for i in np.random.default_rng(seed).permutation(len(its))]
-            got = parse(self.reply(arm, attempt, 0, prompt_of(order)), [g['number'] for g in its])
+            got = self.merged(arm, attempt, half, groups if seed is None else _drawn(seed, groups))
             if got['readable']:
                 return got
         return None
 
+    def merged(self, arm, attempt, half, groups):
+        numbers, most = [g['number'] for g in groups], merge_shown(half, groups)
+        return parse_merge(self.reply(arm, attempt, 0, merge_prompt(half, groups, most), Form(f'merge_{half}', numbers),
+                                      lambda words: dict(shown=most)), numbers)
+
     def place(self, arm, phrases, kinds, which):
         """{key: its kinds, () or 'X'; None if it stays unplaced}; ``phrases``: (key, wording) in their order."""
-        got, left = {}, phrases
-        for attempt in range(1, ATTEMPTS + 1):
-            if attempt == 1:
-                batches = [left[a:b] for a, b in _batches(len(left))]
-            else:
-                batches = [left[i:i + PER_REQUEST] for i in range(0, len(left), PER_REQUEST)]
-            for job, batch in enumerate(batches):
-                reply = self.reply(arm, attempt, job, place_prompt(which, kinds, [text for _, text in batch]))
-                got |= {key: said for (key, _), said in zip(batch, parse_place(reply, len(batch), len(kinds), which))}
-            left = [(key, text) for key, text in left if got[key] is None]
-        return got
+        got = self.settle(arm, phrases, PER_REQUEST, _placing(kinds, which))
+        return {key: got.get(key) for key, _ in phrases}
 
 
-def _batches(n):
-    """n phrases in requests of near equal length, the longer first."""
-    if not n:
-        return []
-    return [(int(part[0]), int(part[-1]) + 1) for part in np.array_split(np.arange(n), _first(n))]
+def _drawn(seed, its):
+    return [its[i] for i in np.random.default_rng(seed).permutation(len(its))]
 
 
-def _first(n):
-    return math.ceil(n / PER_REQUEST)
+def _in_order(words):
+    """{half: its (phrase, wording) in the drawn order over the alphabet's}."""
+    return {h: _drawn(PLACE_SEEDS[h], sorted(words[h].items())) for h in HALVES}
+
+
+def _placing(kinds, which):
+    def ask(some):
+        texts = [text for _, text in some]
+        return place_prompt(which, kinds, texts), Form('again' if which == 'again' else f'place_{which}',
+                                                       list(range(1, len(some) + 1)), len(kinds)), \
+            dict(enumerate(texts, 1))
+    return ask
+
+
+def first_requests(phrases, kinds, which):
+    """How many requests the first try of a PLACE takes."""
+    return len(parts(phrases, PER_REQUEST, False, lambda some: _placing(kinds, which)(some)[0]))
+
+
+def follows(g1, e_reads, g2):
+    """The row's "What follows": ``g1`` and ``g2``: whether the maker is in, None before its smoke ended."""
+    if g1 or g1 is None:
+        return 'G1' if g1 else 'G1 is smoked'
+    if e_reads or g2 is False:
+        return PLANNER
+    return 'G2' if g2 else 'G2 is smoked'
+
+
+def outcomes():
+    """Every outcome of the smokes with its one consequence, for the freeze."""
+    said = {True: 'in', False: 'not in', None: 'not smoked'}
+    return {f"G1: {said[g1]}, E a reader: {'yes' if e else 'no'}, G2: {said[g2]}": follows(g1, e, g2)
+            for g1, e, g2 in ((True, False, None), (True, True, None), (False, True, None), (False, False, None),
+                              (False, False, True), (False, False, False))}
+
+
+def maker_of(work):
+    """The maker that is in, or None."""
+    return next((e['maker'] for e in work.of(NAME, 'smoked') if e['is_in']), None)
+
+
+def tally(work, prefix=''):
+    """Per arm of SORT and PLACE: why entries did not count, over all tries, and what beside them is counted."""
+    out = {}
+    for e in work.of(NAME, 'outcome'):
+        if 'missing' in e and e['arm'].startswith(prefix):
+            its = out.setdefault(e['arm'], dict(requests=0, missing=dict.fromkeys(REASONS, 0), ids_not_asked=0,
+                                                pairs_alike=0))
+            its['requests'] += 1
+            its['missing'] = {k: n + e['missing'][k] for k, n in its['missing'].items()}
+            for k in ('ids_not_asked', 'pairs_alike'):
+                its[k] += e[k]
+    return out
+
+
+def phrases_shown(work, prefix='merge_'):
+    """{half: how many phrases of a group its MERGE showed}."""
+    return {e['arm'].removeprefix(prefix): e['shown'] for e in work.of(NAME, 'outcome') if e['arm'].startswith(prefix)}
 
 
 def used_up(work, first):
@@ -831,7 +991,7 @@ def used_up(work, first):
 class State:
     """What the journal comes to; ``number``: the reading (1) or (2) if it holds, 3 if not, None before ``place``."""
     number: int = None
-    sort: dict = None
+    sort: dict = None  # group -> the half its entry gives, or 'none'
     halves: dict = None  # half -> its groups after SORT
     merges: dict = field(default_factory=dict)
     categories: dict = field(default_factory=lambda: dict(a=[], b=[]))
@@ -851,22 +1011,21 @@ def decide(sort, merge_a, unplaced_a, none_a, roles):
 
 
 def _sorted(work, held, s):
-    got = work.until_readable('sort', held['groups'], sort_prompt, parse_sort)
-    if got is None:
+    s.sort = work.sort('sort', held['groups'])
+    if s.sort is None:
         s.number = 1
         return
-    s.sort, s.halves = got, dict(a=[], b=[])
+    s.halves = dict(a=[], b=[])
     for g in held['groups']:
-        half = got['half'].get(g['number'], g['half'])
-        if half and not (half == 'b' and held['only_a']):
+        half = s.sort.get(g['number'], g['half'])
+        if half in HALVES and not (half == 'b' and held['only_a']):
             s.halves[half].append(g)
 
 
 def _merged(work, s):
     for half in HALVES:
         if its := s.halves[half]:
-            s.merges[half] = work.until_readable(f'merge_{half}', its, lambda x, h=half: merge_prompt(h, x),
-                                                 parse_merge)
+            s.merges[half] = work.merge(f'merge_{half}', half, its)
             if half == 'a' and s.merges['a'] is None:
                 s.number = 1
                 return
@@ -876,7 +1035,8 @@ def _merged(work, s):
 
 
 def placed(work, prefix, phrases, categories):
-    """Every phrase placed in its half, an X once more in the other; {(half, phrase): (half it stands in, kinds)}."""
+    """Every phrase placed in its half, an X once more in the other; {(half, phrase): (half it stands in, kinds)}.
+    ``phrases``: {half: (phrase, wording) in the drawn order}."""
     out = {}
     own = {h: work.place(f'{prefix}place_{h}', [((h, p), text) for p, text in phrases[h]], categories[h], h)
            for h in HALVES if categories[h]}
@@ -892,10 +1052,17 @@ def placed(work, prefix, phrases, categories):
     return out
 
 
-def _figures(answers, outcome):
+def _stands(outcome, b_from, half, x):
+    """(the half an answer stands in, its kinds). An a-answer whose phrase went over to b fits none where its reader has
+    no b-line to count over."""
+    home, kinds = outcome[half, x['phrase']]
+    return ('a', ()) if home == 'b' and x['arm'] not in b_from else (home, kinds)
+
+
+def _figures(answers, outcome, b_from):
     out = {}
     for half in HALVES:
-        its = [outcome[half, x['phrase']] for x in answers[half]]
+        its = [_stands(outcome, b_from, half, x) for x in answers[half]]
         n, unplaced, none = len(its), sum(k is None for _, k in its), sum(k == () for _, k in its)
         moved = sum(home != half for home, _ in its)
         out[half] = dict(answers=n, fits_none=none, unplaced=unplaced, moved=moved,
@@ -904,12 +1071,12 @@ def _figures(answers, outcome):
     return out
 
 
-def assign(answers, outcome):
+def assign(answers, outcome, b_from):
     """({(annotator, sentence): its role}, {the same: its marks}) by the places of its phrases."""
     role, marks = defaultdict(lambda: None), defaultdict(set)
     for half in HALVES:  # a's answers first, so a moved b gives a role only where the a gave none
         for x in answers[half]:
-            home, kinds = outcome[half, x['phrase']]
+            home, kinds = _stands(outcome, b_from, half, x)
             key = x['arm'], x['sentence']
             if kinds and home == 'a' and role[key] is None:
                 role[key] = kinds[0]
@@ -926,20 +1093,23 @@ def state_of(work, held, upto='place'):
     _merged(work, s)
     if upto == 'merge' or s.number:
         return s
-    phrases = {h: sorted(held['wordings'][h].items()) for h in HALVES}
+    phrases = _in_order(held['wordings'])
     if not work.begun('place_a') and 'place_a' in work.asks:
-        if sum(_first(len(phrases[h])) for h in HALVES if s.categories[h]) > PLACE_MAX:
+        if sum(first_requests(phrases[h], s.categories[h], h) for h in HALVES if s.categories[h]) > PLACE_MAX:
             raise SystemExit('stopped: the first requests of place pass the bar; the planner decides')
     s.outcome = placed(work, '', phrases, s.categories)
-    b = _figures(held['answers'], s.outcome)['b']
+    b_from = held['b_from']
+    b = _figures(held['answers'], s.outcome, b_from)['b']
     s.b_kept = bool(s.categories['b']) and (b['unplaced_share'] or 0) <= UNPLACED_BAR and \
         (b['fits_none_share'] or 0) <= NONE_BAR
-    if not s.b_kept:  # an a-phrase that went over fits none; a b-phrase moved to a stays there
-        s.outcome |= {key: ('a', ()) for key, (home, _) in s.outcome.items() if key[0] == 'a' and home == 'b'}
-    s.figures = _figures(held['answers'], s.outcome)
+    # An a-phrase that went over fits none where b is not kept or no reader with b gave it; a b-phrase moved to a stays.
+    stay = {x['phrase'] for x in held['answers']['a'] if s.b_kept and x['arm'] in b_from}
+    s.outcome |= {key: ('a', ()) for key, (home, _) in s.outcome.items()
+                  if key[0] == 'a' and home == 'b' and key[1] not in stay}
+    s.figures = _figures(held['answers'], s.outcome, b_from)
     s.unplaced_phrases = {h: sum(key[0] == h and kinds is None for key, (_, kinds) in s.outcome.items())
                           for h in HALVES}
-    s.role, s.marks = assign(held['answers'], s.outcome)
+    s.role, s.marks = assign(held['answers'], s.outcome, b_from)
     if not s.b_kept:
         s.marks = defaultdict(set)
     roles = [_mean(shares(held, 'role', {k for k, r in s.role.items() if r == i}))
@@ -949,17 +1119,26 @@ def state_of(work, held, upto='place'):
     return s
 
 
+def _arms(held):
+    return [x['reader'] for x in held['readers']]
+
+
+def _one_b(held):
+    """Whether the marks rest on one reader's b."""
+    return len(held['b_from']) == 1
+
+
 def _base(held, kind):
-    """{annotator: the sentences a share of this kind counts over}."""
+    """{annotator: the sentences a share of this kind counts over}; for marks, of the readers whose b is used."""
     if kind == 'mark':
-        return {arm: set(held['b_lines'][arm]) for arm in ARMS}
-    return {arm: {x['sentence'] for x in held['answers']['a'] if x['arm'] == arm} for arm in ARMS}
+        return {arm: set(held['b_lines'][arm]) for arm in held['b_from']}
+    return {arm: {x['sentence'] for x in held['answers']['a'] if x['arm'] == arm} for arm in _arms(held)}
 
 
 def shares(held, kind, its):
     """{annotator: the share of its sentences in ``its``, a set of (annotator, sentence)}."""
-    base = _base(held, kind)
-    return {arm: sum((arm, i) in its for i in base[arm]) / len(base[arm]) if base[arm] else 0. for arm in ARMS}
+    return {arm: sum((arm, i) in its for i in base) / len(base) if base else 0.
+            for arm, base in _base(held, kind).items()}
 
 
 def _mean(share):
@@ -1018,13 +1197,13 @@ def entries_of(held, s, vectors):
             own, every = defaultdict(list), []
             for h in HALVES:
                 for row, x in enumerate(held['answers'][h]):
-                    home, kinds = s.outcome[h, x['phrase']]
+                    home, kinds = _stands(s.outcome, held['b_from'], h, x)
                     if home == half and kinds and i in kinds:
                         every.append(vectors[h][row])
                         if (x['arm'], x['sentence']) in its:
                             own[x['sentence']].append(vectors[h][row])
-            by_arm = [{j for a, j in its if a == arm} for arm in ARMS]
-            picked = examples(by_arm[0] & by_arm[1], by_arm[0] | by_arm[1], document,
+            by_arm = [{j for a, j in its if a == arm} for arm in base]
+            picked = examples(set.intersection(*by_arm), set.union(*by_arm), document,
                               {j: np.mean(v, 0) for j, v in own.items()}, np.mean(every, 0)) if its else []
             share = shares(held, kind, its)
             out.append(dict(
@@ -1032,9 +1211,10 @@ def entries_of(held, s, vectors):
                 groups=c['groups'], share=share, mean_share=_mean(share),
                 area_share={arm: [ol._share(sum((arm, j) in its for j in base[arm] if sentences[j]['area'] == area),
                                             sum(sentences[j]['area'] == area for j in base[arm])) for area in areas]
-                            for arm in ARMS},
+                            for arm in base},
                 one_annotator_only=min(share.values()) < LOW <= max(share.values()),
-                too_few_documents=not picked, examples=[sentences[j] for j in picked]))
+                too_few_documents=not picked, examples=[sentences[j] for j in picked])
+                | (dict(note=ONE_B) if kind == 'mark' and _one_b(held) else {}))
     return out
 
 
@@ -1067,7 +1247,8 @@ def seal(work, held, out):
         raise SystemExit(f'refused: reading ({s.number}) holds, so nothing is sealed; the stage read gives it')
     entries = entries_of(held, s, _vectors(out, held))
     hashes = dict(groups_sha256=mz.ec.sha256(out/'groups.json'), list_2_sha256=mz.ec.sha256(LIST_2))
-    book = dict(row='MV-41', freeze_sha256=work.digest, **hashes, made_by=QUALIFIER, marks_sealed=s.b_kept,
+    book = dict(row='MV-41', freeze_sha256=work.digest, **hashes, made_by=qualifier(held['readers']),
+                made_by_model=MAKERS.get(maker_of(work)), readers=held['readers'], marks_sealed=s.b_kept,
                 entries=entries)
     if not (out/'codebook.json').exists():
         mt._publish(out/'codebook.json', book)
@@ -1102,10 +1283,21 @@ def brief(entries, listed, seed):
         for e in (entries[i] for i in order)))
 
 
+_MARK = re.compile(r'^(?:[-+•]|\*(?!\*))\s+')
+_QUOTES = '"\'`*_“”‘’ '
+
+
+def _numbers(cell):
+    """The numbers of a list; [] for "-", None for anything else."""
+    if cell in ('-', '–', '—', ''):
+        return []
+    return [int(x) for x in re.findall(r'\d+', cell)] if re.fullmatch(r'\d+(?:\s*,\s*\d+)*\s*[,.]?', cell) else None
+
+
 def _verdict_lines(text):
     """(number, verdict, entries or None, the line) of every line of a judge's reply that has a verdict's form."""
-    for line in _lines(text)[0]:
-        cells = [x.strip(_QUOTES) for x in line.strip('| ').split('|', 3)]
+    for line in text.splitlines():
+        cells = [x.strip(_QUOTES) for x in _MARK.sub('', line.strip()).strip('| ').split('|', 3)]
         if len(cells) == 4 and cells[0].isdigit():
             yield int(cells[0]), cells[1].lower(), _numbers(cells[2]), ' | '.join(cells)
 
@@ -1265,31 +1457,42 @@ def missed(work, held, s, book, lists, verdicts):
     """One more pass over each half's phrases: what G gives to the listed categories that no entry holds."""
     open_ = {half: [(w, c) for w in lists for c in lists[w] if _side(c['kind']) == KIND[half]
                     and verdicts[w].get(c['number'], ('unjudged',))[0] == 'none'] for half in HALVES}
-    phrases = {half: sorted([(p, h != half, (h, p), held['wordings'][h][p]) for (h, p), (home, _) in
-                             s.outcome.items() if home == half]) for half in HALVES if open_[half]}
+    sealed = {half: [e for e in book['entries'] if e['kind'] == KIND[half]] for half in HALVES}
+    shown = {half: sealed[half] + [c for _, c in its] for half, its in open_.items()}
+    which, refused, first = dict(a='again', b='b'), None, 0
+    phrases = {half: [(key, text) for _, _, key, text in sorted(
+        (p, h != half, (h, p), held['wordings'][h][p]) for (h, p), (home, _) in s.outcome.items() if home == half)]
+        for half in HALVES if open_[half]}
+    for half in list(phrases):
+        phrases[half] = _drawn(PLACE_SEEDS[half], phrases[half])
+        try:
+            first += first_requests(phrases[half], shown[half], which[half])
+        except _TooLong as e:  # that half's pass is not sent; the other's is
+            refused = e
+            del phrases[half]
     arms = [f'missed_{half}' for half in phrases]
-    if arms and not work.begun(*arms) and set(arms) & set(work.asks) and \
-            used_up(work, sum(_first(len(x)) for x in phrases.values())):
+    if arms and not work.begun(*arms) and set(arms) & set(work.asks) and used_up(work, first):
         raise SystemExit("stopped: step F's pass would pass what is left of the cap; the planner decides")
     sentences, named, unplaced = defaultdict(set), defaultdict(set), dict.fromkeys(HALVES, 0)
     for half, its in phrases.items():
-        sealed = [e for e in book['entries'] if e['kind'] == KIND[half]]
-        got = work.place(f'missed_{half}', [(key, text) for _, _, key, text in its],
-                         sealed + [c for _, c in open_[half]], 'again' if half == 'a' else 'b')
+        got = work.place(f'missed_{half}', its, shown[half], which[half])
         unplaced[half] = sum(said is None for said in got.values())
         for h in HALVES:
             for x in held['answers'][h]:
-                said = got.get((h, x['phrase']))
+                said = got.get((h, x['phrase'])) if half == 'a' or x['arm'] in held['b_from'] else None
                 for n in said if isinstance(said, tuple) else ():
-                    if n > len(sealed):
-                        w, c = open_[half][n - len(sealed) - 1]
+                    if n > len(sealed[half]):
+                        w, c = open_[half][n - len(sealed[half]) - 1]
                         sentences[w, c['number']].add((x['arm'], x['sentence']))
                         named[w, c['number']].add((x['arm'], h, x['sentence']))
+    if refused:
+        raise refused
     lines = {}
     for half in HALVES:
         for w, c in open_[half]:
             share = shares(held, KIND[half], sentences[w, c['number']])
-            line = 'missed' if min(share.values()) >= LOW else 'under' if max(share.values()) > 0 else 'absent'
+            line = 'missed' if min(share.values()) >= LOW else 'under' if max(share.values()) > 0 else \
+                'unsettled' if unplaced[half] / max(1, len(phrases[half])) > UNPLACED_BAR else 'absent'
             lines[w, c['number']] = dict(share=share, mean_share=_mean(share), line=line)
     return dict(lines=lines, named=named, unplaced=unplaced, asked={h: len(phrases.get(h, ())) for h in HALVES})
 
@@ -1351,9 +1554,16 @@ def fill(kind, limit, entries, verdicts, prior, named, shares_1=None):
 
 # --- the reading --------------------------------------------------------------------------------------------------
 
-def reading(number, roles=0, marks=0):
+def reading(number, roles=0, marks=0, one_b=False):
     text = READINGS[number - 1].replace('<n>', str(roles)).replace('<m>', str(marks))
-    return text + (', marks from the lists only' if number == 3 and not marks else '')
+    return text + (', marks from the lists only' if number == 3 and not marks else '') + (f', {ONE_B}' * one_b)
+
+
+def qualifier(readers):
+    """The row's qualifier with the two readers, each called local or cloud as it is."""
+    its = [f"a {'cloud' if x['reader'] == ol.PAID else 'local'} language model" for x in readers]
+    return _filled(QUALIFIER, readers='two local language models' if ol.PAID not in (x['reader'] for x in readers)
+                   else ' and '.join(its))
 
 
 def _beside(held, s, entries):
@@ -1362,21 +1572,24 @@ def _beside(held, s, entries):
     in_group, of_group = 0, 0
     for half in HALVES:
         for x in held['answers'][half]:
-            home, kinds = s.outcome[half, x['phrase']]
+            home, kinds = _stands(s.outcome, held['b_from'], half, x)
             if kinds:
                 of_group += 1
                 in_group += group_of[home].get(x['group']) in kinds
     each, sentences = {}, held['sentences']
     for e in entries:
+        each_base = _base(held, e['kind'])
         its = {arm: {i for (a, i), r in s.role.items() if a == arm and r == e['place']} if e['kind'] == 'role' else
-               {i for (a, i), m in s.marks.items() if a == arm and e['place'] in m} for arm in ARMS}
-        base = set.intersection(*_base(held, e['kind']).values())
-        one, two = ([i in its[arm] for i in sorted(base)] for arm in ARMS)
-        with_l = its['L'] & base
-        each[e['number']] = dict(given_by_E_too_of_Ls=ol._share(len(with_l & its['E']), len(with_l)),
+               {i for (a, i), m in s.marks.items() if a == arm and e['place'] in m} for arm in each_base}
+        if len(its) < 2:  # b from one reader: nothing to compare
+            each[e['number']] = dict(given_by_the_second_too=None, kappa=None)
+            continue
+        base = set.intersection(*each_base.values())
+        one, two = ([i in mine for i in sorted(base)] for mine in its.values())
+        each[e['number']] = dict(given_by_the_second_too=ol._share(sum(x and y for x, y in zip(one, two)), sum(one)),
                                  kappa=_number(mi.kappa(one, two)) if base else None)
     nmi = {}
-    for arm in ARMS:
+    for arm in _arms(held):
         rows = [(r, sentences[i]) for (a, i), r in s.role.items() if a == arm and r is not None]
         nmi[arm] = {name: _number(mi.nmi([r for r, _ in rows], [of(x) for _, x in rows])) if rows else None
                     for name, of in (('document', lambda x: x['section'][0]), ('area', lambda x: x['area']))}
@@ -1389,15 +1602,17 @@ def _beside(held, s, entries):
 def read(work, held, out):
     if (out/'results.json').exists():
         raise SystemExit('refused: results.json exists')
-    s, no_b = state_of(work, held), b_lines_missing(held)
+    s, no_b, one_b = state_of(work, held), b_lines_missing(held), _one_b(held)
     common = dict(row='MV-41', freeze_sha256=work.digest, order='the D-023 audit comes before this reading is reported')
-    tail = dict(qualifier=QUALIFIER, leads_to=LEADS_TO[s.number - 1], halves=s.figures, only_a=held['only_a'],
+    tail = dict(qualifier=qualifier(held['readers']), readers=held['readers'], b_from=held['b_from'],
+                made_by_model=MAKERS.get(maker_of(work)), phrases_shown=phrases_shown(work), replies=tally(work),
+                leads_to=LEADS_TO[s.number - 1], halves=s.figures, only_a=held['only_a'],
                 b_lines_missing=no_b,
                 attempts_of_the_cap=work.used(), lost=len(work.of(NAME, 'lost')),
                 length_cuts=sum(e['cut'] for e in work.of(NAME, 'outcome')),
                 lease_ids=sorted({e['lease_id'] for e in work.events[NAME]}))
     if s.number != 3:
-        result = common | dict(number=s.number, reading=reading(s.number)) | tail
+        result = common | dict(number=s.number, reading=reading(s.number, one_b=one_b)) | tail
         mt._publish(out/'results.json', result)
         return result
     if not (out/'verdicts.json').is_file():
@@ -1420,7 +1635,8 @@ def read(work, held, out):
     prior = [c | got['lines'][2, c['number']] for c in lists[2] if (2, c['number']) in got['lines']]
     shares_1 = {n: x for (w, n), x in got['lines'].items() if w == 1}
     filled = {f'{kind}s': fill(kind, LIMITS[kind], entries, verdicts[1], prior, named, shares_1) for kind in LIMITS}
-    filled['marks'] = {part: _beside_marks(its, no_b) for part, its in filled['marks'].items()}
+    filled['marks'] = {part: [x | dict(note=ONE_B) if one_b else x for x in _beside_marks(its, no_b)]
+                       for part, its in filled['marks'].items()}
     for w, its in lines.items():
         lines[w] = {n: _beside_marks([x], no_b)[0] if x['kind'] == 'mark' else x for n, x in its.items()}
     found = {name: sum(c['source'] == 'discovery' for c in x['goes']) for name, x in filled.items()}
@@ -1436,8 +1652,8 @@ def read(work, held, out):
             _beside_marks([e], no_b)[0] if e['kind'] == 'mark' else e for e in entries], published=[
             dict(PUBLISHED[c['name']], category=c['name'], entries=list(verdicts[1].get(c['number'], (None, ()))[1]))
             for c in LIST_1 if c['name'] in PUBLISHED]))
-    mt._publish(out/'candidates.json', dict(row='MV-41', made_by=QUALIFIER, **filled))
-    result = common | dict(number=3, reading=reading(3, found['roles'], found['marks'])) | tail | dict(
+    mt._publish(out/'candidates.json', dict(row='MV-41', made_by=qualifier(held['readers']), **filled))
+    result = common | dict(number=3, reading=reading(3, found['roles'], found['marks'], one_b)) | tail | dict(
         judged_by=JUDGED_BY, marks_looked_at=_marks_judged(book),
         seal={k: sealed[k] for k in ('codebook_sha256', 'list_2_sha256', 'roles', 'marks')},
         settled_by_the_third=held_v['settled_by_the_third'],
@@ -1455,21 +1671,25 @@ def read(work, held, out):
 # --- the operator's documents -------------------------------------------------------------------------------------
 
 def operator_answers():
-    """Both annotators' a and b on the operator's documents, from MV-40's journal of them."""
+    """The local readers' a and b on the operator's documents, with the parts that stand, from MV-40's journals."""
     path = SOURCE/'results-operator.json'
     if not path.is_file():
         raise SystemExit("refused: MV-40 read none of the operator's documents")
     results, digest = json.loads(path.read_bytes()), mz.ec.sha256(SOURCE/'freeze.json')
     if results['freeze_sha256'] != digest:
         raise SystemExit("refused: the operator's documents were read under another freeze")
+    its = [x for x in results['readers'] if x['reader'] in ol.ALIASES and 'a' in x['parts']]
+    if not its:
+        raise SystemExit("refused: no local reader whose answers stand read the operator's documents")
     answers = {}
-    for arm in ARMS:
-        its = sorted((e for e in mr._events(SOURCE, 'operator', digest) if e['event'] == 'outcome' and e['arm'] == arm),
-                     key=lambda e: (e['document'], e['job']))
-        answers[arm] = tuple([x for e in its for x in e[letter]] for letter in HALVES)
+    for arm in (x['reader'] for x in its):
+        log = sorted((e for e in mr._events(SOURCE/arm, 'operator', digest)
+                      if e['event'] == 'outcome' and e['arm'] == arm), key=lambda e: (e['document'], e['job']))
+        answers[arm] = tuple([x for e in log for x in e[letter]] for letter in HALVES)
         if len(answers[arm][0]) != results['annotators'][arm]['sentences']:
             raise SystemExit("refused: the journal holds another number of the operator's sentences")
-    return dict(answers=answers, documents=results['documents'])
+    return dict(answers=answers, b_from=[x['reader'] for x in its if 'b' in x['parts']],
+                documents=results['documents'])
 
 
 def operator(work, held, out):
@@ -1481,20 +1701,21 @@ def operator(work, held, out):
     missed(_Run(out, work.digest), held, state_of(work, held), book, {1: list(LIST_1), 2: prior_list()},
            {w: {int(n): (v, tuple(its)) for n, (v, its) in verdicts[str(w)].items()} for w in (1, 2)})
     given = operator_answers()
-    answers = answers_of(given['answers'])
-    if not book['marks_sealed']:
-        answers['b'] = []
+    b_from = given['b_from'] if book['marks_sealed'] else []
+    answers = answers_of(given['answers'], b_from)
     categories = {h: [e for e in book['entries'] if e['kind'] == KIND[h]] for h in HALVES}
-    outcome = placed(work, 'operator_', {h: sorted(wordings(x['raw'] for x in answers[h]).items()) for h in HALVES},
+    outcome = placed(work, 'operator_', _in_order({h: wordings(x['raw'] for x in answers[h]) for h in HALVES}),
                      categories)
-    role, marks = assign(answers, outcome)
+    role, marks = assign(answers, outcome, b_from)
     result = dict(
         row='MV-41', stratum="the operator's documents, in no figure of the corpus and in no entry",
         codebook_sha256=mz.ec.sha256(out/'codebook.json'), documents=given['documents'],
-        sentences=len(given['answers']['L'][0]), halves=_figures(answers, outcome),
+        sentences=len(next(iter(given['answers'].values()))[0]),
+        halves=_figures(answers, outcome, b_from),
         entries={str(e['number']): {arm: sum(a == arm and (r == e['place'] if e['kind'] == 'role' else e['place'] in r)
                                              for (a, _), r in (role if e['kind'] == 'role' else marks).items())
-                                    for arm in ARMS} for e in book['entries']})
+                                    for arm in (given['answers'] if e['kind'] == 'role' else b_from)}
+                 for e in book['entries']})
     path = out/'results-operator.json'
     if not path.exists():
         mt._publish(path, result)
@@ -1506,7 +1727,7 @@ def operator(work, held, out):
 # --- freeze and stages --------------------------------------------------------------------------------------------
 
 def _reused():
-    modules = (budget, mi, mr, ms, mt, mv18, mz, mz.ec, ol, mv18.zrl)
+    modules = (budget, mi, mr, ms, mt, mv18, mz, mz.ec, ol, ol.tp, mv18.zrl)
     return {Path(m.__file__).name: mz.ec.sha256(m.__file__) for m in modules} | {
         f'service/{name}.py': mz.ec.sha256(Path(__file__).parents[1]/f'service/{name}.py')
         for name in ('candidates', 'embedder', 'normalize')}
@@ -1526,12 +1747,16 @@ def _build(root):
                     rests=RESTS),
         prompts_sha256={name: hashlib.sha256(text.encode()).hexdigest() for name, text in
                         (PROMPTS | dict(brief=BRIEF)).items()},
-        smokes={name: dict(sha256=hashlib.sha256(text.encode()).hexdigest(), words=len(text.split()))
-                for name, text in smokes},
-        local=dict(base=mt.BASE, alias=ALIAS, timeout=CLIENT.TIMEOUT, max_tokens=CLIENT.MAX_TOKENS, temperature=0,
-                   presence_penalty=CLIENT.PRESENCE_PENALTY),
+        smokes={name: dict(sha256=hashlib.sha256(text.encode()).hexdigest(), words=len(text.split()),
+                           characters=len(text)) for name, text in smokes},
+        makers={maker: dict(base=mt.BASE, alias=MAKERS[maker], timeout=client.TIMEOUT, max_tokens=client.MAX_TOKENS,
+                            temperature=0, presence_penalty=client.PRESENCE_PENALTY)
+                for maker, client in _own.CLIENTS.items()},
+        context=CONTEXT, length=LENGTH, sort_most=SORT_MOST, must_pass=MUST_PASS, placed=PLACED, reasons=REASONS,
+        what_follows=outcomes(), transport=dict(resends=ol.RESENDS, wait=ol.WAIT), one_b=ONE_B,
         groups=dict(ks=KS, seeds=list(SEEDS), threads=THREADS, batch=BATCH, shown=SHOWN),
-        seeds=dict(numbers=NUMBER_SEED, beside=BESIDE_SEEDS, tries=TRY_SEEDS, judges=JUDGE_SEEDS),
+        seeds=dict(numbers=NUMBER_SEED, beside=BESIDE_SEEDS, tries=TRY_SEEDS, judges=JUDGE_SEEDS,
+                   place=PLACE_SEEDS),
         cap=CAP, place_max=PLACE_MAX, attempts=ATTEMPTS, per_request=PER_REQUEST,
         most=dict(categories=MAX_CATEGORIES, marks_of_a_phrase=MAX_MARKS),
         bars=dict(repairs=REPAIRS_BAR, unplaced=UNPLACED_BAR, fits_none=NONE_BAR, full=FULL, low=LOW,
@@ -1553,13 +1778,13 @@ def _longest(work, arms):
 def _sort(work, held):
     s = state_of(work, held, 'sort')
     if s.sort is None:
-        return dict(readable=False, reading=READINGS[0])
-    said, moved = s.sort['half'], {}
-    for name, test in (('a_to_b', lambda g, h: (g['half'], h) == ('a', 'b')),
-                       ('b_to_a', lambda g, h: (g['half'], h) == ('b', 'a')), ('neither', lambda g, h: h is None)):
-        its = [g for g in held['groups'] if test(g, said.get(g['number'], g['half']))]
+        return dict(readable=False, reading=READINGS[0], replies=tally(work, 'sort'))
+    moved = {}
+    for name, half, to in (('a_to_b', 'a', 'b'), ('b_to_a', 'b', 'a'), ('neither', None, 'none')):
+        its = [g for g in held['groups'] if half in (None, g['half']) and s.sort.get(g['number']) == to]
         moved[name] = dict(groups=len(its), answers=sum(g['answers'] for g in its))
-    return dict(readable=True, moved=moved, repairs=s.sort['repairs'])
+    return dict(readable=True, moved=moved, without_an_entry=len(held['groups']) - len(s.sort),
+                replies=tally(work, 'sort'))
 
 
 def _merge(work, held):
@@ -1567,22 +1792,20 @@ def _merge(work, held):
     if s.sort is None:
         raise SystemExit('refused: SORT stayed unreadable, which is reading (1); the stage read gives it')
     result = dict(readable={h: m is not None for h, m in s.merges.items()}, beside={}, categories={}, repairs={},
-                  last_line={})
+                  in_none={}, phrases_shown=phrases_shown(work))
     for half, first in s.merges.items():
         if first is None:
             continue
         its = s.halves[half]
         result['categories'][half], result['repairs'][half] = len(first['categories']), first['repairs']
-        result['last_line'][half] = len(first['none'])
+        result['in_none'][half] = len(first['none'])
 
         def labels(got):
             of = {n: i for i, c in enumerate(got['categories'], 1) for n in c['groups']}
             return [of.get(g['number'], 0) for g in its]
         result['beside'][half] = []
         for seed in BESIDE_SEEDS:
-            order = [its[i] for i in np.random.default_rng(seed).permutation(len(its))]
-            got = parse_merge(work.reply(f'beside_{half}_{seed}', 1, 0, merge_prompt(half, order)),
-                              [g['number'] for g in its])
+            got = work.merged(f'beside_{half}_{seed}', 1, half, _drawn(seed, its))
             result['beside'][half].append(  # one group has no pair, and so no ``ari``
                 mi.ari(labels(first), labels(got)) if got['readable'] and len(its) > 1 else None)
     return result
@@ -1592,11 +1815,13 @@ def _place(work, held):
     s = state_of(work, held)
     if s.outcome is None:
         raise SystemExit(f'refused: reading ({s.number}) holds already; the stage read gives it')
-    return dict(figures=s.figures, unplaced_phrases=s.unplaced_phrases, marks_can_be_sealed=s.b_kept)
+    return dict(figures=s.figures, unplaced_phrases=s.unplaced_phrases, marks_can_be_sealed=s.b_kept,
+                replies={arm: x for arm, x in tally(work).items() if arm in _PLACING})
 
 
 _PLACING = ('place_a', 'place_b', 'moved_a', 'moved_b')
-ASKS = {('smoke', None): tuple(f'smoke_{name}' for name in PROMPTS), ('sort', None): ('sort',),
+ASKS = {**{('smoke', maker): tuple(f'smoke_{maker}_{name}' for name in PROMPTS) for maker in MAKERS},
+        ('sort', None): ('sort',),
         ('merge', None): ('merge_a', 'merge_b', *(f'beside_{h}_{seed}' for h in HALVES for seed in BESIDE_SEEDS)),
         ('place', None): _PLACING, ('place', 'operator'): tuple(f'operator_{arm}' for arm in _PLACING),
         ('compare', 'pass'): ('missed_a', 'missed_b')}
@@ -1606,17 +1831,17 @@ def run(stage, step=None, root=ROOT, out=OUT, record_root=preregistration.DEFAUL
     _, digest = _own._confirmed(root, out, record_root)
     asks = ASKS.get((stage, step), ())
     with mv18._exclusive(out):
-        work = _Run(out, digest, asks)
-        if asks:
-            work.reader = _own._Reader('G', env_file)
-            work.reader.ready()
-        if stage == 'smoke':
-            return work.smoke()
         if stage == 'groups':
             return groups(root, out, digest, record_root)
-        work.check(bool(asks))
-        held = _held(out) if stage != 'compare' or (out/'groups.json').exists() else None
+        work = _Run(out, digest, asks)
+        if asks:
+            work.arm = work.allowed(step if stage == 'smoke' else None)
+            work.reader = _own._Reader(work.arm, env_file)
+            work.reader.ready()
+        held = _held(out) if stage not in ('smoke', 'compare') or (out/'groups.json').exists() else None
         try:
+            if stage == 'smoke':
+                return work.smoke()
             if stage == 'seal':
                 return seal(work, held, out)
             if stage == 'read':
@@ -1627,7 +1852,7 @@ def run(stage, step=None, root=ROOT, out=OUT, record_root=preregistration.DEFAUL
                 return operator(work, held, out)
             else:
                 result = dict(complete=True) | dict(sort=_sort, merge=_merge, place=_place)[stage](work, held)
-        except _Capped:
+        except _own._Capped:
             return dict(complete=False, requests=work.used(), stop='cap; no reading, the planner decides')
         except _Unasked as e:
             if stage == 'read':
@@ -1641,6 +1866,8 @@ def main(argv=None):
     stages = parser.add_subparsers(dest='stage', required=True)
     for name in ('freeze', 'smoke', 'groups', 'sort', 'merge', 'place', 'seal', 'compare', 'read'):
         sub = stages.add_parser(name)
+        if name == 'smoke':
+            sub.add_argument('step', choices=tuple(MAKERS))
         if name == 'compare':
             sub.add_argument('step', choices=('judges', 'third', 'pass'))
         if name == 'place':
