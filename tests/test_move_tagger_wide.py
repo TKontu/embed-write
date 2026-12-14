@@ -163,7 +163,7 @@ class Stand:
     starts late, or loses its numbers in epoch 2. It remembers which sections were read and what stood by then."""
     precision, card = '32-bit', 'invented card'
 
-    def __init__(self, out, plan, stall=(), broken=(), best=2e-4, noise=.3):
+    def __init__(self, out, plan, stall=(), broken=(), best=2e-4, noise=.15):
         self.out, self.plan, self.stall, self.broken = out, plan, set(stall), set(broken)
         self.best, self.noise, self.log = best, noise, []
 
@@ -174,6 +174,9 @@ class Stand:
         return bool(which & {(test, rate, seed), (test, None, seed)})
 
     def train(self, units, kind, rate, seed, stop, after=None):
+        if 'section' not in units[0]:  # the smoke's invented ones
+            self.log.append(dict(what='smoke', kind=kind, rate=rate, stop=stop))
+            return None, dict(finite=True, losses=[1.], updates=1)
         away = set(range(5)) - self._folds(units)
         test = next(k for k in away if away <= {k, (k + 1) % 5})
         self.log.append(dict(what='train', test=test, kind=kind, rate=rate, seed=seed, stop=stop,
@@ -195,7 +198,7 @@ class Stand:
         self.log.append(dict(what='probabilities', model=dict(model), folds=self._folds(units),
                              stored=len(list(self.out.glob('final-*.json')))))
         rng = np.random.default_rng([model['seed'], model['epoch'], int(model['rate'] * 1e6)])
-        worse = .05 * abs(model['epoch'] - 20) + 2000 * abs(model['rate'] - self.best)
+        worse = .1 * abs(model['epoch'] - 20) + 1000 * abs(model['rate'] - self.best)
         worse += self.noise * (model['seed'] in range(47001, 47006))
         out = []
         for u in units:
@@ -368,7 +371,7 @@ class StageTests(unittest.TestCase):
             self.stage('fit')
         self.assertEqual(self.stand.log, [])
         self.stage('smoke')
-        self.assertEqual([(e['rate'], e['stop']) for e in self.stand.log if e['what'] == 'train'], [(1e-4, 1)])
+        self.assertEqual(self.stand.log, [dict(what='smoke', kind='soft', rate=1e-4, stop=1)])
 
     # --- fit
 
@@ -530,7 +533,8 @@ class StageTests(unittest.TestCase):
     def test_the_one_read(self):
         self.prepare()
         self.stage('fit')
-        with mock.patch.object(w, '_mv36', return_value=(self.final36, .1)), self.assertRaisesRegex(SystemExit, 'MV-36'):
+        with mock.patch.object(w, '_mv36', return_value=(self.final36, .1)), \
+                self.assertRaisesRegex(SystemExit, 'MV-36'):
             self.stage('read')
         got = self.results()
         self.assertEqual((got['row'], got['reading']['number'], got['reading']['why']), ('MV-47', 2, []))
