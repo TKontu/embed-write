@@ -74,6 +74,16 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(seen[1][1], 0)
         self.assertEqual(float(logits.grad[:, p.HEADS['zones']].abs().max()), 0)
 
+    def test_a_partly_labelled_sections_loss_is_the_mean_of_its_labelled_sentences(self):
+        torch.manual_seed(1)
+        logits, target, at = torch.randn(8, p.WIDTH), torch.zeros(8, p.WIDTH), p.HEADS['zones']
+        target[:, 2] = 1
+        target[:2, at.start + 1] = 1
+        seen = []
+        with p.two_heads(seen):
+            p.own.loss_of(logits, target)
+        self.assertAlmostEqual(seen[0][1], float(-torch.log_softmax(logits[:2, at], 1)[:, 1].mean()), 5)
+
     def test_weights_come_back_as_they_were_kept(self):
         data = pair(3, 1, own_group)
         net, _ = self.engine.fit(data, 'shared', 1e-3, 54001, 1)

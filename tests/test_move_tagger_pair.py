@@ -79,15 +79,19 @@ class TargetTests(unittest.TestCase):
 class ReadingTests(unittest.TestCase):
     below = math.nextafter(.03, 0)
 
-    def read(self, moves, zones, why=()):
-        return p.decide(list(why), {h: {'D': dict(figure=x[0], interval=[x[1], x[2]])}
-                                    for h, x in (('moves', moves), ('zones', zones))})
+    none_stalled = {arm: {head: dict(models=15, stalled=0) for head in heads} for arm, heads in p.ARMS.items()}
+
+    def read(self, moves, zones, why=(), **other):
+        """``other``: {a value's name: (moves, zones)} where it is not as D."""
+        given = {name: other.get(name, (moves, zones)) for name in p.DECIDING}
+        return p.decide(list(why), {h: {name: dict(figure=x[i][0], interval=[*x[i][1:]]) for name, x in given.items()}
+                                    for i, h in enumerate(p.HEADS)}, self.none_stalled)
 
     def test_the_readings_in_order(self):
         fine, none = (0., -.01, .01), (None, None, None)
         number = lambda *a, **k: self.read(*a, **k)['number']
         self.assertEqual(number((-.2, -.3, -.1), fine, why=['x']), 1)
-        self.assertEqual(p.decide(['x'], None)['number'], 1)
+        self.assertEqual(p.decide(['x'], None, self.none_stalled)['number'], 1)
         self.assertEqual(number((-.03, -.05, -1e-9), fine), 2)
         self.assertEqual(number(fine, (-.05, -.09, -1e-9)), 2)
         self.assertEqual(number(fine, fine), 3)
@@ -95,6 +99,30 @@ class ReadingTests(unittest.TestCase):
         for moves, zones in (((-.03, -.05, 0), fine), ((-self.below, -.05, -.001), fine), ((0, -.03, .1), fine),
                              (fine, (0, -.05, .1)), (none, fine), (fine, none)):
             self.assertEqual(number(moves, zones), 4)
+
+    def test_two_and_three_hold_only_with_each_place_left_out_too(self):
+        fine, bad, none = (0., -.01, .01), (-.2, -.3, -.1), (None, None, None)
+        self.assertEqual(p.DECIDING, ('D', 'D_without_1', 'D_without_2', 'D_without_3'))
+        for name in p.DECIDING:
+            with self.subTest(name):
+                for one in (fine, (-self.below, -.3, -.1), (-.2, -.3, 0), none):
+                    self.assertEqual(self.read(bad, fine, **{name: (one, fine)})['number'], 4)
+                for one in ((0, -.05, .01), bad, none):
+                    self.assertEqual(self.read(fine, fine, **{name: (fine, one)})['number'], 4)
+                # one head that meets (2) whole is enough, and it alone is named
+                got = self.read(bad, bad, **{name: (bad, fine)})
+                self.assertEqual((got['number'], got['heads']), (2, ['moves']))
+
+    def test_every_reading_says_in_its_text_how_many_starts_stalled(self):
+        stalled = dict(moves=dict(moves=dict(models=15, stalled=0)), zones=dict(zones=dict(models=16, stalled=1)),
+                       shared=dict(moves=dict(models=17, stalled=2), zones=dict(models=25, stalled=10)))
+        fine = {h: {name: dict(figure=0., interval=[-.01, .01]) for name in p.DECIDING} for h in p.HEADS}
+        for why in ([], ['x']):
+            text = p.decide(why, fine, stalled)['text']
+            self.assertTrue(text.startswith(p.READINGS[1 if why else 3][0]))
+            for part in ('moves arm, head moves 0 of 15', 'zones arm, head zones 1 of 16',
+                         'shared arm, head moves 2 of 17', 'shared arm, head zones 10 of 25'):
+                self.assertIn(part, text)
 
     def test_a_disturbed_head_is_named(self):
         bad = (-.2, -.3, -.1)
@@ -105,6 +133,7 @@ class ReadingTests(unittest.TestCase):
     def test_the_readings_in_the_rows_words(self):
         for text, _ in p.READINGS.values():
             self.assertIn(f'"{text}"', row_text('MV-54'))
+        self.assertIn(p.READINGS[3][1], row_text('MV-54'))
 
 
 class FigureTests(unittest.TestCase):
@@ -128,7 +157,7 @@ class FigureTests(unittest.TestCase):
     def test_a_planted_conflict_shows_as_disturbance_and_an_unrelated_task_does_not(self):
         for worse in ([], ['moves'], ['zones'], ['moves', 'zones']):
             with self.subTest(worse=worse):
-                got = p.decide([], self.given(worse)[2])
+                got = p.decide([], self.given(worse)[2], ReadingTests.none_stalled)
                 self.assertEqual((got['number'], got['heads']), (2 if worse else 3, worse))
 
     def test_d_is_the_shared_models_kappa_less_that_of_the_head_alone(self):
@@ -140,6 +169,58 @@ class FigureTests(unittest.TestCase):
         self.assertAlmostEqual(got['moves']['D']['figure'], k(shared) - k(alone), 12)
         self.assertEqual(got['moves']['D']['sentences'], len(at))
 
+    def test_each_place_is_left_out_on_both_sides_under_the_same_resamples(self):
+        plan = plan_of(30)
+        final = np.random.default_rng(4).random((len(p.SIDES), p.COUNTED, len(plan.doc), p.WIDTH))
+        with mock.patch.object(p.own, 'DRAWS', 50):
+            got = p.figures(plan, final)
+            for head, names in p.NAMES.items():
+                at = [i for i, x in enumerate(plan.truth[head]) if x]
+                truth = [plan.truth[head][i] for i in at]
+                for left in range(p.COUNTED):
+                    two = [j for j in range(p.COUNTED) if j != left]
+                    alone, shared = ([names[i] for i in final[p.SIDES.index((arm, head))][two][:, at][
+                        :, :, p.HEADS[head]].mean(0).argmax(1)] for arm in (head, 'shared'))
+                    want = p.own.resampled([plan.doc[i] for i in at], p.SETTINGS['interval_seeds'][head],
+                                           lambda w: dict(D=kappa(shared, truth, w) - kappa(alone, truth, w)))['D']
+                    mine = got[head][f'D_without_{left + 1}']
+                    self.assertAlmostEqual(mine['figure'], want['figure'], 12)
+                    np.testing.assert_allclose(mine['interval'], want['interval'], atol=1e-12)
+
+    def test_a_loss_that_one_place_alone_carries_is_not_told_from_the_seeds(self):
+        plan, hit = plan_of(30), np.random.default_rng(2)
+        final = np.zeros((len(p.SIDES), p.COUNTED, len(plan.doc), p.WIDTH))
+        wrong = hit.random(len(plan.doc)) < .3
+        for i, (arm, head) in enumerate(p.SIDES):
+            first, names = p.HEADS[head].start, p.NAMES[head]
+            for n, x in enumerate(plan.truth[head]):
+                right = names.index(x or names[0])
+                final[i, :, n, first + right], final[i, :, n, first + (right + 1) % 3] = .4, .3
+                if arm == 'shared' and head == 'moves' and wrong[n]:
+                    final[i, 1, n, p.HEADS[head]] = np.eye(len(names))[(right + 1) % 3]
+        with mock.patch.object(p.own, 'DRAWS', 200):
+            got = p.figures(plan, final)
+        self.assertLess(got['moves']['D']['interval'][1], -p.BARS['moves'])
+        self.assertEqual(got['moves']['D_without_2']['figure'], 0)
+        self.assertEqual(p.decide([], got, ReadingTests.none_stalled)['number'], 4)
+
+
+class LossTests(unittest.TestCase):
+    def test_a_partly_labelled_sections_loss_is_the_mean_of_its_labelled_sentences(self):
+        """MV-36's loss on numpy arrays; the training tests ask the same of the real one."""
+        def one(logits, target):
+            has = target.sum(1) > 0
+            return -(target*(logits - np.log(np.exp(logits).sum(1, keepdims=True)))).sum(1)[has].mean()
+        logits, target = np.random.default_rng(3).normal(size=(8, p.WIDTH)), np.zeros((8, p.WIDTH))
+        target[:, 2] = target[:2, p.HEADS['zones'].start + 1] = 1
+        seen = []
+        with mock.patch.object(p.own, 'loss_of', one), p.two_heads(seen):
+            got = p.own.loss_of(logits, target)
+        want = one(logits[:, p.HEADS['moves']], target[:, p.HEADS['moves']]), one(
+            logits[:2, p.HEADS['zones']], target[:2, p.HEADS['zones']])
+        np.testing.assert_allclose(seen, [want])
+        self.assertAlmostEqual(got, sum(want), 12)
+
 
 class Stand:
     """In place of the training library: what a model gets wrong hangs on its seed and its arm."""
@@ -147,13 +228,14 @@ class Stand:
 
     def __init__(self, plan):
         self.plan, self.stall, self.broken, self.weak, self.log = plan, set(), set(), set(), []
+        self.attempt = 1
 
     def folds(self, units):
         return sorted({self.plan.sections[u['section']]['fold'] for u in units})
 
     def fit(self, units, arm, rate, seed, epochs):
         self.log.append(dict(what='fit', arm=arm, seed=seed, rate=rate, epochs=epochs, folds=self.folds(units)))
-        model = dict(seed=seed, arm=arm, folds=self.folds(units))
+        model = dict(seed=seed, arm=arm, folds=self.folds(units), attempt=self.attempt)
         base = {h: p.share_loss(units, h) for h in p.ARMS[arm]}
         if (arm, seed) in self.broken:
             return model, dict(finite=False, losses={h: [x] for h, x in base.items()}, updates=1)
@@ -295,8 +377,31 @@ class StageTests(unittest.TestCase):
         self.assertEqual(len(self.tests_read()), 60)    # four sides, five folds, three models
         self.assertEqual(got['stalled']['shared']['zones'], dict(models=15, stalled=0))
         self.assertNotIn('doc0', json.dumps(got))
+        for head in p.HEADS:        # the values that decided are stored, each with its interval
+            for name in p.DECIDING:
+                self.assertEqual(len(got['figures'][head][name]['interval']), 2)
+        self.assertIn('shared arm, head zones 0 of 15', got['reading']['text'])
         with self.assertRaisesRegex(SystemExit, 'exists'):
             self.stage('read')
+
+    def test_predictions_of_other_models_or_changed_ones_are_not_read(self):
+        self.stage('fit', range(5))
+        with self.assertRaisesRegex(SystemExit, 'predictions'):
+            self.stage('read')
+        self.stage('predict')
+        path = self.out/'predictions.npz'
+        kept = path.read_bytes()
+        path.write_bytes(kept + b'x')
+        with self.assertRaisesRegex(SystemExit, 'predictions'):
+            self.stage('read')
+        path.write_bytes(kept)
+        for end in ('json', 'safetensors'):
+            (self.out/f'fold-1/shared-54002.{end}').unlink()
+        self.stand.attempt = 2
+        self.stage('fit', [1])
+        with self.assertRaisesRegex(SystemExit, 'predictions'):
+            self.stage('read')
+        self.assertFalse((self.out/'results.json').exists())
 
     def test_a_shared_encoder_that_learns_badly_is_disturbance_and_not_a_fault(self):
         self.stand.weak = {'shared'}
@@ -331,6 +436,7 @@ class RecordTests(unittest.TestCase):
         self.assertEqual((record['row'], record['module_sha256']), ('MV-54', mz.ec.sha256(p.__file__)))
         self.assertEqual((record['settings'], record['counts'], record['zone_counts']),
                          (p.SETTINGS, t.EXPECTED, p.EXPECTED))
+        self.assertIn(p.READINGS[3][1], record['consequences'])
         for key in ('population', 'training', 'metric', 'threshold', 'consequences', 'beside', 'limits'):
             self.assertIn(record[key], row_text('MV-54'), key)
 

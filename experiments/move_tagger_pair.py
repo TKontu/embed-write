@@ -26,6 +26,8 @@ Points the row leaves open, settled here before any fit:
   first three seeds that count for a head are its three; a seed past the third is trained only if a head needs it.
 - The zones' share loss is taken over all training sections, those without a zone label giving 0, as their epoch loss.
 - The floor holds for models trained alone. A shared model under it is no fault: that is what the row looks for.
+- A place is a model's position among the three that count for its side, in the order of their seeds; leaving it out
+  takes it from both sides, whichever seeds stand there.
 - The models of one test fold lie in one folder with a lock of its own, so that two jobs can run on two cards.
 - ZP-01's labels are read by its own functions without its check of the harness file, which ZP-16 extended after the
   freeze; the files themselves are checked by the digests ZP-02's record pins, ZP-14's two by those below.
@@ -63,9 +65,12 @@ ARMS = dict(moves=('moves',), zones=('zones',), shared=('moves', 'zones'))
 SIDES = (('moves', 'moves'), ('shared', 'moves'), ('zones', 'zones'), ('shared', 'zones'))  # (arm, head)
 COUNTED = 3
 BARS = dict(moves=.03, zones=.05)
+# D with all three places, and with each left out on both sides: readings (2) and (3) need all four.
+DECIDING = ('D', *(f'D_without_{place + 1}' for place in range(COUNTED)))
 SETTINGS = dict(
     loss_weights=dict(moves=1, zones=1), seeds=[54001, 54002, 54003], replacement_seeds=[54004, 54005],
     models_a_side=COUNTED, stalled=spread.STALLED, trained=own.TRAINED_BAR, bars=BARS, draws=own.DRAWS,
+    deciding=list(DECIDING),
     interval_seeds=dict(moves=own.SETTINGS['interval_seed'], zones=54100))
 # What the row states of the second task; a freeze of anything else would not be the row's.
 EXPECTED = dict(
@@ -80,8 +85,8 @@ READINGS = {
         "MV-46's freeze fixes a rule for weighting or splitting before any fit, and keeps a separate model as the "
         'other choice for a head that loses'),
     3: ('sharing the encoder costs neither head its margin',
-        "MV-46's freeze may start from one shared encoder with equal weights and needs no arm for weighting; each head "
-        'is still trained alone once'),
+        "this row gives no reason for a weighting arm, from two related tasks labelled by the same two readers with "
+        "equal weights; MV-46's own check, each head trained alone once, stays"),
     4: ('cannot tell at this size', "MV-46's outline stands as it is: each head is also trained alone once"),
 }
 
@@ -376,32 +381,40 @@ def _on_agreed(plan, final, head):
 
 
 def figures(plan, final):
-    """Per head the kappa of the mean of three models, alone and shared, and D, shared less alone."""
+    """Per head the kappa of the mean of three models, alone and shared, D, shared less alone, and D of the means of
+    two with each place left out on both sides, all from the same resamples."""
     out = {}
     for head in HEADS:
         at, truth, p = _on_agreed(plan, final, head)
-        alone, shared = (said(p[arm].mean(0), head) for arm in (head, 'shared'))
+        kept = [list(range(COUNTED)), *([j for j in range(COUNTED) if j != left] for left in range(COUNTED))]
+        given = {name: [said(p[arm][places].mean(0), head) for arm in (head, 'shared')]
+                 for name, places in zip(DECIDING, kept, strict=True)}
 
         def of(w):
-            k = dict(alone=mi.kappa(alone, truth, w), shared=mi.kappa(shared, truth, w))
-            return k | dict(D=k['shared'] - k['alone'])
+            k = {name: [mi.kappa(x, truth, w) for x in pair] for name, pair in given.items()}
+            return dict(zip(('alone', 'shared'), k['D'])) | {name: b - a for name, (a, b) in k.items()}
         out[head] = own.resampled([plan.doc[n] for n in at], SETTINGS['interval_seeds'][head], of)
     return out
 
 
-def decide(why, figs):
-    """The row's readings in its order, on unrounded figures; a figure that is not a number meets no bar."""
+def decide(why, figs, stalled):
+    """The row's readings in its order, on unrounded figures; a figure that is not a number meets no bar. ``stalled``:
+    {arm: {head: its starts and the stalled among them}}, told in the reading's text."""
     heads = []
     if why:
         number = 1
     else:
-        D = {head: (figs[head]['D']['figure'], *figs[head]['D']['interval']) for head in HEADS}
-        known = {head: x for head, x in D.items() if None not in x}
-        heads = [head for head, (d, _, high) in known.items() if d <= -BARS[head] and high < 0]
-        free = [head for head, (_, low, _) in known.items() if low > -BARS[head]]
+        def all_four(head, holds):
+            values = [(figs[head][name]['figure'], *figs[head][name]['interval']) for name in DECIDING]
+            return all(None not in x and holds(*x) for x in values)
+        heads = [head for head in HEADS if all_four(head, lambda d, _, high: d <= -BARS[head] and high < 0)]
+        free = [head for head in HEADS if all_four(head, lambda _, low, __: low > -BARS[head])]
         number = 2 if heads else 3 if len(free) == len(HEADS) else 4
     text, leads_to = READINGS[number]
-    return dict(number=number, text=text, heads=heads, qualifier=own.QUALIFIER, why=why, leads_to=leads_to,
+    starts = ', '.join(f"{arm} arm, head {head} {x['stalled']} of {x['models']}"
+                       for arm, by in stalled.items() for head, x in by.items())
+    return dict(number=number, text=f'{text}; stalled starts: {starts}', heads=heads,
+                qualifier=own.QUALIFIER, why=why, leads_to=leads_to,
                 order='unaudited; the D-023 audit comes before this reading is reported')
 
 
@@ -438,11 +451,11 @@ def _read(plan, digest):
             alone[head] = {'shared' if arm == 'shared' else 'alone': [mi.kappa(said(x, head), truth) for x in of]
                            for arm, of in p.items()}
     trained = {x['name']: x for by in found for lines in by.values() for x in lines}
+    stalled = {arm: {head: dict(models=sum(len(by[arm, head]) for by in found),
+                                stalled=sum(x['stalled'] for by in found for x in by[arm, head]))
+                     for head in heads} for arm, heads in ARMS.items()}
     result = dict(
-        row='MV-54', freeze_sha256=digest, reading=decide(why, figs), figures=figs,
-        stalled={arm: {head: dict(models=sum(len(by[arm, head]) for by in found),
-                                  stalled=sum(x['stalled'] for by in found for x in by[arm, head]))
-                       for head in heads} for arm, heads in ARMS.items()},
+        row='MV-54', freeze_sha256=digest, reading=decide(why, figs, stalled), figures=figs, stalled=stalled,
         beside_deciding_nothing=dict(
             each_place_alone=alone,
             agreement_in_training={arm: {head: [x['agreement'][head] for by in found for x in counted(by[arm, head])]
