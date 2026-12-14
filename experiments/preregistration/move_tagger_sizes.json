@@ -1,0 +1,396 @@
+{
+  "gate": "move_tagger_sizes",
+  "row": "MV-50",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034). The module refuses every stage after freeze until this file stands on origin/main byte for byte.",
+  "confirmed_by": "Drafted by lane R313/A317 under the operator's order of 2026-12-14 and D-102 (D-031). Submitted in the PR of branch task/r313-mv49-mv50 for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-14T09:54:00Z",
+  "freeze_path": "output/moves/mv50-r313/freeze.json",
+  "freeze_sha256": "a03c74d227e0426275c070b0100f587d5e4e5c06fd3478271f6e7db13353c498",
+  "frozen_at_commit": "acc365c117544689f6c1c09010150e19474390f7",
+  "rule_source": "docs/todo-09-corpus.md, MV-50; the texts from population to limits are the row's.",
+  "population": "MV-36's population, labels, folds, input, model and test sentences. For each test fold the documents of its four training folds are put in a random order, five orders (\"draws\", `default_rng([50000, draw, test fold])`), and the first quarter, half and three quarters of them, to the nearest document, train one model each: the shares are nested within a draw, whole documents only. The whole share has no draw; its five models a fold are the first five of MV-49's seeds, by number, that did not stall. 75 new models and 25 of MV-49's, each read on the 3,063 agreed sentences of the documents it never saw.",
+  "training": "MV-36's, with the rate and the epochs its search chose for the fold (1e-4 in all five; 12, 11, 10, 12, 12 of 12 epochs). A smaller share gets the same number of optimiser updates as the whole, to the nearest epoch, schedule and stop alike, so that a smaller share is not simply trained less; nothing is tuned for it. Training seed 50100 + 10 times the draw. MV-47's stalled rule looks at the epoch that stands where epoch 3 of 12 does; a stalled model is fitted again at the next seed with the same documents, four times at most, all stored and counted.",
+  "metric": "K(s) is the mean over the five draws of one model's kappa with the agreed move, pooled over the folds, for share s; no averaging of models. D = K(whole) minus K(half), the gain of the last doubling. Interval: 95 % percentile from 2,000 resamples, whole documents by MV-36's matrix (`default_rng(36100)`), and in each resample the five draws of each share too (`default_rng(50200)`).",
+  "threshold": "(1) \"not decided: a model did not train\" (one of the 100 models that count has a loss that is no number or misses MV-36's floor of 0.60, a cell stalls five times, or a fold has fewer than five of MV-49's models that did not stall); (2) \"the last doubling of documents still gives a gain worth having\" if the lower end of D is above 0 and D is at least 0.02; (3) \"the last doubling of documents gives no gain worth having\" if the upper end of D is under 0.02; (4) \"cannot tell at this size\".",
+  "bars": "0.02 is MV-47's bar for a gain worth having, so that the two ways of getting a better tagger, a wider search and more labels, are held to the same. If MV-49 finds seeds alone near it, that is said beside the reading; here five models a share are averaged and their spread is in the interval.",
+  "consequences": "(2) MV-44 plans for at least as many documents as here, and its freeze weighs more against their cost; (3) for this encoder's sake MV-44 need not label more than about half as many documents as here, its other reasons stand; (4) the planner decides, MV-44 plans for as many documents as here; (1) the planner decides. No product use on any reading.",
+  "beside": "K and its spread over the draws at each share; the gain of the whole over a quarter and over three quarters; documents, sections and labelled sentences at each share; stalled starts by share.",
+  "limits": "MV-36's, all of them, on the same documents read again; the rate was chosen on the whole share, on set-aside folds that are training folds here, and is not tuned for the smaller ones, so the curve may make the need for documents look larger than it is; equal updates mean about four times the epochs on a quarter; five draws; documents differ much in length, so a share of documents is only roughly a share of sentences; the curve ends at 38 or 39 documents and says nothing beyond them but its slope; the old scheme's eight moves, not the new roles and marks, whose rarer classes may need more.",
+  "known_before_freeze": "what MV-49 lists, and MV-36's fifteen search curves (they set the rate and the epochs). No fit on a part of the training documents; no result of MV-47; no test-fold reading of an extra seed.",
+  "chosen_by_the_lane": [
+    "A model is judged by MV-47's rule at epoch 3 of MV-36's 12. MV-50's smaller shares have longer schedules (the same number of updates), so there the rule looks at the epoch that stands at the same place in the schedule.",
+    "Two sides of a split are the first seven and the next seven of the fifteen seeds in random order. A side's mean takes, fold by fold, its first models that did not stall; the variant ``as_trained`` takes its first ones whatever they did. A split in which a side cannot be filled is left out and counted.",
+    "The leave-one-seed-out values of Z use the splits whose two sides do not hold that seed in any fold.",
+    "MV-50's stored models lie in one folder per draw, each with a lock of its own, so that two jobs can run on two cards.",
+    "A draw's order of documents depends on the draw and the test fold alone, so its shares are nested and a replaced model reads the same documents.",
+    "The whole share has no draw of documents: its five models per fold are the first five of MV-49's seeds, by number, that did not stall, read from MV-49's stored predictions.",
+    "In each resample of MV-50 the documents are resampled by MV-36's matrix and, for each share by itself, the five draws too."
+  ],
+  "module_sha256": "03afc0a07282d469e52887bbd90153da6d645393748f220836646ecf2fe1ca6c",
+  "reused_sha256": {
+    "move_probe.py": "94c548623bf468671c5fa533b1a3e877ae30dec4f78b8efd22c6899f06f0b58a",
+    "move_groups.py": "b20c03199c2dd41aee94e360ecd62e17271018676f58bb66e73e6f7d95d40a2d",
+    "move_line.py": "41b91c0ad36d2fde69d64b617f112e489ed7b385ddeb10cd085dd15d809ac9f3",
+    "move_opening_names.py": "979c41f13bddbf5a47fb5be73be26f5bda379ee0f7be56de98791d7eca49fb4e",
+    "move_order.py": "9e3401817f851bee61dccc17b35b06163aa3fe8a9210399dd25f59931765b1c5",
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7",
+    "public_roles_fit.py": "e81deec6822f5158958024fab6be55dbeab6b0ff4d57686a0b5554c9f66bc307",
+    "move_tagger.py": "a94e4320cd6e23367b64158fc83182eb312b08cc694a21c3d23b07e9901d8202",
+    "move_tagger_wide.py": "8395738b7fb8c2a0593db0edd151117c1b6b6a60120664904af6cad6f0f6830f"
+  },
+  "mv36_sha256": {
+    "freeze.json": "e3d5c46573140ddce271a14b75e46b528dfc595a1cfbd008ff311cd9d030a0b1",
+    "final-0-36001.json": "35d71a7b07754b84385b67d3c08ed6cdeb62d6642b3bf4224655535431165065",
+    "final-1-36001.json": "5a22a6ba62a0d46a07f9c72555cc0d3fa367478180d4df8f0699087fb8b39227",
+    "final-2-36001.json": "ada3c52c3f550a7c34ef7c1cdae0875aab5823c7af4628038d6fcb5d49b5a62a",
+    "final-3-36001.json": "b48e06c72a255938d6144c8bcf33fae749a5ad51f25b85023802837f95777e05",
+    "final-4-36001.json": "3dcea999cac8bff0467ce4f98ca632e322c7d642be478095a34fb754c23aae5c"
+  },
+  "inputs_sha256": {
+    "MV-20": {
+      "freeze.json": "5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83",
+      "requests.jsonl": "42fa5df01ae0d324daaaa38e047abc658c3fb182362b6d9490a0291210df6550",
+      "results.json": "4fa49d881bf389af5e950d92ed1fdb2add3e70c82740c7095e8c8b97c11c2e5d"
+    },
+    "MV-27": {
+      "freeze.json": "c5a6d8b7c23d1c84166d63ef3b3f6167d498dec1448ab7d3ec2bdeffbc2c1510",
+      "requests.jsonl": "4346f369a2210f4faf0be01b09ebdb216a3e1ccdfa09e9b2453a22b2082c35df",
+      "results.json": "487295ad40cad20de5d8f6b2dba52c50585df154a512540dfee03652399b791a"
+    },
+    "MV-28": {
+      "freeze.json": "d9ebf5a4556f1865217048b30916b7afc914288640ad058c25cbb00755e8d50a",
+      "requests.jsonl": "9d7fc7ce48897eaff7cf6da9f81414d967840cff365b8ddfad03fce600aa349d",
+      "results.json": "1bbcadbe30911e75b9e4d21758bb2181940643e6bc48a95ebf322217c8a46ec9"
+    },
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d"
+  },
+  "mv31_sha256": {
+    "results.json": "0fbba755d5ea6e19a1b303ebf7cd8d3e154db89a6f5fdddaef50da6b316b24cd"
+  },
+  "counts": {
+    "sentences": 4153,
+    "documents": 48,
+    "sections": 204,
+    "frame_sentences": 4358,
+    "both_answered": 4153,
+    "both_a_move": 4105,
+    "agreed": 3063,
+    "agreed_by_source": {
+      "MV-20": 681,
+      "MV-27": 1125,
+      "MV-28": 1257
+    },
+    "mv20": {
+      "sections": 40,
+      "sentences": 926,
+      "answered_by_L": 925,
+      "agreed_and_answered_by_L": 680
+    },
+    "folds": [
+      {
+        "fold": 0,
+        "documents": 9,
+        "agreed": 609
+      },
+      {
+        "fold": 1,
+        "documents": 9,
+        "agreed": 606
+      },
+      {
+        "fold": 2,
+        "documents": 10,
+        "agreed": 615
+      },
+      {
+        "fold": 3,
+        "documents": 10,
+        "agreed": 616
+      },
+      {
+        "fold": 4,
+        "documents": 10,
+        "agreed": 617
+      }
+    ]
+  },
+  "token_ids_sha256": "5ff892abd58da863fbc7cf0b5715792d60d219577111fbf89c39412f22a823b5",
+  "labels_sha256": "9f6c6acbbe821ccd5a2dbafef3a104004238002e1127a7340ef57eed71311942",
+  "model": {
+    "name": "answerdotai/ModernBERT-base",
+    "revision": "8949b909ec900327062f0ebf497f51aef5e6f0c8",
+    "path": "/work/embed-write-train/ModernBERT-base/8949b909ec900327062f0ebf497f51aef5e6f0c8",
+    "files_sha256": {
+      "config.json": "1609d59e627c33eaed524b4f01e546d42e84190a079a5a5ded84b212c41c324f",
+      "model.safetensors": "340ac08b74eef0d7bdec2d7981a6a3d4249bf0e6aab60634b72ad02c2b8023a9",
+      "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+      "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+      "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+    }
+  },
+  "environment": {
+    "path": "/work/embed-write-train/venv/bin/python",
+    "python": "3.12.3",
+    "packages": {
+      "annotated-doc": "0.0.7",
+      "annotated-types": "0.8.0",
+      "anyio": "4.16.0",
+      "click": "8.5.1",
+      "cuda-bindings": "13.5.1",
+      "cuda-pathfinder": "1.9.1",
+      "cuda-toolkit": "13.2.2",
+      "filelock": "4.5.3",
+      "fsspec": "2026.9.0",
+      "h11": "0.16.0",
+      "hf-xet": "1.8.2",
+      "httpcore2": "2.18.1",
+      "httpx2": "2.18.1",
+      "huggingface_hub": "2.7.0",
+      "idna": "3.22",
+      "jinja2": "3.1.6",
+      "kernels": "0.19.1",
+      "markdown-it-py": "4.3.0",
+      "markupsafe": "3.0.4",
+      "mdurl": "0.1.2",
+      "mpmath": "1.3.0",
+      "networkx": "3.7",
+      "numpy": "2.5.5",
+      "nvidia-cublas": "13.4.1.3",
+      "nvidia-cuda-cccl": "13.3.5.0.6",
+      "nvidia-cuda-cupti": "13.2.86",
+      "nvidia-cuda-nvrtc": "13.2.86",
+      "nvidia-cuda-runtime": "13.2.86",
+      "nvidia-cudnn-cu13": "9.26.0.51",
+      "nvidia-cufft": "12.2.0.57",
+      "nvidia-cufile": "1.17.1.22",
+      "nvidia-cusolver": "12.2.0.11",
+      "nvidia-cusparse": "12.7.10.12",
+      "nvidia-cusparselt-cu13": "0.8.1",
+      "nvidia-nccl-cu13": "2.30.7",
+      "nvidia-nvjitlink": "13.5.79",
+      "nvidia-nvshmem-cu13": "3.7.2",
+      "nvidia-nvtx": "13.2.86",
+      "packaging": "26.4",
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "pygments": "2.21.0",
+      "pysbd": "0.3.4",
+      "pyyaml": "6.0.4",
+      "regex": "2026.12.10",
+      "rich": "15.0.0",
+      "safetensors": "0.8.0",
+      "setuptools": "84.2.1",
+      "shellingham": "1.5.4",
+      "sympy": "1.14.0",
+      "tokenizers": "0.23.3",
+      "tomlkit": "0.15.3",
+      "torch": "2.15.0",
+      "tqdm": "4.70.1",
+      "transformers": "5.27.1",
+      "triton": "3.9.0",
+      "truststore": "0.10.5",
+      "typer": "0.29.3",
+      "typing-inspection": "0.4.5",
+      "typing_extensions": "4.16.0"
+    }
+  },
+  "mv36_settings": {
+    "rates": [
+      2e-05,
+      5e-05,
+      0.0001
+    ],
+    "epochs": 12,
+    "search_seed": 36000,
+    "final_seeds": [
+      36001,
+      36002,
+      36003
+    ],
+    "agreed_only_seed": 36001,
+    "optimiser": "AdamW",
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "epsilon": 1e-08,
+    "weight_decay": 0.01,
+    "sections_per_update": 2,
+    "warm_up": 0.1,
+    "clip": 1.0,
+    "dropout": 0.1,
+    "classes": [
+      "apparatus",
+      "orient",
+      "describe",
+      "explain",
+      "report",
+      "support",
+      "qualify",
+      "conclude",
+      "other"
+    ],
+    "token_limit": 8000,
+    "attention": "sdpa",
+    "hub_kernels": false,
+    "weights": "32-bit",
+    "mixed_precision": "bfloat16 autocast of the encoder if the card gives it, else 32-bit; never float16",
+    "draws": 2000,
+    "interval_seed": 36100,
+    "interval_seed_mv20": 36101,
+    "arm_C": 0.4242,
+    "cpu_threads": 8
+  },
+  "settings": {
+    "shares": [
+      0.25,
+      0.5,
+      0.75
+    ],
+    "draws_of_documents": 5,
+    "document_seed": 50000,
+    "training_seed": 50100,
+    "tries": 5,
+    "interval_seed": 36100,
+    "draw_interval_seed": 50200,
+    "draws": 2000,
+    "stalled": {
+      "epoch_of_mv36s_12": 3,
+      "share": 0.95
+    },
+    "bar": 0.02,
+    "trained": 0.6
+  },
+  "chosen": [
+    [
+      0.0001,
+      12
+    ],
+    [
+      0.0001,
+      11
+    ],
+    [
+      0.0001,
+      10
+    ],
+    [
+      0.0001,
+      12
+    ],
+    [
+      0.0001,
+      12
+    ]
+  ],
+  "class_share_loss": [
+    1.834424,
+    1.851632,
+    1.844036,
+    1.863331,
+    1.870219
+  ],
+  "sizes": {
+    "shares": [
+      {
+        "share": 0.25,
+        "documents": {
+          "minimum": 10,
+          "mean": 10.0,
+          "maximum": 10
+        },
+        "sections": {
+          "minimum": 25,
+          "mean": 41.2,
+          "maximum": 58
+        },
+        "labelled_sentences": {
+          "minimum": 521,
+          "mean": 844.4,
+          "maximum": 1169
+        },
+        "schedule_epochs": {
+          "minimum": 34,
+          "mean": 49.4,
+          "maximum": 73
+        },
+        "updates": {
+          "minimum": 812,
+          "mean": 934.7,
+          "maximum": 1003
+        }
+      },
+      {
+        "share": 0.5,
+        "documents": {
+          "minimum": 19,
+          "mean": 19.4,
+          "maximum": 20
+        },
+        "sections": {
+          "minimum": 64,
+          "mean": 81.8,
+          "maximum": 103
+        },
+        "labelled_sentences": {
+          "minimum": 1319,
+          "mean": 1659.9,
+          "maximum": 2133
+        },
+        "schedule_epochs": {
+          "minimum": 19,
+          "mean": 24.4,
+          "maximum": 32
+        },
+        "updates": {
+          "minimum": 800,
+          "mean": 938.1,
+          "maximum": 1012
+        }
+      },
+      {
+        "share": 0.75,
+        "documents": {
+          "minimum": 29,
+          "mean": 29.0,
+          "maximum": 29
+        },
+        "sections": {
+          "minimum": 101,
+          "mean": 126.5,
+          "maximum": 143
+        },
+        "labelled_sentences": {
+          "minimum": 2141,
+          "mean": 2574.4,
+          "maximum": 2884
+        },
+        "schedule_epochs": {
+          "minimum": 14,
+          "mean": 15.6,
+          "maximum": 19
+        },
+        "updates": {
+          "minimum": 793,
+          "mean": 933.3,
+          "maximum": 1024
+        }
+      }
+    ],
+    "whole_labelled_sentences": [
+      3274,
+      3361,
+      3300,
+      3337,
+      3340
+    ],
+    "drawn_sha256": "15d9a3be0d5f6cb3168078eb593f094c07aad5c7cf32d88fa0dc8a148efe61e7"
+  }
+}
