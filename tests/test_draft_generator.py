@@ -326,8 +326,8 @@ class DraftGeneratorEndToEndTest(unittest.TestCase):
         assert draft.assembled.quantity_checks is not None
         finding_check = draft.assembled.quantity_checks[1]
         self.assertEqual(len(finding_check.unmatched), 1)
-        self.assertEqual(finding_check.unmatched[0].quantity.value, 99.0)
-        self.assertEqual(finding_check.unmatched[0].quantity.unit, "mm")
+        self.assertEqual(finding_check.unmatched[0].value, 99.0)
+        self.assertEqual(finding_check.unmatched[0].unit, "mm")
 
     def test_insufficient_support_skips_llm_and_all_unsupported_raises(self):
         unsupported = _make_unsupported_plan()
