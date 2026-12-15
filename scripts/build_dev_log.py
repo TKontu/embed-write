@@ -1320,18 +1320,17 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
     enc_xs = [298, 354, 410, 466, 522, 578]
     y60 = _y(0.60)
     parts = [
-        '<svg viewBox="0 0 640 220" role="img" aria-label="North Star: LLM ceiling vs ModernBERT-base role and top-mark kappa" style="width:100%;height:auto;display:block;border:1px solid var(--rule);border-radius:2px;background:var(--paper);font-family:var(--sans)">',
+        '<svg viewBox="0 0 640 220" role="img" aria-label="North Star kappa and coverage" style="width:100%;height:auto;display:block;border:1px solid var(--rule);background:var(--paper);font-family:var(--sans)">',
         f'<g font-size="10" fill="var(--ink-3)">'
-        f'<line x1="{x0}" y1="{y0}" x2="598" y2="{y0}" stroke="var(--rule)"/>'
-        f'<line x1="{x0}" y1="{y0+h}" x2="598" y2="{y0+h}" stroke="var(--rule)"/>'
+        f'<path d="M{x0},{y0}H598M{x0},{y0+h}H598" stroke="var(--rule)"/>'
         f'<line x1="{x0}" y1="{y60}" x2="598" y2="{y60}" stroke="var(--ink-3)" stroke-dasharray="4 3"/>'
         f'<line x1="267" y1="{y0}" x2="267" y2="{y0+h}" stroke="var(--rule)" stroke-dasharray="2 3"/>'
-        f'<text x="38" y="{y0+4}" text-anchor="end">1.0</text>'
-        f'<text x="38" y="{y60+4}" text-anchor="end" fill="var(--ink-2)">0.60</text>'
-        f'<text x="38" y="{y0+h+4}" text-anchor="end">0.0</text>'
+        f'<g text-anchor="end"><text x="38" y="{y0+4}">1.0</text>'
+        f'<text x="38" y="{y60+4}" fill="var(--ink-2)">0.60</text>'
+        f'<text x="38" y="{y0+h+4}">0.0</text></g>'
         f'<text x="603" y="{y0+4}">100%</text><text x="603" y="{y0+h+4}">0%</text>'
-        '<text x="152" y="212" text-anchor="middle">LLM teacher</text>'
-        '<text x="438" y="212" text-anchor="middle">ModernBERT-base student</text></g>',
+        '<g text-anchor="middle"><text x="152" y="212">LLM teacher</text>'
+        '<text x="438" y="212">ModernBERT-base student</text></g></g>',
         '<g font-size="10" fill="var(--ink-2)">'
         '<rect x="44" y="10" width="10" height="8" fill="var(--rule)"/><text x="58" y="18">Coverage %</text>'
         '<circle cx="146" cy="14" r="3.5" fill="var(--accent)"/><text x="154" y="18">LLM role κ</text>'
@@ -1346,24 +1345,21 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
     llm_rc = [f"{x},{_y(rk)}" for x, (_, rk, _) in zip(llm_xs, llm_pts) if rk is not None]
     llm_d = [f'<circle cx="{x}" cy="{_y(rk)}" r="3.5"/>' for x, (_, rk, _) in zip(llm_xs, llm_pts) if rk is not None]
     last_lr = llm_pts[-1][1] or 0.61
-    parts.append(
-        f'<polyline fill="none" stroke="var(--accent)" stroke-width="2" points="{" ".join(llm_rc)}"/>'
-        f'<g fill="var(--accent)">{"".join(llm_d)}'
-        f'<text x="{llm_xs[-1]}" y="{_y(last_lr)-7}" text-anchor="middle" font-size="9.5">{last_lr:.2f}</text></g>'
-    )
     enc_rc = [f"{x},{_y(rk)}" for x, (_, rk, _) in zip(enc_xs, enc_pts) if rk is not None]
     enc_mc = [f"{x},{_y(mk)}" for x, (_, _, mk) in zip(enc_xs, enc_pts) if mk is not None]
     enc_d = [f'<circle cx="{x}" cy="{_y(rk)}" r="3.5"/>' for x, (_, rk, _) in zip(enc_xs, enc_pts) if rk is not None]
     enc_sq = [f'<rect x="{x-3}" y="{_y(mk)-3}" width="6" height="6"/>' for x, (_, _, mk) in zip(enc_xs, enc_pts) if mk is not None]
     last_r, last_m = enc_pts[-1][1] or 0.535, enc_pts[-1][2] or 0.776
     parts.append(
-        f'<text x="{enc_xs[0]}" y="{y0+h-6}" text-anchor="middle" font-size="11" fill="var(--ink-3)">×</text>'
-        f'<polyline fill="none" stroke="var(--pass)" stroke-width="2" points="{" ".join(enc_rc)}"/>'
-        f'<polyline fill="none" stroke="var(--warn)" stroke-width="1.8" stroke-dasharray="4 2" points="{" ".join(enc_mc)}"/>'
-        f'<g fill="var(--pass)">{"".join(enc_d)}'
-        f'<text x="{enc_xs[-1]}" y="{_y(last_r)+14}" text-anchor="middle" font-size="9.5">{last_r:.2f}</text></g>'
-        f'<g fill="var(--warn)">{"".join(enc_sq)}'
-        f'<text x="{enc_xs[-1]}" y="{_y(last_m)-7}" text-anchor="middle" font-size="9.5">{last_m:.2f}</text></g>'
+        f'<g fill="none" stroke-width="2">'
+        f'<polyline stroke="var(--accent)" points="{" ".join(llm_rc)}"/>'
+        f'<polyline stroke="var(--pass)" points="{" ".join(enc_rc)}"/>'
+        f'<polyline stroke="var(--warn)" stroke-width="1.8" stroke-dasharray="4 2" points="{" ".join(enc_mc)}"/></g>'
+        f'<g text-anchor="middle" font-size="9.5">'
+        f'<g fill="var(--accent)">{"".join(llm_d)}<text x="{llm_xs[-1]}" y="{_y(last_lr)-7}">{last_lr:.2f}</text></g>'
+        f'<text x="{enc_xs[0]}" y="{y0+h-6}" font-size="11" fill="var(--ink-3)">×</text>'
+        f'<g fill="var(--pass)">{"".join(enc_d)}<text x="{enc_xs[-1]}" y="{_y(last_r)+14}">{last_r:.2f}</text></g>'
+        f'<g fill="var(--warn)">{"".join(enc_sq)}<text x="{enc_xs[-1]}" y="{_y(last_m)-7}">{last_m:.2f}</text></g></g>'
     )
     parts.append("</svg>")
     return "".join(parts)
@@ -1371,8 +1367,11 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
 
 def _render_burndown_svg(history: list[dict[str, Any]]) -> str:
     """Render light/dark-safe inline SVG of backlog total, open, and done tasks over time."""
+    if len(history) > 20:
+        n = len(history)
+        history = [history[round(i * (n - 1) / 19)] for i in range(20)]
     max_val = max(pt["total"] for pt in history) if history else 100
-    y_max = ((max_val + 49) // 50) * 50
+    y_max = max(50, ((max_val + 49) // 50) * 50)
     x0, x1, y0, h = 46, 594, 32, 138
 
     def _y(v: int) -> int:
@@ -1385,17 +1384,21 @@ def _render_burndown_svg(history: list[dict[str, Any]]) -> str:
     delta_txt = f"+{added} added / +{burned} done" if len(history) > 1 else "snapshot"
 
     parts = [
-        '<svg viewBox="0 0 640 198" role="img" aria-label="Backlog burndown: total, open, and done tasks over time" style="width:100%;height:auto;display:block;border:1px solid var(--rule);border-radius:2px;background:var(--paper);font-family:var(--sans)">',
-        f'<g font-size="10" fill="var(--ink-3)"><line x1="{x0}" y1="{y0}" x2="{x1}" y2="{y0}" stroke="var(--rule)"/>'
+        '<svg viewBox="0 0 640 198" role="img" aria-label="Backlog burndown over time" style="width:100%;height:auto;display:block;border:1px solid var(--rule);background:var(--paper);font-family:var(--sans)">',
+        f'<g font-size="10" fill="var(--ink-3)">'
+        f'<path d="M{x0},{y0}H{x1}M{x0},{y0+h}H{x1}" stroke="var(--rule)"/>'
         f'<line x1="{x0}" y1="{y0+h//2}" x2="{x1}" y2="{y0+h//2}" stroke="var(--rule)" stroke-dasharray="2 3"/>'
-        f'<line x1="{x0}" y1="{y0+h}" x2="{x1}" y2="{y0+h}" stroke="var(--rule)"/>'
-        f'<text x="40" y="{y0+4}" text-anchor="end">{y_max}</text>'
-        f'<text x="40" y="{y0+h//2+4}" text-anchor="end">{y_max//2}</text>'
-        f'<text x="40" y="{y0+h+4}" text-anchor="end">0</text></g>',
+        f'<g text-anchor="end"><text x="40" y="{y0+4}">{y_max}</text>'
+        f'<text x="40" y="{y0+h//2+4}">{y_max//2}</text>'
+        f'<text x="40" y="{y0+h+4}">0</text></g></g>',
         '<g font-size="10" fill="var(--ink-2)">'
-        f'<line x1="46" y1="14" x2="62" y2="14" stroke="var(--ink-3)" stroke-width="2" stroke-dasharray="4 2"/><text x="67" y="18">Total ({last["total"]})</text>'
-        f'<line x1="156" y1="14" x2="172" y2="14" stroke="var(--warn)" stroke-width="2"/><text x="177" y="18">Open ({last["open"]})</text>'
-        f'<line x1="264" y1="14" x2="280" y2="14" stroke="var(--pass)" stroke-width="2"/><text x="285" y="18">Done ({last["done"]})</text>'
+        '<g stroke-width="2">'
+        '<line x1="46" y1="14" x2="62" y2="14" stroke="var(--ink-3)" stroke-dasharray="4 2"/>'
+        '<line x1="156" y1="14" x2="172" y2="14" stroke="var(--warn)"/>'
+        '<line x1="264" y1="14" x2="280" y2="14" stroke="var(--pass)"/></g>'
+        f'<text x="67" y="18">Total ({last["total"]})</text>'
+        f'<text x="177" y="18">Open ({last["open"]})</text>'
+        f'<text x="285" y="18">Done ({last["done"]})</text>'
         f'<text x="{x1}" y="18" text-anchor="end" fill="var(--ink-3)">{html.escape(delta_txt)}</text></g>',
     ]
     if len(history) >= 2:
@@ -1406,9 +1409,12 @@ def _render_burndown_svg(history: list[dict[str, Any]]) -> str:
             tot_pts.append(f"{px},{_y(pt['total'])}")
             open_pts.append(f"{px},{_y(pt['open'])}")
             done_pts.append(f"{px},{_y(pt['done'])}")
-        parts.append(f'<polyline fill="none" stroke="var(--ink-3)" stroke-width="1.8" stroke-dasharray="4 3" points="{" ".join(tot_pts)}"/>')
-        parts.append(f'<polyline fill="none" stroke="var(--warn)" stroke-width="2" points="{" ".join(open_pts)}"/>')
-        parts.append(f'<polyline fill="none" stroke="var(--pass)" stroke-width="2" points="{" ".join(done_pts)}"/>')
+        parts.append(
+            f'<g fill="none" stroke-width="2">'
+            f'<polyline stroke="var(--ink-3)" stroke-width="1.8" stroke-dasharray="4 3" points="{" ".join(tot_pts)}"/>'
+            f'<polyline stroke="var(--warn)" points="{" ".join(open_pts)}"/>'
+            f'<polyline stroke="var(--pass)" points="{" ".join(done_pts)}"/></g>'
+        )
         parts.append(
             f'<g font-size="9.5">'
             f'<text x="{x1+4}" y="{_y(last["total"])+3}" fill="var(--ink-3)">{last["total"]}</text>'
@@ -1506,7 +1512,7 @@ def render_html(
 <section class="abstract" data-nonum>
 <h2>TL;DR Summary</h2>
 <p><strong>Progress:</strong> Prompt hardening cut uncovered sentences from 43.5–56.1% (<code>MV-42</code> cloud) to {html.escape(mv67_outside)}% (<code>MV-67</code> local 3090s, role κ {html.escape(mv67_kappa)}, 6/8 roles &amp; 7/9 marks ≥ 0.60). Multi-head <code>ModernBERT-base</code> distillation reached role κ {html.escape(mv69_role)} with <code>quantified</code> {html.escape(mv69_quant)} and <code>causal</code> {html.escape(mv69_causal)} in <code>MV-69</code> (v3, 1/9 wt), while <code>MV-70</code> (v2, 1/3 wt) held role κ {html.escape(mv70_role)} with <code>quantified</code> {html.escape(mv70_quant)}, <code>signposting</code> {html.escape(mv70_sign)}, and 0 stalls.</p>
-<p><strong>Next:</strong> 0/{total_gates} gates read <code>passed</code> (all figures LLM-built; <code>G-01</code> provisional). <code>MV-71</code> (running, <code>D-114</code>) tests atomic categories vs. <code>MV-67</code>; <code>MV-72</code> (drafted) tests v3 midweight distillation.</p>
+<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read <code>passed</code> (all figures LLM-built; <code>G-01</code> provisional). <code>MV-71</code> (running, <code>D-114</code>) tests atomic categories vs. <code>MV-67</code>; <code>MV-72</code> (drafted) tests v3 midweight distillation.</p>
 </section>
 
 <div class="kpis">
