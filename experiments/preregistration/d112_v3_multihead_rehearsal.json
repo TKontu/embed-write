@@ -1,0 +1,624 @@
+{
+  "gate": "d112_v3_multihead_rehearsal",
+  "row": "MV-69",
+  "decision": "D-112",
+  "version": "v3",
+  "provisional_rehearsal": true,
+  "not_mv46_final_scheme": true,
+  "status": "Step 1 review-gated freeze (D-034, D-110, D-112). Strictly LLM-built provisional balanced-loss multi-head ModernBERT-base rehearsal on MV-67 D-023-audited table.jsonl (10 active heads: role [8 tightened D-112 v3 roles + other] weight 1.0, each of 9 D-112 v3 marks weight 1/9, sum 2.0; isolates scheme quality under MV-68 balanced-loss recipe). NOT MV-46 operator-edited scheme and decides nothing for MV-33, MV-43, MV-44, or MV-46. Zero fits run, zero model requests sent.",
+  "disclaimer": "Strictly LLM-built/provisional rehearsal on MV-67 D-023-audited table.jsonl (D-110, D-112). NOT MV-46 operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "baseline_reference": {
+    "row": "MV-68",
+    "step1_pr": "#1471",
+    "step2_lane": "R313/A394",
+    "dataset": "MV-64 D-112 v2 audited table.jsonl (1,220 sentences, 24 docs, 7 areas, 9 roles + other)",
+    "loss_weights": "balanced (role = 1.0, each of 9 marks = 1/9, sum = 2.0)",
+    "role_shared_kappa": 0.5285,
+    "role_shared_ci95": [
+      0.4834,
+      0.5738
+    ],
+    "role_only_kappa": 0.497,
+    "role_only_ci95": [
+      0.4353,
+      0.5561
+    ],
+    "role_interference_d": 0.0316,
+    "role_interference_ci95": [
+      -0.002,
+      0.0689
+    ],
+    "controlled_delta": "Hold MV-68 balanced-loss multi-head recipe constant (loss_weights role=1.0, 9 marks=1/9 each, lr=1e-4, epochs=24, warmup_share=0.1, stall epoch_share=0.5) and replace MV-64 v2 labels (overall role kappa 0.5547, 4/9 roles >= 0.60) with MV-67 v3 labels (overall role kappa 0.6126, 6/8 roles >= 0.60, 7/9 marks >= 0.60, outside=3.81%, 1,212 sentences, 14 disjoint docs, 5 areas, 5 folds seed=67004) and fresh MV-69 seeds (69001..69005, bootstrap_seed=69100)."
+  },
+  "fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-69 Step 1 must pass independent strong-model D-034 review and merge to main."
+  },
+  "roles": [
+    "propose_or_recommend",
+    "state_limitation_or_caveat",
+    "compare_or_contrast",
+    "define_or_classify",
+    "describe_method_or_procedure",
+    "report_finding_or_observation",
+    "explain_mechanism_or_cause",
+    "provide_background_or_context",
+    "other"
+  ],
+  "marks": [
+    "hedged",
+    "boosted",
+    "cites_source",
+    "quantified",
+    "evaluative",
+    "comparative_or_contrastive",
+    "scope_or_limitation",
+    "causal_or_explanatory",
+    "signposting_or_metadiscourse"
+  ],
+  "active_heads": [
+    "role",
+    "hedged",
+    "boosted",
+    "cites_source",
+    "quantified",
+    "evaluative",
+    "comparative_or_contrastive",
+    "scope_or_limitation",
+    "causal_or_explanatory",
+    "signposting_or_metadiscourse"
+  ],
+  "skip_marks": [],
+  "counts": {
+    "documents": 14,
+    "areas": 5,
+    "sections": 62,
+    "units": 75,
+    "table_rows": 1212,
+    "eval_sentences": 1212,
+    "agreed_by_head": {
+      "role": 826,
+      "hedged": 1145,
+      "boosted": 1179,
+      "cites_source": 1124,
+      "quantified": 1146,
+      "evaluative": 1047,
+      "comparative_or_contrastive": 1150,
+      "scope_or_limitation": 1170,
+      "causal_or_explanatory": 1085,
+      "signposting_or_metadiscourse": 1167
+    },
+    "train_targets_by_head": {
+      "role": 1206,
+      "hedged": 1200,
+      "boosted": 1200,
+      "cites_source": 1211,
+      "quantified": 1211,
+      "evaluative": 1199,
+      "comparative_or_contrastive": 1212,
+      "scope_or_limitation": 1202,
+      "causal_or_explanatory": 1201,
+      "signposting_or_metadiscourse": 1202
+    }
+  },
+  "folds_summary": {
+    "0": {
+      "documents": 3,
+      "eval_sentences": 215,
+      "areas": 3,
+      "area_names": [
+        "engineering",
+        "physics",
+        "top10"
+      ]
+    },
+    "1": {
+      "documents": 3,
+      "eval_sentences": 296,
+      "areas": 3,
+      "area_names": [
+        "computing",
+        "engineering",
+        "social-science"
+      ]
+    },
+    "2": {
+      "documents": 3,
+      "eval_sentences": 282,
+      "areas": 2,
+      "area_names": [
+        "social-science",
+        "top10"
+      ]
+    },
+    "3": {
+      "documents": 2,
+      "eval_sentences": 218,
+      "areas": 2,
+      "area_names": [
+        "computing",
+        "top10"
+      ]
+    },
+    "4": {
+      "documents": 3,
+      "eval_sentences": 201,
+      "areas": 3,
+      "area_names": [
+        "engineering",
+        "physics",
+        "top10"
+      ]
+    }
+  },
+  "role_class_counts": {
+    "propose_or_recommend": {
+      "agreed_main": 40,
+      "reader_a_main": 42,
+      "reader_b_main": 64,
+      "soft_mass_main": 53.0
+    },
+    "state_limitation_or_caveat": {
+      "agreed_main": 48,
+      "reader_a_main": 57,
+      "reader_b_main": 94,
+      "soft_mass_main": 75.0
+    },
+    "compare_or_contrast": {
+      "agreed_main": 43,
+      "reader_a_main": 66,
+      "reader_b_main": 60,
+      "soft_mass_main": 62.5
+    },
+    "define_or_classify": {
+      "agreed_main": 35,
+      "reader_a_main": 37,
+      "reader_b_main": 88,
+      "soft_mass_main": 62.5
+    },
+    "describe_method_or_procedure": {
+      "agreed_main": 55,
+      "reader_a_main": 65,
+      "reader_b_main": 98,
+      "soft_mass_main": 81.5
+    },
+    "report_finding_or_observation": {
+      "agreed_main": 294,
+      "reader_a_main": 366,
+      "reader_b_main": 409,
+      "soft_mass_main": 387.5
+    },
+    "explain_mechanism_or_cause": {
+      "agreed_main": 101,
+      "reader_a_main": 160,
+      "reader_b_main": 135,
+      "soft_mass_main": 147.5
+    },
+    "provide_background_or_context": {
+      "agreed_main": 179,
+      "reader_a_main": 383,
+      "reader_b_main": 202,
+      "soft_mass_main": 290.5
+    },
+    "other": {
+      "agreed_main": 31,
+      "reader_a_main": 36,
+      "reader_b_main": 56,
+      "soft_mass_main": 46.0
+    }
+  },
+  "mark_class_counts": {
+    "hedged": {
+      "agreed_yes": 95,
+      "agreed_no": 1050,
+      "agreed_total": 1145,
+      "train_targets": 1200,
+      "soft_yes_mass": 122.5,
+      "agreed_yes_by_fold": [
+        22,
+        19,
+        26,
+        13,
+        15
+      ]
+    },
+    "boosted": {
+      "agreed_yes": 15,
+      "agreed_no": 1164,
+      "agreed_total": 1179,
+      "train_targets": 1200,
+      "soft_yes_mass": 25.5,
+      "agreed_yes_by_fold": [
+        1,
+        5,
+        6,
+        1,
+        2
+      ]
+    },
+    "cites_source": {
+      "agreed_yes": 119,
+      "agreed_no": 1005,
+      "agreed_total": 1124,
+      "train_targets": 1211,
+      "soft_yes_mass": 162.5,
+      "agreed_yes_by_fold": [
+        16,
+        49,
+        34,
+        5,
+        15
+      ]
+    },
+    "quantified": {
+      "agreed_yes": 161,
+      "agreed_no": 985,
+      "agreed_total": 1146,
+      "train_targets": 1211,
+      "soft_yes_mass": 193.5,
+      "agreed_yes_by_fold": [
+        27,
+        40,
+        43,
+        33,
+        18
+      ]
+    },
+    "evaluative": {
+      "agreed_yes": 177,
+      "agreed_no": 870,
+      "agreed_total": 1047,
+      "train_targets": 1199,
+      "soft_yes_mass": 253.0,
+      "agreed_yes_by_fold": [
+        39,
+        70,
+        25,
+        13,
+        30
+      ]
+    },
+    "comparative_or_contrastive": {
+      "agreed_yes": 59,
+      "agreed_no": 1091,
+      "agreed_total": 1150,
+      "train_targets": 1212,
+      "soft_yes_mass": 90.0,
+      "agreed_yes_by_fold": [
+        10,
+        18,
+        13,
+        9,
+        9
+      ]
+    },
+    "scope_or_limitation": {
+      "agreed_yes": 11,
+      "agreed_no": 1159,
+      "agreed_total": 1170,
+      "train_targets": 1202,
+      "soft_yes_mass": 27.0,
+      "agreed_yes_by_fold": [
+        0,
+        4,
+        1,
+        4,
+        2
+      ]
+    },
+    "causal_or_explanatory": {
+      "agreed_yes": 209,
+      "agreed_no": 876,
+      "agreed_total": 1085,
+      "train_targets": 1201,
+      "soft_yes_mass": 267.0,
+      "agreed_yes_by_fold": [
+        42,
+        52,
+        44,
+        38,
+        33
+      ]
+    },
+    "signposting_or_metadiscourse": {
+      "agreed_yes": 67,
+      "agreed_no": 1100,
+      "agreed_total": 1167,
+      "train_targets": 1202,
+      "soft_yes_mass": 84.5,
+      "agreed_yes_by_fold": [
+        12,
+        19,
+        11,
+        18,
+        7
+      ]
+    }
+  },
+  "class_share_loss": [
+    {
+      "role": 1.737133,
+      "hedged": 0.284997,
+      "boosted": 0.084168,
+      "cites_source": 0.385654,
+      "quantified": 0.405107,
+      "evaluative": 0.483436,
+      "comparative_or_contrastive": 0.254416,
+      "scope_or_limitation": 0.093767,
+      "causal_or_explanatory": 0.479208,
+      "signposting_or_metadiscourse": 0.225608
+    },
+    {
+      "role": 1.779489,
+      "hedged": 0.301815,
+      "boosted": 0.075107,
+      "cites_source": 0.334983,
+      "quantified": 0.405219,
+      "evaluative": 0.453155,
+      "comparative_or_contrastive": 0.214315,
+      "scope_or_limitation": 0.085482,
+      "causal_or_explanatory": 0.501045,
+      "signposting_or_metadiscourse": 0.223208
+    },
+    {
+      "role": 1.766129,
+      "hedged": 0.28877,
+      "boosted": 0.065525,
+      "cites_source": 0.34762,
+      "quantified": 0.410251,
+      "evaluative": 0.50945,
+      "comparative_or_contrastive": 0.262859,
+      "scope_or_limitation": 0.101521,
+      "causal_or_explanatory": 0.492679,
+      "signposting_or_metadiscourse": 0.252477
+    },
+    {
+      "role": 1.75894,
+      "hedged": 0.303089,
+      "boosted": 0.082077,
+      "cites_source": 0.41113,
+      "quantified": 0.392045,
+      "evaluative": 0.517963,
+      "comparative_or_contrastive": 0.25865,
+      "scope_or_limitation": 0.064681,
+      "causal_or_explanatory": 0.487449,
+      "signposting_or_metadiscourse": 0.229024
+    },
+    {
+      "role": 1.705427,
+      "hedged": 0.291061,
+      "boosted": 0.089394,
+      "cites_source": 0.400588,
+      "quantified": 0.427492,
+      "evaluative": 0.493514,
+      "comparative_or_contrastive": 0.268084,
+      "scope_or_limitation": 0.085654,
+      "causal_or_explanatory": 0.479928,
+      "signposting_or_metadiscourse": 0.271625
+    }
+  ],
+  "mv67_rehearsal_status": {
+    "overall_role_kappa": 0.6126,
+    "outside_mean_share": 0.0381,
+    "roles_passing_kappa": 6,
+    "marks_passing_kappa": 7,
+    "roles_below_kappa_0_60": [
+      {
+        "name": "define_or_classify",
+        "kappa": 0.5401,
+        "both_yes": 35
+      },
+      {
+        "name": "provide_background_or_context",
+        "kappa": 0.5089,
+        "both_yes": 179
+      }
+    ],
+    "marks_below_kappa_0_60": [
+      {
+        "name": "boosted",
+        "kappa": 0.5803,
+        "both_yes": 15
+      },
+      {
+        "name": "scope_or_limitation",
+        "kappa": 0.3981,
+        "both_yes": 11
+      }
+    ],
+    "adapter_note": "Deterministic report_compat.json and table_compat.jsonl adapters written inside the private mv69-r313 folder allow move_tagger_multi.plan to run unmodified on all 10 heads (role [8 named D-112 v3 roles + other] + 9 marks, skip_marks=[]) without editing move_tagger_multi.py, move_tagger_serve.py, d112_v2_multihead_rehearsal.py, d112_v2_balanced_loss_rehearsal.py, or any MV-67 artifact."
+  },
+  "planned_fits": {
+    "search": 0,
+    "base_final": 30,
+    "max_with_replacements": 50,
+    "arms": [
+      "shared",
+      "only:role"
+    ],
+    "folds": 5,
+    "folds_seed": 67004,
+    "base_seeds": [
+      69001,
+      69002,
+      69003
+    ],
+    "replacement_seeds": [
+      69004,
+      69005
+    ],
+    "lr_selection_note": "move_tagger_multi.py takes a fixed learning_rate rather than an internal search grid; held constant at 1e-4 (from MV-47 audited grid [1e-4, 2e-4, 3e-4] and MV-68 balanced-loss baseline) to isolate D-112 v3 scheme quality as the controlled delta."
+  },
+  "training_settings": {
+    "encoder_kind": "hf",
+    "encoder_precision": "bf16",
+    "encoder_attention": "sdpa",
+    "max_tokens": 2048,
+    "include_heading_and_para_marks": false,
+    "top_up_in_train": false,
+    "arms": [
+      "shared",
+      "only:role"
+    ],
+    "loss_weights": {
+      "role": 1.0,
+      "hedged": 0.1111111111111111,
+      "boosted": 0.1111111111111111,
+      "cites_source": 0.1111111111111111,
+      "quantified": 0.1111111111111111,
+      "evaluative": 0.1111111111111111,
+      "comparative_or_contrastive": 0.1111111111111111,
+      "scope_or_limitation": 0.1111111111111111,
+      "causal_or_explanatory": 0.1111111111111111,
+      "signposting_or_metadiscourse": 0.1111111111111111
+    },
+    "loss_weights_role_share": 0.5,
+    "loss_weights_marks_total_share": 0.5,
+    "loss_weights_total_sum": 2.0,
+    "mv47_audited_lr_grid": [
+      0.0001,
+      0.0002,
+      0.0003
+    ],
+    "learning_rate": 0.0001,
+    "epochs": 24,
+    "warmup_share": 0.1,
+    "sections_per_update": 1,
+    "weight_decay": 0.01,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "epsilon": 1e-08,
+    "clip_grad_norm": 1.0,
+    "dropout": 0.1,
+    "seeds": [
+      69001,
+      69002,
+      69003
+    ],
+    "replacement_seeds": [
+      69004,
+      69005
+    ],
+    "stall_judge_epoch": 12,
+    "stall": {
+      "role": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "hedged": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "boosted": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "cites_source": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "quantified": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "evaluative": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "comparative_or_contrastive": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "scope_or_limitation": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "causal_or_explanatory": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "signposting_or_metadiscourse": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      }
+    },
+    "evaluation": {
+      "role_other_is_miss": false,
+      "bars": {
+        "role": 0.6,
+        "hedged": 0.6,
+        "boosted": 0.6,
+        "cites_source": 0.6,
+        "quantified": 0.6,
+        "evaluative": 0.6,
+        "comparative_or_contrastive": 0.6,
+        "scope_or_limitation": 0.6,
+        "causal_or_explanatory": 0.6,
+        "signposting_or_metadiscourse": 0.6
+      },
+      "margins": {
+        "role": 0.02,
+        "hedged": 0.02,
+        "boosted": 0.02,
+        "cites_source": 0.02,
+        "quantified": 0.02,
+        "evaluative": 0.02,
+        "comparative_or_contrastive": 0.02,
+        "scope_or_limitation": 0.02,
+        "causal_or_explanatory": 0.02,
+        "signposting_or_metadiscourse": 0.02
+      },
+      "min_train_floor": 0.6,
+      "bootstrap_draws": 2000,
+      "bootstrap_seed": 69100
+    }
+  },
+  "plan_token_ids_sha256": "dd0fe4212daaf184c04ea223ddc50a6a0413b8072b32249168a00ac7a860affe",
+  "plan_targets_sha256": "357abacde2e3a09f0a38e917b6efa6473619970abe8b029fd1d624fce97f63f8",
+  "freeze_sha256": "d597d9a3f0ffa74fbef3c5af1829fda7a0dc1a5988f23da386a1090ae53a523d",
+  "plan_sha256": "6491cba1d5518b4ad2cffd0251f6839012a6310ac2299305bc6a61c579eb5ad5",
+  "artifacts_sha256": {
+    "report_compat.json": "4a9cf9772ce55e79d794516affbdf0bf08bcdd7852708cd72568280d2f4156a8",
+    "table_compat.jsonl": "357e2f070f1237e38e95432c9754e7ab614a27c900f4f3b668fe963f8d05a1e6",
+    "config.json": "c259a3e53dc07c1012b67d39851ccfba1e1db272a3fb3e103c8f423cc43a1b87",
+    "plan.json": "6491cba1d5518b4ad2cffd0251f6839012a6310ac2299305bc6a61c579eb5ad5"
+  },
+  "mv67_inputs_sha256": {
+    "freeze.json": "7544f63a4fafd0ee9e8636fc44dd48c80288fc083c31b56d098af6e1da3faa9a",
+    "scheme.json": "516c97ed6f1c31aa4cdb023a7e0efaa25899ca29aa6649d23848532d3cbfe55b",
+    "config.json": "61f72d0911b95083eab7845a4038448409e42ef0782720dcdf34ff26a5abf0d3",
+    "sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2",
+    "run/report.json": "916646d7c8d0ec4606b1fae9c6fb464ecf5a246b0b3557ba9bec8c8329081000",
+    "run/table.jsonl": "dea9631c5559f90007ca6459fe2bd221c0a0c732cb944ddd081586ea47ce1023"
+  },
+  "model_files_sha256": {
+    "config.json": "1609d59e627c33eaed524b4f01e546d42e84190a079a5a5ded84b212c41c324f",
+    "model.safetensors": "340ac08b74eef0d7bdec2d7981a6a3d4249bf0e6aab60634b72ad02c2b8023a9",
+    "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+    "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+    "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+  },
+  "code_sha256": {
+    "d112_v3_multihead_rehearsal.py": "ed2fa06fd83b63190967c7a3a9cac19c773b167323ad936efc913fde6d8dd33b",
+    "d112_v2_balanced_loss_rehearsal.py": "f1894f40a744b4fb0c1c658e4eb711e9f2a9d99200fbbf3381f9d89a9bbaf03f",
+    "d112_v2_multihead_rehearsal.py": "1987de7611ec41a19b5e71915a2249064cf22c2ad8dd7f899b7ec5df2d131919",
+    "move_tagger_multi.py": "4a5294a0f7d50076034eb800b2c084167d7e3337b640cd791e612556408bea82",
+    "move_tagger_serve.py": "02a0d6cdbe3960d80bcede8f54ad63aa6ca0b04c095d30a74b1487eefa371807",
+    "closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487"
+  }
+}
