@@ -473,10 +473,10 @@ class D112Pooled3xLargeRehearsalTests(unittest.TestCase):
             plan69, sha69 = mtm._planned(out_mv69)
             plan68, sha68 = mtm._planned(out_mv68)
 
-            _write_predictions_pair(out_mv76, plan76, sha76, accuracy=0.95, seed=21)
-            _write_predictions_pair(out_mv75, plan75, sha75, accuracy=0.78, seed=22)
-            _write_predictions_pair(out_mv74, plan74, sha74, accuracy=0.70, seed=23)
-            _write_predictions_pair(out_mv69, plan69, sha69, accuracy=0.45, seed=24)
+            _write_predictions_pair(out_mv76, plan76, sha76, accuracy=0.98, seed=21)
+            _write_predictions_pair(out_mv75, plan75, sha75, accuracy=0.60, seed=22)
+            _write_predictions_pair(out_mv74, plan74, sha74, accuracy=0.55, seed=23)
+            _write_predictions_pair(out_mv69, plan69, sha69, accuracy=0.40, seed=24)
             _write_predictions_pair(out_mv68, plan68, sha68, accuracy=1.00, seed=25)
 
             cmp_out = root / 'subset_compare.json'
@@ -534,13 +534,13 @@ class D112Pooled3xLargeRehearsalTests(unittest.TestCase):
                     places=12,
                 )
                 self.assertAlmostEqual(
-                    p3_cmp['metrics']['shared__role'][field]['low'],
-                    indep[field]['low'],
+                    p3_cmp['metrics']['shared__role'][field]['interval'][0],
+                    indep[field]['interval'][0],
                     places=12,
                 )
                 self.assertAlmostEqual(
-                    p3_cmp['metrics']['shared__role'][field]['high'],
-                    indep[field]['high'],
+                    p3_cmp['metrics']['shared__role'][field]['interval'][1],
+                    indep[field]['interval'][1],
                     places=12,
                 )
 
