@@ -370,6 +370,25 @@ class GoldBuildTests(unittest.TestCase):
                 gold.build(scheme_p, sec_p2, cfg_p, base / 'out2', base / 'root2')
             self.assertIn('example', str(ctx.exception).lower())
 
+    def test_build_succeeds_without_host_reviewserver_template(self):
+        real_is_file = Path.is_file
+
+        def _hide_reviewserver(path_self):
+            if str(path_self).startswith('/work/reviewserver'):
+                return False
+            return real_is_file(path_self)
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(Path, 'is_file', _hide_reviewserver):
+            base = Path(td)
+            scheme_p = base / 'scheme.json'
+            sections_p = base / 'sections.jsonl'
+            cfg_p = base / 'config.json'
+            _write_json(scheme_p, _invented_scheme())
+            _write_jsonl(sections_p, _invented_sections(n_docs=1, sents_per_doc=2))
+            _write_json(cfg_p, _invented_config(tasks=['role']))
+            res = gold.build(scheme_p, sections_p, cfg_p, base / 'out', base / 'root')
+            self.assertEqual(res['counts']['sentences'], 2)
+
 
 class GoldSummaryAndReadTests(unittest.TestCase):
     def _setup_run(self, base: Path, *, cfg_overrides=None, n_docs=4, sents_per_doc=4):
