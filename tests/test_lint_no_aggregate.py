@@ -98,10 +98,27 @@ class LintNoAggregateTest(unittest.TestCase):
     def test_default_targets_follow_panel(self):
         targets = lint.default_targets(ROOT / 'service' / 'verify_panel.py')
         self.assertEqual(len(targets), len(set(targets)))
-        self.assertEqual(targets[:4], lint.DEFAULT_TARGETS)
+        self.assertEqual(targets[:len(lint.DEFAULT_TARGETS)], lint.DEFAULT_TARGETS)
         real = lint.panel_implementations(ROOT / 'service' / 'verify_panel.py')
         self.assertTrue(real)
         self.assertTrue(set(real) <= set(targets))
+
+    def test_default_targets_include_all_six_axis_modules(self):
+        targets = lint.default_targets(ROOT / 'service' / 'verify_panel.py')
+        expected = {
+            'service/support_check.py',
+            'service/length_delta.py',
+            'service/number_check.py',
+            'service/verify_panel.py',
+            'service/move_check.py',
+            'service/meaning_check.py',
+            'service/register_fit_check.py',
+            'service/grammar_check.py',
+        }
+        self.assertTrue(expected <= set(lint.DEFAULT_TARGETS))
+        self.assertTrue(expected <= set(targets))
+        result = run()
+        self.assertEqual((result.returncode, result.stdout), (0, ''))
 
 
 if __name__ == '__main__':
