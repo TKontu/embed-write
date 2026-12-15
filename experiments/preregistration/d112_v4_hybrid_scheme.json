@@ -435,10 +435,10 @@
     "compare_vs_mv67": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-73 compare\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.d112_v4_hybrid_scheme compare --out /work/embed-write/output/moves/mv73-r313 --mv67-dir /work/embed-write/output/moves/mv67-r313 --prereg experiments/preregistration/d112_v4_hybrid_scheme.json"
   },
   "sha256": {
-    "scheme.json": "0b556a3d5403a5d4b8c88a9b5d3482c71e2b801f5e8eedb0fa2ebd9e5568af9d",
+    "scheme.json": "682fbb129f2e4d01e437942688a2a3256666feabf0610c2a89c98fdae743a3fe",
     "rollup_map.json": "ae46a1d19a9f9181a71528e4ba22a69fc80cf8b2f405041a4109244f56d4f6ea",
     "sections.jsonl": "6f00a9af9d5c58c7c8031cbb5689696e329646da699dd61c66ab0ae1ed642e46",
-    "freeze.json": "0d12751abf7a0e5823e6ce26cdb62cab587f9ee7788333d78531cb448f52d130"
+    "freeze.json": "eb78ff50ee1600d13cd36687968fce3b064159cab9cb0474c3528887104ec89a"
   },
   "upstream_sha256": {
     "mv67-r313/scheme.json": "516c97ed6f1c31aa4cdb023a7e0efaa25899ca29aa6649d23848532d3cbfe55b",
@@ -465,7 +465,7 @@
     "mv71-r313/sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2"
   },
   "code_sha256": {
-    "d112_v4_hybrid_scheme.py": "415cf1d8f131db76d90d7b8cd8e44350c69a1db5396acd860aaa96a903d9081b",
+    "d112_v4_hybrid_scheme.py": "2fcfdf75e7aea54d8d6c5e343cc47b499ee9cfcf4872705539d52b986655528e",
     "d114_atomic_scheme.py": "fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb",
     "d112_v3_scheme.py": "e6c4453f85734c30d4fe565d7faaeb774a790ca68511bb2e66315c5910119019",
     "closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",

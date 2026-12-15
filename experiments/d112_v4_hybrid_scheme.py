@@ -33,6 +33,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import time
 
 from experiments import card_rule
@@ -212,7 +213,14 @@ OWN_WORK_HYBRID_RULE = (
     'originating OUTSIDE the present investigation.'
 )
 
-LIMITATION_PRIORITY_HYBRID_RULE = v3.LIMITATION_PRIORITY_RULE
+LIMITATION_PRIORITY_HYBRID_RULE = (
+    'Limitation-Priority Rule (CRITICAL — apply BEFORE roles 7, 8, or 9):\n'
+    'Any sentence whose primary rhetorical purpose is to state a constraint, caveat, boundary condition, '
+    'missing data, methodological weakness, failure mode, breakdown/invalidity, or scope restriction of the '
+    'analysis, system, or claim MUST be labelled state_limitation_or_caveat even if it mentions a cause, '
+    'mechanism, or background factor. Do NOT route caveats or weaknesses into explain_mechanism_or_cause, '
+    'orient_document, or provide_background.'
+)
 
 BACKGROUND_EXCLUSION_HYBRID_RULE = (
     'Background-Exclusion & Causal-Link Rule (CRITICAL — separates roles 4, 6, 7, 8, and 9):\n'
@@ -309,7 +317,51 @@ def _remap_mark_against(name: str) -> str:
     return mapping.get(name, name)
 
 
-def _normalize_boundaries(cat_name: str, boundaries: list[dict], remap_fn) -> list[dict]:
+_ROLE_CROSSREF_RE = re.compile(
+    r'\b('
+    r'provide_background_or_context|compare_or_contrast|report_finding|explain_cause|'
+    r'state_limitation|state_caveat|describe_method'
+    r')\b'
+)
+
+_MARK_CROSSREF_RE = re.compile(r'\b(scope_or_limitation|boosted)\b')
+
+
+def _remap_role_crossrefs(text: str, *, expand_bg: bool = False) -> str:
+    """Replace stale MV-67/MV-71 role cross-reference identifiers with valid D-112 v4 hybrid names."""
+    bg_target = 'orient_document or provide_background' if expand_bg else 'provide_background'
+    mapping = {
+        'provide_background_or_context': bg_target,
+        'compare_or_contrast': 'compare',
+        'report_finding': 'report_finding_or_observation',
+        'explain_cause': 'explain_mechanism_or_cause',
+        'state_limitation': 'state_limitation_or_caveat',
+        'state_caveat': 'state_limitation_or_caveat',
+        'describe_method': 'describe_method_or_procedure',
+    }
+    out = _ROLE_CROSSREF_RE.sub(lambda m: mapping[m.group(1)], text)
+    if expand_bg:
+        out = out.replace(
+            'explain_mechanism_or_cause or orient_document or provide_background',
+            'explain_mechanism_or_cause, orient_document, or provide_background',
+        )
+    out = out.replace('signposting=yes', 'signposting_or_metadiscourse=yes')
+    return out
+
+
+def _remap_mark_crossrefs(text: str) -> str:
+    """Replace stale MV-67/MV-71 mark cross-reference identifiers with valid D-112 v4 hybrid names."""
+    out = _MARK_CROSSREF_RE.sub(
+        lambda m: 'scope_bounded/flags_limitation' if m.group(1) == 'scope_or_limitation' else 'epistemic_certainty',
+        text,
+    )
+    out = out.replace('scope_bounded/flags_limitation marks', 'scope_bounded/flags_limitation mark')
+    out = out.replace('comparative=yes', 'comparative_or_contrastive=yes')
+    out = out.replace('signposting=yes', 'signposting_or_metadiscourse=yes')
+    return out
+
+
+def _normalize_boundaries(cat_name: str, boundaries: list[dict], remap_fn, rule_remap_fn) -> list[dict]:
     seen: set[str] = set()
     out: list[dict] = []
     for cb in boundaries:
@@ -317,17 +369,19 @@ def _normalize_boundaries(cat_name: str, boundaries: list[dict], remap_fn) -> li
         if target == cat_name or target in seen:
             continue
         seen.add(target)
-        out.append({'against': target, 'rule': cb['rule']})
+        out.append({'against': target, 'rule': rule_remap_fn(cb['rule'])})
     return out
 
 
 def build_hybrid_scheme() -> dict:
     """Build the D-112 v4 selective hybrid Stage 1 scheme (9 roles + other, 10 marks).
 
-    Keeps MV-67 v3's 6 proven compact roles and 6 proven marks verbatim, and adopts ONLY MV-71's
-    4 surgical wins: (1) provide_background_or_context -> orient_document + provide_background,
+    Keeps MV-67 v3's 6 proven compact roles and 6 proven marks verbatim (core definitions & positive
+    examples), and adopts ONLY MV-71's 4 surgical wins:
+    (1) provide_background_or_context -> orient_document + provide_background,
     (2) compare_or_contrast -> compare, (3) boosted -> epistemic_certainty, and
     (4) scope_or_limitation -> scope_bounded + flags_limitation plus MV-71's quantified prompt.
+    Cross-reference identifiers and 9-role index ranges are normalized to the hybrid inventory.
     """
     v3_scheme = v3.build_v3_scheme()
     d114_scheme = d114.build_atomic_scheme()
@@ -344,9 +398,21 @@ def build_hybrid_scheme() -> dict:
         else:
             item = d114_roles[name]
             item['source_origin'] = 'mv71_d114_surgical_win'
+        item['test'] = _remap_role_crossrefs(item['test'], expand_bg=True)
+        if name == 'orient_document':
+            item['test'] = item['test'].replace('ask ONLY after roles 1-10', 'ask ONLY after roles 1-7')
+        elif name == 'provide_background':
+            item['test'] = item['test'].replace('ask ONLY after roles 1-11', 'ask ONLY after roles 1-8')
         item['contrastive_boundaries'] = _normalize_boundaries(
-            name, item.get('contrastive_boundaries', []), _remap_role_against
+            name, item.get('contrastive_boundaries', []), _remap_role_against, _remap_role_crossrefs
         )
+        remapped_nms: list[dict] = []
+        for nm in item.get('near_misses', []):
+            why = nm['why_not']
+            if name == 'describe_method_or_procedure' and 'Section 3 outlines' in nm['text']:
+                why = why.replace('-> provide_background_or_context', '-> orient_document')
+            remapped_nms.append({'text': nm['text'], 'why_not': _remap_role_crossrefs(why)})
+        item['near_misses'] = remapped_nms
         roles.append(item)
 
     marks: list[dict] = []
@@ -357,9 +423,15 @@ def build_hybrid_scheme() -> dict:
         else:
             item = d114_marks[name]
             item['source_origin'] = 'mv71_d114_surgical_win'
+        if 'no' in item:
+            item['no'] = _remap_mark_crossrefs(item['no'])
         item['contrastive_boundaries'] = _normalize_boundaries(
-            name, item.get('contrastive_boundaries', []), _remap_mark_against
+            name, item.get('contrastive_boundaries', []), _remap_mark_against, _remap_mark_crossrefs
         )
+        item['near_misses'] = [
+            {'text': nm['text'], 'why_not': _remap_mark_crossrefs(nm['why_not'])}
+            for nm in item.get('near_misses', [])
+        ]
         marks.append(item)
 
     scheme = {
@@ -371,7 +443,7 @@ def build_hybrid_scheme() -> dict:
         ),
         'roles': roles,
         'marks': marks,
-        'other': v3_scheme['other'],
+        'other': v3_scheme['other'].replace('roles 1-8', 'roles 1-9'),
         'examples_line': v3_scheme['examples_line'],
     }
     return cl.check_scheme(scheme)
@@ -1151,9 +1223,10 @@ def verify_freeze(
             raise SystemExit(f'refused: missing freeze artifact {rel}')
         got = _sha256_file(path)
         exp_sha = expected_hashes.get(rel)
-        if exp_sha and got != exp_sha:
+        if not exp_sha or got != exp_sha:
             raise SystemExit(
-                f'refused: freeze hash mismatch for {rel} (expected {exp_sha[:12]}, got {got[:12]})'
+                f'refused: freeze hash mismatch for {rel} '
+                f'(expected {str(exp_sha or "<missing>")[:12]}, got {got[:12]})'
             )
         actual_hashes[rel] = got
 
@@ -1167,12 +1240,12 @@ def verify_freeze(
     }
     for name, path in code_files.items():
         exp_c = expected_code.get(name)
-        if exp_c:
-            got_c = _sha256_file(path)
-            if got_c != exp_c:
-                raise SystemExit(
-                    f'refused: code hash mismatch for {name} (expected {exp_c[:12]}, got {got_c[:12]})'
-                )
+        got_c = _sha256_file(path)
+        if not exp_c or got_c != exp_c:
+            raise SystemExit(
+                f'refused: code hash mismatch for {name} '
+                f'(expected {str(exp_c or "<missing>")[:12]}, got {got_c[:12]})'
+            )
 
     scheme = cl.check_scheme(json.loads(rel_paths['scheme.json'].read_bytes()))
     rollup_map = json.loads(rel_paths['rollup_map.json'].read_bytes())
@@ -1409,9 +1482,9 @@ def evaluate_verdict(
     base_marks_pass = int(mv67_baseline['marks_passing_kappa'])
     base_mean_mark_k = float(mv67_baseline['mean_mark_kappa'])
 
-    delta_rolled_role_k = float(rolled_up_overall_role_kappa) - base_role_k
-    delta_out = float(outside_mean) - base_out
-    delta_mean_mark_k = float(rolled_up_mean_mark_kappa) - base_mean_mark_k
+    delta_rolled_role_k = round(float(rolled_up_overall_role_kappa) - base_role_k, 6)
+    delta_out = round(float(outside_mean) - base_out, 6)
+    delta_mean_mark_k = round(float(rolled_up_mean_mark_kappa) - base_mean_mark_k, 6)
 
     hybrid_roles_060 = sum(
         1 for k in hybrid_roles_kappas.values() if k is not None and float(k) >= 0.60
@@ -1421,7 +1494,7 @@ def evaluate_verdict(
     )
 
     v1_coverage = (
-        float(outside_mean) <= base_out + 0.0200
+        delta_out <= 0.0200
         and float(outside_A) <= 0.25
         and float(outside_B) <= 0.25
     )

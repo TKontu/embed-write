@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import threading
 import unittest
@@ -323,25 +324,29 @@ class TestD112V4HybridScheme(unittest.TestCase):
         hyb_roles = {r['name']: r for r in scheme['roles']}
         hyb_marks = {m['name']: m for m in scheme['marks']}
 
-        # 6 proven MV-67 compact roles kept verbatim (definition, test, examples, near_misses)
+        # 6 proven MV-67 compact roles kept verbatim (core definition, positive examples, near-miss texts)
         for name in VERBATIM_V3_ROLES:
             self.assertEqual(hyb_roles[name]['definition'], v3_roles[name]['definition'])
-            self.assertEqual(hyb_roles[name]['test'], v3_roles[name]['test'])
             self.assertEqual(hyb_roles[name]['examples'], v3_roles[name]['examples'])
-            self.assertEqual(hyb_roles[name]['near_misses'], v3_roles[name]['near_misses'])
+            self.assertEqual(
+                [nm['text'] for nm in hyb_roles[name]['near_misses']],
+                [nm['text'] for nm in v3_roles[name]['near_misses']],
+            )
 
         # 3 MV-71 surgical role wins adopted (compare, orient_document, provide_background)
         for name in ADOPTED_MV71_ROLES:
             self.assertEqual(hyb_roles[name]['definition'], d114_roles[name]['definition'])
             self.assertEqual(hyb_roles[name]['examples'], d114_roles[name]['examples'])
 
-        # 6 proven MV-67 marks kept verbatim (avoiding MV-71's evaluative/hedged over-tightening)
+        # 6 proven MV-67 marks kept verbatim (core definition, test, positive examples, near-miss texts)
         for name in VERBATIM_V3_MARKS:
             self.assertEqual(hyb_marks[name]['definition'], v3_marks[name]['definition'])
             self.assertEqual(hyb_marks[name]['test'], v3_marks[name]['test'])
-            self.assertEqual(hyb_marks[name]['no'], v3_marks[name]['no'])
             self.assertEqual(hyb_marks[name]['examples'], v3_marks[name]['examples'])
-            self.assertEqual(hyb_marks[name]['near_misses'], v3_marks[name]['near_misses'])
+            self.assertEqual(
+                [nm['text'] for nm in hyb_marks[name]['near_misses']],
+                [nm['text'] for nm in v3_marks[name]['near_misses']],
+            )
 
         # 4 MV-71 surgical mark wins adopted (epistemic_certainty, quantified, scope_bounded, flags_limitation)
         for name in ADOPTED_MV71_MARKS:
@@ -833,6 +838,175 @@ class TestD112V4HybridScheme(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+    def test_rendered_role_prompt_has_no_stale_role_names_or_invalid_index_ranges(self):
+        scheme = exp.build_hybrid_scheme()
+        dummy_view = {
+            'heading': 'Test Heading',
+            'paragraphs': [{'text': 'Sentence one. Sentence two.', 'frame': ['Sentence one.', 'Sentence two.']}],
+        }
+        r_prompt = exp.build_role_prompt(dummy_view, (0, 2), scheme)
+
+        # Multi-word stale MV-67/MV-71 role names must never appear anywhere in rendered role prompt
+        stale_multiword_roles = (
+            'provide_background_or_context',
+            'compare_or_contrast',
+            'report_finding',
+            'explain_cause',
+            'state_limitation',
+            'state_caveat',
+            'describe_method',
+        )
+        for stale in stale_multiword_roles:
+            matches = re.findall(rf'\b{re.escape(stale)}\b', r_prompt)
+            self.assertEqual(matches, [], f'stale role name {stale!r} found in rendered role prompt')
+
+        # Single-word stale MV-71 role names must never appear in role-identifier positions
+        stale_single_role_id_re = re.compile(
+            r'(?:->|vs|choose|use|Then|NOT|belongs? to|into|in)\s+(?:define|classify|propose|recommend)\b'
+            r'|^-\s+(?:define|classify|propose|recommend):',
+            re.MULTILINE,
+        )
+        self.assertEqual(stale_single_role_id_re.findall(r_prompt), [])
+
+        # Invalid role-index ranges for a 9-role scheme must never appear
+        self.assertNotIn('roles 1-8', scheme['other'])
+        self.assertIn('roles 1-9', scheme['other'])
+        self.assertNotIn('roles 1-10', r_prompt)
+        self.assertNotIn('roles 1-11', r_prompt)
+        self.assertNotIn('BEFORE roles 7 or 8', r_prompt)
+        self.assertIn('BEFORE roles 7, 8, or 9', r_prompt)
+
+        hyb_roles = {r['name']: r for r in scheme['roles']}
+        self.assertIn('ask ONLY after roles 1-7', hyb_roles['orient_document']['test'])
+        self.assertIn('ask ONLY after roles 1-8', hyb_roles['provide_background']['test'])
+
+        # Misrouted describe_method_or_procedure near-miss must route to orient_document
+        method_nms = hyb_roles['describe_method_or_procedure']['near_misses']
+        sec3_nms = [nm for nm in method_nms if 'Section 3 outlines' in nm['text']]
+        self.assertEqual(len(sec3_nms), 1)
+        self.assertIn('-> orient_document', sec3_nms[0]['why_not'])
+
+    def test_rendered_mark_prompts_have_no_stale_mark_names(self):
+        scheme = exp.build_hybrid_scheme()
+        dummy_view = {
+            'heading': 'Test Heading',
+            'paragraphs': [{'text': 'Sentence one. Sentence two.', 'frame': ['Sentence one.', 'Sentence two.']}],
+        }
+        stale_mark_identifier_re = re.compile(
+            r'(?:(?:->|vs|\()\s*(?:comparative|causal|signposting)\b'
+            r'|\b(?:comparative|causal|signposting)\s*=)'
+        )
+        for m in scheme['marks']:
+            m_prompt = exp.build_mark_prompt(dummy_view, (0, 2), m)
+            for stale in ('scope_or_limitation', 'boosted'):
+                matches = re.findall(rf'\b{re.escape(stale)}\b', m_prompt)
+                self.assertEqual(
+                    matches,
+                    [],
+                    f"stale mark name {stale!r} found in rendered mark prompt for {m['name']!r}",
+                )
+            self.assertEqual(
+                stale_mark_identifier_re.findall(m_prompt),
+                [],
+                f"stale bare mark identifier found in rendered mark prompt for {m['name']!r}",
+            )
+
+    def test_evaluate_verdict_float_boundary_at_06026_vs_06025(self):
+        relabel_ok = {
+            'A': {'micro_share': 0.96, 'all_tasks_hold': True, 'holds': True},
+            'B': {'micro_share': 0.94, 'all_tasks_hold': True, 'holds': True},
+        }
+        good_hyb_roles = {r: 0.68 for r in EXPECTED_HYBRID_ROLES}
+        good_hyb_marks = {m: 0.72 for m in EXPECTED_HYBRID_MARKS}
+
+        # Exact 0.6026 (delta = -0.0100 vs 0.6126) must NOT trigger F1 despite IEEE-754 drift
+        v_exact = exp.evaluate_verdict(
+            total_sentences=1201,
+            n_both_roles=1195,
+            relabel_summary=relabel_ok,
+            outside_A=0.04,
+            outside_B=0.04,
+            outside_mean=0.04,
+            hybrid_overall_role_kappa=0.61,
+            hybrid_roles_kappas=good_hyb_roles,
+            hybrid_marks_kappas=good_hyb_marks,
+            rolled_up_overall_role_kappa=0.6026,
+            rolled_up_roles_passing=6,
+            rolled_up_marks_passing=8,
+            rolled_up_mean_mark_kappa=0.70,
+        )
+        self.assertFalse(v_exact['checks']['F1_rolled_up_role_degradation'])
+        self.assertEqual(v_exact['verdict'], 'mixed / partial advance')
+
+        # 0.6025 (delta = -0.0101 < -0.0100) MUST trigger F1
+        v_below = exp.evaluate_verdict(
+            total_sentences=1201,
+            n_both_roles=1195,
+            relabel_summary=relabel_ok,
+            outside_A=0.04,
+            outside_B=0.04,
+            outside_mean=0.04,
+            hybrid_overall_role_kappa=0.61,
+            hybrid_roles_kappas=good_hyb_roles,
+            hybrid_marks_kappas=good_hyb_marks,
+            rolled_up_overall_role_kappa=0.6025,
+            rolled_up_roles_passing=6,
+            rolled_up_marks_passing=8,
+            rolled_up_mean_mark_kappa=0.70,
+        )
+        self.assertTrue(v_below['checks']['F1_rolled_up_role_degradation'])
+        self.assertEqual(v_below['verdict'], 'does not advance over v3')
+
+    def test_verify_freeze_refuses_missing_or_empty_sha256_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fx = _make_synthetic_moves_fixture(root, n_elig_docs=13, stretches_per_doc=2, sents_per_stretch=2)
+            out_dir = fx['moves'] / 'mv73-r313'
+            prereg_path = root / 'd112_v4_hybrid_scheme.json'
+            exp.freeze(
+                moves_dir=fx['moves'],
+                out_dir=out_dir,
+                prereg_path=prereg_path,
+                target_sentences=50,
+                min_documents=13,
+                views_override=fx['views'],
+                areas_override=fx['area_of'],
+                verify_pinned_upstream=False,
+            )
+            orig_prereg = json.loads(prereg_path.read_bytes())
+
+            # 1. Missing freeze sha256 key must refuse
+            missing_art = copy.deepcopy(orig_prereg)
+            del missing_art['sha256']['scheme.json']
+            _write_json(prereg_path, missing_art)
+            with self.assertRaises(SystemExit) as cm1:
+                exp.verify_freeze(out_dir, prereg_path=prereg_path)
+            self.assertIn('scheme.json', str(cm1.exception))
+
+            # 2. Empty freeze sha256 value must refuse
+            empty_art = copy.deepcopy(orig_prereg)
+            empty_art['sha256']['scheme.json'] = ''
+            _write_json(prereg_path, empty_art)
+            with self.assertRaises(SystemExit) as cm2:
+                exp.verify_freeze(out_dir, prereg_path=prereg_path)
+            self.assertIn('scheme.json', str(cm2.exception))
+
+            # 3. Missing code_sha256 key must refuse
+            missing_code = copy.deepcopy(orig_prereg)
+            del missing_code['code_sha256']['d112_v4_hybrid_scheme.py']
+            _write_json(prereg_path, missing_code)
+            with self.assertRaises(SystemExit) as cm3:
+                exp.verify_freeze(out_dir, prereg_path=prereg_path)
+            self.assertIn('d112_v4_hybrid_scheme.py', str(cm3.exception))
+
+            # 4. Empty code_sha256 value must refuse
+            empty_code = copy.deepcopy(orig_prereg)
+            empty_code['code_sha256']['d112_v4_hybrid_scheme.py'] = ''
+            _write_json(prereg_path, empty_code)
+            with self.assertRaises(SystemExit) as cm4:
+                exp.verify_freeze(out_dir, prereg_path=prereg_path)
+            self.assertIn('d112_v4_hybrid_scheme.py', str(cm4.exception))
 
 
 if __name__ == '__main__':

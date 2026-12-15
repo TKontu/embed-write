@@ -94,19 +94,19 @@ Evaluated mechanically by `experiments.d112_v4_hybrid_scheme.evaluate_verdict` a
 
 ## 4. Step 1 provenance, SHA-256 manifest & Step 2 commands
 
-- **TDD provenance:** Red tests committed at `66d3dcd8bdc5ac631b6f5e79c2e7e59fbb113bc3` (`gq` lease `fffd3e85d5`, `cpu:2`, threads `2`, intended `ImportError`); green implementation + `6/6` offline unit tests passed at `70e1710e4cd2666316b7420e4e4aed434bca6378` (`gq` lease `edf0c26419`, `cpu:2`, threads `2`, `0` skips, `OK`).
-- **Freeze execution:** `gq` lease **`aa9da4ec7d`** (`cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`, exit `0`, `0` model requests, `0` fits, `$0.00` USD; strictly 4 private freeze files, zero `run/` directory, zero journals).
+- **TDD provenance:** Initial red tests committed at `66d3dcd8bdc5ac631b6f5e79c2e7e59fbb113bc3` (`gq` lease `fffd3e85d5`, `cpu:2`, threads `2`, intended `ImportError`); green implementation + `6/6` offline unit tests passed at `70e1710e4cd2666316b7420e4e4aed434bca6378` (`gq` lease `edf0c26419`, `cpu:2`, threads `2`, `0` skips, `OK`). Following independent D-034 review of PR `#1491`, 4 bounded repair tests (zero stale role names/ranges, zero stale mark names, `0.6026`/`0.6025` float boundary, missing/empty SHA-256 refusal in `verify_freeze`) were shown failing red (`gq` lease `f3c69078f4`, `cpu:2`, threads `2`, `4/10` failing) and then passing green (`gq` lease `267b033595`, `cpu:2`, threads `2`, `10/10` passing, `0` skips, `OK`).
+- **Freeze execution:** `gq` lease **`52b9e24081`** (`cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`, exit `0`, `0` model requests, `0` fits, `$0.00` USD; strictly 4 private freeze files, zero `run/` directory, zero journals; `sections.jsonl` and `rollup_map.json` bit-identical to initial freeze).
 
 ### 4.1 SHA-256 manifest
 
 | Artifact | Scope | SHA-256 |
 | --- | --- | --- |
-| `output/moves/mv73-r313/scheme.json` | Private freeze | `0b556a3d5403a5d4b8c88a9b5d3482c71e2b801f5e8eedb0fa2ebd9e5568af9d` |
+| `output/moves/mv73-r313/scheme.json` | Private freeze | `682fbb129f2e4d01e437942688a2a3256666feabf0610c2a89c98fdae743a3fe` |
 | `output/moves/mv73-r313/rollup_map.json` | Private freeze | `ae46a1d19a9f9181a71528e4ba22a69fc80cf8b2f405041a4109244f56d4f6ea` |
 | `output/moves/mv73-r313/sections.jsonl` | Private freeze (fresh 13-doc) | `6f00a9af9d5c58c7c8031cbb5689696e329646da699dd61c66ab0ae1ed642e46` |
-| `output/moves/mv73-r313/freeze.json` | Private freeze | `0d12751abf7a0e5823e6ce26cdb62cab587f9ee7788333d78531cb448f52d130` |
-| `experiments/preregistration/d112_v4_hybrid_scheme.json` | Tracked preregistration | `96b94b24a2743712138731a62607b02a36899430b126e4cd3fdb1407bb5b4d7a` |
-| `experiments/d112_v4_hybrid_scheme.py` | Tracked code | `415cf1d8f131db76d90d7b8cd8e44350c69a1db5396acd860aaa96a903d9081b` |
+| `output/moves/mv73-r313/freeze.json` | Private freeze | `eb78ff50ee1600d13cd36687968fce3b064159cab9cb0474c3528887104ec89a` |
+| `experiments/preregistration/d112_v4_hybrid_scheme.json` | Tracked preregistration | `fbfddc6f9ad0da40e7c1093a6cf89bb88944c0e33c13584d6c3107b58f358fc3` |
+| `experiments/d112_v4_hybrid_scheme.py` | Tracked code | `2fcfdf75e7aea54d8d6c5e343cc47b499ee9cfcf4872705539d52b986655528e` |
 | `experiments/d114_atomic_scheme.py` | Pinned upstream code | `fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb` |
 | `experiments/d112_v3_scheme.py` | Pinned upstream code | `e6c4453f85734c30d4fe565d7faaeb774a790ca68511bb2e66315c5910119019` |
 | `experiments/closed_labelling.py` | Pinned upstream code | `3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca` |
