@@ -196,11 +196,29 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertIn("Development Log", html_text)
 
             # Key audited items and decisions appear with basis and reverse-chronological milestones.
-            for item in ("G-01", "MV-32", "MV-35", "MV-36", "MV-40", "MV-41", "MV-42", "MV-55", "MV-56", "MV-57", "MV-58", "MV-59"):
-                self.assertIn(item, html_text, f"Missing audited item/tool: {item}")
-            for dec in ("D-100", "D-110", "D-111"):
+            for item in (
+                "G-01",
+                "MV-32",
+                "MV-35",
+                "MV-36",
+                "MV-40",
+                "MV-41",
+                "MV-42",
+                "MV-55",
+                "MV-56",
+                "MV-57",
+                "MV-58",
+                "MV-59",
+                "MV-60",
+                "MV-61",
+                "MV-63",
+                "IR-03",
+            ):
+                self.assertIn(item, html_text, f"Missing audited item/tool/benchmark: {item}")
+            for dec in ("D-100", "D-110", "D-111", "D-112"):
                 self.assertIn(dec, html_text, f"Missing decision: {dec}")
             self.assertIn("LLM-built", html_text)
+            self.assertIn("round 56", html_text.lower())
 
             # Reverse chronological order in Development Log: part 288 appears before part 270.
             idx_288 = html_text.find("part 288")
@@ -208,6 +226,58 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertGreater(idx_288, -1, "Expected latest R313 part 288 in dev log")
             self.assertGreater(idx_270, -1, "Expected earlier R313 part 270 in dev log")
             self.assertLess(idx_288, idx_270, "Milestones must be in reverse chronological order")
+
+    def test_r313_a362_entries_mv60_mv61_mv63_ir03_d112_and_r56(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        for key in ("MV-60", "MV-61", "MV-63", "IR-03"):
+            self.assertIn(key, readings, f"Missing parsed reading entry: {key}")
+
+        # MV-60: multi-head inference bundle & 3090/A2000 K=1/K=3 timings
+        mv60 = readings["MV-60"]
+        self.assertEqual(mv60["source"], "docs/discovery/move-tagger-serve-tool-r313.md")
+        self.assertIn("0.201", mv60["reading"])
+        self.assertIn("0.233", mv60["reading"])
+        self.assertIn("0.580", mv60["reading"])
+
+        # MV-61: provisional closed-labelling rehearsal on 1,507 sentences
+        mv61 = readings["MV-61"]
+        self.assertEqual(mv61["source"], "docs/discovery/provisional-closed-rehearsal-r313.md")
+        self.assertIn("1,507", mv61["population"] + " " + mv61["reading"])
+        self.assertIn("16.39%", mv61["reading"])
+        self.assertIn("5/9", mv61["reading"])
+        self.assertIn("LLM-built", mv61["basis"])
+
+        # MV-63 (D-112): expanded 10-role + 9-mark scheme results
+        mv63 = readings["MV-63"]
+        self.assertEqual(mv63["source"], "docs/discovery/d112-expanded-scheme-results-r313.md")
+        self.assertIn("1.47", mv63["reading"])
+        self.assertIn("7/10", mv63["reading"])
+        self.assertIn("6/9", mv63["reading"])
+        self.assertIn("0.7096", mv63["reading"])
+        self.assertIn("801", mv63["population"])
+        self.assertIn("LLM-built", mv63["basis"])
+
+        # IR-03: late-chunking single-sentence invalidation benchmark
+        ir03 = readings["IR-03"]
+        self.assertEqual(ir03["source"], "experiments/results/IR-03-late-chunking-invalidation.md")
+        self.assertIn("396.11", ir03["reading"])
+        self.assertIn("5099.06", ir03["reading"])
+        self.assertIn("idle", ir03["reading"].lower())
+        self.assertIn("independent", ir03["reading"].lower())
+
+        # D-112 parsed with informative summary (not an empty heading stub)
+        decisions = {d["id"]: d for d in build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md")}
+        self.assertIn("D-112", decisions)
+        self.assertGreater(len(decisions["D-112"]["summary"]), 60)
+        self.assertFalse(decisions["D-112"]["summary"].rstrip().endswith(":"))
+
+        # Critical path standing R56 summary parsed from docs/todo.md
+        todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+        self.assertIn("round 56", todo_data.get("critical_path_standing", "").lower())
+        self.assertIn("MV-63", todo_data.get("critical_path_standing", ""))
+        self.assertIn("IR-03", todo_data.get("critical_path_standing", ""))
 
     def test_cli_invocation_writes_site(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
