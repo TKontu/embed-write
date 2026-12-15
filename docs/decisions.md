@@ -1664,6 +1664,13 @@ expert judged anything; none is gate evidence.
   3. **Clean main body:** remove verbose round-by-round diaries, SHA hashes, lease IDs, and test-count clutter from the main body; tuck any audit/provenance detail into compact collapsible footnotes or an Appendix (`<details>`).
 - **Unchanged:** D-111 strict privacy rules (zero private corpus text, expert annotations, doc IDs/titles, or edit logs), `/work/reviewserver/templates/report/` verbatim assets, and `--kind log` publication.
 - **Overturn:** the operator.
+- **Addendum (2026-12-15, operator ruling via loop-manager; recorded by planner in supervised round 94):** The operator reviewed `embed-write-log` (`PR #1483`) and ruled it is still much too bloated. Refactor `LP-18` (`scripts/build_dev_log.py` / `embed-write-log`) to satisfy four strict rules:
+  1. **Hard length cut:** reduce `embed-write-log` to **≤ 20 % of its PR #1483 length** (an 80 % cut; PR #1483 baseline `62,029` B HTML / `6,409` rendered words → target **≤ 12,400 B / ≤ 1,280 rendered words** total, ruthless academic TL;DR: 1–2 sentences + compact numbers per section, zero filler/repetition; drop massive multi-table Appendix dumps).
+  2. **NO CI / PR / commit vanity metrics in the main page:** drop PR counts/numbers, commit counts, test-suite totals, SHA hashes, and lease IDs from the main view.
+  3. **Add 2 simple, clear, non-extensive inline SVG progress plots** (light/dark-safe, academic figure style, using CSS vars / `currentColor`):
+     - **(a) North Star metric:** small-model held-out role & mark κ + sentence coverage % vs. the LLM teacher ceiling across iterations toward Stage 1;
+     - **(b) Backlog burndown:** total backlog items, remaining open items, and items added vs. burned down over time (from `docs/todo.md` history, with clean snapshot fallback when `.git` is absent).
+  4. **Keep singular synthetic examples crisp:** 1 line each, zero private corpus text.
 
 ## D-114 — Controlled local-3090 test of the atomic-category hypothesis against MV-67 v3, with strong-model design authorization (2026-12-15, operator ruling + refinement + correction + model authorization via loop-manager; recorded by planner in supervised round 89)
 
