@@ -1,6 +1,6 @@
 # MV-51 · The local reader on very short sections no row has read
 
-The rule is row MV-51 of `docs/todo-09-corpus.md` (D-102, D-101, D-085). Step 1 (R313/A318, 2026-12-14, a Claude lane, D-008) built the module, freeze and record `experiments/preregistration/move_short.json` (reviewed and merged in PR #1378, D-034). Step 2 (R313/A322, 2026-12-14 to 2026-12-15) ran the smoke and all three local passes on card c0 (counts only). Step 3 (R313/A342, 2026-12-15) ran the frozen `read` once after row MV-42 was ticked on `origin/main` (D-101 item 1). **UNAUDITED (D-023 audit pending): the D-023 audit comes before this reading is reported.**
+The rule is row MV-51 of `docs/todo-09-corpus.md` (D-102, D-101, D-085). Step 1 (R313/A318, 2026-12-14, a Claude lane, D-008) built the module, freeze and record `experiments/preregistration/move_short.json` (reviewed and merged in PR #1378, D-034). Step 2 (R313/A322, 2026-12-14 to 2026-12-15) ran the smoke and all three local passes on card c0 (counts only). Step 3 (R313/A342, 2026-12-15, PR #1418 merge `17dd629`, reviewed head `ff19c350`) ran the frozen `read` once after row MV-42 was ticked on `origin/main` (D-101 item 1). **D-023 audited (`passes with notes`, 404/404 independent checks, 0 mismatches, PR #1418 `issuecomment-7721389963`); reading (2) stands with the cold-start replay-synchronization note below.**
 
 ## The question
 
@@ -67,15 +67,15 @@ Per PR #1378 review nit 4, the step-2 runner ran each D-089 unload unconditional
 | Pass 3 (`local 3`) | `08edd26490` | 3 | exit 0, complete (2,685 cumulative requests; 8m of 15m estimated) |
 | Unload after `local 3` | `38e447b3d8` | — | exit 0 (`OK`); model no longer listed in `gq status` |
 
-## Step 3: unaudited reading (D-023 audit pending)
+## Step 3: audited reading (D-023 audit passes with notes)
 
-> **UNAUDITED (D-023 audit pending):** `order`: "the D-023 audit comes before this reading is reported".
+> **D-023 audited (PR #1418, merge `17dd629`, reviewed head `ff19c350`, `issuecomment-7721389963`):** independent strong-model review (`ready`, 0 blocking, 1 minor nit) and D-023 clean-room audit (`passes with notes`, 404/404 independent checks recomputed from raw `freeze.json` and `requests-local.jsonl` without importing `experiments.move_short`, 0 mismatches, 0 privacy hits; LLM-built, no person confirmed or judged it).
 
 Ran `experiments.move_short read` once (lane R313/A342, 2026-12-15) after fetching `origin/main` and confirming row MV-42 ticked there, under `gq` lease `8ba59c313f` (`cpu:4`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, D-069, D-081; numpy `2.5.5`, exit 0). Private output: `output/moves/mv51-r313/results.json`, sha256 `807037371c9026e5fe20fa8207cfeb15d0000e37664028d6f4ebef71f48fe535`, computed against freeze sha256 `ddfb82c7a765c1d73c200b820a0658df1f0eb492f41f20233eb0a4feb714bddd` and journal sha256 `f15aea999c5bc6653dbca07ef6997678be6c78cba3c3dd07332b12a6af6396ad` (step-2 leases `c0a3b2b9d5`, `f4c1f2fb8b`, `08edd26490`).
 
-- **Frozen reading (2) (UNAUDITED):** "in very short sections a second read after a reload gives the same labels"
+- **Frozen reading (2) (audited):** "in very short sections a second read after a reload gives the same labels"
 - **Qualifier (verbatim):** "on labels of one language model under the old moves, sections of one to four sentences in 17 documents, one of which holds 69 % of the sentences, one reload, no expert or operator judgment"
-- **Leads to (once audited):** "the rule for storing labels needs no exception for very short sections"
+- **Leads to (active):** "the rule for storing labels needs no exception for very short sections"
 
 ### Main figures (`S`, passes 1–2 share, and difference)
 
@@ -118,9 +118,17 @@ Counts and loads recorded in `results.json`: `L1` (`sent: 892`, `outcome: 812`, 
 | 3 sentences | 177 / `0.37629936637829114` / `0.3587840010295622` | 177 / `0.34513625204214554` / `0.322501590999309` | 177 / `0.35523173937114944` / `0.3398849199875258` |
 | 4 sentences | 159 / `0.4044465101397239` / `0.3900154649745673` | 159 / `0.37733526803105016` / `0.35556383000221103` | 159 / `0.37596387055822583` / `0.3599907379830256` |
 
+### D-023 clean-room audit & interpretive notes (`issuecomment-7721389963`)
+
+1. **Cold-start replay-synchronization artifact (key interpretive note):** `L1` (load 2, `00:34:02Z–00:42:55Z`) and `L3` (load 3, `00:50:36Z–00:57:58Z`, separated by D-089 unload `dddbb602ea`) genuinely ran in distinct loads at distinct times, yet are bit-for-bit identical across all 812 jobs (`1,754/1,754` labels, `40/40` failed/retried jobs, `S = 1.0`, latency correlation `r = 0.928`), whereas `L2` (load 2, immediately following `L1` job 811) diverged across `jobs 0..592` (`93/593` jobs, `r = 0.459`) before permanently resynchronizing across `jobs 593..811` (`0/219` diffs, `r = 0.981`). Under `temperature = 0`, `c0.qwen4-35b-a3b-iq4` on `llama-server` is deterministic conditional on server KV/slot state history: starting from a fresh empty load and replaying the exact same 812 prompts in the same order caused `L3` to re-traverse `L1`'s exact trajectory, while warm `L2` ran out-of-phase. **Reading (2) and its `Leads to` still hold:** the out-of-phase cross-load comparison `L2` (load 2) vs `L3` (load 3) clears the `0.90` bar on both *all* (`1,660/1,736 = 0.9562`, 95 % CI `[0.9451, 1.0]`, `left_out = 0`) and *the rest* (`537/546 = 0.9835`, 95 % CI `[0.9544, 1.0]`, `left_out = 0`), and even strictly on the unsynchronized prefix `jobs 0..592` (*all* `1,129/1,205 = 0.9369`, 95 % CI `[0.9357, 1.0]`; *rest* `158/167 = 0.9461`, 95 % CI `[0.9406, 1.0]`). However, `S = 1.0` and `S minus passes 1–2 = +0.0438` (`+0.0165` *rest*) must **not** be read as "reloading eliminates drift" or "100 % cross-load steadiness"; realistic production out-of-phase steadiness is ~`0.94–0.96` (matching MV-32's `0.945`). Future reload tests should permute or reverse pass 3's job order.
+2. **Resync concentration in *the rest*:** `379/546` (`69.4 %`) of *the rest*'s entering sentences in `L1`/`L2` (and `L2`/`L3`) lie in the synchronized tail `jobs 593..811`; on `jobs 0..592` (7 docs, 167 entering sentences), agreement is `0.9461` (`158/167`).
+3. **1-sentence sections sit just under the unanswered bar:** Pass-1 unanswered on 1-sentence sections is `0.09898` (`29/293`, bar `0.10`), vs `0.0366` / `0.0057` / `0.0196` for 2–4 sentences.
+4. **Zero retry recovery & unlogged raw replies:** Every job failing attempt 1 failed all 3 attempts (`40/40` `L1`, `44/44` `L2`, `40/40` `L3`; 0 cuts; 248 retries, 0 recoveries), though 22 jobs flipped between attempt-1 success and 3-attempt failure when server state differed between `L1` and `L2`; raw replies are not journaled.
+5. **No label collapse:** Commonest pass-1 label (`report`) is `0.2452` (`430/1,754`), and all 9 moves appear. (Minor nit: the 51 `per document` seconds entries in `results.json` are not tabulated here; all 51 were audited with 0 mismatches.)
+
 ## What is open
 
-Independent review of this PR and the D-023 clean-room audit of MV-51 before the reading is reported or row MV-51 is ticked.
+Closed (D-023 audited and merged in PR #1418; row MV-51 ticked in part 286).
 
 ## Limits
 
