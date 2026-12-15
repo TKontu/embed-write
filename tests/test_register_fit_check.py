@@ -426,7 +426,7 @@ class TestInteropWithVerifyPanelAndRerank(unittest.TestCase):
 
         filtered = FilteredProposal(
             visible=tuple(
-                FilteredCandidate(index=i, text=f"cand-{i}", panel=p, hidden=False)
+                FilteredCandidate(index=i, text=f"cand-{i}", panel=p, hidden=False, reason=None)
                 for i, p in enumerate(panels)
             ),
             hidden=(),
