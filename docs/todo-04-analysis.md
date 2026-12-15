@@ -152,6 +152,7 @@ This is the core of revision 2. The pattern model is built and tested offline on
 ## Topic overlay *(optional, G-11)*
 
 - [ ] **TP-01** `[A]` Within-level clustering and keyword labels, as an alternative overlay mode
+  - partial (R313/A374): `analysis/topic_overlay.py` (`TopicUnit`, `TopicCluster`, `TopicAssignment`, `TopicOverlay`, `cluster_topics`, `emit_topic_signals`) provides stdlib-only deterministic within-level spherical k-means topic clustering and distinctive keyword labelling, enforcing invariant I2 (`CrossLevelError` on mixed levels), invariant I6 (`topic` `Signal` default off until `G-11` passes), and invariant I8 (no aggregate quality/coherence score). seen: `tests/test_topic_overlay.py` (21 tests OK, 0 skips, synthetic embeddings and texts; full gate run at PR head). Stays partial and unwired in live editor/overlay UI by design until the app shell and gate `G-11` pass. Residual: `cluster_topics` holds `O(units * dim)` normalized vectors in memory per document/level (100k-unit scale bound untested).
 
 ---
 
