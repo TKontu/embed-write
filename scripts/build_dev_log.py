@@ -190,6 +190,30 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "kind": "tool",
         "scope": "Gate (5) doc-review gold-slice builder & D-100 touchpoint reader",
     },
+    {
+        "item": "MV-60",
+        "path": "docs/discovery/move-tagger-serve-tool-r313.md",
+        "kind": "tool",
+        "scope": "Multi-head encoder live-inference bundle, signal adapter & 3090/A2000 K=1/K=3 benchmarks",
+    },
+    {
+        "item": "MV-61",
+        "path": "docs/discovery/provisional-closed-rehearsal-r313.md",
+        "kind": "rehearsal",
+        "scope": "D-110 provisional closed-labelling rehearsal (MV-42 passing 5 roles + 4 marks on c0)",
+    },
+    {
+        "item": "MV-63",
+        "path": "docs/discovery/d112-expanded-scheme-results-r313.md",
+        "kind": "expanded_scheme",
+        "scope": "D-112 strengthened expanded 10-role + 9-mark scheme on c0/c2",
+    },
+    {
+        "item": "IR-03",
+        "path": "experiments/results/IR-03-late-chunking-invalidation.md",
+        "kind": "benchmark",
+        "scope": "Late-chunking single-sentence invalidation benchmark (RTX 3090 & CPU)",
+    },
 )
 
 
@@ -425,6 +449,15 @@ def parse_todo_md(todo_path: pathlib.Path, milestones_limit: int = DEFAULT_MILES
     milestones.sort(key=lambda item: item["part"], reverse=True)
     recent_milestones = milestones[:milestones_limit]
 
+    # Current Critical Path standing paragraph (e.g. D-110/D-111/D-112, round 56)
+    critical_path_lines = _extract_section_lines(lines, "Critical path")
+    critical_path_standing = ""
+    for line in critical_path_lines:
+        stripped = line.strip()
+        if stripped.startswith("**Standing since"):
+            critical_path_standing = sanitize_text(stripped)
+            break
+
     return {
         "total_tasks": total_tasks,
         "done_tasks": done_tasks,
@@ -437,6 +470,7 @@ def parse_todo_md(todo_path: pathlib.Path, milestones_limit: int = DEFAULT_MILES
         "milestones": recent_milestones,
         "latest_part": recent_milestones[0]["part"] if recent_milestones else 0,
         "latest_date": recent_milestones[0]["date"] if recent_milestones else "unknown",
+        "critical_path_standing": critical_path_standing,
     }
 
 
@@ -481,9 +515,22 @@ def parse_decisions_md(decisions_path: pathlib.Path, min_id: int = 100) -> list[
             "- **Consequences",
         )
         for prefix in preferred_prefixes:
-            for bl in body_lines:
+            for idx, bl in enumerate(body_lines):
                 if bl.startswith(prefix):
-                    summary = _strip_md(bl[2:])
+                    candidate = _strip_md(bl[2:])
+                    if candidate.endswith(":"):
+                        sub_items: list[str] = []
+                        for sub in body_lines[idx + 1 :]:
+                            if sub.startswith("- ") or sub.startswith("## "):
+                                break
+                            sub_s = sub.strip()
+                            if sub_s:
+                                sub_items.append(_strip_md(sub_s))
+                            if len(" ".join(sub_items)) >= 280:
+                                break
+                        if sub_items:
+                            candidate = f"{candidate} {' '.join(sub_items)}"
+                    summary = candidate
                     break
             if summary:
                 break
@@ -544,17 +591,118 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         note = _extract_first_match(
             text,
             (
-                r"\*\*A tool, not [^*]+\.\*\*\s*([^\n]+)",
+                r"\*\*A tool[^*]+\.\*\*\s*([^\n]+)",
                 r"^([^\n]+invented[^\n]+)$",
             ),
+        )
+        s_row = re.search(
+            r"\|\s*\*\*`S`[^|]*\|\s*[^|]*\|\s*([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|",
+            text,
+        )
+        w_row = re.search(
+            r"\|\s*\*\*`W`[^|]*\|\s*[^|]*\|\s*([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|\s*([^|]+)\|",
+            text,
+        )
+        timing_note = ""
+        if s_row and w_row:
+            s_vals = [_strip_md(s_row.group(i)).split()[0] for i in range(1, 5)]
+            w_vals = [_strip_md(w_row.group(i)).split()[0] for i in range(1, 5)]
+            timing_note = (
+                f" Timings (S max bin p95 / W report p95): "
+                f"3090 K=1 {s_vals[0]}/{w_vals[0]} s, K=3 {s_vals[1]}/{w_vals[1]} s; "
+                f"A2000 K=1 {s_vals[2]}/{w_vals[2]} s, K=3 {s_vals[3]}/{w_vals[3]} s."
+            )
+        basis = (
+            "Mechanical timing & tool verification only (invented data, 0 corpus docs; no accuracy claim, no expert judgment)"
+            if "hardware timing measurement" in text.lower()
+            else "LLM-built / mechanical verification only; no corpus text, no expert judgment"
         )
         return {
             "item": entry["item"],
             "status_cls": "",
             "status_label": "Tool only",
-            "reading": f"{entry['scope']}. {note}".strip(),
+            "reading": f"{entry['scope']}.{timing_note} {note}".strip(),
             "population": "Invented synthetic sections & labels only (0 corpus documents)",
-            "basis": "LLM-built / mechanical verification only; no corpus text, no expert judgment",
+            "basis": basis,
+            "source": rel_path,
+        }
+
+    if kind == "rehearsal":
+        outside_m = re.search(
+            r"mean share `([0-9.]+)` \(`([0-9.]+%)`\), kappa `([0-9.]+)`",
+            text,
+        )
+        g3_m = re.search(r"Gate 3 \(`kappa`,[^)]+\):\*\*\s*\*\*FAIL[^—]*—\s*`(\d+)` of `(\d+)`", text)
+        g7_m = re.search(r"Gate 7 \(`examples`,[^)]+\):\*\*\s*\*\*FAIL[^—]*—\s*`(\d+)` of `(\d+)`", text)
+        sents_m = re.search(r"`(\d[\d,]*)` sentences, `(\d+)` sections, `(\d+)` documents, `(\d+)` of the `(\d+)` areas", text)
+        outside_str = f"outside mean {outside_m.group(2)} (kappa {outside_m.group(3)})" if outside_m else "outside measured"
+        g3_str = f"Gate 3 ({g3_m.group(1)}/{g3_m.group(2)})" if g3_m else "Gate 3"
+        g7_str = f"Gate 7 ({g7_m.group(1)}/{g7_m.group(2)})" if g7_m else "Gate 7"
+        pop_str = (
+            f"{sents_m.group(1)} main sentences (0 top-up, {sents_m.group(2)} sections, "
+            f"{sents_m.group(3)} disjoint non-MV-33 docs, {sents_m.group(4)}/{sents_m.group(5)} areas); "
+            "0 unanswered; 0.00 USD cloud spend"
+            if sents_m
+            else "1,507 main sentences across 9 disjoint non-MV-33 docs; 0.00 USD cloud spend"
+        )
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {outside_str}; Gates 4/6/8/9 pass, "
+                f"{g3_str} & {g7_str} fail (D-023 audited; decides nothing for MV-43/MV-44/MV-46)."
+            ),
+            "population": pop_str,
+            "basis": "LLM-built (D-023 audited provisional rehearsal; c0.qwen3.8-27b-hq vs c0.gemma-26b; no expert judgment)",
+            "source": rel_path,
+        }
+
+    if kind == "expanded_scheme":
+        outside_val = _extract_first_match(text, (r"`outside` \(`other`\) share \|[^|]+\|[^|]+\|\s*\*\*`([^`]+)`\*\*",))
+        role_kappa = _extract_first_match(text, (r"Overall multi-class role Cohen's `kappa` \|[^|]+\|[^|]+\|\s*\*\*`([^`]+)`\*\*",))
+        roles_pass = _extract_first_match(text, (r"Roles passing `kappa >= 0\.60` \|[^|]+\|[^|]+\|\s*\*\*`([^`]+)`\*\*",)).replace(" ", "")
+        marks_pass = _extract_first_match(text, (r"Marks passing `kappa >= 0\.60` \|[^|]+\|[^|]+\|\s*\*\*`([^`]+)`\*\*",)).replace(" ", "")
+        boosted_k = _extract_first_match(text, (r"`boosted` mark `kappa`[^|]*\|[^|]+\|[^|]+\|\s*\*\*`([^`]+)`\*\*",))
+        relabel_m = re.search(r"Relabel self-agreement[^|]*\|[^|]+\|[^|]+\|\s*\*\*A: `([^`]+)`\*\*[^,]*,\s*\*\*B: `([^`]+)`\*\*", text)
+        relabel_str = f", relabel A {relabel_m.group(1)} / B {relabel_m.group(2)}" if relabel_m else ""
+        pop_m = re.search(r"`(\d+)` sections, `(\d+)` stretches, `(\d[\d,]*)` sentences across `(\d+)` documents and `(\d+)` areas", text)
+        pop_str = (
+            f"{pop_m.group(3)} sentences (n_both=782 roles, 800–801 marks) across {pop_m.group(1)} sections, "
+            f"{pop_m.group(4)} disjoint non-MV-33 docs, {pop_m.group(5)} areas (4-doc bootstrap CIs coarse); 0.00 USD cloud spend"
+            if pop_m
+            else "801 sentences across 4 disjoint non-MV-33 docs; 0.00 USD cloud spend"
+        )
+        return {
+            "item": entry["item"],
+            "status_cls": "pass",
+            "status_label": "Audited",
+            "reading": (
+                f"{entry['scope']}: outside dropped to {outside_val} (vs MV-42 43.5%–56.1%), "
+                f"{roles_pass} roles & {marks_pass} marks >= 0.60, overall role kappa {role_kappa}, "
+                f"boosted kappa {boosted_k} (vs MV-42 0.3621){relabel_str}."
+            ),
+            "population": pop_str,
+            "basis": "LLM-built (D-023 audited; c0.gemma-26b vs c2.qwen3.8-27b-hq; no expert judgment)",
+            "source": rel_path,
+        }
+
+    if kind == "benchmark":
+        gpu_wc = _extract_first_match(text, (r"\*\*GPU \(`RTX 3090`[^)]*\):\*\*[^\n]*?\*\*([0-9.]+ ms median / [0-9.]+ ms p95)\*\*",))
+        cpu_wc = _extract_first_match(text, (r"\*\*CPU \(`cpu:2`[^)]*\):\*\*[^\n]*?\*\*([0-9.]+ ms median / [0-9.]+ ms p95)\*\*",))
+        drift_m = re.search(r"max observed cosine drift:\s*\*\*([0-9.]+)\*\* on GPU,\s*\*\*([0-9.]+)\*\* on CPU", text)
+        drift_str = f"; max sibling drift {drift_m.group(1)} GPU / {drift_m.group(2)} CPU (vs 0.0 independent)" if drift_m else ""
+        rec = _extract_first_match(text, (r"\*\*Recommendation[^:]*:\*\*\s*\n\s*-\s*\*\*([^*]+)\*\*",))
+        return {
+            "item": entry["item"],
+            "status_cls": "pass",
+            "status_label": "Benchmark",
+            "reading": (
+                f"{entry['scope']}: late-chunking worst-case GPU {gpu_wc}, CPU {cpu_wc} "
+                f"(both over 100 ms budget){drift_str}. Recommendation: {rec}."
+            ),
+            "population": "Synthetic technical prose (5–60 sentences, 150–1,850 tokens), local ModernBERT-base (RTX 3090 bfloat16 & cpu:2 float32), 0 corpus docs",
+            "basis": "Mechanical timing & cosine drift benchmark (no corpus text, no G-03 quality verdict, no expert judgment)",
             "source": rel_path,
         }
 
@@ -755,6 +903,12 @@ def render_html(
         else "D-100+"
     )
 
+    critical_path_html = (
+        f"<p>{_md_inline_to_html(todo_data['critical_path_standing'])}</p>"
+        if todo_data.get("critical_path_standing")
+        else ""
+    )
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -778,7 +932,7 @@ def render_html(
 
 <header class="titleblock">
   <p class="kicker">Development log · D-111 · Public tracked sources only</p>
-  <h1>Phase 0 stays open with G-01 provisional; autonomous GPU &amp; Track E lanes advance in parallel under D-110/D-111</h1>
+  <h1>Phase 0 stays open with G-01 provisional; autonomous GPU &amp; Track E lanes advance under D-110/D-111/D-112</h1>
   <p class="subtitle">Public development log generated strictly from tracked project documentation (zero corpus text, expert annotations, document IDs, edit logs, or private output paths). All reported move-line figures are LLM-built or mechanical timings with no expert judgment.</p>
   <dl>
     <div><dt>Status</dt><dd><span class="chip warn">Phase 0 open</span></dd></div>
@@ -791,7 +945,8 @@ def render_html(
 <section class="abstract" data-nonum>
   <h2>Summary</h2>
   <p>Semantic Text Workbench is in Phase 0 (<a href="#sec-gates"></a>). One gate result file stands on <code>main</code> (<code>experiments/results/G-01.md</code>: two provisional epistemic detectors, LLM readers, no expert judgment); zero gates read <code>passed</code>. Across nine subsystems, {done_tasks} of {total_tasks} tracked tasks ({pct_done:.1f} %) are marked done.</p>
-  <p>The move-discovery and encoder-preparation line (<a href="#sec-readings"></a>) has completed audited runs through MV-42, MV-51, MV-55, and MV-56 plus new-scheme tools MV-57, MV-58, and MV-59 at {html.escape(spend_usd)} USD cumulative DeepSeek spend against the {html.escape(cap_usd)} USD cap. Under recent rulings <a href="#sec-decisions"></a> (D-110 and D-111), MV-33 and MV-43 remain non-blocking while parallel Track R GPU rehearsals and Track E engineering lanes advance (<a href="#sec-log"></a>).</p>
+  <p>The move-discovery, encoder, and embedding lines (<a href="#sec-readings"></a>) include audited runs through MV-61, MV-63 (D-112), and IR-03 plus multi-head serving tool MV-60 at {html.escape(spend_usd)} USD cumulative DeepSeek spend against the {html.escape(cap_usd)} USD cap. Under recent rulings <a href="#sec-decisions"></a> (D-110, D-111, and D-112), MV-33 and MV-43 remain non-blocking while parallel Track R GPU runs and Track E engineering lanes advance (<a href="#sec-log"></a>).</p>
+  {critical_path_html}
 </section>
 
 <div class="kpis">
@@ -822,7 +977,7 @@ def render_html(
 
 <section id="sec-readings">
   <h2>Key Audited Readings &amp; Benchmarks</h2>
-  <p><a href="#tab-readings"></a> collects the audited readings and offline preparation tools from <code>experiments/results/G-01.md</code> and <code>docs/discovery/*.md</code>. Each row states its population, metric, reference, and whether it is LLM-built or a mechanical benchmark.</p>
+  <p><a href="#tab-readings"></a> collects the audited readings, benchmarks, and offline preparation tools from <code>experiments/results/*.md</code> and <code>docs/discovery/*.md</code>. Each row states its population, metric, reference, and whether it is LLM-built or a mechanical benchmark.</p>
   <div class="callout note"><span class="ct">Basis note</span><p>Every experiment reading below is LLM-built (model agreement or encoders trained on model labels) or a mechanical timing measurement. No expert or operator judgment has been recorded on a gate or move label yet.</p></div>
   <div class="tw"><table id="tab-readings">
     <caption>Major audited findings and preparation tools across G-01 and the move-discovery / encoder line.</caption>
