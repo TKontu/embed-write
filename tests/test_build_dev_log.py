@@ -215,8 +215,12 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-63",
                 "MV-64",
                 "MV-65",
+                "MV-66",
                 "IR-03",
                 "PT-05",
+                "VF-01",
+                "VF-05",
+                "MV-67",
             ):
                 self.assertIn(item, html_text, f"Missing audited item/tool/benchmark: {item}")
             for dec in ("D-100", "D-110", "D-111", "D-112"):
@@ -339,11 +343,11 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertIn("LLM-built", mv64["basis"])
         self.assertIn("D-023", mv64["basis"])
 
-        # MV-65: D-110 provisional multi-head rehearsal v2 Step 1 freeze
+        # MV-65: updated in R313/A388 to D-023-audited Step 2 execution results
         mv65 = readings["MV-65"]
-        self.assertEqual(mv65["source"], "docs/discovery/provisional-multihead-rehearsal-v2-r313.md")
-        self.assertIn("0.5", mv65["reading"])
-        self.assertIn("12", mv65["reading"])
+        self.assertEqual(mv65["source"], "docs/discovery/provisional-multihead-rehearsal-v2-results-r313.md")
+        self.assertIn("30/30", mv65["reading"])
+        self.assertIn("complete=true", mv65["reading"])
         self.assertIn("1,507", mv65["population"])
         self.assertIn("LLM-built", mv65["basis"])
 
@@ -364,8 +368,123 @@ class TestBuildDevLog(unittest.TestCase):
             )
             html_text = (out_dir / "index.html").read_text(encoding="utf-8")
             build_dev_log.check_privacy(html_text)
-            for token in ("MV-62", "MV-64", "MV-65", "PT-05", "PR #1457"):
+            for token in ("MV-62", "MV-64", "MV-65", "MV-66", "PT-05", "PR #1457", "VF-01", "VF-05", "MV-67"):
                 self.assertIn(token, html_text, f"Missing {token} in rendered index.html")
+
+    def test_r313_a388_mv65_step2_mv66_vf_mv67_and_pr1458_nits(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        self.assertIn("MV-65", readings)
+        self.assertIn("MV-66", readings)
+
+        # MV-65 Step 2 audited results
+        mv65 = readings["MV-65"]
+        self.assertEqual(mv65["source"], "docs/discovery/provisional-multihead-rehearsal-v2-results-r313.md")
+        for tok in (
+            "30/30",
+            "0 stalled",
+            "0 replacements",
+            "complete=true",
+            "4,402.8 s",
+            "-56.6%",
+            "569/569",
+            "0.000e+00",
+            "0.8235",
+            "0.4554",
+            "+0.0067",
+        ):
+            self.assertIn(tok, mv65["reading"], f"Missing MV-65 Step 2 token {tok!r} in reading")
+        self.assertIn("1,507", mv65["population"])
+        self.assertIn("9", mv65["population"])
+        self.assertIn("LLM-built", mv65["basis"])
+        self.assertIn("D-023", mv65["basis"])
+
+        # MV-66 Step 1 freeze (D-112 v2 multi-head rehearsal over MV-64)
+        mv66 = readings["MV-66"]
+        self.assertEqual(mv66["source"], "docs/discovery/d112-v2-multihead-rehearsal-r313.md")
+        for tok in ("10 active heads", "skip_marks=[]", "0.5", "12"):
+            self.assertIn(tok, mv66["reading"], f"Missing MV-66 token {tok!r} in reading")
+        for tok in ("1,220", "61 sections", "77 tokenized units", "24", "7"):
+            self.assertIn(tok, mv66["population"], f"Missing MV-66 population token {tok!r}")
+        self.assertIn("MV-64", mv66["basis"])
+        self.assertIn("LLM-built", mv66["basis"])
+
+        # PR #1458 nit (a): rehearsal Step 1 freeze pop_m handles commas inside parenthetical clauses
+        mv65_step1 = build_dev_log._parse_single_reading(
+            REPO_ROOT,
+            {
+                "item": "MV-65-step1",
+                "path": "docs/discovery/provisional-multihead-rehearsal-v2-r313.md",
+                "kind": "rehearsal",
+                "scope": "MV-65 Step 1 freeze",
+            },
+        )
+        self.assertIsNotNone(mv65_step1)
+        assert mv65_step1 is not None
+        self.assertIn("81 sections", mv65_step1["population"])
+        self.assertIn("90 tokenized units", mv65_step1["population"])
+        self.assertIn("1,507", mv65_step1["population"])
+
+        # PR #1458 nit (b): expanded_scheme parses n_both and bootstrap dynamically when docs != 4
+        synthetic_expanded = (
+            "# MV-67 Step 2 (D-112 v3) · Tightened 8-Role + 9-Mark Results\n\n"
+            "**Basis & authority:** (`50` sections, `60` stretches, `1,212` sentences across `14` documents and `6` corpus areas; `0` overlap).\n"
+            "**Bootstrap protocol:** All 95 % CIs use `1,000` whole-document bootstrap resamples across all `14` documents; `2` resamples left out.\n\n"
+            "| `outside` (`other`) share | `43.5 %` | `<= 25.0 %` | **`2.10 %`** (95 % CI `[1.00 %, 3.50 %]`) | PASS |\n"
+            "| Both readers assign a named role | — | — | **`96.50 %`** | — |\n"
+            "| Overall multi-class role Cohen's `kappa` | — | — | **`0.6200`** (`n_both = 1,200`) | — |\n"
+            "| Roles passing `kappa >= 0.60` | — | — | **`6 / 8`** | — |\n"
+            "| Marks passing `kappa >= 0.60` | — | — | **`8 / 9`** | — |\n"
+            "| Relabel self-agreement | — | — | **A: `99.10 %`**, **B: `99.50 %`** | PASS |\n\n"
+            "## 3. Per-role reliability (all 8 roles, `n_both = 1,200`)\n\n"
+            "## 4. Per-mark reliability (all 9 marks, `n_both = 1,195`–`1,212`)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            rel = "docs/discovery/synthetic-expanded.md"
+            doc_path = tmp_path / rel
+            doc_path.parent.mkdir(parents=True, exist_ok=True)
+            doc_path.write_text(synthetic_expanded, encoding="utf-8")
+            parsed = build_dev_log._parse_single_reading(
+                tmp_path,
+                {
+                    "item": "MV-67",
+                    "path": rel,
+                    "kind": "expanded_scheme",
+                    "scope": "Synthetic 14-doc expanded scheme",
+                },
+            )
+            self.assertIsNotNone(parsed)
+            assert parsed is not None
+            self.assertIn("n_both=1,200 roles, 1,195–1,212 marks", parsed["population"])
+            self.assertIn("14-doc bootstrap, 2 resamples left out", parsed["population"])
+            self.assertNotIn("1,219", parsed["population"])
+            self.assertNotIn("1,215", parsed["population"])
+            self.assertNotIn("24-doc", parsed["population"])
+
+        # Rendered HTML includes MV-65 Step 2 figures, MV-66, VF-01/VF-05, MV-67 and passes privacy
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            tpl_dir = _resolve_template_dir(tmp_path)
+            out_dir = tmp_path / "out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=tpl_dir,
+            )
+            html_text = (out_dir / "index.html").read_text(encoding="utf-8")
+            build_dev_log.check_privacy(html_text)
+            for token in (
+                "30/30",
+                "569/569",
+                "complete=true",
+                "MV-66",
+                "VF-01",
+                "VF-05",
+                "MV-67",
+            ):
+                self.assertIn(token, html_text, f"Missing {token!r} in rendered index.html")
 
     def test_parse_todo_md_extracts_standing_summary_from_fixture(self) -> None:
         from scripts import build_dev_log
