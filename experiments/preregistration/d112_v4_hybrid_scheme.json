@@ -1,0 +1,474 @@
+{
+  "row": "MV-73",
+  "decision": "D-112",
+  "phase": "Step 1 freeze / Step 2 preregistration (frozen under D-034, D-112 v4 selective hybrid)",
+  "basis": "LLM-built D-112 v4 selective hybrid 9-role + 10-mark Stage 1 scheme with deterministic rollup onto MV-67 v3 (8 roles + 9 marks) on fresh zero-overlap non-MV-33 stretches; NOT MV-44/MV-46 operator-edited final scheme; zero model requests, zero fits, $0.00 USD; decides nothing for MV-33/MV-43/MV-44/MV-46",
+  "model_requests_sent": 0,
+  "fits_run": 0,
+  "cloud_spend_usd": 0.0,
+  "readers": {
+    "A": {
+      "model": "c0.qwen3.8-27b-hq",
+      "card": "c0",
+      "provider": "local",
+      "base_url": null,
+      "price": null,
+      "cap_usd": null
+    },
+    "B": {
+      "model": "c2.gemma-26b",
+      "card": "c2",
+      "provider": "local",
+      "base_url": null,
+      "price": null,
+      "cap_usd": null
+    }
+  },
+  "decoding": {
+    "temperature": 0,
+    "presence_penalty": 0,
+    "max_tokens": 4096
+  },
+  "scheme_structure": {
+    "version": "d112-v4-hybrid",
+    "hybrid_roles_count": 9,
+    "hybrid_role_names": [
+      "propose_or_recommend",
+      "state_limitation_or_caveat",
+      "compare",
+      "define_or_classify",
+      "describe_method_or_procedure",
+      "report_finding_or_observation",
+      "explain_mechanism_or_cause",
+      "orient_document",
+      "provide_background"
+    ],
+    "verbatim_mv67_roles": [
+      "propose_or_recommend",
+      "state_limitation_or_caveat",
+      "define_or_classify",
+      "describe_method_or_procedure",
+      "report_finding_or_observation",
+      "explain_mechanism_or_cause"
+    ],
+    "adopted_mv71_roles": [
+      "compare",
+      "orient_document",
+      "provide_background"
+    ],
+    "hybrid_marks_count": 10,
+    "hybrid_mark_names": [
+      "hedged",
+      "epistemic_certainty",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative_or_contrastive",
+      "scope_bounded",
+      "flags_limitation",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "verbatim_mv67_marks": [
+      "hedged",
+      "cites_source",
+      "evaluative",
+      "comparative_or_contrastive",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "adopted_mv71_marks": [
+      "epistemic_certainty",
+      "quantified",
+      "scope_bounded",
+      "flags_limitation"
+    ],
+    "threshold_calibrated_marks": [
+      "hedged",
+      "epistemic_certainty",
+      "comparative_or_contrastive",
+      "scope_bounded",
+      "flags_limitation"
+    ],
+    "examples_per_role": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "near_misses_per_role": [
+      2,
+      3,
+      2,
+      3,
+      2,
+      2,
+      3,
+      2,
+      3
+    ],
+    "examples_per_mark": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "near_misses_per_mark": [
+      2,
+      3,
+      2,
+      2,
+      2,
+      2,
+      3,
+      2,
+      2,
+      2
+    ],
+    "examples_origin": "strictly synthetic/invented technical sentences (zero private corpus text)"
+  },
+  "rollup_map": {
+    "role_to_parent": {
+      "other": "other",
+      "propose_or_recommend": "propose_or_recommend",
+      "state_limitation_or_caveat": "state_limitation_or_caveat",
+      "compare": "compare_or_contrast",
+      "define_or_classify": "define_or_classify",
+      "describe_method_or_procedure": "describe_method_or_procedure",
+      "report_finding_or_observation": "report_finding_or_observation",
+      "explain_mechanism_or_cause": "explain_mechanism_or_cause",
+      "orient_document": "provide_background_or_context",
+      "provide_background": "provide_background_or_context"
+    },
+    "parent_to_roles": {
+      "propose_or_recommend": [
+        "propose_or_recommend"
+      ],
+      "state_limitation_or_caveat": [
+        "state_limitation_or_caveat"
+      ],
+      "compare_or_contrast": [
+        "compare"
+      ],
+      "define_or_classify": [
+        "define_or_classify"
+      ],
+      "describe_method_or_procedure": [
+        "describe_method_or_procedure"
+      ],
+      "report_finding_or_observation": [
+        "report_finding_or_observation"
+      ],
+      "explain_mechanism_or_cause": [
+        "explain_mechanism_or_cause"
+      ],
+      "provide_background_or_context": [
+        "orient_document",
+        "provide_background"
+      ]
+    },
+    "mark_to_parent": {
+      "hedged": "hedged",
+      "epistemic_certainty": "boosted",
+      "cites_source": "cites_source",
+      "quantified": "quantified",
+      "evaluative": "evaluative",
+      "comparative_or_contrastive": "comparative_or_contrastive",
+      "scope_bounded": "scope_or_limitation",
+      "flags_limitation": "scope_or_limitation",
+      "causal_or_explanatory": "causal_or_explanatory",
+      "signposting_or_metadiscourse": "signposting_or_metadiscourse"
+    },
+    "parent_to_marks": {
+      "hedged": [
+        "hedged"
+      ],
+      "boosted": [
+        "epistemic_certainty"
+      ],
+      "cites_source": [
+        "cites_source"
+      ],
+      "quantified": [
+        "quantified"
+      ],
+      "evaluative": [
+        "evaluative"
+      ],
+      "comparative_or_contrastive": [
+        "comparative_or_contrastive"
+      ],
+      "scope_or_limitation": [
+        "scope_bounded",
+        "flags_limitation"
+      ],
+      "causal_or_explanatory": [
+        "causal_or_explanatory"
+      ],
+      "signposting_or_metadiscourse": [
+        "signposting_or_metadiscourse"
+      ]
+    },
+    "mark_aggregation_rule": "kleene_logical_or_preserving_f1_unanswered: if any child mark is \"yes\" -> \"yes\"; else if all child marks are \"no\" -> \"no\"; else if any child mark is None -> None; else -> \"unsure\"."
+  },
+  "population": {
+    "main": {
+      "sections": 66,
+      "stretches": 76,
+      "sentences": 1201,
+      "documents": 13,
+      "areas": 5
+    },
+    "top-up": {
+      "sections": 0,
+      "stretches": 0,
+      "sentences": 0,
+      "documents": 0,
+      "areas": 0
+    }
+  },
+  "slice_selection_rule": "deterministic_round_robin_across_remaining_eligible_non_mv33_discovery_docs_excluding_mv67_mv71_prioritizing_unread_post_mv56_then_mv40_mv56_open_only",
+  "slice_eligible_pools": {
+    "unread_post_mv56": {
+      "stretches": 659,
+      "sentences": 7762,
+      "documents": 4,
+      "sections": 614
+    },
+    "mv40_mv56_open_only": {
+      "stretches": 139,
+      "sentences": 1992,
+      "documents": 13,
+      "sections": 120
+    },
+    "combined": {
+      "stretches": 798,
+      "sentences": 9754,
+      "documents": 13,
+      "sections": 726
+    }
+  },
+  "slice_source_breakdown": {
+    "unread_post_mv56": {
+      "stretches": 25,
+      "sentences": 356,
+      "documents": 4,
+      "sections": 25
+    },
+    "mv40_mv56_open_only": {
+      "stretches": 51,
+      "sentences": 845,
+      "documents": 9,
+      "sections": 41
+    }
+  },
+  "slice_exclusions": {
+    "mv33_docs_excluded": 7,
+    "mv33_docs_overlap": 0,
+    "test_half_docs_excluded": 29,
+    "test_half_docs_overlap": 0,
+    "mv42_docs_excluded": 0,
+    "mv42_docs_overlap": 0,
+    "mv43_docs_excluded": 3,
+    "mv43_docs_overlap": 0,
+    "mv51_sections_excluded": 812,
+    "mv51_sections_overlap": 0,
+    "mv37_sections_excluded": 181,
+    "mv37_sections_overlap": 0,
+    "mv61_stretches_excluded": 101,
+    "mv61_stretches_overlap": 0,
+    "mv63_stretches_excluded": 69,
+    "mv63_stretches_overlap": 0,
+    "mv64_stretches_excluded": 76,
+    "mv64_stretches_overlap": 0,
+    "mv67_stretches_excluded": 75,
+    "mv67_stretches_overlap": 0,
+    "mv71_stretches_excluded": 75,
+    "mv71_stretches_overlap": 0
+  },
+  "mv67_baseline": {
+    "overall_role_kappa": 0.6126,
+    "overall_role_kappa_ci_95": [
+      0.5416,
+      0.6803
+    ],
+    "outside_mean_share": 0.0381,
+    "outside_mean_ci_95": [
+      0.0183,
+      0.0687
+    ],
+    "both_assigned_share": 0.9494,
+    "roles_passing_kappa": 6,
+    "roles_total": 8,
+    "marks_passing_kappa": 7,
+    "marks_total": 9,
+    "mean_mark_kappa": 0.6645,
+    "per_role_kappa": {
+      "propose_or_recommend": 0.7439,
+      "state_limitation_or_caveat": 0.6178,
+      "compare_or_contrast": 0.671,
+      "define_or_classify": 0.5401,
+      "describe_method_or_procedure": 0.6523,
+      "report_finding_or_observation": 0.645,
+      "explain_mechanism_or_cause": 0.6412,
+      "provide_background_or_context": 0.5089
+    },
+    "per_mark_kappa": {
+      "hedged": 0.7514,
+      "boosted": 0.5803,
+      "cites_source": 0.6936,
+      "quantified": 0.8008,
+      "evaluative": 0.6255,
+      "comparative_or_contrastive": 0.6312,
+      "scope_or_limitation": 0.3981,
+      "causal_or_explanatory": 0.7222,
+      "signposting_or_metadiscourse": 0.7776
+    }
+  },
+  "verdict_rules": {
+    "preconditions": {
+      "min_answered_role_share": 0.95,
+      "min_relabel_micro_share": 0.85,
+      "require_all_11_relabel_tasks_hold": true,
+      "population_mode": "fresh_zero_overlap_disjoint_non_mv33_stretches",
+      "comparison_mode": "unpaired_fresh_population_vs_mv67_reference"
+    },
+    "supports_hybrid_v4": {
+      "description": "All four conditions V1..V4 hold simultaneously: (V1) outside mean share <= 0.0581 (within +2.00 pp of MV-67 0.0381) and both readers <= 0.25; (V2) rolled-up 8-role overall kappa >= 0.6326 (+0.0200 over MV-67 0.6126) OR (rolled-up 8-role overall kappa >= 0.6126 AND rolled-up parent roles >= 0.60 reaches >= 7/8); (V3) hybrid 9-role overall kappa >= 0.6000 AND >= 7/9 hybrid roles achieve kappa >= 0.60; (V4) (rolled-up parent marks >= 0.60 reaches >= 8/9 AND hybrid marks >= 0.60 reaches >= 8/10) OR (rolled-up mean mark kappa improves by >= +0.0200 with >= 7/9 rolled-up and >= 8/10 hybrid marks >= 0.60).",
+      "max_outside_mean_share": 0.0581,
+      "max_reader_outside_share": 0.25,
+      "min_rolled_up_role_kappa_gain_alone": 0.02,
+      "min_rolled_up_roles_passing_060": 7,
+      "min_hybrid_overall_role_kappa": 0.6,
+      "min_hybrid_roles_passing_060": 7,
+      "min_rolled_up_marks_passing_060": 8,
+      "min_hybrid_marks_passing_060": 8,
+      "alt_min_rolled_up_mean_mark_kappa_gain": 0.02
+    },
+    "does_not_advance_over_v3": {
+      "description": "Triggered if ANY failure condition F1..F4 holds (given valid run and V1..V4 not all met): (F1) rolled-up 8-role overall kappa < 0.6026 (delta < -0.0100 vs MV-67 0.6126) AND rolled-up parent roles >= 0.60 is <= 6/8; OR (F2) hybrid 9-role overall kappa < 0.5800 OR fewer than 6/9 hybrid roles achieve kappa >= 0.60; OR (F3) outside mean share > 0.0881 (> +5.00 pp above MV-67 0.0381) OR either reader > 0.25; OR (F4) neither rolled-up overall role kappa (delta <= 0), nor rolled-up parent roles >= 0.60 (<= 6/8), nor rolled-up parent marks >= 0.60 (<= 7/9), nor hybrid overall role kappa (<= 0.6126) improves over MV-67 v3.",
+      "max_rolled_up_role_kappa_drop": -0.01,
+      "min_hybrid_overall_role_kappa_floor": 0.58,
+      "min_hybrid_roles_passing_floor": 6,
+      "max_outside_mean_share_increase": 0.05
+    },
+    "mixed_partial_advance": {
+      "description": "All remaining valid runs where neither supports hybrid v4 nor does not advance over v3 triggers (e.g., roles advance while marks stay flat, or marks advance while roles hold steady)."
+    }
+  },
+  "gates": {
+    "kappa": {
+      "least": 0.6
+    },
+    "outside": {
+      "most": 0.25
+    },
+    "bootstrap": {
+      "resamples": 2000,
+      "seed": 73001,
+      "unit": "whole_document",
+      "ci": 0.95
+    },
+    "soft": {
+      "most_without": 0.05
+    },
+    "relabel": {
+      "share": 0.1,
+      "least": 0.85,
+      "seed": 73002
+    },
+    "examples": {
+      "least": 10,
+      "documents": 2,
+      "areas": 2,
+      "seed": 73003
+    },
+    "folds": {
+      "number": 5,
+      "seed": 73004
+    },
+    "audit": {
+      "number": 40,
+      "seed": 73005
+    }
+  },
+  "step2_contract": {
+    "f1_partial_parse_handling": "Chunks with any unanswered/None sentence after parsing MUST remain status='partial' (eligible for retry up to MAX_PARSE_ATTEMPTS) and are NEVER silently promoted to status='ok' in journals or collapsed into full-error-only counts in prose.",
+    "f2_guard_unit_tests": "Unit tests for non-local provider, non-local endpoint URL, and invalid model alias MUST invoke check_dual_local_config and endpoint guards directly (bypassing freeze-hash mismatch) and assert the specific guard refusal message.",
+    "gq_lease_recording": "Step 2 runner MUST read both GQ_LEASE_ID and GQ_LEASE environment variables (os.environ.get(\"GQ_LEASE_ID\") or os.environ.get(\"GQ_LEASE\")) when recording the active gpuqueue lease id in journal headers and run summaries, so lease ids are never logged as null.",
+    "pass_bars": {
+      "role_kappa_least": 0.6,
+      "mark_kappa_least": 0.6,
+      "outside_most": 0.25,
+      "relabel_least": 0.85
+    }
+  },
+  "first_requests": {
+    "A": {
+      "label": 1617,
+      "relabel": 165,
+      "total": 1782
+    },
+    "B": {
+      "label": 1617,
+      "relabel": 165,
+      "total": 1782
+    }
+  },
+  "step2_commands": {
+    "label_A_c0": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 90m -n \"embed-write MV-73 label A\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d112_v4_hybrid_scheme label A --out /work/embed-write/output/moves/mv73-r313 --prereg experiments/preregistration/d112_v4_hybrid_scheme.json",
+    "label_B_c2": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 60m -n \"embed-write MV-73 label B\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d112_v4_hybrid_scheme label B --out /work/embed-write/output/moves/mv73-r313 --prereg experiments/preregistration/d112_v4_hybrid_scheme.json",
+    "unload_c0_d089": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 1m -n \"embed-write MV-73 unload c0\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c0.qwen3.8-27b-hq",
+    "unload_c2_d089": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 1m -n \"embed-write MV-73 unload c2\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c2.gemma-26b",
+    "read_hybrid": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-73 read\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.d112_v4_hybrid_scheme read --out /work/embed-write/output/moves/mv73-r313 --prereg experiments/preregistration/d112_v4_hybrid_scheme.json",
+    "compare_vs_mv67": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-73 compare\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.d112_v4_hybrid_scheme compare --out /work/embed-write/output/moves/mv73-r313 --mv67-dir /work/embed-write/output/moves/mv67-r313 --prereg experiments/preregistration/d112_v4_hybrid_scheme.json"
+  },
+  "sha256": {
+    "scheme.json": "682fbb129f2e4d01e437942688a2a3256666feabf0610c2a89c98fdae743a3fe",
+    "rollup_map.json": "ae46a1d19a9f9181a71528e4ba22a69fc80cf8b2f405041a4109244f56d4f6ea",
+    "sections.jsonl": "6f00a9af9d5c58c7c8031cbb5689696e329646da699dd61c66ab0ae1ed642e46",
+    "freeze.json": "eb78ff50ee1600d13cd36687968fce3b064159cab9cb0474c3528887104ec89a"
+  },
+  "upstream_sha256": {
+    "mv67-r313/scheme.json": "516c97ed6f1c31aa4cdb023a7e0efaa25899ca29aa6649d23848532d3cbfe55b",
+    "mv67-r313/sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2",
+    "mv67-r313/freeze.json": "7544f63a4fafd0ee9e8636fc44dd48c80288fc083c31b56d098af6e1da3faa9a",
+    "mv67-r313/run/report.json": "916646d7c8d0ec4606b1fae9c6fb464ecf5a246b0b3557ba9bec8c8329081000",
+    "mv71-r313/scheme.json": "4eb977a0b66464533a98186caafdc122474f34f9f8ef5ebec58562f9ee7e9d0a",
+    "mv71-r313/rollup_map.json": "e4c97fd3f305b510350624daa6cb2688f8a6b0eff785b8a485f464a490f90372",
+    "mv71-r313/sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2",
+    "mv71-r313/freeze.json": "9cc0825e96b32946a652a0b3d101e92db026885ea7fb207131b5d26b335b52ab"
+  },
+  "inputs_freezes_sha256": {
+    "mv40-r313/freeze.json": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588",
+    "mv56-r313/freeze.json": "282b098eebb987a62d3ca216f1bb26d0ad3d7716e702a990e76ddc8522741c63",
+    "mv33-r313/freeze.json": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b",
+    "mv42-r313/freeze.json": "2648cf1ca7919e86d5b9011dbf86cfff70d62f6b75c227604262a59ed580dc92",
+    "mv43-r313/freeze.json": "0889e6a5b60c35e0d04c6152d8f13d6670286feb160df050f52d5aed1f2b67d7",
+    "mv51-r313/freeze.json": "ddfb82c7a765c1d73c200b820a0658df1f0eb492f41f20233eb0a4feb714bddd",
+    "mv37-r313/freeze.json": "f888cc808ab1acbfbeee71c78509c550f5afafb42e029cb4d46798f99932f1c3",
+    "mv61-r313/sections.jsonl": "424e400c62e79ab4c9e7faf9b152aa8b596912ee5343d38a40703cd8e1b97f12",
+    "mv63-r313/sections.jsonl": "7b2810a6a41308ea64b2db05070e8662a95ccbc38688291c2beeadd81c4081d6",
+    "mv64-r313/sections.jsonl": "9bb3c16a9c6592052521d9147a77468887e340f6f44d51c7097742564c621c69",
+    "mv67-r313/sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2",
+    "mv71-r313/sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2"
+  },
+  "code_sha256": {
+    "d112_v4_hybrid_scheme.py": "2fcfdf75e7aea54d8d6c5e343cc47b499ee9cfcf4872705539d52b986655528e",
+    "d114_atomic_scheme.py": "fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb",
+    "d112_v3_scheme.py": "e6c4453f85734c30d4fe565d7faaeb774a790ca68511bb2e66315c5910119019",
+    "closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+    "card_rule.py": "737bc7e3bfdbef22e860d725431f0936964752eaf4a762612420ebdbec9410df"
+  }
+}
