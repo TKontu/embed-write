@@ -800,6 +800,83 @@ class TestD114AtomicScheme(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_f1_partial_parse_never_promoted_to_ok_and_gq_lease_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            moves, sections_sha, table_sha = _make_synthetic_mv67_fixture(root, n_docs=2, sents_per_doc=2)
+            out_dir = moves / 'mv71-r313'
+            prereg_path = root / 'd114_atomic_scheme.json'
+
+            exp.freeze(
+                moves_dir=moves,
+                out_dir=out_dir,
+                prereg_path=prereg_path,
+                expected_mv67_sections_sha256=sections_sha,
+                expected_mv67_scheme_sha256=None,
+                expected_mv67_freeze_sha256=None,
+                expected_mv67_report_sha256=None,
+                expected_mv67_table_sha256=table_sha,
+            )
+
+            class _PartialHandler(BaseHTTPRequestHandler):
+                def log_message(self, format, *args):  # noqa: A002
+                    return
+
+                def do_GET(self):  # noqa: N802
+                    raw = json.dumps({'data': [{'id': 'c0.qwen3.8-27b-hq', 'max_model_len': 32768}]}).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(raw)
+
+                def do_POST(self):  # noqa: N802
+                    length = int(self.headers.get('Content-Length', '0'))
+                    body = json.loads(self.rfile.read(length))
+                    prompt = body['messages'][0]['content']
+                    # Return only line 1 of 2 on role prompts to trigger F1 partial parse
+                    reply = '1. recommend\n' if 'Inventory (role name:' in prompt else '1. yes\n2. no\n'
+                    raw = json.dumps(
+                        {
+                            'model': body['model'],
+                            'choices': [{'message': {'content': reply}, 'finish_reason': 'stop'}],
+                            'usage': {'prompt_tokens': 100, 'completion_tokens': 5},
+                        }
+                    ).encode('utf-8')
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.end_headers()
+                    self.wfile.write(raw)
+
+            server = HTTPServer(('127.0.0.1', 0), _PartialHandler)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            env_file = root / '.env'
+            env_file.write_text('LOCAL_LLM_API_KEY=dummy\n', encoding='utf-8')
+
+            try:
+                clean_env = {k: v for k, v in os.environ.items() if k not in ('GQ_LEASE_ID', 'GQ_LEASE')}
+                clean_env['GQ_LEASE'] = 'fallback-lease-99'
+                with mock.patch.dict(os.environ, clean_env, clear=True):
+                    res = exp.label_reader(
+                        'A',
+                        out_dir,
+                        prereg_path=prereg_path,
+                        base_url=f'http://127.0.0.1:{port}',
+                        env_file=env_file,
+                        backoff_base=0.0,
+                    )
+                self.assertEqual(res['lease_id'], 'fallback-lease-99')
+                self.assertGreater(res['partial'], 0)
+                self.assertGreater(res['unanswered_new'], 0)
+                latest, _ = exp._load_journal(out_dir / 'run' / 'requests-A.jsonl')
+                role_jobs = [v for k, v in latest.items() if ':roles:' in k]
+                self.assertTrue(all(v['status'] == 'partial' for v in role_jobs))
+                self.assertTrue(all(v['attempts'] == exp.MAX_PARSE_ATTEMPTS for v in role_jobs))
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == '__main__':
     unittest.main()
