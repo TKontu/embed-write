@@ -1,6 +1,6 @@
-# MV-42 · Candidate test: step 2 run and unaudited reading recorded
+# MV-42 · Candidate test: step 2 run and audited reading recorded
 
-Stage `candidates` (R313/A336, 2026-12-14; Claude lane, D-008, resumed on `agy`, D-108), by row MV-42 of `docs/todo-09-corpus.md` and record `experiments/preregistration/candidate_test.json`. **Stage `candidates` audited (2026-12-14, part 280, PR #1406 `issuecomment-7717993680`, strong-model LLM-built, no person confirmed it; 30 MV-42 checks, 0 mismatches); step 2 run (`R313/A338`) started on `agy`.** Counts and hashes only; no candidate name, definition, test, or corpus text was opened.
+Stage `candidates` (R313/A336, 2026-12-14; Claude lane, D-008, resumed on `agy`, D-108), by row MV-42 of `docs/todo-09-corpus.md` and record `experiments/preregistration/candidate_test.json`. **Stage `candidates` audited (2026-12-14, part 280, PR #1406 `issuecomment-7717993680`, strong-model LLM-built, no person confirmed it; 30 MV-42 checks, 0 mismatches); step 2 run (`R313/A338`) completed on `agy` under D-108/D-109 and audited (2026-12-15, part 285, PR #1416 `issuecomment-7720779686`, strong-model clean-room D-023 audit `passes with notes`, 1,155/1,155 checks, 0 mismatches, LLM-built, no person confirmed it).** Counts and hashes only; no candidate name, definition, test, or corpus text is quoted.
 
 ## `candidates` stage outcome
 
@@ -159,9 +159,9 @@ Read every file in full in order from part-01.txt through part-08.txt using read
 
 ## Step 2 (part 2): set 2 labelling and `read` (R313/A338)
 
-**Unaudited** (D-023 audit comes before these readings are reported). Counts, numeric figures, hashes, and exact row readings only; candidates are identified by opaque slot number only (`role-1`–`role-14`, `mark-1`–`mark-5`); no candidate name, definition, test, brief, reply, document id, title, or corpus sentence is quoted.
+**D-023 audited (`passes with notes`, 2026-12-15, part 285, PR #1416 `issuecomment-7720779686`, 1,155/1,155 clean-room checks, 0 mismatches; strong-model LLM-built, no person confirmed it).** Counts, numeric figures, hashes, and exact row readings only; candidates are identified by opaque slot number only (`role-1`–`role-14`, `mark-1`–`mark-5`); no candidate name, definition, test, brief, reply, document id, title, or corpus sentence is quoted.
 
-### Unaudited readings (exact row wording with full qualifiers)
+### Audited readings (exact row wording with full qualifiers)
 
 - **Roles — reading (3):** `these roles hold but leave too much out`
   - **Full `roles.qualifier`:** `two cloud language models, 29 documents (22 for what set 2 decided, none of them new), about three quarters of the sentences from sections of over 40, no expert or operator judgment; one of the two readers also helped to find the categories; the roles come from one order of the groups; two other orders agreed with it by adjusted Rand index 0.139 and 0.070`
@@ -203,7 +203,7 @@ Read every file in full in order from part-01.txt through part-08.txt using read
 | `role-8` | set 2 | to be dropped | failed on kappa, and the joined role fails | `false` | 0.5650 ([0.4614, 0.6535]) | 0.0445 ([0.0308, 0.0616]) | kappa |
 | `role-9` | set 1 | passed | — | `false` | 0.6932 ([0.6161, 0.7638]) | 0.0445 ([0.0308, 0.0579]) | none |
 | `role-10` | set 2 | to be dropped | failed on kappa, and the joined role fails | `false` | 0.5067 ([0.3217, 0.6617]) | 0.0455 ([0.0293, 0.0642]) | share, kappa |
-| `role-11` | set 2 | passed after one revision | — | `false` | 0.6052 ([0.4554, 0.7031]) | 0.0619 ([0.0382, 0.0884]) | kappa |
+| `role-11` | set 2 | passed after one revision | — (set 1 `mean_share = 0.0605`, set 2 `mean_share = 0.0619`, `use_changed = false`) | `false` | 0.6052 ([0.4554, 0.7031]) | 0.0619 ([0.0382, 0.0884]) | kappa |
 | `role-12` | set 2 | to be dropped | failed on kappa, and the joined role fails | `n/a` | 0.5505 ([0.4363, 0.6369]) | 0.1104 ([0.0827, 0.1423]) | kappa |
 | `role-13` | set 1 | passed | — | `false` | 0.6707 ([0.6072, 0.7249]) | 0.2543 ([0.2120, 0.3082]) | none |
 | `role-14` | set 1 | to be dropped | too rare in this order | `n/a` | 0.2435 ([-0.0035, 0.4180]) | 0.0107 ([0.0059, 0.0163]) | none |
@@ -219,6 +219,16 @@ Read every file in full in order from part-01.txt through part-08.txt using read
 
 | Stage | UTC window | Exit | Lease / env | Requests / retries | Model field | Tokens `[in, out]` | DeepSeek spend (USD) | Log |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `label D --set 2` | `2026-12-15T01:41:56Z`–`01:45:17Z` | 0 | cloud API (no `gq` lease) | 1,167 cumulative (`smoke: 2`, `set1: 940`, `set2: 225`; 0 retries, 0 lost, 0 cut, 0 unanswered) | `deepseek-flash` (1,167/1,167) | `[1930058, 43860]` | `0.6316494` cumulative (cap `5.8423257`; **new line total `1.2116494`**) | `/tmp/a338/logs/label-D-set2.log` |
+| `label D --set 2` | `2026-12-15T01:41:56Z`–`01:45:17Z` | 0 | cloud API (no `gq` lease) | 1,167 cumulative (`smoke: 2`, `set1: 940`, `set2: 225`; 0 retries, 0 lost, 0 cut, 0 unanswered) | `deepseek-flash` (1,167/1,167) | `[1930058, 43860]` | `0.6316494` cumulative (cap `5.8423257`; **reconciled line total `1.5396` USD** = `0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42; PR #1416 originally cited `1.2116494` omitting MV-56) | `/tmp/a338/logs/label-D-set2.log` |
 | `label M --set 2` | `2026-12-15T01:41:51Z`–`01:49:29Z` | 0 | cloud API (no `gq` lease) | 1,427 cumulative (`smoke: 2`, `set1: 1094`, `set2: 327`; 4 retries total, 0 lost, 0 cut, 1 job unanswered) | `MiniMax-M3` (1,427/1,427) | `[2945638, 45201]` | n/a | `/tmp/a338/logs/label-M-set2.log` |
 | `read` | `2026-12-15T01:49:36Z`–`01:49:43Z` | 0 | `765e90cbd3` (`cpu:4`, threads 4; run once) | n/a | n/a | n/a | n/a | `/tmp/a338/logs/read.log` |
+
+## D-023 audit summary (2026-12-15, part 285, PR #1416 `issuecomment-7720779686`)
+
+- **Verdict:** **`passes with notes`** (`ready-with-nits`, 0 blocking, 3 minor nits resolved in part 285; **1,155/1,155 independent clean-room checks, 0 mismatches** recomputed from raw D/M journals, freezes, revisions, and `results.json` without importing `experiments.candidate_test`; 0 privacy/blindness leaks; strong-model LLM-built, no person confirmed it).
+- **Informational notes for MV-43 / operator framing:**
+  1. **Set-2 drift beside revised roles:** all 4 set-1 passing roles cleared set-2 stability floors (`kappa >= 0.50`, `mean_share >= 0.015`); `role-7` share halved (`0.0408` → `0.0205`, kappa `0.6411` → `0.6266`) and `role-13` kappa dipped just below `0.60` (`0.6707` → `0.5926`, share `0.2543` → `0.3227`); `role-3` and `role-9` were the most stable.
+  2. **Knife-edge slots (`near_the_line = 12/19`):** `role-11` (`passed after one revision`) cleared `0.60` by `0.0052` (LODO min `0.5550`, `>40`-sentence kappa `0.5725`); two merges missed `0.60` by `< 0.003` (`role-1+12` `0.5998`, `role-4+13` `0.5974`); `role-2` (`too rare in this order`) had kappa `0.6740` and missed `0.03` by `0.0026` (`0.0274`, CI `[0.0204, 0.0353]`), worth surfacing among dropped candidates on MV-43's page.
+  3. **Long-section (`>40` sentences) drag:** nearly all roles show lower kappa in `>40`-sentence sections than in shorter sections (by `0.11`–`0.26`), contributing to modest role kappas since about three quarters of sentences come from `>40`-sentence sections.
+  4. **Reader asymmetry & `only_d_in_mv41`:** `only_d_in_mv41 = false` for all 10 discovery roles. On set 2, D assigns `other` over twice as often as M (`0.1628` vs `0.0699`), driving D's higher `outside` share (`0.5614` vs M `0.4346`).
+  5. **D-109 disclosure:** all 18 revision/sameness sessions ran on `gemini-4-neon-high` under D-108/D-109 while Claude was at its weekly limit, with hash-verified isolation and monotonic journal chronology.
