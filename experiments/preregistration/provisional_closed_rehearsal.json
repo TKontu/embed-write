@@ -1,0 +1,206 @@
+{
+  "gate": "provisional_closed_rehearsal",
+  "row": "MV-61",
+  "provisional_rehearsal": true,
+  "not_mv44_final_scheme": true,
+  "status": "Step 1 review-gated freeze (D-034, D-110). Strictly LLM-built provisional-scheme rehearsal; NOT MV-44 operator-edited scheme and decides nothing for MV-43 or MV-44. Zero model requests sent.",
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "readers": {
+    "A": "c0.qwen3.8-27b-hq",
+    "B": "c0.gemma-26b"
+  },
+  "lease_claims": {
+    "A": "llm=c0.qwen3.8-27b-hq",
+    "B": "llm=c0.gemma-26b"
+  },
+  "reader_settings": {
+    "A": {
+      "provider": "local",
+      "model": "c0.qwen3.8-27b-hq",
+      "timeout": 900,
+      "max_tokens": 4096,
+      "roles_a_request": 10,
+      "marks_a_request": 10,
+      "tokens_per_byte": 0.5
+    },
+    "B": {
+      "provider": "local",
+      "model": "c0.gemma-26b",
+      "timeout": 900,
+      "max_tokens": 4096,
+      "roles_a_request": 10,
+      "marks_a_request": 10,
+      "tokens_per_byte": 0.5
+    }
+  },
+  "gates": {
+    "kappa": {
+      "least": 0.6
+    },
+    "soft": {
+      "most_without": 0.15
+    },
+    "relabel": {
+      "share": 0.1,
+      "least": 0.85,
+      "seed": 61001
+    },
+    "examples": {
+      "least": 50,
+      "documents": 3,
+      "areas": 2,
+      "seed": 61002
+    },
+    "folds": {
+      "number": 5,
+      "seed": 61003
+    },
+    "audit": {
+      "number": 30,
+      "seed": 61004
+    }
+  },
+  "scheme": {
+    "roles": 5,
+    "marks": 4,
+    "role_slots": [
+      3,
+      7,
+      9,
+      11,
+      13
+    ],
+    "mark_slots": [
+      1,
+      3,
+      4,
+      5
+    ],
+    "revised_slots": [
+      "role-11"
+    ],
+    "examples_per_role": [
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "examples_per_mark": [
+      3,
+      3,
+      3,
+      3
+    ],
+    "example_sections": 6,
+    "example_documents": 3
+  },
+  "selection": {
+    "target_sentences": 1500,
+    "after_mv56_stop": {
+      "stretches": 870,
+      "sentences": 10648
+    },
+    "excluded_from_mv56_rest": {
+      "mv33_docs": 3,
+      "test_half_docs": 0,
+      "mv42_docs": 0,
+      "mv43_docs": 0,
+      "mv40_stretches": 0,
+      "mv56_stretches": 0,
+      "mv51_sections": 0,
+      "mv37_sections": 0
+    },
+    "eligible_pool": {
+      "stretches": 867,
+      "sentences": 10599,
+      "sections": 780,
+      "documents": 9
+    },
+    "drawn": {
+      "stretches": 101,
+      "sentences": 1507,
+      "sections": 81,
+      "documents": 9
+    },
+    "remaining_unread_discovery": {
+      "stretches": 766,
+      "sentences": 9092,
+      "sections": 708,
+      "documents": 4
+    },
+    "overlap_checks": {
+      "mv33_docs": 0,
+      "test_half_docs": 0,
+      "mv42_docs": 0,
+      "mv43_docs": 0,
+      "mv40_stretches": 0,
+      "mv56_stretches": 0,
+      "mv51_sections": 0,
+      "mv37_sections": 0
+    }
+  },
+  "population_stats": {
+    "areas_represented": 4,
+    "area_numbered_sentences": {
+      "area_2": 362,
+      "area_3": 319,
+      "area_6": 270,
+      "area_7": 556
+    },
+    "largest_document_share": 0.1958,
+    "sentences_of_sections_over_40": 790,
+    "section_words": {
+      "min": 51,
+      "median": 530,
+      "max": 5037
+    }
+  },
+  "first_requests": {
+    "A": {
+      "label": 940,
+      "relabel": 95
+    },
+    "B": {
+      "label": 940,
+      "relabel": 95
+    }
+  },
+  "plan_population": {
+    "main": {
+      "sections": 81,
+      "sentences": 1507,
+      "documents": 9
+    },
+    "top-up": {
+      "sections": 0,
+      "sentences": 0,
+      "documents": 0
+    }
+  },
+  "freeze_sha256": "96ca04380c9396b56da038be47a9ffed71a021938f1e3837126311a4aaed17b9",
+  "plan_sha256": "0693670f018c94c072ac4d2702feced9a19f42bfa5e4ea6ace7333ce1dd2f9d7",
+  "artifacts_sha256": {
+    "scheme.json": "377b424511c54a9e67f276b35d0ffe460a8c03c0d1ba09397e4806054becd87c",
+    "config.json": "45c771e8f155a9b9aa09000937e4bf52070d8e9d7b70d114353b1b0a0469906e",
+    "sections.jsonl": "424e400c62e79ab4c9e7faf9b152aa8b596912ee5343d38a40703cd8e1b97f12",
+    "run/plan.json": "0693670f018c94c072ac4d2702feced9a19f42bfa5e4ea6ace7333ce1dd2f9d7"
+  },
+  "upstream_sha256": {
+    "mv40-r313/freeze.json": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588",
+    "mv56-r313/freeze.json": "282b098eebb987a62d3ca216f1bb26d0ad3d7716e702a990e76ddc8522741c63",
+    "mv42-r313/results.json": "70d6a89ee8fca2e4fb73af06d0ad4555268af20f2fe0425957b3d882128855f8",
+    "mv42-r313/list.json": "86b2cc08313d73f6c6fe23c77c18837975d3d060cc971abefbc408af86b0c99f",
+    "mv42-r313/revisions.json": "f1e6d7df26fe54fa3571d05bfd41b45816c8d9bb69cb9d60a2ca6544c25ac986",
+    "mv42-r313/freeze.json": "2648cf1ca7919e86d5b9011dbf86cfff70d62f6b75c227604262a59ed580dc92",
+    "mv43-r313/freeze.json": "0889e6a5b60c35e0d04c6152d8f13d6670286feb160df050f52d5aed1f2b67d7",
+    "mv33-r313/freeze.json": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b",
+    "mv51-r313/freeze.json": "ddfb82c7a765c1d73c200b820a0658df1f0eb492f41f20233eb0a4feb714bddd",
+    "mv37-r313/freeze.json": "f888cc808ab1acbfbeee71c78509c550f5afafb42e029cb4d46798f99932f1c3"
+  },
+  "code_sha256": {
+    "provisional_closed_rehearsal.py": "2599b76d66731afacaa48e20d088fed605a75e1497ab9ec47b95451d866f588e",
+    "closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca"
+  }
+}
