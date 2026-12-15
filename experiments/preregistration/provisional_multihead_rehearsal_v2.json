@@ -1,0 +1,368 @@
+{
+  "gate": "provisional_multihead_rehearsal_v2",
+  "row": "MV-65",
+  "provisional_rehearsal": true,
+  "not_mv46_final_scheme": true,
+  "status": "Step 1 review-gated freeze (D-034, D-110). Strictly LLM-built provisional multi-head ModernBERT-base rehearsal v2 on MV-61 audited table.jsonl testing the single controlled stall-rule adjustment from MV-62 (PR #1451, fa01a22): epoch_share=0.5 (judge_ep=12 of 24) vs MV-62 epoch_share=0.125 (judge_ep=3 of 24). NOT MV-46 operator-edited scheme and decides nothing for MV-43, MV-44, or MV-46. Zero fits run, zero model requests sent.",
+  "fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "stall_adjustment_from_mv62": {
+    "prior_row": "MV-62",
+    "prior_pr": "#1451",
+    "prior_merge_commit": "fa01a22",
+    "prior_results_doc": "docs/discovery/provisional-multihead-rehearsal-results-r313.md",
+    "mv62_epoch_share": 0.125,
+    "mv62_judge_epoch": 3,
+    "mv65_epoch_share": 0.5,
+    "mv65_judge_epoch": 12,
+    "warmup_epochs": 2.4,
+    "rationale": "MV-62 checked stall at epoch 3 of 24 (0.6 epochs after the 2.4-epoch linear warmup), flagging 83 head-seed instances whose epoch-24 loss/CSL all converged cleanly in [0.0524, 0.2146] with min training agreement 0.9906 across all 47 fits. MV-65 holds all other training and evaluation settings fixed and moves only epoch_share from 0.125 to 0.5 (judge_ep = 12 of 24)."
+  },
+  "opaque_roles": [
+    "role-3",
+    "role-7",
+    "role-9",
+    "role-11",
+    "role-13",
+    "other"
+  ],
+  "opaque_marks": [
+    "mark-1",
+    "mark-3",
+    "mark-4",
+    "mark-5"
+  ],
+  "active_heads_opaque": [
+    "role",
+    "mark-1",
+    "mark-3",
+    "mark-4",
+    "mark-5"
+  ],
+  "skip_marks_opaque": [],
+  "counts": {
+    "documents": 9,
+    "sections": 81,
+    "units": 90,
+    "table_rows": 1507,
+    "eval_sentences": 1507,
+    "agreed_by_head_opaque": {
+      "role": 1158,
+      "mark-1": 1447,
+      "mark-3": 1342,
+      "mark-4": 1431,
+      "mark-5": 1366
+    },
+    "train_targets_by_head_opaque": {
+      "role": 1507,
+      "mark-1": 1506,
+      "mark-3": 1507,
+      "mark-4": 1507,
+      "mark-5": 1499
+    }
+  },
+  "folds_summary": {
+    "0": {
+      "documents": 2,
+      "eval_sentences": 358
+    },
+    "1": {
+      "documents": 1,
+      "eval_sentences": 257
+    },
+    "2": {
+      "documents": 3,
+      "eval_sentences": 247
+    },
+    "3": {
+      "documents": 2,
+      "eval_sentences": 350
+    },
+    "4": {
+      "documents": 1,
+      "eval_sentences": 295
+    }
+  },
+  "role_class_counts": {
+    "role-3": {
+      "agreed_main": 79,
+      "reader_a_main": 113,
+      "reader_b_main": 92,
+      "soft_mass_main": 102.5
+    },
+    "role-7": {
+      "agreed_main": 16,
+      "reader_a_main": 25,
+      "reader_b_main": 33,
+      "soft_mass_main": 29.0
+    },
+    "role-9": {
+      "agreed_main": 36,
+      "reader_a_main": 82,
+      "reader_b_main": 48,
+      "soft_mass_main": 65.0
+    },
+    "role-11": {
+      "agreed_main": 74,
+      "reader_a_main": 113,
+      "reader_b_main": 125,
+      "soft_mass_main": 119.0
+    },
+    "role-13": {
+      "agreed_main": 816,
+      "reader_a_main": 1010,
+      "reader_b_main": 879,
+      "soft_mass_main": 944.5
+    },
+    "other": {
+      "agreed_main": 137,
+      "reader_a_main": 164,
+      "reader_b_main": 330,
+      "soft_mass_main": 247.0
+    }
+  },
+  "mark_class_counts": {
+    "mark-1": {
+      "agreed_yes": 83,
+      "agreed_no": 1364,
+      "agreed_total": 1447,
+      "train_targets": 1506,
+      "soft_yes_mass": 112.5
+    },
+    "mark-3": {
+      "agreed_yes": 142,
+      "agreed_no": 1200,
+      "agreed_total": 1342,
+      "train_targets": 1507,
+      "soft_yes_mass": 224.5
+    },
+    "mark-4": {
+      "agreed_yes": 198,
+      "agreed_no": 1233,
+      "agreed_total": 1431,
+      "train_targets": 1507,
+      "soft_yes_mass": 236.0
+    },
+    "mark-5": {
+      "agreed_yes": 201,
+      "agreed_no": 1165,
+      "agreed_total": 1366,
+      "train_targets": 1499,
+      "soft_yes_mass": 267.5
+    }
+  },
+  "class_share_loss_opaque": [
+    {
+      "role": 1.059818,
+      "mark-1": 0.190791,
+      "mark-3": 0.410239,
+      "mark-4": 0.401487,
+      "mark-5": 0.438896
+    },
+    {
+      "role": 0.97182,
+      "mark-1": 0.211479,
+      "mark-3": 0.445508,
+      "mark-4": 0.373459,
+      "mark-5": 0.464085
+    },
+    {
+      "role": 1.030128,
+      "mark-1": 0.228318,
+      "mark-3": 0.37665,
+      "mark-4": 0.399543,
+      "mark-5": 0.404225
+    },
+    {
+      "role": 1.155968,
+      "mark-1": 0.244386,
+      "mark-3": 0.413294,
+      "mark-4": 0.362652,
+      "mark-5": 0.487337
+    },
+    {
+      "role": 1.054284,
+      "mark-1": 0.213479,
+      "mark-3": 0.441116,
+      "mark-4": 0.406381,
+      "mark-5": 0.457919
+    }
+  ],
+  "mv61_rehearsal_gate_status": {
+    "gate_3_kappa_holds": false,
+    "gate_3_bar": 0.6,
+    "gate_3_below_bar_slots": [
+      {
+        "slot": "role-7",
+        "kappa": 0.5431
+      },
+      {
+        "slot": "role-9",
+        "kappa": 0.5352
+      },
+      {
+        "slot": "role-11",
+        "kappa": 0.5895
+      },
+      {
+        "slot": "mark-3",
+        "kappa": 0.5757
+      }
+    ],
+    "gate_7_examples_holds": false,
+    "gate_7_bar": 50,
+    "gate_7_below_bar_slots": [
+      {
+        "slot": "role-7",
+        "agreed_positives": 16
+      },
+      {
+        "slot": "role-9",
+        "agreed_positives": 36
+      }
+    ],
+    "marks_below_50_agreed_positives": [],
+    "rehearsal_acceptance_note": "move_tagger_multi.plan accepts MV-61 report.json cleanly without modifying move_tagger_multi.py or report.json; all 4 provisional marks passed Gate 7 (>= 50 agreed positives), so skip_marks=[] and all 5 heads (role + mark-1, 3, 4, 5) are active in this provisional rehearsal."
+  },
+  "planned_fits": {
+    "search": 0,
+    "base_final": 30,
+    "max_with_replacements": 50,
+    "arms": [
+      "shared",
+      "only:role"
+    ],
+    "folds": 5,
+    "base_seeds": [
+      65001,
+      65002,
+      65003
+    ],
+    "replacement_seeds": [
+      65004,
+      65005
+    ],
+    "lr_selection_note": "move_tagger_multi.py takes a fixed learning_rate rather than an internal search grid; selected 1e-4 from MV-47 audited grid [1e-4, 2e-4, 3e-4] where 1e-4 won all 5/5 folds."
+  },
+  "training_settings": {
+    "encoder_kind": "hf",
+    "encoder_precision": "bf16",
+    "encoder_attention": "sdpa",
+    "max_tokens": 2048,
+    "include_heading_and_para_marks": false,
+    "top_up_in_train": false,
+    "arms": [
+      "shared",
+      "only:role"
+    ],
+    "loss_weights_opaque": {
+      "role": 1.0,
+      "mark-1": 1.0,
+      "mark-3": 1.0,
+      "mark-4": 1.0,
+      "mark-5": 1.0
+    },
+    "mv47_audited_lr_grid": [
+      0.0001,
+      0.0002,
+      0.0003
+    ],
+    "learning_rate": 0.0001,
+    "epochs": 24,
+    "warmup_share": 0.1,
+    "sections_per_update": 1,
+    "weight_decay": 0.01,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "epsilon": 1e-08,
+    "clip_grad_norm": 1.0,
+    "dropout": 0.1,
+    "seeds": [
+      65001,
+      65002,
+      65003
+    ],
+    "replacement_seeds": [
+      65004,
+      65005
+    ],
+    "stall_judge_epoch": 12,
+    "stall_opaque": {
+      "role": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "mark-1": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "mark-3": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "mark-4": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      },
+      "mark-5": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 2
+      }
+    },
+    "evaluation_opaque": {
+      "role_other_is_miss": false,
+      "bars_opaque": {
+        "role": 0.6,
+        "mark-1": 0.6,
+        "mark-3": 0.6,
+        "mark-4": 0.6,
+        "mark-5": 0.6
+      },
+      "margins_opaque": {
+        "role": 0.02,
+        "mark-1": 0.02,
+        "mark-3": 0.02,
+        "mark-4": 0.02,
+        "mark-5": 0.02
+      },
+      "min_train_floor": 0.6,
+      "bootstrap_draws": 2000,
+      "bootstrap_seed": 65100
+    }
+  },
+  "plan_token_ids_sha256": "a1f85e7c57353426535d3526a5c410ec28f2898817a5ecdbdb2772bb2124c8c3",
+  "plan_targets_sha256": "00fb7cef9110c91ed8820fadcd2ed310d6269509570ba5066b5666783c4832d1",
+  "freeze_sha256": "0bfa0c32dfb5b2935a76c322ae31529b25a6529a36ee9e0e569325b64b24bea4",
+  "plan_sha256": "09bcfc3d5e613e530b0d5eade41bd616734baf1e115e333214707dbdce0e8c57",
+  "artifacts_sha256": {
+    "config.json": "a43b7ae05502c13e073b5d7b5022760f695e78f972ee446c084374c6d74aea89",
+    "plan.json": "09bcfc3d5e613e530b0d5eade41bd616734baf1e115e333214707dbdce0e8c57"
+  },
+  "mv61_inputs_sha256": {
+    "run/table.jsonl": "3a024aadb9d8e665c0103e135c15735c9ab30fd2573881f32c478047144a1290",
+    "run/report.json": "17466e3387ee3f48e13cb529bcb99b6e0eb8bc7b9f8dd731f6aada3eb86325da",
+    "sections.jsonl": "424e400c62e79ab4c9e7faf9b152aa8b596912ee5343d38a40703cd8e1b97f12",
+    "freeze.json": "96ca04380c9396b56da038be47a9ffed71a021938f1e3837126311a4aaed17b9"
+  },
+  "model_files_sha256": {
+    "config.json": "1609d59e627c33eaed524b4f01e546d42e84190a079a5a5ded84b212c41c324f",
+    "model.safetensors": "340ac08b74eef0d7bdec2d7981a6a3d4249bf0e6aab60634b72ad02c2b8023a9",
+    "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+    "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+    "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+  },
+  "code_sha256": {
+    "provisional_multihead_rehearsal_v2.py": "ae60c77d5739320c8a09d7d0e793ea30e1cc4634fdae8fce7d70e3a104419090",
+    "move_tagger_multi.py": "4a5294a0f7d50076034eb800b2c084167d7e3337b640cd791e612556408bea82",
+    "move_tagger_serve.py": "02a0d6cdbe3960d80bcede8f54ad63aa6ca0b04c095d30a74b1487eefa371807",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487"
+  }
+}
