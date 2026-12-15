@@ -110,17 +110,28 @@ BRANCH = project_section(CONFIG).get("default_branch", "main")
 # [supervisor] permission_mode in .agent/config.toml to choose another mode.
 
 
-def permission_args(config: dict[str, Any]) -> tuple[str, str]:
-    """`--permission-mode` args; surrounding whitespace is stripped; a non-string or
+RUNNERS = ("claude", "agy")
+DEFAULT_STRONG_MODEL = {"claude": "claude-fable-5-2", "agy": "gemini-4-neon-high"}
+AGY_BRAIN = Path.home() / ".gemini" / "antigravity-cli" / "brain"
+
+
+def permission_args(config: dict[str, Any], runner: str = "claude") -> tuple[str, ...]:
+    """Runner permission flags; surrounding whitespace is stripped; a non-string or
     blank value warns once and uses `auto`."""
     mode = supervisor_section(config).get("permission_mode", "auto")
     if not (isinstance(mode, str) and mode.strip()):
         warn_once(f"[supervisor] permission_mode must be a non-blank string, got {mode!r}; using auto")
-        return ("--permission-mode", "auto")
-    return ("--permission-mode", mode.strip())
+        mode = "auto"
+    else:
+        mode = mode.strip()
+    if runner == "agy":
+        if mode == "auto":
+            return ("--mode", "auto", "--dangerously-skip-permissions")
+        return ("--mode", mode)
+    return ("--permission-mode", mode)
 
 
-PERMISSION_ARGS = permission_args(CONFIG)
+PERMISSION_ARGS = permission_args(CONFIG, "claude")
 PROJECT_LOGS = Path.home() / ".claude" / "projects" / re.sub(r"[/.]", "-", str(ROOT))
 # A notice is recognised by its form: it starts the line (after borders or bullets, never after a
 # line number, a diff sign or other words), is unquoted, and then ends, resets or is separated.
@@ -284,6 +295,15 @@ decisions in HANDOFF.md.
   Unless it is a halt, complete refuses while c0 or c2 has no queued or running gq lease of this
   project (D-102): queue a frozen run there, or add --queue-empty-reason "<why none can run>".
 """
+AGY_RUNNER_PROMPT = """RUNNER OVERRIDE (D-108): This loop is running on `agy` (Antigravity CLI) while Claude and Codex
+are unavailable.
+- Planning, review, merge and executor lanes all run on `agy`.
+- Start each executor lane in its own Herdr tab (`herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <lane worktree> --label {lane_prefix}r<N>-a<M>`) using:
+    agy -p --mode auto --dangerously-skip-permissions -- "<the lane's full task>"
+  Never start a lane from the main checkout or with --add-dir.
+- Independent reviews of high-risk PRs use the strong model ({strong_model}).
+
+"""
 STRATEGIC_PROMPT = """STRATEGIC ROUND (D-014, once a day, on the strong model). Before planning:
 1. Re-read docs/architecture.md (goal, gates, phasing, risks) and docs/decisions.md, then compare
    them with what main actually holds: rows done versus seen, gates run, and what is blocked.
@@ -350,6 +370,7 @@ class Config:
     lane_wait_max_s: int = 3600  # a wait on running lanes; they also end it early by reporting
     strategic_every_s: int = 24 * 3600  # D-014: one strategic planning pass a day
     strong_model: str = "claude-fable-5-2"  # D-014: diagnosing and strategic rounds
+    runner: str = "claude"  # claude or agy (D-108)
     gap_s: int = 60
 
 
@@ -656,8 +677,9 @@ def own_workspace() -> list[str]:
 
 
 class Herdr:
-    def __init__(self, run: Run = _run) -> None:
+    def __init__(self, run: Run = _run, runner: str = "claude") -> None:
         self.run = run
+        self.runner = runner
 
     def _json(self, *args: str, timeout: float = 90) -> dict[str, Any]:
         rc, out = self.run(["herdr", *args], timeout)
@@ -681,6 +703,13 @@ class Herdr:
         return made["tab"]["tab_id"], made["root_pane"]["pane_id"]
 
     def start(self, pane: str, session: str, round_no: int, extra: Sequence[str]) -> None:
+        if self.runner == "agy":
+            self._json(
+                "agent", "start", AGENT, "--kind", "agy", "--pane", pane, "--timeout", "120000",
+                "--", *extra,
+                timeout=150,
+            )  # fmt: skip
+            return
         self._json(
             "agent", "start", AGENT, "--kind", "claude", "--pane", pane, "--timeout", "120000",
             "--", "--session-id", session, "-n", f"round-{round_no}", *extra,
@@ -720,7 +749,19 @@ def fingerprint(run: Run = _run) -> str | None:
     return json.dumps([sha, sorted(prs.split()), manifests])
 
 
-def newest_activity(session: str, floor: float) -> float:
+def newest_activity(session: str, floor: float, *, runner: str = "claude") -> float:
+    if runner == "agy":
+        if not session:
+            return floor
+        sys_dir = AGY_BRAIN / session / ".system_generated"
+        paths = list((sys_dir / "logs").glob("*.jsonl")) if (sys_dir / "logs").is_dir() else []
+        sub_dir = sys_dir / "subagents"
+        if sub_dir.is_dir():
+            for meta in sub_dir.glob("*.json"):
+                sub_logs = AGY_BRAIN / meta.stem / ".system_generated" / "logs"
+                if sub_logs.is_dir():
+                    paths.extend(sub_logs.glob("*.jsonl"))
+        return max([floor, *(p.stat().st_mtime for p in paths if p.exists())])
     base = PROJECT_LOGS
     paths = [base / f"{session}.jsonl", *(base / session / "subagents").glob("**/*.jsonl")]
     return max([floor, *(p.stat().st_mtime for p in paths if p.exists())])
@@ -756,7 +797,9 @@ class Supervisor:
     ) -> None:
         self.prompt = prompt
         self.trial = trial  # a --prompt-file trial never touches the strategic slot (D-014)
-        self.cfg, self.extra, self.herdr = cfg, (*PERMISSION_ARGS, *extra), herdr or Herdr()
+        perm = PERMISSION_ARGS if cfg.runner == "claude" else permission_args(CONFIG, cfg.runner)
+        self.cfg, self.extra = cfg, (*perm, *extra)
+        self.herdr = herdr or Herdr(runner=cfg.runner)
         self.t = Tracker()
         self.tab = ""
         self.session = ""
@@ -774,14 +817,14 @@ class Supervisor:
         others = [
             a.get("name") or a.get("pane_id")
             for a in self.herdr.agents()
-            if a.get("agent") == "claude"
+            if a.get("agent") in RUNNERS
             and a.get("cwd") == str(ROOT)
             and a.get("name") != AGENT
             and a.get("pane_id") != os.environ.get("HERDR_PANE_ID")
             and a.get("agent_status") == "working"
         ]
         if others and not allow_other:
-            sys.exit(f"refusing: other Claude sessions are working in {ROOT}: {others}")
+            sys.exit(f"refusing: other agent sessions are working in {ROOT}: {others}")
 
     def begin_round(self, round_no: int) -> None:
         (STATE / "complete.json").unlink(missing_ok=True)
@@ -792,7 +835,7 @@ class Supervisor:
         _dump(
             STATE / "current.json",
             {"round": round_no, "session": self.session, "tab": self.tab, "started": now,
-             "main_at_start": sha},
+             "main_at_start": sha, "runner": self.cfg.runner},
         )  # fmt: skip
         keep = dataclasses.asdict(self.t)
         keep.update(
@@ -817,7 +860,20 @@ class Supervisor:
             self.herdr.start(pane, self.session, round_no, list(self.extra))
             if kind == "strategic":  # no preamble, no strategic slot: the next round is normal
                 kind = "normal"
+        if self.cfg.runner == "agy":
+            live = self.herdr.agent()
+            conv = ((live or {}).get("agent_session") or {}).get("value") if isinstance(live, dict) else None
+            if isinstance(conv, str) and conv:
+                self.session = conv
+                cur = _load(STATE / "current.json")
+                if cur is not None:
+                    cur["session"] = conv
+                    _dump(STATE / "current.json", cur)
         text = self.prompt.format(round=round_no, script=SELF, lane_prefix=LANE_PREFIX)
+        if self.cfg.runner == "agy" and not self.trial:
+            text = AGY_RUNNER_PROMPT.format(
+                lane_prefix=LANE_PREFIX, strong_model=self.cfg.strong_model
+            ) + text
         if kind == "diagnose":
             text = DIAGNOSE_PROMPT.format(reason=self.t.diagnose_reason, script=SELF) + text
         elif kind == "strategic":
@@ -834,10 +890,24 @@ class Supervisor:
         """A restarted supervisor resumes the live round instead of duplicating it."""
         cur = _load(STATE / "current.json")
         agent = self.herdr.agent()
-        if not cur or (agent is None and not cur.get("usage_limit", {}).get("had_limit")):
+        if not cur:
             return False
         if agent and agent.get("cwd") not in (None, str(ROOT)):
             sys.exit(f"refusing: agent {AGENT} belongs to {agent.get('cwd')}; set [supervisor] name")
+        cur_runner = cur.get("runner", "claude")
+        if cur_runner != self.cfg.runner:
+            if agent is not None:
+                sys.exit(
+                    f"refusing: live {cur_runner} agent {AGENT} still exists; "
+                    f"stop it before switching to {self.cfg.runner}"
+                )
+            prev_round = int(cur.get("round") or 0)
+            if prev_round > self.t.round:
+                self.t.round = prev_round
+            log(f"not adopting round {prev_round}: runner {cur_runner} != {self.cfg.runner}")
+            return False
+        if agent is None and not cur.get("usage_limit", {}).get("had_limit"):
+            return False
         self.session, self.tab = cur["session"], cur["tab"]
         now = time.time()
         self.t = Tracker(round=cur["round"], started=cur["started"], last_progress=now,
@@ -865,7 +935,15 @@ class Supervisor:
     def observe(self, now: float) -> Observation:
         agent = self.herdr.agent()
         status = agent.get("agent_status") if agent else None
-        activity = newest_activity(self.session, self.t.started)
+        if self.cfg.runner == "agy" and isinstance(agent, dict):
+            conv = (agent.get("agent_session") or {}).get("value")
+            if isinstance(conv, str) and conv and conv != self.session:
+                self.session = conv
+                cur = _load(STATE / "current.json")
+                if cur is not None:
+                    cur["session"] = conv
+                    _dump(STATE / "current.json", cur)
+        activity = newest_activity(self.session, self.t.started, runner=self.cfg.runner)
         notice = limit_notice(self.herdr.screen()) if status is not None else None
         first_seen = self.t.limit_first_seen.setdefault(notice, now) if notice else now
         limited, until = _parse_limit_reset(notice, first_seen) if notice else (False, None)
@@ -987,7 +1065,7 @@ class Supervisor:
         if action.kind == "nudge_limit":
             self.herdr.prompt("Supervisor: the usage-limit wait has ended. Continue this round.")
         elif action.kind in ("nudge_silent", "nudge_progress"):
-            quiet = int((now - newest_activity(self.session, self.t.started)) // 60)
+            quiet = int((now - newest_activity(self.session, self.t.started, runner=self.cfg.runner)) // 60)
             text = SILENT_NUDGE if action.kind == "nudge_silent" else PROGRESS_NUDGE
             self.herdr.prompt(text.format(minutes=quiet or minutes, round=self.t.round))
             self.t.nudges += 1
@@ -1293,7 +1371,7 @@ def empty_cards(text: str, worktrees: set[str]) -> list[str]:
         raise ValueError("the leases in `gq status` could not be read")
     slug, taken, floating = NAMES["slug"], set(), 0
     for lease in leases:
-        if not ((lease["note"] or "").lower().startswith(slug)
+        if not (re.match(rf"{re.escape(slug)}\b", lease["note"] or "", re.I)
                 or lease["holder"] in {slug, *worktrees}):
             continue
         claims = lease["claims"]
@@ -1308,14 +1386,17 @@ def empty_cards(text: str, worktrees: set[str]) -> list[str]:
 
 def check_queue(reason: str, run: Run) -> int:
     """D-102: 0 when the round may end, else the exit code. A broken broker never stops the loop."""
-    rc, out = run([GQ, "status"], 30)
-    _, trees = run(["git", "worktree", "list", "--porcelain"], 30)
     try:
+        rc, out = run([GQ, "status"], 30)
+        _, trees = run(["git", "worktree", "list", "--porcelain"], 30)
         if rc:
             raise ValueError(out.strip() or f"gq exited with {rc}")
         empty = empty_cards(out, {Path(p).name for p in re.findall(r"^worktree (.+)$", trees, re.M)})
-    except ValueError as exc:
-        print(f"warning: queue not checked (D-102): {exc}", file=sys.stderr)
+        current = (_load(STATE / "current.json") or {}).get("round")
+        posted = {e.get("text") for e in read_news()
+                  if e.get("kind") == "issue" and e.get("round") == current}
+    except Exception as exc:  # whatever cannot be read, the round must be able to end
+        print(f"warning: queue not checked (D-102): {type(exc).__name__}: {exc}", file=sys.stderr)
         return 0
     reason = " ".join(reason.split())
     notes = [f"Queue empty on {card}: {reason or 'no job of ours is queued or running there.'}"
@@ -1324,9 +1405,6 @@ def check_queue(reason: str, run: Run) -> int:
         room = NOTE_MAX - len("Queue empty on c0: ")
         print(f"--queue-empty-reason is too long; shorten it to {room} characters", file=sys.stderr)
         return 2
-    current = (_load(STATE / "current.json") or {}).get("round")
-    posted = {e.get("text") for e in read_news()
-              if e.get("kind") == "issue" and e.get("round") == current}
     for text in notes:
         if text not in posted:
             news("issue", text, "D-102")
@@ -1398,30 +1476,42 @@ def status() -> int:
 
 def dry_run(cfg: Config) -> int:
     """Show the policy and the read-only preconditions; start and change nothing."""
-    print(f"root={ROOT}\nstate={STATE}\ntranscripts={PROJECT_LOGS} exists={PROJECT_LOGS.is_dir()}")
+    logs_dir = PROJECT_LOGS if cfg.runner == "claude" else AGY_BRAIN
+    print(f"root={ROOT}\nstate={STATE}\nrunner={cfg.runner}\ntranscripts={logs_dir} exists={logs_dir.is_dir()}")
     print(f"config={dataclasses.asdict(cfg)}")
-    print(f"claude args={PERMISSION_ARGS}")
-    agents = Herdr().agents()
+    print(f"agent args={permission_args(CONFIG, cfg.runner)}")
+    agents = Herdr(runner=cfg.runner).agents()
     print("named agents:", [a.get("name") for a in agents if a.get("name")])
     holder = next((a for a in agents if a.get("name") == AGENT), None)
     print(f"names={NAMES}")
     print(f"name {AGENT} in use:", holder is not None, f"(cwd {holder.get('cwd')})" if holder else "")
     print("HALT present:", (STATE / "HALT").exists())
     print("fingerprint ok:", fingerprint() is not None)
-    print("first prompt:\n" + ROUND_PROMPT.format(round=1, script=SELF, lane_prefix=LANE_PREFIX))
+    first = ROUND_PROMPT.format(round=1, script=SELF, lane_prefix=LANE_PREFIX)
+    if cfg.runner == "agy":
+        first = AGY_RUNNER_PROMPT.format(lane_prefix=LANE_PREFIX, strong_model=cfg.strong_model) + first
+    print("first prompt:\n" + first)
     return 0
 
 
-def config_from(project: dict[str, Any]) -> Config:
-    """Config defaults, with `[supervisor] strong_model` from .agent/config.toml when set."""
+def config_from(project: dict[str, Any], *, runner_override: str | None = None) -> Config:
+    """Config defaults, with `[supervisor]` `runner` and `strong_model` from .agent/config.toml."""
     supervisor = supervisor_section(project)
-    if "strong_model" not in supervisor:
-        return Config()
-    strong = supervisor["strong_model"]
-    if isinstance(strong, str) and strong:
-        return Config(strong_model=strong)
-    warn_once(f"[supervisor] strong_model must be a non-empty string, got {strong!r}; using default")
-    return Config()
+    cfg_runner = supervisor.get("runner", "claude")
+    raw_runner = runner_override if runner_override is not None else cfg_runner
+    if isinstance(raw_runner, str) and raw_runner in RUNNERS:
+        runner = raw_runner
+    else:
+        warn_once(f"[supervisor] runner must be one of {RUNNERS}, got {raw_runner!r}; using claude")
+        runner = "claude"
+    strong = DEFAULT_STRONG_MODEL[runner]
+    if "strong_model" in supervisor and (runner_override is None or runner_override == cfg_runner):
+        val = supervisor["strong_model"]
+        if isinstance(val, str) and val:
+            strong = val
+        else:
+            warn_once(f"[supervisor] strong_model must be a non-empty string, got {val!r}; using default")
+    return Config(strong_model=strong, runner=runner)
 
 
 def with_overrides(cfg: Config, pairs: Sequence[str]) -> Config:
@@ -1436,7 +1526,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     run_p = sub.add_parser("run")
     run_p.add_argument("--dry-run", action="store_true")
     run_p.add_argument("--allow-other", action="store_true")
-    run_p.add_argument("--claude-arg", action="append", default=[])
+    run_p.add_argument("--runner", choices=RUNNERS, default=None)
+    run_p.add_argument("--claude-arg", "--agent-arg", dest="claude_arg", action="append", default=[])
     run_p.add_argument("--prompt-file", type=Path, help="trial only: replaces the round prompt")
     run_p.add_argument("--set", action="append", default=[], metavar="KEY=SECONDS")
     for name in ("status", "stop-after-round", "stop", "clear-halt", "watch"):
@@ -1446,6 +1537,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     up_p.add_argument("--for", dest="limit", help="finish the current round, then stop: 8h, 90m")
     up_p.add_argument("--prompt-file")
     up_p.add_argument("--allow-other", action="store_true")
+    up_p.add_argument("--runner", choices=RUNNERS, default=None)
     up_p.add_argument("--set", action="append", default=[], metavar="KEY=SECONDS")
     note_p = sub.add_parser("note")
     note_p.add_argument("--kind", choices=(*FEED_KINDS[:4], "stage"))
@@ -1473,8 +1565,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             set_deadline(args.limit)
         extra = [f"--set={item}" for item in args.set]
         extra += ["--allow-other"] if args.allow_other else []
+        extra += [f"--runner={args.runner}"] if args.runner else []
         return up([*extra, *([f"--prompt-file={args.prompt_file}"] if args.prompt_file else [])])
-    cfg = config_from(project_config(ROOT))  # ROOT at call time, not import time
+    cfg = config_from(project_config(ROOT), runner_override=getattr(args, "runner", None))  # ROOT at call time, not import time
     if args.cmd == "run":
         cfg = with_overrides(cfg, args.set)
         if args.dry_run:

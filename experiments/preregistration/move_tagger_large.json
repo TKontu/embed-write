@@ -1,0 +1,270 @@
+{
+  "gate": "move_tagger_large",
+  "row": "MV-52",
+  "status": "Step 1 record. It takes effect only when the strong-model review passes and the planner merges it (D-034). The module refuses every stage after freeze until this file stands on origin/main byte for byte.",
+  "confirmed_by": "Drafted by lane R313/A323 under D-102 and D-105 (D-031). Submitted in the PR of branch task/r313-mv52-mv53 for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-14T12:50:00Z",
+  "freeze_path": "output/moves/mv52-r313/freeze.json",
+  "freeze_sha256": "91fdb3efb6e505bed385da45bc65539a87047c616ef46d31fe643398981fccc8",
+  "frozen_at_commit": "3bfb2552a58c81beba661ba1237f46084aa8bf87",
+  "rule_source": "docs/todo-09-corpus.md, MV-52; the texts from population to limits are the row's.",
+  "population": "MV-36's: 4,153 labelled sentences in 204 sections of 48 documents, its labels, folds, target and loss; the baseline B is MV-49's fifteen seeds of MV-36's encoder (36004 to 36018), from its stored predictions: in each fold the seeds that did not stall, by number, in disjoint threes, as many threes as the fold with the fewest can fill, five at most.",
+  "training": "MV-36's, with `answerdotai/ModernBERT-large` (revision 45bb4654, Apache-2.0, 28 layers of 1,024 against 22 of 768; its tokenizer files are the base size's, so the input is the same token for token) in place of the base size. MV-36's search as it was, inside the training folds: rates {2e-5, 5e-5, 1e-4}, up to 12 epochs, one set-aside fold, search seed 52000; it offers two rates under the one the base size chose, since a larger model may need a lower one. Final seeds 52001, 52002, 52003. MV-47's stalled rule at epoch 3 of the 12: a stalled search model is fitted again at 52100, then 52101, and a rate with three stalls is out of that fold's search; a stalled final model is replaced at 52004, then 52005; all are stored and counted.",
+  "metric": "kappa with the agreed move on the 3,063 agreed sentences, pooled over the folds, each sentence by models that never saw its document. (a) is that of the mean probabilities of the three models that count in each fold. R = (a) minus B's kappa, which is the mean over the threes of the kappa of each three's mean probabilities, so that both sides average three models. Interval: 95 % percentile from 2,000 resamples of whole documents by MV-36's matrix (`default_rng(36100)`), R computed anew in each. Unrounded.",
+  "threshold": "(1) \"not decided: a model did not train\" (one of the three models that count in a fold has a loss that is no number or misses MV-36's floor of 0.60, a fold is left with fewer than three that did not stall or with no rate in its search, or MV-49 reads its own (1), gives no Z for means of three, or fills no three in a fold); (2) \"a larger encoder of the same family gives a better tagger on the old moves\" if the lower end of R is above 0 and R is at least the bar; (3) \"a larger encoder of the same family gives no gain worth having\" if the upper end of R is under 0.02; (4) \"cannot tell at this size\". Every reading carries \"against labels of two language models, which also trained it; documents held out; no expert or operator judgment\".",
+  "bars": "the bar is 0.02, MV-47's, or MV-49's Z for means of three under the stalled rule if that is larger: if seeds alone reach 0.02, a gain has to pass what seeds alone do. Z is taken from MV-49's stored result, whatever it is, and was not known when this was frozen. Reading (3) keeps 0.02 in every case, so that a raised bar makes a gain harder to claim and never makes \"no gain\" easier.",
+  "consequences": "(2) MV-46's freeze takes the larger encoder as its candidate, after its time per section is measured on the card and the CPU the notes would use; (3) MV-46's freeze keeps the base size; (4) MV-46's freeze keeps the base size, the cheaper one, and says that the question is open; (1) the planner decides. No product use on any reading.",
+  "beside": "the pair chosen in each fold with the curves, and whether it lies on an edge of the grid; the kappa of each three of B; each of the three places alone; per move recall and precision, beside those of B's first three; stalled starts; seconds per fit.",
+  "limits": "MV-36's, all of them but the one this row tests; the same 48 documents and labels are read once more: MV-31, MV-36 and MV-47 have read them held out, MV-49 and MV-50 do so too, and this row and MV-53 follow, at least seven looks with no fresh document among them, so a small gain may be one of several tries; R's interval resamples documents, not seeds, and the new side is three seeds only, which the bar answers for and the interval does not; one larger size, of one family; the grid is MV-36's, so if the lowest or the highest rate is chosen a better one may lie outside, which is then said and not followed here; B's pairs came from MV-36's own search on the same set-aside folds; time per section in use is not measured.",
+  "known_before_freeze": "MV-36's and MV-47's whole records with their audits (MV-36's two sound seeds together 0.711, MV-47's three 0.697, its reading (3)), the planner's note on MV-47, and the rules of MV-49 and MV-50. No result of MV-49 or MV-50, no training loss or prediction of an extra seed.",
+  "chosen_by_the_lane": [
+    "MV-52's search is MV-36's grid and schedule with MV-47's refits. MV-53 has no search: it takes the rate and the epochs MV-36's search chose for the fold, as MV-49's models do, so the input is all that differs.",
+    "A model is judged by MV-47's rule at epoch 3 of the 12.",
+    "The heading is the stored section's own, as ``moves_zones.section_views`` gives it to the readers, runs of white space as one space, without its parents' headings; every one of the 204 sections has one. It is written after the start token and closed by a separator of its own, which carries no label and is not read by the linear layer.",
+    "The paragraph mark is an empty line (two line feeds), which this tokenizer gives as one ordinary token the published encoder knows. It stands before the first sentence of every paragraph that has a frame sentence, the first included.",
+    "The baseline is MV-49's fifteen seeds: in each fold those that did not stall, by number, in disjoint threes, as many as the fold with the fewest can fill. Its kappa is the mean of the threes' kappas, so that each side averages the probabilities of three models.",
+    "The bar's second part is MV-49's Z for means of three under the stalled rule, read from its stored result.",
+    "One job takes whole test folds and locks each, so that two jobs can run on two cards."
+  ],
+  "module_sha256": "86deecc087f72b76591ad10d394f56bc9850bbc2b3a9fe33b7076b5c93f9d404",
+  "reused_sha256": {
+    "move_probe.py": "94c548623bf468671c5fa533b1a3e877ae30dec4f78b8efd22c6899f06f0b58a",
+    "move_groups.py": "b20c03199c2dd41aee94e360ecd62e17271018676f58bb66e73e6f7d95d40a2d",
+    "move_line.py": "41b91c0ad36d2fde69d64b617f112e489ed7b385ddeb10cd085dd15d809ac9f3",
+    "move_opening_names.py": "979c41f13bddbf5a47fb5be73be26f5bda379ee0f7be56de98791d7eca49fb4e",
+    "move_order.py": "9e3401817f851bee61dccc17b35b06163aa3fe8a9210399dd25f59931765b1c5",
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7",
+    "public_roles_fit.py": "e81deec6822f5158958024fab6be55dbeab6b0ff4d57686a0b5554c9f66bc307",
+    "move_tagger.py": "a94e4320cd6e23367b64158fc83182eb312b08cc694a21c3d23b07e9901d8202",
+    "move_tagger_wide.py": "8395738b7fb8c2a0593db0edd151117c1b6b6a60120664904af6cad6f0f6830f",
+    "move_tagger_spread.py": "03afc0a07282d469e52887bbd90153da6d645393748f220836646ecf2fe1ca6c"
+  },
+  "mv49_freeze_sha256": "a82c12a0bb07702336eb179fd5b3099ee6990c3262020ec4e508278ccc776b62",
+  "mv36_sha256": {
+    "freeze.json": "e3d5c46573140ddce271a14b75e46b528dfc595a1cfbd008ff311cd9d030a0b1",
+    "final-0-36001.json": "35d71a7b07754b84385b67d3c08ed6cdeb62d6642b3bf4224655535431165065",
+    "final-1-36001.json": "5a22a6ba62a0d46a07f9c72555cc0d3fa367478180d4df8f0699087fb8b39227",
+    "final-2-36001.json": "ada3c52c3f550a7c34ef7c1cdae0875aab5823c7af4628038d6fcb5d49b5a62a",
+    "final-3-36001.json": "b48e06c72a255938d6144c8bcf33fae749a5ad51f25b85023802837f95777e05",
+    "final-4-36001.json": "3dcea999cac8bff0467ce4f98ca632e322c7d642be478095a34fb754c23aae5c"
+  },
+  "inputs_sha256": {
+    "MV-20": {
+      "freeze.json": "5337840e007c52b1db9287726f12a4eb3d7b3363d87ac2df03be8ae714098b83",
+      "requests.jsonl": "42fa5df01ae0d324daaaa38e047abc658c3fb182362b6d9490a0291210df6550",
+      "results.json": "4fa49d881bf389af5e950d92ed1fdb2add3e70c82740c7095e8c8b97c11c2e5d"
+    },
+    "MV-27": {
+      "freeze.json": "c5a6d8b7c23d1c84166d63ef3b3f6167d498dec1448ab7d3ec2bdeffbc2c1510",
+      "requests.jsonl": "4346f369a2210f4faf0be01b09ebdb216a3e1ccdfa09e9b2453a22b2082c35df",
+      "results.json": "487295ad40cad20de5d8f6b2dba52c50585df154a512540dfee03652399b791a"
+    },
+    "MV-28": {
+      "freeze.json": "d9ebf5a4556f1865217048b30916b7afc914288640ad058c25cbb00755e8d50a",
+      "requests.jsonl": "9d7fc7ce48897eaff7cf6da9f81414d967840cff365b8ddfad03fce600aa349d",
+      "results.json": "1bbcadbe30911e75b9e4d21758bb2181940643e6bc48a95ebf322217c8a46ec9"
+    },
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d"
+  },
+  "mv31_sha256": {
+    "results.json": "0fbba755d5ea6e19a1b303ebf7cd8d3e154db89a6f5fdddaef50da6b316b24cd"
+  },
+  "counts": {
+    "sentences": 4153,
+    "documents": 48,
+    "sections": 204,
+    "frame_sentences": 4358,
+    "both_answered": 4153,
+    "both_a_move": 4105,
+    "agreed": 3063,
+    "agreed_by_source": {
+      "MV-20": 681,
+      "MV-27": 1125,
+      "MV-28": 1257
+    },
+    "mv20": {
+      "sections": 40,
+      "sentences": 926,
+      "answered_by_L": 925,
+      "agreed_and_answered_by_L": 680
+    },
+    "folds": [
+      {
+        "fold": 0,
+        "documents": 9,
+        "agreed": 609
+      },
+      {
+        "fold": 1,
+        "documents": 9,
+        "agreed": 606
+      },
+      {
+        "fold": 2,
+        "documents": 10,
+        "agreed": 615
+      },
+      {
+        "fold": 3,
+        "documents": 10,
+        "agreed": 616
+      },
+      {
+        "fold": 4,
+        "documents": 10,
+        "agreed": 617
+      }
+    ]
+  },
+  "token_ids_sha256": "5ff892abd58da863fbc7cf0b5715792d60d219577111fbf89c39412f22a823b5",
+  "labels_sha256": "9f6c6acbbe821ccd5a2dbafef3a104004238002e1127a7340ef57eed71311942",
+  "model": {
+    "name": "answerdotai/ModernBERT-large",
+    "revision": "45bb4654a4d5aaff24dd11d4781fa46d39bf8c13",
+    "path": "/work/embed-write-train/ModernBERT-large/45bb4654a4d5aaff24dd11d4781fa46d39bf8c13",
+    "files_sha256": {
+      "config.json": "55dca68059e98f0debf8eb63ab355c451c65b1f5d90fdca4754113fdaadd2cca",
+      "model.safetensors": "44510fec5d3a81a1877f225637b869495f18e55f6f23a09abb9be0acc030295f",
+      "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+      "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+      "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+    }
+  },
+  "environment": {
+    "path": "/work/embed-write-train/venv/bin/python",
+    "python": "3.12.3",
+    "packages": {
+      "annotated-doc": "0.0.7",
+      "annotated-types": "0.8.0",
+      "anyio": "4.16.0",
+      "click": "8.5.1",
+      "cuda-bindings": "13.5.1",
+      "cuda-pathfinder": "1.9.1",
+      "cuda-toolkit": "13.2.2",
+      "filelock": "4.5.3",
+      "fsspec": "2026.9.0",
+      "h11": "0.16.0",
+      "hf-xet": "1.8.2",
+      "httpcore2": "2.18.1",
+      "httpx2": "2.18.1",
+      "huggingface_hub": "2.7.0",
+      "idna": "3.22",
+      "jinja2": "3.1.6",
+      "kernels": "0.19.1",
+      "markdown-it-py": "4.3.0",
+      "markupsafe": "3.0.4",
+      "mdurl": "0.1.2",
+      "mpmath": "1.3.0",
+      "networkx": "3.7",
+      "numpy": "2.5.5",
+      "nvidia-cublas": "13.4.1.3",
+      "nvidia-cuda-cccl": "13.3.5.0.6",
+      "nvidia-cuda-cupti": "13.2.86",
+      "nvidia-cuda-nvrtc": "13.2.86",
+      "nvidia-cuda-runtime": "13.2.86",
+      "nvidia-cudnn-cu13": "9.26.0.51",
+      "nvidia-cufft": "12.2.0.57",
+      "nvidia-cufile": "1.17.1.22",
+      "nvidia-cusolver": "12.2.0.11",
+      "nvidia-cusparse": "12.7.10.12",
+      "nvidia-cusparselt-cu13": "0.8.1",
+      "nvidia-nccl-cu13": "2.30.7",
+      "nvidia-nvjitlink": "13.5.79",
+      "nvidia-nvshmem-cu13": "3.7.2",
+      "nvidia-nvtx": "13.2.86",
+      "packaging": "26.4",
+      "pydantic": "2.14.4",
+      "pydantic_core": "2.50.5",
+      "pygments": "2.21.0",
+      "pysbd": "0.3.4",
+      "pyyaml": "6.0.4",
+      "regex": "2026.12.10",
+      "rich": "15.0.0",
+      "safetensors": "0.8.0",
+      "setuptools": "84.2.1",
+      "shellingham": "1.5.4",
+      "sympy": "1.14.0",
+      "tokenizers": "0.23.3",
+      "tomlkit": "0.15.3",
+      "torch": "2.15.0",
+      "tqdm": "4.70.1",
+      "transformers": "5.27.1",
+      "triton": "3.9.0",
+      "truststore": "0.10.5",
+      "typer": "0.29.3",
+      "typing-inspection": "0.4.5",
+      "typing_extensions": "4.16.0"
+    }
+  },
+  "class_share_loss": [
+    1.834424,
+    1.851632,
+    1.844036,
+    1.863331,
+    1.870219
+  ],
+  "settings": {
+    "rates": [
+      2e-05,
+      5e-05,
+      0.0001
+    ],
+    "epochs": 12,
+    "optimiser": "AdamW",
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "epsilon": 1e-08,
+    "weight_decay": 0.01,
+    "sections_per_update": 2,
+    "warm_up": 0.1,
+    "clip": 1.0,
+    "dropout": 0.1,
+    "classes": [
+      "apparatus",
+      "orient",
+      "describe",
+      "explain",
+      "report",
+      "support",
+      "qualify",
+      "conclude",
+      "other"
+    ],
+    "token_limit": 8000,
+    "attention": "sdpa",
+    "hub_kernels": false,
+    "weights": "32-bit",
+    "mixed_precision": "bfloat16 autocast of the encoder if the card gives it, else 32-bit; never float16",
+    "draws": 2000,
+    "interval_seed": 36100,
+    "interval_seed_mv20": 36101,
+    "arm_C": 0.4242,
+    "cpu_threads": 8,
+    "stalled_epoch": 3,
+    "stalled_share": 0.95,
+    "search_seed": 52000,
+    "search_refit_seeds": [
+      52100,
+      52101
+    ],
+    "final_seeds": [
+      52001,
+      52002,
+      52003
+    ],
+    "final_replacement_seeds": [
+      52004,
+      52005
+    ]
+  },
+  "bar": 0.02
+}

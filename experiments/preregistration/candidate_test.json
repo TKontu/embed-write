@@ -1,0 +1,310 @@
+{
+  "gate": "candidate_test",
+  "row": "MV-42",
+  "status": "Record of MV-42's freeze. It takes effect only when the strong-model review passes and the planner merges it (D-034). Every stage but freeze refuses until this file stands on origin/main byte for byte; every stage that sends also until the hash of list.json, which `candidates` writes after MV-41's step F, stands in a file under docs/ there; set 2 also until that of revisions.json does.",
+  "confirmed_by": "Planner-frozen MV-42 under D-092 step 5. R313/A335 submits this record, in the PR of branch task/r313-mv42-freeze2, for strong-model review under D-034. The confirmation is that strong-model review and the planner's merge, and its time is that of the merge commit; confirmed_at is only when this text was written. No person confirmed it.",
+  "confirmed_at": "2026-12-14T16:34:22Z",
+  "aliases": {
+    "M": "MiniMax-M3",
+    "D": "deepseek-flash"
+  },
+  "opt_in": "Row MV-42 under D-092. Corpus text goes to the two trial models, MiniMax and DeepSeek, under D-019, and to DeepSeek within the operator's budget of D-094, under this row's cap; no text of the operator's own goes there. The operator or the loop manager may withdraw this before the smoke.",
+  "freeze_path": "output/moves/mv42-r313/freeze.json",
+  "freeze_sha256": "2648cf1ca7919e86d5b9011dbf86cfff70d62f6b75c227604262a59ed580dc92",
+  "module_sha256": "9ca45cc9d206999c5c6f7ebc900e573bf77c70d760ea084cfffa7606d25c499e",
+  "threshold": "**The bars (D-090, D-091):** mean of the two shares at least 0.03 and kappa at least 0.60, by point value. \"Near the line\" is named where an interval holds its bar.",
+  "metric": "**Figures, on the sentences both readers answered:** per role and mark the share with each reader and kappa(M, D) one against the rest; for marks a reader's share is its yes over its own yes and no (258: on every sentence it answered so, whether or not the other did), kappa runs over the sentences to which both said yes or no, and *unsure* is counted apart; overall kappa of the roles; the share of *other*. Interval: 95 % percentile over whole documents, 2,000 resamples, `default_rng(42001)` for set 1 and `42002` for set 2, documents sorted by raw `doc_id`; a resample that is not a number is left out and counted. Unrounded; a figure that is not a number fails.",
+  "rule_source": "docs/todo-09-corpus.md, row MV-42; each passage of rule is one bullet of the row, word for word.",
+  "rule": {
+    "candidates": "**Candidates:** what MV-41 sends on, at most 14 roles and 10 marks, with name, definition and test word for word as sealed (a category of D-090, D-091 or the loop manager's five: its fixed question as test, that question as a statement as definition; one of list 2: its definition, and as test \"Does it fit the definition of <name>?\"). No reader is told a candidate's origin, share or mark such as \"not found by discovery\"; a published name can still give an origin away. **Names:** compared in lower case with everything but letters and digits removed, spaces too (\"set-up\" and \"set up\" are one name). Of two equal names among the roles, or among the marks, the later in the asking order gets \" 2\", the next \" 3\". A role named *other* or *none* stops the row, and the planner decides. A reply's name is matched whole in the same form, so a name that is the start of another is not mistaken for it.",
+    "population": "**Population, from MV-40's frozen order of the test half, from its start:** *set 1*, the stretches until the sentences first reach 1,500; *set 2*, the following ones until both together first reach 2,500. Counted: set 1 is 94 stretches, 1,501 sentences, 65 sections, 29 documents; set 2 is 63 stretches, 1,001 sentences, 49 sections, 22 documents. Fourteen sections give stretches to both, and set 2 has no document that set 1 lacks: it is fresh in its sentences, not in its documents, and every reading from it says so. `freeze` stops on other counts. The outline's 907 sentences are the start of set 1.",
+    "readers": "**Readers:** M and D, `moves_zones.SETTINGS_2`, for roles in chunks of `moves_zones.LIMITS[p][0]` (5 and 10), temperature 0, each alone over every sentence. For roles each stretch is cut into requests by itself, never across two. D's name `deepseek-v4-flash` is, by the provider's page on 2026-12-13, served by DeepSeek-V4.1-Flash-1017, the earlier model being retired. So D here may not be the D of earlier rows and no figure is compared with theirs as the same reader. The module records the `model` field of every reply (the trial client does not return it today) for both readers, and stops if one changes inside the row.",
+    "roles": "**Roles, one request with the whole section in view:** MV-38's prompt and inventory text with the candidate roles in the place of its nine, then *other*; \"ask in order; take the first role whose question is answered yes\". (258) MV-38's line that a sentence given as an example or as evidence takes the role of what it says itself is left out, the whole line, its words on evidence too, where *illustrate*, of the loop manager's five (MV-41's list 1), is among the roles, as itself or under a name MV-41's judges call \"same\" as it: the rule would take away the sentences that role asks for. `candidates` decides this once, by rule, for both readers, both sets and the person check. **The order is fixed by rule.** First the roles with a share from MV-41's step D or step F, by mean share, the smallest first (tie: the name), so that a rare role is not swallowed by a wide one. A role without any share (verdict none, part or spread, and nothing in step F's pass) is placed by its verdict: *part*, the narrower one, directly before the entry that holds it (258: if that entry does not go on, with the rest); *spread*, the wider one, directly after the last, in the order, of the entries named that go on; with the rest if none of them goes on; two at one place stand in MV-41's sending order; the rest without a share come after all those with one, the loop manager's five in their order and then D-090's in MV-38's order. D-090's *describe*, where it goes on as itself, is always the last before *other*, as in MV-38.",
+    "marks": "**Marks, one a request with the sentence before and after in view:** MV-39's display, 10 sentences a request for both readers, in draw and reading order and across stretch ends, marks in the order MV-41 sends them on, answers yes, no or unsure. The question is the sealed test. The \"no\" line is MV-39's for D-091's five, for every other mark \"no: it does not.\" (258) For a mark of list 2 a line \"yes: <its definition>\" stands above the no line, since its test names the definition without giving it and two readers could agree on a name alone; after a revision it carries the new definition, and the cost bound counts it. The no line stays through a revision, and the reviser and the sameness session are shown it as fixed, as said below. *Quantified*, if it goes on as D-091's own or under a name that MV-41's judges call \"same\" as it, is also scored by MV-39's text rule.",
+    "figures": "**Figures, on the sentences both readers answered:** per role and mark the share with each reader and kappa(M, D) one against the rest; for marks a reader's share is its yes over its own yes and no (258: on every sentence it answered so, whether or not the other did), kappa runs over the sentences to which both said yes or no, and *unsure* is counted apart; overall kappa of the roles; the share of *other*. Interval: 95 % percentile over whole documents, 2,000 resamples, `default_rng(42001)` for set 1 and `42002` for set 2, documents sorted by raw `doc_id`; a resample that is not a number is left out and counted. Unrounded; a figure that is not a number fails.",
+    "bars": "**The bars (D-090, D-091):** mean of the two shares at least 0.03 and kappa at least 0.60, by point value. \"Near the line\" is named where an interval holds its bar.",
+    "state": "**State of a candidate on a set, the first that is true:** *too rare in this order* (mean share under 0.03); *failed on kappa* (under 0.60); *passes*. The deciding set is set 1, or set 2 for a revised candidate. Too rare ends it: it is neither revised nor merged. With it stand the sentences either reader gave it and, for a role, the label the other reader gave those most often, since a role asked earlier may have taken its sentences.",
+    "revision": "**One revision (D-093 C3), for each candidate that failed on kappa on set 1,** unless the roles (or that mark) already read \"not answered steadily\" there. One strong-model session per candidate, none of which wrote this row or ran it, roles first and then marks, each in asking order. It gets the candidate's name, definition and test; (258) for a mark also its no line, under the words \"The no line is fixed and stays as it is:\"; for a role also those of the role it is most often swapped with (*swaps*: sentences where one reader says the one and the other the other, both ways; tie: the earlier in the order; never *other*; none if there are no swaps); and up to 20 sentences of set 1 on which the readers split over this candidate, each in the display the readers had, with both answers as \"one reader\" and \"the other\". The sentences: one generator `default_rng(42003)` for all candidates in that order; the split sentences in draw order, permuted once, taken from the start while their document has given fewer than 2. It returns a definition and a test, at most 40 and 30 words, the test starting with \"Does it\", the name unchanged. An unreadable reply is asked once more. Unreadable twice, or unchanged: the candidate is not revised and keeps *failed on kappa*.",
+    "same": "**The same thing, or another:** a further strong-model session, not the reviser's, given the old and the new wording, each with its test (258), and MV-41's brief, says whether they are \"same\". (258) The old wording stands as entry 1 and the new as listed category 1, the new test after its definition as \"Test: <test>\"; for a mark one line under both, \"Both are asked with this fixed line: no: <...>\". If not, the revision is dropped and the candidate keeps *failed on kappa*: a definition rewritten around a surface cue would raise kappa and be another category. The wordings that stand are written by their hash into the run's record on origin/main; set 2 refuses without it.",
+    "set_2": "**Set 2** is asked only if a revision stands: every revised mark; and, if any role was revised, the whole list of roles that are not too rare, in the same order, with the revised wordings. A revised candidate is decided on set 2 alone and, if it passes, reads \"passed after one revision\", with both sets' shares and, where the share on set 2 is over twice or under half of that on set 1, \"its use changed with the wording\". A role that passed set 1 keeps its pass unless on set 2 its kappa is under 0.50 or its share under 0.015: then it is *not steady beside the revised roles* and counts as failed on kappa.",
+    "merging": "**Merging, roles only, after the last set asked for roles (the *role set*: set 2 if any role was revised, else set 1).** Every count and share here is of the role set. The roles that failed on kappa, the smallest share first (tie: the earlier in the order), each in turn: its partner is the role it is most often swapped with among those that passed or failed on kappa, are in no merge yet and have at least one swap with it (tie: the earlier). No such role: *to be dropped*. The two become one label under the partner's name, both definitions kept side by side, scored once on the role set by the same two bars, with the words \"scored on the labels that led to the merge\". If the joined role fails, the partner stays alone if it had passed, and what had not passed is *to be dropped*; both have then been in a merge and are tried no further. Too rare roles and marks and failed marks are *to be dropped*; so is a mark *not answered steadily*, with that reason. If the roles read \"not answered steadily\", no role gets an outcome, and every mark still does. Otherwise every candidate ends as passed, passed after one revision, merged, or to be dropped with its reason.",
+    "person_check": "**Person check, beside the reading and never changing it:** after MV-33's own `read`, both readers are asked on MV-33's seven sections (152 sentences), outside every figure above, with the role set's list, order and wordings; merged roles count as one, and a merged role takes the crosswalk lines of both its roles (258): a sentence agrees when the person's mark is either old name, the result names both, and one line is enough for it to be checked. MV-38's third condition gives its figure (at least 0.50 on at least 8 sentences), with a crosswalk made before any of these requests: D-090's as MV-38 fixes it; for every other role the old move that two strong-model sessions, given both lists' wordings alone, name independently as the same, and no line where they differ. Each role left carries \"agrees with the person's marks\", \"does not agree with the person's marks\" or \"not checked against a person\" (no line, or fewer than 8 sentences). D-090 asks for this agreement, so a role that does not agree goes to the operator named so, and is not settled before the operator says. On 8 sentences the bar passes a true 0.40 in 41 of 100 runs. No mark has person marks yet. If MV-33 is unread when the rest is done, the reading is given and the check is added later under its own heading; nothing waits.",
+    "baselines": "**Baselines (D-093 B2):** a session that is not the planner's draws up, from MV-45's document alone, at most 6 ready models (258: sentence classifiers in ONNX form with a `tokenizer.json`, given the sentence alone) with licence, published classes and the kind of candidate each could stand for; it is merged with the freeze. Which class stands for which candidate is fixed by that session from the wordings after the codebook is opened and before any label is seen. It names at most one model per candidate, so that no mark has several tries; a model that gives scores is used at its published threshold, with no tuning. Each runs locally, offline after one download of public weights, on the set that decided its mark. It **already does well** for a mark if its kappa with each reader is at least 0.60 and at least kappa(M, D) minus 0.05, on the sentences that reader answered yes or no: it then agrees with each reader about as well as they do with each other. The same rule decides whether the text rule stands in for *quantified*. Only a mark that passed can be replaced so. A baseline for a role is reported and replaces nothing, since the roles are one choice among all. Its kappa on the sentences where both readers agree is given beside, with the words \"the easier sentences\". This departs from D-093's note, which names only the labels both agree on: those leave out the hard sentences and would flatter a baseline.",
+    "readings": "**Readings (exhaustive, in this order).** *Roles:* (1) \"the readers do not answer steadily\" if a reader leaves more than 0.10 of set 1, or of set 2 where asked, without a role; (2) \"a set of <n> roles holds\" if at least five are left, merged ones counted once, and each reader gives at most 0.25 of the sentences of the role set that it answered (258) to *other* or to a role that is not left; (3) \"these roles hold but leave too much out\" if at least five are left and either reader gives more; (4) \"the set does not hold\". *Each mark, first that is true:* (1) \"not answered steadily\" if a reader leaves more than 0.10 unanswered or unsure, together; (2) \"too rare\"; (3) \"two readers use this mark alike\", with \"a ready model stands in\" or \"the rule stands in\" where it does; (4) \"two readers do not use this mark alike\". A mark reading (1) on set 1 is not revised. Every reading carries \"two cloud language models, 29 documents (22 for what set 2 decided, none of them new), about three quarters of the sentences from sections of over 40, no expert or operator judgment\", the near-the-line names, what was decided on set 2, and the person check's state.",
+    "leads_to": "**Leads to:** MV-43's page for roles (2) and (3) and marks (3), with the dropped ones listed by name and reason, since the operator may keep one. Roles (1) or (4): the planner puts the confusion table to the operator first. No scheme changes by this row alone.",
+    "beside": "**Beside, deciding nothing:** the confusion table of the roles; each kappa with each document left out and for stretches of sections over 40 sentences apart; each mark's share by role; pairs of marks on one sentence; every candidate's share here beside its share in MV-41, which counts what annotators mentioned and not what is there.",
+    "cost": "**Cost (D-094):** first requests, with 14 roles and 10 marks at most: D 185 and 124 for roles, 1,510 and 1,010 for marks; M 339 and 226, 1,510 and 1,010; the person check besides. The freeze gives an upper bound counted by the module from the text of both sets, with 14 roles and 10 marks at the longest wordings among the sealed entries and both lists, or at a revision's word limits if those are longer, with the smokes and the person check inside it, printing the totals only; the row's cap is exactly 1.5 times its cost. Planner's rough estimate until then: 3.8 million tokens in and 0.1 out, 1.3 USD at the provider's peak price (0.30 in without cache, 1.20 out, per million; off-peak half; read at its own price page on 2026-12-13), so a row cap of about 2 USD. (258) That was an expected spend, not a bound. Counted by the review on both sets' text with list 1's wordings or a revision's limits (list 2 and the sealed entries unseen, the yes line not counted, so the freeze's count may be higher), D's requests, the person check and smokes among them, hold about 19.9 MB: at 0.5 tokens per byte 10.2 million in, 0.35 out, 3.46 USD and a cap of 5.20; at 0.25, 1.87 USD. A stand-in tokenizer, not D's, gave single requests up to 0.39, so 0.25 would stop the row and 0.5 holds by that measure. The price is read again on the day of the freeze. Running total before: 0.00. MiniMax has no cap given: the module logs its tokens, and its attempts are capped as below.",
+    "caps": "**Caps:** 3 attempts per job (258: a request lost in transport, or answered with a body that is not the provider's JSON, so that no `model` field can be read, is sent again; it counts toward the 1.35 and, at its worst case, toward the money, and not toward the three; a body that is read but whose lines do not parse is one of the three); in all at most 1.35 times the first requests of the stages actually asked, per reader. One smoke request per reader and task, on the first stretch of MV-40's discovery order, repairs transport or parsing only, through a new reviewed freeze. (259: a smoke for which no reply came, or whose body is not the provider's JSON, is sent once more, once per reader and task; a reply that carries an answer and names no model, or names it with an empty string, stops the row; see the line \"A293 merged\" below.) A reached cap decides no reading (D-064). Corpus text goes to the two trial models under D-019; the operator's own documents are never sent.",
+    "limits": "**Limits, for the record:** two readers that agree can both be wrong; up to 24 candidates are tested with no correction, so some pass or fail by chance near the line; the order of the roles is part of the set, and another order would give other shares; a failed candidate gets a second draw, which raises false passes: by the review's simulation, with a revision that changes nothing, a candidate at a true share of 0.05 and kappa 0.55 passes in 32 of 100 runs instead of 15, one at 0.08 in 24 instead of 10; the reviser sees sentences of documents that set 2 also draws on; set 2 at 1,001 sentences gives about 30 sentences for a role of 3 %; usual prose sections of this corpus only; no figure per subject area (the smallest has about a hundred of the first 907).",
+    "one_judge_helped": "**One judge also helped to discover (the planner's, D-098, D-099; 2026-12-14, part 264; before any open phrase exists; the freeze takes this over).** Where D is among MV-41's readers: D described the sentences from which the candidates were made, and judges here whether they are used alike. It saw other documents there, and no reader is told where a candidate comes from; but categories in D's own way of speaking may be easier for D to use, and M, which helped with nothing, is the only check. So every reading adds \"one of the two readers also helped to find the categories\", and beside, deciding nothing, stands for each candidate from MV-41's entries its share with D and with the other reader there (for a mark under \"b from one reader\": whose it was). A kappa over the bar that rests on an entry only D's answers hold (the other's share under 0.01 or, for a mark, b came from D alone) is named so on MV-43's page. D is asked as `deepseek-flash`, as in MV-40; the price is read again at the freeze.",
+    "one_order": "**Addition of 2026-12-14 (the planner's, D-031; after the audit of PR #1390, before any candidate is known):** every reading of the roles also carries \"the roles come from one order of the groups; two other orders agreed with it by adjusted Rand index 0.139 and 0.070\". Reason: MV-41's merge was asked three times over the same groups and the two passes beside hardly agree with the standing one, so whoever reads the result must know that another order could have given other roles. Words only: no bar, candidate or order changes.",
+    "filled_in": "**Filled in at the freeze (2026-12-14, R313/A335), no other value:** *sealed entries* 18, all roles, no mark (`seal.json` of `output/moves/mv41b-r313/`, codebook sha256 `b266c8c62d54…`). *Baselines:* none, an empty list. A session that is not the planner's and opened nothing of MV-48 looked through the models that MV-45's document names or points to: 62 were left out, none meets every condition (no licence stated 21; licence but no ONNX file 25; no class scores for a single sentence 8; not named by the document 7; an ONNX graph that needs a third input 1, and that one is for roles, where a baseline replaces nothing). So no ready model can stand in here; the rule for *quantified* still can. *Price:* `deepseek-flash`, 0.30 USD per million tokens in without cache and 1.20 out at peak hours, read on 2026-12-14 at https://api-docs.deepseek.com/quick_start/pricing. *Tokens per byte:* 0.5, by the stand-in tokenizer's highest single request, 0.39 (Cost, below). *Upper bound:* D 2,850 requests, 11,388,410 tokens in and 398,634 out, 3.8948838 USD; M 3,119 requests, 14,577,322 in and 415,990 out. *Cap:* 5.8423257 USD; with MV-40's 0.58, MV-41's 0 and at most 0.743 for MV-56 that is 7.17 USD, under 18. The provider's page names DeepSeek-V4.1-Flash-1214 behind `deepseek-flash` on this day."
+  },
+  "seen_when_freezing": "Counts and hashes of MV-41's seal, its two ari values and its readers; no candidate, since MV-41's step F has not run. The module read the sealed codebook by its hash. Nobody opened it, a phrase, a group or a category name, or a test sentence. The lane saw row MV-48 of the to-do file by a slip of a line range, without figures; the session that drew up the baselines saw nothing of it.",
+  "reused_sha256": {
+    "moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619",
+    "moves_reader_local.py": "ee7df31133dfe1eebf6b745aaa4a0a06827805e9f93cb0d7c0f192dcd121a542",
+    "epistemic_probe_vs_direction.py": "847e1ef0da06f4d89999192d73c1b713da93862d112457b27e58077dba58d418",
+    "epistemic_stats.py": "bdfaba64bbe23cefdaffb1723da3e7f8c3c036ef783bab687dc67ce3da34b32b",
+    "move_categories.py": "64109c03d3375d83ceaae5be32441a835649aadf20c06c3092fb5260f4bbbdbc",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487",
+    "move_reports.py": "f27ef05bd156f2039d799ff866c1134494dde8e17d05897627b3bfb064486f85",
+    "move_segments.py": "b58480a2a5a56324818b4ade4afb5757d9f1fc54fe004ebd8cbbe7a790f0b799",
+    "moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "move_windows.py": "54470a61b345456adda7192494cb061db5c5d7f60e90fa8459a8090457c33550",
+    "moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "epistemic_corpus.py": "033c336a01e7091f8e941f6603fa91e3f803424b7c73693be0815c4c7f621d91",
+    "open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a",
+    "preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7",
+    "candidates.py": "0ee5b767096821a87ceb74c4cb5b6adb97b28210381b5c7c63a8bc12f22aeb59",
+    "review_placement.py": "6689582a54b36314116cad47b7bbe27536b5790964decc5d328520d8940365db",
+    "open_codebook.py": "62e42cc04c67e0cffd08f581b28e24fe4217751683a54532d5aec1297b35b43e",
+    "open_codebook_keyed.py": "fdae5b3683f76832a18df16b635c05eb4c4edb8f5c6aa66c1426962a398e3a47"
+  },
+  "inputs_sha256": {
+    "mv40_freeze": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588",
+    "mv40_record": "2994dc935edfe0c46d51f4e467abfdd2932257c8899215809163a39530c0a142",
+    "mv33_freeze": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b",
+    "frame.jsonl": "cf6037973a91f4adf1f5ab1fbc6da49c93dc721cd9971fa1d5c9a60a84c9a9ab",
+    "vectors": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+    "membership": "defcdbd94530f4bf121ae66277e4d2784cab92701143e16f51260c9de13b4b01",
+    "mv09_freeze": "1d41d7abd16592357442b4e56118c2862828dfee247ea8b6b42b607f49704300",
+    "inventory": "fb29e6fbc6a4b997ebb8f36ff2a5cc232d735b147fe3a4585a01ba377355f4ca",
+    "mv09_results": "2c7799129307fcc5aeeeb0b860b57b994908e0fbe1701b8ab8195c2a88a01a69",
+    "mv09_labels": "009c7a35429b9a3257a3fe22627f3c44011a420cd2f2256712a59dc7cbd458ea",
+    "converted_sources": "83a8c07da1826d2a76e62da22a110c2bd90ac42a94a552d606644ab1d161fb4f",
+    "mv10_freeze": "9bbea0021c80e9636fd326007b1e1e07f6858de8200cf3d0609894e81e0273ec",
+    "zones_freeze": "0b99fe2c29307873842292f727fc4ccacc6f4c175e83fb93144d7df5798eed18",
+    "zone_file": "f708df21d87621d6a170e7b16d2568a5474a491b4c525fe62b7f3141e7e565cf"
+  },
+  "given": {
+    "codebook_sha256": "b266c8c62d54e3569f3638c19d7573bfc236e5eef1bbf30a569e17a850843c17",
+    "sealed_entries": 18,
+    "price": {
+      "input_per_million": 0.3,
+      "output_per_million": 1.2,
+      "page": "https://api-docs.deepseek.com/quick_start/pricing",
+      "read_on": "2026-12-14",
+      "basis": "deepseek-flash, peak hours, no cache hit"
+    },
+    "tokens_per_byte": {
+      "value": 0.5,
+      "basis": "errs high for every single request: the review of PR #1347 counted single requests of both sets with a stand-in tokenizer, not D's, at up to 0.39 tokens per byte, so 0.25 would stop the row and 0.5 holds by that measure (row MV-42, Cost)"
+    }
+  },
+  "baselines": [],
+  "sealed": {
+    "role": 18
+  },
+  "population": {
+    "set 1": {
+      "stretches": 94,
+      "sentences": 1501,
+      "sections": 65,
+      "documents": 29
+    },
+    "set 2": {
+      "stretches": 63,
+      "sentences": 1001,
+      "sections": 49,
+      "documents": 22
+    },
+    "sections_in_both": 14,
+    "person": {
+      "stretches": 7,
+      "sentences": 152,
+      "sections": 7,
+      "documents": 7
+    }
+  },
+  "display_sha256": {
+    "set 1, M": "9d718cd893022424a061d6ede8adf111b4b41f75d66873a591bea1d912871ca6",
+    "set 1, D": "25453bb957425f3de6ff90dd8129320ab1b3eed7bc5e47329b6fa81f3664c502",
+    "set 2, M": "13dd6c9b3123547a7991255abb85781bda5c48a86f06c698d0c720ea9c8983cd",
+    "set 2, D": "ec862f93cf903d2ad16b3dbf92417af94a1b24e42b2f9cda371626ba7f682b41"
+  },
+  "smoke_sha256": "3d25d75f92937b240baeecd429583029bb64f61cc324b69baeb2ae492fdf67a3",
+  "first_requests": {
+    "M": {
+      "set 1": {
+        "roles": 339,
+        "each_mark": 151
+      },
+      "set 2": {
+        "roles": 226,
+        "each_mark": 101
+      }
+    },
+    "D": {
+      "set 1": {
+        "roles": 185,
+        "each_mark": 151
+      },
+      "set 2": {
+        "roles": 124,
+        "each_mark": 101
+      }
+    }
+  },
+  "bound": {
+    "M": {
+      "requests": 3119,
+      "tokens_in": 14577322,
+      "tokens_out": 415990
+    },
+    "D": {
+      "requests": 2850,
+      "tokens_in": 11388410,
+      "tokens_out": 398634
+    },
+    "cost_usd": 3.8948838
+  },
+  "cap_usd": 5.8423257,
+  "cloud": {
+    "M": {
+      "model": "MiniMax-M3",
+      "temperature": 0,
+      "max_tokens": 4096,
+      "sentences": 5,
+      "reasoning": {
+        "reasoning_split": true
+      },
+      "timeout": 300.0,
+      "extra_body": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    },
+    "D": {
+      "model": "deepseek-flash",
+      "temperature": 0,
+      "max_tokens": 1024,
+      "sentences": 10,
+      "reasoning": {
+        "thinking": {
+          "type": "disabled"
+        }
+      }
+    }
+  },
+  "marks_a_request": 10,
+  "attempts": 3,
+  "attempts_percent": 135,
+  "limits": {
+    "role": 14,
+    "mark": 10
+  },
+  "bars": {
+    "share": 0.03,
+    "kappa": 0.6,
+    "keep_kappa": 0.5,
+    "keep_share": 0.015,
+    "unanswered": 0.1,
+    "outside": 0.25,
+    "roles": 5,
+    "model_margin": 0.05,
+    "person": 0.5,
+    "person_least": 8
+  },
+  "seeds": {
+    "intervals": {
+      "1": 42001,
+      "2": 42002
+    },
+    "split": 42003
+  },
+  "draws": 2000,
+  "revision": {
+    "shown": 20,
+    "per_document": 2,
+    "definition": 40,
+    "test": 30
+  },
+  "texts": {
+    "move": "You read one section of a document of one of many kinds: its heading and its full text in reading order, with paragraph breaks. Unnumbered text is context only.\n\nAssign each numbered sentence exactly one move from the inventory below: the role the sentence plays for the reader at that point of the text. Follow the decision procedure when more than one move seems to fit.\n\n{inventory}\n\nReply with one line per sentence, in the form \"<number>: <move name>\", using only the move names above, and nothing else.\n\n{items}",
+    "examples": "A sentence given as an example or as evidence takes the role of what it says itself.",
+    "other": "Anything that fits none of the moves above, or that cannot be read as a sentence of the text.",
+    "mark": "You read sentences from documents. For each numbered sentence, answer one question.\n\nQuestion: {question}\n{define}\nunsure: you cannot tell.\n\nReply with one line per sentence, in the form \"<number>: yes\", \"<number>: no\" or \"<number>: unsure\", and nothing else.\n\n{items}",
+    "no": "it does not.",
+    "no_lines": {
+      "hedged": "it is asserted plainly, it only gives a permission or a condition, or it makes no statement.",
+      "boosted": "it is asserted plainly, or such a word only states a fact, as in a rule or a proof.",
+      "cites a source": "the writer says it in their own voice, it points to another part of this same document, or it is itself an entry in a list of sources.",
+      "quantified": "its only numbers are dates, reference marks, list numbers or the numbers of figures, tables and sections.",
+      "evaluative": "it states a fact, a result or someone else's judgment."
+    },
+    "revise": "Two careful readers labelled sentences with the category below and too often did not agree on it. Reword its definition and its test so that two careful readers would give the same answer.\n\n- It must stay the same category: do not widen it, narrow it or turn it into another one.\n- Do not tie it to single words or to the look of a sentence.\n- The name stays as it is.\n- The definition has at most 40 words. The test has at most 30 words, is one yes/no question and starts with \"Does it\".\n\nReply with two lines and nothing else:\ndefinition: <the definition>\ntest: <the test>\n\nTHE CATEGORY, a {kind}\n{category}\n{partner}\nSENTENCES on which the two readers split, each as they saw it, with both answers\n\n{sentences}",
+    "crosswalk": "You compare two lists of roles that a sentence can play for the reader. Judge by the wording alone. Do not look for where a list comes from, and do not open any other file.\n\nFor each numbered role of the second list, name the one role of the first list that is the same: a careful reader would give both to nearly the same sentences. Say none if there is no such role.\n\nReply with one line per numbered role and nothing else:\n<number> | <name from the first list, or none>\n\nTHE FIRST LIST\n{old}\n\nTHE NEW ONE\n{new}",
+    "neighbours": "Context before: {before}\n   SENTENCE: {sentence}\n   Context after: {after}",
+    "no_stays": "The no line is fixed and stays as it is:",
+    "both_asked": "Both are asked with this fixed line: no: {no}",
+    "fixed_lines": {
+      "reference": "apparatus",
+      "set-up": "orient",
+      "describe": "describe",
+      "method": "describe",
+      "result": "report",
+      "explain": "explain",
+      "limit": "qualify",
+      "counter": "qualify",
+      "conclude": "conclude"
+    },
+    "rule_takes_out": [
+      "\\[\\s*\\d+(?:\\s*[,;–-]\\s*\\d+)*\\s*\\]",
+      "\\([^()]*(?<!\\d)(?:1[5-9]|20)\\d\\d(?!\\d)[^()]*\\)",
+      "\\b(?:Figures?|Tables?|Sections?|Chapters?|Appendix|Equations?|Eqs?\\.|Figs?\\.|Nos?\\.)\\s*\\(?\\d+(?:[.–-]\\d+)*[a-z]?\\b\\)?",
+      "^\\s*(?:\\(\\d+\\)|\\d+(?:\\.\\d+)*[.)])(?=\\s)",
+      "\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?(?:,?\\s+(?:1[5-9]|20)\\d\\d)?(?!\\d)",
+      "\\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+(?:1[5-9]|20)\\d\\d)?(?!\\d)",
+      "(?<!\\d)(?:1[5-9]|20)\\d\\d-\\d\\d-\\d\\d(?!\\d)",
+      "(?<!\\d)\\d{1,2}[./]\\d{1,2}[./](?:1[5-9]|20)\\d\\d(?!\\d)",
+      "(?<![\\d.,])(?:1[5-9]|20)\\d\\d(?![\\d]|[.,]\\d)"
+    ],
+    "rule_left": "\\d|%|\\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|hundred|thousand|million|billion|half|third|quarter|twice|double)\\b"
+  },
+  "readings": {
+    "roles": [
+      "the readers do not answer steadily",
+      "a set of <n> roles holds",
+      "these roles hold but leave too much out",
+      "the set does not hold"
+    ],
+    "marks": [
+      "not answered steadily",
+      "too rare",
+      "two readers use this mark alike",
+      "two readers do not use this mark alike"
+    ],
+    "qualifier": {
+      "roles": "two cloud language models, 29 documents (22 for what set 2 decided, none of them new), about three quarters of the sentences from sections of over 40, no expert or operator judgment; one of the two readers also helped to find the categories; the roles come from one order of the groups; two other orders agreed with it by adjusted Rand index 0.139 and 0.070",
+      "marks": "two cloud language models, 29 documents (22 for what set 2 decided, none of them new), about three quarters of the sentences from sections of over 40, no expert or operator judgment; one of the two readers also helped to find the categories"
+    }
+  },
+  "spend_of_the_line": {
+    "spent_before_usd": 0.58,
+    "mv41_second_attempt_usd": 0.0,
+    "mv56_cap_usd": 0.743,
+    "this_cap_usd": 5.8423257,
+    "line_stop_usd": 18.0
+  },
+  "commands": [
+    "candidates",
+    "smoke M",
+    "smoke D",
+    "label M",
+    "label D",
+    "revise briefs",
+    "revise same",
+    "revise settle",
+    "label M --set 2",
+    "label D --set 2",
+    "read",
+    "marks briefs",
+    "marks crosswalk",
+    "marks ask --reader M",
+    "marks ask --reader D",
+    "marks score --file ANSWERS"
+  ]
+}
