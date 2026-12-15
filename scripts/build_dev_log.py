@@ -1535,7 +1535,7 @@ def render_html(
     mv71_outside = _extract_metric(mv71_r, r"outside ([0-9.]+)", "4.45")
     mv71_bg = _extract_metric(mv71_r, r"orient\+background [+-]?[0-9.]+ -> ([0-9.]+)", "0.6027")
     mv71_cert = _extract_metric(mv71_r, r"epistemic_certainty [+-]?[0-9.]+ -> ([0-9.]+)", "0.6928")
-    mv71_scope_d = _extract_metric(mv71_r, r"scope_bounded\+flags_limitation ([+-]?[0-9.]+)", "+0.1452")
+    mv71_scope_d = _extract_metric(mv71_r, r"scope_bounded\+flags_limitation ([+-]?\d+\.\d+)", "+0.1452")
     mv72_role = _extract_metric(mv72_r, r"role shared ([0-9.]+)", "0.4715")
     mv72_only = _extract_metric(mv72_r, r"only:role ([0-9.]+)", "0.3936")
     mv72_d = _extract_metric(mv72_r, r"D = ([+-]?[0-9.]+)", "+0.0779")
