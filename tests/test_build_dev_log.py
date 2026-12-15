@@ -359,11 +359,11 @@ class TestBuildDevLog(unittest.TestCase):
                 )
                 self.assertIn("<figcaption>", fig_html, f"Figure #{fig_id} must have a <figcaption>")
 
-            # Plot 1 (North Star) includes 0.60 bar + LLM ceiling & small-model MV labels (incl. MV-71 & MV-72).
+            # Plot 1 (North Star) includes 0.60 bar + LLM ceiling & small-model MV labels (incl. MV-71, MV-72 & MV-73).
             ns_svg = fig_map["fig-north-star"]
-            for tok in ("0.60", "MV-42", "MV-63", "MV-64", "MV-67", "MV-71", "MV-69", "MV-70", "MV-72"):
+            for tok in ("0.60", "MV-42", "MV-63", "MV-64", "MV-67", "MV-71", "MV-73", "MV-69", "MV-70", "MV-72"):
                 self.assertIn(tok, ns_svg, f"North Star plot missing {tok!r}")
-            for val_tok in (">0.59<", ">0.47<", ">0.79<"):
+            for val_tok in (">0.62<", ">0.47<", ">0.79<"):
                 self.assertIn(val_tok, ns_svg, f"North Star plot missing endpoint label {val_tok!r}")
 
             # Plot 2 (Backlog burndown) includes Total / Open / Done labels and polyline/path.
@@ -612,17 +612,11 @@ class TestBuildDevLog(unittest.TestCase):
 
             for tok in (
                 "MV-71",
-                "does not support atomic hypothesis",
                 "0.5910",
                 "0.5755",
                 "4.45%",
-                "4/12",
-                "7/10",
-                "0.6027",
-                "0.6928",
                 "MV-72",
                 "0.4715",
-                "0.3936",
                 "+0.0779",
                 "0.7866",
                 "0.5976",
@@ -631,11 +625,94 @@ class TestBuildDevLog(unittest.TestCase):
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-71/72/73 token {tok!r} in rendered HTML")
 
-            # Provenance pointer reflects audited MV-71/MV-72 and active MV-73.
-            self.assertIn("MV-72 audited", html_text)
-            self.assertIn("MV-73", html_text)
             self.assertNotIn("MV-71 running", html_text)
             self.assertNotIn("MV-72 drafted", html_text)
+
+    def test_mv73_audited_metrics_mv74_status_and_mv72_pop_regex(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        for key in ("MV-72", "MV-73", "MV-74"):
+            self.assertIn(key, readings, f"Missing reading entry: {key}")
+
+        # A418 review nit fix: MV-72 population parses directly with optional "remaining disjoint "
+        mv72 = readings["MV-72"]
+        self.assertIn("1,212 main sentences", mv72["population"])
+        self.assertIn("14 disjoint non-MV-33 docs", mv72["population"])
+        self.assertIn("5 corpus areas", mv72["population"])
+
+        # MV-73 audited D-112 v4 selective 9R+10M hybrid on fresh 13-doc population
+        mv73 = readings["MV-73"]
+        self.assertEqual(mv73["source"], "docs/discovery/d112-v4-hybrid-scheme-r313.md")
+        for tok in (
+            "does not advance over v3",
+            "0.6159",
+            "+0.0033",
+            "0.6151",
+            "3.12%",
+            "5/9",
+            "4/8",
+            "6/10",
+            "6/9",
+            "0.7126",
+            "0.8674",
+            "0.5312",
+            "0.6835",
+            "0.5235",
+            "0.4753",
+        ):
+            self.assertIn(tok, mv73["reading"], f"Missing MV-73 metric {tok!r}")
+        for tok in ("1,201", "13", "76"):
+            self.assertIn(tok, mv73["population"], f"Missing MV-73 population token {tok!r}")
+
+        # MV-74 frozen Step 1 (2x pooled scaling rehearsal)
+        mv74 = readings["MV-74"]
+        self.assertEqual(mv74["source"], "docs/discovery/d112-pooled-scaling-rehearsal-r313.md")
+        self.assertEqual(mv74["status_label"], "Frozen")
+        for tok in ("2,432 main sentences", "113 sections", "24 disjoint non-MV-33 docs", "7 corpus areas"):
+            self.assertIn(tok, mv74["population"], f"Missing MV-74 population token {tok!r}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            out_dir = tmp_path / "mv73-mv74-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=_resolve_template_dir(tmp_path),
+            )
+            html_text = (out_dir / "index.html").read_text(encoding="utf-8")
+            build_dev_log.check_privacy(html_text)
+
+            for tok in (
+                "MV-73",
+                "does not advance over v3",
+                "0.6159",
+                "+0.0033",
+                "0.6151",
+                "3.12%",
+                "5/9",
+                "4/8",
+                "6/10",
+                "6/9",
+                "epistemic_certainty",
+                "0.7126",
+                "0.8674",
+                "scope_or_limitation",
+                "0.5312",
+                "orient_document",
+                "0.6835",
+                "compare",
+                "comparative_or_contrastive",
+                "MV-74",
+                "2,432",
+                "113",
+            ):
+                self.assertIn(tok, html_text, f"Missing required MV-73/MV-74 token {tok!r} in rendered HTML")
+
+            # Provenance pointer reflects audited MV-73 and running MV-74.
+            self.assertIn("MV-73 audited", html_text)
+            self.assertIn("MV-74 Step 2 running", html_text)
+            self.assertNotIn("MV-73 Step 2 running", html_text)
 
     def test_parse_todo_md_extracts_standing_summary_from_fixture(self) -> None:
         from scripts import build_dev_log
