@@ -444,6 +444,15 @@ class CliAndRealSmokeTest(unittest.TestCase):
         self.assertFalse(by_gate["G-01"].passed)
         self.assertNotEqual(by_gate["G-01"].numbers_summary, "none recorded")
 
+    def test_tracked_evidence_md_check_exits_0(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        tracked = repo_root / "EVIDENCE.md"
+        self.assertTrue(tracked.is_file(), msg="tracked EVIDENCE.md missing at repo root")
+        code, _, err = self.run_cli(
+            "--results", str(sg.DEFAULT_RESULTS_DIR), "--check", str(tracked)
+        )
+        self.assertEqual(code, 0, msg=err)
+
 
 if __name__ == "__main__":
     unittest.main()
