@@ -1,0 +1,201 @@
+{
+  "row": "MV-63",
+  "phase": "Part B preregistration (frozen in Part A under D-034, D-112)",
+  "basis": "LLM-built candidate expanded Stage 1 scheme; not MV-44 operator-edited scheme; zero model requests sent",
+  "model_requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "readers": {
+    "A": {
+      "model": "c0.gemma-26b",
+      "card": "c0",
+      "provider": "local",
+      "base_url": null,
+      "price": null,
+      "cap_usd": null
+    },
+    "B": {
+      "model": "c2.qwen3.8-27b-hq",
+      "card": "c2",
+      "provider": "local",
+      "base_url": null,
+      "price": null,
+      "cap_usd": null
+    }
+  },
+  "scheme_structure": {
+    "roles_count": 10,
+    "role_names": [
+      "propose_or_recommend",
+      "state_limitation_or_caveat",
+      "refute_or_reject",
+      "compare_or_contrast",
+      "define_or_classify",
+      "state_assumption_or_premise",
+      "describe_method_or_procedure",
+      "report_finding_or_observation",
+      "explain_mechanism_or_cause",
+      "provide_background_or_context"
+    ],
+    "marks_count": 9,
+    "mark_names": [
+      "hedged",
+      "boosted",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative_or_contrastive",
+      "scope_or_limitation",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "examples_per_role": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "near_misses_per_role": [
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "examples_per_mark": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "near_misses_per_mark": [
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "examples_origin": "strictly synthetic technical-report sentences (zero private corpus text)"
+  },
+  "population": {
+    "main": {
+      "sections": 69,
+      "stretches": 69,
+      "sentences": 801,
+      "documents": 4,
+      "areas": 2
+    },
+    "top-up": {
+      "sections": 0,
+      "stretches": 0,
+      "sentences": 0,
+      "documents": 0,
+      "areas": 0
+    }
+  },
+  "slice_exclusions": {
+    "mv33_docs_excluded": 7,
+    "mv33_docs_overlap": 0,
+    "test_half_docs_excluded": 29,
+    "test_half_docs_overlap": 0,
+    "mv43_docs_excluded": 3,
+    "mv43_docs_overlap": 0,
+    "mv40_mv56_stretches_overlap": 0,
+    "mv51_mv37_sections_overlap": 0
+  },
+  "tail_half_rule": {
+    "tail_start_index": 433,
+    "front_half_untouched_sentences": 5869,
+    "min_selected_index": 437,
+    "front_buffer_sentences_before_earliest_selected": 5936,
+    "order": "reverse_tail_round_robin_by_doc"
+  },
+  "gates": {
+    "kappa": {
+      "least": 0.6
+    },
+    "outside": {
+      "most": 0.25
+    },
+    "bootstrap": {
+      "resamples": 1000,
+      "seed": 63001,
+      "unit": "whole_document",
+      "ci": 0.95
+    },
+    "soft": {
+      "most_without": 0.05
+    },
+    "relabel": {
+      "share": 0.1,
+      "least": 0.85,
+      "seed": 63002
+    },
+    "examples": {
+      "least": 10,
+      "documents": 2,
+      "areas": 2,
+      "seed": 63003
+    },
+    "folds": {
+      "number": 4,
+      "seed": 63004
+    },
+    "audit": {
+      "number": 40,
+      "seed": 63005
+    }
+  },
+  "first_requests": {
+    "A": {
+      "label": 1060,
+      "relabel": 110,
+      "total": 1170
+    },
+    "B": {
+      "label": 1060,
+      "relabel": 110,
+      "total": 1170
+    }
+  },
+  "sha256": {
+    "scheme.json": "643efefafed614e8099483204fa78917c3f493d4e500c54325c4bc19286310e8",
+    "config.json": "ce227807471eef05a6dd1ea5873c5d171455610839cd580a36c6f9624137d140",
+    "sections.jsonl": "7b2810a6a41308ea64b2db05070e8662a95ccbc38688291c2beeadd81c4081d6",
+    "plan.json": "dcd6c0ef67d2487fc1a99d7468100dd0534d41f959c57d26521d0bd2b36dfdcf",
+    "freeze.json": "280ad29ca0bdb24c6eabd81b67e0ed82fc7987867fc9d6a4e46b8b8e3fb25917"
+  },
+  "inputs_freezes_sha256": {
+    "mv40-r313/freeze.json": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588",
+    "mv56-r313/freeze.json": "282b098eebb987a62d3ca216f1bb26d0ad3d7716e702a990e76ddc8522741c63",
+    "mv33-r313/freeze.json": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b",
+    "mv42-r313/freeze.json": "2648cf1ca7919e86d5b9011dbf86cfff70d62f6b75c227604262a59ed580dc92",
+    "mv43-r313/freeze.json": "0889e6a5b60c35e0d04c6152d8f13d6670286feb160df050f52d5aed1f2b67d7",
+    "mv51-r313/freeze.json": "ddfb82c7a765c1d73c200b820a0658df1f0eb492f41f20233eb0a4feb714bddd",
+    "mv37-r313/freeze.json": "f888cc808ab1acbfbeee71c78509c550f5afafb42e029cb4d46798f99932f1c3"
+  },
+  "code_sha256": {
+    "d112_expanded_scheme.py": "5c408ad7b507111dccedcd9f579e80b594b716994d5d26957c67882c1fbbd579",
+    "closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+    "card_rule.py": "737bc7e3bfdbef22e860d725431f0936964752eaf4a762612420ebdbec9410df"
+  }
+}
