@@ -146,7 +146,7 @@ def _check_private_path(path: Path, label: str) -> Path:
     if resolved.is_relative_to(REPO) and not resolved.is_relative_to(REPO / 'output'):
         raise SystemExit(f'refused: {label} would stand inside tracked repo directories; use a path outside git or under output/')
     if any((parent / '.git').exists() for parent in (resolved, *resolved.parents)):
-        base = next((p for p in (resolved, *resolved.parents) if p.exists()), None)
+        base = next((p for p in (resolved, *resolved.parents) if p.is_dir()), None)
         if base is not None:
             ignored = subprocess.run(
                 ['git', '-C', str(base), 'check-ignore', '-q', str(resolved)],
@@ -222,23 +222,23 @@ def check_config(config, scheme) -> dict:
     if has_role:
         if not _is_str(none_option):
             raise SystemExit('refused: config.none_option is required when "role" is in tasks')
-        if none_option.casefold() in {r.casefold() for r in role_names} or none_option.casefold() == 'other':
+        none_stripped = none_option.strip()
+        if none_stripped.casefold() in {r.strip().casefold() for r in role_names} or none_stripped.casefold() == 'other':
             raise SystemExit('refused: config.none_option must be disjoint from scheme roles and "other"')
     elif none_option is not None and not _is_str(none_option):
         raise SystemExit('refused: config.none_option is malformed')
 
     mark_options = config.get('mark_options')
-    if has_marks:
+    if has_marks and mark_options is None:
+        raise SystemExit('refused: config.mark_options must have exact keys yes, no, unsure when marks are in tasks')
+    if mark_options is not None:
         if not isinstance(mark_options, dict) or set(mark_options) != {'yes', 'no', 'unsure'}:
-            raise SystemExit('refused: config.mark_options must have exact keys yes, no, unsure when marks are in tasks')
+            raise SystemExit('refused: config.mark_options must have exact keys yes, no, unsure')
         if not all(_is_str(mark_options[k]) for k in ('yes', 'no', 'unsure')):
             raise SystemExit('refused: config.mark_options values must be non-empty strings')
         vals = [mark_options[k].strip() for k in ('yes', 'no', 'unsure')]
         if len(set(vals)) != 3:
             raise SystemExit('refused: config.mark_options values must be unique')
-    elif mark_options is not None:
-        if not isinstance(mark_options, dict) or set(mark_options) != {'yes', 'no', 'unsure'}:
-            raise SystemExit('refused: config.mark_options is malformed')
 
     min_answered = _req(config, 'min_answered', lambda x: _is_int(x) and x > 0, 'config')
     person_certainty = _req(config, 'person_certainty', lambda x: _is_num(x) and 0.0 < float(x) < 1.0, 'config')
@@ -275,11 +275,18 @@ def check_config(config, scheme) -> dict:
     }
 
 
-def _read_sections(path: Path, not_shown: set[str]) -> list[dict]:
+def _read_sections(path: Path, not_shown: set[str], scheme: dict | None = None) -> list[dict]:
     """Validate sections.jsonl against MV-57's schema, deduplicating multi-stretch sections."""
     p = Path(path)
     if not p.is_file():
         raise SystemExit('refused: sections.jsonl is missing')
+
+    example_sections: set[tuple[str, str]] = set()
+    if scheme is not None:
+        for kind in ('roles', 'marks'):
+            for item in scheme.get(kind, ()):
+                for ex in item.get('examples', ()):
+                    example_sections.add((ex['doc'].strip(), ex['section'].strip()))
 
     sections_by_key: dict[tuple[str, str], dict] = {}
     order: list[tuple[str, str]] = []
@@ -302,6 +309,8 @@ def _read_sections(path: Path, not_shown: set[str]) -> list[dict]:
 
             if doc.strip() in not_shown:
                 raise SystemExit(f'refused: sections line {i} is from a document in not_shown')
+            if (doc.strip(), sec.strip()) in example_sections:
+                raise SystemExit(f'refused: sections line {i} is a prompt-example section from scheme.json')
 
             for p_idx, para in enumerate(paras, 1):
                 _req(para, 'text', _is_str, f'sections line {i} paragraph {p_idx}')
@@ -442,8 +451,9 @@ def _build_view(sections: list[dict], scheme: dict, cfg: dict) -> tuple[dict, di
         role_options.append(none_opt)
         option_hints[none_opt] = _stop(scheme['other'])
 
+    mark_tasks = [t for t in tasks if t != 'role']
     mark_opts_cfg = cfg['mark_options']
-    if mark_opts_cfg is not None:
+    if mark_tasks and mark_opts_cfg is not None:
         # Top-level generic fallback hints for Review menu when marks are asked
         option_hints.setdefault(mark_opts_cfg['yes'], 'Mark applies to this sentence (see item-specific hint).')
         option_hints.setdefault(mark_opts_cfg['no'], 'Mark does not apply to this sentence.')
@@ -647,15 +657,14 @@ def _load_answers(answers_path: Path, plan: dict, key: dict) -> tuple[dict[str, 
 
     page_id = plan['page_id']
     page_sha = plan['page_sha256']
-    if raw.get('schema') == 'doc-review-answers/1':
+    if 'schema' in raw:
         payload = raw
     else:
-        payload = raw.get(page_id) or {}
+        if page_id not in raw or raw[page_id] is None:
+            return {}, None, answers_sha
+        payload = raw[page_id]
         if not isinstance(payload, dict):
             raise SystemExit('refused: answers.json entry for page is malformed')
-
-    if not payload:
-        return {}, None, answers_sha
 
     if payload.get('schema') != 'doc-review-answers/1' or not isinstance(payload.get('answers'), dict):
         raise SystemExit('refused: answers.json is not in doc-review-answers/1 shape')
@@ -711,11 +720,15 @@ def _ci_linear(vals: np.ndarray) -> list[float | None]:
     return [float(lo), float(hi)]
 
 
-def _doc_bootstrap_weights(docs: list[str], draws: int, seed: int) -> list[np.ndarray]:
+def _doc_bootstrap_weights(
+    docs: list[str], draws: int, seed: int, all_docs: list[str] | None = None
+) -> list[np.ndarray]:
     if not docs:
         return []
-    _, inv = np.unique(np.asarray(docs, dtype=object), return_inverse=True)
-    n_docs = int(inv.max()) + 1
+    universe = np.unique(np.asarray(all_docs if all_docs is not None else docs, dtype=object))
+    n_docs = len(universe)
+    doc_to_idx = {d: i for i, d in enumerate(universe.tolist())}
+    inv = np.array([doc_to_idx[d] for d in docs], dtype=np.intp)
     rng = np.random.default_rng(seed)
     idx = rng.integers(0, n_docs, size=(draws, n_docs))
     return [np.bincount(d, minlength=n_docs).astype(np.float64)[inv] for d in idx]
@@ -745,6 +758,7 @@ def _paired_metrics(
     draws: int,
     seed: int,
     person_certainty: float | None = None,
+    all_docs: list[str] | None = None,
 ) -> dict:
     n = len(person_vals)
     if n == 0:
@@ -763,7 +777,7 @@ def _paired_metrics(
     b = np.asarray(other_vals, dtype=object)
     raw = _raw_agreement(a, b)
     kap = mi.kappa(a, b)
-    weights = _doc_bootstrap_weights(docs, draws, seed)
+    weights = _doc_bootstrap_weights(docs, draws, seed, all_docs=all_docs)
     raw_boot = np.array([_raw_agreement(a, b, w) for w in weights], dtype=np.float64)
     kap_boot = np.array([mi.kappa(a, b, w) for w in weights], dtype=np.float64)
     raw_ci = _ci_linear(raw_boot)
@@ -803,7 +817,7 @@ def build(
     page_id = _validate_page_id(page if page is not None else cfg['page_id'])
     cfg['page_id'] = page_id
 
-    sections = _read_sections(sections_p, set(cfg['not_shown']))
+    sections = _read_sections(sections_p, set(cfg['not_shown']), scheme=scheme)
 
     if not TEMPLATE.is_file():
         raise SystemExit(f'refused: doc-review template missing at {TEMPLATE}')
@@ -970,6 +984,8 @@ def read(
         role_set, mark_set = set(roles), set(marks)
 
         entries, _, answers_sha = _load_answers(answers_p, plan, key)
+        if not table_p.is_file():
+            raise SystemExit('refused: table.jsonl is missing')
         table_sha = _sha256_file(table_p)
         report_sha = _sha256_file(report_p)
 
@@ -978,8 +994,6 @@ def read(
         seen_table_keys: set[tuple[str, str, int]] = set()
         total_table_rows = 0
 
-        if not table_p.is_file():
-            raise SystemExit('refused: table.jsonl is missing')
         with table_p.open('r', encoding='utf-8') as fh:
             for line_no, raw in enumerate(fh, 1):
                 if not raw.strip():
@@ -1155,6 +1169,7 @@ def read(
             if is_role:
                 cats = list(roles)
                 ab_paired = [r for r in valid_records if r[6] is not None]
+                ab_paired_docs = [r[0] for r in ab_paired]
                 p_all = [r[3] for r in ab_paired]
                 ab_all = [r[6] for r in ab_paired]
                 for c_idx, cat in enumerate(cats):
@@ -1166,6 +1181,7 @@ def read(
                         draws=draws,
                         seed=seed + task_idx * 100 + 20 + c_idx,
                         person_certainty=cert,
+                        all_docs=ab_paired_docs,
                     )
                     sub_p = [r for r in ab_paired if r[3] == cat]
                     m_p = _paired_metrics(
@@ -1175,6 +1191,7 @@ def read(
                         draws=draws,
                         seed=seed + task_idx * 100 + 50 + c_idx,
                         person_certainty=cert,
+                        all_docs=ab_paired_docs,
                     )
                     ovr_kap = mi.move_kappa(p_all, ab_all, cat) if ab_paired else float('nan')
                     ci_hi_ab = m_ab['raw_agreement_ci'][1]
@@ -1199,6 +1216,7 @@ def read(
                         flagged_categories.append(cat)
             else:
                 ab_paired = [r for r in valid_records if r[6] is not None]
+                ab_paired_docs = [r[0] for r in ab_paired]
                 for v_idx, val in enumerate(('yes', 'no')):
                     sub = [r for r in ab_paired if r[6] == val]
                     m_val = _paired_metrics(
@@ -1208,6 +1226,7 @@ def read(
                         draws=draws,
                         seed=seed + task_idx * 100 + 20 + v_idx,
                         person_certainty=cert,
+                        all_docs=ab_paired_docs,
                     )
                     per_category[val] = {
                         'n_ab_agreed': m_val['n'],
@@ -1306,6 +1325,8 @@ def blend(
         role_set, mark_set = set(roles), set(marks)
 
         entries, _, answers_sha = _load_answers(answers_p, plan, key)
+        if not table_p.is_file():
+            raise SystemExit('refused: table.jsonl is missing')
         table_sha = _sha256_file(table_p)
         report_sha = _sha256_file(report_p)
 
@@ -1315,9 +1336,6 @@ def blend(
             rkey = (info['doc'], info['section'], info['sentence'])
             canonical = entries.get(ann_id, (None, None, None))[0]
             gold_votes.setdefault(rkey, {})[info['task']] = canonical
-
-        if not table_p.is_file():
-            raise SystemExit('refused: table.jsonl is missing')
 
         out_table.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         part = out_table.with_name(out_table.name + '.part')

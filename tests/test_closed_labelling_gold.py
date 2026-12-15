@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import socketserver
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -299,6 +300,76 @@ class GoldBuildTests(unittest.TestCase):
                 gold.build(scheme_p, sections_p, cfg_p, base / 'out_bad', base / 'root_bad')
             self.assertIn('overlap', str(ctx.exception).lower())
 
+    def test_check_config_strips_none_option_before_disjointness_check(self):
+        scheme = _invented_scheme()
+        for padded in (' claim ', '  CLAIM\t', ' other ', ' OTHER '):
+            with self.assertRaises(SystemExit) as ctx:
+                gold.check_config(_invented_config(none_option=padded), scheme)
+            self.assertIn('disjoint', str(ctx.exception).lower())
+
+    def test_mark_options_validated_without_mark_tasks_and_omitted_from_role_only_hints(self):
+        scheme = _invented_scheme()
+        # Non-string value in mark_options even when tasks=['role'] -> SystemExit (not AttributeError)
+        with self.assertRaises(SystemExit):
+            gold.check_config(
+                _invented_config(tasks=['role'], mark_options={'yes': 123, 'no': 'No', 'unsure': 'Unsure'}),
+                scheme,
+            )
+        # Duplicate values in mark_options even when tasks=['role'] -> SystemExit
+        with self.assertRaises(SystemExit):
+            gold.check_config(
+                _invented_config(tasks=['role'], mark_options={'yes': 'Yes', 'no': 'Yes', 'unsure': 'Unsure'}),
+                scheme,
+            )
+        # Valid mark_options on role-only build -> mark fallback hints NOT emitted in view['option_hints']
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            scheme_p = base / 'scheme.json'
+            sections_p = base / 'sections.jsonl'
+            cfg_p = base / 'config.json'
+            _write_json(scheme_p, scheme)
+            _write_jsonl(sections_p, _invented_sections(n_docs=1, sents_per_doc=2))
+            _write_json(
+                cfg_p,
+                _invented_config(tasks=['role'], mark_options={'yes': 'Yes', 'no': 'No', 'unsure': 'Unsure'}),
+            )
+            gold.build(scheme_p, sections_p, cfg_p, base / 'out', base / 'root')
+            html = (base / 'root' / 'pages' / 'mv59-invented-test.html').read_text(encoding='utf-8')
+            m = re.search(r'<script type="application/json" id="review-data">(.*?)</script>', html, re.S)
+            self.assertIsNotNone(m)
+            view = json.loads(m.group(1))
+            for k in ('Yes', 'No', 'Unsure'):
+                self.assertNotIn(k, view['option_hints'])
+
+    def test_build_refuses_prompt_example_sections(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            scheme = _invented_scheme()
+            scheme_p = base / 'scheme.json'
+            cfg_p = base / 'config.json'
+            _write_json(scheme_p, scheme)
+            _write_json(cfg_p, _invented_config(tasks=['role']))
+
+            # Role prompt-example section ('ex0', 'ex_s0')
+            role_ex_sec = _invented_sections(n_docs=1, sents_per_doc=2)[0]
+            role_ex_sec['doc'] = 'ex0'
+            role_ex_sec['section'] = 'ex_s0'
+            sec_p1 = base / 'sec_role_ex.jsonl'
+            _write_jsonl(sec_p1, [role_ex_sec])
+            with self.assertRaises(SystemExit) as ctx:
+                gold.build(scheme_p, sec_p1, cfg_p, base / 'out1', base / 'root1')
+            self.assertIn('example', str(ctx.exception).lower())
+
+            # Mark prompt-example section ('ex1', 'ex_s2')
+            mark_ex_sec = _invented_sections(n_docs=1, sents_per_doc=2)[0]
+            mark_ex_sec['doc'] = 'ex1'
+            mark_ex_sec['section'] = 'ex_s2'
+            sec_p2 = base / 'sec_mark_ex.jsonl'
+            _write_jsonl(sec_p2, [mark_ex_sec])
+            with self.assertRaises(SystemExit) as ctx:
+                gold.build(scheme_p, sec_p2, cfg_p, base / 'out2', base / 'root2')
+            self.assertIn('example', str(ctx.exception).lower())
+
 
 class GoldSummaryAndReadTests(unittest.TestCase):
     def _setup_run(self, base: Path, *, cfg_overrides=None, n_docs=4, sents_per_doc=4):
@@ -490,6 +561,106 @@ class GoldSummaryAndReadTests(unittest.TestCase):
             reading = res['tasks']['role']['readers']['A_and_B_agreed']['reading']
             self.assertEqual(reading, "within the person's noise")
 
+    def test_load_answers_refuses_wrong_schema_and_falsy_non_dict_server_entry(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            _, _, cfg, out_dir, root_dir, plan, _ = self._setup_run(base, n_docs=1, sents_per_doc=2)
+            page_id = cfg['page_id']
+
+            # 1. Wrong/unsupported direct export schema must be refused (not silently return 0 answers)
+            bad_schema_p = base / 'bad_schema.json'
+            _write_json(bad_schema_p, {
+                'schema': 'doc-review-answers/2',
+                'doc_id': f"{page_id}:{plan['page_sha256']}",
+                'answers': {},
+            })
+            with self.assertRaises(SystemExit) as ctx:
+                gold.summary(out_dir, bad_schema_p)
+            self.assertIn('doc-review-answers/1', str(ctx.exception))
+
+            # 2. Falsy non-dict values in server-map branch must be refused
+            for idx, bad_val in enumerate(([], '', 0, False, {})):
+                bad_srv_p = base / f'bad_srv_{idx}.json'
+                _write_json(bad_srv_p, {page_id: bad_val})
+                with self.assertRaises(SystemExit):
+                    gold.summary(out_dir, bad_srv_p)
+
+            # 3. Missing page_id or None in server-map branch returns 0 answered cleanly
+            for idx, ok_obj in enumerate(({}, {page_id: None})):
+                ok_srv_p = base / f'ok_srv_{idx}.json'
+                _write_json(ok_srv_p, ok_obj)
+                got = gold.summary(out_dir, ok_srv_p)
+                self.assertEqual(got['total_answered'], 0)
+
+    def test_read_and_blend_refuse_missing_table_with_system_exit(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            scheme, _, cfg, out_dir, root_dir, plan, _ = self._setup_run(base, n_docs=1, sents_per_doc=2)
+            report_p = base / 'report.json'
+            _write_json(report_p, _invented_report(scheme))
+            ans_p = root_dir / 'answers.json'
+            _write_json(ans_p, _make_server_answers(cfg['page_id'], plan['page_sha256'], {}))
+            missing_table = base / 'does_not_exist_table.jsonl'
+
+            with self.assertRaises(SystemExit) as ctx:
+                gold.read(out_dir, missing_table, report_p, ans_p)
+            self.assertIn('table.jsonl is missing', str(ctx.exception))
+
+            with self.assertRaises(SystemExit) as ctx:
+                gold.blend(out_dir, missing_table, report_p, ans_p, base / 'blended.jsonl')
+            self.assertIn('table.jsonl is missing', str(ctx.exception))
+
+    def test_read_per_category_bootstrap_uses_full_ab_paired_doc_universe(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            scheme, sections, cfg, out_dir, root_dir, plan, key = self._setup_run(
+                base,
+                cfg_overrides={'tasks': ['role'], 'min_answered': 4, 'bootstrap_draws': 300, 'bootstrap_seed': 59001},
+                n_docs=6,
+                sents_per_doc=2,
+            )
+            # Category 'evidence' appears ONLY in d0 (agrees) and d1 (disagrees); d2..d5 are all 'claim'.
+            table_p = base / 'table.jsonl'
+            report_p = base / 'report.json'
+            _write_json(report_p, _invented_report(scheme))
+
+            def role_fn(d, j):
+                if d in (0, 1):
+                    return ('evidence', 'evidence')
+                return ('claim', 'claim')
+
+            _write_jsonl(table_p, _invented_table(sections, role_fn=role_fn, mark_fn=lambda m, d, j: ('yes', 'yes')))
+            choices = {}
+            for ann_id, info in key['items'].items():
+                d_idx = int(info['doc'][1:])
+                if d_idx == 0:
+                    choices[ann_id] = 'evidence'
+                elif d_idx == 1:
+                    choices[ann_id] = 'none of these'
+                else:
+                    choices[ann_id] = 'claim'
+            ans_p = root_dir / 'answers.json'
+            _write_json(ans_p, _make_server_answers(cfg['page_id'], plan['page_sha256'], choices))
+
+            res = gold.read(out_dir, table_p, report_p, ans_p)
+            # Verify _doc_bootstrap_weights accepts all_docs and produces zero-weight draws for sparse category
+            all_docs = [f'd{d}' for d in range(6) for _ in range(2)]
+            weights = gold._doc_bootstrap_weights(['d0', 'd0', 'd1', 'd1'], draws=300, seed=59001 + 20 + 1, all_docs=all_docs)
+            self.assertTrue(any(float(w.sum()) == 0.0 for w in weights))
+            expected = gold._paired_metrics(
+                ['evidence', 'evidence', 'other', 'other'],
+                ['evidence', 'evidence', 'evidence', 'evidence'],
+                ['d0', 'd0', 'd1', 'd1'],
+                draws=300,
+                seed=59001 + 20 + 1,
+                person_certainty=cfg['person_certainty'],
+                all_docs=all_docs,
+            )
+            self.assertEqual(
+                res['tasks']['role']['per_category']['evidence']['agreement_on_ab_ci'],
+                expected['raw_agreement_ci'],
+            )
+
 
 class GoldBlendTests(unittest.TestCase):
     def test_blend_math_counts_false_top_up_dedup_and_unsure_skipped(self):
@@ -602,6 +773,50 @@ class GoldBlendTests(unittest.TestCase):
             # Non-gold rows completely unchanged
             for orig, out_r in zip(rows[4:], out_rows[4:], strict=True):
                 self.assertEqual(orig, out_r)
+
+    def test_blend_rerun_on_existing_file_inside_gitignored_dir_of_git_repo(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / 'fake_repo'
+            repo.mkdir()
+            subprocess.run(['git', 'init', '-q'], cwd=repo, check=True)
+            (repo / '.gitignore').write_text('output/\n', encoding='utf-8')
+            work = repo / 'output' / 'mv59'
+            work.mkdir(parents=True)
+
+            scheme = _invented_scheme()
+            sections = _invented_sections(n_docs=2, sents_per_doc=2)
+            cfg = _invented_config(tasks=['role'])
+            scheme_p = work / 'scheme.json'
+            sec_p = work / 'sections.jsonl'
+            cfg_p = work / 'config.json'
+            out_dir = work / 'out'
+            root_dir = work / 'root'
+            _write_json(scheme_p, scheme)
+            _write_jsonl(sec_p, sections)
+            _write_json(cfg_p, cfg)
+            gold.build(scheme_p, sec_p, cfg_p, out_dir, root_dir)
+
+            plan = json.loads((out_dir / 'gold_plan.json').read_text(encoding='utf-8'))
+            key = json.loads((out_dir / 'gold_key.json').read_text(encoding='utf-8'))
+            table_p = work / 'table.jsonl'
+            report_p = work / 'report.json'
+            _write_json(report_p, _invented_report(scheme))
+            _write_jsonl(table_p, _invented_table(
+                sections,
+                role_fn=lambda d, j: ('claim', 'claim'),
+                mark_fn=lambda m, d, j: ('yes', 'yes'),
+            ))
+            ans_p = root_dir / 'answers.json'
+            _write_json(ans_p, _make_server_answers(
+                cfg['page_id'], plan['page_sha256'], {aid: 'claim' for aid in key['items']}
+            ))
+
+            blended_p = work / 'blended_table.jsonl'
+            m1 = gold.blend(out_dir, table_p, report_p, ans_p, blended_p)
+            # Second run overwrites existing file inside gitignored output/
+            m2 = gold.blend(out_dir, table_p, report_p, ans_p, blended_p)
+            self.assertEqual(m1['counts'], m2['counts'])
+            self.assertTrue(blended_p.is_file())
 
 
 class EndToEndMV57ToMV59ToMV58Tests(unittest.TestCase):
@@ -773,6 +988,23 @@ class EndToEndMV57ToMV59ToMV58Tests(unittest.TestCase):
             self.assertTrue(mtm_res['complete'])
             self.assertIsNotNone(mtm_res['heads']['role']['arms']['shared']['figure'])
             self.assertIsNotNone(mtm_res['heads']['hedged']['arms']['shared']['figure'])
+
+            # Step 4: Verify top_up_in_train=False keeps gold rows out of BOTH train and eval
+            mtm_cfg_no_topup = _mtm_invented_config(
+                active=['role', 'hedged'],
+                skip_marks=[],
+                arms=['shared', 'only:role', 'only:hedged'],
+                top_up_in_train=False,
+                seeds=[101, 102],
+                replacement_seeds=[201],
+            )
+            mtm_cfg_no_topup_p = root / 'mtm_config_no_topup.json'
+            _write_json(mtm_cfg_no_topup_p, mtm_cfg_no_topup)
+            files_no_topup = {**files, 'config': mtm_cfg_no_topup_p}
+            plan_no_topup = mtm.build_plan(files_no_topup)
+            self.assertEqual([u for u in plan_no_topup.units if u['doc'] == 'd0'], [])
+            self.assertNotIn('d0', plan_no_topup.doc_of_sent)
+            self.assertEqual(sum(plan_no_topup.eval_mask), 20)
 
 
 class GoldCliAndEdgeCaseTests(unittest.TestCase):
