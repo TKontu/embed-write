@@ -263,6 +263,16 @@ class InvariantI9NetworkTest(unittest.TestCase):
             validate_settings(raw)
         self.assertIn("remote_endpoint", str(ctx.exception))
 
+        # Non-list remote_allowed_hosts or host with scheme/whitespace
+        for bad_hosts in ("api.example.com", ["https://api.example.com"], ["bad host"], [""]):
+            raw = self._raw_defaults()
+            raw["remote_model_opt_in"] = True
+            raw["remote_allowed_hosts"] = bad_hosts
+            raw["models"]["remote_endpoint"] = "https://api.example.com/v1"
+            with self.subTest(bad_hosts=bad_hosts), self.assertRaises(SettingsError) as ctx:
+                validate_settings(raw)
+            self.assertIn("remote_allowed_hosts", str(ctx.exception))
+
         # Valid opt-in
         raw = self._raw_defaults()
         raw["remote_model_opt_in"] = True
@@ -319,7 +329,14 @@ class InvariantI6SignalGateTest(unittest.TestCase):
             _write_gate(results_dir, "G-04", passed=True)
             validated = validate_settings(raw, results_dir=results_dir)
             self.assertTrue(validated.overlay_defaults.signals["move"])
-            self.assertFalse(validated.overlay_defaults.signals["epistemic"])
+            for other_kind, enabled in validated.overlay_defaults.signals.items():
+                if other_kind != "move":
+                    self.assertFalse(enabled)
+
+            # Also verify SettingsStore.update respects temp results_dir
+            store = SettingsStore(results_dir / "settings.json", results_dir=results_dir)
+            updated = store.update({"overlay_defaults": {"signals": {"move": True}}})
+            self.assertTrue(updated.overlay_defaults.signals["move"])
 
 
 class SettingsStoreTest(unittest.TestCase):
