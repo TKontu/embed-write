@@ -92,3 +92,64 @@ Run Reader A and Reader B sequentially on `c0` (both share card `c0`), unloading
   /work/embed-write/.venv/bin/python -m experiments.closed_labelling report \
   --out /work/embed-write/output/moves/mv61-r313/run
 ```
+
+## Step 2 run results (unaudited until D-023 audit)
+
+> **Disclaimer (D-110, D-023):** **LLM-built, provisional scheme under D-110, unaudited until D-023 clean-room audit, zero expert/operator judgment, decides nothing for MV-43/MV-44/MV-46.** All figures below are from local `c0` model runs (`0.00` USD cloud spend) over the merged Step 1 freeze (`96cec143e30c710175525ef527da3db4cbf3d60c`, `1,507` main sentences, `0` top-up sentences).
+
+- **Lane & execution date:** `R313/A352` (2026-12-15), worktree `/work/embed-write-worktrees/r313-a352`, private run directory `/work/embed-write/output/moves/mv61-r313/run/`.
+- **Premise hashes verified before first request:**
+  - `run/plan.json`: `0693670f018c94c072ac4d2702feced9a19f42bfa5e4ea6ace7333ce1dd2f9d7`
+  - `freeze.json`: `96ca04380c9396b56da038be47a9ffed71a021938f1e3837126311a4aaed17b9`
+  - `experiments/preregistration/provisional_closed_rehearsal.json`: `beb9dcc24a5bef368b21ab5b583e19bbfc26c06aae9c29cd9faca85b5ca42fe7`
+
+### Leases, model unloads (D-089), request counts, and runtimes
+
+- **Reader A (`c0.qwen3.8-27b-hq`, `llm=c0.qwen3.8-27b-hq`):**
+  - **Lease:** `823dbd4f59` (`-e 180m`, revised to `--remaining 50m` after 184 replies at ~2.86 s/req), `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1`, exit `0`, log `/tmp/a352/label_A.log`.
+  - **Elapsed:** `39m03s` (`2026-12-15T06:06:21Z` to `06:45:24Z`, including initial ~159 s model load).
+  - **Requests & tokens:** `first_requests = {label: 940, relabel: 95}`, `sent = 1,035`, `replies = 1,035`, `retries = 0`, `lost = 0`, `cut = 0`, `jobs_unanswered = 0`, `unanswered_sentences = 0`, `replies_without_tokens = 0`, `tokens_in = 1,524,541`, `tokens_out = 33,939`, `reported_model = ["qwen3.8-27b"]`, cloud spend `$0.00`.
+  - **Unload (D-089):** Immediately upon lease `823dbd4f59` exit, queued `c0.gemma-26b` lease `76b6ecce03` took GPU 1 and evicted `c0.qwen3.8-27b-hq`. Verified `c0.qwen3.8-27b-hq` absent from `gq status` (`llama-swap models`); redundant queued unload lease `67c4d728eb` was cancelled via `gq release 67c4d728eb`.
+- **Reader B (`c0.gemma-26b`, `llm=c0.gemma-26b`):**
+  - **Model metadata (`GET /upstream/c0.gemma-26b/v1/models`):** `id = "c0.gemma-26b"`, `owned_by = "vllm"`, `root = "cyankiwi/gemma-4-26B-A4B-it-qat-AWQ-INT4"`, `max_model_len = 65536`.
+  - **Lease:** `9c43861ca9` (`-e 180m`, revised to `--remaining 10m` after 795 replies at ~0.62 s/req; earlier attempt under lease `7fce595e1c` exited with `waiting:` while model was still loading before retry-on-`waiting:` was enabled), `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1`, exit `0`, log `/tmp/a352/label_B.log`.
+  - **Elapsed:** `18m04s` total under lease (`2026-12-15T06:46:36Z` to `07:04:40Z`), of which `13m59s` was labelling (`06:50:41Z` to `07:04:40Z`) after ~4m05s model-load wait.
+  - **Requests & tokens:** `first_requests = {label: 940, relabel: 95}`, `sent = 1,035`, `replies = 1,035`, `retries = 0`, `lost = 0`, `cut = 0`, `jobs_unanswered = 0`, `unanswered_sentences = 0`, `replies_without_tokens = 0`, `tokens_in = 1,508,566`, `tokens_out = 33,829`, `reported_model = ["c0.gemma-26b"]`, cloud spend `$0.00`.
+  - **Unload (D-089):** Lease `36e006a43f` (`llm=c0.gemma-26b`, `-e 1m`, log `/tmp/a352/unload_B.log`), `POST /api/models/unload/c0.gemma-26b` returned `OK`; verified `llama-swap models: none loaded` in `gq status`.
+- **Report (`experiments.closed_labelling report`):**
+  - **Lease:** `5d93c17505` (`cpu:4`, `-e 5m`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`), exit `0`, log `/tmp/a352/report.log`.
+
+### Mechanical gate outcomes (Gates 3, 4, 6, 7, 8, 9 — unaudited, LLM-built/provisional)
+
+- **Sentences:** `main = 1,507`, `top_up = 0`. **Unanswered sentences:** `0` across all tasks (`roles`, `mark-1`, `mark-3`, `mark-4`, `mark-5`) for both Reader A and Reader B.
+- **Unsure mark answers:** Reader A: `mark-1 = 0`, `mark-3 = 0`, `mark-4 = 0`, `mark-5 = 1`; Reader B: `mark-1 = 1`, `mark-3 = 0`, `mark-4 = 0`, `mark-5 = 8`.
+- **`outside` (`other` role bucket) share:** Reader A `0.1088` (`10.88%`), Reader B `0.2190` (`21.90%`), mean share `0.1639` (`16.39%`), kappa `0.4789` (`1,507` sentences).
+- **Gate 3 (`kappa`, bar `>= 0.60`):** **FAIL (`holds = false`)** — `5` of `9` categories pass (`role-3`, `role-13`, `mark-1`, `mark-4`, `mark-5`); `4` miss (`role-7`, `role-9`, `role-11`, `mark-3`):
+
+| Opaque slot | Kind | Sentences | Share A | Share B | Mean share | Kappa | Gate 3 (`>= 0.60`) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `role-3` | role | 1,507 | 0.0750 | 0.0610 | 0.0680 | 0.7542 | pass |
+| `role-7` | role | 1,507 | 0.0166 | 0.0219 | 0.0192 | 0.5431 | fail |
+| `role-9` | role | 1,507 | 0.0544 | 0.0319 | 0.0431 | 0.5352 | fail |
+| `role-11` | role | 1,507 | 0.0750 | 0.0829 | 0.0790 | 0.5895 | fail |
+| `role-13` | role | 1,507 | 0.6702 | 0.5833 | 0.6267 | 0.6384 | pass |
+| `mark-1` | mark | 1,506 | 0.0657 | 0.0837 | 0.0747 | 0.7169 | pass |
+| `mark-3` | mark | 1,507 | 0.1015 | 0.1964 | 0.1490 | 0.5757 | fail |
+| `mark-4` | mark | 1,507 | 0.1347 | 0.1785 | 0.1566 | 0.8098 | pass |
+| `mark-5` | mark | 1,499 | 0.1541 | 0.2021 | 0.1781 | 0.6986 | pass |
+
+- **Gate 4 (`soft labels`, `most_without <= 0.15`):** **PASS (`holds = true`)** — sentences without a soft label: `roles = 0/1,507`, `mark-1 = 1/1,507`, `mark-3 = 0/1,507`, `mark-4 = 0/1,507`, `mark-5 = 8/1,507`.
+- **Gate 6 (`relabelled`, `share = 0.10`, bar `>= 0.85`):** **PASS (`holds = true`)** — all 10 reader×task relabel checks pass (`0` unanswered):
+  - Reader A: `roles = 143/145 (0.9862)`, `mark-1 = 162/162 (1.0000)`, `mark-3 = 154/154 (1.0000)`, `mark-4 = 151/151 (1.0000)`, `mark-5 = 138/138 (1.0000)`.
+  - Reader B: `roles = 144/145 (0.9931)`, `mark-1 = 162/162 (1.0000)`, `mark-3 = 152/154 (0.9870)`, `mark-4 = 150/151 (0.9934)`, `mark-5 = 137/138 (0.9928)`.
+- **Gate 7 (`examples`, `least = 50`, `documents >= 3`, `areas >= 2`):** **FAIL (`holds = false`)** — `7` of `9` categories pass; `2` miss on agreed-example count (`role-7`: `16` agreed examples across `6` docs / `3` areas; `role-9`: `36` agreed examples across `6` docs / `4` areas). Passing counts: `role-3 = 79 (9 docs, 4 areas)`, `role-11 = 74 (7 docs, 4 areas)`, `role-13 = 816 (9 docs, 4 areas)`, `mark-1 = 83 (7 docs, 4 areas)`, `mark-3 = 142 (9 docs, 4 areas)`, `mark-4 = 198 (8 docs, 4 areas)`, `mark-5 = 201 (9 docs, 4 areas)`.
+- **Gate 8 (`folds`, `number = 5`):** **PASS (`holds = true`)** — `5` document-held-out folds across `9` documents with `main_sentences = [358, 257, 247, 350, 295]`.
+- **Gate 9 (`audit sample`, `number = 30`):** **PASS (`holds = true`)** — `30` sentences drawn into private `audit.json` (`only: "the sample was drawn; nobody has read it"`).
+
+### Step 2 private output hashes (sha256)
+
+- **`output/moves/mv61-r313/run/requests-A.jsonl`:** `64b17c434bf16cf2b410f9ae2c540fc6dba644c7afaaa61569fdd08f33172b57` (`1,041,334` bytes)
+- **`output/moves/mv61-r313/run/requests-B.jsonl`:** `abebfe0f13265bc12b99a72fdc1b647d9394952c10c03e87de9d8c5bd85102f4` (`1,043,356` bytes)
+- **`output/moves/mv61-r313/run/report.json`:** `17466e3387ee3f48e13cb529bcb99b6e0eb8bc7b9f8dd731f6aada3eb86325da` (`9,213` bytes)
+- **`output/moves/mv61-r313/run/table.jsonl`:** `3a024aadb9d8e665c0103e135c15735c9ab30fd2573881f32c478047144a1290` (`758,309` bytes)
+- **`output/moves/mv61-r313/run/audit.json`:** `31013726ab7a1aba668b3087b68c31cee6f2ce76ca9bc29a019993b5380c4a4a` (`36,647` bytes)
