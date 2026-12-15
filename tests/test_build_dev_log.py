@@ -218,15 +218,14 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-66",
                 "MV-67",
                 "MV-68",
+                "MV-69",
+                "MV-70",
                 "IR-03",
-                "PT-05",
-                "VF-01",
-                "VF-05",
-                "VF-07",
-                "VF-10",
-                "FT-01",
-                "FT-02",
-                "FT-03",
+                "VF-01..10",
+                "FT-01..04",
+                "CE-03",
+                "CE-04",
+                "EVIDENCE.md",
             ):
                 self.assertIn(item, html_text, f"Missing audited item/tool/benchmark: {item}")
             for dec in ("D-100", "D-110", "D-111", "D-112"):
@@ -357,11 +356,11 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertIn("1,507", mv65["population"])
         self.assertIn("LLM-built", mv65["basis"])
 
-        # Standing summary and rendered HTML include PT-05 and new MV entries, passing privacy guard
+        # Standing summary and rendered HTML include current Track E/R highlights and new MV entries, passing privacy guard
         todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
         standing = todo_data.get("critical_path_standing", "")
-        self.assertIn("PT-05", standing)
-        self.assertIn("PR #1457", standing)
+        self.assertIn("CE-04", standing)
+        self.assertIn("EVIDENCE.md", standing)
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
@@ -374,7 +373,7 @@ class TestBuildDevLog(unittest.TestCase):
             )
             html_text = (out_dir / "index.html").read_text(encoding="utf-8")
             build_dev_log.check_privacy(html_text)
-            for token in ("MV-62", "MV-64", "MV-65", "MV-66", "PT-05", "PR #1457", "VF-01", "VF-05", "MV-67"):
+            for token in ("MV-62", "MV-64", "MV-65", "MV-66", "MV-67", "MV-68", "CE-04", "EVIDENCE.md", "VF-01..10"):
                 self.assertIn(token, html_text, f"Missing {token} in rendered index.html")
 
     def test_r313_a388_mv65_step2_mv66_vf_mv67_and_pr1458_nits(self) -> None:
@@ -487,8 +486,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "569/569",
                 "complete=true",
                 "MV-66",
-                "VF-01",
-                "VF-05",
+                "VF-01..10",
                 "MV-67",
             ):
                 self.assertIn(token, html_text, f"Missing {token!r} in rendered index.html")
@@ -674,8 +672,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "CE-03",
                 "CE-04",
                 "EVIDENCE.md",
-                "FT-01",
-                "FT-04",
+                "FT-01..04",
             ):
                 self.assertIn(token, html_text, f"Missing {token!r} in rendered index.html")
 
