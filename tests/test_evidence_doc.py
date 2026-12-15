@@ -139,8 +139,9 @@ class EvidenceBuildAndRenderTest(RegistryRestore):
             flags = sg.default_flags()
             flags["redundancy"] = replace(flags["redundancy"], enabled=True)
 
-            reg = FlagRegistry()
-            reg.register("epistemic_panel", gate="G-01", enabled=True)
+            reg = FlagRegistry.from_dict(
+                {"epistemic_panel": {"gate": "G-01", "enabled": True, "reason": ""}}
+            )
 
             doc = ed.build_evidence_document(
                 results_dir=p,
@@ -314,8 +315,9 @@ class SafetyAndInvariantsTest(unittest.TestCase):
             before_files = sorted(os.listdir(p))
             flags = sg.default_flags()
             flags_snapshot = dict(flags)
-            reg = FlagRegistry()
-            reg.register("demo_flag", gate="G-01", enabled=False)
+            reg = FlagRegistry.from_dict(
+                {"demo_flag": {"gate": "G-01", "enabled": False, "reason": ""}}
+            )
             reg_snapshot = reg.to_dict()
 
             doc = ed.build_evidence_document(
