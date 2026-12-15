@@ -184,6 +184,17 @@ class SubprocessControlsTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("BLOCKED_OK", proc.stdout)
 
+            # Verify sitecustomize does not import repo modules at startup
+            clean_proc = subprocess.run(
+                [sys.executable, "-c", "import sys; print('CLEAN' if 'service' not in sys.modules else 'DIRTY')"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(clean_proc.returncode, 0, clean_proc.stderr)
+            self.assertEqual(clean_proc.stdout.strip(), "CLEAN")
+
     def test_python_positive_controls_pass(self) -> None:
         controls = verify_python_guard_controls()
         self.assertGreaterEqual(len(controls), 6)

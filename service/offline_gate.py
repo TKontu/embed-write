@@ -39,7 +39,7 @@ _INET_FAMILIES = (socket.AF_INET, socket.AF_INET6)
 
 _RUN_GATE_RE = re.compile(
     r"Ran\s+(?P<run>\d+)\s+tests\s+in\s+[0-9.]+\s*s,\s*skipped=(?P<skipped>\d+):\s*(?P<status>OK|FAILED)"
-    r"(?:\s*\(failures=(?P<failures>\d+),\s*errors=(?P<errors>\d+))?"
+    r"(?:\s*\(failures=(?P<failures>\d+),\s*errors=(?P<errors>\d+)[^\n]*\))?"
 )
 _NODE_METRIC_RE = {
     "tests": re.compile(r"^#\s*tests\s+(\d+)\s*$", re.MULTILINE),
@@ -223,100 +223,108 @@ _SITECUSTOMIZE_SOURCE = '''"""Auto-generated offline network guard for child Pyt
 import ipaddress
 import os
 import socket
+import sys
 
 if os.environ.get("EMBED_WRITE_OFFLINE_GUARD") == "1":
-    try:
-        from service.offline_gate import install_offline_guard as _install
-    except Exception:
-        class NetworkGuardError(PermissionError):
-            """Fallback offline guard error when service.offline_gate is not importable."""
+    class NetworkGuardError(PermissionError):
+        """Fallback offline guard error when service.network_guard is not importable."""
 
-        _INET = (socket.AF_INET, socket.AF_INET6)
+    _INET = (socket.AF_INET, socket.AF_INET6)
 
-        def _is_loopback(host):
-            if not isinstance(host, str):
-                return False
-            h = host.strip().lower()
-            if h.startswith("[") and h.endswith("]"):
-                h = h[1:-1]
-            h = h.rstrip(".")
-            if not h:
-                return False
-            if h == "localhost":
-                return True
+    def _deny(msg):
+        mod = sys.modules.get("service.network_guard")
+        if mod is not None and hasattr(mod, "NetworkGuardError"):
+            raise mod.NetworkGuardError(msg)
+        try:
+            from service.network_guard import NetworkGuardError as _NGE
+            raise _NGE(msg)
+        except ImportError:
+            raise NetworkGuardError(msg)
+
+    def _is_loopback(host):
+        if not isinstance(host, str):
+            return False
+        h = host.strip().lower()
+        if h.startswith("[") and h.endswith("]"):
+            h = h[1:-1]
+        h = h.rstrip(".")
+        if not h:
+            return False
+        if h == "localhost":
+            return True
+        try:
+            addr = ipaddress.ip_address(h.split("%", 1)[0])
+        except ValueError:
+            return False
+        return addr.is_loopback and getattr(addr, "ipv4_mapped", None) is None
+
+    def _check_host(host, port):
+        if isinstance(host, bytes):
             try:
-                addr = ipaddress.ip_address(h.split("%", 1)[0])
-            except ValueError:
-                return False
-            return addr.is_loopback and getattr(addr, "ipv4_mapped", None) is None
+                host = host.decode("ascii")
+            except UnicodeDecodeError:
+                host = ""
+        if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
+            _deny(f"denied: invalid port {port!r}")
+        if not _is_loopback(host):
+            _deny(f"denied: {host!r}:{port} is not loopback and not opted in")
 
-        def _check_host(host, port):
-            if isinstance(host, bytes):
-                try:
-                    host = host.decode("ascii")
-                except UnicodeDecodeError:
-                    host = ""
-            if not isinstance(port, int) or isinstance(port, bool) or not 0 <= port <= 65535:
-                raise NetworkGuardError(f"denied: invalid port {port!r}")
-            if not _is_loopback(host):
-                raise NetworkGuardError(f"denied: {host!r}:{port} is not loopback")
+    def _check_addr(addr):
+        if not isinstance(addr, tuple) or len(addr) < 2:
+            _deny(f"denied: unsupported address {addr!r}")
+        _check_host(addr[0], addr[1])
 
-        def _check_addr(addr):
-            if not isinstance(addr, tuple) or len(addr) < 2:
-                raise NetworkGuardError(f"denied: unsupported address {addr!r}")
-            _check_host(addr[0], addr[1])
+    def _install():
+        oc, oce, osend = socket.socket.connect, socket.socket.connect_ex, socket.socket.sendto
+        occ, ogai = socket.create_connection, socket.getaddrinfo
+        ogh, oghe, ogf = socket.gethostbyname, socket.gethostbyname_ex, socket.getfqdn
 
-        def _install():
-            oc, oce, osend = socket.socket.connect, socket.socket.connect_ex, socket.socket.sendto
-            occ, ogai = socket.create_connection, socket.getaddrinfo
-            ogh, oghe, ogf = socket.gethostbyname, socket.gethostbyname_ex, socket.getfqdn
-
-            def _connect(self, addr):
-                if self.family in _INET:
-                    _check_addr(addr)
-                return oc(self, addr)
-
-            def _connect_ex(self, addr):
-                if self.family in _INET:
-                    _check_addr(addr)
-                return oce(self, addr)
-
-            def _sendto(self, data, *args):
-                if self.family in _INET:
-                    _check_addr(args[-1] if args else None)
-                return osend(self, data, *args)
-
-            def _create(addr, *args, **kwargs):
+        def _connect(self, addr):
+            if self.family in _INET:
                 _check_addr(addr)
-                return occ(addr, *args, **kwargs)
+            return oc(self, addr)
 
-            def _getaddrinfo(host, port, *args, **kwargs):
-                if host is not None:
-                    _check_host(host, 0)
-                return ogai(host, port, *args, **kwargs)
+        def _connect_ex(self, addr):
+            if self.family in _INET:
+                _check_addr(addr)
+            return oce(self, addr)
 
-            def _gethostbyname(hostname):
-                _check_host(hostname, 0)
-                return ogh(hostname)
+        def _sendto(self, data, *args):
+            if self.family in _INET:
+                _check_addr(args[-1] if args else None)
+            return osend(self, data, *args)
 
-            def _gethostbyname_ex(hostname):
-                _check_host(hostname, 0)
-                return oghe(hostname)
+        def _create(addr, *args, **kwargs):
+            _check_addr(addr)
+            return occ(addr, *args, **kwargs)
 
-            def _getfqdn(name=""):
-                if not name:
-                    return "localhost"
-                _check_host(name, 0)
-                return ogf(name)
+        def _getaddrinfo(host, port, *args, **kwargs):
+            if host is not None:
+                _check_host(host, 0)
+            return ogai(host, port, *args, **kwargs)
 
-            socket.socket.connect = _connect
-            socket.socket.connect_ex = _connect_ex
-            socket.socket.sendto = _sendto
-            socket.create_connection = _create
-            socket.getaddrinfo = _getaddrinfo
-            socket.gethostbyname = _gethostbyname
-            socket.gethostbyname_ex = _gethostbyname_ex
-            socket.getfqdn = _getfqdn
+        def _gethostbyname(hostname):
+            _check_host(hostname, 0)
+            return ogh(hostname)
+
+        def _gethostbyname_ex(hostname):
+            _check_host(hostname, 0)
+            return oghe(hostname)
+
+        def _getfqdn(name=""):
+            if not name:
+                return "localhost"
+            _check_host(name, 0)
+            return ogf(name)
+
+        socket.socket.connect = _connect
+        socket.socket.connect_ex = _connect_ex
+        socket.socket.sendto = _sendto
+        socket.create_connection = _create
+        socket.getaddrinfo = _getaddrinfo
+        socket.gethostbyname = _gethostbyname
+        socket.gethostbyname_ex = _gethostbyname_ex
+        socket.getfqdn = _getfqdn
 
     _install()
 '''
