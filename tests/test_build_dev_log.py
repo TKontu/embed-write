@@ -373,17 +373,101 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertIn("Done", bd_svg)
             self.assertRegex(bd_svg, r"<(?:polyline|path)\b", "Burndown SVG must draw trend lines")
 
+    @staticmethod
+    def _todo_snapshot(total: int, done: int, date_str: str) -> str:
+        return (
+            "# TODO\n\n## Subsystem documents\n\n"
+            "| Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |\n"
+            "|---|---|---|---|---|---|---|\n"
+            f"| `todo-01.md` | Sub | {total} | {total} | 0 | 0 | {done} |\n"
+            f"| **Total** | | **{total}** | **{total}** | **0** | **0** | **{done}** |\n\n"
+            "## Recent progress\n\n"
+            f"- **R313 ({date_str}):** Snapshot.\n"
+        )
+
+    @staticmethod
+    def _run_git(
+        repo: pathlib.Path, *args: str, env_extra: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        import os
+
+        env = os.environ.copy()
+        env.update(
+            {
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.invalid",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.invalid",
+            }
+        )
+        if env_extra:
+            env.update(env_extra)
+        return subprocess.run(
+            ["git", "-C", str(repo), *args],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+    def _init_multi_day_repo(self, repo_dir: pathlib.Path) -> None:
+        (repo_dir / "docs").mkdir(parents=True)
+        self._run_git(repo_dir, "init", "-q")
+        commits = [
+            ("2026-12-10T10:00:00Z", 40, 10, "day 1"),
+            ("2026-12-11T09:00:00Z", 45, 15, "day 2 morning"),
+            ("2026-12-11T18:00:00Z", 48, 20, "day 2 evening"),
+            ("2026-12-12T12:00:00Z", 50, 25, "day 3"),
+        ]
+        for ts, total, done, msg in commits:
+            (repo_dir / "docs" / "todo.md").write_text(
+                self._todo_snapshot(total, done, ts[:10]), encoding="utf-8"
+            )
+            self._run_git(repo_dir, "add", "docs/todo.md")
+            self._run_git(
+                repo_dir,
+                "commit",
+                "-q",
+                "-m",
+                msg,
+                env_extra={"GIT_AUTHOR_DATE": ts, "GIT_COMMITTER_DATE": ts},
+            )
+
     def test_backlog_history_git_extraction_and_no_git_fallback(self) -> None:
         from scripts import build_dev_log
 
         history = build_dev_log.parse_backlog_history(REPO_ROOT)
-        self.assertGreaterEqual(len(history), 10, "Expected multi-day backlog history from tracked git log")
+        self.assertGreaterEqual(len(history), 1, "Expected at least 1 backlog history point from REPO_ROOT")
+        shallow_proc = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "rev-parse", "--is-shallow-repository"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if shallow_proc.returncode == 0 and shallow_proc.stdout.strip() == "false":
+            self.assertGreaterEqual(len(history), 10, "Expected multi-day backlog history from full tracked git log")
         dates = [pt["date"] for pt in history]
         self.assertEqual(dates, sorted(set(dates)), "History dates must be unique and ascending")
         for pt in history:
             self.assertGreater(pt["total"], 0)
             self.assertGreaterEqual(pt["done"], 0)
             self.assertEqual(pt["open"], pt["total"] - pt["done"])
+
+        # Deterministic multi-day extraction + same-day deduplication in an isolated temp git repo.
+        with tempfile.TemporaryDirectory() as tmp:
+            multi_repo = pathlib.Path(tmp) / "multi-day-repo"
+            self._init_multi_day_repo(multi_repo)
+            multi_history = build_dev_log.parse_backlog_history(multi_repo)
+            self.assertEqual(
+                multi_history,
+                [
+                    {"date": "2026-12-10", "total": 40, "done": 10, "open": 30},
+                    {"date": "2026-12-11", "total": 48, "done": 20, "open": 28},
+                    {"date": "2026-12-12", "total": 50, "done": 25, "open": 25},
+                ],
+            )
+            multi_dates = [pt["date"] for pt in multi_history]
+            self.assertEqual(multi_dates, sorted(set(multi_dates)))
 
         # Clean fallback when .git is absent in a temp directory.
         with tempfile.TemporaryDirectory() as tmp:
@@ -421,6 +505,36 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertIsNotNone(bd_m)
             assert bd_m is not None
             ET.fromstring(bd_m.group(1))
+
+    def test_backlog_history_shallow_clone_fresh_checkout(self) -> None:
+        from unittest import mock
+
+        from scripts import build_dev_log
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            origin_repo = tmp_path / "origin"
+            self._init_multi_day_repo(origin_repo)
+
+            shallow_repo = tmp_path / "shallow"
+            subprocess.run(
+                ["git", "clone", "-q", "--depth", "1", f"file://{origin_repo}", str(shallow_repo)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            is_shallow = self._run_git(shallow_repo, "rev-parse", "--is-shallow-repository").stdout.strip()
+            self.assertEqual(is_shallow, "true")
+
+            shallow_history = build_dev_log.parse_backlog_history(shallow_repo)
+            self.assertEqual(
+                shallow_history,
+                [{"date": "2026-12-12", "total": 50, "done": 25, "open": 25}],
+            )
+
+            # Verify test_backlog_history_git_extraction_and_no_git_fallback passes when REPO_ROOT is shallow.
+            with mock.patch(f"{__name__}.REPO_ROOT", shallow_repo):
+                self.test_backlog_history_git_extraction_and_no_git_fallback()
 
     def test_burndown_svg_downsamples_long_history_and_bounds_html_bytes(self) -> None:
         import datetime as dt
