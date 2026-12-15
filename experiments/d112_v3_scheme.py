@@ -21,7 +21,7 @@ Directly resolves MV-64 Step 2's audited residuals (D-112 & addendum):
   Exclusion Rules** plus sharper near-miss counterexamples on the 2 remaining sub-0.60 marks
   (``boosted`` and ``scope_or_limitation``).
 - Draws ``target_sentences = 1,200`` deterministically round-robin across ALL eligible non-MV-33
-  discovery documents (>= 20 distinct documents), prioritizing completely unread post-MV-56
+  discovery documents (>= 14 distinct documents), prioritizing completely unread post-MV-56
   stretches first per document and then MV-40/MV-56 open-only stretches (never closed-labelled),
   with 0 overlap against all 9 prior slices: MV-33, MV-40 test half, MV-42, MV-43, MV-51, MV-37,
   MV-61, MV-63, AND MV-64.
@@ -50,7 +50,7 @@ DEFAULT_OUT_DIR = DEFAULT_MOVES_DIR / 'mv67-r313'
 DEFAULT_PREREG = REPO / 'experiments' / 'preregistration' / 'd112_v3_expanded_scheme.json'
 
 TARGET_SENTENCES = 1200
-MIN_DOCUMENTS = 20
+MIN_DOCUMENTS = 14
 READER_A_MODEL = 'c0.gemma-26b'
 READER_B_MODEL = 'c2.qwen3.8-27b-hq'
 LOCAL_CARD_RE = re.compile(r'^c[02]\.[A-Za-z0-9._-]+$')

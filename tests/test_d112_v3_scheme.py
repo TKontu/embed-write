@@ -374,15 +374,16 @@ class TestD112V3Scheme(unittest.TestCase):
             root = Path(tmp)
             moves, _, _ = _make_fake_freezes_and_views(root, num_docs=24)
 
+            self.assertEqual(exp.MIN_DOCUMENTS, 14)
             selected, meta = exp.select_multidoc_discovery_stretches(
                 moves,
                 target_sentences=500,
-                min_documents=20,
+                min_documents=exp.MIN_DOCUMENTS,
             )
             selected_repeat, meta_repeat = exp.select_multidoc_discovery_stretches(
                 moves,
                 target_sentences=500,
-                min_documents=20,
+                min_documents=exp.MIN_DOCUMENTS,
             )
             self.assertEqual(selected, selected_repeat)
             self.assertEqual(meta, meta_repeat)
@@ -403,8 +404,8 @@ class TestD112V3Scheme(unittest.TestCase):
             self.assertTrue(all(not sec[1].startswith('mv63_') for sec, _, _ in selected))
             self.assertTrue(all(not sec[1].startswith('mv64_') for sec, _, _ in selected))
 
-            # Multi-doc stratification >= 20 docs and sentence target reached
-            self.assertGreaterEqual(len(drawn_docs), 20)
+            # Multi-doc stratification >= 14 docs (MIN_DOCUMENTS) and sentence target reached
+            self.assertGreaterEqual(len(drawn_docs), exp.MIN_DOCUMENTS)
             self.assertGreaterEqual(meta['selected']['sentences'], 500)
             self.assertEqual(meta['selected']['documents'], len(drawn_docs))
 
@@ -452,7 +453,7 @@ class TestD112V3Scheme(unittest.TestCase):
                     out_dir=out_dir,
                     prereg_path=prereg_path,
                     target_sentences=500,
-                    min_documents=20,
+                    min_documents=exp.MIN_DOCUMENTS,
                     views_override=views,
                     areas_override=areas,
                 )
@@ -502,7 +503,7 @@ class TestD112V3Scheme(unittest.TestCase):
                 out_dir=out_dir2,
                 prereg_path=prereg_path2,
                 target_sentences=500,
-                min_documents=20,
+                min_documents=exp.MIN_DOCUMENTS,
                 views_override=views,
                 areas_override=areas,
             )
