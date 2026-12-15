@@ -5,7 +5,7 @@
 ## What it asks
 
 1. **Part 1:** what do MV-40's two readers say, by the same prompt and rules, about the next stretches of MV-40's own order? MV-40's figures and readings, beside MV-40's.
-2. **Part 2, only after MV-41's seal:** how many of the new answers fit no entry of the sealed codebook, against the same share of the answers it was made from? A test of the codebook, which it cannot change.
+2. **Part 2, only after MV-41's seal:** how many of the new answers fit no entry of the sealed codebook, against the same share of the answers it was made from? A test of the codebook, which it cannot change. Part 2 tests the codebook's coverage, which it cannot change; it is no test that its roles would be made again (row MV-56, "What part 2 cannot say").
 
 ## Population
 

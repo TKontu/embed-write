@@ -1,11 +1,12 @@
 # Ready public models against stored labels (R313, MV-48)
 
 2026-12-14. LLM-built. Step 1 froze the test (PR #1370, reviewed and merged before any prediction); step 2 ran it.
-**The reading below is unaudited, the D-023 audit comes before the reading is reported.**
+**Audited (D-023, issuecomment-7693116394 on PR #1372, LLM-built): 45 stored values recomputed, 0 differ.** Its notes
+are under "What to keep in mind when reading the result".
 The planner does not open this page before MV-42 is frozen, nor does any session that runs or judges MV-41
 before its seal, nor the session that draws up MV-42's baselines.
 
-## Result (step 2, unaudited)
+## Result (step 2, audited)
 
 Label *hedged*, reading (1), word for word: **"already does well on the old label"**, "against labels of two language
 models under the old scheme; no expert or operator judgment".
@@ -113,6 +114,11 @@ Our definition: "yes: the writer signals uncertainty or limits their commitment 
 - The crosswalk is narrower than the model's card and the study, which call all four cue classes hedges. Here only D and
   E stand for *hedged*; I and N stand for none. This was the lane's choice in step 1, before any model output on our
   sentences, and no other crosswalk was tried.
+- From the audit: with all four cue classes counted as hedged, as the card reads them, the second bar fails (kappa
+  0.792 with M, 0.749 with D) and the label would read (3). The reading holds for the frozen crosswalk only.
+- From the audit: holding a listed hedge word alone has kappa 0.81 with each reader on these sentences, so "does well"
+  is no evidence that the model beats the project's own word list.
+- From the audit: both bars hold in 78 % of the 2,000 draws. The reading is right by the rule and not a firm one.
 - The model was trained partly on a corpus whose cue words overlap with such word lists.
 - The lane had seen published counts of yes and no for this question, in
   [probe-gate-design-r313.md](probe-gate-design-r313.md), before it froze the crosswalk. It had seen no prediction.
