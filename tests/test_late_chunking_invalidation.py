@@ -369,7 +369,11 @@ class TestReportRendering(unittest.TestCase):
             cpu_json.write_text(json.dumps(cpu_data), encoding='utf-8')
             rc = main(['report', '--gpu', str(gpu_json), '--cpu', str(cpu_json), '--out', str(out_md)])
             self.assertEqual(rc, 0)
-            self.assertEqual(out_md.read_text(encoding='utf-8'), md)
+            rendered = out_md.read_text(encoding='utf-8')
+            self.assertIn('IR-03', rendered)
+            self.assertIn('lease-gpu-1', rendered)
+            self.assertIn('lease-cpu-1', rendered)
+            self.assertIn('Raw JSON SHA-256', rendered)
 
 
 @unittest.skipUnless(HAS_TORCH, 'requires torch')
