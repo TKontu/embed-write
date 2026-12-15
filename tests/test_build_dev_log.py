@@ -420,6 +420,95 @@ class TestBuildDevLog(unittest.TestCase):
             assert bd_m is not None
             ET.fromstring(bd_m.group(1))
 
+    def test_burndown_svg_downsamples_long_history_and_bounds_html_bytes(self) -> None:
+        import datetime as dt
+
+        from scripts import build_dev_log
+
+        todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+        decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+        readings = build_dev_log.parse_audited_readings(REPO_ROOT)
+
+        start = dt.date(2026, 9, 1)
+        long_history = [
+            {
+                "date": (start + dt.timedelta(days=i)).isoformat(),
+                "total": 100 + 2 * i,
+                "done": 10 + 2 * i,
+                "open": 90,
+            }
+            for i in range(100)
+        ]
+
+        html_text = build_dev_log.render_html(
+            todo_data,
+            decisions,
+            readings,
+            backlog_history=long_history,
+        )
+        html_bytes = html_text.encode("utf-8")
+        self.assertLessEqual(
+            len(html_bytes),
+            12400,
+            f"100-day history produced {len(html_bytes)} bytes; must stay <= 12,400 bytes",
+        )
+
+        bd_m = re.search(
+            r'<figure[^>]*id="fig-burndown"[^>]*>.*?(<svg\b.*?</svg>)',
+            html_text,
+            flags=re.DOTALL,
+        )
+        self.assertIsNotNone(bd_m)
+        assert bd_m is not None
+        svg_src = bd_m.group(1)
+        root = ET.fromstring(svg_src)
+        polylines = [el for el in root.iter() if el.tag.endswith("polyline")]
+        self.assertEqual(len(polylines), 3)
+        for pl in polylines:
+            pts = pl.attrib.get("points", "").split()
+            self.assertEqual(len(pts), 20, f"Expected 20 downsampled points, got {len(pts)}")
+        self.assertIn("Sep 1", svg_src)
+        self.assertIn("Dec 9", svg_src)
+        self.assertIn("+198 added / +198 done", svg_src)
+
+    def test_burndown_svg_handles_zero_max_val_safely(self) -> None:
+        from scripts import build_dev_log
+
+        for hist in (
+            [{"date": "2026-12-15", "total": 0, "done": 0, "open": 0}],
+            [
+                {"date": "2026-12-14", "total": 0, "done": 0, "open": 0},
+                {"date": "2026-12-15", "total": 0, "done": 0, "open": 0},
+            ],
+        ):
+            with self.subTest(points=len(hist)):
+                svg_src = build_dev_log._render_burndown_svg(hist)
+                root = ET.fromstring(svg_src)
+                self.assertTrue(root.tag.endswith("svg"))
+                self.assertIn(">50<", svg_src)
+
+    def test_tldr_next_line_uses_dynamic_passed_gates_count(self) -> None:
+        from scripts import build_dev_log
+
+        todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+        decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+        readings = build_dev_log.parse_audited_readings(REPO_ROOT)
+
+        modified_gates = [dict(g) for g in todo_data["gates"]]
+        self.assertGreaterEqual(len(modified_gates), 1)
+        modified_gates[0]["status"] = "passed"
+        modified_todo = {**todo_data, "gates": modified_gates}
+        total_gates = len(modified_gates)
+
+        html_text = build_dev_log.render_html(
+            modified_todo,
+            decisions,
+            readings,
+            backlog_history=[{"date": "2026-12-15", "total": 50, "done": 20, "open": 30}],
+        )
+        self.assertIn(f"<strong>Next:</strong> 1/{total_gates} gates read", html_text)
+        self.assertNotIn(f"<strong>Next:</strong> 0/{total_gates} gates read", html_text)
+
     def test_mv69_mv70_audited_metrics_and_crisp_synthetic_examples(self) -> None:
         from scripts import build_dev_log
 
