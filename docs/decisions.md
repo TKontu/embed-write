@@ -1614,3 +1614,18 @@ expert judged anything; none is gate evidence.
 - **Unchanged:** MV-42's freeze (`experiments/preregistration/candidate_test.json`), `experiments/candidate_test.py`, all bars, readings, caps, blindness rules, D-019, D-023, D-034, D-094, D-108.
 - **Overturn:** the operator or the loop manager (D-031).
 
+## D-110 — Autonomous backlog and GPU queue proceed without waiting on MV-33 or MV-43 (2026-12-15, operator ruling via loop-manager; recorded by planner in supervised round 49, part 288)
+
+- **Context:** The operator cannot prioritize MV-33's marks right now and expects the large project backlog to proceed autonomously with the `gq` GPU queue actively stocked (D-102), regardless of MV-33 or MV-43.
+- **Ruling:**
+  1. **MV-33 and MV-43 are non-blocking:** do not let the loop or the RTX 3090s idle waiting on MV-33 marks or MV-43 edits. Keep MV-33 live on the review server (`embed-write`, port 8742) and MV-43 held offline until MV-33 marks arrive.
+  2. **Stock `c0` and `c2` immediately with autonomous analysis/GPU work that does not depend on MV-33:** e.g., provisional-scheme rehearsal runs of MV-57 / MV-58 / MV-59 on disjoint non-MV-33 sections (clearly labelled LLM-built / provisional, never conflated with MV-44's final operator-edited scheme), further disjoint MV-40 / MV-56 codebook-stability runs, and G-03 / G-04 / G-05 / structure / placement / support / embedding experiments from `docs/todo-01-experiments.md`, `docs/todo-04-analysis.md`, and `docs/todo-09-corpus.md`.
+  3. **Advance autonomous Track E backlog alongside active analysis lanes (D-050):** progress engineering rows across `todo-02`, `todo-04`, `todo-05`, `todo-06`, `todo-07`, and `todo-08`, keeping all gated capabilities behind their flags (invariant I6, `AGENTS.md`).
+- **How it is applied (part 288):**
+  - **MV-60 (`R313/A346`):** multi-head encoder live-inference bundle, `score` + gated `analysis.signals` adapter, and real `ModernBERT-base` multi-head (`K=1` vs `K=3`, long multi-chunk sections) benchmarks on RTX 3090 (`gpu.3090:6GB`) and RTX A2000 (`gpu.a2000:6GB`).
+  - **MV-61 (`R313/A347`, step 1 freeze -> step 2 local `c0` run):** provisional-scheme closed-labelling rehearsal through MV-57 (`experiments/closed_labelling.py`) on ~1,500 disjoint unread discovery sentences (excluding all MV-33, MV-40, MV-42, MV-43, MV-51, MV-56, and prompt-example sections) using MV-42's audited 5 passing roles + 4 passing marks and two independent local `c0` readers (`c0.qwen3.8-27b-hq` and `c0.gemma-26b`, 0.00 USD cloud spend), feeding MV-62 (provisional multi-head MV-58 training on `3090` + G-04/G-05 rehearsals).
+  - **Track E (`R313/A348`):** `LY-07` (`analysis/visibility.py`) and `LY-01` (`analysis/fast_path.py`) fast-path orchestrator wiring `LayerReconciler`, `SlowPath.forget`, `TriageSession`, and `signal_gates` (strictly behind I6 flags).
+- **Changed:** supersedes the implicit hold where MV-44/MV-46 waiting on MV-33/MV-43 left the 3090s idle; relaxes D-107's restriction as needed to allow provisional-scheme rehearsals and autonomous G-03/G-04/G-05/structure/placement/support/embedding GPU runs.
+- **Unchanged:** D-019, D-023, D-034 (review-gated freezes before runs), D-050 (analysis lanes always active alongside Track E), D-069, D-079, D-080, D-089, D-094 (DeepSeek spend cap), D-100, D-102, D-108, I6 (gated capabilities stay behind flags until their gate reads `passed`), and MV-33/MV-43 privacy/non-overlap rules.
+- **Overturn:** the operator.
+
