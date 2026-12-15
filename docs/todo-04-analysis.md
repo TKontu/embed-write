@@ -70,11 +70,13 @@ This is the core of revision 2. The pattern model is built and tested offline on
 ## Register profile *(G-06)*
 
 - [ ] **RG-01** `[A]` Genre profile from style embeddings of corpus text, per move
+  - partial (R313/A371): `analysis/register_profile.py` adds stdlib-only `StyleSample`, `MoveStyleProfile`, `GenreRegisterProfile` (`profile_for`, `moves`, JSON `to_dict`/`from_dict`), and single-pass streaming `build_genre_profile` (exact unit centroid and `mean_distance`, online Welford `std_distance`, `O(moves * dim + moves * distinct_docs)` memory, invariant I2 `CrossLevelError` enforcement). Unwired by design until corpus style embeddings exist and gate G-06 passes; synthetic tests in `tests/test_register_profile.py`. Residual: not run on real corpus style embeddings; `std_distance` is streaming running-centroid Welford rather than two-pass final-centroid std.
 - [ ] **RG-02** `[A]` Baseline-LLM set: default-style rewrites of corpus sentences, content held constant
 - [ ] **RG-03** `[A]` Corpus-vs-LLM classifier on sentence embeddings as a second arm
 - [x] **RG-04** `[A]` Feature report: what distinguishes the two sets (sentence length, hedging, passive voice, numbers per sentence, connectives), for the slow layer's explanations and for the expert
   - done (R86/A2, PR #225, merge 9fb3dda): `sentence_features(sentence)` and `compare(set_a, set_b) -> FeatureReport` in analysis/register_features.py (stdlib + analysis.numbers); per feature n/mean/median per set, B-minus-A mean diff, Cohen's d (pooled SD, None when undefined); no aggregate score; `sorted_by_effect` is display order only. Ran on Claude (D-008). seen: tests/test_register_features.py (9 tests, synthetic sentences), Python gate 1136 OK planner rerun at head e0947517cceed48b1b4b65878c8230e26d89489c. Not run on corpus or a baseline-LLM set (RG-02 absent). Unwired by design; RG-05 and slow-layer explanations consume it. Residuals: heuristic passive detection (misses get-passives, misfires on adjectival -ed), fixed English lexicons, O(n) floats per feature.
 - [ ] **RG-05** `[A]` Register-fit signal per sentence with confidence
+  - partial (R313/A371): `analysis/register_profile.py` adds `RegisterFitAssessment`, `assess_register_fit` (same-level cosine distance, optional `z_distance`, support-scaled confidence, invariant I2 `CrossLevelError`, unknown moves return `None`), and `emit_register_signal` (`register_fit` `Signal`, G-06 default-off via `default_flags()` per I6, low-support suppression, no aggregate quality score per I8). Unwired in live editor/fast-path orchestration by design until the app shell and gate G-06 pass; synthetic tests in `tests/test_register_profile.py`. Residual: not calibrated on real corpus or baseline-LLM rewrites (RG-02/G-06).
 
 ---
 
