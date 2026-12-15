@@ -1179,7 +1179,7 @@ def _build_llm_trajectory_trs(readings_by_item: dict[str, dict[str, str]]) -> st
         (
             "MV-42",
             "14 roles + 5 marks (cloud baseline)",
-            "907+ sents (2 cloud readers)",
+            "1,001 set-2 sents · 22 docs (2 cloud readers)",
             "43.5–56.1",
             "—",
             "5/14 roles · 4/5 marks",
@@ -1231,7 +1231,7 @@ def _build_llm_trajectory_trs(readings_by_item: dict[str, dict[str, str]]) -> st
             "1,212 sents · 14 docs (vs. MV-67)",
             "Pending",
             "Pending",
-            "Atomic &amp; rolled-up kappa",
+            "Atomic & rolled-up kappa",
             "",
             "Planned (D-114 test)",
         ),
@@ -1247,7 +1247,7 @@ def _build_llm_trajectory_trs(readings_by_item: dict[str, dict[str, str]]) -> st
             f"<td>{html.escape(pop)}</td>"
             f'<td class="n">{html.escape(outside)}</td>'
             f'<td class="n">{html.escape(kappa)}</td>'
-            f"<td>{passing}</td>"
+            f"<td>{html.escape(passing)}</td>"
             f'<td><span class="{cls_attr}">{html.escape(status)}</span></td>'
             "</tr>"
         )
@@ -1291,28 +1291,29 @@ def _build_encoder_trajectory_trs(readings_by_item: dict[str, dict[str, str]]) -
             "Balanced loss (role=1.0, 9 marks=1/9)",
             _extract_metric(mv68_r, r"role shared ([0-9.]+)", "0.5285"),
             _extract_metric(mv68_r, r"D = ([+-]?[0-9.]+)", "+0.0316"),
-            "31 fits; 100% serve parity (0.000e+00); role +0.0732 vs. MV-66; traded off hedged &amp; signposting",
+            "31 fits; 100% serve parity (0.000e+00); role +0.0732 vs. MV-66; traded off hedged & signposting",
         ),
         (
             "MV-69 / MV-70",
-            "MV-67 (1,212 sents, v3) &amp; MV-64 sweep",
-            "v3 distillation &amp; calibrated mark weights",
+            "MV-67 (1,212 sents, v3) & MV-64 sweep",
+            "v3 distillation & calibrated mark weights",
             "Queued",
             "Queued",
-            "Step 1 freezes merged; dual-3090 Step 2 fits test v3 learnability &amp; role/mark Pareto front",
+            "Step 1 freezes merged; dual-3090 Step 2 fits test v3 learnability & role/mark Pareto front",
         ),
     ]
 
     trs: list[str] = []
     for item, src, setup, role_k, d_val, outcome in rows:
+        d_fmt = "\u2212" + d_val[1:] if d_val.startswith("-") else d_val
         trs.append(
             "<tr>"
             f"<td><strong>{html.escape(item)}</strong></td>"
-            f"<td>{src}</td>"
+            f"<td>{html.escape(src)}</td>"
             f"<td>{html.escape(setup)}</td>"
             f'<td class="n">{html.escape(role_k)}</td>'
-            f'<td class="n">{html.escape(d_val)}</td>'
-            f"<td>{outcome}</td>"
+            f'<td class="n">{html.escape(d_fmt)}</td>'
+            f"<td>{html.escape(outcome)}</td>"
             "</tr>"
         )
     return "".join(trs)
@@ -1461,7 +1462,7 @@ def render_html(
 
 <section class="abstract" data-nonum>
   <h2>TL;DR Summary</h2>
-  <p><strong>Progress:</strong> Tightening prompt definitions and category boundaries raised dual-reader local LLM coverage from 43.5–56.1&nbsp;% uncovered (<code>MV-42</code>) down to {html.escape(mv67_outside)}&nbsp;% uncovered (<code>MV-67</code>, overall role Cohen's kappa {html.escape(mv67_kappa)}, 6/8 roles and 7/9 marks at or above 0.60, 0.00&nbsp;USD cloud spend). Distilling those labels into a shared multi-head <code>ModernBERT-base</code> encoder with balanced loss (<code>MV-68</code>) eliminated negative role interference (<em>D</em>&nbsp;=&nbsp;{html.escape(mv68_d)}, role shared kappa {html.escape(mv68_role)}) with bit-exact serving parity (<code>0.000e+00</code>). Across {todo_data['subsystem_count']} subsystems, {done_tasks} of {total_tasks} tracked tasks ({pct_done:.1f}&nbsp;%) are complete, with engineering modules held strictly behind feature flags (invariant I6).</p>
+  <p><strong>Progress:</strong> Tightening prompt definitions and category boundaries raised dual-reader LLM coverage from 43.5–56.1&nbsp;% uncovered (<code>MV-42</code>, cloud baseline) down to {html.escape(mv67_outside)}&nbsp;% uncovered (<code>MV-67</code>, local RTX&nbsp;3090s, overall role Cohen's kappa {html.escape(mv67_kappa)}, 6/8 roles and 7/9 marks at or above 0.60, 0.00&nbsp;USD cloud spend). Distilling the expanded v2 labels (<code>MV-64</code>) into a shared multi-head <code>ModernBERT-base</code> encoder with balanced loss (<code>MV-68</code>) eliminated negative role interference (<em>D</em>&nbsp;=&nbsp;{html.escape(mv68_d)}, role shared kappa {html.escape(mv68_role)}) with bit-exact serving parity (<code>0.000e+00</code>). Across {todo_data['subsystem_count']} subsystems, {done_tasks} of {total_tasks} tracked tasks ({pct_done:.1f}&nbsp;%) are complete, with engineering modules held strictly behind feature flags (invariant I6).</p>
   <p><strong>Open challenges &amp; next steps:</strong> Zero of {total_gates} product gates read <code>passed</code> (<code>G-01</code> stands provisional; no expert judgment has been recorded yet). Shared distillation still faces a role-vs-mark loss trade-off on sparse marks, and compound <code>_or_</code> labels blur category boundaries. Upcoming local runs test atomic categories against <code>MV-67</code> (<code>MV-71</code> under <code>D-114</code>) alongside multi-head distillation on v3 labels and calibrated mark weights (<code>MV-69</code>, <code>MV-70</code>). See <a href="#sec-trajectory"></a>, <a href="#sec-examples"></a>, and <a href="#app-provenance"></a>.</p>
 </section>
 
