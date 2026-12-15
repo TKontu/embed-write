@@ -17,6 +17,7 @@ import argparse
 import contextlib
 from dataclasses import dataclass
 import fcntl
+import gc
 import hashlib
 import json
 import math
@@ -524,8 +525,17 @@ def build_plan(files):
     arms = list(config['arms'])
     head_classes = {h: (list(roles) if h == 'role' else list(MARK_CLASSES)) for h in active_heads}
 
-    # Include only sections referenced by table.jsonl, in sections.jsonl order
-    used_sec_keys = [k for k in sec_order if any((r['doc'], r['section']) == k for r in rows)]
+    # Include only sections with at least one non-dropped, active row (O(|rows| + |sections|))
+    top_up_in_train = config['top_up_in_train']
+    active_sec_keys = set()
+    for r in rows:
+        is_main_eval = (r['use'] == 'main' and r['counts'] is True)
+        is_dropped = (r['counts'] is False and len(r['top_up']) == 0)
+        if is_dropped:
+            continue
+        if is_main_eval or (top_up_in_train and r['top_up']):
+            active_sec_keys.add((r['doc'], r['section']))
+    used_sec_keys = [k for k in sec_order if k in active_sec_keys]
     row_by_key = {(r['doc'], r['section'], r['sentence']): r for r in rows}
 
     hf_tokenizer = None
@@ -559,7 +569,6 @@ def build_plan(files):
 
     # Build per-sentence targets, eval_mask, truth, train_truth
     role_set = set(roles)
-    top_up_in_train = config['top_up_in_train']
     role_other_is_miss = config['evaluation']['role_other_is_miss']
 
     shared_targets = {h: np.zeros((total_sents, len(head_classes[h])), dtype=np.float64) for h in active_heads}
@@ -724,6 +733,14 @@ def _resolve_precision(pref, device_str):
     return 'bfloat16 autocast' if use_bf16 else '32-bit'
 
 
+def _release_memory(engine=None):
+    gc.collect()
+    dev = str(getattr(engine, 'device', '') or '')
+    if dev.startswith('cuda'):
+        import torch
+        torch.cuda.empty_cache()
+
+
 class TorchEngine:
     """Multi-head encoder engine supporting both local HuggingFace ModernBERT-base and tiny random Transformer."""
 
@@ -819,6 +836,7 @@ class TorchEngine:
         epochs = tr['epochs']
         step = tr['sections_per_update']
         lw = config['heads']['loss_weights']
+        use_weights = (arm == 'shared')
         total_updates = max(1, math.ceil(len(units) / step) * epochs)
         warm = math.ceil(total_updates * tr['warmup_share'])
 
@@ -858,11 +876,14 @@ class TorchEngine:
                         ep_seen[h].append(val)
                         if not math.isfinite(val):
                             net.eval()
+                            del opt
+                            _release_memory(self)
                             peak = (torch.cuda.max_memory_allocated(self.device) / (1024 * 1024)
                                     if str(self.device).startswith('cuda') else 0.0)
                             return net, {'finite': False, 'losses': losses_by_head, 'updates': done,
                                          'peak_vram_mb': round(peak, 2)}
-                        weighted = hl * float(lw[h])
+                        weight = float(lw[h]) if use_weights else 1.0
+                        weighted = hl * weight
                         total_loss = weighted if total_loss is None else (total_loss + weighted)
                     total_loss.backward()
                 for g in opt.param_groups:
@@ -876,6 +897,8 @@ class TorchEngine:
         net.eval()
         peak = (torch.cuda.max_memory_allocated(self.device) / (1024 * 1024)
                 if str(self.device).startswith('cuda') else 0.0)
+        del opt
+        _release_memory(self)
         return net, {'finite': True, 'losses': losses_by_head, 'updates': done, 'peak_vram_mb': round(peak, 2)}
 
     def probabilities(self, net, units):
@@ -899,9 +922,11 @@ class TorchEngine:
 
     def load(self, path):
         from safetensors.torch import load_file
-        net = self._make_net(0).to(self.device)
-        state = load_file(str(path), device=str(self.device))
+        net = self._make_net(0)
+        state = load_file(str(path), device='cpu')
         net.load_state_dict(state, strict=True)
+        del state
+        net = net.to(self.device)
         net.eval()
         return net
 
@@ -909,8 +934,12 @@ class TorchEngine:
 # --- stall logic, fit, predict, read ------------------------------------------------------------------------------
 
 def is_stalled(losses, finite, base_loss, epochs, stall_cfg):
+    if not math.isfinite(base_loss) or base_loss <= 0.0:
+        return False
+    if not finite:
+        return False
     judge_ep = max(1, min(epochs, math.ceil(epochs * stall_cfg['epoch_share'])))
-    if not losses or (not finite and len(losses) < judge_ep):
+    if not losses:
         return False
     val = losses[min(judge_ep, len(losses)) - 1]
     if not math.isfinite(val):
@@ -918,9 +947,22 @@ def is_stalled(losses, finite, base_loss, epochs, stall_cfg):
     return val >= stall_cfg['threshold'] * base_loss
 
 
+def _is_usable(rec):
+    return bool(rec['finite']) and not bool(rec['stalled'])
+
+
+def _encode_arm_name(arm):
+    parts = []
+    for ch in arm:
+        if ch.isascii() and (ch.isalnum() or ch == '-'):
+            parts.append(ch)
+        else:
+            parts.append(f'_{ch.encode("utf-8").hex()}_')
+    return ''.join(parts)
+
+
 def _model_stem(arm, seed):
-    safe_arm = arm.replace(':', '_')
-    return f'{safe_arm}-s{seed}'
+    return f'{_encode_arm_name(arm)}-s{seed}'
 
 
 def _load_model_meta(folder, arm, seed, digest, verify_weights=False):
@@ -973,9 +1015,9 @@ def _resolve_arm_fold(plan_obj, out, digest, fold, arm, engine=None, verify_weig
         if idx >= k_need:
             still_needed = False
             for h in a_heads:
-                non_stalled = sum(not r['stalled'] for r in per_head_records[h])
+                usable = sum(_is_usable(r) for r in per_head_records[h])
                 max_att = k_need + plan_obj.config['stall'][h]['max_replacements']
-                if non_stalled < k_need and len(per_head_records[h]) < max_att:
+                if usable < k_need and len(per_head_records[h]) < max_att:
                     still_needed = True
                     break
             if not still_needed:
@@ -1006,22 +1048,78 @@ def _resolve_arm_fold(plan_obj, out, digest, fold, arm, engine=None, verify_weig
             }
             _atomic_json(folder / f'{stem}.json', meta)
             del model
+            _release_memory(engine)
 
         trained_metas.append(meta)
         for h in a_heads:
+            usable = sum(_is_usable(r) for r in per_head_records[h])
             max_att = k_need + plan_obj.config['stall'][h]['max_replacements']
-            if len(per_head_records[h]) < max_att:
+            if usable < k_need and len(per_head_records[h]) < max_att:
                 st = is_stalled(
                     meta['losses'][h], meta['finite'],
                     plan_obj.class_share_loss[fold][h], epochs, plan_obj.config['stall'][h],
                 )
                 per_head_records[h].append({
                     'seed': seed, 'stem': _model_stem(arm, seed), 'stalled': st,
-                    'finite': meta['finite'], 'agreement': meta['agreement'][h],
+                    'finite': bool(meta['finite']), 'agreement': meta['agreement'][h],
                     'weights_sha256': meta['weights_sha256'],
                 })
 
     return trained_metas, per_head_records
+
+
+def _inspect_models(plan_obj, out, digest, verify_weights=False):
+    """Resolve all (arm, fold) models on disk and collect short, nonfinite, stalled, floor, and selected_models."""
+    k_need = len(plan_obj.config['training']['seeds'])
+    ev = plan_obj.config['evaluation']
+    resolved = {}
+    short = []
+    nonfinite = []
+    stalled_counts = {arm: {h: 0 for h in arm_heads(arm, plan_obj.active_heads)} for arm in plan_obj.arms}
+    models_trained = {arm: 0 for arm in plan_obj.arms}
+    floor_failures = []
+    selected_models = {
+        f'{arm}__{h}': {}
+        for arm in plan_obj.arms for h in arm_heads(arm, plan_obj.active_heads)
+    }
+
+    for arm in plan_obj.arms:
+        for f in range(plan_obj.folds):
+            metas, per_head = _resolve_arm_fold(plan_obj, out, digest, f, arm, engine=None,
+                                                verify_weights=verify_weights)
+            resolved[(arm, f)] = (metas, per_head)
+            models_trained[arm] += len(metas)
+            for m in metas:
+                if not m['finite']:
+                    nonfinite.append({
+                        'arm': arm, 'fold': f, 'seed': m['seed'], 'stem': _model_stem(arm, m['seed']),
+                    })
+            for h, recs in per_head.items():
+                stalled_counts[arm][h] += sum(r['stalled'] for r in recs)
+                usable = [r for r in recs if _is_usable(r)]
+                if len(usable) < k_need:
+                    short.append(f'arm={arm} fold={f} head={h}: {len(usable)}/{k_need} non-stalled finite')
+                kept = usable[:k_need]
+                selected_models[f'{arm}__{h}'][str(f)] = [
+                    {'seed': r['seed'], 'stem': r['stem'], 'weights_sha256': r['weights_sha256']} for r in kept
+                ]
+                if arm.startswith('only:'):
+                    for r in kept:
+                        if r['agreement'] is None or r['agreement'] < ev['min_train_floor']:
+                            floor_failures.append({
+                                'arm': arm, 'head': h, 'fold': f, 'seed': r['seed'],
+                                'finite': r['finite'], 'agreement': r['agreement'],
+                            })
+
+    return {
+        'resolved': resolved,
+        'short': short,
+        'nonfinite': nonfinite,
+        'stalled': stalled_counts,
+        'models_trained': models_trained,
+        'floor_failures': floor_failures,
+        'selected_models': selected_models,
+    }
 
 
 def fit(out, folds=None, arms=None, engine=None, device=None):
@@ -1050,75 +1148,98 @@ def predict(out, engine=None, device=None):
     plan_obj, digest = _planned(out)
     k_need = len(plan_obj.config['training']['seeds'])
 
-    # Verify all required models exist across all arms and folds before loading any weights
-    resolved = {}
-    short = []
-    for arm in plan_obj.arms:
-        for f in range(plan_obj.folds):
-            metas, per_head = _resolve_arm_fold(plan_obj, out, digest, f, arm, engine=None, verify_weights=True)
-            resolved[(arm, f)] = (metas, per_head)
-            for h, recs in per_head.items():
-                good = [r for r in recs if not r['stalled']]
-                if len(good) < k_need:
-                    short.append(f'arm={arm} fold={f} head={h}: {len(good)}/{k_need} non-stalled')
+    with _fold_lock(out):
+        # Verify all required models exist across all arms and folds before loading any weights
+        status = _inspect_models(plan_obj, out, digest, verify_weights=True)
+        short = status['short']
+        nonfinite = status['nonfinite']
+        if short or nonfinite:
+            npz_path = out / 'predictions.npz'
+            if npz_path.exists():
+                npz_path.unlink()
+            meta = {
+                'plan_sha256': digest,
+                'predictions_sha256': None,
+                'complete': False,
+                'short': short,
+                'nonfinite': nonfinite,
+                'selected_models': {},
+                'seconds': 0.0,
+                'precision': None,
+                'card': None,
+                'lease': os.environ.get('GQ_LEASE'),
+            }
+            _atomic_json(out / 'predictions.json', meta)
+            return {
+                'complete': False,
+                'short': short,
+                'nonfinite': nonfinite,
+                'predictions_sha256': None,
+            }
 
-    eng = engine if engine is not None else TorchEngine(plan_obj, device=device)
-    began = time.time()
-    n_sents = len(plan_obj.doc_of_sent)
+        eng = engine if engine is not None else TorchEngine(plan_obj, device=device)
+        began = time.time()
+        n_sents = len(plan_obj.doc_of_sent)
 
-    # Allocate probability arrays: key f"{arm}__{head}" -> shape (K, n_sents, n_classes)
-    arrays = {}
-    selected_models = {}
-    for arm in plan_obj.arms:
-        for h in arm_heads(arm, plan_obj.active_heads):
-            arrays[f'{arm}__{h}'] = np.full((k_need, n_sents, len(plan_obj.head_classes[h])), np.nan, dtype=np.float64)
-            selected_models[f'{arm}__{h}'] = {}
+        # Allocate probability arrays: key f"{arm}__{head}" -> shape (K, n_sents, n_classes)
+        arrays = {}
+        for arm in plan_obj.arms:
+            for h in arm_heads(arm, plan_obj.active_heads):
+                arrays[f'{arm}__{h}'] = np.full(
+                    (k_need, n_sents, len(plan_obj.head_classes[h])), np.nan, dtype=np.float64,
+                )
 
-    # Stream ONE model at a time per (arm, fold, seed)
-    for arm in plan_obj.arms:
-        a_heads = arm_heads(arm, plan_obj.active_heads)
-        for f in range(plan_obj.folds):
-            _, per_head = resolved[(arm, f)]
-            test_units = [u for u in plan_obj.units if u['fold'] == f]
-            # Collect which (head, place_idx) each seed is used for
-            seed_slots = {}
-            for h in a_heads:
-                kept = [r for r in per_head[h] if not r['stalled']][:k_need]
-                selected_models[f'{arm}__{h}'][str(f)] = [
-                    {'seed': r['seed'], 'stem': r['stem'], 'weights_sha256': r['weights_sha256']} for r in kept
-                ]
-                for place_idx, r in enumerate(kept):
-                    seed_slots.setdefault(r['stem'], []).append((h, place_idx))
+        # Stream ONE model at a time per (arm, fold, seed)
+        for arm in plan_obj.arms:
+            a_heads = arm_heads(arm, plan_obj.active_heads)
+            for f in range(plan_obj.folds):
+                test_units = [u for u in plan_obj.units if u['fold'] == f]
+                seed_slots = {}
+                for h in a_heads:
+                    kept = status['selected_models'][f'{arm}__{h}'][str(f)]
+                    for place_idx, rec in enumerate(kept):
+                        seed_slots.setdefault(rec['stem'], []).append((h, place_idx))
 
-            for stem, slots in seed_slots.items():
-                weights_path = out / f'fold-{f}' / f'{stem}.safetensors'
-                model = eng.load(weights_path)
-                probs_map = eng.probabilities(model, test_units)
-                for h, place_idx in slots:
-                    arr = arrays[f'{arm}__{h}']
-                    for u, p in zip(test_units, probs_map[h], strict=True):
-                        a, b = u['span']
-                        arr[place_idx, a:b] = p
-                del model
+                for stem, slots in seed_slots.items():
+                    weights_path = out / f'fold-{f}' / f'{stem}.safetensors'
+                    model = eng.load(weights_path)
+                    probs_map = eng.probabilities(model, test_units)
+                    for h, place_idx in slots:
+                        arr = arrays[f'{arm}__{h}']
+                        for u, p in zip(test_units, probs_map[h], strict=True):
+                            a, b = u['span']
+                            arr[place_idx, a:b] = p
+                    del model
+                    _release_memory(eng)
 
-    npz_path = out / 'predictions.npz'
-    with tempfile.NamedTemporaryFile(dir=out, suffix='.npz', delete=False) as tmp:
-        np.savez(tmp, **arrays)
-    os.replace(tmp.name, npz_path)
+        for key, arr in arrays.items():
+            if not np.all(np.isfinite(arr)):
+                raise SystemExit(f'refused: non-finite predicted probabilities for {key}')
 
-    meta = {
-        'plan_sha256': digest,
-        'predictions_sha256': _sha256_file(npz_path),
-        'complete': True,
-        'short': short,
-        'selected_models': selected_models,
-        'seconds': round(time.time() - began, 3),
-        'precision': eng.precision,
-        'card': eng.card,
-        'lease': os.environ.get('GQ_LEASE'),
-    }
-    _atomic_json(out / 'predictions.json', meta)
-    return {'complete': True, 'short': short, 'predictions_sha256': meta['predictions_sha256']}
+        npz_path = out / 'predictions.npz'
+        with tempfile.NamedTemporaryFile(dir=out, suffix='.npz', delete=False) as tmp:
+            np.savez(tmp, **arrays)
+        os.replace(tmp.name, npz_path)
+
+        meta = {
+            'plan_sha256': digest,
+            'predictions_sha256': _sha256_file(npz_path),
+            'complete': True,
+            'short': [],
+            'nonfinite': [],
+            'selected_models': status['selected_models'],
+            'seconds': round(time.time() - began, 3),
+            'precision': eng.precision,
+            'card': eng.card,
+            'lease': os.environ.get('GQ_LEASE'),
+        }
+        _atomic_json(out / 'predictions.json', meta)
+        return {
+            'complete': True,
+            'short': [],
+            'nonfinite': [],
+            'predictions_sha256': meta['predictions_sha256'],
+        }
 
 
 def _bootstrap_ci(docs, draws, seed, fn):
@@ -1154,111 +1275,132 @@ def _bootstrap_ci(docs, draws, seed, fn):
 def read(out):
     out = Path(out)
     plan_obj, digest = _planned(out)
-    pred_meta = _load_json(out / 'predictions.json', 'predictions.json')
-    if pred_meta.get('plan_sha256') != digest:
-        raise SystemExit('refused: predictions.json belongs to another plan')
-    npz_path = out / 'predictions.npz'
-    if not npz_path.is_file() or _sha256_file(npz_path) != pred_meta.get('predictions_sha256'):
-        raise SystemExit('refused: predictions.npz is missing or modified')
 
-    k_need = len(plan_obj.config['training']['seeds'])
-    ev = plan_obj.config['evaluation']
-    draws = ev['bootstrap_draws']
-    b_seed = ev['bootstrap_seed']
+    with _fold_lock(out):
+        pred_meta = _load_json(out / 'predictions.json', 'predictions.json')
+        if pred_meta.get('plan_sha256') != digest:
+            raise SystemExit('refused: predictions.json belongs to another plan')
 
-    # Re-read model records for stall counts and min_train_floor checks
-    stalled_counts = {arm: {h: 0 for h in arm_heads(arm, plan_obj.active_heads)} for arm in plan_obj.arms}
-    models_trained = {arm: 0 for arm in plan_obj.arms}
-    floor_failures = []
-    for arm in plan_obj.arms:
-        for f in range(plan_obj.folds):
-            metas, per_head = _resolve_arm_fold(plan_obj, out, digest, f, arm, engine=None, verify_weights=False)
-            models_trained[arm] += len(metas)
-            for h, recs in per_head.items():
-                stalled_counts[arm][h] += sum(r['stalled'] for r in recs)
-                if arm.startswith('only:'):
-                    for r in recs:
-                        if not r['stalled']:
-                            if not r['finite'] or r['agreement'] is None or r['agreement'] < ev['min_train_floor']:
-                                floor_failures.append({
-                                    'arm': arm, 'head': h, 'fold': f, 'seed': r['seed'],
-                                    'finite': r['finite'], 'agreement': r['agreement'],
-                                })
+        k_need = len(plan_obj.config['training']['seeds'])
+        ev = plan_obj.config['evaluation']
+        draws = ev['bootstrap_draws']
+        b_seed = ev['bootstrap_seed']
 
-    npz = np.load(npz_path)
-    heads_out = {}
-    for h_idx, h in enumerate(plan_obj.active_heads):
-        classes = plan_obj.head_classes[h]
-        # Strictly main + counts == True sentences with agreed truth
-        eval_idx = [i for i, (em, t) in enumerate(zip(plan_obj.eval_mask, plan_obj.truth[h], strict=True))
-                    if em and t is not None]
-        truth_h = [plan_obj.truth[h][i] for i in eval_idx]
-        docs_h = [plan_obj.doc_of_sent[i] for i in eval_idx]
-
-        arm_names = [a for a in plan_obj.arms if h in arm_heads(a, plan_obj.active_heads)]
-        arm_probs = {a: npz[f'{a}__{h}'][:, eval_idx, :] for a in arm_names}
-
-        # Precompute predicted classes for full K-seed average and leave-one-place-out
-        full_preds = {a: _predicted_classes(arm_probs[a].mean(axis=0), classes) for a in arm_names}
-        has_both = ('shared' in arm_names and f'only:{h}' in arm_names)
-        lopo_preds = {}
-        if has_both and k_need >= 2:
-            for left in range(k_need):
-                places = [j for j in range(k_need) if j != left]
-                lopo_preds[f'D_without_{left + 1}'] = (
-                    _predicted_classes(arm_probs[f'only:{h}'][places].mean(axis=0), classes),
-                    _predicted_classes(arm_probs['shared'][places].mean(axis=0), classes),
-                )
-
-        def _metric_fn(weights):
-            res = {}
-            for a in arm_names:
-                res[a] = mi.kappa(full_preds[a], truth_h, weights)
-            if has_both:
-                res['D'] = res['shared'] - res[f'only:{h}']
-                for name, (pred_alone, pred_shared) in lopo_preds.items():
-                    res[name] = mi.kappa(pred_shared, truth_h, weights) - mi.kappa(pred_alone, truth_h, weights)
-            return res
-
-        boot = _bootstrap_ci(docs_h, draws, b_seed + h_idx, _metric_fn)
-        arm_summary = {}
-        for a in arm_names:
-            fig = boot[a]
-            arm_summary[a] = fig | {
-                'bar': ev['bars'][h],
-                'meets_bar': fig['figure'] is not None and fig['figure'] >= ev['bars'][h],
-                'ci_meets_bar': fig['interval'][0] is not None and fig['interval'][0] >= ev['bars'][h],
+        status = _inspect_models(plan_obj, out, digest, verify_weights=False)
+        short = status['short']
+        nonfinite = status['nonfinite']
+        if short or nonfinite:
+            results = {
+                'row': 'MV-58',
+                'plan_sha256': digest,
+                'predictions_sha256': None,
+                'complete': False,
+                'short': short,
+                'nonfinite': nonfinite,
+                'models_trained': status['models_trained'],
+                'stalled': status['stalled'],
+                'train_floor': {
+                    'bar': ev['min_train_floor'],
+                    'ok': len(status['floor_failures']) == 0,
+                    'failures': status['floor_failures'],
+                },
+                'heads': None,
             }
-        interference = {}
-        if has_both:
-            interference['D'] = boot['D']
-            for name in lopo_preds:
-                interference[name] = boot[name]
-            d_hi = boot['D']['interval'][1]
-            interference['margin'] = ev['margins'][h]
-            interference['costs_more_than_margin'] = (d_hi is not None and d_hi < -ev['margins'][h])
+            _atomic_json(out / 'results.json', results)
+            return results
 
-        heads_out[h] = {
-            'arms': arm_summary,
-            'interference': interference,
+        if pred_meta.get('complete') is not True:
+            raise SystemExit('refused: predictions.json is not complete')
+        if pred_meta.get('selected_models') != status['selected_models']:
+            raise SystemExit('refused: predictions.json selected_models does not match resolved fold models')
+        npz_path = out / 'predictions.npz'
+        if not npz_path.is_file() or _sha256_file(npz_path) != pred_meta.get('predictions_sha256'):
+            raise SystemExit('refused: predictions.npz is missing or modified')
+
+        heads_out = {}
+        with np.load(npz_path) as npz:
+            for h_idx, h in enumerate(plan_obj.active_heads):
+                classes = plan_obj.head_classes[h]
+                # Strictly main + counts == True sentences with agreed truth
+                eval_idx = [i for i, (em, t) in enumerate(zip(plan_obj.eval_mask, plan_obj.truth[h], strict=True))
+                            if em and t is not None]
+                truth_h = [plan_obj.truth[h][i] for i in eval_idx]
+                docs_h = [plan_obj.doc_of_sent[i] for i in eval_idx]
+
+                arm_names = [a for a in plan_obj.arms if h in arm_heads(a, plan_obj.active_heads)]
+                arm_probs = {}
+                for a in arm_names:
+                    key = f'{a}__{h}'
+                    if key not in npz:
+                        raise SystemExit(f'refused: predictions.npz missing {key}')
+                    full_arr = npz[key]
+                    if not np.all(np.isfinite(full_arr)):
+                        raise SystemExit(f'refused: predictions.npz contains non-finite values for {key}')
+                    arm_probs[a] = full_arr[:, eval_idx, :]
+
+                # Precompute predicted classes for full K-seed average and leave-one-place-out
+                full_preds = {a: _predicted_classes(arm_probs[a].mean(axis=0), classes) for a in arm_names}
+                has_both = ('shared' in arm_names and f'only:{h}' in arm_names)
+                lopo_preds = {}
+                if has_both and k_need >= 2:
+                    for left in range(k_need):
+                        places = [j for j in range(k_need) if j != left]
+                        lopo_preds[f'D_without_{left + 1}'] = (
+                            _predicted_classes(arm_probs[f'only:{h}'][places].mean(axis=0), classes),
+                            _predicted_classes(arm_probs['shared'][places].mean(axis=0), classes),
+                        )
+
+                def _metric_fn(weights):
+                    res = {}
+                    for a in arm_names:
+                        res[a] = mi.kappa(full_preds[a], truth_h, weights)
+                    if has_both:
+                        res['D'] = res['shared'] - res[f'only:{h}']
+                        for name, (pred_alone, pred_shared) in lopo_preds.items():
+                            res[name] = mi.kappa(pred_shared, truth_h, weights) - mi.kappa(pred_alone, truth_h, weights)
+                    return res
+
+                boot = _bootstrap_ci(docs_h, draws, b_seed + h_idx, _metric_fn)
+                arm_summary = {}
+                for a in arm_names:
+                    fig = boot[a]
+                    arm_summary[a] = fig | {
+                        'bar': ev['bars'][h],
+                        'meets_bar': fig['figure'] is not None and fig['figure'] >= ev['bars'][h],
+                        'ci_meets_bar': fig['interval'][0] is not None and fig['interval'][0] >= ev['bars'][h],
+                    }
+                interference = {}
+                if has_both:
+                    interference['D'] = boot['D']
+                    for name in lopo_preds:
+                        interference[name] = boot[name]
+                    d_hi = boot['D']['interval'][1]
+                    interference['margin'] = ev['margins'][h]
+                    interference['costs_more_than_margin'] = (d_hi is not None and d_hi < -ev['margins'][h])
+
+                heads_out[h] = {
+                    'arms': arm_summary,
+                    'interference': interference,
+                }
+
+        results = {
+            'row': 'MV-58',
+            'plan_sha256': digest,
+            'predictions_sha256': pred_meta['predictions_sha256'],
+            'complete': True,
+            'short': [],
+            'nonfinite': [],
+            'models_trained': status['models_trained'],
+            'stalled': status['stalled'],
+            'train_floor': {
+                'bar': ev['min_train_floor'],
+                'ok': len(status['floor_failures']) == 0,
+                'failures': status['floor_failures'],
+            },
+            'heads': heads_out,
         }
-
-    results = {
-        'row': 'MV-58',
-        'plan_sha256': digest,
-        'predictions_sha256': pred_meta['predictions_sha256'],
-        'short': pred_meta['short'],
-        'models_trained': models_trained,
-        'stalled': stalled_counts,
-        'train_floor': {
-            'bar': ev['min_train_floor'],
-            'ok': len(floor_failures) == 0,
-            'failures': floor_failures,
-        },
-        'heads': heads_out,
-    }
-    _atomic_json(out / 'results.json', results)
-    return results
+        _atomic_json(out / 'results.json', results)
+        return results
 
 
 # --- CLI ----------------------------------------------------------------------------------------------------------

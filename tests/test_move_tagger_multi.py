@@ -224,6 +224,7 @@ class FakeEngine:
 
     def probabilities(self, model, units):
         arm, seed = model['arm'], model['seed']
+        is_finite = model.get('finite', True)
         out = {}
         for h, classes in self.plan.head_classes.items():
             n_cls = len(classes)
@@ -232,6 +233,9 @@ class FakeEngine:
             for u in units:
                 rng = np.random.default_rng(seed * 1000 + u['section'] * 31 + len(h))
                 n_s = u['span'][1] - u['span'][0]
+                if not is_finite:
+                    unit_probs.append(np.full((n_s, n_cls), np.nan, dtype=np.float64))
+                    continue
                 arr = np.full((n_s, n_cls), 0.05 / max(1, n_cls - 1), dtype=np.float64)
                 for local_i, global_i in enumerate(range(*u['span'])):
                     t = self.plan.truth[h][global_i]
@@ -357,12 +361,43 @@ class MaskingTests(unittest.TestCase):
             self.assertAlmostEqual(float(first_unit['targets']['shared']['flag_b'][2].sum()), 0.0)
             self.assertIsNone(work.truth['flag_b'][first_unit['span'][0] + 2])
 
-            # With top_up_in_train=False, top-up sentence 0 gets zero target everywhere
+            # With top_up_in_train=False, top-up-only section s_top is omitted from plan.units
             _write_json(paths['config'], invented_config(top_up_in_train=False))
             work_no_top = mtm.build_plan(paths)
-            top_unit2 = work_no_top.units[-1]
-            for h in work_no_top.active_heads:
-                self.assertAlmostEqual(float(top_unit2['targets']['shared'][h][0].sum()), 0.0)
+            sec_names = {(s['doc'], s['section']) for s in work_no_top.sections}
+            self.assertNotIn(('doc00', 's_top'), sec_names)
+            self.assertEqual(len(work_no_top.units), 6)
+
+    def test_dropped_only_section_omitted_from_plan_units(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            paths = invented_dataset(root, docs=4, folds=2, include_top_up=False)
+            # Append a section whose rows are ALL dropped (counts=False, top_up=[])
+            secs = [json.loads(line) for line in paths['sections'].read_text(encoding='utf-8').splitlines()]
+            secs.append({
+                'doc': 'doc00', 'section': 's_drop', 'area': 'area0', 'use': 'main',
+                'heading': 'Dropped only',
+                'paragraphs': [{'text': 'Dropped one. Dropped two.', 'frame': ['Dropped one.', 'Dropped two.']}],
+            })
+            _write_jsonl(paths['sections'], secs)
+            rows = [json.loads(line) for line in paths['table'].read_text(encoding='utf-8').splitlines()]
+            for i in range(2):
+                rows.append({
+                    'doc': 'doc00', 'section': 's_drop', 'sentence': i, 'area': 'area0',
+                    'use': 'main', 'counts': False, 'top_up': [], 'fold': 0,
+                    'role': {'A': 'alpha', 'B': 'alpha', 'soft': {'alpha': 1.0}},
+                    'marks': {
+                        'flag_a': {'A': 'yes', 'B': 'yes', 'soft': 1.0},
+                        'flag_b': {'A': 'no', 'B': 'no', 'soft': 0.0},
+                        'rule_skip': {'A': 'no', 'B': 'no', 'soft': 0.0},
+                    },
+                })
+            _write_jsonl(paths['table'], rows)
+            _write_json(paths['config'], invented_config(top_up_in_train=True))
+            work = mtm.build_plan(paths)
+            sec_names = {(s['doc'], s['section']) for s in work.sections}
+            self.assertNotIn(('doc00', 's_drop'), sec_names)
+            self.assertEqual(len(work.sections), 4)
 
     def test_plainer_input_vs_heading_and_para_marks(self):
         with tempfile.TemporaryDirectory() as td:
@@ -491,6 +526,145 @@ class LifecycleAndReadTests(unittest.TestCase):
             bad_out = mtm.REPO / 'docs' / 'should_never_exist_mv58'
             with self.assertRaisesRegex(SystemExit, 'outside tracked'):
                 mtm.plan(paths, bad_out)
+
+    def test_short_fold_refused_no_nan_npz_or_bogus_kappa(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            paths = invented_dataset(root, docs=6, folds=2, sents_per_sec=4)
+            cfg = invented_config(
+                seeds=[101, 102], replacement_seeds=[103],
+                epochs=4, stall_threshold=0.95, max_replacements=1,
+            )
+            _write_json(paths['config'], cfg)
+            out = root / 'run'
+            mtm.plan(paths, out)
+            plan_obj = mtm.build_plan(paths)
+            # Stall ALL 3 seeds for ('shared', fold=0, 'flag_a') -> short fold
+            engine = FakeEngine(
+                plan_obj,
+                stall_seeds={
+                    ('shared', 0, 101, 'flag_a'),
+                    ('shared', 0, 102, 'flag_a'),
+                    ('shared', 0, 103, 'flag_a'),
+                },
+            )
+            mtm.fit(out, engine=engine)
+            pred = mtm.predict(out, engine=engine)
+            self.assertFalse(pred['complete'])
+            self.assertTrue(pred['short'])
+            self.assertIsNone(pred['predictions_sha256'])
+            self.assertFalse((out / 'predictions.npz').exists())
+
+            res = mtm.read(out)
+            self.assertFalse(res['complete'])
+            self.assertIsNone(res['heads'])
+            self.assertIsNone(res['predictions_sha256'])
+            self.assertTrue(res['short'])
+            self.assertEqual(res['stalled']['shared']['flag_a'], 3)
+
+    def test_nonfinite_model_reported_and_refused_across_all_arms(self):
+        for bad_arm in ('shared', 'only:flag_a'):
+            with self.subTest(bad_arm=bad_arm), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                paths = invented_dataset(root, docs=6, folds=2, sents_per_sec=4)
+                cfg = invented_config(
+                    seeds=[101, 102], replacement_seeds=[103],
+                    epochs=4, stall_threshold=0.95, max_replacements=1,
+                )
+                _write_json(paths['config'], cfg)
+                out = root / 'run'
+                mtm.plan(paths, out)
+                plan_obj = mtm.build_plan(paths)
+                engine = FakeEngine(plan_obj, nonfinite_seeds={(bad_arm, 0, 101)})
+                mtm.fit(out, engine=engine)
+                pred = mtm.predict(out, engine=engine)
+                self.assertFalse(pred['complete'])
+                self.assertFalse((out / 'predictions.npz').exists())
+                self.assertTrue(any(x['arm'] == bad_arm and x['fold'] == 0 and x['seed'] == 101
+                                    for x in pred['nonfinite']))
+                res = mtm.read(out)
+                self.assertFalse(res['complete'])
+                self.assertIsNone(res['heads'])
+                self.assertTrue(any(x['arm'] == bad_arm and x['fold'] == 0 and x['seed'] == 101
+                                    for x in res['nonfinite']))
+
+    def test_already_satisfied_head_stall_count_not_inflated(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            paths = invented_dataset(root, docs=6, folds=2, sents_per_sec=4)
+            cfg = invented_config(
+                seeds=[101, 102], replacement_seeds=[103],
+                epochs=4, stall_threshold=0.95, max_replacements=1,
+            )
+            _write_json(paths['config'], cfg)
+            out = root / 'run'
+            mtm.plan(paths, out)
+            plan_obj = mtm.build_plan(paths)
+            # flag_a stalls on 101 (triggering 103); role already succeeded on 101 & 102,
+            # so role stalling on 103 MUST NOT inflate role's stalled count.
+            engine = FakeEngine(
+                plan_obj,
+                stall_seeds={('shared', 0, 101, 'flag_a'), ('shared', 0, 103, 'role')},
+            )
+            mtm.fit(out, engine=engine)
+            pred = mtm.predict(out, engine=engine)
+            self.assertTrue(pred['complete'])
+            res = mtm.read(out)
+            self.assertTrue(res['complete'])
+            self.assertEqual(res['stalled']['shared']['flag_a'], 1)
+            self.assertEqual(res['stalled']['shared']['role'], 0)
+
+    def test_stale_or_nonfinite_predictions_refused_by_read(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            paths = invented_dataset(root, docs=6, folds=2, sents_per_sec=4)
+            cfg = invented_config(seeds=[101, 102], replacement_seeds=[], max_replacements=0)
+            _write_json(paths['config'], cfg)
+            out = root / 'run'
+            mtm.plan(paths, out)
+            engine = FakeEngine(mtm.build_plan(paths))
+            mtm.fit(out, engine=engine)
+            mtm.predict(out, engine=engine)
+            self.assertTrue(mtm.read(out)['complete'])
+
+            # 1) Simulate a re-fitted model with changed weights_sha256 -> stale predictions.npz refused
+            stem = mtm._model_stem('shared', 101)
+            meta_p = out / 'fold-0' / f'{stem}.json'
+            orig_meta = json.loads(meta_p.read_text(encoding='utf-8'))
+            mut_meta = dict(orig_meta, weights_sha256='f' * 64)
+            _write_json(meta_p, mut_meta)
+            with self.assertRaisesRegex(SystemExit, 'selected_models'):
+                mtm.read(out)
+            _write_json(meta_p, orig_meta)
+
+            # 2) predictions.json with complete=False when folds are non-short -> refused
+            pred_p = out / 'predictions.json'
+            orig_pred = json.loads(pred_p.read_text(encoding='utf-8'))
+            _write_json(pred_p, dict(orig_pred, complete=False))
+            with self.assertRaisesRegex(SystemExit, 'not complete'):
+                mtm.read(out)
+            _write_json(pred_p, orig_pred)
+
+            # 3) predictions.npz containing NaN even with matching sha256 -> refused
+            npz_p = out / 'predictions.npz'
+            with np.load(npz_p) as npz:
+                arrays = {k: npz[k].copy() for k in npz.files}
+            arrays['shared__role'][0, 0, 0] = np.nan
+            np.savez(npz_p, **arrays)
+            _write_json(pred_p, dict(orig_pred, predictions_sha256=mtm._sha256_file(npz_p)))
+            with self.assertRaisesRegex(SystemExit, 'non-finite'):
+                mtm.read(out)
+
+    def test_model_stem_sanitization_and_zero_class_share_loss_guard(self):
+        s_colon = mtm._model_stem('only:a:b', 1)
+        s_under = mtm._model_stem('only:a_b', 1)
+        s_slash = mtm._model_stem('only:a/b', 1)
+        self.assertNotEqual(s_colon, s_under)
+        self.assertNotIn(':', s_colon)
+        self.assertNotIn('/', s_slash)
+        self.assertFalse(mtm.is_stalled(
+            [0.0], True, 0.0, 2, {'epoch_share': 0.5, 'threshold': 0.95, 'max_replacements': 1},
+        ))
 
 
 class ClosedLabellingIntegrationTests(unittest.TestCase):
@@ -633,12 +807,35 @@ class ClosedLabellingIntegrationTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_TORCH, 'PyTorch is installed in /work/embed-write-train/venv/bin/python')
 class TorchTinyEncoderTests(unittest.TestCase):
-    def test_tiny_encoder_end_to_end_and_planted_interference(self):
+    def test_only_arm_uses_unit_loss_weight_parity(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            # Construct a tiny linearly separable dataset where mark 'conflict' is random noise
-            # while 'role' is cleanly signaled by token words, with higher loss weight on 'conflict'
-            # so a tiny shared encoder with capacity bottleneck shows measurable interference or trains cleanly.
+            paths = invented_dataset(root, docs=4, folds=2, sents_per_sec=4)
+            results = []
+            for role_w in (1.0, 10.0):
+                cfg = invented_config(
+                    active=['role', 'flag_a', 'flag_b'], skip_marks=['rule_skip'],
+                    arms=['only:role'], seeds=[401], replacement_seeds=[],
+                    epochs=2, max_replacements=0,
+                )
+                cfg['heads']['loss_weights'] = {'role': role_w, 'flag_a': 1.0, 'flag_b': 1.0}
+                cfg['training']['clip_grad_norm'] = 0.05
+                _write_json(paths['config'], cfg)
+                out = root / f'run_w_{int(role_w)}'
+                mtm.plan(paths, out)
+                mtm.fit(out, folds=[0], arms=['only:role'], device='cpu')
+                stem = mtm._model_stem('only:role', 401)
+                meta = json.loads((out / 'fold-0' / f'{stem}.json').read_text(encoding='utf-8'))
+                results.append(meta)
+            self.assertEqual(results[0]['weights_sha256'], results[1]['weights_sha256'])
+            self.assertEqual(results[0]['losses'], results[1]['losses'])
+
+    def test_tiny_encoder_end_to_end_and_interference_reporting(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Linearly separable 'role' and 'clean_mark' alongside random 'noisy_mark' under unit weights:
+            # verifies real PyTorch TinyEncoder end-to-end plan/fit/predict/read, high kappa on separable
+            # heads vs low kappa on noise, finite D and leave-one-place-out checks, and safetensors storage.
             roles = ['alpha', 'beta', 'other']
             marks = ['clean_mark', 'noisy_mark']
             rng = np.random.default_rng(77)
@@ -697,11 +894,19 @@ class TorchTinyEncoderTests(unittest.TestCase):
             mtm.fit(out, device='cpu')
             pred = mtm.predict(out, device='cpu')
             self.assertTrue(pred['complete'])
+            self.assertEqual(pred['short'], [])
+            self.assertEqual(pred['nonfinite'], [])
             res = mtm.read(out)
-            # Clean role head trained alone should achieve high held-out kappa on separable tokens
+            self.assertTrue(res['complete'])
+            # Separable heads trained alone achieve high held-out kappa; noise stays lower; D and LOPO are finite
             self.assertGreater(res['heads']['role']['arms']['only:role']['figure'], 0.8)
             self.assertGreater(res['heads']['clean_mark']['arms']['only:clean_mark']['figure'], 0.8)
-            self.assertIn('D', res['heads']['role']['interference'])
+            self.assertGreater(
+                res['heads']['role']['arms']['only:role']['figure'],
+                res['heads']['noisy_mark']['arms']['only:noisy_mark']['figure'],
+            )
+            self.assertIsNotNone(res['heads']['role']['interference']['D']['figure'])
+            self.assertIn('D_without_1', res['heads']['role']['interference'])
             # Verify safetensors weights exist on disk
             st_files = list(out.glob('fold-*/*.safetensors'))
             self.assertGreaterEqual(len(st_files), 16)
