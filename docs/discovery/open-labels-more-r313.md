@@ -1,6 +1,6 @@
 # MV-56 · Open labels of further sections, and whether MV-41's codebook holds them
 
-**Steps 1–3 run; unaudited (R313/A333 step 1, 2026-12-14; R313/A334 steps 2 and 3, 2026-12-14 to 2026-12-15; Claude/Gemini lane, D-008).** Both parts have been run to their readings, counts and figures only, **unaudited**: the D-023 audit comes before anything from part 1 or part 2 is relied on. No phrase or reply of MV-40 or MV-56 was opened, and `stability.json` was not opened. The rule stands in row MV-56 of `docs/todo-09-corpus.md`, the record in `experiments/preregistration/open_labels_more.json`.
+**Steps 1–3 run and audited (R313/A333 step 1, 2026-12-14; R313/A334 steps 2 and 3, 2026-12-14 to 2026-12-15; Claude/Gemini lane, D-008; D-023 audit passed with notes, 678/678 checks, 0 mismatches, PR #1410 `issuecomment-7719534998`, written by a language model, no person confirmed it).** Both parts have been run and audited to their readings, counts and figures only. No phrase or reply of MV-40 or MV-56 was opened by the run lane. The rule stands in row MV-56 of `docs/todo-09-corpus.md`, the record in `experiments/preregistration/open_labels_more.json`.
 
 ## What it asks
 
@@ -81,9 +81,9 @@ It prints counts and entry numbers only. The answers without a place stand in `o
 
 ---
 
-## Run record (R313/A334, 2026-12-14 to 2026-12-15; unaudited)
+## Run record (R313/A334, 2026-12-14 to 2026-12-15; audited under D-023)
 
-> **Unaudited.** Both part 1 (`read`) and part 2 (`place`) are recorded below with counts and figures only. Under D-023 and PR #1391's merge note, nothing from either part is relied on until the D-023 audit of both parts is complete.
+> **Audited (D-023, PR #1410 `issuecomment-7719534998`):** passes with notes — **678 / 678** independent recomputations from raw journals, freezes, and MV-41 sealed files, **0 mismatches**, **0 blocking findings** (*written by a language model; no person confirmed it*).
 
 ### Jobs, leases, exit codes, and logs kept
 
@@ -104,12 +104,12 @@ It prints counts and entry numbers only. The answers without a place stand in `o
 | Part 1 D (`deepseek-flash`) | 278 (278) | 0 / 0 / 0 | 746,576 | 84,345 | 0.3251868 | 0.7429743 |
 | Part 2 G1 (`c0.granite-4.1-30b`, `place_a`) | 212 | 0 `ids_not_asked` | longest: 664 (459 words, 15.97 s) | — | — | — |
 
-- **DeepSeek spend and new line total:** MV-56 spent **0.3251868 USD** (~0.33 USD, 0.66 of its 0.495 USD estimate and well under its 0.743 USD cap; includes smoke's 0.0027717 USD). Actual DeepSeek spend to date across the line is **0.915 USD** (0.59 MV-40 + 0.325 MV-56). With MV-56's actual spend, the line's projected total is **13.37 USD** of 18 USD using the row's frozen figures (0.59 + 0.325 + 0.15 MV-41 + 5.20 MV-42 + 7.10 MV-44), or **14.01 USD** of 18 USD using PR #1391 merge note #6's updated MV-42 trial cap of 5.84 USD (0.59 + 0.325 + 0.15 + 5.84 + 7.10), well under the 18 USD ceiling.
+- **DeepSeek spend and new line total:** MV-56 spent **0.3251868 USD** (~0.33 USD, 0.66 of its 0.495 USD estimate and well under its 0.743 USD cap; includes smoke's 0.0027717 USD). Actual DeepSeek spend to date across merged records is **0.9080 USD** (0.5828 MV-40 + 0.00 MV-41 + 0.3252 MV-56; `0.915` USD if rounding MV-40 to `0.59`). With MV-42's frozen cap (`5.8423257` USD in `experiments/preregistration/candidate_test.json`) and rough MV-44 (`7.10` USD), the live projected line total is **13.85 USD** of 18 USD (compared with `13.37` / `14.01` USD under MV-56's conservative pre-freeze formulas), well under the 18 USD ceiling.
 
-### Part 1 reading (unaudited)
+### Part 1 reading (audited, D-023)
 
 - **Reading (3):** `"the open labels can be consolidated"` — *one local language model and one cloud language model, 15 documents of five of the seven areas, all of them among MV-40's 33, 69 % of the sentences from sections of over 40 sentences, no expert or operator judgment*.
-- **Leads to:** part 2 of this row, once MV-41 has sealed its codebook (run immediately below; D-023 audit of both parts still required before relying on either).
+- **Leads to:** part 2 of this row, once MV-41 has sealed its codebook (run and audited below).
 
 #### Part 1 headline figures beside MV-40
 
@@ -141,13 +141,16 @@ It prints counts and entry numbers only. The answers without a place stand in `o
 | Long sections (> 40 sentences) | 1,388 | 0.0058 | 0.0094 | 0.1601 | 0.0000 | 0.0122 | 0.0720 |
 | Other sections (<= 40 sentences) | 618 | 0.0081 | 0.0421 | 0.1256 | 0.0016 | 0.0227 | 0.0454 |
 
-### Part 2 reading (unaudited)
+### Part 2 reading (audited, D-023)
 
 - **Scope:** MV-41 sealed roles (`a`) only (`marks_sealed: false`, `codebook_sha256: b266c8c62d54e3569f3638c19d7573bfc236e5eef1bbf30a569e17a850843c17`), so part 2 placed half `a` only.
 - **Half `a` reading (3):** `"the codebook has a place for the new answers about as often as for its own"` — *placed by one local language model, the one that placed MV-41's answers; 15 documents, all of them read for the codebook too; no expert or operator judgment*.
 - **MV-41's 0.30 bar:** passes (`over_mv41s_bar: false`; new fits-none share `0.1064 <= 0.30`).
-- **Leads to:** MV-43 and MV-44 go on with no further open reading of this half for this reason (once audited under D-023).
+- **Leads to:** MV-43 and MV-44 go on with no further open reading of this half for coverage.
 - **What part 2 cannot say (PR #1391 merge note #1):** this reading measures coverage alone — how often G1, which made and placed the codebook, finds a place for a new answer among the sealed roles. It is not a test that the codebook or scheme is stable (MV-41's merge hangs on group order, and wide roles absorb new answers).
+- **D-023 audit notes (`issuecomment-7719534998`, LLM-built, no person confirmed it):**
+  - *Per-reader fits-none breakdown (addressing MV-56's DeepSeek model-version caveat):* Reader L `204 / 1,988 = 0.1026` (5 unplaced) vs MV-41 same 15 docs `192 / 1,816 = 0.1057` (`−0.0031`) and MV-41 whole `354 / 2,960 = 0.1196`; Reader D `220 / 1,996 = 0.1102` (9 unplaced) vs MV-41 same 15 docs `227 / 1,786 = 0.1271` (`−0.0169`) and MV-41 whole `402 / 2,932 = 0.1371`. Both readers individually show slightly lower fits-none than on MV-41's same 15 documents.
+  - *`"X"` mapping under `marks_sealed: false`:* 25 distinct `a` phrases (25 answers: 11 L, 14 D) received `["X"]` and are counted in `fits_none` (`399 + 25 = 424`, `moved = 0`) per the frozen rule when marks are not sealed.
 
 | Part 2 figure (half `a`, roles) | Value |
 | --- | ---: |
