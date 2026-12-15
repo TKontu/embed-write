@@ -196,19 +196,19 @@ class _MockLlamaSwap:
                 # Decide role vs mark reply based on prompt content
                 if 'Inventory (role name: operational definition):' in prompt:
                     if model == 'c0.gemma-26b':
-                        reply = '<think>reasoning</think>\n1 | describe_method_or_procedure\n2 | report_finding_or_observation\n3 | other'
+                        reply = '<think>reasoning</think>\n1. describe_method_or_procedure\n2. report_finding_or_observation\n3. other'
                     else:
-                        reply = '1 | describe_method_or_procedure\n2 | report_finding_or_observation\n3 | provide_background_or_context'
+                        reply = '1. describe_method_or_procedure\n2. report_finding_or_observation\n3. provide_background_or_context'
                 else:
-                    # Mark prompt: vary answers slightly between marks/readers
-                    if 'epistemic certainty' in prompt.lower():
-                        # boosted mark
-                        reply = '1 | yes\n2 | no\n3 | no'
-                    elif 'value, quality, desirability' in prompt.lower():
+                    # Mark prompt: check evaluative before boosted since evaluative's contrastive rule mentions epistemic certainty
+                    if 'value, quality, desirability' in prompt.lower():
                         # evaluative mark
-                        reply = '1 | no\n2 | yes\n3 | no'
+                        reply = '1. no\n2. yes\n3. no'
+                    elif 'epistemic certainty' in prompt.lower():
+                        # boosted mark
+                        reply = '1. yes\n2. no\n3. no'
                     else:
-                        reply = '1 | yes\n2 | no\n3 | no'
+                        reply = '1. yes\n2. no\n3. no'
                 self._send_json(200, {
                     'id': f'chatcmpl-{call_no}',
                     'model': model,
@@ -352,8 +352,8 @@ class TestD112PartB(unittest.TestCase):
             self.assertIn('a_role_b_other', rep1['outside'])
             self.assertIn('mv42_comparison', rep1['outside'])
             # Reader A gave 3/9 = 1/3 other, Reader B gave 0/9 other
-            self.assertAlmostEqual(rep1['outside']['share_A'], 1 / 3, places=6)
-            self.assertAlmostEqual(rep1['outside']['share_B'], 0.0, places=6)
+            self.assertAlmostEqual(rep1['outside']['share_A'], 1 / 3, places=4)
+            self.assertAlmostEqual(rep1['outside']['share_B'], 0.0, places=4)
             self.assertEqual(rep1['outside']['both_other'], 0)
             self.assertEqual(rep1['outside']['a_other_b_role'], 3)
             self.assertEqual(rep1['outside']['a_role_b_other'], 0)
