@@ -1,4 +1,4 @@
-# MV-42 · Candidate test: set 1 and revisions recorded (awaiting merge for set 2)
+# MV-42 · Candidate test: step 2 run and unaudited reading recorded
 
 Stage `candidates` (R313/A336, 2026-12-14; Claude lane, D-008, resumed on `agy`, D-108), by row MV-42 of `docs/todo-09-corpus.md` and record `experiments/preregistration/candidate_test.json`. **Stage `candidates` audited (2026-12-14, part 280, PR #1406 `issuecomment-7717993680`, strong-model LLM-built, no person confirmed it; 30 MV-42 checks, 0 mismatches); step 2 run (`R313/A338`) started on `agy`.** Counts and hashes only; no candidate name, definition, test, or corpus text was opened.
 
@@ -156,3 +156,69 @@ Read every file in full in order from part-01.txt through part-08.txt using read
 | `same-role-11-1` | 1 | `ba540f22-d11d-49f4-a023-7bc48c840ae0` | `gemini-4-neon-high` | 0 / 0 | `fab627cccfb39dd327331a3faa3b64279ee36b461ffa9bd09e4cc99ada34ceea` | `0eac28b3b8c4e88adf40437fe989270eb2e5e9e7d43f15792eebea7d081e9d7a` | 11.0 | `/tmp/a338/logs/d109-same-role-11-1.jsonl` |
 | `same-role-12-1` | 1 | `f9750cf6-624f-4f87-b956-ea3b8426c60b` | `gemini-4-neon-high` | 0 / 0 | `1011ee761a2e798fa507c52d654c129d076ea31c3bf7d04fa419716c3a5b995f` | `1f27909acf22ae2387f03be87585ced2f6aa6b77b2c7faea3e944dda6b88a227` | 34.2 | `/tmp/a338/logs/d109-same-role-12-1.jsonl` |
 | `same-mark-2-1` | 1 | `019aea7a-9d85-49f1-9f0c-a32b94d5dba9` | `gemini-4-neon-high` | 0 / 0 | `139034ce35764beb9c311d1a2be21c23064cc47d582aac1b964ca7a3c3b7a65e` | `c22e6af5ee3ce85be846efc52925d5f409191af170d6f906f025f127c54ba970` | 15.3 | `/tmp/a338/logs/d109-same-mark-2-1.jsonl` |
+
+## Step 2 (part 2): set 2 labelling and `read` (R313/A338)
+
+**Unaudited** (D-023 audit comes before these readings are reported). Counts, numeric figures, hashes, and exact row readings only; candidates are identified by opaque slot number only (`role-1`–`role-14`, `mark-1`–`mark-5`); no candidate name, definition, test, brief, reply, document id, title, or corpus sentence is quoted.
+
+### Unaudited readings (exact row wording with full qualifiers)
+
+- **Roles — reading (3):** `these roles hold but leave too much out`
+  - **Full `roles.qualifier`:** `two cloud language models, 29 documents (22 for what set 2 decided, none of them new), about three quarters of the sentences from sections of over 40, no expert or operator judgment; one of the two readers also helped to find the categories; the roles come from one order of the groups; two other orders agreed with it by adjusted Rand index 0.139 and 0.070`
+- **Marks — readings (by opaque slot number):**
+  - `mark-1`: `two readers use this mark alike`
+  - `mark-2`: `two readers do not use this mark alike`
+  - `mark-3`: `two readers use this mark alike`
+  - `mark-4`: `two readers use this mark alike`
+  - `mark-5`: `two readers use this mark alike`
+  - **Full top `qualifier` (for marks):** `two cloud language models, 29 documents (22 for what set 2 decided, none of them new), about three quarters of the sentences from sections of over 40, no expert or operator judgment; one of the two readers also helped to find the categories`
+- **Person check (`marks`):** `not made yet; it is added later under its own heading`
+
+### `read` hashes and summary counts
+
+- **`output/moves/mv42-r313/results.json` sha256:** `70d6a89ee8fca2e4fb73af06d0ad4555268af20f2fe0425957b3d882128855f8`
+- **Role outcomes (14):** `passed: 4`, `passed after one revision: 1`, `to be dropped: 9` (5 passing role slots: `role-3`, `role-7`, `role-9`, `role-11`, `role-13`)
+- **Mark outcomes (5):** `passed: 4` (`mark-1`, `mark-3`, `mark-4`, `mark-5`), `to be dropped: 1` (`mark-2`)
+- **`decided_on_set_2`:** `9`; **`near_the_line`:** `12`
+- **Roles set 1 (`1496` sentences):** `kappa = 0.5773` (`[0.5404, 0.6119]`), `unanswered = {M: 0.0033, D: 0.0000}`, `other = {M: 0.0849, D: 0.1366}`
+- **Roles set 2 (`1001` sentences):** `kappa = 0.5457` (`[0.5074, 0.5887]`), `unanswered = {M: 0.0000, D: 0.0000}`, `other = {M: 0.0699, D: 0.1628}`
+- **Roles `outside` (set 2, 5 passing roles):** `M = 0.4346`, `D = 0.5614`
+- **Role merges tested (all 4 `passes: false`, `"scored on the labels that led to the merge"`):**
+  - `role-1` + `role-12` → `role-12`: `kappa = 0.5998` (`[0.5042, 0.6815]`), `mean_share = 0.1459` (`[0.1108, 0.1837]`), `passes = false`
+  - `role-8` + `role-10` → `role-10`: `kappa = 0.5610` (`[0.4670, 0.6423]`), `mean_share = 0.0899` (`[0.0672, 0.1147]`), `passes = false`
+  - `role-4` + `role-13` → `role-13`: `kappa = 0.5974` (`[0.5438, 0.6593]`), `mean_share = 0.3861` (`[0.3417, 0.4343]`), `passes = false`
+  - `role-5` + `role-7` → `role-7`: `kappa = 0.5273` (`[0.4256, 0.6277]`), `mean_share = 0.0864` (`[0.0733, 0.1011]`), `passes = false`
+
+### Per-slot numeric summary (opaque slot numbers only)
+
+| Slot | Decided on | Outcome | Reason | `only_d_in_mv41` | Deciding `kappa` (95% CI) | Deciding `mean_share` (95% CI) | `near_the_line` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `role-1` | set 2 | to be dropped | failed on kappa, and the joined role fails | `n/a` | 0.5491 ([0.3157, 0.7036]) | 0.0355 ([0.0201, 0.0526]) | share, kappa |
+| `role-2` | set 1 | to be dropped | too rare in this order | `false` | 0.6740 ([0.5485, 0.7838]) | 0.0274 ([0.0204, 0.0353]) | share, kappa |
+| `role-3` | set 1 | passed | — | `n/a` | 0.7411 ([0.6325, 0.8235]) | 0.0531 ([0.0369, 0.0742]) | none |
+| `role-4` | set 2 | to be dropped | failed on kappa, and the joined role fails | `false` | 0.5377 ([0.4142, 0.6602]) | 0.0634 ([0.0525, 0.0758]) | kappa |
+| `role-5` | set 2 | to be dropped | failed on kappa, and the joined role fails | `false` | 0.4682 ([0.3466, 0.5916]) | 0.0659 ([0.0550, 0.0787]) | none |
+| `role-6` | set 2 | to be dropped | too rare in this order | `false` | 0.4157 ([0.1236, 0.6094]) | 0.0165 ([0.0092, 0.0251]) | kappa |
+| `role-7` | set 1 | passed | — | `false` | 0.6411 ([0.5521, 0.7166]) | 0.0408 ([0.0264, 0.0545]) | share, kappa |
+| `role-8` | set 2 | to be dropped | failed on kappa, and the joined role fails | `false` | 0.5650 ([0.4614, 0.6535]) | 0.0445 ([0.0308, 0.0616]) | kappa |
+| `role-9` | set 1 | passed | — | `false` | 0.6932 ([0.6161, 0.7638]) | 0.0445 ([0.0308, 0.0579]) | none |
+| `role-10` | set 2 | to be dropped | failed on kappa, and the joined role fails | `false` | 0.5067 ([0.3217, 0.6617]) | 0.0455 ([0.0293, 0.0642]) | share, kappa |
+| `role-11` | set 2 | passed after one revision | — | `false` | 0.6052 ([0.4554, 0.7031]) | 0.0619 ([0.0382, 0.0884]) | kappa |
+| `role-12` | set 2 | to be dropped | failed on kappa, and the joined role fails | `n/a` | 0.5505 ([0.4363, 0.6369]) | 0.1104 ([0.0827, 0.1423]) | kappa |
+| `role-13` | set 1 | passed | — | `false` | 0.6707 ([0.6072, 0.7249]) | 0.2543 ([0.2120, 0.3082]) | none |
+| `role-14` | set 1 | to be dropped | too rare in this order | `n/a` | 0.2435 ([-0.0035, 0.4180]) | 0.0107 ([0.0059, 0.0163]) | none |
+| `mark-1` | set 1 | passed | — | `n/a` | 0.7188 ([0.6349, 0.7905]) | 0.1432 ([0.1069, 0.1800]) | none |
+| `mark-2` | set 2 | to be dropped | failed on kappa | `n/a` | 0.3621 ([0.2155, 0.5205]) | 0.0642 ([0.0435, 0.0872]) | none |
+| `mark-3` | set 1 | passed | — | `n/a` | 0.6240 ([0.5322, 0.7063]) | 0.1018 ([0.0737, 0.1338]) | kappa |
+| `mark-4` | set 1 | passed | — | `n/a` | 0.7096 ([0.5954, 0.8012]) | 0.1329 ([0.0990, 0.1711]) | kappa |
+| `mark-5` | set 1 | passed | — | `n/a` | 0.6122 ([0.5385, 0.6753]) | 0.1947 ([0.1515, 0.2357]) | kappa |
+
+- **Rule check on `mark-4`:** `stands_in = false`, `kappa_with = {M: 0.6000, D: 0.5311}`, `share = 0.2152`, `kappa_of_the_readers = 0.7096`, `easier_sentences kappa = 0.6130`.
+
+### Stage runs (set 2 and `read`) and cumulative spend
+
+| Stage | UTC window | Exit | Lease / env | Requests / retries | Model field | Tokens `[in, out]` | DeepSeek spend (USD) | Log |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `label D --set 2` | `2026-12-15T01:41:56Z`–`01:45:17Z` | 0 | cloud API (no `gq` lease) | 1,167 cumulative (`smoke: 2`, `set1: 940`, `set2: 225`; 0 retries, 0 lost, 0 cut, 0 unanswered) | `deepseek-flash` (1,167/1,167) | `[1930058, 43860]` | `0.6316494` cumulative (cap `5.8423257`; **new line total `1.2116494`**) | `/tmp/a338/logs/label-D-set2.log` |
+| `label M --set 2` | `2026-12-15T01:41:51Z`–`01:49:29Z` | 0 | cloud API (no `gq` lease) | 1,427 cumulative (`smoke: 2`, `set1: 1094`, `set2: 327`; 4 retries total, 0 lost, 0 cut, 1 job unanswered) | `MiniMax-M3` (1,427/1,427) | `[2945638, 45201]` | n/a | `/tmp/a338/logs/label-M-set2.log` |
+| `read` | `2026-12-15T01:49:36Z`–`01:49:43Z` | 0 | `765e90cbd3` (`cpu:4`, threads 4; run once) | n/a | n/a | n/a | n/a | `/tmp/a338/logs/read.log` |
