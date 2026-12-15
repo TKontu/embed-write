@@ -1,0 +1,758 @@
+{
+  "row": "MV-71",
+  "decision": "D-114",
+  "phase": "Step 1 freeze / Step 2 preregistration (frozen under D-034, D-114 atomic hypothesis)",
+  "authorized_design_model": "gemini-4-carbon-high (explicit operator D-114 authorization)",
+  "basis": "LLM-built D-114 atomic 12-role + 10-mark Stage 1 taxonomy with deterministic rollup onto MV-67 v3 (8 roles + 9 marks); NOT MV-44/MV-46 operator-edited final scheme; zero model requests sent, zero fits run, $0.00 USD; decides nothing for MV-33/MV-43/MV-44/MV-46",
+  "model_requests_sent": 0,
+  "fits_run": 0,
+  "cloud_spend_usd": 0.0,
+  "readers": {
+    "A": {
+      "model": "c0.qwen3.8-27b-hq",
+      "card": "c0",
+      "provider": "local",
+      "base_url": null,
+      "price": null,
+      "cap_usd": null
+    },
+    "B": {
+      "model": "c2.gemma-26b",
+      "card": "c2",
+      "provider": "local",
+      "base_url": null,
+      "price": null,
+      "cap_usd": null
+    }
+  },
+  "decoding": {
+    "temperature": 0,
+    "presence_penalty": 0,
+    "max_tokens": 4096
+  },
+  "scheme_structure": {
+    "version": "d114-atomic-v1",
+    "zero_or_in_atomic_ids": true,
+    "atomic_roles_count": 12,
+    "atomic_role_names": [
+      "recommend",
+      "propose",
+      "state_limitation",
+      "state_caveat",
+      "compare",
+      "define",
+      "classify",
+      "describe_method",
+      "report_finding",
+      "explain_cause",
+      "orient_document",
+      "provide_background"
+    ],
+    "split_roles_from_mv67": {
+      "propose_or_recommend": [
+        "recommend",
+        "propose"
+      ],
+      "state_limitation_or_caveat": [
+        "state_limitation",
+        "state_caveat"
+      ],
+      "define_or_classify": [
+        "define",
+        "classify"
+      ],
+      "provide_background_or_context": [
+        "orient_document",
+        "provide_background"
+      ]
+    },
+    "single_synonym_roles_from_mv67": {
+      "compare_or_contrast": "compare",
+      "describe_method_or_procedure": "describe_method",
+      "report_finding_or_observation": "report_finding",
+      "explain_mechanism_or_cause": "explain_cause"
+    },
+    "atomic_marks_count": 10,
+    "atomic_mark_names": [
+      "hedged",
+      "epistemic_certainty",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative",
+      "scope_bounded",
+      "flags_limitation",
+      "causal",
+      "signposting"
+    ],
+    "split_marks_from_mv67": {
+      "scope_or_limitation": [
+        "scope_bounded",
+        "flags_limitation"
+      ]
+    },
+    "replaced_vague_marks_from_mv67": {
+      "boosted": "epistemic_certainty"
+    },
+    "single_synonym_marks_from_mv67": {
+      "comparative_or_contrastive": "comparative",
+      "causal_or_explanatory": "causal",
+      "signposting_or_metadiscourse": "signposting"
+    },
+    "preserved_atomic_marks_from_mv67": [
+      "hedged",
+      "cites_source",
+      "quantified",
+      "evaluative"
+    ],
+    "threshold_calibrated_marks": [
+      "hedged",
+      "epistemic_certainty",
+      "evaluative",
+      "comparative",
+      "scope_bounded",
+      "flags_limitation",
+      "signposting"
+    ],
+    "examples_per_role": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "near_misses_per_role": [
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      3
+    ],
+    "examples_per_mark": [
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3,
+      3
+    ],
+    "near_misses_per_mark": [
+      2,
+      3,
+      2,
+      2,
+      2,
+      2,
+      3,
+      2,
+      2,
+      2
+    ],
+    "examples_origin": "strictly synthetic/invented technical sentences (zero private corpus text)"
+  },
+  "rollup_map": {
+    "role_to_parent": {
+      "other": "other",
+      "recommend": "propose_or_recommend",
+      "propose": "propose_or_recommend",
+      "state_limitation": "state_limitation_or_caveat",
+      "state_caveat": "state_limitation_or_caveat",
+      "compare": "compare_or_contrast",
+      "define": "define_or_classify",
+      "classify": "define_or_classify",
+      "describe_method": "describe_method_or_procedure",
+      "report_finding": "report_finding_or_observation",
+      "explain_cause": "explain_mechanism_or_cause",
+      "orient_document": "provide_background_or_context",
+      "provide_background": "provide_background_or_context"
+    },
+    "parent_to_roles": {
+      "propose_or_recommend": [
+        "recommend",
+        "propose"
+      ],
+      "state_limitation_or_caveat": [
+        "state_limitation",
+        "state_caveat"
+      ],
+      "compare_or_contrast": [
+        "compare"
+      ],
+      "define_or_classify": [
+        "define",
+        "classify"
+      ],
+      "describe_method_or_procedure": [
+        "describe_method"
+      ],
+      "report_finding_or_observation": [
+        "report_finding"
+      ],
+      "explain_mechanism_or_cause": [
+        "explain_cause"
+      ],
+      "provide_background_or_context": [
+        "orient_document",
+        "provide_background"
+      ]
+    },
+    "mark_to_parent": {
+      "hedged": "hedged",
+      "epistemic_certainty": "boosted",
+      "cites_source": "cites_source",
+      "quantified": "quantified",
+      "evaluative": "evaluative",
+      "comparative": "comparative_or_contrastive",
+      "scope_bounded": "scope_or_limitation",
+      "flags_limitation": "scope_or_limitation",
+      "causal": "causal_or_explanatory",
+      "signposting": "signposting_or_metadiscourse"
+    },
+    "parent_to_marks": {
+      "hedged": [
+        "hedged"
+      ],
+      "boosted": [
+        "epistemic_certainty"
+      ],
+      "cites_source": [
+        "cites_source"
+      ],
+      "quantified": [
+        "quantified"
+      ],
+      "evaluative": [
+        "evaluative"
+      ],
+      "comparative_or_contrastive": [
+        "comparative"
+      ],
+      "scope_or_limitation": [
+        "scope_bounded",
+        "flags_limitation"
+      ],
+      "causal_or_explanatory": [
+        "causal"
+      ],
+      "signposting_or_metadiscourse": [
+        "signposting"
+      ]
+    },
+    "mark_aggregation_rule": "kleene_logical_or_preserving_f1_unanswered: if any child mark is \"yes\" -> \"yes\"; else if all child marks are \"no\" -> \"no\"; else if any child mark is None -> None; else -> \"unsure\"."
+  },
+  "semantic_audit": {
+    "roles": [
+      {
+        "mv67_name": "propose_or_recommend",
+        "mv67_kappa": 0.7439,
+        "mv67_mean_share": 0.0439,
+        "decision": "split",
+        "atomic_targets": [
+          "recommend",
+          "propose"
+        ],
+        "rationale": "Not synonyms: recommending prescribes or urges a concrete operational action, policy, or engineering decision (deontic speech act), whereas proposing puts forward an exploratory hypothesis, conceptual model, candidate design, or future test idea without issuing an action mandate (epistemic/exploratory speech act). In MV-67, Reader A missed 22 of Reader B's positives largely on non-prescriptive proposals routed into background."
+      },
+      {
+        "mv67_name": "state_limitation_or_caveat",
+        "mv67_kappa": 0.6178,
+        "mv67_mean_share": 0.0622,
+        "decision": "split",
+        "atomic_targets": [
+          "state_limitation",
+          "state_caveat"
+        ],
+        "rationale": "Not synonyms: a limitation asserts an internal defect, methodological shortcoming, missing/corrupted data, error source, or model/system breakdown, whereas a caveat states a cautionary applicability boundary, valid parameter regime, or explicit scope exclusion on an otherwise sound estimate or model. Disambiguated by the Defect-First Rule (any asserted flaw, gap, or breakdown routes to state_limitation)."
+      },
+      {
+        "mv67_name": "compare_or_contrast",
+        "mv67_kappa": 0.671,
+        "mv67_mean_share": 0.0518,
+        "decision": "single_synonym",
+        "atomic_targets": [
+          "compare"
+        ],
+        "rationale": "Idiomatic English doublet for one single relational concept: juxtaposing two or more explicitly named comparators (entities, cohorts, baselines, or prior claims) on a shared dimension to evaluate relative magnitude, agreement, or divergence. Quantitative comparatives (\"18% shorter than\") simultaneously compare and differentiate, so splitting similarity vs difference would cut across one operation."
+      },
+      {
+        "mv67_name": "define_or_classify",
+        "mv67_kappa": 0.5401,
+        "mv67_mean_share": 0.0518,
+        "decision": "split",
+        "atomic_targets": [
+          "define",
+          "classify"
+        ],
+        "rationale": "Mandatory D-114 split of two distinct logical operations that failed kappa >= 0.60 in MV-67 (0.5401): define specifies the intensional meaning, equivalence, or formula of a single term, symbol, or metric (X := Y), whereas classify partitions an extensional domain into discrete named types/tiers or assigns items to a taxonomic class."
+      },
+      {
+        "mv67_name": "describe_method_or_procedure",
+        "mv67_kappa": 0.6523,
+        "mv67_mean_share": 0.0676,
+        "decision": "single_synonym",
+        "atomic_targets": [
+          "describe_method"
+        ],
+        "rationale": "True synonyms across computational/analytical (\"method\") and experimental/field (\"procedure\") registers for one single rhetorical move: describing concrete investigative actions carried out to collect, process, configure, or analyze study evidence."
+      },
+      {
+        "mv67_name": "report_finding_or_observation",
+        "mv67_kappa": 0.645,
+        "mv67_mean_share": 0.3213,
+        "decision": "single_synonym",
+        "atomic_targets": [
+          "report_finding"
+        ],
+        "rationale": "True synonyms for one single empirical move: reporting measurements, counts, statistical outcomes, or recorded case states obtained in the present study or audit. Also removes MV-67's stray \"(or cited empirical work)\" parenthetical so external prior-literature findings stay cleanly in provide_background."
+      },
+      {
+        "mv67_name": "explain_mechanism_or_cause",
+        "mv67_kappa": 0.6412,
+        "mv67_mean_share": 0.1223,
+        "decision": "single_synonym",
+        "atomic_targets": [
+          "explain_cause"
+        ],
+        "rationale": "Single generative-explanation concept: asserting why or how factor/process X produces, drives, or governs outcome/behavior Y. In single-sentence technical prose, mechanistic explanations are causal chains (\"drop occurs because gas nucleates into bubbles\"), making explain_cause one unified epistemic move."
+      },
+      {
+        "mv67_name": "provide_background_or_context",
+        "mv67_kappa": 0.5089,
+        "mv67_mean_share": 0.2409,
+        "decision": "split",
+        "atomic_targets": [
+          "orient_document",
+          "provide_background"
+        ],
+        "rationale": "Lowest-agreement role in MV-67 (0.5089, A=31.43% vs B=16.75%) because MV-67 jammed internal document signposting/topic framing (\"In this section, we review...\") together with external domain/regulatory/prior-literature background under a vague \"_or_context\" catch-all. Splitting internal text navigation (orient_document) from external world/literature knowledge (provide_background) eliminates the sponge."
+      }
+    ],
+    "marks": [
+      {
+        "mv67_name": "hedged",
+        "mv67_kappa": 0.7514,
+        "mv67_mean_share": 0.1017,
+        "decision": "preserve_atomic",
+        "atomic_targets": [
+          "hedged"
+        ],
+        "rationale": "Already a single, clear atomic epistemic mark (explicit lexical uncertainty, tentativeness, or possibility softening truth commitment; kappa 0.7514 in MV-67)."
+      },
+      {
+        "mv67_name": "boosted",
+        "mv67_kappa": 0.5803,
+        "mv67_mean_share": 0.0212,
+        "decision": "replace_vague",
+        "atomic_targets": [
+          "epistemic_certainty"
+        ],
+        "rationale": "Mandatory D-114 replacement: \"boosted\" is vague and directionless (failing to specify truth-certainty vs magnitude vs praise vs obligation) and MV-67's cue list included bare \"must\", leaking deontic obligation into epistemic conviction (kappa 0.5803 < 0.60). Replaced by epistemic_certainty with strict exclusions against deontic \"must\", magnitude adverbs, evaluative quality, and hedged claims."
+      },
+      {
+        "mv67_name": "cites_source",
+        "mv67_kappa": 0.6936,
+        "mv67_mean_share": 0.1341,
+        "decision": "preserve_atomic",
+        "atomic_targets": [
+          "cites_source"
+        ],
+        "rationale": "Already a single, self-describing atomic mark (explicit external source citation or named attribution; kappa 0.6936 in MV-67)."
+      },
+      {
+        "mv67_name": "quantified",
+        "mv67_kappa": 0.8008,
+        "mv67_mean_share": 0.1597,
+        "decision": "preserve_atomic",
+        "atomic_targets": [
+          "quantified"
+        ],
+        "rationale": "Already a single, unambiguous atomic mark (substantive numeric measurement, count, ratio, percentage, or statistical figure; highest MV-67 kappa at 0.8008)."
+      },
+      {
+        "mv67_name": "evaluative",
+        "mv67_kappa": 0.6255,
+        "mv67_mean_share": 0.2105,
+        "decision": "preserve_atomic",
+        "atomic_targets": [
+          "evaluative"
+        ],
+        "rationale": "Already a single atomic concept (normative value, quality, adequacy, or importance judgment; kappa 0.6255), strengthened with explicit Positive-Threshold Calibration to curb neutral technical-adjective over-flagging."
+      },
+      {
+        "mv67_name": "comparative_or_contrastive",
+        "mv67_kappa": 0.6312,
+        "mv67_mean_share": 0.0743,
+        "decision": "single_synonym",
+        "atomic_targets": [
+          "comparative"
+        ],
+        "rationale": "Two-word grammatical doublet for one single discourse feature: explicit comparison or contrast juxtaposing at least two named entities, conditions, periods, or baselines on a shared dimension."
+      },
+      {
+        "mv67_name": "scope_or_limitation",
+        "mv67_kappa": 0.3981,
+        "mv67_mean_share": 0.0224,
+        "decision": "split",
+        "atomic_targets": [
+          "scope_bounded",
+          "flags_limitation"
+        ],
+        "rationale": "Worst-performing mark in MV-67 (kappa 0.3981, A=3.49% vs B=0.99%) because two distinct concepts were jammed together while the calibration cue list only named scope phrases: scope_bounded marks domain/regime applicability boundaries or exclusions (\"only applies to\", \"within Re < 2,000\", \"excluding\"), whereas flags_limitation marks methodological flaws, missing data, error sources, or system/model breakdowns (\"lacks a control group\", \"breaks down above 400 K\"). As independent binary marks, sentences containing both simply mark both yes and roll up cleanly via logical OR."
+      },
+      {
+        "mv67_name": "causal_or_explanatory",
+        "mv67_kappa": 0.7222,
+        "mv67_mean_share": 0.2214,
+        "decision": "single_synonym",
+        "atomic_targets": [
+          "causal"
+        ],
+        "rationale": "Single semantic relation (explicit cause-effect, mechanism, or reason-consequence link; kappa 0.7222 in MV-67); dropping \"_or_explanatory\" prevents drift toward non-causal definitions or restatements."
+      },
+      {
+        "mv67_name": "signposting_or_metadiscourse",
+        "mv67_kappa": 0.7776,
+        "mv67_mean_share": 0.0701,
+        "decision": "single_synonym",
+        "atomic_targets": [
+          "signposting"
+        ],
+        "rationale": "MV-67's operational definition strictly targeted internal document signposting (references to sections, tables, figures, equations, or roadmap progression; kappa 0.7776), whereas \"metadiscourse\" in linguistics is a broad super-category that overlaps hedges, boosters, and attitude markers. Renamed to signposting."
+      }
+    ]
+  },
+  "singular_synthetic_examples": {
+    "origin": "strictly synthetic/invented sentences (zero private corpus text, zero corpus 6-grams)",
+    "roles": [
+      {
+        "name": "recommend",
+        "parent_mv67": "propose_or_recommend",
+        "definition": "Prescribes, advises, or urges a concrete operational action, policy, engineering choice, or practice that practitioners, operators, or decision-makers should adopt.",
+        "example": "Substation crews should recalibrate optical current transducers every six months to prevent zero-point offset."
+      },
+      {
+        "name": "propose",
+        "parent_mv67": "propose_or_recommend",
+        "definition": "Puts forward a hypothesis, theoretical conjecture, candidate system design or conceptual framework, or open direction for future investigation without issuing a prescriptive operational mandate.",
+        "example": "We hypothesize that cyclic pore-pressure buildup within the clay seam triggers the delayed slope creep."
+      },
+      {
+        "name": "state_limitation",
+        "parent_mv67": "state_limitation_or_caveat",
+        "definition": "States an internal methodological weakness, missing or corrupted data, unmeasured confounder, measurement error source, or model/system failure or breakdown.",
+        "example": "A primary limitation of this cohort audit is the absence of baseline spirometry prior to occupational exposure."
+      },
+      {
+        "name": "state_caveat",
+        "parent_mv67": "state_limitation_or_caveat",
+        "definition": "States a cautionary applicability boundary, valid parameter regime, explicit scope exclusion, or interpretive proviso restricting where or how an otherwise valid claim, estimate, or model holds.",
+        "example": "This empirical Nusselt correlation holds strictly within laminar duct regimes below a Reynolds number of 2,100."
+      },
+      {
+        "name": "compare",
+        "parent_mv67": "compare_or_contrast",
+        "definition": "Places two or more explicitly named entities, cohorts, conditions, baselines, or prior claims side by side to evaluate their relative magnitude, agreement, or divergence.",
+        "example": "Median packet jitter under the token-bucket scheduler was 34% lower than under round-robin queuing."
+      },
+      {
+        "name": "define",
+        "parent_mv67": "define_or_classify",
+        "definition": "Formally specifies the intensional meaning, equivalence, or mathematical/operational formula of a single technical term, symbol, variable, or metric.",
+        "example": "Specific hydraulic capacity is defined as steady volumetric discharge divided by static drawdown head."
+      },
+      {
+        "name": "classify",
+        "parent_mv67": "define_or_classify",
+        "definition": "Partitions a domain or phenomenon into discrete named categories, types, or taxonomic tiers, or assigns entities to an explicit named class.",
+        "example": "Grid voltage disturbances are categorized into three duration tiers: sub-cycle transients, short sags, and sustained outages."
+      },
+      {
+        "name": "describe_method",
+        "parent_mv67": "describe_method_or_procedure",
+        "definition": "Describes concrete investigative actions, experimental setup, apparatus configuration, sampling, filtering, modeling, or analytical steps carried out in this study or audit.",
+        "example": "Core plugs were vacuum-saturated in synthetic brine for 36 hours prior to acoustic velocity measurement."
+      },
+      {
+        "name": "report_finding",
+        "parent_mv67": "report_finding_or_observation",
+        "definition": "Reports what THIS study, report, or audit measured, observed, inspected, counted, or estimated empirically — including recorded baseline states and descriptive statistics of the investigated case.",
+        "example": "Across all 36 instrumented spans, peak mid-span deflection reached 14.8 mm under full axle load."
+      },
+      {
+        "name": "explain_cause",
+        "parent_mv67": "explain_mechanism_or_cause",
+        "definition": "Explains why or how a phenomenon, system behavior, or empirical result occurs via an explicit causal or mechanistic link showing how factor or process X produces, drives, or governs Y.",
+        "example": "Exhaust backpressure rises sharply at high load because soot accumulation narrows the catalytic monolith channels."
+      },
+      {
+        "name": "orient_document",
+        "parent_mv67": "provide_background_or_context",
+        "definition": "Purely navigates or frames the current document itself — stating section, table, figure, or appendix roadmaps or overarching statements of what this report or section covers — without stating a concrete method step, finding, causal link, limitation, or hypothesis.",
+        "example": "Section 3 details the finite-volume mesh topology, followed by sensitivity benchmarks in Section 4."
+      },
+      {
+        "name": "provide_background",
+        "parent_mv67": "provide_background_or_context",
+        "definition": "Strictly reserved for external prior literature, standing regulations or standards, historical context, or established general domain facts originating OUTSIDE the present investigation.",
+        "example": "District cogeneration plants supply nearly two-thirds of municipal space heating across Nordic metropolitan areas."
+      }
+    ],
+    "marks": [
+      {
+        "name": "hedged",
+        "parent_mv67": "hedged",
+        "definition": "Contains an explicit lexical epistemic uncertainty, tentativeness, or possibility marker (\"may\", \"might\", \"could\", \"likely\", \"appears\", \"suggests\", \"approximately\", \"tentatively\", \"plausibly\") that softens commitment to a claim's truth.",
+        "example": "Subsurface brine migration may partly account for the conductivity anomaly recorded along Line 4."
+      },
+      {
+        "name": "epistemic_certainty",
+        "parent_mv67": "boosted",
+        "definition": "Contains an explicit lexical marker of high epistemic conviction or conclusive evidential certainty (\"clearly\", \"conclusively\", \"undoubtedly\", \"unmistakably\", \"definitely\", \"beyond doubt\", \"strongly confirms\") amplifying commitment to a proposition's truth.",
+        "example": "Cross-laboratory replication conclusively demonstrates that trace chloride initiates intergranular cracking."
+      },
+      {
+        "name": "cites_source",
+        "parent_mv67": "cites_source",
+        "definition": "Explicitly attributes a claim, method, dataset, standard, or finding to an external source via an in-text citation, reference bracket, named author/organization, or named external publication.",
+        "example": "Dispersion coefficients were initialized using the shear-flow formulation of Korhonen et al. (2020)."
+      },
+      {
+        "name": "quantified",
+        "parent_mv67": "quantified",
+        "definition": "States at least one substantive numeric measurement, count, percentage, ratio, statistical value, or numeric parameter (excluding bare calendar years, citation brackets, and section/table/figure identifiers).",
+        "example": "Mean permeate flux declined by 16.2% over 96 hours of continuous brackish-water filtration."
+      },
+      {
+        "name": "evaluative",
+        "parent_mv67": "evaluative",
+        "definition": "Expresses an explicit normative value, quality, adequacy, desirability, or importance judgment about a method, result, system, or problem (\"effective\", \"superior\", \"inadequate\", \"critical\", \"robust\", \"poor\", \"promising\", \"beneficial\").",
+        "example": "Passive thermosiphon cooling offers a robust and maintenance-friendly solution for remote relay shelters."
+      },
+      {
+        "name": "comparative",
+        "parent_mv67": "comparative_or_contrastive",
+        "definition": "Explicitly compares or contrasts at least two named entities, conditions, periods, cohorts, or baselines on a shared dimension (\"higher than\", \"similar to\", \"compared with\", \"whereas\", \"unlike\", \"in contrast to\", \"differs from\").",
+        "example": "Silicon-carbide switches incurred 38% lower switching loss than silicon IGBTs at 40 kHz."
+      },
+      {
+        "name": "scope_bounded",
+        "parent_mv67": "scope_or_limitation",
+        "definition": "Explicitly restricts or bounds the applicability domain, target population, valid parameter regime, or excluded scope of a claim, correlation, estimate, or model (\"applies only to\", \"restricted to\", \"within the range of\", \"cannot be generalized beyond\", \"excluding\").",
+        "example": "This empirical drag formula is valid strictly within subsonic Mach regimes below M = 0.6."
+      },
+      {
+        "name": "flags_limitation",
+        "parent_mv67": "scope_or_limitation",
+        "definition": "Explicitly flags a methodological weakness, missing or corrupted data, unmeasured confounder, measurement error source, bias, or model/system failure or breakdown (\"key limitation\", \"lacked a control group\", \"missing records\", \"unresolved drift\", \"breaks down\", \"failed to converge\").",
+        "example": "A key methodological limitation is the lack of blinded radiological adjudication across follow-up scans."
+      },
+      {
+        "name": "causal",
+        "parent_mv67": "causal_or_explanatory",
+        "definition": "Explicitly asserts a cause-effect, generative mechanism, or reason-consequence relation (\"because\", \"due to\", \"causes\", \"drives\", \"leads to\", \"results in\", \"consequently\", \"by reducing\").",
+        "example": "Membrane selectivity declined because free chlorine oxidized the polyamide active layer."
+      },
+      {
+        "name": "signposting",
+        "parent_mv67": "signposting_or_metadiscourse",
+        "definition": "Explicitly refers to the current document's own internal structure, sections, tables, figures, equations, appendices, or organizational roadmap (\"in Section 3\", \"as shown in Table 2\", \"Figure 4 illustrates\", \"Subsections 5.1 and 5.2 turn to\").",
+        "example": "Section 4 derives the coupled thermo-mechanical boundary conditions used in the solver."
+      }
+    ]
+  },
+  "population": {
+    "main": {
+      "sections": 62,
+      "stretches": 75,
+      "sentences": 1212,
+      "documents": 14,
+      "areas": 5
+    },
+    "top-up": {
+      "sections": 0,
+      "stretches": 0,
+      "sentences": 0,
+      "documents": 0,
+      "areas": 0
+    }
+  },
+  "exclusions": {
+    "mv33_docs_excluded": 7,
+    "mv33_docs_overlap": 0,
+    "reused_population_source": "mv67-r313/sections.jsonl (exact SHA-256 match)"
+  },
+  "mv67_baseline": {
+    "overall_role_kappa": 0.6126,
+    "overall_role_kappa_ci_95": [
+      0.5416,
+      0.6803
+    ],
+    "outside_mean_share": 0.0381,
+    "outside_mean_ci_95": [
+      0.0183,
+      0.0687
+    ],
+    "both_assigned_share": 0.9494,
+    "roles_passing_kappa": 6,
+    "roles_total": 8,
+    "marks_passing_kappa": 7,
+    "marks_total": 9,
+    "mean_mark_kappa": 0.6645,
+    "per_role_kappa": {
+      "propose_or_recommend": 0.7439,
+      "state_limitation_or_caveat": 0.6178,
+      "compare_or_contrast": 0.671,
+      "define_or_classify": 0.5401,
+      "describe_method_or_procedure": 0.6523,
+      "report_finding_or_observation": 0.645,
+      "explain_mechanism_or_cause": 0.6412,
+      "provide_background_or_context": 0.5089
+    },
+    "per_mark_kappa": {
+      "hedged": 0.7514,
+      "boosted": 0.5803,
+      "cites_source": 0.6936,
+      "quantified": 0.8008,
+      "evaluative": 0.6255,
+      "comparative_or_contrastive": 0.6312,
+      "scope_or_limitation": 0.3981,
+      "causal_or_explanatory": 0.7222,
+      "signposting_or_metadiscourse": 0.7776
+    }
+  },
+  "verdict_rules": {
+    "preconditions": {
+      "min_answered_role_share": 0.95,
+      "min_n_both_roles_on_1212": 1152,
+      "min_relabel_micro_share": 0.85,
+      "exact_mv67_sections_sha256": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2"
+    },
+    "supports_atomic_hypothesis": {
+      "description": "All four conditions V1..V4 hold simultaneously: (V1) outside mean share <= 0.0581 (within +2.00 pp of MV-67 0.0381) and both readers <= 0.25; (V2) rolled-up overall parent role kappa >= 0.6326 (+0.0200 over MV-67 0.6126) OR (rolled-up overall parent role kappa >= 0.6126 AND rolled-up parent roles passing >= 0.60 increases from 6/8 to >= 7/8); (V3) 12-role atomic overall multi-class kappa >= 0.6000 AND >= 9/12 atomic roles achieve kappa >= 0.60; (V4) rolled-up parent marks passing >= 0.60 increases from 7/9 to >= 8/9 OR (rolled-up mean mark kappa improves by >= +0.0200 with >= 7/9 parent marks >= 0.60 and >= 8/10 atomic marks >= 0.60).",
+      "max_outside_mean_share": 0.0581,
+      "max_reader_outside_share": 0.25,
+      "min_rolled_up_role_kappa_gain_alone": 0.02,
+      "min_rolled_up_roles_passing_if_nonnegative_gain": 7,
+      "min_atomic_overall_role_kappa": 0.6,
+      "min_atomic_roles_passing_060": 9,
+      "min_rolled_up_marks_passing_060": 8,
+      "alt_min_rolled_up_mean_mark_kappa_gain": 0.02,
+      "alt_min_atomic_marks_passing_060": 8
+    },
+    "does_not_support_atomic_hypothesis": {
+      "description": "Triggered if ANY failure condition F1..F4 holds (given valid run): (F1) rolled-up overall parent role kappa drops by > 0.0100 below MV-67 (< 0.6026) AND rolled-up parent roles passing >= 0.60 is <= 6/8; OR (F2) 12-role atomic overall multi-class kappa < 0.5500 OR fewer than 4/8 split child roles achieve kappa >= 0.5500; OR (F3) outside mean share increases by > +0.0500 (> 0.0881); OR (F4) neither rolled-up overall role kappa, nor rolled-up parent roles passing 0.60, nor rolled-up parent marks passing 0.60, nor atomic overall role kappa improves over MV-67 v3.",
+      "max_rolled_up_role_kappa_drop": -0.01,
+      "min_atomic_overall_role_kappa_floor": 0.55,
+      "min_split_child_roles_at_055": 4,
+      "max_outside_mean_share_increase": 0.05
+    },
+    "mixed_or_trade_off": {
+      "description": "All remaining valid runs where neither supports_atomic_hypothesis nor does_not_support_atomic_hypothesis triggers (e.g., rolled-up parent kappa or marks improve materially while 12-role atomic kappa lands in [0.5500, 0.6000), or roles advance while marks trade off)."
+    }
+  },
+  "gates": {
+    "kappa": {
+      "least": 0.6
+    },
+    "outside": {
+      "most": 0.25
+    },
+    "bootstrap": {
+      "resamples": 2000,
+      "seed": 67001,
+      "unit": "whole_document",
+      "ci": 0.95
+    },
+    "soft": {
+      "most_without": 0.05
+    },
+    "relabel": {
+      "share": 0.1,
+      "least": 0.85,
+      "seed": 67002
+    },
+    "examples": {
+      "least": 10,
+      "documents": 2,
+      "areas": 2,
+      "seed": 67003
+    },
+    "folds": {
+      "number": 5,
+      "seed": 67004
+    },
+    "audit": {
+      "number": 40,
+      "seed": 67005
+    }
+  },
+  "step2_contract": {
+    "f1_partial_parse_handling": "Chunks with any unanswered/None sentence after parsing MUST remain status='partial' (eligible for retry up to MAX_PARSE_ATTEMPTS) and are NEVER silently promoted to status='ok' in journals or collapsed into full-error-only counts in prose.",
+    "f2_guard_unit_tests": "Unit tests for non-local provider, non-local endpoint URL, and invalid model alias MUST invoke check_dual_local_config and endpoint guards directly (bypassing freeze-hash mismatch) and assert the specific guard refusal message.",
+    "gq_lease_recording": "Step 2 runner MUST read both GQ_LEASE_ID and GQ_LEASE environment variables (os.environ.get(\"GQ_LEASE_ID\") or os.environ.get(\"GQ_LEASE\")) when recording the active gpuqueue lease id in journal headers and run summaries, so lease ids are never logged as null.",
+    "pass_bars": {
+      "role_kappa_least": 0.6,
+      "mark_kappa_least": 0.6,
+      "outside_most": 0.25,
+      "relabel_least": 0.85
+    }
+  },
+  "first_requests": {
+    "A": {
+      "label": 1628,
+      "relabel": 165,
+      "total": 1793
+    },
+    "B": {
+      "label": 1628,
+      "relabel": 165,
+      "total": 1793
+    }
+  },
+  "step2_commands": {
+    "label_A_c0": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 90m -n \"embed-write MV-71 label A\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d114_atomic_scheme label A --out /work/embed-write/output/moves/mv71-r313 --prereg experiments/preregistration/d114_atomic_scheme.json",
+    "label_B_c2": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 60m -n \"embed-write MV-71 label B\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d114_atomic_scheme label B --out /work/embed-write/output/moves/mv71-r313 --prereg experiments/preregistration/d114_atomic_scheme.json",
+    "unload_c0_d089": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 1m -n \"embed-write MV-71 unload c0\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c0.qwen3.8-27b-hq",
+    "unload_c2_d089": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 1m -n \"embed-write MV-71 unload c2\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c2.gemma-26b",
+    "read_atomic": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-71 read\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.d114_atomic_scheme read --out /work/embed-write/output/moves/mv71-r313 --prereg experiments/preregistration/d114_atomic_scheme.json",
+    "compare_vs_mv67": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-71 compare\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.d114_atomic_scheme compare --out /work/embed-write/output/moves/mv71-r313 --mv67-dir /work/embed-write/output/moves/mv67-r313 --prereg experiments/preregistration/d114_atomic_scheme.json"
+  },
+  "sha256": {
+    "scheme.json": "4eb977a0b66464533a98186caafdc122474f34f9f8ef5ebec58562f9ee7e9d0a",
+    "rollup_map.json": "e4c97fd3f305b510350624daa6cb2688f8a6b0eff785b8a485f464a490f90372",
+    "sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2",
+    "freeze.json": "9cc0825e96b32946a652a0b3d101e92db026885ea7fb207131b5d26b335b52ab"
+  },
+  "upstream_sha256": {
+    "mv67-r313/sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2",
+    "mv67-r313/scheme.json": "516c97ed6f1c31aa4cdb023a7e0efaa25899ca29aa6649d23848532d3cbfe55b",
+    "mv67-r313/freeze.json": "7544f63a4fafd0ee9e8636fc44dd48c80288fc083c31b56d098af6e1da3faa9a",
+    "mv67-r313/run/report.json": "916646d7c8d0ec4606b1fae9c6fb464ecf5a246b0b3557ba9bec8c8329081000",
+    "mv67-r313/run/table.jsonl": "dea9631c5559f90007ca6459fe2bd221c0a0c732cb944ddd081586ea47ce1023",
+    "mv33-r313/freeze.json": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b"
+  },
+  "code_sha256": {
+    "d114_atomic_scheme.py": "fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb",
+    "d112_v3_scheme.py": "e6c4453f85734c30d4fe565d7faaeb774a790ca68511bb2e66315c5910119019",
+    "closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+    "card_rule.py": "737bc7e3bfdbef22e860d725431f0936964752eaf4a762612420ebdbec9410df"
+  }
+}
