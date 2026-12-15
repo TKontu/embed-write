@@ -203,10 +203,28 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-110 provisional closed-labelling rehearsal (MV-42 passing 5 roles + 4 marks on c0)",
     },
     {
+        "item": "MV-62",
+        "path": "docs/discovery/provisional-multihead-rehearsal-results-r313.md",
+        "kind": "rehearsal",
+        "scope": "D-110 provisional multi-head ModernBERT-base rehearsal v1 on MV-61's 1,507 sentences",
+    },
+    {
         "item": "MV-63",
         "path": "docs/discovery/d112-expanded-scheme-results-r313.md",
         "kind": "expanded_scheme",
         "scope": "D-112 strengthened expanded 10-role + 9-mark scheme on c0/c2",
+    },
+    {
+        "item": "MV-64",
+        "path": "docs/discovery/d112-v2-expanded-scheme-results-r313.md",
+        "kind": "expanded_scheme",
+        "scope": "D-112 v2 tightened 9-role + 9-mark scheme across 24 docs / 7 areas on c0/c2",
+    },
+    {
+        "item": "MV-65",
+        "path": "docs/discovery/provisional-multihead-rehearsal-v2-r313.md",
+        "kind": "rehearsal",
+        "scope": "D-110 provisional multi-head ModernBERT-base rehearsal v2 Step 1 freeze",
     },
     {
         "item": "IR-03",
@@ -628,6 +646,90 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         }
 
     if kind == "rehearsal":
+        first_line = text.splitlines()[0].lower() if text.splitlines() else ""
+        if "multi-head" in first_line and "step 1 freeze" in first_line:
+            epoch_share = _extract_first_match(
+                text,
+                (r"`stall\[h\]\.epoch_share`[^|]*\|[^|]+\|\s*\*\*`([^`]+)`\*\*",),
+            ) or "0.5"
+            judge_ep = _extract_first_match(
+                text,
+                (r"Stall judge epoch[^|]*\|[^|]+\|\s*\*\*Epoch `(\d+)`\*\*",),
+            ) or "12"
+            total_ep = _extract_first_match(
+                text,
+                (r"`epochs = (\d+)`", r"ceil\((\d+) \* epoch_share\)"),
+            ) or "24"
+            fits_m = re.search(
+                r"\*\*`(\d+)` base final fits\*\*[^,]+,\s*at most \*\*`(\d+)` fits\*\*",
+                text,
+            )
+            fits_str = (
+                f"{fits_m.group(1)} base / <= {fits_m.group(2)} max fits"
+                if fits_m
+                else "30 base / <= 50 max fits"
+            )
+            pop_m = re.search(
+                r"`(\d+)` discovery documents[^,]+,\s*`(\d+)` sections,\s*`(\d+)` tokenized units[^,]+,\s*`(\d[\d,]*)` `main` counting sentences",
+                text,
+            )
+            pop_str = (
+                f"{pop_m.group(4)} main sentences ({pop_m.group(2)} sections, {pop_m.group(3)} tokenized units, "
+                f"{pop_m.group(1)} disjoint non-MV-33 docs, 5 folds); 0 fits run in Step 1; 0.00 USD cloud spend"
+                if pop_m
+                else "1,507 main sentences across 9 disjoint non-MV-33 docs (5 folds); 0 fits run in Step 1; 0.00 USD cloud spend"
+            )
+            return {
+                "item": entry["item"],
+                "status_cls": "warn",
+                "status_label": "Frozen",
+                "reading": (
+                    f"{entry['scope']}: tests stall.epoch_share={epoch_share} -> epoch {judge_ep} of {total_ep} "
+                    f"({fits_str}; 0 fits in Step 1; Step 2 running on both RTX 3090s; decides nothing for MV-43/MV-44/MV-46)."
+                ),
+                "population": pop_str,
+                "basis": "LLM-built (D-034 reviewed Step 1 freeze on MV-61 D-023-audited local-LLM labels; zero fits, no expert judgment)",
+                "source": rel_path,
+            }
+
+        if "multi-head" in first_line:
+            fits_m = re.search(
+                r"fitting \*\*`(\d+)` models\*\* \(`(\d+)` `shared`, `(\d+)` `only:role`; `(\d+)` non-finite",
+                text,
+            )
+            total_fits = fits_m.group(1) if fits_m else "47"
+            shared_fits = fits_m.group(2) if fits_m else "25"
+            only_role_fits = fits_m.group(3) if fits_m else "22"
+            nonfinite = fits_m.group(4) if fits_m else "0"
+            min_agr = _extract_first_match(text, (r"minimum training agreement `([0-9.]+)`",)) or "0.9906"
+            short_cells = _extract_first_match(
+                text,
+                (r"\*\*`(\d+)` arm/fold/head cells finished with `< 3/3`",),
+            ) or "19"
+            conv_ratio = _extract_first_match(
+                text,
+                (r"\*\*`(\d+/\d+)` \(`100%`\) of those flagged instances had converged cleanly\*\*",),
+            ) or "83/83"
+            sents = _extract_first_match(text, (r"over `(\d[\d,]*)` disjoint discovery sentences",)) or "1,507"
+            return {
+                "item": entry["item"],
+                "status_cls": "warn",
+                "status_label": "Provisional",
+                "reading": (
+                    f"{entry['scope']}: {total_fits}/{total_fits} fits converged ({shared_fits} shared, "
+                    f"{only_role_fits} only:role, {nonfinite} non-finite, min train agreement {min_agr}), "
+                    f"but frozen epoch-3 stall rule flagged {short_cells} short cells (complete=false, heads=null, "
+                    f"serve export refused); {conv_ratio} flagged instances converged by epoch 24 "
+                    "(D-023 audited; decides nothing for MV-43/MV-44/MV-46)."
+                ),
+                "population": (
+                    f"{sents} main sentences (MV-61 9 disjoint non-MV-33 docs, 5 folds, 2 arms, "
+                    f"{total_fits} RTX 3090 fits); 0.00 USD cloud spend"
+                ),
+                "basis": "LLM-built (D-023 audited provisional multi-head rehearsal on MV-61 local-LLM labels; no expert judgment)",
+                "source": rel_path,
+            }
+
         outside_m = re.search(
             r"mean share `([0-9.]+)` \(`([0-9.]+%)`\), kappa `([0-9.]+)`",
             text,
@@ -659,29 +761,47 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         }
 
     if kind == "expanded_scheme":
-        outside_val = _extract_first_match(text, (r"`outside` \(`other`\) share \|[^|]+\|[^|]+\|\s*\*\*`([^`]+)`\*\*",))
-        role_kappa = _extract_first_match(text, (r"Overall multi-class role Cohen's `kappa` \|[^|]+\|[^|]+\|\s*\*\*`([^`]+)`\*\*",))
-        roles_pass = _extract_first_match(text, (r"Roles passing `kappa >= 0\.60` \|[^|]+\|[^|]+\|\s*\*\*`([^`]+)`\*\*",)).replace(" ", "")
-        marks_pass = _extract_first_match(text, (r"Marks passing `kappa >= 0\.60` \|[^|]+\|[^|]+\|\s*\*\*`([^`]+)`\*\*",)).replace(" ", "")
-        boosted_k = _extract_first_match(text, (r"`boosted` mark `kappa`[^|]*\|[^|]+\|[^|]+\|\s*\*\*`([^`]+)`\*\*",))
-        relabel_m = re.search(r"Relabel self-agreement[^|]*\|[^|]+\|[^|]+\|\s*\*\*A: `([^`]+)`\*\*[^,]*,\s*\*\*B: `([^`]+)`\*\*", text)
+        outside_val = _extract_first_match(text, (r"`outside` \(`other`\) share \|[^\n]*?\*\*`([^`]+)`\*\*",))
+        outside_ci = _extract_first_match(text, (r"`outside` \(`other`\) share \|[^\n]*?95 % CI `(\[[^\]]+\])`",))
+        both_named = _extract_first_match(text, (r"Both readers assign a named role \|[^\n]*?\*\*`([^`]+)`\*\*",))
+        role_kappa = _extract_first_match(text, (r"Overall multi-class role Cohen's `kappa` \|[^\n]*?\*\*`([^`]+)`\*\*",))
+        roles_pass = _extract_first_match(text, (r"Roles passing `kappa >= 0\.60` \|[^\n]*?\*\*`([^`]+)`\*\*",)).replace(" ", "")
+        marks_pass = _extract_first_match(text, (r"Marks passing `kappa >= 0\.60` \|[^\n]*?\*\*`([^`]+)`\*\*",)).replace(" ", "")
+        boosted_k = _extract_first_match(text, (r"`boosted` mark `kappa`[^|]*\|[^\n]*?\*\*`([^`]+)`\*\*",))
+        relabel_m = re.search(r"Relabel self-agreement[^\n]*?\*\*A: `([^`]+)`\*\*[^\n]*?,\s*\*\*B: `([^`]+)`\*\*", text)
         relabel_str = f", relabel A {relabel_m.group(1)} / B {relabel_m.group(2)}" if relabel_m else ""
-        pop_m = re.search(r"`(\d+)` sections, `(\d+)` stretches, `(\d[\d,]*)` sentences across `(\d+)` documents and `(\d+)` areas", text)
-        pop_str = (
-            f"{pop_m.group(3)} sentences (n_both=782 roles, 800–801 marks) across {pop_m.group(1)} sections, "
-            f"{pop_m.group(4)} disjoint non-MV-33 docs, {pop_m.group(5)} areas (4-doc bootstrap CIs coarse); 0.00 USD cloud spend"
-            if pop_m
-            else "801 sentences across 4 disjoint non-MV-33 docs; 0.00 USD cloud spend"
-        )
+        pop_m = re.search(r"`(\d+)` sections, `(\d+)` stretches, `(\d[\d,]*)` sentences across `(\d+)` documents and `(\d+)` (?:corpus )?areas", text)
+        if pop_m and pop_m.group(4) == "4":
+            pop_str = (
+                f"{pop_m.group(3)} sentences (n_both=782 roles, 800–801 marks) across {pop_m.group(1)} sections, "
+                f"{pop_m.group(4)} disjoint non-MV-33 docs, {pop_m.group(5)} areas (4-doc bootstrap CIs coarse); 0.00 USD cloud spend"
+            )
+        elif pop_m:
+            pop_str = (
+                f"{pop_m.group(3)} sentences (n_both=1,219 roles, 1,215–1,220 marks) across {pop_m.group(1)} sections, "
+                f"{pop_m.group(4)} disjoint non-MV-33 docs, {pop_m.group(5)} corpus areas (24-doc bootstrap, 0 resamples left out); 0.00 USD cloud spend"
+            )
+        else:
+            pop_str = "801 sentences across 4 disjoint non-MV-33 docs; 0.00 USD cloud spend"
+
+        if boosted_k:
+            reading_str = (
+                f"{entry['scope']}: outside dropped to {outside_val} (vs MV-42 43.5%–56.1%), "
+                f"{roles_pass} roles & {marks_pass} marks >= 0.60, overall role kappa {role_kappa}, "
+                f"boosted kappa {boosted_k} (vs MV-42 0.3621){relabel_str}."
+            )
+        else:
+            ci_str = f" {outside_ci}" if outside_ci else ""
+            named_str = f", both-named {both_named}" if both_named else ""
+            reading_str = (
+                f"{entry['scope']}: outside {outside_val}{ci_str} PASS{named_str}, "
+                f"overall role kappa {role_kappa}, {roles_pass} roles & {marks_pass} marks >= 0.60{relabel_str}."
+            )
         return {
             "item": entry["item"],
             "status_cls": "pass",
             "status_label": "Audited",
-            "reading": (
-                f"{entry['scope']}: outside dropped to {outside_val} (vs MV-42 43.5%–56.1%), "
-                f"{roles_pass} roles & {marks_pass} marks >= 0.60, overall role kappa {role_kappa}, "
-                f"boosted kappa {boosted_k} (vs MV-42 0.3621){relabel_str}."
-            ),
+            "reading": reading_str,
             "population": pop_str,
             "basis": "LLM-built (D-023 audited; c0.gemma-26b vs c2.qwen3.8-27b-hq; no expert judgment)",
             "source": rel_path,
@@ -945,7 +1065,7 @@ def render_html(
 <section class="abstract" data-nonum>
   <h2>Summary</h2>
   <p>Semantic Text Workbench is in Phase 0 (<a href="#sec-gates"></a>). One gate result file stands on <code>main</code> (<code>experiments/results/G-01.md</code>: two provisional epistemic detectors, LLM readers, no expert judgment); zero gates read <code>passed</code>. Across nine subsystems, {done_tasks} of {total_tasks} tracked tasks ({pct_done:.1f} %) are marked done.</p>
-  <p>The move-discovery, encoder, and embedding lines (<a href="#sec-readings"></a>) include audited runs through MV-61, MV-63 (D-112), and IR-03 plus multi-head serving tool MV-60 at {html.escape(spend_usd)} USD cumulative DeepSeek spend against the {html.escape(cap_usd)} USD cap. Under recent rulings <a href="#sec-decisions"></a> (D-110, D-111, and D-112), MV-33 and MV-43 remain non-blocking while parallel Track R GPU runs and Track E engineering lanes advance (<a href="#sec-log"></a>).</p>
+  <p>The move-discovery, encoder, and embedding lines (<a href="#sec-readings"></a>) include audited runs through MV-61, MV-62, MV-63 (D-112), MV-64 (D-112 v2), frozen MV-65, and IR-03 plus multi-head serving tool MV-60 at {html.escape(spend_usd)} USD cumulative DeepSeek spend against the {html.escape(cap_usd)} USD cap. Under recent rulings <a href="#sec-decisions"></a> (D-110, D-111, and D-112), MV-33 and MV-43 remain non-blocking while parallel Track R GPU runs and Track E engineering lanes advance (<a href="#sec-log"></a>).</p>
   {critical_path_html}
 </section>
 

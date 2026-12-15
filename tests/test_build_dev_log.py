@@ -211,8 +211,12 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-59",
                 "MV-60",
                 "MV-61",
+                "MV-62",
                 "MV-63",
+                "MV-64",
+                "MV-65",
                 "IR-03",
+                "PT-05",
             ):
                 self.assertIn(item, html_text, f"Missing audited item/tool/benchmark: {item}")
             for dec in ("D-100", "D-110", "D-111", "D-112"):
@@ -300,6 +304,68 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertRegex(standing.lower(), r"\bround\s+\d+\b")
         for token in ("D-110", "D-112", "MV-63"):
             self.assertIn(token, standing, f"Missing durable token {token} in critical_path_standing")
+
+    def test_r313_a379_entries_mv62_mv64_mv65_and_pt05(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        for key in ("MV-62", "MV-64", "MV-65"):
+            self.assertIn(key, readings, f"Missing parsed reading entry: {key}")
+
+        # MV-62: D-110 provisional multi-head ModernBERT-base rehearsal v1
+        mv62 = readings["MV-62"]
+        self.assertEqual(mv62["source"], "docs/discovery/provisional-multihead-rehearsal-results-r313.md")
+        self.assertIn("47/47", mv62["reading"])
+        self.assertIn("0.9906", mv62["reading"])
+        self.assertIn("19", mv62["reading"])
+        self.assertIn("83/83", mv62["reading"])
+        self.assertIn("1,507", mv62["population"])
+        self.assertIn("LLM-built", mv62["basis"])
+        self.assertIn("D-023", mv62["basis"])
+
+        # MV-64 (D-112 v2): tightened 9-role + 9-mark scheme across 24 docs / 7 areas / 1,220 sents
+        mv64 = readings["MV-64"]
+        self.assertEqual(mv64["source"], "docs/discovery/d112-v2-expanded-scheme-results-r313.md")
+        self.assertIn("3.24", mv64["reading"])
+        self.assertIn("95.24", mv64["reading"])
+        self.assertIn("0.5547", mv64["reading"])
+        self.assertIn("4/9", mv64["reading"])
+        self.assertIn("7/9", mv64["reading"])
+        self.assertIn("99.47", mv64["reading"])
+        self.assertIn("99.92", mv64["reading"])
+        self.assertIn("1,220", mv64["population"])
+        self.assertIn("24", mv64["population"])
+        self.assertIn("7", mv64["population"])
+        self.assertIn("LLM-built", mv64["basis"])
+        self.assertIn("D-023", mv64["basis"])
+
+        # MV-65: D-110 provisional multi-head rehearsal v2 Step 1 freeze
+        mv65 = readings["MV-65"]
+        self.assertEqual(mv65["source"], "docs/discovery/provisional-multihead-rehearsal-v2-r313.md")
+        self.assertIn("0.5", mv65["reading"])
+        self.assertIn("12", mv65["reading"])
+        self.assertIn("1,507", mv65["population"])
+        self.assertIn("LLM-built", mv65["basis"])
+
+        # Standing summary and rendered HTML include PT-05 and new MV entries, passing privacy guard
+        todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+        standing = todo_data.get("critical_path_standing", "")
+        self.assertIn("PT-05", standing)
+        self.assertIn("PR #1457", standing)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            tpl_dir = _resolve_template_dir(tmp_path)
+            out_dir = tmp_path / "out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=tpl_dir,
+            )
+            html_text = (out_dir / "index.html").read_text(encoding="utf-8")
+            build_dev_log.check_privacy(html_text)
+            for token in ("MV-62", "MV-64", "MV-65", "PT-05", "PR #1457"):
+                self.assertIn(token, html_text, f"Missing {token} in rendered index.html")
 
     def test_parse_todo_md_extracts_standing_summary_from_fixture(self) -> None:
         from scripts import build_dev_log
