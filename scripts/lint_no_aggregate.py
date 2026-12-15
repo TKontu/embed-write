@@ -25,8 +25,16 @@ import re
 from pathlib import Path
 
 
-DEFAULT_TARGETS = ('service/support_check.py', 'service/length_delta.py',
-                   'service/number_check.py', 'service/verify_panel.py')
+DEFAULT_TARGETS = (
+    'service/support_check.py',
+    'service/length_delta.py',
+    'service/number_check.py',
+    'service/verify_panel.py',
+    'service/move_check.py',
+    'service/meaning_check.py',
+    'service/register_fit_check.py',
+    'service/grammar_check.py',
+)
 NAME_RE = re.compile(r'(aggregate|overall|combined|composite|total)_?score'
                      r'|score_?(sum|total|mean|avg)|weighted_(sum|score)', re.I)
 COMBINERS = {'sum', 'mean', 'fmean', 'average'}

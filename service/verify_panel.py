@@ -30,7 +30,9 @@ corpus loops, no I/O, no network.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, Callable
 
 from service.length_delta import length_delta
@@ -146,6 +148,10 @@ _BUILDERS: dict[str, Callable[[str, str], AxisEntry]] = {
     "Length delta": _length_entry,
 }
 
+_OPTIONAL_AXES: frozenset[str] = frozenset(
+    axis for axis in AXIS_ORDER if axis not in _BUILDERS
+)
+
 
 def _unavailable(axis: str) -> AxisEntry:
     return AxisEntry(
@@ -159,10 +165,147 @@ def _unavailable(axis: str) -> AxisEntry:
     )
 
 
-def build_panel(original: str, candidate: str) -> VerificationPanel:
+def build_panel(
+    original: str,
+    candidate: str,
+    *,
+    axis_entries: Mapping[str, AxisEntry] | None = None,
+) -> VerificationPanel:
     """Assemble the verification panel for one passage pair; one entry per §5.9 axis."""
+    validated_entries: dict[str, AxisEntry] = {}
+    if axis_entries is not None:
+        if not isinstance(axis_entries, Mapping):
+            raise TypeError(
+                f"axis_entries must be a Mapping, got {type(axis_entries).__name__}"
+            )
+        for key, entry in axis_entries.items():
+            if not isinstance(key, str) or key not in _OPTIONAL_AXES:
+                if key in _BUILDERS:
+                    raise ValueError(
+                        f"cannot override deterministic axis {key!r} via axis_entries"
+                    )
+                raise ValueError(f"unknown or non-optional axis {key!r}")
+            if not isinstance(entry, AxisEntry):
+                raise TypeError(
+                    f"axis_entries[{key!r}] must be an AxisEntry, "
+                    f"got {type(entry).__name__}"
+                )
+            if entry.axis != key:
+                raise ValueError(
+                    f"axis_entries[{key!r}] has mismatched entry.axis {entry.axis!r}"
+                )
+            validated_entries[key] = entry
+
     entries = tuple(
-        _BUILDERS[axis](original, candidate) if axis in _BUILDERS else _unavailable(axis)
+        _BUILDERS[axis](original, candidate)
+        if axis in _BUILDERS
+        else validated_entries.get(axis, _unavailable(axis))
         for axis in AXIS_ORDER
     )
     return VerificationPanel(axes=entries, methods=(METHODS_DOC,))
+
+
+def _prepare_axis_kwargs(
+    name: str,
+    kwargs: Mapping[str, Any],
+    *,
+    require_gate: bool,
+    results_dir: Path | None,
+) -> dict[str, Any]:
+    if not isinstance(kwargs, Mapping):
+        raise TypeError(f"{name} must be a Mapping, got {type(kwargs).__name__}")
+    prepared = dict(kwargs)
+    prepared.setdefault("require_gate", require_gate)
+    if results_dir is not None:
+        prepared.setdefault("results_dir", results_dir)
+    return prepared
+
+
+def build_full_panel(
+    original: str,
+    candidate: str,
+    *,
+    move_kwargs: Mapping[str, Any] | None = None,
+    meaning_kwargs: Mapping[str, Any] | None = None,
+    register_kwargs: Mapping[str, Any] | None = None,
+    grammar_kwargs: Mapping[str, Any] | None = None,
+    results_dir: Path | None = None,
+    require_gate: bool = True,
+) -> VerificationPanel:
+    """Assemble a verification panel, lazily invoking any configured gated axes.
+
+    Each optional axis (``Move preserved``, ``Meaning preserved``, ``Register fit``,
+    ``Grammar``) is imported lazily and invoked only when its ``*_kwargs`` mapping
+    is provided; omitted axes remain ``status="not_available"``. Forwards
+    ``require_gate`` (default ``True``, invariant I6) and ``results_dir`` (when
+    provided) unless overridden in that axis's kwargs. Never combines, weights, or
+    ranks axes (invariant I8 / VF-10).
+    """
+    if not isinstance(require_gate, bool):
+        raise TypeError(
+            f"require_gate must be a bool, got {type(require_gate).__name__}"
+        )
+    for kw_name, kw_val in (
+        ("move_kwargs", move_kwargs),
+        ("meaning_kwargs", meaning_kwargs),
+        ("register_kwargs", register_kwargs),
+        ("grammar_kwargs", grammar_kwargs),
+    ):
+        if kw_val is not None and not isinstance(kw_val, Mapping):
+            raise TypeError(
+                f"{kw_name} must be a Mapping, got {type(kw_val).__name__}"
+            )
+
+    axis_entries: dict[str, AxisEntry] = {}
+
+    if move_kwargs is not None:
+        from service.move_check import move_axis_entry
+
+        prepared = _prepare_axis_kwargs(
+            "move_kwargs",
+            move_kwargs,
+            require_gate=require_gate,
+            results_dir=results_dir,
+        )
+        axis_entries["Move preserved"] = move_axis_entry(candidate, **prepared)
+
+    if meaning_kwargs is not None:
+        from service.meaning_check import meaning_axis_entry
+
+        prepared = _prepare_axis_kwargs(
+            "meaning_kwargs",
+            meaning_kwargs,
+            require_gate=require_gate,
+            results_dir=results_dir,
+        )
+        axis_entries["Meaning preserved"] = meaning_axis_entry(
+            original, candidate, **prepared
+        )
+
+    if register_kwargs is not None:
+        from service.register_fit_check import register_fit_axis_entry
+
+        prepared = _prepare_axis_kwargs(
+            "register_kwargs",
+            register_kwargs,
+            require_gate=require_gate,
+            results_dir=results_dir,
+        )
+        axis_entries["Register fit"] = register_fit_axis_entry(**prepared)
+
+    if grammar_kwargs is not None:
+        from service.grammar_check import grammar_axis_entry
+
+        prepared = _prepare_axis_kwargs(
+            "grammar_kwargs",
+            grammar_kwargs,
+            require_gate=require_gate,
+            results_dir=results_dir,
+        )
+        axis_entries["Grammar"] = grammar_axis_entry(candidate, **prepared)
+
+    return build_panel(
+        original,
+        candidate,
+        axis_entries=axis_entries if axis_entries else None,
+    )

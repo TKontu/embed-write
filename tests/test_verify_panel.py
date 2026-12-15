@@ -333,11 +333,15 @@ class BuildFullPanelTest(unittest.TestCase):
             )
 
         def entail_for(label: str, prob: float):
+            if label == LABEL_ENTAILS:
+                neutral, contra = round(1.0 - prob, 6), 0.0
+            else:
+                neutral, contra = 0.0, round(1.0 - prob, 6)
             return lambda _p, _h: EntailmentResult(
                 label=label,
                 entailment_prob=prob,
-                neutral_prob=max(0.0, 1.0 - prob),
-                contradiction_prob=0.0 if label == LABEL_ENTAILS else 0.9,
+                neutral_prob=neutral,
+                contradiction_prob=contra,
                 rationale="synthetic",
             )
 
@@ -418,6 +422,25 @@ class BuildFullPanelTest(unittest.TestCase):
             with self.subTest(kwarg_name=kwarg_name):
                 with self.assertRaises(TypeError):
                     panel_module.build_full_panel(ORIGINAL, ORIGINAL, **{kwarg_name: ["not", "mapping"]})
+
+    def test_zero_optional_kwargs_matches_build_panel_and_per_axis_override_works(self):
+        self.assertEqual(
+            panel_module.build_full_panel(ORIGINAL, ORIGINAL),
+            build_panel(ORIGINAL, ORIGINAL),
+        )
+        calls = {"move": 0, "meaning": 0, "grammar": 0}
+        kwargs = self._make_all_axis_kwargs(calls)
+        grammar_override = dict(kwargs["grammar_kwargs"], require_gate=False)
+        panel = panel_module.build_full_panel(
+            ORIGINAL,
+            ORIGINAL,
+            move_kwargs=kwargs["move_kwargs"],
+            grammar_kwargs=grammar_override,
+            require_gate=True,
+        )
+        self.assertEqual(panel.entry("Move preserved").status, "not_available")
+        self.assertEqual(panel.entry("Grammar").status, "ok")
+        self.assertEqual(calls, {"move": 0, "meaning": 0, "grammar": 1})
 
 
 if __name__ == "__main__":
