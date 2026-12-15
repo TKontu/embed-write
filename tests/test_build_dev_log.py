@@ -806,6 +806,88 @@ class TestBuildDevLog(unittest.TestCase):
                 "Rendered HTML must not leave literal backticks inside <strong>",
             )
 
+    def test_d113_regression_no_double_escaping_tldr_basis_and_tables(self) -> None:
+        from scripts import build_dev_log
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            tpl_dir = _resolve_template_dir(tmp_path)
+            out_dir = tmp_path / "d113-reg-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=tpl_dir,
+            )
+            html_text = (out_dir / "index.html").read_text(encoding="utf-8")
+
+            # 1. Zero double-escaped HTML entities anywhere in rendered HTML.
+            self.assertIsNone(
+                re.search(r"&amp;(?:amp|lt|gt|quot|#x27);", html_text),
+                "Rendered HTML must not contain double-escaped HTML entities",
+            )
+
+            # 2. TL;DR Summary appears before #sec-trajectory and has accurate basis attribution.
+            abstract_m = re.search(
+                r'<section class="abstract"[^>]*>(.*?)</section>',
+                html_text,
+                flags=re.DOTALL,
+            )
+            self.assertIsNotNone(abstract_m, "Expected <section class=\"abstract\"> TL;DR Summary")
+            assert abstract_m is not None
+            abstract_html = abstract_m.group(1)
+
+            self.assertIn("<h2>TL;DR Summary</h2>", abstract_html)
+            self.assertLess(
+                html_text.index('<section class="abstract"'),
+                html_text.index('<section id="sec-trajectory">'),
+                "TL;DR Summary must appear before #sec-trajectory",
+            )
+            self.assertNotIn(
+                "dual-reader local LLM coverage from 43.5",
+                abstract_html,
+                "TL;DR must not mislabel MV-42 cloud baseline as local LLM coverage",
+            )
+            self.assertIn(
+                "<code>MV-42</code>, cloud baseline",
+                abstract_html,
+                "TL;DR must explicitly distinguish MV-42 as the cloud baseline",
+            )
+            self.assertNotIn(
+                "Distilling those labels",
+                abstract_html,
+                "TL;DR must not misattribute MV-68 distillation to MV-67 via 'those labels'",
+            )
+            self.assertIn(
+                "v2 labels (<code>MV-64</code>)",
+                abstract_html,
+                "TL;DR must explicitly attribute MV-68 distillation to MV-64 (v2) labels",
+            )
+
+            # 3. Table 1 MV-42 row uses audited set-2 population (1,001 set-2 sents / 22 docs), not '907+ sents'.
+            llm_tab_m = re.search(
+                r'<table id="tab-llm-trajectory">.*?</table>',
+                html_text,
+                flags=re.DOTALL,
+            )
+            self.assertIsNotNone(llm_tab_m, "Expected Table 1 (#tab-llm-trajectory)")
+            assert llm_tab_m is not None
+            llm_tab_html = llm_tab_m.group(0)
+            self.assertNotIn("907+ sents", llm_tab_html)
+            self.assertIn("1,001 set-2 sents", llm_tab_html)
+            self.assertIn("22 docs", llm_tab_html)
+
+            # 4. Table 2 MV-66 D cell uses typographic minus U+2212 (−0.0498), not ASCII hyphen (-0.0498).
+            enc_tab_m = re.search(
+                r'<table id="tab-encoder-trajectory">.*?</table>',
+                html_text,
+                flags=re.DOTALL,
+            )
+            self.assertIsNotNone(enc_tab_m, "Expected Table 2 (#tab-encoder-trajectory)")
+            assert enc_tab_m is not None
+            enc_tab_html = enc_tab_m.group(0)
+            self.assertIn("\u22120.0498", enc_tab_html)
+            self.assertNotIn(">-0.0498<", enc_tab_html)
+
     def test_cli_invocation_writes_site(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
