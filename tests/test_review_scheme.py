@@ -103,6 +103,71 @@ class PageTest(unittest.TestCase):
             with self.subTest(pattern):
                 self.refuses(pattern, change)
 
+    def test_candidate_optional_note_and_fields_appear_in_margin_bubble_only(self):
+        data = copy.deepcopy(self.data)
+        data['candidates'][0]['note'] = 'Passed after one revision'
+        data['candidates'][0]['fields'] = {'Decided on': 'set 2', 'Near the line': 'kappa'}
+        view, _ = rs.page_data(data)
+        first = view['annotations'][0]
+        self.assertIn('Note: Passed after one revision.', first['body'])
+        self.assertEqual(first['fields'], {'Decided on': 'set 2', 'Near the line': 'kappa'})
+        self.assertNotIn('fields', view['annotations'][1])
+        rest = json.dumps({k: v for k, v in view.items() if k != 'annotations'}, ensure_ascii=False)
+        self.assertNotIn('Passed after one revision', rest)
+        self.refuses('fields', lambda d: d['candidates'][0].update(fields=['bad']))
+        self.refuses('note', lambda d: d['candidates'][0].update(note='  '))
+
+    def test_dropped_candidates_render_appendix_and_refuse_malformed(self):
+        data = copy.deepcopy(self.data)
+        data['dropped'] = [
+            {'kind': 'role', 'name': 'delta', 'definition': 'A spare role.', 'test': 'Is it spare?',
+             'reason': 'too rare in this order', 'note': 'Missed threshold slightly',
+             'fields': {'Decided on': 'set 1', 'Figures': 'κ = 0.674, share = 2.7%'}},
+            {'kind': 'mark', 'name': 'epsilon', 'definition': 'A spare mark.', 'test': 'Does it mark?',
+             'reason': 'failed on kappa'}]
+        view, shows = rs.page_data(data)
+        self.assertEqual(view['blocks'][-3], {'id': 'dropped-heading', 'type': 'h2',
+                                              'text': 'Candidates dropped by MV-42'})
+        self.assertEqual(view['blocks'][-2]['id'], 'dropped-1')
+        self.assertIn('delta', view['blocks'][-2]['text'])
+        self.assertIn('too rare in this order', view['blocks'][-2]['text'])
+        self.assertEqual(view['blocks'][-1]['id'], 'dropped-2')
+        dropped_ann = view['annotations'][-2:]
+        self.assertEqual([a['id'] for a in dropped_ann], ['d001', 'd002'])
+        self.assertEqual(shows['d001'], 'delta')
+        self.assertEqual(shows['d002'], 'epsilon')
+        self.assertEqual(dropped_ann[0]['title'], 'Dropped role: delta')
+        self.assertIn('Definition: A spare role.', dropped_ann[0]['body'])
+        self.assertIn('Test: Is it spare?', dropped_ann[0]['body'])
+        self.assertIn('Dropped: too rare in this order.', dropped_ann[0]['body'])
+        self.assertIn('Note: Missed threshold slightly.', dropped_ann[0]['body'])
+        self.assertEqual(dropped_ann[0]['fields'], {'Decided on': 'set 1', 'Figures': 'κ = 0.674, share = 2.7%'})
+        self.assertNotIn('fields', dropped_ann[1])
+        self.assertEqual([o['label'] for o in dropped_ann[0]['options']], ['Leave dropped', 'Keep'])
+        self.assertTrue(all(o['hint'] for o in dropped_ann[0]['options']))
+        self.assertIn('Leave dropped', view['option_hints'])
+        blocks = {b['id']: b['text'].encode('utf-16-le') for b in view['blocks']}
+        for a in dropped_ann:
+            self.assertEqual(blocks[a['block']][2 * a['start']:2 * a['end']].decode('utf-16-le'),
+                             next(b['text'] for b in view['blocks'] if b['id'] == a['block']))
+        for pattern, change in (
+                ('dropped', lambda d: d.update(dropped='bad')),
+                ('kind', lambda d: d.update(dropped=[{'kind': 'move', 'name': 'x', 'definition': 'a',
+                                                      'test': 'b', 'reason': 'c'}])),
+                ('reason', lambda d: d.update(dropped=[{'kind': 'role', 'name': 'x', 'definition': 'a',
+                                                        'test': 'b'}])),
+                ('twice', lambda d: d.update(dropped=[{'kind': 'role', 'name': 'Alpha', 'definition': 'a',
+                                                       'test': 'b', 'reason': 'c'}])),
+                ('twice', lambda d: d.update(dropped=[{'kind': 'role', 'name': 'x', 'definition': 'a',
+                                                       'test': 'b', 'reason': 'c'},
+                                                      {'kind': 'mark', 'name': 'X', 'definition': 'a',
+                                                       'test': 'b', 'reason': 'c'}])),
+                ('meta', lambda d: d.update(meta={'Note': 'delta was dropped'},
+                                            dropped=[{'kind': 'role', 'name': 'delta', 'definition': 'a',
+                                                      'test': 'b', 'reason': 'c'}]))):
+            with self.subTest(pattern):
+                self.refuses(pattern, change)
+
 
 class BuildTest(unittest.TestCase):
     def setUp(self):
@@ -175,6 +240,34 @@ class BuildTest(unittest.TestCase):
                               ({}, {first: {'choice': 'Other'}}), ({}, {first: {'choice': None, 'note': 5}})):
             with self.subTest(answers=answers), self.assertRaises(Refusal):
                 rs.summary(self.out, self.save({**doc, **over}, answers))
+
+    def test_build_and_summary_count_dropped_candidate_answers(self):
+        data = scheme()
+        data['dropped'] = [
+            {'kind': 'role', 'name': 'delta', 'definition': 'A spare role.', 'test': 'Is it spare?',
+             'reason': 'too rare in this order'},
+            {'kind': 'mark', 'name': 'epsilon', 'definition': 'A spare mark.', 'test': 'Does it mark?',
+             'reason': 'failed on kappa'}]
+        (self.out / 'freeze.json').write_text(json.dumps(data), encoding='utf-8')
+        got, doc = self.built()
+        self.assertEqual((got['candidates'], got['examples'], got['dropped']), (3, 6, 2))
+        q_ids = [a['id'] for a in doc['annotations'] if a['id'].startswith('q')]
+        d_ids = [a['id'] for a in doc['annotations'] if a['id'].startswith('d')]
+        self.assertEqual(len(d_ids), 2)
+        path = self.save(doc, {q_ids[0]: {'choice': 'Keep'}, q_ids[1]: {'choice': 'Drop'},
+                               q_ids[2]: {'choice': 'Keep'}, d_ids[0]: {'choice': 'Keep', 'note': 'bring back'},
+                               d_ids[1]: {'choice': 'Leave dropped'}})
+        s = rs.summary(self.out, path)
+        self.assertEqual(s['dropped'], 2)
+        self.assertEqual(s['dropped_answered'], 2)
+        self.assertEqual(s['dropped_choices'], {'Leave dropped': 1, 'Keep': 1})
+        self.assertEqual(s['comments'], 1)
+        self.assertTrue(s['complete'])
+        # Invalid choice for a dropped item must be refused
+        with self.assertRaises(Refusal):
+            rs.summary(self.out, self.save(doc, {d_ids[0]: {'choice': 'Rename'}}))
+        with self.assertRaises(Refusal):
+            rs.summary(self.out, self.save(doc, {q_ids[0]: {'choice': 'Leave dropped'}}))
 
 
 if __name__ == '__main__':

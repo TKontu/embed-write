@@ -176,6 +176,12 @@ class DraftTests(Scheme):
                 mock.patch.object(rs, 'TEMPLATE_SHA', hashlib.sha256(template.read_bytes()).hexdigest()):
             got = rs.build(out, root)
         self.assertEqual((got['candidates'], got['examples'], got['sections']), (7, 42, 2))
+        self.assertEqual(got['dropped'], 1)
+        self.assertTrue(all('fields' in c and 'MV-42' in c['fields'] for c in data['candidates']))
+        self.assertEqual(len(data['dropped']), 1)
+        self.assertEqual(data['dropped'][0]['name'], 'method')
+        self.assertEqual(data['dropped'][0]['reason'], t.RARE)
+        self.assertIn('Figures', data['dropped'][0]['fields'])
 
     def test_it_refuses_without_its_inputs_and_for_a_result_that_is_not_the_labels(self):
         path = self.person/'freeze.json'
