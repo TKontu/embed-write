@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from analysis.disagreement_monitor import DisagreementMonitor
-from analysis.signal_gates import SignalFlag
+from analysis.signal_gates import SignalFlag, default_flags
 from analysis.signals import Signal
 from analysis.slow_cache import CacheStats as SlowCacheStats
 from analysis.slow_cache import SlowLayerCache
@@ -35,7 +35,7 @@ def _make_signal(
     *,
     node_id: str = "n1",
     level: str = "paragraph",
-    kind: str = "claim_drift",
+    kind: str = "move",
     layer: str = "provisional",
     value: object = 0.25,
 ) -> Signal:
@@ -46,7 +46,8 @@ def _make_signal(
         layer=layer,
         value=value,
         confidence=0.8,
-        explanation="synthetic test signal",
+        method_ref="test/synthetic",
+        computed_at="2026-12-15T00:00:00Z",
     )
 
 
@@ -267,26 +268,26 @@ class TestAppDebugPanel(unittest.TestCase):
 
     def test_disagreement_monitor_integration_and_i8_no_aggregate(self) -> None:
         monitor = DisagreementMonitor(window_size=10)
-        # Kind 'a_kind': 1 agreement, 1 disagreement -> rate 0.5
+        # Kind 'move': 1 agreement, 1 disagreement -> rate 0.5
         monitor.observe(
-            _make_signal(kind="a_kind", layer="provisional", value=1),
-            _make_signal(kind="a_kind", layer="confirmed", value=1),
+            _make_signal(kind="move", layer="provisional", value=1),
+            _make_signal(kind="move", layer="confirmed", value=1),
             "h1",
         )
         monitor.observe(
-            _make_signal(kind="a_kind", layer="provisional", value=1),
-            _make_signal(kind="a_kind", layer="confirmed", value=2),
+            _make_signal(kind="move", layer="provisional", value=1),
+            _make_signal(kind="move", layer="confirmed", value=2),
             "h2",
         )
-        # Kind 'b_kind': 1 disagreement -> rate 1.0
+        # Kind 'support': 1 disagreement -> rate 1.0
         monitor.observe(
-            _make_signal(kind="b_kind", layer="provisional", value="x"),
-            _make_signal(kind="b_kind", layer="confirmed", value="y"),
+            _make_signal(kind="support", layer="provisional", value="x"),
+            _make_signal(kind="support", layer="confirmed", value="y"),
             "h3",
         )
 
         panel = build_debug_panel(disagreement=monitor)
-        self.assertEqual([d.kind for d in panel.disagreement], ["a_kind", "b_kind"])
+        self.assertEqual([d.kind for d in panel.disagreement], ["move", "support"])
         self.assertEqual(panel.disagreement[0].total, 2)
         self.assertEqual(panel.disagreement[0].disagreements, 1)
         self.assertAlmostEqual(panel.disagreement[0].rate, 0.5)
@@ -324,13 +325,15 @@ class TestAppDebugPanel(unittest.TestCase):
                 "# G-02\n\n## Verdict\n\nnot passed\n",
                 encoding="utf-8",
             )
-            registry = FlagRegistry()
-            registry.register("feat_ok", gate="G-01", enabled=True, reason="G-01 passed")
-            registry.register("feat_bad", gate="G-02", enabled=True, reason="premature enable")
+            registry = FlagRegistry.from_dict(
+                {
+                    "feat_ok": {"gate": "G-01", "enabled": True, "reason": "G-01 passed"},
+                    "feat_bad": {"gate": "G-02", "enabled": True, "reason": "premature enable"},
+                }
+            )
 
-            flags = {
-                "sig_bad": SignalFlag(name="sig_bad", gates=("G-02",), enabled=True),
-            }
+            flags = default_flags()
+            flags["register_fit"] = SignalFlag(kind="register_fit", gates=("G-06",), enabled=True)
             panel = build_debug_panel(
                 results_dir=results_dir,
                 flags=flags,
@@ -343,7 +346,7 @@ class TestAppDebugPanel(unittest.TestCase):
             # Both the premature registry flag and the premature signal flag are reported as I6 violations
             self.assertGreaterEqual(len(panel.gates.violations), 2)
             self.assertTrue(any("feat_bad" in v for v in panel.gates.violations))
-            self.assertTrue(any("sig_bad" in v for v in panel.gates.violations))
+            self.assertTrue(any("register_fit" in v for v in panel.gates.violations))
 
     def test_read_only_non_mutation_i5(self) -> None:
         seg = SegmentationCache(lambda s: [s], max_entries=4)
@@ -354,12 +357,13 @@ class TestAppDebugPanel(unittest.TestCase):
         tracker.record("embed", 12.5)
         monitor = DisagreementMonitor(window_size=10)
         monitor.observe(
-            _make_signal(kind="k1", layer="provisional", value=1),
-            _make_signal(kind="k1", layer="confirmed", value=2),
+            _make_signal(kind="move", layer="provisional", value=1),
+            _make_signal(kind="move", layer="confirmed", value=2),
             "h1",
         )
-        registry = FlagRegistry()
-        registry.register("f1", gate="G-01", enabled=True, reason="violation test")
+        registry = FlagRegistry.from_dict(
+            {"f1": {"gate": "G-01", "enabled": True, "reason": "violation test"}}
+        )
 
         before_seg = seg.stats()
         before_slow = slow.stats()
@@ -396,16 +400,17 @@ class TestAppDebugPanel(unittest.TestCase):
         tracker.record("fast_pass", 3.5)
         monitor = DisagreementMonitor(window_size=10)
         monitor.observe(
-            _make_signal(kind="tone_shift", layer="provisional", value="a"),
-            _make_signal(kind="tone_shift", layer="confirmed", value="b"),
+            _make_signal(kind="register_fit", layer="provisional", value="a"),
+            _make_signal(kind="register_fit", layer="confirmed", value="b"),
             "h9",
         )
 
         with tempfile.TemporaryDirectory() as tmp:
             results_dir = Path(tmp)
             (results_dir / "G-01.md").write_text("# G-01\n\n## Verdict\n\npassed\n", encoding="utf-8")
-            registry = FlagRegistry()
-            registry.register("bad_flag", gate="G-02", enabled=True, reason="testing")
+            registry = FlagRegistry.from_dict(
+                {"bad_flag": {"gate": "G-02", "enabled": True, "reason": "testing"}}
+            )
 
             panel = build_debug_panel(
                 caches={"seg": seg},
@@ -423,7 +428,7 @@ class TestAppDebugPanel(unittest.TestCase):
         self.assertEqual(set(parsed.keys()), {"caches", "disagreement", "gates", "latency"})
         self.assertEqual(parsed["caches"][0]["name"], "seg")
         self.assertEqual(parsed["latency"][0]["operation"], "fast_pass")
-        self.assertEqual(parsed["disagreement"][0]["kind"], "tone_shift")
+        self.assertEqual(parsed["disagreement"][0]["kind"], "register_fit")
         self.assertEqual(parsed["gates"]["passed_count"], 1)
 
         text = format_debug_panel(panel)
@@ -432,11 +437,23 @@ class TestAppDebugPanel(unittest.TestCase):
         self.assertIn("Latency:", text)
         self.assertIn("fast_pass", text)
         self.assertIn("Layer Disagreement:", text)
-        self.assertIn("tone_shift", text)
+        self.assertIn("register_fit", text)
         self.assertIn("Gates:", text)
         self.assertIn("G-01", text)
         self.assertIn("Violations:", text)
         self.assertIn("bad_flag", text)
+
+    def test_empty_panel_formatting_and_json(self) -> None:
+        panel = build_debug_panel()
+        as_dict = panel.to_dict()
+        self.assertEqual(as_dict["caches"], [])
+        self.assertEqual(as_dict["latency"], [])
+        self.assertEqual(as_dict["disagreement"], [])
+        text = format_debug_panel(panel)
+        self.assertIn("Caches:\n  (none)", text)
+        self.assertIn("Latency:\n  (none)", text)
+        self.assertIn("Layer Disagreement:\n  (none)", text)
+        self.assertIn("Gates:", text)
 
     def test_invalid_builder_arguments_rejected(self) -> None:
         with self.assertRaises(DebugPanelError):
