@@ -534,15 +534,63 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertIn("D-023", mv67["basis"])
         self.assertIn("LLM-built", mv67["basis"])
 
-        # MV-68 Step 1 freeze (D-112 v2 balanced-loss rehearsal)
+        # MV-68 Step 2 audited results (D-112 v2 balanced-loss rehearsal over MV-64)
         mv68 = readings["MV-68"]
-        self.assertEqual(mv68["source"], "docs/discovery/d112-v2-balanced-loss-rehearsal-r313.md")
-        for tok in ("role=1.0", "1/9", "10 active heads", "skip_marks=[]", "0.5", "12", "both RTX 3090s"):
-            self.assertIn(tok, mv68["reading"], f"Missing MV-68 Step 1 token {tok!r} in reading")
-        for tok in ("1,220", "61 sections", "77 tokenized units", "24", "7"):
+        self.assertEqual(mv68["source"], "docs/discovery/d112-v2-balanced-loss-rehearsal-results-r313.md")
+        for tok in (
+            "role=1.0",
+            "1/9",
+            "31 fits",
+            "16 shared",
+            "15 only:role",
+            "complete=true",
+            "4,054.4 s",
+            "0.5285",
+            "+0.0732",
+            "0.4970",
+            "+0.0316",
+            "quantified 0.7218",
+            "257/257",
+            "0.000e+00",
+            "hedged",
+            "signposting_or_metadiscourse",
+        ):
+            self.assertIn(tok, mv68["reading"], f"Missing MV-68 Step 2 token {tok!r} in reading")
+        for tok in ("1,220", "24", "7", "31 RTX 3090 fits"):
             self.assertIn(tok, mv68["population"], f"Missing MV-68 population token {tok!r}")
         self.assertIn("MV-64", mv68["basis"])
+        self.assertIn("D-023", mv68["basis"])
         self.assertIn("LLM-built", mv68["basis"])
+
+        # PR #1474 nit: Step 1 rehearsal parser generalizes src_dataset beyond MV-61/MV-64
+        synthetic_step1 = (
+            "# MV-69 · D-112 v3 multi-head rehearsal: step 1 freeze\n\n"
+            "> D-034 Step 1 freeze on MV-67's D-023-audited `table.jsonl`.\n\n"
+            "- `14` non-MV-33 discovery documents spanning `5` corpus areas, `42` sections, "
+            "`55` tokenized units, `1,212` `main` counting sentences.\n"
+            "- Active heads (`10` total, `skip_marks = []`), `epochs = 24`, `epoch_share: 0.5`, `judge_ep = 12`.\n"
+            "- **`30` base final fits** (15 shared + 15 only:role), at most **`50` fits**.\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            rel = "docs/discovery/synthetic-step1.md"
+            doc_path = tmp_path / rel
+            doc_path.parent.mkdir(parents=True, exist_ok=True)
+            doc_path.write_text(synthetic_step1, encoding="utf-8")
+            parsed_s1 = build_dev_log._parse_single_reading(
+                tmp_path,
+                {
+                    "item": "MV-69",
+                    "path": rel,
+                    "kind": "rehearsal",
+                    "scope": "Synthetic Step 1 freeze",
+                },
+            )
+            self.assertIsNotNone(parsed_s1)
+            assert parsed_s1 is not None
+            self.assertIn("MV-67", parsed_s1["basis"])
+            self.assertNotIn("MV-61", parsed_s1["basis"])
+            self.assertNotIn("MV-64", parsed_s1["basis"])
 
         # PR #1466 nit: generalized multi-head Step 2 parser does not leak MV-61/MV-65 fallbacks
         synthetic_step2 = (
@@ -582,18 +630,29 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertNotIn("0.8235", parsed["reading"])
             self.assertNotIn("569/569", parsed["reading"])
 
-        # Rendered HTML includes MV-66 Step 2, MV-67 Step 2, MV-68 Step 1, VF-07/VF-10, FT-01..03, passes privacy
+        # Rendered HTML includes MV-66/67/68 Step 2, MV-69/MV-70, CE-03/CE-04/EVIDENCE.md, FT-01..04, passes privacy & determinism
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
             tpl_dir = _resolve_template_dir(tmp_path)
             out_dir = tmp_path / "out"
+            out_dir_2 = tmp_path / "out2"
             build_dev_log.build_dev_log(
                 repo_root=REPO_ROOT,
                 out_dir=out_dir,
                 template_dir=tpl_dir,
             )
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir_2,
+                template_dir=tpl_dir,
+            )
             html_text = (out_dir / "index.html").read_text(encoding="utf-8")
+            html_text_2 = (out_dir_2 / "index.html").read_text(encoding="utf-8")
+            self.assertEqual(html_text, html_text_2, "Repeated build_dev_log output must be deterministic")
+            self.assertEqual((out_dir / "report.css").read_bytes(), (tpl_dir / "report.css").read_bytes())
+            self.assertEqual((out_dir / "report.js").read_bytes(), (tpl_dir / "report.js").read_bytes())
             build_dev_log.check_privacy(html_text)
+            self.assertNotIn("frozen MV-68", html_text)
             for token in (
                 "MV-66",
                 "0.4553",
@@ -606,11 +665,17 @@ class TestBuildDevLog(unittest.TestCase):
                 "7/9",
                 "MV-68",
                 "role=1.0",
-                "VF-07",
-                "VF-10",
+                "0.5285",
+                "+0.0316",
+                "+0.0732",
+                "0.7218",
+                "MV-69",
+                "MV-70",
+                "CE-03",
+                "CE-04",
+                "EVIDENCE.md",
                 "FT-01",
-                "FT-02",
-                "FT-03",
+                "FT-04",
             ):
                 self.assertIn(token, html_text, f"Missing {token!r} in rendered index.html")
 
