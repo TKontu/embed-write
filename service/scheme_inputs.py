@@ -109,6 +109,12 @@ def _section(view, key, carried) -> dict:
     return dict(document=key[0], heading=view['heading'] or '(no heading)', paragraphs=paragraphs)
 
 
+def _fmt(value, *, pct=False) -> str:
+    if not isinstance(value, (int, float)):
+        return 'n/a'
+    return f'{value:.1%}' if pct else f'{value:.3f}'
+
+
 def _beside(rows, merge, person) -> dict:
     """What is named beside a candidate and decides nothing. ``rows``: its rows in the result, the first its own."""
     first = rows[0]
@@ -116,7 +122,42 @@ def _beside(rows, merge, person) -> dict:
     return dict(near_the_line=figures['near_the_line'],
                 decided_on_set_2=(merge['set'] if merge else first['decided_on_set']) == 2,
                 only_d_in_mv41=[x['name'] for x in rows if x.get('only_d_in_mv41')],
-                person=person.get(first['number'], ct.UNCHECKED) if first['kind'] == 'role' else ct.UNCHECKED)
+                person=person.get(first['number'], ct.UNCHECKED) if first['kind'] == 'role' else ct.UNCHECKED,
+                kappa=figures['kappa'], mean_share=figures['mean_share'])
+
+
+def _candidate_fields(rows, merge, beside) -> dict:
+    first = rows[0]
+    outcome = 'merged' if merge else first['outcome']
+    fields = {'MV-42': f'{outcome}; κ = {_fmt(beside["kappa"])}, share = {_fmt(beside["mean_share"], pct=True)}',
+              'Decided on': 'set 2' if beside['decided_on_set_2'] else 'set 1'}
+    if beside['near_the_line']:
+        fields['Near the line'] = ', '.join(beside['near_the_line'])
+    if not merge and first['decided_on_set'] == 1 and 'set 2' in first['figures']:
+        s2 = first['figures']['set 2']
+        fields['Set-2 check'] = f'κ = {_fmt(s2["kappa"])}, share = {_fmt(s2["mean_share"], pct=True)}'
+    if beside['only_d_in_mv41']:
+        fields['Only D in MV-41'] = ', '.join(beside['only_d_in_mv41'])
+    if first['kind'] == 'role':
+        fields['Person check'] = beside['person']
+    return fields
+
+
+def _dropped_fields(row, beside, failed_merges) -> dict:
+    fields = {'Decided on': 'set 2' if beside['decided_on_set_2'] else 'set 1',
+              'Figures': f'κ = {_fmt(beside["kappa"])}, share = {_fmt(beside["mean_share"], pct=True)}'}
+    if beside['near_the_line']:
+        fields['Near the line'] = ', '.join(beside['near_the_line'])
+    if row['kind'] == 'role' and row['number'] in failed_merges:
+        notes = []
+        for m in failed_merges[row['number']]:
+            others = [name for num, name in zip(m['roles'], m['names']) if num != row['number']]
+            notes.append(f'with {", ".join(others)}: κ = {_fmt(m["figures"]["kappa"])}, '
+                         f'share = {_fmt(m["figures"]["mean_share"], pct=True)} (failed)')
+        fields['Merge tested'] = '; '.join(notes)
+    if beside['only_d_in_mv41']:
+        fields['Only D in MV-41'] = ', '.join(beside['only_d_in_mv41'])
+    return fields
 
 
 def _draft(work, result, sections, examples, longest_words, seed) -> tuple[dict, dict]:
@@ -130,6 +171,11 @@ def _draft(work, result, sections, examples, longest_words, seed) -> tuple[dict,
     new = {(x['kind'], x['number']): x['new'] for x in work.revisions()['stand']} if stands else {}
     wording = lambda key: work.row(key) | new.get(key, {})
     merges = {m['into']: dict(m, set=got['role_set']) for m in result['roles']['merges'] if m['passes']}
+    failed_merges = {}
+    for m in result['roles']['merges']:
+        if not m['passes']:
+            for num in m['roles']:
+                failed_merges.setdefault(num, []).append(m)
     person = {x['number']: x['state'] for x in (work.held('person.json') or {}).get('roles', [])}
 
     page = [('role', [i, *(k for k in merges.get(i, dict(roles=[]))['roles'] if k != i)]) for i in got['left']]
@@ -150,14 +196,17 @@ def _draft(work, result, sections, examples, longest_words, seed) -> tuple[dict,
     for c, places in given.items():
         kind, *numbers = c
         its = dict(kind=kind) | _joined([wording((kind, n)) for n in numbers])
-        beside = _beside([rows[kind, n] for n in numbers], merges.get(numbers[0]) if kind == 'role' else None, person)
+        c_rows = [rows[kind, n] for n in numbers]
+        merge = merges.get(numbers[0]) if kind == 'role' else None
+        beside = _beside(c_rows, merge, person)
         if len(numbers) > 1:
             beside['joined_from'] = [rows[kind, n]['name'] for n in numbers]
         beside |= dict(examples=len(picked[c]), both_readers_gave=len(places))
         if not picked[c]:
             without.append(its | beside)
             continue
-        candidates.append(its | dict(question=QUESTIONS[kind].format(name=its['name'])))
+        candidates.append(its | dict(question=QUESTIONS[kind].format(name=its['name']),
+                                     fields=_candidate_fields(c_rows, merge, beside)))
         listed.append(dict(kind=kind, name=its['name']) | beside)
         for key, i in picked[c]:
             at = carried[key].setdefault(i, {})
@@ -165,10 +214,18 @@ def _draft(work, result, sections, examples, longest_words, seed) -> tuple[dict,
                 at['role'] = its['name']
             else:
                 at.setdefault('marks', []).append(its['name'])
-    dropped = [dict(kind=key[0], **_joined([wording(key)]), reason=x['reason'], **_beside([x], None, person))
-               for key, x in rows.items() if x['outcome'] == ct.OUTCOMES[3]]
+    dropped, dropped_draft = [], []
+    for key, x in rows.items():
+        if x['outcome'] != ct.OUTCOMES[3]:
+            continue
+        b = _beside([x], None, person)
+        entry = dict(kind=key[0], **_joined([wording(key)]), reason=x['reason'])
+        dropped.append(entry | b)
+        dropped_draft.append(entry | dict(fields=_dropped_fields(x, b, failed_merges)))
     draft = dict(candidates=candidates, not_shown=hidden,
                  sections=[_section(views[key], key, carried[key]) for key in taken])
+    if dropped_draft:
+        draft['dropped'] = dropped_draft
     return draft, dict(candidates=listed, dropped=dropped, without_example=without)
 
 
