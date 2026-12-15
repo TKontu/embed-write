@@ -17,7 +17,31 @@ import numpy as np
 from experiments import closed_labelling as cl
 from experiments import closed_labelling_gold as gold
 from experiments import move_tagger_multi as mtm
+from service import review_placement as rp
 from tests.test_move_tagger_multi import FakeEngine, invented_config as _mtm_invented_config
+
+TEMPLATE_SHA = gold.TEMPLATE_SHA  # captured at import time before any test patches gold.TEMPLATE_SHA
+_SYNTHETIC_TEMPLATE = b'<!doctype html><script type="application/json" id="review-data">\n{}\n</script>'
+
+
+class _GoldTemplateTestCase(unittest.TestCase):
+    """Patch gold.TEMPLATE / gold.TEMPLATE_SHA with a temp doc-review template so tests never need /work/reviewserver."""
+
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tpl = Path(tmp.name) / 'index.html'
+        tpl.write_bytes(_SYNTHETIC_TEMPLATE)
+        tpl_sha = hashlib.sha256(_SYNTHETIC_TEMPLATE).hexdigest()
+        for target, name, value in (
+            (gold, 'TEMPLATE', tpl),
+            (gold, 'TEMPLATE_SHA', tpl_sha),
+            (rp, 'TEMPLATE', tpl),
+        ):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
 
 
 def _invented_scheme():
@@ -174,7 +198,10 @@ def _make_server_answers(page_id, page_sha256, choices_by_id, notes_by_id=None):
     }
 
 
-class GoldBuildTests(unittest.TestCase):
+class GoldBuildTests(_GoldTemplateTestCase):
+    def test_pinned_template_sha_constant(self):
+        self.assertEqual(TEMPLATE_SHA, '4ae06ca19afceb65d6568fd083bf71e2f6020dab6d96ac06582bdcad6c9ba0a6')
+
     def test_build_is_blind_with_hints_appendix_and_zero_model_answers(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
@@ -246,6 +273,13 @@ class GoldBuildTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as ctx:
                     gold.build(scheme_p, sections_p, cfg_p, base / 'out2', base / 'root2')
                 self.assertIn('template', str(ctx.exception).lower())
+
+            # 2b. Missing template refusal
+            missing_tpl = base / 'does_not_exist_template.html'
+            with mock.patch.object(gold, 'TEMPLATE', missing_tpl):
+                with self.assertRaises(SystemExit) as ctx:
+                    gold.build(scheme_p, sections_p, cfg_p, base / 'out2b', base / 'root2b')
+                self.assertIn('missing', str(ctx.exception).lower())
 
             # 3. Tracked-repo output guard
             tracked_out = gold.REPO / 'experiments' / '_mv59_forbidden_out'
@@ -371,14 +405,25 @@ class GoldBuildTests(unittest.TestCase):
             self.assertIn('example', str(ctx.exception).lower())
 
     def test_build_succeeds_without_host_reviewserver_template(self):
+        self.assertFalse(str(gold.TEMPLATE).startswith('/work/reviewserver'))
         real_is_file = Path.is_file
+        real_read_bytes = Path.read_bytes
 
-        def _hide_reviewserver(path_self):
+        def _hide_reviewserver_is_file(path_self):
             if str(path_self).startswith('/work/reviewserver'):
                 return False
             return real_is_file(path_self)
 
-        with tempfile.TemporaryDirectory() as td, mock.patch.object(Path, 'is_file', _hide_reviewserver):
+        def _block_reviewserver_read_bytes(path_self):
+            if str(path_self).startswith('/work/reviewserver'):
+                raise AssertionError(f'unexpected read of host reviewserver path: {path_self}')
+            return real_read_bytes(path_self)
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            mock.patch.object(Path, 'is_file', _hide_reviewserver_is_file),
+            mock.patch.object(Path, 'read_bytes', _block_reviewserver_read_bytes),
+        ):
             base = Path(td)
             scheme_p = base / 'scheme.json'
             sections_p = base / 'sections.jsonl'
@@ -390,7 +435,7 @@ class GoldBuildTests(unittest.TestCase):
             self.assertEqual(res['counts']['sentences'], 2)
 
 
-class GoldSummaryAndReadTests(unittest.TestCase):
+class GoldSummaryAndReadTests(_GoldTemplateTestCase):
     def _setup_run(self, base: Path, *, cfg_overrides=None, n_docs=4, sents_per_doc=4):
         scheme = _invented_scheme()
         sections = _invented_sections(n_docs=n_docs, sents_per_doc=sents_per_doc)
@@ -681,7 +726,7 @@ class GoldSummaryAndReadTests(unittest.TestCase):
             )
 
 
-class GoldBlendTests(unittest.TestCase):
+class GoldBlendTests(_GoldTemplateTestCase):
     def test_blend_math_counts_false_top_up_dedup_and_unsure_skipped(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
@@ -838,7 +883,7 @@ class GoldBlendTests(unittest.TestCase):
             self.assertTrue(blended_p.is_file())
 
 
-class EndToEndMV57ToMV59ToMV58Tests(unittest.TestCase):
+class EndToEndMV57ToMV59ToMV58Tests(_GoldTemplateTestCase):
     def test_mv57_to_mv59_to_mv58_blended_gold_trains_without_entering_eval_mask(self):
         """Full MV-57 -> MV-59 (build/summary/read/blend) -> MV-58 (plan/fit/predict/read) with top_up_in_train=True."""
         class _Handler(http.server.BaseHTTPRequestHandler):
@@ -1026,7 +1071,7 @@ class EndToEndMV57ToMV59ToMV58Tests(unittest.TestCase):
             self.assertEqual(sum(plan_no_topup.eval_mask), 20)
 
 
-class GoldCliAndEdgeCaseTests(unittest.TestCase):
+class GoldCliAndEdgeCaseTests(_GoldTemplateTestCase):
     def test_cli_build_summary_read_blend_and_cannot_tell(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
