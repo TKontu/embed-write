@@ -1655,3 +1655,28 @@ expert judged anything; none is gate evidence.
 - **Unchanged:** D-019, D-023, D-034, D-050, D-069, D-079, D-080, D-089, D-094, D-100, D-102, D-108, D-110, D-111, I6, and strict MV-33 non-overlap/privacy rules.
 - **Overturn:** the operator.
 
+## D-113 — TL;DR academic style, singular synthetic examples, and Appendix provenance for `embed-write-log` (2026-12-15, operator ruling via loop-manager, refining D-111 / LP-18; recorded by planner in supervised round 89)
+
+- **Context:** The operator reviewed the live `embed-write-log` page (`PR #1480`) and found it too diary-like and cluttered with round-by-round prose, SHA hashes, lease IDs, and test-count strings.
+- **Ruling:** Refactor `LP-18` (`scripts/build_dev_log.py` / `embed-write-log`) so the development log is much more **TL;DR**, focused on progress and overviews of results, singular concrete examples, and a clear academic style:
+  1. **Concise TL;DR progress & results overview first:** lead with clear academic prose and compact summary tables showing trajectory across iterations and what works vs. what is challenging.
+  2. **Singular concrete illustrative examples (strictly synthetic/invented — zero private corpus text):** show roles, marks, and system outputs cleanly using invented examples.
+  3. **Clean main body:** remove verbose round-by-round diaries, SHA hashes, lease IDs, and test-count clutter from the main body; tuck any audit/provenance detail into compact collapsible footnotes or an Appendix (`<details>`).
+- **Unchanged:** D-111 strict privacy rules (zero private corpus text, expert annotations, doc IDs/titles, or edit logs), `/work/reviewserver/templates/report/` verbatim assets, and `--kind log` publication.
+- **Overturn:** the operator.
+
+## D-114 — Controlled local-3090 test of the atomic-category hypothesis against MV-67 v3, with strong-model design authorization (2026-12-15, operator ruling + refinement + correction + model authorization via loop-manager; recorded by planner in supervised round 89)
+
+- **Hypothesis (operator):** Compound `X_or_Y` labels (where two distinct concepts are jammed into one label, e.g., `define_or_classify` or `propose_or_recommend`) and vague/directionless labels (e.g., `boosted`, which does not state which direction) blur boundaries and hurt precision. Single, clear, unambiguous, distinctive atomic categories — even with more total categories — are hypothesized to perform better.
+- **Ruling (incorporating refinement & correction):** Freeze a controlled local-3090 experiment (**MV-71**) proving or disproving this assumption against **MV-67 v3** (`14` disjoint non-MV-33 docs / `1,212` sentences, `$0.00` cloud spend):
+  1. **Semantic evaluation of every `_or_` label (no mechanical splitting):** evaluate every `_or_` role and mark in MV-67 v3 strictly on its own semantics:
+     - **Split** whenever the two halves are distinct concepts into separate unambiguous atomic labels — explicitly including `define_or_classify` -> `define` + `classify` AND `propose_or_recommend` -> `propose` (putting forward a hypothesis/design/idea) + `recommend` (advising a concrete action/choice).
+     - **Replace with one single clearer descriptive label** ONLY when the two halves are truly synonyms for one single concept.
+     - **Make vague/directionless marks explicit and distinctive** (e.g., `boosted`).
+  2. **Controlled dual-3090 measurement (`c0` + `c2`):** run both local RTX 3090 readers (`c0.qwen3.8-27b-hq` and `c2.gemma-26b`, matching MV-67's readers and `$0.00` cloud spend) and measure **atomic kappa**, **coverage** (`outside` rate), AND **rolled-up parent kappa** (deterministic many-to-one mapping back to MV-67 v3 parents) vs. MV-67 v3 (plus small-encoder learnability if promising).
+  3. **Reporting:** report the clear verdict with singular synthetic examples on `embed-write-log` in D-113 style.
+- **Model authorization (operator, 2026-12-15):** For keystone planning/design challenges that directly affect the value of the final solution — specifically designing the clean atomic roles & marks taxonomy for D-114 in **MV-71 Step 1** — the loop is explicitly authorized to consult a stronger model (`gemini-4-carbon-high` or `gemini-4-hydrogen-high` via `agy --model`). Routine rounds, reviews, and standard lanes remain on the default model.
+- **Unchanged:** D-019, D-023, D-034 (review-gated freeze before any model requests), D-050, D-069, D-089, D-094, D-102, D-108, D-110, D-111, D-112, D-113, I6, and strict MV-33 non-overlap/privacy rules.
+- **Overturn:** the operator.
+
+
