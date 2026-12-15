@@ -1,0 +1,37 @@
+{
+  "item": "RE-02",
+  "environment": "node v22.23.2 (jsdom)",
+  "document": "LLM-built synthetic, generated deterministically in memory",
+  "words": 100000,
+  "total_nodes": 4000,
+  "total_signals": 4000,
+  "margin_positions": 2000,
+  "rebuilds": 60,
+  "visible_nodes": 66,
+  "decorations_built": 47,
+  "median_ms": 1.11,
+  "p95_ms": 1.39,
+  "max_ms": 1.53,
+  "budget_ms": 16,
+  "pass": true,
+  "regions": {
+    "top": {
+      "samples": 20,
+      "median_ms": 1.11,
+      "p95_ms": 1.28,
+      "max_ms": 1.31
+    },
+    "middle": {
+      "samples": 20,
+      "median_ms": 1.1,
+      "p95_ms": 1.29,
+      "max_ms": 1.41
+    },
+    "end": {
+      "samples": 20,
+      "median_ms": 1.13,
+      "p95_ms": 1.4,
+      "max_ms": 1.53
+    }
+  }
+}
