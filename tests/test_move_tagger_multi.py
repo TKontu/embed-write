@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import socketserver
 import tempfile
 import threading
@@ -445,6 +446,52 @@ class LifecycleAndReadTests(unittest.TestCase):
             self.assertLess(res['heads']['flag_a']['interference']['D']['figure'], 0.0)
             self.assertTrue(res['train_floor']['ok'])
 
+    def test_min_train_floor_checks_alone_arms_and_zero_labelled_section_works(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            paths = invented_dataset(root, docs=6, folds=2, sents_per_sec=4)
+            # Make doc00's entire s0 have null role targets -> zero-labelled section for role
+            rows = [json.loads(line) for line in paths['table'].read_text(encoding='utf-8').splitlines()]
+            for r in rows:
+                if r['doc'] == 'doc00' and r['section'] == 's0':
+                    r['role'] = {'A': None, 'B': None, 'soft': None}
+            _write_jsonl(paths['table'], rows)
+            cfg = invented_config(
+                seeds=[101, 102], replacement_seeds=[], max_replacements=0,
+                min_train_floor=0.85, bootstrap_draws=30,
+            )
+            _write_json(paths['config'], cfg)
+            out = root / 'run'
+            mtm.plan(paths, out)
+            plan_obj = mtm.build_plan(paths)
+            # Shared arm low accuracy should NOT trigger train_floor failure; only:flag_a low accuracy MUST
+            engine = FakeEngine(
+                plan_obj,
+                arm_accuracy={
+                    ('shared', 'role'): 0.50,
+                    ('only:role', 'role'): 0.95,
+                    ('shared', 'flag_a'): 0.50,
+                    ('only:flag_a', 'flag_a'): 0.40,
+                    ('shared', 'flag_b'): 0.50,
+                    ('only:flag_b', 'flag_b'): 0.95,
+                },
+            )
+            mtm.fit(out, engine=engine)
+            mtm.predict(out, engine=engine)
+            res = mtm.read(out)
+            self.assertFalse(res['train_floor']['ok'])
+            failed_arms = {f['arm'] for f in res['train_floor']['failures']}
+            self.assertEqual(failed_arms, {'only:flag_a'})
+
+    def test_plan_refuses_output_inside_tracked_repo(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            paths = invented_dataset(root, docs=4, folds=2)
+            _write_json(paths['config'], invented_config())
+            bad_out = mtm.REPO / 'docs' / 'should_never_exist_mv58'
+            with self.assertRaisesRegex(SystemExit, 'outside tracked'):
+                mtm.plan(paths, bad_out)
+
 
 class ClosedLabellingIntegrationTests(unittest.TestCase):
     def test_mv57_closed_labelling_output_feeds_move_tagger_multi_end_to_end(self):
@@ -457,29 +504,18 @@ class ClosedLabellingIntegrationTests(unittest.TestCase):
                 length = int(self.headers.get('Content-Length', 0))
                 body = json.loads(self.rfile.read(length))
                 prompt = body['messages'][-1]['content']
-                # Count numbered sentences "[0]", "[1]", ... in prompt
+                said = re.findall(r'SENTENCE: (.*)', prompt)
+                is_mark = 'Question:' in prompt
                 lines = []
-                is_role = 'Examples (role name: sentence):' in prompt or 'other' in prompt.lower() and 'yes' not in prompt.lower()
-                # Detect by checking if prompt asks for yes/no/unsure
-                is_mark = 'yes, no, or unsure' in prompt.lower() or 'examples of yes:' in prompt.lower()
-                n_items = 0
-                for raw in prompt.splitlines():
-                    s = raw.strip()
-                    if s.startswith('[') and ']' in s:
-                        idx_str = s[1:s.index(']')]
-                        if idx_str.isdigit():
-                            n_items = max(n_items, int(idx_str) + 1)
-                if n_items == 0:
-                    n_items = 1
-                for i in range(n_items):
+                for i, _ in enumerate(said, 1):
                     if is_mark:
-                        ans = 'yes' if i % 2 == 0 else 'no'
+                        ans = 'yes' if i % 2 == 1 else 'no'
                     else:
-                        ans = 'claim' if i % 2 == 0 else 'evidence'
+                        ans = 'claim' if i % 2 == 1 else 'evidence'
                     lines.append(f'{i}: {ans}')
                 resp = {
                     'model': body.get('model', 'fake'),
-                    'choices': [{'message': {'content': '\n'.join(lines)}}],
+                    'choices': [{'finish_reason': 'stop', 'message': {'content': '\n'.join(lines)}}],
                     'usage': {'prompt_tokens': 10, 'completion_tokens': 10},
                 }
                 raw = json.dumps(resp).encode('utf-8')
