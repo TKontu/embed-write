@@ -43,7 +43,7 @@ class IndexedPassageValidationTests(unittest.TestCase):
         self.assertTrue(all(type(v) is float for v in passage.vector))
 
     def test_empty_or_non_string_metadata_rejected(self):
-        for field in ("id", "document_id", "genre", "section_type", "move", "level"):
+        for field in ("pid", "document_id", "genre", "section_type", "move", "level"):
             for bad in ("", "   ", None, 42):
                 with self.subTest(field=field, bad=bad), self.assertRaises(ValueError):
                     make_passage(**{field: bad})
