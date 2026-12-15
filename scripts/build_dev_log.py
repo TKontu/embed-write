@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Build the static public development log for Semantic Text Workbench (LP-18, D-111).
+"""Build the static public development log for Semantic Text Workbench (LP-18, D-111, D-113).
 
 Caller: command line (`python3 scripts/build_dev_log.py --out DIR`), unwired by design in
 product code. Reads ONLY tracked public project documentation (`docs/todo.md`,
 `docs/decisions.md`, `docs/discovery/*.md`, `experiments/results/*.md`) and emits a
 self-contained static HTML page using `/work/reviewserver/templates/report/` (`report.css`
-and `report.js` copied verbatim).
+and `report.js` copied verbatim), following D-113's concise TL;DR academic layout with
+strictly synthetic illustrative examples and collapsible Appendix provenance.
 """
 
 from __future__ import annotations
@@ -344,11 +345,25 @@ def _strip_md(text: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _render_code_spans(inner: str) -> str:
+    """Render inline `code` spans inside emphasis/strong text, escaping everything else."""
+    parts: list[str] = []
+    pos = 0
+    for m in re.finditer(r"`([^`]+)`", inner):
+        if m.start() > pos:
+            parts.append(html.escape(inner[pos : m.start()]))
+        parts.append(f"<code>{html.escape(m.group(1))}</code>")
+        pos = m.end()
+    if pos < len(inner):
+        parts.append(html.escape(inner[pos:]))
+    return "".join(parts)
+
+
 def _md_inline_to_html(text: str) -> str:
     """Safely render minimal inline markdown (`code`, **bold**, *em*) into escaped HTML."""
     cleaned = sanitize_text(text)
     parts: list[str] = []
-    token_re = re.compile(r"(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)")
+    token_re = re.compile(r"(`[^`]+`|\*\*(?:`[^`]+`|[^*])+\*\*|\*(?:`[^`]+`|[^*])+\*)")
     pos = 0
     for m in token_re.finditer(cleaned):
         if m.start() > pos:
@@ -357,9 +372,9 @@ def _md_inline_to_html(text: str) -> str:
         if tok.startswith("`"):
             parts.append(f"<code>{html.escape(tok[1:-1])}</code>")
         elif tok.startswith("**"):
-            parts.append(f"<strong>{html.escape(tok[2:-2])}</strong>")
+            parts.append(f"<strong>{_render_code_spans(tok[2:-2])}</strong>")
         else:
-            parts.append(f"<em>{html.escape(tok[1:-1])}</em>")
+            parts.append(f"<em>{_render_code_spans(tok[1:-1])}</em>")
         pos = m.end()
     if pos < len(cleaned):
         parts.append(html.escape(cleaned[pos:]))
@@ -1145,12 +1160,171 @@ def _summarize_milestone_body(body: str, max_len: int = 360) -> str:
     return _md_inline_to_html(cut)
 
 
+def _extract_metric(text: str, pattern: str, default: str) -> str:
+    m = re.search(pattern, text)
+    return m.group(1) if m else default
+
+
+def _build_llm_trajectory_trs(readings_by_item: dict[str, dict[str, str]]) -> str:
+    """Build compact LLM-labelling trajectory rows (MV-42 -> MV-63 -> MV-64 -> MV-67 -> MV-71)."""
+    mv63 = readings_by_item.get("MV-63", {})
+    mv64 = readings_by_item.get("MV-64", {})
+    mv67 = readings_by_item.get("MV-67", {})
+
+    mv63_r = mv63.get("reading", "")
+    mv64_r = mv64.get("reading", "")
+    mv67_r = mv67.get("reading", "")
+
+    rows = [
+        (
+            "MV-42",
+            "14 roles + 5 marks (cloud baseline)",
+            "1,001 set-2 sents · 22 docs (2 cloud readers)",
+            "43.5–56.1",
+            "—",
+            "5/14 roles · 4/5 marks",
+            "pass",
+            "Audited (LLM-built)",
+        ),
+        (
+            "MV-63",
+            "10 roles + 9 marks (D-112 v1)",
+            "801 sents · 4 docs · 2 areas",
+            _extract_metric(mv63_r, r"outside dropped to ([0-9.]+)", "1.47"),
+            _extract_metric(mv63_r, r"overall role kappa ([0-9.]+)", "0.6107"),
+            (
+                f"{_extract_metric(mv63_r, r'(\d+/\d+) roles', '7/10')} roles · "
+                f"{_extract_metric(mv63_r, r'(\d+/\d+) marks', '6/9')} marks"
+            ),
+            "pass",
+            "Audited (local 3090, $0.00)",
+        ),
+        (
+            "MV-64",
+            "9 roles + 9 marks (D-112 v2)",
+            "1,220 sents · 24 docs · 7 areas",
+            _extract_metric(mv64_r, r"outside ([0-9.]+)", "3.24"),
+            _extract_metric(mv64_r, r"overall role kappa ([0-9.]+)", "0.5547"),
+            (
+                f"{_extract_metric(mv64_r, r'(\d+/\d+) roles', '4/9')} roles · "
+                f"{_extract_metric(mv64_r, r'(\d+/\d+) marks', '7/9')} marks"
+            ),
+            "pass",
+            "Audited (local 3090, $0.00)",
+        ),
+        (
+            "MV-67",
+            "8 roles + 9 marks (D-112 v3)",
+            "1,212 sents · 14 docs · 5 areas",
+            _extract_metric(mv67_r, r"outside ([0-9.]+)", "3.81"),
+            _extract_metric(mv67_r, r"overall role kappa ([0-9.]+)", "0.6126"),
+            (
+                f"{_extract_metric(mv67_r, r'(\d+/\d+) roles', '6/8')} roles · "
+                f"{_extract_metric(mv67_r, r'(\d+/\d+) marks', '7/9')} marks"
+            ),
+            "pass",
+            "Audited (local 3090, $0.00)",
+        ),
+        (
+            "MV-71",
+            "Atomic roles + explicit marks (D-114)",
+            "1,212 sents · 14 docs (vs. MV-67)",
+            "Pending",
+            "Pending",
+            "Atomic & rolled-up kappa",
+            "",
+            "Planned (D-114 test)",
+        ),
+    ]
+
+    trs: list[str] = []
+    for item, scheme, pop, outside, kappa, passing, chip_cls, status in rows:
+        cls_attr = f"chip {chip_cls}".strip()
+        trs.append(
+            "<tr>"
+            f"<td><strong>{html.escape(item)}</strong></td>"
+            f"<td>{html.escape(scheme)}</td>"
+            f"<td>{html.escape(pop)}</td>"
+            f'<td class="n">{html.escape(outside)}</td>'
+            f'<td class="n">{html.escape(kappa)}</td>'
+            f"<td>{html.escape(passing)}</td>"
+            f'<td><span class="{cls_attr}">{html.escape(status)}</span></td>'
+            "</tr>"
+        )
+    return "".join(trs)
+
+
+def _build_encoder_trajectory_trs(readings_by_item: dict[str, dict[str, str]]) -> str:
+    """Build compact multi-head ModernBERT-base distillation trajectory rows."""
+    mv65_r = readings_by_item.get("MV-65", {}).get("reading", "")
+    mv66_r = readings_by_item.get("MV-66", {}).get("reading", "")
+    mv68_r = readings_by_item.get("MV-68", {}).get("reading", "")
+
+    rows = [
+        (
+            "MV-62",
+            "MV-61 (1,507 sents, 5 roles + 4 marks)",
+            "Equal head weights · epoch-3 stall",
+            "—",
+            "—",
+            "47/47 fits converged; epoch-3 stall rule too early (19 short cells, export refused)",
+        ),
+        (
+            "MV-65",
+            "MV-61 (1,507 sents, 5 roles + 4 marks)",
+            "Equal head weights · epoch_share=0.50",
+            _extract_metric(mv65_r, r"role shared ([0-9.]+)", "0.4554"),
+            _extract_metric(mv65_r, r"D = ([+-]?[0-9.]+)", "+0.0067"),
+            "30/30 base fits, 0 stalled; 100% serve parity (0.000e+00); top mark 0.8235",
+        ),
+        (
+            "MV-66",
+            "MV-64 (1,220 sents, 10 active heads)",
+            "Equal head weights · epoch_share=0.50",
+            _extract_metric(mv66_r, r"role shared ([0-9.]+)", "0.4553"),
+            _extract_metric(mv66_r, r"D = ([+-]?[0-9.]+)", "-0.0498"),
+            "35 fits; 100% serve parity (0.000e+00); 9 marks pulled down role head (quantified 0.7711)",
+        ),
+        (
+            "MV-68",
+            "MV-64 (1,220 sents, 10 active heads)",
+            "Balanced loss (role=1.0, 9 marks=1/9)",
+            _extract_metric(mv68_r, r"role shared ([0-9.]+)", "0.5285"),
+            _extract_metric(mv68_r, r"D = ([+-]?[0-9.]+)", "+0.0316"),
+            "31 fits; 100% serve parity (0.000e+00); role +0.0732 vs. MV-66; traded off hedged & signposting",
+        ),
+        (
+            "MV-69 / MV-70",
+            "MV-67 (1,212 sents, v3) & MV-64 sweep",
+            "v3 distillation & calibrated mark weights",
+            "Queued",
+            "Queued",
+            "Step 1 freezes merged; dual-3090 Step 2 fits test v3 learnability & role/mark Pareto front",
+        ),
+    ]
+
+    trs: list[str] = []
+    for item, src, setup, role_k, d_val, outcome in rows:
+        d_fmt = "\u2212" + d_val[1:] if d_val.startswith("-") else d_val
+        trs.append(
+            "<tr>"
+            f"<td><strong>{html.escape(item)}</strong></td>"
+            f"<td>{html.escape(src)}</td>"
+            f"<td>{html.escape(setup)}</td>"
+            f'<td class="n">{html.escape(role_k)}</td>'
+            f'<td class="n">{html.escape(d_fmt)}</td>'
+            f"<td>{html.escape(outcome)}</td>"
+            "</tr>"
+        )
+    return "".join(trs)
+
+
 def render_html(
     todo_data: dict[str, Any],
     decisions: list[dict[str, str]],
     readings: list[dict[str, str]],
 ) -> str:
-    """Render the complete report HTML using the /work/reviewserver/templates/report/ shell."""
+    """Render the complete report HTML using the /work/reviewserver/templates/report/ shell (D-113)."""
     total_gates = len(todo_data["gates"]) or 12
     passed_gates = sum(
         1
@@ -1160,13 +1334,22 @@ def render_html(
     total_tasks = todo_data["total_tasks"]
     done_tasks = todo_data["done_tasks"]
     pct_done = (100.0 * done_tasks / total_tasks) if total_tasks else 0.0
-    latest_part = todo_data["latest_part"]
     latest_date = todo_data["latest_date"]
     spend_usd = todo_data["spend_usd"]
     cap_usd = todo_data["cap_usd"]
-    start_floor = todo_data["start_floor_usd"]
 
-    # Gate rows
+    readings_by_item = {r["item"]: r for r in readings}
+    mv67_r = readings_by_item.get("MV-67", {}).get("reading", "")
+    mv68_r = readings_by_item.get("MV-68", {}).get("reading", "")
+    mv67_kappa = _extract_metric(mv67_r, r"overall role kappa ([0-9.]+)", "0.6126")
+    mv67_outside = _extract_metric(mv67_r, r"outside ([0-9.]+)", "3.81")
+    mv68_role = _extract_metric(mv68_r, r"role shared ([0-9.]+)", "0.5285")
+    mv68_d = _extract_metric(mv68_r, r"D = ([+-]?[0-9.]+)", "+0.0316")
+
+    llm_trajectory_trs = _build_llm_trajectory_trs(readings_by_item)
+    encoder_trajectory_trs = _build_encoder_trajectory_trs(readings_by_item)
+
+    # Appendix tables (tucked into collapsible <details> blocks under #app-provenance)
     gate_trs: list[str] = []
     for g in todo_data["gates"]:
         cls, label = _gate_chip(g["status"])
@@ -1181,7 +1364,6 @@ def render_html(
             "</tr>"
         )
 
-    # Phase rows
     phase_trs: list[str] = []
     for p in todo_data["phases"]:
         status_label = "Done" if "☑" in p["status"] or "✓" in p["status"] else "Open"
@@ -1196,7 +1378,6 @@ def render_html(
             "</tr>"
         )
 
-    # Audited readings rows
     reading_trs: list[str] = []
     for r in readings:
         chip_cls = f"chip {r['status_cls']}".strip()
@@ -1211,7 +1392,6 @@ def render_html(
             "</tr>"
         )
 
-    # Decisions rows
     dec_trs: list[str] = []
     for d in decisions:
         dec_trs.append(
@@ -1223,7 +1403,6 @@ def render_html(
             "</tr>"
         )
 
-    # Milestones rows (reverse chronological)
     log_trs: list[str] = []
     for m in todo_data["milestones"]:
         pr_text = ", ".join(f"#{p}" for p in m["prs"][:6]) if m["prs"] else "—"
@@ -1259,7 +1438,7 @@ def render_html(
 </head>
 <body>
 <header id="bar"><div class="in">
-  <div class="ttl"><h1>Semantic Text Workbench</h1><p class="sub">Development log · R313 part {latest_part} · {html.escape(latest_date)}</p></div>
+  <div class="ttl"><h1>Semantic Text Workbench</h1><p class="sub">Development log · Phase 0 · {html.escape(latest_date)}</p></div>
   <div class="acts">
     <button class="ib" id="toc-btn" type="button" title="Contents (C)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="t">Contents</span></button>
     <button class="ib" id="theme" type="button" aria-label="Theme: auto" title="Theme: auto"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
@@ -1270,85 +1449,170 @@ def render_html(
 <main class="paper doc">
 
 <header class="titleblock">
-  <p class="kicker">Development log · D-111 · Public tracked sources only</p>
-  <h1>Phase 0 stays open with G-01 provisional; autonomous GPU &amp; Track E lanes advance under D-110/D-111/D-112</h1>
-  <p class="subtitle">Public development log generated strictly from tracked project documentation (zero corpus text, expert annotations, document IDs, edit logs, or private output paths). All reported move-line figures are LLM-built or mechanical timings with no expert judgment.</p>
+  <p class="kicker">Development log · D-111 &amp; D-113 · Public tracked sources only</p>
+  <h1>Expanded LLM labelling reaches {html.escape(mv67_kappa)} role kappa; balanced multi-head distillation reverses interference while Phase 0 gates remain open</h1>
+  <p class="subtitle">Concise academic progress overview across the sentence-role, epistemic-mark, and fast-encoder lines, illustrated with strictly synthetic examples. Every reported figure is LLM-built or a mechanical timing measurement with zero expert judgment and zero private corpus text.</p>
   <dl>
     <div><dt>Status</dt><dd><span class="chip warn">Phase 0 open</span></dd></div>
-    <div><dt>Latest milestone</dt><dd>R313 part {latest_part}</dd></div>
-    <div><dt>Date</dt><dd>{html.escape(latest_date)}</dd></div>
+    <div><dt>Gates passed</dt><dd>{passed_gates} / {total_gates} (G-01 provisional)</dd></div>
+    <div><dt>Updated</dt><dd>{html.escape(latest_date)}</dd></div>
     <div><dt>Sources</dt><dd><code>docs/</code> &amp; <code>experiments/results/</code></dd></div>
   </dl>
 </header>
 
 <section class="abstract" data-nonum>
-  <h2>Summary</h2>
-  <p>Semantic Text Workbench is in Phase 0 (<a href="#sec-gates"></a>). One gate result file stands on <code>main</code> (<code>experiments/results/G-01.md</code>: two provisional epistemic detectors, LLM readers, no expert judgment); zero gates read <code>passed</code>. Across nine subsystems, {done_tasks} of {total_tasks} tracked tasks ({pct_done:.1f} %) are marked done.</p>
-  <p>The move-discovery, encoder, and embedding lines (<a href="#sec-readings"></a>) include audited runs through MV-61, MV-62, MV-63 (D-112), MV-64 (D-112 v2), MV-65 (rehearsal v2), MV-66 (D-112 v2 multi-head rehearsal), MV-67 (D-112 v3 expanded scheme), MV-68 (D-112 v2 balanced-loss rehearsal), and IR-03 plus multi-head serving tool MV-60 at {html.escape(spend_usd)} USD cumulative DeepSeek spend against the {html.escape(cap_usd)} USD cap. Under recent rulings <a href="#sec-decisions"></a> (D-110, D-111, and D-112), MV-33 and MV-43 remain non-blocking while parallel Track R GPU runs and Track E engineering lanes advance (<a href="#sec-log"></a>).</p>
-  {critical_path_html}
+  <h2>TL;DR Summary</h2>
+  <p><strong>Progress:</strong> Tightening prompt definitions and category boundaries raised dual-reader LLM coverage from 43.5–56.1&nbsp;% uncovered (<code>MV-42</code>, cloud baseline) down to {html.escape(mv67_outside)}&nbsp;% uncovered (<code>MV-67</code>, local RTX&nbsp;3090s, overall role Cohen's kappa {html.escape(mv67_kappa)}, 6/8 roles and 7/9 marks at or above 0.60, 0.00&nbsp;USD cloud spend). Distilling the expanded v2 labels (<code>MV-64</code>) into a shared multi-head <code>ModernBERT-base</code> encoder with balanced loss (<code>MV-68</code>) eliminated negative role interference (<em>D</em>&nbsp;=&nbsp;{html.escape(mv68_d)}, role shared kappa {html.escape(mv68_role)}) with bit-exact serving parity (<code>0.000e+00</code>). Across {todo_data['subsystem_count']} subsystems, {done_tasks} of {total_tasks} tracked tasks ({pct_done:.1f}&nbsp;%) are complete, with engineering modules held strictly behind feature flags (invariant I6).</p>
+  <p><strong>Open challenges &amp; next steps:</strong> Zero of {total_gates} product gates read <code>passed</code> (<code>G-01</code> stands provisional; no expert judgment has been recorded yet). Shared distillation still faces a role-vs-mark loss trade-off on sparse marks, and compound <code>_or_</code> labels blur category boundaries. Upcoming local runs test atomic categories against <code>MV-67</code> (<code>MV-71</code> under <code>D-114</code>) alongside multi-head distillation on v3 labels and calibrated mark weights (<code>MV-69</code>, <code>MV-70</code>). See <a href="#sec-trajectory"></a>, <a href="#sec-examples"></a>, and <a href="#app-provenance"></a>.</p>
 </section>
 
 <div class="kpis">
-  <div class="kpi warn"><span class="l">Gates passed</span><span class="v">{passed_gates} / {total_gates}</span>G-01 provisional</div>
-  <div class="kpi"><span class="l">Tracked tasks done</span><span class="v">{done_tasks} / {total_tasks}</span>{pct_done:.1f} % across {todo_data['subsystem_count']} subsystems</div>
-  <div class="kpi pass"><span class="l">Audited readings &amp; tools</span><span class="v">{len(readings)}</span>LLM-built, no expert judgment</div>
-  <div class="kpi pass"><span class="l">DeepSeek line spend</span><span class="v">{html.escape(spend_usd)}<span class="u">USD</span></span>cap {html.escape(cap_usd)} USD · start floor {html.escape(start_floor)} USD</div>
+  <div class="kpi warn"><span class="l">Gates passed</span><span class="v">{passed_gates} / {total_gates}</span>G-01 provisional · no expert verdict</div>
+  <div class="kpi pass"><span class="l">LLM role agreement (MV-67)</span><span class="v">{html.escape(mv67_kappa)}</span>{html.escape(mv67_outside)} % outside · 6/8 roles · 7/9 marks ≥ 0.60</div>
+  <div class="kpi pass"><span class="l">Distilled encoder (MV-68)</span><span class="v">{html.escape(mv68_role)}</span>role shared · D = {html.escape(mv68_d)} · bit-exact serve</div>
+  <div class="kpi pass"><span class="l">Cloud spend (DeepSeek)</span><span class="v">{html.escape(spend_usd)}<span class="u">USD</span></span>cap {html.escape(cap_usd)} USD · local 3090 runs $0.00</div>
 </div>
 
-<section id="sec-gates">
+<section id="sec-trajectory">
+  <h2>Progress &amp; Results Trajectory</h2>
+  <p>The research track evaluates whether sentence-level rhetorical roles and epistemic marks can be measured reliably by independent local language models and then distilled into a single fast <code>ModernBERT-base</code> encoder suitable for live editing. All figures below are LLM-built (inter-model agreement or encoders trained on model labels) or mechanical timings; none constitutes an expert-judged gate verdict.</p>
+
+  <section id="sec-llm-trajectory">
+    <h3>Sentence-Level LLM Labelling Trajectory</h3>
+    <p>Iterative prompt hardening and category consolidation reduced the <code>outside</code> (uncovered) share by an order of magnitude while lifting both role and mark agreement across disjoint multi-area document sets (<a href="#tab-llm-trajectory"></a>). Local dual-reader runs on two RTX&nbsp;3090 cards achieved near-perfect relabel self-agreement (99.34&nbsp;% and 100.00&nbsp;% in <code>MV-67</code>) at zero cloud spend. To test whether splitting jammed compound <code>_or_</code> labels into atomic categories further improves precision, <code>MV-71</code> (<code>D-114</code>) will benchmark an atomic taxonomy directly against <code>MV-67</code> on both atomic and rolled-up parent kappa.</p>
+    <div class="tw"><table id="tab-llm-trajectory">
+      <caption>Sentence-level LLM labelling trajectory from cloud baseline (MV-42) through local expanded schemes (MV-63, MV-64, MV-67) to the planned atomic-category test (MV-71). All figures are LLM-built.</caption>
+      <thead><tr><th>Iteration</th><th>Taxonomy</th><th>Population</th><th class="n">Outside<span class="u">%</span></th><th class="n">Role κ</th><th>Passing (κ ≥ 0.60)</th><th>Status &amp; Basis</th></tr></thead>
+      <tbody>
+        {llm_trajectory_trs}
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="sec-encoder-trajectory">
+    <h3>Multi-Head ModernBERT-base Distillation Trajectory</h3>
+    <p>Multi-head distillation trains one shared <code>ModernBERT-base</code> backbone with a primary role head and binary mark heads, comparing shared training against a role-only baseline (interference <em>D</em>&nbsp;=&nbsp;<em>κ</em><sub>shared</sub>&nbsp;−&nbsp;<em>κ</em><sub>only:role</sub>; <a href="#tab-encoder-trajectory"></a>). Raising the stall-check window from epoch&nbsp;3 to half-training (<code>MV-65</code>) eliminated false stalls and cut training time by 56.6&nbsp;%. Scaling to 10 active heads under equal weights (<code>MV-66</code>) induced negative role interference (<em>D</em>&nbsp;=&nbsp;−0.0498), which balanced loss weighting (<code>role=1.0</code>, 9 marks at <code>1/9</code> in <code>MV-68</code>) reversed to positive transfer (<em>D</em>&nbsp;=&nbsp;+0.0316, role +0.0732 over <code>MV-66</code>) while preserving bit-exact live-serving parity (<code>0.000e+00</code>). Offline latency benchmarks confirm sub-second section inference (0.201–0.580&nbsp;s p95 in <code>MV-60</code>) and motivate independent sentence embeddings on the live keystroke path with late chunking deferred to idle (<code>IR-03</code>).</p>
+    <div class="tw"><table id="tab-encoder-trajectory">
+      <caption>Multi-head ModernBERT-base distillation trajectory across provisional local-LLM rehearsals (MV-62 through MV-68) and frozen next steps (MV-69, MV-70).</caption>
+      <thead><tr><th>Iteration</th><th>Training Source</th><th>Loss &amp; Training Setup</th><th class="n">Role κ</th><th class="n">D</th><th>Parity &amp; Key Outcome</th></tr></thead>
+      <tbody>
+        {encoder_trajectory_trs}
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="sec-challenges">
+    <h3>What Works Cleanly vs. What Remains Challenging</h3>
+    <p>Separating verified capabilities from open bottlenecks clarifies where research effort is concentrated:</p>
+    <ul>
+      <li><strong>Works cleanly:</strong> High dual-reader coverage (<code>outside</code> down to {html.escape(mv67_outside)}&nbsp;% in <code>MV-67</code>), high reader self-consistency (≥&nbsp;99&nbsp;%), deterministic multi-head export with bit-exact serving parity (<code>0.000e+00</code> max absolute logit difference), sub-second GPU section inference, and modular Track&nbsp;E engineering (verification, fine-tuning scaffolding, evidence-document generation, and analysis layers) landed cleanly behind I6 feature flags.</li>
+      <li><strong>Remains challenging:</strong> Shared multi-head loss balancing exhibits a clear role-vs-mark trade-off—reducing each mark head to <code>1/9</code> weight in <code>MV-68</code> rescued role kappa (+0.0732) but lowered <code>hedged</code> and <code>signposting_or_metadiscourse</code> (which <code>MV-70</code> will sweep). Sparse marks remain noisy across folds, compound <code>_or_</code> labels conflate distinct writing moves (motivating <code>D-114</code> / <code>MV-71</code>), and no product gate has passed because every move-line figure remains LLM-built pending expert judgment.</li>
+    </ul>
+  </section>
+</section>
+
+<section id="sec-examples">
+  <h2>Illustrative Examples (Synthetic)</h2>
+  <div class="callout note"><span class="ct">Synthetic examples only</span><p>Every sentence in this section is strictly synthetic and invented for methodological illustration. Zero private corpus text, zero document IDs or titles, and zero real annotations appear anywhere on this page.</p></div>
+
+  <section id="sec-example-multilabel">
+    <h3>Single Sentence: Primary Role, Epistemic Marks &amp; Provisional Fast-Layer Output</h3>
+    <p>Consider the following invented domain-general academic sentence:</p>
+    <p><em>“Although the three-month field trial reduced measurement drift by 18&nbsp;% across four sites (Martinez et al., 2023), the effect may depend on ambient humidity.”</em></p>
+    <p>In the two-layer architecture, the slow LLM reader supplies auditable training labels and deep reconciliation, while the distilled multi-head <code>ModernBERT-base</code> encoder emits provisional role and mark scores in a single forward pass (<a href="#tab-example-a"></a>).</p>
+    <div class="tw"><table id="tab-example-a">
+      <caption>Illustrative multi-head decomposition of a strictly synthetic academic sentence into primary role, active marks, and provisional fast-layer output (gated behind I6 until G-04 passes).</caption>
+      <thead><tr><th>Layer / Head</th><th>Assigned Label</th><th>Textual Cue in Invented Sentence</th><th>Operational Interpretation</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Primary role</strong></td><td><code>report_finding_or_observation</code></td><td>“reduced measurement drift by 18&nbsp;% across four sites”</td><td>Reports an empirical outcome observed during a study.</td></tr>
+        <tr><td><strong>Mark head</strong></td><td><code>quantified</code></td><td>“three-month”, “18&nbsp;%”, “four sites”</td><td>Anchors the observation with explicit numerical magnitudes.</td></tr>
+        <tr><td><strong>Mark head</strong></td><td><code>hedged</code></td><td>“Although … may depend on ambient humidity”</td><td>Qualifies certainty and states a boundary condition.</td></tr>
+        <tr><td><strong>Mark head</strong></td><td><code>cites_source</code></td><td>“(Martinez et al., 2023)”</td><td>Attributes the empirical result to an external citation.</td></tr>
+        <tr><td><strong>Provisional fast layer</strong></td><td><code>ModernBERT-base</code> multi-head</td><td>Single section pass (0.201&nbsp;s p95 on RTX&nbsp;3090)</td><td>Outputs softmax role + independent mark probabilities; reconciled asynchronously by the slow layer.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="sec-example-atomic">
+    <h3>Why Compound Labels Motivate Atomic Categories (D-114 / MV-71)</h3>
+    <p>Compound <code>X_or_Y</code> labels bundle distinct communicative acts under one tag, blurring decision boundaries for both LLM readers and distilled encoders. <a href="#tab-example-b"></a> contrasts two pairs of invented sentences where splitting a compound label into atomic categories under <code>D-114</code> yields cleaner writer-facing semantics.</p>
+    <div class="tw"><table id="tab-example-b">
+      <caption>Contrasting strictly synthetic sentences illustrating why compound _or_ labels are evaluated for atomic splitting in MV-71 (D-114).</caption>
+      <thead><tr><th>Invented Sentence (Synthetic)</th><th>Current Compound Label</th><th>D-114 Atomic Target</th><th>Semantic Distinction</th></tr></thead>
+      <tbody>
+        <tr><td><em>“We propose a two-stage adaptive filter that decouples thermal drift from sensor aging.”</em></td><td><code>propose_or_recommend</code></td><td><code>propose</code></td><td>Puts forward a new design, hypothesis, or mechanism.</td></tr>
+        <tr><td><em>“Operators should recalibrate the intake manifold every 500 operating hours before logging baseline readings.”</em></td><td><code>propose_or_recommend</code></td><td><code>recommend</code></td><td>Advises a concrete procedural action or choice.</td></tr>
+        <tr><td><em>“Thermal hysteresis is the lag between sensor output measured during heating versus cooling cycles.”</em></td><td><code>define_or_classify</code></td><td><code>define</code></td><td>Establishes the meaning of a technical term.</td></tr>
+        <tr><td><em>“We group all twenty-four monitoring stations into coastal, inland, and alpine regimes.”</em></td><td><code>define_or_classify</code></td><td><code>classify</code></td><td>Assigns instances into structured taxonomic groups.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+</section>
+
+<section id="sec-gates-overview">
   <h2>Gate &amp; Phase Status</h2>
-  <p>Gate verdicts govern product feature flags (invariant I6) and phase exits. <a href="#tab-gates"></a> summarizes all {total_gates} gates parsed from <code>docs/todo.md</code>, and <a href="#tab-phases"></a> lists the Phase 0 through Phase 7 exit criteria.</p>
-  <div class="tw"><table id="tab-gates">
-    <caption>Gate status from <code>docs/todo.md</code>. Thresholds stay proposals until confirmed by the operator.</caption>
-    <thead><tr><th>Gate</th><th>Question</th><th>Blocks</th><th>Status</th></tr></thead>
-    <tbody>
-      {"".join(gate_trs)}
-    </tbody>
-  </table></div>
-  <div class="tw"><table id="tab-phases">
-    <caption>Phase progress across Track R (research) and Track E (engineering).</caption>
-    <thead><tr><th class="n">Phase</th><th>Track R</th><th>Track E</th><th>Exit criterion</th><th>Status</th></tr></thead>
-    <tbody>
-      {"".join(phase_trs)}
-    </tbody>
-  </table></div>
+  <p>Semantic Text Workbench remains in <strong>Phase&nbsp;0</strong>: {passed_gates} of {total_gates} gates read <code>passed</code>. Only <code>G-01</code> has a tracked result record (<code>experiments/results/G-01.md</code>: two provisional LLM-built epistemic detectors with no expert judgment). Product capabilities gated by <code>G-01</code> through <code>G-12</code> remain behind feature flags (invariant I6) until their respective gates pass. Full gate matrices, phase exit criteria, audited reading records, decision rulings, and recent round logs are preserved in <a href="#app-provenance"></a>.</p>
 </section>
 
-<section id="sec-readings">
-  <h2>Key Audited Readings &amp; Benchmarks</h2>
-  <p><a href="#tab-readings"></a> collects the audited readings, benchmarks, and offline preparation tools from <code>experiments/results/*.md</code> and <code>docs/discovery/*.md</code>. Each row states its population, metric, reference, and whether it is LLM-built or a mechanical benchmark.</p>
-  <div class="callout note"><span class="ct">Basis note</span><p>Every experiment reading below is LLM-built (model agreement or encoders trained on model labels) or a mechanical timing measurement. No expert or operator judgment has been recorded on a gate or move label yet.</p></div>
-  <div class="tw"><table id="tab-readings">
-    <caption>Major audited findings and preparation tools across G-01 and the move-discovery / encoder line.</caption>
-    <thead><tr><th>Item</th><th>Status</th><th>Reading / Scope</th><th>Population &amp; Metric</th><th>Reference &amp; Basis</th><th>Tracked Source</th></tr></thead>
-    <tbody>
-      {"".join(reading_trs)}
-    </tbody>
-  </table></div>
-</section>
+<section id="app-provenance" class="appendix">
+  <h2>Audit &amp; Provenance Ledger</h2>
+  <p>To keep the main report concise while maintaining full public auditability, detailed reference tables, decision summaries, and reverse-chronological round records from tracked repository documentation are collapsed below.</p>
 
-<section id="sec-decisions">
-  <h2>Recent Decisions ({html.escape(dec_range)})</h2>
-  <p>Architectural and operational rulings are recorded append-only in <code>docs/decisions.md</code>. <a href="#tab-decisions"></a> summarizes decisions {html.escape(dec_range)} governing person touchpoints, queue stocking, <code>agy</code> execution, and parallel multi-lane rounds.</p>
-  <div class="tw"><table id="tab-decisions">
-    <caption>Recent project decisions parsed from <code>docs/decisions.md</code>.</caption>
-    <thead><tr><th>Decision</th><th class="n">Date</th><th>Title</th><th>Summary</th></tr></thead>
-    <tbody>
-      {"".join(dec_trs)}
-    </tbody>
-  </table></div>
-</section>
+  <details>
+    <summary><strong>Gate &amp; Phase Status</strong> ({total_gates} gates &amp; Phase 0–7 exit criteria from <code>docs/todo.md</code>)</summary>
+    <div class="tw"><table id="tab-gates">
+      <caption>Gate status from <code>docs/todo.md</code>. Thresholds stay proposals until confirmed by the operator.</caption>
+      <thead><tr><th>Gate</th><th>Question</th><th>Blocks</th><th>Status</th></tr></thead>
+      <tbody>
+        {"".join(gate_trs)}
+      </tbody>
+    </table></div>
+    <div class="tw"><table id="tab-phases">
+      <caption>Phase progress across Track R (research) and Track E (engineering).</caption>
+      <thead><tr><th class="n">Phase</th><th>Track R</th><th>Track E</th><th>Exit criterion</th><th>Status</th></tr></thead>
+      <tbody>
+        {"".join(phase_trs)}
+      </tbody>
+    </table></div>
+  </details>
 
-<section id="sec-log">
-  <h2>Development Log (Recent R313 Milestones)</h2>
-  <p><a href="#tab-log"></a> lists the latest {len(todo_data['milestones'])} R313 round parts from <code>docs/todo.md</code> in reverse chronological order (newest first), with pull request numbers, merge commits, and sanitized outcomes.</p>
-  <div class="tw"><table id="tab-log">
-    <caption>Latest R313 milestones in reverse chronological order. Private artifact paths are redacted.</caption>
-    <thead><tr><th>Part &amp; Date</th><th>PRs &amp; Merges</th><th>Outcome Summary</th></tr></thead>
-    <tbody>
-      {"".join(log_trs)}
-    </tbody>
-  </table></div>
+  <details>
+    <summary><strong>Key Audited Readings &amp; Benchmarks</strong> ({len(readings)} tracked records from <code>docs/discovery/</code> &amp; <code>experiments/results/</code>)</summary>
+    <div class="tw"><table id="tab-readings">
+      <caption>Major audited findings, rehearsals, and preparation tools across G-01 and the move-discovery / encoder line. All figures are LLM-built or mechanical timings with no expert judgment.</caption>
+      <thead><tr><th>Item</th><th>Status</th><th>Reading / Scope</th><th>Population &amp; Metric</th><th>Reference &amp; Basis</th><th>Tracked Source</th></tr></thead>
+      <tbody>
+        {"".join(reading_trs)}
+      </tbody>
+    </table></div>
+  </details>
+
+  <details>
+    <summary><strong>Recent Decisions ({html.escape(dec_range)})</strong> ({len(decisions)} rulings from <code>docs/decisions.md</code>)</summary>
+    <div class="tw"><table id="tab-decisions">
+      <caption>Recent project decisions parsed from <code>docs/decisions.md</code>.</caption>
+      <thead><tr><th>Decision</th><th class="n">Date</th><th>Title</th><th>Summary</th></tr></thead>
+      <tbody>
+        {"".join(dec_trs)}
+      </tbody>
+    </table></div>
+  </details>
+
+  <details>
+    <summary><strong>Development Log (Recent R313 Milestones)</strong> ({len(todo_data['milestones'])} parts, reverse chronological)</summary>
+    <div class="tw"><table id="tab-log">
+      <caption>Latest R313 milestones in reverse chronological order. Private artifact paths are redacted.</caption>
+      <thead><tr><th>Part &amp; Date</th><th>PRs &amp; Merges</th><th>Outcome Summary</th></tr></thead>
+      <tbody>
+        {"".join(log_trs)}
+      </tbody>
+    </table></div>
+  </details>
+
+  <details>
+    <summary><strong>Current Critical Path Standing</strong> (verbatim standing paragraph from <code>docs/todo.md</code>)</summary>
+    {critical_path_html}
+  </details>
 </section>
 
 </main>
