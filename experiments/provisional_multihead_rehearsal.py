@@ -343,7 +343,7 @@ def _step2_commands(out: Path, sections_path: Path, n_folds: int) -> dict:
             f'--run-dir {out_str} --arm shared --fold 0 --out {out_str}/bundle-fold0'
         ),
         'serve_score_fold0': (
-            f'/work/gpuqueue/bin/gq run -c gpu.3090:6GB -c cpu:2 -e 10m '
+            f'/work/gpuqueue/bin/gq run -c gpu.3090:6GB -c cpu:4 -e 10m '
             f'-n "embed-write MV-62 serve score" -- '
             f'{py_train} -m experiments.move_tagger_serve score '
             f'--bundle {out_str}/bundle-fold0 --sections {sec_str} '
