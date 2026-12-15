@@ -216,11 +216,17 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-64",
                 "MV-65",
                 "MV-66",
+                "MV-67",
+                "MV-68",
                 "IR-03",
                 "PT-05",
                 "VF-01",
                 "VF-05",
-                "MV-67",
+                "VF-07",
+                "VF-10",
+                "FT-01",
+                "FT-02",
+                "FT-03",
             ):
                 self.assertIn(item, html_text, f"Missing audited item/tool/benchmark: {item}")
             for dec in ("D-100", "D-110", "D-111", "D-112"):
@@ -400,15 +406,16 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertIn("LLM-built", mv65["basis"])
         self.assertIn("D-023", mv65["basis"])
 
-        # MV-66 Step 1 freeze (D-112 v2 multi-head rehearsal over MV-64)
+        # MV-66: updated in R313/A397 to D-023-audited Step 2 execution results
         mv66 = readings["MV-66"]
-        self.assertEqual(mv66["source"], "docs/discovery/d112-v2-multihead-rehearsal-r313.md")
-        for tok in ("10 active heads", "skip_marks=[]", "0.5", "12"):
-            self.assertIn(tok, mv66["reading"], f"Missing MV-66 token {tok!r} in reading")
-        for tok in ("1,220", "61 sections", "77 tokenized units", "24", "7"):
+        self.assertEqual(mv66["source"], "docs/discovery/d112-v2-multihead-rehearsal-results-r313.md")
+        for tok in ("35", "complete=true", "0.4553", "0.5050", "-0.0498", "0.7711", "257/257", "0.000e+00"):
+            self.assertIn(tok, mv66["reading"], f"Missing MV-66 Step 2 token {tok!r} in reading")
+        for tok in ("1,220", "24", "7"):
             self.assertIn(tok, mv66["population"], f"Missing MV-66 population token {tok!r}")
         self.assertIn("MV-64", mv66["basis"])
         self.assertIn("LLM-built", mv66["basis"])
+        self.assertIn("D-023", mv66["basis"])
 
         # PR #1458 nit (a): rehearsal Step 1 freeze pop_m handles commas inside parenthetical clauses
         mv65_step1 = build_dev_log._parse_single_reading(
@@ -483,6 +490,127 @@ class TestBuildDevLog(unittest.TestCase):
                 "VF-01",
                 "VF-05",
                 "MV-67",
+            ):
+                self.assertIn(token, html_text, f"Missing {token!r} in rendered index.html")
+
+    def test_r313_a397_mv66_step2_mv67_step2_mv68_step1_and_ft_stack(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        for key in ("MV-66", "MV-67", "MV-68"):
+            self.assertIn(key, readings, f"Missing parsed reading entry: {key}")
+
+        # MV-66 Step 2 audited results (D-112 v2 multi-head rehearsal over MV-64)
+        mv66 = readings["MV-66"]
+        self.assertEqual(mv66["source"], "docs/discovery/d112-v2-multihead-rehearsal-results-r313.md")
+        for tok in (
+            "35",
+            "18 shared",
+            "17 only:role",
+            "complete=true",
+            "5,342.0 s",
+            "0.4553",
+            "0.5050",
+            "-0.0498",
+            "0.7711",
+            "257/257",
+            "0.000e+00",
+        ):
+            self.assertIn(tok, mv66["reading"], f"Missing MV-66 Step 2 token {tok!r} in reading")
+        self.assertIn("1,220", mv66["population"])
+        self.assertIn("24", mv66["population"])
+        self.assertIn("7", mv66["population"])
+        self.assertIn("MV-64", mv66["basis"])
+        self.assertIn("D-023", mv66["basis"])
+        self.assertIn("LLM-built", mv66["basis"])
+
+        # MV-67 Step 2 audited results (D-112 v3 expanded 8-role + 9-mark scheme)
+        mv67 = readings["MV-67"]
+        self.assertEqual(mv67["source"], "docs/discovery/d112-v3-expanded-scheme-results-r313.md")
+        for tok in ("3.81", "94.94", "0.6126", "6/8", "7/9", "99.34", "100.00"):
+            self.assertIn(tok, mv67["reading"], f"Missing MV-67 Step 2 token {tok!r} in reading")
+        for tok in ("1,212", "14", "5", "n_both=1,206 roles", "1,199–1,212 marks", "14-doc bootstrap"):
+            self.assertIn(tok, mv67["population"], f"Missing MV-67 population token {tok!r}")
+        self.assertIn("D-023", mv67["basis"])
+        self.assertIn("LLM-built", mv67["basis"])
+
+        # MV-68 Step 1 freeze (D-112 v2 balanced-loss rehearsal)
+        mv68 = readings["MV-68"]
+        self.assertEqual(mv68["source"], "docs/discovery/d112-v2-balanced-loss-rehearsal-r313.md")
+        for tok in ("role=1.0", "1/9", "10 active heads", "skip_marks=[]", "0.5", "12", "both RTX 3090s"):
+            self.assertIn(tok, mv68["reading"], f"Missing MV-68 Step 1 token {tok!r} in reading")
+        for tok in ("1,220", "61 sections", "77 tokenized units", "24", "7"):
+            self.assertIn(tok, mv68["population"], f"Missing MV-68 population token {tok!r}")
+        self.assertIn("MV-64", mv68["basis"])
+        self.assertIn("LLM-built", mv68["basis"])
+
+        # PR #1466 nit: generalized multi-head Step 2 parser does not leak MV-61/MV-65 fallbacks
+        synthetic_step2 = (
+            "# MV-99 · Synthetic multi-head rehearsal: step 2 execution results\n\n"
+            "> Provisional rehearsal on MV-67's `table.jsonl` (over `999` non-MV-33 discovery sentences across `12` documents and `4` corpus areas).\n\n"
+            "- **Headline outcome (`results.json['complete'] = true`):**\n"
+            "  - fitting **`40` models** (`20` `shared`, `20` `only:role`; `30` base seeds + `10` replacement seeds; `0` non-finite models; `0` short cells; `train_floor.ok = true`).\n"
+            "  - `role` held-out kappa: `shared` = **`0.5123`** (`[0.4500, 0.5700]`) vs. `only:role` = **`0.5200`** (`[0.4600, 0.5800]`), interference **`D = -0.0077`**.\n"
+            "  - Mark heads (`shared`): `2/9` marks met the `0.60` bar and CI bar (`quantified` = **`0.8123`** `[0.7000, 0.9000]`).\n"
+            "  - achieved **bit-for-bit exact parity (`max_abs_diff = 0.000e+00`, `210/210` fold-0 held-out eval sentences and `260/260` all fold-0 document sentences, `100%` label match across all `10` heads)**.\n"
+            "- **Combined GPU training time (`seconds` summed across `40` model logs):** `4,900.5 s`.\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            rel = "docs/discovery/synthetic-step2.md"
+            doc_path = tmp_path / rel
+            doc_path.parent.mkdir(parents=True, exist_ok=True)
+            doc_path.write_text(synthetic_step2, encoding="utf-8")
+            parsed = build_dev_log._parse_single_reading(
+                tmp_path,
+                {
+                    "item": "MV-99",
+                    "path": rel,
+                    "kind": "rehearsal",
+                    "scope": "Synthetic multi-head Step 2",
+                },
+            )
+            self.assertIsNotNone(parsed)
+            assert parsed is not None
+            for tok in ("40", "20 shared", "20 only:role", "4,900.5 s", "0.5123", "0.5200", "-0.0077", "0.8123", "210/210"):
+                self.assertIn(tok, parsed["reading"])
+            self.assertIn("999", parsed["population"])
+            self.assertIn("12", parsed["population"])
+            self.assertIn("MV-67", parsed["basis"])
+            self.assertNotIn("MV-61", parsed["population"])
+            self.assertNotIn("MV-61", parsed["basis"])
+            self.assertNotIn("0.8235", parsed["reading"])
+            self.assertNotIn("569/569", parsed["reading"])
+
+        # Rendered HTML includes MV-66 Step 2, MV-67 Step 2, MV-68 Step 1, VF-07/VF-10, FT-01..03, passes privacy
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            tpl_dir = _resolve_template_dir(tmp_path)
+            out_dir = tmp_path / "out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=tpl_dir,
+            )
+            html_text = (out_dir / "index.html").read_text(encoding="utf-8")
+            build_dev_log.check_privacy(html_text)
+            for token in (
+                "MV-66",
+                "0.4553",
+                "0.7711",
+                "257/257",
+                "MV-67",
+                "0.6126",
+                "3.81",
+                "6/8",
+                "7/9",
+                "MV-68",
+                "role=1.0",
+                "VF-07",
+                "VF-10",
+                "FT-01",
+                "FT-02",
+                "FT-03",
             ):
                 self.assertIn(token, html_text, f"Missing {token!r} in rendered index.html")
 
