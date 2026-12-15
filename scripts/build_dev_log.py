@@ -222,9 +222,15 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
     },
     {
         "item": "MV-65",
-        "path": "docs/discovery/provisional-multihead-rehearsal-v2-r313.md",
+        "path": "docs/discovery/provisional-multihead-rehearsal-v2-results-r313.md",
         "kind": "rehearsal",
-        "scope": "D-110 provisional multi-head ModernBERT-base rehearsal v2 Step 1 freeze",
+        "scope": "D-110 provisional multi-head ModernBERT-base rehearsal v2 Step 2 (epoch_share=0.50)",
+    },
+    {
+        "item": "MV-66",
+        "path": "docs/discovery/d112-v2-multihead-rehearsal-r313.md",
+        "kind": "rehearsal",
+        "scope": "D-112 v2 multi-head ModernBERT-base rehearsal Step 1 freeze (MV-64 10 active heads)",
     },
     {
         "item": "IR-03",
@@ -650,15 +656,21 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         if "multi-head" in first_line and "step 1 freeze" in first_line:
             epoch_share = _extract_first_match(
                 text,
-                (r"`stall\[h\]\.epoch_share`[^|]*\|[^|]+\|\s*\*\*`([^`]+)`\*\*",),
+                (
+                    r"`stall\[h\]\.epoch_share`[^|]*\|[^|]+\|\s*\*\*`([^`]+)`\*\*",
+                    r"epoch_share:\s*([0-9.]+)",
+                ),
             ) or "0.5"
             judge_ep = _extract_first_match(
                 text,
-                (r"Stall judge epoch[^|]*\|[^|]+\|\s*\*\*Epoch `(\d+)`\*\*",),
+                (
+                    r"Stall judge epoch[^|]*\|[^|]+\|\s*\*\*Epoch `(\d+)`\*\*",
+                    r"judge_ep\s*=\s*(\d+)",
+                ),
             ) or "12"
             total_ep = _extract_first_match(
                 text,
-                (r"`epochs = (\d+)`", r"ceil\((\d+) \* epoch_share\)"),
+                (r"`epochs = (\d+)`", r"ceil\((\d+) \* epoch_share\)", r"of `(\d+)`"),
             ) or "24"
             fits_m = re.search(
                 r"\*\*`(\d+)` base final fits\*\*[^,]+,\s*at most \*\*`(\d+)` fits\*\*",
@@ -669,26 +681,93 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 if fits_m
                 else "30 base / <= 50 max fits"
             )
+            heads_m = re.search(r"all \*\*(\d+) heads\*\*|all `(\d+)` heads|all (\d+) active heads", text)
+            heads_cnt = next((g for g in heads_m.groups() if g), "") if heads_m else ""
+            skip_empty = bool(re.search(r"skip_marks\s*=\s*\[\]", text))
+            heads_part = ""
+            if heads_cnt:
+                heads_part = f"{heads_cnt} active heads"
+                if skip_empty:
+                    heads_part += ", skip_marks=[]"
+                heads_part += "; "
             pop_m = re.search(
-                r"`(\d+)` discovery documents[^,]+,\s*`(\d+)` sections,\s*`(\d+)` tokenized units[^,]+,\s*`(\d[\d,]*)` `main` counting sentences",
+                r"`(\d+)` (?:non-MV-33 )?discovery documents[^\n]*?`(\d+)` sections,\s*`(\d+)` tokenized units[^\n]*?`(\d[\d,]*)` `main` counting sentences",
                 text,
             )
-            pop_str = (
-                f"{pop_m.group(4)} main sentences ({pop_m.group(2)} sections, {pop_m.group(3)} tokenized units, "
-                f"{pop_m.group(1)} disjoint non-MV-33 docs, 5 folds); 0 fits run in Step 1; 0.00 USD cloud spend"
-                if pop_m
-                else "1,507 main sentences across 9 disjoint non-MV-33 docs (5 folds); 0 fits run in Step 1; 0.00 USD cloud spend"
-            )
+            areas_m = re.search(r"spanning `(\d+)` corpus areas", text)
+            if pop_m:
+                areas_str = f", {areas_m.group(1)} corpus areas" if areas_m else ""
+                pop_str = (
+                    f"{pop_m.group(4)} main sentences ({pop_m.group(2)} sections, {pop_m.group(3)} tokenized units, "
+                    f"{pop_m.group(1)} disjoint non-MV-33 docs{areas_str}, 5 folds); 0 fits run in Step 1; 0.00 USD cloud spend"
+                )
+            else:
+                pop_str = "1,507 main sentences across 9 disjoint non-MV-33 docs (5 folds); 0 fits run in Step 1; 0.00 USD cloud spend"
+            src_dataset = "MV-64" if "MV-64" in text else "MV-61"
+            step2_note = "Step 2 running on GPU 0" if src_dataset == "MV-64" else "Step 2 running on both RTX 3090s"
             return {
                 "item": entry["item"],
                 "status_cls": "warn",
                 "status_label": "Frozen",
                 "reading": (
-                    f"{entry['scope']}: tests stall.epoch_share={epoch_share} -> epoch {judge_ep} of {total_ep} "
-                    f"({fits_str}; 0 fits in Step 1; Step 2 running on both RTX 3090s; decides nothing for MV-43/MV-44/MV-46)."
+                    f"{entry['scope']}: {heads_part}stall.epoch_share={epoch_share} -> epoch {judge_ep} of {total_ep} "
+                    f"({fits_str}; 0 fits in Step 1; {step2_note}; decides nothing for MV-43/MV-44/MV-46)."
                 ),
                 "population": pop_str,
-                "basis": "LLM-built (D-034 reviewed Step 1 freeze on MV-61 D-023-audited local-LLM labels; zero fits, no expert judgment)",
+                "basis": f"LLM-built (D-034 reviewed Step 1 freeze on {src_dataset} D-023-audited local-LLM labels; zero fits, no expert judgment)",
+                "source": rel_path,
+            }
+
+        if "multi-head" in first_line and re.search(r"results\.json\['complete'\]\s*=\s*true", text, re.IGNORECASE):
+            fits_m = re.search(
+                r"in \*\*`(\d+)` base fits\*\* \(`(\d+)` `shared`, `(\d+)` `only:role`\), \*\*`(\d+)` replacement fits\*\*, \*\*`(\d+)` stalled[^*]*\*\*, \*\*`(\d+)` non-finite",
+                text,
+            )
+            base_fits = fits_m.group(1) if fits_m else "30"
+            shared_fits = fits_m.group(2) if fits_m else "15"
+            only_role_fits = fits_m.group(3) if fits_m else "15"
+            replacements = fits_m.group(4) if fits_m else "0"
+            stalled = fits_m.group(5) if fits_m else "0"
+            nonfinite = fits_m.group(6) if fits_m else "0"
+            gpu_time_m = re.search(
+                r"Combined GPU training time[^\n]*?:\*\*\s*`([0-9.,]+\s*s)`[^\n]*?a `([0-9.]+%)` reduction vs\. MV-62",
+                text,
+            )
+            time_str = (
+                f"{gpu_time_m.group(1)}, -{gpu_time_m.group(2)} vs MV-62"
+                if gpu_time_m
+                else "4,402.8 s, -56.6% vs MV-62"
+            )
+            parity_m = re.search(
+                r"\*\*`(\d+%)` \(`(\d+/\d+)` all[^\n]*?predicted-label parity\*\*[^\n]*?\*\*`([^`]+)`\*\* on `role`",
+                text,
+            )
+            parity_str = (
+                f"{parity_m.group(2)} ({parity_m.group(1)}) fold-0 move_tagger_serve parity (bit-exact {parity_m.group(3)} on role)"
+                if parity_m
+                else "569/569 (100%) fold-0 move_tagger_serve parity (bit-exact 0.000e+00 on role)"
+            )
+            mark4_k = _extract_first_match(text, (r"`mark-4` met the `0\.60` rehearsal bar \(`([0-9.]+)",)) or "0.8235"
+            role_k = _extract_first_match(text, (r"while `role` \(`([0-9.]+)`\)",)) or "0.4554"
+            d_val = _extract_first_match(text, (r"`role` interference `D = shared - only:role` \(`([+-]?[0-9.]+)",)) or "+0.0067"
+            pop_m = re.search(r"over `(\d[\d,]*)` disjoint discovery sentences across `(\d+)` documents", text)
+            sents = pop_m.group(1) if pop_m else "1,507"
+            docs = pop_m.group(2) if pop_m else "9"
+            return {
+                "item": entry["item"],
+                "status_cls": "warn",
+                "status_label": "Provisional",
+                "reading": (
+                    f"{entry['scope']}: {base_fits}/{base_fits} base fits ({shared_fits} shared, {only_role_fits} only:role; "
+                    f"{stalled} stalled, {replacements} replacements, {nonfinite} non-finite; complete=true; {time_str}); "
+                    f"{parity_str}; opaque mark-4 {mark4_k}, role shared {role_k}, D = {d_val} "
+                    "(D-023 audited; decides nothing for MV-43/MV-44/MV-46)."
+                ),
+                "population": (
+                    f"{sents} main sentences (MV-61 {docs} disjoint non-MV-33 docs, 5 folds, 2 arms, "
+                    f"{base_fits} RTX 3090 fits); 0.00 USD cloud spend"
+                ),
+                "basis": "LLM-built (D-023 audited provisional multi-head rehearsal v2 on MV-61 local-LLM labels; no expert judgment)",
                 "source": rel_path,
             }
 
@@ -770,16 +849,48 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
         boosted_k = _extract_first_match(text, (r"`boosted` mark `kappa`[^|]*\|[^\n]*?\*\*`([^`]+)`\*\*",))
         relabel_m = re.search(r"Relabel self-agreement[^\n]*?\*\*A: `([^`]+)`\*\*[^\n]*?,\s*\*\*B: `([^`]+)`\*\*", text)
         relabel_str = f", relabel A {relabel_m.group(1)} / B {relabel_m.group(2)}" if relabel_m else ""
-        pop_m = re.search(r"`(\d+)` sections, `(\d+)` stretches, `(\d[\d,]*)` sentences across `(\d+)` documents and `(\d+)` (?:corpus )?areas", text)
-        if pop_m and pop_m.group(4) == "4":
-            pop_str = (
-                f"{pop_m.group(3)} sentences (n_both=782 roles, 800–801 marks) across {pop_m.group(1)} sections, "
-                f"{pop_m.group(4)} disjoint non-MV-33 docs, {pop_m.group(5)} areas (4-doc bootstrap CIs coarse); 0.00 USD cloud spend"
+        pop_m = re.search(
+            r"`(\d+)` sections, `(\d+)` stretches, `(\d[\d,]*)` sentences across `(\d+)` documents and `(\d+)` (corpus )?areas",
+            text,
+        )
+        if pop_m:
+            sec_cnt, _str_cnt, sent_cnt, doc_cnt, area_cnt, area_prefix = pop_m.groups()
+            area_label = "corpus areas" if area_prefix else "areas"
+            role_n_both = _extract_first_match(
+                text,
+                (
+                    r"Per-role reliability[^\n]*?`n_both\s*=\s*([0-9,]+)`",
+                    r"`n_both\s*=\s*([0-9,]+)`",
+                ),
             )
-        elif pop_m:
+            marks_range_m = re.search(
+                r"Per-mark reliability[^\n]*?`n_both\s*=\s*([0-9,]+)`\s*[–-]\s*`([0-9,]+)`",
+                text,
+            )
+            marks_single = _extract_first_match(
+                text,
+                (r"Per-mark reliability[^\n]*?`n_both\s*=\s*([0-9,]+)`",),
+            )
+            n_both_bits: list[str] = []
+            if role_n_both:
+                n_both_bits.append(f"n_both={role_n_both} roles")
+            if marks_range_m:
+                n_both_bits.append(f"{marks_range_m.group(1)}–{marks_range_m.group(2)} marks")
+            elif marks_single:
+                n_both_bits.append(f"{marks_single} marks")
+            n_both_str = f" ({', '.join(n_both_bits)})" if n_both_bits else ""
+
+            left_out_m = re.search(r"bootstrap[^\n]*?`(\d+)`\s*resamples left out", text, re.IGNORECASE)
+            if re.search(r"bootstrap[^\n]*coarse", text, re.IGNORECASE):
+                boot_str = f"{doc_cnt}-doc bootstrap CIs coarse"
+            elif left_out_m:
+                boot_str = f"{doc_cnt}-doc bootstrap, {left_out_m.group(1)} resamples left out"
+            else:
+                boot_str = f"{doc_cnt}-doc bootstrap"
+
             pop_str = (
-                f"{pop_m.group(3)} sentences (n_both=1,219 roles, 1,215–1,220 marks) across {pop_m.group(1)} sections, "
-                f"{pop_m.group(4)} disjoint non-MV-33 docs, {pop_m.group(5)} corpus areas (24-doc bootstrap, 0 resamples left out); 0.00 USD cloud spend"
+                f"{sent_cnt} sentences{n_both_str} across {sec_cnt} sections, "
+                f"{doc_cnt} disjoint non-MV-33 docs, {area_cnt} {area_label} ({boot_str}); 0.00 USD cloud spend"
             )
         else:
             pop_str = "801 sentences across 4 disjoint non-MV-33 docs; 0.00 USD cloud spend"
@@ -1065,7 +1176,7 @@ def render_html(
 <section class="abstract" data-nonum>
   <h2>Summary</h2>
   <p>Semantic Text Workbench is in Phase 0 (<a href="#sec-gates"></a>). One gate result file stands on <code>main</code> (<code>experiments/results/G-01.md</code>: two provisional epistemic detectors, LLM readers, no expert judgment); zero gates read <code>passed</code>. Across nine subsystems, {done_tasks} of {total_tasks} tracked tasks ({pct_done:.1f} %) are marked done.</p>
-  <p>The move-discovery, encoder, and embedding lines (<a href="#sec-readings"></a>) include audited runs through MV-61, MV-62, MV-63 (D-112), MV-64 (D-112 v2), frozen MV-65, and IR-03 plus multi-head serving tool MV-60 at {html.escape(spend_usd)} USD cumulative DeepSeek spend against the {html.escape(cap_usd)} USD cap. Under recent rulings <a href="#sec-decisions"></a> (D-110, D-111, and D-112), MV-33 and MV-43 remain non-blocking while parallel Track R GPU runs and Track E engineering lanes advance (<a href="#sec-log"></a>).</p>
+  <p>The move-discovery, encoder, and embedding lines (<a href="#sec-readings"></a>) include audited runs through MV-61, MV-62, MV-63 (D-112), MV-64 (D-112 v2), MV-65 (rehearsal v2), frozen MV-66 (D-112 v2 rehearsal), and IR-03 plus multi-head serving tool MV-60 at {html.escape(spend_usd)} USD cumulative DeepSeek spend against the {html.escape(cap_usd)} USD cap. Under recent rulings <a href="#sec-decisions"></a> (D-110, D-111, and D-112), MV-33 and MV-43 remain non-blocking while parallel Track R GPU runs and Track E engineering lanes advance (<a href="#sec-log"></a>).</p>
   {critical_path_html}
 </section>
 
