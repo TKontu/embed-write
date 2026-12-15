@@ -1629,3 +1629,14 @@ expert judged anything; none is gate evidence.
 - **Unchanged:** D-019, D-023, D-034 (review-gated freezes before runs), D-050 (analysis lanes always active alongside Track E), D-069, D-079, D-080, D-089, D-094 (DeepSeek spend cap), D-100, D-102, D-108, I6 (gated capabilities stay behind flags until their gate reads `passed`), and MV-33/MV-43 privacy/non-overlap rules.
 - **Overturn:** the operator.
 
+## D-111 — Parallel multi-lane rounds and a static development log on reviewserver (`--kind log`) (2026-12-15, operator ruling via loop-manager, companion to D-110; recorded by planner in supervised round 49, part 288)
+
+- **Ruling:**
+  1. **Parallelism:** keep sufficient parallel increments moving forward in each round (2–4 independent, non-conflicting lanes across Track R GPU/analysis on `c0`/`c2` and Track E engineering worktrees) instead of single-lane serial rounds, while keeping `gq` stocked (D-102) and lane scopes isolated.
+  2. **Development log on reviewserver (`--kind log`):** build and maintain a static development log (e.g., `/work/reviewserver/bin/review link embed-write-log <dir> --kind log` built from `/work/reviewserver/templates/report/`, matching `/work/particlesimulation/review`) that records significant results, audited readings, gate/milestone updates, and notable changes as rounds land. Pass `--kind` when publishing new pages and mark finished review demos with `review done NAME` (reviewserver commit `63a699f`).
+  3. **Strict privacy rule:** the development log never includes private corpus text, expert annotations, document IDs/titles, or edit logs — only public summaries, aggregate figures with basis, and round/PR references.
+- **How it is applied (part 288):**
+  - Four parallel non-conflicting lanes dispatched together (`R313/A346` MV-60 multi-head serve + 3090/A2000 bench, `R313/A347` MV-61 step 1 provisional-scheme MV-57 freeze for `c0`, `R313/A348` Track E `LY-07`/`LY-01` behind I6 flags, and `R313/A349` `LP-18` static development log builder & initial `embed-write-log` publication).
+- **Unchanged:** D-019, D-023, D-034, D-050, D-069, D-079, D-080, D-089, D-094, D-102, D-108, D-110, I6, and private-data gitignore/publication boundaries.
+- **Overturn:** the operator.
+
