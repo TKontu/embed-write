@@ -1518,18 +1518,18 @@ def render_html(
 
 <section id="sec-progress">
 <h2>North Star Progress</h2>
-<p>Dual local 3090 readers set the LLM-built ceiling (<code>MV-63</code>→<code>MV-67</code>); multi-head <code>ModernBERT-base</code> closes the gap (<a href="#fig-north-star"></a>, <a href="#tab-trajectory"></a>) with bit-exact serving parity and 0.201 s p95 GPU inference. Sparse marks (<code>boosted</code>, <code>scope</code>) remain unresolved.</p>
-<figure id="fig-north-star">{north_star_svg}<figcaption>LLM teacher coverage &amp; role κ (left) vs. distilled <code>ModernBERT-base</code> role &amp; top-mark κ (right). All figures LLM-built; <code>MV-62</code> stall-blocked.</figcaption></figure>
+<p>Dual local 3090 readers set the LLM-built ceiling (<code>MV-63</code>→<code>MV-67</code>); multi-head <code>ModernBERT-base</code> closes the gap (<a href="#fig-north-star">Figure 1</a>, <a href="#tab-trajectory"></a>) with bit-exact serving parity and 0.201 s p95 GPU inference. Sparse marks (<code>boosted</code>, <code>scope</code>) remain unresolved.</p>
+<figure id="fig-north-star" data-nonum>{north_star_svg}<figcaption><span class="lbl">Figure 1.</span> LLM teacher coverage &amp; role κ (left) vs. distilled <code>ModernBERT-base</code> role &amp; top-mark κ (right). All figures LLM-built; <code>MV-62</code> stall-blocked.</figcaption></figure>
 <div class="tw"><table id="tab-trajectory">
 <caption>Audited iterations (LLM-built, zero expert judgment).</caption>
 <thead><tr><th>Run</th><th>Setup</th><th class="n">Role κ</th><th class="n">Top mark κ</th><th>Outcome</th></tr></thead>
 <tbody>
-<tr><td><strong>MV-42</strong></td><td>Cloud 14R+5M</td><td class="n">—</td><td class="n">—</td><td>43.5–56.1% outside; 5/14 roles, 4/5 marks ≥ 0.60</td></tr>
-<tr><td><strong>MV-67</strong></td><td>Local v3 8R+9M</td><td class="n">{html.escape(mv67_kappa)}</td><td class="n">—</td><td>{html.escape(mv67_outside)}% outside; 6/8 roles, 7/9 marks ≥ 0.60</td></tr>
-<tr><td><strong>MV-66</strong></td><td>Student v2, equal wt</td><td class="n">{html.escape(mv66_role)}</td><td class="n">{html.escape(mv66_quant)}</td><td>Negative role interference (D = −0.0498)</td></tr>
-<tr><td><strong>MV-68</strong></td><td>Student v2, 1/9 wt</td><td class="n">{html.escape(mv68_role)}</td><td class="n">{html.escape(mv68_quant)}</td><td>Rescued role (D = +0.0316); hedged/signpost dipped</td></tr>
-<tr><td><strong>MV-70</strong></td><td>Student v2, 1/3 wt</td><td class="n">{html.escape(mv70_role)}</td><td class="n">{html.escape(mv70_quant)}</td><td>0 stalls; signposting {html.escape(mv70_sign)}, D = −0.0028</td></tr>
-<tr><td><strong>MV-69</strong></td><td>Student v3, 1/9 wt</td><td class="n">{html.escape(mv69_role)}</td><td class="n">{html.escape(mv69_quant)}</td><td>causal {html.escape(mv69_causal)}, D = −0.0028, 0 shared stalls</td></tr>
+<tr><td><strong>MV‑42</strong></td><td>Cloud 14R+5M</td><td class="n">—</td><td class="n">—</td><td>43.5–56.1% outside; 5/14 roles, 4/5 marks ≥ 0.60</td></tr>
+<tr><td><strong>MV‑67</strong></td><td>Local v3 8R+9M</td><td class="n">{html.escape(mv67_kappa)}</td><td class="n">—</td><td>{html.escape(mv67_outside)}% outside; 6/8 roles, 7/9 marks ≥ 0.60</td></tr>
+<tr><td><strong>MV‑66</strong></td><td>Student v2, equal wt</td><td class="n">{html.escape(mv66_role)}</td><td class="n">{html.escape(mv66_quant)}</td><td>Negative role interference (D = −0.0498)</td></tr>
+<tr><td><strong>MV‑68</strong></td><td>Student v2, 1/9 wt</td><td class="n">{html.escape(mv68_role)}</td><td class="n">{html.escape(mv68_quant)}</td><td>Rescued role (D = +0.0316); hedged/signpost dipped</td></tr>
+<tr><td><strong>MV‑70</strong></td><td>Student v2, 1/3 wt</td><td class="n">{html.escape(mv70_role)}</td><td class="n">{html.escape(mv70_quant)}</td><td>0 stalls; signposting {html.escape(mv70_sign)}, D = −0.0028</td></tr>
+<tr><td><strong>MV‑69</strong></td><td>Student v3, 1/9 wt</td><td class="n">{html.escape(mv69_role)}</td><td class="n">{html.escape(mv69_quant)}</td><td>causal {html.escape(mv69_causal)}, D = −0.0028, 0 shared stalls</td></tr>
 </tbody></table></div>
 </section>
 
@@ -1545,8 +1545,8 @@ def render_html(
 
 <section id="sec-backlog">
 <h2>Backlog &amp; Gates</h2>
-<p>Phase 0 remains open ({passed_gates}/{total_gates} gates passed; product code behind I6 flags). <a href="#fig-burndown"></a> tracks total, open, and completed tasks across {todo_data['subsystem_count']} subsystems.</p>
-<figure id="fig-burndown">{burndown_svg}<figcaption>Backlog burndown from tracked <code>docs/todo.md</code> history ({done_tasks} done, {open_tasks} open of {total_tasks} total).</figcaption></figure>
+<p>Phase 0 remains open ({passed_gates}/{total_gates} gates passed; product code behind I6 flags). <a href="#fig-burndown">Figure 2</a> tracks total, open, and completed tasks across {todo_data['subsystem_count']} subsystems.</p>
+<figure id="fig-burndown" data-nonum>{burndown_svg}<figcaption><span class="lbl">Figure 2.</span> Backlog burndown from tracked <code>docs/todo.md</code> history ({done_tasks} done, {open_tasks} open of {total_tasks} total).</figcaption></figure>
 </section>
 
 <details id="provenance">
