@@ -218,14 +218,33 @@ class TestBuildDevLog(unittest.TestCase):
             for dec in ("D-100", "D-110", "D-111", "D-112"):
                 self.assertIn(dec, html_text, f"Missing decision: {dec}")
             self.assertIn("LLM-built", html_text)
-            self.assertIn("round 56", html_text.lower())
+            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            standing = todo_data.get("critical_path_standing", "")
+            self.assertTrue(standing, "Expected non-empty critical_path_standing in docs/todo.md")
+            self.assertIn(build_dev_log._md_inline_to_html(standing), html_text)
+            self.assertRegex(html_text.lower(), r"\bround\s+\d+\b")
 
-            # Reverse chronological order in Development Log: part 288 appears before part 270.
-            idx_288 = html_text.find("part 288")
-            idx_270 = html_text.find("part 270")
-            self.assertGreater(idx_288, -1, "Expected latest R313 part 288 in dev log")
-            self.assertGreater(idx_270, -1, "Expected earlier R313 part 270 in dev log")
-            self.assertLess(idx_288, idx_270, "Milestones must be in reverse chronological order")
+            # Reverse chronological order in Development Log table: part numbers strictly descending.
+            log_table_match = re.search(
+                r'<table id="tab-log">.*?<tbody>(.*?)</tbody>',
+                html_text,
+                flags=re.DOTALL,
+            )
+            self.assertIsNotNone(log_table_match, "Expected Development Log table (#tab-log) in HTML")
+            assert log_table_match is not None
+            part_nums = [
+                int(m)
+                for m in re.findall(r"<strong>R313 part (\d+)</strong>", log_table_match.group(1))
+            ]
+            self.assertGreaterEqual(
+                len(part_nums),
+                2,
+                "Expected at least 2 R313 parts in Development Log table",
+            )
+            self.assertTrue(
+                all(a > b for a, b in zip(part_nums, part_nums[1:])),
+                f"Milestones must be in strictly descending order: {part_nums}",
+            )
 
     def test_r313_a362_entries_mv60_mv61_mv63_ir03_d112_and_r56(self) -> None:
         from scripts import build_dev_log
@@ -273,11 +292,38 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertGreater(len(decisions["D-112"]["summary"]), 60)
         self.assertFalse(decisions["D-112"]["summary"].rstrip().endswith(":"))
 
-        # Critical path standing R56 summary parsed from docs/todo.md
+        # Critical path standing summary parsed from docs/todo.md (durable across round updates)
         todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
-        self.assertIn("round 56", todo_data.get("critical_path_standing", "").lower())
-        self.assertIn("MV-63", todo_data.get("critical_path_standing", ""))
-        self.assertIn("IR-03", todo_data.get("critical_path_standing", ""))
+        standing = todo_data.get("critical_path_standing", "")
+        self.assertTrue(standing, "Expected non-empty critical_path_standing in docs/todo.md")
+        self.assertIn("standing since", standing.lower())
+        self.assertRegex(standing.lower(), r"\bround\s+\d+\b")
+        for token in ("D-110", "D-112", "MV-63"):
+            self.assertIn(token, standing, f"Missing durable token {token} in critical_path_standing")
+
+    def test_parse_todo_md_extracts_standing_summary_from_fixture(self) -> None:
+        from scripts import build_dev_log
+
+        expected_standing = (
+            "**Standing since 2026-12-15 (D-110, D-111 & D-112; part 999, updated round 99):** "
+            "Synthetic standing summary tracking MV-63 and IR-03 without live docs/todo.md coupling."
+        )
+        synthetic_todo = (
+            "# Todo\n\n"
+            "## Critical path\n\n"
+            "**DeepSeek spend on this line (D-094, cap 20 USD, no run starts that could bring it above 18): "
+            "1.54 USD**\n\n"
+            f"{expected_standing}\n\n"
+            "**Standing since 2026-12-14 (older entry):** Superseded standing paragraph.\n\n"
+            "## Recent progress\n\n"
+            "- **R313, part 999 (2026-12-15):** Synthetic milestone (#9999, merge `abcdef1`).\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            todo_path = pathlib.Path(tmp) / "todo.md"
+            todo_path.write_text(synthetic_todo, encoding="utf-8")
+            parsed = build_dev_log.parse_todo_md(todo_path)
+            self.assertEqual(parsed["critical_path_standing"], expected_standing)
+            self.assertEqual(parsed["latest_part"], 999)
 
     def test_cli_invocation_writes_site(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
