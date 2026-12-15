@@ -5,7 +5,9 @@ All fixtures are synthetic LLM-built data (no corpus documents, no expert annota
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import json
 import os
 import subprocess
@@ -505,6 +507,12 @@ class ValidationAndPrivacyTests(unittest.TestCase):
                 model_id="local-llm-v1",
             )
 
+    def test_non_utf8_labels_path_refused(self):
+        labels_path = self.tmp / "bad_utf8.jsonl"
+        labels_path.write_bytes(b"\xff\xfe\x00\x01\n")
+        with self.assertRaises(RelabelTriggerError):
+            plan_relabel(self.items, self.genre, labels_path, model_id="local-llm-v1")
+
     def test_corrupt_non_final_line_raises_error(self):
         labels_path = self.tmp / "corrupt.jsonl"
         rec = make_record("s1", "alpha", self.genre)
@@ -672,20 +680,58 @@ class CliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertNotIn("Synthetic sentence text", proc.stderr)
 
-        # Missing items file -> exit 2
-        rc = cli_main(
-            [
-                "--genre",
-                str(self.genre_path),
-                "--items",
-                str(self.tmp / "does-not-exist.jsonl"),
-                "--labels",
-                str(self.labels_path),
-                "--model-id",
-                "local-llm-v1",
-            ]
-        )
+        # Missing items file -> exit 2 (no raw text on stderr)
+        err_buf = io.StringIO()
+        with contextlib.redirect_stderr(err_buf):
+            rc = cli_main(
+                [
+                    "--genre",
+                    str(self.genre_path),
+                    "--items",
+                    str(self.tmp / "does-not-exist.jsonl"),
+                    "--labels",
+                    str(self.labels_path),
+                    "--model-id",
+                    "local-llm-v1",
+                ]
+            )
         self.assertEqual(rc, 2)
+        self.assertNotIn("Synthetic sentence text", err_buf.getvalue())
+
+    def test_cli_with_annotations_and_skip_expert(self):
+        store = AnnotationStore(self.tmp / "annotations.jsonl")
+        store.append(
+            self.genre,
+            {
+                "sentence_id": "s1",
+                "label": "alpha",
+                "annotator": "exp-1",
+                "timestamp": "2026-01-01T00:00:00Z",
+            },
+        )
+        out_buf = io.StringIO()
+        with contextlib.redirect_stdout(out_buf):
+            rc = cli_main(
+                [
+                    "--genre",
+                    str(self.genre_path),
+                    "--items",
+                    str(self.items_path),
+                    "--labels",
+                    str(self.labels_path),
+                    "--model-id",
+                    "local-llm-v1",
+                    "--annotations",
+                    str(self.tmp / "annotations.jsonl"),
+                    "--skip-expert",
+                    "--check",
+                    "--json",
+                ]
+            )
+        self.assertEqual(rc, 3)
+        payload = json.loads(out_buf.getvalue())
+        self.assertEqual(payload["expert_protected_count"], 1)
+        self.assertEqual(payload["pending_ids"], ["s2"])
 
 
 if __name__ == "__main__":
