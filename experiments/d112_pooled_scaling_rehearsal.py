@@ -352,9 +352,10 @@ def build_pooled_compat(
     # 1. Merge sections.jsonl -> sections_compat.jsonl, verifying exact match on shared (doc, section)
     merged_sections: dict[tuple[str, str], dict] = {}
     section_order: list[tuple[str, str]] = []
-    mv67_sec_count = 0
-    mv64_sec_count = 0
-    shared_sec_count = 0
+    mv67_sec_keys: set[tuple[str, str]] = set()
+    mv64_sec_keys: set[tuple[str, str]] = set()
+    mv67_sec_lines = 0
+    mv64_sec_lines = 0
 
     for src_label, sec_path in (('mv67', Path(mv67_sections_path)), ('mv64', Path(mv64_sections_path))):
         if not sec_path.is_file():
@@ -371,11 +372,13 @@ def build_pooled_compat(
                 paras = obj.get('paragraphs')
                 if not isinstance(doc, str) or not isinstance(sec, str) or not isinstance(area, str) or not isinstance(paras, list):
                     raise SystemExit(f'refused: malformed {src_label} sections.jsonl at line {line_no}')
-                if src_label == 'mv67':
-                    mv67_sec_count += 1
-                else:
-                    mv64_sec_count += 1
                 key = (doc, sec)
+                if src_label == 'mv67':
+                    mv67_sec_lines += 1
+                    mv67_sec_keys.add(key)
+                else:
+                    mv64_sec_lines += 1
+                    mv64_sec_keys.add(key)
                 canon = mtm._sha256_obj([area, heading, paras])
                 if key in merged_sections:
                     if merged_sections[key]['_canon'] != canon:
@@ -383,7 +386,6 @@ def build_pooled_compat(
                             f'refused: shared section mismatch between MV-67 and MV-64 '
                             f'(paragraphs, heading, or area differ)'
                         )
-                    shared_sec_count += 1
                     continue
                 merged_sections[key] = {
                     'area': area,
@@ -395,6 +397,10 @@ def build_pooled_compat(
                     '_canon': canon,
                 }
                 section_order.append(key)
+
+    mv67_sec_count = len(mv67_sec_keys)
+    mv64_sec_count = len(mv64_sec_keys)
+    shared_sec_count = len(mv67_sec_keys & mv64_sec_keys)
 
     sections_compat_path = out_dir / 'sections_compat.jsonl'
     sec_part = sections_compat_path.with_name(sections_compat_path.name + '.part')
