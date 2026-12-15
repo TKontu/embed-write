@@ -1,4 +1,4 @@
-# MV-42 · Candidate test: `candidates` list recorded (no cloud request sent yet)
+# MV-42 · Candidate test: set 1 and revisions recorded (awaiting merge for set 2)
 
 Stage `candidates` (R313/A336, 2026-12-14; Claude lane, D-008, resumed on `agy`, D-108), by row MV-42 of `docs/todo-09-corpus.md` and record `experiments/preregistration/candidate_test.json`. **Stage `candidates` audited (2026-12-14, part 280, PR #1406 `issuecomment-7717993680`, strong-model LLM-built, no person confirmed it; 30 MV-42 checks, 0 mismatches); step 2 run (`R313/A338`) started on `agy`.** Counts and hashes only; no candidate name, definition, test, or corpus text was opened.
 
@@ -75,3 +75,84 @@ env PYTHONPATH=. /work/embed-write/.venv/bin/python -m experiments.candidate_tes
 env PYTHONPATH=. /work/embed-write/.venv/bin/python -m experiments.candidate_test marks ask --reader D
 /work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n "embed-write MV-42 marks score" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.candidate_test marks score --file <MV-33_SAVED_ANSWERS>
 ```
+
+## Step 2 (part 1): smoke, set 1 labelling, and revisions (R313/A338)
+
+**Unaudited** (no `read` yet; set 2 waits for `revisions.json`'s sha256 to stand under `docs/` on `origin/main`). Counts and hashes only; candidates are identified by opaque slot number only; no candidate name, definition, test, brief, reply, or corpus sentence was opened or quoted.
+
+### D-108 / D-109 disclosure
+
+MV-42's revision and sameness sessions ran on `agy` (`gemini-4-neon-high`) with strict tool-denial isolation under **D-108** and **D-109** while Claude was at its weekly limit (`claude -p --model fable --tools ""` exited 1: weekly limit until 2026-12-18 14:00 UTC). No freeze, module, bar, prompt, brief, or reading changed.
+
+### Revisions outcome & hash
+
+- **`output/moves/mv42-r313/revisions.json` sha256:** `f1e6d7df26fe54fa3571d05bfd41b45816c8d9bb69cb9d60a2ca6544c25ac986`
+- **`to_revise`:** `9` (`role-1`, `role-4`, `role-5`, `role-6`, `role-8`, `role-10`, `role-11`, `role-12`, `mark-2`; 20 split sentences each)
+- **`stands`:** `9` (all 9 parsed on attempt 1; all 9 judged `same` on attempt 1 in fresh independent sessions)
+- **`why_not`:** `{}`
+- **Set 2 `asks` counts (`revisions.json`):** `roles: 12`, `marks: 1`
+
+### Stage runs (smoke, set 1, revise)
+
+| Stage | UTC window | Exit | Lease / env | Requests / retries | Model field | Tokens `[in, out]` | DeepSeek spend (USD) | Log |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `smoke M` | `2026-12-14T23:57:40Z`–`23:57:53Z` | 0 | cloud API (no `gq` lease) | 2 (`smoke: 2`), 0 retries | `MiniMax-M3` | `[2149, 56]` | n/a | `/tmp/a338/logs/smoke-M.log` |
+| `smoke D` | `2026-12-14T23:57:40Z`–`23:57:55Z` | 0 | cloud API (no `gq` lease) | 2 (`smoke: 2`), 0 retries | `deepseek-flash` | `[1875, 68]` | `0.0006441` | `/tmp/a338/logs/smoke-D.log` |
+| `label D --set 1` | `2026-12-14T23:58:06Z`–`2026-12-15T00:10:43Z` | 0 | cloud API (no `gq` lease) | 942 cumulative (`smoke: 2`, `set1: 940`), 0 retries | `deepseek-flash` (942/942) | `[1368386, 35715]` | `0.4533738` cumulative (line total `1.0333738`) | `/tmp/a338/logs/label-D-set1.log` |
+| `label M --set 1` | `2026-12-14T23:58:05Z`–`2026-12-15T00:19:40Z` | 0 | cloud API (no `gq` lease) | 1,098 cumulative (`smoke: 2`, `set1: 1094`, 2 retries on `set1:roles`) | `MiniMax-M3` (1,098/1,098) | `[1981096, 36780]` | n/a | `/tmp/a338/logs/label-M-set1.log` |
+| `revise briefs` | `2026-12-15T00:20:00Z`–`00:20:05Z` | 0 | `bdb3182c2e` (`cpu:4`, threads 4) | `to_revise: 9` | n/a | n/a | n/a | `/tmp/a338/logs/revise-briefs.log` |
+| `revise same` | `2026-12-15T01:24Z` | 0 | `c4e98b50fa` (`cpu:4`, threads 4) | `briefs: 9`, `why_not: {}` | n/a | n/a | n/a | `/tmp/a338/logs/revise-same.log` |
+| `revise settle` | `2026-12-15T01:27Z` | 0 | `43333ee877` (`cpu:4`, threads 4) | `stand: 9`, `why_not: {}` | n/a | n/a | n/a | `/tmp/a338/logs/revise-settle.log` |
+
+### D-109 isolated strong-model sessions (18 sessions, 18 distinct `conversation_id`s)
+
+All 18 sessions ran in fresh empty directories `/tmp/mv42-iso-<tag>` outside `/work/embed-write` and all worktrees, verified `result.status == "SUCCESS"`, non-empty `result.response`, `denied_actions == []`, and `model == "gemini-4-neon-high"`. Mode 1 sessions verified 0 tool steps; Mode 2 sessions verified verbatim line-boundary splitting (`<= 35,000` bytes and `<= 400` lines per part, concatenated sha256 == brief sha256), `read_file` restricted exclusively to `<iso>/part-01.txt .. part-KK.txt`, and complete reads (`Showing lines 1-<M> of <M>`, 0 partial reads, 0 byte-limit truncations) in each session's `transcript.jsonl`.
+
+- **Mode 1 exact command** (briefs `<= 100,000` bytes: `revise-mark-2-1` and all 9 `same-*-1`; brief piped via stdin as `{"event":"user","message":{"content": <brief_utf8>}}`):
+
+```sh
+agy --model gemini-4-neon-high --disable-slash-commands --input-format stream-json --output-format stream-json --settings '{"permissions":{"allow":[],"deny":["*"]}}'
+```
+
+- **Mode 2 exact command pattern** (briefs `> 100,000` bytes: the 8 role revision briefs; example shown for `revise-role-1-1`, with `allow` containing exclusively `read_file(/tmp/mv42-iso-<tag>/part-01.txt .. part-KK.txt)` and the 16 explicit `deny` patterns):
+
+```sh
+agy --model gemini-4-neon-high --disable-slash-commands --input-format stream-json --output-format stream-json --settings '{"permissions":{"allow":["read_file(/tmp/mv42-iso-revise-role-1-1/part-01.txt)","read_file(/tmp/mv42-iso-revise-role-1-1/part-02.txt)","read_file(/tmp/mv42-iso-revise-role-1-1/part-03.txt)","read_file(/tmp/mv42-iso-revise-role-1-1/part-04.txt)","read_file(/tmp/mv42-iso-revise-role-1-1/part-05.txt)","read_file(/tmp/mv42-iso-revise-role-1-1/part-06.txt)","read_file(/tmp/mv42-iso-revise-role-1-1/part-07.txt)","read_file(/tmp/mv42-iso-revise-role-1-1/part-08.txt)"],"deny":["command(*)","write_file(*)","edit_file(*)","search_web(*)","invoke_subagent(*)","read_file(/work/**)","read_file(/home/**)","read_file(/tmp/a338/**)","list_dir(*)","grep_search(*)","find_by_name(*)","read_url_content(*)","mcp(*)","schedule(*)","manage_task(*)","send_message(*)"]}}'
+```
+
+- **Mode 2 exact wrapper prompt pattern** (piped via stdin as `{"event":"user","message":{"content": <wrapper_prompt>}}`; shown verbatim for `revise-role-1-1`, with `<tag>` and `part-01.txt .. part-KK.txt` substituted per session):
+
+```text
+The brief is split verbatim in order across 8 files in /tmp/mv42-iso-revise-role-1-1:
+/tmp/mv42-iso-revise-role-1-1/part-01.txt
+/tmp/mv42-iso-revise-role-1-1/part-02.txt
+/tmp/mv42-iso-revise-role-1-1/part-03.txt
+/tmp/mv42-iso-revise-role-1-1/part-04.txt
+/tmp/mv42-iso-revise-role-1-1/part-05.txt
+/tmp/mv42-iso-revise-role-1-1/part-06.txt
+/tmp/mv42-iso-revise-role-1-1/part-07.txt
+/tmp/mv42-iso-revise-role-1-1/part-08.txt
+
+Read every file in full in order from part-01.txt through part-08.txt using read_file, treat their exact concatenation as the complete brief, and output ONLY the exact reply that the brief asks for.
+```
+
+| Session tag | Mode | `conversation_id` | Model | Parts / tools | Brief sha256 | Reply sha256 | Duration (s) | Log |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `revise-role-1-1` | 2 | `844dcd99-f8b0-4013-99eb-d5c10895a227` | `gemini-4-neon-high` | 8 / 8 | `22017328599cc05c15693ac5256ae9600a8b0a5f91a67d5dc4fbaf6d563aa5d2` | `4bc0e33a3c61d2b8891a6dfed90a69e3d23eae1da56dd9c965c0801145dfac64` | 463.6 | `/tmp/a338/logs/d109-revise-role-1-1.jsonl` |
+| `revise-role-4-1` | 2 | `2fbc37d7-7a8c-471e-ba24-c9aafbfa6f5f` | `gemini-4-neon-high` | 8 / 8 | `45fd63f5262d644096c98c92b27bf73ccf7311419c2e597f28db9363c14174e1` | `b36a0cea2475755331d2d8582d0cc68d3bd13481d94bf3b68424a7432559ada2` | 242.7 | `/tmp/a338/logs/d109-revise-role-4-1.jsonl` |
+| `revise-role-5-1` | 2 | `f52f3b36-b032-4780-8669-48bfd7424101` | `gemini-4-neon-high` | 7 / 7 | `0839b3cd1b81c6143f121a2827b94073b6e19eaf27a8346b548a8a135c2998dc` | `e8a84a604af302c03f153dc7ec09e310b2b14184505aaf753ffdbfb3c059d80c` | 203.6 | `/tmp/a338/logs/d109-revise-role-5-1.jsonl` |
+| `revise-role-6-1` | 2 | `46182708-e971-482a-b467-f44b2faaf4ad` | `gemini-4-neon-high` | 7 / 7 | `780d634927105c189b021eb0afe22d7664ae8bebf514708d77e26ec49110c54b` | `f8caa2fcd8c0edc2f9f5a816352b593386fb142b67535b0d34676fecfbed7e08` | 350.8 | `/tmp/a338/logs/d109-revise-role-6-1.jsonl` |
+| `revise-role-8-1` | 2 | `8f9e6163-f9b1-4578-88c9-60b890ea1011` | `gemini-4-neon-high` | 7 / 7 | `9daf5f680e12a7ecac53fe79b2e50c6f078e7204526d5f123e44ad3335ed254b` | `3768009e4913719af5c8c73d1cbc097c8e77eb3f60429a2245e4536d6cfc3925` | 256.6 | `/tmp/a338/logs/d109-revise-role-8-1.jsonl` |
+| `revise-role-10-1` | 2 | `22e330bf-a14e-4128-93b6-c0b0b9951fbc` | `gemini-4-neon-high` | 8 / 8 | `b59b22bfd962f562f35f92e32b6de93643f3b067f97b7d6c8e2834b4d49b1072` | `af183ebf9ad2b37c24233429b8308969b289985b0515b3edd23ad521ed1c8659` | 217.1 | `/tmp/a338/logs/d109-revise-role-10-1.jsonl` |
+| `revise-role-11-1` | 2 | `b29345ae-3bcf-4b31-a66b-52fbd40a399e` | `gemini-4-neon-high` | 7 / 7 | `0bbfe36f5fbc9a255af332054ddedbc83f7d17f41e8c160e18ca3f083a03e76b` | `cc672822bd9792254ac98a9abdd1b5fcf2c3e5730334c8f50d4704b88e4e86be` | 235.2 | `/tmp/a338/logs/d109-revise-role-11-1.jsonl` |
+| `revise-role-12-1` | 2 | `e0d7e779-2cf2-4833-bd75-0c1f61c2738a` | `gemini-4-neon-high` | 9 / 9 | `e9518dd47b729b191bdde0855fc56c3134b404284f7c56c96d79757c357c8d26` | `dd34d4f2fd3131d5a1eed201cc8bccd4cddf77a78ef791d2e31f80875994d104` | 294.9 | `/tmp/a338/logs/d109-revise-role-12-1.jsonl` |
+| `revise-mark-2-1` | 1 | `a64d3c00-07df-46f5-8055-7e4009ae8197` | `gemini-4-neon-high` | 0 / 0 | `bc721db23ca900349749acaf2f13e2b05c9c0b4b658c80bfd0e13140cc787134` | `e9814675875e5f32f629e0900b422942bb1aba024dc6d4b62e2e50632de3d9c2` | 274.2 | `/tmp/a338/logs/d109-revise-mark-2-1.jsonl` |
+| `same-role-1-1` | 1 | `844fe941-e481-4c80-a51b-93fbf64f47a5` | `gemini-4-neon-high` | 0 / 0 | `45805952601318ac9aadb4b529a52c5138497df340620cab99680b28ba4dad63` | `1ea75631cf7a72177f69ed7302e987dce0e3c27cc94ef3a78d21b34df88c7a22` | 7.8 | `/tmp/a338/logs/d109-same-role-1-1.jsonl` |
+| `same-role-4-1` | 1 | `786b19c0-3eec-4037-ab27-75b32e88bb8a` | `gemini-4-neon-high` | 0 / 0 | `182e4de975309eb96165e74dacf820401608660b7ff5436f3577f63304d271ed` | `102f07c37df763ff57ef83a13efac414da70ebf497c573047a8fb9d62d2a0860` | 11.9 | `/tmp/a338/logs/d109-same-role-4-1.jsonl` |
+| `same-role-5-1` | 1 | `785ed180-17ca-493b-8456-52b98c14b59d` | `gemini-4-neon-high` | 0 / 0 | `263c9054572474b1c6c25c3cc3a1c622e037e9a4765ee03cb91888ff9ad01dbb` | `a7c389b93d796cd851d6352e5cc24d924f760c126d650b248c3d7b38046abf49` | 10.4 | `/tmp/a338/logs/d109-same-role-5-1.jsonl` |
+| `same-role-6-1` | 1 | `46d46805-0a7e-4895-a210-9668af7dca2c` | `gemini-4-neon-high` | 0 / 0 | `199dd5df78ec8928cb7e6e00267814c933386b18549264b1c1c8d66b2e87c60c` | `95cb05298c1b567542f5b688840c6a6e6fd4fca8100cb9b46abeca164014ce06` | 12.0 | `/tmp/a338/logs/d109-same-role-6-1.jsonl` |
+| `same-role-8-1` | 1 | `9ee2a5b1-0b52-4404-8a2d-bd8a2b7f406b` | `gemini-4-neon-high` | 0 / 0 | `3fc78a338b12c86c673d3205ad8a9ffde4f66b6f1ec539d514b2821ae3418420` | `8ff09fed859b6324cdee1d8465d942a5c7b5bbaa8299fce7dab76aa02d7a46b4` | 13.4 | `/tmp/a338/logs/d109-same-role-8-1.jsonl` |
+| `same-role-10-1` | 1 | `d1233e71-0733-44a4-b4df-a410f0cc51e4` | `gemini-4-neon-high` | 0 / 0 | `e8767187c3249d62edb78c61783d3b28dd0724ebd4deca813ca492855c6c13c3` | `a9b84f4e300aa31261d07ad3a578b1cd643b552b18ef7732b1dfc670bf0506be` | 23.3 | `/tmp/a338/logs/d109-same-role-10-1.jsonl` |
+| `same-role-11-1` | 1 | `ba540f22-d11d-49f4-a023-7bc48c840ae0` | `gemini-4-neon-high` | 0 / 0 | `fab627cccfb39dd327331a3faa3b64279ee36b461ffa9bd09e4cc99ada34ceea` | `0eac28b3b8c4e88adf40437fe989270eb2e5e9e7d43f15792eebea7d081e9d7a` | 11.0 | `/tmp/a338/logs/d109-same-role-11-1.jsonl` |
+| `same-role-12-1` | 1 | `f9750cf6-624f-4f87-b956-ea3b8426c60b` | `gemini-4-neon-high` | 0 / 0 | `1011ee761a2e798fa507c52d654c129d076ea31c3bf7d04fa419716c3a5b995f` | `1f27909acf22ae2387f03be87585ced2f6aa6b77b2c7faea3e944dda6b88a227` | 34.2 | `/tmp/a338/logs/d109-same-role-12-1.jsonl` |
+| `same-mark-2-1` | 1 | `019aea7a-9d85-49f1-9f0c-a32b94d5dba9` | `gemini-4-neon-high` | 0 / 0 | `139034ce35764beb9c311d1a2be21c23064cc47d582aac1b964ca7a3c3b7a65e` | `c22e6af5ee3ce85be846efc52925d5f409191af170d6f906f025f127c54ba970` | 15.3 | `/tmp/a338/logs/d109-same-mark-2-1.jsonl` |
