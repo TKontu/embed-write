@@ -1,6 +1,6 @@
 # MV-43 · Scheme-edit review page: freeze, private preview build, and browser check
 
-Prepared by lane R313/A343 (2026-12-15; `agy`, D-108) from MV-42's D-023-audited `results.json` (`70d6a89ee8fca2e4fb73af06d0ad4555268af20f2fe0425957b3d882128855f8`), under row MV-43 of `docs/todo-09-corpus.md` and decisions D-023, D-079, D-080, D-092 step 6, D-100, D-106. **Held offline on a private preview root (NOT live to the operator); awaits independent code review, D-023 audit, the loop manager's screenshot check, and MV-33's marks.**
+Prepared by lane R313/A343 (2026-12-15; `agy`, D-108) from MV-42's D-023-audited `results.json` (`70d6a89ee8fca2e4fb73af06d0ad4555268af20f2fe0425957b3d882128855f8`), under row MV-43 of `docs/todo-09-corpus.md` and decisions D-023, D-079, D-080, D-092 step 6, D-100, D-106. **Merged & D-023 audited (PR #1419 merge `c515daf`, reviewed head `da14986b`, `issuecomment-7721372047`; 471/471 checks, 908/908 privacy checks, 6 screenshots verified); held offline on private `preview-root` awaiting the loop manager's screenshot check and MV-33's marks.**
 
 Counts, hashes, arguments, and browser verification metrics only; no candidate name, definition, test, document id, title, or corpus text is quoted.
 
@@ -56,7 +56,14 @@ Counts, hashes, arguments, and browser verification metrics only; no candidate n
   - `1000-{top,middle-selected,dropped,dropped-selected}.png`
   - `390-{top,middle-selected,dropped,dropped-selected}.png`
 
+## Independent review & D-023 clean-room audit (merged)
+
+- **PR #1419 (`c515daf`, reviewed head `da14986b`, `issuecomment-7721372047`; LLM-built, no person confirmed or judged it):** independent strong-model code review `ready-with-nits` (0 blocking, 4 minor nits) and D-023 clean-room audit `passes with notes` (**471/471** structured checks passed with 0 mismatches; **908/908** privacy checks with 0 hits; 6 private screenshots inspected across 1440×900, 1000×800, 390×844; local gate `4c663c973e` 5,591 run, 51 skipped, OK).
+- Verified bit-for-bit HTML reproduction from `freeze.json`, exact partition of all 19 MV-42 candidates (9 proposed including `role-11`'s revised set-2 wording + 10 dropped with deciding figures/reasons), exact MV-33 exclusion (`not_shown = 7`, 0 overlap), 27/27 real-text examples confirmed verbatim and matched to raw settled M+D labels (all 3 `role-11` examples from set 2), `TEMPLATE_SHA` unchanged, and nothing published live.
+- **Recorded non-blocking nits / notes:** (1) stale module docstrings in `review_scheme.py`/`scheme_inputs.py`; (2) template global Review menu lists shared `'Keep'` once with proposed hint (per-bubble hints/popovers/bottom-sheet are exact); (3) `_fmt()` bool check; (4) unit-test branch coverage of `'Merge tested'`/`'Set-2 check'`/`'Only D in MV-41'` (all exercised on real MV-42 data in audit); (5) `role-11` bubble omits set-1 share (`6.0%`, `use_changed=false`); `d001` tall bubble clips Note textarea edge at 1440×900/1000×800 until slight scroll; section 6 ends with a short non-English paragraph from genuine unaltered corpus text (not highlighted).
+
 ## Residuals / next steps
 
 - Page is held offline on private `preview-root` (not linked on `/work/reviewserver` and not live to the operator).
-- Awaits: (1) independent code review and merge, (2) D-023 audit of the frozen page, (3) loop manager's screenshot inspection from `/work/embed-write/output/moves/mv43-r313/look/shots/`, and (4) MV-33 operator marks before publishing live.
+- Completed: (1) independent code review and merge (`PR #1419`, `c515daf`), (2) D-023 clean-room audit (`issuecomment-7721372047`).
+- Awaits: (1) loop manager's screenshot inspection from `/work/embed-write/output/moves/mv43-r313/look/shots/` (dashboard item `mv43-lm-check`), and (2) MV-33 operator marks before publishing live.
