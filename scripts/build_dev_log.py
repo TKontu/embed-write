@@ -258,6 +258,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-112 v2 midweight multi-head ModernBERT-base rehearsal Step 2 (role=1.0, 9 marks=1/3)",
     },
     {
+        "item": "MV-71",
+        "path": "docs/discovery/d114-atomic-scheme-results-r313.md",
+        "kind": "atomic_scheme",
+        "scope": "D-114 controlled atomic-taxonomy test (12 roles + 10 marks) vs MV-67 across 14 docs / 5 areas on c0/c2",
+    },
+    {
+        "item": "MV-72",
+        "path": "docs/discovery/d112-v3-midweight-rehearsal-results-r313.md",
+        "kind": "rehearsal",
+        "scope": "D-112 v3 midweight multi-head ModernBERT-base rehearsal Step 2 (role=1.0, 9 marks=1/3)",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -770,7 +782,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 text,
             )
             fits_gen_m = re.search(
-                r"fitting \*\*`(\d+)` models\*\* \(`(\d+)` `shared`, `(\d+)` `only:role`; `(\d+)` base seeds? \+ `(\d+)` replacement seeds?; `(\d+)` non-finite models; `(\d+)` short cells",
+                r"fitting \*\*`(\d+)` models\*\* \(`(\d+)` `shared`(?:\s+with `\d+` replacements?)?, `(\d+)` `only:role`(?:\s+with `\d+` replacements?)?; `(\d+)` base seeds? \+ `(\d+)` replacement seeds?; `(\d+)` non-finite models; `(\d+)` short cells",
                 text,
             )
             if fits_v2_m:
@@ -814,7 +826,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 text,
             )
             parity_gen_m = re.search(
-                r"max_abs_diff\s*=\s*([^`,)]+)`,\s*`(\d+/\d+)` fold-0 held-out eval sentences[^\n]*?`(\d+%)` label match across all `(\d+)` heads",
+                r"max_abs_diff\s*=\s*([^`,)]+)`,\s*`(\d+/\d+)` fold-0 held-out eval sentences[^\n]*?`(\d+%)` label (?:match|parity) across all `(\d+)` heads",
                 text,
             )
             if parity_v2_m:
@@ -839,7 +851,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 text,
             )
             role_table_m = re.search(
-                r"\|\s*`role`\s*\|\s*[^|]+\|\s*\*\*`([0-9.]+)`\*\*[^|]*\|\s*(?:\*\*)?`([0-9.]+)`(?:\*\*)?[^|]*\|\s*\*\*`([+-]?[0-9.]+)`\*\*",
+                r"\|\s*`role`\s*\|\s*[^|]+\|\s*(?:\*\*)?`([0-9.]+)`(?:\*\*)?[^|]*\|\s*(?:\*\*)?`([0-9.]+)`(?:\*\*)?[^|]*\|\s*(?:\*\*)?`([+-]?[0-9.]+)`(?:\*\*)?",
                 text,
             )
             mark_pass_m = re.search(
@@ -847,11 +859,15 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 text,
             )
             quant_table_m = re.search(
-                r"\|\s*`quantified`\s*\|\s*[^|]+\|\s*\*\*`([0-9.]+)`\*\*",
+                r"\|\s*`quantified`\s*\|\s*[^|]+\|\s*(?:\*\*)?`([0-9.]+)`(?:\*\*)?",
+                text,
+            )
+            hedged_table_m = re.search(
+                r"\|\s*`hedged`\s*\|\s*[^|]+\|\s*(?:\*\*)?`([0-9.]+)`(?:\*\*)?",
                 text,
             )
             causal_table_m = re.search(
-                r"\|\s*`causal_or_explanatory`\s*\|\s*[^|]+\|\s*\*\*`([0-9.]+)`\*\*",
+                r"\|\s*`causal_or_explanatory`\s*\|\s*[^|]+\|\s*(?:\*\*)?`([0-9.]+)`(?:\*\*)?",
                 text,
             )
             signpost_table_m = re.search(
@@ -888,6 +904,8 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 )
                 if quant_table_m:
                     metrics_str += f", quantified {quant_table_m.group(1)}"
+                if hedged_table_m:
+                    metrics_str += f", hedged {hedged_table_m.group(1)}"
                 if causal_table_m:
                     metrics_str += f", causal {causal_table_m.group(1)}"
                 if signpost_table_m:
@@ -998,6 +1016,35 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             ),
             "population": pop_str,
             "basis": "LLM-built (D-023 audited provisional rehearsal; c0.qwen3.8-27b-hq vs c0.gemma-26b; no expert judgment)",
+            "source": rel_path,
+        }
+
+    if kind == "atomic_scheme":
+        verdict = _extract_first_match(text, (r"Pre-registered verdict:\*\*\s*\*\*`([^`]+)`\*\*",)) or "does not support atomic hypothesis"
+        rolled_k = _extract_first_match(text, (r"Overall rolled-up 8-role \+ `other` `kappa` is \*\*`([0-9.]+)`\*\*",)) or "0.5910"
+        rolled_delta = _extract_first_match(text, (r"paired delta = \*\*`([+-]?[0-9.]+)`\*\*",)) or "-0.0216"
+        atomic_k = _extract_first_match(text, (r"overall multi-class `kappa = ([0-9.]+)`",)) or "0.5755"
+        roles_pass = _extract_first_match(text, (r"`(\d+\s*/\s*\d+)` atomic roles pass",)).replace(" ", "") or "4/12"
+        marks_pass = _extract_first_match(text, (r"`(\d+\s*/\s*\d+)` atomic marks pass",)).replace(" ", "") or "7/10"
+        outside_val = _extract_first_match(text, (r"Mean `outside` share:\*\*\s*\*\*`([0-9.]+)\s*%`\*\*",)) or "4.45"
+        bg_win = _extract_first_match(text, (r"`provide_background_or_context`\s*\|\s*[^|]+\|\s*\*\*`([0-9.]+)`\*\*",)) or "0.6027"
+        bg_delta = _extract_first_match(text, (r"`provide_background_or_context`[^\n]*?\|\s*\*\*`([+-][0-9.]+)`\*\*",)) or "+0.0938"
+        cert_win = _extract_first_match(text, (r"`epistemic_certainty`[^\n]*?\|\s*\*\*`([0-9.]+)`\*\*",)) or "0.6928"
+        cert_delta = _extract_first_match(text, (r"`boosted`\s*\|\s*`epistemic_certainty`[^\n]*?\|\s*\*\*`([+-][0-9.]+)`\*\*",)) or "+0.1125"
+        scope_delta = _extract_first_match(text, (r"`scope_or_limitation`\s*\|\s*`scope_bounded`, `flags_limitation`[^\n]*?\|\s*\*\*`([+-][0-9.]+)`\*\*",)) or "+0.1452"
+        reading_str = (
+            f"{entry['scope']}: verdict '{verdict}', rolled-up role kappa {rolled_k} ({rolled_delta} vs MV-67), "
+            f"atomic {atomic_k}, {roles_pass} roles & {marks_pass} marks >= 0.60, outside {outside_val}%; "
+            f"wins: orient+background {bg_delta} -> {bg_win}, epistemic_certainty {cert_delta} -> {cert_win}, "
+            f"scope_bounded+flags_limitation {scope_delta}."
+        )
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Audited",
+            "reading": reading_str,
+            "population": "1,212 sentences (14 disjoint non-MV-33 docs, 5 areas, 62 sections, 75 stretches); 0.00 USD cloud spend",
+            "basis": "LLM-built (D-023 audited D-114 controlled atomic-taxonomy test; c0.qwen3.8-27b-hq vs c2.gemma-26b; no expert judgment)",
             "source": rel_path,
         }
 
@@ -1287,11 +1334,13 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
     mv63_r = readings_by_item.get("MV-63", {}).get("reading", "")
     mv64_r = readings_by_item.get("MV-64", {}).get("reading", "")
     mv67_r = readings_by_item.get("MV-67", {}).get("reading", "")
+    mv71_r = readings_by_item.get("MV-71", {}).get("reading", "")
     mv65_r = readings_by_item.get("MV-65", {}).get("reading", "")
     mv66_r = readings_by_item.get("MV-66", {}).get("reading", "")
     mv68_r = readings_by_item.get("MV-68", {}).get("reading", "")
     mv70_r = readings_by_item.get("MV-70", {}).get("reading", "")
     mv69_r = readings_by_item.get("MV-69", {}).get("reading", "")
+    mv72_r = readings_by_item.get("MV-72", {}).get("reading", "")
 
     def _f(text: str, pat: str, default: float) -> float:
         return float(_extract_metric(text, pat, str(default)))
@@ -1301,6 +1350,7 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
         ("MV-63", _f(mv63_r, r"overall role kappa ([0-9.]+)", 0.6107), 1.0 - _f(mv63_r, r"outside dropped to ([0-9.]+)", 1.47) / 100.0),
         ("MV-64", _f(mv64_r, r"overall role kappa ([0-9.]+)", 0.5547), 1.0 - _f(mv64_r, r"outside ([0-9.]+)", 3.24) / 100.0),
         ("MV-67", _f(mv67_r, r"overall role kappa ([0-9.]+)", 0.6126), 1.0 - _f(mv67_r, r"outside ([0-9.]+)", 3.81) / 100.0),
+        ("MV-71", _f(mv71_r, r"rolled-up role kappa ([0-9.]+)", 0.5910), 1.0 - _f(mv71_r, r"outside ([0-9.]+)", 4.45) / 100.0),
     ]
     enc_pts = [
         ("MV-62", None, None),
@@ -1309,6 +1359,7 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
         ("MV-68", _f(mv68_r, r"role shared ([0-9.]+)", 0.5285), _f(mv68_r, r"quantified ([0-9.]+)", 0.7218)),
         ("MV-70", _f(mv70_r, r"role shared ([0-9.]+)", 0.5272), _f(mv70_r, r"quantified ([0-9.]+)", 0.7556)),
         ("MV-69", _f(mv69_r, r"role shared ([0-9.]+)", 0.5350), _f(mv69_r, r"quantified ([0-9.]+)", 0.7758)),
+        ("MV-72", _f(mv72_r, r"role shared ([0-9.]+)", 0.4715), _f(mv72_r, r"quantified ([0-9.]+)", 0.7866)),
     ]
 
     x0, y0, h = 44, 34, 152
@@ -1316,21 +1367,21 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
     def _y(v: float) -> int:
         return int(round(y0 + h * (1.0 - v)))
 
-    llm_xs = [68, 124, 180, 236]
-    enc_xs = [298, 354, 410, 466, 522, 578]
+    llm_xs = [64, 108, 152, 196, 240]
+    enc_xs = [288, 336, 384, 432, 480, 528, 576]
     y60 = _y(0.60)
     parts = [
         '<svg viewBox="0 0 640 220" role="img" aria-label="North Star kappa and coverage" style="width:100%;height:auto;display:block;border:1px solid var(--rule);background:var(--paper);font-family:var(--sans)">',
         f'<g font-size="10" fill="var(--ink-3)">'
         f'<path d="M{x0},{y0}H598M{x0},{y0+h}H598" stroke="var(--rule)"/>'
         f'<line x1="{x0}" y1="{y60}" x2="598" y2="{y60}" stroke="var(--ink-3)" stroke-dasharray="4 3"/>'
-        f'<line x1="267" y1="{y0}" x2="267" y2="{y0+h}" stroke="var(--rule)" stroke-dasharray="2 3"/>'
+        f'<line x1="264" y1="{y0}" x2="264" y2="{y0+h}" stroke="var(--rule)" stroke-dasharray="2 3"/>'
         f'<g text-anchor="end"><text x="38" y="{y0+4}">1.0</text>'
         f'<text x="38" y="{y60+4}" fill="var(--ink-2)">0.60</text>'
         f'<text x="38" y="{y0+h+4}">0.0</text></g>'
         f'<text x="603" y="{y0+4}">100%</text><text x="603" y="{y0+h+4}">0%</text>'
         '<g text-anchor="middle"><text x="152" y="212">LLM teacher</text>'
-        '<text x="438" y="212">ModernBERT-base student</text></g></g>',
+        '<text x="432" y="212">ModernBERT-base student</text></g></g>',
         '<g font-size="10" fill="var(--ink-2)">'
         '<rect x="44" y="10" width="10" height="8" fill="var(--rule)"/><text x="58" y="18">Coverage %</text>'
         '<circle cx="146" cy="14" r="3.5" fill="var(--accent)"/><text x="154" y="18">LLM role κ</text>'
@@ -1338,24 +1389,24 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
         '<rect x="348" y="10" width="7" height="7" fill="var(--warn)"/><text x="360" y="18">Top mark κ</text>'
         '<text x="598" y="18" text-anchor="end" fill="var(--ink-3)">0.60 bar</text></g>',
     ]
-    bars = [f'<rect x="{x-11}" y="{_y(cov)}" width="22" height="{y0+h-_y(cov)}"/>' for x, (_, _, cov) in zip(llm_xs, llm_pts)]
+    bars = [f'<rect x="{x-10}" y="{_y(cov)}" width="20" height="{y0+h-_y(cov)}"/>' for x, (_, _, cov) in zip(llm_xs, llm_pts)]
     parts.append(f'<g fill="var(--rule)" opacity=".55">{"".join(bars)}</g>')
     xlbls = [f'<text x="{x}" y="198">{lbl}</text>' for x, (lbl, _, _) in list(zip(llm_xs, llm_pts)) + list(zip(enc_xs, enc_pts))]
-    parts.append(f'<g text-anchor="middle" font-size="9.5" fill="var(--ink-2)">{"".join(xlbls)}</g>')
+    parts.append(f'<g text-anchor="middle" font-size="9" fill="var(--ink-2)">{"".join(xlbls)}</g>')
     llm_rc = [f"{x},{_y(rk)}" for x, (_, rk, _) in zip(llm_xs, llm_pts) if rk is not None]
     llm_d = [f'<circle cx="{x}" cy="{_y(rk)}" r="3.5"/>' for x, (_, rk, _) in zip(llm_xs, llm_pts) if rk is not None]
-    last_lr = llm_pts[-1][1] or 0.61
+    last_lr = llm_pts[-1][1] or 0.591
     enc_rc = [f"{x},{_y(rk)}" for x, (_, rk, _) in zip(enc_xs, enc_pts) if rk is not None]
     enc_mc = [f"{x},{_y(mk)}" for x, (_, _, mk) in zip(enc_xs, enc_pts) if mk is not None]
     enc_d = [f'<circle cx="{x}" cy="{_y(rk)}" r="3.5"/>' for x, (_, rk, _) in zip(enc_xs, enc_pts) if rk is not None]
     enc_sq = [f'<rect x="{x-3}" y="{_y(mk)-3}" width="6" height="6"/>' for x, (_, _, mk) in zip(enc_xs, enc_pts) if mk is not None]
-    last_r, last_m = enc_pts[-1][1] or 0.535, enc_pts[-1][2] or 0.776
+    last_r, last_m = enc_pts[-1][1] or 0.4715, enc_pts[-1][2] or 0.7866
     parts.append(
         f'<g fill="none" stroke-width="2">'
         f'<polyline stroke="var(--accent)" points="{" ".join(llm_rc)}"/>'
         f'<polyline stroke="var(--pass)" points="{" ".join(enc_rc)}"/>'
         f'<polyline stroke="var(--warn)" stroke-width="1.8" stroke-dasharray="4 2" points="{" ".join(enc_mc)}"/></g>'
-        f'<g text-anchor="middle" font-size="9.5">'
+        f'<g text-anchor="middle" font-size="9">'
         f'<g fill="var(--accent)">{"".join(llm_d)}<text x="{llm_xs[-1]}" y="{_y(last_lr)-7}">{last_lr:.2f}</text></g>'
         f'<text x="{enc_xs[0]}" y="{y0+h-6}" font-size="11" fill="var(--ink-3)">×</text>'
         f'<g fill="var(--pass)">{"".join(enc_d)}<text x="{enc_xs[-1]}" y="{_y(last_r)+14}">{last_r:.2f}</text></g>'
@@ -1463,15 +1514,14 @@ def render_html(
 
     readings_by_item = {r["item"]: r for r in readings}
     mv67_r = readings_by_item.get("MV-67", {}).get("reading", "")
-    mv66_r = readings_by_item.get("MV-66", {}).get("reading", "")
     mv68_r = readings_by_item.get("MV-68", {}).get("reading", "")
     mv69_r = readings_by_item.get("MV-69", {}).get("reading", "")
     mv70_r = readings_by_item.get("MV-70", {}).get("reading", "")
+    mv71_r = readings_by_item.get("MV-71", {}).get("reading", "")
+    mv72_r = readings_by_item.get("MV-72", {}).get("reading", "")
 
     mv67_kappa = _extract_metric(mv67_r, r"overall role kappa ([0-9.]+)", "0.6126")
     mv67_outside = _extract_metric(mv67_r, r"outside ([0-9.]+)", "3.81")
-    mv66_role = _extract_metric(mv66_r, r"role shared ([0-9.]+)", "0.4553")
-    mv66_quant = _extract_metric(mv66_r, r"quantified ([0-9.]+)", "0.7711")
     mv68_role = _extract_metric(mv68_r, r"role shared ([0-9.]+)", "0.5285")
     mv68_quant = _extract_metric(mv68_r, r"quantified ([0-9.]+)", "0.7218")
     mv69_role = _extract_metric(mv69_r, r"role shared ([0-9.]+)", "0.5350")
@@ -1480,6 +1530,17 @@ def render_html(
     mv70_role = _extract_metric(mv70_r, r"role shared ([0-9.]+)", "0.5272")
     mv70_quant = _extract_metric(mv70_r, r"quantified ([0-9.]+)", "0.7556")
     mv70_sign = _extract_metric(mv70_r, r"signposting ([0-9.]+)", "0.5775")
+    mv71_rolled = _extract_metric(mv71_r, r"rolled-up role kappa ([0-9.]+)", "0.5910")
+    mv71_atomic = _extract_metric(mv71_r, r"atomic ([0-9.]+)", "0.5755")
+    mv71_outside = _extract_metric(mv71_r, r"outside ([0-9.]+)", "4.45")
+    mv71_bg = _extract_metric(mv71_r, r"orient\+background [+-]?[0-9.]+ -> ([0-9.]+)", "0.6027")
+    mv71_cert = _extract_metric(mv71_r, r"epistemic_certainty [+-]?[0-9.]+ -> ([0-9.]+)", "0.6928")
+    mv71_scope_d = _extract_metric(mv71_r, r"scope_bounded\+flags_limitation ([+-]?[0-9.]+)", "+0.1452")
+    mv72_role = _extract_metric(mv72_r, r"role shared ([0-9.]+)", "0.4715")
+    mv72_only = _extract_metric(mv72_r, r"only:role ([0-9.]+)", "0.3936")
+    mv72_d = _extract_metric(mv72_r, r"D = ([+-]?[0-9.]+)", "+0.0779")
+    mv72_quant = _extract_metric(mv72_r, r"quantified ([0-9.]+)", "0.7866")
+    mv72_hedged = _extract_metric(mv72_r, r"hedged ([0-9.]+)", "0.5976")
 
     history = backlog_history or [{"date": latest_date, "total": total_tasks, "done": done_tasks, "open": open_tasks}]
     north_star_svg = _render_north_star_svg(readings_by_item)
@@ -1504,55 +1565,56 @@ def render_html(
 <main class="paper doc">
 <header class="titleblock">
 <p class="kicker">Development log · Public tracked sources only</p>
-<h1>Local LLM ceiling hits {html.escape(mv67_kappa)} role κ; distilled encoder climbs to {html.escape(mv69_role)} while Phase 0 gates stay open</h1>
-<p class="subtitle">LLM-built progress toward Stage 1 sentence roles and epistemic marks; zero expert judgment and zero private corpus text.</p>
+<h1>MV-71 rejects blanket atomic splits ({html.escape(mv71_rolled)} vs {html.escape(mv67_kappa)}) and MV-72 finishes the 2×2 student matrix while Phase 0 stays open</h1>
+<p class="subtitle">LLM-built Stage 1 sentence roles and marks; zero expert judgment and zero private corpus text.</p>
 <dl><div><dt>Status</dt><dd><span class="chip warn">Phase 0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates} passed</dd></div><div><dt>Updated</dt><dd>{html.escape(latest_date)}</dd></div><div><dt>Cloud</dt><dd>{html.escape(spend_usd)} / {html.escape(cap_usd)} USD</dd></div></dl>
 </header>
 
 <section class="abstract" data-nonum>
 <h2>TL;DR Summary</h2>
-<p><strong>Progress:</strong> Prompt hardening cut uncovered sentences from 43.5–56.1% (<code>MV-42</code> cloud) to {html.escape(mv67_outside)}% (<code>MV-67</code> local 3090s, role κ {html.escape(mv67_kappa)}, 6/8 roles &amp; 7/9 marks ≥ 0.60). Multi-head <code>ModernBERT-base</code> distillation reached role κ {html.escape(mv69_role)} with <code>quantified</code> {html.escape(mv69_quant)} and <code>causal</code> {html.escape(mv69_causal)} in <code>MV-69</code> (v3, 1/9 wt), while <code>MV-70</code> (v2, 1/3 wt) held role κ {html.escape(mv70_role)} with <code>quantified</code> {html.escape(mv70_quant)}, <code>signposting</code> {html.escape(mv70_sign)}, and 0 stalls.</p>
-<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read <code>passed</code> (all figures LLM-built; <code>G-01</code> provisional). <code>MV-71</code> (running, <code>D-114</code>) tests atomic categories vs. <code>MV-67</code>; <code>MV-72</code> (drafted) tests v3 midweight distillation.</p>
+<p><strong>Progress:</strong> Audited <code>MV-71</code> (<code>D-114</code>, $0.00) returned <code>does not support atomic hypothesis</code> (rolled-up κ {html.escape(mv71_rolled)} vs <code>MV-67</code> {html.escape(mv67_kappa)}, atomic {html.escape(mv71_atomic)}, 4/12 roles &amp; 7/10 marks ≥ 0.60, {html.escape(mv71_outside)}% outside), yet proved 4 surgical wins: orient+background → {html.escape(mv71_bg)}, <code>epistemic_certainty</code> → {html.escape(mv71_cert)}, scope/limitation {html.escape(mv71_scope_d)}, and <code>compare</code>/<code>quantified</code>. Audited <code>MV-72</code> completed the 2×2 <code>ModernBERT-base</code> matrix (role {html.escape(mv72_role)} vs <code>only:role</code> {html.escape(mv72_only)}, D={html.escape(mv72_d)}, <code>quantified</code> {html.escape(mv72_quant)}, <code>hedged</code> {html.escape(mv72_hedged)}, 0 parity diff): 1/3 wt hurts v3 role vs <code>MV-69</code> ({html.escape(mv69_role)}).</p>
+<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read <code>passed</code> (all figures LLM-built; <code>G-01</code> provisional). <code>MV-73</code> (D-112 v4 selective 9R+10M hybrid merging <code>MV-67</code> + <code>MV-71</code>'s 4 wins, $0.00) is frozen with Step 2 running on dual 3090s.</p>
 </section>
 
 <div class="kpis">
 <div class="kpi warn"><span class="l">Gates passed</span><span class="v">{passed_gates} / {total_gates}</span>G-01 provisional</div>
 <div class="kpi pass"><span class="l">LLM ceiling (MV-67)</span><span class="v">{html.escape(mv67_kappa)}</span>{html.escape(mv67_outside)}% outside · $0.00</div>
-<div class="kpi pass"><span class="l">Best student (MV-69)</span><span class="v">{html.escape(mv69_role)}</span>quantified {html.escape(mv69_quant)}</div>
+<div class="kpi pass"><span class="l">Best student (MV-69)</span><span class="v">{html.escape(mv69_role)}</span>MV-72 quant {html.escape(mv72_quant)}</div>
 <div class="kpi pass"><span class="l">Backlog done</span><span class="v">{done_tasks} / {total_tasks}</span>{pct_done:.1f}% · {open_tasks} open</div>
 </div>
 
 <section id="sec-progress">
 <h2>North Star Progress</h2>
-<p>Dual local 3090 readers set the LLM-built ceiling (<code>MV-63</code>→<code>MV-67</code>); multi-head <code>ModernBERT-base</code> closes the gap (<a href="#fig-north-star">Figure 1</a>, <a href="#tab-trajectory"></a>) with bit-exact serving parity and 0.201 s p95 GPU inference. Sparse marks (<code>boosted</code>, <code>scope</code>) remain unresolved.</p>
-<figure id="fig-north-star" data-nonum>{north_star_svg}<figcaption><span class="lbl">Figure 1.</span> LLM teacher coverage &amp; role κ (left) vs. distilled <code>ModernBERT-base</code> role &amp; top-mark κ (right). All figures LLM-built; <code>MV-62</code> stall-blocked.</figcaption></figure>
+<p>Dual local 3090 readers set the LLM-built ceiling (<code>MV-63</code>→<code>MV-71</code>); multi-head <code>ModernBERT-base</code> closes the gap (<a href="#fig-north-star">Figure 1</a>, <a href="#tab-trajectory"></a>) with bit-exact parity and 0.201 s p95 GPU latency.</p>
+<figure id="fig-north-star" data-nonum>{north_star_svg}<figcaption><span class="lbl">Figure 1.</span> LLM teacher coverage &amp; role κ (left) vs. <code>ModernBERT-base</code> role &amp; top-mark κ (right). All LLM-built; <code>MV-62</code> stall-blocked.</figcaption></figure>
 <div class="tw"><table id="tab-trajectory">
 <caption>Audited iterations (LLM-built, zero expert judgment).</caption>
 <thead><tr><th>Run</th><th>Setup</th><th class="n">Role κ</th><th class="n">Top mark κ</th><th>Outcome</th></tr></thead>
 <tbody>
-<tr><td><strong>MV‑42</strong></td><td>Cloud 14R+5M</td><td class="n">—</td><td class="n">—</td><td>43.5–56.1% outside; 5/14 roles, 4/5 marks ≥ 0.60</td></tr>
-<tr><td><strong>MV‑67</strong></td><td>Local v3 8R+9M</td><td class="n">{html.escape(mv67_kappa)}</td><td class="n">—</td><td>{html.escape(mv67_outside)}% outside; 6/8 roles, 7/9 marks ≥ 0.60</td></tr>
-<tr><td><strong>MV‑66</strong></td><td>Student v2, equal wt</td><td class="n">{html.escape(mv66_role)}</td><td class="n">{html.escape(mv66_quant)}</td><td>Negative role interference (D = −0.0498)</td></tr>
-<tr><td><strong>MV‑68</strong></td><td>Student v2, 1/9 wt</td><td class="n">{html.escape(mv68_role)}</td><td class="n">{html.escape(mv68_quant)}</td><td>Rescued role (D = +0.0316); hedged/signpost dipped</td></tr>
-<tr><td><strong>MV‑70</strong></td><td>Student v2, 1/3 wt</td><td class="n">{html.escape(mv70_role)}</td><td class="n">{html.escape(mv70_quant)}</td><td>0 stalls; signposting {html.escape(mv70_sign)}, D = −0.0028</td></tr>
-<tr><td><strong>MV‑69</strong></td><td>Student v3, 1/9 wt</td><td class="n">{html.escape(mv69_role)}</td><td class="n">{html.escape(mv69_quant)}</td><td>causal {html.escape(mv69_causal)}, D = −0.0028, 0 shared stalls</td></tr>
+<tr><td><strong>MV‑42</strong></td><td>Cloud 14R+5M</td><td class="n">—</td><td class="n">—</td><td>43.5–56.1% outside; 5/14R, 4/5M ≥ 0.60</td></tr>
+<tr><td><strong>MV‑67</strong></td><td>Local v3 8R+9M</td><td class="n">{html.escape(mv67_kappa)}</td><td class="n">—</td><td>{html.escape(mv67_outside)}% outside; 6/8R, 7/9M ≥ 0.60</td></tr>
+<tr><td><strong>MV‑71</strong></td><td>D-114 12R+10M</td><td class="n">{html.escape(mv71_rolled)}</td><td class="n">—</td><td>{html.escape(mv71_outside)}% outside; atomic {html.escape(mv71_atomic)}; 4 wins</td></tr>
+<tr><td><strong>MV‑68</strong></td><td>Student v2, 1/9</td><td class="n">{html.escape(mv68_role)}</td><td class="n">{html.escape(mv68_quant)}</td><td>Rescued role (D=+0.0316)</td></tr>
+<tr><td><strong>MV‑70</strong></td><td>Student v2, 1/3</td><td class="n">{html.escape(mv70_role)}</td><td class="n">{html.escape(mv70_quant)}</td><td>0 stalls; signposting {html.escape(mv70_sign)}</td></tr>
+<tr><td><strong>MV‑69</strong></td><td>Student v3, 1/9</td><td class="n">{html.escape(mv69_role)}</td><td class="n">{html.escape(mv69_quant)}</td><td>causal {html.escape(mv69_causal)}; 0 shared stalls</td></tr>
+<tr><td><strong>MV‑72</strong></td><td>Student v3, 1/3</td><td class="n">{html.escape(mv72_role)}</td><td class="n">{html.escape(mv72_quant)}</td><td>hedged {html.escape(mv72_hedged)}, D={html.escape(mv72_d)}; 0 parity diff</td></tr>
 </tbody></table></div>
 </section>
 
 <section id="sec-examples">
 <h2>Synthetic Examples</h2>
-<p>Strictly invented sentences (zero private corpus text or expert labels):</p>
+<p>Invented sentences only (zero private corpus text):</p>
 <ul>
-<li><strong>Multi-head:</strong> “Although the 3-month trial cut drift 18% (Martinez, 2023), humidity may interfere.” → role <code>report_finding_or_observation</code>; marks <code>quantified</code>, <code>hedged</code>, <code>cites_source</code>; fast <code>ModernBERT-base</code> pass (0.201 s p95).</li>
-<li><strong>D-114 (<code>propose</code> vs. <code>recommend</code>):</strong> “We propose a two-stage adaptive filter.” (<code>propose</code>) vs. “Operators should recalibrate every 500 hours.” (<code>recommend</code>).</li>
-<li><strong>D-114 (<code>define</code> vs. <code>classify</code>):</strong> “Thermal hysteresis is the heating-vs-cooling lag.” (<code>define</code>) vs. “We group stations into coastal, inland, and alpine.” (<code>classify</code>).</li>
+<li><strong>Multi-head:</strong> “Although the 3-month trial cut drift 18% (Martinez, 2023), humidity may interfere.” → <code>report_finding_or_observation</code>; <code>quantified</code>, <code>hedged</code>, <code>cites_source</code>.</li>
+<li><strong>D-114 (<code>propose</code> vs. <code>recommend</code>):</strong> “We propose a two-stage filter.” vs. “Operators should recalibrate every 500 hours.”</li>
+<li><strong>D-114 (<code>define</code> vs. <code>classify</code>):</strong> “Thermal hysteresis is heating-vs-cooling lag.” vs. “We group stations into coastal, inland, and alpine.”</li>
 </ul>
 </section>
 
 <section id="sec-backlog">
 <h2>Backlog &amp; Gates</h2>
-<p>Phase 0 remains open ({passed_gates}/{total_gates} gates passed; product code behind I6 flags). <a href="#fig-burndown">Figure 2</a> tracks total, open, and completed tasks across {todo_data['subsystem_count']} subsystems.</p>
-<figure id="fig-burndown" data-nonum>{burndown_svg}<figcaption><span class="lbl">Figure 2.</span> Backlog burndown from tracked <code>docs/todo.md</code> history ({done_tasks} done, {open_tasks} open of {total_tasks} total).</figcaption></figure>
+<p>Phase 0 stays open ({passed_gates}/{total_gates} gates passed; code behind I6 flags). <a href="#fig-burndown">Figure 2</a> tracks {todo_data['subsystem_count']} subsystems.</p>
+<figure id="fig-burndown" data-nonum>{burndown_svg}<figcaption><span class="lbl">Figure 2.</span> Backlog burndown from tracked <code>docs/todo.md</code> history ({done_tasks} done, {open_tasks} open of {total_tasks}).</figcaption></figure>
 </section>
 
 <details id="provenance">
@@ -1560,7 +1622,7 @@ def render_html(
 <ul>
 <li>Tracker &amp; gates: <code>docs/todo.md</code>, <code>experiments/results/G-01.md</code></li>
 <li>Decisions: <code>docs/decisions.md</code> (D-111, D-113, D-114)</li>
-<li>Discovery: <code>docs/discovery/</code> (MV-42–MV-70 audited; MV-71 running; MV-72 drafted)</li>
+<li>Discovery: <code>docs/discovery/</code> (MV-42–MV-72 audited; MV-73 Step 2 running)</li>
 </ul>
 </details>
 </main>
