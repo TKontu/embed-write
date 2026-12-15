@@ -126,7 +126,7 @@ def _make_run_record(text: str) -> GenerationRunRecord:
 def _make_rich_issue_draft(*, with_quantity_checks: bool = True) -> GeneratedDraft:
     """Construct a synthetic GeneratedDraft exercising every issue kind."""
     items = _make_items()
-    empty_sel = SelectionReport(moves=(), unused_ids=(), empty_moves=())
+    empty_sel = SelectionReport(moves=(), unused_ids=())
 
     # Block 0: partial-unknown-source (medium) + unknown-source (high) + unmatched quantity 99 kg (high)
     text_0 = "First sentence has partial unknown source. Second sentence is unsupported at 99 kg."
@@ -257,11 +257,47 @@ class DraftReviewTest(unittest.TestCase):
         self.assertIsNone(by_kind["insufficient-support"].move)
         self.assertIsNone(by_kind["insufficient-support"].sentence_index)
 
+        # Verify exact deterministic tie-breaking order:
+        # (severity_rank, block_order, sentence_order, kind, issue_id)
+        self.assertEqual(
+            kinds,
+            [
+                "unmatched-quantity",      # high, block 0, sentence None (-1)
+                "unknown-source",          # high, block 0, sentence 1
+                "unlinked",                # high, block 1, sentence 0
+                "insufficient-support",    # medium, block None (-1), sentence None (-1)
+                "partial-unknown-source",  # medium, block 0, sentence 0
+            ],
+        )
+
         # Unique deterministic issue IDs
         ids = [i.issue_id for i in open_issues]
         self.assertEqual(len(ids), len(set(ids)))
         session_again = open_draft_review(draft_with_qc)
         self.assertEqual([i.issue_id for i in session_again.open_issues], ids)
+
+    def test_clean_draft_has_zero_open_issues_and_completes_immediately(self):
+        def responder(prompt: str) -> str:
+            if "Target move: scope" in prompt:
+                return "Scope covers concrete beam inspection in sector A."
+            return "Finding shows crack width of 12.5 mm along beam B1."
+
+        draft = generate_draft(
+            [_make_plan()],
+            headings=["Results"],
+            items=_make_items(),
+            client=_make_client(responder),
+            sampling=_SAMPLING,
+        )
+        session = open_draft_review(draft)
+        self.assertTrue(session.overlays.enabled)
+        self.assertEqual(session.open_issues, ())
+        completed = complete_review(
+            session, ReviewAction(user_id="expert-1", confirmed=True)
+        )
+        self.assertEqual(completed.assembled.status, REVIEWED)
+        self.assertEqual(completed.unresolved_issues, ())
+        self.assertIsNone(completed.correction)
 
     def test_no_quantity_check_emits_low_severity_issue_last(self):
         draft_no_qc = _make_rich_issue_draft(with_quantity_checks=False)
