@@ -700,6 +700,112 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(parsed["critical_path_standing"], expected_standing)
             self.assertEqual(parsed["latest_part"], 999)
 
+    def test_md_inline_to_html_renders_nested_code_in_bold_and_italic(self) -> None:
+        from scripts import build_dev_log
+
+        self.assertEqual(
+            build_dev_log._md_inline_to_html("**`role` held-out kappa**"),
+            "<strong><code>role</code> held-out kappa</strong>",
+        )
+        self.assertEqual(
+            build_dev_log._md_inline_to_html("**Overall `kappa >= 0.60` (`6/8`)**"),
+            "<strong>Overall <code>kappa &gt;= 0.60</code> (<code>6/8</code>)</strong>",
+        )
+        self.assertEqual(
+            build_dev_log._md_inline_to_html("*see `MV-67` & `<tag>`*"),
+            "<em>see <code>MV-67</code> &amp; <code>&lt;tag&gt;</code></em>",
+        )
+        self.assertEqual(
+            build_dev_log._md_inline_to_html("**`a * b`**"),
+            "<strong><code>a * b</code></strong>",
+        )
+
+    def test_d113_tldr_academic_structure_trajectory_examples_and_appendix(self) -> None:
+        from scripts import build_dev_log
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            tpl_dir = _resolve_template_dir(tmp_path)
+            out_dir = tmp_path / "d113-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=tpl_dir,
+            )
+            html_text = (out_dir / "index.html").read_text(encoding="utf-8")
+            build_dev_log.check_privacy(html_text)
+
+            # Split into main body vs. collapsible Appendix section.
+            app_marker = '<section id="app-provenance" class="appendix">'
+            self.assertIn(app_marker, html_text, "Expected collapsible Appendix section (#app-provenance)")
+            main_start = html_text.index('<main class="paper doc">')
+            app_idx = html_text.index(app_marker)
+            main_end = html_text.index("</main>")
+            main_body = html_text[main_start:app_idx]
+            appendix_body = html_text[app_idx:main_end]
+
+            # 1. TL;DR overview leads the main body before numbered sections.
+            self.assertIn("TL;DR", main_body)
+            self.assertIn("D-113", main_body)
+            self.assertIn("D-114", main_body)
+            self.assertIn("LLM-built", main_body)
+
+            # 2. Compact trajectory tables in main body (LLM labelling + multi-head ModernBERT-base).
+            self.assertIn('id="tab-llm-trajectory"', main_body)
+            for tok in ("MV-42", "MV-63", "MV-64", "MV-67", "MV-71"):
+                self.assertIn(tok, main_body, f"Missing LLM trajectory item {tok!r} in main body")
+            self.assertIn('id="tab-encoder-trajectory"', main_body)
+            for tok in ("MV-62", "MV-65", "MV-66", "MV-68", "MV-69", "MV-70"):
+                self.assertIn(tok, main_body, f"Missing encoder trajectory item {tok!r} in main body")
+
+            # 3. Singular concrete synthetic illustrative examples in main body.
+            self.assertIn('id="sec-examples"', main_body)
+            self.assertIn("synthetic", main_body.lower())
+            for tok in (
+                "report_finding_or_observation",
+                "quantified",
+                "hedged",
+                "cites_source",
+                "propose_or_recommend",
+                "define_or_classify",
+            ):
+                self.assertIn(tok, main_body, f"Missing synthetic example token {tok!r} in main body")
+
+            # 4. Main body is free of raw SHA-256 hashes, gq lease IDs, test counts, PR dumps, and R313 diary clutter.
+            self.assertIsNone(
+                re.search(r"\b[0-9a-f]{64}\b", main_body),
+                "Main body must not contain raw SHA-256 hashes",
+            )
+            self.assertIsNone(
+                re.search(r"\blease\s+[0-9a-f]{8,12}\b", main_body, re.IGNORECASE),
+                "Main body must not contain gq lease IDs",
+            )
+            self.assertIsNone(
+                re.search(r"\bRan\s+\d+\s+tests?\b", main_body),
+                "Main body must not contain test-count strings",
+            )
+            self.assertIsNone(
+                re.search(r"#14\d\d\b", main_body),
+                "Main body must not contain PR dump references",
+            )
+            self.assertIsNone(
+                re.search(r"R313\s+part\s+\d+", main_body),
+                "Main body must not contain round-by-round R313 part diary clutter",
+            )
+
+            # 5. Collapsible <details> blocks in Appendix hold provenance tables.
+            details_blocks = re.findall(r"<details\b[^>]*>.*?</details>", appendix_body, flags=re.DOTALL)
+            self.assertGreaterEqual(len(details_blocks), 4, "Expected >= 4 collapsible <details> blocks in Appendix")
+            for tab_id in ('id="tab-gates"', 'id="tab-phases"', 'id="tab-readings"', 'id="tab-decisions"', 'id="tab-log"'):
+                self.assertIn(tab_id, appendix_body, f"Expected provenance table {tab_id} inside Appendix")
+                self.assertNotIn(tab_id, main_body, f"Provenance table {tab_id} must not clutter main body")
+
+            # 6. No literal backticks inside <strong> tags anywhere in rendered HTML (PR #1480 nit).
+            self.assertIsNone(
+                re.search(r"<strong[^>]*>[^<]*`", html_text),
+                "Rendered HTML must not leave literal backticks inside <strong>",
+            )
+
     def test_cli_invocation_writes_site(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
