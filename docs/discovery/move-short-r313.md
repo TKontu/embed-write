@@ -1,6 +1,6 @@
 # MV-51 · The local reader on very short sections no row has read
 
-The rule is row MV-51 of `docs/todo-09-corpus.md` (D-102, D-101, D-085). Step 1 (R313/A318, 2026-12-14, a Claude lane, D-008) built the module, freeze and record `experiments/preregistration/move_short.json` (reviewed and merged in PR #1378, D-034). Step 2 (R313/A322, 2026-12-14 to 2026-12-15) ran the smoke and all three local passes on card c0. **Counts only: no label of any pass was opened, no agreement was computed, and `read` was not run** (closed until row MV-42 is ticked on `origin/main`, D-101 item 1).
+The rule is row MV-51 of `docs/todo-09-corpus.md` (D-102, D-101, D-085). Step 1 (R313/A318, 2026-12-14, a Claude lane, D-008) built the module, freeze and record `experiments/preregistration/move_short.json` (reviewed and merged in PR #1378, D-034). Step 2 (R313/A322, 2026-12-14 to 2026-12-15) ran the smoke and all three local passes on card c0 (counts only). Step 3 (R313/A342, 2026-12-15) ran the frozen `read` once after row MV-42 was ticked on `origin/main` (D-101 item 1). **UNAUDITED (D-023 audit pending): the D-023 audit comes before this reading is reported.**
 
 ## The question
 
@@ -67,13 +67,60 @@ Per PR #1378 review nit 4, the step-2 runner ran each D-089 unload unconditional
 | Pass 3 (`local 3`) | `08edd26490` | 3 | exit 0, complete (2,685 cumulative requests; 8m of 15m estimated) |
 | Unload after `local 3` | `38e447b3d8` | — | exit 0 (`OK`); model no longer listed in `gq status` |
 
-## What is open (step 3)
+## Step 3: unaudited reading (D-023 audit pending)
 
-Only when row MV-42 is ticked on `origin/main`, run one `read` and then the D-023 audit before any reading is reported:
+> **UNAUDITED (D-023 audit pending):** `order`: "the D-023 audit comes before this reading is reported".
 
-```bash
-/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n "embed-write MV-51 read" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.move_short read
-```
+Ran `experiments.move_short read` once (lane R313/A342, 2026-12-15) after fetching `origin/main` and confirming row MV-42 ticked there, under `gq` lease `8ba59c313f` (`cpu:4`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, D-069, D-081; numpy `2.5.5`, exit 0). Private output: `output/moves/mv51-r313/results.json`, sha256 `807037371c9026e5fe20fa8207cfeb15d0000e37664028d6f4ebef71f48fe535`, computed against freeze sha256 `ddfb82c7a765c1d73c200b820a0658df1f0eb492f41f20233eb0a4feb714bddd` and journal sha256 `f15aea999c5bc6653dbca07ef6997678be6c78cba3c3dd07332b12a6af6396ad` (step-2 leases `c0a3b2b9d5`, `f4c1f2fb8b`, `08edd26490`).
+
+- **Frozen reading (2) (UNAUDITED):** "in very short sections a second read after a reload gives the same labels"
+- **Qualifier (verbatim):** "on labels of one language model under the old moves, sections of one to four sentences in 17 documents, one of which holds 69 % of the sentences, one reload, no expert or operator judgment"
+- **Leads to (once audited):** "the rule for storing labels needs no exception for very short sections"
+
+### Main figures (`S`, passes 1–2 share, and difference)
+
+Whole-document bootstrap: 2,000 draws, `seed = 51001`, 17 documents sorted by raw `doc_id`, 95 % linear percentile intervals. All figures unrounded; resamples left out (`left_out`) = `0` for every figure on both sets.
+
+| Metric | *all* (1,812 sentences, 17 docs) | *the rest* (559 sentences, 16 docs) |
+| --- | --- | --- |
+| Unanswered in pass 1 (`L1`) | `0.03200883002207505` (58 / 1,812) | `0.016100178890876567` (9 / 559) |
+| Unanswered in pass 2 (`L2`) | `0.0336644591611479` (61 / 1,812) | `0.016100178890876567` (9 / 559) |
+| Unanswered in pass 3 (`L3`) | `0.03200883002207505` (58 / 1,812) | `0.016100178890876567` (9 / 559) |
+| **`S`** (passes 1 & 3, loads 2 vs 3) | **`1.0`** (95 % CI `[1.0, 1.0]`; `left_out = 0`) | **`1.0`** (95 % CI `[1.0, 1.0]`; `left_out = 0`) |
+| Entering `S` | 1,754 / 1,812 (`0.9679911699779249`), 17 docs | 550 / 559 (`0.9838998211091234`), 16 docs |
+| **Passes 1–2 share** (one load, load 2) | **`0.956221198156682`** (95 % CI `[0.9451156459227958, 1.0]`; `left_out = 0`) | **`0.9835164835164835`** (95 % CI `[0.9544091710758377, 1.0]`; `left_out = 0`) |
+| Entering passes 1–2 share | 1,736 / 1,812 (`0.9580573951434879`), 17 docs | 546 / 559 (`0.9767441860465116`), 16 docs |
+| **`S` minus passes 1–2 share** | **`0.04377880184331795`** (95 % CI `[0.0, 0.054884354077204156]`; `left_out = 0`) | **`0.016483516483516536`** (95 % CI `[0.0, 0.04559082892416224]`; `left_out = 0`) |
+
+Rule check: pass 1 unanswered shares (`0.0320` and `0.0161`) are both ≤ `0.10`; entering `S` shares (`0.9680` and `0.9839`) are both ≥ `0.90`; lower ends of the 95 % CI for `S` (`1.0` and `1.0`) are both > `0.90` → reading (2).
+
+Counts and loads recorded in `results.json`: `L1` (`sent: 892`, `outcome: 812`, `attempt: 80`, load `[2]`), `L2` (`sent: 900`, `outcome: 812`, `attempt: 88`, load `[2]`), `L3` (`sent: 892`, `outcome: 812`, `attempt: 80`, load `[3]`), `smoke_L` (`sent: 1`, `outcome: 1`, load `[1]`).
+
+### Beside, deciding nothing
+
+**By number of sentences in the section:**
+
+| Section size | Sentences entering `S` | Documents | `S` | Unanswered in pass 1 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 sentence | 264 | 13 | `1.0` | `0.09897610921501707` |
+| 2 sentences | 368 | 13 | `1.0` | `0.03664921465968586` |
+| 3 sentences | 522 | 9 | `1.0` | `0.005714285714285714` |
+| 4 sentences | 600 | 11 | `1.0` | `0.0196078431372549` |
+
+**Share of the commonest label in pass 1:** `0.2451539338654504` (L did not collapse onto a single move).
+
+**Seconds per request by section size** (excluding requests that loaded the model: `L1` `32.553277055034414` s, `L2` none, `L3` `7.341205604956485` s):
+
+| Section size | `L1` reqs / mean s / median s | `L2` reqs / mean s / median s | `L3` reqs / mean s / median s |
+| --- | --- | --- | --- |
+| 1 sentence | 350 / `0.2445684127946983` / `0.25742058048490435` | 361 / `0.2702797950587914` / `0.2257757430197671` | 350 / `0.2377692137483973` / `0.24537692297599278` |
+| 2 sentences | 205 / `0.3155909034500194` / `0.3120924769900739` | 203 / `0.28503614664823274` / `0.2813696769881062` | 205 / `0.2987276312381188` / `0.29624832601984963` |
+| 3 sentences | 177 / `0.37629936637829114` / `0.3587840010295622` | 177 / `0.34513625204214554` / `0.322501590999309` | 177 / `0.35523173937114944` / `0.3398849199875258` |
+| 4 sentences | 159 / `0.4044465101397239` / `0.3900154649745673` | 159 / `0.37733526803105016` / `0.35556383000221103` | 159 / `0.37596387055822583` / `0.3599907379830256` |
+
+## What is open
+
+Independent review of this PR and the D-023 clean-room audit of MV-51 before the reading is reported or row MV-51 is ticked.
 
 ## Limits
 
