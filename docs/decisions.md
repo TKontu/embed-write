@@ -1640,3 +1640,18 @@ expert judged anything; none is gate evidence.
 - **Unchanged:** D-019, D-023, D-034, D-050, D-069, D-079, D-080, D-089, D-094, D-102, D-108, D-110, I6, and private-data gitignore/publication boundaries.
 - **Overturn:** the operator.
 
+## D-112 — Expand both sentence-level roles and marks, and diagnose/strengthen LLM labelling prompts and definitions before re-testing (2026-12-15, operator ruling & addendum via loop-manager; recorded by planner in supervised round 49, part 288)
+
+- **Context:** MV-42 (PR #1416, audited) passed only 5 roles (leaving `43.5 %`–`56.1 %` of sentences in `outside`) and 4 marks (`hedged`, `cites a source`, `quantified`, `evaluative`; dropping `boosted` and 9 of 14 candidate roles).
+- **Ruling (operator, original + addendum):**
+  1. **Insufficient coverage for a genuinely helpful writing tool:** neither 4 passing marks nor 5 passing roles leaving ~50 % of sentences uncovered is sufficient. We need larger coverage and more working role categories as well as more practical writer-facing marks (e.g., revising/retesting `boosted` and adding high-value corpus-grounded Stage 1 marks such as epistemic/argumentative, comparative, scope/limitation, causal, signposting, or grounds-related marks).
+  2. **Root-cause suspicion:** the operator specifically suspects the LLM-based labelling has not been sufficient in **prompt design and category definitions** for the task.
+  3. **Required Track R work on `c0`/`c2` (strictly disjoint from MV-33, logging results to `embed-write-log` under D-111):**
+     - **(a) Diagnose failure modes** of the 9 dropped roles, dropped `boosted` mark, and the `43.5 %`–`56.1 %` uncovered `outside` sentences (confusion pairs, ambiguous/overlapping definitions, missing role categories, prompt formatting/boundary failures);
+     - **(b) Materially strengthen** the labelling prompts, operational definitions, contrastive boundary rules, and worked examples for **both roles and marks**, then re-test inter-reader agreement and coverage on `c0`/`c2` under the frozen reliability protocol (D-034, D-023).
+- **How it is applied (reconciled alongside D-110/D-111):**
+  - Drafted **MV-63** (`docs/todo-09-corpus.md`): Step 1 (diagnostic analysis of MV-42's dropped roles/mark and `outside` sentences on stored MV-42 outputs + strengthened expanded role/mark prompt & definition design, zero MV-33 docs); Step 2 (review-gated frozen reliability & coverage re-test on `c0`/`c2` local models over strictly disjoint non-MV-33 sections, logged to `embed-write-log`).
+  - Running lane `R313/A347` (`MV-61` step 1) continues cleanly as an infrastructure/pipeline rehearsal of MV-57 on `c0` (never conflated with MV-44 or D-112's expanded scheme); MV-63 starts immediately in the next round as top Track R priority.
+- **Unchanged:** D-019, D-023, D-034, D-050, D-069, D-079, D-080, D-089, D-094, D-100, D-102, D-108, D-110, D-111, I6, and strict MV-33 non-overlap/privacy rules.
+- **Overturn:** the operator.
+
