@@ -4,6 +4,7 @@ import http.server
 import importlib.util
 import json
 from pathlib import Path
+import re
 import socketserver
 import tempfile
 import threading
@@ -34,17 +35,19 @@ def _read_jsonl(path):
 
 
 def _make_fake_run(root, *, arms=None, seeds=None, replacement_seeds=None,
-                   stall_seeds=None, nonfinite_seeds=None, max_replacements=1,
+                   stall_seeds=None, nonfinite_seeds=None, max_replacements=None,
                    active=None, skip_marks=None, max_tokens=128):
     paths = invented_dataset(root, docs=4, folds=2, sents_per_sec=4)
+    rseeds = replacement_seeds if replacement_seeds is not None else [103]
+    mr = len(rseeds) if max_replacements is None else max_replacements
     cfg = invented_config(
         active=active if active is not None else ['role', 'flag_a', 'flag_b'],
         skip_marks=skip_marks if skip_marks is not None else ['rule_skip'],
         arms=arms if arms is not None else ['shared', 'only:role', 'only:flag_a'],
         seeds=seeds if seeds is not None else [101, 102],
-        replacement_seeds=replacement_seeds if replacement_seeds is not None else [103],
+        replacement_seeds=rseeds,
         epochs=3,
-        max_replacements=max_replacements,
+        max_replacements=mr,
     )
     cfg['input']['max_tokens'] = max_tokens
     _write_json(paths['config'], cfg)
@@ -347,6 +350,85 @@ class ExportAndSignalTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 mts.bench(bundle_dir, dup_p, root / 'out_dup')
 
+    def test_score_distinct_per_head_seeds_and_hf_digest_verification(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _, run_dir, _ = _make_fake_run(
+                root,
+                arms=['shared'],
+                seeds=[101, 102],
+                replacement_seeds=[103],
+                stall_seeds={('shared', 0, 101, 'flag_a')},
+                max_replacements=1,
+            )
+            bundle_dir = root / 'bundle'
+            mts.export(run_dir, arm='shared', fold=0, out=bundle_dir)
+
+            sec_path = root / 'in_sections.jsonl'
+            _write_jsonl(sec_path, [{
+                'doc': 'd0', 'section': 's0', 'heading': 'H',
+                'paragraphs': [{'text': 'a b', 'frame': ['one alpha', 'two beta']}],
+            }])
+
+            class CountingEngine:
+                precision = '32-bit'
+                device = 'cpu'
+                card = None
+
+                def __init__(self):
+                    self.loaded = []
+
+                def load(self, path):
+                    seed = int(Path(path).stem.rsplit('-s', 1)[1])
+                    self.loaded.append(seed)
+                    return seed
+
+                def probabilities(self, seed, units):
+                    # Seed 101 -> role=[0.8, 0.1, 0.1], flag_a=[0.9, 0.1], flag_b=[0.2, 0.8]
+                    # Seed 102 -> role=[0.6, 0.2, 0.2], flag_a=[0.4, 0.6], flag_b=[0.4, 0.6]
+                    # Seed 103 -> role=[0.1, 0.8, 0.1], flag_a=[0.2, 0.8], flag_b=[0.9, 0.1]
+                    table = {
+                        101: {'role': [[0.8, 0.1, 0.1]] * 2, 'flag_a': [[0.9, 0.1]] * 2, 'flag_b': [[0.2, 0.8]] * 2},
+                        102: {'role': [[0.6, 0.2, 0.2]] * 2, 'flag_a': [[0.4, 0.6]] * 2, 'flag_b': [[0.4, 0.6]] * 2},
+                        103: {'role': [[0.1, 0.8, 0.1]] * 2, 'flag_a': [[0.2, 0.8]] * 2, 'flag_b': [[0.9, 0.1]] * 2},
+                    }
+                    return {h: [np.array(v, dtype=np.float64)] for h, v in table[seed].items()}
+
+            eng = CountingEngine()
+            out_jsonl = root / 'out.jsonl'
+            mts.score(bundle_dir, sec_path, out_jsonl, engine=eng)
+            # Each unique checkpoint loaded exactly once
+            self.assertEqual(sorted(eng.loaded), [101, 102, 103])
+            rows = _read_jsonl(out_jsonl)
+            # role uses [101, 102] -> mean alpha = 0.7 (not contaminated by 103)
+            self.assertAlmostEqual(rows[0]['role']['probs']['alpha'], 0.7, places=12)
+            # flag_a uses [102, 103] -> mean p_yes = (0.6 + 0.8) / 2 = 0.7 (not contaminated by 101)
+            self.assertAlmostEqual(rows[0]['marks']['flag_a']['p'], 0.7, places=12)
+            # flag_b uses [101, 102] -> mean p_yes = (0.8 + 0.6) / 2 = 0.7
+            self.assertAlmostEqual(rows[0]['marks']['flag_b']['p'], 0.7, places=12)
+
+            # Verify HF encoder digest check in load_bundle refuses tampered HF file
+            hf_dir = root / 'fake_hf'
+            hf_dir.mkdir()
+            fsha = {}
+            for name in ('config.json', 'model.safetensors', 'tokenizer.json'):
+                fp = hf_dir / name
+                fp.write_bytes(f'content-{name}'.encode('utf-8'))
+                fsha[name] = mtm._sha256_file(fp)
+            manifest = json.loads((bundle_dir / 'bundle.json').read_text(encoding='utf-8'))
+            manifest['encoder'] = {
+                'kind': 'hf', 'model_dir': str(hf_dir), 'files_sha256': fsha,
+                'attention': 'sdpa', 'precision': 'bf16',
+            }
+            del manifest['bundle_sha256']
+            manifest['bundle_sha256'] = mtm._sha256_obj(manifest)
+            _write_json(bundle_dir / 'bundle.json', manifest)
+            self.assertEqual(mts.load_bundle(bundle_dir)['bundle_sha256'], manifest['bundle_sha256'])
+            # Tamper with model.safetensors -> refused
+            (hf_dir / 'model.safetensors').write_bytes(b'tampered')
+            with self.assertRaises(SystemExit):
+                mts.load_bundle(bundle_dir)
+
 
 @unittest.skipUnless(HAS_TORCH, 'PyTorch is installed in /work/embed-write-train/venv/bin/python')
 class TorchServeTests(unittest.TestCase):
@@ -362,9 +444,12 @@ class TorchServeTests(unittest.TestCase):
                 arms=['shared', 'only:role', 'only:flag_a'],
                 seeds=[501, 502],
                 replacement_seeds=[],
-                epochs=2,
+                epochs=6,
+                stall_threshold=0.99,
                 max_replacements=0,
             )
+            for h in cfg['stall']:
+                cfg['stall'][h]['epoch_share'] = 1.0
             cfg['input']['max_tokens'] = 40
             _write_json(paths['config'], cfg)
             run_dir = root / 'run'
@@ -446,10 +531,34 @@ class TorchServeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             scheme = {
-                'roles': ['alpha', 'beta'],
-                'marks': ['hedged'],
-                'definitions': {'alpha': 'A.', 'beta': 'B.', 'other': 'O.', 'hedged': 'H.'},
-                'examples': {},
+                'other': 'Anything outside the named roles.',
+                'examples_line': True,
+                'roles': [
+                    {
+                        'name': 'claim', 'definition': 'States a claim.', 'test': 'Is it a claim?',
+                        'examples': [
+                            {'text': 'Example claim one.', 'doc': 'ex0', 'section': 'ex_s0'},
+                            {'text': 'Example claim two.', 'doc': 'ex1', 'section': 'ex_s0'},
+                        ],
+                    },
+                    {
+                        'name': 'evidence', 'definition': 'Gives evidence.', 'test': 'Is it evidence?',
+                        'examples': [
+                            {'text': 'Example evidence one.', 'doc': 'ex0', 'section': 'ex_s1'},
+                            {'text': 'Example evidence two.', 'doc': 'ex1', 'section': 'ex_s1'},
+                        ],
+                    },
+                ],
+                'marks': [
+                    {
+                        'name': 'hedged', 'definition': 'Contains hedging.', 'test': 'Is it hedged?',
+                        'no': 'Direct statement.', 'yes_line': True,
+                        'examples': [
+                            {'text': 'It may hold.', 'doc': 'ex0', 'section': 'ex_s2'},
+                            {'text': 'It could hold.', 'doc': 'ex1', 'section': 'ex_s2'},
+                        ],
+                    },
+                ],
             }
             sections = []
             for d in range(4):
@@ -466,14 +575,19 @@ class TorchServeTests(unittest.TestCase):
                 def do_POST(self):
                     length = int(self.headers.get('Content-Length', '0'))
                     body = json.loads(self.rfile.read(length).decode('utf-8'))
-                    text = body['messages'][-1]['content']
-                    n = max(1, text.count('\nS'))
-                    if 'marks' in text.lower() or 'hedged' in text.lower():
-                        content = json.dumps({'marks': {'hedged': ['yes' if i % 2 == 0 else 'no' for i in range(n)]}})
-                    else:
-                        content = json.dumps({'roles': ['alpha' if i % 2 == 0 else 'beta' for i in range(n)]})
+                    prompt = body['messages'][-1]['content']
+                    said = re.findall(r'SENTENCE: (.*)', prompt)
+                    is_mark = 'Question:' in prompt
+                    lines = []
+                    for i, _ in enumerate(said, 1):
+                        if is_mark:
+                            ans = 'yes' if i % 2 == 1 else 'no'
+                        else:
+                            ans = 'claim' if i % 2 == 1 else 'evidence'
+                        lines.append(f'{i}: {ans}')
                     resp = json.dumps({
-                        'choices': [{'message': {'content': content}}],
+                        'model': body.get('model', 'fake'),
+                        'choices': [{'finish_reason': 'stop', 'message': {'content': '\n'.join(lines)}}],
                         'usage': {'prompt_tokens': 10, 'completion_tokens': 10},
                     }).encode('utf-8')
                     self.send_response(200)
@@ -526,10 +640,15 @@ class TorchServeTests(unittest.TestCase):
 
             # MV-58 plan + fit (real PyTorch TinyEncoder)
             mtm_cfg_p = root / 'mtm_config.json'
-            _write_json(mtm_cfg_p, invented_config(
+            mtm_cfg = invented_config(
                 active=['role', 'hedged'], skip_marks=[], arms=['shared'],
-                seeds=[601, 602], replacement_seeds=[], epochs=2, max_replacements=0,
-            ))
+                seeds=[601, 602], replacement_seeds=[], epochs=8,
+                stall_threshold=0.99, max_replacements=0,
+            )
+            mtm_cfg['training']['sections_per_update'] = 1
+            for h in mtm_cfg['stall']:
+                mtm_cfg['stall'][h]['epoch_share'] = 1.0
+            _write_json(mtm_cfg_p, mtm_cfg)
             mtm_files = {
                 'table': cl_out / 'table.jsonl',
                 'sections': sec_p,
@@ -565,9 +684,12 @@ class TorchServeTests(unittest.TestCase):
                 arms=['shared'],
                 seeds=[701, 702],
                 replacement_seeds=[],
-                epochs=2,
+                epochs=6,
+                stall_threshold=0.99,
                 max_replacements=0,
             )
+            for h in cfg['stall']:
+                cfg['stall'][h]['epoch_share'] = 1.0
             cfg['input']['max_tokens'] = 64
             _write_json(paths['config'], cfg)
             run_dir = root / 'run'
