@@ -1,6 +1,6 @@
 # MV-56 · Open labels of further sections, and whether MV-41's codebook holds them
 
-**Step 1 only (R313/A333, 2026-12-14; Claude lane, D-008).** Row, module, tests and one private freeze. No request was sent to any model, no phrase was opened, and there is no reading. The rule stands in row MV-56 of `docs/todo-09-corpus.md`, the record in `experiments/preregistration/open_labels_more.json`.
+**Steps 1–3 run; unaudited (R313/A333 step 1, 2026-12-14; R313/A334 steps 2 and 3, 2026-12-14 to 2026-12-15; Claude/Gemini lane, D-008).** Both parts have been run to their readings, counts and figures only, **unaudited**: the D-023 audit comes before anything from part 1 or part 2 is relied on. No phrase or reply of MV-40 or MV-56 was opened, and `stability.json` was not opened. The rule stands in row MV-56 of `docs/todo-09-corpus.md`, the record in `experiments/preregistration/open_labels_more.json`.
 
 ## What it asks
 
@@ -78,3 +78,108 @@ again $GQ run -c llm=$G -e 100m -n "embed-write MV-56 place" -- $CAPS $M place -
 ```
 
 It prints counts and entry numbers only. The answers without a place stand in `output/moves/mv56-r313/stability.json`, which nobody opens before MV-42 is frozen.
+
+---
+
+## Run record (R313/A334, 2026-12-14 to 2026-12-15; unaudited)
+
+> **Unaudited.** Both part 1 (`read`) and part 2 (`place`) are recorded below with counts and figures only. Under D-023 and PR #1391's merge note, nothing from either part is relied on until the D-023 audit of both parts is complete.
+
+### Jobs, leases, exit codes, and logs kept
+
+| Stage | Claim / model | Lease id | Exit code | Wall / GPU | Log kept | Notes |
+| --- | --- | --- | ---: | --- | --- | --- |
+| D (`smoke` + `annotate`) | cloud (`deepseek-flash`), no card/lease | none | `0` | ~8m (16:19–16:27 UTC) | `/tmp/a334/D.log` | 278 requests total (smoke: 1 request, 10/10 `a` and `b`, `words: 5829`, `prompt_tokens: 7527`, `completion_tokens: 428`, `cut: false`, `0.0027717` USD; full pass complete) |
+| L context check + `smoke` + `annotate` | `llm=c0.qwen3.8-27b-hq` (`qwen3.8-27b`) | `e9c4b89134` | `0` | 57m of 65m | `/tmp/a334/L.log` | Context-size proof before smoke (`/tmp/a334/ctx.py`, GET `/upstream/c0.qwen3.8-27b-hq/v1/models`): `status: 200`, `max_model_len: [32768]`, `need_with_tenth_to_spare: 12848` for longest prompt (5,829 words); smoke: 3 requests, 9/10 `a` and `b` (1 `wrong beginning`), `prompt_tokens: 7957 / 7752 / 7594`, `completion_tokens: 547 / 276 / 71`, `cut: false`; 318 requests total, `without_schema: false` |
+| L unload (D-089) | `llm=c0.qwen3.8-27b-hq` | `e478944dcc` (cancelled) | `1` (cancelled) | — | `/tmp/a334/L.log` | Skipped / lease released: `c0.qwen3.8-27b-hq` was already unloaded from GPU 1 and replaced by `c0.granite-4.1-30b` while `e478944dcc` was queued (`#3`). |
+| Part 1 `read` (run once) | `cpu:4` (threads capped at 4, D-081) | `1fad2fd2ac` | `0` | 1m of 3m | `/tmp/a334/read.log` | Wrote private `output/moves/mv56-r313/results.json`; peak 0.6 threads of 4 claimed. |
+| Part 2 `place` | `llm=c0.granite-4.1-30b` (G1) | `28a76d63fb` | `0` | 58m of 100m | `/tmp/a334/place.log` | MV-41 seal stood on `origin/main` (`codebook_sha256: b266c8c62d54e3569f3638c19d7573bfc236e5eef1bbf30a569e17a850843c17`, `marks_sealed: false`); wrote private `output/moves/mv56-r313/stability.json` (not opened). |
+| G1 unload (D-089) | `llm=c0.granite-4.1-30b` | `6f166b2987` | `0` | <1m of 1m | `/tmp/a334/place.log` | Unloaded cleanly (`OK`); `gq status` afterward showed `llama-swap models: none loaded`. |
+
+### Requests, tokens, and DeepSeek spend
+
+| Reader / stage | Requests (tries) | Lost / refused / cut | Prompt tokens | Completion tokens | DeepSeek spend (USD) | Cap (USD) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Part 1 L (`c0.qwen3.8-27b-hq`) | 318 (318) | 0 / 0 / 0 | 908,239 | 119,627 | — | — |
+| Part 1 D (`deepseek-flash`) | 278 (278) | 0 / 0 / 0 | 746,576 | 84,345 | 0.3251868 | 0.7429743 |
+| Part 2 G1 (`c0.granite-4.1-30b`, `place_a`) | 212 | 0 `ids_not_asked` | longest: 664 (459 words, 15.97 s) | — | — | — |
+
+- **DeepSeek spend and new line total:** MV-56 spent **0.3251868 USD** (~0.33 USD, 0.66 of its 0.495 USD estimate and well under its 0.743 USD cap; includes smoke's 0.0027717 USD). Actual DeepSeek spend to date across the line is **0.915 USD** (0.59 MV-40 + 0.325 MV-56). With MV-56's actual spend, the line's projected total is **13.37 USD** of 18 USD using the row's frozen figures (0.59 + 0.325 + 0.15 MV-41 + 5.20 MV-42 + 7.10 MV-44), or **14.01 USD** of 18 USD using PR #1391 merge note #6's updated MV-42 trial cap of 5.84 USD (0.59 + 0.325 + 0.15 + 5.84 + 7.10), well under the 18 USD ceiling.
+
+### Part 1 reading (unaudited)
+
+- **Reading (3):** `"the open labels can be consolidated"` — *one local language model and one cloud language model, 15 documents of five of the seven areas, all of them among MV-40's 33, 69 % of the sentences from sections of over 40 sentences, no expert or operator judgment*.
+- **Leads to:** part 2 of this row, once MV-41 has sealed its codebook (run immediately below; D-023 audit of both parts still required before relying on either).
+
+#### Part 1 headline figures beside MV-40
+
+| Metric | MV-56 L (n=2,006) | MV-56 D (n=2,006) | MV-40 L (n=3,007) | MV-40 D (n=3,007) |
+| --- | ---: | ---: | ---: | ---: |
+| Answered `a` / `b` | 1,993 / 1,993 | 2,005 / 2,005 | 2,977 / 2,977 | 2,943 / 2,943 |
+| Without `a` (bar > 0.10) | 0.0065 | 0.0005 | 0.0100 | 0.0213 |
+| Distinct `a` | 1,973 | 1,993 | 2,948 | 2,918 |
+| Median words `a` (> 12 words) | 7 (0) | 6 (0) | 7 (0) | 6 (0) |
+| Top 10 phrases `a` (bar > 0.60) | 0.0130 | 0.0105 | 0.0090 | 0.0093 |
+| Top 10 first words `a` | 0.5354 | 0.4831 | 0.5484 | 0.4373 |
+| `nothing` in `b` | 0.1495 | 0.0638 | 0.1606 | 0.0928 |
+| `nothing` or missing `b` | 0.1550 | 0.0643 | 0.1689 | 0.1121 |
+| Distinct `b` | 1,483 | 1,753 | 2,108 | 2,471 |
+| Median words `b` (> 12 words) | 6 (0) | 5 (0) | 6 (0) | 4 (0) |
+| Top 10 first words `b` | 0.8983 | 0.4746 | 0.9059 | 0.4353 |
+
+- **Missing by reason (MV-56):** L had 13 `wrong beginning` in `a` and 13 in `b` (0 `not given`, `doubled`, `empty`, `no JSON`; `from_two_replies: 0`); D had 1 `wrong beginning` in `a` and 1 in `b` (0 for all others; `from_two_replies: 0`).
+
+#### Part 1 beside, deciding nothing: by area and section length
+
+| Slice | Sentences | L without `a` | L top-10 `a` | L `nothing` `b` | D without `a` | D top-10 `a` | D `nothing` `b` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Area 2 | 535 | 0.0112 | 0.0206 | 0.1059 | 0.0000 | 0.0187 | 0.0374 |
+| Area 3 | 361 | 0.0028 | 0.0360 | 0.1639 | 0.0000 | 0.0360 | 0.0582 |
+| Area 5 | 361 | 0.0055 | 0.0305 | 0.1421 | 0.0000 | 0.0332 | 0.0637 |
+| Area 6 | 360 | 0.0000 | 0.0389 | 0.1472 | 0.0000 | 0.0333 | 0.0722 |
+| Area 7 | 389 | 0.0103 | 0.0488 | 0.2052 | 0.0026 | 0.0308 | 0.0979 |
+| Long sections (> 40 sentences) | 1,388 | 0.0058 | 0.0094 | 0.1601 | 0.0000 | 0.0122 | 0.0720 |
+| Other sections (<= 40 sentences) | 618 | 0.0081 | 0.0421 | 0.1256 | 0.0016 | 0.0227 | 0.0454 |
+
+### Part 2 reading (unaudited)
+
+- **Scope:** MV-41 sealed roles (`a`) only (`marks_sealed: false`, `codebook_sha256: b266c8c62d54e3569f3638c19d7573bfc236e5eef1bbf30a569e17a850843c17`), so part 2 placed half `a` only.
+- **Half `a` reading (3):** `"the codebook has a place for the new answers about as often as for its own"` — *placed by one local language model, the one that placed MV-41's answers; 15 documents, all of them read for the codebook too; no expert or operator judgment*.
+- **MV-41's 0.30 bar:** passes (`over_mv41s_bar: false`; new fits-none share `0.1064 <= 0.30`).
+- **Leads to:** MV-43 and MV-44 go on with no further open reading of this half for this reason (once audited under D-023).
+- **What part 2 cannot say (PR #1391 merge note #1):** this reading measures coverage alone — how often G1, which made and placed the codebook, finds a place for a new answer among the sealed roles. It is not a test that the codebook or scheme is stable (MV-41's merge hangs on group order, and wide roles absorb new answers).
+
+| Part 2 figure (half `a`, roles) | Value |
+| --- | ---: |
+| Answers (`a`, L + D) | 3,998 |
+| Fits none (count / share of placed-or-none) | 424 / 0.1064 |
+| MV-41 fits-none share (same 15 documents) | 0.1163 |
+| MV-41 fits-none share (whole MV-41 sample) | 0.1283 |
+| Difference D (new − MV-41 same 15 docs) | −0.0099 |
+| 95 % percentile interval (2,000 doc resamples, 0 left out) | [−0.0293, 0.0100] |
+| Unplaced after 3 tries (count / share; bar > 0.10) | 14 / 0.0035 |
+| Moved to other half (count / share) | 0 / 0.0000 |
+| `place_a` reply misses (`wrong beginning` / all other reasons / `pairs_alike`) | 285 / 0 / 19 |
+
+#### Part 2 beside, deciding nothing: sealed role entry shares vs. MV-56
+
+| Entry # | Kind | Sealed share (MV-41) | Here (MV-56) |
+| ---: | --- | ---: | ---: |
+| 1 | role | 0.0264 | 0.0305 |
+| 2 | role | 0.0441 | 0.0378 |
+| 3 | role | 0.0262 | 0.0173 |
+| 4 | role | 0.0734 | 0.0695 |
+| 5 | role | 0.0760 | 0.0598 |
+| 6 | role | 0.0808 | 0.0823 |
+| 7 | role | 0.0994 | 0.0951 |
+| 8 | role | 0.0331 | 0.0415 |
+| 9 | role | 0.0412 | 0.0405 |
+| 10 | role | 0.0385 | 0.0425 |
+| 11 | role | 0.0171 | 0.0213 |
+| 12 | role | 0.0360 | 0.0278 |
+| 13 | role | 0.0235 | 0.0172 |
+| 14 | role | 0.0262 | 0.0288 |
+| 15 | role | 0.0346 | 0.0530 |
+| 16 | role | 0.0246 | 0.0280 |
+| 17 | role | 0.0375 | 0.0358 |
+| 18 | role | 0.1289 | 0.1618 |
