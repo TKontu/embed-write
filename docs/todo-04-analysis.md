@@ -136,7 +136,9 @@ This is the core of revision 2. The pattern model is built and tested offline on
 - [x] **DS-02** `[A]` Expert corrections outrank slow-layer labels, which outrank nothing — check: precedence unit test
   - done (R124/A2, PR #317, merge 5e14bd7): analysis/label_precedence.py resolve_labels (expert > slow_layer, latest timestamp then later position within a source, streamed, ValueError names index). seen: tests/test_label_precedence.py 10 OK, gate OK at head 3b45689f25f4ecdc25802680a5099d14874877be (rerun by planner). Unwired by design: DS-01 and PT-01 consume it.
 - [ ] **DS-03** `[A]` Scheduled retraining of the classifier head; a new head is adopted only if held-out F1 against expert labels does not drop — check: regression gate in the retraining job
+  - partial (R313/A354): `analysis/retrain_gate.py` (`EvaluationMetrics`, `AdoptionDecision`, `compute_macro_f1`, `evaluate_retrain`) provides a stdlib-only, deterministic retraining regression gate over expert-precedence held-out labels (`analysis.label_precedence.resolve_labels`), adopting only when `candidate.macro_f1 >= baseline.macro_f1` with explicit `min_expert_samples` threshold. seen: `tests/test_retrain_gate.py` (15 tests OK, 0 skips, synthetic LLM-built records; gate rerun at PR head). Stays partial and unwired in a live retraining scheduler by design until real classifier heads and G-04 pass.
 - [ ] **DS-04** `[A]` Drift report after each retraining: disagreement rate before and after
+  - partial (R313/A354): `analysis/retrain_gate.py` (`DriftEntry`, `DriftReport`, `build_drift_report`) compares `DisagreementMonitor.snapshot()` before and after retraining across the sorted union of observed signal kinds with an I8-compliant JSON `to_payload()`. seen: `tests/test_retrain_gate.py` (15 tests OK, 0 skips, synthetic LLM-built signals; gate rerun at PR head). Stays partial and unwired in a live retraining scheduler/editor by design until real classifier heads and G-04 pass.
 
 ---
 
