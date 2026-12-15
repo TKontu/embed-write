@@ -16,7 +16,7 @@ import numpy as np
 from experiments import closed_labelling as cl
 from experiments import closed_labelling_gold as gold
 from experiments import move_tagger_multi as mtm
-from tests.test_move_tagger_multi import FakeEngine, _make_config as _mtm_make_config
+from tests.test_move_tagger_multi import FakeEngine, invented_config as _mtm_invented_config
 
 
 def _invented_scheme():
@@ -725,8 +725,8 @@ class EndToEndMV57ToMV59ToMV58Tests(unittest.TestCase):
             gold.blend(gold_out, cl_out / 'table.jsonl', cl_out / 'report.json', ans_p, blended_table_p)
 
             # Step 3: MV-58 move_tagger_multi consuming blended_table.jsonl with top_up_in_train=True
-            mtm_cfg = _mtm_make_config(
-                active_heads=['role', 'hedged'],
+            mtm_cfg = _mtm_invented_config(
+                active=['role', 'hedged'],
                 skip_marks=[],
                 arms=['shared', 'only:role', 'only:hedged'],
                 top_up_in_train=True,
@@ -743,7 +743,7 @@ class EndToEndMV57ToMV59ToMV58Tests(unittest.TestCase):
                 'report': cl_out / 'report.json',
                 'config': mtm_cfg_p,
             }
-            mtm.cmd_plan(files, mtm_out)
+            mtm.plan(files, mtm_out)
             plan = mtm.build_plan(files)
 
             # Verify d0's 4 blended gold sentences:
@@ -752,7 +752,7 @@ class EndToEndMV57ToMV59ToMV58Tests(unittest.TestCase):
             d0_units = [u for u in plan.units if u['doc'] == 'd0']
             self.assertEqual(len(d0_units), 1)
             u0 = d0_units[0]
-            s_start, s_end = u0['global_span']
+            s_start, s_end = u0['span']
             self.assertEqual(s_end - s_start, 4)
             self.assertFalse(any(plan.eval_mask[s_start:s_end]))
 
@@ -767,12 +767,94 @@ class EndToEndMV57ToMV59ToMV58Tests(unittest.TestCase):
 
             # Run MV-58 fit / predict / read with FakeEngine
             engine = FakeEngine(plan)
-            mtm.cmd_fit(mtm_out, engine=engine)
-            mtm.cmd_predict(mtm_out, engine=engine)
-            mtm_res = mtm.cmd_read(mtm_out)
+            mtm.fit(mtm_out, engine=engine)
+            mtm.predict(mtm_out, engine=engine)
+            mtm_res = mtm.read(mtm_out)
             self.assertTrue(mtm_res['complete'])
-            self.assertEqual(mtm_res['heads']['role']['n_eval'], 20)
-            self.assertEqual(mtm_res['heads']['hedged']['n_eval'], 20)
+            self.assertIsNotNone(mtm_res['heads']['role']['arms']['shared']['figure'])
+            self.assertIsNotNone(mtm_res['heads']['hedged']['arms']['shared']['figure'])
+
+
+class GoldCliAndEdgeCaseTests(unittest.TestCase):
+    def test_cli_build_summary_read_blend_and_cannot_tell(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            scheme = _invented_scheme()
+            sections = _invented_sections(n_docs=2, sents_per_doc=3)
+            cfg = _invented_config(tasks=['role'], min_answered=4)
+            scheme_p = base / 'scheme.json'
+            sec_p = base / 'sections.jsonl'
+            cfg_p = base / 'config.json'
+            out_dir = base / 'out'
+            root_dir = base / 'root'
+            _write_json(scheme_p, scheme)
+            _write_jsonl(sec_p, sections)
+            _write_json(cfg_p, cfg)
+
+            buf = io.StringIO()
+            with mock.patch('sys.stdout', buf):
+                rc = gold.main([
+                    'build', '--scheme', str(scheme_p), '--sections', str(sec_p),
+                    '--config', str(cfg_p), '--out', str(out_dir), '--root', str(root_dir),
+                ])
+            self.assertEqual(rc, 0)
+            b_out = json.loads(buf.getvalue())
+            self.assertEqual(b_out['counts']['sentences'], 6)
+
+            plan = json.loads((out_dir / 'gold_plan.json').read_text(encoding='utf-8'))
+            key = json.loads((out_dir / 'gold_key.json').read_text(encoding='utf-8'))
+
+            # Direct doc-review-answers/1 export format (not wrapped in {page_id: ...})
+            direct_ans = {
+                'schema': 'doc-review-answers/1',
+                'doc_id': f"{cfg['page_id']}:{plan['page_sha256']}",
+                'exported_at': '2026-12-15T04:20:00Z',
+                'answers': {
+                    aid: {'title': 't', 'kind': 'question', 'status': 'decided', 'choice': 'claim', 'at': '2026-12-15T04:19:00Z'}
+                    for aid in key['items']
+                },
+            }
+            ans_p = base / 'exported_answers.json'
+            _write_json(ans_p, direct_ans)
+
+            # Summary via CLI
+            buf = io.StringIO()
+            with mock.patch('sys.stdout', buf):
+                rc = gold.main(['summary', '--out', str(out_dir), '--answers', str(ans_p)])
+            self.assertEqual(rc, 0)
+            s_out = json.loads(buf.getvalue())
+            self.assertEqual(s_out['total_answered'], 6)
+
+            # Table where A and B never agree -> A_and_B_agreed has n=0 -> "cannot tell"
+            table_p = base / 'table.jsonl'
+            report_p = base / 'report.json'
+            _write_json(report_p, _invented_report(scheme))
+            _write_jsonl(table_p, _invented_table(
+                sections,
+                role_fn=lambda d, j: ('claim', 'evidence'),
+                mark_fn=lambda m, d, j: ('yes', 'no'),
+            ))
+
+            buf = io.StringIO()
+            with mock.patch('sys.stdout', buf):
+                rc = gold.main([
+                    'read', '--out', str(out_dir), '--table', str(table_p),
+                    '--report', str(report_p), '--answers', str(ans_p),
+                ])
+            self.assertEqual(rc, 0)
+            r_out = json.loads(buf.getvalue())
+            self.assertEqual(r_out['tasks']['role']['readers']['A_and_B_agreed']['reading'], 'cannot tell')
+
+            # Blend via CLI
+            blended_p = base / 'blended.jsonl'
+            buf = io.StringIO()
+            with mock.patch('sys.stdout', buf):
+                rc = gold.main([
+                    'blend', '--out', str(out_dir), '--table', str(table_p),
+                    '--report', str(report_p), '--answers', str(ans_p), '--out-table', str(blended_p),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertTrue(blended_p.is_file())
 
 
 if __name__ == '__main__':
