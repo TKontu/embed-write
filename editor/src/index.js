@@ -220,3 +220,5 @@ export { provenanceMarksPlugin, toggleProvenanceMarks, areProvenanceMarksOn, pro
   DEFAULT_PROVENANCE_SHORTCUT } from './provenance-marks.js';
 // IA-05: unwired by design until AP-01 / app shell installs provenancePlugin and wires onEntry to the edit-log store.
 export { editLogHookKey, EDIT_LOG_ACTIONS, editLogHookPlugin, assertProvenanceChangesLogged } from './edit-log.js';
+// IA-04: unwired by design until AP-01 / app shell connects onSelectionChange to the propose-rewrite action and signal inspector.
+export { selectionHookKey, selectionSnapshot, selectionHookPlugin } from './selection.js';
