@@ -55,9 +55,9 @@ $GQ run -c cpu:4 -e 5m -n "embed-write MV-52 read" -- $GATE MV-52 read
 
 What the lane chose where the packet is silent is in the module's docstring and in the records under `chosen_by_the_lane`. Limits are the rows'.
 
-## The run (step 2)
+## The run (step 2, audited)
 
-R313/A326 (`fit` and `predict`, 2026-12-14) and R313/A341 (`read`, 2026-12-14). **UNAUDITED: the D-023 audit comes before either reading is reported.**
+R313/A326 (`fit` and `predict`, 2026-12-14) and R313/A341 (`read`, 2026-12-14, `agy`, D-108). **D-023 audit passed (2026-12-15, part 280, PR #1407 `issuecomment-7718149592`, LLM-built, no person confirmed it):** 603 checks/values independently verified across all 19 MV-52 search JSONs, 21 MV-52 final JSONs, 15 MV-53 final JSONs, 75 MV-49 extra-seed JSONs, `predictions.{json,npz}`, freezes, `results.json`, and logs; 0 mismatches.
 
 **Basis (both rows):** LLM-built labels of two language models, M (MiniMax-M3) and D (deepseek-v4-flash), which also trained the tagger; 3,063 agreed sentences of 48 documents, whole documents held out; no expert or operator judgment. A kappa here is agreement with two language models, not correctness. Both records (`experiments/preregistration/move_tagger_large.json`, `experiments/preregistration/move_tagger_marks.json`), both private freezes (`91fdb3ef…981fccc8`, `405abd90…abd51903`), and the frozen module (`experiments/move_tagger_arms.py`, sha256 `86deecc087f72b76591ad10d394f56bc9850bbc2b3a9fe33b7076b5c93f9d404`) stood unchanged on `origin/main` byte for byte. Each `read` ran once after MV-49's audited merge on `origin/main` (PR #1404, merge `9aed6223`, D-023 audit `issuecomment-7717516511`; `output/moves/mv49-r313/results.json` sha256 `f739d65b88a4b4b6a8bc2916e7cba7d8f1a309d5f4b6f8168795f6574057f7a3`).
 
@@ -65,7 +65,7 @@ R313/A326 (`fit` and `predict`, 2026-12-14) and R313/A341 (`read`, 2026-12-14). 
 
 ### MV-52 · Larger encoder (`answerdotai/ModernBERT-large`)
 
-- **Reading (1), verbatim (UNAUDITED):** "not decided: a model did not train" (why: `fold 3: 2 models that did not stall`).
+- **Reading (1), verbatim (audited, PR #1407 `issuecomment-7718149592`):** "not decided: a model did not train" (why: `fold 3: 2 models that did not stall`).
 - **Qualifier:** "against labels of two language models, which also trained it; documents held out; no expert or operator judgment".
 - **Leads to:** "the planner decides". No product use on any reading.
 - **Private result:** `output/moves/mv52-r313/results.json`, sha256 `9dd4706c89d76272d1490b4c3f074bcae75de2f232df1c9611c11491e2794cc9`. Because fold 3 was left with 2 non-stalled final models (fewer than 3), `predict` wrote no `predictions.npz` (`predictions_sha256: null`) and `read` computed no test-fold kappa, R, baseline three kappas, each-place-alone kappas, or per-move figures.
@@ -112,7 +112,7 @@ Search validation-kappa curves (19 search models across 5 folds; 4 stalled and r
 
 ### MV-53 · Heading and paragraph marks in the input
 
-- **Reading (4), verbatim (UNAUDITED):** "cannot tell at this size".
+- **Reading (4), verbatim (audited, PR #1407 `issuecomment-7718149592`):** "cannot tell at this size".
 - **Qualifier:** "against labels of two language models, which also trained it; documents held out; no expert or operator judgment".
 - **Leads to:** "MV-46's freeze keeps MV-36's input, the plainer one, and says that the question is open". No product use on any reading.
 - **Note beside the reading (MV-49 Z and planner's ruling `issuecomment-7701255391`):** MV-49's Z for means of three under the stalled rule is `0.0202` (`0.020186 >= 0.02`), raising the bar for reading (2) to `0.020186`. Under the planner's ruling, a reading (3) while Z >= 0.02 would be reported with Z beside it and taken as open; MV-53 reads (4) directly, which is already open.

@@ -1,6 +1,6 @@
 # MV-42 · Candidate test: `candidates` list recorded (no cloud request sent yet)
 
-Stage `candidates` (R313/A336, 2026-12-14; Claude lane, D-008), by row MV-42 of `docs/todo-09-corpus.md` and record `experiments/preregistration/candidate_test.json`. **Unaudited.** Counts and hashes only; no candidate name, definition, test, or corpus text was opened.
+Stage `candidates` (R313/A336, 2026-12-14; Claude lane, D-008, resumed on `agy`, D-108), by row MV-42 of `docs/todo-09-corpus.md` and record `experiments/preregistration/candidate_test.json`. **Stage `candidates` audited (2026-12-14, part 280, PR #1406 `issuecomment-7717993680`, strong-model LLM-built, no person confirmed it; 30 MV-42 checks, 0 mismatches); step 2 run (`R313/A338`) started on `agy`.** Counts and hashes only; no candidate name, definition, test, or corpus text was opened.
 
 ## `candidates` stage outcome
 
