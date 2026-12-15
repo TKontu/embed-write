@@ -1,0 +1,331 @@
+"""LY-01 fast-path dirty-set orchestrator.
+
+Wires caller-supplied fast-layer hooks (``embed_fn``, ``classify_fn``, optional
+``sequence_fn`` and ``register_fn``) together with:
+- ``analysis.signal_gates.default_flags()`` (I6: every unpassed gate defaults off)
+- ``analysis.reconcile_layers.LayerReconciler`` (LY-04)
+- ``analysis.slow_path.SlowPath.forget`` for deleted sections (LY-09)
+- ``analysis.triage.TriageSession`` for edited sections and low-confidence units (LY-03)
+- ``analysis.visibility.filter_visible`` (LY-07)
+
+Unwired in the editor by design until the app shell and G-04 pass. Memory is
+O(len(dirty_nodes) + len(emitted)) per call; ``on_dirty`` never awaits slow-path
+futures.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from hashlib import sha256
+import time
+from typing import Any, Callable, Iterable, Mapping
+
+from analysis.reconcile_layers import LayerReconciler
+from analysis.signal_gates import SignalFlag, default_flags
+from analysis.signals import Signal
+from analysis.slow_path import SlowPath
+from analysis.triage import Sentence, TriageSession
+from analysis.visibility import VisibilityPolicy, filter_visible, load_visibility_policy
+
+
+def _sha256_text(text: str) -> str:
+    return sha256(text.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class DirtyNode:
+    """A changed document unit submitted to the fast path."""
+
+    node_id: str
+    text: str
+    level: str = "sentence"
+    section_id: str | None = None
+    content_hash: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.node_id, str) or not self.node_id:
+            raise ValueError("node_id must be a nonempty string")
+        if not isinstance(self.text, str):
+            raise TypeError("text must be a string")
+        if not isinstance(self.level, str) or not self.level:
+            raise ValueError("level must be a nonempty string")
+        if self.section_id is not None and (
+            not isinstance(self.section_id, str) or not self.section_id
+        ):
+            raise ValueError("section_id must be None or a nonempty string")
+        if self.content_hash is not None and (
+            not isinstance(self.content_hash, str) or not self.content_hash
+        ):
+            raise ValueError("content_hash must be None or a nonempty string")
+
+    def resolved_hash(self) -> str:
+        return self.content_hash if self.content_hash is not None else _sha256_text(self.text)
+
+
+@dataclass(frozen=True)
+class EditedSection:
+    """Section context forwarded to TriageSession when a section is edited."""
+
+    section_id: str
+    text: str
+    context: dict[str, Any] = field(default_factory=dict)
+    edited: bool = True
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.section_id, str) or not self.section_id:
+            raise ValueError("section_id must be a nonempty string")
+        if not isinstance(self.text, str):
+            raise TypeError("text must be a string")
+
+
+@dataclass(frozen=True)
+class FastPathResult:
+    """Outcome of a single ``FastPath.on_dirty`` pass."""
+
+    emitted: tuple[Signal, ...]
+    visible: tuple[Signal, ...]
+    reconciled: dict[tuple[str, str, str], str]
+    triaged_count: int
+    forgotten_sections: tuple[str, ...]
+    elapsed_ms: float
+
+
+class FastPath:
+    """Fast-path dirty-set orchestrator (LY-01).
+
+    Defaults ``flags`` to ``default_flags()`` (all off, invariant I6) and
+    ``visibility`` to ``load_visibility_policy()`` (hides provisional while
+    G-04 is unpassed).
+    """
+
+    def __init__(
+        self,
+        embed_fn: Callable[[tuple[DirtyNode, ...]], Any],
+        classify_fn: Callable[[tuple[DirtyNode, ...], Any], Iterable[Signal]],
+        *,
+        sequence_fn: Callable[[tuple[DirtyNode, ...], tuple[Signal, ...]], Iterable[Signal]] | None = None,
+        register_fn: Callable[[tuple[DirtyNode, ...], Any], Iterable[Signal]] | None = None,
+        reconciler: LayerReconciler | None = None,
+        slow_path: SlowPath | None = None,
+        triage: TriageSession | None = None,
+        flags: Mapping[str, SignalFlag] | None = None,
+        visibility: VisibilityPolicy | None = None,
+        show_cautious: bool = False,
+    ) -> None:
+        if not callable(embed_fn):
+            raise TypeError("embed_fn must be callable")
+        if not callable(classify_fn):
+            raise TypeError("classify_fn must be callable")
+        if sequence_fn is not None and not callable(sequence_fn):
+            raise TypeError("sequence_fn must be callable or None")
+        if register_fn is not None and not callable(register_fn):
+            raise TypeError("register_fn must be callable or None")
+        if reconciler is not None and not isinstance(reconciler, LayerReconciler):
+            raise TypeError("reconciler must be a LayerReconciler")
+        if slow_path is not None and not isinstance(slow_path, SlowPath):
+            raise TypeError("slow_path must be a SlowPath")
+        if triage is not None and not isinstance(triage, TriageSession):
+            raise TypeError("triage must be a TriageSession")
+        if visibility is not None and not isinstance(visibility, VisibilityPolicy):
+            raise TypeError("visibility must be a VisibilityPolicy")
+
+        self._embed_fn = embed_fn
+        self._classify_fn = classify_fn
+        self._sequence_fn = sequence_fn
+        self._register_fn = register_fn
+        self._reconciler = reconciler if reconciler is not None else LayerReconciler()
+        self._slow_path = slow_path
+        self._triage = triage
+        self._flags: dict[str, SignalFlag] = (
+            default_flags() if flags is None else dict(flags)
+        )
+        self._visibility = (
+            load_visibility_policy() if visibility is None else visibility
+        )
+        self._show_cautious = bool(show_cautious)
+
+    def _is_enabled(self, kind: str) -> bool:
+        flag = self._flags.get(kind)
+        return bool(flag is not None and flag.enabled)
+
+    @staticmethod
+    def _validate_provisional(signals: Iterable[Signal]) -> tuple[Signal, ...]:
+        validated: list[Signal] = []
+        for sig in signals:
+            if not isinstance(sig, Signal):
+                raise TypeError(f"fast-path hook must emit Signal, got {type(sig).__name__}")
+            if sig.layer != "provisional":
+                raise ValueError(
+                    f"fast-path hook emitted layer={sig.layer!r}; expected 'provisional'"
+                )
+            validated.append(sig)
+        return tuple(validated)
+
+    def on_dirty(
+        self,
+        dirty_nodes: Iterable[DirtyNode],
+        *,
+        deleted_sections: Iterable[str] = (),
+        edited_sections: Iterable[EditedSection | str] = (),
+    ) -> FastPathResult:
+        """Process dirty nodes, forget deleted sections, reconcile, triage, and filter."""
+        t0 = time.perf_counter()
+
+        nodes = tuple(dirty_nodes)
+        for node in nodes:
+            if not isinstance(node, DirtyNode):
+                raise TypeError(f"dirty_nodes must contain DirtyNode, got {type(node).__name__}")
+
+        # 1. Drop deleted sections cleanly via SlowPath.forget (LY-09 production caller).
+        deleted_list: list[str] = []
+        for section_id in deleted_sections:
+            if not isinstance(section_id, str) or not section_id:
+                raise ValueError("deleted_sections must contain nonempty strings")
+            deleted_list.append(section_id)
+        deleted_set = set(deleted_list)
+        if self._slow_path is not None:
+            for section_id in deleted_list:
+                self._slow_path.forget(section_id)
+            forgotten_sections = tuple(deleted_list)
+        else:
+            forgotten_sections = ()
+
+        # 2. Normalize edited_sections for section hash fallback and triage.
+        normalized_edited: list[EditedSection] = []
+        edited_by_id: dict[str, EditedSection] = {}
+        for item in edited_sections:
+            if isinstance(item, EditedSection):
+                sec = item
+            elif isinstance(item, str) and item:
+                joined = " ".join(n.text for n in nodes if n.section_id == item)
+                sec = EditedSection(section_id=item, text=joined, context={}, edited=True)
+            else:
+                raise TypeError(
+                    "edited_sections must contain EditedSection or nonempty section_id str"
+                )
+            if sec.section_id not in deleted_set:
+                normalized_edited.append(sec)
+                edited_by_id[sec.section_id] = sec
+
+        # 3. Run fast-path hooks: embed -> classify -> optional sequence & register.
+        raw_signals: list[Signal] = []
+        if nodes:
+            embeddings = self._embed_fn(nodes)
+            classified = self._validate_provisional(self._classify_fn(nodes, embeddings))
+            raw_signals.extend(classified)
+            if self._sequence_fn is not None:
+                raw_signals.extend(
+                    self._validate_provisional(self._sequence_fn(nodes, classified))
+                )
+            if self._register_fn is not None:
+                raw_signals.extend(
+                    self._validate_provisional(self._register_fn(nodes, embeddings))
+                )
+
+        # 4. Enforce I6 flags: only enabled signal kinds are emitted or offered.
+        emitted = tuple(sig for sig in raw_signals if self._is_enabled(sig.kind))
+
+        # 5. Offer enabled provisional signals to LayerReconciler (LY-04).
+        node_hashes = {node.node_id: node.resolved_hash() for node in nodes}
+        reconciled: dict[tuple[str, str, str], str] = {}
+        for sig in emitted:
+            content_hash = node_hashes.get(sig.node_id)
+            if content_hash is None:
+                sec = edited_by_id.get(sig.node_id)
+                content_hash = (
+                    _sha256_text(sec.text) if sec is not None else _sha256_text(sig.node_id)
+                )
+            transition = self._reconciler.offer(sig, content_hash)
+            reconciled[(sig.node_id, sig.level, sig.kind)] = transition
+
+        # 6. Collect reconciled current signals for dirty nodes (enabled kinds only)
+        #    and apply LY-07 visibility policy.
+        seen_keys: set[tuple[str, str, str]] = set()
+        current_signals: list[Signal] = []
+        enabled_kinds = tuple(k for k, f in self._flags.items() if f.enabled)
+        for key in reconciled:
+            if key not in seen_keys:
+                seen_keys.add(key)
+                cur = self._reconciler.current(*key)
+                if cur is not None:
+                    current_signals.append(cur)
+        for node in nodes:
+            for kind in enabled_kinds:
+                key = (node.node_id, node.level, kind)
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    cur = self._reconciler.current(*key)
+                    if cur is not None:
+                        current_signals.append(cur)
+        visible = filter_visible(
+            current_signals, self._visibility, show_cautious=self._show_cautious
+        )
+
+        # 7. Notify SlowPath of changed dirty nodes (LY-05 staleness) and forward
+        #    edited sections + low-confidence provisional units to TriageSession
+        #    without blocking on any returned slow-path futures (LY-03).
+        if self._slow_path is not None:
+            for node in nodes:
+                if node.section_id in deleted_set:
+                    continue
+                sec = edited_by_id.get(node.section_id) if node.section_id is not None else None
+                self._slow_path.note_edit(
+                    node.node_id,
+                    node.text,
+                    sec.context if sec is not None else {},
+                )
+
+        triaged_count = 0
+        if self._triage is not None:
+            min_conf: dict[str, float] = {}
+            for sig in emitted:
+                prev = min_conf.get(sig.node_id)
+                min_conf[sig.node_id] = (
+                    sig.confidence if prev is None else min(prev, sig.confidence)
+                )
+            sentences_by_section: dict[str, list[Sentence]] = {}
+            for node in nodes:
+                if (
+                    node.section_id is not None
+                    and node.section_id not in deleted_set
+                    and node.node_id != node.section_id
+                    and node.node_id in min_conf
+                ):
+                    sentences_by_section.setdefault(node.section_id, []).append(
+                        Sentence(node.node_id, node.text, min_conf[node.node_id])
+                    )
+
+            submitted_sections: set[str] = set()
+            for sec in normalized_edited:
+                submitted_sections.add(sec.section_id)
+                futures = self._triage.submit_section(
+                    sec.section_id,
+                    sec.text,
+                    sentences_by_section.get(sec.section_id, ()),
+                    edited_section_id=sec.section_id if sec.edited else None,
+                    context=sec.context,
+                )
+                triaged_count += len(futures)
+
+            for sec_id, sentences in sentences_by_section.items():
+                if sec_id in submitted_sections or sec_id in deleted_set:
+                    continue
+                sec_text = " ".join(s.text for s in sentences)
+                futures = self._triage.submit_section(
+                    sec_id,
+                    sec_text,
+                    sentences,
+                    edited_section_id=None,
+                    context={},
+                )
+                triaged_count += len(futures)
+
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        return FastPathResult(
+            emitted=emitted,
+            visible=visible,
+            reconciled=reconciled,
+            triaged_count=triaged_count,
+            forgotten_sections=forgotten_sections,
+            elapsed_ms=elapsed_ms,
+        )
