@@ -1,0 +1,1204 @@
+{
+  "gate": "d112_pooled_5x_base_rehearsal",
+  "row": "MV-88",
+  "decision": "D-112",
+  "version": "pooled-5x-base-settled-v2-v3-v4rollup-mv78",
+  "provisional_rehearsal": true,
+  "not_mv46_final_scheme": true,
+  "status": "Step 1 review-gated freeze (D-034, D-110, D-112). Strictly LLM-built provisional 5x pooled ModernBERT-base (149M, lr=1e-4, epochs=24, max_replacements=3, arms=[shared], include_heading_and_para_marks=false, 1:1 loss_weights, mark_pos_weights={boosted: 10.0} only) on exact byte-identical MV-84 5x dataset (6,037 zero-overlap eval sentences across 24 docs / 327 unique sections / 353 units; 24/24 + 9/9 verbatim folds; 0 pairwise overlap across all 6 pairs). NOT G-04 pass or MV-46 operator-edited scheme and decides nothing for MV-33, MV-43, MV-44, or MV-46. Zero fits run, zero LLM requests sent, $0.00 USD.",
+  "disclaimer": "Strictly LLM-built/provisional 5x pooled ModernBERT-base (149M) rehearsal pooling D-023-audited MV-64 + MV-67 + MV-73 rolled-up + MV-78 (6,037 zero-overlap sentences; D-110, D-112, D-034) with evidence-settled recipe (lr=1e-4, 1:1 loss_weights, mark_pos_weights={boosted: 10.0} only, arms=[shared], include_heading_and_para_marks=false). NOT G-04 pass or MV-46 operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-88 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2."
+  },
+  "step2_comparison_rules": {
+    "paired_bootstrap_draws": 2000,
+    "bootstrap_seed": 88100,
+    "subset_bootstrap_seeds": {
+      "mv75_3x": 88100,
+      "pooled_5x": 88100,
+      "mv67_subset": 88200,
+      "mv78_subset": 88300,
+      "pooled_5x_calibration": 88400
+    },
+    "resampling_unit": "document",
+    "shared_train_floor_bar": 0.6,
+    "threshold_grid_size": 35,
+    "threshold_grid": [
+      0.05,
+      0.075,
+      0.1,
+      0.125,
+      0.15,
+      0.175,
+      0.2,
+      0.225,
+      0.25,
+      0.275,
+      0.3,
+      0.325,
+      0.35,
+      0.375,
+      0.4,
+      0.425,
+      0.45,
+      0.475,
+      0.5,
+      0.525,
+      0.55,
+      0.575,
+      0.6,
+      0.625,
+      0.65,
+      0.675,
+      0.7,
+      0.725,
+      0.75,
+      0.775,
+      0.8,
+      0.825,
+      0.85,
+      0.875,
+      0.9
+    ],
+    "verdict_rule": {
+      "passing_marks": [
+        "hedged",
+        "cites_source",
+        "quantified",
+        "evaluative",
+        "comparative_or_contrastive",
+        "causal_or_explanatory",
+        "signposting_or_metadiscourse"
+      ],
+      "rare_marks": [
+        "scope_or_limitation",
+        "boosted"
+      ],
+      "role_min_delta_ci_hi": -0.02,
+      "passing_mark_min_kappa": 0.6,
+      "passing_mark_min_delta_ci_hi": -0.02,
+      "min_significant_marks_for_scale": 3,
+      "fast_vs_3x_large_margin": -0.02,
+      "scaling_outcomes": [
+        "base_scales_beyond_3x",
+        "base_matches_3x_with_rare_or_calibrated_gain",
+        "base_no_gain_over_3x_or_regressed"
+      ],
+      "fast_vs_3x_large_outcomes": [
+        "base_5x_matches_or_beats_large_3x",
+        "base_5x_narrows_but_trails_large_3x",
+        "large_3x_still_beats_base_5x"
+      ],
+      "delta_best_definition": "Each model fixes its winning operating point once on the full sample before bootstrapping (mv88_best_mode = \"0.50\" if pk0_full >= pko_full else \"oof\", finite beats NaN; likewise baseline_best_mode), and each bootstrap draw evaluates delta_best(w) = binary_kappa(p_best_pred, y_true, w) - binary_kappa(b_best_pred, y_true, w) with zero per-draw max().",
+      "description": "Pinned strictly to already-audited MV-75, MV-76, and MV-82 (optional mv84_5x_large_parity never enters evaluate_verdicts). non_regression_safe = (mv75_3x_vs_mv75 role delta_ci_hi >= -0.02) and all(mv88_kappa[m] >= 0.60 and delta_vs_mv75_ci_hi[m] >= -0.02 for m in PASSING_MARKS). scaling_verdict: base_scales_beyond_3x iff shared_train_floor.ok and non_regression_safe and (mv75_3x_vs_mv75_role_ci_lo > 0.0 or count(mv75_3x_vs_mv75_050_ci_lo[m] > 0.0 for m in 9 marks) >= 3 or (mv78_vs_mv82_mv75_role_ci_lo > 0.0 and mv75_3x_vs_mv75_role_delta >= 0.0)); base_matches_3x_with_rare_or_calibrated_gain iff not above and shared_train_floor.ok and non_regression_safe and (boosted_pr_auc_vs_mv75_ci_lo > 0.0 or scope_pr_auc_vs_mv75_ci_lo > 0.0 or any(oof_vs_050_ci_lo[m] > 0.0 for m in PASSING_MARKS on full 5x)); base_no_gain_over_3x_or_regressed otherwise. fast_vs_3x_large_verdict: base_5x_matches_or_beats_large_3x iff shared_train_floor.ok and mv75_3x_vs_mv76_role_ci_lo >= -0.02 and mv75_3x_vs_mv76_role_delta >= -0.02 and all(mv75_3x_vs_mv76_050_ci_hi[m] >= -0.02 for m in PASSING_MARKS); base_5x_narrows_but_trails_large_3x iff not above and shared_train_floor.ok and mv75_3x_vs_mv75_role_delta > 0.0 and mv75_3x_vs_mv76_role_delta < 0.0; large_3x_still_beats_base_5x otherwise."
+    },
+    "comparisons": [
+      {
+        "name": "mv75_3x_subset_vs_mv75",
+        "description": "Paired MV-88 (5x ModernBERT-base) minus audited MV-75 (3x ModernBERT-base) on mv75_3x subset (24 docs / 3,633 sents, identical folds): all 10 shared__* heads at 0.50 + rare-mark calibrated t_oof & threshold-free PR-AUC/ROC-AUC.",
+        "baseline_row": "MV-75",
+        "baseline_dir": "/work/embed-write/output/moves/mv75-r313",
+        "bootstrap_seed": 88100,
+        "requires_identical_folds": true,
+        "heads": [
+          "shared__role",
+          "shared__hedged",
+          "shared__boosted",
+          "shared__cites_source",
+          "shared__quantified",
+          "shared__evaluative",
+          "shared__comparative_or_contrastive",
+          "shared__scope_or_limitation",
+          "shared__causal_or_explanatory",
+          "shared__signposting_or_metadiscourse"
+        ],
+        "rare_marks": [
+          "scope_or_limitation",
+          "boosted"
+        ]
+      },
+      {
+        "name": "mv75_3x_subset_vs_mv76",
+        "description": "Paired MV-88 (5x fast ModernBERT-base 149M) minus audited MV-76 (3x slow ModernBERT-large 395M) on mv75_3x subset (24 docs / 3,633 sents, identical folds): all 10 shared__* heads at 0.50 + rare-mark PR-AUC/ROC-AUC (G-04 fast-vs-slow test).",
+        "baseline_row": "MV-76",
+        "baseline_dir": "/work/embed-write/output/moves/mv76-r313",
+        "bootstrap_seed": 88100,
+        "requires_identical_folds": true,
+        "heads": [
+          "shared__role",
+          "shared__hedged",
+          "shared__boosted",
+          "shared__cites_source",
+          "shared__quantified",
+          "shared__evaluative",
+          "shared__comparative_or_contrastive",
+          "shared__scope_or_limitation",
+          "shared__causal_or_explanatory",
+          "shared__signposting_or_metadiscourse"
+        ],
+        "rare_marks": [
+          "scope_or_limitation",
+          "boosted"
+        ]
+      },
+      {
+        "name": "mv67_subset_scaling_curve",
+        "description": "Paired MV-88 (5x base) minus audited MV-69 (1x), MV-74 (2x), MV-75 (3x base), and MV-76 (3x large) on MV-67 subset (14 docs / 1,212 sents, identical folds).",
+        "baseline_rows": [
+          "MV-69",
+          "MV-74",
+          "MV-75",
+          "MV-76"
+        ],
+        "bootstrap_seed": 88200,
+        "requires_identical_folds": true,
+        "heads": [
+          "shared__role",
+          "shared__hedged",
+          "shared__boosted",
+          "shared__cites_source",
+          "shared__quantified",
+          "shared__evaluative",
+          "shared__comparative_or_contrastive",
+          "shared__scope_or_limitation",
+          "shared__causal_or_explanatory",
+          "shared__signposting_or_metadiscourse"
+        ]
+      },
+      {
+        "name": "mv78_subset_vs_mv82",
+        "description": "Paired MV-88 CV (trained on 5x folds != k) minus audited MV-82 zero-shot MV-75 (vs_mv82_mv75) AND minus audited MV-82 zero-shot MV-76 (vs_mv82_mv76) on MV-78 subset (9 docs / 2,404 sents, identical folds) across all 10 shared__* heads at 0.50.",
+        "baseline_rows": [
+          "MV-82 (MV-75 zero-shot)",
+          "MV-82 (MV-76 zero-shot)"
+        ],
+        "baseline_dir": "/work/embed-write/output/moves/mv82-r313",
+        "bootstrap_seed": 88300,
+        "requires_identical_folds": true,
+        "heads": [
+          "shared__role",
+          "shared__hedged",
+          "shared__boosted",
+          "shared__cites_source",
+          "shared__quantified",
+          "shared__evaluative",
+          "shared__comparative_or_contrastive",
+          "shared__scope_or_limitation",
+          "shared__causal_or_explanatory",
+          "shared__signposting_or_metadiscourse"
+        ]
+      },
+      {
+        "name": "pooled_5x_full_calibration",
+        "description": "Full 5x (24 docs / 6,037 sents) shared__role + strict nested-CV per-mark threshold calibration (35-point grid 0.050..0.900 via d112_mark_threshold_calibration) on all 9 marks with PR-AUC, ROC-AUC, Brier, ECE, and paired delta_oof_vs_050.",
+        "bootstrap_seed_role": 88100,
+        "bootstrap_seed_marks": 88400,
+        "marks": [
+          "hedged",
+          "boosted",
+          "cites_source",
+          "quantified",
+          "evaluative",
+          "comparative_or_contrastive",
+          "scope_or_limitation",
+          "causal_or_explanatory",
+          "signposting_or_metadiscourse"
+        ]
+      },
+      {
+        "name": "mv84_5x_large_parity",
+        "optional_diagnostic": true,
+        "enters_verdict": false,
+        "description": "Optional diagnostic ONLY when --mv84-dir is passed with valid predictions.json: paired MV-88 (5x base 149M) minus MV-84 (5x large 395M) on full 6,037 sents (24 docs, identical folds) across all 10 shared__* heads.",
+        "baseline_row": "MV-84",
+        "bootstrap_seed": 88100,
+        "requires_identical_folds": true,
+        "heads": [
+          "shared__role",
+          "shared__hedged",
+          "shared__boosted",
+          "shared__cites_source",
+          "shared__quantified",
+          "shared__evaluative",
+          "shared__comparative_or_contrastive",
+          "shared__scope_or_limitation",
+          "shared__causal_or_explanatory",
+          "shared__signposting_or_metadiscourse"
+        ]
+      }
+    ]
+  },
+  "roles": [
+    "propose_or_recommend",
+    "state_limitation_or_caveat",
+    "compare_or_contrast",
+    "define_or_classify",
+    "describe_method_or_procedure",
+    "report_finding_or_observation",
+    "explain_mechanism_or_cause",
+    "provide_background_or_context",
+    "other"
+  ],
+  "marks": [
+    "hedged",
+    "boosted",
+    "cites_source",
+    "quantified",
+    "evaluative",
+    "comparative_or_contrastive",
+    "scope_or_limitation",
+    "causal_or_explanatory",
+    "signposting_or_metadiscourse"
+  ],
+  "active_heads": [
+    "role",
+    "hedged",
+    "boosted",
+    "cites_source",
+    "quantified",
+    "evaluative",
+    "comparative_or_contrastive",
+    "scope_or_limitation",
+    "causal_or_explanatory",
+    "signposting_or_metadiscourse"
+  ],
+  "skip_marks": [],
+  "mark_pos_weights": {
+    "boosted": 10.0
+  },
+  "counts": {
+    "documents": 24,
+    "areas": 7,
+    "area_names": [
+      "biology",
+      "computing",
+      "engineering",
+      "essays",
+      "physics",
+      "social-science",
+      "top10"
+    ],
+    "sections": 327,
+    "units": 353,
+    "total_context_sentences": 7241,
+    "table_rows": 6037,
+    "eval_sentences": 6037,
+    "agreed_by_head": {
+      "role": 4102,
+      "hedged": 5749,
+      "boosted": 5925,
+      "cites_source": 5465,
+      "quantified": 5734,
+      "evaluative": 5199,
+      "comparative_or_contrastive": 5699,
+      "scope_or_limitation": 5692,
+      "causal_or_explanatory": 5383,
+      "signposting_or_metadiscourse": 5814
+    },
+    "train_targets_by_head": {
+      "role": 5940,
+      "hedged": 6013,
+      "boosted": 6015,
+      "cites_source": 6035,
+      "quantified": 6031,
+      "evaluative": 6004,
+      "comparative_or_contrastive": 6031,
+      "scope_or_limitation": 6016,
+      "causal_or_explanatory": 6006,
+      "signposting_or_metadiscourse": 6021
+    }
+  },
+  "pooling": {
+    "sources": [
+      "MV-67 (D-112 v3)",
+      "MV-64 (D-112 v2, refute_or_reject role masked)",
+      "MV-73 (D-112 v4 rolled-up to v3)",
+      "MV-78 (D-112 v3 fresh 2x expansion)"
+    ],
+    "mv67_documents": 14,
+    "mv64_documents": 24,
+    "mv73_documents": 13,
+    "mv78_documents": 9,
+    "mv78_subset_of_mv64_docs": true,
+    "mv64_only_documents": 10,
+    "mv67_sections": 62,
+    "mv64_sections": 61,
+    "mv73_sections": 66,
+    "mv75_3x_unique_sections": 160,
+    "mv78_sections": 180,
+    "shared_sections_75_78": 13,
+    "unique_sections": 327,
+    "total_context_sentences": 7241,
+    "mv67_sentences": 1212,
+    "mv64_sentences": 1220,
+    "mv73_sentences": 1201,
+    "mv75_3x_sentences": 3633,
+    "mv78_sentences": 2404,
+    "pooled_sentences": 6037,
+    "sentence_key_overlap": 0,
+    "sentence_key_overlap_by_pair": {
+      "64_67": 0,
+      "64_73": 0,
+      "64_78": 0,
+      "67_73": 0,
+      "67_78": 0,
+      "73_78": 0
+    },
+    "mv33_docs_overlap": 0,
+    "mv33_docs_checked": 7,
+    "test_half_docs_overlap": 0,
+    "masked_refute_or_reject_rows": 26,
+    "mv73_none_roles": 0,
+    "mv75_docs_folds_preserved": 24,
+    "mv67_docs_folds_preserved": 14,
+    "mv73_docs_folds_preserved": 13,
+    "mv78_docs_folds_preserved": 9,
+    "mv67_folds_seed": 67004,
+    "extra_folds_seed": 74000,
+    "document_fold_leakage": 0
+  },
+  "mv84_dataset_parity": {
+    "checked_against_mv84_dir": true,
+    "checked_against_pinned_sha256": true,
+    "all_four_byte_identical": true,
+    "compat_sha256": {
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "report_compat.json": "35f94c20f099e23cfb6bf443446c48984e61f4eee267f36c078a9b04724a8a48",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+      "slice_map.json": "534d4e87f8ecae44b907ad638a024e0c3be8b9b8fbdddf2aa6a8c437a5bd1ef3"
+    },
+    "token_ids_sha256_identical": true,
+    "targets_sha256_identical": true
+  },
+  "folds_summary": {
+    "0": {
+      "documents": 5,
+      "eval_sentences": 1252,
+      "areas": 4,
+      "area_names": [
+        "computing",
+        "engineering",
+        "physics",
+        "top10"
+      ],
+      "sections": 69,
+      "mv67_documents": 3,
+      "mv73_documents": 2,
+      "mv78_documents": 2,
+      "mv64_only_documents": 2,
+      "mv67_sentences": 215,
+      "mv64_sentences": 266,
+      "mv73_sentences": 188,
+      "mv75_3x_sentences": 669,
+      "mv78_sentences": 583
+    },
+    "1": {
+      "documents": 5,
+      "eval_sentences": 1596,
+      "areas": 5,
+      "area_names": [
+        "biology",
+        "computing",
+        "engineering",
+        "physics",
+        "social-science"
+      ],
+      "sections": 76,
+      "mv67_documents": 3,
+      "mv73_documents": 3,
+      "mv78_documents": 2,
+      "mv64_only_documents": 2,
+      "mv67_sentences": 296,
+      "mv64_sentences": 323,
+      "mv73_sentences": 338,
+      "mv75_3x_sentences": 957,
+      "mv78_sentences": 639
+    },
+    "2": {
+      "documents": 5,
+      "eval_sentences": 917,
+      "areas": 3,
+      "area_names": [
+        "essays",
+        "social-science",
+        "top10"
+      ],
+      "sections": 33,
+      "mv67_documents": 3,
+      "mv73_documents": 3,
+      "mv78_documents": 2,
+      "mv64_only_documents": 2,
+      "mv67_sentences": 282,
+      "mv64_sentences": 246,
+      "mv73_sentences": 303,
+      "mv75_3x_sentences": 831,
+      "mv78_sentences": 86
+    },
+    "3": {
+      "documents": 4,
+      "eval_sentences": 1252,
+      "areas": 3,
+      "area_names": [
+        "computing",
+        "engineering",
+        "top10"
+      ],
+      "sections": 69,
+      "mv67_documents": 2,
+      "mv73_documents": 2,
+      "mv78_documents": 1,
+      "mv64_only_documents": 2,
+      "mv67_sentences": 218,
+      "mv64_sentences": 207,
+      "mv73_sentences": 181,
+      "mv75_3x_sentences": 606,
+      "mv78_sentences": 646
+    },
+    "4": {
+      "documents": 5,
+      "eval_sentences": 1020,
+      "areas": 4,
+      "area_names": [
+        "biology",
+        "engineering",
+        "physics",
+        "top10"
+      ],
+      "sections": 80,
+      "mv67_documents": 3,
+      "mv73_documents": 3,
+      "mv78_documents": 2,
+      "mv64_only_documents": 2,
+      "mv67_sentences": 201,
+      "mv64_sentences": 178,
+      "mv73_sentences": 191,
+      "mv75_3x_sentences": 570,
+      "mv78_sentences": 450
+    }
+  },
+  "role_class_counts": {
+    "propose_or_recommend": {
+      "agreed_main": 303,
+      "reader_a_main": 404,
+      "reader_b_main": 392,
+      "soft_mass_main": 394.5
+    },
+    "state_limitation_or_caveat": {
+      "agreed_main": 279,
+      "reader_a_main": 440,
+      "reader_b_main": 455,
+      "soft_mass_main": 446.5
+    },
+    "compare_or_contrast": {
+      "agreed_main": 147,
+      "reader_a_main": 199,
+      "reader_b_main": 257,
+      "soft_mass_main": 227.0
+    },
+    "define_or_classify": {
+      "agreed_main": 159,
+      "reader_a_main": 255,
+      "reader_b_main": 272,
+      "soft_mass_main": 263.5
+    },
+    "describe_method_or_procedure": {
+      "agreed_main": 302,
+      "reader_a_main": 476,
+      "reader_b_main": 438,
+      "soft_mass_main": 455.5
+    },
+    "report_finding_or_observation": {
+      "agreed_main": 1500,
+      "reader_a_main": 1998,
+      "reader_b_main": 1904,
+      "soft_mass_main": 1945.0
+    },
+    "explain_mechanism_or_cause": {
+      "agreed_main": 514,
+      "reader_a_main": 773,
+      "reader_b_main": 770,
+      "soft_mass_main": 769.5
+    },
+    "provide_background_or_context": {
+      "agreed_main": 790,
+      "reader_a_main": 1245,
+      "reader_b_main": 1288,
+      "soft_mass_main": 1261.5
+    },
+    "other": {
+      "agreed_main": 108,
+      "reader_a_main": 157,
+      "reader_b_main": 197,
+      "soft_mass_main": 177.0
+    }
+  },
+  "mark_class_counts": {
+    "hedged": {
+      "agreed_yes": 439,
+      "agreed_no": 5310,
+      "agreed_total": 5749,
+      "train_targets": 6013,
+      "soft_yes_mass": 571.0,
+      "agreed_yes_by_fold": [
+        68,
+        99,
+        76,
+        109,
+        87
+      ]
+    },
+    "boosted": {
+      "agreed_yes": 53,
+      "agreed_no": 5872,
+      "agreed_total": 5925,
+      "train_targets": 6015,
+      "soft_yes_mass": 98.0,
+      "agreed_yes_by_fold": [
+        7,
+        10,
+        16,
+        10,
+        10
+      ]
+    },
+    "cites_source": {
+      "agreed_yes": 495,
+      "agreed_no": 4970,
+      "agreed_total": 5465,
+      "train_targets": 6035,
+      "soft_yes_mass": 780.0,
+      "agreed_yes_by_fold": [
+        119,
+        217,
+        74,
+        21,
+        64
+      ]
+    },
+    "quantified": {
+      "agreed_yes": 948,
+      "agreed_no": 4786,
+      "agreed_total": 5734,
+      "train_targets": 6031,
+      "soft_yes_mass": 1096.5,
+      "agreed_yes_by_fold": [
+        183,
+        343,
+        147,
+        185,
+        90
+      ]
+    },
+    "evaluative": {
+      "agreed_yes": 999,
+      "agreed_no": 4200,
+      "agreed_total": 5199,
+      "train_targets": 6004,
+      "soft_yes_mass": 1401.5,
+      "agreed_yes_by_fold": [
+        278,
+        227,
+        123,
+        181,
+        190
+      ]
+    },
+    "comparative_or_contrastive": {
+      "agreed_yes": 263,
+      "agreed_no": 5436,
+      "agreed_total": 5699,
+      "train_targets": 6031,
+      "soft_yes_mass": 429.0,
+      "agreed_yes_by_fold": [
+        53,
+        78,
+        43,
+        53,
+        36
+      ]
+    },
+    "scope_or_limitation": {
+      "agreed_yes": 191,
+      "agreed_no": 5501,
+      "agreed_total": 5692,
+      "train_targets": 6016,
+      "soft_yes_mass": 353.0,
+      "agreed_yes_by_fold": [
+        27,
+        44,
+        40,
+        48,
+        32
+      ]
+    },
+    "causal_or_explanatory": {
+      "agreed_yes": 1046,
+      "agreed_no": 4337,
+      "agreed_total": 5383,
+      "train_targets": 6006,
+      "soft_yes_mass": 1357.5,
+      "agreed_yes_by_fold": [
+        219,
+        303,
+        131,
+        234,
+        159
+      ]
+    },
+    "signposting_or_metadiscourse": {
+      "agreed_yes": 309,
+      "agreed_no": 5505,
+      "agreed_total": 5814,
+      "train_targets": 6021,
+      "soft_yes_mass": 412.5,
+      "agreed_yes_by_fold": [
+        44,
+        86,
+        38,
+        90,
+        51
+      ]
+    }
+  },
+  "per_head_source_comparison": {
+    "head_agreed_total": {
+      "role": {
+        "pooled_5x": 4102,
+        "mv75_3x": 2408,
+        "mv67": 826,
+        "mv64": 756,
+        "mv73": 826,
+        "mv78": 1694
+      },
+      "hedged": {
+        "pooled_5x": 5749,
+        "mv75_3x": 3435,
+        "mv67": 1145,
+        "mv64": 1152,
+        "mv73": 1138,
+        "mv78": 2314
+      },
+      "boosted": {
+        "pooled_5x": 5925,
+        "mv75_3x": 3567,
+        "mv67": 1179,
+        "mv64": 1191,
+        "mv73": 1197,
+        "mv78": 2358
+      },
+      "cites_source": {
+        "pooled_5x": 5465,
+        "mv75_3x": 3366,
+        "mv67": 1124,
+        "mv64": 1130,
+        "mv73": 1112,
+        "mv78": 2099
+      },
+      "quantified": {
+        "pooled_5x": 5734,
+        "mv75_3x": 3431,
+        "mv67": 1146,
+        "mv64": 1131,
+        "mv73": 1154,
+        "mv78": 2303
+      },
+      "evaluative": {
+        "pooled_5x": 5199,
+        "mv75_3x": 3137,
+        "mv67": 1047,
+        "mv64": 1052,
+        "mv73": 1038,
+        "mv78": 2062
+      },
+      "comparative_or_contrastive": {
+        "pooled_5x": 5699,
+        "mv75_3x": 3420,
+        "mv67": 1150,
+        "mv64": 1148,
+        "mv73": 1122,
+        "mv78": 2279
+      },
+      "scope_or_limitation": {
+        "pooled_5x": 5692,
+        "mv75_3x": 3385,
+        "mv67": 1170,
+        "mv64": 1155,
+        "mv73": 1060,
+        "mv78": 2307
+      },
+      "causal_or_explanatory": {
+        "pooled_5x": 5383,
+        "mv75_3x": 3244,
+        "mv67": 1085,
+        "mv64": 1083,
+        "mv73": 1076,
+        "mv78": 2139
+      },
+      "signposting_or_metadiscourse": {
+        "pooled_5x": 5814,
+        "mv75_3x": 3472,
+        "mv67": 1167,
+        "mv64": 1148,
+        "mv73": 1157,
+        "mv78": 2342
+      }
+    },
+    "role_agreed_by_class": {
+      "propose_or_recommend": {
+        "pooled_5x": 303,
+        "mv75_3x": 134,
+        "mv67": 40,
+        "mv64": 52,
+        "mv73": 42,
+        "mv78": 169
+      },
+      "state_limitation_or_caveat": {
+        "pooled_5x": 279,
+        "mv75_3x": 117,
+        "mv67": 48,
+        "mv64": 14,
+        "mv73": 55,
+        "mv78": 162
+      },
+      "compare_or_contrast": {
+        "pooled_5x": 147,
+        "mv75_3x": 97,
+        "mv67": 43,
+        "mv64": 33,
+        "mv73": 21,
+        "mv78": 50
+      },
+      "define_or_classify": {
+        "pooled_5x": 159,
+        "mv75_3x": 121,
+        "mv67": 35,
+        "mv64": 41,
+        "mv73": 45,
+        "mv78": 38
+      },
+      "describe_method_or_procedure": {
+        "pooled_5x": 302,
+        "mv75_3x": 208,
+        "mv67": 55,
+        "mv64": 78,
+        "mv73": 75,
+        "mv78": 94
+      },
+      "report_finding_or_observation": {
+        "pooled_5x": 1500,
+        "mv75_3x": 804,
+        "mv67": 294,
+        "mv64": 195,
+        "mv73": 315,
+        "mv78": 696
+      },
+      "explain_mechanism_or_cause": {
+        "pooled_5x": 514,
+        "mv75_3x": 349,
+        "mv67": 101,
+        "mv64": 149,
+        "mv73": 99,
+        "mv78": 165
+      },
+      "provide_background_or_context": {
+        "pooled_5x": 790,
+        "mv75_3x": 502,
+        "mv67": 179,
+        "mv64": 173,
+        "mv73": 150,
+        "mv78": 288
+      },
+      "other": {
+        "pooled_5x": 108,
+        "mv75_3x": 76,
+        "mv67": 31,
+        "mv64": 21,
+        "mv73": 24,
+        "mv78": 32
+      }
+    },
+    "mark_agreed_yes": {
+      "hedged": {
+        "pooled_5x": 439,
+        "mv75_3x": 267,
+        "mv67": 95,
+        "mv64": 92,
+        "mv73": 80,
+        "mv78": 172
+      },
+      "boosted": {
+        "pooled_5x": 53,
+        "mv75_3x": 35,
+        "mv67": 15,
+        "mv64": 15,
+        "mv73": 5,
+        "mv78": 18
+      },
+      "cites_source": {
+        "pooled_5x": 495,
+        "mv75_3x": 283,
+        "mv67": 119,
+        "mv64": 80,
+        "mv73": 84,
+        "mv78": 212
+      },
+      "quantified": {
+        "pooled_5x": 948,
+        "mv75_3x": 534,
+        "mv67": 161,
+        "mv64": 181,
+        "mv73": 192,
+        "mv78": 414
+      },
+      "evaluative": {
+        "pooled_5x": 999,
+        "mv75_3x": 542,
+        "mv67": 177,
+        "mv64": 201,
+        "mv73": 164,
+        "mv78": 457
+      },
+      "comparative_or_contrastive": {
+        "pooled_5x": 263,
+        "mv75_3x": 167,
+        "mv67": 59,
+        "mv64": 68,
+        "mv73": 40,
+        "mv78": 96
+      },
+      "scope_or_limitation": {
+        "pooled_5x": 191,
+        "mv75_3x": 152,
+        "mv67": 11,
+        "mv64": 39,
+        "mv73": 102,
+        "mv78": 39
+      },
+      "causal_or_explanatory": {
+        "pooled_5x": 1046,
+        "mv75_3x": 597,
+        "mv67": 209,
+        "mv64": 199,
+        "mv73": 189,
+        "mv78": 449
+      },
+      "signposting_or_metadiscourse": {
+        "pooled_5x": 309,
+        "mv75_3x": 202,
+        "mv67": 67,
+        "mv64": 67,
+        "mv73": 68,
+        "mv78": 107
+      }
+    }
+  },
+  "class_share_loss": [
+    {
+      "role": 1.868515,
+      "hedged": 0.310116,
+      "boosted": 0.298786,
+      "cites_source": 0.375024,
+      "quantified": 0.468081,
+      "evaluative": 0.530017,
+      "comparative_or_contrastive": 0.22794,
+      "scope_or_limitation": 0.218627,
+      "causal_or_explanatory": 0.522259,
+      "signposting_or_metadiscourse": 0.237708
+    },
+    {
+      "role": 1.868112,
+      "hedged": 0.307029,
+      "boosted": 0.299333,
+      "cites_source": 0.374967,
+      "quantified": 0.446047,
+      "evaluative": 0.567172,
+      "comparative_or_contrastive": 0.233218,
+      "scope_or_limitation": 0.212838,
+      "causal_or_explanatory": 0.524457,
+      "signposting_or_metadiscourse": 0.236921
+    },
+    {
+      "role": 1.840808,
+      "hedged": 0.292527,
+      "boosted": 0.266112,
+      "cites_source": 0.398292,
+      "quantified": 0.491915,
+      "evaluative": 0.539066,
+      "comparative_or_contrastive": 0.235621,
+      "scope_or_limitation": 0.216749,
+      "causal_or_explanatory": 0.528602,
+      "signposting_or_metadiscourse": 0.241613
+    },
+    {
+      "role": 1.84567,
+      "hedged": 0.285935,
+      "boosted": 0.289537,
+      "cites_source": 0.439526,
+      "quantified": 0.475514,
+      "evaluative": 0.552154,
+      "comparative_or_contrastive": 0.23347,
+      "scope_or_limitation": 0.214822,
+      "causal_or_explanatory": 0.521979,
+      "signposting_or_metadiscourse": 0.222261
+    },
+    {
+      "role": 1.82062,
+      "hedged": 0.287132,
+      "boosted": 0.300454,
+      "cites_source": 0.412286,
+      "quantified": 0.51339,
+      "evaluative": 0.528941,
+      "comparative_or_contrastive": 0.246093,
+      "scope_or_limitation": 0.224908,
+      "causal_or_explanatory": 0.53461,
+      "signposting_or_metadiscourse": 0.243144
+    }
+  ],
+  "planned_fits": {
+    "search": 0,
+    "base_final": 15,
+    "max_with_replacements": 30,
+    "arms": [
+      "shared"
+    ],
+    "folds": 5,
+    "mv67_folds_seed": 67004,
+    "extra_folds_seed": 74000,
+    "base_seeds": [
+      88001,
+      88002,
+      88003
+    ],
+    "replacement_seeds": [
+      88004,
+      88005,
+      88006
+    ]
+  },
+  "training_settings": {
+    "encoder_model": "answerdotai/ModernBERT-base",
+    "encoder_revision": "8949b909ec900327062f0ebf497f51aef5e6f0c8",
+    "encoder_kind": "hf",
+    "encoder_precision": "bf16",
+    "encoder_attention": "sdpa",
+    "max_tokens": 2048,
+    "include_heading_and_para_marks": false,
+    "top_up_in_train": false,
+    "arms": [
+      "shared"
+    ],
+    "loss_weights": {
+      "role": 1.0,
+      "hedged": 0.1111111111111111,
+      "boosted": 0.1111111111111111,
+      "cites_source": 0.1111111111111111,
+      "quantified": 0.1111111111111111,
+      "evaluative": 0.1111111111111111,
+      "comparative_or_contrastive": 0.1111111111111111,
+      "scope_or_limitation": 0.1111111111111111,
+      "causal_or_explanatory": 0.1111111111111111,
+      "signposting_or_metadiscourse": 0.1111111111111111
+    },
+    "mark_pos_weights": {
+      "boosted": 10.0
+    },
+    "loss_weights_role_share": 0.5,
+    "loss_weights_marks_total_share": 0.5,
+    "loss_weights_total_sum": 2.0,
+    "learning_rate": 0.0001,
+    "epochs": 24,
+    "warmup_share": 0.1,
+    "sections_per_update": 1,
+    "weight_decay": 0.01,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "epsilon": 1e-08,
+    "clip_grad_norm": 1.0,
+    "dropout": 0.1,
+    "seeds": [
+      88001,
+      88002,
+      88003
+    ],
+    "replacement_seeds": [
+      88004,
+      88005,
+      88006
+    ],
+    "stall_judge_epoch": 12,
+    "stall": {
+      "role": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 3
+      },
+      "hedged": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 3
+      },
+      "boosted": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 3
+      },
+      "cites_source": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 3
+      },
+      "quantified": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 3
+      },
+      "evaluative": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 3
+      },
+      "comparative_or_contrastive": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 3
+      },
+      "scope_or_limitation": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 3
+      },
+      "causal_or_explanatory": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 3
+      },
+      "signposting_or_metadiscourse": {
+        "epoch_share": 0.5,
+        "threshold": 0.95,
+        "max_replacements": 3
+      }
+    },
+    "evaluation": {
+      "role_other_is_miss": false,
+      "bars": {
+        "role": 0.6,
+        "hedged": 0.6,
+        "boosted": 0.6,
+        "cites_source": 0.6,
+        "quantified": 0.6,
+        "evaluative": 0.6,
+        "comparative_or_contrastive": 0.6,
+        "scope_or_limitation": 0.6,
+        "causal_or_explanatory": 0.6,
+        "signposting_or_metadiscourse": 0.6
+      },
+      "margins": {
+        "role": 0.02,
+        "hedged": 0.02,
+        "boosted": 0.02,
+        "cites_source": 0.02,
+        "quantified": 0.02,
+        "evaluative": 0.02,
+        "comparative_or_contrastive": 0.02,
+        "scope_or_limitation": 0.02,
+        "causal_or_explanatory": 0.02,
+        "signposting_or_metadiscourse": 0.02
+      },
+      "min_train_floor": 0.6,
+      "bootstrap_draws": 2000,
+      "bootstrap_seed": 88100,
+      "subset_bootstrap_seeds": {
+        "mv75_3x": 88100,
+        "pooled_5x": 88100,
+        "mv67_subset": 88200,
+        "mv78_subset": 88300,
+        "pooled_5x_calibration": 88400
+      }
+    }
+  },
+  "step2_commands": {
+    "fit_3090_folds_0_1_2": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:2 -e 90m -n \"embed-write MV-88 fit folds 0 1 2\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/venv/bin/python -m experiments.move_tagger_multi fit --out /work/embed-write/output/moves/mv88-r313 --folds 0 1 2",
+    "fit_3090_folds_3_4": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:2 -e 75m -n \"embed-write MV-88 fit folds 3 4\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/venv/bin/python -m experiments.move_tagger_multi fit --out /work/embed-write/output/moves/mv88-r313 --folds 3 4",
+    "predict": "/work/gpuqueue/bin/gq run -c gpu.3090:12GB -c cpu:2 -e 15m -n \"embed-write MV-88 predict\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/venv/bin/python -m experiments.move_tagger_multi predict --out /work/embed-write/output/moves/mv88-r313",
+    "read": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-88 read\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.move_tagger_multi read --out /work/embed-write/output/moves/mv88-r313",
+    "compare": "/work/gpuqueue/bin/gq run -c cpu:2 -e 10m -n \"embed-write MV-88 compare\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_pooled_5x_base_rehearsal compare --out /work/embed-write/output/moves/mv88-r313 --write /work/embed-write/output/moves/mv88-r313/compare.json",
+    "serve_export_fold0": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-88 serve export\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.move_tagger_serve export --run-dir /work/embed-write/output/moves/mv88-r313 --arm shared --fold 0 --out /work/embed-write/output/moves/mv88-r313/bundle-fold0",
+    "serve_score_fold0": "/work/gpuqueue/bin/gq run -c gpu.3090:12GB -c cpu:2 -e 15m -n \"embed-write MV-88 serve score\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/venv/bin/python -m experiments.move_tagger_serve score --bundle /work/embed-write/output/moves/mv88-r313/bundle-fold0 --sections /work/embed-write/output/moves/mv88-r313/sections_compat.jsonl --out /work/embed-write/output/moves/mv88-r313/serve-preds-fold0.jsonl --device cuda"
+  },
+  "plan_token_ids_sha256": "599a7ef4144ba61bd07e6a58281393b55b28a1d07d09baacc9fdfecf44496c78",
+  "plan_targets_sha256": "6bb3c423dc4bffff4fb2a747709c4d956a46c8d2368e1e93387f2f747090c0af",
+  "freeze_sha256": "7e8f6e5ca7fd9c3a80da69d453c8762acd35e7b1dd417d3f24017c2ff4949a2e",
+  "plan_sha256": "d2b6adf6cb8f38a64d553cefbd2e89017d8227faec24f83de5017c609e91baa6",
+  "artifacts_sha256": {
+    "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+    "report_compat.json": "35f94c20f099e23cfb6bf443446c48984e61f4eee267f36c078a9b04724a8a48",
+    "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+    "slice_map.json": "534d4e87f8ecae44b907ad638a024e0c3be8b9b8fbdddf2aa6a8c437a5bd1ef3",
+    "config.json": "369cd224693ea1b3c1e75c10c76c568cc5370cee0a105117029970688597e6f9",
+    "plan.json": "d2b6adf6cb8f38a64d553cefbd2e89017d8227faec24f83de5017c609e91baa6",
+    "freeze.json": "7e8f6e5ca7fd9c3a80da69d453c8762acd35e7b1dd417d3f24017c2ff4949a2e"
+  },
+  "mv64_inputs_sha256": {
+    "freeze.json": "8a479d74cbb81744a8bb4ba105efcd765ae67e2d88c369fad9187474c1b47b82",
+    "scheme.json": "d6c87535fc55a4a0c3641babbdbbf3edb3cb00db5924827463edc1703c9a3e07",
+    "sections.jsonl": "9bb3c16a9c6592052521d9147a77468887e340f6f44d51c7097742564c621c69",
+    "run/table.jsonl": "0f8326bd5a6edae80d40893e5d8a94c2d2672678926132aa05eebb0eaebe93e1",
+    "run/report.json": "c48bed514d5cdeb9175f0d2a88c1d67237dca4bc1d4bd4993f471e648dc0487e"
+  },
+  "mv67_inputs_sha256": {
+    "freeze.json": "7544f63a4fafd0ee9e8636fc44dd48c80288fc083c31b56d098af6e1da3faa9a",
+    "scheme.json": "516c97ed6f1c31aa4cdb023a7e0efaa25899ca29aa6649d23848532d3cbfe55b",
+    "config.json": "61f72d0911b95083eab7845a4038448409e42ef0782720dcdf34ff26a5abf0d3",
+    "sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2",
+    "run/report.json": "916646d7c8d0ec4606b1fae9c6fb464ecf5a246b0b3557ba9bec8c8329081000",
+    "run/table.jsonl": "dea9631c5559f90007ca6459fe2bd221c0a0c732cb944ddd081586ea47ce1023"
+  },
+  "mv73_inputs_sha256": {
+    "freeze.json": "eb78ff50ee1600d13cd36687968fce3b064159cab9cb0474c3528887104ec89a",
+    "sections.jsonl": "6f00a9af9d5c58c7c8031cbb5689696e329646da699dd61c66ab0ae1ed642e46",
+    "run/report.json": "e90d4256b0d1f996403ae03cdc304679ea899d74f92cef514941c69ffd6f809f",
+    "run/table_rolled_up.jsonl": "fb13f3d5cc842b053b1bfcc74d4192435201a26fdfc4fef4380623b3ac3a7b39",
+    "run/comparison.json": "0bd2481ce23e7e9124e3a4ba72becfccf43ee7ca71438af4155ddd28907640ab"
+  },
+  "mv78_inputs_sha256": {
+    "sections.jsonl": "b6d524a87590e8d0af34f81390559cc83cd1f24b546ef07ce5bab4fedcaa8954",
+    "freeze.json": "c0dddaac1ab7e470673ab0aed410b9da23a875807e1db9444665ffc51f7814d1",
+    "run/table.jsonl": "fb887d9ced644e2fe0aad8f9aea29b4e960bf9fdfbaf245d2a76b7e95f1c7db0",
+    "run/report.json": "71c4953c78c7fb0b86e8dc2347856f29d3782737326311f3497924405df95f6b"
+  },
+  "mv82_compat_sha256": {
+    "sections_compat.jsonl": "0713f83eae616676ec4898b8b8316515c8a7ff82df21eca08aad1d4e1b8e3f4a",
+    "table_compat.jsonl": "a41161dab2cbafca804bdf92a86e890392622aa3aa7f45abe0ec5dc1d04003db"
+  },
+  "mv74_table_compat_sha256": "711d6662a7e56c761156c984800ee7cfd1be4886242412b8277e87042937a298",
+  "model_files_sha256": {
+    "config.json": "1609d59e627c33eaed524b4f01e546d42e84190a079a5a5ded84b212c41c324f",
+    "model.safetensors": "340ac08b74eef0d7bdec2d7981a6a3d4249bf0e6aab60634b72ad02c2b8023a9",
+    "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+    "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+    "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+  },
+  "code_sha256": {
+    "d112_pooled_5x_base_rehearsal.py": "eb75e7d7e6e54c64de9be2f410eee81414790c082635a36b55d816d33e6fde89",
+    "d112_pooled_5x_large_rehearsal.py": "989867dacf96729dcfcce3da768d653d69af0d58c74c6c54e0cb71b3042bd9f9",
+    "d112_pooled_3x_large_rare_posweight_rehearsal.py": "453d5accb2b7a47fdbdc0def091dfd792f0630862bfde5578cef2032bb6e1df1",
+    "d112_pooled_3x_large_role2x_rehearsal.py": "36ec4f00b978521764303cc70b22018e976e1c071b9fe45f9b05ee4aa73e5dec",
+    "d112_pooled_3x_large_rehearsal.py": "af5ea15793b0811133084d1309b8cc33586e871dc759f8d13f9521019f6981e2",
+    "d112_pooled_3x_rehearsal.py": "a2283126b847c441730ef4431d9c924db1042f211dd9fa78199e5571ecff8140",
+    "d112_pooled_scaling_rehearsal.py": "033a8c1e56844a36235d1af5de6988990bfe9aa3411538345e52729463205224",
+    "d112_mv78_external_eval.py": "6b4fc7f36a6fce1a04930402cf09fcd06ee0447737b924528b06b0367dc8ce7d",
+    "d112_mark_threshold_calibration.py": "51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d",
+    "d112_v3_multihead_rehearsal.py": "ed2fa06fd83b63190967c7a3a9cac19c773b167323ad936efc913fde6d8dd33b",
+    "d112_v2_balanced_loss_rehearsal.py": "f1894f40a744b4fb0c1c658e4eb711e9f2a9d99200fbbf3381f9d89a9bbaf03f",
+    "d112_v2_multihead_rehearsal.py": "1987de7611ec41a19b5e71915a2249064cf22c2ad8dd7f899b7ec5df2d131919",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "move_tagger_serve.py": "8ae7acc228761eedfb4f0cbd088e8ff3d4994c605544d55cd2515a4e75dde994",
+    "closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487"
+  }
+}
