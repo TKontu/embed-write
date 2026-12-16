@@ -199,6 +199,10 @@ class TestTrainedMissingMoveDetector(unittest.TestCase):
                 self.assertEqual(len(frz['upstream_sha256']['mv84']), 7)
                 self.assertEqual(len(frz['upstream_sha256']['modernbert_base']), 5)
 
+                self.assertEqual(
+                    frz['latency_spec']['timing_scope'],
+                    'gpu_forward_pass_with_h2d_copy_after_pretokenization',
+                )
                 ver = m98.verify_freeze(out=out, **paths, record_path=rec, expected_sha256=None)
                 self.assertTrue(ver['ok'])
                 self.assertEqual(ver['files'], ['freeze.json'])
@@ -246,6 +250,68 @@ class TestTrainedMissingMoveDetector(unittest.TestCase):
             m98.assert_zero_doc_leakage([], ['d3'])
         with self.assertRaises(SystemExit):
             m98.assert_zero_doc_leakage(['d1'], [])
+
+    def test_render_section_prose_skips_unannotated_context_and_retains_other(self) -> None:
+        paragraphs = [
+            [
+                'Unannotated heading or context sentence zero.',
+                'Role zero opening sentence.',
+                'Other eval sentence in paragraph zero.',
+            ],
+            [
+                'Role one second paragraph sentence.',
+                'Another unannotated sentence absent from sent_roles.',
+                'Role zero second paragraph sentence.',
+            ],
+        ]
+        sent_roles = {
+            (0, 1): 0,
+            (0, 2): 8,  # 'other' eval sentence present in sent_roles
+            (1, 0): 1,
+            (1, 2): 0,
+        }
+
+        unperturbed = m98.render_section_prose(paragraphs, sent_roles, delete_role=None)
+        self.assertEqual(
+            unperturbed,
+            'Role zero opening sentence. Other eval sentence in paragraph zero.\n\n'
+            'Role one second paragraph sentence. Role zero second paragraph sentence.',
+        )
+        self.assertNotIn('Unannotated heading', unperturbed)
+        self.assertNotIn('Another unannotated', unperturbed)
+        self.assertIn('Other eval sentence in paragraph zero.', unperturbed)
+
+        deleted_r0 = m98.render_section_prose(paragraphs, sent_roles, delete_role=0)
+        self.assertEqual(
+            deleted_r0,
+            'Other eval sentence in paragraph zero.\n\nRole one second paragraph sentence.',
+        )
+        self.assertNotIn('Unannotated heading', deleted_r0)
+        self.assertNotIn('Another unannotated', deleted_r0)
+        self.assertNotIn('Role zero', deleted_r0)
+        self.assertIn('Other eval sentence in paragraph zero.', deleted_r0)
+
+    def test_tokenize_section_prose_exact_max_length_not_counted_as_truncated(self) -> None:
+        def _fake_tok(text: str, *, truncation: bool = True, max_length: int = 8, **kwargs):
+            toks = list(range(1, len(text.split()) + 1))
+            ids = [101] + toks + [102]
+            if truncation and len(ids) > max_length:
+                ids = ids[: max_length - 1] + [102]
+            return {
+                'input_ids': ids,
+                'attention_mask': [1] * len(ids),
+                'special_tokens_mask': [1] + [0] * (len(ids) - 2) + [1],
+            }
+
+        # Exact max_length=6 (4 words + CLS + SEP = 6) -> NOT truncated
+        ids_eq, _, _, tr_eq = m98._tokenize_section_prose(_fake_tok, 'a b c d', max_length=6)
+        self.assertEqual(len(ids_eq), 6)
+        self.assertFalse(tr_eq)
+
+        # Longer than max_length=6 (5 words + CLS + SEP = 7 > 6) -> truncated
+        ids_gt, _, _, tr_gt = m98._tokenize_section_prose(_fake_tok, 'a b c d e', max_length=6)
+        self.assertEqual(len(ids_gt), 6)
+        self.assertTrue(tr_gt)
 
     def test_synthetic_deletion_views_and_absent_role_loss_mask_invariants(self) -> None:
         sections, _, _ = _make_synthetic_sections(n_docs=10, n_folds=5)

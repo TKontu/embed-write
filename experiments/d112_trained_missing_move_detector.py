@@ -449,7 +449,7 @@ def freeze(
             'warmup_sections': LATENCY_WARMUP_SECTIONS,
             'budget_median_ms': LATENCY_BUDGET_MS,
             'pure_inference_vram_reset': True,
-            'timing_scope': 'gpu_forward_pass_after_pretokenization_and_h2d_copy',
+            'timing_scope': 'gpu_forward_pass_with_h2d_copy_after_pretokenization',
         },
         'seeds': _seeds_dict(),
         'verdict_rules': VERDICT_RULES,
@@ -586,12 +586,15 @@ def render_section_prose(
     sent_roles: dict[tuple[int, int], int],
     delete_role: int | None = None,
 ) -> str:
-    """Render full remaining section prose in reading order after deleting all sentences of ``delete_role``."""
+    """Render remaining eval-sentence section prose in reading order after deleting ``delete_role``."""
     kept_paras: list[str] = []
     for p_i, sents in enumerate(paragraphs):
         kept_sents: list[str] = []
         for s_i, text in enumerate(sents):
-            if delete_role is not None and sent_roles.get((p_i, s_i)) == delete_role:
+            role = sent_roles.get((p_i, s_i))
+            if role is None:
+                continue
+            if delete_role is not None and role == delete_role:
                 continue
             stripped = str(text).strip()
             if stripped:
@@ -968,7 +971,14 @@ def _tokenize_section_prose(tokenizer, text: str, *, max_length: int = MAX_LENGT
     input_ids = enc['input_ids']
     attention_mask = enc['attention_mask']
     special_mask = enc['special_tokens_mask']
-    was_truncated = len(input_ids) >= max_length
+    was_truncated = False
+    if len(input_ids) >= max_length:
+        full_ids = tokenizer(
+            text,
+            truncation=False,
+            add_special_tokens=True,
+        )['input_ids']
+        was_truncated = len(full_ids) > max_length
     return input_ids, attention_mask, special_mask, was_truncated
 
 
@@ -1106,6 +1116,7 @@ def fit(
         epoch_losses: list[float] = []
         fold_train_trunc = 0
         fold_eval_trunc = 0
+        ids_t = attn_t = spec_t = y_t = mask_t = logits = raw_bce = loss = None
 
         for ep_v in epoch_views:
             model.train()
@@ -1148,13 +1159,14 @@ def fit(
                 step_done += 1
             epoch_losses.append(float(np.mean(ep_loss_vals)) if ep_loss_vals else 0.0)
 
-        # Free optimizer & all gradients before eval and LY-01 so peak_vram_mb reflects pure inference VRAM
+        # Free optimizer, gradients, and last-step GPU tensors before eval and LY-01
         for param in model.parameters():
             param.grad = None
-        del opt
+        del opt, pos_weight_t, ids_t, attn_t, spec_t, y_t, mask_t, logits, raw_bce, loss
         gc.collect()
         if device.type == 'cuda':
             torch.cuda.empty_cache()
+            torch.cuda.reset_peak_memory_stats(device)
 
         # Held-out fold k inference on exact MV-91/MV-93 293-section / 2,344-pair denominator
         model.eval()
@@ -1252,7 +1264,7 @@ def fit(
                     'precision': precision,
                     'batch_size': 1,
                     'pure_inference_vram_reset': True,
-                    'timing_scope': 'gpu_forward_pass_after_pretokenization_and_h2d_copy',
+                    'timing_scope': 'gpu_forward_pass_with_h2d_copy_after_pretokenization',
                     **lat_stats,
                 }
                 ood._atomic_json(out / 'latency.json', latency_payload)
