@@ -558,23 +558,30 @@ class TestD112StructureDiscovery(unittest.TestCase):
 
     def test_student_structure_transfer_match_vs_permuted(self) -> None:
         """(f) Matching predictions yield high Pearson/Spearman r/rho; permuted yield low/negative."""
+        rng_seq = np.random.default_rng(7777)
+
         def _seq(_d: int, _s: int, total_s: int, _p: int, _sp: int) -> list[str]:
             out = []
             for i in range(total_s):
                 pos = i / total_s
                 if pos < 1.0 / 3.0:
-                    out.append(ROLES_9[i % 3])
+                    base = i % 3
                 elif pos < 2.0 / 3.0:
-                    out.append(ROLES_9[3 + (i % 3)])
+                    base = 3 + (i % 3)
                 else:
-                    out.append(ROLES_9[6 + (i % 3)])
+                    base = 6 + (i % 3)
+                # 75% follow structured cycle, 25% random role so >=10 cells qualify with varied log-lifts
+                if rng_seq.random() < 0.75:
+                    out.append(ROLES_9[base])
+                else:
+                    out.append(ROLES_9[int(rng_seq.integers(0, len(ROLES_9)))])
             return out
 
         with tempfile.TemporaryDirectory() as tmp_match, tempfile.TemporaryDirectory() as tmp_perm:
             fx_m = _build_synthetic_fixture(
                 Path(tmp_match), mv75_seq_fn=_seq, mv82_seq_fn=_seq, student_mode='match',
-                n_docs_mv75=10, n_docs_mv82=5, sections_per_doc_mv75=3, sections_per_doc_mv82=4,
-                paras_per_sec=3, sents_per_para=6,
+                n_docs_mv75=10, n_docs_mv82=5, sections_per_doc_mv75=4, sections_per_doc_mv82=6,
+                paras_per_sec=3, sents_per_para=10,
             )
             sd.freeze(
                 mv75_dir=fx_m['mv75_dir'], mv76_dir=fx_m['mv76_dir'], mv78_dir=fx_m['mv78_dir'],
@@ -588,13 +595,15 @@ class TestD112StructureDiscovery(unittest.TestCase):
             )
             st_m = res_m['student_transfer']
             self.assertGreater(st_m['transition_correlation']['pearson_r'], 0.99)
+            self.assertGreater(st_m['transition_correlation']['spearman_rho'], 0.99)
             self.assertGreater(st_m['position_correlation']['pearson_r'], 0.99)
+            self.assertGreater(st_m['position_correlation']['spearman_rho'], 0.99)
             self.assertEqual(res_m['verdicts']['student_structure_transfer'], 'student_preserves_structure')
 
             fx_p = _build_synthetic_fixture(
                 Path(tmp_perm), mv75_seq_fn=_seq, mv82_seq_fn=_seq, student_mode='permute',
-                n_docs_mv75=10, n_docs_mv82=5, sections_per_doc_mv75=3, sections_per_doc_mv82=4,
-                paras_per_sec=3, sents_per_para=6,
+                n_docs_mv75=10, n_docs_mv82=5, sections_per_doc_mv75=4, sections_per_doc_mv82=6,
+                paras_per_sec=3, sents_per_para=10,
             )
             sd.freeze(
                 mv75_dir=fx_p['mv75_dir'], mv76_dir=fx_p['mv76_dir'], mv78_dir=fx_p['mv78_dir'],
@@ -608,6 +617,7 @@ class TestD112StructureDiscovery(unittest.TestCase):
             )
             st_p = res_p['student_transfer']
             self.assertLess(st_p['transition_correlation']['pearson_r'], 0.50)
+            self.assertLess(st_p['transition_correlation']['spearman_rho'], 0.50)
             self.assertLess(st_p['position_correlation']['pearson_r'], 0.50)
             self.assertEqual(res_p['verdicts']['student_structure_transfer'], 'student_loses_structure')
 
