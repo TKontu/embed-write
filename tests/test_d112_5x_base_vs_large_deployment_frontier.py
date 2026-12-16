@@ -195,8 +195,9 @@ def _build_synthetic_fixture(
         })
         sha_map['plan.json'] = _write_json(d_path / 'plan.json', {
             'folds': 5,
+            'roles': ROLES,
             'marks': MARKS,
-            'head_classes': head_classes,
+            'heads': {h: {'classes': cls} for h, cls in head_classes.items()},
             'files_sha256': {'table': sha_map['table_compat.jsonl']},
         })
         if opaque_real_data_blobs:
@@ -260,8 +261,10 @@ def _build_synthetic_fixture(
         mv92_sha['vectors.npz'] = _sha256_bytes((mv92_dir / 'vectors.npz').read_bytes())
 
         # Compute exact mv90 & mv92 reference point figures so parity checks pass <= 1e-12
+        preloaded = op._load_full_records(mv88_dir, role_classes=ROLES, marks=MARKS, label='mv88')
         mv90_ref = frontier._compute_part_a_single_model(
             mv84_dir, role_classes=ROLES, marks=MARKS, bootstrap_draws=20, seed=frontier.PART_A_SEED, label='mv84',
+            preloaded_records=preloaded,
         )['mv90_parity_view']
         mv90_sha['results.json'] = _write_json(mv90_dir / 'results.json', mv90_ref)
 
@@ -691,6 +694,32 @@ class TestMV95EndToEndPipelineAndParity(unittest.TestCase):
             )
             self.assertEqual(ev_res['verdicts']['live_latency_budget_verdict'], 'both_k3_under_100ms')
             self.assertEqual(ev_res['verdicts']['recommended_fast_layer_verdict'], 'deploy_large_k3')
+
+            # Verify safeguarded OOF temperature scaling (log(T) in [-3, 3], |g| <= 1e-12 at interior optima)
+            for model_key in ('mv88', 'mv84'):
+                ts_block = ev_res['part_a_g04_triage'][model_key]['k3_ensemble']['role']['temperature_scaling']
+                role_temps = ts_block['fold_temperatures']
+                role_grads = ts_block['fold_grad_norms']
+                self.assertEqual(len(role_grads), 5)
+                for t_val, g_val in zip(role_temps, role_grads):
+                    u_val = math.log(t_val)
+                    self.assertGreaterEqual(u_val, -3.0 - 1e-9)
+                    self.assertLessEqual(u_val, 3.0 + 1e-9)
+                    if -2.999 < u_val < 2.999:
+                        self.assertLessEqual(abs(g_val), 1e-12)
+
+            # Verify MV-92 parity check fails closed on 1e-9 drift
+            mv92_obj = json.loads((fx['mv92_dir'] / 'results.json').read_text(encoding='utf-8'))
+            mv92_drifted = json.loads(json.dumps(mv92_obj))
+            mv92_drifted['arms']['bge_m3_indep']['doc_centred']['task2']['p_at_5']['figure'] += 1e-9
+            with self.assertRaises(SystemExit):
+                frontier._verify_mv92_parity(
+                    ev_res['part_b_exemplar_retrieval']['bge_m3_indep']['doc_centred']['task1'],
+                    ev_res['part_b_exemplar_retrieval']['bge_m3_indep']['doc_centred']['task2'],
+                    ev_res['part_b_exemplar_retrieval']['mv84_oof_hidden']['raw']['task1'],
+                    ev_res['part_b_exemplar_retrieval']['mv84_oof_hidden']['raw']['task2'],
+                    mv92_drifted,
+                )
 
             # Fail-closed parity check on 1e-9 drift in mv90/results.json
             mv90_res_path = fx['mv90_dir'] / 'results.json'
