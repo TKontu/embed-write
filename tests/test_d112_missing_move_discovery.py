@@ -5,6 +5,7 @@ import json
 import math
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -529,6 +530,88 @@ class TestD112MissingMoveDiscovery(unittest.TestCase):
                     mv33_dir=fx['mv33_dir'], record_path=fx['record_path'], expected_sha256=None,
                     bootstrap_draws=50,
                 )
+
+    def test_bge_topic_scale_convergence_fail_closed_guards_and_sigmoid(self) -> None:
+        """Regression: realistic bge_topic (N=128, D=1025) converges with Woodbury parity; fail-closed guards; no sigmoid warnings."""
+        n_samples = 128
+        n_dims = 1025
+        lam_topic = np.empty(n_dims, dtype=np.float64)
+        lam_topic[0] = mm.LAMBDA_LEN
+        lam_topic[1:] = mm.LAMBDA_TOPIC
+
+        # 1. Realistic MV-87 bge_topic scale across multiple seeds (reproduces Armijo +1e-15 ULP stall on pre-fix code)
+        for seed in range(8):
+            rng = np.random.default_rng(87000 + seed)
+            raw_len = rng.normal(0.0, 1.0, size=(n_samples, 1))
+            raw_len = (raw_len - np.mean(raw_len)) / np.std(raw_len)
+            raw_vec = rng.normal(0.0, 1.0, size=(n_samples, n_dims - 1))
+            raw_vec /= np.linalg.norm(raw_vec, axis=1, keepdims=True)
+            X = np.hstack([raw_len, raw_vec])
+            y = (rng.uniform(0.0, 1.0, size=n_samples) < 0.35).astype(np.float64)
+
+            m_wood = mm.fit_logistic_l2(X, y, lam=lam_topic, solver='woodbury')
+            self.assertTrue(m_wood['converged'], f'seed {seed}: woodbury did not converge (grad_norm={m_wood["grad_norm"]})')
+            self.assertLessEqual(m_wood['grad_norm'], 1e-12)
+            self.assertLessEqual(
+                _logistic_grad_norm(X, y, m_wood['b'], m_wood['w'], lam_topic), 1e-12,
+            )
+
+            if seed == 0:
+                m_primal = mm.fit_logistic_l2(X, y, lam=lam_topic, solver='primal')
+                self.assertTrue(m_primal['converged'])
+                self.assertLessEqual(m_primal['grad_norm'], 1e-12)
+                self.assertLessEqual(abs(m_primal['b'] - m_wood['b']), 1e-12)
+                self.assertLessEqual(float(np.max(np.abs(m_primal['w'] - m_wood['w']))), 1e-12)
+
+        # 2. fit_fold_models fails closed (SystemExit) if any solver model returns converged=False
+        dummy_sec = {
+            'doc': 'doc-00',
+            'fold': 0,
+            'present_roles': (0, 1),
+            'absent_roles': (2, 3, 4, 5, 6, 7),
+            'n_present_roles': 2,
+            'disc_roles': np.array([0, 1], dtype=np.int64),
+            'p8': np.array(
+                [
+                    [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                ],
+                dtype=np.float64,
+            ),
+            'unit_rows': np.array([0, 1], dtype=np.int64),
+        }
+        centred_vecs = {
+            0: np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64),
+            1: np.array([0.0, 1.0, 0.0, 0.0], dtype=np.float64),
+        }
+        orig_fit = mm.fit_logistic_l2
+        for fail_idx in (0, 1, 2):
+            call_count = {'n': 0}
+
+            def _flaky_fit(X_in, y_in, **kwargs):
+                idx = call_count['n']
+                call_count['n'] += 1
+                res = orig_fit(X_in, y_in, **kwargs)
+                if idx == fail_idx:
+                    res = dict(res, converged=False)
+                return res
+
+            with mock.patch.object(mm, 'fit_logistic_l2', side_effect=_flaky_fit):
+                with self.assertRaises(SystemExit):
+                    mm.fit_fold_models([dummy_sec], centred_vecs, vec_dim=4, fit_base=True)
+
+        # 3. fit_nested_hybrid_fold fails closed (SystemExit) if train_secs contains outer_fold
+        with self.assertRaises(SystemExit):
+            mm.fit_nested_hybrid_fold([dummy_sec], outer_fold=0, centred_vecs=centred_vecs, vec_dim=4)
+
+        # 4. _sigmoid emits zero RuntimeWarning for |eta| > 709 and returns finite values
+        extreme_eta = np.array([-1000.0, -710.0, 0.0, 710.0, 1000.0], dtype=np.float64)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            sig = mm._sigmoid(extreme_eta)
+        runtime_warns = [w for w in caught if issubclass(w.category, RuntimeWarning)]
+        self.assertEqual(runtime_warns, [], f'unexpected RuntimeWarnings: {[str(w.message) for w in runtime_warns]}')
+        np.testing.assert_allclose(sig, [0.0, 0.0, 0.5, 1.0, 1.0], atol=1e-15)
 
 
 if __name__ == '__main__':
