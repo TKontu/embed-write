@@ -359,7 +359,7 @@ class TestBuildDevLog(unittest.TestCase):
                 )
                 self.assertIn("<figcaption>", fig_html, f"Figure #{fig_id} must have a <figcaption>")
 
-            # Plot 1 (North Star) includes 0.60 bar + LLM ceiling & small-model MV labels (incl. MV-71..MV-78, MV-82).
+            # Plot 1 (North Star) includes 0.60 bar + LLM ceiling & small-model MV labels (incl. MV-71..MV-78, MV-82, MV-84).
             ns_svg = fig_map["fig-north-star"]
             for tok in (
                 "0.60",
@@ -379,9 +379,10 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-80",
                 "MV-81",
                 "MV-82",
+                "MV-84",
             ):
                 self.assertIn(tok, ns_svg, f"North Star plot missing {tok!r}")
-            for val_tok in (">0.65<", ">0.72<", ">0.90<"):
+            for val_tok in (">0.65<", ">0.73<", ">0.93<"):
                 self.assertIn(val_tok, ns_svg, f"North Star plot missing endpoint label {val_tok!r}")
 
             # Plot 2 (Backlog burndown) includes Total / Open / Done labels and polyline/path.
@@ -979,7 +980,7 @@ class TestBuildDevLog(unittest.TestCase):
             build_dev_log.check_privacy(html_text)
 
             for tok in (
-                "Best student (MV-76)",
+                "Best student (MV-84)",
                 "MV-76",
                 "ModernBERT-large",
                 "0.6911",
@@ -1021,11 +1022,13 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(mv79_row_m.group(1), "0.8886")
             self.assertNotEqual(mv79_row_m.group(1), "0.8054")
 
-            # Provenance pointer & status reflect audited MV-42..MV-87, running MV-84 5x large Step 2, active MV-88 5x base Step 1.
-            self.assertIn("MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active", html_text)
+            # Provenance pointer & status reflect audited MV-42..MV-89 and queued MV-88 5x base Step 2.
+            self.assertIn("MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090", html_text)
+            self.assertNotIn("MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active", html_text)
             self.assertNotIn("MV-42–MV-83 audited; MV-84 5x Step 1 running", html_text)
             self.assertNotIn("MV-80 &amp; MV-81 Step 2 running", html_text)
             self.assertNotIn("MV-78 &amp; MV-80 Step 2 running", html_text)
+            self.assertNotIn("Best student (MV-76)", html_text)
             self.assertNotIn("Best student (MV-75)", html_text)
             self.assertNotIn("Best student (MV-74)", html_text)
             self.assertNotIn("MV-76 &amp; MV-77 Step 2 running", html_text)
@@ -1170,7 +1173,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 "MV-85",
                 "MV-86",
-                "MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active",
+                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-78/MV-82/MV-81 token {tok!r} in rendered HTML")
 
@@ -1192,7 +1195,6 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertIn("0.6777", mutated_html)
             self.assertIn("0.7444", mutated_html)
             self.assertIn(">0.68<", mutated_html)
-            self.assertIn(">0.74<", mutated_html)
 
     def test_mv80_mv81_mv83_audited_metrics_and_mv84_status(self) -> None:
         from scripts import build_dev_log
@@ -1307,8 +1309,8 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.9898",
                 "+0.1730",
                 "MV-84",
-                "Step 1",
-                "MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active",
+                "Step 2",
+                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-80/81/83/84 token {tok!r} in rendered HTML")
 
@@ -1401,10 +1403,9 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 "Step 2",
                 "MV-86",
-                "Step 1",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active",
+                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-85/84/86 token {tok!r} in rendered HTML")
 
@@ -1498,10 +1499,9 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 "Step 2",
                 "MV-87",
-                "Step 1",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active",
+                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-86/84/87 token {tok!r} in rendered HTML")
 
@@ -1601,10 +1601,9 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 "Step 2",
                 "MV-88",
-                "Step 1",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active",
+                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-87/84/88 token {tok!r} in rendered HTML")
 
@@ -1709,6 +1708,231 @@ class TestBuildDevLog(unittest.TestCase):
             for tok in ("move_cooc_mutated_verdict", "0.6888", "+0.1144", "-0.0911", "+0.0712"):
                 self.assertIn(tok, mutated_html, f"Mutated MV-87 token {tok!r} did not propagate to rendered HTML")
 
+    def test_mv84_mv89_audited_metrics_and_mv88_step2_status(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        for key in ("MV-84", "MV-89"):
+            self.assertIn(key, readings, f"Missing audited reading entry: {key}")
+
+        # MV-84 audited Step 2 (5x pooled ModernBERT-large 395M multi-head rehearsal)
+        mv84 = readings["MV-84"]
+        self.assertEqual(mv84["source"], "docs/discovery/d112-pooled-5x-large-rehearsal-results-r313.md")
+        self.assertEqual(mv84["status_label"], "Provisional")
+        for tok in (
+            "scales_beyond_3x",
+            "0.7257",
+            "[0.6890, 0.7517]",
+            "7/7",
+            "0.7647..0.9328",
+            "0.9328",
+            "0.4589",
+            "0.5671",
+            "0.9773",
+            "0.2044",
+            "0.2752",
+            "+0.0225",
+            "+0.0195",
+            "0 stalls",
+            "0 replacements",
+            "15 base shared fits",
+            "7.885e-08",
+            "38.86",
+        ):
+            self.assertIn(tok, mv84["reading"], f"Missing MV-84 metric {tok!r}")
+        for tok in ("6,037 main sentences", "24 disjoint non-MV-33 docs", "327 sections", "7 corpus areas", "15 RTX 3090 fits", "0.00 USD"):
+            self.assertIn(tok, mv84["population"], f"Missing MV-84 population token {tok!r}")
+
+        # MV-89 audited Step 2 (G-04.4 / LY-03 fast-layer role confidence calibration & selective triage)
+        mv89 = readings["MV-89"]
+        self.assertEqual(mv89["source"], "docs/discovery/d112-confidence-triage-discovery-results-r313.md")
+        self.assertEqual(mv89["status_label"], "Provisional")
+        for tok in (
+            "confidence_flags_disagreements_moderately",
+            "0.7769",
+            "0.7762",
+            "temp_scaling_improves_calibration",
+            "0.0651",
+            "0.0170",
+            "0.0552",
+            "0.0301",
+            "triage_lifts_accepted_quality_externally",
+            "0.6911",
+            "0.8113",
+            "0.7191",
+            "0.8215",
+            "60.33%",
+            "9.98%",
+            "0.8511",
+            "max_prob_matches_or_beats_alternatives",
+        ):
+            self.assertIn(tok, mv89["reading"], f"Missing MV-89 metric {tok!r}")
+        for tok in ("6,037", "pure CPU", "0 GPU fits", "0.00 USD"):
+            self.assertIn(tok, mv89["population"], f"Missing MV-89 population token {tok!r}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            out_dir = tmp_path / "mv84-mv89-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=_resolve_template_dir(tmp_path),
+            )
+            html_bytes = (out_dir / "index.html").read_bytes()
+            html_text = html_bytes.decode("utf-8")
+            build_dev_log.check_privacy(html_text)
+            self.assertLessEqual(len(html_bytes), 12400)
+
+            live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            for tok in (
+                "Best student (MV-84)",
+                "MV-84",
+                "scales_beyond_3x",
+                "0.7257",
+                "0.9328",
+                "0.7647..0.9328",
+                "0.4589",
+                "0.5671",
+                "0.9773",
+                "0.2044",
+                "0.2752",
+                "+0.0225",
+                "+0.0195",
+                "38.86",
+                "MV-89",
+                "confidence_flags_disagreements_moderately",
+                "0.7769",
+                "0.7762",
+                "temp_scaling_improves_calibration",
+                "0.0651",
+                "0.0170",
+                "0.0552",
+                "0.0301",
+                "triage_lifts_accepted_quality_externally",
+                "0.8113",
+                "0.8215",
+                "60.33%",
+                "9.98%",
+                "0.8511",
+                "max_prob_matches_or_beats_alternatives",
+                "MV-88",
+                "Step 2",
+                str(live_todo["done_tasks"]),
+                str(live_todo["total_tasks"]),
+                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
+            ):
+                self.assertIn(tok, html_text, f"Missing required MV-84/MV-89/MV-88 token {tok!r} in rendered HTML")
+
+            self.assertNotIn("MV-84 5× large Step 2 running", html_text)
+            self.assertNotIn("MV-88 5× base Step 1 active", html_text)
+            self.assertNotIn("Best student (MV-76)", html_text)
+
+            # Dynamic parsing check on temp mutated markdown files for MV-84 & MV-89.
+            tmp_repo = tmp_path / "mutated-mv84-mv89"
+            (tmp_repo / "docs" / "discovery").mkdir(parents=True)
+
+            # Mutated MV-84 markdown file
+            mv84_rel = "docs/discovery/d112-pooled-5x-large-rehearsal-results-r313.md"
+            mv84_src = (REPO_ROOT / mv84_rel).read_text(encoding="utf-8")
+            mv84_muts = (
+                ("scales_beyond_3x", "scales_strong_5x_mutated"),
+                ("0.7257", "0.7512"),
+                ("0.9328", "0.9511"),
+                ("0.7647", "0.7811"),
+                ("0.4589", "0.4912"),
+                ("0.5671", "0.6123"),
+                ("0.9773", "0.9844"),
+                ("0.2044", "0.2333"),
+                ("0.2752", "0.3111"),
+                ("+0.0225", "+0.0315"),
+                ("+0.0195", "+0.0285"),
+                ("38.8612", "34.1234"),
+            )
+            mv84_mut_text = mv84_src
+            for old, new in mv84_muts:
+                self.assertIn(old, mv84_mut_text, f"Expected {old!r} in MV-84 source markdown")
+                mv84_mut_text = mv84_mut_text.replace(old, new)
+            (tmp_repo / mv84_rel).write_text(mv84_mut_text, encoding="utf-8")
+            parsed_mv84 = build_dev_log._parse_single_reading(
+                tmp_repo,
+                {"item": "MV-84", "path": mv84_rel, "kind": "rehearsal", "scope": "Mutated MV-84"},
+            )
+            self.assertIsNotNone(parsed_mv84)
+            assert parsed_mv84 is not None
+            for old, new in mv84_muts:
+                chk_new = "34.12" if old == "38.8612" else new
+                chk_old = "38.86" if old == "38.8612" else old
+                self.assertIn(chk_new, parsed_mv84["reading"], f"Mutated MV-84 value {chk_new!r} did not parse dynamically")
+                self.assertNotIn(chk_old, parsed_mv84["reading"], f"Stale MV-84 literal {chk_old!r} leaked into reading")
+
+            # Mutated MV-89 markdown file
+            mv89_rel = "docs/discovery/d112-confidence-triage-discovery-results-r313.md"
+            mv89_src = (REPO_ROOT / mv89_rel).read_text(encoding="utf-8")
+            mv89_muts = (
+                ("confidence_flags_disagreements_moderately", "confidence_flags_mutated"),
+                ("temp_scaling_improves_calibration", "temp_scaling_mutated"),
+                ("triage_lifts_accepted_quality_externally", "triage_lifts_mutated"),
+                ("max_prob_matches_or_beats_alternatives", "max_prob_mutated"),
+                ("0.7769", "0.7911"),
+                ("0.7762", "0.7888"),
+                ("0.0651", "0.0722"),
+                ("0.0170", "0.0144"),
+                ("0.0552", "0.0611"),
+                ("0.0301", "0.0255"),
+                ("0.8113", "0.8311"),
+                ("0.8215", "0.8422"),
+                ("0.6033", "0.6255"),
+                ("0.0998", "0.0888"),
+                ("0.8511", "0.8711"),
+            )
+            mv89_mut_text = mv89_src
+            for old, new in mv89_muts:
+                self.assertIn(old, mv89_mut_text, f"Expected {old!r} in MV-89 source markdown")
+                mv89_mut_text = mv89_mut_text.replace(old, new)
+            (tmp_repo / mv89_rel).write_text(mv89_mut_text, encoding="utf-8")
+            parsed_mv89 = build_dev_log._parse_single_reading(
+                tmp_repo,
+                {"item": "MV-89", "path": mv89_rel, "kind": "confidence_triage", "scope": "Mutated MV-89"},
+            )
+            self.assertIsNotNone(parsed_mv89)
+            assert parsed_mv89 is not None
+            for old, new in mv89_muts:
+                if old == "0.6033":
+                    chk_old, chk_new = "60.33%", "62.55%"
+                elif old == "0.0998":
+                    chk_old, chk_new = "9.98%", "8.88%"
+                else:
+                    chk_old, chk_new = old, new
+                self.assertIn(chk_new, parsed_mv89["reading"], f"Mutated MV-89 value {chk_new!r} did not parse dynamically")
+                self.assertNotIn(chk_old, parsed_mv89["reading"], f"Stale MV-89 literal {chk_old!r} leaked into reading")
+
+            # Dynamic render_html propagation for mutated MV-84 & MV-89 readings (incl. SVG endpoints).
+            mutated_readings = [
+                parsed_mv84 if r["item"] == "MV-84" else (parsed_mv89 if r["item"] == "MV-89" else dict(r))
+                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
+            ]
+            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+            mutated_html = build_dev_log.render_html(
+                todo_data,
+                decisions,
+                mutated_readings,
+                backlog_history=[{"date": "2026-12-16", "total": 462, "done": 174, "open": 288}],
+            )
+            for tok in (
+                "scales_strong_5x_mutated",
+                "0.7512",
+                "0.9511",
+                ">0.75<",
+                ">0.95<",
+                "confidence_flags_mutated",
+                "0.7911",
+                "62.55%",
+                "8.88%",
+                "0.8711",
+            ):
+                self.assertIn(tok, mutated_html, f"Mutated MV-84/MV-89 token {tok!r} did not propagate to rendered HTML")
+
     def test_a434_nits_dynamic_stall_parsing_and_no_stale_mv72_fallbacks(self) -> None:
         from scripts import build_dev_log
 
@@ -1745,11 +1969,11 @@ class TestBuildDevLog(unittest.TestCase):
                 self.assertIn(expected_stall, parsed["reading"])
                 self.assertNotIn("0 stalls", parsed["reading"])
 
-        # Nit 2: _render_north_star_svg fallback endpoints reflect MV-78 (0.65) and MV-82 (0.72 / 0.90).
+        # Nit 2: _render_north_star_svg fallback endpoints reflect MV-78 (0.65) and MV-84 (0.73 / 0.93).
         svg_fallback = build_dev_log._render_north_star_svg({})
         self.assertIn(">0.65<", svg_fallback)
-        self.assertIn(">0.72<", svg_fallback)
-        self.assertIn(">0.90<", svg_fallback)
+        self.assertIn(">0.73<", svg_fallback)
+        self.assertIn(">0.93<", svg_fallback)
         self.assertNotIn(">0.64<", svg_fallback)
         self.assertNotIn(">0.47<", svg_fallback)
         self.assertNotIn(">0.79<", svg_fallback)
