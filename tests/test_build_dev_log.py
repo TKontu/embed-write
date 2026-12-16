@@ -1020,8 +1020,9 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(mv79_row_m.group(1), "0.8886")
             self.assertNotEqual(mv79_row_m.group(1), "0.8054")
 
-            # Provenance pointer & status reflect audited MV-42..MV-83 and running MV-84 Step 1.
-            self.assertIn("MV-42–MV-83 audited; MV-84 5x Step 1 running", html_text)
+            # Provenance pointer & status reflect audited MV-42..MV-85, queued MV-84 Step 2, active MV-86 Step 1.
+            self.assertIn("MV-42–MV-85 audited; MV-84 5x Step 2 queued; MV-86 Step 1 active", html_text)
+            self.assertNotIn("MV-42–MV-83 audited; MV-84 5x Step 1 running", html_text)
             self.assertNotIn("MV-80 &amp; MV-81 Step 2 running", html_text)
             self.assertNotIn("MV-78 &amp; MV-80 Step 2 running", html_text)
             self.assertNotIn("Best student (MV-75)", html_text)
@@ -1166,7 +1167,9 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-81",
                 "MV-83",
                 "MV-84",
-                "MV-42–MV-83 audited; MV-84 5x Step 1 running",
+                "MV-85",
+                "MV-86",
+                "MV-42–MV-85 audited; MV-84 5x Step 2 queued; MV-86 Step 1 active",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-78/MV-82/MV-81 token {tok!r} in rendered HTML")
 
@@ -1304,7 +1307,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "+0.1730",
                 "MV-84",
                 "Step 1",
-                "MV-42–MV-83 audited; MV-84 5x Step 1 running",
+                "MV-42–MV-85 audited; MV-84 5x Step 2 queued; MV-86 Step 1 active",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-80/81/83/84 token {tok!r} in rendered HTML")
 
@@ -1333,6 +1336,100 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertIn("0.4123", mutated_html)
             self.assertIn("0.9812", mutated_html)
             self.assertIn("+0.4012", mutated_html)
+
+    def test_mv85_audited_placement_metrics_and_mv84_mv86_status(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        self.assertIn("MV-85", readings, "Missing audited reading entry: MV-85")
+
+        # MV-85 audited Step 2 (D-112 v3 Stage-1 Paragraph Move Cohesion & Planted Misplacement Discovery)
+        mv85 = readings["MV-85"]
+        self.assertEqual(mv85["source"], "docs/discovery/d112-placement-discovery-results-r313.md")
+        self.assertEqual(mv85["status_label"], "Provisional")
+        for tok in (
+            "paragraph_move_cohesion_holds",
+            "marks_hurt_placement",
+            "student_transfers_placement",
+            "0.6971",
+            "0.5835",
+            "+0.2183",
+            "+0.0997",
+            "0.6024",
+            "0.5723",
+            "-0.0078",
+            "-0.0064",
+            "0.5970",
+            "0.5920",
+            "0.6220",
+        ):
+            self.assertIn(tok, mv85["reading"], f"Missing MV-85 metric {tok!r}")
+        for tok in ("6,037", "pure CPU", "0 GPU fits", "0.00 USD"):
+            self.assertIn(tok, mv85["population"], f"Missing MV-85 population token {tok!r}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            out_dir = tmp_path / "mv85-mv84-mv86-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=_resolve_template_dir(tmp_path),
+            )
+            html_bytes = (out_dir / "index.html").read_bytes()
+            html_text = html_bytes.decode("utf-8")
+            build_dev_log.check_privacy(html_text)
+            self.assertLessEqual(len(html_bytes), 12400)
+
+            for tok in (
+                "MV-85",
+                "paragraph_move_cohesion_holds",
+                "marks_hurt_placement",
+                "student_transfers_placement",
+                "0.6971",
+                "0.5835",
+                "+0.2183",
+                "+0.0997",
+                "0.6024",
+                "0.5723",
+                "-0.0078",
+                "-0.0064",
+                "0.5970",
+                "0.5920",
+                "0.6220",
+                "MV-84",
+                "Step 2",
+                "MV-86",
+                "Step 1",
+                "170",
+                "459",
+                "MV-42–MV-85 audited; MV-84 5x Step 2 queued; MV-86 Step 1 active",
+            ):
+                self.assertIn(tok, html_text, f"Missing required MV-85/84/86 token {tok!r} in rendered HTML")
+
+            self.assertNotIn("MV-84 5× Step 1 running", html_text)
+            self.assertNotIn("MV-42–MV-83 audited; MV-84 5x Step 1 running", html_text)
+
+            # Dynamic parsing check: mutated MV-85 readings propagate to rendered HTML.
+            mutated_readings = [dict(r) for r in build_dev_log.parse_audited_readings(REPO_ROOT)]
+            for r in mutated_readings:
+                if r["item"] == "MV-85":
+                    r["reading"] = (
+                        r["reading"]
+                        .replace("0.6971", "0.7123")
+                        .replace("0.5835", "0.6012")
+                        .replace("0.6220", "0.6444")
+                    )
+            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+            mutated_html = build_dev_log.render_html(
+                todo_data,
+                decisions,
+                mutated_readings,
+                backlog_history=[{"date": "2026-12-16", "total": 459, "done": 170, "open": 289}],
+            )
+            self.assertIn("0.7123", mutated_html)
+            self.assertIn("0.6012", mutated_html)
+            self.assertIn("0.6444", mutated_html)
 
     def test_a434_nits_dynamic_stall_parsing_and_no_stale_mv72_fallbacks(self) -> None:
         from scripts import build_dev_log
