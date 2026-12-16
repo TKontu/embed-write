@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 98 | 83 | 11 | 4 | 59 |
-| **Total** | | **466** | **404** | **39** | **23** | **176** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 99 | 84 | 11 | 4 | 59 |
+| **Total** | | **467** | **405** | **39** | **23** | **176** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -86,6 +86,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 ## Critical path
 
 **DeepSeek spend on this line (D-094, cap 20 USD, no run starts that could bring it above 18): 1.54 USD after MV-40, MV-56, and MV-42** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 cumulative = `1.5396` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
+
+**Diagnosing Round 176 update (2026-12-16, D-012):** Diagnosed Round 175's `wait --cause lane-running` 59-min timeout: all three carried RTX 3090 analysis lanes are healthy and actively progressing (`A470` `MV-88` Step 2 finished folds `0/1/3/4` and `fold-2` seed 1/3, running on GPU 1 `e316ee9b7f`; `A483` `OOD-01` Step 2 finished `MV-84 score`, running `qwen3.8-27b-hq` Track B on GPU 0 `bf711d1a4e` with `gemma-26b` Track A queued #2 `d872063404`; `A481` `MV-92` Step 2 `embed` queued #4 `3f6ae48302`), while the CPU queue was idle (`D-102`). Added pure-CPU **`MV-93`** (`docs/todo-09-corpus.md`, `176/467` done) directly following audited `MV-90`/`MV-91` to test operational rescue of `G-05` placement (`bge_para_zscore`, `bge_top2_margin`, OOF `placement_rescue_oof`), `G-05` missing-move (per-role calibration, `top1_per_section`, `len_gated_ge5`/`ge8`), and D-091 `unsupported_candidate` contextual/paragraph-level/confidence-gated volume reduction (`C0`–`C5`) at `$0.00` USD, and dispatched **`R313/A484`** (`MV-93` Step 1 D-034 blind freeze) so CPU and both RTX 3090s stay stocked in parallel.
 
 **Round 174 update (2026-12-16):** Diagnosed Round 173's `wait --cause lane-running` early wakeup (caused by `A479-2` finishing; `A482` also finished during the round). Merged **`OOD-01` Step 1** (`PR #1556`, merge `cd44329`, strong-model D-034 re-review on `gemini-4-neon-high` `ready-with-nits` `issuecomment-7778776962`, `0` blocking/material, all B1–B4/M1–M4/N2 resolved on rebuilt `40`-doc / `433`-sec / `259`-stretch / `500`-chunk / `3,360`-sent public OOD pool, `0` privacy hits) and dispatched **`OOD-01` Step 2** (`R313/A483`, dual-teacher `gemma-26b` + `qwen3.8-27b-hq` + zero-shot `MV-84` `score`, queued on RTX 3090s behind `A470`/`A481` per D-102). Reviewed and merged **`LP-18`** dev-log refresh (`PR #1558`, merge `624df28`, `A482`, independent review `ready-with-nits` `issuecomment-7778863595`, `0` blocking/material: audited `MV-90` & `MV-91` live on `embed-write-log`, `12,347` B `<= 12,400` B, Chromium `all_passed=true`, `0` privacy violations). Combined `main` `624df28` verified (`65/65` targeted/I9 tests OK + `verify-freeze ok=true` + `analysis.signal_gates 0` violations, lease `5995fdb339`). Carried RTX 3090 lanes: `A470` (`MV-88` Step 2), `A481` (`MV-92` Step 2), and `A483` (`OOD-01` Step 2); `176/466` done.
 
