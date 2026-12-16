@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 103 | 88 | 11 | 4 | 64 |
-| **Total** | | **471** | **409** | **39** | **23** | **182** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 104 | 89 | 11 | 4 | 64 |
+| **Total** | | **472** | **410** | **39** | **23** | **182** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -86,6 +86,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 ## Critical path
 
 **DeepSeek spend on this line (D-094, cap 20 USD, no run starts that could bring it above 18): 1.54 USD after MV-40, MV-56, and MV-42** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 cumulative = `1.5396` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
+
+**Round 191 update (2026-12-16, D-102, D-108):** Verified both carried RTX 3090 Step-2 analysis lanes actively progressing and healthy (`A496` `MV-97` Step 2 `fit` running on GPU 0 `gq 4827f2b42c`, `A497` `MV-96` Step 2 `qwen4_35b` running on GPU 1 `gq 9a257d6c8f` with `qwen38_27b` queued `#1` `gq c3eb7b9fde`). Added **`MV-98`** (`docs/todo-09-corpus.md`, `182/472` done) — 5-fold doc-held-out self-supervised `ModernBERT-base` section-level missing-move detector on `MV-91`/`MV-93`'s exact `293`-section / `2,344`-pair denominator (`$0.00` USD, 100% offline I9) — and dispatched pure-CPU **`R313/A498`** (`MV-98` Step 1 D-034 blind freeze) to keep CPU productive and freeze a fresh RTX 3090 run ahead per D-102.
 
 **Round 190 update (2026-12-16, D-102, D-108):** Took over both carried D-034 Step-1 bounded repairs (`A494-2` `PR #1571` `MV-97` Step 1 and `A493-2` `PR #1570` `MV-96` Step 1), passed independent strong-model D-034 re-reviews (`gemini-4-neon-high`) on both (**`PR #1571`** `MV-97` Step 1 `ready-with-nits` `issuecomment-7787692979`, `0` blocking, `0` material, B1/M1/M2/N1–N3 resolved, `gq 2cab9b9a6f`, merged via `merge_guard` `f2c64bba`, combined-`main` verified `9/9` OK + `verify-freeze ok=true` + `signal_gates 0` `72c97d34da`; **`PR #1570`** `MV-96` Step 1 `ready` `issuecomment-7787733361`, `0` blocking, `0` material, B-1/M-1/M-2/N-1..N-3 resolved, `gq 08542cddc1`, merged via `merge_guard` `4a7ab1a2`, combined-`main` verified `18/18` OK + `verify-freeze ok=true` + `signal_gates 0` `d2757b7d78`), and immediately dispatched both Step-2 RTX 3090 execution lanes per D-102: **`R313/A496`** (`MV-97` Step 2: 5-fold `ModernBERT-base` self-supervised misplacement detector on `gpu.3090:12GB cpu:4` + `evaluate`, `$0.00` USD) and **`R313/A497`** (`MV-96` Step 2: `llm=qwen4-35b-a3b-iq4` starting warm on GPU 1 + `llm=qwen3.8-27b-hq` + D-089 unloads + `evaluate`, `$0.00` USD). `182/471` done.
 
