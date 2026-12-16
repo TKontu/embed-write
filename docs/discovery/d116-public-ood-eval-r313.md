@@ -126,5 +126,59 @@
 ## Residuals & Scope Boundaries
 
 - **Unwired by design:** `experiments/d116_public_ood_eval.py` is CLI-only and unwired in product code.
-- **Step 1 only:** Zero LLM calls, zero GPU/MV-84 inference, zero `np.load` calls, and zero Step 2 outputs in this PR. Step 2 (`label`, `score`, `evaluate`, results report, D-023 clean-room audit) runs only after this PR passes strong-model D-034 review and merges.
+- **Step 1 / Step 1b only (strictly pre-evaluation):** Zero label/prediction reads, zero `np.load` calls, and neither `table_compat.jsonl` nor `results.json` exists. Step 2b (`verify-freeze` -> `build-table` -> `evaluate`, results report, D-023 clean-room audit) runs only after this Step 1b PR passes independent strong-model D-034 review and merges.
 - **Private corpus untouched:** Zero overlap with private `input/` or locked `test_half`.
+
+## D-034 Pre-Evaluation Amendment (Step 1b · Lane `R313/A489`)
+
+- **Why this amendment is required:** Step 2 lane `R313/A483` completed 100% of zero-shot `MV-84` 15-checkpoint scoring (`3,360/3,360` sentences) and `495/500` main chunks + `30/30` relabel chunks per reader (`c0.gemma-26b` and `c2.qwen3.8-27b-hq`), hitting `10/500` deterministic `status='partial'` chunks (`5` Reader A = `18` sentences, `5` Reader B = `20` sentences, `0` overlap = `38/3,360` = `1.13%`; all `finish_reason='stop'`, `cut=False`, reproduced identically on retry at `temperature=0`). Frozen `_build_table_compat()` raised `SystemExit` on any missing sentence, blocking `table_compat.jsonl` construction and `evaluate()`.
+- **Strict pre-evaluation blindness preserved:** All 6 raw Step-2 files from `A483` remain untouched on disk in `/work/embed-write/output/public-ood-eval/` with **zero** label/prediction/text reads, **zero** `np.load` calls, **zero** LLM calls, **zero** GPU runs, and **`$0.00` USD** spend. Neither `table_compat.jsonl` nor `results.json` exists.
+- **Operational amendment (`experiments/d116_public_ood_eval.py`):**
+  - Introduces `MIN_TEACHER_COVERAGE = 0.95` (recorded in `freeze.json` and `experiments/preregistration/d116_public_ood_eval.json`, verified fail-closed in `verify-freeze`, `_build_table_compat()`, and `evaluate()`).
+  - `_build_table_compat()` continues to index strictly `status == 'ok'` chunks only (never cherry-picking partial chunks), retains all `3,360` eval sentences in exact 1:1 alignment with `mv84_predictions.npz` with `role[r]=None` / `agreed_role=None` / `marks[m][r]=None` / `agreed_marks[m]=None` / `teacher_complete=False` on missing sentences, and fails closed if dual-teacher coverage `< 0.95`.
+  - Adds pure-CPU CLI subcommand `build-table` (`verify_freeze()` -> `_build_table_compat()`, `0` LLM calls).
+  - Updates `evaluate()` to compute dual-teacher κ and `outside_rate` strictly over `complete_mask` (`role['A']` and `role['B']` both valid) overall, per domain, and per super-domain; compute `teacher_marks[m]` unsure counts/rates strictly over `complete_mask` rows (reporting `n_missing_teacher` separately so missing teacher rows are never miscounted as `'unsure'`); skip `row['role'][reader] is None` rows in `_evaluate_relabel()`; and record a `'coverage'` summary block in `results.json` plus `n_complete` / `teacher_coverage` per domain and super-domain.
+  - **Unchanged under D-034:** `pool_sha256` (`manifest.json`, `sections.jsonl`, `eval_plan.json`), `mv84_sha256`, `t_in_domain`, `mv90_results_sha256`, `population`, `bootstrap` (`2,000` draws, `BOOTSTRAP_SEED = 116100`), and all `4` pre-registered `verdict_rules` (`evaluate_verdicts`) are **100% identical** to Step 1 (`f9977c74625796bddf25eae2323522898666be8efcb3f990b030a30a627f8c38`).
+- **Immutable Step-2 raw artifact pinning (`freeze --pin-step2-raw`, `gq` lease `267a7f3a8a`, `cpu:2`, thread cap `2`):**
+  - Original Step-1 `freeze.json` SHA-256: `f9977c74625796bddf25eae2323522898666be8efcb3f990b030a30a627f8c38`
+  - Updated Step-1b `freeze.json` SHA-256: `495649f3ba97fbbb4a11300bc5fa1f9e7dbf3bbb760d69084db2e5fadde1ce6f`
+  - Updated `experiments/preregistration/d116_public_ood_eval.json` SHA-256: `0f655944f682e26ac146c9926dd6d5e6cd4ee7629a117eea4f87a5a39c23b5d6`
+  - Updated `experiments/d116_public_ood_eval.py` SHA-256: `7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2`
+  - Pinned preserved `A483` raw Step-2 files (`step2_raw_sha256`, hashed as raw bytes only, verified fail-closed by `verify-freeze`):
+    - `labels_A.jsonl`: `9f03d5483097bb3dae5e7b006d9ea3cd493c84a9838067b0a9597d9710dc26cf`
+    - `relabel_A.jsonl`: `b64329b0e3d847c8aae3ca3ff154219a2eae7242e0db6bfe1b0db4d9d5970db1`
+    - `labels_B.jsonl`: `51f767ae8c46716be663e762181a10f901d5ff82fd2355bcc909b3d8a1634430`
+    - `relabel_B.jsonl`: `51edb5451f4d280b492ff0a4cffaaa388e66e6ce13bc36c8a5569fbaa3395ed9`
+    - `mv84_predictions.npz`: `f45b51d4e080273565a622da879e2a3749e47047bb699dc964001804c0257927`
+    - `mv84_predictions.json`: `47571dcb6136b5396dc752a60c5b398252b20da9ffd2660690257dda3fb20b34`
+
+### Step 2b Commands (Pure CPU, ~15 s, Only After Step 1b Passes Strong-Model D-034 Review & Merges)
+
+```sh
+# 1. Verify Step 1b freeze + all 6 pinned A483 raw Step-2 files (pure CPU)
+/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n "embed-write OOD-01 verify-freeze" -- \
+  env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 \
+  /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval verify-freeze \
+  --out /work/embed-write/output/public-ood-eval \
+  --mv84-dir /work/embed-write/output/moves/mv84-r313 \
+  --mv90-results /work/embed-write/output/moves/mv90-r313/results.json \
+  --record experiments/preregistration/d116_public_ood_eval.json
+
+# 2. Build table_compat.jsonl from status=="ok" chunks only (MIN_TEACHER_COVERAGE = 0.95, pure CPU)
+/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n "embed-write OOD-01 build-table" -- \
+  env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 \
+  /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval build-table \
+  --out /work/embed-write/output/public-ood-eval \
+  --mv84-dir /work/embed-write/output/moves/mv84-r313 \
+  --mv90-results /work/embed-write/output/moves/mv90-r313/results.json \
+  --record experiments/preregistration/d116_public_ood_eval.json
+
+# 3. Offline evaluation, cluster bootstrap 95% CIs, and 4 exhaustive verdicts (pure CPU)
+/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n "embed-write OOD-01 evaluate" -- \
+  env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 \
+  /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval evaluate \
+  --out /work/embed-write/output/public-ood-eval \
+  --mv84-dir /work/embed-write/output/moves/mv84-r313 \
+  --mv90-results /work/embed-write/output/moves/mv90-r313/results.json \
+  --record experiments/preregistration/d116_public_ood_eval.json
+```
