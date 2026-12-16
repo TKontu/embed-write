@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 98 | 83 | 11 | 4 | 57 |
-| **Total** | | **466** | **404** | **39** | **23** | **174** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 98 | 83 | 11 | 4 | 58 |
+| **Total** | | **466** | **404** | **39** | **23** | **175** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -86,6 +86,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 ## Critical path
 
 **DeepSeek spend on this line (D-094, cap 20 USD, no run starts that could bring it above 18): 1.54 USD after MV-40, MV-56, and MV-42** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 cumulative = `1.5396` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
+
+**Round 170 update (2026-12-16):** Completed and ticked **`MV-90`** (`175/466` done; Step 2 `PR #1555`, merge `64b6459`, strong-model D-023 clean-room audited `ready-with-nits` `issuecomment-7777460655`, `10,127` numeric fields zero-import recomputed `max_abs_diff = 2.220e-16`, `945/945` doc checks exact, `0` privacy hits: **`5x_improves_triage_over_3x`**, **`all_passing_heads_within_g04_bounds`** [`role_err = 0.2145 <= 0.30`, max passing mark `0.0600 <= 0.10`], **`temp_scaling_hurts_passing_marks`**, **`single_seed_tradeoff_uncertain`**). Merged D-034-reviewed **`MV-91` Step 1** (`PR #1553`, `a2a8fbf`, `0` findings) and **`MV-92` Step 1** (`PR #1554`, `12e3fbe`, `ready-with-nits`), launching **`MV-91` Step 2** (`A480`, pure CPU, in full gate) and **`MV-92` Step 2** (`A481`, queued on RTX 3090 `8a3044108b` behind `A470` per D-102). **`OOD-01` Step 1** (`A479`, `PR #1556`) finished (`A479-1.json` ready for D-034 review in Round 171).
 
 **Round 169 update (2026-12-16, D-116 operator ruling + Project Gutenberg addendum):** Added **`OOD-01`** (`docs/todo-01-experiments.md`, `174/466` done) authorizing a separate gitignored cross-domain public OOD evaluation pool (`output/public-ood-eval/`, ~36–48 docs spanning CC-BY arXiv STEM/econ/social-science papers + public-domain Project Gutenberg non-fiction essays/treatises, keeping private locked `test_half` completely untouched) evaluated via the same dual-teacher local pipeline (`c0.gemma-26b` + `c2.qwen3.8-27b-hq`, Gemma notice permitted for HF release) + zero-shot `5×` `MV-84` under `gq` leases and D-034/D-023. `MV-90` Step 1 (`PR #1552`, `e36960e`) merged (`A478` Step 2 running); `MV-91` (`PR #1553`, `A476-2`) and `MV-92` (`PR #1554`, `A477-2`) in bounded D-034 repair; `A470` (`MV-88` Step 2) queued on dual 3090s; `OOD-01` Step 1 (`A479`) scheduled alongside them.
 
