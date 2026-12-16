@@ -443,6 +443,7 @@ def freeze(
             'cuda_synchronize': True,
             'warmup_sections': LATENCY_WARMUP_SECTIONS,
             'budget_median_ms': LATENCY_BUDGET_MS,
+            'timing_scope': 'gpu_forward_pass_after_pretokenization_and_h2d_copy',
         },
         'seeds': _seeds_dict(),
         'verdict_rules': VERDICT_RULES,
@@ -599,8 +600,8 @@ def format_section_with_spans(paragraphs: list[list[str]]) -> tuple[str, list[tu
 def map_char_spans_to_token_spans(
     char_spans: list[tuple[int, int, int, int]],
     offset_mapping: list[tuple[int, int]],
-) -> tuple[list[tuple[int, int]], int]:
-    """Map sentence character spans to half-open token spans [t0, t1), returning (spans, n_truncated)."""
+) -> tuple[list[tuple[int, int]], list[bool], int]:
+    """Map sentence character spans to half-open token spans [t0, t1), returning (spans, valid_mask, n_truncated)."""
     valid_tokens: list[tuple[int, int, int]] = [
         (idx, int(a), int(b))
         for idx, (a, b) in enumerate(offset_mapping)
@@ -608,15 +609,22 @@ def map_char_spans_to_token_spans(
     ]
     last_tok = valid_tokens[-1][0] if valid_tokens else max(0, len(offset_mapping) - 1)
     tok_spans: list[tuple[int, int]] = []
+    valid_mask: list[bool] = []
     n_truncated = 0
     for _, _, c_start, c_end in char_spans:
-        matched = [idx for idx, a, b in valid_tokens if b > c_start and a < c_end]
+        matched = (
+            [idx for idx, a, b in valid_tokens if b > c_start and a < c_end]
+            if c_end > c_start
+            else []
+        )
         if matched:
             tok_spans.append((matched[0], matched[-1] + 1))
+            valid_mask.append(True)
         else:
             n_truncated += 1
             tok_spans.append((last_tok, last_tok + 1))
-    return tok_spans, n_truncated
+            valid_mask.append(False)
+    return tok_spans, valid_mask, n_truncated
 
 
 def pool_sentence_spans_numpy(hidden_states: np.ndarray, token_spans: list[tuple[int, int]]) -> np.ndarray:
@@ -709,8 +717,8 @@ def _build_eligible_sections_and_eval_items(
 ) -> tuple[list[dict], list[dict], list[str], dict[str, int]]:
     """Load MV-84 records & section texts (Step 2 ONLY) and construct exact MV-91/MV-94 5,208-item denominator."""
     plan = mtm._load_json(Path(mv84_dir) / 'plan.json', 'mv84/plan.json')
-    role_classes = list(plan['head_classes']['role'])
-    mark_names = [h for h in plan['heads'] if h != 'role']
+    role_classes = pd._extract_role_classes(plan, 'mv84')
+    mark_names = pd._extract_mark_names(plan, 'mv84')
 
     records, all_docs, fold_of_doc = rescue._load_mv84_aligned_records_with_p_role_max(
         mv84_dir, units_path, vectors_dir, role_classes, mark_names,
@@ -753,9 +761,9 @@ def _tokenize_section_for_torch(tokenizer, paragraphs: list[list[str]], *, max_l
         return_offsets_mapping=True,
         add_special_tokens=True,
     )
-    tok_spans, n_trunc = map_char_spans_to_token_spans(char_spans, enc['offset_mapping'])
+    tok_spans, valid_mask, n_trunc = map_char_spans_to_token_spans(char_spans, enc['offset_mapping'])
     span_keys = [(p_i, s_i) for (p_i, s_i, _, _) in char_spans]
-    return enc['input_ids'], enc['attention_mask'], tok_spans, span_keys, n_trunc
+    return enc['input_ids'], enc['attention_mask'], tok_spans, valid_mask, span_keys, n_trunc
 
 
 def _load_local_modernbert(model_dir: Path):
@@ -857,8 +865,10 @@ def fit(
 
     oof_logits = np.full(len(eval_items), np.nan, dtype=np.float64)
     fold_summaries: dict[str, dict] = {}
-    total_trunc_sections = 0
-    total_trunc_sentences = 0
+    total_train_trunc_sections = 0
+    total_train_trunc_sentences = 0
+    total_eval_trunc_sections = 0
+    total_eval_trunc_sentences = 0
     latency_payload: dict | None = None
 
     for fold in range(N_FOLDS):
@@ -909,8 +919,10 @@ def fit(
 
         step_done = 0
         epoch_losses: list[float] = []
-        fold_trunc_secs = 0
-        fold_trunc_sents = 0
+        fold_train_trunc_secs = 0
+        fold_train_trunc_sents = 0
+        fold_eval_trunc_secs = 0
+        fold_eval_trunc_sents = 0
 
         for ep_ex in epoch_examples:
             model.train()
@@ -918,27 +930,43 @@ def fit(
             for start in range(0, len(ep_ex), SECTIONS_PER_UPDATE):
                 batch = ep_ex[start:start + SECTIONS_PER_UPDATE]
                 opt.zero_grad(set_to_none=True)
+                had_valid = False
                 for ex in batch:
-                    in_ids, attn, tok_spans, _, n_tr = _tokenize_section_for_torch(
+                    in_ids, attn, tok_spans, valid_mask, _, n_tr = _tokenize_section_for_torch(
                         tokenizer, ex['paragraphs'], max_length=MAX_LENGTH,
                     )
                     if n_tr > 0:
-                        fold_trunc_secs += 1
-                        fold_trunc_sents += n_tr
+                        fold_train_trunc_secs += 1
+                        fold_train_trunc_sents += n_tr
+                    if not any(valid_mask):
+                        continue
                     ids_t = torch.tensor([in_ids], dtype=torch.long, device=device)
                     mask_t = torch.tensor([attn], dtype=torch.long, device=device)
                     y_t = torch.tensor(ex['labels'], dtype=torch.float32, device=device)
+                    valid_t = torch.tensor(valid_mask, dtype=torch.bool, device=device)
                     logits = model(ids_t, mask_t, tok_spans, use_bf16=use_bf16)
-                    loss = loss_fn(logits, y_t) / float(len(batch))
+                    loss = loss_fn(logits[valid_t], y_t[valid_t]) / float(len(batch))
+                    if not torch.isfinite(loss):
+                        raise RuntimeError(
+                            f'non-finite training loss at fold={fold} step={step_done}: {loss.item()}'
+                        )
                     loss.backward()
+                    had_valid = True
                     ep_loss_vals.append(float(loss.item()) * float(len(batch)))
-                torch.nn.utils.clip_grad_norm_(model.parameters(), MAX_GRAD_NORM)
-                scale = _lr_scale(step_done)
-                for pg in opt.param_groups:
-                    pg['lr'] = LEARNING_RATE * scale
-                opt.step()
+                if had_valid:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), MAX_GRAD_NORM)
+                    scale = _lr_scale(step_done)
+                    for pg in opt.param_groups:
+                        pg['lr'] = LEARNING_RATE * scale
+                    opt.step()
                 step_done += 1
             epoch_losses.append(float(np.mean(ep_loss_vals)) if ep_loss_vals else 0.0)
+
+        # Free optimizer states before eval / LY-01 so peak_vram_mb measures inference-only VRAM
+        del opt
+        gc.collect()
+        if device.type == 'cuda':
+            torch.cuda.empty_cache()
 
         # Held-out fold k inference on exact MV-91/MV-94 items
         model.eval()
@@ -947,12 +975,12 @@ def fit(
             for sec in val_sections:
                 sec_key = (sec['doc'], sec['section'])
                 # 1. Unperturbed section forward pass -> all y=0 items in this section
-                in_ids, attn, tok_spans, span_keys, n_tr = _tokenize_section_for_torch(
+                in_ids, attn, tok_spans, _, span_keys, n_tr = _tokenize_section_for_torch(
                     tokenizer, sec['paragraphs'], max_length=MAX_LENGTH,
                 )
                 if n_tr > 0:
-                    fold_trunc_secs += 1
-                    fold_trunc_sents += n_tr
+                    fold_eval_trunc_secs += 1
+                    fold_eval_trunc_sents += n_tr
                 ids_t = torch.tensor([in_ids], dtype=torch.long, device=device)
                 mask_t = torch.tensor([attn], dtype=torch.long, device=device)
                 logits_u = model(ids_t, mask_t, tok_spans, use_bf16=use_bf16).detach().cpu().numpy()
@@ -962,12 +990,12 @@ def fit(
 
                 # 2. Perturbed section forward pass -> planted y=1 item in this section
                 for item_idx, item in pos_by_sec.get(sec_key, []):
-                    in_ids_p, attn_p, tok_spans_p, span_keys_p, n_tr_p = _tokenize_section_for_torch(
+                    in_ids_p, attn_p, tok_spans_p, _, span_keys_p, n_tr_p = _tokenize_section_for_torch(
                         tokenizer, item['paragraphs'], max_length=MAX_LENGTH,
                     )
                     if n_tr_p > 0:
-                        fold_trunc_secs += 1
-                        fold_trunc_sents += n_tr_p
+                        fold_eval_trunc_secs += 1
+                        fold_eval_trunc_sents += n_tr_p
                     ids_p = torch.tensor([in_ids_p], dtype=torch.long, device=device)
                     mask_p = torch.tensor([attn_p], dtype=torch.long, device=device)
                     logits_p = model(ids_p, mask_p, tok_spans_p, use_bf16=use_bf16).detach().cpu().numpy()
@@ -982,7 +1010,7 @@ def fit(
                     _tokenize_section_for_torch(tokenizer, sec['paragraphs'], max_length=MAX_LENGTH)
                     for sec in eligible_sections
                 ]
-                for in_ids_w, attn_w, tok_spans_w, _, _ in pretok[:LATENCY_WARMUP_SECTIONS]:
+                for in_ids_w, attn_w, tok_spans_w, _, _, _ in pretok[:LATENCY_WARMUP_SECTIONS]:
                     ids_w = torch.tensor([in_ids_w], dtype=torch.long, device=device)
                     mask_w = torch.tensor([attn_w], dtype=torch.long, device=device)
                     _ = model(ids_w, mask_w, tok_spans_w, use_bf16=use_bf16)
@@ -990,7 +1018,7 @@ def fit(
                     torch.cuda.synchronize(device)
 
                 lat_ms: list[float] = []
-                for in_ids_l, attn_l, tok_spans_l, _, _ in pretok:
+                for in_ids_l, attn_l, tok_spans_l, _, _, _ in pretok:
                     ids_l = torch.tensor([in_ids_l], dtype=torch.long, device=device)
                     mask_l = torch.tensor([attn_l], dtype=torch.long, device=device)
                     if use_bf16:
@@ -1016,6 +1044,7 @@ def fit(
                     'card': torch.cuda.get_device_name(device) if use_bf16 else None,
                     'precision': precision,
                     'batch_size': 1,
+                    'timing_scope': 'gpu_forward_pass_after_pretokenization_and_h2d_copy',
                     'n_warmup': min(LATENCY_WARMUP_SECTIONS, len(pretok)),
                     'n_sections': len(pretok),
                     'median_ms_per_section': float(np.median(lat_arr)),
@@ -1026,8 +1055,10 @@ def fit(
                 }
                 ood._atomic_json(out / 'latency.json', latency_payload)
 
-        total_trunc_sections += fold_trunc_secs
-        total_trunc_sentences += fold_trunc_sents
+        total_train_trunc_sections += fold_train_trunc_secs
+        total_train_trunc_sentences += fold_train_trunc_sents
+        total_eval_trunc_sections += fold_eval_trunc_secs
+        total_eval_trunc_sentences += fold_eval_trunc_sents
         fold_summaries[str(fold)] = {
             'seed': seed,
             'n_train_docs': len(train_docs),
@@ -1035,12 +1066,16 @@ def fit(
             'n_val_sections': len(val_sections),
             'pos_weight': pos_weight_val,
             'epoch_losses': epoch_losses,
+            'n_train_truncated_sections': fold_train_trunc_secs,
+            'n_train_truncated_sentences': fold_train_trunc_sents,
+            'n_eval_truncated_sections': fold_eval_trunc_secs,
+            'n_eval_truncated_sentences': fold_eval_trunc_sents,
             'wall_seconds': time.perf_counter() - fold_t0,
         }
 
-        del model, encoder, opt
+        del model, encoder
         gc.collect()
-        if use_bf16:
+        if device.type == 'cuda':
             torch.cuda.empty_cache()
 
     if not np.all(np.isfinite(oof_logits)):
@@ -1075,8 +1110,12 @@ def fit(
         'n_folds': N_FOLDS,
         'epochs': epochs,
         'moves_per_section_per_epoch': moves_per_section,
-        'n_truncated_sections': total_trunc_sections,
-        'n_truncated_sentences': total_trunc_sentences,
+        'n_truncated_sections': total_train_trunc_sections + total_eval_trunc_sections,
+        'n_truncated_sentences': total_train_trunc_sentences + total_eval_trunc_sentences,
+        'n_train_truncated_sections': total_train_trunc_sections,
+        'n_train_truncated_sentences': total_train_trunc_sentences,
+        'n_eval_truncated_sections': total_eval_trunc_sections,
+        'n_eval_truncated_sentences': total_eval_trunc_sentences,
         'wall_seconds': time.perf_counter() - t_start,
         'folds': fold_summaries,
         'latency_median_ms': latency_payload['median_ms_per_section'] if latency_payload else None,
@@ -1306,12 +1345,12 @@ def evaluate(
     fold_of_doc: dict[str, int] = {k: int(v) for k, v in manifest['fold_of_doc'].items()}
     pa_meta: list[dict] = manifest['part_a']['all_items_meta']
 
-    npz = np.load(out / 'oof_predictions.npz', allow_pickle=False)
-    pred_ids = [str(x) for x in npz['item_ids'].tolist()]
-    pred_logits = np.asarray(npz['logits'], dtype=np.float64)
-    pred_y = np.asarray(npz['y'], dtype=np.int8)
-    pred_folds = np.asarray(npz['folds'], dtype=np.int64)
-    pred_bge = np.asarray(npz['bge_centred_loo'], dtype=np.float64)
+    with np.load(out / 'oof_predictions.npz', allow_pickle=False) as npz:
+        pred_ids = [str(x) for x in npz['item_ids'].tolist()]
+        pred_logits = np.asarray(npz['logits'], dtype=np.float64)
+        pred_y = np.asarray(npz['y'], dtype=np.int8)
+        pred_folds = np.asarray(npz['folds'], dtype=np.int64)
+        pred_bge = np.asarray(npz['bge_centred_loo'], dtype=np.float64)
 
     meta_ids = [str(m['item_id']) for m in pa_meta]
     if pred_ids != meta_ids:

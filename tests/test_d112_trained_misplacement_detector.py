@@ -396,8 +396,9 @@ class TestD112TrainedMisplacementDetector(unittest.TestCase):
             pos = idx + len(tok)
         offsets.append((0, 0))
 
-        tok_spans, n_trunc = m97.map_char_spans_to_token_spans(char_spans, offsets)
+        tok_spans, valid_mask, n_trunc = m97.map_char_spans_to_token_spans(char_spans, offsets)
         self.assertEqual(n_trunc, 0)
+        self.assertEqual(valid_mask, [True, True, True, True])
         self.assertEqual(len(tok_spans), 4)
         # Each sentence has 2 words -> each span covers exactly 2 tokens and excludes [P1]/[P2]
         for (t0, t1) in tok_spans:
@@ -409,6 +410,142 @@ class TestD112TrainedMisplacementDetector(unittest.TestCase):
         self.assertEqual(pooled.shape, (4, 3))
         for i, (t0, t1) in enumerate(tok_spans):
             np.testing.assert_allclose(pooled[i], hidden[t0:t1].mean(axis=0))
+
+    def test_map_char_spans_valid_mask_excludes_truncated_and_empty_sentences(self) -> None:
+        paragraphs = [
+            ['Alpha one.', '', 'Beta two.'],
+            ['Gamma three.', 'Delta four.'],
+        ]
+        text, char_spans = m97.format_section_with_spans(paragraphs)
+        # Build word offsets covering only through "Beta two." (truncating paragraph 2)
+        cutoff = text.index('[P2]')
+        offsets: list[tuple[int, int]] = [(0, 0)]
+        pos = 0
+        for tok in text[:cutoff].split(' '):
+            if not tok:
+                continue
+            idx = text.index(tok, pos)
+            offsets.append((idx, idx + len(tok)))
+            pos = idx + len(tok)
+        offsets.append((0, 0))
+
+        tok_spans, valid_mask, n_trunc = m97.map_char_spans_to_token_spans(char_spans, offsets)
+        self.assertEqual(len(tok_spans), 5)
+        self.assertEqual(valid_mask, [True, False, True, False, False])
+        self.assertEqual(n_trunc, 3)
+
+        last_valid_tok = len(offsets) - 2
+        for idx, is_valid in enumerate(valid_mask):
+            if not is_valid:
+                self.assertEqual(tok_spans[idx], (last_valid_tok, last_valid_tok + 1))
+
+        # Also verify _tokenize_section_for_torch propagates valid_mask & n_trunc
+        def _fake_tokenizer(inp: str, **kwargs: object) -> dict:
+            max_len = int(kwargs['max_length'])
+            kept = offsets[:max_len]
+            return {
+                'input_ids': list(range(len(kept))),
+                'attention_mask': [1] * len(kept),
+                'offset_mapping': kept,
+            }
+
+        in_ids, attn, spans2, vmask2, skeys2, n_tr2 = m97._tokenize_section_for_torch(
+            _fake_tokenizer, paragraphs, max_length=len(offsets),
+        )
+        self.assertEqual(len(in_ids), len(offsets))
+        self.assertEqual(len(attn), len(offsets))
+        self.assertEqual(spans2, tok_spans)
+        self.assertEqual(vmask2, [True, False, True, False, False])
+        self.assertEqual(skeys2, [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1)])
+        self.assertEqual(n_tr2, 3)
+
+    def test_build_eligible_sections_and_eval_items_real_mv84_plan_schema(self) -> None:
+        from experiments import d112_5x_g05_operational_discovery as g05
+
+        roles = [
+            'claim', 'evidence', 'background', 'method', 'result',
+            'discussion', 'conclusion', 'transition', 'other',
+        ]
+        marks = list(g05.PASSING_MARKS) + ['mark_extra_a', 'mark_extra_b']
+        self.assertEqual(len(roles), 9)
+        self.assertEqual(len(marks), 9)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mv84 = root / 'mv84'
+            units = root / 'units' / 'units-sentence.jsonl'
+            vecs = root / 'vectors'
+            mv84.mkdir(parents=True, exist_ok=True)
+            vecs.mkdir(parents=True, exist_ok=True)
+
+            # Real mv84/plan.json schema: roles, marks, active_heads (NO head_classes or heads keys!)
+            _write_json(mv84 / 'plan.json', {
+                'roles': roles,
+                'marks': marks,
+                'active_heads': ['role', *marks],
+            })
+
+            sec_rows: list[dict] = []
+            tbl_rows: list[dict] = []
+            unit_rows: list[dict] = []
+            rng = np.random.default_rng(77)
+
+            for d_i, doc in enumerate(('doc_00', 'doc_01')):
+                sec = 'sec_1'
+                paras = [
+                    [f'Doc {d_i} para 0 sent 0 unique.', f'Doc {d_i} para 0 sent 1 unique.'],
+                    [f'Doc {d_i} para 1 sent 0 unique.', f'Doc {d_i} para 1 sent 1 unique.'],
+                ]
+                sec_rows.append({
+                    'doc': doc,
+                    'section': sec,
+                    'paragraphs': [{'frame': p} for p in paras],
+                })
+                local_sent = 0
+                for p in paras:
+                    for text in p:
+                        unit_rows.append({'doc_id': doc, 'text': text})
+                        tbl_rows.append({
+                            'doc': doc,
+                            'section': sec,
+                            'sentence': local_sent,
+                            'fold': d_i,
+                            'use': 'main',
+                            'counts': True,
+                            'role': {'A': 'claim', 'B': 'claim'},
+                            'marks': {m: {'A': 'no', 'B': 'no'} for m in marks},
+                        })
+                        local_sent += 1
+
+            _write_jsonl(mv84 / 'sections_compat.jsonl', sec_rows)
+            _write_jsonl(mv84 / 'table_compat.jsonl', tbl_rows)
+            _write_jsonl(units, unit_rows)
+
+            n_total_sents = len(unit_rows)
+            raw_vecs = rng.normal(0.0, 1.0, size=(n_total_sents, 8)).astype(np.float32)
+            raw_vecs /= np.linalg.norm(raw_vecs, axis=1, keepdims=True)
+            np.save(vecs / 'vectors-sentence.npy', raw_vecs)
+
+            pred_arrays: dict[str, np.ndarray] = {
+                'shared__role': np.full((2, n_total_sents, 9), 1.0 / 9.0, dtype=np.float64),
+            }
+            for m in marks:
+                pred_arrays[f'shared__{m}'] = np.full((2, n_total_sents, 2), 0.5, dtype=np.float64)
+            np.savez(mv84 / 'predictions.npz', **pred_arrays)
+
+            eligible_sections, eval_items, all_docs, fold_of_doc = (
+                m97._build_eligible_sections_and_eval_items(mv84, units, vecs)
+            )
+            self.assertEqual(all_docs, ['doc_00', 'doc_01'])
+            self.assertEqual(fold_of_doc, {'doc_00': 0, 'doc_01': 1})
+            self.assertEqual(len(eligible_sections), 2)
+            for sec_obj in eligible_sections:
+                self.assertEqual(sec_obj['eligible_para_ids'], [0, 1])
+                self.assertEqual(len(sec_obj['paragraphs']), 2)
+            # 2 sections * (4 unperturbed negatives + 1 planted positive) = 10 eval items
+            self.assertEqual(len(eval_items), 10)
+            self.assertEqual(sum(it['y'] for it in eval_items), 2)
+            self.assertEqual(sum(1 - it['y'] for it in eval_items), 8)
 
     def test_evaluate_oof_logistic_bootstrap_and_parity(self) -> None:
         with tempfile.TemporaryDirectory() as td:
