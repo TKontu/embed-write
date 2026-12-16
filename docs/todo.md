@@ -32,7 +32,7 @@ Track E can start today. Track R decides whether the project continues.
 
 | Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |
 |---|---|---|---|---|---|---|
-| `todo-01-experiments.md` | Gates G-01 to G-12 | 107 | 74 | 17 | 16 | 22 |
+| `todo-01-experiments.md` | Gates G-01 to G-12 | 108 | 75 | 17 | 16 | 22 |
 | `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 22 |
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 27 | 27 | 0 | 0 | 26 |
 | `todo-04-analysis.md` | Pattern model, two-layer analysis | 48 | 46 | 0 | 2 | 18 |
@@ -41,7 +41,7 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
 | `todo-09-corpus.md` | Reference corpus, annotation, source items | 98 | 83 | 11 | 4 | 57 |
-| **Total** | | **465** | **403** | **39** | **23** | **174** |
+| **Total** | | **466** | **404** | **39** | **23** | **174** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -86,6 +86,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 ## Critical path
 
 **DeepSeek spend on this line (D-094, cap 20 USD, no run starts that could bring it above 18): 1.54 USD after MV-40, MV-56, and MV-42** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 cumulative = `1.5396` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
+
+**Round 169 update (2026-12-16, D-116 operator ruling + Project Gutenberg addendum):** Added **`OOD-01`** (`docs/todo-01-experiments.md`, `174/466` done) authorizing a separate gitignored cross-domain public OOD evaluation pool (`output/public-ood-eval/`, ~36–48 docs spanning CC-BY arXiv STEM/econ/social-science papers + public-domain Project Gutenberg non-fiction essays/treatises, keeping private locked `test_half` completely untouched) evaluated via the same dual-teacher local pipeline (`c0.gemma-26b` + `c2.qwen3.8-27b-hq`, Gemma notice permitted for HF release) + zero-shot `5×` `MV-84` under `gq` leases and D-034/D-023. `MV-90` Step 1 (`PR #1552`, `e36960e`) merged (`A478` Step 2 running); `MV-91` (`PR #1553`, `A476-2`) and `MV-92` (`PR #1554`, `A477-2`) in bounded D-034 repair; `A470` (`MV-88` Step 2) queued on dual 3090s; `OOD-01` Step 1 (`A479`) scheduled alongside them.
 
 **Strategic Round 167 re-ranking (2026-12-16, D-115, D-014 strong model):** Phase 0 stays open (`0/12` gates `passed`, `174/465` done, nightly CI green `49817840345`, DeepSeek `1.54/20.00 USD`, zero human judgment on D-112 v3 while `MV-33`/`MV-43` stay non-blocking per D-110). Now that `MV-84` (`5×` `ModernBERT-large`, `role κ = 0.7257`, `7/7` passing marks `0.7647..0.9328`, `0` stalls) and `MV-89` (`3×` `G-04.4`/`LY-03` triage, `60.33%` accepted at `9.98%` err) are audited and published on `embed-write-log` (`A474`, `PR #1551`, merge `22233d4`) — and the remaining post-`MV-78` discovery pool covers only `4` documents (`0` fold-2 docs) — the D-112 critical path re-ranks from raw scaling/pairwise AUCs to **operational gate-bar verification on `5×` `MV-84` and offline `G-03` embedding benchmarking**: (a) carry `A470` (`MV-88` `5×` `ModernBERT-base` dual-3090 fits); (b) **`MV-90`** (`A475` Step 1, pure CPU, `$0.00`): `5×` `MV-84` full 10-head `G-04.2`/`G-04.4`/`LY-03`/`LY-07` per-role/per-mark visibility bands (`<=10%`/`10–30%`/`>30%`), OOF calibration/triage paired vs `MV-76`, and `K=1` (`~40 ms/sec`) vs `K=3` live-latency trade-off; (c) **`MV-91`** (`A476` Step 1, pure CPU, `$0.00`): `5×` `MV-84` & BGE-M3 `G-05` operational `P >= 0.70 @ R >= 0.50` and `<= 1` false flag/unperturbed doc discovery on placement, missing moves, and D-091 derived `unsupported`/`overreach` base rates; (d) **`MV-92`** (`A477` Step 1, offline RTX 3090s `c0`/`c2`, `$0.00`, frozen ahead per D-102 right behind `MV-88`): `G-03` (`G-03.2`–`G-03.5`) late-chunking, OOF ZCA-whitening & `MV-84` OOF representation benchmark across all `24` docs (`6,037` sents) on move classification, cross-doc exemplar retrieval (`EX-02`), placement (`MV-86`), and latency/truncated dims.
 

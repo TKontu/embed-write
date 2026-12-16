@@ -1705,5 +1705,18 @@ expert judged anything; none is gate evidence.
 - **Unchanged:** I1–I9, D-019, D-023, D-034, D-039, D-050, D-069, D-079, D-080, D-089, D-094, D-100, D-102, D-108, D-110, D-111, D-112, D-113, D-114.
 - **Overturn:** the operator any item; the loop manager any planner choice (D-031).
 
+## D-116 — Cross-domain public OOD evaluation pool (arXiv CC-BY + Project Gutenberg public-domain prose) for zero-shot `MV-84` evaluation (2026-12-16, operator ruling + addendum via loop-manager; recorded by planner in supervised round 169)
+
+- **Context:** All D-112 multi-head encoder evaluations to date (`MV-68`–`MV-84`, `MV-88`–`MV-92`) have measured in-domain held-out documents from the private discovery split while keeping the locked private `test_half` untouched. To measure genuine cross-domain generalization of our distilled `5×` `ModernBERT-large` model (`MV-84`) across unseen domains, prose styles, and rare marks without burning private `test_half`, the operator authorized a larger open-license/public-domain OOD evaluation pool.
+- **Ruling (15:31Z) + Addendum (15:32Z):**
+  1. **Cross-domain public OOD pool (~30–50 documents):** Authorized to fetch open-license (`CC-BY` / permissive) arXiv papers spanning diverse domains (e.g., CS, physics, engineering/`eess`, quantitative biology, statistics, economics/social sciences) **plus** public-domain documents from Project Gutenberg (specifically non-fiction / essays / treatises / humanities & social-science prose) so the OOD pool covers non-STEM essay/prose styles as well as STEM/econ/social-science papers.
+  2. **Private locked `test_half` untouched:** Keep the private corpus locked `test_half` completely untouched (zero overlap, do not burn `test_half` yet).
+  3. **Strict separation & provenance manifest (respecting I9):** Store the public OOD pool strictly separate from the private corpus under gitignored `output/public-ood-eval/` with an explicit license / public-domain provenance / source URL / SHA-256 manifest. No private corpus text may mix with it; network access is restricted to an explicit opt-in offline-dataset-prep CLI `fetch` step (never in product code, unit tests, or offline scoring/evaluation).
+  4. **Same dual-teacher closed-labelling & zero-shot `MV-84` evaluation under `gq` leases:** Run the same D-112 v3 dual-teacher local closed-labelling pipeline (`c0.gemma-26b` + `c2.qwen3.8-27b-hq`, `$0.00` USD cloud spend, under `gq` leases and D-089 unload rules; operator also confirmed the Gemma notice may be included if publishing a distilled checkpoint on Hugging Face later) to evaluate `MV-84` zero-shot OOD across all domains and rare marks, reporting per-domain breakdowns and whole-document cluster bootstrap 95% CIs under D-034 Step 1 freeze -> Step 2 run -> D-023 clean-room audit.
+  5. **Scheduling:** Record in `docs/decisions.md` and `docs/todo-01-experiments.md` (`OOD-01`) and schedule alongside ongoing D-115 work (`MV-88`, `MV-90`, `MV-91`, `MV-92`) without interrupting active lanes.
+- **Unchanged:** I1–I9, D-019, D-023, D-034, D-039, D-050, D-069, D-081, D-089, D-094, D-102, D-108, D-110, D-111, D-112, D-113, D-115, and strict private-corpus / `test_half` isolation.
+- **Overturn:** the operator.
+
+
 
 
