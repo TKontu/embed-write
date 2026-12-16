@@ -191,6 +191,14 @@ def check_config(config, report_marks):
     lw = _req(heads, 'loss_weights', lambda x: isinstance(x, dict), 'config.heads')
     if set(lw) != set(active) or not all(_is_num(v) and v > 0 for v in lw.values()):
         raise SystemExit('refused: config.heads.loss_weights must give a positive weight for every active head')
+    mpw = heads.get('mark_pos_weights')
+    if mpw is not None:
+        if not isinstance(mpw, dict):
+            raise SystemExit('refused: config.heads.mark_pos_weights must be a dict')
+        if not set(mpw) <= active_marks:
+            raise SystemExit('refused: config.heads.mark_pos_weights keys must be active binary marks')
+        if not all(_is_num(v) and v > 0 for v in mpw.values()):
+            raise SystemExit('refused: config.heads.mark_pos_weights values must be finite positive numbers')
 
     _req(config, 'top_up_in_train', _is_bool, 'config')
 
@@ -486,20 +494,44 @@ def _read_table(path, sections_by_key, roles, marks):
     return rows, fold_of_doc, len(fold_ids)
 
 
-def class_share_loss_of(units, head):
+def class_share_loss_of(units, head, pos_weight=None):
     """MV-47/MV-54 class-share loss for one head over training units."""
     pooled = np.concatenate([u['targets']['shared'][head] for u in units], axis=0).sum(axis=0)
-    total = float(pooled.sum())
-    if total <= 0.0:
+    if pos_weight is not None:
+        if not _is_num(pos_weight) or pos_weight <= 0:
+            raise ValueError('pos_weight must be a finite positive number')
+    if pos_weight is None or float(pos_weight) == 1.0:
+        total = float(pooled.sum())
+        if total <= 0.0:
+            return 0.0
+        share = pooled / total
+        log_share = np.log(np.where(share > 0, share, 1.0))
+        unit_losses = []
+        for u in units:
+            t = u['targets']['shared'][head]
+            has = t.sum(axis=1) > 0
+            if has.any():
+                unit_losses.append(float(-(t[has] @ log_share).mean()))
+            else:
+                unit_losses.append(0.0)
+        return float(np.mean(unit_losses))
+    if pooled.shape != (2,):
+        raise ValueError('pos_weight is only valid for binary mark heads with 2 classes')
+    class_w = np.array([1.0, float(pos_weight)], dtype=np.float64)
+    w_pooled = pooled * class_w
+    w_total = float(w_pooled.sum())
+    if w_total <= 0.0:
         return 0.0
-    share = pooled / total
+    share = w_pooled / w_total
     log_share = np.log(np.where(share > 0, share, 1.0))
     unit_losses = []
     for u in units:
         t = u['targets']['shared'][head]
         has = t.sum(axis=1) > 0
         if has.any():
-            unit_losses.append(float(-(t[has] @ log_share).mean()))
+            tw = t[has] * class_w
+            denom = float(tw.sum())
+            unit_losses.append(float(-(tw @ log_share).sum() / denom) if denom > 0.0 else 0.0)
         else:
             unit_losses.append(0.0)
     return float(np.mean(unit_losses))
@@ -648,10 +680,11 @@ def build_plan(files):
         if 'shared' not in u['targets']:
             u['targets']['shared'] = {h: shared_targets[h][a:b].copy() for h in active_heads}
 
+    mpw = config['heads'].get('mark_pos_weights') or {}
     csl = []
     for f in range(n_folds):
         train_units = [u for u in units if u['fold'] != f]
-        csl.append({h: class_share_loss_of(train_units, h) for h in active_heads})
+        csl.append({h: class_share_loss_of(train_units, h, pos_weight=mpw.get(h)) for h in active_heads})
 
     snapshot = {
         'row': 'MV-58',
@@ -822,12 +855,23 @@ class TorchEngine:
         return MultiHeadTagger()
 
     @staticmethod
-    def _loss_of(logits, target):
+    def _loss_of(logits, target, pos_weight=None):
         import torch
+        if pos_weight is not None and (not _is_num(pos_weight) or pos_weight <= 0):
+            raise ValueError('pos_weight must be a finite positive number')
         has = target.sum(dim=1) > 0
         if not has.any():
             return logits.sum() * 0.0
-        return -(target * torch.log_softmax(logits, dim=1)).sum(dim=1)[has].mean()
+        if pos_weight is None or float(pos_weight) == 1.0:
+            return -(target * torch.log_softmax(logits, dim=1)).sum(dim=1)[has].mean()
+        if logits.ndim != 2 or target.ndim != 2 or logits.shape[1] != 2 or target.shape[1] != 2:
+            raise ValueError('pos_weight is only valid for binary mark heads with shape (N, 2)')
+        class_w = torch.tensor([1.0, float(pos_weight)], dtype=target.dtype, device=target.device)
+        wt = target * class_w
+        denom = wt.sum(dim=1)[has].sum()
+        if denom <= 0:
+            return logits.sum() * 0.0
+        return -(wt * torch.log_softmax(logits, dim=1)).sum(dim=1)[has].sum() / denom
 
     def fit(self, units, arm, active_heads, fold, seed, config):
         import torch
@@ -836,6 +880,7 @@ class TorchEngine:
         epochs = tr['epochs']
         step = tr['sections_per_update']
         lw = config['heads']['loss_weights']
+        mpw = config['heads'].get('mark_pos_weights') or {}
         use_weights = (arm == 'shared')
         total_updates = max(1, math.ceil(len(units) / step) * epochs)
         warm = math.ceil(total_updates * tr['warmup_share'])
@@ -871,7 +916,7 @@ class TorchEngine:
                     total_loss = None
                     for h in active_heads:
                         target = torch.tensor(u['targets'][arm][h], dtype=torch.float32, device=self.device)
-                        hl = self._loss_of(logits_map[h], target)
+                        hl = self._loss_of(logits_map[h], target, pos_weight=mpw.get(h))
                         val = float(hl.item())
                         ep_seen[h].append(val)
                         if not math.isfinite(val):
