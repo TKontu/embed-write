@@ -359,11 +359,11 @@ class TestBuildDevLog(unittest.TestCase):
                 )
                 self.assertIn("<figcaption>", fig_html, f"Figure #{fig_id} must have a <figcaption>")
 
-            # Plot 1 (North Star) includes 0.60 bar + LLM ceiling & small-model MV labels (incl. MV-71, MV-72, MV-73 & MV-74).
+            # Plot 1 (North Star) includes 0.60 bar + LLM ceiling & small-model MV labels (incl. MV-71..MV-75).
             ns_svg = fig_map["fig-north-star"]
-            for tok in ("0.60", "MV-42", "MV-63", "MV-64", "MV-67", "MV-71", "MV-73", "MV-69", "MV-70", "MV-72", "MV-74"):
+            for tok in ("0.60", "MV-42", "MV-63", "MV-64", "MV-67", "MV-71", "MV-73", "MV-69", "MV-70", "MV-72", "MV-74", "MV-75"):
                 self.assertIn(tok, ns_svg, f"North Star plot missing {tok!r}")
-            for val_tok in (">0.62<", ">0.82<"):
+            for val_tok in (">0.64<", ">0.88<"):
                 self.assertIn(val_tok, ns_svg, f"North Star plot missing endpoint label {val_tok!r}")
 
             # Plot 2 (Backlog burndown) includes Total / Open / Done labels and polyline/path.
@@ -797,19 +797,19 @@ class TestBuildDevLog(unittest.TestCase):
                 "3.12%",
                 "0.8674",
                 "MV-74",
-                "2,432",
-                "113",
+                "0.6195",
+                "0.8236",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-73/MV-74 token {tok!r} in rendered HTML")
 
             self.assertNotIn("MV-73 Step 2 running", html_text)
             self.assertNotIn("MV-74 Step 2 running", html_text)
 
-    def test_mv74_audited_metrics_mv75_running_mv76_planned(self) -> None:
+    def test_mv74_audited_metrics_and_mv75_audited_status(self) -> None:
         from scripts import build_dev_log
 
         readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
-        for key in ("MV-73", "MV-74", "MV-75"):
+        for key in ("MV-73", "MV-74", "MV-75", "MV-76", "MV-77"):
             self.assertIn(key, readings, f"Missing reading entry: {key}")
 
         # MV-74 audited D-112 2x pooled scaling (MV-64 + MV-67) multi-head rehearsal
@@ -835,16 +835,44 @@ class TestBuildDevLog(unittest.TestCase):
         for tok in ("2,432 main sentences", "24 disjoint non-MV-33 docs", "113 sections", "7 corpus areas"):
             self.assertIn(tok, mv74["population"], f"Missing MV-74 population token {tok!r}")
 
-        # MV-75 frozen Step 1 (3x pooled scaling rehearsal)
+        # MV-75 audited Step 2 (3x pooled scaling rehearsal)
         mv75 = readings["MV-75"]
-        self.assertEqual(mv75["source"], "docs/discovery/d112-pooled-3x-rehearsal-r313.md")
-        self.assertEqual(mv75["status_label"], "Frozen")
+        self.assertEqual(mv75["source"], "docs/discovery/d112-pooled-3x-rehearsal-results-r313.md")
+        self.assertEqual(mv75["status_label"], "Provisional")
+        for tok in (
+            "0.6440",
+            "[0.6093, 0.6717]",
+            "0.6388",
+            "+0.0051",
+            "8/10",
+            "7/10",
+            "+0.0946",
+            "+0.1155",
+            "0.8849",
+            "0.8151",
+            "0.7589",
+            "0.6936",
+            "0 stalls",
+            "0.000e+00",
+        ):
+            self.assertIn(tok, mv75["reading"], f"Missing MV-75 metric {tok!r}")
         for tok in ("3,633 main sentences", "160 sections", "24 disjoint non-MV-33 docs", "7 corpus areas"):
             self.assertIn(tok, mv75["population"], f"Missing MV-75 population token {tok!r}")
 
+        # MV-76 and MV-77 frozen Step 1 entries
+        mv76 = readings["MV-76"]
+        self.assertEqual(mv76["source"], "docs/discovery/d112-pooled-3x-large-rehearsal-r313.md")
+        self.assertEqual(mv76["status_label"], "Frozen")
+        self.assertIn("3,633 main sentences", mv76["population"])
+
+        mv77 = readings["MV-77"]
+        self.assertEqual(mv77["source"], "docs/discovery/d112-pooled-3x-marks-rehearsal-r313.md")
+        self.assertEqual(mv77["status_label"], "Frozen")
+        self.assertIn("3,633 main sentences", mv77["population"])
+
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
-            out_dir = tmp_path / "mv74-mv75-mv76-out"
+            out_dir = tmp_path / "mv75-mv78-out"
             build_dev_log.build_dev_log(
                 repo_root=REPO_ROOT,
                 out_dir=out_dir,
@@ -854,36 +882,81 @@ class TestBuildDevLog(unittest.TestCase):
             build_dev_log.check_privacy(html_text)
 
             for tok in (
-                "MV-74",
-                "0.6195",
-                "[0.5734, 0.6580]",
-                "0.6333",
-                "-0.0138",
-                "+0.0786",
-                "+0.0878",
-                "6/9",
-                "4/9",
-                "0.8236",
-                "0.7681",
-                "0.000e+00",
-                "2,432",
-                "113",
+                "Best student (MV-75)",
                 "MV-75",
+                "0.6440",
+                "[0.6093, 0.6717]",
+                "0.6388",
+                "+0.0051",
+                "8/10",
+                "7/10",
+                "+0.0946",
+                "+0.1155",
+                "0.8849",
+                "0.8151",
+                "0.000e+00",
                 "3,633",
+                "160",
+                "1×→2×→3×",
                 "MV-76",
                 "ModernBERT-large",
+                "395M",
+                "MV-77",
+                "heading/para",
+                "MV-78",
+                "2,400",
+                "LP-19",
+                "nightly CI",
                 "AP-06",
-                "LB-05",
-                "LB-02",
-                "LB-03",
+                "I9",
             ):
-                self.assertIn(tok, html_text, f"Missing required MV-74/75/76/Track-E token {tok!r} in rendered HTML")
+                self.assertIn(tok, html_text, f"Missing required MV-75..MV-78/CI/Track-E token {tok!r} in rendered HTML")
 
-            # Provenance pointer reflects audited MV-74, running MV-75, and planned MV-76.
-            self.assertIn("MV-74 audited", html_text)
-            self.assertIn("MV-75 Step 2 running", html_text)
-            self.assertIn("MV-76 planned", html_text)
-            self.assertNotIn("MV-74 Step 2 running", html_text)
+            # Provenance pointer & status reflect audited MV-75, running MV-76 & MV-77, and planned MV-78.
+            self.assertIn("MV-75 audited", html_text)
+            self.assertIn("MV-76 &amp; MV-77 Step 2 running", html_text)
+            self.assertIn("MV-78 planned", html_text)
+            self.assertNotIn("Best student (MV-74)", html_text)
+            self.assertNotIn("MV-75 Step 2 running", html_text)
+            self.assertNotIn("MV-76 planned", html_text)
+            # Nit 3: AP-06 must not be grouped under "behind I6 flags".
+            self.assertIsNone(
+                re.search(r"AP-06[^.<]*behind I6 flags", html_text),
+                "AP-06 enforces offline-first invariant I9 and must not be grouped under 'behind I6 flags'",
+            )
+
+    def test_a434_nits_dynamic_stall_parsing_and_no_stale_mv72_fallbacks(self) -> None:
+        from scripts import build_dev_log
+
+        # Nit 1: fits_pooled_m parses actual stall counts instead of hardcoding "0 stalls".
+        synthetic_pooled = (
+            "# MV-99 · D-112 pooled multi-head rehearsal: step 2 execution results\n\n"
+            "- **Headline outcome (`results.json['complete'] = true`):**\n"
+            "  - fitting **`32` models** (`16` `shared`, `16` `only:role`; **`2` replacements** across all `5` folds; "
+            "`0` non-finite models; `0` short cells).\n"
+            "  - (**`2` stalls** on `shared` across all `10` heads and **`1` stall** on `only:role`).\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_repo = pathlib.Path(tmp)
+            doc_rel = "docs/discovery/synthetic-pooled.md"
+            doc_path = tmp_repo / doc_rel
+            doc_path.parent.mkdir(parents=True, exist_ok=True)
+            doc_path.write_text(synthetic_pooled, encoding="utf-8")
+            parsed = build_dev_log._parse_single_reading(
+                tmp_repo,
+                {"item": "MV-99", "path": doc_rel, "kind": "rehearsal", "scope": "Synthetic pooled"},
+            )
+            self.assertIsNotNone(parsed)
+            assert parsed is not None
+            self.assertIn("3 stalls", parsed["reading"])
+            self.assertNotIn("0 stalls", parsed["reading"])
+
+        # Nit 2: _render_north_star_svg fallback endpoints reflect MV-75 (0.64 / 0.88), not stale MV-72 (0.47 / 0.79).
+        svg_fallback = build_dev_log._render_north_star_svg({})
+        self.assertIn(">0.64<", svg_fallback)
+        self.assertIn(">0.88<", svg_fallback)
+        self.assertNotIn(">0.47<", svg_fallback)
+        self.assertNotIn(">0.79<", svg_fallback)
 
     def test_parse_todo_md_extracts_standing_summary_from_fixture(self) -> None:
         from scripts import build_dev_log
