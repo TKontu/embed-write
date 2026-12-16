@@ -84,7 +84,7 @@ TEMPERATURE = 0.0
 MAX_TOKENS = 256
 PROMPT_MAX_CHARS = 32000
 MAX_ATTEMPTS = 3
-HTTP_TIMEOUT = 120.0
+HTTP_TIMEOUT = 600.0
 
 N_FOLDS = rescue.N_FOLDS
 BOOTSTRAP_DRAWS = 2000
@@ -282,16 +282,33 @@ def _seeds_dict() -> dict[str, int]:
     }
 
 
-def build_d089_unload_command(model_id: str = '$GQ_MODEL', note: str = 'embed-write MV-94 unload') -> str:
-    """Return the exact D-089 conditional llama-swap unload command."""
+def build_d089_unload_command(
+    model_id: str | None = None,
+    note: str = 'embed-write MV-94 unload',
+    *,
+    out: Path = OUT,
+) -> str:
+    """Return the card-agnostic D-089 conditional llama-swap unload command."""
+    if model_id is None:
+        summary_path = Path(out) / 'verify_summary.json'
+        prefix = (
+            'MODEL_ID=$(/work/embed-write/.venv/bin/python -c '
+            f'"import json; print(json.load(open(\'{summary_path}\'))[\'model\'])") && '
+            '[ -n "$MODEL_ID" ] && '
+        )
+        target = '"$MODEL_ID"'
+    else:
+        prefix = ''
+        target = model_id
     return (
-        f'/work/gpuqueue/bin/gq run -c llm={model_id} -e 1m -n "{note}" -- bash -c \''
+        f'{prefix}'
+        f'/work/gpuqueue/bin/gq run -c llm={target} -e 1m -n "{note}" -- bash -c \''
         'n=$(/work/gpuqueue/bin/gq status | grep -cF "llm=$1"); '
         '[ "$n" = 1 ] || { echo "left loaded: $n leases name $1"; exit 0; }; '
         '. /work/gpuqueue/.env; '
         'printf "header = \\"Authorization: Bearer %s\\"\\n" "$LLAMASWAP_API_KEY" | '
         'curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$1"\' _ '
-        f'{model_id}'
+        f'{target}'
     )
 
 
@@ -323,7 +340,7 @@ def _step2_commands(out: Path, record_path: Path | None) -> dict[str, str]:
             f'/work/embed-write/.venv/bin/python -m experiments.d112_two_layer_slow_verifier verify '
             f'--out {out}{rec_flag}'
         ),
-        'd089_unload': build_d089_unload_command(DEFAULT_MODEL_ALIAS, 'embed-write MV-94 unload'),
+        'd089_unload': build_d089_unload_command(out=out, note='embed-write MV-94 unload'),
         'evaluate': (
             '/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n "embed-write MV-94 evaluate" -- '
             'env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 '
@@ -1112,6 +1129,7 @@ def build_funnel(
 
 # --- Step 2b: Local LLM verifier (fail-closed gq guard, smoke, schema+retry, resumable JSONL) ---------------------
 
+_THINK = re.compile(r'(?:<think>.*?(?:</think>|\Z))|(?:\A.*?</think>)', re.IGNORECASE | re.DOTALL)
 _FENCE_RE = re.compile(r'```(?:json)?\s*(\{.*?\})\s*```', re.S | re.I)
 
 
@@ -1120,10 +1138,15 @@ def _extract_json_object(raw_text: str) -> tuple[dict | None, bool]:
     s = (raw_text or '').strip()
     if not s:
         return None, False
+    stripped = _THINK.sub('', s).strip()
+    repaired = stripped != s
+    s = stripped
+    if not s:
+        return None, False
     try:
         obj = json.loads(s)
         if isinstance(obj, dict):
-            return obj, False
+            return obj, repaired
     except ValueError:
         pass
     m = _FENCE_RE.search(s)

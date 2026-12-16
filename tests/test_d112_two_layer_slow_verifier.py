@@ -169,6 +169,26 @@ class TestMV94TwoLayerSlowVerifier(unittest.TestCase):
             )
             total_pinned = sum(len(v) for v in frz['upstream_sha256'].values())
             self.assertEqual(total_pinned, 13)
+            self.assertEqual(frz['model_spec']['http_timeout_s'], 600.0)
+            unload_cmd = frz['step2_commands']['d089_unload']
+            self.assertNotIn('c0.gemma-26b', unload_cmd)
+            self.assertIn('verify_summary.json', unload_cmd)
+            self.assertIn('llm="$MODEL_ID"', unload_cmd)
+
+    def test_extract_json_object_strips_think_block_with_braces(self) -> None:
+        raw = (
+            '<think>The schema is {"misplaced": bool, "score": 0..5}...</think>\n'
+            '{"misplaced": false, "score": 1, "better_paragraph": null}'
+        )
+        obj, repaired = slow._extract_json_object(raw)
+        self.assertEqual(obj, {'misplaced': False, 'score': 1, 'better_paragraph': None})
+        self.assertTrue(repaired)
+
+        clean_obj, clean_repaired = slow._extract_json_object(
+            '{"misplaced": false, "score": 1, "better_paragraph": null}'
+        )
+        self.assertEqual(clean_obj, {'misplaced': False, 'score': 1, 'better_paragraph': None})
+        self.assertFalse(clean_repaired)
 
     def test_part_a_funnel_blinding_and_cap_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
