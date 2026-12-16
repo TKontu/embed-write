@@ -1020,8 +1020,8 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(mv79_row_m.group(1), "0.8886")
             self.assertNotEqual(mv79_row_m.group(1), "0.8054")
 
-            # Provenance pointer & status reflect audited MV-42..MV-85, queued MV-84 Step 2, active MV-86 Step 1.
-            self.assertIn("MV-42–MV-85 audited; MV-84 5x Step 2 queued; MV-86 Step 1 active", html_text)
+            # Provenance pointer & status reflect audited MV-42..MV-86, running MV-84 Step 2, active MV-87 Step 1.
+            self.assertIn("MV-42–MV-86 audited; MV-84 5x Step 2 running; MV-87 Step 1 active", html_text)
             self.assertNotIn("MV-42–MV-83 audited; MV-84 5x Step 1 running", html_text)
             self.assertNotIn("MV-80 &amp; MV-81 Step 2 running", html_text)
             self.assertNotIn("MV-78 &amp; MV-80 Step 2 running", html_text)
@@ -1169,7 +1169,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 "MV-85",
                 "MV-86",
-                "MV-42–MV-85 audited; MV-84 5x Step 2 queued; MV-86 Step 1 active",
+                "MV-42–MV-86 audited; MV-84 5x Step 2 running; MV-87 Step 1 active",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-78/MV-82/MV-81 token {tok!r} in rendered HTML")
 
@@ -1307,7 +1307,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "+0.1730",
                 "MV-84",
                 "Step 1",
-                "MV-42–MV-85 audited; MV-84 5x Step 2 queued; MV-86 Step 1 active",
+                "MV-42–MV-86 audited; MV-84 5x Step 2 running; MV-87 Step 1 active",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-80/81/83/84 token {tok!r} in rendered HTML")
 
@@ -1400,9 +1400,9 @@ class TestBuildDevLog(unittest.TestCase):
                 "Step 2",
                 "MV-86",
                 "Step 1",
-                "170",
-                "459",
-                "MV-42–MV-85 audited; MV-84 5x Step 2 queued; MV-86 Step 1 active",
+                "171",
+                "460",
+                "MV-42–MV-86 audited; MV-84 5x Step 2 running; MV-87 Step 1 active",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-85/84/86 token {tok!r} in rendered HTML")
 
@@ -1425,11 +1425,108 @@ class TestBuildDevLog(unittest.TestCase):
                 todo_data,
                 decisions,
                 mutated_readings,
-                backlog_history=[{"date": "2026-12-16", "total": 459, "done": 170, "open": 289}],
+                backlog_history=[{"date": "2026-12-16", "total": 460, "done": 171, "open": 289}],
             )
             self.assertIn("0.7123", mutated_html)
             self.assertIn("0.6012", mutated_html)
             self.assertIn("0.6444", mutated_html)
+
+    def test_mv86_audited_placement_rival_metrics_and_mv84_mv87_status(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        self.assertIn("MV-86", readings, "Missing audited reading entry: MV-86")
+
+        # MV-86 audited Step 2 (D-112 v3 Stage-1 Topical-Rival & Hybrid Placement Discovery per D-040 item 4)
+        mv86 = readings["MV-86"]
+        self.assertEqual(mv86["source"], "docs/discovery/d112-placement-rival-results-r313.md")
+        self.assertEqual(mv86["status_label"], "Provisional")
+        for tok in (
+            "topic_beats_role",
+            "roles_redundant_or_marginal_vs_topic",
+            "student_hybrid_neutral_or_mixed_externally",
+            "0.8318",
+            "0.6971",
+            "+0.1348",
+            "0.7885",
+            "0.5835",
+            "+0.2051",
+            "+0.1871",
+            "+0.2273",
+            "+0.0028",
+            "-0.0013",
+            "-0.0001",
+            "+0.0002",
+            "+0.0003",
+        ):
+            self.assertIn(tok, mv86["reading"], f"Missing MV-86 metric {tok!r}")
+        for tok in ("6,037", "pure CPU", "0 GPU fits", "0.00 USD"):
+            self.assertIn(tok, mv86["population"], f"Missing MV-86 population token {tok!r}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            out_dir = tmp_path / "mv86-mv84-mv87-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=_resolve_template_dir(tmp_path),
+            )
+            html_bytes = (out_dir / "index.html").read_bytes()
+            html_text = html_bytes.decode("utf-8")
+            build_dev_log.check_privacy(html_text)
+            self.assertLessEqual(len(html_bytes), 12400)
+
+            for tok in (
+                "MV-86",
+                "topic_beats_role",
+                "roles_redundant_or_marginal_vs_topic",
+                "student_hybrid_neutral_or_mixed_externally",
+                "0.8318",
+                "0.7885",
+                "+0.1348",
+                "+0.2051",
+                "+0.1871",
+                "+0.2273",
+                "+0.0028",
+                "-0.0013",
+                "-0.0001",
+                "+0.0002",
+                "+0.0003",
+                "MV-84",
+                "Step 2",
+                "MV-87",
+                "Step 1",
+                "171",
+                "460",
+                "MV-42–MV-86 audited; MV-84 5x Step 2 running; MV-87 Step 1 active",
+            ):
+                self.assertIn(tok, html_text, f"Missing required MV-86/84/87 token {tok!r} in rendered HTML")
+
+            self.assertNotIn("MV-84 5× queued", html_text)
+            self.assertNotIn("MV-42–MV-85 audited; MV-84 5x Step 2 queued; MV-86 Step 1 active", html_text)
+            self.assertNotIn("MV-86 (rival/hybrid placement, CPU) Step 1", html_text)
+
+            # Dynamic parsing check: mutated MV-86 readings propagate to rendered HTML.
+            mutated_readings = [dict(r) for r in build_dev_log.parse_audited_readings(REPO_ROOT)]
+            for r in mutated_readings:
+                if r["item"] == "MV-86":
+                    r["reading"] = (
+                        r["reading"]
+                        .replace("0.8318", "0.8444")
+                        .replace("+0.1348", "+0.1555")
+                        .replace("+0.0003", "+0.0044")
+                    )
+            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+            mutated_html = build_dev_log.render_html(
+                todo_data,
+                decisions,
+                mutated_readings,
+                backlog_history=[{"date": "2026-12-16", "total": 460, "done": 171, "open": 289}],
+            )
+            self.assertIn("0.8444", mutated_html)
+            self.assertIn("+0.1555", mutated_html)
+            self.assertIn("+0.0044", mutated_html)
 
     def test_a434_nits_dynamic_stall_parsing_and_no_stale_mv72_fallbacks(self) -> None:
         from scripts import build_dev_log
