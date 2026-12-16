@@ -78,6 +78,14 @@ BOOTSTRAP_SEED = 116100
 BOOTSTRAP_DRAWS = 2000
 RELABEL_TARGET_SENTS = 200
 TARGET_SENTS_PER_DOC = 84
+LABEL_CHUNK_SIZE = 10
+LABEL_MAX_TOKENS = 4096
+LABEL_TIMEOUT = 300.0
+MAX_ROLE_PROMPT_BYTES = 45000
+MAX_MARK_PROMPT_BYTES = 20000
+GUTENBERG_MAX_SECTION_SENTS = 50
+GUTENBERG_MAX_SECTION_CHARS = 7000
+GUTENBERG_MIN_BODY_SECTION_SENTS = 16
 MIN_DOCS_DEFAULT = 32
 MIN_PER_STRATUM_DEFAULT = 4
 TARGET_PER_STRATUM_DEFAULT = 5
@@ -216,8 +224,14 @@ VERDICT_RULES = {
         'weak_ood_generalization': 'otherwise',
     },
     'ood_marks_generalization_verdict': {
-        'all_7_passing_marks_generalize': 'all(kappa >= 0.60 for m in PASSING_MARKS)',
-        'majority_passing_marks_generalize': 'sum(kappa >= 0.60 for m in PASSING_MARKS) >= 5',
+        'all_7_passing_marks_generalize': (
+            'all(kappa_050 >= 0.60 for m in PASSING_MARKS)  '
+            '# evaluated at 0.50; kappa_t_in_domain reported alongside'
+        ),
+        'majority_passing_marks_generalize': (
+            'sum(kappa_050 >= 0.60 for m in PASSING_MARKS) >= 5  '
+            '# evaluated at 0.50; kappa_t_in_domain reported alongside'
+        ),
         'marks_degrade_strongly_ood': 'otherwise',
     },
     'ood_stem_vs_prose_gap_verdict': {
@@ -509,37 +523,97 @@ def strip_gutenberg_boilerplate(raw_text: str) -> str:
     return raw_text[m_start.end():m_end.start()].strip()
 
 
-def segment_gutenberg_text(body_text: str, doc_id: str, max_sections: int = 24) -> list[dict]:
-    """Segment cleaned Project Gutenberg body prose into sections & pysbd-segmented paragraphs."""
-    # Normalize line endings and split blank-line paragraphs
+def _split_long_section_paras(
+    paras: list[list[str]],
+    *,
+    max_sents: int = GUTENBERG_MAX_SECTION_SENTS,
+    max_chars: int = GUTENBERG_MAX_SECTION_CHARS,
+) -> list[list[list[str]]]:
+    """Split a section's paragraph frames into coherent contiguous sub-sections bounded by sents & chars."""
+    normalized: list[list[str]] = []
+    for frame in paras:
+        if len(frame) <= max_sents and sum(len(s) for s in frame) <= max_chars:
+            normalized.append(frame)
+            continue
+        # Split an oversized paragraph cleanly on sentence boundaries
+        cur: list[str] = []
+        cur_c = 0
+        for s in frame:
+            if cur and (len(cur) >= max_sents or cur_c + len(s) > max_chars):
+                normalized.append(cur)
+                cur = []
+                cur_c = 0
+            cur.append(s)
+            cur_c += len(s)
+        if cur:
+            normalized.append(cur)
+
+    chunks: list[list[list[str]]] = []
+    cur_paras: list[list[str]] = []
+    cur_sents = 0
+    cur_chars = 0
+    for frame in normalized:
+        f_sents = len(frame)
+        f_chars = sum(len(s) for s in frame)
+        if cur_paras and (cur_sents + f_sents > max_sents or cur_chars + f_chars > max_chars):
+            chunks.append(cur_paras)
+            cur_paras = []
+            cur_sents = 0
+            cur_chars = 0
+        cur_paras.append(frame)
+        cur_sents += f_sents
+        cur_chars += f_chars
+    if cur_paras:
+        chunks.append(cur_paras)
+    return chunks
+
+
+def segment_gutenberg_text(
+    body_text: str,
+    doc_id: str,
+    max_sections: int = 24,
+    *,
+    max_section_sents: int = GUTENBERG_MAX_SECTION_SENTS,
+    max_section_chars: int = GUTENBERG_MAX_SECTION_CHARS,
+    min_body_section_sents: int = GUTENBERG_MIN_BODY_SECTION_SENTS,
+) -> list[dict]:
+    """Segment cleaned Project Gutenberg body prose into bounded sections & pysbd-segmented paragraphs.
+
+    Excludes TOC-stub sections in long works and splits long chapters into coherent contiguous
+    sub-sections (<= ``max_section_sents`` sentences and <= ``max_section_chars`` chars) so every
+    section fits comfortably within MV-84's 2048-token window and local 3090 LLM context.
+    """
     text = body_text.replace('\r\n', '\n').replace('\r', '\n')
     raw_blocks = [b.strip() for b in re.split(r'\n\s*\n+', text) if b.strip()]
 
-    sections: list[dict] = []
+    raw_sections: list[tuple[str, list[list[str]]]] = []
     cur_heading = 'Section 1'
     cur_paras: list[list[str]] = []
 
     def _flush() -> None:
-        if not cur_paras:
-            return
-        paras_out = [{'paragraph': i, 'text': ' '.join(fr), 'frame': fr} for i, fr in enumerate(cur_paras)]
-        sections.append({
-            'doc': doc_id,
-            'section': f'sec-{len(sections) + 1}',
-            'heading': cur_heading,
-            'paragraphs': paras_out,
-        })
+        if cur_paras:
+            raw_sections.append((cur_heading, list(cur_paras)))
 
     for block in raw_blocks:
+        lines = [ln.strip() for ln in block.split('\n') if ln.strip()]
         one_line = re.sub(r'\s+', ' ', block).strip()
-        if len(one_line) <= 90 and '\n' not in block and _GUTENBERG_HEADING_RE.match(one_line):
+        first_line = lines[0] if lines else ''
+        if len(lines) <= 3 and len(one_line) <= 120 and _GUTENBERG_HEADING_RE.match(first_line):
             _flush()
             cur_heading = one_line
             cur_paras = []
             continue
         # Skip table-of-contents / illustration / transcriber notes
         low = one_line.lower()
-        if low.startswith(('produced by', 'transcriber', 'contents', 'table of contents', 'illustration', 'footnote')):
+        if low.startswith((
+            'produced by',
+            'transcriber',
+            'contents',
+            'table of contents',
+            'illustration',
+            'footnote',
+            'click on any of the filenumbers',
+        )):
             continue
         sents = [_clean_sentence(s) for s in segment_sentences(one_line)]
         sents = [s for s in sents if _is_clean_prose_sentence(s)]
@@ -548,7 +622,30 @@ def segment_gutenberg_text(body_text: str, doc_id: str, max_sections: int = 24) 
 
     _flush()
 
-    # If the work had fewer than 3 explicit chapter headings, chunk paragraphs into balanced sections
+    # In long works (>= 200 sentences), exclude short TOC-stub / front-matter sections
+    total_sents = sum(len(fr) for _, ps in raw_sections for fr in ps)
+    if total_sents >= 200 and len(raw_sections) > MIN_BODY_SECTIONS_PER_DOC:
+        non_stubs = [
+            (h, ps) for h, ps in raw_sections
+            if sum(len(fr) for fr in ps) >= min_body_section_sents
+        ]
+        if len(non_stubs) >= MIN_BODY_SECTIONS_PER_DOC:
+            raw_sections = non_stubs
+
+    # Split oversized chapters into coherent bounded sub-sections
+    sections: list[dict] = []
+    for heading, ps in raw_sections:
+        sub_chunks = _split_long_section_paras(ps, max_sents=max_section_sents, max_chars=max_section_chars)
+        for part_idx, chunk in enumerate(sub_chunks, 1):
+            sub_heading = heading if len(sub_chunks) == 1 else f'{heading} (Part {part_idx})'
+            sections.append({
+                'doc': doc_id,
+                'section': f'sec-{len(sections) + 1}',
+                'heading': sub_heading,
+                'paragraphs': [{'paragraph': j, 'text': ' '.join(fr), 'frame': fr} for j, fr in enumerate(chunk)],
+            })
+
+    # If the work had fewer than 3 explicit chapter headings, chunk paragraphs into balanced bounded sections
     if len(sections) < MIN_BODY_SECTIONS_PER_DOC and sections:
         all_paras = [p['frame'] for sec in sections for p in sec['paragraphs']]
         if len(all_paras) >= MIN_BODY_SECTIONS_PER_DOC:
@@ -556,14 +653,19 @@ def segment_gutenberg_text(body_text: str, doc_id: str, max_sections: int = 24) 
             chunk_size = math.ceil(len(all_paras) / n_chunks)
             sections = []
             for i in range(0, len(all_paras), chunk_size):
-                chunk = all_paras[i:i + chunk_size]
-                if chunk:
-                    sections.append({
-                        'doc': doc_id,
-                        'section': f'sec-{len(sections) + 1}',
-                        'heading': f'Part {len(sections) + 1}',
-                        'paragraphs': [{'paragraph': j, 'text': ' '.join(fr), 'frame': fr} for j, fr in enumerate(chunk)],
-                    })
+                for sub_chunk in _split_long_section_paras(
+                    all_paras[i:i + chunk_size], max_sents=max_section_sents, max_chars=max_section_chars
+                ):
+                    if sub_chunk:
+                        sections.append({
+                            'doc': doc_id,
+                            'section': f'sec-{len(sections) + 1}',
+                            'heading': f'Part {len(sections) + 1}',
+                            'paragraphs': [
+                                {'paragraph': j, 'text': ' '.join(fr), 'frame': fr}
+                                for j, fr in enumerate(sub_chunk)
+                            ],
+                        })
 
     # Bound very long books to evenly spaced body sections so sections.jsonl stays compact
     if len(sections) > max_sections:
@@ -811,6 +913,77 @@ def fetch(
     }
 
 
+def rebuild_sections(out: Path = DEFAULT_OUT) -> dict:
+    """Strictly offline rebuild of sections.jsonl & manifest.json from existing raw/ files (zero network)."""
+    out = Path(out)
+    _assert_disjoint_output_dir(out)
+    manifest_path = out / 'manifest.json'
+    if not manifest_path.is_file():
+        raise SystemExit(f'refused: missing manifest.json at {manifest_path}')
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    docs = manifest.get('documents', [])
+    if not docs:
+        raise SystemExit('refused: manifest.json contains no documents')
+
+    sections_rows: list[dict] = []
+    updated_docs: list[dict] = []
+    for doc in docs:
+        raw_rel = doc['raw_path']
+        raw_path = out / raw_rel
+        if not raw_path.is_file():
+            raise SystemExit(f'refused: missing raw file {raw_path}')
+        raw_bytes = raw_path.read_bytes()
+        got_sha = _sha256_bytes(raw_bytes)
+        if got_sha != doc.get('raw_sha256'):
+            raise SystemExit(f'refused: raw_sha256 mismatch for {raw_rel}')
+
+        source = doc['source']
+        doc_id = doc['doc_id']
+        if source == 'arxiv':
+            parsed_secs = parse_arxiv_html(raw_bytes.decode('utf-8', errors='replace'), doc_id=doc_id)
+        elif source == 'gutenberg':
+            body = strip_gutenberg_boilerplate(raw_bytes.decode('utf-8', errors='replace'))
+            parsed_secs = segment_gutenberg_text(body, doc_id=doc_id)
+        else:
+            raise SystemExit(f'refused: unknown source {source!r} for {doc_id}')
+
+        n_sents = sum(len(p['frame']) for s in parsed_secs for p in s['paragraphs'])
+        if len(parsed_secs) < MIN_BODY_SECTIONS_PER_DOC or n_sents < MIN_CLEAN_SENTS_PER_DOC:
+            raise SystemExit(
+                f'refused: rebuilt {doc_id} below minimum (sections={len(parsed_secs)}, sents={n_sents})'
+            )
+
+        clean_blob = '\n'.join(
+            sent for s in parsed_secs for p in s['paragraphs'] for sent in p['frame']
+        ).encode('utf-8')
+        for s in parsed_secs:
+            s['domain'] = doc['domain']
+            s['super_domain'] = doc['super_domain']
+            s['source'] = source
+            sections_rows.append(s)
+
+        new_doc = dict(doc)
+        new_doc['clean_sha256'] = _sha256_bytes(clean_blob)
+        new_doc['n_sections'] = len(parsed_secs)
+        new_doc['n_sentences'] = n_sents
+        updated_docs.append(new_doc)
+
+    sec_path = out / 'sections.jsonl'
+    _atomic_jsonl(sec_path, sections_rows)
+    new_manifest = dict(manifest)
+    new_manifest['rebuilt_utc'] = _utc_now()
+    new_manifest['sections_sha256'] = _sha256_file(sec_path)
+    new_manifest['documents'] = updated_docs
+    _atomic_json(manifest_path, new_manifest)
+    return {
+        'out': str(out),
+        'n_documents': len(updated_docs),
+        'n_sections_total': len(sections_rows),
+        'manifest_sha256': _sha256_file(manifest_path),
+        'sections_sha256': new_manifest['sections_sha256'],
+    }
+
+
 # --- Deterministic stretch selection ------------------------------------------------------------------------------
 
 def select_eval_stretches(
@@ -896,6 +1069,82 @@ def select_eval_stretches(
     return stretches
 
 
+def _stretch_to_subchunks(st: dict, chunk_size: int = LABEL_CHUNK_SIZE) -> list[dict]:
+    """Split a stretch into contiguous sub-chunks of at most ``chunk_size`` sentences."""
+    out: list[dict] = []
+    for c_idx, a in enumerate(range(st['start'], st['end'], chunk_size)):
+        b = min(a + chunk_size, st['end'])
+        out.append({
+            'chunk_id': f"{st['stretch_id']}::c{c_idx}:{a}-{b}",
+            'stretch_id': st['stretch_id'],
+            'doc': st['doc'],
+            'domain': st['domain'],
+            'super_domain': st['super_domain'],
+            'source': st['source'],
+            'section': st['section'],
+            'start': a,
+            'end': b,
+            'n_sentences': b - a,
+        })
+    return out
+
+
+def select_relabel_chunks(
+    stretches: list[dict],
+    *,
+    target_sents: int = RELABEL_TARGET_SENTS,
+    chunk_size: int = LABEL_CHUNK_SIZE,
+    seed: int = RELABEL_SEED,
+) -> tuple[list[dict], list[int]]:
+    """Deterministically select ~200 sentences at the <=10-sentence chunk level across all domains."""
+    all_chunks: list[tuple[int, dict, list[int]]] = []
+    cursor = 0
+    for st in stretches:
+        for ch in _stretch_to_subchunks(st, chunk_size=chunk_size):
+            n_s = ch['n_sentences']
+            ev_idxs = list(range(cursor, cursor + n_s))
+            all_chunks.append((len(all_chunks), ch, ev_idxs))
+            cursor += n_s
+
+    if not all_chunks or target_sents <= 0:
+        return [], []
+
+    by_domain: dict[str, list[tuple[int, dict, list[int]]]] = defaultdict(list)
+    for item in all_chunks:
+        by_domain[item[1]['domain']].append(item)
+
+    rng = np.random.default_rng(seed)
+    dom_queues: dict[str, list[tuple[int, dict, list[int]]]] = {}
+    for dom in sorted(by_domain):
+        items = list(by_domain[dom])
+        order = rng.permutation(len(items))
+        dom_queues[dom] = [items[int(i)] for i in order]
+
+    selected: list[tuple[int, dict, list[int]]] = []
+    total_sel = 0
+    dom_order = sorted(dom_queues)
+    # Round-robin across all domains so every domain is represented in the ~200-sentence relabel set
+    while total_sel < target_sents:
+        progressed = False
+        for dom in dom_order:
+            if total_sel >= target_sents:
+                break
+            q = dom_queues[dom]
+            if not q:
+                continue
+            item = q.pop(0)
+            selected.append(item)
+            total_sel += item[1]['n_sentences']
+            progressed = True
+        if not progressed:
+            break
+
+    selected.sort(key=lambda x: x[0])
+    rel_chunks = [item[1] for item in selected]
+    rel_indices = sorted(i for item in selected for i in item[2])
+    return rel_chunks, rel_indices
+
+
 # --- Step 1b: freeze & verify-freeze (STRICT Step-1 blindness) ----------------------------------------------------
 
 def _pin_mv84_files(mv84_dir: Path) -> dict[str, str]:
@@ -917,20 +1166,128 @@ def _pin_mv84_files(mv84_dir: Path) -> dict[str, str]:
     return pinned
 
 
-def _step2_commands(out: Path, mv84_dir: Path, record_path: Path | None) -> dict[str, str]:
-    rec_flag = f' --record {record_path}' if record_path is not None else ''
+def _format_record_arg(record_path: Path) -> str:
+    """Format record_path relative to REPO when inside the repo so ephemeral worktree paths are never baked in."""
+    rp = Path(record_path).resolve()
+    repo_root = REPO.resolve()
+    if rp.is_relative_to(repo_root):
+        return rp.relative_to(repo_root).as_posix()
+    return str(record_path)
+
+
+def _extract_in_domain_mark_thresholds(
+    mv84_dir: Path,
+    mv90_results_path: Path | None = DEFAULT_MV90_RESULTS,
+) -> tuple[dict[str, float], dict[str, str | None]]:
+    """Extract frozen in-domain per-mark thresholds without any OOD tuning; fail closed if unavailable."""
+    res84_path = Path(mv84_dir) / 'results.json'
+    if res84_path.is_file():
+        res84 = json.loads(res84_path.read_text(encoding='utf-8'))
+        mt = res84.get('mark_thresholds')
+        if isinstance(mt, dict) and all(m in mt for m in D112_V3_MARKS):
+            out = {m: float(mt[m]) for m in D112_V3_MARKS}
+            if all(math.isfinite(v) and 0.0 < v < 1.0 for v in out.values()):
+                return out, {'source': 'mv84_results', 'mv90_results_sha256': None}
+
+    if mv90_results_path is not None and Path(mv90_results_path).is_file():
+        p90 = Path(mv90_results_path)
+        res90 = json.loads(p90.read_text(encoding='utf-8'))
+        marks90 = res90.get('block1_visibility_audit', {}).get('marks', {})
+        if isinstance(marks90, dict) and all(m in marks90 for m in D112_V3_MARKS):
+            out = {}
+            for m in D112_V3_MARKS:
+                ft = marks90[m].get('at_t_oof', {}).get('fold_thresholds')
+                if not isinstance(ft, list) or not ft:
+                    raise SystemExit(f'refused: missing fold_thresholds for mark {m!r} in {p90}')
+                med = float(np.median(np.asarray(ft, dtype=np.float64)))
+                if not (math.isfinite(med) and 0.0 < med < 1.0):
+                    raise SystemExit(f'refused: non-finite/invalid threshold {med!r} for mark {m!r} in {p90}')
+                out[m] = med
+            return out, {'source': 'mv90_results', 'mv90_results_sha256': _sha256_file(p90)}
+
+    raise SystemExit(
+        f'refused: cannot extract frozen in-domain t_in_domain mark thresholds from {res84_path} '
+        f'or {mv90_results_path} (never silently defaulting to 0.50)'
+    )
+
+
+def _assert_prompt_budgets(
+    sections: list[dict],
+    stretches: list[dict],
+    *,
+    max_role_prompt_bytes: int = MAX_ROLE_PROMPT_BYTES,
+    max_mark_prompt_bytes: int = MAX_MARK_PROMPT_BYTES,
+) -> dict[str, int]:
+    """Assert hard UTF-8 byte budgets on every D-112 v3 role and mark prompt across all <=10-sent sub-chunks."""
+    from experiments import d112_v3_scheme as v3
+
+    scheme = v3.build_v3_scheme()
+    sec_map = {(s['doc'], s['section']): s for s in sections}
+    first_mark = scheme['marks'][0]
+    max_role_b = 0
+    max_mark_b = 0
+    for st in stretches:
+        sec = sec_map[(st['doc'], st['section'])]
+        paras_view = [
+            {'paragraph': p.get('paragraph', i), 'text': p.get('text') or ' '.join(p['frame']), 'frame': p['frame']}
+            for i, p in enumerate(sec['paragraphs'])
+        ]
+        flat_sents = [s for p in paras_view for s in p['frame']]
+        view = {
+            'doc': st['doc'],
+            'section': st['section'],
+            'heading': sec.get('heading', ''),
+            'paragraphs': paras_view,
+            'sentences': flat_sents,
+        }
+        for ch in _stretch_to_subchunks(st, chunk_size=LABEL_CHUNK_SIZE):
+            chunk = (ch['start'], ch['end'])
+            rb = len(v3.build_role_prompt(view, chunk, scheme).encode('utf-8'))
+            mb = len(v3.build_mark_prompt(view, chunk, first_mark).encode('utf-8'))
+            if rb > max_role_b:
+                max_role_b = rb
+            if mb > max_mark_b:
+                max_mark_b = mb
+            if rb > max_role_prompt_bytes:
+                raise SystemExit(
+                    f"refused: role prompt for {ch['chunk_id']} is {rb} bytes (> {max_role_prompt_bytes} budget)"
+                )
+            if mb > max_mark_prompt_bytes:
+                raise SystemExit(
+                    f"refused: mark prompt for {ch['chunk_id']} is {mb} bytes (> {max_mark_prompt_bytes} budget)"
+                )
+    return {
+        'max_role_prompt_bytes': max_role_b,
+        'max_mark_prompt_bytes': max_mark_b,
+        'role_prompt_byte_budget': max_role_prompt_bytes,
+        'mark_prompt_byte_budget': max_mark_prompt_bytes,
+    }
+
+
+def _step2_commands(
+    out: Path,
+    mv84_dir: Path,
+    record_path: Path | None,
+    mv90_results_path: Path | None = DEFAULT_MV90_RESULTS,
+) -> dict[str, str]:
+    rec_flag = f' --record {_format_record_arg(record_path)}' if record_path is not None else ''
+    mv90_flag = f' --mv90-results {mv90_results_path}' if mv90_results_path is not None else ''
+    common = f'--out {out} --mv84-dir {mv84_dir}{mv90_flag}{rec_flag}'
     return {
         'verify_freeze': (
             '/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n "embed-write OOD-01 verify-freeze" -- '
             'env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 '
-            f'/work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval verify-freeze '
-            f'--out {out} --mv84-dir {mv84_dir}{rec_flag}'
+            f'/work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval verify-freeze {common}'
         ),
         'label_A': (
             f'/work/gpuqueue/bin/gq run -c llm={READER_A_MODEL} -e 90m -n "embed-write OOD-01 label A" -- '
             'bash -c \'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python '
-            f'-m experiments.d116_public_ood_eval label --reader A --model "$GQ_MODEL" '
-            f'--out {out} --mv84-dir {mv84_dir}{rec_flag}\''
+            f'-m experiments.d116_public_ood_eval label --reader A --model "$GQ_MODEL" {common}\''
+        ),
+        'relabel_A': (
+            f'/work/gpuqueue/bin/gq run -c llm={READER_A_MODEL} -e 15m -n "embed-write OOD-01 relabel A" -- '
+            'bash -c \'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python '
+            f'-m experiments.d116_public_ood_eval label --reader A --relabel --model "$GQ_MODEL" {common}\''
         ),
         'unload_A': (
             f'/work/gpuqueue/bin/gq run -c llm={READER_A_MODEL} -e 1m -n "OOD-01 unload A" -- bash -c \''
@@ -943,8 +1300,12 @@ def _step2_commands(out: Path, mv84_dir: Path, record_path: Path | None) -> dict
         'label_B': (
             f'/work/gpuqueue/bin/gq run -c llm={READER_B_MODEL} -e 90m -n "embed-write OOD-01 label B" -- '
             'bash -c \'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python '
-            f'-m experiments.d116_public_ood_eval label --reader B --model "$GQ_MODEL" '
-            f'--out {out} --mv84-dir {mv84_dir}{rec_flag}\''
+            f'-m experiments.d116_public_ood_eval label --reader B --model "$GQ_MODEL" {common}\''
+        ),
+        'relabel_B': (
+            f'/work/gpuqueue/bin/gq run -c llm={READER_B_MODEL} -e 15m -n "embed-write OOD-01 relabel B" -- '
+            'bash -c \'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python '
+            f'-m experiments.d116_public_ood_eval label --reader B --relabel --model "$GQ_MODEL" {common}\''
         ),
         'unload_B': (
             f'/work/gpuqueue/bin/gq run -c llm={READER_B_MODEL} -e 1m -n "OOD-01 unload B" -- bash -c \''
@@ -957,14 +1318,12 @@ def _step2_commands(out: Path, mv84_dir: Path, record_path: Path | None) -> dict
         'score': (
             '/work/gpuqueue/bin/gq run -c gpu.3090:1 -e 30m -n "embed-write OOD-01 MV-84 score" -- '
             'env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 '
-            f'/work/embed-write-train/.venv/bin/python -m experiments.d116_public_ood_eval score '
-            f'--out {out} --mv84-dir {mv84_dir}{rec_flag}'
+            f'/work/embed-write-train/.venv/bin/python -m experiments.d116_public_ood_eval score {common}'
         ),
         'evaluate': (
             '/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n "embed-write OOD-01 evaluate" -- '
             'env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 '
-            f'/work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval evaluate '
-            f'--out {out} --mv84-dir {mv84_dir}{rec_flag}'
+            f'/work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval evaluate {common}'
         ),
     }
 
@@ -973,10 +1332,13 @@ def freeze(
     out: Path = DEFAULT_OUT,
     *,
     mv84_dir: Path = DEFAULT_MV84_DIR,
+    mv90_results_path: Path | None = DEFAULT_MV90_RESULTS,
     record_path: Path | None = DEFAULT_RECORD,
     min_docs: int = MIN_DOCS_DEFAULT,
     min_per_stratum: int = MIN_PER_STRATUM_DEFAULT,
     target_sents_per_doc: int = TARGET_SENTS_PER_DOC,
+    max_role_prompt_bytes: int = MAX_ROLE_PROMPT_BYTES,
+    max_mark_prompt_bytes: int = MAX_MARK_PROMPT_BYTES,
 ) -> dict:
     """Step 1 D-034 freeze (pure CPU, 0 np.load, 0 torch, 0 LLM calls, 0 private corpus reads)."""
     out = Path(out)
@@ -1011,11 +1373,20 @@ def freeze(
             raise SystemExit(f'refused: unapproved license {d.get("license")!r} for {d.get("doc_id")}')
 
     stretches = select_eval_stretches(sections, target_per_doc=target_sents_per_doc, seed=STRETCH_SEED)
-    # Build deterministic 200-sentence relabel subset indices
-    rng_rel = np.random.default_rng(RELABEL_SEED)
+    prompt_budget = _assert_prompt_budgets(
+        sections,
+        stretches,
+        max_role_prompt_bytes=max_role_prompt_bytes,
+        max_mark_prompt_bytes=max_mark_prompt_bytes,
+    )
+
     n_total_eval = sum(s['n_sentences'] for s in stretches)
-    n_rel = min(RELABEL_TARGET_SENTS, n_total_eval)
-    relabel_indices = sorted(int(i) for i in rng_rel.choice(n_total_eval, size=n_rel, replace=False)) if n_rel > 0 else []
+    relabel_chunks, relabel_indices = select_relabel_chunks(
+        stretches,
+        target_sents=min(RELABEL_TARGET_SENTS, n_total_eval),
+        chunk_size=LABEL_CHUNK_SIZE,
+        seed=RELABEL_SEED,
+    )
 
     domain_sent_counts = Counter()
     super_sent_counts = Counter()
@@ -1030,10 +1401,14 @@ def freeze(
         'version': VERSION,
         'stretch_seed': STRETCH_SEED,
         'relabel_seed': RELABEL_SEED,
+        'label_chunk_size': LABEL_CHUNK_SIZE,
         'target_sents_per_doc': target_sents_per_doc,
         'n_stretches': len(stretches),
         'n_eval_sentences': n_total_eval,
+        'n_relabel_chunks': len(relabel_chunks),
         'n_relabel_sentences': len(relabel_indices),
+        'prompt_budget': prompt_budget,
+        'relabel_chunks': relabel_chunks,
         'relabel_eval_indices': relabel_indices,
         'stretches': stretches,
     }
@@ -1041,6 +1416,7 @@ def freeze(
     _atomic_json(eval_plan_path, eval_plan)
 
     mv84_sha = _pin_mv84_files(mv84_dir)
+    t_in_domain, t_src = _extract_in_domain_mark_thresholds(mv84_dir, mv90_results_path)
     code_sha = {'experiments/d116_public_ood_eval.py': _sha256_file(Path(__file__).resolve())}
     pool_sha = {
         'manifest.json': _sha256_file(manifest_path),
@@ -1054,14 +1430,17 @@ def freeze(
         'n_sections_total': len(sections),
         'n_stretches': len(stretches),
         'n_eval_sentences': n_total_eval,
+        'n_relabel_chunks': len(relabel_chunks),
         'n_relabel_sentences': len(relabel_indices),
+        'max_role_prompt_bytes': prompt_budget['max_role_prompt_bytes'],
+        'max_mark_prompt_bytes': prompt_budget['max_mark_prompt_bytes'],
         'docs_per_domain': {k: int(domain_doc_counts[k]) for k in DOMAIN_STRATA},
         'sents_per_domain': {k: int(domain_sent_counts[k]) for k in DOMAIN_STRATA},
         'docs_per_super_domain': dict(Counter(d['super_domain'] for d in docs)),
         'sents_per_super_domain': dict(super_sent_counts),
         'license_summary': dict(Counter(d['license'] for d in docs)),
     }
-    step2_cmds = _step2_commands(out, mv84_dir, record_path)
+    step2_cmds = _step2_commands(out, mv84_dir, record_path, mv90_results_path)
 
     freeze_obj = {
         'row': ROW,
@@ -1082,6 +1461,9 @@ def freeze(
         'marks': list(D112_V3_MARKS),
         'passing_marks': list(PASSING_MARKS),
         'rare_marks': list(RARE_MARKS),
+        't_in_domain_source': t_src['source'],
+        'mv90_results_sha256': t_src['mv90_results_sha256'],
+        't_in_domain': t_in_domain,
         'bootstrap': {
             'unit': 'document',
             'draws': BOOTSTRAP_DRAWS,
@@ -1123,6 +1505,9 @@ def freeze(
             'marks': list(D112_V3_MARKS),
             'passing_marks': list(PASSING_MARKS),
             'rare_marks': list(RARE_MARKS),
+            't_in_domain_source': t_src['source'],
+            'mv90_results_sha256': t_src['mv90_results_sha256'],
+            't_in_domain': t_in_domain,
             'bootstrap': freeze_obj['bootstrap'],
             'verdict_rules': VERDICT_RULES,
             'pool_sha256': pool_sha,
@@ -1141,6 +1526,9 @@ def freeze(
         'step2_run': False,
         'cloud_spend_usd': 0.0,
         'population': population,
+        't_in_domain': t_in_domain,
+        't_in_domain_source': t_src['source'],
+        'mv90_results_sha256': t_src['mv90_results_sha256'],
         'pool_sha256': pool_sha,
         'freeze_sha256': freeze_sha,
         'record_sha256': record_sha,
@@ -1152,9 +1540,10 @@ def verify_freeze(
     out: Path = DEFAULT_OUT,
     *,
     mv84_dir: Path = DEFAULT_MV84_DIR,
+    mv90_results_path: Path | None = DEFAULT_MV90_RESULTS,
     record_path: Path | None = DEFAULT_RECORD,
 ) -> dict:
-    """Fail-closed verification of freeze.json, manifest, sections, eval_plan, MV-84 checkpoints, code & prereg."""
+    """Fail-closed verification of freeze.json, manifest, sections, eval_plan, MV-84, MV-90 thresholds, code & prereg."""
     out = Path(out)
     mv84_dir = Path(mv84_dir)
     _assert_disjoint_output_dir(out)
@@ -1183,6 +1572,18 @@ def verify_freeze(
         if actual_mv84[rel] != expected:
             raise SystemExit(f'refused: MV-84 hash mismatch for {rel}')
 
+    # Check frozen t_in_domain thresholds and MV-90 source digest
+    pinned_t = frz.get('t_in_domain')
+    if not isinstance(pinned_t, dict) or not all(m in pinned_t for m in D112_V3_MARKS):
+        raise SystemExit('refused: freeze.json missing pinned t_in_domain thresholds')
+    actual_t, actual_t_src = _extract_in_domain_mark_thresholds(mv84_dir, mv90_results_path)
+    if frz.get('t_in_domain_source') != actual_t_src['source']:
+        raise SystemExit('refused: t_in_domain_source mismatch')
+    if frz.get('mv90_results_sha256') != actual_t_src['mv90_results_sha256']:
+        raise SystemExit('refused: mv90_results_sha256 mismatch')
+    if pinned_t != actual_t:
+        raise SystemExit('refused: pinned t_in_domain thresholds do not match source')
+
     # Check code hash
     actual_code = _sha256_file(Path(__file__).resolve())
     expected_code = frz.get('code_sha256', {}).get('experiments/d116_public_ood_eval.py')
@@ -1208,12 +1609,23 @@ def verify_freeze(
             raise SystemExit('refused: preregistration file modified (non-canonical bytes)')
         if rec.get('freeze_sha256') != frz_sha:
             raise SystemExit('refused: preregistration freeze_sha256 mismatch')
-        if rec.get('pool_sha256') != frz.get('pool_sha256'):
-            raise SystemExit('refused: preregistration pool_sha256 mismatch')
-        if rec.get('mv84_sha256') != frz.get('mv84_sha256'):
-            raise SystemExit('refused: preregistration mv84_sha256 mismatch')
-        if rec.get('code_sha256') != frz.get('code_sha256'):
-            raise SystemExit('refused: preregistration code_sha256 mismatch')
+        for field in (
+            'pool_sha256',
+            'mv84_sha256',
+            'code_sha256',
+            'verdict_rules',
+            'population',
+            'bootstrap',
+            'role_classes',
+            'marks',
+            'passing_marks',
+            'rare_marks',
+            't_in_domain',
+            't_in_domain_source',
+            'mv90_results_sha256',
+        ):
+            if rec.get(field) != frz.get(field):
+                raise SystemExit(f'refused: preregistration {field} mismatch')
 
     return {
         'ok': True,
@@ -1278,21 +1690,47 @@ def _build_table_compat(out: Path, stretches: list[dict]) -> Path:
     return tbl_path
 
 
+def _chat_with_retry(
+    client,
+    alias: str,
+    prompt: str,
+    *,
+    max_tokens: int,
+    timeout: float,
+    transient_exc: type[BaseException],
+    max_retries: int,
+    backoff_base: float = 1.0,
+) -> tuple[dict | None, str | None]:
+    """Call ``client.chat`` catching transient errors with exponential backoff (matching d112_v3_runner)."""
+    last_err: str | None = None
+    for http_try in range(max_retries):
+        try:
+            got = client.chat(alias, prompt, max_tokens=max_tokens, timeout=timeout)
+            return got, None
+        except transient_exc as exc:
+            last_err = str(exc)
+            if http_try + 1 < max_retries and backoff_base > 0:
+                time.sleep(backoff_base * (2 ** http_try))
+    return None, last_err
+
+
 def label(
     out: Path = DEFAULT_OUT,
     *,
     reader: str,
     model: str | None = None,
     mv84_dir: Path = DEFAULT_MV84_DIR,
+    mv90_results_path: Path | None = DEFAULT_MV90_RESULTS,
     record_path: Path | None = DEFAULT_RECORD,
     base_url: str | None = None,
     relabel: bool = False,
+    backoff_base: float = 1.0,
 ) -> dict:
-    """Step 2: Run verbatim D-112 v3 dual-teacher closed-labelling on frozen OOD stretches."""
+    """Step 2: Run verbatim D-112 v3 dual-teacher closed-labelling on <=10-sentence sub-chunks."""
     if reader not in ('A', 'B'):
         raise SystemExit(f'refused: reader must be A or B, got {reader!r}')
     out = Path(out)
-    verify_freeze(out=out, mv84_dir=mv84_dir, record_path=record_path)
+    verify_freeze(out=out, mv84_dir=mv84_dir, mv90_results_path=mv90_results_path, record_path=record_path)
 
     from experiments import d112_v3_runner as v3run
     from experiments import d112_v3_scheme as v3
@@ -1308,63 +1746,73 @@ def label(
     stretches = plan['stretches']
 
     if relabel:
-        relabel_set = set(plan.get('relabel_eval_indices', []))
-        # Filter to stretches intersecting the 200-sentence relabel subset
-        target_stretches = []
-        cursor = 0
-        for st in stretches:
-            n_s = st['n_sentences']
-            if any((cursor + k) in relabel_set for k in range(n_s)):
-                target_stretches.append(st)
-            cursor += n_s
+        target_chunks = list(plan.get('relabel_chunks', []))
+        if not target_chunks:
+            raise SystemExit('refused: eval_plan.json missing relabel_chunks for --relabel')
         journal_path = out / f'relabel_{reader}.jsonl'
     else:
-        target_stretches = stretches
+        target_chunks = [ch for st in stretches for ch in _stretch_to_subchunks(st, chunk_size=LABEL_CHUNK_SIZE)]
         journal_path = out / f'labels_{reader}.jsonl'
 
     done_ids: set[str] = set()
     if journal_path.is_file():
         for row in _read_jsonl(journal_path, journal_path.name):
             if row.get('status') == 'ok':
-                done_ids.add(row['stretch_id'])
+                done_ids.add(row.get('chunk_id') or row['stretch_id'])
 
     ok_count = len(done_ids)
     err_count = 0
     with journal_path.open('a', encoding='utf-8') as jf:
-        for st in target_stretches:
-            sid = st['stretch_id']
-            if sid in done_ids:
+        for ch in target_chunks:
+            cid = ch['chunk_id']
+            if cid in done_ids:
                 continue
-            sec = sec_map[(st['doc'], st['section'])]
+            sec = sec_map[(ch['doc'], ch['section'])]
             paras_view = [
                 {'paragraph': p.get('paragraph', i), 'text': p.get('text') or ' '.join(p['frame']), 'frame': p['frame']}
                 for i, p in enumerate(sec['paragraphs'])
             ]
             flat_sents = [s for p in paras_view for s in p['frame']]
             view = {
-                'doc': st['doc'],
-                'section': st['section'],
+                'doc': ch['doc'],
+                'section': ch['section'],
                 'heading': sec.get('heading', ''),
                 'paragraphs': paras_view,
                 'sentences': flat_sents,
             }
-            chunk = (st['start'], st['end'])
+            chunk = (ch['start'], ch['end'])
             n_sent = chunk[1] - chunk[0]
+            if n_sent > LABEL_CHUNK_SIZE:
+                raise SystemExit(f'refused: sub-chunk {cid} has {n_sent} sentences (> {LABEL_CHUNK_SIZE})')
 
-            # 1. Roles via verbatim D-112 v3 prompt & parser
+            # 1. Roles via verbatim D-112 v3 prompt & parser (max_tokens=4096, timeout=300, transient retry)
             role_prompt = v3.build_role_prompt(view, chunk, scheme)
             parsed_roles = None
             last_resp = None
+            last_err = None
             for _attempt in range(v3run.MAX_PARSE_ATTEMPTS):
-                resp = client.chat(alias, role_prompt, max_tokens=4096, timeout=180.0)
+                resp, http_err = _chat_with_retry(
+                    client,
+                    alias,
+                    role_prompt,
+                    max_tokens=LABEL_MAX_TOKENS,
+                    timeout=LABEL_TIMEOUT,
+                    transient_exc=v3run._TransientError,
+                    max_retries=v3run.MAX_HTTP_RETRIES,
+                    backoff_base=backoff_base,
+                )
+                if resp is None:
+                    last_err = f'transport:{http_err}'
+                    continue
                 last_resp = resp
                 if resp.get('text'):
                     pr = v3.parse_roles(resp['text'], n_sent, role_names)
                     if all(x is not None for x in pr):
                         parsed_roles = [role_names[x - 1] if x > 0 else 'other' for x in pr]
+                        last_err = None
                         break
 
-            # 2. All 9 marks via verbatim D-112 v3 prompt & parser
+            # 2. All 9 marks via verbatim D-112 v3 prompt & parser (max_tokens=4096, timeout=300, transient retry)
             parsed_marks: dict[str, list[str]] = {}
             all_marks_ok = parsed_roles is not None
             if all_marks_ok:
@@ -1373,12 +1821,25 @@ def label(
                     m_prompt = v3.build_mark_prompt(view, chunk, mark)
                     m_ans = None
                     for _attempt in range(v3run.MAX_PARSE_ATTEMPTS):
-                        resp = client.chat(alias, m_prompt, max_tokens=2048, timeout=180.0)
+                        resp, http_err = _chat_with_retry(
+                            client,
+                            alias,
+                            m_prompt,
+                            max_tokens=LABEL_MAX_TOKENS,
+                            timeout=LABEL_TIMEOUT,
+                            transient_exc=v3run._TransientError,
+                            max_retries=v3run.MAX_HTTP_RETRIES,
+                            backoff_base=backoff_base,
+                        )
+                        if resp is None:
+                            last_err = f'transport:{http_err}'
+                            continue
                         last_resp = resp
                         if resp.get('text'):
                             pm = v3.parse_marks(resp['text'], n_sent)
                             if all(x is not None for x in pm):
                                 m_ans = pm
+                                last_err = None
                                 break
                     if m_ans is None:
                         all_marks_ok = False
@@ -1389,7 +1850,7 @@ def label(
             if parsed_roles is not None and all_marks_ok:
                 parsed_items = [
                     {
-                        'index': st['start'] + i,
+                        'index': ch['start'] + i,
                         'role': parsed_roles[i],
                         'marks': {m['name']: parsed_marks[m['name']][i] for m in scheme['marks']},
                     }
@@ -1401,17 +1862,19 @@ def label(
             else:
                 err_count += 1
             entry = {
-                'stretch_id': sid,
-                'doc': st['doc'],
-                'domain': st['domain'],
-                'super_domain': st['super_domain'],
-                'section': st['section'],
-                'start': st['start'],
-                'end': st['end'],
+                'chunk_id': cid,
+                'stretch_id': ch['stretch_id'],
+                'doc': ch['doc'],
+                'domain': ch['domain'],
+                'super_domain': ch['super_domain'],
+                'section': ch['section'],
+                'start': ch['start'],
+                'end': ch['end'],
                 'reader': reader,
                 'model': alias,
                 'lease_id': _active_lease_id(),
                 'status': status,
+                'error': last_err,
                 'finish_reason': last_resp.get('finish_reason') if last_resp else None,
                 'cut': bool(last_resp.get('cut')) if last_resp else False,
                 'sentences': parsed_items or [],
@@ -1432,13 +1895,31 @@ def label(
         'relabel': relabel,
         'model': alias,
         'lease_id': _active_lease_id(),
-        'ok_stretches': ok_count,
-        'non_ok_stretches': err_count,
+        'ok_chunks': ok_count,
+        'non_ok_chunks': err_count,
         'table_built': table_built,
     }
 
 
 # --- Step 2b: Strictly offline MV-84 15-checkpoint zero-shot scoring ----------------------------------------------
+
+def _verify_hf_model_files(enc_cfg: dict) -> None:
+    """Verify local HF snapshot files against config.encoder.files_sha256 before loading (N2)."""
+    model_dir = Path(enc_cfg['model_dir'])
+    if not model_dir.is_dir():
+        raise SystemExit(f'refused: encoder model_dir does not exist: {model_dir}')
+    fsha = enc_cfg.get('files_sha256')
+    if not isinstance(fsha, dict) or not fsha:
+        raise SystemExit('refused: config.encoder.files_sha256 missing or empty')
+    for fname, expected in fsha.items():
+        if not isinstance(fname, str) or not isinstance(expected, str):
+            raise SystemExit('refused: config.encoder.files_sha256 has malformed entry')
+        fpath = model_dir / fname
+        if not fpath.is_file():
+            raise SystemExit(f'refused: local model file {fname} is missing in {model_dir}')
+        if _sha256_file(fpath) != expected:
+            raise SystemExit(f'refused: local model file {fname} sha256 mismatch')
+
 
 def _load_hf_encoder_offline(model_dir: str | Path, *, attention: str = 'sdpa'):
     """Load HF encoder strictly offline with external kernels disabled and fail-closed key checks."""
@@ -1469,13 +1950,14 @@ def score(
     out: Path = DEFAULT_OUT,
     *,
     mv84_dir: Path = DEFAULT_MV84_DIR,
+    mv90_results_path: Path | None = DEFAULT_MV90_RESULTS,
     record_path: Path | None = DEFAULT_RECORD,
     device: str | None = None,
 ) -> dict:
     """Step 2: Score frozen OOD stretches zero-shot with all 15 audited MV-84 checkpoints strictly offline."""
     out = Path(out)
     mv84_dir = Path(mv84_dir)
-    verify_freeze(out=out, mv84_dir=mv84_dir, record_path=record_path)
+    verify_freeze(out=out, mv84_dir=mv84_dir, mv90_results_path=mv90_results_path, record_path=record_path)
 
     os.environ.update(
         HF_HUB_OFFLINE='1',
@@ -1489,6 +1971,7 @@ def score(
 
     cfg = json.loads((mv84_dir / 'config.json').read_text(encoding='utf-8'))
     enc_cfg = cfg['encoder']
+    _verify_hf_model_files(enc_cfg)
     inp_cfg = cfg['input']
     head_classes = {
         'role': list(ROLE_CLASSES),
@@ -1695,29 +2178,74 @@ def _cluster_bootstrap_ci(
     return {'lo': float(lo), 'hi': float(hi), 'n_valid_draws': len(vals)}
 
 
-def _extract_in_domain_mark_thresholds(mv84_dir: Path, mv90_results_path: Path | None = DEFAULT_MV90_RESULTS) -> dict[str, float]:
-    """Extract frozen in-domain per-mark thresholds without any OOD threshold tuning."""
-    # Prefer MV-84 results.json explicit mark_thresholds if present
-    res84_path = Path(mv84_dir) / 'results.json'
-    if res84_path.is_file():
-        res84 = json.loads(res84_path.read_text(encoding='utf-8'))
-        mt = res84.get('mark_thresholds')
-        if isinstance(mt, dict) and all(m in mt for m in D112_V3_MARKS):
-            return {m: float(mt[m]) for m in D112_V3_MARKS}
-    # Next prefer audited MV-90 MV-84 OOF median fold_thresholds
-    if mv90_results_path is not None and Path(mv90_results_path).is_file():
-        res90 = json.loads(Path(mv90_results_path).read_text(encoding='utf-8'))
-        marks90 = res90.get('block1_visibility_audit', {}).get('marks', {})
-        if isinstance(marks90, dict) and all(m in marks90 for m in D112_V3_MARKS):
-            out: dict[str, float] = {}
-            for m in D112_V3_MARKS:
-                ft = marks90[m].get('at_t_oof', {}).get('fold_thresholds')
-                if isinstance(ft, list) and ft:
-                    out[m] = float(np.median(np.asarray(ft, dtype=np.float64)))
-                else:
-                    out[m] = 0.50
-            return out
-    return {m: 0.50 for m in D112_V3_MARKS}
+def _evaluate_relabel(out: Path, reader: str, main_rows: list[dict]) -> dict:
+    """Compute intra-reader relabel agreement (role & marks exact-match / kappa) for one reader."""
+    rel_path = out / f'relabel_{reader}.jsonl'
+    if not rel_path.is_file():
+        return {'present': False, 'n_matched': 0}
+
+    rel_map: dict[tuple[str, str, int], dict] = {}
+    for row in _read_jsonl(rel_path, rel_path.name):
+        if row.get('status') != 'ok':
+            continue
+        for item in row.get('sentences', []):
+            rel_map[(row['doc'], row['section'], int(item['index']))] = item
+
+    role_to_idx = {r: i for i, r in enumerate(ROLE_CLASSES)}
+    n_roles = len(ROLE_CLASSES)
+    r1_list: list[int] = []
+    r2_list: list[int] = []
+    mark_pairs: dict[str, list[tuple[str, str]]] = {m: [] for m in D112_V3_MARKS}
+
+    for row in main_rows:
+        key = (row['doc'], row['section'], int(row['index']))
+        rel_item = rel_map.get(key)
+        if rel_item is None:
+            continue
+        orig_role = row['role'][reader]
+        rel_role = rel_item['role']
+        if orig_role in role_to_idx and rel_role in role_to_idx:
+            r1_list.append(role_to_idx[orig_role])
+            r2_list.append(role_to_idx[rel_role])
+        for m in D112_V3_MARKS:
+            mark_pairs[m].append((row['marks'][m][reader], rel_item['marks'][m]))
+
+    n_matched = len(r1_list)
+    if n_matched == 0:
+        return {'present': True, 'n_matched': 0, 'role_exact_match': float('nan'), 'role_kappa': float('nan'), 'marks': {}}
+
+    r1 = np.asarray(r1_list, dtype=np.int64)
+    r2 = np.asarray(r2_list, dtype=np.int64)
+    marks_rel: dict[str, dict] = {}
+    for m in D112_V3_MARKS:
+        pairs = mark_pairs[m]
+        dec_pairs = [(a, b) for a, b in pairs if a in ('yes', 'no') and b in ('yes', 'no')]
+        n_unsure = sum(1 for a, b in pairs if a == 'unsure') + sum(1 for a, b in pairs if b == 'unsure')
+        unsure_rate = float(0.5 * n_unsure / max(len(pairs), 1))
+        if dec_pairs:
+            m1 = np.asarray([1 if a == 'yes' else 0 for a, _ in dec_pairs], dtype=np.int64)
+            m2 = np.asarray([1 if b == 'yes' else 0 for _, b in dec_pairs], dtype=np.int64)
+            marks_rel[m] = {
+                'n_decisive': len(dec_pairs),
+                'unsure_rate': unsure_rate,
+                'exact_match': float(np.mean(m1 == m2)),
+                'kappa': _cohen_kappa(m1, m2, 2),
+            }
+        else:
+            marks_rel[m] = {
+                'n_decisive': 0,
+                'unsure_rate': unsure_rate,
+                'exact_match': float('nan'),
+                'kappa': float('nan'),
+            }
+
+    return {
+        'present': True,
+        'n_matched': n_matched,
+        'role_exact_match': float(np.mean(r1 == r2)),
+        'role_kappa': _cohen_kappa(r1, r2, n_roles),
+        'marks': marks_rel,
+    }
 
 
 def evaluate_verdicts(
@@ -1782,7 +2310,7 @@ def evaluate(
     """Step 2 offline evaluation: dual-teacher agreement, MV-84 zero-shot OOD metrics, CIs & verdicts."""
     out = Path(out)
     mv84_dir = Path(mv84_dir)
-    vf = verify_freeze(out=out, mv84_dir=mv84_dir, record_path=record_path)
+    vf = verify_freeze(out=out, mv84_dir=mv84_dir, mv90_results_path=mv90_results_path, record_path=record_path)
 
     tbl_path = out / 'table_compat.jsonl'
     npz_path = out / 'mv84_predictions.npz'
@@ -1894,13 +2422,37 @@ def evaluate(
     )
 
     # All 9 marks (at 0.50 and frozen t_in_domain + PR-AUC / ROC-AUC)
-    t_in_domain = _extract_in_domain_mark_thresholds(mv84_dir, mv90_results_path)
+    t_in_domain = vf['freeze'].get('t_in_domain')
+    if not isinstance(t_in_domain, dict) or not all(
+        m in t_in_domain and math.isfinite(float(t_in_domain[m])) for m in D112_V3_MARKS
+    ):
+        raise SystemExit('refused: freeze.json missing pinned t_in_domain thresholds (never defaulting to 0.50)')
+
     teacher_marks = {}
     mv84_marks = {}
     for m_idx, m in enumerate(D112_V3_MARKS):
-        ma = np.asarray([1 if r['marks'][m]['A'] == 'yes' else 0 for r in rows], dtype=np.int64)
-        mb = np.asarray([1 if r['marks'][m]['B'] == 'yes' else 0 for r in rows], dtype=np.int64)
-        teacher_marks[m] = {'kappa': _cohen_kappa(ma, mb, 2)}
+        raw_a = [r['marks'][m]['A'] for r in rows]
+        raw_b = [r['marks'][m]['B'] for r in rows]
+        unsure_a = sum(1 for x in raw_a if x == 'unsure')
+        unsure_b = sum(1 for x in raw_b if x == 'unsure')
+        decisive = np.asarray(
+            [a in ('yes', 'no') and b in ('yes', 'no') for a, b in zip(raw_a, raw_b)],
+            dtype=bool,
+        )
+        dec_idx = np.flatnonzero(decisive)
+        if len(dec_idx) > 0:
+            ma_dec = np.asarray([1 if raw_a[int(i)] == 'yes' else 0 for i in dec_idx], dtype=np.int64)
+            mb_dec = np.asarray([1 if raw_b[int(i)] == 'yes' else 0 for i in dec_idx], dtype=np.int64)
+            t_m_kappa = _cohen_kappa(ma_dec, mb_dec, 2)
+        else:
+            t_m_kappa = float('nan')
+        teacher_marks[m] = {
+            'kappa': t_m_kappa,
+            'n_decisive': int(len(dec_idx)),
+            'n_unsure_any': int((~decisive).sum()),
+            'unsure_rate': float(0.5 * (unsure_a + unsure_b) / max(len(rows), 1)),
+            'unsure_rate_any': float((~decisive).mean()) if len(rows) else float('nan'),
+        }
 
         m_ag = np.asarray([r['agreed_marks'][m] in ('yes', 'no') for r in rows], dtype=bool)
         y_m = np.asarray([1 if r['agreed_marks'][m] == 'yes' else 0 for r in rows], dtype=np.int64)
@@ -1931,17 +2483,32 @@ def evaluate(
 
     # max_prob error-detection AUROC & selective triage at cov=0.70
     ag_all = np.flatnonzero(agreed_mask)
-    is_err = (role_pred_15[ag_all] != y_role[ag_all]).astype(np.int64)
-    err_auroc = _binary_roc_auc(is_err, 1.0 - role_max_prob[ag_all])
-    k70 = max(1, int(round(0.70 * len(ag_all))))
-    top70 = ag_all[np.argsort(-role_max_prob[ag_all], kind='mergesort')[:k70]]
-    triage = {
-        'error_auroc': err_auroc,
-        'cov_070': {
-            'n_accepted': int(len(top70)),
-            'accepted_err': float(np.mean(role_pred_15[top70] != y_role[top70])),
-            'accepted_kappa': _cohen_kappa(y_role[top70], role_pred_15[top70], n_roles),
-        },
+    if len(ag_all) == 0:
+        triage = {
+            'error_auroc': float('nan'),
+            'cov_070': {
+                'n_accepted': 0,
+                'accepted_err': float('nan'),
+                'accepted_kappa': float('nan'),
+            },
+        }
+    else:
+        is_err = (role_pred_15[ag_all] != y_role[ag_all]).astype(np.int64)
+        err_auroc = _binary_roc_auc(is_err, 1.0 - role_max_prob[ag_all])
+        k70 = max(1, int(round(0.70 * len(ag_all))))
+        top70 = ag_all[np.argsort(-role_max_prob[ag_all], kind='mergesort')[:k70]]
+        triage = {
+            'error_auroc': err_auroc,
+            'cov_070': {
+                'n_accepted': int(len(top70)),
+                'accepted_err': float(np.mean(role_pred_15[top70] != y_role[top70])),
+                'accepted_kappa': _cohen_kappa(y_role[top70], role_pred_15[top70], n_roles),
+            },
+        }
+
+    intra_relabel = {
+        'A': _evaluate_relabel(out, 'A', rows),
+        'B': _evaluate_relabel(out, 'B', rows),
     }
 
     passing_kappas = {m: mv84_marks[m]['kappa_050'] for m in PASSING_MARKS}
@@ -1974,6 +2541,7 @@ def evaluate(
             'per_domain': teacher_per_domain,
             'per_super_domain': teacher_per_super,
             'marks': teacher_marks,
+            'intra_reader_relabel': intra_relabel,
         },
         'mv84_zero_shot': {
             'overall_role_kappa': mv84_role_kappa,
@@ -2007,15 +2575,20 @@ def main(argv: list[str] | None = None) -> int:
     p_fetch.add_argument('--min-per-stratum', type=int, default=MIN_PER_STRATUM_DEFAULT)
     p_fetch.add_argument('--pause', type=float, default=0.6)
 
+    p_rb = sub.add_parser('rebuild-sections', help='Offline rebuild of sections.jsonl & manifest.json from raw/')
+    p_rb.add_argument('--out', type=Path, default=DEFAULT_OUT)
+
     p_frz = sub.add_parser('freeze', help='Step 1 D-034 freeze (pure CPU, strict blindness)')
     p_frz.add_argument('--out', type=Path, default=DEFAULT_OUT)
     p_frz.add_argument('--mv84-dir', type=Path, default=DEFAULT_MV84_DIR)
+    p_frz.add_argument('--mv90-results', type=Path, default=DEFAULT_MV90_RESULTS)
     p_frz.add_argument('--record', type=Path, default=DEFAULT_RECORD)
     p_frz.add_argument('--target-sents-per-doc', type=int, default=TARGET_SENTS_PER_DOC)
 
     p_vf = sub.add_parser('verify-freeze', help='Verify Step 1 freeze hashes fail-closed')
     p_vf.add_argument('--out', type=Path, default=DEFAULT_OUT)
     p_vf.add_argument('--mv84-dir', type=Path, default=DEFAULT_MV84_DIR)
+    p_vf.add_argument('--mv90-results', type=Path, default=DEFAULT_MV90_RESULTS)
     p_vf.add_argument('--record', type=Path, default=DEFAULT_RECORD)
 
     p_lbl = sub.add_parser('label', help='Step 2 dual-teacher closed-labelling (D-112 v3)')
@@ -2023,6 +2596,7 @@ def main(argv: list[str] | None = None) -> int:
     p_lbl.add_argument('--model', type=str, default=None)
     p_lbl.add_argument('--out', type=Path, default=DEFAULT_OUT)
     p_lbl.add_argument('--mv84-dir', type=Path, default=DEFAULT_MV84_DIR)
+    p_lbl.add_argument('--mv90-results', type=Path, default=DEFAULT_MV90_RESULTS)
     p_lbl.add_argument('--record', type=Path, default=DEFAULT_RECORD)
     p_lbl.add_argument('--base-url', type=str, default=None)
     p_lbl.add_argument('--relabel', action='store_true', default=False)
@@ -2030,12 +2604,14 @@ def main(argv: list[str] | None = None) -> int:
     p_sc = sub.add_parser('score', help='Step 2 MV-84 15-checkpoint zero-shot offline scoring')
     p_sc.add_argument('--out', type=Path, default=DEFAULT_OUT)
     p_sc.add_argument('--mv84-dir', type=Path, default=DEFAULT_MV84_DIR)
+    p_sc.add_argument('--mv90-results', type=Path, default=DEFAULT_MV90_RESULTS)
     p_sc.add_argument('--record', type=Path, default=DEFAULT_RECORD)
     p_sc.add_argument('--device', type=str, default=None)
 
     p_ev = sub.add_parser('evaluate', help='Step 2 offline evaluation + bootstrap CIs + verdicts')
     p_ev.add_argument('--out', type=Path, default=DEFAULT_OUT)
     p_ev.add_argument('--mv84-dir', type=Path, default=DEFAULT_MV84_DIR)
+    p_ev.add_argument('--mv90-results', type=Path, default=DEFAULT_MV90_RESULTS)
     p_ev.add_argument('--record', type=Path, default=DEFAULT_RECORD)
     p_ev.add_argument('--bootstrap-draws', type=int, default=BOOTSTRAP_DRAWS)
 
@@ -2049,15 +2625,23 @@ def main(argv: list[str] | None = None) -> int:
             min_per_stratum=args.min_per_stratum,
             pause_seconds=args.pause,
         )
+    elif args.cmd == 'rebuild-sections':
+        res = rebuild_sections(out=args.out)
     elif args.cmd == 'freeze':
         res = freeze(
             out=args.out,
             mv84_dir=args.mv84_dir,
+            mv90_results_path=args.mv90_results,
             record_path=args.record,
             target_sents_per_doc=args.target_sents_per_doc,
         )
     elif args.cmd == 'verify-freeze':
-        res = verify_freeze(out=args.out, mv84_dir=args.mv84_dir, record_path=args.record)
+        res = verify_freeze(
+            out=args.out,
+            mv84_dir=args.mv84_dir,
+            mv90_results_path=args.mv90_results,
+            record_path=args.record,
+        )
         res = {'ok': res['ok'], 'row': res['row'], 'freeze_sha256': res['freeze_sha256'], 'population': res['population']}
     elif args.cmd == 'label':
         res = label(
@@ -2065,16 +2649,24 @@ def main(argv: list[str] | None = None) -> int:
             reader=args.reader,
             model=args.model,
             mv84_dir=args.mv84_dir,
+            mv90_results_path=args.mv90_results,
             record_path=args.record,
             base_url=args.base_url,
             relabel=args.relabel,
         )
     elif args.cmd == 'score':
-        res = score(out=args.out, mv84_dir=args.mv84_dir, record_path=args.record, device=args.device)
+        res = score(
+            out=args.out,
+            mv84_dir=args.mv84_dir,
+            mv90_results_path=args.mv90_results,
+            record_path=args.record,
+            device=args.device,
+        )
     elif args.cmd == 'evaluate':
         res = evaluate(
             out=args.out,
             mv84_dir=args.mv84_dir,
+            mv90_results_path=args.mv90_results,
             record_path=args.record,
             bootstrap_draws=args.bootstrap_draws,
         )

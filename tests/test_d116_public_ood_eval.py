@@ -16,20 +16,23 @@ import numpy as np
 from experiments import d116_public_ood_eval as ood
 
 
-def _make_synthetic_corpus(base: Path) -> tuple[Path, Path, Path]:
-    """Build a small deterministic synthetic 8-domain OOD pool + mock MV-84 dir."""
+def _make_synthetic_corpus(base: Path) -> tuple[Path, Path, Path, Path]:
+    """Build a small deterministic synthetic 8-domain OOD pool + realistic mock MV-84 & MV-90 dirs."""
     out = base / 'output' / 'public-ood-eval'
     mv84 = base / 'output' / 'moves' / 'mv84-r313'
+    mv90_res = base / 'output' / 'moves' / 'mv90-r313' / 'results.json'
     prereg = base / 'prereg' / 'd116_public_ood_eval.json'
     out.mkdir(parents=True, exist_ok=True)
     mv84.mkdir(parents=True, exist_ok=True)
+    mv90_res.parent.mkdir(parents=True, exist_ok=True)
     prereg.parent.mkdir(parents=True, exist_ok=True)
 
-    # Create mock MV-84 checkpoints (15 files x 2) + config.json + results.json
+    # Create mock MV-84 checkpoints (15 files x 2) + config.json + results.json (realistic: NO mark_thresholds in mv84)
     cfg = {
         'encoder': {
             'kind': 'hf',
             'model_dir': str(base / 'mock-model'),
+            'files_sha256': {},
             'attention': 'sdpa',
             'precision': 'bf16',
         },
@@ -46,9 +49,19 @@ def _make_synthetic_corpus(base: Path) -> tuple[Path, Path, Path]:
             h: {'arms': {'shared': {'figure': 0.75, 'interval': [0.70, 0.80]}}}
             for h in ood.ACTIVE_HEADS
         },
-        'mark_thresholds': {m: 0.35 for m in ood.D112_V3_MARKS},
     }
     (mv84 / 'results.json').write_text(json.dumps(res, indent=2), encoding='utf-8')
+    # Realistic MV-90 results.json providing block1_visibility_audit.marks[m].at_t_oof.fold_thresholds
+    res90 = {
+        'row': 'MV-90',
+        'block1_visibility_audit': {
+            'marks': {
+                m: {'at_t_oof': {'fold_thresholds': [0.30, 0.35, 0.35, 0.35, 0.40]}}
+                for m in ood.D112_V3_MARKS
+            }
+        },
+    }
+    mv90_res.write_text(json.dumps(res90, indent=2), encoding='utf-8')
     for fold in range(5):
         fdir = mv84 / f'fold-{fold}'
         fdir.mkdir(parents=True, exist_ok=True)
@@ -125,7 +138,7 @@ def _make_synthetic_corpus(base: Path) -> tuple[Path, Path, Path]:
         'sections_sha256': ood._sha256_file(out / 'sections.jsonl'),
     }
     (out / 'manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
-    return out, mv84, prereg
+    return out, mv84, mv90_res, prereg
 
 
 class D116PublicOodEvalTest(unittest.TestCase):
@@ -194,7 +207,7 @@ class D116PublicOodEvalTest(unittest.TestCase):
     def test_deterministic_stretch_selection_and_step1_blindness(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
-            out, mv84, prereg = _make_synthetic_corpus(base)
+            out, mv84, mv90_res, prereg = _make_synthetic_corpus(base)
 
             # Assert freeze never calls np.load and never imports torch
             orig_torch = sys.modules.pop('torch', None)
@@ -203,6 +216,7 @@ class D116PublicOodEvalTest(unittest.TestCase):
                     res = ood.freeze(
                         out=out,
                         mv84_dir=mv84,
+                        mv90_results_path=mv90_res,
                         record_path=prereg,
                         min_docs=16,
                         min_per_stratum=2,
@@ -217,6 +231,8 @@ class D116PublicOodEvalTest(unittest.TestCase):
             self.assertEqual(res['cloud_spend_usd'], 0.0)
             self.assertEqual(res['population']['n_documents'], 16)
             self.assertEqual(res['population']['n_domains'], 8)
+            self.assertEqual(res['t_in_domain_source'], 'mv90_results')
+            self.assertAlmostEqual(res['t_in_domain']['hedged'], 0.35)
 
             plan = json.loads((out / 'eval_plan.json').read_text(encoding='utf-8'))
             seen_keys = set()
@@ -235,8 +251,17 @@ class D116PublicOodEvalTest(unittest.TestCase):
                 self.assertGreaterEqual(cnt, 70, msg=doc)
                 self.assertLessEqual(cnt, 100, msg=doc)
 
+            # B3: chunk-level relabel subset covers all 8 domains and totals ~200 sentences (<= 210)
+            rel_chunks = plan['relabel_chunks']
+            self.assertGreaterEqual(len(rel_chunks), 16)
+            self.assertTrue(all(ch['n_sentences'] <= ood.LABEL_CHUNK_SIZE for ch in rel_chunks))
+            rel_domains = {ch['domain'] for ch in rel_chunks}
+            self.assertEqual(rel_domains, set(ood.DOMAIN_STRATA))
+            self.assertGreaterEqual(plan['n_relabel_sentences'], 190)
+            self.assertLessEqual(plan['n_relabel_sentences'], 215)
+
             # verify-freeze succeeds on clean freeze
-            vf = ood.verify_freeze(out=out, mv84_dir=mv84, record_path=prereg)
+            vf = ood.verify_freeze(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg)
             self.assertTrue(vf['ok'])
 
             # Determinism check: identical stretches on re-selection
@@ -313,18 +338,26 @@ class D116PublicOodEvalTest(unittest.TestCase):
     def test_verify_freeze_and_step2_fail_closed_on_mutation(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
-            out, mv84, prereg = _make_synthetic_corpus(base)
-            ood.freeze(out=out, mv84_dir=mv84, record_path=prereg, min_docs=16, min_per_stratum=2, target_sents_per_doc=84)
+            out, mv84, mv90_res, prereg = _make_synthetic_corpus(base)
+            ood.freeze(
+                out=out,
+                mv84_dir=mv84,
+                mv90_results_path=mv90_res,
+                record_path=prereg,
+                min_docs=16,
+                min_per_stratum=2,
+                target_sents_per_doc=84,
+            )
 
             # Mutate manifest.json -> verify_freeze, label, score, evaluate must all fail closed
             mpath = out / 'manifest.json'
             orig_manifest = mpath.read_text(encoding='utf-8')
             mpath.write_text(orig_manifest + '\n ', encoding='utf-8')
             for fn in (
-                lambda: ood.verify_freeze(out=out, mv84_dir=mv84, record_path=prereg),
-                lambda: ood.label(out=out, mv84_dir=mv84, record_path=prereg, reader='A'),
-                lambda: ood.score(out=out, mv84_dir=mv84, record_path=prereg),
-                lambda: ood.evaluate(out=out, mv84_dir=mv84, record_path=prereg),
+                lambda: ood.verify_freeze(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg),
+                lambda: ood.label(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg, reader='A'),
+                lambda: ood.score(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg),
+                lambda: ood.evaluate(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg),
             ):
                 with self.assertRaises(SystemExit):
                     fn()
@@ -335,23 +368,60 @@ class D116PublicOodEvalTest(unittest.TestCase):
             orig_ckpt = ckpt.read_bytes()
             ckpt.write_bytes(orig_ckpt + b'X')
             with self.assertRaises(SystemExit):
-                ood.verify_freeze(out=out, mv84_dir=mv84, record_path=prereg)
+                ood.verify_freeze(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg)
             ckpt.write_bytes(orig_ckpt)
 
-            # Mutate preregistration file -> verify_freeze must fail closed
-            orig_prereg = prereg.read_text(encoding='utf-8')
-            prereg.write_text(orig_prereg + '\n ', encoding='utf-8')
+            # B4: Mutate mv90-r313/results.json -> verify_freeze must fail closed
+            orig_mv90 = mv90_res.read_text(encoding='utf-8')
+            mv90_res.write_text(orig_mv90 + ' ', encoding='utf-8')
             with self.assertRaises(SystemExit):
-                ood.verify_freeze(out=out, mv84_dir=mv84, record_path=prereg)
+                ood.verify_freeze(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg)
+            mv90_res.write_text(orig_mv90, encoding='utf-8')
+
+            # M4: Mutate verdict_rules canonically in preregistration file -> verify_freeze must fail closed
+            orig_prereg = prereg.read_text(encoding='utf-8')
+            rec_mut = json.loads(orig_prereg)
+            rec_mut['verdict_rules']['ood_role_generalization_verdict']['weak_ood_generalization'] = 'tampered'
+            prereg.write_text(json.dumps(rec_mut, indent=2, sort_keys=False) + '\n', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                ood.verify_freeze(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg)
             prereg.write_text(orig_prereg, encoding='utf-8')
 
-            self.assertTrue(ood.verify_freeze(out=out, mv84_dir=mv84, record_path=prereg)['ok'])
+            # Mutate preregistration whitespace -> verify_freeze must fail closed
+            prereg.write_text(orig_prereg + '\n ', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                ood.verify_freeze(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg)
+            prereg.write_text(orig_prereg, encoding='utf-8')
+
+            self.assertTrue(
+                ood.verify_freeze(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg)['ok']
+            )
+
+            # B4: Missing mv90 results fails closed in freeze() (never defaults to 0.50)
+            with self.assertRaises(SystemExit):
+                ood.freeze(
+                    out=out,
+                    mv84_dir=mv84,
+                    mv90_results_path=base / 'nonexistent-mv90.json',
+                    record_path=prereg,
+                    min_docs=16,
+                    min_per_stratum=2,
+                    target_sents_per_doc=84,
+                )
 
     def test_evaluate_synthetic_ood_metrics_and_bootstrap(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             base = Path(td)
-            out, mv84, prereg = _make_synthetic_corpus(base)
-            ood.freeze(out=out, mv84_dir=mv84, record_path=prereg, min_docs=16, min_per_stratum=2, target_sents_per_doc=84)
+            out, mv84, mv90_res, prereg = _make_synthetic_corpus(base)
+            ood.freeze(
+                out=out,
+                mv84_dir=mv84,
+                mv90_results_path=mv90_res,
+                record_path=prereg,
+                min_docs=16,
+                min_per_stratum=2,
+                target_sents_per_doc=84,
+            )
             plan = json.loads((out / 'eval_plan.json').read_text(encoding='utf-8'))
 
             rng = np.random.default_rng(42)
@@ -372,8 +442,11 @@ class D116PublicOodEvalTest(unittest.TestCase):
                         pos_p = 0.08 if m in ('boosted', 'scope_or_limitation') else 0.30
                         ans_a = 'yes' if rng.random() < pos_p else 'no'
                         ans_b = ans_a if rng.random() < 0.92 else ('no' if ans_a == 'yes' else 'yes')
+                        # M2: inject a few 'unsure' responses to test explicit unsure handling
+                        if m == 'hedged' and idx == stretch['start']:
+                            ans_a = 'unsure'
                         m_obj[m] = {'A': ans_a, 'B': ans_b}
-                        m_agreed[m] = ans_a if ans_a == ans_b else None
+                        m_agreed[m] = ans_a if (ans_a == ans_b and ans_a in ('yes', 'no')) else None
                     table_rows.append({
                         'doc': stretch['doc'],
                         'domain': stretch['domain'],
@@ -389,6 +462,32 @@ class D116PublicOodEvalTest(unittest.TestCase):
             with (out / 'table_compat.jsonl').open('w', encoding='utf-8') as f:
                 for r in table_rows:
                     f.write(json.dumps(r) + '\n')
+
+            # B3: Synthesize relabel_A.jsonl and relabel_B.jsonl matching relabel_chunks
+            row_by_key = {(r['doc'], r['section'], r['index']): r for r in table_rows}
+            for reader in ('A', 'B'):
+                rel_entries = []
+                for ch in plan['relabel_chunks']:
+                    sents_out = []
+                    for s_i in range(ch['start'], ch['end']):
+                        orig = row_by_key[(ch['doc'], ch['section'], s_i)]
+                        sents_out.append({
+                            'index': s_i,
+                            'role': orig['role'][reader],
+                            'marks': {m: orig['marks'][m][reader] for m in marks},
+                        })
+                    rel_entries.append({
+                        'chunk_id': ch['chunk_id'],
+                        'stretch_id': ch['stretch_id'],
+                        'doc': ch['doc'],
+                        'section': ch['section'],
+                        'start': ch['start'],
+                        'end': ch['end'],
+                        'reader': reader,
+                        'status': 'ok',
+                        'sentences': sents_out,
+                    })
+                ood._atomic_jsonl(out / f'relabel_{reader}.jsonl', rel_entries)
 
             n_eval = len(table_rows)
             arrays: dict[str, np.ndarray] = {}
@@ -421,6 +520,7 @@ class D116PublicOodEvalTest(unittest.TestCase):
             results = ood.evaluate(
                 out=out,
                 mv84_dir=mv84,
+                mv90_results_path=mv90_res,
                 record_path=prereg,
                 bootstrap_draws=200,
             )
@@ -428,6 +528,20 @@ class D116PublicOodEvalTest(unittest.TestCase):
             self.assertIn('mv84_zero_shot', results)
             self.assertIn('triage', results)
             self.assertIn('verdicts', results)
+
+            # M2: explicit unsure handling in teacher_marks
+            hedged_tm = results['teacher_agreement']['marks']['hedged']
+            self.assertGreater(hedged_tm['n_unsure_any'], 0)
+            self.assertGreater(hedged_tm['unsure_rate'], 0.0)
+            self.assertEqual(hedged_tm['n_decisive'] + hedged_tm['n_unsure_any'], n_eval)
+
+            # B3: intra-reader relabel metrics wired into evaluate()
+            intra = results['teacher_agreement']['intra_reader_relabel']
+            self.assertTrue(intra['A']['present'])
+            self.assertTrue(intra['B']['present'])
+            self.assertEqual(intra['A']['n_matched'], plan['n_relabel_sentences'])
+            self.assertAlmostEqual(intra['A']['role_exact_match'], 1.0)
+            self.assertAlmostEqual(intra['A']['role_kappa'], 1.0)
 
             # Check per-domain and super-domain breakdowns
             self.assertEqual(len(results['teacher_agreement']['per_domain']), 8)
@@ -440,6 +554,7 @@ class D116PublicOodEvalTest(unittest.TestCase):
                 m_res = results['mv84_zero_shot']['marks'][m]
                 self.assertIn('kappa_050', m_res)
                 self.assertIn('kappa_t_in_domain', m_res)
+                self.assertAlmostEqual(m_res['t_in_domain'], 0.35)
                 self.assertIn('pr_auc', m_res)
                 self.assertIn('roc_auc', m_res)
                 self.assertGreater(m_res['kappa_050'], 0.5)
@@ -523,6 +638,200 @@ class D116PublicOodEvalTest(unittest.TestCase):
             stem_minus_prose_ci_hi=0.20,
         )
         self.assertEqual(v4['ood_stem_vs_prose_gap_verdict'], 'stem_only_prose_degrades')
+
+    def test_gutenberg_bounds_long_chapters_and_excludes_toc_stubs(self) -> None:
+        # Simulate a long Gutenberg work with TOC stubs followed by huge body chapters
+        toc_blocks = [
+            'CHAPTER 1. SHORT TOC SUMMARY.\n\nThis brief entry summarizes the first chapter only. It has two sentences.',
+            'CHAPTER 2. ANOTHER TOC SUMMARY.\n\nThis brief entry summarizes the second chapter only. It has two sentences.',
+            'CHAPTER 3. THIRD TOC SUMMARY.\n\nThis brief entry summarizes the third chapter only. It has two sentences.',
+        ]
+        big_para = ' '.join(
+            f'Empirical observation number {i} demonstrates a clear causal mechanism in this treatise.'
+            for i in range(120)
+        )
+        body_blocks = [
+            f'CHAPTER I.\nFIRST BODY CHAPTER.\n\n{big_para}\n\n{big_para}',
+            f'CHAPTER II.\nSECOND BODY CHAPTER.\n\n{big_para}\n\n{big_para}',
+            f'CHAPTER III.\nTHIRD BODY CHAPTER.\n\n{big_para}',
+        ]
+        body_text = '\n\n'.join(toc_blocks + body_blocks)
+        secs = ood.segment_gutenberg_text(body_text, doc_id='pg_long_test')
+        self.assertGreaterEqual(len(secs), 3)
+        for sec in secs:
+            self.assertNotIn('TOC SUMMARY', sec['heading'])
+            n_s = sum(len(p['frame']) for p in sec['paragraphs'])
+            n_c = sum(len(s) for p in sec['paragraphs'] for s in p['frame'])
+            self.assertLessEqual(n_s, ood.GUTENBERG_MAX_SECTION_SENTS)
+            self.assertLessEqual(n_c, ood.GUTENBERG_MAX_SECTION_CHARS)
+
+    def test_label_chunks_at_most_10_sentences_and_retries_transient_errors(self) -> None:
+        from experiments import d112_v3_runner as v3run
+        from experiments import d112_v3_scheme as v3
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            out, mv84, mv90_res, prereg = _make_synthetic_corpus(base)
+            ood.freeze(
+                out=out,
+                mv84_dir=mv84,
+                mv90_results_path=mv90_res,
+                record_path=prereg,
+                min_docs=16,
+                min_per_stratum=2,
+                target_sents_per_doc=84,
+            )
+
+            seen_chunk_lens: list[int] = []
+            seen_kinds: list[str] = []
+            seen_chat_opts: list[tuple[int, float]] = []
+            transient_raised = {'count': 0}
+            orig_build_role = v3.build_role_prompt
+            orig_build_mark = v3.build_mark_prompt
+            first_role_name = v3.build_v3_scheme()['roles'][0]['name']
+
+            def _spy_role(view, chunk, scheme):
+                seen_chunk_lens.append(chunk[1] - chunk[0])
+                seen_kinds.append('role')
+                return orig_build_role(view, chunk, scheme)
+
+            def _spy_mark(view, chunk, mark):
+                seen_chunk_lens.append(chunk[1] - chunk[0])
+                seen_kinds.append('mark')
+                return orig_build_mark(view, chunk, mark)
+
+            class _FakeClient:
+                def __init__(self, base_url=None):
+                    pass
+
+                def chat(self, model, prompt, *, max_tokens=4096, timeout=300.0):
+                    seen_chat_opts.append((max_tokens, float(timeout)))
+                    if transient_raised['count'] < 2:
+                        transient_raised['count'] += 1
+                        raise v3run._TransientError('simulated transient 503')
+                    n_s = seen_chunk_lens[-1]
+                    if seen_kinds[-1] == 'mark':
+                        lines = [f'{i + 1}: no' for i in range(n_s)]
+                    else:
+                        lines = [f'{i + 1}: {first_role_name}' for i in range(n_s)]
+                    return {'text': '\n'.join(lines), 'finish_reason': 'stop', 'cut': False}
+
+            with (
+                mock.patch.object(v3, 'build_role_prompt', side_effect=_spy_role),
+                mock.patch.object(v3, 'build_mark_prompt', side_effect=_spy_mark),
+                mock.patch.object(v3run, 'LocalClient', _FakeClient),
+            ):
+                # Test relabel=True runs ONLY relabel_chunks (<= 10 sents each) and recovers from transient errors
+                res_rel = ood.label(
+                    out=out,
+                    reader='A',
+                    mv84_dir=mv84,
+                    mv90_results_path=mv90_res,
+                    record_path=prereg,
+                    relabel=True,
+                    backoff_base=0.0,
+                )
+                # Test relabel=False splits stretches (> 10 sents) into <= 10-sentence sub-chunks
+                res_main = ood.label(
+                    out=out,
+                    reader='A',
+                    mv84_dir=mv84,
+                    mv90_results_path=mv90_res,
+                    record_path=prereg,
+                    relabel=False,
+                    backoff_base=0.0,
+                )
+
+            plan = json.loads((out / 'eval_plan.json').read_text(encoding='utf-8'))
+            self.assertTrue(any(st['n_sentences'] > ood.LABEL_CHUNK_SIZE for st in plan['stretches']))
+            self.assertEqual(res_rel['ok_chunks'], len(plan['relabel_chunks']))
+            self.assertEqual(res_rel['non_ok_chunks'], 0)
+            expected_main_chunks = sum(
+                len(ood._stretch_to_subchunks(st, chunk_size=ood.LABEL_CHUNK_SIZE))
+                for st in plan['stretches']
+            )
+            self.assertEqual(res_main['ok_chunks'], expected_main_chunks)
+            self.assertEqual(res_main['non_ok_chunks'], 0)
+            self.assertGreaterEqual(transient_raised['count'], 2)
+            self.assertTrue(seen_chunk_lens)
+            self.assertTrue(all(1 <= n <= ood.LABEL_CHUNK_SIZE for n in seen_chunk_lens), msg=max(seen_chunk_lens))
+            self.assertTrue(all(mt == 4096 and to == 300.0 for mt, to in seen_chat_opts))
+
+    def test_step2_commands_relative_record_path_and_relabel_entries(self) -> None:
+        cmds = ood._step2_commands(
+            ood.DEFAULT_OUT,
+            ood.DEFAULT_MV84_DIR,
+            ood.DEFAULT_RECORD,
+            ood.DEFAULT_MV90_RESULTS,
+        )
+        self.assertIn('relabel_A', cmds)
+        self.assertIn('relabel_B', cmds)
+        for name, cmd in cmds.items():
+            self.assertNotIn('worktrees', cmd, msg=f'Worktree path leaked into {name}')
+            if name not in ('unload_A', 'unload_B'):
+                self.assertIn('--record experiments/preregistration/d116_public_ood_eval.json', cmd, msg=name)
+
+    def test_triage_empty_agreed_guard_and_verdict_rules_kappa050(self) -> None:
+        self.assertIn(
+            'kappa_050',
+            ood.VERDICT_RULES['ood_marks_generalization_verdict']['all_7_passing_marks_generalize'],
+        )
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            out, mv84, mv90_res, prereg = _make_synthetic_corpus(base)
+            ood.freeze(
+                out=out,
+                mv84_dir=mv84,
+                mv90_results_path=mv90_res,
+                record_path=prereg,
+                min_docs=16,
+                min_per_stratum=2,
+                target_sents_per_doc=84,
+            )
+            plan = json.loads((out / 'eval_plan.json').read_text(encoding='utf-8'))
+            marks = list(ood.D112_V3_MARKS)
+            table_rows = []
+            for st in plan['stretches']:
+                for idx in range(st['start'], st['end']):
+                    table_rows.append({
+                        'doc': st['doc'],
+                        'domain': st['domain'],
+                        'super_domain': st['super_domain'],
+                        'section': st['section'],
+                        'index': idx,
+                        'role': {'A': ood.ROLE_CLASSES[0], 'B': ood.ROLE_CLASSES[1]},
+                        'agreed_role': None,  # zero agreed roles -> empty ag_all
+                        'marks': {m: {'A': 'unsure', 'B': 'unsure'} for m in marks},
+                        'agreed_marks': {m: None for m in marks},
+                    })
+            ood._atomic_jsonl(out / 'table_compat.jsonl', table_rows)
+            n_eval = len(table_rows)
+            arrays = {'shared__role': np.full((5, 3, n_eval, len(ood.ROLE_CLASSES)), 1.0 / len(ood.ROLE_CLASSES))}
+            for m in marks:
+                arrays[f'shared__{m}'] = np.full((5, 3, n_eval, 2), 0.5)
+            np.savez_compressed(out / 'mv84_predictions.npz', **arrays)
+
+            res = ood.evaluate(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg, bootstrap_draws=20)
+            self.assertEqual(res['triage']['cov_070']['n_accepted'], 0)
+            self.assertTrue(np.isnan(res['triage']['error_auroc']))
+
+    def test_verify_hf_model_files_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            mdir = Path(td) / 'hf-model'
+            mdir.mkdir()
+            f1 = mdir / 'config.json'
+            f1.write_text('{"hidden_size": 8}\n', encoding='utf-8')
+            enc_cfg = {'model_dir': str(mdir), 'files_sha256': {'config.json': ood._sha256_file(f1)}}
+            ood._verify_hf_model_files(enc_cfg)
+
+            # Mutated file fails closed
+            f1.write_text('{"hidden_size": 16}\n', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                ood._verify_hf_model_files(enc_cfg)
+
+            # Missing files_sha256 fails closed
+            with self.assertRaises(SystemExit):
+                ood._verify_hf_model_files({'model_dir': str(mdir)})
 
 
 if __name__ == '__main__':

@@ -14,10 +14,13 @@
   "population": {
     "n_documents": 40,
     "n_domains": 8,
-    "n_sections_total": 359,
-    "n_stretches": 265,
+    "n_sections_total": 433,
+    "n_stretches": 259,
     "n_eval_sentences": 3360,
-    "n_relabel_sentences": 200,
+    "n_relabel_chunks": 30,
+    "n_relabel_sentences": 204,
+    "max_role_prompt_bytes": 38441,
+    "max_mark_prompt_bytes": 11830,
     "docs_per_domain": {
       "arxiv_cs": 5,
       "arxiv_physics": 5,
@@ -87,6 +90,19 @@
     "boosted",
     "scope_or_limitation"
   ],
+  "t_in_domain_source": "mv90_results",
+  "mv90_results_sha256": "78e11937dfb0060e7e8903ff8edd998c75f808dd10fae651c1693df260292e03",
+  "t_in_domain": {
+    "hedged": 0.3,
+    "boosted": 0.45,
+    "cites_source": 0.275,
+    "quantified": 0.35,
+    "evaluative": 0.35,
+    "comparative_or_contrastive": 0.275,
+    "scope_or_limitation": 0.125,
+    "causal_or_explanatory": 0.375,
+    "signposting_or_metadiscourse": 0.325
+  },
   "bootstrap": {
     "unit": "document",
     "draws": 2000,
@@ -105,8 +121,8 @@
       "weak_ood_generalization": "otherwise"
     },
     "ood_marks_generalization_verdict": {
-      "all_7_passing_marks_generalize": "all(kappa >= 0.60 for m in PASSING_MARKS)",
-      "majority_passing_marks_generalize": "sum(kappa >= 0.60 for m in PASSING_MARKS) >= 5",
+      "all_7_passing_marks_generalize": "all(kappa_050 >= 0.60 for m in PASSING_MARKS)  # evaluated at 0.50; kappa_t_in_domain reported alongside",
+      "majority_passing_marks_generalize": "sum(kappa_050 >= 0.60 for m in PASSING_MARKS) >= 5  # evaluated at 0.50; kappa_t_in_domain reported alongside",
       "marks_degrade_strongly_ood": "otherwise"
     },
     "ood_stem_vs_prose_gap_verdict": {
@@ -116,11 +132,11 @@
     }
   },
   "pool_sha256": {
-    "manifest.json": "1913a4db5b348258edaa619a1e8ac7cca0b3e495e8b2ca41a483558f41b9a5b4",
-    "sections.jsonl": "789d3e8d2288056fbf5ffa6fff8f0684a7db614d146f0e4703c013b459506b6b",
-    "eval_plan.json": "3fc6a90b47cecbfab20a518c1dc20ed18db98a5ba15a9514ab57a8cc1d861bbb"
+    "manifest.json": "8ba3d8df5679f3a59114bfca875e1e2a3c04f0bc579879ce0fadec8d2378ca61",
+    "sections.jsonl": "9a52c5401b1eac98b7ee60f12cb4e8ac2a3fabd88de15803ef4035a707f4b8dc",
+    "eval_plan.json": "b409b3f51668bda6ec4c87b78c2e7340b0552ac69f665ad11dd993ccb42b494d"
   },
-  "freeze_sha256": "dad26c8c349cd417c9ea68aeabd765f79ac28f503d56c0daea89c538c5a3eb28",
+  "freeze_sha256": "f9977c74625796bddf25eae2323522898666be8efcb3f990b030a30a627f8c38",
   "mv84_sha256": {
     "config.json": "27c0e3a97f0ab38743c525c48288234ffe20c02991283811de14f12e7bc73527",
     "results.json": "d6f15ca7243609b2fe78e782c1ecb14591ee3bcf2621d842b5339fbb870fbe45",
@@ -156,15 +172,17 @@
     "fold-4/shared-s84003.json": "bd32ea1ecf6b498982f2a7fce6585beacae7bdbf6a2312de47f283b3ec845a8b"
   },
   "code_sha256": {
-    "experiments/d116_public_ood_eval.py": "dbab273f5db9d1c3269b7b01b688fb618ce2c1123bd1796d3ffe56f53421d74e"
+    "experiments/d116_public_ood_eval.py": "c03063d924b538aa0c231fa4dc697d457ef619f4747eda26b35df302cf3aafb8"
   },
   "step2_commands": {
-    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write OOD-01 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval verify-freeze --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --record /work/embed-write-worktrees/r313-a479/experiments/preregistration/d116_public_ood_eval.json",
-    "label_A": "/work/gpuqueue/bin/gq run -c llm=c0.gemma-26b -e 90m -n \"embed-write OOD-01 label A\" -- bash -c 'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval label --reader A --model \"$GQ_MODEL\" --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --record /work/embed-write-worktrees/r313-a479/experiments/preregistration/d116_public_ood_eval.json'",
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write OOD-01 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval verify-freeze --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json",
+    "label_A": "/work/gpuqueue/bin/gq run -c llm=c0.gemma-26b -e 90m -n \"embed-write OOD-01 label A\" -- bash -c 'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval label --reader A --model \"$GQ_MODEL\" --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json'",
+    "relabel_A": "/work/gpuqueue/bin/gq run -c llm=c0.gemma-26b -e 15m -n \"embed-write OOD-01 relabel A\" -- bash -c 'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval label --reader A --relabel --model \"$GQ_MODEL\" --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json'",
     "unload_A": "/work/gpuqueue/bin/gq run -c llm=c0.gemma-26b -e 1m -n \"OOD-01 unload A\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c0.gemma-26b",
-    "label_B": "/work/gpuqueue/bin/gq run -c llm=c2.qwen3.8-27b-hq -e 90m -n \"embed-write OOD-01 label B\" -- bash -c 'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval label --reader B --model \"$GQ_MODEL\" --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --record /work/embed-write-worktrees/r313-a479/experiments/preregistration/d116_public_ood_eval.json'",
+    "label_B": "/work/gpuqueue/bin/gq run -c llm=c2.qwen3.8-27b-hq -e 90m -n \"embed-write OOD-01 label B\" -- bash -c 'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval label --reader B --model \"$GQ_MODEL\" --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json'",
+    "relabel_B": "/work/gpuqueue/bin/gq run -c llm=c2.qwen3.8-27b-hq -e 15m -n \"embed-write OOD-01 relabel B\" -- bash -c 'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval label --reader B --relabel --model \"$GQ_MODEL\" --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json'",
     "unload_B": "/work/gpuqueue/bin/gq run -c llm=c2.qwen3.8-27b-hq -e 1m -n \"OOD-01 unload B\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c2.qwen3.8-27b-hq",
-    "score": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -e 30m -n \"embed-write OOD-01 MV-84 score\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/.venv/bin/python -m experiments.d116_public_ood_eval score --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --record /work/embed-write-worktrees/r313-a479/experiments/preregistration/d116_public_ood_eval.json",
-    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write OOD-01 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval evaluate --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --record /work/embed-write-worktrees/r313-a479/experiments/preregistration/d116_public_ood_eval.json"
+    "score": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -e 30m -n \"embed-write OOD-01 MV-84 score\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/.venv/bin/python -m experiments.d116_public_ood_eval score --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write OOD-01 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval evaluate --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json"
   }
 }
