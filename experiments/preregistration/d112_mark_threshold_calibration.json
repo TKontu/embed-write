@@ -1,0 +1,228 @@
+{
+  "gate": "d112_mark_threshold_calibration",
+  "row": "MV-79",
+  "decision": "D-112",
+  "version": "d112-3x-nested-cv-mark-threshold-cal-v1",
+  "provisional_rehearsal": true,
+  "not_mv46_final_scheme": true,
+  "status": "Step 1 review-gated D-034 freeze (D-110, D-112). Strictly LLM-built provisional nested-CV binary-mark threshold calibration on D-023-audited MV-75 (ModernBERT-base, PR #1514) and MV-76 (ModernBERT-large, PR #1517) predictions. Zero real-data calibration scores/reads (predictions.npz hashed as raw bytes only, never np.load-ed), zero fits, zero model requests, $0.00 USD. NOT MV-46 final scheme and decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "disclaimer": "Strictly LLM-built/provisional nested-CV binary-mark threshold calibration on D-023-audited MV-75 (ModernBERT-base, PR #1514) and MV-76 (ModernBERT-large, PR #1517) stored predictions (D-110, D-112, D-034). NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "d034_step1_zero_real_data_reads": true,
+  "predictions_npz_loaded": false,
+  "calibration_scores_computed": 0,
+  "fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-79 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run."
+  },
+  "method": {
+    "algorithm": "strict_nested_oof_per_mark_threshold_calibration",
+    "runs": {
+      "mv75": {
+        "backbone": "ModernBERT-base",
+        "bootstrap_seed_base": 79100
+      },
+      "mv76": {
+        "backbone": "ModernBERT-large",
+        "bootstrap_seed_base": 79200
+      }
+    },
+    "marks": [
+      "hedged",
+      "boosted",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative_or_contrastive",
+      "scope_or_limitation",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "rare_marks": [
+      "scope_or_limitation",
+      "boosted"
+    ],
+    "passing_marks": [
+      "hedged",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative_or_contrastive",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "slices": [
+      "mv67",
+      "mv64",
+      "mv73"
+    ],
+    "threshold_grid": [
+      0.05,
+      0.075,
+      0.1,
+      0.125,
+      0.15,
+      0.175,
+      0.2,
+      0.225,
+      0.25,
+      0.275,
+      0.3,
+      0.325,
+      0.35,
+      0.375,
+      0.4,
+      0.425,
+      0.45,
+      0.475,
+      0.5,
+      0.525,
+      0.55,
+      0.575,
+      0.6,
+      0.625,
+      0.65,
+      0.675,
+      0.7,
+      0.725,
+      0.75,
+      0.775,
+      0.8,
+      0.825,
+      0.85,
+      0.875,
+      0.9
+    ],
+    "threshold_grid_size": 35,
+    "default_threshold": 0.5,
+    "prediction_rule": "pred_oof = (p_yes >= t_{h,k}); pred_050 = move_tagger_multi._predicted_classes(mean_probs, (\"no\", \"yes\"))",
+    "tie_breaking_rule": "Among grid thresholds achieving finite Cohen kappa within 1e-12 of the training-fold maximum, choose smallest abs(t - 0.50), then largest t; fallback 0.50 if all NaN.",
+    "tie_break_atol": 1e-12,
+    "bootstrap": {
+      "unit": "document",
+      "draws": 2000,
+      "rng": "numpy.random.default_rng(seed)",
+      "percentile_method": "linear",
+      "seeds_by_run": {
+        "mv75": 79100,
+        "mv76": 79200
+      },
+      "seed_formula_pooled": "bootstrap_seed_base + h_idx (h_idx in 0..8)",
+      "slice_bootstrap_offsets": {
+        "mv67": 10,
+        "mv64": 20,
+        "mv73": 30
+      },
+      "seed_formula_slice": "bootstrap_seed_base + slice_offset + h_idx"
+    },
+    "metrics": {
+      "paired_bootstrap": [
+        "kappa_050",
+        "kappa_oof",
+        "delta"
+      ],
+      "classification_at_050_and_oof": [
+        "precision",
+        "recall",
+        "f1",
+        "tp",
+        "fp",
+        "fn",
+        "tn"
+      ],
+      "classification_zero_division": 0.0,
+      "threshold_free": [
+        "roc_auc",
+        "pr_auc",
+        "brier",
+        "ece"
+      ],
+      "ece_bins": 10,
+      "ece_binning": "equal-width [0.0, 1.0], last bin inclusive of 1.0",
+      "fold_threshold_summary": [
+        "values",
+        "mean",
+        "std_ddof0",
+        "min",
+        "max"
+      ],
+      "audited_kappa_050_parity_atol": 1e-12
+    },
+    "decision_rules": {
+      "pass_bar": 0.6,
+      "non_regression_margin": 0.02,
+      "rare_mark_verdicts": {
+        "recovers": "kappa_oof >= 0.60 and delta_ci_lo > 0.0 -> \"threshold calibration recovers mark\"",
+        "partial": "delta_ci_lo > 0.0 and kappa_oof < 0.60 -> \"partial gain, still below bar\"",
+        "none": "otherwise -> \"threshold calibration does not recover mark\""
+      },
+      "passing_marks_verdict": {
+        "safe": "all 7 passing marks have kappa_oof >= 0.60 and delta_ci_hi >= -0.02 -> \"safe across passing marks\"",
+        "unsafe": "otherwise -> \"regression detected on passing marks\""
+      }
+    }
+  },
+  "schema": {
+    "documents": 24,
+    "folds": 5,
+    "eval_sentences": 3633,
+    "table_rows": 3633,
+    "marks": [
+      "hedged",
+      "boosted",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative_or_contrastive",
+      "scope_or_limitation",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "agreed_by_head": {
+      "hedged": 3435,
+      "boosted": 3567,
+      "cites_source": 3366,
+      "quantified": 3431,
+      "evaluative": 3137,
+      "comparative_or_contrastive": 3420,
+      "scope_or_limitation": 3385,
+      "causal_or_explanatory": 3244,
+      "signposting_or_metadiscourse": 3472
+    },
+    "slice_counts": {
+      "mv67": 1212,
+      "mv64": 1220,
+      "mv73": 1201
+    },
+    "targets_sha256": "e495a0069c07ec7d6d16edc80f92f9d98af18e52acc9528e999578dcbb31754d"
+  },
+  "upstream_sha256": {
+    "mv75": {
+      "plan.json": "f8c6f57fe775ba88eef11a66144e85d78c39c1ac0f8e09775bcd1e4c58966d4e",
+      "predictions.npz": "f04f4ce56100b52eea72f876616c4663075f654040006c1d3c04a2b658b8d034",
+      "predictions.json": "5fd381c77aa179e8ba0f422d1b13e47bcf3b8f9058412521ab5b41dfd25d346f",
+      "table_compat.jsonl": "3ea64166eb5baaf0eca2586783c816aec981d0fb2be75706b51de94de2f75512",
+      "slice_map.json": "d08c121d8356074bcd91d396548417d8e52ff30152c21f8c8871e7b7161f5cba",
+      "results.json": "9afefbeb4f1dee22d9eea4805d7b2553a56a9877aad5afd3a8966bf0e93a6edc"
+    },
+    "mv76": {
+      "plan.json": "7ac7db1a79c4856e681458c1e331647a56370ff0418eea3257d3323bececc137",
+      "predictions.npz": "953889f4c55d26aa885d51e3705255dc43614243cffb85fb08ee630d82478414",
+      "predictions.json": "1af56881d298503a837d00c1db35e3e8c69a7d441687a4e0657797d66ec45b46",
+      "table_compat.jsonl": "3ea64166eb5baaf0eca2586783c816aec981d0fb2be75706b51de94de2f75512",
+      "slice_map.json": "d08c121d8356074bcd91d396548417d8e52ff30152c21f8c8871e7b7161f5cba",
+      "results.json": "e9c11ef3a8d2e51ca051ba12cb900711e2a6e2dc4e65a650229671feeafaa767"
+    }
+  },
+  "freeze_sha256": "8a6b66308b527e7956013698aca96890d91555b1f47c007d268b89e0072fd24f",
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-79 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mark_threshold_calibration verify-freeze --out /work/embed-write/output/moves/mv79-r313 --record experiments/preregistration/d112_mark_threshold_calibration.json",
+    "run": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write MV-79 run\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mark_threshold_calibration run --out /work/embed-write/output/moves/mv79-r313 --record experiments/preregistration/d112_mark_threshold_calibration.json"
+  },
+  "code_sha256": {
+    "d112_mark_threshold_calibration.py": "300c6670ee91e0b0dd76e0a4d000fc4834748762cc67038beb36f586d3397f0e",
+    "move_tagger_multi.py": "4a5294a0f7d50076034eb800b2c084167d7e3337b640cd791e612556408bea82",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487"
+  }
+}

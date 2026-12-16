@@ -652,6 +652,36 @@ class D112MarkThresholdCalibrationTests(unittest.TestCase):
                     expected_schema=fx['expected_schema'],
                 )
 
+            # 4. Run refuses if results.json kappa_050 does not match recomputed kappa_050 within 1e-12
+            res_path = fx['mv75_dir'] / 'results.json'
+            orig_res = json.loads(res_path.read_text(encoding='utf-8'))
+            bad_res = json.loads(json.dumps(orig_res))
+            bad_res['heads']['hedged']['arms']['shared']['figure'] = 0.012345
+            mtm._atomic_json(res_path, bad_res)
+            bad_mv75_sha = dict(fx['mv75_sha256'])
+            bad_mv75_sha['results.json'] = _sha256_file(res_path)
+            out_par = root / 'out_par'
+            rec_par = root / 'rec_par.json'
+            d112cal.freeze(
+                mv75_dir=fx['mv75_dir'],
+                mv76_dir=fx['mv76_dir'],
+                out=out_par,
+                record_path=rec_par,
+                expected_mv75_sha256=bad_mv75_sha,
+                expected_mv76_sha256=fx['mv76_sha256'],
+                expected_schema=fx['expected_schema'],
+            )
+            with self.assertRaises(SystemExit):
+                d112cal.run(
+                    out=out_par,
+                    record_path=rec_par,
+                    mv75_dir=fx['mv75_dir'],
+                    mv76_dir=fx['mv76_dir'],
+                    expected_schema=fx['expected_schema'],
+                    bootstrap_draws=20,
+                )
+            mtm._atomic_json(res_path, orig_res)
+
     def test_cli_freeze_verify_freeze_and_run_dispatch(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
