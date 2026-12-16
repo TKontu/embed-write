@@ -1,0 +1,240 @@
+{
+  "gate": "d112_placement_rival",
+  "row": "MV-86",
+  "decision": "D-112",
+  "version": "d112-placement-rival-v1",
+  "provisional_rehearsal": true,
+  "not_g05_pass": true,
+  "not_mv46_final_scheme": true,
+  "status": "Step 1 review-gated D-034 freeze (D-110, D-112, D-039, D-040). Strictly LLM-built provisional Stage-1 D-112 v3 topical-rival & hybrid placement discovery (G-05 placement rival test per D-040 item 4) comparing MV-85 role_loo against PL-01 document-mean-centred BGE-M3 LOO centroid cosine (bge_centred_loo) and strictly OOF 1-parameter standardized hybrid (hybrid_oof) across 6,037 zero-overlap sentences (MV-75 + MV-78/MV-82) and MV-76 zero-shot student transfer. Strict Step-1 blindness: zero real-data label/prediction/vector-value reads, zero np.load calls, zero fits, zero LLM requests, $0.00 USD. NOT a G-05 pass, NOT MV-46 final scheme, decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "disclaimer": "Strictly LLM-built/provisional Stage-1 D-112 v3 topical-rival & hybrid placement discovery (G-05 placement rival test per D-040 item 4) on D-023-audited MV-75 (3,633 sents, PR #1514), MV-76 (ModernBERT-large, PR #1517), MV-78 (2,404 unseen sents, PR #1527), MV-82 (zero-shot external validation, PR #1529), and MV-85 (paragraph move cohesion discovery, PR #1538) vs. PL-01 document-mean-centred BGE-M3 vectors (D-110, D-112, D-034, D-039, D-040). NOT a G-05 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "predictions_npz_loaded": false,
+  "vectors_npy_loaded": false,
+  "labels_inspected": false,
+  "fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "laplace_alpha": 1.0,
+  "bootstrap_draws": 2000,
+  "tie_atol": 1e-12,
+  "norm_atol": 1e-12,
+  "std_atol": 1e-12,
+  "role_parity_atol": 1e-12,
+  "hybrid_w_grid": [
+    0.0,
+    0.05,
+    0.1,
+    0.15,
+    0.2,
+    0.25,
+    0.3,
+    0.35,
+    0.4,
+    0.45,
+    0.5,
+    0.55,
+    0.6,
+    0.65,
+    0.7,
+    0.75,
+    0.8,
+    0.85,
+    0.9,
+    0.95,
+    1.0
+  ],
+  "hybrid_fixed_w": 0.2,
+  "seeds": {
+    "mv75_boot": 86100,
+    "mv78_boot": 86200,
+    "intruder_teacher": 85300,
+    "taskb_teacher_boot": 86301,
+    "intruder_student": 85302,
+    "taskb_student_boot": 86303
+  },
+  "role_classes": [
+    "propose_or_recommend",
+    "state_limitation_or_caveat",
+    "compare_or_contrast",
+    "define_or_classify",
+    "describe_method_or_procedure",
+    "report_finding_or_observation",
+    "explain_mechanism_or_cause",
+    "provide_background_or_context",
+    "other"
+  ],
+  "mark_names": [
+    "hedged",
+    "boosted",
+    "cites_source",
+    "quantified",
+    "evaluative",
+    "comparative_or_contrastive",
+    "scope_or_limitation",
+    "causal_or_explanatory",
+    "signposting_or_metadiscourse"
+  ],
+  "structural_counts": {
+    "mv75": {
+      "docs": 24,
+      "sections": 160,
+      "sentences": 3633,
+      "total_context_sentences": 4724,
+      "raw_multi_para_sections_ge2_paras_ge2_sents": 125,
+      "raw_eligible_paragraphs": 755,
+      "raw_eligible_sentences": 3115,
+      "fold_counts": {
+        "0": {
+          "documents": 5,
+          "sentences": 669
+        },
+        "1": {
+          "documents": 5,
+          "sentences": 957
+        },
+        "2": {
+          "documents": 5,
+          "sentences": 831
+        },
+        "3": {
+          "documents": 4,
+          "sentences": 606
+        },
+        "4": {
+          "documents": 5,
+          "sentences": 570
+        }
+      }
+    },
+    "mv82": {
+      "docs": 9,
+      "sections": 180,
+      "sentences": 2404,
+      "total_context_sentences": 3601,
+      "raw_multi_para_sections_ge2_paras_ge2_sents": 134,
+      "raw_eligible_paragraphs": 493,
+      "raw_eligible_sentences": 1841,
+      "fold_counts": {
+        "0": {
+          "documents": 2,
+          "sentences": 583
+        },
+        "1": {
+          "documents": 2,
+          "sentences": 639
+        },
+        "2": {
+          "documents": 2,
+          "sentences": 86
+        },
+        "3": {
+          "documents": 1,
+          "sentences": 646
+        },
+        "4": {
+          "documents": 2,
+          "sentences": 450
+        }
+      }
+    },
+    "combined": {
+      "unique_docs": 24,
+      "sections": 340,
+      "sentences": 6037,
+      "raw_multi_para_sections_ge2_paras_ge2_sents": 259,
+      "raw_eligible_paragraphs": 1248,
+      "raw_eligible_sentences": 4956,
+      "sentence_key_overlap_mv75_mv82": 0,
+      "mv33_docs_overlap": 0,
+      "mv33_docs_checked": 7,
+      "mv82_docs_fold_aligned": 9,
+      "document_fold_leakage": 0,
+      "fold_consistency_verified": true
+    },
+    "bijection": {
+      "v3_units_rows": 40791,
+      "vectors_meta_done": 40791,
+      "mv75_context_sentences_matched": 4724,
+      "mv75_misses": 0,
+      "mv75_duplicates": 0,
+      "mv82_context_sentences_matched": 3601,
+      "mv82_misses": 0,
+      "mv82_duplicates": 0,
+      "bijection_exact_1_to_1": true
+    }
+  },
+  "verdict_rules": {
+    "topic_vs_role_verdict": {
+      "target": "Teacher bge_centred_loo minus role_loo Task A home_pair_acc (paired doc-cluster bootstrap)",
+      "topic_beats_role": "mv75_topic_minus_role_ci_lo > 0.0 AND mv78_topic_minus_role_delta > 0.0",
+      "role_beats_topic": "mv75_topic_minus_role_ci_hi < 0.0 AND mv78_topic_minus_role_delta < 0.0",
+      "comparable_or_mixed": "otherwise"
+    },
+    "hybrid_vs_topic_verdict": {
+      "target": "Teacher OOF hybrid_oof minus bge_centred_loo Task A home_pair_acc (paired doc-cluster bootstrap)",
+      "roles_add_beyond_topic": "mv75_hybrid_minus_topic_ci_lo > 0.0 AND mv78_hybrid_minus_topic_delta > 0.0",
+      "roles_hurt_topic": "mv75_hybrid_minus_topic_ci_hi < 0.0 AND mv78_hybrid_minus_topic_delta < 0.0",
+      "roles_redundant_or_marginal_vs_topic": "otherwise"
+    },
+    "student_hybrid_transfer_verdict": {
+      "target": "MV-76 zero-shot on unseen MV-78 (all_student_eligible primary, mv76_soft; hybrid_oof minus bge_centred_loo Task A home_pair_acc; diagnostics also recorded for mv76_hard and teacher_eligible)",
+      "student_hybrid_beats_topic_externally": "mv78_student_hybrid_minus_topic_ci_lo > 0.0",
+      "student_hybrid_hurts_topic_externally": "mv78_student_hybrid_minus_topic_ci_hi < 0.0",
+      "student_hybrid_neutral_or_mixed_externally": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-86 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run."
+  },
+  "upstream_sha256": {
+    "mv75": {
+      "sections_compat.jsonl": "770c8809361dec0b38c2f75be9e865bdf015732dd706fb6576ca6a790c745935",
+      "table_compat.jsonl": "3ea64166eb5baaf0eca2586783c816aec981d0fb2be75706b51de94de2f75512",
+      "plan.json": "f8c6f57fe775ba88eef11a66144e85d78c39c1ac0f8e09775bcd1e4c58966d4e",
+      "results.json": "9afefbeb4f1dee22d9eea4805d7b2553a56a9877aad5afd3a8966bf0e93a6edc"
+    },
+    "mv76": {
+      "plan.json": "7ac7db1a79c4856e681458c1e331647a56370ff0418eea3257d3323bececc137",
+      "predictions.json": "1af56881d298503a837d00c1db35e3e8c69a7d441687a4e0657797d66ec45b46",
+      "predictions.npz": "953889f4c55d26aa885d51e3705255dc43614243cffb85fb08ee630d82478414",
+      "results.json": "e9c11ef3a8d2e51ca051ba12cb900711e2a6e2dc4e65a650229671feeafaa767"
+    },
+    "mv78": {
+      "freeze.json": "c0dddaac1ab7e470673ab0aed410b9da23a875807e1db9444665ffc51f7814d1",
+      "run/table.jsonl": "fb887d9ced644e2fe0aad8f9aea29b4e960bf9fdfbaf245d2a76b7e95f1c7db0",
+      "run/report.json": "71c4953c78c7fb0b86e8dc2347856f29d3782737326311f3497924405df95f6b"
+    },
+    "mv82": {
+      "sections_compat.jsonl": "0713f83eae616676ec4898b8b8316515c8a7ff82df21eca08aad1d4e1b8e3f4a",
+      "table_compat.jsonl": "a41161dab2cbafca804bdf92a86e890392622aa3aa7f45abe0ec5dc1d04003db",
+      "freeze.json": "85f9e694a76ae749c2cd09fe63581c640a09bd1bc93e10ad18b9d1b655f69502",
+      "mv76_predictions.npz": "fed53b05fb4c1233dd35c80a2017bdf0c6f1b3d45cd67da71179a89633df21f9",
+      "score_meta.json": "349e8b0dbd52f17aac26a4490d3c82a35a73a674f80cf98e83d767875bb58b67",
+      "eval_results.json": "1f2d10bb8afa87aa1d75ddc41d40c9a75007a0678396255cb10963b19962c25a"
+    },
+    "mv85": {
+      "freeze.json": "d0bd3e5ab8c4f0e18b6432b008fc947e039e9575698d1d304bde9d5cfb945ef3",
+      "results.json": "ac78a7b66ea190b879c8555a1cb85bb288cfbdd1cae586d63835c3d2ce29726e"
+    },
+    "v3_units": {
+      "units-sentence.jsonl": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef"
+    },
+    "v3_vectors": {
+      "vectors-sentence.npy": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+      "vectors-sentence.json": "40ab7e3f577043a7b23ceff0f5717d9f399d8a0b796cda9a92caae4fb3695d14"
+    }
+  },
+  "freeze_sha256": "084b002e614860bcb0c244ed39c28c859f9adebe166ae6f25f9a1ea135e2fa62",
+  "code_sha256": {
+    "d112_placement_rival.py": "f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "d112_pooled_3x_rehearsal.py": "a2283126b847c441730ef4431d9c924db1042f211dd9fa78199e5571ecff8140",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121"
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-86 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_placement_rival verify-freeze --out /work/embed-write/output/moves/mv86-r313 --record experiments/preregistration/d112_placement_rival.json",
+    "run": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-86 Step 2 run\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_placement_rival run --out /work/embed-write/output/moves/mv86-r313 --record experiments/preregistration/d112_placement_rival.json"
+  }
+}
