@@ -173,6 +173,20 @@ class TestMV94TwoLayerSlowVerifier(unittest.TestCase):
     def test_part_a_funnel_blinding_and_cap_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             fx = _build_synthetic_mv94_fixture(Path(td), n_docs=10, sections_per_doc=3, paras_per_sec=3)
+            # Add isotropic noise to vectors so tau_r65 funnel includes both positives and negatives
+            vec_path = fx['vectors_dir'] / 'vectors-sentence.npy'
+            vecs = np.load(vec_path).astype(np.float32)
+            rng_n = np.random.default_rng(12345)
+            vecs = vecs + rng_n.normal(0.0, 2.5, size=vecs.shape).astype(np.float32)
+            np.save(vec_path, vecs)
+            vec_meta_path = fx['vectors_dir'] / 'vectors-sentence.json'
+            vec_meta = json.loads(vec_meta_path.read_text(encoding='utf-8'))
+            vec_meta['vectors_sha256'] = _sha256_file(vec_path)
+            _write_json(vec_meta_path, vec_meta)
+            fx['expected_sha256']['v3_vectors'] = {
+                'vectors-sentence.npy': vec_meta['vectors_sha256'],
+                'vectors-sentence.json': _sha256_file(vec_meta_path),
+            }
             slow.freeze(
                 mv84_dir=fx['mv84_dir'],
                 mv90_results_path=fx['mv90_results_path'],
