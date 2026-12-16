@@ -2,7 +2,7 @@
 
 Caller: its own command line, unwired by design until MV-46 trains real weights and G-01/G-04 pass per I6::
 
-    python -m experiments.move_tagger_serve export --run-dir RUN --arm ARM --fold FOLD --out BUNDLE
+    python -m experiments.move_tagger_serve export --run-dir RUN --arm ARM --fold FOLD --out BUNDLE [--mark-thresholds PATH]
     python -m experiments.move_tagger_serve score --bundle BUNDLE --sections INPUT.jsonl --out OUTPUT.jsonl [--device DEV] [--precision PREC]
     python -m experiments.move_tagger_serve bench --bundle BUNDLE --config BENCH_CONFIG.json --out OUT [--device DEV]
 
@@ -150,9 +150,119 @@ def _gq_lease() -> str | None:
     return os.environ.get('GQ_LEASE_ID') or os.environ.get('GQ_LEASE')
 
 
+def _validate_threshold_value(val: object, name: str, where: str) -> float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise SystemExit(f'refused: {where} threshold for {name!r} must be a finite number in (0, 1)')
+    fval = float(val)
+    if not math.isfinite(fval) or not (0.0 < fval < 1.0):
+        raise SystemExit(f'refused: {where} threshold for {name!r} must be strictly in (0, 1) (got {val!r})')
+    return fval
+
+
+def _validate_mark_thresholds(raw: object, arm_heads: list[str], where: str) -> dict[str, float]:
+    if not isinstance(raw, dict):
+        raise SystemExit(f'refused: {where} mark_thresholds must be a JSON object mapping mark head to float')
+    active_mark_heads = [h for h in arm_heads if h != 'role']
+    if not active_mark_heads:
+        raise SystemExit(f'refused: {where} arm has no mark heads; mark_thresholds is not applicable')
+    if 'role' in raw:
+        raise SystemExit(f"refused: {where} mark_thresholds must not include 'role'")
+    for k in raw:
+        if not mtm._is_str(k):
+            raise SystemExit(f'refused: {where} mark_thresholds keys must be non-empty strings')
+    missing = [h for h in active_mark_heads if h not in raw]
+    extra = sorted(k for k in raw if k not in active_mark_heads)
+    if missing:
+        raise SystemExit(f'refused: {where} mark_thresholds missing active mark heads: {missing}')
+    if extra:
+        raise SystemExit(f'refused: {where} mark_thresholds has unknown mark heads: {extra}')
+    return {h: _validate_threshold_value(raw[h], h, where) for h in active_mark_heads}
+
+
+def extract_fold_mark_thresholds(
+    calibration_results_path: Path | str,
+    *,
+    run_name: str,
+    arm: str = 'shared',
+    fold: int,
+    keep_default_marks: Iterable[str] = (),
+) -> dict[str, float]:
+    """Extract per-mark calibrated thresholds for one fold from an MV-79 calibration_results.json.
+
+    Caller: CLI / offline export scripts (unwired by design in product code).
+    Supports both MV-79's ``runs[run_name]['marks']`` (implicitly ``arm == 'shared'``) and
+    multi-arm ``runs[run_name]['arms'][arm]['marks']`` layouts.
+    """
+    if not mtm._is_str(run_name):
+        raise SystemExit('refused: run_name must be a non-empty string')
+    if not mtm._is_str(arm):
+        raise SystemExit('refused: arm must be a non-empty string')
+    if not mtm._is_int(fold) or fold < 0:
+        raise SystemExit(f'refused: fold must be a non-negative integer (got {fold!r})')
+    if isinstance(keep_default_marks, (str, bytes)):
+        raise SystemExit('refused: keep_default_marks must be an iterable of mark names, not a string')
+    keep_set: set[str] = set()
+    for m in keep_default_marks:
+        if not mtm._is_str(m):
+            raise SystemExit(f'refused: keep_default_marks contains invalid mark name {m!r}')
+        keep_set.add(m)
+
+    doc = mtm._load_json(Path(calibration_results_path), 'calibration_results.json')
+    if not isinstance(doc, dict):
+        raise SystemExit('refused: calibration_results.json is malformed')
+    runs = doc.get('runs')
+    if not isinstance(runs, dict) or run_name not in runs or not isinstance(runs[run_name], dict):
+        raise SystemExit(f'refused: calibration_results.json missing run {run_name!r}')
+    run_obj = runs[run_name]
+    if 'arms' in run_obj:
+        arms_map = run_obj['arms']
+        if not isinstance(arms_map, dict) or arm not in arms_map or not isinstance(arms_map[arm], dict):
+            raise SystemExit(f'refused: calibration_results.json run {run_name!r} missing arm {arm!r}')
+        marks = arms_map[arm].get('marks')
+    else:
+        if arm != 'shared':
+            raise SystemExit(
+                f"refused: calibration_results.json run {run_name!r} has no 'arms' mapping "
+                f"and only calibrates 'shared' (got arm={arm!r})"
+            )
+        marks = run_obj.get('marks')
+
+    if not isinstance(marks, dict) or not marks:
+        raise SystemExit(f'refused: calibration_results.json run {run_name!r} arm {arm!r} has empty or missing marks')
+
+    unknown_keep = sorted(m for m in keep_set if m not in marks)
+    if unknown_keep:
+        raise SystemExit(f'refused: keep_default_marks references unknown marks: {unknown_keep}')
+
+    out: dict[str, float] = {}
+    for mark_name, entry in marks.items():
+        if not mtm._is_str(mark_name) or not isinstance(entry, dict):
+            raise SystemExit(f'refused: calibration_results.json mark entry {mark_name!r} is malformed')
+        ft = entry.get('fold_thresholds')
+        if not isinstance(ft, dict):
+            raise SystemExit(f'refused: calibration_results.json mark {mark_name!r} missing fold_thresholds')
+        vals = ft.get('values')
+        if not isinstance(vals, list) or not vals:
+            raise SystemExit(f'refused: calibration_results.json mark {mark_name!r} missing fold_thresholds.values')
+        if fold >= len(vals):
+            raise SystemExit(
+                f'refused: fold {fold} out of range for mark {mark_name!r} (available: 0..{len(vals) - 1})'
+            )
+        t_val = _validate_threshold_value(vals[fold], f'{mark_name}[fold={fold}]', 'calibration_results.json')
+        out[mark_name] = 0.5 if mark_name in keep_set else t_val
+    return out
+
+
 # --- export & bundle verification ---------------------------------------------------------------------------------
 
-def export(run_dir: Path | str, *, arm: str, fold: int, out: Path | str) -> dict:
+def export(
+    run_dir: Path | str,
+    *,
+    arm: str,
+    fold: int,
+    out: Path | str,
+    mark_thresholds: dict[str, float] | Path | str | None = None,
+) -> dict:
     """Export one verified (arm, fold) K-model ensemble from an MV-58 run directory into a private bundle."""
     run_path = Path(run_dir)
     out_path = _check_private_out(out)
@@ -164,6 +274,16 @@ def export(run_dir: Path | str, *, arm: str, fold: int, out: Path | str) -> dict
         raise SystemExit(f'refused: unknown arm {arm!r} (available: {plan_obj.arms})')
     if not mtm._is_int(fold) or not (0 <= fold < plan_obj.folds):
         raise SystemExit(f'refused: fold must be within 0..{plan_obj.folds - 1}')
+
+    a_heads = mtm.arm_heads(arm, plan_obj.active_heads)
+    calibrated_thresholds: dict[str, float] | None = None
+    if mark_thresholds is not None:
+        raw_thr = (
+            mtm._load_json(Path(mark_thresholds), 'mark_thresholds')
+            if isinstance(mark_thresholds, (Path, str))
+            else mark_thresholds
+        )
+        calibrated_thresholds = _validate_mark_thresholds(raw_thr, a_heads, 'export')
 
     if plan_obj.config['encoder']['kind'] == 'hf':
         _verify_hf_encoder(plan_obj.config['encoder'])
@@ -177,7 +297,6 @@ def export(run_dir: Path | str, *, arm: str, fold: int, out: Path | str) -> dict
                 f"refused: non-finite model in arm={arm} fold={fold} seed={meta.get('seed')}"
             )
 
-    a_heads = mtm.arm_heads(arm, plan_obj.active_heads)
     k_need = len(plan_obj.config['training']['seeds'])
     head_models: dict[str, list[int]] = {}
     unique_models: dict[int, dict] = {}
@@ -232,9 +351,12 @@ def export(run_dir: Path | str, *, arm: str, fold: int, out: Path | str) -> dict
         'head_models': head_models,
         'code_sha256': _code_hashes(),
     }
+    if calibrated_thresholds is not None:
+        manifest['mark_thresholds'] = calibrated_thresholds
+        manifest['mark_threshold_op'] = '>='
     manifest['bundle_sha256'] = mtm._sha256_obj(manifest)
     mtm._atomic_json(out_path / 'bundle.json', manifest)
-    return {
+    summary = {
         'bundle_sha256': manifest['bundle_sha256'],
         'bundle_dir': str(out_path.resolve()),
         'arm': arm,
@@ -243,6 +365,9 @@ def export(run_dir: Path | str, *, arm: str, fold: int, out: Path | str) -> dict
         'n_models': len(models_manifest),
         'head_models': head_models,
     }
+    if calibrated_thresholds is not None:
+        summary['mark_thresholds'] = calibrated_thresholds
+    return summary
 
 
 def load_bundle(bundle_dir: Path | str) -> dict:
@@ -317,6 +442,15 @@ def load_bundle(bundle_dir: Path | str) -> dict:
             raise SystemExit(f'refused: bundle.json head_models[{h!r}] is malformed')
         if len(set(seeds)) != len(seeds) or not set(seeds) <= seed_set:
             raise SystemExit(f'refused: bundle.json head_models[{h!r}] references unknown or duplicate seeds')
+
+    has_thr = 'mark_thresholds' in manifest
+    has_op = 'mark_threshold_op' in manifest
+    if has_thr != has_op:
+        raise SystemExit('refused: bundle.json must include both mark_thresholds and mark_threshold_op or neither')
+    if has_thr:
+        if manifest['mark_threshold_op'] != '>=':
+            raise SystemExit(f"refused: unsupported bundle.json mark_threshold_op {manifest['mark_threshold_op']!r}")
+        _validate_mark_thresholds(manifest['mark_thresholds'], arm_heads, 'bundle.json')
 
     return manifest
 
@@ -463,6 +597,7 @@ def score(
     out_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     part_file = out_file.with_name(out_file.name + '.part')
     n_models = len(manifest['models'])
+    mark_thresholds = manifest.get('mark_thresholds')
     with part_file.open('w', encoding='utf-8') as fh:
         for sm in sec_meta:
             doc = sm['doc']
@@ -484,10 +619,18 @@ def score(
                 marks_out = {}
                 for mh in mark_heads:
                     p_yes = float(avg_probs[mh][g, 1])
-                    marks_out[mh] = {
-                        'p': p_yes,
-                        'positive': bool(p_yes > 0.5),
-                    }
+                    if mark_thresholds is not None:
+                        thr = float(mark_thresholds[mh])
+                        marks_out[mh] = {
+                            'p': p_yes,
+                            'positive': bool(p_yes >= thr),
+                            'threshold': thr,
+                        }
+                    else:
+                        marks_out[mh] = {
+                            'p': p_yes,
+                            'positive': bool(p_yes > 0.5),
+                        }
                 rec = {
                     'doc': doc,
                     'section': sec_name,
@@ -911,6 +1054,7 @@ def main(argv: list[str] | None = None) -> int:
     p_exp.add_argument('--arm', type=str, required=True)
     p_exp.add_argument('--fold', type=int, required=True)
     p_exp.add_argument('--out', type=Path, required=True)
+    p_exp.add_argument('--mark-thresholds', type=Path, default=None)
 
     p_score = sub.add_parser('score')
     p_score.add_argument('--bundle', type=Path, required=True)
@@ -927,7 +1071,10 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.stage == 'export':
-        res = export(args.run_dir, arm=args.arm, fold=args.fold, out=args.out)
+        res = export(
+            args.run_dir, arm=args.arm, fold=args.fold, out=args.out,
+            mark_thresholds=args.mark_thresholds,
+        )
     elif args.stage == 'score':
         res = score(args.bundle, args.sections, args.out, device=args.device, precision=args.precision)
     else:

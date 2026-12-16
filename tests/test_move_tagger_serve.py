@@ -429,6 +429,284 @@ class ExportAndSignalTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 mts.load_bundle(bundle_dir)
 
+    def test_calibrated_export_load_score_and_backward_compatibility(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _, run_dir, _ = _make_fake_run(
+                root, arms=['shared', 'only:role'], seeds=[101, 102], replacement_seeds=[],
+            )
+            # 1. Backward compatibility: uncalibrated export has no mark_thresholds / mark_threshold_op
+            uncal_dir = root / 'bundle_uncal'
+            uncal_res = mts.export(run_dir, arm='shared', fold=0, out=uncal_dir)
+            uncal_manifest = json.loads((uncal_dir / 'bundle.json').read_text(encoding='utf-8'))
+            self.assertNotIn('mark_thresholds', uncal_manifest)
+            self.assertNotIn('mark_threshold_op', uncal_manifest)
+            self.assertNotIn('mark_thresholds', uncal_res)
+
+            # 2. Calibrated export via dict and via JSON file path (CLI --mark-thresholds)
+            cal_dir = root / 'bundle_cal'
+            thr_map = {'flag_a': 0.35, 'flag_b': 0.65}
+            cal_res = mts.export(run_dir, arm='shared', fold=0, out=cal_dir, mark_thresholds=thr_map)
+            cal_manifest = json.loads((cal_dir / 'bundle.json').read_text(encoding='utf-8'))
+            self.assertEqual(cal_manifest['mark_thresholds'], {'flag_a': 0.35, 'flag_b': 0.65})
+            self.assertEqual(cal_manifest['mark_threshold_op'], '>=')
+            self.assertEqual(cal_res['mark_thresholds'], {'flag_a': 0.35, 'flag_b': 0.65})
+            self.assertNotEqual(cal_manifest['bundle_sha256'], uncal_manifest['bundle_sha256'])
+            loaded = mts.load_bundle(cal_dir)
+            self.assertEqual(loaded['mark_thresholds'], {'flag_a': 0.35, 'flag_b': 0.65})
+            self.assertEqual(loaded['mark_threshold_op'], '>=')
+
+            # CLI export --mark-thresholds PATH produces identical manifest hash
+            thr_path = root / 'thresholds.json'
+            _write_json(thr_path, thr_map)
+            cli_dir = root / 'bundle_cli'
+            rc = mts.main([
+                'export', '--run-dir', str(run_dir), '--arm', 'shared',
+                '--fold', '0', '--out', str(cli_dir), '--mark-thresholds', str(thr_path),
+            ])
+            self.assertEqual(rc, 0)
+            cli_manifest = json.loads((cli_dir / 'bundle.json').read_text(encoding='utf-8'))
+            self.assertEqual(cli_manifest['bundle_sha256'], cal_manifest['bundle_sha256'])
+
+            # 3. Calibrated scoring: >= rule (exact tie -> True, strictly below -> False, emits threshold)
+            sec_path = root / 'in_sections.jsonl'
+            _write_jsonl(sec_path, [{
+                'doc': 'd0', 'section': 's0', 'heading': 'H',
+                'paragraphs': [{'text': 'a b c', 'frame': ['s0', 's1', 's2']}],
+            }])
+
+            class ExactProbEngine:
+                precision = '32-bit'
+                device = 'cpu'
+                card = None
+
+                def __init__(self, per_seed):
+                    self._per_seed = per_seed
+
+                def load(self, path):
+                    return int(Path(path).stem.rsplit('-s', 1)[1])
+
+                def probabilities(self, seed, units):
+                    return self._per_seed[seed]
+
+            # Averaged p_yes:
+            #   flag_a (thr=0.35): s0=0.35 (tie -> True), s1=0.349999 (< -> False), s2=0.60 (True)
+            #   flag_b (thr=0.65): s0=0.65 (tie -> True), s1=0.55 (< -> False), s2=0.80 (True)
+            per_seed = {
+                101: {
+                    'role': [np.array([[0.7, 0.2, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]])],
+                    'flag_a': [np.array([[0.65, 0.35], [0.650002, 0.349998], [0.40, 0.60]])],
+                    'flag_b': [np.array([[0.35, 0.65], [0.45, 0.55], [0.20, 0.80]])],
+                },
+                102: {
+                    'role': [np.array([[0.7, 0.2, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]])],
+                    'flag_a': [np.array([[0.65, 0.35], [0.65, 0.35], [0.40, 0.60]])],
+                    'flag_b': [np.array([[0.35, 0.65], [0.45, 0.55], [0.20, 0.80]])],
+                },
+            }
+            out_cal = root / 'preds_cal.jsonl'
+            mts.score(cal_dir, sec_path, out_cal, engine=ExactProbEngine(per_seed))
+            rows_cal = _read_jsonl(out_cal)
+            self.assertEqual(len(rows_cal), 3)
+            # Boundary p == threshold -> positive=True
+            self.assertAlmostEqual(rows_cal[0]['marks']['flag_a']['p'], 0.35, places=12)
+            self.assertTrue(rows_cal[0]['marks']['flag_a']['positive'])
+            self.assertEqual(rows_cal[0]['marks']['flag_a']['threshold'], 0.35)
+            self.assertAlmostEqual(rows_cal[0]['marks']['flag_b']['p'], 0.65, places=12)
+            self.assertTrue(rows_cal[0]['marks']['flag_b']['positive'])
+            self.assertEqual(rows_cal[0]['marks']['flag_b']['threshold'], 0.65)
+            # p < threshold -> positive=False
+            self.assertLess(rows_cal[1]['marks']['flag_a']['p'], 0.35)
+            self.assertFalse(rows_cal[1]['marks']['flag_a']['positive'])
+            self.assertEqual(rows_cal[1]['marks']['flag_a']['threshold'], 0.35)
+            self.assertFalse(rows_cal[1]['marks']['flag_b']['positive'])
+            self.assertEqual(rows_cal[1]['marks']['flag_b']['threshold'], 0.65)
+            # p > threshold -> positive=True
+            self.assertTrue(rows_cal[2]['marks']['flag_a']['positive'])
+            self.assertTrue(rows_cal[2]['marks']['flag_b']['positive'])
+
+            # Uncalibrated bundle on same inputs omits 'threshold' and uses > 0.5
+            out_uncal = root / 'preds_uncal.jsonl'
+            mts.score(uncal_dir, sec_path, out_uncal, engine=ExactProbEngine(per_seed))
+            rows_uncal = _read_jsonl(out_uncal)
+            self.assertEqual(set(rows_uncal[0]['marks']['flag_a'].keys()), {'p', 'positive'})
+            self.assertFalse(rows_uncal[0]['marks']['flag_a']['positive'])  # 0.35 <= 0.5
+            self.assertTrue(rows_uncal[1]['marks']['flag_b']['positive'])   # 0.55 > 0.5
+
+            # I6 default gate still returns [] on calibrated predictions
+            self.assertEqual(
+                mts.to_signals(rows_cal, method_ref='mv60-cal', computed_at='2026-12-16T00:00:00Z'),
+                [],
+            )
+
+    def test_calibrated_thresholds_strict_refusals(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _, run_dir, _ = _make_fake_run(
+                root, arms=['shared', 'only:role'], seeds=[101, 102], replacement_seeds=[],
+            )
+            bad_cases = [
+                ('missing_head', 'shared', {'flag_a': 0.4}),
+                ('extra_head', 'shared', {'flag_a': 0.4, 'flag_b': 0.5, 'extra': 0.5}),
+                ('role_in_thresholds', 'shared', {'role': 0.5, 'flag_a': 0.4, 'flag_b': 0.5}),
+                ('nonempty_on_only_role', 'only:role', {'flag_a': 0.4}),
+                ('empty_on_only_role', 'only:role', {}),
+                ('bool_true', 'shared', {'flag_a': True, 'flag_b': 0.5}),
+                ('bool_false', 'shared', {'flag_a': False, 'flag_b': 0.5}),
+                ('nan_val', 'shared', {'flag_a': float('nan'), 'flag_b': 0.5}),
+                ('inf_val', 'shared', {'flag_a': float('inf'), 'flag_b': 0.5}),
+                ('zero_val', 'shared', {'flag_a': 0.0, 'flag_b': 0.5}),
+                ('neg_val', 'shared', {'flag_a': -0.1, 'flag_b': 0.5}),
+                ('one_val', 'shared', {'flag_a': 1.0, 'flag_b': 0.5}),
+                ('gt_one_val', 'shared', {'flag_a': 1.2, 'flag_b': 0.5}),
+                ('str_val', 'shared', {'flag_a': '0.4', 'flag_b': 0.5}),
+            ]
+            for label, arm, thr in bad_cases:
+                with self.subTest(case=label):
+                    out_dir = root / f'bad_{label}'
+                    with self.assertRaises(SystemExit):
+                        mts.export(run_dir, arm=arm, fold=0, out=out_dir, mark_thresholds=thr)
+                    self.assertFalse(out_dir.exists())
+
+            # Export valid calibrated bundle, then test load_bundle tampering & malformed manifest refusals
+            cal_dir = root / 'bundle_cal'
+            mts.export(run_dir, arm='shared', fold=0, out=cal_dir, mark_thresholds={'flag_a': 0.4, 'flag_b': 0.6})
+            orig = json.loads((cal_dir / 'bundle.json').read_text(encoding='utf-8'))
+
+            # Tampered threshold without hash update
+            tampered_thr = json.loads(json.dumps(orig))
+            tampered_thr['mark_thresholds']['flag_a'] = 0.45
+            _write_json(cal_dir / 'bundle.json', tampered_thr)
+            with self.assertRaises(SystemExit):
+                mts.load_bundle(cal_dir)
+
+            # Tampered operator without hash update
+            tampered_op = json.loads(json.dumps(orig))
+            tampered_op['mark_threshold_op'] = '>'
+            _write_json(cal_dir / 'bundle.json', tampered_op)
+            with self.assertRaises(SystemExit):
+                mts.load_bundle(cal_dir)
+
+            # Re-hashed invalid operator '>'
+            bad_op = {k: v for k, v in orig.items() if k != 'bundle_sha256'}
+            bad_op['mark_threshold_op'] = '>'
+            bad_op['bundle_sha256'] = mtm._sha256_obj(bad_op)
+            _write_json(cal_dir / 'bundle.json', bad_op)
+            with self.assertRaises(SystemExit):
+                mts.load_bundle(cal_dir)
+
+            # Re-hashed partial pair: mark_thresholds without mark_threshold_op
+            no_op = {k: v for k, v in orig.items() if k not in ('bundle_sha256', 'mark_threshold_op')}
+            no_op['bundle_sha256'] = mtm._sha256_obj(no_op)
+            _write_json(cal_dir / 'bundle.json', no_op)
+            with self.assertRaises(SystemExit):
+                mts.load_bundle(cal_dir)
+
+            # Re-hashed partial pair: mark_threshold_op without mark_thresholds
+            no_thr = {k: v for k, v in orig.items() if k not in ('bundle_sha256', 'mark_thresholds')}
+            no_thr['bundle_sha256'] = mtm._sha256_obj(no_thr)
+            _write_json(cal_dir / 'bundle.json', no_thr)
+            with self.assertRaises(SystemExit):
+                mts.load_bundle(cal_dir)
+
+            # Re-hashed missing mark head in bundle.json
+            missing_h = json.loads(json.dumps({k: v for k, v in orig.items() if k != 'bundle_sha256'}))
+            del missing_h['mark_thresholds']['flag_b']
+            missing_h['bundle_sha256'] = mtm._sha256_obj(missing_h)
+            _write_json(cal_dir / 'bundle.json', missing_h)
+            with self.assertRaises(SystemExit):
+                mts.load_bundle(cal_dir)
+
+            # Restore original -> loads cleanly
+            _write_json(cal_dir / 'bundle.json', orig)
+            self.assertEqual(mts.load_bundle(cal_dir)['bundle_sha256'], orig['bundle_sha256'])
+
+    def test_extract_fold_mark_thresholds(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # MV-79 actual schema: runs[run_name]['marks'][mark]['fold_thresholds']['values']
+            mv79_doc = {
+                'row': 'MV-79',
+                'runs': {
+                    'mv76': {
+                        'run_name': 'mv76',
+                        'marks': {
+                            'flag_a': {'fold_thresholds': {'values': [0.35, 0.40, 0.375]}},
+                            'flag_b': {'fold_thresholds': {'values': [0.60, 0.55, 0.625]}},
+                            'rare_m': {'fold_thresholds': {'values': [0.15, 0.20, 0.175]}},
+                        },
+                    },
+                },
+            }
+            mv79_path = root / 'calibration_results.json'
+            _write_json(mv79_path, mv79_doc)
+
+            # Valid fold extraction
+            got = mts.extract_fold_mark_thresholds(mv79_path, run_name='mv76', arm='shared', fold=1)
+            self.assertEqual(got, {'flag_a': 0.40, 'flag_b': 0.55, 'rare_m': 0.20})
+
+            # keep_default_marks pins named marks to 0.5 explicitly
+            got_keep = mts.extract_fold_mark_thresholds(
+                mv79_path, run_name='mv76', arm='shared', fold=0, keep_default_marks=('rare_m',),
+            )
+            self.assertEqual(got_keep, {'flag_a': 0.35, 'flag_b': 0.60, 'rare_m': 0.5})
+
+            # Multi-arm schema: runs[run_name]['arms'][arm]['marks'][mark]['fold_thresholds']['values']
+            multi_arm_doc = {
+                'runs': {
+                    'mv76': {
+                        'arms': {
+                            'shared': {
+                                'marks': {
+                                    'flag_a': {'fold_thresholds': {'values': [0.30, 0.45]}},
+                                    'flag_b': {'fold_thresholds': {'values': [0.55, 0.65]}},
+                                },
+                            },
+                        },
+                    },
+                },
+            }
+            multi_path = root / 'multi_arm.json'
+            _write_json(multi_path, multi_arm_doc)
+            self.assertEqual(
+                mts.extract_fold_mark_thresholds(multi_path, run_name='mv76', arm='shared', fold=1),
+                {'flag_a': 0.45, 'flag_b': 0.65},
+            )
+            with self.assertRaises(SystemExit):
+                mts.extract_fold_mark_thresholds(multi_path, run_name='mv76', arm='only:flag_a', fold=0)
+
+            # Refusals on MV-79 schema
+            with self.assertRaises(SystemExit):  # bad run_name
+                mts.extract_fold_mark_thresholds(mv79_path, run_name='missing_run', arm='shared', fold=0)
+            with self.assertRaises(SystemExit):  # non-shared arm when 'arms' absent
+                mts.extract_fold_mark_thresholds(mv79_path, run_name='mv76', arm='only:role', fold=0)
+            with self.assertRaises(SystemExit):  # fold out of range
+                mts.extract_fold_mark_thresholds(mv79_path, run_name='mv76', arm='shared', fold=3)
+            with self.assertRaises(SystemExit):  # negative fold
+                mts.extract_fold_mark_thresholds(mv79_path, run_name='mv76', arm='shared', fold=-1)
+            with self.assertRaises(SystemExit):  # bool fold
+                mts.extract_fold_mark_thresholds(mv79_path, run_name='mv76', arm='shared', fold=True)
+            with self.assertRaises(SystemExit):  # unknown mark in keep_default_marks
+                mts.extract_fold_mark_thresholds(
+                    mv79_path, run_name='mv76', arm='shared', fold=0, keep_default_marks=('unknown_mark',),
+                )
+            with self.assertRaises(SystemExit):  # string passed instead of iterable of mark names
+                mts.extract_fold_mark_thresholds(
+                    mv79_path, run_name='mv76', arm='shared', fold=0, keep_default_marks='rare_m',
+                )
+
+            # Out-of-range threshold in calibration file refused
+            bad_cal = json.loads(json.dumps(mv79_doc))
+            bad_cal['runs']['mv76']['marks']['flag_a']['fold_thresholds']['values'][0] = 1.0
+            bad_path = root / 'bad_cal.json'
+            _write_json(bad_path, bad_cal)
+            with self.assertRaises(SystemExit):
+                mts.extract_fold_mark_thresholds(bad_path, run_name='mv76', arm='shared', fold=0)
+            with self.assertRaises(SystemExit):  # still refused even if in keep_default_marks
+                mts.extract_fold_mark_thresholds(
+                    bad_path, run_name='mv76', arm='shared', fold=0, keep_default_marks=('flag_a',),
+                )
+
 
 @unittest.skipUnless(HAS_TORCH, 'PyTorch is installed in /work/embed-write-train/venv/bin/python')
 class TorchServeTests(unittest.TestCase):
