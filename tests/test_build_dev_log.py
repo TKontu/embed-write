@@ -2422,6 +2422,89 @@ class TestBuildDevLog(unittest.TestCase):
             html_text,
         )
 
+    def test_a486_r2_table1_rolled_up_cells_wrap_and_unambiguous_label(self) -> None:
+        from scripts import build_dev_log
+
+        todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+        decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+        readings = build_dev_log.parse_audited_readings(REPO_ROOT)
+        html_text = build_dev_log.render_html(
+            todo_data,
+            decisions,
+            readings,
+            backlog_history=[{"date": "2026-12-16", "total": 467, "done": 177, "open": 290}],
+        )
+
+        # N1: MV-69/70/72/74 replaces ambiguous MV-69–74 label.
+        self.assertIn("<td>MV-69/70/72/74</td>", html_text)
+        self.assertNotIn("MV-69–74", html_text)
+
+        tab_m = re.search(
+            r'<table id="tab-trajectory">.*?<tbody>(.*?)</tbody></table>',
+            html_text,
+            flags=re.DOTALL,
+        )
+        self.assertIsNotNone(tab_m, "Missing #tab-trajectory tbody")
+        assert tab_m is not None
+        rows_html = re.findall(r"<tr>(.*?)</tr>", tab_m.group(1), flags=re.DOTALL)
+        rows_by_run: dict[str, list[tuple[str, str]]] = {}
+        for row in rows_html:
+            cells = re.findall(r"<td([^>]*)>(.*?)</td>", row, flags=re.DOTALL)
+            self.assertEqual(len(cells), 5, f"Expected 5 columns in #tab-trajectory row: {row}")
+            rows_by_run[cells[0][1]] = cells
+
+        # M1: Multi-value rolled-up Role/Mark cells drop class="n" and use space-separated values.
+        multi_value_cells = {
+            "MV-67/71/73": (2,),  # Role has 3 values; Mark has 1 value (keeps class="n")
+            "MV-69/70/72/74": (2, 3),
+            "MV-75/MV-77": (2, 3),
+            "MV-76/80/81": (2, 3),
+        }
+        for run_label, col_indices in multi_value_cells.items():
+            self.assertIn(run_label, rows_by_run, f"Missing rolled-up row {run_label!r}")
+            cells = rows_by_run[run_label]
+            for idx in col_indices:
+                attrs, text = cells[idx]
+                self.assertNotIn(
+                    'class="n"',
+                    attrs,
+                    f"Multi-value cell ({run_label}, col {idx}) must not carry class=\"n\"",
+                )
+                self.assertNotIn(
+                    "/",
+                    text,
+                    f"Multi-value cell ({run_label}, col {idx}) must be space-separated, not slash-separated: {text!r}",
+                )
+                self.assertGreaterEqual(
+                    len(text.split()),
+                    2,
+                    f"Multi-value cell ({run_label}, col {idx}) should have space-separated values: {text!r}",
+                )
+
+        # Single-value numeric Role/Mark cells retain class="n".
+        single_value_cells = {
+            "MV-67/71/73": (3,),
+            "MV-78": (2, 3),
+            "MV-79": (3,),
+            "MV-82": (2, 3),
+            "MV-84": (2, 3),
+        }
+        for run_label, col_indices in single_value_cells.items():
+            self.assertIn(run_label, rows_by_run, f"Missing single-value row {run_label!r}")
+            cells = rows_by_run[run_label]
+            for idx in col_indices:
+                attrs, text = cells[idx]
+                self.assertIn(
+                    'class="n"',
+                    attrs,
+                    f"Single-value numeric cell ({run_label}, col {idx}) must retain class=\"n\"",
+                )
+                self.assertEqual(
+                    len(text.split()),
+                    1,
+                    f"Single-value cell ({run_label}, col {idx}) should contain one value: {text!r}",
+                )
+
     def test_cli_invocation_writes_site(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
