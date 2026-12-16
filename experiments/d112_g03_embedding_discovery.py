@@ -59,6 +59,7 @@ import argparse
 import gc
 import json
 import math
+import os
 import time
 from pathlib import Path
 
@@ -336,7 +337,7 @@ def _step2_commands(out: Path, record_path: Path | None) -> dict[str, str]:
         'embed': (
             '/work/gpuqueue/bin/gq run -c "gpu.3090:14GB cpu:2" -e 20m -n "embed-write MV-92 Step 2 embed" -- '
             'env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 '
-            'HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 '
+            'HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO PYTHONDONTWRITEBYTECODE=1 '
             f'/work/embed-write-train/venv/bin/python -m experiments.d112_g03_embedding_discovery embed '
             f'--out {out}{rec_flag}'
         ),
@@ -527,11 +528,12 @@ def fit_multinomial_logistic_lbfgs(
         logits = X64 @ W + b[None, :]
         logits -= logits.max(axis=1, keepdims=True)
         exp_l = np.exp(logits)
-        probs = exp_l / exp_l.sum(axis=1, keepdims=True)
+        sum_exp = exp_l.sum(axis=1, keepdims=True)
+        probs = exp_l / sum_exp
 
-        # Cross-entropy loss
-        p_true = np.clip(probs[np.arange(n), y64], 1e-300, 1.0)
-        loss = -float(np.mean(np.log(p_true))) + 0.5 * reg * float(np.sum(W * W))
+        # Exact log-sum-exp cross-entropy loss (no exp underflow / 1e-300 clipping)
+        log_z = np.log(sum_exp[:, 0])
+        loss = -float(np.mean(logits[np.arange(n), y64] - log_z)) + 0.5 * reg * float(np.sum(W * W))
 
         diff = (probs - Y_onehot) * inv_n
         gW = X64.T @ diff + reg * W
@@ -586,7 +588,7 @@ def fit_multinomial_logistic_lbfgs(
         for _ls in range(40):
             th_new = theta + step * direction
             f_new, g_new = _loss_and_grad(th_new)
-            if math.isfinite(f_new) and f_new <= f_val + c1 * step * dg:
+            if math.isfinite(f_new) and f_new <= f_val + c1 * step * dg + 1e-13 * max(1.0, abs(f_val)):
                 accepted = True
                 break
             step *= 0.5
@@ -728,6 +730,7 @@ def evaluate_task1_classification(
     n_classes: int = NUM_ROLES,
     l2_lambda: float = LOGISTIC_L2_LAMBDA,
     grad_tol: float = LOGISTIC_GRAD_TOL,
+    max_iter: int = LOGISTIC_MAX_ITER,
     bootstrap_draws: int = BOOTSTRAP_DRAWS,
     bootstrap_seed: int = TASK1_BOOT_SEED,
 ) -> dict:
@@ -743,8 +746,14 @@ def evaluate_task1_classification(
         val_mask = f_arr == k
         tr_mask = ~val_mask
         W, b, g_inf = fit_multinomial_logistic_lbfgs(
-            arr[tr_mask], y_arr[tr_mask], n_classes=n_classes, l2_lambda=l2_lambda, grad_tol=grad_tol,
+            arr[tr_mask], y_arr[tr_mask],
+            n_classes=n_classes, l2_lambda=l2_lambda, grad_tol=grad_tol, max_iter=max_iter,
         )
+        if not math.isfinite(g_inf) or g_inf > grad_tol:
+            raise SystemExit(
+                f'refused: Task 1 L-BFGS failed to converge on fold {k} '
+                f'(||g||_inf={g_inf:.3e} > grad_tol={grad_tol:.3e})'
+            )
         max_grad_inf = max(max_grad_inf, g_inf)
         logits = arr[val_mask] @ W + b[None, :]
         oof_preds[val_mask] = np.argmax(logits, axis=1)
@@ -1433,6 +1442,18 @@ def verify_freeze(
             raise SystemExit('refused: preregistration code_sha256 mismatch')
         if rec.get('upstream_sha256') != pinned_upstream:
             raise SystemExit('refused: preregistration upstream_sha256 mismatch')
+        shared_spec_keys = (
+            'row', 'gate', 'decision', 'version',
+            'provisional_rehearsal', 'not_g03_pass', 'not_mv46_final_scheme', 'offline_only_i9',
+            'step2_run', 'vectors_npy_loaded', 'labels_inspected', 'gpu_runs', 'requests_sent', 'cloud_spend_usd',
+            'arms', 'normalizations', 'truncated_dims', 'max_tokens', 'zca_eps',
+            'logistic_l2_lambda', 'logistic_grad_tol', 'bootstrap_draws', 'latency_cold_bar_s_per_1k_words',
+            'seeds', 'role_classes', 'mark_names', 'structural_counts',
+            'verdict_rules', 'step2_preconditions', 'step2_commands',
+        )
+        for key in shared_spec_keys:
+            if rec.get(key) != frz.get(key):
+                raise SystemExit(f'refused: preregistration {key} mismatch vs freeze.json')
         # Strict byte-level canonical check against trailing/extra tampering
         expected_bytes = (json.dumps(rec, indent=2) + '\n').encode('utf-8')
         if rp.read_bytes() != expected_bytes:
@@ -1546,7 +1567,31 @@ def _extract_bge_m3_indep(corpus: dict, units_path: Path, vectors_dir: Path) -> 
 
 # --- Step 2 GPU embed (lazy-imports torch/transformers ONLY here; NEVER called in Step 1) ------------------------
 
+def _enforce_offline_hf_env() -> None:
+    """Enforce invariant I9 offline HF/transformers env and disable hub kernelize (transformers 5.x bug)."""
+    os.environ.update(
+        HF_HUB_OFFLINE='1',
+        TRANSFORMERS_OFFLINE='1',
+        USE_HUB_KERNELS='NO',
+    )
+
+
+def _validate_loaded_hf_model(model: object, loading_info: dict, arm_name: str) -> None:
+    """Fail closed if local HF weights have missing/mismatched keys or enabled hub kernels."""
+    if not isinstance(loading_info, dict):
+        raise SystemExit(f'refused: {arm_name} AutoModel.from_pretrained did not return loading_info dict')
+    if loading_info.get('missing_keys') or loading_info.get('mismatched_keys'):
+        raise SystemExit(
+            f'refused: {arm_name} local HF weights incomplete '
+            f'(missing={len(loading_info.get("missing_keys") or [])}, '
+            f'mismatched={len(loading_info.get("mismatched_keys") or [])})'
+        )
+    if getattr(model, 'use_kernels', False):
+        raise SystemExit(f'refused: {arm_name} HF transformers attempted to use external kernels')
+
+
 def _embed_bge_m3_late(corpus: dict, bge_dir: Path, device: str) -> tuple[np.ndarray, dict]:
+    _enforce_offline_hf_env()
     import torch
     from transformers import AutoModel, AutoTokenizer
 
@@ -1557,15 +1602,25 @@ def _embed_bge_m3_late(corpus: dict, bge_dir: Path, device: str) -> tuple[np.nda
 
     t_cold0 = time.perf_counter()
     tokenizer = AutoTokenizer.from_pretrained(str(bge_dir), local_files_only=True, use_fast=True)
-    model = AutoModel.from_pretrained(
-        str(bge_dir), local_files_only=True, use_safetensors=False,
-    ).to(device)
+    model, loading_info = AutoModel.from_pretrained(
+        str(bge_dir),
+        local_files_only=True,
+        use_safetensors=False,
+        use_kernels=False,
+        output_loading_info=True,
+    )
+    _validate_loaded_hf_model(model, loading_info, 'bge_m3_late')
+    model = model.to(device)
     model.eval()
+    if is_cuda:
+        torch.cuda.synchronize(device)
+    model_load_s = time.perf_counter() - t_cold0
 
     def _run_pass() -> np.ndarray:
         n_eval = len(corpus['eval_rows'])
         hidden_dim = int(model.config.hidden_size)
         vecs = np.zeros((n_eval, hidden_dim), dtype=np.float32)
+        seen_counts = np.zeros(n_eval, dtype=np.int64)
         key_to_eval = corpus['key_to_eval_idx']
 
         with torch.inference_mode():
@@ -1601,7 +1656,15 @@ def _embed_bge_m3_late(corpus: dict, bge_dir: Path, device: str) -> tuple[np.nda
                         ev_i = key_to_eval.get((sec['doc'], sec['section'], sent_offset + local_i))
                         if ev_i is not None:
                             vecs[ev_i] = pooled[local_i].astype(np.float32)
+                            seen_counts[ev_i] += 1
                     sent_offset += len(win_sents)
+        if not np.all(seen_counts == 1):
+            raise SystemExit(
+                f'refused: bge_m3_late seen_counts mismatch '
+                f'(min={int(seen_counts.min())}, max={int(seen_counts.max())})'
+            )
+        if not np.all(np.isfinite(vecs)):
+            raise SystemExit('refused: bge_m3_late produced non-finite vectors')
         return vecs
 
     vecs = _run_pass()
@@ -1622,10 +1685,12 @@ def _embed_bge_m3_late(corpus: dict, bge_dir: Path, device: str) -> tuple[np.nda
         torch.cuda.empty_cache()
 
     timing = {
+        'model_load_seconds': round(model_load_s, 4),
         'cold_seconds': round(cold_s, 4),
         'warm_seconds': round(warm_s, 4),
         'total_words': int(corpus['total_words']),
         'cold_s_per_1k_words': round(latency_seconds_per_1k_words(cold_s, corpus['total_words']), 4),
+        'cold_s_per_1k_words_basis': 'full_corpus_amortized_cold',
         'warm_s_per_1k_words': round(latency_seconds_per_1k_words(warm_s, corpus['total_words']), 4),
         'peak_vram_mb': round(float(peak_mb), 2),
     }
@@ -1633,6 +1698,7 @@ def _embed_bge_m3_late(corpus: dict, bge_dir: Path, device: str) -> tuple[np.nda
 
 
 def _embed_minilm_indep(corpus: dict, minilm_dir: Path, device: str) -> tuple[np.ndarray, dict]:
+    _enforce_offline_hf_env()
     import torch
     from transformers import AutoModel, AutoTokenizer
 
@@ -1643,17 +1709,31 @@ def _embed_minilm_indep(corpus: dict, minilm_dir: Path, device: str) -> tuple[np
 
     t_cold0 = time.perf_counter()
     tokenizer = AutoTokenizer.from_pretrained(str(minilm_dir), local_files_only=True, use_fast=True)
-    model = AutoModel.from_pretrained(str(minilm_dir), local_files_only=True).to(device)
+    model, loading_info = AutoModel.from_pretrained(
+        str(minilm_dir),
+        local_files_only=True,
+        use_kernels=False,
+        output_loading_info=True,
+    )
+    _validate_loaded_hf_model(model, loading_info, 'minilm_indep')
+    model = model.to(device)
     model.eval()
+    if is_cuda:
+        torch.cuda.synchronize(device)
+    model_load_s = time.perf_counter() - t_cold0
 
     texts = [r['text'] for r in corpus['eval_rows']]
     eval_words = sum(len(t.split()) for t in texts)
 
     def _run_pass() -> np.ndarray:
-        out_chunks: list[np.ndarray] = []
+        n_eval = len(texts)
+        hidden_dim = int(model.config.hidden_size)
+        vecs = np.zeros((n_eval, hidden_dim), dtype=np.float32)
+        seen_counts = np.zeros(n_eval, dtype=np.int64)
         with torch.inference_mode():
-            for start in range(0, len(texts), MINILM_BATCH_SENTS):
-                batch = texts[start:start + MINILM_BATCH_SENTS]
+            for start in range(0, n_eval, MINILM_BATCH_SENTS):
+                end = min(n_eval, start + MINILM_BATCH_SENTS)
+                batch = texts[start:end]
                 enc = tokenizer(batch, padding=True, truncation=True, max_length=512, return_tensors='pt')
                 input_ids = enc['input_ids'].to(device)
                 attention_mask = enc['attention_mask'].to(device)
@@ -1665,8 +1745,16 @@ def _embed_minilm_indep(corpus: dict, minilm_dir: Path, device: str) -> tuple[np
                     hs = model(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
                 mask = attention_mask.unsqueeze(-1).float()
                 pooled = (hs.float() * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)
-                out_chunks.append(_l2_normalize_rows(pooled.cpu().numpy()).astype(np.float32))
-        return np.vstack(out_chunks) if out_chunks else np.zeros((0, int(model.config.hidden_size)), dtype=np.float32)
+                vecs[start:end] = _l2_normalize_rows(pooled.cpu().numpy()).astype(np.float32)
+                seen_counts[start:end] += 1
+        if not np.all(seen_counts == 1):
+            raise SystemExit(
+                f'refused: minilm_indep seen_counts mismatch '
+                f'(min={int(seen_counts.min())}, max={int(seen_counts.max())})'
+            )
+        if not np.all(np.isfinite(vecs)):
+            raise SystemExit('refused: minilm_indep produced non-finite vectors')
+        return vecs
 
     vecs = _run_pass()
     if is_cuda:
@@ -1686,10 +1774,12 @@ def _embed_minilm_indep(corpus: dict, minilm_dir: Path, device: str) -> tuple[np
         torch.cuda.empty_cache()
 
     timing = {
+        'model_load_seconds': round(model_load_s, 4),
         'cold_seconds': round(cold_s, 4),
         'warm_seconds': round(warm_s, 4),
         'total_words': int(eval_words),
         'cold_s_per_1k_words': round(latency_seconds_per_1k_words(cold_s, eval_words), 4),
+        'cold_s_per_1k_words_basis': 'full_corpus_amortized_cold',
         'warm_s_per_1k_words': round(latency_seconds_per_1k_words(warm_s, eval_words), 4),
         'peak_vram_mb': round(float(peak_mb), 2),
     }
@@ -1697,6 +1787,7 @@ def _embed_minilm_indep(corpus: dict, minilm_dir: Path, device: str) -> tuple[np
 
 
 def _embed_modernbert_large_late(corpus: dict, mb_dir: Path, device: str) -> tuple[np.ndarray, dict]:
+    _enforce_offline_hf_env()
     import torch
     from tokenizers import Tokenizer
     from transformers import AutoModel
@@ -1708,8 +1799,19 @@ def _embed_modernbert_large_late(corpus: dict, mb_dir: Path, device: str) -> tup
 
     t_cold0 = time.perf_counter()
     hf_tok = Tokenizer.from_file(str(mb_dir / 'tokenizer.json'))
-    model = AutoModel.from_pretrained(str(mb_dir), local_files_only=True, attn_implementation='sdpa').to(device)
+    model, loading_info = AutoModel.from_pretrained(
+        str(mb_dir),
+        local_files_only=True,
+        attn_implementation='sdpa',
+        use_kernels=False,
+        output_loading_info=True,
+    )
+    _validate_loaded_hf_model(model, loading_info, 'modernbert_large_late')
+    model = model.to(device)
     model.eval()
+    if is_cuda:
+        torch.cuda.synchronize(device)
+    model_load_s = time.perf_counter() - t_cold0
 
     enc_cfg = {'kind': 'hf', 'model_dir': str(mb_dir)}
     inp_cfg = {'max_tokens': MAX_TOKENS, 'include_heading_and_para_marks': False}
@@ -1718,6 +1820,7 @@ def _embed_modernbert_large_late(corpus: dict, mb_dir: Path, device: str) -> tup
         n_eval = len(corpus['eval_rows'])
         hidden_dim = int(model.config.hidden_size)
         vecs = np.zeros((n_eval, hidden_dim), dtype=np.float32)
+        seen_counts = np.zeros(n_eval, dtype=np.int64)
         key_to_eval = corpus['key_to_eval_idx']
 
         with torch.inference_mode():
@@ -1743,7 +1846,15 @@ def _embed_modernbert_large_late(corpus: dict, mb_dir: Path, device: str) -> tup
                         ev_i = key_to_eval.get((sec['doc'], sec['section'], span_start + local_i))
                         if ev_i is not None:
                             vecs[ev_i] = _l2_normalize_rows(vec).astype(np.float32)
+                            seen_counts[ev_i] += 1
                         prev = m_pos + 1
+        if not np.all(seen_counts == 1):
+            raise SystemExit(
+                f'refused: modernbert_large_late seen_counts mismatch '
+                f'(min={int(seen_counts.min())}, max={int(seen_counts.max())})'
+            )
+        if not np.all(np.isfinite(vecs)):
+            raise SystemExit('refused: modernbert_large_late produced non-finite vectors')
         return vecs
 
     vecs = _run_pass()
@@ -1764,10 +1875,12 @@ def _embed_modernbert_large_late(corpus: dict, mb_dir: Path, device: str) -> tup
         torch.cuda.empty_cache()
 
     timing = {
+        'model_load_seconds': round(model_load_s, 4),
         'cold_seconds': round(cold_s, 4),
         'warm_seconds': round(warm_s, 4),
         'total_words': int(corpus['total_words']),
         'cold_s_per_1k_words': round(latency_seconds_per_1k_words(cold_s, corpus['total_words']), 4),
+        'cold_s_per_1k_words_basis': 'full_corpus_amortized_cold',
         'warm_s_per_1k_words': round(latency_seconds_per_1k_words(warm_s, corpus['total_words']), 4),
         'peak_vram_mb': round(float(peak_mb), 2),
     }
@@ -1776,6 +1889,7 @@ def _embed_modernbert_large_late(corpus: dict, mb_dir: Path, device: str) -> tup
 
 def _embed_mv84_oof_hidden(corpus: dict, mv84_dir: Path, mb_dir: Path, device: str) -> tuple[np.ndarray, dict]:
     """Extract strictly OOF MV-84 last-hidden-state sentence representations on held-out fold-k docs only."""
+    _enforce_offline_hf_env()
     import torch
     from safetensors.torch import load_file
     from tokenizers import Tokenizer
@@ -1786,31 +1900,46 @@ def _embed_mv84_oof_hidden(corpus: dict, mv84_dir: Path, mb_dir: Path, device: s
         torch.cuda.reset_peak_memory_stats(device)
         torch.cuda.synchronize(device)
 
+    t_cold0 = time.perf_counter()
     hf_tok = Tokenizer.from_file(str(mb_dir / 'tokenizer.json'))
+    base_encoder, loading_info = AutoModel.from_pretrained(
+        str(mb_dir),
+        local_files_only=True,
+        attn_implementation='sdpa',
+        use_kernels=False,
+        output_loading_info=True,
+    )
+    _validate_loaded_hf_model(base_encoder, loading_info, 'mv84_oof_hidden')
+    base_encoder = base_encoder.to(device)
+    if is_cuda:
+        torch.cuda.synchronize(device)
+    base_load_s = time.perf_counter() - t_cold0
+
     enc_cfg = {'kind': 'hf', 'model_dir': str(mb_dir)}
     inp_cfg = {'max_tokens': MAX_TOKENS, 'include_heading_and_para_marks': False}
 
-    # Pre-tokenize sections grouped by held-out fold k (zero document leakage)
+    # Pre-tokenize sections grouped by held-out fold k (zero document leakage), timed consistently
+    t_tok0 = time.perf_counter()
     fold_of_doc = corpus['fold_of_doc']
     units_by_fold: dict[int, list[tuple[str, str, dict]]] = {k: [] for k in range(N_FOLDS)}
     for sec in corpus['sections']:
         f_k = fold_of_doc[sec['doc']]
         for u in mtm.tokenize_section(sec, enc_cfg, inp_cfg, hf_tokenizer=hf_tok):
             units_by_fold[f_k].append((sec['doc'], sec['section'], u))
+    tokenize_s = time.perf_counter() - t_tok0
 
     n_eval = len(corpus['eval_rows'])
     key_to_eval = corpus['key_to_eval_idx']
-
-    t_cold0 = time.perf_counter()
-    base_encoder = AutoModel.from_pretrained(str(mb_dir), local_files_only=True, attn_implementation='sdpa').to(device)
     hidden_dim = int(base_encoder.config.hidden_size)
     accum = np.zeros((n_eval, hidden_dim), dtype=np.float64)
     seen_counts = np.zeros(n_eval, dtype=np.int64)
-    warm_elapsed = 0.0
+    ckpt_load_total_s = 0.0
+    infer_3seed_s = 0.0
 
     for k in range(N_FOLDS):
         fold_units = units_by_fold[k]
         for seed in MV84_SEEDS:
+            t_ck0 = time.perf_counter()
             ckpt_path = mv84_dir / f'fold-{k}' / f'shared-s{seed}.safetensors'
             state = load_file(str(ckpt_path), device='cpu')
             enc_state = {
@@ -1821,9 +1950,10 @@ def _embed_mv84_oof_hidden(corpus: dict, mv84_dir: Path, mb_dir: Path, device: s
             base_encoder.load_state_dict(enc_state, strict=True)
             base_encoder.eval()
             del state, enc_state
-
             if is_cuda:
                 torch.cuda.synchronize(device)
+            ckpt_load_total_s += time.perf_counter() - t_ck0
+
             tw0 = time.perf_counter()
             with torch.inference_mode():
                 for doc, sec_id, u in fold_units:
@@ -1844,17 +1974,19 @@ def _embed_mv84_oof_hidden(corpus: dict, mv84_dir: Path, mb_dir: Path, device: s
                             seen_counts[ev_i] += 1
             if is_cuda:
                 torch.cuda.synchronize(device)
-            warm_elapsed += time.perf_counter() - tw0
+            infer_3seed_s += time.perf_counter() - tw0
 
     if not np.all(seen_counts == len(MV84_SEEDS)):
         raise SystemExit(
             f'refused: mv84_oof_hidden seed count mismatch (min={int(seen_counts.min())}, max={int(seen_counts.max())})'
         )
     vecs = _l2_normalize_rows(accum / float(len(MV84_SEEDS))).astype(np.float32)
+    if not np.all(np.isfinite(vecs)):
+        raise SystemExit('refused: mv84_oof_hidden produced non-finite vectors')
 
     if is_cuda:
         torch.cuda.synchronize(device)
-    cold_s = time.perf_counter() - t_cold0
+    oof_3seed_wall_s = time.perf_counter() - t_cold0
     peak_mb = (torch.cuda.max_memory_allocated(device) / (1024 * 1024)) if is_cuda else 0.0
 
     del base_encoder, hf_tok
@@ -1862,18 +1994,29 @@ def _embed_mv84_oof_hidden(corpus: dict, mv84_dir: Path, mb_dir: Path, device: s
     if is_cuda:
         torch.cuda.empty_cache()
 
-    # For single-pass inference comparison, warm_s_per_1k_words divides by 3 seeds (single-seed latency)
-    # while total_3seed_warm_s_per_1k_words records the 3-seed ensemble cost.
+    # Clean single-model/single-pass latency estimate (tokenizer + base encoder + 1 checkpoint load +
+    # tokenization + 1-seed inference) alongside the actual 3-seed OOF extraction wall time.
+    n_ckpts = float(N_FOLDS * len(MV84_SEEDS))
+    model_load_s = base_load_s + (ckpt_load_total_s / n_ckpts)
+    warm_single_pass_s = tokenize_s + (infer_3seed_s / float(len(MV84_SEEDS)))
+    cold_single_pass_s = model_load_s + warm_single_pass_s
+    warm_3seed_s = tokenize_s + infer_3seed_s
+
     timing = {
-        'cold_seconds': round(cold_s, 4),
-        'warm_seconds_3seed': round(warm_elapsed, 4),
-        'warm_seconds': round(warm_elapsed / float(len(MV84_SEEDS)), 4),
+        'model_load_seconds': round(model_load_s, 4),
+        'tokenize_seconds': round(tokenize_s, 4),
+        'cold_seconds': round(cold_single_pass_s, 4),
+        'cold_seconds_3seed_oof_wall': round(oof_3seed_wall_s, 4),
+        'warm_seconds': round(warm_single_pass_s, 4),
+        'warm_seconds_3seed': round(warm_3seed_s, 4),
         'total_words': int(corpus['total_words']),
-        'cold_s_per_1k_words': round(latency_seconds_per_1k_words(cold_s, corpus['total_words']), 4),
-        'warm_s_per_1k_words': round(
-            latency_seconds_per_1k_words(warm_elapsed / float(len(MV84_SEEDS)), corpus['total_words']), 4,
+        'cold_s_per_1k_words': round(latency_seconds_per_1k_words(cold_single_pass_s, corpus['total_words']), 4),
+        'cold_s_per_1k_words_basis': 'single_model_single_pass_full_corpus_amortized_cold',
+        'cold_3seed_oof_wall_s_per_1k_words': round(
+            latency_seconds_per_1k_words(oof_3seed_wall_s, corpus['total_words']), 4,
         ),
-        'warm_3seed_s_per_1k_words': round(latency_seconds_per_1k_words(warm_elapsed, corpus['total_words']), 4),
+        'warm_s_per_1k_words': round(latency_seconds_per_1k_words(warm_single_pass_s, corpus['total_words']), 4),
+        'warm_3seed_s_per_1k_words': round(latency_seconds_per_1k_words(warm_3seed_s, corpus['total_words']), 4),
         'peak_vram_mb': round(float(peak_mb), 2),
     }
     return vecs, timing
@@ -1910,6 +2053,7 @@ def embed(
         expected_sha256=expected_sha256,
         allow_step2_outputs=True,
     )
+    _enforce_offline_hf_env()
     import torch
 
     dev = device or ('cuda:0' if torch.cuda.is_available() else 'cpu')
@@ -2048,9 +2192,12 @@ def evaluate(
 
     for arm in ARMS:
         X_arm = raw_arms[arm]
-        norm_vecs[(arm, 'raw')] = normalize_raw(X_arm)
-        norm_vecs[(arm, 'doc_centred')] = normalize_doc_centred(X_arm, docs_all)
-        norm_vecs[(arm, 'zca_whitened')] = normalize_oof_zca_whitened(X_arm, folds_all, eps=ZCA_EPS)
+        if not np.all(np.isfinite(X_arm)):
+            raise SystemExit(f'refused: non-finite values in arm {arm} vectors')
+        X_raw = normalize_raw(X_arm)
+        norm_vecs[(arm, 'raw')] = X_raw
+        norm_vecs[(arm, 'doc_centred')] = normalize_doc_centred(X_raw, docs_all)
+        norm_vecs[(arm, 'zca_whitened')] = normalize_oof_zca_whitened(X_raw, folds_all, eps=ZCA_EPS)
 
         for norm_name in NORMALIZATIONS:
             Xn = norm_vecs[(arm, norm_name)]
@@ -2144,7 +2291,7 @@ def evaluate(
     # 4. Best non-baseline arm on Task 3 vs bge_m3_indep(doc_centred)
     non_baseline_keys = [
         (a, n) for a in ARMS for n in NORMALIZATIONS
-        if not (a == 'bge_m3_indep' and n == 'doc_centred')
+        if a != 'bge_m3_indep'
     ]
     best_place_key = max(
         non_baseline_keys,

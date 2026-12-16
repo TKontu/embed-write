@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -436,6 +438,15 @@ class TestBenchmarkTasks(unittest.TestCase):
         self.assertEqual(res['n_eval'], len(y))
         self.assertEqual(len(res['oof_preds']), len(y))
 
+    def test_task1_lbfgs_fails_closed_on_non_convergence(self):
+        X, y, docs, folds = self._make_clustered_data()
+        with self.assertRaises(SystemExit) as ctx:
+            emb.evaluate_task1_classification(
+                X, y, docs, folds, n_classes=9, l2_lambda=1.0,
+                grad_tol=1e-10, max_iter=1, bootstrap_draws=10, bootstrap_seed=92100,
+            )
+        self.assertIn('failed to converge', str(ctx.exception))
+
     def test_task2_cross_doc_retrieval_strictly_excludes_same_document(self):
         # Construct adversarial case where every doc has identical vectors to itself (cos=1.0)
         # with the SAME role, while cross-doc vectors have OPPOSITE role -> if same-doc were allowed,
@@ -657,6 +668,372 @@ class TestSyntheticEvaluateEndToEnd(unittest.TestCase):
             self.assertEqual(len(res['verdicts']), 5)
             self.assertEqual(res['verdicts']['latency_bar_verdict'], 'winning_arm_clears_2s_cold_bar')
             self.assertTrue((out / 'results.json').is_file())
+
+    def test_placement_verdict_excludes_bge_m3_indep_all_normalizations(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fx = _build_synthetic_fixture(root, n_docs=10, dim=12)
+            out = root / 'out'
+            rec = root / 'prereg.json'
+
+            frz_res = emb.freeze(
+                mv84_dir=fx['mv84_dir'],
+                units_path=fx['units_path'],
+                vectors_dir=fx['vectors_dir'],
+                bge_dir=fx['bge_dir'],
+                bge_st_dir=fx['bge_st_dir'],
+                minilm_dir=fx['minilm_dir'],
+                mb_dir=fx['mb_dir'],
+                mv33_dir=fx['mv33_dir'],
+                out=out,
+                record_path=rec,
+                expected_sha256=fx['expected_sha'],
+            )
+
+            # Construct bge_m3_indep where raw has perfect paragraph separation (1.0)
+            # while doc_centred is weaker, and all 4 non-baseline arms are random noise.
+            rng = np.random.default_rng(777)
+            n = fx['n_sents']
+            bge_indep = np.zeros((n, 12), dtype=np.float32)
+            for i in range(n):
+                para_in_sec = (i // 3) % 2
+                # Distinct scale + direction per paragraph so raw is perfect, doc_centred slightly noisier
+                base = np.zeros(12, dtype=np.float32)
+                base[para_in_sec] = 10.0
+                base[2 + (i % 10)] = 0.05
+                bge_indep[i] = base
+
+            vec_path = out / 'vectors.npz'
+            np.savez(
+                vec_path,
+                bge_m3_indep=bge_indep,
+                bge_m3_late=rng.normal(size=(n, 12)).astype(np.float32),
+                minilm_indep=rng.normal(size=(n, 8)).astype(np.float32),
+                modernbert_large_late=rng.normal(size=(n, 12)).astype(np.float32),
+                mv84_oof_hidden=rng.normal(size=(n, 12)).astype(np.float32),
+            )
+            vec_sha = _sha256_bytes(vec_path.read_bytes())
+            _write_json(out / 'timings.json', {
+                'row': emb.ROW,
+                'gate': emb.GATE,
+                'device': 'cpu',
+                'freeze_sha256': frz_res['freeze_sha256'],
+                'vectors_npz_sha256': vec_sha,
+                'n_eval_sentences': n,
+                'total_context_words': 500,
+                'arms': {
+                    'bge_m3_indep': {'cold_s_per_1k_words': None, 'warm_s_per_1k_words': None, 'peak_vram_mb': 0.0},
+                    'bge_m3_late': {'cold_s_per_1k_words': 1.2, 'warm_s_per_1k_words': 0.4, 'peak_vram_mb': 1024.0},
+                    'minilm_indep': {'cold_s_per_1k_words': 0.5, 'warm_s_per_1k_words': 0.1, 'peak_vram_mb': 256.0},
+                    'modernbert_large_late': {'cold_s_per_1k_words': 1.5, 'warm_s_per_1k_words': 0.6, 'peak_vram_mb': 2048.0},
+                    'mv84_oof_hidden': {'cold_s_per_1k_words': 3.0, 'warm_s_per_1k_words': 0.6, 'peak_vram_mb': 2048.0},
+                },
+            })
+
+            res = emb.evaluate(
+                out=out,
+                mv84_dir=fx['mv84_dir'],
+                units_path=fx['units_path'],
+                vectors_dir=fx['vectors_dir'],
+                bge_dir=fx['bge_dir'],
+                bge_st_dir=fx['bge_st_dir'],
+                minilm_dir=fx['minilm_dir'],
+                mb_dir=fx['mb_dir'],
+                mv33_dir=fx['mv33_dir'],
+                record_path=rec,
+                expected_sha256=fx['expected_sha'],
+                bootstrap_draws=20,
+            )
+            self.assertNotEqual(res['best_non_baseline_placement_arm']['arm'], 'bge_m3_indep')
+            self.assertEqual(
+                res['verdicts']['placement_embedding_verdict'],
+                'bge_m3_indep_remains_best_on_placement',
+            )
+
+    def test_verify_freeze_cross_checks_prereg_spec_and_evaluate_rejects_nan(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fx = _build_synthetic_fixture(root, n_docs=10, dim=12)
+            out = root / 'out'
+            rec = root / 'prereg.json'
+
+            frz_res = emb.freeze(
+                mv84_dir=fx['mv84_dir'],
+                units_path=fx['units_path'],
+                vectors_dir=fx['vectors_dir'],
+                bge_dir=fx['bge_dir'],
+                bge_st_dir=fx['bge_st_dir'],
+                minilm_dir=fx['minilm_dir'],
+                mb_dir=fx['mb_dir'],
+                mv33_dir=fx['mv33_dir'],
+                out=out,
+                record_path=rec,
+                expected_sha256=fx['expected_sha'],
+            )
+
+            # Mutate seeds inside prereg.json (with canonical formatting) -> verify_freeze must fail closed
+            orig_rec_bytes = rec.read_bytes()
+            rec_obj = json.loads(orig_rec_bytes.decode('utf-8'))
+            rec_obj['seeds']['task1_boot'] = 99999
+            rec.write_bytes((json.dumps(rec_obj, indent=2) + '\n').encode('utf-8'))
+            with self.assertRaises(SystemExit):
+                emb.verify_freeze(
+                    out=out,
+                    mv84_dir=fx['mv84_dir'],
+                    units_path=fx['units_path'],
+                    vectors_dir=fx['vectors_dir'],
+                    bge_dir=fx['bge_dir'],
+                    bge_st_dir=fx['bge_st_dir'],
+                    minilm_dir=fx['minilm_dir'],
+                    mb_dir=fx['mb_dir'],
+                    mv33_dir=fx['mv33_dir'],
+                    record_path=rec,
+                    expected_sha256=fx['expected_sha'],
+                )
+            rec.write_bytes(orig_rec_bytes)
+
+            # Write NaN into vectors.npz -> evaluate must fail closed
+            rng = np.random.default_rng(101)
+            n = fx['n_sents']
+            bad = rng.normal(size=(n, 12)).astype(np.float32)
+            bad[0, 0] = np.nan
+            vec_path = out / 'vectors.npz'
+            np.savez(
+                vec_path,
+                bge_m3_indep=bad,
+                bge_m3_late=rng.normal(size=(n, 12)).astype(np.float32),
+                minilm_indep=rng.normal(size=(n, 8)).astype(np.float32),
+                modernbert_large_late=rng.normal(size=(n, 12)).astype(np.float32),
+                mv84_oof_hidden=rng.normal(size=(n, 12)).astype(np.float32),
+            )
+            vec_sha = _sha256_bytes(vec_path.read_bytes())
+            _write_json(out / 'timings.json', {
+                'row': emb.ROW,
+                'gate': emb.GATE,
+                'device': 'cpu',
+                'freeze_sha256': frz_res['freeze_sha256'],
+                'vectors_npz_sha256': vec_sha,
+                'n_eval_sentences': n,
+                'total_context_words': 500,
+                'arms': {},
+            })
+            with self.assertRaises(SystemExit) as ctx:
+                emb.evaluate(
+                    out=out,
+                    mv84_dir=fx['mv84_dir'],
+                    units_path=fx['units_path'],
+                    vectors_dir=fx['vectors_dir'],
+                    bge_dir=fx['bge_dir'],
+                    bge_st_dir=fx['bge_st_dir'],
+                    minilm_dir=fx['minilm_dir'],
+                    mb_dir=fx['mb_dir'],
+                    mv33_dir=fx['mv33_dir'],
+                    record_path=rec,
+                    expected_sha256=fx['expected_sha'],
+                    bootstrap_draws=10,
+                )
+            self.assertIn('non-finite', str(ctx.exception))
+
+
+class TestOfflineGuardsAndEmbedHelpers(unittest.TestCase):
+    def test_offline_env_and_use_kernels_guards_all_four_arms(self):
+        # 1. Step 2 embed command must include USE_HUB_KERNELS=NO, HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1
+        cmds = emb._step2_commands(Path('/tmp/mv92-test'), Path('experiments/preregistration/d112_g03_embedding_discovery.json'))
+        self.assertIn('USE_HUB_KERNELS=NO', cmds['embed'])
+        self.assertIn('HF_HUB_OFFLINE=1', cmds['embed'])
+        self.assertIn('TRANSFORMERS_OFFLINE=1', cmds['embed'])
+
+        # 2. _validate_loaded_hf_model fail-closed checks
+        ok_model = types.SimpleNamespace(use_kernels=False)
+        emb._validate_loaded_hf_model(ok_model, {'missing_keys': [], 'mismatched_keys': []}, 'arm')
+        with self.assertRaises(SystemExit):
+            emb._validate_loaded_hf_model(ok_model, {'missing_keys': ['w'], 'mismatched_keys': []}, 'arm')
+        with self.assertRaises(SystemExit):
+            emb._validate_loaded_hf_model(ok_model, {'missing_keys': [], 'mismatched_keys': ['w']}, 'arm')
+        with self.assertRaises(SystemExit):
+            emb._validate_loaded_hf_model(types.SimpleNamespace(use_kernels=True), {'missing_keys': [], 'mismatched_keys': []}, 'arm')
+
+        # 3. Stub torch/transformers/tokenizers/safetensors (zero real torch required) and exercise all 4 _embed_* helpers
+        class _FakeTensor:
+            def __init__(self, arr: np.ndarray):
+                self._arr = np.asarray(arr)
+
+            def to(self, _dev):
+                return self
+
+            def float(self):
+                return _FakeTensor(self._arr.astype(np.float32))
+
+            def cpu(self):
+                return self
+
+            def numpy(self):
+                return self._arr
+
+            def tolist(self):
+                return self._arr.tolist()
+
+            def unsqueeze(self, axis):
+                return _FakeTensor(np.expand_dims(self._arr, axis=axis))
+
+            def sum(self, dim=None):
+                return _FakeTensor(self._arr.sum(axis=dim))
+
+            def clamp(self, min=None):
+                return _FakeTensor(np.maximum(self._arr, min))
+
+            def __mul__(self, other):
+                o = other._arr if isinstance(other, _FakeTensor) else other
+                return _FakeTensor(self._arr * o)
+
+            def __truediv__(self, other):
+                o = other._arr if isinstance(other, _FakeTensor) else other
+                return _FakeTensor(self._arr / o)
+
+            def __getitem__(self, item):
+                idx = item._arr if isinstance(item, _FakeTensor) else item
+                return _FakeTensor(self._arr[idx])
+
+            @property
+            def shape(self):
+                return self._arr.shape
+
+        class _NoOpCtx:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        fake_torch = types.ModuleType('torch')
+        fake_torch.long = np.int64
+        fake_torch.bfloat16 = 'bf16'
+        fake_torch.inference_mode = lambda: _NoOpCtx()
+        fake_torch.autocast = lambda *a, **kw: _NoOpCtx()
+        fake_torch.tensor = lambda data, dtype=None, device=None: _FakeTensor(np.asarray(data, dtype=np.int64))
+
+        recorded_calls: list[tuple[dict, dict]] = []
+
+        class _FakeModel:
+            def __init__(self, hidden_size: int = 4, use_kernels: bool = False):
+                self.config = types.SimpleNamespace(hidden_size=hidden_size)
+                self.use_kernels = use_kernels
+
+            def to(self, _dev):
+                return self
+
+            def eval(self):
+                return self
+
+            def load_state_dict(self, _state, strict=True):
+                return None
+
+            def __call__(self, input_ids=None, attention_mask=None):
+                b, t = input_ids.shape
+                arr = np.ones((b, t, self.config.hidden_size), dtype=np.float32)
+                return types.SimpleNamespace(last_hidden_state=_FakeTensor(arr))
+
+        class _FakeAutoModel:
+            @staticmethod
+            def from_pretrained(path, **kwargs):
+                env_snap = {
+                    'HF_HUB_OFFLINE': os.environ.get('HF_HUB_OFFLINE'),
+                    'TRANSFORMERS_OFFLINE': os.environ.get('TRANSFORMERS_OFFLINE'),
+                    'USE_HUB_KERNELS': os.environ.get('USE_HUB_KERNELS'),
+                }
+                recorded_calls.append((env_snap, dict(kwargs)))
+                return _FakeModel(hidden_size=4, use_kernels=False), {'missing_keys': [], 'mismatched_keys': []}
+
+        class _FakeTokenizer:
+            def encode(self, text, add_special_tokens=False):
+                return list(range(max(1, len(text.split()))))
+
+            def __call__(self, texts, **kwargs):
+                if isinstance(texts, str):
+                    n_toks = max(2, len(texts.split()))
+                    offsets = [[0, max(1, len(texts))] for _ in range(n_toks)]
+                    return {
+                        'input_ids': _FakeTensor(np.ones((1, n_toks), dtype=np.int64)),
+                        'attention_mask': _FakeTensor(np.ones((1, n_toks), dtype=np.int64)),
+                        'offset_mapping': _FakeTensor(np.array([offsets], dtype=np.int64)),
+                    }
+                b = len(texts)
+                return {
+                    'input_ids': _FakeTensor(np.ones((b, 4), dtype=np.int64)),
+                    'attention_mask': _FakeTensor(np.ones((b, 4), dtype=np.int64)),
+                }
+
+        class _FakeAutoTokenizer:
+            @staticmethod
+            def from_pretrained(path, **kwargs):
+                return _FakeTokenizer()
+
+        fake_transformers = types.ModuleType('transformers')
+        fake_transformers.AutoModel = _FakeAutoModel
+        fake_transformers.AutoTokenizer = _FakeAutoTokenizer
+
+        fake_tokenizers = types.ModuleType('tokenizers')
+        fake_tokenizers.Tokenizer = types.SimpleNamespace(from_file=lambda _p: object())
+
+        fake_st = types.ModuleType('safetensors')
+        fake_st_torch = types.ModuleType('safetensors.torch')
+        fake_st_torch.load_file = lambda _p, device='cpu': {'encoder.w': _FakeTensor(np.ones((2, 2)))}
+
+        corpus = {
+            'sections': [
+                {
+                    'doc': 'd0',
+                    'section': 's0',
+                    'paragraphs': [{'frame': ['Hello world.', 'Second sentence.']}],
+                    'sentences': ['Hello world.', 'Second sentence.'],
+                    'sent_to_para': [0, 0],
+                },
+            ],
+            'eval_rows': [
+                {'sent_idx': 0, 'doc': 'd0', 'section': 's0', 'sentence': 0, 'para': 0, 'fold': 0, 'text': 'Hello world.'},
+                {'sent_idx': 1, 'doc': 'd0', 'section': 's0', 'sentence': 1, 'para': 0, 'fold': 0, 'text': 'Second sentence.'},
+            ],
+            'key_to_eval_idx': {('d0', 's0', 0): 0, ('d0', 's0', 1): 1},
+            'fold_of_doc': {'d0': 0},
+            'total_words': 4,
+        }
+
+        def _fake_tokenize_section(sec, enc_cfg, inp_cfg, hf_tokenizer=None):
+            return [{'ids': [1, 2, 3, 4, 5], 'marks': [2, 4], 'local_span': (0, 2)}]
+
+        with (
+            mock.patch.dict(os.environ, {'HF_HUB_OFFLINE': '0', 'TRANSFORMERS_OFFLINE': '0', 'USE_HUB_KERNELS': 'YES'}, clear=False),
+            mock.patch.dict(sys.modules, {
+                'torch': fake_torch,
+                'transformers': fake_transformers,
+                'tokenizers': fake_tokenizers,
+                'safetensors': fake_st,
+                'safetensors.torch': fake_st_torch,
+            }),
+            mock.patch.object(emb.mtm, 'tokenize_section', side_effect=_fake_tokenize_section),
+        ):
+            v1, t1 = emb._embed_bge_m3_late(corpus, Path('/tmp/bge'), 'cpu')
+            v2, t2 = emb._embed_minilm_indep(corpus, Path('/tmp/minilm'), 'cpu')
+            v3, t3 = emb._embed_modernbert_large_late(corpus, Path('/tmp/mb'), 'cpu')
+            v4, t4 = emb._embed_mv84_oof_hidden(corpus, Path('/tmp/mv84'), Path('/tmp/mb'), 'cpu')
+
+        self.assertEqual(len(recorded_calls), 4)
+        for env_snap, kwargs in recorded_calls:
+            self.assertEqual(env_snap['HF_HUB_OFFLINE'], '1')
+            self.assertEqual(env_snap['TRANSFORMERS_OFFLINE'], '1')
+            self.assertEqual(env_snap['USE_HUB_KERNELS'], 'NO')
+            self.assertIs(kwargs.get('local_files_only'), True)
+            self.assertIs(kwargs.get('use_kernels'), False)
+            self.assertIs(kwargs.get('output_loading_info'), True)
+
+        for vecs, tim in ((v1, t1), (v2, t2), (v3, t3), (v4, t4)):
+            self.assertEqual(vecs.shape, (2, 4))
+            self.assertTrue(np.all(np.isfinite(vecs)))
+            self.assertIn('model_load_seconds', tim)
+            self.assertIn('cold_s_per_1k_words_basis', tim)
+        self.assertIn('tokenize_seconds', t4)
+        self.assertIn('cold_seconds_3seed_oof_wall', t4)
+        self.assertIn('cold_3seed_oof_wall_s_per_1k_words', t4)
 
 
 if __name__ == '__main__':

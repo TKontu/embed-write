@@ -3,10 +3,10 @@
 > **Disclaimer (D-110, D-112, D-115, D-034, D-039, D-023, I9):** This is a strictly **LLM-built / provisional** Stage-1 embedding discovery benchmark exercising `G-03.2`–`G-03.5` across all `24` non-MV-33 discovery documents (`6,037` zero-overlap eval sentences / `327` unique sections / `5` verbatim document folds, zero document leakage) using **100% locally cached offline models (invariant I9, `$0.00` USD)**. It is **NOT** a `G-03` pass, is **NOT** MV-46's final operator-edited scheme, carries **zero expert or operator judgment**, and **decides nothing for MV-33, MV-43, MV-44, or MV-46**. Step 1 enforced strict D-034 blindness: **zero real-data vector, label, or prediction reads**, **zero `numpy.load` calls**, **zero `torch`/`transformers` imports**, **zero GPU runs**, **zero LLM requests**, and **`$0.00` USD** cloud spend.
 
 - **Row & lane:** MV-92 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A477` (2026-12-16; freezing ahead per D-102 and Strategic Round 167 D-115 so offline RTX 3090s `c0`/`c2` stay stocked right behind `A470` `MV-88`).
-- **Module & tests:** `experiments/d112_g03_embedding_discovery.py` (`verify_inputs`, `freeze`, `verify_freeze`, `build_section_text_and_spans`, `pool_late_chunked_spans`, `normalize_raw`, `normalize_doc_centred`, `normalize_oof_zca_whitened`, `fit_multinomial_logistic_lbfgs`, `evaluate_task1_classification`, `evaluate_task2_retrieval`, `evaluate_task3_placement`, `project_oof_pca`, `latency_seconds_per_1k_words`, `evaluate_verdicts`, `embed`, `evaluate`, CLI; caller: CLI, unwired in product code by design until `G-03` passes), `tests/test_d112_g03_embedding_discovery.py` (`10` tests, `0` failed, `0` skipped, running cleanly on `.venv` without `torch`; TDD red commit `45bbe14df1823e09f654f1905231c1a3eba15699` under `gq` lease `6aaeaefb22`, green run under `gq` lease `33e787f701`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py` files, `docs/todo*.md`, `docs/decisions.md`, and all prior `output/moves/` directories unmodified.
+- **Module & tests:** `experiments/d112_g03_embedding_discovery.py` (`verify_inputs`, `freeze`, `verify_freeze`, `build_section_text_and_spans`, `pool_late_chunked_spans`, `normalize_raw`, `normalize_doc_centred`, `normalize_oof_zca_whitened`, `fit_multinomial_logistic_lbfgs`, `evaluate_task1_classification`, `evaluate_task2_retrieval`, `evaluate_task3_placement`, `project_oof_pca`, `latency_seconds_per_1k_words`, `evaluate_verdicts`, `embed`, `evaluate`, CLI; caller: CLI, unwired in product code by design until `G-03` passes), `tests/test_d112_g03_embedding_discovery.py` (`14` tests, `0` failed, `0` skipped, running cleanly on `.venv` without `torch`; TDD red commit `45bbe14df1823e09f654f1905231c1a3eba15699` under `gq` lease `6aaeaefb22`, green run under `gq` lease `4aec651a9f`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py` files, `docs/todo*.md`, `docs/decisions.md`, and all prior `output/moves/` directories unmodified.
 - **Preregistration record:** `experiments/preregistration/d112_g03_embedding_discovery.json` (aggregate structural & bijection counts, 9-class role & 9-mark vocabularies, exact 5 arms × 3 normalizations, OOF PCA truncation grid, bootstrap seeds `92100..92400`, exhaustive 5-axis pre-registered verdict rules, Step 2 commands, and SHA-256 digests for all `56` pinned upstream & local offline model files; zero corpus text, zero document IDs, zero section IDs, zero headings, zero real-data vector, label, or prediction summaries).
 - **Private freeze folder:** `/work/embed-write/output/moves/mv92-r313/` containing strictly `1` file after Step 1 (`freeze.json`; `step2_run = false`, `vectors_npy_loaded = false`, `labels_inspected = false`, `gpu_runs = 0`, `cloud_spend_usd = 0.0`).
-- **Freeze & verify-freeze evidence:** `freeze` and `verify-freeze` under `gq` lease `4adbd47f18` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
+- **Freeze & verify-freeze evidence:** `freeze` and `verify-freeze` under `gq` lease `75547756b6` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
 
 ## Scientific Objective & Strict Step-1 Blindness (D-034, D-039, D-112, D-115, I9)
 
@@ -70,16 +70,16 @@ MV-92 Step 2 (`embed` on RTX 3090 -> `evaluate` on CPU) runs **only after** this
 | Step | Lease ID | Claim | Thread Cap | Exit | Outcome |
 | --- | --- | --- | ---: | ---: | --- |
 | TDD red (`45bbe14df182`) | `6aaeaefb22` | `cpu:2` | 2 | 1 | Intended `ImportError` before module creation |
-| Targeted unit tests | `33e787f701` | `cpu:2` | 2 | 0 | `10` tests OK, `0` skipped (`14.875 s`, no `torch`) |
-| Step 1 `freeze` & `verify-freeze` | `4adbd47f18` | `cpu:2` | 2 | 0 | `0` vector/label reads, `0` `np.load`, `0` GPU runs, `$0.00` USD, strictly `1` private file (`freeze.json`), `ok = true` |
+| Targeted unit tests | `4aec651a9f` | `cpu:2` | 2 | 0 | `14` tests OK, `0` skipped (`1.458 s`, no `torch`) |
+| Step 1 `freeze` & `verify-freeze` | `75547756b6` | `cpu:2` | 2 | 0 | `0` vector/label reads, `0` `np.load`, `0` GPU runs, `$0.00` USD, strictly `1` private file (`freeze.json`), `ok = true` |
 
 ## Pinned Hashes (sha256)
 
 - **MV-92 Step 1 private file (`/work/embed-write/output/moves/mv92-r313/`):**
-  - `freeze.json`: `81ca0bfe8214977b151091661c76028454128ea235ab9c32498f271026cbd8c9`
+  - `freeze.json`: `538b1127376c73252c0cc55e35f81dc2fc342ead901c6a03c1ef3baccb72dbb5`
 - **Tracked preregistration & code:**
-  - `experiments/preregistration/d112_g03_embedding_discovery.json`: `d4aed77553687827fb4b97e597358b08f613baeaf906153273c8976de0145689`
-  - `experiments/d112_g03_embedding_discovery.py`: `425ea9d353cd783d923ba097a790d729a381887120be34a7d03fc70ce6126cc4`
+  - `experiments/preregistration/d112_g03_embedding_discovery.json`: `d3516c8df3ba85cbc008a8130446f724a35fc6f19c43abe56078fbc3b26378e6`
+  - `experiments/d112_g03_embedding_discovery.py`: `cff03ba56a16c294f22628543410f29cbd3c3a1c774c6bf0c39990b8039dd1ab`
   - `experiments/d112_placement_discovery.py`: `2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a`
   - `experiments/d112_placement_rival.py`: `f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda`
   - `experiments/move_tagger_multi.py`: `8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d`
@@ -100,7 +100,7 @@ MV-92 Step 2 (`embed` on RTX 3090 -> `evaluate` on CPU) runs **only after** this
 # 2. Extract all 5 embedding arms + RTX 3090 cold/warm latencies & peak VRAM (offline I9, bf16)
 /work/gpuqueue/bin/gq run -c "gpu.3090:14GB cpu:2" -e 20m -n "embed-write MV-92 Step 2 embed" -- \
   env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
-  HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 \
+  HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO PYTHONDONTWRITEBYTECODE=1 \
   /work/embed-write-train/venv/bin/python -m experiments.d112_g03_embedding_discovery embed \
   --out /work/embed-write/output/moves/mv92-r313 \
   --record experiments/preregistration/d112_g03_embedding_discovery.json
@@ -117,5 +117,5 @@ MV-92 Step 2 (`embed` on RTX 3090 -> `evaluate` on CPU) runs **only after** this
 
 - **Unwired by design:** `experiments/d112_g03_embedding_discovery.py` is CLI-only and unwired in product code until `G-03` passes.
 - **Step 1 only:** Zero real-data vector/label/prediction reads, zero `np.load` calls, zero GPU runs, and zero Step 2 outputs in this PR (`step2_run = false`, `vectors_npy_loaded = false`, `labels_inspected = false`, `gpu_runs = 0`).
-- **Offline I9 & memory bounds:** `embed` enforces `local_files_only = True` and streams sections (`<= 8` sections / `max_tokens = 2048`), keeping VRAM `< 10 GB` and RAM `< 200 MB` across `6,037` vectors (`24.7 MB` per arm in `float32`).
+- **Offline I9 & memory bounds:** `embed` enforces `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `USE_HUB_KERNELS=NO`, `local_files_only=True`, `use_kernels=False`, and `output_loading_info=True` (fail-closed on missing/mismatched keys or external kernels), and streams sections (`<= 8` sections / `max_tokens = 2048`), keeping VRAM `< 10 GB` and RAM `< 200 MB` across `6,037` vectors (`24.7 MB` per arm in `float32`).
 - **Provisional / LLM-built:** NOT a `G-03` pass, NOT MV-46's final scheme, carries zero expert/operator judgment, and decides nothing for MV-33, MV-43, MV-44, or MV-46.

@@ -218,9 +218,9 @@
       "model.safetensors": "44510fec5d3a81a1877f225637b869495f18e55f6f23a09abb9be0acc030295f"
     }
   },
-  "freeze_sha256": "81ca0bfe8214977b151091661c76028454128ea235ab9c32498f271026cbd8c9",
+  "freeze_sha256": "538b1127376c73252c0cc55e35f81dc2fc342ead901c6a03c1ef3baccb72dbb5",
   "code_sha256": {
-    "d112_g03_embedding_discovery.py": "425ea9d353cd783d923ba097a790d729a381887120be34a7d03fc70ce6126cc4",
+    "d112_g03_embedding_discovery.py": "cff03ba56a16c294f22628543410f29cbd3c3a1c774c6bf0c39990b8039dd1ab",
     "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
     "d112_placement_rival.py": "f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda",
     "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
@@ -229,7 +229,7 @@
   },
   "step2_commands": {
     "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-92 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g03_embedding_discovery verify-freeze --out /work/embed-write/output/moves/mv92-r313 --record experiments/preregistration/d112_g03_embedding_discovery.json",
-    "embed": "/work/gpuqueue/bin/gq run -c \"gpu.3090:14GB cpu:2\" -e 20m -n \"embed-write MV-92 Step 2 embed\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/venv/bin/python -m experiments.d112_g03_embedding_discovery embed --out /work/embed-write/output/moves/mv92-r313 --record experiments/preregistration/d112_g03_embedding_discovery.json",
+    "embed": "/work/gpuqueue/bin/gq run -c \"gpu.3090:14GB cpu:2\" -e 20m -n \"embed-write MV-92 Step 2 embed\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/venv/bin/python -m experiments.d112_g03_embedding_discovery embed --out /work/embed-write/output/moves/mv92-r313 --record experiments/preregistration/d112_g03_embedding_discovery.json",
     "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-92 Step 2 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g03_embedding_discovery evaluate --out /work/embed-write/output/moves/mv92-r313 --record experiments/preregistration/d112_g03_embedding_discovery.json"
   }
 }
