@@ -26,6 +26,7 @@ Caller: its own command line (unwired in product code by design)::
     python -m experiments.d116_public_ood_eval label --reader A --out /work/embed-write/output/public-ood-eval
     python -m experiments.d116_public_ood_eval label --reader B --out /work/embed-write/output/public-ood-eval
     python -m experiments.d116_public_ood_eval score --out /work/embed-write/output/public-ood-eval
+    python -m experiments.d116_public_ood_eval build-table --out /work/embed-write/output/public-ood-eval
     python -m experiments.d116_public_ood_eval evaluate --out /work/embed-write/output/public-ood-eval
 """
 from __future__ import annotations
@@ -91,6 +92,15 @@ MIN_PER_STRATUM_DEFAULT = 4
 TARGET_PER_STRATUM_DEFAULT = 5
 MIN_CLEAN_SENTS_PER_DOC = 100
 MIN_BODY_SECTIONS_PER_DOC = 3
+MIN_TEACHER_COVERAGE = 0.95
+STEP2_RAW_FILES = (
+    'labels_A.jsonl',
+    'relabel_A.jsonl',
+    'labels_B.jsonl',
+    'relabel_B.jsonl',
+    'mv84_predictions.npz',
+    'mv84_predictions.json',
+)
 
 READER_A_MODEL = 'c0.gemma-26b'
 READER_B_MODEL = 'c2.qwen3.8-27b-hq'
@@ -1320,6 +1330,11 @@ def _step2_commands(
             'env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 '
             f'/work/embed-write-train/.venv/bin/python -m experiments.d116_public_ood_eval score {common}'
         ),
+        'build_table': (
+            '/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n "embed-write OOD-01 build-table" -- '
+            'env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 '
+            f'/work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval build-table {common}'
+        ),
         'evaluate': (
             '/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n "embed-write OOD-01 evaluate" -- '
             'env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 '
@@ -1339,11 +1354,47 @@ def freeze(
     target_sents_per_doc: int = TARGET_SENTS_PER_DOC,
     max_role_prompt_bytes: int = MAX_ROLE_PROMPT_BYTES,
     max_mark_prompt_bytes: int = MAX_MARK_PROMPT_BYTES,
+    pin_step2_raw: bool = False,
 ) -> dict:
-    """Step 1 D-034 freeze (pure CPU, 0 np.load, 0 torch, 0 LLM calls, 0 private corpus reads)."""
+    """Step 1 / Step 1b D-034 freeze (pure CPU, 0 np.load, 0 torch, 0 LLM calls, 0 private corpus reads)."""
     out = Path(out)
     mv84_dir = Path(mv84_dir)
     _assert_disjoint_output_dir(out)
+
+    step2_raw_sha: dict[str, str] | None = None
+    d034_amendment: dict | None = None
+    prior_freeze_sha: str | None = None
+    if pin_step2_raw:
+        for forbidden in ('table_compat.jsonl', 'results.json'):
+            if (out / forbidden).exists():
+                raise SystemExit(
+                    f'refused: --pin-step2-raw requires strict pre-evaluation blindness; '
+                    f'{forbidden} already exists in {out}'
+                )
+        step2_raw_sha = {}
+        for rel in STEP2_RAW_FILES:
+            p = out / rel
+            if not p.is_file():
+                raise SystemExit(f'refused: --pin-step2-raw missing Step-2 raw file {p}')
+            step2_raw_sha[rel] = _sha256_file(p)
+        prior_frz_path = out / 'freeze.json'
+        if prior_frz_path.is_file():
+            prior_freeze_sha = _sha256_file(prior_frz_path)
+        d034_amendment = {
+            'amended_stage': 'step1b_pre_evaluation',
+            'blocked_lane': 'R313/A483',
+            'original_step1_freeze_sha256': prior_freeze_sha,
+            'reason': (
+                'Operational D-034 pre-evaluation amendment for deterministic partial-chunk tolerance '
+                '(MIN_TEACHER_COVERAGE = 0.95; status=="ok" chunks only; zero cherry-picking) and '
+                'immutable raw-byte SHA-256 pinning of preserved A483 Step-2 raw artifacts prior to '
+                'table_compat.jsonl construction or evaluation.'
+            ),
+            'min_teacher_coverage': MIN_TEACHER_COVERAGE,
+            'verdict_rules_unchanged': True,
+            'population_unchanged': True,
+            'pre_evaluation_blindness_verified': True,
+        }
 
     manifest_path = out / 'manifest.json'
     sections_path = out / 'sections.jsonl'
@@ -1413,7 +1464,16 @@ def freeze(
         'stretches': stretches,
     }
     eval_plan_path = out / 'eval_plan.json'
-    _atomic_json(eval_plan_path, eval_plan)
+    if pin_step2_raw and eval_plan_path.is_file():
+        expected_plan_sha = _sha256_bytes((json.dumps(eval_plan, indent=2, sort_keys=False) + '\n').encode('utf-8'))
+        existing_plan_sha = _sha256_file(eval_plan_path)
+        if existing_plan_sha != expected_plan_sha:
+            raise SystemExit(
+                f'refused: --pin-step2-raw rebuilt eval_plan.json hash {expected_plan_sha[:12]} '
+                f'does not match existing Step-1 eval_plan.json hash {existing_plan_sha[:12]}'
+            )
+    else:
+        _atomic_json(eval_plan_path, eval_plan)
 
     mv84_sha = _pin_mv84_files(mv84_dir)
     t_in_domain, t_src = _extract_in_domain_mark_thresholds(mv84_dir, mv90_results_path)
@@ -1470,12 +1530,16 @@ def freeze(
             'seed': BOOTSTRAP_SEED,
             'percentile_method': 'linear',
         },
+        'min_teacher_coverage': MIN_TEACHER_COVERAGE,
         'verdict_rules': VERDICT_RULES,
         'pool_sha256': pool_sha,
         'mv84_sha256': mv84_sha,
         'code_sha256': code_sha,
         'step2_commands': step2_cmds,
     }
+    if step2_raw_sha is not None:
+        freeze_obj['step2_raw_sha256'] = step2_raw_sha
+        freeze_obj['d034_amendment'] = d034_amendment
     freeze_path = out / 'freeze.json'
     _atomic_json(freeze_path, freeze_obj)
     freeze_sha = _sha256_file(freeze_path)
@@ -1483,16 +1547,25 @@ def freeze(
     record_sha = None
     if record_path is not None:
         record_path = Path(record_path)
+        record_status = (
+            'Step 1b pre-evaluation D-034 amendment freeze (D-116). Strictly separate public OOD pool '
+            '(verified CC-BY/permissive arXiv + US public-domain Project Gutenberg prose) with '
+            'MIN_TEACHER_COVERAGE = 0.95 partial-chunk tolerance and 6 preserved A483 Step-2 raw artifacts '
+            'pinned as raw bytes only. Zero label/metric reads, zero LLM calls, zero GPU inference, '
+            'zero np.load, $0.00 USD, table_compat.jsonl and results.json absent, private test_half untouched.'
+            if step2_raw_sha is not None
+            else (
+                'Step 1 review-gated D-034 freeze (D-116). Strictly separate public OOD pool '
+                '(verified CC-BY/permissive arXiv + US public-domain Project Gutenberg prose). '
+                'Zero LLM calls, zero GPU inference, zero np.load, $0.00 USD, private test_half untouched.'
+            )
+        )
         record_obj = {
             'row': ROW,
             'gate': GATE,
             'decision': DECISION,
             'version': VERSION,
-            'status': (
-                'Step 1 review-gated D-034 freeze (D-116). Strictly separate public OOD pool '
-                '(verified CC-BY/permissive arXiv + US public-domain Project Gutenberg prose). '
-                'Zero LLM calls, zero GPU inference, zero np.load, $0.00 USD, private test_half untouched.'
-            ),
+            'status': record_status,
             'disclaimer': DISCLAIMER,
             'step2_run': False,
             'gpu_inference_run': False,
@@ -1509,6 +1582,7 @@ def freeze(
             'mv90_results_sha256': t_src['mv90_results_sha256'],
             't_in_domain': t_in_domain,
             'bootstrap': freeze_obj['bootstrap'],
+            'min_teacher_coverage': MIN_TEACHER_COVERAGE,
             'verdict_rules': VERDICT_RULES,
             'pool_sha256': pool_sha,
             'freeze_sha256': freeze_sha,
@@ -1516,10 +1590,13 @@ def freeze(
             'code_sha256': code_sha,
             'step2_commands': step2_cmds,
         }
+        if step2_raw_sha is not None:
+            record_obj['step2_raw_sha256'] = step2_raw_sha
+            record_obj['d034_amendment'] = d034_amendment
         _atomic_json(record_path, record_obj)
         record_sha = _sha256_file(record_path)
 
-    return {
+    ret = {
         'row': ROW,
         'gate': GATE,
         'out': str(out),
@@ -1529,11 +1606,16 @@ def freeze(
         't_in_domain': t_in_domain,
         't_in_domain_source': t_src['source'],
         'mv90_results_sha256': t_src['mv90_results_sha256'],
+        'min_teacher_coverage': MIN_TEACHER_COVERAGE,
         'pool_sha256': pool_sha,
         'freeze_sha256': freeze_sha,
         'record_sha256': record_sha,
         'code_sha256': code_sha,
     }
+    if step2_raw_sha is not None:
+        ret['step2_raw_sha256'] = step2_raw_sha
+        ret['d034_amendment'] = d034_amendment
+    return ret
 
 
 def verify_freeze(
@@ -1584,6 +1666,28 @@ def verify_freeze(
     if pinned_t != actual_t:
         raise SystemExit('refused: pinned t_in_domain thresholds do not match source')
 
+    # Check min_teacher_coverage
+    if frz.get('min_teacher_coverage') != MIN_TEACHER_COVERAGE:
+        raise SystemExit(
+            f"refused: freeze.json min_teacher_coverage mismatch "
+            f"(expected {MIN_TEACHER_COVERAGE}, got {frz.get('min_teacher_coverage')!r})"
+        )
+
+    # Check pinned Step-2 raw artifacts if present (D-034 Step 1b amendment)
+    pinned_raw = frz.get('step2_raw_sha256')
+    if pinned_raw is not None:
+        if not isinstance(pinned_raw, dict) or set(pinned_raw) != set(STEP2_RAW_FILES):
+            raise SystemExit('refused: freeze.json step2_raw_sha256 file set mismatch')
+        for rel, expected in pinned_raw.items():
+            p = out / rel
+            if not p.is_file():
+                raise SystemExit(f'refused: missing pinned Step-2 raw file {rel}')
+            got = _sha256_file(p)
+            if got != expected:
+                raise SystemExit(
+                    f'refused: Step-2 raw hash mismatch for {rel} (expected {expected[:12]}, got {got[:12]})'
+                )
+
     # Check code hash
     actual_code = _sha256_file(Path(__file__).resolve())
     expected_code = frz.get('code_sha256', {}).get('experiments/d116_public_ood_eval.py')
@@ -1623,6 +1727,9 @@ def verify_freeze(
             't_in_domain',
             't_in_domain_source',
             'mv90_results_sha256',
+            'min_teacher_coverage',
+            'step2_raw_sha256',
+            'd034_amendment',
         ):
             if rec.get(field) != frz.get(field):
                 raise SystemExit(f'refused: preregistration {field} mismatch')
@@ -1638,8 +1745,19 @@ def verify_freeze(
 
 # --- Step 2a: Dual-teacher closed-labelling (D-112 v3 verbatim) ---------------------------------------------------
 
-def _build_table_compat(out: Path, stretches: list[dict]) -> Path:
-    """Join completed labels_A.jsonl and labels_B.jsonl into table_compat.jsonl."""
+def _build_table_compat(
+    out: Path,
+    stretches: list[dict],
+    *,
+    min_coverage: float = MIN_TEACHER_COVERAGE,
+) -> Path:
+    """Join completed (status=='ok' only) labels_A.jsonl and labels_B.jsonl into table_compat.jsonl.
+
+    Preserves exact 1:1 sentence alignment with ``mv84_predictions.npz``; rows missing Reader A or
+    Reader B keep ``role[r]=None``, ``agreed_role=None``, ``marks[m][r]=None``,
+    ``agreed_marks[m]=None``, and ``teacher_complete=False``. Fails closed if dual-teacher coverage
+    drops below ``min_coverage``.
+    """
     la_path = out / 'labels_A.jsonl'
     lb_path = out / 'labels_B.jsonl'
     if not la_path.is_file() or not lb_path.is_file():
@@ -1658,22 +1776,25 @@ def _build_table_compat(out: Path, stretches: list[dict]) -> Path:
     map_a = _index(la_path)
     map_b = _index(lb_path)
     table_rows: list[dict] = []
+    n_both_ok = 0
     for st in stretches:
         for s_idx in range(st['start'], st['end']):
             key = (st['doc'], st['section'], s_idx)
             a = map_a.get(key)
             b = map_b.get(key)
-            if a is None or b is None:
-                raise SystemExit(f'refused: missing label for {key}')
-            ra, rb = a['role'], b['role']
-            agreed_role = ra if (ra == rb and ra in ROLE_CLASSES) else None
+            teacher_complete = a is not None and b is not None
+            if teacher_complete:
+                n_both_ok += 1
+            ra = a['role'] if a is not None else None
+            rb = b['role'] if b is not None else None
+            agreed_role = ra if (teacher_complete and ra == rb and ra in ROLE_CLASSES) else None
             marks_obj = {}
             agreed_marks = {}
             for m in D112_V3_MARKS:
-                ma = a['marks'][m]
-                mb = b['marks'][m]
+                ma = a['marks'][m] if a is not None else None
+                mb = b['marks'][m] if b is not None else None
                 marks_obj[m] = {'A': ma, 'B': mb}
-                agreed_marks[m] = ma if (ma == mb and ma in ('yes', 'no')) else None
+                agreed_marks[m] = ma if (teacher_complete and ma == mb and ma in ('yes', 'no')) else None
             table_rows.append({
                 'doc': st['doc'],
                 'domain': st['domain'],
@@ -1684,10 +1805,51 @@ def _build_table_compat(out: Path, stretches: list[dict]) -> Path:
                 'agreed_role': agreed_role,
                 'marks': marks_obj,
                 'agreed_marks': agreed_marks,
+                'teacher_complete': teacher_complete,
             })
+    coverage = n_both_ok / max(len(table_rows), 1)
+    if not table_rows or coverage < min_coverage:
+        raise SystemExit(
+            f'refused: dual-teacher coverage {n_both_ok}/{len(table_rows)} '
+            f'({coverage:.4f}) is below MIN_TEACHER_COVERAGE ({min_coverage:.4f})'
+        )
     tbl_path = out / 'table_compat.jsonl'
     _atomic_jsonl(tbl_path, table_rows)
     return tbl_path
+
+
+def build_table(
+    out: Path = DEFAULT_OUT,
+    *,
+    mv84_dir: Path = DEFAULT_MV84_DIR,
+    mv90_results_path: Path | None = DEFAULT_MV90_RESULTS,
+    record_path: Path | None = DEFAULT_RECORD,
+) -> dict:
+    """Step 2b pure-CPU table builder: verify freeze, then build table_compat.jsonl from ok chunks."""
+    out = Path(out)
+    mv84_dir = Path(mv84_dir)
+    vf = verify_freeze(out=out, mv84_dir=mv84_dir, mv90_results_path=mv90_results_path, record_path=record_path)
+    plan = json.loads((out / 'eval_plan.json').read_text(encoding='utf-8'))
+    min_cov = float(vf['freeze'].get('min_teacher_coverage', MIN_TEACHER_COVERAGE))
+    tbl_path = _build_table_compat(out, plan['stretches'], min_coverage=min_cov)
+    rows = _read_jsonl(tbl_path, 'table_compat.jsonl')
+    n_eval = len(rows)
+    n_a = sum(1 for r in rows if r['role']['A'] is not None)
+    n_b = sum(1 for r in rows if r['role']['B'] is not None)
+    n_both = sum(1 for r in rows if r.get('teacher_complete'))
+    return {
+        'ok': True,
+        'row': ROW,
+        'freeze_sha256': vf['freeze_sha256'],
+        'table_path': str(tbl_path),
+        'table_sha256': _sha256_file(tbl_path),
+        'n_eval_sentences': n_eval,
+        'n_reader_a_ok': n_a,
+        'n_reader_b_ok': n_b,
+        'n_both_ok': n_both,
+        'teacher_coverage': float(n_both / max(n_eval, 1)),
+        'min_teacher_coverage': min_cov,
+    }
 
 
 def _chat_with_retry(
@@ -2203,6 +2365,8 @@ def _evaluate_relabel(out: Path, reader: str, main_rows: list[dict]) -> dict:
         if rel_item is None:
             continue
         orig_role = row['role'][reader]
+        if orig_role is None:
+            continue
         rel_role = rel_item['role']
         if orig_role in role_to_idx and rel_role in role_to_idx:
             r1_list.append(role_to_idx[orig_role])
@@ -2327,16 +2491,47 @@ def evaluate(
     domains = [r['domain'] for r in rows]
     supers = [r['super_domain'] for r in rows]
 
-    # Dual-teacher arrays
-    ta_role = np.asarray([role_to_idx[r['role']['A']] for r in rows], dtype=np.int64)
-    tb_role = np.asarray([role_to_idx[r['role']['B']] for r in rows], dtype=np.int64)
-    agreed_mask = np.asarray([r['agreed_role'] is not None for r in rows], dtype=bool)
+    # Dual-teacher arrays & completeness mask (D-034 Step 1b partial-chunk tolerance)
+    a_ok_mask = np.asarray([r['role']['A'] in role_to_idx for r in rows], dtype=bool)
+    b_ok_mask = np.asarray([r['role']['B'] in role_to_idx for r in rows], dtype=bool)
+    complete_mask = a_ok_mask & b_ok_mask
+    min_cov = float(vf['freeze'].get('min_teacher_coverage', MIN_TEACHER_COVERAGE))
+    n_both_ok = int(complete_mask.sum())
+    teacher_coverage = float(n_both_ok / max(n_eval, 1))
+    if n_eval == 0 or teacher_coverage < min_cov:
+        raise SystemExit(
+            f'refused: dual-teacher coverage {n_both_ok}/{n_eval} '
+            f'({teacher_coverage:.4f}) is below MIN_TEACHER_COVERAGE ({min_cov:.4f})'
+        )
+    coverage_summary = {
+        'n_eval_sentences': int(n_eval),
+        'n_reader_a_ok': int(a_ok_mask.sum()),
+        'n_reader_b_ok': int(b_ok_mask.sum()),
+        'n_both_ok': n_both_ok,
+        'teacher_coverage': teacher_coverage,
+        'min_teacher_coverage': min_cov,
+        'n_missing_a': int((~a_ok_mask).sum()),
+        'n_missing_b': int((~b_ok_mask).sum()),
+        'n_missing_any': int(n_eval - n_both_ok),
+    }
+
+    ta_role = np.asarray(
+        [role_to_idx[r['role']['A']] if r['role']['A'] in role_to_idx else -1 for r in rows],
+        dtype=np.int64,
+    )
+    tb_role = np.asarray(
+        [role_to_idx[r['role']['B']] if r['role']['B'] in role_to_idx else -1 for r in rows],
+        dtype=np.int64,
+    )
+    agreed_mask = np.asarray(
+        [bool(complete_mask[i]) and r['agreed_role'] in role_to_idx for i, r in enumerate(rows)],
+        dtype=bool,
+    )
     y_role = np.asarray(
-        [role_to_idx[r['agreed_role']] if r['agreed_role'] is not None else -1 for r in rows],
+        [role_to_idx[r['agreed_role']] if agreed_mask[i] else -1 for i, r in enumerate(rows)],
         dtype=np.int64,
     )
     outside_idx = role_to_idx['other']
-    outside_rate = float(0.5 * (np.mean(ta_role == outside_idx) + np.mean(tb_role == outside_idx)))
 
     # MV-84 15-model ensemble mean + fold-0 3-seed diagnostic
     role_probs_5x3 = preds['shared__role']  # (5, 3, N, C)
@@ -2348,7 +2543,16 @@ def evaluate(
     role_pred_fold0 = np.argmax(role_probs_5x3[0].mean(axis=0), axis=-1)
 
     def _teacher_kappa_on(idxs: np.ndarray) -> float:
-        return _cohen_kappa(ta_role[idxs], tb_role[idxs], n_roles)
+        sub = idxs[complete_mask[idxs]]
+        if len(sub) == 0:
+            return float('nan')
+        return _cohen_kappa(ta_role[sub], tb_role[sub], n_roles)
+
+    def _outside_rate_on(idxs: np.ndarray) -> float:
+        sub = idxs[complete_mask[idxs]]
+        if len(sub) == 0:
+            return float('nan')
+        return float(0.5 * (np.mean(ta_role[sub] == outside_idx) + np.mean(tb_role[sub] == outside_idx)))
 
     def _mv84_kappa_on(idxs: np.ndarray, pred_arr: np.ndarray = role_pred_15) -> float:
         sub = idxs[agreed_mask[idxs]]
@@ -2363,6 +2567,7 @@ def evaluate(
         return float(np.mean(y_role[sub] == pred_arr[sub]))
 
     all_idx = np.arange(n_eval, dtype=np.int64)
+    outside_rate = _outside_rate_on(all_idx)
     teacher_role_kappa = _teacher_kappa_on(all_idx)
     teacher_role_ci = _cluster_bootstrap_ci(docs, _teacher_kappa_on, draws=bootstrap_draws, seed=bootstrap_seed)
 
@@ -2376,10 +2581,13 @@ def evaluate(
     mv84_per_domain = {}
     for dom in DOMAIN_STRATA:
         d_idx = np.asarray([i for i, d in enumerate(domains) if d == dom], dtype=np.int64)
+        n_d_comp = int(complete_mask[d_idx].sum())
         teacher_per_domain[dom] = {
             'n_sentences': int(len(d_idx)),
+            'n_complete': n_d_comp,
+            'teacher_coverage': float(n_d_comp / len(d_idx)) if len(d_idx) else float('nan'),
             'role_kappa': _teacher_kappa_on(d_idx),
-            'outside_rate': float(0.5 * (np.mean(ta_role[d_idx] == outside_idx) + np.mean(tb_role[d_idx] == outside_idx))) if len(d_idx) else float('nan'),
+            'outside_rate': _outside_rate_on(d_idx),
         }
         mv84_per_domain[dom] = {
             'n_agreed': int(agreed_mask[d_idx].sum()),
@@ -2392,10 +2600,13 @@ def evaluate(
     mv84_per_super = {}
     for sd in ('stem_arxiv', 'gutenberg_prose'):
         s_idx = np.asarray([i for i, s in enumerate(supers) if s == sd], dtype=np.int64)
+        n_s_comp = int(complete_mask[s_idx].sum())
         teacher_per_super[sd] = {
             'n_sentences': int(len(s_idx)),
+            'n_complete': n_s_comp,
+            'teacher_coverage': float(n_s_comp / len(s_idx)) if len(s_idx) else float('nan'),
             'role_kappa': _teacher_kappa_on(s_idx),
-            'outside_rate': float(0.5 * (np.mean(ta_role[s_idx] == outside_idx) + np.mean(tb_role[s_idx] == outside_idx))) if len(s_idx) else float('nan'),
+            'outside_rate': _outside_rate_on(s_idx),
         }
         mv84_per_super[sd] = {
             'n_agreed': int(agreed_mask[s_idx].sum()),
@@ -2430,9 +2641,12 @@ def evaluate(
 
     teacher_marks = {}
     mv84_marks = {}
+    comp_idx = np.flatnonzero(complete_mask)
+    n_comp_total = int(len(comp_idx))
+    n_missing_teacher = int(n_eval - n_comp_total)
     for m_idx, m in enumerate(D112_V3_MARKS):
-        raw_a = [r['marks'][m]['A'] for r in rows]
-        raw_b = [r['marks'][m]['B'] for r in rows]
+        raw_a = [rows[int(i)]['marks'][m]['A'] for i in comp_idx]
+        raw_b = [rows[int(i)]['marks'][m]['B'] for i in comp_idx]
         unsure_a = sum(1 for x in raw_a if x == 'unsure')
         unsure_b = sum(1 for x in raw_b if x == 'unsure')
         decisive = np.asarray(
@@ -2450,11 +2664,15 @@ def evaluate(
             'kappa': t_m_kappa,
             'n_decisive': int(len(dec_idx)),
             'n_unsure_any': int((~decisive).sum()),
-            'unsure_rate': float(0.5 * (unsure_a + unsure_b) / max(len(rows), 1)),
-            'unsure_rate_any': float((~decisive).mean()) if len(rows) else float('nan'),
+            'n_missing_teacher': n_missing_teacher,
+            'unsure_rate': float(0.5 * (unsure_a + unsure_b) / max(n_comp_total, 1)),
+            'unsure_rate_any': float((~decisive).mean()) if n_comp_total else float('nan'),
         }
 
-        m_ag = np.asarray([r['agreed_marks'][m] in ('yes', 'no') for r in rows], dtype=bool)
+        m_ag = np.asarray(
+            [bool(complete_mask[i]) and r['agreed_marks'][m] in ('yes', 'no') for i, r in enumerate(rows)],
+            dtype=bool,
+        )
         y_m = np.asarray([1 if r['agreed_marks'][m] == 'yes' else 0 for r in rows], dtype=np.int64)
         p_m = preds[f'shared__{m}'].mean(axis=(0, 1))[:, 1]
         t_m = float(t_in_domain[m])
@@ -2532,6 +2750,7 @@ def evaluate(
         'disclaimer': DISCLAIMER,
         'freeze_sha256': vf['freeze_sha256'],
         'n_eval_sentences': n_eval,
+        'coverage': coverage_summary,
         'bootstrap_draws': bootstrap_draws,
         'bootstrap_seed': bootstrap_seed,
         'teacher_agreement': {
@@ -2584,6 +2803,7 @@ def main(argv: list[str] | None = None) -> int:
     p_frz.add_argument('--mv90-results', type=Path, default=DEFAULT_MV90_RESULTS)
     p_frz.add_argument('--record', type=Path, default=DEFAULT_RECORD)
     p_frz.add_argument('--target-sents-per-doc', type=int, default=TARGET_SENTS_PER_DOC)
+    p_frz.add_argument('--pin-step2-raw', action='store_true', default=False)
 
     p_vf = sub.add_parser('verify-freeze', help='Verify Step 1 freeze hashes fail-closed')
     p_vf.add_argument('--out', type=Path, default=DEFAULT_OUT)
@@ -2607,6 +2827,12 @@ def main(argv: list[str] | None = None) -> int:
     p_sc.add_argument('--mv90-results', type=Path, default=DEFAULT_MV90_RESULTS)
     p_sc.add_argument('--record', type=Path, default=DEFAULT_RECORD)
     p_sc.add_argument('--device', type=str, default=None)
+
+    p_bt = sub.add_parser('build-table', help='Step 2b pure-CPU table_compat.jsonl builder from ok chunks')
+    p_bt.add_argument('--out', type=Path, default=DEFAULT_OUT)
+    p_bt.add_argument('--mv84-dir', type=Path, default=DEFAULT_MV84_DIR)
+    p_bt.add_argument('--mv90-results', type=Path, default=DEFAULT_MV90_RESULTS)
+    p_bt.add_argument('--record', type=Path, default=DEFAULT_RECORD)
 
     p_ev = sub.add_parser('evaluate', help='Step 2 offline evaluation + bootstrap CIs + verdicts')
     p_ev.add_argument('--out', type=Path, default=DEFAULT_OUT)
@@ -2634,6 +2860,7 @@ def main(argv: list[str] | None = None) -> int:
             mv90_results_path=args.mv90_results,
             record_path=args.record,
             target_sents_per_doc=args.target_sents_per_doc,
+            pin_step2_raw=args.pin_step2_raw,
         )
     elif args.cmd == 'verify-freeze':
         res = verify_freeze(
@@ -2661,6 +2888,13 @@ def main(argv: list[str] | None = None) -> int:
             mv90_results_path=args.mv90_results,
             record_path=args.record,
             device=args.device,
+        )
+    elif args.cmd == 'build-table':
+        res = build_table(
+            out=args.out,
+            mv84_dir=args.mv84_dir,
+            mv90_results_path=args.mv90_results,
+            record_path=args.record,
         )
     elif args.cmd == 'evaluate':
         res = evaluate(

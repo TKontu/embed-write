@@ -3,7 +3,7 @@
   "gate": "d116_public_ood_eval",
   "decision": "D-116",
   "version": "d116-public-ood-eval-v1",
-  "status": "Step 1 review-gated D-034 freeze (D-116). Strictly separate public OOD pool (verified CC-BY/permissive arXiv + US public-domain Project Gutenberg prose). Zero LLM calls, zero GPU inference, zero np.load, $0.00 USD, private test_half untouched.",
+  "status": "Step 1b pre-evaluation D-034 amendment freeze (D-116). Strictly separate public OOD pool (verified CC-BY/permissive arXiv + US public-domain Project Gutenberg prose) with MIN_TEACHER_COVERAGE = 0.95 partial-chunk tolerance and 6 preserved A483 Step-2 raw artifacts pinned as raw bytes only. Zero label/metric reads, zero LLM calls, zero GPU inference, zero np.load, $0.00 USD, table_compat.jsonl and results.json absent, private test_half untouched.",
   "disclaimer": "Strictly LLM-built / provisional cross-domain public OOD evaluation of audited 5x MV-84 (ModernBERT-large, PR #1549; D-116, D-112, D-110, D-034). Uses exclusively verified permissive-license arXiv papers and US public-domain Project Gutenberg non-fiction prose stored strictly separate from the private corpus; locked private test_half is completely untouched. NOT a gate pass, NOT MV-46 final operator-edited scheme, carries zero expert/operator judgment, and decides nothing for MV-33, MV-43, MV-44, or MV-46.",
   "step2_run": false,
   "gpu_inference_run": false,
@@ -109,6 +109,7 @@
     "seed": 116100,
     "percentile_method": "linear"
   },
+  "min_teacher_coverage": 0.95,
   "verdict_rules": {
     "ood_teacher_agreement_verdict": {
       "ood_teachers_reliable": "teacher_role_kappa_ci_lo >= 0.50 and outside_rate <= 0.15",
@@ -136,7 +137,7 @@
     "sections.jsonl": "9a52c5401b1eac98b7ee60f12cb4e8ac2a3fabd88de15803ef4035a707f4b8dc",
     "eval_plan.json": "b409b3f51668bda6ec4c87b78c2e7340b0552ac69f665ad11dd993ccb42b494d"
   },
-  "freeze_sha256": "f9977c74625796bddf25eae2323522898666be8efcb3f990b030a30a627f8c38",
+  "freeze_sha256": "495649f3ba97fbbb4a11300bc5fa1f9e7dbf3bbb760d69084db2e5fadde1ce6f",
   "mv84_sha256": {
     "config.json": "27c0e3a97f0ab38743c525c48288234ffe20c02991283811de14f12e7bc73527",
     "results.json": "d6f15ca7243609b2fe78e782c1ecb14591ee3bcf2621d842b5339fbb870fbe45",
@@ -172,7 +173,7 @@
     "fold-4/shared-s84003.json": "bd32ea1ecf6b498982f2a7fce6585beacae7bdbf6a2312de47f283b3ec845a8b"
   },
   "code_sha256": {
-    "experiments/d116_public_ood_eval.py": "c03063d924b538aa0c231fa4dc697d457ef619f4747eda26b35df302cf3aafb8"
+    "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2"
   },
   "step2_commands": {
     "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write OOD-01 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval verify-freeze --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json",
@@ -183,6 +184,25 @@
     "relabel_B": "/work/gpuqueue/bin/gq run -c llm=c2.qwen3.8-27b-hq -e 15m -n \"embed-write OOD-01 relabel B\" -- bash -c 'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval label --reader B --relabel --model \"$GQ_MODEL\" --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json'",
     "unload_B": "/work/gpuqueue/bin/gq run -c llm=c2.qwen3.8-27b-hq -e 1m -n \"OOD-01 unload B\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c2.qwen3.8-27b-hq",
     "score": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -e 30m -n \"embed-write OOD-01 MV-84 score\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/.venv/bin/python -m experiments.d116_public_ood_eval score --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json",
+    "build_table": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write OOD-01 build-table\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval build-table --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json",
     "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write OOD-01 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval evaluate --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --mv90-results /work/embed-write/output/moves/mv90-r313/results.json --record experiments/preregistration/d116_public_ood_eval.json"
+  },
+  "step2_raw_sha256": {
+    "labels_A.jsonl": "9f03d5483097bb3dae5e7b006d9ea3cd493c84a9838067b0a9597d9710dc26cf",
+    "relabel_A.jsonl": "b64329b0e3d847c8aae3ca3ff154219a2eae7242e0db6bfe1b0db4d9d5970db1",
+    "labels_B.jsonl": "51f767ae8c46716be663e762181a10f901d5ff82fd2355bcc909b3d8a1634430",
+    "relabel_B.jsonl": "51edb5451f4d280b492ff0a4cffaaa388e66e6ce13bc36c8a5569fbaa3395ed9",
+    "mv84_predictions.npz": "f45b51d4e080273565a622da879e2a3749e47047bb699dc964001804c0257927",
+    "mv84_predictions.json": "47571dcb6136b5396dc752a60c5b398252b20da9ffd2660690257dda3fb20b34"
+  },
+  "d034_amendment": {
+    "amended_stage": "step1b_pre_evaluation",
+    "blocked_lane": "R313/A483",
+    "original_step1_freeze_sha256": "f9977c74625796bddf25eae2323522898666be8efcb3f990b030a30a627f8c38",
+    "reason": "Operational D-034 pre-evaluation amendment for deterministic partial-chunk tolerance (MIN_TEACHER_COVERAGE = 0.95; status==\"ok\" chunks only; zero cherry-picking) and immutable raw-byte SHA-256 pinning of preserved A483 Step-2 raw artifacts prior to table_compat.jsonl construction or evaluation.",
+    "min_teacher_coverage": 0.95,
+    "verdict_rules_unchanged": true,
+    "population_unchanged": true,
+    "pre_evaluation_blindness_verified": true
   }
 }
