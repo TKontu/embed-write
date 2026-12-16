@@ -32,7 +32,7 @@ Track E can start today. Track R decides whether the project continues.
 
 | Doc | Subsystem | Tasks | `[A]` | `[H]` | `[A→H]` | Done |
 |---|---|---|---|---|---|---|
-| `todo-01-experiments.md` | Gates G-01 to G-12 | 108 | 75 | 17 | 16 | 22 |
+| `todo-01-experiments.md` | Gates G-01 to G-12 | 108 | 75 | 17 | 16 | 23 |
 | `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 22 |
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 27 | 27 | 0 | 0 | 26 |
 | `todo-04-analysis.md` | Pattern model, two-layer analysis | 48 | 46 | 0 | 2 | 18 |
@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 101 | 86 | 11 | 4 | 62 |
-| **Total** | | **469** | **407** | **39** | **23** | **179** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 103 | 88 | 11 | 4 | 64 |
+| **Total** | | **471** | **409** | **39** | **23** | **182** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -86,6 +86,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 ## Critical path
 
 **DeepSeek spend on this line (D-094, cap 20 USD, no run starts that could bring it above 18): 1.54 USD after MV-40, MV-56, and MV-42** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 cumulative = `1.5396` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
+
+**Round 187 update (2026-12-16, D-102, D-108, D-023):** Took over, independently strong-model D-023 clean-room audited (`gemini-4-neon-high`, `ready`, `0` blocking/material/nits on all three!), merged via `merge_guard`, combined-`main` verified, and ticked all three Step-2 analysis experiments (`182/471` done): (1) **`OOD-01`** (`PR #1567`, merge `f7dcc67e`, `issuecomment-7786027760`, `391` fields + `3,360/3,360` `table_compat.jsonl` parity `max_abs_diff = 0.0`, `545/545` doc checks, `0` privacy hits, `273f06e189`): **`ood_teachers_reliable`** (`0.5991`), **`strong_ood_generalization`** (`MV-84` `role κ = 0.7337 [0.7049, 0.7596]`, acc `77.38%`), **`all_7_passing_marks_generalize`** (`0.7756..0.8951`), **`stem_vs_prose_gap_uncertain`** (`0.7517` vs `0.6509`, `+0.1008`), `max_prob` triage `AUROC = 0.8134`; (2) **`MV-94`** (`PR #1568`, merge `e896f3ed`, `issuecomment-7786247647`, `387` fields `max_abs_diff = 0.0`, `133/133` doc checks, `0` privacy hits, `2154f6a06d`): **`slow_layer_fails_to_rescue_placement`** (`gemma-26b` `2.4×` `P@R50 = 0.3388`, `3×` fewer FF/doc `10.17`, `70.8%` target-para hit, still below `G-05` bar), **`ablation_signal_weak_or_null`** (`delta_flag_rate = +0.1757`, `0` reverse flips, `ROC-AUC = 0.5870 < 0.65`), **`slow_layer_unsupported_unrescued_or_insensitive`** (`C5_high_conf` cut `54%` `15.58 -> 7.17` FF/doc, gated on ablation); (3) **`MV-95`** (`PR #1569`, merge `56286942`, `issuecomment-7786531910`, `14,255` fields `max_abs_diff = 2.842e-14`, `1,036/1,036` doc checks, `0` privacy hits, `4cce256b55`): **`base_clears_g04_bounds_with_wider_triage_gap`** (`-12.43 pp` `g04_10pct_coverage`), **`base_oof_beats_bge_but_trails_large`** (`+0.2036` vs BGE, `-0.0549` vs `MV-84`), **`base_k3_or_k1_unlocks_100ms_budget`** (`MV-84 K=1 p95 = 67.28 ms`, `MV-88 K=1 = 40.55 ms`, `MV-88 K=3 = 105.08 ms`, `MV-84 K=3 = 195.15 ms`), **`recommended_fast_layer_verdict = deploy_large_k1`**. Added **`MV-96`** (slow-layer local LLM scaling & 2-model ensemble `qwen3.8-27b-hq` + `qwen4-35b-a3b-iq4` vs `gemma-26b` on `MV-94`'s exact frozen funnel) and **`MV-97`** (5-fold doc-held-out trained `ModernBERT-base` self-supervised misplacement detector on `MV-91`/`MV-94`'s `5,208`-item denominator) and dispatched three pure-CPU lanes (`R313/A493` `MV-96` Step 1, `R313/A494` `MV-97` Step 1, `R313/A495` `LP-18` dev-log refresh) so both RTX 3090s restock immediately upon Step 1 merge.
 
 **Round 186 update (2026-12-16, D-102, D-108):** Took over all three carried Step-1 lanes (`A487-2` `PR #1564` `MV-94` Step 1, `A488-2` `PR #1565` `MV-95` Step 1, `A489` `PR #1566` `OOD-01` Step 1b), passed independent strong-model D-034 reviews on all three (**`PR #1564`** `ready-with-nits` `issuecomment-7785111083` `0` blocking/material, merge `2b170aa5`, verified `e363a0814b`; **`PR #1565`** `ready` `issuecomment-7785316879` `0` findings, merge `8781a656`, verified `d1abe81fad`; **`PR #1566`** `ready-with-nits` `issuecomment-7785517587` `0` blocking/material, merge `2b173f6a`, verified `bbec06c714`), and immediately dispatched all three Step-2 execution lanes across both RTX 3090s + CPU per D-102: **`R313/A490`** (`MV-94` Step 2 running on `llm=gemma-26b->c2.gemma-26b`, lease `c99907dae4`), **`R313/A491`** (`MV-95` Step 2 queued `#1` on `gpu.3090:8GB cpu:2`, lease `ea3e3f2790`), and **`R313/A492`** (`OOD-01` Step 2b pure-CPU `build-table` + `evaluate`).
 
