@@ -552,7 +552,7 @@ class D112Pooled3xMarksRehearsalTests(unittest.TestCase):
             plan69, sha69 = mtm._planned(out_mv69)
             plan68, sha68 = mtm._planned(out_mv68)
 
-            _write_predictions_pair(out_mv77, plan77, sha77, accuracy=0.98, seed=31)
+            _write_predictions_pair(out_mv77, plan77, sha77, accuracy=0.90, seed=31)
             _write_predictions_pair(out_mv75, plan75, sha75, accuracy=0.60, seed=32)
             _write_predictions_pair(out_mv74, plan74, sha74, accuracy=0.55, seed=33)
             _write_predictions_pair(out_mv69, plan69, sha69, accuracy=0.40, seed=34)
