@@ -251,8 +251,8 @@ class TestD112V3ScaleBatch(unittest.TestCase):
                 v3.build_mark_prompt(sample_view, (0, 2), mark),
             )
         self.assertEqual(
-            exp.parse_roles('1. 5\n2. 6\n', 2, EXPECTED_V3_ROLES),
-            v3.parse_roles('1. 5\n2. 6\n', 2, EXPECTED_V3_ROLES),
+            exp.parse_roles('1. describe_method_or_procedure\n2. report_finding_or_observation\n', 2, EXPECTED_V3_ROLES),
+            v3.parse_roles('1. describe_method_or_procedure\n2. report_finding_or_observation\n', 2, EXPECTED_V3_ROLES),
         )
         self.assertEqual(exp.parse_marks('1. yes\n2. no\n', 2), v3.parse_marks('1. yes\n2. no\n', 2))
 
@@ -466,7 +466,14 @@ class TestD112V3ScaleBatch(unittest.TestCase):
                     pass
 
                 def do_GET(self):
-                    body = json.dumps({'data': [{'id': 'c0.qwen3.8-27b-hq', 'max_model_len': 32768}, {'id': 'c2.gemma-26b', 'max_model_len': 32768}]}).encode()
+                    body = json.dumps(
+                        {
+                            'data': [
+                                {'id': 'c0.qwen3.8-27b-hq', 'max_model_len': 32768},
+                                {'id': 'c2.gemma-26b', 'max_model_len': 32768},
+                            ]
+                        }
+                    ).encode()
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/json')
                     self.end_headers()
@@ -478,18 +485,25 @@ class TestD112V3ScaleBatch(unittest.TestCase):
                     model = req['model']
                     prompt = req['messages'][0]['content']
                     is_roles = 'Inventory (role name:' in prompt
-                    # Count numbered sentences in prompt
-                    n_sents = sum(1 for line in prompt.splitlines() if line.strip().startswith('[') and ']' in line)
-                    n_sents = max(n_sents, 3)
+                    n_sents = 3
                     if model == 'c2.gemma-26b':
                         state['b_calls'] += 1
-                        if state['b_calls'] == 1:
-                            # Force partial parse on first B call (only 1 of 3 answered)
-                            reply = '1. 6\n' if is_roles else '1. yes\n'
+                        if state['b_calls'] in (1, 2, 3):
+                            # Force unrecovered partial parse on first B job (all 3 attempts)
+                            reply = '1. report_finding_or_observation\n' if is_roles else '1. yes\n'
+                        elif state['b_calls'] in (4, 5, 6):
+                            # Force unrecovered full error on second B job (all 3 attempts)
+                            reply = ''
                         else:
-                            reply = '\n'.join(f'{i}. 6' if is_roles else f'{i}. yes' for i in range(1, n_sents + 1))
+                            reply = '\n'.join(
+                                f'{i}. report_finding_or_observation' if is_roles else f'{i}. yes'
+                                for i in range(1, n_sents + 1)
+                            )
                     else:
-                        reply = '\n'.join(f'{i}. 6' if is_roles else f'{i}. yes' for i in range(1, n_sents + 1))
+                        reply = '\n'.join(
+                            f'{i}. report_finding_or_observation' if is_roles else f'{i}. yes'
+                            for i in range(1, n_sents + 1)
+                        )
                     body = json.dumps(
                         {
                             'model': model,
@@ -518,11 +532,13 @@ class TestD112V3ScaleBatch(unittest.TestCase):
             self.assertEqual(res_a['lease_id'], 'test-lease-78')
             self.assertEqual(res_a['errors'], 0)
             self.assertEqual(res_a['partial'], 0)
-            # Reader B's first call was partial on attempt 1, succeeded on retry attempt 2 -> 0 partial
-            self.assertEqual(res_b['errors'], 0)
-            self.assertEqual(res_b['partial'], 0)
+            # F1 strictness: unrecovered partial stays partial (never promoted to ok); full blank stays error
+            self.assertEqual(res_b['partial'], 1)
+            self.assertEqual(res_b['errors'], 1)
 
             rep = exp.read_report(out_dir, prereg_path=prereg)
+            self.assertEqual(rep['requests']['B']['partial'], 1)
+            self.assertEqual(rep['requests']['B']['errors'], 1)
             self.assertEqual(len(rep['relabel']['tasks']['A']), 10)
             self.assertEqual(len(rep['relabel']['tasks']['B']), 10)
             self.assertTrue((out_dir / 'run' / 'table.jsonl').is_file())
@@ -636,12 +652,13 @@ class TestD112V3ScaleBatch(unittest.TestCase):
             )
             clean_file = root / 'clean.md'
             clean_file.write_text('Strictly aggregate metrics and synthetic examples only.\n', encoding='utf-8')
-            self.assertEqual(exp.scan_6gram_leaks([clean_file], sec), [])
+            clean_res = exp.scan_6gram_leaks(sec, [clean_file])
+            self.assertEqual(clean_res['total_hits'], 0)
 
             leaky_file = root / 'leaky.md'
             leaky_file.write_text('Leaked: private corpus sequence alpha beta gamma delta.\n', encoding='utf-8')
-            hits = exp.scan_6gram_leaks([leaky_file], sec)
-            self.assertGreater(len(hits), 0)
+            leaky_res = exp.scan_6gram_leaks(sec, [leaky_file])
+            self.assertGreater(leaky_res['total_hits'], 0)
 
 
 if __name__ == '__main__':
