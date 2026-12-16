@@ -142,7 +142,7 @@ def _make_synthetic_5x_fixture(root: Path) -> dict:
                         ans = 'yes' if (row_idx % 4 == 1) else 'no'
                     else:
                         ans = 'yes' if ((row_idx + m_idx) % 2 == 0) else 'no'
-                    m_obj[m] = {'A': ans, 'B': ans, 'soft': {'yes': 1.0, 'no': 0.0} if ans == 'yes' else {'yes': 0.0, 'no': 1.0}}
+                    m_obj[m] = {'A': ans, 'B': ans, 'soft': 1.0 if ans == 'yes' else 0.0}
                 mv78_rows.append({
                     'doc': doc,
                     'section': sec_id,
@@ -411,7 +411,7 @@ class D112Pooled5xLargeRehearsalTests(unittest.TestCase):
                 expected_mv82_compat_sha256=fx['mv82_compat_hashes'],
                 expected_mv74_table_compat_sha256=None,
                 expected_model_sha256=fx['model_hashes'],
-                encoder_cfg={'kind': 'dummy', 'dim': 16},
+                encoder_cfg=fx['tiny_encoder'],
             )
 
             # Strictly 7 private Step 1 files
@@ -492,7 +492,7 @@ class D112Pooled5xLargeRehearsalTests(unittest.TestCase):
                     expected_mv82_compat_sha256=fx['mv82_compat_hashes'],
                     expected_mv74_table_compat_sha256=None,
                     expected_model_sha256=fx['model_hashes'],
-                    encoder_cfg={'kind': 'dummy', 'dim': 16},
+                    encoder_cfg=fx['tiny_encoder'],
                 )
 
             # Negative 2: refuse mv78 tamper (hash mismatch)
@@ -584,7 +584,7 @@ class D112Pooled5xLargeRehearsalTests(unittest.TestCase):
                     expected_mv82_compat_sha256=None,
                     expected_mv74_table_compat_sha256=None,
                     expected_model_sha256=fx['model_hashes'],
-                    encoder_cfg={'kind': 'dummy', 'dim': 16},
+                    encoder_cfg=fx['tiny_encoder'],
                 )
 
     def test_load_archived_plan_accepts_older_code_sha_and_refuses_corrupt_or_missing_keys(self):
@@ -607,7 +607,7 @@ class D112Pooled5xLargeRehearsalTests(unittest.TestCase):
                 expected_mv73_sha256=fx['mv73_hashes'],
                 expected_mv74_table_compat_sha256=None,
                 expected_model_sha256=fx['model_hashes'],
-                encoder_cfg={'kind': 'dummy', 'dim': 16},
+                encoder_cfg=fx['tiny_encoder'],
             )
 
             # Mutate code_sha256 to simulate older archived MV-76/MV-75/MV-81 plan
@@ -672,7 +672,7 @@ class D112Pooled5xLargeRehearsalTests(unittest.TestCase):
                 expected_mv82_compat_sha256=fx['mv82_compat_hashes'],
                 expected_mv74_table_compat_sha256=None,
                 expected_model_sha256=fx['model_hashes'],
-                encoder_cfg={'kind': 'dummy', 'dim': 16},
+                encoder_cfg=fx['tiny_encoder'],
             )
 
             common_3x = dict(
@@ -688,7 +688,7 @@ class D112Pooled5xLargeRehearsalTests(unittest.TestCase):
                 expected_mv73_sha256=fx['mv73_hashes'],
                 expected_mv74_table_compat_sha256=None,
                 expected_model_sha256=fx['model_hashes'],
-                encoder_cfg={'kind': 'dummy', 'dim': 16},
+                encoder_cfg=fx['tiny_encoder'],
             )
             d112p3l.freeze(out=out_mv76, record_path=None, **common_3x)
             d112rpw.freeze(out=out_mv81, record_path=None, expected_mv76_data_sha256=None, **common_3x)
@@ -704,7 +704,7 @@ class D112Pooled5xLargeRehearsalTests(unittest.TestCase):
                 expected_mv64_sha256=fx['mv64_hashes'],
                 expected_mv67_sha256=fx['mv67_hashes'],
                 expected_model_sha256=fx['model_hashes'],
-                encoder_cfg={'kind': 'dummy', 'dim': 16},
+                encoder_cfg=fx['tiny_encoder'],
             )
             d112v3.freeze(
                 mv67_dir=fx['mv67_dir'],
@@ -713,7 +713,7 @@ class D112Pooled5xLargeRehearsalTests(unittest.TestCase):
                 model_dir=fx['model_dir'],
                 expected_mv67_sha256=fx['mv67_hashes'],
                 expected_model_sha256=fx['model_hashes'],
-                encoder_cfg={'kind': 'dummy', 'dim': 16},
+                encoder_cfg=fx['tiny_encoder'],
             )
 
             # Simulate older archived code_sha256 on mv69/mv74/mv75/mv76/mv81
