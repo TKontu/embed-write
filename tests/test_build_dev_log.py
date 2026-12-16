@@ -2476,7 +2476,7 @@ class TestBuildDevLog(unittest.TestCase):
             mv95_rel = "docs/discovery/d112-5x-base-vs-large-deployment-frontier-results-r313.md"
             mv95_src = (REPO_ROOT / mv95_rel).read_text(encoding="utf-8")
             mv95_muts = (
-                ("deploy_large_k1", "deploy_large_k1_mutated"),
+                ("deploy_large_k1", "deploy_base_k3_mutated"),
                 ("base_clears_g04_bounds_with_wider_triage_gap", "base_g04_mutated_verdict"),
                 ("base_oof_beats_bge_but_trails_large", "base_oof_mutated_verdict"),
                 ("67.28", "59.14"),
@@ -2496,7 +2496,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertIsNotNone(parsed_mv95)
             assert parsed_mv95 is not None
             for old, new in (
-                ("deploy_large_k1", "deploy_large_k1_mutated"),
+                ("deploy_large_k1", "deploy_base_k3_mutated"),
                 ("base_clears_g04_bounds_with_wider_triage_gap", "base_g04_mutated_verdict"),
                 ("base_oof_beats_bge_but_trails_large", "base_oof_mutated_verdict"),
                 ("67.28", "59.14"),
@@ -2542,7 +2542,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "slow_unsup_mutated_verdict",
                 "60%",
                 "6.23",
-                "deploy_large_k1_mutated",
+                "deploy_base_k3_mutated",
                 "59.14",
                 "-10.88",
                 "-0.0412",
