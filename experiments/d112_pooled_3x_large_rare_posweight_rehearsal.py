@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -148,11 +149,20 @@ STEP2_VERDICT_RULE = {
         'partial_gain_needs_more_positives',
         'neutral_or_regressed_keep_unweighted',
     ],
+    'delta_best_definition': (
+        'Each model fixes its winning operating point once on the full sample before bootstrapping '
+        '(mv81_best_mode = "0.50" if pk0_full >= pko_full else "oof", finite beats NaN; likewise '
+        'mv76_best_mode for MV-76), and each bootstrap draw evaluates '
+        'delta_best(w) = binary_kappa(p_best_pred, y_true, w) - binary_kappa(b_best_pred, y_true, w) '
+        'with no per-draw max().'
+    ),
     'description': (
         'non_rare_safe = (role_delta_vs_mv76_ci_hi >= -0.01) and all(mv81_kappa[m] >= 0.60 and '
         'delta_vs_mv76_ci_hi[m] >= -0.02 for m in PASSING_MARKS). '
         'any_rare_hits_bar = any(max(rare[m][kappa_050], rare[m][kappa_oof]) >= 0.60 and '
-        'rare[m][delta_best_ci_lo] > 0.0 for m in RARE_MARKS). '
+        'rare[m][delta_best_ci_lo] > 0.0 for m in RARE_MARKS), where delta_best fixes each '
+        'model\'s winning operating point (0.50 vs oof) once on the full sample before '
+        'bootstrapping (no per-draw max()). '
         'any_rare_sig_gain = any(rare[m][delta_oof_ci_lo] > 0.0 or rare[m][delta_pr_auc_ci_lo] > 0.0 '
         'for m in RARE_MARKS). '
         'adopt_rare_pos_weights_for_5x iff non_rare_safe and any_rare_hits_bar; '
@@ -189,7 +199,8 @@ STEP2_COMPARISON_RULES = {
             'description': (
                 'Nested-CV t_oof calibration (35-point grid 0.050..0.900 via d112_mark_threshold_calibration), '
                 'threshold-free PR-AUC and ROC-AUC, and 2,000-draw paired document-level bootstrap deltas '
-                '(kappa_050, kappa_oof, best_kappa, pr_auc) for scope_or_limitation and boosted vs audited MV-76.'
+                '(kappa_050, kappa_oof, fixed-operating-point best_kappa/delta_best with no per-draw max(), '
+                'and pr_auc) for scope_or_limitation and boosted vs audited MV-76.'
             ),
             'baseline_row': 'MV-76',
             'baseline_dir': str(MV76_DIR),
@@ -860,6 +871,18 @@ def _compare_rare_marks_calibrated(
             b_yes, y_true, fold_arr, n_folds=mv76_plan.folds, grid=THRESHOLD_GRID
         )
 
+        # Fix each model's winning operating point ONCE on the full sample before bootstrapping
+        # (eliminates convex upward bias from per-draw max(pk0, pko) - max(bk0, bko)).
+        pk0_full = d112cal.binary_kappa(p_pred_050, y_true)
+        pko_full = d112cal.binary_kappa(p_pred_oof, y_true)
+        bk0_full = d112cal.binary_kappa(b_pred_050, y_true)
+        bko_full = d112cal.binary_kappa(b_pred_oof, y_true)
+
+        mv81_best_mode = _select_best_mode(pk0_full, pko_full)
+        mv76_best_mode = _select_best_mode(bk0_full, bko_full)
+        p_best_pred = p_pred_050 if mv81_best_mode == '0.50' else p_pred_oof
+        b_best_pred = b_pred_050 if mv76_best_mode == '0.50' else b_pred_oof
+
         # Pre-sort scores once for fast exact weighted PR-AUC across 2,000 bootstrap draws
         p_order = np.argsort(-p_yes, kind='mergesort')
         p_sorted_scores = p_yes[p_order]
@@ -876,8 +899,8 @@ def _compare_rare_marks_calibrated(
             bk0 = d112cal.binary_kappa(b_pred_050, y_true, weights)
             pko = d112cal.binary_kappa(p_pred_oof, y_true, weights)
             bko = d112cal.binary_kappa(b_pred_oof, y_true, weights)
-            p_best = max(pk0, pko) if (math.isfinite(pk0) and math.isfinite(pko)) else (pk0 if math.isfinite(pk0) else pko)
-            b_best = max(bk0, bko) if (math.isfinite(bk0) and math.isfinite(bko)) else (bk0 if math.isfinite(bk0) else bko)
+            p_best = d112cal.binary_kappa(p_best_pred, y_true, weights)
+            b_best = d112cal.binary_kappa(b_best_pred, y_true, weights)
             p_ap = _presorted_weighted_ap(p_sorted_truth, p_distinct, p_order, weights)
             b_ap = _presorted_weighted_ap(b_sorted_truth, b_distinct, b_order, weights)
             return {
@@ -902,6 +925,8 @@ def _compare_rare_marks_calibrated(
         marks_out[mark] = {
             'agreed_sentences': len(eval_docs),
             'agreed_yes': int(y_true.sum()),
+            'mv81_best_mode': mv81_best_mode,
+            'mv76_best_mode': mv76_best_mode,
             'mv81_fold_thresholds': p_fold_t,
             'mv76_fold_thresholds': b_fold_t,
             'mv81_kappa_050': boot['mv81_kappa_050'],
@@ -1056,6 +1081,75 @@ def evaluate_verdict(pooled_vs_mv76_shared: dict, rare_marks_calibrated_vs_mv76:
     }
 
 
+_HEX_LOWER = frozenset('0123456789abcdef')
+
+
+def _is_sha256_hex(val: object) -> bool:
+    return isinstance(val, str) and len(val) == 64 and all(ch in _HEX_LOWER for ch in val)
+
+
+def _select_best_mode(k050: float, koof: float) -> str:
+    """Select winning operating point ('0.50' vs 'oof') once on the full sample (finite beats NaN)."""
+    f0 = math.isfinite(k050)
+    fo = math.isfinite(koof)
+    if f0 and fo:
+        return '0.50' if k050 >= koof else 'oof'
+    if f0:
+        return '0.50'
+    if fo:
+        return 'oof'
+    return '0.50'
+
+
+def _load_archived_plan(run_dir: Path, label: str) -> tuple[mtm.Plan, str]:
+    """Fail-closed loader for an archived baseline plan.json (e.g. MV-76 frozen before PR #1525).
+
+    Verifies plan.json exists and parses cleanly, all recorded input files exist on disk and match
+    held['files_sha256'], held['code_sha256'] is a non-empty dict[str, str] of 64-char hex SHA-256
+    strings, and mtm.build_plan(held['files']).snapshot equals held on EVERY key except code_sha256.
+    Returns (rebuilt_plan, sha256_bytes(plan.json)).
+    """
+    run_dir = Path(run_dir)
+    plan_path = run_dir / 'plan.json'
+    if not plan_path.is_file():
+        raise SystemExit(f'refused: {label} plan.json is missing')
+    plan_bytes = plan_path.read_bytes()
+    held = mtm._load_json(plan_path, f'{label} plan.json')
+    if not isinstance(held, dict):
+        raise SystemExit(f'refused: {label} plan.json must be a JSON object')
+
+    files = held.get('files')
+    files_sha = held.get('files_sha256')
+    if not isinstance(files, dict) or not files or not isinstance(files_sha, dict):
+        raise SystemExit(f'refused: {label} plan.json missing files or files_sha256')
+    if set(files.keys()) != set(files_sha.keys()):
+        raise SystemExit(f'refused: {label} plan.json files and files_sha256 keys differ')
+    for name, fpath in files.items():
+        expected_sha = files_sha[name]
+        if not isinstance(name, str) or not isinstance(fpath, str) or not _is_sha256_hex(expected_sha):
+            raise SystemExit(f'refused: {label} plan.json malformed files/files_sha256 entry for {name}')
+        p = Path(fpath)
+        if not p.is_file() or mtm._sha256_file(p) != expected_sha:
+            raise SystemExit(f'refused: {label} input file {name} has changed since plan')
+
+    code_sha = held.get('code_sha256')
+    if (
+        not isinstance(code_sha, dict)
+        or not code_sha
+        or not all(isinstance(k, str) and bool(k) and _is_sha256_hex(v) for k, v in code_sha.items())
+    ):
+        raise SystemExit(f'refused: {label} plan.json has malformed code_sha256')
+
+    rebuilt = mtm.build_plan(files)
+    rebuilt_snap = json.loads(json.dumps(rebuilt.snapshot))
+    rebuilt_cmp = {k: v for k, v in rebuilt_snap.items() if k != 'code_sha256'}
+    held_cmp = {k: v for k, v in held.items() if k != 'code_sha256'}
+    if rebuilt_cmp != held_cmp:
+        raise SystemExit(f'refused: {label} rebuilt plan differs from plan.json')
+
+    return rebuilt, hashlib.sha256(plan_bytes).hexdigest()
+
+
 def compare(
     *,
     pooled_dir: Path = OUT,
@@ -1068,7 +1162,7 @@ def compare(
     mv76_dir = Path(mv76_dir)
 
     pooled_plan, pooled_plan_sha = mtm._planned(pooled_dir)
-    mv76_plan, mv76_plan_sha = mtm._planned(mv76_dir)
+    mv76_plan, mv76_plan_sha = _load_archived_plan(mv76_dir, 'mv76')
 
     slice_map = mtm._load_json(pooled_dir / 'slice_map.json', 'slice_map.json')
     slice_entries = slice_map.get('entries')
