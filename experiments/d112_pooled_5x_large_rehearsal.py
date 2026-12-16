@@ -1,8 +1,9 @@
 """MV-84 Step 1: review-gated freeze of D-112 5x pooled ModernBERT-large (395M) multi-head encoder.
 
 Pools all four D-023-audited zero-overlap D-112 batches (6,037 zero-overlap eval sentences across
-24 non-MV-33 discovery docs, 7 areas, 340 unique ``(doc, sec)`` sections, 8,325 total context
-sentences):
+24 non-MV-33 discovery docs, 7 areas, 327 unique ``(doc, sec)`` sections [160 in MV-75 + 180 in
+MV-78 minus 13 canonically identical shared sections with disjoint sentence stretches], 353
+tokenized units, 7,241 total context sentences):
 1. ``mv64-r313`` (24 docs, 61 sections, 1,220 sents; retired v2 role ``refute_or_reject`` masked
    while preserving all 9 shared marks, matching MV-74/MV-75/MV-76/MV-80/MV-81 verbatim),
 2. ``mv67-r313`` (14 docs, 62 sections, 1,212 sents),
@@ -36,7 +37,7 @@ Caller: its own command line, unwired in product code by design until MV-46 / G-
     python -m experiments.d112_pooled_5x_large_rehearsal freeze --out /work/embed-write/output/moves/mv84-r313
     python -m experiments.d112_pooled_5x_large_rehearsal compare --out /work/embed-write/output/moves/mv84-r313
 
-Memory: streams 6,037 eval sentences (8,325 context sentences across 340 sections) in O(N) memory.
+Memory: streams 6,037 eval sentences (7,241 context sentences across 327 unique sections) in O(N) memory.
 """
 from __future__ import annotations
 
@@ -1425,7 +1426,7 @@ def freeze(
                 '5x pooled ModernBERT-large (395M, lr=5e-5, epochs=24, max_replacements=3, '
                 'arms=[shared], include_heading_and_para_marks=false, 1:1 loss_weights, '
                 'mark_pos_weights={boosted: 10.0} only) pooling MV-64 + MV-67 + MV-73 rolled-up + '
-                'MV-78 (6,037 zero-overlap eval sentences across 24 docs / 340 unique sections; '
+                'MV-78 (6,037 zero-overlap eval sentences across 24 docs / 327 unique sections / 353 units; '
                 '24/24 + 9/9 verbatim folds; 0 pairwise overlap across all 6 pairs). NOT MV-46 '
                 'operator-edited scheme and decides nothing for MV-33, MV-43, MV-44, or MV-46. '
                 'Zero fits run, zero LLM requests sent, $0.00 USD.'
