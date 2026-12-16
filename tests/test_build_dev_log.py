@@ -359,11 +359,27 @@ class TestBuildDevLog(unittest.TestCase):
                 )
                 self.assertIn("<figcaption>", fig_html, f"Figure #{fig_id} must have a <figcaption>")
 
-            # Plot 1 (North Star) includes 0.60 bar + LLM ceiling & small-model MV labels (incl. MV-71..MV-76).
+            # Plot 1 (North Star) includes 0.60 bar + LLM ceiling & small-model MV labels (incl. MV-71..MV-78, MV-82).
             ns_svg = fig_map["fig-north-star"]
-            for tok in ("0.60", "MV-42", "MV-63", "MV-64", "MV-67", "MV-71", "MV-73", "MV-69", "MV-70", "MV-72", "MV-74", "MV-75", "MV-76"):
+            for tok in (
+                "0.60",
+                "MV-42",
+                "MV-63",
+                "MV-64",
+                "MV-67",
+                "MV-71",
+                "MV-73",
+                "MV-78",
+                "MV-69",
+                "MV-70",
+                "MV-72",
+                "MV-74",
+                "MV-75",
+                "MV-76",
+                "MV-82",
+            ):
                 self.assertIn(tok, ns_svg, f"North Star plot missing {tok!r}")
-            for val_tok in (">0.69<", ">0.89<"):
+            for val_tok in (">0.65<", ">0.72<", ">0.90<"):
                 self.assertIn(val_tok, ns_svg, f"North Star plot missing endpoint label {val_tok!r}")
 
             # Plot 2 (Backlog burndown) includes Total / Open / Done labels and polyline/path.
@@ -964,23 +980,12 @@ class TestBuildDevLog(unittest.TestCase):
                 "Best student (MV-76)",
                 "MV-76",
                 "ModernBERT-large",
-                "395M",
                 "0.6911",
-                "[0.6596, 0.7179]",
                 "0.7037",
                 "-0.0125",
                 "8/10",
-                "6/10",
                 "+0.0472",
-                "+0.0649",
                 "0.8863",
-                "0.8132",
-                "0.7848",
-                "0.7579",
-                "0.000e+00",
-                "9.72",
-                "3,633",
-                "160",
                 "MV-75",
                 "0.6440",
                 "0.8849",
@@ -992,23 +997,12 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-79",
                 "7/7",
                 "0.7657",
-                "+0.0609",
-                "0.7906",
-                "0.8054",
-                "0.7078",
-                "0.3416",
-                "0.2855",
-                "0.3755",
-                "0.1516",
-                "scope_or_limitation",
-                "boosted",
                 "MV-78",
                 "2,404",
                 "MV-80",
                 "role-2x",
                 "2:1",
                 "LP-19",
-                "nightly CI",
                 "AP-06",
                 "I9",
             ):
@@ -1024,10 +1018,9 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(mv79_row_m.group(1), "0.8886")
             self.assertNotEqual(mv79_row_m.group(1), "0.8054")
 
-            # Provenance pointer & status reflect audited MV-77/MV-79 and running MV-78/MV-80.
-            self.assertIn("MV-77", html_text)
-            self.assertIn("MV-79 audited", html_text)
-            self.assertIn("MV-78 &amp; MV-80 Step 2 running", html_text)
+            # Provenance pointer & status reflect audited MV-78/MV-82 and running MV-80/MV-81.
+            self.assertIn("MV-42–MV-79 &amp; MV-82 audited; MV-80 &amp; MV-81 Step 2 running", html_text)
+            self.assertNotIn("MV-78 &amp; MV-80 Step 2 running", html_text)
             self.assertNotIn("Best student (MV-75)", html_text)
             self.assertNotIn("Best student (MV-74)", html_text)
             self.assertNotIn("MV-76 &amp; MV-77 Step 2 running", html_text)
@@ -1039,6 +1032,159 @@ class TestBuildDevLog(unittest.TestCase):
                 re.search(r"AP-06[^.<]*behind I6 flags", html_text),
                 "AP-06 enforces offline-first invariant I9 and must not be grouped under 'behind I6 flags'",
             )
+
+    def test_mv78_mv82_audited_metrics_mv81_status_and_no_unused_locals(self) -> None:
+        import ast
+        import inspect
+
+        from scripts import build_dev_log
+
+        # Carried A447 minor nit: zero unused locals in render_html (incl. mv74_marks_ci & mv75_d67).
+        src = inspect.getsource(build_dev_log.render_html)
+        tree = ast.parse(src)
+        fn = tree.body[0]
+        assert isinstance(fn, ast.FunctionDef)
+        assigned: set[str] = set()
+        loaded: set[str] = set()
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Name):
+                if isinstance(node.ctx, ast.Store):
+                    assigned.add(node.id)
+                elif isinstance(node.ctx, ast.Load):
+                    loaded.add(node.id)
+        self.assertNotIn("mv74_marks_ci", assigned)
+        self.assertNotIn("mv75_d67", assigned)
+        unused = {name for name in assigned - loaded if not name.startswith("_")}
+        self.assertEqual(unused, set(), f"Unused locals in render_html: {sorted(unused)}")
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        for key in ("MV-78", "MV-81", "MV-82"):
+            self.assertIn(key, readings, f"Missing reading entry: {key}")
+
+        # MV-78 audited D-112 v3 2,404-sentence fresh zero-overlap scale-up batch
+        mv78 = readings["MV-78"]
+        self.assertEqual(mv78["source"], "docs/discovery/d112-v3-scale-batch-results-r313.md")
+        self.assertEqual(mv78["status_label"], "Audited")
+        for tok in (
+            "partial_replication",
+            "0.6525",
+            "[0.5813, 0.6889]",
+            "+0.0399",
+            "2.31%",
+            "-1.50",
+            "6/8",
+            "5/9",
+            "0.6502",
+            "0.8679",
+            "0.9955",
+            "0.9890",
+        ):
+            self.assertIn(tok, mv78["reading"], f"Missing MV-78 metric {tok!r}")
+        for tok in ("2,404", "9 disjoint non-MV-33 docs", "4 corpus areas", "180 sections", "0.00 USD"):
+            self.assertIn(tok, mv78["population"], f"Missing MV-78 population token {tok!r}")
+
+        # MV-82 audited zero-shot external validation on MV-78
+        mv82 = readings["MV-82"]
+        self.assertEqual(mv82["source"], "docs/discovery/d112-mv78-external-eval-results-r313.md")
+        self.assertEqual(mv82["status_label"], "Provisional")
+        for tok in (
+            "holds_externally",
+            "0.7191",
+            "[0.6735, 0.7539]",
+            "+0.0279",
+            "+0.0666",
+            "0.7158",
+            "+0.0032",
+            "7/7",
+            "0.9046",
+            "0.8238",
+            "0.7692",
+            "0.7578",
+            "0.7245",
+            "0.6926",
+            "0.6449",
+            "0.6533",
+            "large_beats_base_externally",
+            "+0.0658",
+            "[+0.0497, +0.0948]",
+            "thresholds_transfer_safely_with_gain",
+            "0.7581",
+            "+0.1132",
+            "0.9254",
+            "0.8357",
+            "0.8025",
+        ):
+            self.assertIn(tok, mv82["reading"], f"Missing MV-82 metric {tok!r}")
+        for tok in ("2,404", "9 disjoint non-MV-33 docs", "180 sections", "0 fits", "0.00 USD"):
+            self.assertIn(tok, mv82["population"], f"Missing MV-82 population token {tok!r}")
+
+        # MV-81 frozen Step 1 entry (Step 2 running)
+        mv81 = readings["MV-81"]
+        self.assertEqual(mv81["source"], "docs/discovery/d112-pooled-3x-large-rare-posweight-rehearsal-r313.md")
+        self.assertEqual(mv81["status_label"], "Frozen")
+        for tok in ("15 base / <= 30 max fits", "10 active heads", "Step 2 running"):
+            self.assertIn(tok, mv81["reading"], f"Missing MV-81 freeze token {tok!r}")
+        for tok in ("3,633 main sentences", "160 sections", "24 disjoint non-MV-33 docs", "7 corpus areas"):
+            self.assertIn(tok, mv81["population"], f"Missing MV-81 population token {tok!r}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            out_dir = tmp_path / "mv78-mv82-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=_resolve_template_dir(tmp_path),
+            )
+            html_bytes = (out_dir / "index.html").read_bytes()
+            html_text = html_bytes.decode("utf-8")
+            build_dev_log.check_privacy(html_text)
+            self.assertLessEqual(len(html_bytes), 12400)
+
+            for tok in (
+                "MV-78",
+                "partial_replication",
+                "0.6525",
+                "2.31%",
+                "6/8",
+                "5/9",
+                "6,037",
+                "MV-82",
+                "holds_externally",
+                "0.7191",
+                "[0.6735, 0.7539]",
+                "0.7158",
+                "+0.0032",
+                "0.6533",
+                "+0.0658",
+                "0.9254",
+                "0.7581",
+                "+0.1132",
+                "MV-80",
+                "MV-81",
+                "pos_weights",
+                "MV-42–MV-79 &amp; MV-82 audited; MV-80 &amp; MV-81 Step 2 running",
+            ):
+                self.assertIn(tok, html_text, f"Missing required MV-78/MV-82/MV-81 token {tok!r} in rendered HTML")
+
+            # Dynamic parsing check: modified MV-78/MV-82 readings propagate to rendered HTML.
+            mutated_readings = [dict(r) for r in build_dev_log.parse_audited_readings(REPO_ROOT)]
+            for r in mutated_readings:
+                if r["item"] == "MV-78":
+                    r["reading"] = r["reading"].replace("0.6525", "0.6777")
+                if r["item"] == "MV-82":
+                    r["reading"] = r["reading"].replace("0.7191", "0.7444")
+            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+            mutated_html = build_dev_log.render_html(
+                todo_data,
+                decisions,
+                mutated_readings,
+                backlog_history=[{"date": "2026-12-16", "total": 455, "done": 166, "open": 289}],
+            )
+            self.assertIn("0.6777", mutated_html)
+            self.assertIn("0.7444", mutated_html)
+            self.assertIn(">0.68<", mutated_html)
+            self.assertIn(">0.74<", mutated_html)
 
     def test_a434_nits_dynamic_stall_parsing_and_no_stale_mv72_fallbacks(self) -> None:
         from scripts import build_dev_log
@@ -1076,10 +1222,11 @@ class TestBuildDevLog(unittest.TestCase):
                 self.assertIn(expected_stall, parsed["reading"])
                 self.assertNotIn("0 stalls", parsed["reading"])
 
-        # Nit 2: _render_north_star_svg fallback endpoints reflect MV-76 (0.69 / 0.89), not stale MV-75/MV-72.
+        # Nit 2: _render_north_star_svg fallback endpoints reflect MV-78 (0.65) and MV-82 (0.72 / 0.90).
         svg_fallback = build_dev_log._render_north_star_svg({})
-        self.assertIn(">0.69<", svg_fallback)
-        self.assertIn(">0.89<", svg_fallback)
+        self.assertIn(">0.65<", svg_fallback)
+        self.assertIn(">0.72<", svg_fallback)
+        self.assertIn(">0.90<", svg_fallback)
         self.assertNotIn(">0.64<", svg_fallback)
         self.assertNotIn(">0.47<", svg_fallback)
         self.assertNotIn(">0.79<", svg_fallback)
