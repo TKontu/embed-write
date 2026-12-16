@@ -1381,6 +1381,7 @@ class TestBuildDevLog(unittest.TestCase):
             build_dev_log.check_privacy(html_text)
             self.assertLessEqual(len(html_bytes), 12400)
 
+            live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
                 "MV-85",
                 "paragraph_move_cohesion_holds",
@@ -1401,8 +1402,8 @@ class TestBuildDevLog(unittest.TestCase):
                 "Step 2",
                 "MV-86",
                 "Step 1",
-                "172",
-                "461",
+                str(live_todo["done_tasks"]),
+                str(live_todo["total_tasks"]),
                 "MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-85/84/86 token {tok!r} in rendered HTML")
@@ -1477,6 +1478,7 @@ class TestBuildDevLog(unittest.TestCase):
             build_dev_log.check_privacy(html_text)
             self.assertLessEqual(len(html_bytes), 12400)
 
+            live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
                 "MV-86",
                 "topic_beats_role",
@@ -1497,8 +1499,8 @@ class TestBuildDevLog(unittest.TestCase):
                 "Step 2",
                 "MV-87",
                 "Step 1",
-                "172",
-                "461",
+                str(live_todo["done_tasks"]),
+                str(live_todo["total_tasks"]),
                 "MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-86/84/87 token {tok!r} in rendered HTML")
@@ -1576,6 +1578,7 @@ class TestBuildDevLog(unittest.TestCase):
             build_dev_log.check_privacy(html_text)
             self.assertLessEqual(len(html_bytes), 12400)
 
+            live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
                 "MV-87",
                 "move_cooc_marginal_or_mixed",
@@ -1599,8 +1602,8 @@ class TestBuildDevLog(unittest.TestCase):
                 "Step 2",
                 "MV-88",
                 "Step 1",
-                "172",
-                "461",
+                str(live_todo["done_tasks"]),
+                str(live_todo["total_tasks"]),
                 "MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-87/84/88 token {tok!r} in rendered HTML")
@@ -1784,6 +1787,45 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertEqual(
             build_dev_log._md_inline_to_html("*see `MV-67` & `<tag>`*"),
             "<em>see <code>MV-67</code> &amp; <code>&lt;tag&gt;</code></em>",
+        )
+
+    def test_backlog_counts_render_dynamically_from_todo_data(self) -> None:
+        from scripts import build_dev_log
+
+        live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+        decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+        readings = build_dev_log.parse_audited_readings(REPO_ROOT)
+
+        mutated_todo = dict(live_todo)
+        mutated_done = live_todo["done_tasks"] + 41
+        mutated_total = live_todo["total_tasks"] + 55
+        mutated_open = mutated_total - mutated_done
+        mutated_todo["done_tasks"] = mutated_done
+        mutated_todo["total_tasks"] = mutated_total
+
+        html_text = build_dev_log.render_html(
+            mutated_todo,
+            decisions,
+            readings,
+        )
+
+        # KPI card reflects mutated done/total/open counts.
+        self.assertIn(f'<span class="v">{mutated_done} / {mutated_total}</span>', html_text)
+        self.assertIn(f"{mutated_open} open", html_text)
+        # SVG legend reflects mutated Total/Open/Done counts.
+        self.assertIn(f"Total ({mutated_total})", html_text)
+        self.assertIn(f"Open ({mutated_open})", html_text)
+        self.assertIn(f"Done ({mutated_done})", html_text)
+        # Figure 2 caption reflects mutated done/open/total counts.
+        self.assertIn(
+            f"docs/todo.md ({mutated_done} done, {mutated_open} open / {mutated_total}).",
+            html_text,
+        )
+        # Live repo backlog totals do not leak when todo_data is mutated.
+        self.assertNotIn(f'Total ({live_todo["total_tasks"]})', html_text)
+        self.assertNotIn(
+            f'<span class="v">{live_todo["done_tasks"]} / {live_todo["total_tasks"]}</span>',
+            html_text,
         )
 
     def test_cli_invocation_writes_site(self) -> None:
