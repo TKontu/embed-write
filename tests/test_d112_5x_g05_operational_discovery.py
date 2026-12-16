@@ -490,11 +490,11 @@ class TestMV91G05OperationalDiscovery(unittest.TestCase):
              'teacher_role': 'report_finding_or_observation', 'mv84_role': 'report_finding_or_observation',
              'teacher_marks': {'cites_source': 0, 'hedged': 0, 'quantified': 0, 'boosted': 0},
              'mv84_mark_probs': {'cites_source': 0.1, 'hedged': 0.1, 'quantified': 0.1, 'boosted': 0.1}},
-            # doc-00, sec-00, para 1
+            # doc-00, sec-00, para 1 (i=0 is hedged & quantified finding -> suppresses unsupported on i=1, enables overreach on i=1)
             {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 1, 'in_para_idx': 0, 'fold': 0,
              'teacher_role': 'report_finding_or_observation', 'mv84_role': 'report_finding_or_observation',
-             'teacher_marks': {'cites_source': 0, 'hedged': 1, 'quantified': 0, 'boosted': 0},
-             'mv84_mark_probs': {'cites_source': 0.1, 'hedged': 0.9, 'quantified': 0.1, 'boosted': 0.1}},
+             'teacher_marks': {'cites_source': 0, 'hedged': 1, 'quantified': 1, 'boosted': 0},
+             'mv84_mark_probs': {'cites_source': 0.1, 'hedged': 0.9, 'quantified': 0.9, 'boosted': 0.1}},
             {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 1, 'in_para_idx': 1, 'fold': 0,
              'teacher_role': 'interpret_or_conclude', 'mv84_role': 'interpret_or_conclude',
              'teacher_marks': {'cites_source': 0, 'hedged': 0, 'quantified': 0, 'boosted': 1},
