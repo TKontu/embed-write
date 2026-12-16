@@ -26,10 +26,12 @@ private sentinel strings and non-eval context sentences (n_sents > eval_sentence
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -408,6 +410,8 @@ class D112Pooled3xLargeRarePosweightRehearsalTests(unittest.TestCase):
                 self.assertEqual(set(rare_blk['marks'].keys()), set(d112rpw.RARE_MARKS))
                 for m in d112rpw.RARE_MARKS:
                     m_blk = rare_blk['marks'][m]
+                    self.assertIn(m_blk['mv81_best_mode'], {'0.50', 'oof'})
+                    self.assertIn(m_blk['mv76_best_mode'], {'0.50', 'oof'})
                     self.assertEqual(len(m_blk['mv81_fold_thresholds']), plan81.folds)
                     self.assertEqual(len(m_blk['mv76_fold_thresholds']), plan76.folds)
 
@@ -768,6 +772,190 @@ class D112Pooled3xLargeRarePosweightRehearsalTests(unittest.TestCase):
             out_path=Path('/tmp/mv81-cmp.json'),
         )
         self.assertEqual(json.loads(buf2.getvalue()), fake_cmp)
+
+    def test_load_archived_plan_allows_prior_code_hash_and_refuses_tampering(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fx = _make_synthetic_3x_fixture(root)
+            out_mv81 = root / 'mv81'
+            out_mv76 = root / 'mv76'
+            common = dict(
+                mv64_dir=fx['mv64_dir'],
+                mv67_dir=fx['mv67_dir'],
+                mv73_dir=fx['mv73_dir'],
+                model_dir=fx['model_dir'],
+                mv33_dir=fx['mv33_dir'],
+                mv69_table_compat_path=None,
+                mv74_table_compat_path=None,
+                expected_mv64_sha256=fx['mv64_hashes'],
+                expected_mv67_sha256=fx['mv67_hashes'],
+                expected_mv73_sha256=fx['mv73_hashes'],
+                expected_mv74_table_compat_sha256=None,
+                expected_model_sha256=fx['model_hashes'],
+                encoder_cfg=fx['tiny_encoder'],
+            )
+            d112rpw.freeze(out=out_mv81, record_path=None, expected_mv76_data_sha256=None, **common)
+            d112p3l.freeze(out=out_mv76, record_path=None, **common)
+
+            plan81, sha81 = mtm._planned(out_mv81)
+            plan76_orig, _ = mtm._planned(out_mv76)
+            _write_shared_fold_models_and_predictions(
+                out_mv81, plan81, sha81, accuracy=0.92, seed=821, train_agreement=0.88
+            )
+
+            # Simulate archived mv76-r313/plan.json created before PR #1525 changed move_tagger_multi.py
+            mv76_plan_path = out_mv76 / 'plan.json'
+            orig_mv76_plan_bytes = mv76_plan_path.read_bytes()
+            archived_snap = json.loads(orig_mv76_plan_bytes.decode('utf-8'))
+            archived_snap['code_sha256']['move_tagger_multi.py'] = 'a' * 64
+            mv76_plan_path.write_text(json.dumps(archived_snap, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+            archived_plan_sha = hashlib.sha256(mv76_plan_path.read_bytes()).hexdigest()
+
+            _write_predictions_pair(out_mv76, plan76_orig, archived_plan_sha, accuracy=0.68, seed=822)
+
+            # Strict mtm._planned refuses the archived MV-76 plan because code_sha256 differs
+            with self.assertRaises(SystemExit) as ctx_strict:
+                mtm._planned(out_mv76)
+            self.assertIn('code has changed', str(ctx_strict.exception).lower())
+
+            # _load_archived_plan accepts the archived MV-76 plan and compare() succeeds cleanly
+            rebuilt76, loaded_sha = d112rpw._load_archived_plan(out_mv76, 'mv76')
+            self.assertEqual(loaded_sha, archived_plan_sha)
+            self.assertEqual(rebuilt76.folds, plan76_orig.folds)
+
+            cmp_res = d112rpw.compare(pooled_dir=out_mv81, mv76_dir=out_mv76, bootstrap_draws=40)
+            self.assertEqual(cmp_res['plan_sha256']['mv76'], archived_plan_sha)
+            self.assertEqual(cmp_res['plan_sha256']['mv81'], sha81)
+
+            # Strict mtm._planned must still be enforced for MV-81 itself
+            mv81_plan_path = out_mv81 / 'plan.json'
+            orig_mv81_plan_bytes = mv81_plan_path.read_bytes()
+            try:
+                stale_mv81 = json.loads(orig_mv81_plan_bytes.decode('utf-8'))
+                stale_mv81['code_sha256']['move_tagger_multi.py'] = 'b' * 64
+                mv81_plan_path.write_text(json.dumps(stale_mv81, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+                with self.assertRaises(SystemExit) as ctx_mv81:
+                    d112rpw.compare(pooled_dir=out_mv81, mv76_dir=out_mv76, bootstrap_draws=40)
+                self.assertIn('code has changed', str(ctx_mv81.exception).lower())
+            finally:
+                mv81_plan_path.write_bytes(orig_mv81_plan_bytes)
+
+            # Negative tamper 1: modified files_sha256
+            bad_files = json.loads(json.dumps(archived_snap))
+            bad_files['files_sha256']['table'] = '0' * 64
+            mv76_plan_path.write_text(json.dumps(bad_files, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                d112rpw._load_archived_plan(out_mv76, 'mv76')
+
+            # Negative tamper 2: modified snapshot field (targets_sha256)
+            bad_snap = json.loads(json.dumps(archived_snap))
+            bad_snap['targets_sha256'] = 'f' * 64
+            mv76_plan_path.write_text(json.dumps(bad_snap, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                d112rpw._load_archived_plan(out_mv76, 'mv76')
+
+            # Negative tamper 3: malformed code_sha256 (empty, non-dict, non-hex/short)
+            for bad_code in ({}, ['not-a-dict'], {'move_tagger_multi.py': 'short'}, {'move_tagger_multi.py': 'z' * 64}):
+                bad_c = json.loads(json.dumps(archived_snap))
+                bad_c['code_sha256'] = bad_code
+                mv76_plan_path.write_text(json.dumps(bad_c, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+                with self.assertRaises(SystemExit):
+                    d112rpw._load_archived_plan(out_mv76, 'mv76')
+
+            # Negative tamper 4: missing plan.json
+            mv76_plan_path.unlink()
+            with self.assertRaises(SystemExit):
+                d112rpw._load_archived_plan(out_mv76, 'mv76')
+
+    def test_rare_marks_delta_best_fixed_operating_point_eliminates_convex_upward_bias(self):
+        # 24 docs x 20 sents = 480 sents, 4 positives + 16 negatives per doc.
+        # Full-sample kappas: pk0_full == pko_full == bko_full (exact 0.0 true gain),
+        # while bk0_full == 0.0 < bko_full.
+        # Even docs: p_pred_050 is perfect (4 TP, 0 FP), p_pred_oof has 2 TP, 2 FP.
+        # Odd docs:  p_pred_050 has 2 TP, 2 FP, p_pred_oof is perfect (4 TP, 0 FP).
+        # Baseline b_pred_oof has 3 TP, 1 FP on every doc.
+        # Per-draw max(pk0, pko) - max(bk0, bko) would force delta_best >= 0 on every draw;
+        # fixed full-sample operating points yield delta_best == 0.0 and delta_best_ci_lo < 0.0.
+        n_docs = 24
+        sents_per_doc = 20
+        n_total = n_docs * sents_per_doc
+
+        sections = []
+        slice_entries = {}
+        fold_of_doc = {}
+        truth_labels = []
+        p_prob_050_yes = np.zeros(n_total, dtype=np.float64)
+        b_prob_050_yes = np.full(n_total, 0.1, dtype=np.float64)  # b_pred_050 all 0 -> kappa 0.0
+        p_oof_pred = np.zeros(n_total, dtype=np.int8)
+        b_oof_pred = np.zeros(n_total, dtype=np.int8)
+
+        idx = 0
+        for d in range(n_docs):
+            doc = f'doc_{d:02d}'
+            sec = 's0'
+            fold_of_doc[doc] = d % 5
+            start = idx
+            for s in range(sents_per_doc):
+                slice_entries[f'{doc}\t{sec}\t{s}'] = 'mv67'
+                is_pos = s < 4
+                truth_labels.append('yes' if is_pos else 'no')
+
+                # Baseline OOF: 3 TP (s in 0..2), 1 FP (s == 4)
+                b_oof_pred[idx] = 1 if (s in (0, 1, 2, 4)) else 0
+
+                if d % 2 == 0:
+                    # Even doc: 0.50 is perfect (0..3), OOF has 2 TP (0,1) + 2 FP (4,5)
+                    p_prob_050_yes[idx] = 0.9 if s < 4 else 0.1
+                    p_oof_pred[idx] = 1 if s in (0, 1, 4, 5) else 0
+                else:
+                    # Odd doc: 0.50 has 2 TP (0,1) + 2 FP (4,5), OOF is perfect (0..3)
+                    p_prob_050_yes[idx] = 0.9 if s in (0, 1, 4, 5) else 0.1
+                    p_oof_pred[idx] = 1 if s < 4 else 0
+                idx += 1
+            sections.append({'doc': doc, 'section': sec, 'start': start, 'sentences': sents_per_doc})
+
+        plan = SimpleNamespace(
+            sections=sections,
+            eval_mask=[True] * n_total,
+            fold_of_doc=fold_of_doc,
+            folds=5,
+            head_classes={m: ['no', 'yes'] for m in d112rpw.RARE_MARKS},
+            truth={m: list(truth_labels) for m in d112rpw.RARE_MARKS},
+        )
+
+        p_arr = np.stack([1.0 - p_prob_050_yes, p_prob_050_yes], axis=-1)[None, :, :]
+        b_arr = np.stack([1.0 - b_prob_050_yes, b_prob_050_yes], axis=-1)[None, :, :]
+        pooled_npz = {f'shared__{m}': p_arr for m in d112rpw.RARE_MARKS}
+        mv76_npz = {f'shared__{m}': b_arr for m in d112rpw.RARE_MARKS}
+
+        fake_t = [0.5] * 5
+        call_count = {'n': 0}
+
+        def _fake_nested_cv(probs, y_true, fold_arr, n_folds=5, grid=None):
+            # Called in pairs per mark: first MV-81, then MV-76
+            i = call_count['n']
+            call_count['n'] += 1
+            return (fake_t, p_oof_pred.copy() if i % 2 == 0 else b_oof_pred.copy())
+
+        with mock.patch.object(d112cal, 'nested_cv_calibrate', side_effect=_fake_nested_cv):
+            res = d112rpw._compare_rare_marks_calibrated(
+                pooled_plan=plan,
+                pooled_npz=pooled_npz,
+                mv76_plan=plan,
+                mv76_npz=mv76_npz,
+                slice_entries=slice_entries,
+                bootstrap_draws=400,
+                bootstrap_seed=81100,
+            )
+
+        for mark in d112rpw.RARE_MARKS:
+            m_blk = res['marks'][mark]
+            self.assertAlmostEqual(m_blk['delta_best']['figure'], 0.0, places=12)
+            # Fixed operating point must preserve the negative tail (no convex upward bias)
+            self.assertLess(m_blk['delta_best']['interval'][0], 0.0)
+            self.assertGreater(m_blk['delta_best']['interval'][1], 0.0)
+            self.assertEqual(m_blk['mv81_best_mode'], '0.50')
+            self.assertEqual(m_blk['mv76_best_mode'], 'oof')
 
 
 if __name__ == '__main__':
