@@ -85,7 +85,8 @@
         "partial_gain_needs_more_positives",
         "neutral_or_regressed_keep_unweighted"
       ],
-      "description": "non_rare_safe = (role_delta_vs_mv76_ci_hi >= -0.01) and all(mv81_kappa[m] >= 0.60 and delta_vs_mv76_ci_hi[m] >= -0.02 for m in PASSING_MARKS). any_rare_hits_bar = any(max(rare[m][kappa_050], rare[m][kappa_oof]) >= 0.60 and rare[m][delta_best_ci_lo] > 0.0 for m in RARE_MARKS). any_rare_sig_gain = any(rare[m][delta_oof_ci_lo] > 0.0 or rare[m][delta_pr_auc_ci_lo] > 0.0 for m in RARE_MARKS). adopt_rare_pos_weights_for_5x iff non_rare_safe and any_rare_hits_bar; partial_gain_needs_more_positives iff non_rare_safe and (not any_rare_hits_bar) and any_rare_sig_gain; neutral_or_regressed_keep_unweighted otherwise."
+      "delta_best_definition": "Each model fixes its winning operating point once on the full sample before bootstrapping (mv81_best_mode = \"0.50\" if pk0_full >= pko_full else \"oof\", finite beats NaN; likewise mv76_best_mode for MV-76), and each bootstrap draw evaluates delta_best(w) = binary_kappa(p_best_pred, y_true, w) - binary_kappa(b_best_pred, y_true, w) with no per-draw max().",
+      "description": "non_rare_safe = (role_delta_vs_mv76_ci_hi >= -0.01) and all(mv81_kappa[m] >= 0.60 and delta_vs_mv76_ci_hi[m] >= -0.02 for m in PASSING_MARKS). any_rare_hits_bar = any(max(rare[m][kappa_050], rare[m][kappa_oof]) >= 0.60 and rare[m][delta_best_ci_lo] > 0.0 for m in RARE_MARKS), where delta_best fixes each model's winning operating point (0.50 vs oof) once on the full sample before bootstrapping (no per-draw max()). any_rare_sig_gain = any(rare[m][delta_oof_ci_lo] > 0.0 or rare[m][delta_pr_auc_ci_lo] > 0.0 for m in RARE_MARKS). adopt_rare_pos_weights_for_5x iff non_rare_safe and any_rare_hits_bar; partial_gain_needs_more_positives iff non_rare_safe and (not any_rare_hits_bar) and any_rare_sig_gain; neutral_or_regressed_keep_unweighted otherwise."
     },
     "comparisons": [
       {
@@ -110,7 +111,7 @@
       },
       {
         "name": "rare_marks_calibrated_vs_mv76",
-        "description": "Nested-CV t_oof calibration (35-point grid 0.050..0.900 via d112_mark_threshold_calibration), threshold-free PR-AUC and ROC-AUC, and 2,000-draw paired document-level bootstrap deltas (kappa_050, kappa_oof, best_kappa, pr_auc) for scope_or_limitation and boosted vs audited MV-76.",
+        "description": "Nested-CV t_oof calibration (35-point grid 0.050..0.900 via d112_mark_threshold_calibration), threshold-free PR-AUC and ROC-AUC, and 2,000-draw paired document-level bootstrap deltas (kappa_050, kappa_oof, fixed-operating-point best_kappa/delta_best with no per-draw max(), and pr_auc) for scope_or_limitation and boosted vs audited MV-76.",
         "baseline_row": "MV-76",
         "baseline_dir": "/work/embed-write/output/moves/mv76-r313",
         "bootstrap_seed": 81100,
@@ -989,7 +990,7 @@
   },
   "plan_token_ids_sha256": "79a1a659811c8c4f5b96d6caeabc9766e2b67857e271330f4f6780bd62e3b089",
   "plan_targets_sha256": "e495a0069c07ec7d6d16edc80f92f9d98af18e52acc9528e999578dcbb31754d",
-  "freeze_sha256": "c321bbe072e73992e928d5019d12f8f2a4a644b9fdb1d447e1feff97b2e1dcbe",
+  "freeze_sha256": "328d8331c845b340151145add89ddde92b8330ddf7c3d7f04f2a93d270623864",
   "plan_sha256": "0d3bcfb144308c18aa4d87e901830b7de8557850375f078a8b8388a23d1b9261",
   "artifacts_sha256": {
     "sections_compat.jsonl": "770c8809361dec0b38c2f75be9e865bdf015732dd706fb6576ca6a790c745935",
@@ -998,7 +999,7 @@
     "slice_map.json": "d08c121d8356074bcd91d396548417d8e52ff30152c21f8c8871e7b7161f5cba",
     "config.json": "5e805288099139f1d344bbc10569fd476b7aa6914cfe338788f656f371c823c9",
     "plan.json": "0d3bcfb144308c18aa4d87e901830b7de8557850375f078a8b8388a23d1b9261",
-    "freeze.json": "c321bbe072e73992e928d5019d12f8f2a4a644b9fdb1d447e1feff97b2e1dcbe"
+    "freeze.json": "328d8331c845b340151145add89ddde92b8330ddf7c3d7f04f2a93d270623864"
   },
   "mv64_inputs_sha256": {
     "freeze.json": "8a479d74cbb81744a8bb4ba105efcd765ae67e2d88c369fad9187474c1b47b82",
@@ -1031,7 +1032,7 @@
     "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
   },
   "code_sha256": {
-    "d112_pooled_3x_large_rare_posweight_rehearsal.py": "f52165f9f35ad361125877244558c44c687640748a1825ab41f335642cc850bf",
+    "d112_pooled_3x_large_rare_posweight_rehearsal.py": "453d5accb2b7a47fdbdc0def091dfd792f0630862bfde5578cef2032bb6e1df1",
     "d112_pooled_3x_large_role2x_rehearsal.py": "36ec4f00b978521764303cc70b22018e976e1c071b9fe45f9b05ee4aa73e5dec",
     "d112_pooled_3x_large_rehearsal.py": "af5ea15793b0811133084d1309b8cc33586e871dc759f8d13f9521019f6981e2",
     "d112_pooled_3x_rehearsal.py": "a2283126b847c441730ef4431d9c924db1042f211dd9fa78199e5571ecff8140",

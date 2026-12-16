@@ -2,11 +2,11 @@
 
 > **Disclaimer (D-110, D-112, D-034):** This is a strictly **LLM-built / provisional rehearsal** pooling D-023-audited **MV-67** (`1,212` sentences across `14` non-MV-33 discovery documents, `62` unique sections), **MV-64** (`1,220` sentences across `24` non-MV-33 discovery documents, `61` unique sections), and **MV-73 rolled-up** (`1,201` sentences across `13` non-MV-33 discovery documents, `66` unique sections; labels of two local language models, `c0.qwen3.8-27b-hq` and `c2.gemma-26b`). It is **NOT** MV-46's final operator-edited scheme, carries **zero expert or operator judgment**, and **decides nothing for MV-33, MV-43, MV-44, or MV-46**. Step 1 ran **zero GPU fits** and sent **zero model requests** (`$0.00` USD cloud spend; D-034 review-gated freeze).
 
-- **Row & lane:** MV-81 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A450` (2026-12-16).
-- **Module & tests:** `experiments/d112_pooled_3x_large_rare_posweight_rehearsal.py` (`verify_inputs`, `build_config`, `freeze`, `compare`, `evaluate_verdict`, `RARE_MARK_POS_WEIGHTS`, `RARE_MARKS`, `PASSING_MARKS`, `SUBSET_BOOTSTRAP_SEEDS`, CLI; caller: CLI, unwired in product code by design until MV-46 / G-01 / G-04 pass), `tests/test_d112_pooled_3x_large_rare_posweight_rehearsal.py` (`6` tests, `0` skips; tests-first red commit `c63584ef34078396fe04af16619cd6ba4e99d210` under `gq` lease `e61f94c3a6`, green commit `15d884f5f62017df0fa1e52ca9ce468f4582ad36` under `gq` lease `0a56517af8`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Reuses verified helpers from `experiments/d112_pooled_3x_large_role2x_rehearsal.py`, `experiments/d112_pooled_3x_large_rehearsal.py`, `experiments/d112_pooled_3x_rehearsal.py`, `experiments/d112_pooled_scaling_rehearsal.py`, `experiments/d112_mark_threshold_calibration.py`, `experiments/d112_v2_multihead_rehearsal.py`, and unmodified `experiments/move_tagger_multi.py` and `experiments/move_tagger_serve.py`.
+- **Row & lane:** MV-81 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A450` (repair `A450-2`, 2026-12-16).
+- **Module & tests:** `experiments/d112_pooled_3x_large_rare_posweight_rehearsal.py` (`verify_inputs`, `build_config`, `freeze`, `compare`, `evaluate_verdict`, `RARE_MARK_POS_WEIGHTS`, `RARE_MARKS`, `PASSING_MARKS`, `SUBSET_BOOTSTRAP_SEEDS`, CLI; caller: CLI, unwired in product code by design until MV-46 / G-01 / G-04 pass), `tests/test_d112_pooled_3x_large_rare_posweight_rehearsal.py` (`8` tests, `0` skips; initial tests-first red commit `c63584ef34078396fe04af16619cd6ba4e99d210` under `gq` lease `e61f94c3a6` & green commit `15d884f5f62017df0fa1e52ca9ce468f4582ad36` under `gq` lease `0a56517af8`; `A450-2` repair red commit `81bc4c57072c7a96d99a8f6b6cf2738de3d95bad` under `gq` lease `a6166fa3cb` & green commit `b53b9691799e1ebc5b5351a75aa55c34bdf0bc82` under `gq` lease `e69c606c24`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Reuses verified helpers from `experiments/d112_pooled_3x_large_role2x_rehearsal.py`, `experiments/d112_pooled_3x_large_rehearsal.py`, `experiments/d112_pooled_3x_rehearsal.py`, `experiments/d112_pooled_scaling_rehearsal.py`, `experiments/d112_mark_threshold_calibration.py`, `experiments/d112_v2_multihead_rehearsal.py`, and unmodified `experiments/move_tagger_multi.py` and `experiments/move_tagger_serve.py`.
 - **Preregistration record:** `experiments/preregistration/d112_pooled_3x_large_rare_posweight_rehearsal.json` (aggregate counts, fold/head/source comparisons, `mark_pos_weights`, weighted `class_share_loss`, `ModernBERT-large` snapshot hashes, pre-registered 5 comparison blocks, shared-arm `train_floor` check, exhaustive verdict rule, and hashes only; zero corpus text, zero document IDs, zero section IDs, zero document titles or headings).
 - **Private freeze folder:** `/work/embed-write/output/moves/mv81-r313/` (strictly 7 Step 1 files: `sections_compat.jsonl`, `report_compat.json`, `table_compat.jsonl`, `slice_map.json`, `config.json`, `plan.json`, `freeze.json`; zero checkpoints or predictions).
-- **Freeze run evidence:** executed under `gq` lease `484ea369b6` (`cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`), exit `0`, `0` fits, `0` model requests, `$0.00` USD.
+- **Freeze run evidence:** executed under `gq` lease `f55aa1c4c7` (`cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`; prior A450-1 freeze lease `484ea369b6`), exit `0`, `0` fits, `0` model requests, `$0.00` USD.
 
 ## Motivation: Single Controlled Factor (`mark_pos_weights` on Rare Marks)
 
@@ -43,18 +43,19 @@ MV-81 Step 2 is submitted by the planner **only after**:
 ### Pre-registered Step 2 Paired Comparisons & Exhaustive Verdict Rule (`compare` subcommand)
 
 - **Fail-closed metadata & shared `train_floor` checks:**
+  - Loads MV-81 strictly via `mtm._planned(pooled_dir)` and loads archived MV-76 via local fail-closed `_load_archived_plan(mv76_dir, 'mv76')` (verifies `files_sha256` against on-disk files, validates `code_sha256` structure as a non-empty `dict[str, str]` of 64-char hex digests, and asserts rebuilt `mtm.build_plan(held['files']).snapshot` equals `held` on every key except `code_sha256`).
   - Verifies `predictions.json['complete'] == true`, empty `short`/`nonfinite`, `plan_sha256`, and `predictions_sha256` on MV-81 and MV-76.
   - Reuses `d112_pooled_3x_large_role2x_rehearsal.verify_shared_train_floor` to enforce `agreement[h] >= 0.60` across every selected MV-81 `shared` model and all `10` active heads (`15` models x `10` heads = `150` slots).
 - **`2,000`-draw paired whole-document bootstrap (`SUBSET_BOOTSTRAP_SEEDS = {'pooled_3x': 81100, 'mv67_subset': 81100, 'mv64_subset': 81200, 'mv73_subset': 81300}`):**
   1. `pooled_3x_vs_mv76_shared` (`24` docs / `3,633` sents, `seed = 81100`): all `10` active `shared__*` heads at default `0.50` vs. audited MV-76 `shared__*`.
-  2. `rare_marks_calibrated_vs_mv76` (`24` docs, `seed = 81100`): for `RARE_MARKS = ('scope_or_limitation', 'boosted')`, strict nested-CV `t_oof` calibration (`35`-point grid `0.050..0.900`, reusing `d112_mark_threshold_calibration`), threshold-free `pr_auc` and `roc_auc`, and paired `2,000`-draw whole-document bootstrap deltas (`kappa_050`, `kappa_oof`, `best_kappa`, `pr_auc`) against audited MV-76 `shared` predictions recomputed identically from `mv76-r313/predictions.npz`.
+  2. `rare_marks_calibrated_vs_mv76` (`24` docs, `seed = 81100`): for `RARE_MARKS = ('scope_or_limitation', 'boosted')`, strict nested-CV `t_oof` calibration (`35`-point grid `0.050..0.900`, reusing `d112_mark_threshold_calibration`), threshold-free `pr_auc` and `roc_auc`, and paired `2,000`-draw whole-document bootstrap deltas (`kappa_050`, `kappa_oof`, fixed-operating-point `best_kappa`/`delta_best`, `pr_auc`) against audited MV-76 `shared` predictions recomputed identically from `mv76-r313/predictions.npz`. For `delta_best`, each model fixes its winning operating point once on the full sample before bootstrapping (`mv81_best_mode = "0.50" if pk0_full >= pko_full else "oof"`, finite beats NaN; likewise `mv76_best_mode` for MV-76), records both modes in the output, and evaluates `delta_best(w) = binary_kappa(p_best_pred, y_true, w) - binary_kappa(b_best_pred, y_true, w)` per bootstrap draw with no per-draw `max()`.
   3. `mv67_subset_vs_mv76` (`14` docs / `1,212` sents, `seed = 81100`): all `10` `shared__*` heads vs. MV-76.
   4. `mv64_subset_vs_mv76` (`24` docs / `1,220` sents, `seed = 81200`): all `10` `shared__*` heads vs. MV-76.
   5. `mv73_subset_vs_mv76` (`13` docs / `1,201` sents, `seed = 81300`): all `10` `shared__*` heads vs. MV-76.
 - **Pre-registered exhaustive verdict rule (`evaluate_verdict`):**
   - `PASSING_MARKS = ('hedged', 'cites_source', 'quantified', 'evaluative', 'comparative_or_contrastive', 'causal_or_explanatory', 'signposting_or_metadiscourse')`, `RARE_MARKS = ('scope_or_limitation', 'boosted')`.
   - `non_rare_safe = (role_delta_vs_mv76_ci_hi >= -0.01) and all(mv81_kappa[m] >= 0.60 and delta_vs_mv76_ci_hi[m] >= -0.02 for m in PASSING_MARKS)`.
-  - `any_rare_hits_bar = any(max(rare[m]['kappa_050'], rare[m]['kappa_oof']) >= 0.60 and rare[m]['delta_best_ci_lo'] > 0.0 for m in RARE_MARKS)`.
+  - `any_rare_hits_bar = any(max(rare[m]['kappa_050'], rare[m]['kappa_oof']) >= 0.60 and rare[m]['delta_best_ci_lo'] > 0.0 for m in RARE_MARKS)` (using fixed full-sample operating points `mv81_best_mode` and `mv76_best_mode`, no per-draw `max()`).
   - `any_rare_sig_gain = any((rare[m]['delta_oof_ci_lo'] > 0.0 or rare[m]['delta_pr_auc_ci_lo'] > 0.0) for m in RARE_MARKS)`.
   - **`adopt_rare_pos_weights_for_5x`:** `non_rare_safe` AND `any_rare_hits_bar`.
   - **`partial_gain_needs_more_positives`:** `non_rare_safe` AND (not `any_rare_hits_bar`) AND `any_rare_sig_gain`.
@@ -66,7 +67,10 @@ MV-81 Step 2 is submitted by the planner **only after**:
 | --- | --- | --- | ---: | ---: | --- |
 | Targeted unit tests (red, tests-first) | `e61f94c3a6` | `cpu:2` | 2 | 1 | Intended `ImportError` before module creation (`c63584ef34078396fe04af16619cd6ba4e99d210`) |
 | Targeted unit tests (green) | `0a56517af8` | `cpu:2` | 2 | 0 | `6` tests OK, `0` skips (`2.558 s`) |
-| Step 1 `freeze` | `484ea369b6` | `cpu:2` | 2 | 0 | `0` fits, `0` requests, `$0.00` USD, strictly 7 private files + preregistration JSON written |
+| Step 1 `freeze` (`A450-1`) | `484ea369b6` | `cpu:2` | 2 | 0 | `0` fits, `0` requests, `$0.00` USD, strictly 7 private files + preregistration JSON written |
+| Targeted unit tests (`A450-2` red) | `a6166fa3cb` | `cpu:2` | 2 | 1 | Intended red failure on archived plan loader & `delta_best` bias regression (`81bc4c57072c7a96d99a8f6b6cf2738de3d95bad`) |
+| Targeted unit tests (`A450-2` green) | `e69c606c24` | `cpu:2` | 2 | 0 | `8` tests OK, `0` skips (`4.191 s`; `b53b9691799e1ebc5b5351a75aa55c34bdf0bc82`) |
+| Step 1 `freeze` (`A450-2` refresh) | `f55aa1c4c7` | `cpu:2` | 2 | 0 | `0` fits, `0` requests, `$0.00` USD, strictly 7 private files + refreshed preregistration JSON written |
 
 ## Pinned Hashes (sha256)
 
@@ -82,11 +86,11 @@ MV-81 Step 2 is submitted by the planner **only after**:
 - **Private `output/moves/mv81-r313/slice_map.json`:** `d08c121d8356074bcd91d396548417d8e52ff30152c21f8c8871e7b7161f5cba` (byte-identical to MV-76)
 - **Private `output/moves/mv81-r313/config.json`:** `5e805288099139f1d344bbc10569fd476b7aa6914cfe338788f656f371c823c9`
 - **Private `output/moves/mv81-r313/plan.json`:** `0d3bcfb144308c18aa4d87e901830b7de8557850375f078a8b8388a23d1b9261`
-- **Private `output/moves/mv81-r313/freeze.json`:** `c321bbe072e73992e928d5019d12f8f2a4a644b9fdb1d447e1feff97b2e1dcbe`
+- **Private `output/moves/mv81-r313/freeze.json`:** `328d8331c845b340151145add89ddde92b8330ddf7c3d7f04f2a93d270623864`
 - **Plan `token_ids_sha256`:** `79a1a659811c8c4f5b96d6caeabc9766e2b67857e271330f4f6780bd62e3b089` (identical to MV-75 & MV-76)
 - **Plan `targets_sha256`:** `e495a0069c07ec7d6d16edc80f92f9d98af18e52acc9528e999578dcbb31754d` (identical to MV-75 & MV-76)
-- **Tracked `experiments/preregistration/d112_pooled_3x_large_rare_posweight_rehearsal.json`:** `c40932f61f3b8761a129086898059e3bee8a96a62fc0618e5ad446c2f537c985`
-- **Module `experiments/d112_pooled_3x_large_rare_posweight_rehearsal.py`:** `f52165f9f35ad361125877244558c44c687640748a1825ab41f335642cc850bf`
+- **Tracked `experiments/preregistration/d112_pooled_3x_large_rare_posweight_rehearsal.json`:** `6a662aa334f1517b250454a23a4140e7e286e00252b4b72f7b480dc59e6e287d`
+- **Module `experiments/d112_pooled_3x_large_rare_posweight_rehearsal.py`:** `453d5accb2b7a47fdbdc0def091dfd792f0630862bfde5578cef2032bb6e1df1`
 
 ## Step 2 Commands (Only After Step 1 Passes D-034 Review & Merges)
 
