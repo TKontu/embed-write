@@ -3,10 +3,10 @@
 > **Disclaimer (D-110, D-112, D-115, D-034, D-039, D-040, D-091):** This is a strictly **LLM-built / provisional** operational `G-05` flagging discovery (Strategic Round 167, D-115) directly testing `docs/architecture.md` §6's operational `G-05` gate bars (`Precision >= 0.70 @ Recall >= 0.50` AND `<= 1.0` false flag per unperturbed document) on D-023-audited **`5×` `MV-84`** (`6,037` zero-overlap eval sentences / `24` non-MV-33 discovery documents / `327` unique sections / `5` verbatim folds; PR #1549) plus stored document-mean-centred BGE-M3 sentence vectors (`output/epistemic-dims/v3-vectors/vectors-sentence.npy`). It is **NOT** a `G-05` pass, is **NOT** MV-46's final operator-edited scheme, carries **zero expert or operator judgment**, and **decides nothing for MV-33, MV-43, MV-44, or MV-46**. Step 1 enforced strict D-034 blindness: **zero real-data label, prediction, or vector-value reads**, **zero `numpy.load` calls**, **zero GPU fits**, **zero LLM requests**, and **`$0.00` USD** cloud spend.
 
 - **Row & lane:** MV-91 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A476` (2026-12-16).
-- **Module & tests:** `experiments/d112_5x_g05_operational_discovery.py` (`verify_inputs`, `freeze`, `verify_freeze`, `evaluate_oof_operational_metrics`, `evaluate_part_a_placement`, `evaluate_part_b_missing_move`, `evaluate_part_c_derived_signals`, `evaluate_verdicts`, `run`, CLI; caller: CLI, unwired in product code by design until `G-05` passes), `tests/test_d112_5x_g05_operational_discovery.py` (`6` tests, `0` failed, `0` skipped; TDD red commit `9606f46405d1fa4f9df56e808588a343970062e2` under `gq` lease `8107a1a7f8`, green run under `gq` lease `b42c245ec7`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py` modules and all prior `output/moves/` directories unmodified.
+- **Module & tests:** `experiments/d112_5x_g05_operational_discovery.py` (`verify_inputs`, `freeze`, `verify_freeze`, `evaluate_oof_operational_metrics`, `evaluate_part_a_placement`, `evaluate_part_b_missing_move`, `evaluate_part_c_derived_signals`, `evaluate_verdicts`, `run`, CLI; caller: CLI, unwired in product code by design until `G-05` passes), `tests/test_d112_5x_g05_operational_discovery.py` (`10` tests, `0` failed, `0` skipped; TDD red commit `9606f46405d1fa4f9df56e808588a343970062e2` under `gq` lease `8107a1a7f8`, green repair-pass #2 run under `gq` lease `81a42131a3`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py` modules and all prior `output/moves/` directories unmodified.
 - **Preregistration record:** `experiments/preregistration/d112_5x_g05_operational_discovery.json` (aggregate structural & bijection counts, 8 substantive roles + `other` vocabulary, 9-mark vocabulary + 7 passing marks, exact operational threshold & solver spec, nested-OOF hybrid grid & bootstrap seeds, exhaustive 3-axis pre-registered verdict rules, Step 2 commands, and SHA-256 digests for all `10` pinned upstream files; zero corpus text, zero document IDs, zero section IDs, zero headings, zero real-data label, prediction, or vector-value summaries).
 - **Private freeze folder:** `/work/embed-write/output/moves/mv91-r313/` containing strictly `1` file after Step 1 (`freeze.json`; `step2_run = false`, `predictions_npz_loaded = false`, `vectors_npy_loaded = false`, `labels_inspected = false`, `cloud_spend_usd = 0.0`).
-- **Freeze & verify-freeze evidence:** `freeze` and `verify-freeze` under `gq` lease `9e6f070b19` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
+- **Freeze & verify-freeze evidence:** `freeze` and `verify-freeze` under `gq` lease `d0a1c07f3a` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
 
 ## Scientific Objective & Strict Step-1 Blindness (D-034, D-039, D-040, D-091, D-115)
 
@@ -38,12 +38,15 @@ MV-91 directly measures whether fast-layer `5×` `MV-84` and BGE-M3 signals meet
   - `tau_r50_k`: highest threshold achieving training `recall >= 0.50` on training positives (`fold != k`).
   - `tau_1ff_k`: lowest threshold achieving training `unperturbed_false_flags_per_doc <= 1.0` on training negatives (`fold != k`).
   - Evaluated strictly OOF on fold `k` for: `precision_at_r50`, `recall_at_r50`, `unperturbed_ff_per_doc_at_r50`, `recall_at_1ff` (`max_recall_at_1ff_per_doc`), `precision_at_1ff`, `realized_ff_per_doc_at_1ff`, `pr_auc` (exact tie-group AP), and `roc_auc` (exact mid-rank Mann-Whitney).
-- **Part B L2-logistic solver (`fit_logistic_l2`, strictly on training folds `!= k`):**
+- **Part B L2-logistic solver & `hybrid_oof` lift standardization (`fit_logistic_l2`, strictly on training folds `!= k`):**
   - Damped Newton-IRLS with Armijo backtracking (`c1 = 1e-4`, `beta = 0.5`), unpenalized intercept, `gtol = 1e-12`, `max_iter = 100`, primal solve for `D <= 64` and algebraically identical Schur+Woodbury solve for `D > 64` (`lambda_len = 1.0`, `lambda_move = 1.0`, `lambda_topic = 10.0`). Fails closed if any fit does not converge.
-- **Part C D-091 -> D-112 v3 vocabulary mapping:**
+  - For `hybrid_oof`, the `raw_prob` view standardizes and selects `w_star` strictly on inner-LOFO raw logits; the `log_odds_lift` view computes inner-LOFO lifts (`logit - logit(base_r)`) and fits lift-specific `(mu_lift, sigma_lift)` and `w_star_lift` strictly inside each outer training fold.
+- **Part C D-091 -> D-112 v3 vocabulary mapping, true-index window & agreed-teacher agreement mask:**
   - D-112 v3's 8 substantive roles do not include D-090's `interpret_or_conclude`; explanatory/concluding claims map to `explain_mechanism_or_cause` and `propose_or_recommend`.
-  - `unsupported_candidate`: `role in {'report_finding_or_observation', 'explain_mechanism_or_cause', 'interpret_or_conclude'}` AND `cites_source == 0` AND `hedged == 0` AND no sentence within `±2` indices in the same paragraph has `cites_source == 1` or `quantified == 1`.
+  - Teacher agreed labels are derived from `mv84-r313/table_compat.jsonl`'s `{'A', 'B', 'soft'}` schema (`A == B`, failing closed if zero agreed roles or marks exist).
+  - `unsupported_candidate`: `role in {'report_finding_or_observation', 'explain_mechanism_or_cause', 'interpret_or_conclude'}` AND `cites_source == 0` AND `hedged == 0` AND no sentence within true paragraph-index distance `abs(in_para_idx_j - in_para_idx_i) <= 2` in the same paragraph has `cites_source == 1` or `quantified == 1`.
   - `overreach_candidate`: `role in {'explain_mechanism_or_cause', 'propose_or_recommend', 'interpret_or_conclude'}` AND `boosted == 1` (evaluated at `0.50` and nested-CV OOF `t_oof`) AND same section contains `>= 1` `hedged` `report_finding_or_observation`.
+  - Primary `mv84_050_vs_teacher` / `mv84_oof_vs_teacher` agreement (`kappa`, `precision`, `recall`) is evaluated strictly on sentences where the required teacher labels are agreed (`teacher_role is not None and cites_source is not None and hedged is not None` for `unsupported`; `teacher_role is not None and boosted is not None` for `overreach`), while full-`6,037` `flags_per_doc` volume reporting is preserved and `all_eval_vs_teacher` is emitted as a secondary diagnostic.
 - **Whole-document cluster bootstrap (`2,000` draws across `24` docs, linear quantiles `[0.025, 0.975]`):** `PART_A_PERTURB_SEED = 91001`, `PART_A_SEED = 91100`, `PART_B_SEED = 91200`, `PART_C_SEED = 91300`.
 - **Exhaustive pre-registered verdicts (`evaluate_verdicts`, 3 axes):**
   1. `placement_g05_operational_verdict` (Part A1 best arm among `bge_centred_loo` and `hybrid_oof`):
@@ -68,16 +71,16 @@ MV-91 Step 2 (`run`) executes **only after** this Step 1 freeze PR passes indepe
 | Step | Lease ID | Claim | Thread Cap | Exit | Outcome |
 | --- | --- | --- | ---: | ---: | --- |
 | TDD red (`9606f46405d1`) | `8107a1a7f8` | `cpu:2` | 2 | 1 | Intended `ImportError` before module creation |
-| Targeted unit tests | `b42c245ec7` | `cpu:2` | 2 | 0 | `6` tests OK, `0` failed, `0` skipped (`1.332 s`) |
-| Step 1 `freeze` & `verify-freeze` | `9e6f070b19` | `cpu:2` | 2 | 0 | `ok = true`, `0` label/pred/vector reads, `0` `np.load`, `$0.00` USD, strictly `1` private file (`freeze.json`) + preregistration JSON |
+| Targeted unit tests (repair pass #2) | `81a42131a3` | `cpu:2` | 2 | 0 | `10` tests OK, `0` failed, `0` skipped (`2.050 s`) |
+| Step 1 `freeze` & `verify-freeze` (repair pass #2) | `d0a1c07f3a` | `cpu:2` | 2 | 0 | `ok = true`, `0` label/pred/vector reads, `0` `np.load`, `$0.00` USD, strictly `1` private file (`freeze.json`) + preregistration JSON |
 
 ## Pinned Hashes (sha256)
 
 - **MV-91 Step 1 private file (`/work/embed-write/output/moves/mv91-r313/`):**
-  - `freeze.json`: `d7665b8df79661a61d79b586238fd1beec11541fb73259c1449dd1f54ac7b29b`
+  - `freeze.json`: `a912d6ebd5e110198508f3add9f13813e0fd16d049aa01ba5c2fad4b5ebe342e`
 - **Tracked preregistration & code:**
-  - `experiments/preregistration/d112_5x_g05_operational_discovery.json`: `d572c90d25a672fed01dc16ad6aebe483d346902e67d00cfcf61f12e52db904d`
-  - `experiments/d112_5x_g05_operational_discovery.py`: `9fab046145d155a62cf2958a2cf5491d7c9fde6566c9532e25fe2d2913f7073a`
+  - `experiments/preregistration/d112_5x_g05_operational_discovery.json`: `703956cd85bac3a6556cadcc1f0f12801c6648ec00e555491e47288dda851320`
+  - `experiments/d112_5x_g05_operational_discovery.py`: `0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf`
   - `experiments/d112_missing_move_discovery.py`: `8925251078e8c5b82b96570823208909c49d9b17c40437aa8926324e69f59c14`
   - `experiments/d112_placement_rival.py`: `f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda`
   - `experiments/d112_placement_discovery.py`: `2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a`

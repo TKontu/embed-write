@@ -474,9 +474,12 @@ def freeze(
 ) -> dict:
     """Step 1 D-034 freeze: write strictly freeze.json (+ optional preregistration record). ZERO np.load."""
     out = Path(out)
-    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    resolved_out = out.resolve()
+    if resolved_out.is_relative_to(mtm.REPO) and not resolved_out.is_relative_to(mtm.REPO / 'output'):
+        raise SystemExit('refused: output folder must lie outside tracked repository files (use output/...)')
     if (out / 'results.json').exists():
         raise SystemExit(f'refused: Step 2 results.json already exists at {out / "results.json"}')
+    out.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     verified = verify_inputs(
         mv84_dir=mv84_dir,
@@ -505,6 +508,16 @@ def freeze(
         'overreach_roles': sorted(OVERREACH_ROLES),
         'finding_role': FINDING_ROLE,
         'unsupported_window_plus_minus': 2,
+        'unsupported_window_distance_basis': 'true_in_para_idx_abs_diff_le_2',
+        'primary_agreement_mask': {
+            'unsupported': (
+                'teacher_role is not None and teacher_marks[cites_source] is not None '
+                'and teacher_marks[hedged] is not None'
+            ),
+            'overreach': 'teacher_role is not None and teacher_marks[boosted] is not None',
+            'volume_reporting': 'all_eval_sentences',
+            'secondary_diagnostic': 'all_eval_vs_teacher',
+        },
         'vocabulary_note': (
             'D-112 v3 uses explain_mechanism_or_cause and propose_or_recommend in place of D-090 '
             'interpret_or_conclude; interpret_or_conclude is retained in both role sets for scheme compatibility.'
@@ -681,6 +694,9 @@ def verify_freeze(
             raise SystemExit('refused: preregistration record mark_names mismatch')
         if rec.get('structural_counts') != verified['structural_counts']:
             raise SystemExit('refused: preregistration record structural_counts mismatch')
+        rec_body = {k: v for k, v in rec.items() if k not in ('status', 'freeze_sha256')}
+        if rec_body != frz:
+            raise SystemExit('refused: preregistration record body does not match freeze.json')
         record_sha = mtm._sha256_file(Path(record_path))
 
     return {
@@ -1453,23 +1469,29 @@ def evaluate_part_b_missing_move(
         # Inner 4-fold LOFO inside outer training folds != k
         in_move_l: list[float] = []
         in_bge_l: list[float] = []
+        in_lift_m_l: list[float] = []
+        in_lift_b_l: list[float] = []
         in_y_l: list[int] = []
         for f_in in tr_folds_list:
             in_tr = [s for s in tr_secs if s['fold'] != f_in]
             in_va = [s for s in tr_secs if s['fold'] == f_in and 2 <= len(s['m_set']) <= 7]
             for r in range(SUBSTANTIVE_ROLES):
-                lm, ym, _ = _fit_and_predict_role_fold(in_tr, in_va, r, 'mv84_move_cooc', use_teacher=False)
-                lb, yb, _ = _fit_and_predict_role_fold(in_tr, in_va, r, 'bge_topic', use_teacher=False)
+                lm, ym, base_m = _fit_and_predict_role_fold(in_tr, in_va, r, 'mv84_move_cooc', use_teacher=False)
+                lb, yb, base_b = _fit_and_predict_role_fold(in_tr, in_va, r, 'bge_topic', use_teacher=False)
                 if len(lm) == 0:
                     continue
                 if not np.array_equal(ym, yb):
                     raise SystemExit('refused: Part B inner-LOFO alignment mismatch')
                 in_move_l.extend(lm.tolist())
                 in_bge_l.extend(lb.tolist())
+                in_lift_m_l.extend((lm - _safe_logit(base_m)).tolist())
+                in_lift_b_l.extend((lb - _safe_logit(base_b)).tolist())
                 in_y_l.extend(ym.tolist())
 
         in_move = np.asarray(in_move_l, dtype=np.float64)
         in_bge = np.asarray(in_bge_l, dtype=np.float64)
+        in_lift_m = np.asarray(in_lift_m_l, dtype=np.float64)
+        in_lift_b = np.asarray(in_lift_b_l, dtype=np.float64)
         in_y = np.asarray(in_y_l, dtype=np.int8)
 
         mu_m = float(np.mean(in_move)) if len(in_move) else 0.0
@@ -1492,15 +1514,35 @@ def evaluate_part_b_missing_move(
                 best_pr = pnum
                 best_w = wf
 
+        mu_lm = float(np.mean(in_lift_m)) if len(in_lift_m) else 0.0
+        sd_lm = float(np.std(in_lift_m, ddof=0)) if len(in_lift_m) else 1.0
+        sd_lm = sd_lm if (math.isfinite(sd_lm) and sd_lm > STD_ATOL) else 1.0
+        mu_lb = float(np.mean(in_lift_b)) if len(in_lift_b) else 0.0
+        sd_lb = float(np.std(in_lift_b, ddof=0)) if len(in_lift_b) else 1.0
+        sd_lb = sd_lb if (math.isfinite(sd_lb) and sd_lb > STD_ATOL) else 1.0
+
+        zlm = (in_lift_m - mu_lm) / sd_lm
+        zlb = (in_lift_b - mu_lb) / sd_lb
+        best_w_lift = float(HYBRID_W_GRID[0])
+        best_pr_lift = -1.0
+        for w in HYBRID_W_GRID:
+            wf = float(w)
+            comb_lift = wf * zlm + (1.0 - wf) * zlb
+            pv_lift = compute_pr_auc(comb_lift, in_y)
+            pnum_lift = -1.0 if pv_lift is None else float(pv_lift)
+            if pnum_lift > best_pr_lift + TIE_ATOL:
+                best_pr_lift = pnum_lift
+                best_w_lift = wf
+
         va_mask = folds_ref == k
         if np.any(va_mask):
             zm_va = (logits_by_arm['mv84_move_cooc'][va_mask] - mu_m) / sd_m
             zb_va = (logits_by_arm['bge_topic'][va_mask] - mu_b) / sd_b
             hyb_logits[va_mask] = best_w * zm_va + (1.0 - best_w) * zb_va
-            # For log-odds lift view, blend lifts with the same OOF w_k*
-            lm_va = (lifts_by_arm['mv84_move_cooc'][va_mask] - mu_m) / sd_m
-            lb_va = (lifts_by_arm['bge_topic'][va_mask] - mu_b) / sd_b
-            hyb_lifts[va_mask] = best_w * lm_va + (1.0 - best_w) * lb_va
+            # For log-odds lift view, standardize and blend strictly with lift-specific inner-LOFO stats and w_star_lift
+            lm_va = (lifts_by_arm['mv84_move_cooc'][va_mask] - mu_lm) / sd_lm
+            lb_va = (lifts_by_arm['bge_topic'][va_mask] - mu_lb) / sd_lb
+            hyb_lifts[va_mask] = best_w_lift * lm_va + (1.0 - best_w_lift) * lb_va
 
         hyb_folds[str(k)] = {
             'w_star': best_w,
@@ -1509,6 +1551,12 @@ def evaluate_part_b_missing_move(
             'sigma_move': sd_m,
             'mu_bge': mu_b,
             'sigma_bge': sd_b,
+            'w_star_lift': best_w_lift,
+            'inner_oof_lift_pr_auc': None if best_pr_lift < 0.0 else best_pr_lift,
+            'mu_lift_move': mu_lm,
+            'sigma_lift_move': sd_lm,
+            'mu_lift_bge': mu_lb,
+            'sigma_lift_bge': sd_lb,
         }
 
     logits_by_arm['hybrid_oof'] = hyb_logits
@@ -1581,13 +1629,14 @@ def _fire_derived_rules(
         by_para.setdefault((rec['doc'], rec['section'], int(rec['para_idx'])), []).append(idx)
         by_sec.setdefault((rec['doc'], rec['section']), []).append(idx)
 
-    # Sort each paragraph by in_para_idx
+    # Sort each paragraph by in_para_idx and check true paragraph-index distance <= 2
     for p_key, idxs in by_para.items():
         idxs.sort(key=lambda i: int(records[i]['in_para_idx']))
-        m_len = len(idxs)
-        has_support = [
-            (mark_getter(records[i], 'cites_source') == 1) or (mark_getter(records[i], 'quantified') == 1)
-            for i in idxs
+        in_para_indices = [int(records[i]['in_para_idx']) for i in idxs]
+        support_in_para = [
+            in_para_indices[pos]
+            for pos, i in enumerate(idxs)
+            if (mark_getter(records[i], 'cites_source') == 1) or (mark_getter(records[i], 'quantified') == 1)
         ]
         for pos, idx in enumerate(idxs):
             rec = records[idx]
@@ -1596,9 +1645,8 @@ def _fire_derived_rules(
                 continue
             if mark_getter(rec, 'cites_source') != 0 or mark_getter(rec, 'hedged') != 0:
                 continue
-            lo = max(0, pos - 2)
-            hi = min(m_len, pos + 3)
-            if any(has_support[j] for j in range(lo, hi)):
+            cur_in_para_idx = in_para_indices[pos]
+            if any(abs(sup_idx - cur_in_para_idx) <= 2 for sup_idx in support_in_para):
                 continue
             unsupported[idx] = 1
 
@@ -1693,6 +1741,7 @@ def _evaluate_binary_agreement(
                 r_vals.append(rb)
 
     return {
+        'n_sentences': int(len(p)),
         'kappa': _summarize_boot_vals(k_fig, k_vals, n_docs),
         'precision': _summarize_boot_vals(p_fig, p_vals, n_docs),
         'recall': _summarize_boot_vals(r_fig, r_vals, n_docs),
@@ -1758,28 +1807,67 @@ def evaluate_part_c_derived_signals(
     for rec in records:
         rec.pop('_boosted_oof_bin', None)
 
+    # Primary agreement masks: strictly sentences where required teacher labels are agreed
+    unsup_agreed_mask = np.asarray(
+        [
+            (r['teacher_role'] is not None)
+            and (r['teacher_marks'].get('cites_source') is not None)
+            and (r['teacher_marks'].get('hedged') is not None)
+            for r in records
+        ],
+        dtype=bool,
+    )
+    over_agreed_mask = np.asarray(
+        [
+            (r['teacher_role'] is not None)
+            and (r['teacher_marks'].get('boosted') is not None)
+            for r in records
+        ],
+        dtype=bool,
+    )
+    unsup_docs_agreed = [d for d, keep in zip(docs, unsup_agreed_mask) if keep]
+    over_docs_agreed = [d for d, keep in zip(docs, over_agreed_mask) if keep]
+
     return {
         'boosted_oof_thresholds': boosted_fold_thresholds,
         'unsupported': {
+            'n_total_eval': len(records),
+            'n_agreed_eval': int(np.sum(unsup_agreed_mask)),
             'teacher': _summarize_signal_rates(t_unsup, docs, all_docs),
             'mv84_050': _summarize_signal_rates(m050_unsup, docs, all_docs),
             'mv84_050_vs_teacher': _evaluate_binary_agreement(
+                m050_unsup[unsup_agreed_mask], t_unsup[unsup_agreed_mask], unsup_docs_agreed, all_docs=all_docs,
+                bootstrap_draws=bootstrap_draws, bootstrap_seed=bootstrap_seed,
+            ),
+            'all_eval_vs_teacher': _evaluate_binary_agreement(
                 m050_unsup, t_unsup, docs, all_docs=all_docs,
                 bootstrap_draws=bootstrap_draws, bootstrap_seed=bootstrap_seed,
             ),
         },
         'overreach': {
+            'n_total_eval': len(records),
+            'n_agreed_eval': int(np.sum(over_agreed_mask)),
             'teacher': _summarize_signal_rates(t_over, docs, all_docs),
             'mv84_050': _summarize_signal_rates(m050_over, docs, all_docs),
             'mv84_oof': _summarize_signal_rates(moof_over, docs, all_docs),
             'mv84_050_vs_teacher': _evaluate_binary_agreement(
-                m050_over, t_over, docs, all_docs=all_docs,
+                m050_over[over_agreed_mask], t_over[over_agreed_mask], over_docs_agreed, all_docs=all_docs,
                 bootstrap_draws=bootstrap_draws, bootstrap_seed=bootstrap_seed + 1,
             ),
             'mv84_oof_vs_teacher': _evaluate_binary_agreement(
-                moof_over, t_over, docs, all_docs=all_docs,
+                moof_over[over_agreed_mask], t_over[over_agreed_mask], over_docs_agreed, all_docs=all_docs,
                 bootstrap_draws=bootstrap_draws, bootstrap_seed=bootstrap_seed + 2,
             ),
+            'all_eval_vs_teacher': {
+                'mv84_050': _evaluate_binary_agreement(
+                    m050_over, t_over, docs, all_docs=all_docs,
+                    bootstrap_draws=bootstrap_draws, bootstrap_seed=bootstrap_seed + 1,
+                ),
+                'mv84_oof': _evaluate_binary_agreement(
+                    moof_over, t_over, docs, all_docs=all_docs,
+                    bootstrap_draws=bootstrap_draws, bootstrap_seed=bootstrap_seed + 2,
+                ),
+            },
         },
     }
 
@@ -2004,14 +2092,23 @@ def _load_mv84_aligned_records(
             if arr_key not in npz:
                 raise SystemExit(f'refused: mv84/predictions.npz missing {arr_key}')
             p_m = np.asarray(npz[arr_key], dtype=np.float64)
-            if p_m.ndim != 3 or p_m.shape[1] != total_sents:
-                raise SystemExit(f'refused: {arr_key} shape mismatch {p_m.shape}')
+            if (
+                p_m.ndim != 3
+                or p_m.shape[0] != p_role_all.shape[0]
+                or p_m.shape[1] != total_sents
+                or p_m.shape[2] != 2
+            ):
+                raise SystemExit(
+                    f'refused: {arr_key} shape {p_m.shape} != ({p_role_all.shape[0]}, {total_sents}, 2)'
+                )
             if not np.all(np.isfinite(p_m)):
                 raise SystemExit(f'refused: non-finite values in {arr_key}')
             mean_marks[m_name] = p_m.mean(axis=0)[:, mark_yes_idx[m_name]]
 
     role_to_idx = {r: i for i, r in enumerate(role_classes)}
     records: list[dict] = []
+    n_agreed_roles = 0
+    n_agreed_marks = 0
     for meta in sec_sent_meta:
         g = meta['global_idx']
         row = meta['row']
@@ -2019,22 +2116,34 @@ def _load_mv84_aligned_records(
         mv84_role_idx = int(np.argmax(p_r9))
         mv84_role_name = role_classes[mv84_role_idx]
 
-        # Extract teacher agreed role & marks
+        # Extract teacher agreed role & marks from {'A', 'B', 'soft'} schema
         role_cell = row.get('role')
-        t_role = role_cell.get('agreed') if isinstance(role_cell, dict) else role_cell
+        t_role = (
+            role_cell['A']
+            if (isinstance(role_cell, dict) and role_cell.get('A') is not None and role_cell.get('A') == role_cell.get('B'))
+            else None
+        )
         if t_role not in role_to_idx:
             t_role = None
         t_role_idx = role_to_idx[t_role] if t_role is not None else None
+        if t_role is not None:
+            n_agreed_roles += 1
 
         marks_cell = row.get('marks') or {}
         t_marks: dict[str, int | None] = {}
         for m_name in mark_names:
             mc = marks_cell.get(m_name)
-            val = mc.get('agreed') if isinstance(mc, dict) else mc
-            if val == 'yes':
-                t_marks[m_name] = 1
-            elif val == 'no':
-                t_marks[m_name] = 0
+            if isinstance(mc, dict):
+                a_val = mc.get('A')
+                b_val = mc.get('B')
+                if a_val == 'yes' and b_val == 'yes':
+                    t_marks[m_name] = 1
+                    n_agreed_marks += 1
+                elif a_val == 'no' and b_val == 'no':
+                    t_marks[m_name] = 0
+                    n_agreed_marks += 1
+                else:
+                    t_marks[m_name] = None
             else:
                 t_marks[m_name] = None
 
@@ -2058,6 +2167,11 @@ def _load_mv84_aligned_records(
             'mv84_mark_probs': mv84_m_probs,
             'passing_marks_probs': passing_probs,
         })
+
+    if n_agreed_roles <= 0:
+        raise SystemExit('refused: zero agreed teacher roles found in mv84/table_compat.jsonl')
+    if n_agreed_marks <= 0:
+        raise SystemExit('refused: zero agreed teacher marks found in mv84/table_compat.jsonl')
 
     all_docs = sorted(fold_of_doc)
     return records, all_docs, fold_of_doc

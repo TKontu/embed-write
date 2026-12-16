@@ -138,15 +138,15 @@ def _build_synthetic_mv91_fixture(
                     }
 
                     if corrupt_labels_for_blindness:
-                        role_cell = {'a': 'FORBIDDEN_SENTINEL', 'b': 'FORBIDDEN_SENTINEL', 'agreed': 'FORBIDDEN_SENTINEL'}
-                        marks_cell = {m: {'a': 'FORBIDDEN', 'b': 'FORBIDDEN', 'agreed': 'FORBIDDEN'} for m in MARKS_9}
+                        role_cell = {'A': 'FORBIDDEN_SENTINEL', 'B': 'FORBIDDEN_SENTINEL', 'soft': None}
+                        marks_cell = {m: {'A': 'FORBIDDEN', 'B': 'FORBIDDEN', 'soft': None} for m in MARKS_9}
                     else:
-                        role_cell = {'a': r_name, 'b': r_name, 'agreed': r_name}
+                        role_cell = {'A': r_name, 'B': r_name, 'soft': {r_name: 1.0}}
                         marks_cell = {
                             m: {
-                                'a': 'yes' if mark_vals[m] else 'no',
-                                'b': 'yes' if mark_vals[m] else 'no',
-                                'agreed': 'yes' if mark_vals[m] else 'no',
+                                'A': 'yes' if mark_vals[m] else 'no',
+                                'B': 'yes' if mark_vals[m] else 'no',
+                                'soft': 1.0 if mark_vals[m] else 0.0,
                             }
                             for m in MARKS_9
                         }
@@ -435,6 +435,13 @@ class TestMV91G05OperationalDiscovery(unittest.TestCase):
                 )
             self.assertEqual(len(w_run), 0, f'Unexpected RuntimeWarnings in run: {w_run}')
             part_b = res['part_b_missing_move']
+            for fold_k, finfo in part_b['hybrid_oof_folds'].items():
+                self.assertIn('w_star_lift', finfo)
+                self.assertIn(round(finfo['w_star_lift'], 2), g05.HYBRID_W_GRID)
+                self.assertIn('mu_lift_move', finfo)
+                self.assertIn('sigma_lift_move', finfo)
+                self.assertIn('mu_lift_bge', finfo)
+                self.assertIn('sigma_lift_bge', finfo)
             for view in ('raw_prob', 'log_odds_lift'):
                 self.assertIn(view, part_b)
                 for arm in ('length_base_rate', 'mv84_move_cooc', 'mv84_move_plus_marks', 'bge_topic', 'hybrid_oof'):
@@ -450,6 +457,53 @@ class TestMV91G05OperationalDiscovery(unittest.TestCase):
                     ):
                         self.assertIn(metric, m)
                         self.assertIsNotNone(m[metric]['figure'])
+
+    def test_part_b_hybrid_oof_lift_view_uses_lift_stats(self) -> None:
+        # With paras_per_sec=2 (3 roles per section out of 8), role base rates are < 0.5
+        # so inner-LOFO lifts = logit - logit(base_r) have distinct mean/std from raw logits.
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_synthetic_mv91_fixture(
+                Path(td), n_docs=10, sections_per_doc=3, paras_per_sec=2, sents_per_para=2, dim=12, seed=91029,
+            )
+            recs, all_docs, fold_of_doc = g05._load_mv84_aligned_records(
+                fx['mv84_dir'], fx['units_path'], fx['vectors_dir'], ROLES_9, MARKS_9,
+            )
+            by_sec: dict[tuple[str, str], list[dict]] = {}
+            for r in recs:
+                by_sec.setdefault((r['doc'], r['section']), []).append(r)
+            sections_mv84 = []
+            sections_teacher = []
+            for (doc, sec), srecs in sorted(by_sec.items()):
+                fold = srecs[0]['fold']
+                mv_sub = [
+                    {**r, 'hard_role_idx': r['mv84_role_idx']}
+                    for r in srecs if r['mv84_role_idx'] < g05.SUBSTANTIVE_ROLES
+                ]
+                sections_mv84.append({
+                    'doc': doc, 'section': sec, 'fold': fold,
+                    'recs': mv_sub, 'm_set': frozenset(r['hard_role_idx'] for r in mv_sub),
+                })
+                t_sub = [
+                    {**r, 'hard_role_idx': r['teacher_role_idx']}
+                    for r in srecs if r['teacher_role_idx'] is not None and r['teacher_role_idx'] < g05.SUBSTANTIVE_ROLES
+                ]
+                sections_teacher.append({
+                    'doc': doc, 'section': sec, 'fold': fold,
+                    'recs': t_sub, 'm_set': frozenset(r['hard_role_idx'] for r in t_sub),
+                })
+
+            part_b = g05.evaluate_part_b_missing_move(
+                sections_mv84, sections_teacher,
+                all_docs=all_docs, fold_of_doc=fold_of_doc,
+                n_folds=5, bootstrap_draws=50, bootstrap_seed=g05.PART_B_SEED,
+            )
+            self.assertEqual(len(part_b['hybrid_oof_folds']), 5)
+            for finfo in part_b['hybrid_oof_folds'].values():
+                self.assertIn(round(finfo['w_star_lift'], 2), g05.HYBRID_W_GRID)
+                self.assertGreater(abs(finfo['mu_lift_move'] - finfo['mu_move']), 0.3)
+                self.assertGreater(abs(finfo['mu_lift_bge'] - finfo['mu_bge']), 0.3)
+                self.assertGreater(finfo['sigma_lift_move'], 0.0)
+                self.assertGreater(finfo['sigma_lift_bge'], 0.0)
 
     def test_part_c_derived_writer_signals_exact_rules(self) -> None:
         # Paragraph 0 of doc-00 sec-00: 5 sentences testing +-2 neighbor suppression
@@ -528,6 +582,145 @@ class TestMV91G05OperationalDiscovery(unittest.TestCase):
         self.assertEqual(over_t['total_flags'], 1)
         self.assertEqual(over_m['total_flags'], 1)
         self.assertAlmostEqual(res['overreach']['mv84_050_vs_teacher']['kappa']['figure'], 1.0, places=6)
+
+    def test_part_c_non_contiguous_in_para_idx_support_window(self) -> None:
+        # Paragraph 0: eval sentences at in_para_idx=0 and in_para_idx=4 (gap of 3 non-eval sentences).
+        # Distance |4 - 0| = 4 > 2 must NOT suppress sentence 0.
+        # Paragraph 1: eval sentences at in_para_idx=0 and in_para_idx=2.
+        # Distance |2 - 0| = 2 <= 2 MUST suppress sentence 0.
+        records = [
+            {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 0, 'in_para_idx': 0, 'fold': 0,
+             'teacher_role': 'report_finding_or_observation', 'mv84_role': 'report_finding_or_observation',
+             'teacher_marks': {'cites_source': 0, 'hedged': 0, 'quantified': 0, 'boosted': 0},
+             'mv84_mark_probs': {'cites_source': 0.1, 'hedged': 0.1, 'quantified': 0.1, 'boosted': 0.1}},
+            {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 0, 'in_para_idx': 4, 'fold': 0,
+             'teacher_role': 'other', 'mv84_role': 'other',
+             'teacher_marks': {'cites_source': 1, 'hedged': 0, 'quantified': 0, 'boosted': 0},
+             'mv84_mark_probs': {'cites_source': 0.9, 'hedged': 0.1, 'quantified': 0.1, 'boosted': 0.1}},
+            {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 1, 'in_para_idx': 0, 'fold': 0,
+             'teacher_role': 'report_finding_or_observation', 'mv84_role': 'report_finding_or_observation',
+             'teacher_marks': {'cites_source': 0, 'hedged': 0, 'quantified': 0, 'boosted': 0},
+             'mv84_mark_probs': {'cites_source': 0.1, 'hedged': 0.1, 'quantified': 0.1, 'boosted': 0.1}},
+            {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 1, 'in_para_idx': 2, 'fold': 0,
+             'teacher_role': 'other', 'mv84_role': 'other',
+             'teacher_marks': {'cites_source': 1, 'hedged': 0, 'quantified': 0, 'boosted': 0},
+             'mv84_mark_probs': {'cites_source': 0.9, 'hedged': 0.1, 'quantified': 0.1, 'boosted': 0.1}},
+        ]
+        unsup_t, _ = g05._fire_derived_rules(
+            records,
+            role_getter=lambda r: r['teacher_role'],
+            mark_getter=lambda r, m: r['teacher_marks'].get(m),
+        )
+        self.assertEqual(unsup_t.tolist(), [1, 0, 0, 0])
+
+    def test_part_c_disagreed_teacher_rows_excluded_from_primary_agreement(self) -> None:
+        records = [
+            # Agreed positive unsupported (doc-00, para 0)
+            {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 0, 'in_para_idx': 0, 'fold': 0,
+             'teacher_role': 'report_finding_or_observation', 'mv84_role': 'report_finding_or_observation',
+             'teacher_marks': {'cites_source': 0, 'hedged': 0, 'quantified': 0, 'boosted': 0},
+             'mv84_mark_probs': {'cites_source': 0.1, 'hedged': 0.1, 'quantified': 0.1, 'boosted': 0.1}},
+            # Agreed negative (hedged finding -> enables overreach in sec-00)
+            {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 1, 'in_para_idx': 0, 'fold': 0,
+             'teacher_role': 'report_finding_or_observation', 'mv84_role': 'report_finding_or_observation',
+             'teacher_marks': {'cites_source': 0, 'hedged': 1, 'quantified': 1, 'boosted': 0},
+             'mv84_mark_probs': {'cites_source': 0.1, 'hedged': 0.9, 'quantified': 0.9, 'boosted': 0.1}},
+            # Agreed positive overreach
+            {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 1, 'in_para_idx': 1, 'fold': 0,
+             'teacher_role': 'explain_mechanism_or_cause', 'mv84_role': 'explain_mechanism_or_cause',
+             'teacher_marks': {'cites_source': 0, 'hedged': 0, 'quantified': 0, 'boosted': 1},
+             'mv84_mark_probs': {'cites_source': 0.1, 'hedged': 0.1, 'quantified': 0.1, 'boosted': 0.9}},
+            # Disagreed teacher role (None) where MV-84 fires unsupported AND overreach
+            {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 2, 'in_para_idx': 0, 'fold': 0,
+             'teacher_role': None, 'mv84_role': 'explain_mechanism_or_cause',
+             'teacher_marks': {'cites_source': 0, 'hedged': 0, 'quantified': 0, 'boosted': 1},
+             'mv84_mark_probs': {'cites_source': 0.1, 'hedged': 0.1, 'quantified': 0.1, 'boosted': 0.9}},
+            # Disagreed teacher cites_source (None) where MV-84 fires unsupported
+            {'doc': 'doc-01', 'section': 'sec-00', 'para_idx': 0, 'in_para_idx': 0, 'fold': 1,
+             'teacher_role': 'report_finding_or_observation', 'mv84_role': 'report_finding_or_observation',
+             'teacher_marks': {'cites_source': None, 'hedged': 0, 'quantified': 0, 'boosted': 0},
+             'mv84_mark_probs': {'cites_source': 0.1, 'hedged': 0.1, 'quantified': 0.1, 'boosted': 0.1}},
+            # Disagreed teacher boosted (None) where MV-84 fires overreach (in sec-00 of doc-00)
+            {'doc': 'doc-00', 'section': 'sec-00', 'para_idx': 3, 'in_para_idx': 0, 'fold': 0,
+             'teacher_role': 'propose_or_recommend', 'mv84_role': 'propose_or_recommend',
+             'teacher_marks': {'cites_source': 1, 'hedged': 0, 'quantified': 0, 'boosted': None},
+             'mv84_mark_probs': {'cites_source': 0.9, 'hedged': 0.1, 'quantified': 0.1, 'boosted': 0.9}},
+        ]
+        res = g05.evaluate_part_c_derived_signals(
+            records,
+            all_docs=['doc-00', 'doc-01'],
+            n_folds=2,
+            bootstrap_draws=50,
+            bootstrap_seed=g05.PART_C_SEED,
+        )
+        # Unsupported: 4 agreed rows (rows 0, 1, 2, 5); rows 3 (role=None) and 4 (cites=None) excluded from primary
+        u = res['unsupported']
+        self.assertEqual(u['n_total_eval'], 6)
+        self.assertEqual(u['n_agreed_eval'], 4)
+        self.assertEqual(u['mv84_050']['n_sentences'], 6)
+        self.assertEqual(u['mv84_050']['total_flags'], 3)  # rows 0, 3, 4
+        self.assertEqual(u['mv84_050_vs_teacher']['n_sentences'], 4)
+        self.assertAlmostEqual(u['mv84_050_vs_teacher']['precision']['figure'], 1.0, places=6)
+        self.assertAlmostEqual(u['mv84_050_vs_teacher']['kappa']['figure'], 1.0, places=6)
+        # Secondary all_eval_vs_teacher includes all 6 rows and has lower precision (1/3)
+        self.assertEqual(u['all_eval_vs_teacher']['n_sentences'], 6)
+        self.assertLess(u['all_eval_vs_teacher']['precision']['figure'], 0.5)
+
+        # Overreach: 4 agreed rows (rows 0, 1, 2, 4); rows 3 (role=None) and 5 (boosted=None) excluded from primary
+        o = res['overreach']
+        self.assertEqual(o['n_total_eval'], 6)
+        self.assertEqual(o['n_agreed_eval'], 4)
+        self.assertEqual(o['mv84_050']['total_flags'], 3)  # rows 2, 3, 5
+        self.assertEqual(o['mv84_050_vs_teacher']['n_sentences'], 4)
+        self.assertAlmostEqual(o['mv84_050_vs_teacher']['precision']['figure'], 1.0, places=6)
+        self.assertAlmostEqual(o['mv84_050_vs_teacher']['kappa']['figure'], 1.0, places=6)
+        self.assertEqual(o['all_eval_vs_teacher']['mv84_050']['n_sentences'], 6)
+        self.assertLess(o['all_eval_vs_teacher']['mv84_050']['precision']['figure'], 0.5)
+
+    def test_teacher_schema_ab_disagreements_and_npz_shape_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_synthetic_mv91_fixture(Path(td), n_docs=5, sections_per_doc=2, paras_per_sec=2, sents_per_para=2, dim=8)
+            # Inject teacher A!=B disagreement on row 0 (role & cites_source)
+            tbl_path = fx['mv84_dir'] / 'table_compat.jsonl'
+            rows = [json.loads(line) for line in tbl_path.read_text(encoding='utf-8').splitlines() if line.strip()]
+            rows[0]['role'] = {'A': ROLES_9[0], 'B': ROLES_9[1], 'soft': {ROLES_9[0]: 0.5, ROLES_9[1]: 0.5}}
+            rows[0]['marks']['cites_source'] = {'A': 'yes', 'B': 'no', 'soft': 0.5}
+            _write_jsonl(tbl_path, rows)
+
+            recs, _docs, _folds = g05._load_mv84_aligned_records(
+                fx['mv84_dir'], fx['units_path'], fx['vectors_dir'], ROLES_9, MARKS_9,
+            )
+            self.assertIsNone(recs[0]['teacher_role'])
+            self.assertIsNone(recs[0]['teacher_role_idx'])
+            self.assertIsNone(recs[0]['teacher_marks']['cites_source'])
+            self.assertIsNotNone(recs[1]['teacher_role'])
+            self.assertIn(recs[1]['teacher_marks']['cites_source'], (0, 1))
+
+            # Fail-closed when mark array in predictions.npz has wrong shape[0] or shape[2] != 2
+            npz_path = fx['mv84_dir'] / 'predictions.npz'
+            with np.load(npz_path) as orig_npz:
+                bad_npz = {k: np.array(orig_npz[k]) for k in orig_npz.files}
+            bad_npz['shared__hedged'] = bad_npz['shared__hedged'][:2]  # K=2 != 3
+            np.savez(npz_path, **bad_npz)
+            with self.assertRaises(SystemExit):
+                g05._load_mv84_aligned_records(
+                    fx['mv84_dir'], fx['units_path'], fx['vectors_dir'], ROLES_9, MARKS_9,
+                )
+
+            # Restore npz and test fail-closed when zero agreed teacher roles exist
+            with np.load(npz_path) as orig_npz:
+                restored = {k: np.array(orig_npz[k]) for k in orig_npz.files}
+            restored['shared__hedged'] = np.concatenate(
+                [restored['shared__hedged'], restored['shared__hedged'][:1]], axis=0,
+            )
+            np.savez(npz_path, **restored)
+            for r in rows:
+                r['role'] = {'A': ROLES_9[0], 'B': ROLES_9[1], 'soft': None}
+            _write_jsonl(tbl_path, rows)
+            with self.assertRaises(SystemExit):
+                g05._load_mv84_aligned_records(
+                    fx['mv84_dir'], fx['units_path'], fx['vectors_dir'], ROLES_9, MARKS_9,
+                )
 
     def test_evaluate_verdicts_all_branches(self) -> None:
         def _arm(p50: float, r50: float, ff50: float, pr: float) -> dict:
@@ -641,6 +834,32 @@ class TestMV91G05OperationalDiscovery(unittest.TestCase):
                     bootstrap_draws=20,
                 )
             fx['record_path'].write_text(orig_rec, encoding='utf-8')
+
+            # 2b. Mutated preregistration body (e.g. verdict_rules) with intact freeze_sha256 fails verify_freeze
+            rec_obj2 = json.loads(orig_rec)
+            rec_obj2['seeds']['part_a_boot'] = 999999
+            _write_json(fx['record_path'], rec_obj2)
+            with self.assertRaises(SystemExit):
+                g05.verify_freeze(
+                    out=fx['mv91_out'],
+                    mv84_dir=fx['mv84_dir'],
+                    units_path=fx['units_path'],
+                    vectors_dir=fx['vectors_dir'],
+                    record_path=fx['record_path'],
+                    expected_sha256=fx['expected_sha256'],
+                )
+            fx['record_path'].write_text(orig_rec, encoding='utf-8')
+
+            # 2c. Guard freeze() against writing inside tracked repo outside output/
+            with self.assertRaises(SystemExit):
+                g05.freeze(
+                    mv84_dir=fx['mv84_dir'],
+                    units_path=fx['units_path'],
+                    vectors_dir=fx['vectors_dir'],
+                    out=g05.mtm.REPO / 'experiments' / '_forbidden_mv91_out',
+                    record_path=fx['record_path'],
+                    expected_sha256=fx['expected_sha256'],
+                )
 
             # 3. Mutated code_sha256 in freeze.json fails verify_freeze
             frz_path = fx['mv91_out'] / 'freeze.json'
