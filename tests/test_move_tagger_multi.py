@@ -328,6 +328,111 @@ class PlanAndValidationTests(unittest.TestCase):
             self.assertEqual(summary['active_heads'], ['role', 'flag_a', 'flag_b'])
             self.assertEqual(summary['skip_marks'], ['rule_skip'])
 
+    def test_mark_pos_weights_validation_refuses_invalid_configs(self):
+        report_marks = ['flag_a', 'flag_b', 'rule_skip']
+        # Valid: omitted, None, {}, or positive finite numbers for active binary marks
+        for valid_mpw in (None, {}, {'flag_a': 2.5}, {'flag_a': 1, 'flag_b': 0.5}):
+            cfg = invented_config(active=['role', 'flag_a', 'flag_b'], skip_marks=['rule_skip'])
+            if valid_mpw is not None:
+                cfg['heads']['mark_pos_weights'] = valid_mpw
+            else:
+                cfg['heads']['mark_pos_weights'] = None
+            mtm.check_config(cfg, report_marks)
+
+        bad_cases = [
+            ('non_dict_list', ['flag_a']),
+            ('non_dict_float', 2.0),
+            ('non_dict_str', 'flag_a'),
+            ('non_dict_bool', True),
+            ('role_key', {'role': 2.0}),
+            ('skipped_mark_key', {'rule_skip': 2.0}),
+            ('unknown_head_key', {'does_not_exist': 2.0}),
+            ('bool_true_val', {'flag_a': True}),
+            ('bool_false_val', {'flag_a': False}),
+            ('zero_int_val', {'flag_a': 0}),
+            ('zero_float_val', {'flag_a': 0.0}),
+            ('negative_val', {'flag_a': -1.5}),
+            ('nan_val', {'flag_a': float('nan')}),
+            ('inf_val', {'flag_a': float('inf')}),
+            ('neginf_val', {'flag_a': float('-inf')}),
+            ('str_val', {'flag_a': '2.0'}),
+            ('none_val', {'flag_a': None}),
+        ]
+        for label, bad_mpw in bad_cases:
+            with self.subTest(case=label):
+                cfg = invented_config(active=['role', 'flag_a', 'flag_b'], skip_marks=['rule_skip'])
+                cfg['heads']['mark_pos_weights'] = bad_mpw
+                with self.assertRaisesRegex(SystemExit, 'mark_pos_weights'):
+                    mtm.check_config(cfg, report_marks)
+
+    def test_class_share_loss_weighted_and_backward_compat(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            paths = invented_dataset(root, docs=6, folds=2, sents_per_sec=4)
+            # Make flag_a imbalanced (only 1 yes per 4 sentences) so weighting changes class_share_loss
+            rows = [json.loads(line) for line in paths['table'].read_text(encoding='utf-8').splitlines()]
+            for r in rows:
+                if r['use'] == 'main':
+                    is_yes = (r['sentence'] == 0)
+                    r['marks']['flag_a'] = {
+                        'A': 'yes' if is_yes else 'no',
+                        'B': 'yes' if is_yes else 'no',
+                        'soft': 1.0 if is_yes else 0.0,
+                    }
+            _write_jsonl(paths['table'], rows)
+
+            # 1) Omitted vs None vs {} produce identical class_share_loss and plan snapshots (excluding config hash)
+            cfg_base = invented_config()
+            _write_json(paths['config'], cfg_base)
+            plan_base = mtm.build_plan(paths)
+
+            cfg_none = invented_config()
+            cfg_none['heads']['mark_pos_weights'] = None
+            _write_json(paths['config'], cfg_none)
+            plan_none = mtm.build_plan(paths)
+
+            cfg_empty = invented_config()
+            cfg_empty['heads']['mark_pos_weights'] = {}
+            _write_json(paths['config'], cfg_empty)
+            plan_empty = mtm.build_plan(paths)
+
+            self.assertEqual(plan_base.class_share_loss, plan_none.class_share_loss)
+            self.assertEqual(plan_base.class_share_loss, plan_empty.class_share_loss)
+
+            # 2) pos_weight=1.0 equals unweighted class_share_loss_of exactly
+            fold0_train = [u for u in plan_base.units if u['fold'] != 0]
+            csl_none = mtm.class_share_loss_of(fold0_train, 'flag_a', pos_weight=None)
+            csl_one = mtm.class_share_loss_of(fold0_train, 'flag_a', pos_weight=1.0)
+            self.assertEqual(csl_none, csl_one)
+
+            # 3) pos_weight=3.0 matches closed-form weighted class-share loss and is stored in plan.json
+            w = 3.0
+            csl_w = mtm.class_share_loss_of(fold0_train, 'flag_a', pos_weight=w)
+            pooled = np.concatenate([u['targets']['shared']['flag_a'] for u in fold0_train], axis=0).sum(axis=0)
+            class_w = np.array([1.0, w], dtype=np.float64)
+            w_pooled = pooled * class_w
+            share = w_pooled / float(w_pooled.sum())
+            log_share = np.log(share)
+            expected_units = []
+            for u in fold0_train:
+                t = u['targets']['shared']['flag_a']
+                has = t.sum(axis=1) > 0
+                tw = t[has] * class_w
+                expected_units.append(float(-(tw @ log_share).sum() / float(tw.sum())))
+            self.assertAlmostEqual(csl_w, float(np.mean(expected_units)), places=12)
+            self.assertNotAlmostEqual(csl_w, csl_none, places=4)
+
+            cfg_w = invented_config()
+            cfg_w['heads']['mark_pos_weights'] = {'flag_a': w}
+            _write_json(paths['config'], cfg_w)
+            out = root / 'run_weighted'
+            mtm.plan(paths, out)
+            plan_json = json.loads((out / 'plan.json').read_text(encoding='utf-8'))
+            self.assertAlmostEqual(plan_json['class_share_loss'][0]['flag_a'], round(csl_w, 6), places=6)
+            # Unweighted heads remain identical
+            self.assertEqual(plan_json['class_share_loss'][0]['role'], round(plan_base.class_share_loss[0]['role'], 6))
+            self.assertEqual(plan_json['class_share_loss'][0]['flag_b'], round(plan_base.class_share_loss[0]['flag_b'], 6))
+
 
 class MaskingTests(unittest.TestCase):
     def test_counts_false_top_up_and_null_masking(self):
@@ -910,6 +1015,151 @@ class TorchTinyEncoderTests(unittest.TestCase):
             # Verify safetensors weights exist on disk
             st_files = list(out.glob('fold-*/*.safetensors'))
             self.assertGreaterEqual(len(st_files), 16)
+
+    def test_weighted_loss_exactness_gradients_and_stall_baseline_parity(self):
+        import torch
+
+        logits = torch.tensor(
+            [[1.2, -0.4], [-0.3, 0.9], [0.5, 0.5], [2.0, -1.0]],
+            dtype=torch.float64,
+            requires_grad=True,
+        )
+        # Mix of hard, soft, and masked (all-zero) binary targets; col 0 = 'no', col 1 = 'yes'
+        target = torch.tensor(
+            [[1.0, 0.0], [0.25, 0.75], [0.0, 0.0], [0.0, 1.0]],
+            dtype=torch.float64,
+        )
+
+        # 1) pos_weight=None and pos_weight=1.0 match to <= 1e-12
+        loss_none = mtm.TorchEngine._loss_of(logits, target)
+        loss_one = mtm.TorchEngine._loss_of(logits, target, pos_weight=1.0)
+        self.assertLessEqual(abs(float(loss_none.item()) - float(loss_one.item())), 1e-12)
+
+        # 2) Exact match against closed-form formula on soft + hard targets with masked row
+        w = 4.0
+        loss_w = mtm.TorchEngine._loss_of(logits, target, pos_weight=w)
+        log_p = torch.log_softmax(logits.detach(), dim=1).numpy()
+        t_np = target.numpy()
+        has = t_np.sum(axis=1) > 0
+        wt = t_np[has] * np.array([1.0, w], dtype=np.float64)
+        expected = float(-(wt * log_p[has]).sum() / wt.sum())
+        self.assertLessEqual(abs(float(loss_w.item()) - expected), 1e-12)
+
+        # 3) Finite non-zero gradients
+        loss_w.backward()
+        self.assertIsNotNone(logits.grad)
+        self.assertTrue(bool(torch.isfinite(logits.grad).all()))
+        self.assertGreater(float(logits.grad.abs().sum().item()), 0.0)
+
+        # 4) Missed positive ('yes') incurs strictly higher loss than missed negative ('no') when w > 1.0
+        # Pair of sentences: one 'no', one 'yes'; symmetric confident wrong prediction on one vs the other
+        t_pair = torch.tensor([[1.0, 0.0], [0.0, 1.0]], dtype=torch.float64)
+        logits_miss_pos = torch.tensor([[2.0, -2.0], [2.0, -2.0]], dtype=torch.float64)  # right on 'no', wrong on 'yes'
+        logits_miss_neg = torch.tensor([[-2.0, 2.0], [-2.0, 2.0]], dtype=torch.float64)  # wrong on 'no', right on 'yes'
+        l_miss_pos = float(mtm.TorchEngine._loss_of(logits_miss_pos, t_pair, pos_weight=3.0).item())
+        l_miss_neg = float(mtm.TorchEngine._loss_of(logits_miss_neg, t_pair, pos_weight=3.0).item())
+        self.assertGreater(l_miss_pos, l_miss_neg)
+
+        # 5) Non-binary head shape with pos_weight != 1.0 raises ValueError
+        logits_3 = torch.zeros((2, 3), dtype=torch.float64)
+        target_3 = torch.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=torch.float64)
+        with self.assertRaises(ValueError):
+            mtm.TorchEngine._loss_of(logits_3, target_3, pos_weight=2.0)
+
+        # 6) class_share_loss_of(units, head, pos_weight=w) matches exact mean of _loss_of under optimal constant logits
+        units = [
+            {'targets': {'shared': {'rare': np.array([[1.0, 0.0], [0.8, 0.2], [0.0, 0.0]], dtype=np.float64)}}},
+            {'targets': {'shared': {'rare': np.array([[0.0, 1.0], [1.0, 0.0], [1.0, 0.0]], dtype=np.float64)}}},
+        ]
+        csl = mtm.class_share_loss_of(units, 'rare', pos_weight=w)
+        pooled = np.concatenate([u['targets']['shared']['rare'] for u in units], axis=0).sum(axis=0)
+        w_pooled = pooled * np.array([1.0, w], dtype=np.float64)
+        const_logit = np.log(w_pooled / w_pooled.sum())
+        torch_unit_losses = []
+        for u in units:
+            t_u = torch.tensor(u['targets']['shared']['rare'], dtype=torch.float64)
+            z_u = torch.tensor(np.broadcast_to(const_logit, t_u.shape).copy(), dtype=torch.float64)
+            torch_unit_losses.append(float(mtm.TorchEngine._loss_of(z_u, t_u, pos_weight=w).item()))
+        self.assertLessEqual(abs(csl - float(np.mean(torch_unit_losses))), 1e-12)
+
+    def test_tiny_encoder_fit_predict_with_mark_pos_weights_smoke(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            roles = ['alpha', 'beta', 'other']
+            marks = ['rare_mark', 'common_mark']
+            sections, table = [], []
+            for d in range(6):
+                doc, fold = f'doc{d:02d}', d % 2
+                frame = [
+                    f'rare signal kettle w{d}_0',
+                    f'timber bench plain w{d}_1',
+                    f'lantern glass plain w{d}_2',
+                    f'water leaf plain w{d}_3',
+                ]
+                sections.append({
+                    'doc': doc, 'section': 's0', 'area': f'a{d % 2}', 'use': 'main',
+                    'heading': f'H{d}',
+                    'paragraphs': [{'text': ' '.join(frame), 'frame': frame}],
+                })
+                for i in range(4):
+                    r = 'alpha' if i % 2 == 0 else 'beta'
+                    m_rare = 'yes' if (i == 0 and d < 4) else 'no'
+                    m_common = 'yes' if i % 2 == 0 else 'no'
+                    table.append({
+                        'doc': doc, 'section': 's0', 'sentence': i, 'area': f'a{d % 2}',
+                        'use': 'main', 'counts': True, 'top_up': [], 'fold': fold,
+                        'role': {'A': r, 'B': r, 'soft': {r: 1.0}},
+                        'marks': {
+                            'rare_mark': {'A': m_rare, 'B': m_rare, 'soft': 1.0 if m_rare == 'yes' else 0.0},
+                            'common_mark': {'A': m_common, 'B': m_common, 'soft': 1.0 if m_common == 'yes' else 0.0},
+                        },
+                    })
+            paths = {
+                'table': root / 'table.jsonl',
+                'sections': root / 'sections.jsonl',
+                'report': root / 'report.json',
+                'config': root / 'config.json',
+            }
+            _write_jsonl(paths['sections'], sections)
+            _write_jsonl(paths['table'], table)
+            _write_json(paths['report'], {'roles': roles, 'marks': marks})
+            cfg = invented_config(
+                active=['role', 'rare_mark', 'common_mark'],
+                skip_marks=[],
+                arms=['shared', 'only:rare_mark'],
+                seeds=[501],
+                replacement_seeds=[],
+                epochs=4,
+                stall_threshold=1.0,
+                max_replacements=0,
+                min_train_floor=0.0,
+                bootstrap_draws=20,
+            )
+            _write_json(paths['config'], cfg)
+            out_base = root / 'torch_base_run'
+            mtm.plan(paths, out_base)
+            mtm.fit(out_base, folds=[0], device='cpu')
+
+            cfg['heads']['mark_pos_weights'] = {'rare_mark': 4.0}
+            _write_json(paths['config'], cfg)
+
+            out = root / 'torch_mpw_run'
+            mtm.plan(paths, out)
+            mtm.fit(out, device='cpu')
+            pred = mtm.predict(out, device='cpu')
+            self.assertTrue(pred['complete'])
+            self.assertEqual(pred['short'], [])
+            self.assertEqual(pred['nonfinite'], [])
+            res = mtm.read(out)
+            self.assertTrue(res['complete'])
+            for arm in ('shared', 'only:rare_mark'):
+                stem = mtm._model_stem(arm, 501)
+                meta = json.loads((out / 'fold-0' / f'{stem}.json').read_text(encoding='utf-8'))
+                base_meta = json.loads((out_base / 'fold-0' / f'{stem}.json').read_text(encoding='utf-8'))
+                self.assertTrue(meta['finite'])
+                self.assertTrue(all(np.isfinite(meta['losses']['rare_mark'])))
+                self.assertNotEqual(meta['weights_sha256'], base_meta['weights_sha256'])
+                self.assertNotEqual(meta['losses']['rare_mark'], base_meta['losses']['rare_mark'])
 
 
 if __name__ == '__main__':
