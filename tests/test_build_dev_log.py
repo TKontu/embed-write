@@ -805,11 +805,11 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertNotIn("MV-73 Step 2 running", html_text)
             self.assertNotIn("MV-74 Step 2 running", html_text)
 
-    def test_mv74_mv75_mv76_audited_metrics_and_mv77_mv78_mv79_status(self) -> None:
+    def test_mv74_mv75_mv76_mv77_mv79_audited_metrics_and_mv78_mv80_status(self) -> None:
         from scripts import build_dev_log
 
         readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
-        for key in ("MV-73", "MV-74", "MV-75", "MV-76", "MV-77"):
+        for key in ("MV-73", "MV-74", "MV-75", "MV-76", "MV-77", "MV-79", "MV-80"):
             self.assertIn(key, readings, f"Missing reading entry: {key}")
 
         # MV-74 audited D-112 2x pooled scaling (MV-64 + MV-67) multi-head rehearsal
@@ -885,15 +885,72 @@ class TestBuildDevLog(unittest.TestCase):
         for tok in ("3,633 main sentences", "160 sections", "24 disjoint non-MV-33 docs", "7 corpus areas", "31 RTX 3090 fits"):
             self.assertIn(tok, mv76["population"], f"Missing MV-76 population token {tok!r}")
 
-        # MV-77 frozen Step 1 entry (Step 2 running)
+        # MV-77 audited Step 2 (3x pooled ModernBERT-base + heading/para marks)
         mv77 = readings["MV-77"]
-        self.assertEqual(mv77["source"], "docs/discovery/d112-pooled-3x-marks-rehearsal-r313.md")
-        self.assertEqual(mv77["status_label"], "Frozen")
-        self.assertIn("3,633 main sentences", mv77["population"])
+        self.assertEqual(mv77["source"], "docs/discovery/d112-pooled-3x-marks-rehearsal-results-r313.md")
+        self.assertEqual(mv77["status_label"], "Provisional")
+        for tok in (
+            "0.6449",
+            "[0.6090, 0.6758]",
+            "0.6434",
+            "+0.0015",
+            "8/10",
+            "6/10",
+            "+0.0009",
+            "[-0.0158, +0.0152]",
+            "0/11",
+            "-0.0506",
+            "[-0.0849, -0.0095]",
+            "0.8886",
+            "0.6594",
+            "0 stalls",
+            "0.000e+00",
+        ):
+            self.assertIn(tok, mv77["reading"], f"Missing MV-77 metric {tok!r}")
+        for tok in ("3,633 main sentences", "160 sections", "24 disjoint non-MV-33 docs", "7 corpus areas", "30 RTX 3090 fits"):
+            self.assertIn(tok, mv77["population"], f"Missing MV-77 population token {tok!r}")
+
+        # MV-79 audited Step 2 (nested-CV binary-mark threshold calibration on MV-75 & MV-76)
+        mv79 = readings["MV-79"]
+        self.assertEqual(mv79["source"], "docs/discovery/d112-mark-threshold-calibration-results-r313.md")
+        self.assertEqual(mv79["status_label"], "Provisional")
+        for tok in (
+            "7/7",
+            "safe across passing marks",
+            "0.7048",
+            "0.7657",
+            "+0.0609",
+            "0.7579",
+            "0.7906",
+            "+0.0327",
+            "0.6817",
+            "0.7078",
+            "+0.0262",
+            "0.7848",
+            "0.8054",
+            "+0.0206",
+            "0.1850",
+            "0.3416",
+            "0.2855",
+            "0.3755",
+            "0.1516",
+        ):
+            self.assertIn(tok, mv79["reading"], f"Missing MV-79 metric {tok!r}")
+        for tok in ("3,633", "24 disjoint non-MV-33 docs", "0 GPU fits", "0.00 USD"):
+            self.assertIn(tok, mv79["population"], f"Missing MV-79 population token {tok!r}")
+
+        # MV-80 frozen Step 1 entry (Step 2 running)
+        mv80 = readings["MV-80"]
+        self.assertEqual(mv80["source"], "docs/discovery/d112-pooled-3x-large-role2x-rehearsal-r313.md")
+        self.assertEqual(mv80["status_label"], "Frozen")
+        for tok in ("15 base / <= 30 max fits", "10 active heads", "Step 2 running"):
+            self.assertIn(tok, mv80["reading"], f"Missing MV-80 freeze token {tok!r}")
+        for tok in ("3,633 main sentences", "160 sections", "24 disjoint non-MV-33 docs", "7 corpus areas"):
+            self.assertIn(tok, mv80["population"], f"Missing MV-80 population token {tok!r}")
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
-            out_dir = tmp_path / "mv76-mv79-out"
+            out_dir = tmp_path / "mv77-mv80-out"
             build_dev_log.build_dev_log(
                 repo_root=REPO_ROOT,
                 out_dir=out_dir,
@@ -927,26 +984,44 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.6440",
                 "0.8849",
                 "MV-77",
-                "heading/para",
-                "MV-78",
-                "2,404",
+                "0.6449",
+                "+0.0009",
+                "-0.0506",
+                "0.8886",
                 "MV-79",
+                "7/7",
+                "0.7657",
+                "+0.0609",
+                "0.7906",
+                "0.8054",
+                "0.7078",
+                "0.3416",
+                "0.2855",
+                "0.3755",
+                "0.1516",
                 "scope_or_limitation",
                 "boosted",
+                "MV-78",
+                "2,404",
+                "MV-80",
+                "role-2x",
+                "2:1",
                 "LP-19",
                 "nightly CI",
                 "AP-06",
                 "I9",
             ):
-                self.assertIn(tok, html_text, f"Missing required MV-76..MV-79/CI/Track-E token {tok!r} in rendered HTML")
+                self.assertIn(tok, html_text, f"Missing required MV-76..MV-80/CI/Track-E token {tok!r} in rendered HTML")
 
-            # Provenance pointer & status reflect audited MV-76, running MV-77 & MV-78, and drafted MV-79.
-            self.assertIn("MV-76 audited", html_text)
-            self.assertIn("MV-77 &amp; MV-78 Step 2 running", html_text)
-            self.assertIn("MV-79 drafted", html_text)
+            # Provenance pointer & status reflect audited MV-77/MV-79 and running MV-78/MV-80.
+            self.assertIn("MV-77", html_text)
+            self.assertIn("MV-79 audited", html_text)
+            self.assertIn("MV-78 &amp; MV-80 Step 2 running", html_text)
             self.assertNotIn("Best student (MV-75)", html_text)
             self.assertNotIn("Best student (MV-74)", html_text)
             self.assertNotIn("MV-76 &amp; MV-77 Step 2 running", html_text)
+            self.assertNotIn("MV-77 &amp; MV-78 Step 2 running", html_text)
+            self.assertNotIn("MV-79 drafted", html_text)
             self.assertNotIn("MV-78 planned", html_text)
             # Nit 3: AP-06 must not be grouped under "behind I6 flags".
             self.assertIsNone(
