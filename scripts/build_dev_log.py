@@ -289,9 +289,9 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
     },
     {
         "item": "MV-76",
-        "path": "docs/discovery/d112-pooled-3x-large-rehearsal-r313.md",
+        "path": "docs/discovery/d112-pooled-3x-large-rehearsal-results-r313.md",
         "kind": "rehearsal",
-        "scope": "D-112 pooled-data 3x scaling ModernBERT-large (395M) multi-head encoder rehearsal Step 1 freeze",
+        "scope": "D-112 pooled-data 3x scaling ModernBERT-large (395M) multi-head rehearsal Step 2 (lr=5e-5, role=1.0, 9 marks=1/9)",
     },
     {
         "item": "MV-77",
@@ -841,6 +841,10 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 r"fitting \*\*`(\d+)` base models \(`(\d+)` replacements?,\s*`(\d+)` stalls?[^;]*;\s*`(\d+)` non-finite models;\s*`(\d+)` short cells",
                 text,
             )
+            fits_pooled3x_large_m = re.search(
+                r"fitting \*\*`(\d+)` models\*\* \(`(\d+)` `shared` \[`(\d+)` base \+ `(\d+)` replacements?[^\]]*\],\s*`(\d+)` `only:role` \[`(\d+)` base \+ `(\d+)` replacements?[^\]]*\];\s*`(\d+)` non-finite models;\s*`(\d+)` short cells",
+                text,
+            )
             if fits_v2_m:
                 total_fits = fits_v2_m.group(1)
                 fits_summary = (
@@ -890,6 +894,30 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                     f"({fits_pooled3x_m.group(2)} {rep_word}, {stall_cnt} {stall_word}, "
                     f"{fits_pooled3x_m.group(4)} non-finite, {fits_pooled3x_m.group(5)} short cells; complete=true"
                 )
+            elif fits_pooled3x_large_m:
+                total_fits = fits_pooled3x_large_m.group(1)
+                base_tot = int(fits_pooled3x_large_m.group(3)) + int(fits_pooled3x_large_m.group(6))
+                rep_tot = int(fits_pooled3x_large_m.group(4)) + int(fits_pooled3x_large_m.group(7))
+                rep_word = "replacement" if rep_tot == 1 else "replacements"
+                stalls_large_m = re.search(
+                    r"results\.json\['stalled'\]` counts by arm and head:\*\*\s*`(\d+)`[^\n]*?on `shared`[^\n]*?`(\d+)` on `only:role`",
+                    text,
+                )
+                stalls_seed_m = re.search(r"`(\d+)` stalled seeds?", text)
+                if stalls_large_m:
+                    stall_cnt = int(stalls_large_m.group(1)) + int(stalls_large_m.group(2))
+                    stall_bit = f"{stall_cnt} {'stall' if stall_cnt == 1 else 'stalls'}, "
+                elif stalls_seed_m:
+                    stall_cnt = int(stalls_seed_m.group(1))
+                    stall_bit = f"{stall_cnt} {'stall' if stall_cnt == 1 else 'stalls'}, "
+                else:
+                    stall_bit = ""
+                fits_summary = (
+                    f"{total_fits} fits "
+                    f"({fits_pooled3x_large_m.group(2)} shared, {fits_pooled3x_large_m.group(5)} only:role; "
+                    f"{base_tot} base + {rep_tot} {rep_word}, {stall_bit}"
+                    f"{fits_pooled3x_large_m.group(8)} non-finite, {fits_pooled3x_large_m.group(9)} short cells; complete=true"
+                )
             else:
                 total_fits = _extract_first_match(text, (r"\*\*`(\d+)` (?:base )?(?:fits|models)\*\*",)) or "30"
                 fits_summary = f"{total_fits} fits (complete=true"
@@ -917,6 +945,11 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 r"max_abs_diff\s*=\s*([^`,)]+)`,\s*`(\d+/\d+)` fold-0 held-out eval sentences[^\n]*?`(\d+%)` label (?:match|parity) across all `(\d+)` heads",
                 text,
             )
+            parity_zero_m = re.search(
+                r"max_abs_diff\s*=\s*([^`,)]+)`,\s*`(\d+/\d+)` fold-0 held-out eval sentences[^\n]*?`0` label mismatches across all `(\d+)` heads",
+                text,
+            )
+            serve_ms_m = re.search(r"move_tagger_serve score[^\n]*?`([0-9.]+ ms/sent)`", text)
             if parity_v2_m:
                 parity_str = (
                     f"{parity_v2_m.group(2)} ({parity_v2_m.group(1)}) fold-0 move_tagger_serve parity "
@@ -926,6 +959,12 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 parity_str = (
                     f"{parity_gen_m.group(2)} ({parity_gen_m.group(3)}) fold-0 move_tagger_serve parity "
                     f"(bit-exact {parity_gen_m.group(1)} across all {parity_gen_m.group(4)} heads)"
+                )
+            elif parity_zero_m:
+                ms_bit = f", {serve_ms_m.group(1)}" if serve_ms_m else ""
+                parity_str = (
+                    f"{parity_zero_m.group(2)} (0 mismatches) fold-0 move_tagger_serve parity "
+                    f"(bit-exact {parity_zero_m.group(1)} across all {parity_zero_m.group(3)} heads{ms_bit})"
                 )
             else:
                 parity_str = "fold-0 move_tagger_serve parity verified"
@@ -956,6 +995,10 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             )
             causal_table_m = re.search(
                 r"\|\s*`causal_or_explanatory`\s*\|\s*[^|]+\|\s*(?:\*\*)?`([0-9.]+)`(?:\*\*)?",
+                text,
+            )
+            comp_table_m = re.search(
+                r"\|\s*`comparative_or_contrastive`\s*\|\s*[^|]+\|\s*(?:\*\*)?`([0-9.]+)`(?:\*\*)?",
                 text,
             )
             signpost_table_m = re.search(
@@ -996,17 +1039,30 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                     f"D = {role_table_m.group(3)}"
                 )
                 marks_bar_m = re.search(
-                    r"`(\d+/\d+)` marks clear the `0\.60` point bar, and `(\d+/\d+)` clear the 95% CI",
+                    r"`(\d+)/(\d+)` marks clear the `0\.60` point bar, and `(\d+)/(\d+)` clear the (?:`0\.60` )?95% CI",
                     text,
                 )
                 heads_bar_m = re.search(
                     r"\*\*`(\d+/\d+)` active heads clear the `0\.60` point bar and `(\d+/\d+)` clear the `0\.60` lower-95%-CI bar",
                     text,
                 )
+                role_both_bars = bool(
+                    re.search(
+                        r"\|\s*`role`\s*\|[^\n]*\|\s*\*\*`true`\s*/\s*`true`\*\*\s*\|",
+                        text,
+                    )
+                )
                 if heads_bar_m:
                     metrics_str += f", {heads_bar_m.group(1)} heads >= 0.60 ({heads_bar_m.group(2)} CI-cleared)"
                 elif marks_bar_m:
-                    metrics_str += f", {marks_bar_m.group(1)} marks >= 0.60 ({marks_bar_m.group(2)} CI-cleared)"
+                    mp, mt, mc, mct = (int(x) for x in marks_bar_m.groups())
+                    if role_both_bars:
+                        metrics_str += f", {mp + 1}/{mt + 1} heads >= 0.60 ({mc + 1}/{mct + 1} CI-cleared)"
+                    else:
+                        metrics_str += f", {mp}/{mt} marks >= 0.60 ({mc}/{mct} CI-cleared)"
+                d75_role_m = re.search(r"`shared__role` \(`([+-][0-9.]+)`", text)
+                d75_only_m = re.search(r"`only:role__role` \(`([+-][0-9.]+)`", text)
+                d75_comp_m = re.search(r"`shared__comparative_or_contrastive` \(`([+-][0-9.]+)`", text)
                 d67_m = re.search(
                     r"`mv67_subset_vs_mv69`[^\n]*?`shared__role` \*\*`([+-][0-9.]+)`\*\*",
                     text,
@@ -1021,6 +1077,9 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                     r"MV-64 slice[^\n]*?`1x` MV-68[^\n]*?\*\*`([+-][0-9.]+)`\*\*[^\n]*?vs\. `1x`",
                     text,
                 )
+                if d75_role_m:
+                    only_bit = f" / {d75_only_m.group(1)} only:role" if d75_only_m else ""
+                    metrics_str += f", {d75_role_m.group(1)} shared{only_bit} vs MV-75"
                 if d67_m:
                     metrics_str += f", {d67_m.group(1)} vs MV-69"
                 if d64_m:
@@ -1031,6 +1090,9 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                     metrics_str += f", hedged {hedged_table_m.group(1)}"
                 if causal_table_m:
                     metrics_str += f", causal {causal_table_m.group(1)}"
+                if comp_table_m:
+                    comp_d = f" ({d75_comp_m.group(1)})" if d75_comp_m else ""
+                    metrics_str += f", comparative {comp_table_m.group(1)}{comp_d}"
                 if signpost_table_m:
                     metrics_str += f", signposting {signpost_table_m.group(1)}"
             else:
@@ -1051,7 +1113,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
                 text,
             )
             pop_pooled_m = re.search(
-                r"over `(\d[\d,]*)` pooled `main` evaluation sentences across `(\d+)` non-MV-33 discovery documents,\s*`(\d+)` corpus areas,\s*`(\d+)` unique sections",
+                r"over `(\d[\d,]*)` pooled `main` evaluation sentences across `(\d+)` non-MV-33 discovery documents,\s*`(\d+)` corpus areas,\s*`(\d+)` unique (?:`\(doc, sec\)` )?sections",
                 text,
             )
             pop_pooled3x_head_m = re.search(r"Pooled `(\d+)`-doc / `(\d[\d,]*)`-sent", text)
@@ -1539,6 +1601,7 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
     mv72_r = readings_by_item.get("MV-72", {}).get("reading", "")
     mv74_r = readings_by_item.get("MV-74", {}).get("reading", "")
     mv75_r = readings_by_item.get("MV-75", {}).get("reading", "")
+    mv76_r = readings_by_item.get("MV-76", {}).get("reading", "")
 
     def _f(text: str, pat: str, default: float) -> float:
         return float(_extract_metric(text, pat, str(default)))
@@ -1561,6 +1624,7 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
         ("MV-72", _f(mv72_r, r"role shared ([0-9.]+)", 0.4715), _f(mv72_r, r"quantified ([0-9.]+)", 0.7866)),
         ("MV-74", _f(mv74_r, r"role shared ([0-9.]+)", 0.6195), _f(mv74_r, r"quantified ([0-9.]+)", 0.8236)),
         ("MV-75", _f(mv75_r, r"role shared ([0-9.]+)", 0.6440), _f(mv75_r, r"quantified ([0-9.]+)", 0.8849)),
+        ("MV-76", _f(mv76_r, r"role shared ([0-9.]+)", 0.6911), _f(mv76_r, r"quantified ([0-9.]+)", 0.8863)),
     ]
 
     x0, y0, h = 44, 34, 152
@@ -1568,21 +1632,21 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
     def _y(v: float) -> int:
         return int(round(y0 + h * (1.0 - v)))
 
-    llm_xs = [62, 102, 142, 182, 222, 262]
-    enc_xs = [304, 339, 374, 409, 444, 479, 514, 549, 584]
+    llm_xs = [60, 96, 132, 168, 204, 240]
+    enc_xs = [282, 316, 350, 384, 418, 452, 486, 520, 554, 588]
     y60 = _y(0.60)
     parts = [
         '<svg viewBox="0 0 640 220" role="img" aria-label="North Star kappa and coverage" style="width:100%;height:auto;display:block;border:1px solid var(--rule);background:var(--paper);font-family:var(--sans)">',
         f'<g font-size="10" fill="var(--ink-3)">'
         f'<path d="M{x0},{y0}H598M{x0},{y0+h}H598" stroke="var(--rule)"/>'
         f'<line x1="{x0}" y1="{y60}" x2="598" y2="{y60}" stroke="var(--ink-3)" stroke-dasharray="4 3"/>'
-        f'<line x1="284" y1="{y0}" x2="284" y2="{y0+h}" stroke="var(--rule)" stroke-dasharray="2 3"/>'
+        f'<line x1="262" y1="{y0}" x2="262" y2="{y0+h}" stroke="var(--rule)" stroke-dasharray="2 3"/>'
         f'<g text-anchor="end"><text x="38" y="{y0+4}">1.0</text>'
         f'<text x="38" y="{y60+4}" fill="var(--ink-2)">0.60</text>'
         f'<text x="38" y="{y0+h+4}">0.0</text></g>'
         f'<text x="603" y="{y0+4}">100%</text><text x="603" y="{y0+h+4}">0%</text>'
-        '<g text-anchor="middle"><text x="162" y="212">LLM teacher</text>'
-        '<text x="444" y="212">ModernBERT-base student</text></g></g>',
+        '<g text-anchor="middle"><text x="150" y="212">LLM teacher</text>'
+        '<text x="435" y="212">ModernBERT student</text></g></g>',
         '<g font-size="10" fill="var(--ink-2)">'
         '<rect x="44" y="10" width="10" height="8" fill="var(--rule)"/><text x="58" y="18">Coverage %</text>'
         '<circle cx="146" cy="14" r="3.5" fill="var(--accent)"/><text x="154" y="18">LLM role κ</text>'
@@ -1601,8 +1665,8 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
     enc_mc = [f"{x},{_y(mk)}" for x, (_, _, mk) in zip(enc_xs, enc_pts) if mk is not None]
     enc_d = [f'<circle cx="{x}" cy="{_y(rk)}" r="3.5"/>' for x, (_, rk, _) in zip(enc_xs, enc_pts) if rk is not None]
     enc_sq = " ".join(f"M{x-3},{_y(mk)-3}h6v6h-6z" for x, (_, _, mk) in zip(enc_xs, enc_pts) if mk is not None)
-    last_r = next((rk for _, rk, _ in reversed(enc_pts) if rk is not None), 0.6440)
-    last_m = next((mk for _, _, mk in reversed(enc_pts) if mk is not None), 0.8849)
+    last_r = next((rk for _, rk, _ in reversed(enc_pts) if rk is not None), 0.6911)
+    last_m = next((mk for _, _, mk in reversed(enc_pts) if mk is not None), 0.8863)
     parts.append(
         f'<g fill="none" stroke-width="2">'
         f'<polyline stroke="var(--accent)" points="{" ".join(llm_rc)}"/>'
@@ -1724,6 +1788,7 @@ def render_html(
     mv73_r = readings_by_item.get("MV-73", {}).get("reading", "")
     mv74_r = readings_by_item.get("MV-74", {}).get("reading", "")
     mv75_r = readings_by_item.get("MV-75", {}).get("reading", "")
+    mv76_r = readings_by_item.get("MV-76", {}).get("reading", "")
 
     mv67_kappa = _extract_metric(mv67_r, r"overall role kappa ([0-9.]+)", "0.6126")
     mv67_outside = _extract_metric(mv67_r, r"outside ([0-9.]+)", "3.81")
@@ -1752,15 +1817,24 @@ def render_html(
     mv74_d67 = _extract_metric(mv74_r, r"([+-][0-9.]+) vs MV-69", "+0.0786")
     mv74_quant = _extract_metric(mv74_r, r"quantified ([0-9.]+)", "0.8236")
     mv75_role = _extract_metric(mv75_r, r"role shared ([0-9.]+)", "0.6440")
-    mv75_role_ci = _extract_metric(mv75_r, r"role shared [0-9.]+ (\[[^\]]+\])", "[0.6093, 0.6717]")
-    mv75_only = _extract_metric(mv75_r, r"only:role ([0-9.]+)", "0.6388")
     mv75_d = _extract_metric(mv75_r, r"D = ([+-]?[0-9.]+)", "+0.0051")
     mv75_heads_pass = _extract_metric(mv75_r, r"(\d+/\d+) heads >= 0\.60", "8/10")
     mv75_heads_ci = _extract_metric(mv75_r, r"\((\d+/\d+) CI-cleared\)", "7/10")
     mv75_d67 = _extract_metric(mv75_r, r"([+-][0-9.]+) vs MV-69", "+0.0946")
-    mv75_d64 = _extract_metric(mv75_r, r"([+-][0-9.]+) vs MV-68", "+0.1155")
     mv75_quant = _extract_metric(mv75_r, r"quantified ([0-9.]+)", "0.8849")
-    mv75_hedged = _extract_metric(mv75_r, r"hedged ([0-9.]+)", "0.8151")
+    mv76_role = _extract_metric(mv76_r, r"role shared ([0-9.]+)", "0.6911")
+    mv76_role_ci = _extract_metric(mv76_r, r"role shared [0-9.]+ (\[[^\]]+\])", "[0.6596, 0.7179]")
+    mv76_only = _extract_metric(mv76_r, r"only:role ([0-9.]+)", "0.7037")
+    mv76_d = _extract_metric(mv76_r, r"D = ([+-]?[0-9.]+)", "-0.0125")
+    mv76_heads_pass = _extract_metric(mv76_r, r"(\d+/\d+) heads >= 0\.60", "8/10")
+    mv76_heads_ci = _extract_metric(mv76_r, r"\((\d+/\d+) CI-cleared\)", "6/10")
+    mv76_d75_role = _extract_metric(mv76_r, r"([+-][0-9.]+) shared", "+0.0472")
+    mv76_d75_only = _extract_metric(mv76_r, r"([+-][0-9.]+) only:role vs MV-75", "+0.0649")
+    mv76_quant = _extract_metric(mv76_r, r"quantified ([0-9.]+)", "0.8863")
+    mv76_hedged = _extract_metric(mv76_r, r"hedged ([0-9.]+)", "0.8132")
+    mv76_causal = _extract_metric(mv76_r, r"causal ([0-9.]+)", "0.7848")
+    mv76_comp = _extract_metric(mv76_r, r"comparative ([0-9.]+)", "0.7579")
+    mv76_ms = _extract_metric(mv76_r, r"([0-9.]+) ms/sent", "9.72")
 
     history = backlog_history or [{"date": latest_date, "total": total_tasks, "done": done_tasks, "open": open_tasks}]
     north_star_svg = _render_north_star_svg(readings_by_item)
@@ -1785,42 +1859,43 @@ def render_html(
 <main class="paper doc">
 <header class="titleblock">
 <p class="kicker">Development log · Public tracked sources only</p>
-<h1>MV-75 3× pooled student hits {html.escape(mv75_role)} role κ ({html.escape(mv75_heads_pass)} heads ≥ 0.60, {html.escape(mv75_d67)} vs MV-69); Phase 0 stays open</h1>
+<h1>MV-76 ModernBERT-large hits {html.escape(mv76_role)} role κ ({html.escape(mv76_d75_role)} vs MV-75, {html.escape(mv76_heads_pass)} heads ≥ 0.60); Phase 0 stays open</h1>
 <p class="subtitle">LLM-built Stage 1 sentence roles and marks; zero expert judgment and zero private corpus text.</p>
 <dl><div><dt>Status</dt><dd><span class="chip warn">Phase 0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates} passed</dd></div><div><dt>Updated</dt><dd>{html.escape(latest_date)}</dd></div><div><dt>Cloud</dt><dd>{html.escape(spend_usd)} / {html.escape(cap_usd)} USD</dd></div></dl>
 </header>
 
 <section class="abstract" data-nonum>
 <h2>TL;DR Summary</h2>
-<p><strong>Progress:</strong> Audited MV-75 (3× pooled MV-64+MV-67+MV-73, 24 docs/160 sections/3,633 sents, $0.00, 0 expert judgment): <code>role</code> shared κ {html.escape(mv75_role)} ({html.escape(mv75_role_ci)}) vs <code>only:role</code> {html.escape(mv75_only)} (D={html.escape(mv75_d)}), {html.escape(mv75_heads_pass)} heads ≥ 0.60 ({html.escape(mv75_heads_ci)} CI; <code>quantified</code> {html.escape(mv75_quant)}, <code>hedged</code> {html.escape(mv75_hedged)}), monotonic 1×→2×→3× ({html.escape(mv75_d67)} vs MV-69, {html.escape(mv75_d64)} vs MV-68), 0 stalls/30 fits, exact fold-0 serve parity (0.000e+00). AP-06 enforces offline-first I9. LB-02/03/05 behind I6 flags; nightly CI (LP-19) green.</p>
-<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read <code>passed</code> (all LLM-built; G-01 provisional). MV-76 (3× ModernBERT-large 395M) and MV-77 (3× base + heading/para marks) Step 2 run on RTX 3090s; MV-78 (v3 2,400-sent scale-up) planned next.</p>
+<p><strong>Progress:</strong> Audited MV-76 (3× pooled ModernBERT-large 395M, 24 docs/160 sections/3,633 sents, $0.00, 0 expert judgment): <code>role</code> shared {html.escape(mv76_role)} {html.escape(mv76_role_ci)} vs <code>only:role</code> {html.escape(mv76_only)} (D={html.escape(mv76_d)}), {html.escape(mv76_heads_pass)} heads ≥ 0.60 ({html.escape(mv76_heads_ci)} CI; <code>quantified</code> {html.escape(mv76_quant)}, <code>hedged</code> {html.escape(mv76_hedged)}, <code>causal</code> {html.escape(mv76_causal)}, <code>comparative</code> {html.escape(mv76_comp)}), paired vs MV-75 {html.escape(mv76_d75_role)}/{html.escape(mv76_d75_only)} (all 3 slices +), 1 stall replaced/31 fits, exact fold-0 parity (0.000e+00, {html.escape(mv76_ms)} ms/sent). AP-06 enforces I9; nightly CI (LP-19) green.</p>
+<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read <code>passed</code> (LLM-built; G-01 provisional). Running: MV-77 (3× base + heading/para marks) &amp; MV-78 (v3 2,404-sent scale-up: label B done, label A queued). Drafting: MV-79 (nested-CV thresholds for <code>scope_or_limitation</code> &amp; <code>boosted</code>).</p>
 </section>
 
 <div class="kpis">
 <div class="kpi warn"><span class="l">Gates passed</span><span class="v">{passed_gates} / {total_gates}</span>G-01 provisional</div>
 <div class="kpi pass"><span class="l">LLM ceiling (MV-67)</span><span class="v">{html.escape(mv67_kappa)}</span>{html.escape(mv67_outside)}% outside · $0.00</div>
-<div class="kpi pass"><span class="l">Best student (MV-75)</span><span class="v">{html.escape(mv75_role)}</span>quant {html.escape(mv75_quant)} · {html.escape(mv75_heads_pass)}H</div>
+<div class="kpi pass"><span class="l">Best student (MV-76)</span><span class="v">{html.escape(mv76_role)}</span>only:role {html.escape(mv76_only)} · {html.escape(mv76_heads_pass)}H</div>
 <div class="kpi pass"><span class="l">Backlog done</span><span class="v">{done_tasks} / {total_tasks}</span>{pct_done:.1f}% · {open_tasks} open</div>
 </div>
 
 <section id="sec-progress">
 <h2>North Star Progress</h2>
-<p>Dual local 3090 readers set the LLM-built ceiling (<code>MV-63</code>→<code>MV-73</code>); multi-head <code>ModernBERT-base</code> closes the gap (<a href="#fig-north-star">Figure 1</a>, <a href="#tab-trajectory"></a>) with bit-exact parity and 0.201 s p95 GPU latency.</p>
-<figure id="fig-north-star" data-nonum>{north_star_svg}<figcaption><span class="lbl">Figure 1.</span> LLM teacher coverage &amp; role κ (left) vs. <code>ModernBERT-base</code> role &amp; top-mark κ (right). All LLM-built; <code>MV-62</code> stall-blocked.</figcaption></figure>
+<p>Dual local 3090 readers set the LLM-built ceiling (<code>MV-63</code>→<code>MV-73</code>); multi-head <code>ModernBERT</code> closes the gap (<a href="#fig-north-star">Figure 1</a>, <a href="#tab-trajectory"></a>) with bit-exact fold-0 parity.</p>
+<figure id="fig-north-star" data-nonum>{north_star_svg}<figcaption><span class="lbl">Figure 1.</span> LLM teacher coverage &amp; role κ (left) vs. <code>ModernBERT</code> role &amp; top-mark κ (right). All LLM-built; <code>MV-62</code> stall-blocked.</figcaption></figure>
 <div class="tw"><table id="tab-trajectory">
 <caption>Audited iterations (LLM-built, zero expert judgment).</caption>
 <thead><tr><th>Run</th><th>Setup</th><th class="n">Role κ</th><th class="n">Top mark κ</th><th>Outcome</th></tr></thead>
 <tbody>
-<tr><td><b>MV‑42</b></td><td>Cloud 14R+5M</td><td class="n">—</td><td class="n">—</td><td>43.5–56.1% outside; 5/14R, 4/5M ≥ 0.60</td></tr>
-<tr><td><b>MV‑67</b></td><td>Local v3 8R+9M</td><td class="n">{html.escape(mv67_kappa)}</td><td class="n">—</td><td>{html.escape(mv67_outside)}% outside; 6/8R, 7/9M ≥ 0.60</td></tr>
-<tr><td><b>MV‑71</b></td><td>D-114 12R+10M</td><td class="n">{html.escape(mv71_rolled)}</td><td class="n">—</td><td>{html.escape(mv71_outside)}% outside; atomic {html.escape(mv71_atomic)}; 4 wins</td></tr>
-<tr><td><b>MV‑73</b></td><td>D-112 v4 9R+10M</td><td class="n">{html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv73_outside)}% outside; hybrid {html.escape(mv73_hybrid)}; 3 wins</td></tr>
-<tr><td><b>MV‑68</b></td><td>Student v2, 1/9</td><td class="n">{html.escape(mv68_role)}</td><td class="n">{html.escape(mv68_quant)}</td><td>Rescued role (D=+0.0316)</td></tr>
-<tr><td><b>MV‑70</b></td><td>Student v2, 1/3</td><td class="n">{html.escape(mv70_role)}</td><td class="n">{html.escape(mv70_quant)}</td><td>0 stalls; signposting {html.escape(mv70_sign)}</td></tr>
-<tr><td><b>MV‑69</b></td><td>Student v3, 1/9</td><td class="n">{html.escape(mv69_role)}</td><td class="n">{html.escape(mv69_quant)}</td><td>causal {html.escape(mv69_causal)}; 0 shared stalls</td></tr>
-<tr><td><b>MV‑72</b></td><td>Student v3, 1/3</td><td class="n">{html.escape(mv72_role)}</td><td class="n">{html.escape(mv72_quant)}</td><td>hedged {html.escape(mv72_hedged)}, D={html.escape(mv72_d)}; 0 parity diff</td></tr>
-<tr><td><b>MV‑74</b></td><td>Student 2×, 1/9</td><td class="n">{html.escape(mv74_role)}</td><td class="n">{html.escape(mv74_quant)}</td><td>{html.escape(mv74_marks_pass)}M ≥ 0.60 ({html.escape(mv74_marks_ci)} CI); {html.escape(mv74_d67)} vs MV-69; 0 stalls</td></tr>
-<tr><td><b>MV‑75</b></td><td>Student 3×, 1/9</td><td class="n">{html.escape(mv75_role)}</td><td class="n">{html.escape(mv75_quant)}</td><td>{html.escape(mv75_heads_pass)}H ≥ 0.60 ({html.escape(mv75_heads_ci)} CI); {html.escape(mv75_d67)} vs MV-69; D={html.escape(mv75_d)}</td></tr>
+<tr><td><b>MV‑42</b></td><td>Cloud 14R+5M</td><td class="n">—</td><td class="n">—</td><td>43.5–56.1% out; 5/14R, 4/5M ≥ 0.60</td></tr>
+<tr><td><b>MV‑67</b></td><td>Local v3 8R+9M</td><td class="n">{html.escape(mv67_kappa)}</td><td class="n">—</td><td>{html.escape(mv67_outside)}% out; 6/8R, 7/9M ≥ 0.60</td></tr>
+<tr><td><b>MV‑71</b></td><td>D-114 12R+10M</td><td class="n">{html.escape(mv71_rolled)}</td><td class="n">—</td><td>{html.escape(mv71_outside)}% out; atomic {html.escape(mv71_atomic)}; 4 wins</td></tr>
+<tr><td><b>MV‑73</b></td><td>D-112 v4 9R+10M</td><td class="n">{html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv73_outside)}% out; hybrid {html.escape(mv73_hybrid)}; 3 wins</td></tr>
+<tr><td><b>MV‑68</b></td><td>Base v2, 1/9</td><td class="n">{html.escape(mv68_role)}</td><td class="n">{html.escape(mv68_quant)}</td><td>Rescued role (D=+0.0316)</td></tr>
+<tr><td><b>MV‑70</b></td><td>Base v2, 1/3</td><td class="n">{html.escape(mv70_role)}</td><td class="n">{html.escape(mv70_quant)}</td><td>0 stalls; signposting {html.escape(mv70_sign)}</td></tr>
+<tr><td><b>MV‑69</b></td><td>Base v3, 1/9</td><td class="n">{html.escape(mv69_role)}</td><td class="n">{html.escape(mv69_quant)}</td><td>causal {html.escape(mv69_causal)}; 0 shared stalls</td></tr>
+<tr><td><b>MV‑72</b></td><td>Base v3, 1/3</td><td class="n">{html.escape(mv72_role)}</td><td class="n">{html.escape(mv72_quant)}</td><td>hedged {html.escape(mv72_hedged)}, D={html.escape(mv72_d)}; 0 diff</td></tr>
+<tr><td><b>MV‑74</b></td><td>Base 2×, 1/9</td><td class="n">{html.escape(mv74_role)}</td><td class="n">{html.escape(mv74_quant)}</td><td>{html.escape(mv74_marks_pass)}M ({html.escape(mv74_marks_ci)} CI); {html.escape(mv74_d67)} vs MV-69</td></tr>
+<tr><td><b>MV‑75</b></td><td>Base 3×, 1/9</td><td class="n">{html.escape(mv75_role)}</td><td class="n">{html.escape(mv75_quant)}</td><td>{html.escape(mv75_heads_pass)}H ({html.escape(mv75_heads_ci)} CI); {html.escape(mv75_d67)} vs MV-69; D={html.escape(mv75_d)}</td></tr>
+<tr><td><b>MV‑76</b></td><td>Large 3×, 1/9</td><td class="n">{html.escape(mv76_role)}</td><td class="n">{html.escape(mv76_quant)}</td><td>{html.escape(mv76_heads_pass)}H ({html.escape(mv76_heads_ci)} CI); {html.escape(mv76_d75_role)} vs MV-75; D={html.escape(mv76_d)}</td></tr>
 </tbody></table></div>
 </section>
 
@@ -1845,7 +1920,7 @@ def render_html(
 <ul>
 <li>Tracker &amp; gates: <code>docs/todo.md</code>, <code>experiments/results/G-01.md</code></li>
 <li>Decisions: <code>docs/decisions.md</code> (D-111, D-113, D-114)</li>
-<li>Discovery: <code>docs/discovery/</code> (MV-42–MV-75 audited; MV-76 &amp; MV-77 Step 2 running; MV-78 planned)</li>
+<li>Discovery: <code>docs/discovery/</code> (MV-42–MV-76 audited; MV-77 &amp; MV-78 Step 2 running; MV-79 drafted)</li>
 </ul>
 </details>
 </main>
