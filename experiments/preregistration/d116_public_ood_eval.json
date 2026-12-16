@@ -1,0 +1,170 @@
+{
+  "row": "OOD-01",
+  "gate": "d116_public_ood_eval",
+  "decision": "D-116",
+  "version": "d116-public-ood-eval-v1",
+  "status": "Step 1 review-gated D-034 freeze (D-116). Strictly separate public OOD pool (verified CC-BY/permissive arXiv + US public-domain Project Gutenberg prose). Zero LLM calls, zero GPU inference, zero np.load, $0.00 USD, private test_half untouched.",
+  "disclaimer": "Strictly LLM-built / provisional cross-domain public OOD evaluation of audited 5x MV-84 (ModernBERT-large, PR #1549; D-116, D-112, D-110, D-034). Uses exclusively verified permissive-license arXiv papers and US public-domain Project Gutenberg non-fiction prose stored strictly separate from the private corpus; locked private test_half is completely untouched. NOT a gate pass, NOT MV-46 final operator-edited scheme, carries zero expert/operator judgment, and decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "gpu_inference_run": false,
+  "llm_requests_sent": 0,
+  "np_load_calls": 0,
+  "cloud_spend_usd": 0.0,
+  "private_test_half_untouched": true,
+  "population": {
+    "n_documents": 40,
+    "n_domains": 8,
+    "n_sections_total": 359,
+    "n_stretches": 265,
+    "n_eval_sentences": 3360,
+    "n_relabel_sentences": 200,
+    "docs_per_domain": {
+      "arxiv_cs": 5,
+      "arxiv_physics": 5,
+      "arxiv_eess": 5,
+      "arxiv_qbio": 5,
+      "arxiv_stat": 5,
+      "arxiv_econ_soc": 5,
+      "gutenberg_essays_humanities": 5,
+      "gutenberg_social_treatises": 5
+    },
+    "sents_per_domain": {
+      "arxiv_cs": 420,
+      "arxiv_physics": 420,
+      "arxiv_eess": 420,
+      "arxiv_qbio": 420,
+      "arxiv_stat": 420,
+      "arxiv_econ_soc": 420,
+      "gutenberg_essays_humanities": 420,
+      "gutenberg_social_treatises": 420
+    },
+    "docs_per_super_domain": {
+      "stem_arxiv": 30,
+      "gutenberg_prose": 10
+    },
+    "sents_per_super_domain": {
+      "stem_arxiv": 2520,
+      "gutenberg_prose": 840
+    },
+    "license_summary": {
+      "CC BY 4.0": 29,
+      "CC BY-SA 4.0": 1,
+      "Public Domain (Project Gutenberg)": 10
+    }
+  },
+  "role_classes": [
+    "propose_or_recommend",
+    "state_limitation_or_caveat",
+    "compare_or_contrast",
+    "define_or_classify",
+    "describe_method_or_procedure",
+    "report_finding_or_observation",
+    "explain_mechanism_or_cause",
+    "provide_background_or_context",
+    "other"
+  ],
+  "marks": [
+    "hedged",
+    "boosted",
+    "cites_source",
+    "quantified",
+    "evaluative",
+    "comparative_or_contrastive",
+    "scope_or_limitation",
+    "causal_or_explanatory",
+    "signposting_or_metadiscourse"
+  ],
+  "passing_marks": [
+    "hedged",
+    "cites_source",
+    "quantified",
+    "evaluative",
+    "comparative_or_contrastive",
+    "causal_or_explanatory",
+    "signposting_or_metadiscourse"
+  ],
+  "rare_marks": [
+    "boosted",
+    "scope_or_limitation"
+  ],
+  "bootstrap": {
+    "unit": "document",
+    "draws": 2000,
+    "seed": 116100,
+    "percentile_method": "linear"
+  },
+  "verdict_rules": {
+    "ood_teacher_agreement_verdict": {
+      "ood_teachers_reliable": "teacher_role_kappa_ci_lo >= 0.50 and outside_rate <= 0.15",
+      "ood_teachers_moderate": "not reliable and teacher_role_kappa >= 0.45",
+      "ood_teachers_unreliable_on_ood": "otherwise"
+    },
+    "ood_role_generalization_verdict": {
+      "strong_ood_generalization": "mv84_role_kappa >= 0.65 and mv84_role_kappa_ci_lo >= 0.60",
+      "moderate_ood_generalization": "not strong and mv84_role_kappa >= 0.55 and mv84_role_kappa_ci_lo >= 0.50",
+      "weak_ood_generalization": "otherwise"
+    },
+    "ood_marks_generalization_verdict": {
+      "all_7_passing_marks_generalize": "all(kappa >= 0.60 for m in PASSING_MARKS)",
+      "majority_passing_marks_generalize": "sum(kappa >= 0.60 for m in PASSING_MARKS) >= 5",
+      "marks_degrade_strongly_ood": "otherwise"
+    },
+    "ood_stem_vs_prose_gap_verdict": {
+      "transfers_across_stem_and_prose": "gutenberg_role_kappa >= 0.55 and stem_minus_prose_ci_hi <= 0.15",
+      "stem_only_prose_degrades": "stem_minus_prose_ci_lo > 0.10 or gutenberg_role_kappa < 0.50",
+      "stem_vs_prose_gap_uncertain": "otherwise"
+    }
+  },
+  "pool_sha256": {
+    "manifest.json": "1913a4db5b348258edaa619a1e8ac7cca0b3e495e8b2ca41a483558f41b9a5b4",
+    "sections.jsonl": "789d3e8d2288056fbf5ffa6fff8f0684a7db614d146f0e4703c013b459506b6b",
+    "eval_plan.json": "3fc6a90b47cecbfab20a518c1dc20ed18db98a5ba15a9514ab57a8cc1d861bbb"
+  },
+  "freeze_sha256": "dad26c8c349cd417c9ea68aeabd765f79ac28f503d56c0daea89c538c5a3eb28",
+  "mv84_sha256": {
+    "config.json": "27c0e3a97f0ab38743c525c48288234ffe20c02991283811de14f12e7bc73527",
+    "results.json": "d6f15ca7243609b2fe78e782c1ecb14591ee3bcf2621d842b5339fbb870fbe45",
+    "fold-0/shared-s84001.safetensors": "3d8cd63a4bc0d6dafb48115538110ae53fe4ed2fb3210a4d02db6fbe87c0e0b1",
+    "fold-0/shared-s84001.json": "7ed182f099ab7be891144e5acb4a4a99852f84a5a1e93bc83940c389187c589a",
+    "fold-0/shared-s84002.safetensors": "7ed21ded6faee0669ed41da197b74825b13ae26b9a755be3930d8585dbef8f2b",
+    "fold-0/shared-s84002.json": "6f50353127db89e7925924622421c6bea4c743918c19eeb0f23939644af907d2",
+    "fold-0/shared-s84003.safetensors": "2372add3c2e2e6355089af1800df2fe404d9bb5dd4ea976f03d4400f7c220bcf",
+    "fold-0/shared-s84003.json": "4eb15a1cceffb656f99dfe44def2f4b872b5890dcbb333bbc9d7f58b44136f5b",
+    "fold-1/shared-s84001.safetensors": "d3a71a831a7f496cd189c59df34038a521da6540283c11a275f2ed4570527e40",
+    "fold-1/shared-s84001.json": "1de9273accc71a8c8c51ffb617d933047c3f16850e7c1885352de6ffa1c020b1",
+    "fold-1/shared-s84002.safetensors": "24b78a6cf5ffe4f06e7fc3dc6e807248dd9cc62559a5cce6b0224d46bf2285fb",
+    "fold-1/shared-s84002.json": "231bba96c38c78e73ef445c3b43a0fd1005039d412f2ae200bd13ab992a76fb8",
+    "fold-1/shared-s84003.safetensors": "789daeef3b7cc81efcde533f1efa7d00d82ad3f7a4002089ee31fa21800c37cd",
+    "fold-1/shared-s84003.json": "37f6a160bd40404c024fd066dade2072fda0001c269bcbd7ee876d0ca41e7416",
+    "fold-2/shared-s84001.safetensors": "e2d7c3e019d40ad3c44208d73e5c44bafcec2795510889c8d112e0a89d34cd80",
+    "fold-2/shared-s84001.json": "44553e61c6f78841abff6f972e75c56c3c04fce0d3121c9b7f97fcf541515549",
+    "fold-2/shared-s84002.safetensors": "7a770cf2487f0e9b1cb230cc5ecb7989edbb10c31ea2da50c10d69f1a5ed3acf",
+    "fold-2/shared-s84002.json": "6b71ca9a970124c15e8974dfde7d703b1e9b1c720a30320ff05ba752facd9385",
+    "fold-2/shared-s84003.safetensors": "589be7e7326227aaec8fbe700d16630a33d8631e8dd6541f0e80ad918e5b5f81",
+    "fold-2/shared-s84003.json": "38366ce491132426861687bd6a80f09b9acef454afe32bfdb9248fc2159b3b07",
+    "fold-3/shared-s84001.safetensors": "e750d6565e4f034db90045551818a667660ee759464df02a7e6d9dc6cd0b669b",
+    "fold-3/shared-s84001.json": "8b4490a51cc647389050f51ff368cdf0a2fd375a1683ac88224eaf67f90c6cc7",
+    "fold-3/shared-s84002.safetensors": "a949da9e8dbd447d2d5452fe788d54d5d920ed88bd70e0b6a4a32bca3bae5e15",
+    "fold-3/shared-s84002.json": "98d0ee996da406fc188b64cbab7ba88f9a44a2c6ec6c45d333168f6c55f8f92f",
+    "fold-3/shared-s84003.safetensors": "bf38895f86b71a3bbeb1c955ddaa13ed60882ca1c36ef759ce7310652426adad",
+    "fold-3/shared-s84003.json": "a0ebac51cc094f7cd517108f6d5e321689cfad154758e068c15685f01fa9799a",
+    "fold-4/shared-s84001.safetensors": "7c659588dfb55b71a4374f57d2889b105e8650f407b371a5d1aeea16bb9ec084",
+    "fold-4/shared-s84001.json": "7af582ac19422592bff897be93889c05c4ea16682f135683f672ab0e4f6e859e",
+    "fold-4/shared-s84002.safetensors": "d573e59a88aae067a15621b2019e693e1329b71ec8e2a319677f963b33bcdcee",
+    "fold-4/shared-s84002.json": "ee0e4f6d73726c2dc9ff3f608a7a5b90b1d44589206111025b959aa87e613e28",
+    "fold-4/shared-s84003.safetensors": "70fff0270ad1b04c7b76b758e6fac3e402369621687021c19fd9ed8bed180b83",
+    "fold-4/shared-s84003.json": "bd32ea1ecf6b498982f2a7fce6585beacae7bdbf6a2312de47f283b3ec845a8b"
+  },
+  "code_sha256": {
+    "experiments/d116_public_ood_eval.py": "dbab273f5db9d1c3269b7b01b688fb618ce2c1123bd1796d3ffe56f53421d74e"
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write OOD-01 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval verify-freeze --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --record /work/embed-write-worktrees/r313-a479/experiments/preregistration/d116_public_ood_eval.json",
+    "label_A": "/work/gpuqueue/bin/gq run -c llm=c0.gemma-26b -e 90m -n \"embed-write OOD-01 label A\" -- bash -c 'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval label --reader A --model \"$GQ_MODEL\" --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --record /work/embed-write-worktrees/r313-a479/experiments/preregistration/d116_public_ood_eval.json'",
+    "unload_A": "/work/gpuqueue/bin/gq run -c llm=c0.gemma-26b -e 1m -n \"OOD-01 unload A\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c0.gemma-26b",
+    "label_B": "/work/gpuqueue/bin/gq run -c llm=c2.qwen3.8-27b-hq -e 90m -n \"embed-write OOD-01 label B\" -- bash -c 'PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval label --reader B --model \"$GQ_MODEL\" --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --record /work/embed-write-worktrees/r313-a479/experiments/preregistration/d116_public_ood_eval.json'",
+    "unload_B": "/work/gpuqueue/bin/gq run -c llm=c2.qwen3.8-27b-hq -e 1m -n \"OOD-01 unload B\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c2.qwen3.8-27b-hq",
+    "score": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -e 30m -n \"embed-write OOD-01 MV-84 score\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/.venv/bin/python -m experiments.d116_public_ood_eval score --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --record /work/embed-write-worktrees/r313-a479/experiments/preregistration/d116_public_ood_eval.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write OOD-01 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d116_public_ood_eval evaluate --out /work/embed-write/output/public-ood-eval --mv84-dir /work/embed-write/output/moves/mv84-r313 --record /work/embed-write-worktrees/r313-a479/experiments/preregistration/d116_public_ood_eval.json"
+  }
+}
