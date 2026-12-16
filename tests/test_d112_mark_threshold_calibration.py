@@ -54,6 +54,7 @@ def _make_synthetic_upstream_run(
     n_folds: int = 5,
     docs_per_fold: int = 2,
     sents_per_doc: int = 12,
+    context_sents_per_doc: int = 3,
     marks: tuple[str, ...] = d112cal.D112_V3_MARKS,
     shared_table_rows: list[dict] | None = None,
     shared_sections_rows: list[dict] | None = None,
@@ -70,12 +71,13 @@ def _make_synthetic_upstream_run(
         shared_slice_entries = {}
         slice_cycle = ('mv67', 'mv64', 'mv73')
         doc_counter = 0
+        total_per_doc = sents_per_doc + context_sents_per_doc
         for f in range(n_folds):
             for d_in_f in range(docs_per_fold):
                 doc_id = f'PRIVATE_DOC_SENTINEL_{doc_counter:03d}'
                 sec_id = f'PRIVATE_SEC_SENTINEL_{doc_counter:03d}'
                 area = 'computing' if doc_counter % 2 == 0 else 'physics'
-                frame = [f'Synthetic sentence {s} of doc {doc_counter}.' for s in range(sents_per_doc)]
+                frame = [f'Synthetic sentence {s} of doc {doc_counter}.' for s in range(total_per_doc)]
                 shared_sections_rows.append({
                     'doc': doc_id,
                     'section': sec_id,
@@ -84,7 +86,8 @@ def _make_synthetic_upstream_run(
                     'heading': f'PRIVATE_HEADING_{doc_counter:03d}',
                     'paragraphs': [{'text': ' '.join(frame), 'frame': frame}],
                 })
-                for s in range(sents_per_doc):
+                for s in range(total_per_doc):
+                    is_eval = s < sents_per_doc
                     marks_obj = {}
                     for m_idx, m in enumerate(marks):
                         # Make rare marks rarer and passing marks moderate
@@ -106,14 +109,17 @@ def _make_synthetic_upstream_run(
                         'sentence': s,
                         'area': area,
                         'use': 'main',
-                        'counts': True,
+                        'counts': is_eval,
                         'top_up': [],
                         'fold': f,
                         'role': {'A': 'report_finding_or_observation', 'B': 'report_finding_or_observation',
                                  'soft': {'report_finding_or_observation': 1.0}},
                         'marks': marks_obj,
                     })
-                    shared_slice_entries[f'{doc_id}\t{sec_id}\t{s}'] = slice_cycle[s % 3]
+                    # Non-eval context sentences (counts=False) are omitted from slice_map.json,
+                    # mirroring real audited MV-75/MV-76 where 1,091 context sentences are absent.
+                    if is_eval:
+                        shared_slice_entries[f'{doc_id}\t{sec_id}\t{s}'] = slice_cycle[s % 3]
                 doc_counter += 1
 
     table_path = run_dir / 'table_compat.jsonl'
@@ -296,9 +302,10 @@ def _make_synthetic_pair(root: Path) -> dict:
             'documents': 10,
             'folds': 5,
             'eval_sentences': 120,
-            'table_rows': 120,
+            'table_rows': 150,
             'marks': list(d112cal.D112_V3_MARKS),
         },
+        'total_sentences': 150,
         'sentinels': {
             'PRIVATE_DOC_SENTINEL_000',
             'PRIVATE_SEC_SENTINEL_000',
@@ -383,6 +390,52 @@ class D112MarkThresholdCalibrationTests(unittest.TestCase):
         y_zero = np.zeros(10, dtype=np.int8)
         p_low = np.full(10, 0.01, dtype=np.float64)
         self.assertEqual(d112cal.select_threshold(p_low, y_zero), 0.5)
+
+    def test_tie_breaking_all_16_symmetric_pairs_and_atol_boundary(self):
+        # All 16 equidistant symmetric pairs around 0.50 in THRESHOLD_GRID
+        # (including float64-asymmetric pairs (0.20, 0.80), (0.325, 0.675), (0.45, 0.55))
+        # MUST deterministically choose the larger threshold regardless of grid order.
+        grid_set = set(d112cal.THRESHOLD_GRID)
+        symmetric_pairs = []
+        for k in range(1, 17):
+            t_lo = round(0.5 - 0.025 * k, 4)
+            t_hi = round(0.5 + 0.025 * k, 4)
+            self.assertIn(t_lo, grid_set)
+            self.assertIn(t_hi, grid_set)
+            symmetric_pairs.append((t_lo, t_hi))
+        self.assertEqual(len(symmetric_pairs), 16)
+
+        y = np.array([0, 0, 0, 1, 1, 1], dtype=np.int8)
+        p = np.array([0.01, 0.01, 0.01, 0.99, 0.99, 0.99], dtype=np.float64)
+        for t_lo, t_hi in symmetric_pairs:
+            self.assertEqual(
+                d112cal.select_threshold(p, y, grid=[t_lo, t_hi]),
+                t_hi,
+                f'Symmetric pair ({t_lo}, {t_hi}) must pick larger threshold {t_hi}',
+            )
+            self.assertEqual(
+                d112cal.select_threshold(p, y, grid=[t_hi, t_lo]),
+                t_hi,
+                f'Symmetric pair ({t_hi}, {t_lo}) must pick larger threshold {t_hi}',
+            )
+
+        # Explicit tie_atol=1e-12 boundary test:
+        # Within 1e-12 of best kappa -> treated as tie -> picks closer to 0.50 (0.50 over 0.30).
+        # Strictly outside 1e-12 -> not a tie -> picks strictly higher kappa (0.30).
+        dummy_p = np.array([0.2, 0.8], dtype=np.float64)
+        dummy_y = np.array([0, 1], dtype=np.int8)
+        within_scores = iter([0.80, 0.80 - 5e-13])
+        with mock.patch.object(d112cal, 'binary_kappa', side_effect=lambda *_: next(within_scores)):
+            self.assertEqual(
+                d112cal.select_threshold(dummy_p, dummy_y, grid=[0.30, 0.50], tie_atol=1e-12),
+                0.50,
+            )
+        outside_scores = iter([0.80, 0.80 - 2e-12])
+        with mock.patch.object(d112cal, 'binary_kappa', side_effect=lambda *_: next(outside_scores)):
+            self.assertEqual(
+                d112cal.select_threshold(dummy_p, dummy_y, grid=[0.30, 0.50], tie_atol=1e-12),
+                0.30,
+            )
 
     def test_paired_bootstrap_delta_parity_with_mtm_and_mi(self):
         rng = np.random.default_rng(42)
@@ -681,6 +734,37 @@ class D112MarkThresholdCalibrationTests(unittest.TestCase):
                     bootstrap_draws=20,
                 )
             mtm._atomic_json(res_path, orig_res)
+
+            # 5. Freeze and verify_freeze refuse mismatched eval key in slice_map.json (same length, zero np.load)
+            slice_path_75 = fx['mv75_dir'] / 'slice_map.json'
+            slice_path_76 = fx['mv76_dir'] / 'slice_map.json'
+            orig_slice = json.loads(slice_path_75.read_text(encoding='utf-8'))
+            bad_entries = dict(orig_slice['entries'])
+            dropped_key = next(iter(bad_entries))
+            bad_entries['PRIVATE_DOC_SENTINEL_000\tPRIVATE_SEC_SENTINEL_000\t14'] = bad_entries.pop(dropped_key)
+            mtm._atomic_json(slice_path_75, {'entries': bad_entries})
+            mtm._atomic_json(slice_path_76, {'entries': bad_entries})
+            bad_slice_sha = _sha256_file(slice_path_75)
+            bad_75_sha = dict(fx['mv75_sha256'], **{'slice_map.json': bad_slice_sha})
+            bad_76_sha = dict(fx['mv76_sha256'], **{'slice_map.json': bad_slice_sha})
+
+            def _forbid_np_load(*args, **kwargs):
+                raise AssertionError('D-034 violation: np.load called during freeze/verify-freeze')
+
+            with mock.patch.object(np, 'load', side_effect=_forbid_np_load):
+                with self.assertRaises(SystemExit) as ctx:
+                    d112cal.freeze(
+                        mv75_dir=fx['mv75_dir'],
+                        mv76_dir=fx['mv76_dir'],
+                        out=root / 'out_bad_slice',
+                        record_path=root / 'rec_bad_slice.json',
+                        expected_mv75_sha256=bad_75_sha,
+                        expected_mv76_sha256=bad_76_sha,
+                        expected_schema=fx['expected_schema'],
+                    )
+                self.assertIn('slice_map.json', str(ctx.exception))
+            mtm._atomic_json(slice_path_75, orig_slice)
+            mtm._atomic_json(slice_path_76, orig_slice)
 
     def test_cli_freeze_verify_freeze_and_run_dispatch(self):
         with tempfile.TemporaryDirectory() as td:

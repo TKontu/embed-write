@@ -180,7 +180,7 @@ def select_threshold(
         return float(DEFAULT_THRESHOLD)
     best_k = max(k for _, k in scores)
     tied = [t_val for t_val, k in scores if best_k - k <= tie_atol]
-    chosen = min(tied, key=lambda t_val: (abs(t_val - DEFAULT_THRESHOLD), -t_val))
+    chosen = min(tied, key=lambda t_val: (round(abs(t_val - DEFAULT_THRESHOLD), 12), -t_val))
     return float(chosen)
 
 
@@ -473,6 +473,19 @@ def _verify_one_upstream_run(
         if s_val not in slice_counts:
             raise SystemExit(f'refused: {run_name}/slice_map.json contains unknown slice {s_val!r}')
         slice_counts[s_val] += 1
+
+    # Verify exact 1-to-1 key alignment with plan.json eval sentences (eval_mask == True), zero np.load
+    plan_obj, _ = mtm._planned(run_dir)
+    eval_keys = {
+        f"{sec['doc']}\t{sec['section']}\t{local_i}"
+        for sec in plan_obj.sections
+        for local_i in range(sec['sentences'])
+        if plan_obj.eval_mask[sec['start'] + local_i]
+    }
+    if set(entries.keys()) != eval_keys:
+        raise SystemExit(
+            f'refused: {run_name}/slice_map.json keys do not align 1-to-1 with plan.json eval sentences'
+        )
 
     return {
         'run_name': run_name,
@@ -816,6 +829,8 @@ def _evaluate_one_run(
     for sec in plan_obj.sections:
         start = sec['start']
         for local_i in range(sec['sentences']):
+            if not plan_obj.eval_mask[start + local_i]:
+                continue
             key = f"{sec['doc']}\t{sec['section']}\t{local_i}"
             if key not in slice_entries:
                 raise SystemExit(f'refused: {run_name}/slice_map.json missing sentence key')

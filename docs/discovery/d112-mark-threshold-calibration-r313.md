@@ -3,10 +3,10 @@
 > **Disclaimer (D-110, D-112, D-034):** This is a strictly **LLM-built / provisional** analysis over D-023-audited **MV-75** (`ModernBERT-base`, PR #1514) and **MV-76** (`ModernBERT-large`, PR #1517) stored predictions (`24` non-MV-33 discovery documents, `3,633` zero-overlap sentences, `5` verbatim document folds; labels of two local language models, `c0.qwen3.8-27b-hq` and `c2.gemma-26b`). It is **NOT** MV-46's final operator-edited scheme, carries **zero expert or operator judgment**, and **decides nothing for MV-33, MV-43, MV-44, or MV-46**. Step 1 performed **zero real-data calibration scores or probability reads** (`predictions.npz` hashed as raw bytes only, never opened via `np.load`), **zero GPU fits**, **zero model requests**, and **`$0.00` USD** cloud spend (D-034 review-gated freeze).
 
 - **Row & lane:** MV-79 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A442` (2026-12-16).
-- **Module & tests:** `experiments/d112_mark_threshold_calibration.py` (`binary_kappa`, `select_threshold`, `nested_cv_calibrate`, `paired_bootstrap_kappa`, `classification_metrics`, `roc_auc_score`, `average_precision_score`, `brier_score`, `expected_calibration_error`, `classify_rare_mark`, `classify_passing_marks`, `verify_inputs`, `freeze`, `verify_freeze`, `run`, CLI; caller: CLI, unwired in product code by design until MV-46 / G-01 / G-04 pass), `tests/test_d112_mark_threshold_calibration.py` (`9` tests, `0` skips; strict TDD red commit `78ef6037b09fa6d44aac1caab2372c72450eaee3` under `gq` lease `18154f38dd`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves `experiments/move_tagger_multi.py`, `experiments/move_tagger_serve.py`, `experiments/d112_pooled_3x*_rehearsal.py`, and all `mv75-r313/` & `mv76-r313/` artifacts unmodified.
+- **Module & tests:** `experiments/d112_mark_threshold_calibration.py` (`binary_kappa`, `select_threshold`, `nested_cv_calibrate`, `paired_bootstrap_kappa`, `classification_metrics`, `roc_auc_score`, `average_precision_score`, `brier_score`, `expected_calibration_error`, `classify_rare_mark`, `classify_passing_marks`, `verify_inputs`, `freeze`, `verify_freeze`, `run`, CLI; caller: CLI, unwired in product code by design until MV-46 / G-01 / G-04 pass), `tests/test_d112_mark_threshold_calibration.py` (`10` tests, `0` skips; initial TDD red commit `78ef6037b09fa6d44aac1caab2372c72450eaee3` under `gq` lease `18154f38dd`, repair TDD red under `gq` lease `5636d04fe9`, repair green under `gq` lease `cabc074fbd`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves `experiments/move_tagger_multi.py`, `experiments/move_tagger_serve.py`, `experiments/d112_pooled_3x*_rehearsal.py`, and all `mv75-r313/` & `mv76-r313/` artifacts unmodified.
 - **Preregistration record:** `experiments/preregistration/d112_mark_threshold_calibration.json` (aggregate counts, frozen method, 35-point threshold grid, tie-breaking rule, paired bootstrap seeds, decision rules, Step 2 commands, and SHA-256 hashes only; zero corpus text, zero document IDs, zero section IDs, zero headings).
 - **Private freeze folder:** `/work/embed-write/output/moves/mv79-r313/` containing strictly `1` file after Step 1 (`freeze.json`; `0` calibration outputs).
-- **Freeze & verify-freeze evidence:** `freeze` under `gq` lease `a3c8d18789` (`cpu:2`, thread cap `2`), exit `0`, `predictions_npz_loaded = false`, `calibration_scores_computed = 0`, `fits_run = 0`, `requests_sent = 0`, `$0.00` USD; `verify-freeze` under `gq` lease `85fc916798` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
+- **Freeze & verify-freeze evidence:** `freeze` under `gq` lease `8c1c8f7cd1` (`cpu:2`, thread cap `2`), exit `0`, `predictions_npz_loaded = false`, `calibration_scores_computed = 0`, `fits_run = 0`, `requests_sent = 0`, `$0.00` USD; `verify-freeze` under `gq` lease `145a6b0997` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
 
 ## Motivation
 
@@ -53,9 +53,10 @@ MV-79 Step 2 (`run`) is executed **only after** this Step 1 freeze PR passes ind
 | Step | Lease ID | Claim | Thread cap | Exit | Outcome |
 | --- | --- | --- | ---: | ---: | --- |
 | TDD red (`78ef6037b09f`) | `18154f38dd` | `cpu:2` | 2 | 1 | Intended `ImportError` before module creation |
-| Targeted unit tests (green) | `8bb738cdd7` | `cpu:2` | 2 | 0 | `9` tests OK, `0` skipped (`0.607 s`) |
-| Step 1 `freeze` | `a3c8d18789` | `cpu:2` | 2 | 0 | `0` real-data reads (`predictions_npz_loaded = false`), `1` private file (`freeze.json`) + preregistration JSON |
-| Step 1 `verify-freeze` | `85fc916798` | `cpu:2` | 2 | 0 | `ok = true`, all 12 upstream hashes + freeze + prereg + code hashes verified |
+| Repair TDD red (`A442-2`) | `5636d04fe9` | `cpu:2` | 2 | 1 | Intended 2 failures + 1 error on non-eval context sentences, float64 tie-break, and `slice_map.json` key alignment |
+| Targeted unit tests (green) | `cabc074fbd` | `cpu:2` | 2 | 0 | `10` tests OK, `0` skipped (`0.938 s`) |
+| Step 1 `freeze` | `8c1c8f7cd1` | `cpu:2` | 2 | 0 | `0` real-data reads (`predictions_npz_loaded = false`), `1` private file (`freeze.json`) + preregistration JSON |
+| Step 1 `verify-freeze` | `145a6b0997` | `cpu:2` | 2 | 0 | `ok = true`, all 12 upstream hashes + 1-to-1 `slice_map.json` eval key alignment + freeze + prereg + code hashes verified |
 
 ## Pinned Hashes (sha256)
 
@@ -74,9 +75,9 @@ MV-79 Step 2 (`run`) is executed **only after** this Step 1 freeze PR passes ind
   - `slice_map.json`: `d08c121d8356074bcd91d396548417d8e52ff30152c21f8c8871e7b7161f5cba`
   - `results.json`: `e9c11ef3a8d2e51ca051ba12cb900711e2a6e2dc4e65a650229671feeafaa767`
 - **MV-79 Step 1 freeze & code artifacts:**
-  - Private `/work/embed-write/output/moves/mv79-r313/freeze.json`: `8a6b66308b527e7956013698aca96890d91555b1f47c007d268b89e0072fd24f`
-  - Tracked `experiments/preregistration/d112_mark_threshold_calibration.json`: `ca0ec515734dff7550d7b0d371e6a50260cb29e2f0ac5117885316db78e1b092`
-  - Module `experiments/d112_mark_threshold_calibration.py`: `300c6670ee91e0b0dd76e0a4d000fc4834748762cc67038beb36f586d3397f0e`
+  - Private `/work/embed-write/output/moves/mv79-r313/freeze.json`: `dd33115a95be16fc0c5b22cc1a396db7a74ed16216c400fdefa9af035576798d`
+  - Tracked `experiments/preregistration/d112_mark_threshold_calibration.json`: `dfec9ddab0916917a546d2e216f1f3e0f127e2e99cff5737228e3d50d9cfa0a4`
+  - Module `experiments/d112_mark_threshold_calibration.py`: `51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d`
   - Dependency `experiments/move_tagger_multi.py`: `4a5294a0f7d50076034eb800b2c084167d7e3337b640cd791e612556408bea82`
   - Dependency `experiments/moves_inventory.py`: `87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487`
 

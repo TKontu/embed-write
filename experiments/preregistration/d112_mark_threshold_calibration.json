@@ -215,13 +215,13 @@
       "results.json": "e9c11ef3a8d2e51ca051ba12cb900711e2a6e2dc4e65a650229671feeafaa767"
     }
   },
-  "freeze_sha256": "8a6b66308b527e7956013698aca96890d91555b1f47c007d268b89e0072fd24f",
+  "freeze_sha256": "dd33115a95be16fc0c5b22cc1a396db7a74ed16216c400fdefa9af035576798d",
   "step2_commands": {
     "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-79 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mark_threshold_calibration verify-freeze --out /work/embed-write/output/moves/mv79-r313 --record experiments/preregistration/d112_mark_threshold_calibration.json",
     "run": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write MV-79 run\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mark_threshold_calibration run --out /work/embed-write/output/moves/mv79-r313 --record experiments/preregistration/d112_mark_threshold_calibration.json"
   },
   "code_sha256": {
-    "d112_mark_threshold_calibration.py": "300c6670ee91e0b0dd76e0a4d000fc4834748762cc67038beb36f586d3397f0e",
+    "d112_mark_threshold_calibration.py": "51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d",
     "move_tagger_multi.py": "4a5294a0f7d50076034eb800b2c084167d7e3337b640cd791e612556408bea82",
     "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487"
   }
