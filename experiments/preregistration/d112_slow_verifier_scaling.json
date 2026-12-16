@@ -1,0 +1,237 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "218787ef52b5380a85bd289085276eefb4cc968e718c3e6f23f7bee8afc092ef",
+  "gate": "d112_slow_verifier_scaling",
+  "row": "MV-96",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-slow-verifier-scaling-v1",
+  "provisional_rehearsal": true,
+  "not_g05_pass": true,
+  "not_g07_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 slow-layer local LLM verifier scaling & two-model ensemble discovery (Round 187, D-012, D-115; D-023, D-034, D-039, D-069, D-081, D-089, D-091, D-102, D-108, D-110, D-112, I9) on audited MV-94 exact pinned funnel_manifest.json (1,421 Part A funnel items + 374 Part B1 C5_high_conf paragraphs + 74 Part B2 ablation pairs (= 148 items) = 1,943 items; zero funnel changes; private test_half completely untouched). NOT a G-05 or G-07 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "model_arms": {
+    "qwen38_27b": {
+      "claim": "llm=qwen3.8-27b-hq",
+      "default_alias": "c0.qwen3.8-27b-hq",
+      "estimate": "120m",
+      "max_tokens": 4096
+    },
+    "qwen4_35b": {
+      "claim": "llm=qwen4-35b-a3b-iq4",
+      "default_alias": "c0.qwen4-35b-a3b-iq4",
+      "estimate": "90m",
+      "max_tokens": 16384
+    }
+  },
+  "llm_spec": {
+    "model_env": "GQ_MODEL",
+    "temperature": 0.0,
+    "max_tokens": 4096,
+    "max_tokens_by_arm": {
+      "qwen38_27b": 4096,
+      "qwen4_35b": 16384
+    },
+    "prompt_max_chars": 32000,
+    "max_attempts": 3,
+    "http_timeout_s": 600.0,
+    "smoke_items": 3,
+    "strip_think_before_json": true,
+    "d089_unload_required": true
+  },
+  "prompts": {
+    "controlled_verbatim_from": "MV-94 (experiments/d112_two_layer_slow_verifier.py)",
+    "part_a_system": "You are an academic writing editor checking paragraph coherence and sentence placement. You will be given a section divided into numbered paragraphs P1..Pm. Exactly one sentence is wrapped in <<<TARGET>>> ... <<</TARGET>>>. Judge whether the target sentence is misplaced in its current paragraph and would clearly fit better in a different paragraph of this section.\nRespond with ONLY a valid JSON object matching this exact schema:\n{\"misplaced\": <boolean>, \"score\": <integer 0..5>, \"better_paragraph\": <integer 1..m or null>}\nScoring rubric: 0 = clearly belongs in its current paragraph; 1 = belongs well; 2 = slightly awkward but acceptable here; 3 = borderline; 4 = likely misplaced; 5 = clearly misplaced and belongs in another paragraph. Set \"better_paragraph\" to the 1-based paragraph number (1..m) where the sentence fits best if misplaced is true, or null if it belongs in its current paragraph.",
+    "part_a_user_template": "Section paragraphs (P1..P{n_paragraphs}):\n\n{paragraphs_block}\n\nReturn ONLY the JSON object with keys \"misplaced\", \"score\", and \"better_paragraph\".",
+    "part_a_json_schema": {
+      "name": "mv94_part_a_placement_verdict",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "misplaced": {
+            "type": "boolean"
+          },
+          "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "better_paragraph": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "misplaced",
+          "score",
+          "better_paragraph"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "part_b_system": "You are an academic writing editor checking evidential grounding of empirical and causal claims. You will be given a section with one paragraph wrapped in <<<TARGET_PARAGRAPH>>> ... <<</TARGET_PARAGRAPH>>>. Judge whether the target paragraph makes an unhedged empirical finding, observation, or causal/mechanistic claim that lacks supporting evidence (such as a citation, quantitative result, or methodological grounding) in the target paragraph or its immediate section context.\nRespond with ONLY a valid JSON object matching this exact schema:\n{\"unsupported\": <boolean>, \"severity\": <integer 0..5>, \"reason_code\": <string>}\nAllowed reason_code values: supported_in_paragraph, supported_in_section, common_or_methodological_context, empirical_claim_no_citation_or_data, causal_claim_unsubstantiated, generalization_overstated, other.\nSeverity rubric: 0 = fully supported or no empirical claim; 1 = well grounded; 2 = minor gap; 3 = moderate gap; 4 = clear unsupported empirical/causal claim; 5 = severe unsupported claim needing evidence.",
+    "part_b_user_template": "Section context:\n\n{paragraphs_block}\n\nReturn ONLY the JSON object with keys \"unsupported\", \"severity\", and \"reason_code\".",
+    "part_b_json_schema": {
+      "name": "mv94_part_b_unsupported_verdict",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "unsupported": {
+            "type": "boolean"
+          },
+          "severity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "supported_in_paragraph",
+              "supported_in_section",
+              "common_or_methodological_context",
+              "empirical_claim_no_citation_or_data",
+              "causal_claim_unsubstantiated",
+              "generalization_overstated",
+              "other"
+            ]
+          }
+        },
+        "required": [
+          "unsupported",
+          "severity",
+          "reason_code"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "part_b_reason_codes": [
+      "supported_in_paragraph",
+      "supported_in_section",
+      "common_or_methodological_context",
+      "empirical_claim_no_citation_or_data",
+      "causal_claim_unsubstantiated",
+      "generalization_overstated",
+      "other"
+    ]
+  },
+  "evaluation_spec": {
+    "funnel_source": "pinned mv94-r313/funnel_manifest.json (zero funnel changes)",
+    "parity_reference": "pinned mv94-r313/results.json",
+    "parity_atol": 1e-12,
+    "slow_tiebreak_eps": 1e-06,
+    "ensemble_2m_members": [
+      "qwen38_27b",
+      "gemma_26b"
+    ],
+    "ensemble_3m_members": [
+      "qwen38_27b",
+      "qwen4_35b",
+      "gemma_26b"
+    ],
+    "ensemble_part_a_rule": "equal-weight mean of normalized score/5.0 + tiebreak by bge_centred_loo",
+    "ensemble_part_b_rule": "equal-weight mean of severity/5.0 for ablation_roc_auc; binary unsupported = unanimous (2-model) / majority >=2 of 3 (3-model); severity_ge_4 = mean_severity >= 4.0; severity_eq_5 = mean_severity >= 5.0",
+    "two_layer_features": [
+      "bge_centred_loo",
+      "slow_score_raw"
+    ],
+    "two_layer_logistic_lambda": 1.0,
+    "logistic_gtol": 1e-12,
+    "logistic_max_iter": 100,
+    "g05_bars": {
+      "min_precision": 0.7,
+      "min_recall": 0.5,
+      "max_unperturbed_ff_per_doc": 1.0
+    },
+    "ablation_bars": {
+      "min_roc_auc": 0.65,
+      "min_roc_auc_ci_lo": 0.55
+    },
+    "volume_bar": {
+      "max_flags_per_doc": 10.0
+    }
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "part_a_boot": 96100,
+    "part_b_boot": 96200
+  },
+  "verdict_rules": {
+    "slow_scaling_placement_verdict": {
+      "target": "Primary Part A scaling arms {slow_qwen38_27b, slow_qwen4_35b, ensemble_2m_qwen38_gemma, two_layer_qwen38_27b_oof, two_layer_qwen4_35b_oof, two_layer_ensemble_2m_qwen38_gemma_oof} vs MV-94 slow_gemma_score (ensemble_3m & two_layer_ensemble_3m_oof reported as diagnostic)",
+      "rescues_placement_to_g05_bar": "any primary scaling arm achieves precision_at_r50 >= 0.70 AND recall_at_r50 >= 0.50 AND unperturbed_ff_per_doc_at_r50 <= 1.0",
+      "improves_over_gemma_below_g05_bar": "no primary scaling arm clears G-05 bar, AND any primary scaling arm beats slow_gemma_score on BOTH delta_pr_auc (ci_lo > 0.0) AND delta_recall_at_1ff (ci_lo > 0.0)",
+      "no_gain_over_gemma_placement": "otherwise"
+    },
+    "slow_scaling_ablation_verdict": {
+      "target": "Primary Part B Sub-task B2 arms {qwen38_27b, qwen4_35b, ensemble_2m_qwen38_gemma} (ensemble_3m reported as diagnostic)",
+      "ablation_signal_verified": "any primary Part B arm achieves delta_flag_rate ci_lo > 0.0 AND ablation_roc_auc >= 0.65 AND ablation_roc_auc ci_lo > 0.55",
+      "ablation_improved_below_bar": "no primary Part B arm clears ablation_signal_verified, AND any primary Part B arm beats gemma_26b on delta_ablation_roc_auc (ci_lo > 0.0)",
+      "ablation_signal_weak_or_null": "otherwise"
+    },
+    "slow_scaling_unsupported_verdict": {
+      "target": "Primary Part B Sub-task B1 unperturbed C5_high_conf paragraphs gated on the SAME arm clearing ablation_signal_verified",
+      "reduces_unsupported_to_actionable_bar": "any primary Part B arm clears ablation_signal_verified AND its binary unsupported==true flags_per_doc mean <= 10.0",
+      "severity_gating_reduces_to_actionable_bar": "otherwise, if any primary Part B arm clears ablation_signal_verified AND its severity >= 4 flags_per_doc mean <= 10.0",
+      "unsupported_unrescued_or_insensitive": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-96 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_llm_leases_and_d089_unloads": "Step 2 verify for qwen38_27b and qwen4_35b must run under gq -c llm=<model> using $GQ_MODEL and execute card-agnostic D-089 conditional unload on exit."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-96 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_slow_verifier_scaling verify-freeze --out /work/embed-write/output/moves/mv96-r313 --record experiments/preregistration/d112_slow_verifier_scaling.json",
+    "verify_qwen38_27b": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 120m -n \"embed-write MV-96 Step 2 verify qwen38_27b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_slow_verifier_scaling verify --model-arm qwen38_27b --out /work/embed-write/output/moves/mv96-r313 --record experiments/preregistration/d112_slow_verifier_scaling.json",
+    "d089_unload_qwen38_27b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv96-r313/verify_summary_qwen38_27b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-96 qwen38_27b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?${base}( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "verify_qwen4_35b": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 90m -n \"embed-write MV-96 Step 2 verify qwen4_35b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_slow_verifier_scaling verify --model-arm qwen4_35b --out /work/embed-write/output/moves/mv96-r313 --record experiments/preregistration/d112_slow_verifier_scaling.json",
+    "d089_unload_qwen4_35b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv96-r313/verify_summary_qwen4_35b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-96 qwen4_35b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?${base}( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-96 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_slow_verifier_scaling evaluate --out /work/embed-write/output/moves/mv96-r313 --record experiments/preregistration/d112_slow_verifier_scaling.json"
+  },
+  "code_sha256": {
+    "d112_slow_verifier_scaling.py": "53f0ca2dad5d5e7e1b524c07b8bc18ae754736202a7d8c52e8f0884fe7f68867",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "d112_missing_move_discovery.py": "8925251078e8c5b82b96570823208909c49d9b17c40437aa8926324e69f59c14",
+    "d112_placement_rival.py": "f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "d112_mark_threshold_calibration.py": "51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121"
+  },
+  "upstream_sha256": {
+    "mv94": {
+      "freeze.json": "7e2147df42fcb8ffa5006969a6decdc47b8d79a364dd542bce95c544eba22533",
+      "funnel_manifest.json": "94953bc0336696171cd32b240e5ac043a473278147b631063b4ed23d5af413a9",
+      "part_a_journal.jsonl": "f454cce26e0e5457687e1654c84a449186c7522ece038f9047987cadd14eb205",
+      "part_b_journal.jsonl": "b0a951b3506d6fade08559c126912d452733082a6610a724862df99e7b2a9fad",
+      "verify_summary.json": "d2d4e16c53c561f41035cb4e1df50aa8959001f7702b3a2fad01a433871ddcf5",
+      "results.json": "065673e9f44a640e3c2185a37ac01aaf6119bede39d1c015c16f878abf2d185c"
+    },
+    "mv84": {
+      "freeze.json": "28d9d59b19f6987b372cce2fe111abd7d99f946e8f7dce05a5bce3eef02ff67c",
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+      "slice_map.json": "534d4e87f8ecae44b907ad638a024e0c3be8b9b8fbdddf2aa6a8c437a5bd1ef3"
+    },
+    "mv91": {
+      "results.json": "cd19afd4859fbd49650d76fbd0f33dfb45f7b05b1bbda1b6e98cfc48cd6a3b02"
+    },
+    "mv93": {
+      "results.json": "4c98a76306ab91c23fb77436b49e5f51f67762ece55aac75c43fe48c1979c5ff"
+    }
+  }
+}
