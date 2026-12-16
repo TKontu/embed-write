@@ -190,7 +190,7 @@
     "recommended_fast_layer_verdict": {
       "target": "Live-editor fast-layer recommendation across MV-84/MV-88 x K=3/K=1",
       "deploy_large_k3": "mv84_k3_p95_ms <= 100.0",
-      "deploy_large_k1": "mv84_k1_p95_ms <= 100.0 AND mv84_k1_minus_mv88_k3_role_kappa_ci_lo > 0.0",
+      "deploy_large_k1": "mv84_k1_p95_ms <= 100.0 AND mv84_k1_mean_minus_mv88_k3_role_kappa_ci_lo > 0.0",
       "deploy_base_k3": "mv88_k3_p95_ms <= 100.0",
       "deploy_base_k1": "otherwise"
     }
@@ -277,9 +277,9 @@
       "model.safetensors": "44510fec5d3a81a1877f225637b869495f18e55f6f23a09abb9be0acc030295f"
     }
   },
-  "freeze_sha256": "1fabf72e38a7ed585ad61c3a60857043b2723ef9194cdd5abe497ddebf4a2022",
+  "freeze_sha256": "7e42cc732c28e8d553f7e25af6faf35c8d9127babc3759af218f8fa7422aa083",
   "code_sha256": {
-    "d112_5x_base_vs_large_deployment_frontier.py": "8ed554708c671ac1301be223cb9eb08178fce22b601aa804163d122c4a39cd7e",
+    "d112_5x_base_vs_large_deployment_frontier.py": "49adfd742553bf416a8cbdb09d04b58745001ac133549927dedfe9d3dcfeef97",
     "d112_5x_g04_operational_discovery.py": "9fdada8be60b27cc3c5ccff2a6a33b90e51a44f222d8d92e84f236b83fef6e96",
     "d112_g03_embedding_discovery.py": "cff03ba56a16c294f22628543410f29cbd3c3a1c774c6bf0c39990b8039dd1ab",
     "d112_confidence_triage_discovery.py": "be46e04fbe48ed598bd40e128d92c72f1f9e39c3056f5d1df4337ebb82f6ef95",

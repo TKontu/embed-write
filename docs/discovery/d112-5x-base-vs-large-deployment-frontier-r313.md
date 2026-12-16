@@ -3,10 +3,10 @@
 > **Disclaimer (D-110, D-112, D-115, D-034, D-039, D-023, I9):** This is a strictly **LLM-built / provisional** deployment-frontier discovery benchmark comparing `5×` `ModernBERT-base` (`149M`, `MV-88`) against `5×` `ModernBERT-large` (`395M`, `MV-84`) across `K=1` and `K=3` on all `24` non-MV-33 discovery documents (`6,037` zero-overlap eval sentences / `327` unique sections / `5` verbatim document folds, zero document leakage, private `test_half` untouched) using **100% locally cached offline models (invariant I9, `$0.00` USD, `0` LLM requests, `0` new training fits)**. It is **NOT** a `G-03` or `G-04` pass, is **NOT** MV-46's final operator-edited scheme, carries **zero expert or operator judgment**, and **decides nothing for MV-33, MV-43, MV-44, or MV-46**. Step 1 enforced strict D-034 blindness: **zero real-data label, prediction, vector-value, or upstream `results.json` reads**, **zero `numpy.load` calls**, **zero `torch`/`transformers`/`tokenizers`/`safetensors` imports**, **zero GPU runs**, **zero LLM requests**, and **`$0.00` USD** cloud spend.
 
 - **Row & lane:** MV-95 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A488` (2026-12-16; directly following audited `MV-88` [`PR #1563`], `MV-90` [`PR #1555`], and `MV-92` [`PR #1562`] & freezing a second GPU Step 2 run ahead per D-102).
-- **Module & tests:** `experiments/d112_5x_base_vs_large_deployment_frontier.py` (`verify_inputs`, `freeze`, `verify_freeze`, `evaluate_verdicts`, `summarize_latency_timings`, `extract`, `evaluate`, CLI; caller: CLI, unwired in product code by design until `G-03`/`G-04` pass), `tests/test_d112_5x_base_vs_large_deployment_frontier.py` (`8` tests, `0` failed, `0` skipped, running cleanly on `.venv` without `torch`; TDD red commit `d18138462a5c90a1348ff184da73a340a935cb6f` under `gq` lease `cced9a5f96`, green run under `gq` lease `ea3456e4fe`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py` files, `docs/todo*.md`, `docs/decisions.md`, and all prior `output/moves/` directories unmodified.
+- **Module & tests:** `experiments/d112_5x_base_vs_large_deployment_frontier.py` (`verify_inputs`, `freeze`, `verify_freeze`, `evaluate_verdicts`, `summarize_latency_timings`, `_head_classes_from_plan`, `extract`, `evaluate`, CLI; caller: CLI, unwired in product code by design until `G-03`/`G-04` pass), `tests/test_d112_5x_base_vs_large_deployment_frontier.py` (`9` tests, `0` failed, `0` skipped, running cleanly on `.venv` without `torch`; TDD red commit `d18138462a5c90a1348ff184da73a340a935cb6f` under `gq` lease `cced9a5f96`, repair green run under `gq` lease `5679e2f4f8`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py` files, `docs/todo*.md`, `docs/decisions.md`, and all prior `output/moves/` directories unmodified.
 - **Preregistration record:** `experiments/preregistration/d112_5x_base_vs_large_deployment_frontier.json` (aggregate structural counts, 9-class role & 9-mark vocabularies, Parts A/B/C specifications, bootstrap seeds `95100`/`95200`/`95300`, `LY-01` latency benchmark specification, exhaustive 4-axis pre-registered verdict rules, Step 2 commands, and raw-byte SHA-256 digests for all `65` pinned upstream, checkpoint, and local offline model files; zero corpus text, zero document IDs, zero section IDs, zero headings, zero real-data label/prediction/vector/metric summaries).
 - **Private freeze folder:** `/work/embed-write/output/moves/mv95-r313/` containing strictly `1` file after Step 1 (`freeze.json`; `step2_run = false`, `predictions_npz_loaded = false`, `vectors_npz_loaded = false`, `results_json_inspected = false`, `labels_inspected = false`, `gpu_runs = 0`, `cloud_spend_usd = 0.0`).
-- **Freeze & verify-freeze evidence:** `freeze` under `gq` lease `483eada43f` and `verify-freeze` under `gq` lease `c12d607aaa` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
+- **Freeze evidence:** blind re-freeze under `gq` lease `543f9aecde` (`cpu:2`, thread cap `2`), exit `0`, strictly `['freeze.json']`.
 
 ## Scientific Objective & Strict Step-1 Blindness (D-034, D-039, D-112, D-115, I9)
 
@@ -50,7 +50,7 @@ MV-95 settles the live-editor fast-layer deployment trade-off between `5×` `Mod
    - `only_k1_or_neither_under_100ms`: otherwise.
 4. **`recommended_fast_layer_verdict`:**
    - `deploy_large_k3`: `MV-84 K=3 p95 <= 100.0`.
-   - `deploy_large_k1`: `MV-84 K=1 p95 <= 100.0` AND `MV-84 K=1` beats `MV-88 K=3` on `role_kappa` (`ci_lo > 0.0`).
+   - `deploy_large_k1`: `MV-84 K=1 p95 <= 100.0` AND `mv84_k1_mean_minus_mv88_k3_role_kappa_ci_lo > 0.0`.
    - `deploy_base_k3`: `MV-88 K=3 p95 <= 100.0`.
    - `deploy_base_k1`: otherwise.
 
@@ -63,17 +63,16 @@ MV-95 Step 2 (`extract` on RTX 3090 -> `evaluate` on CPU) runs **only after** th
 | Step | Lease ID | Claim | Thread Cap | Exit | Outcome |
 | --- | --- | --- | ---: | ---: | --- |
 | TDD red (`d18138462a5c`) | `cced9a5f96` | `cpu:2` | 2 | 1 | Intended `ImportError` before module creation |
-| Targeted unit tests | `ea3456e4fe` | `cpu:2` | 2 | 0 | `8` tests OK, `0` failed, `0` skipped (`5.131 s`, no `torch`) |
-| Step 1 `freeze` | `483eada43f` | `cpu:2` | 2 | 0 | `0` label/prediction/vector/metric reads, `0` `np.load`, `0` GPU runs, `$0.00` USD, strictly `1` private file (`freeze.json`) |
-| Step 1 `verify-freeze` | `c12d607aaa` | `cpu:2` | 2 | 0 | `ok = true`, strictly `['freeze.json']`, all `65` pinned hashes verified |
+| Targeted unit tests (repair) | `5679e2f4f8` | `cpu:2` | 2 | 0 | `9` tests OK, `0` failed, `0` skipped (`3.799 s`, no `torch`) |
+| Step 1 `freeze` (re-freeze) | `543f9aecde` | `cpu:2` | 2 | 0 | `0` label/prediction/vector/metric reads, `0` `np.load`, `0` GPU runs, `$0.00` USD, strictly `1` private file (`freeze.json`) |
 
 ## Pinned Hashes (sha256)
 
 - **MV-95 Step 1 private file (`/work/embed-write/output/moves/mv95-r313/`):**
-  - `freeze.json`: `1fabf72e38a7ed585ad61c3a60857043b2723ef9194cdd5abe497ddebf4a2022`
+  - `freeze.json`: `7e42cc732c28e8d553f7e25af6faf35c8d9127babc3759af218f8fa7422aa083`
 - **Tracked preregistration & code:**
-  - `experiments/preregistration/d112_5x_base_vs_large_deployment_frontier.json`: `2f9e6f8961315e8de349b4b59be37a95cbbad01e66ebaed0a244cd443eee551f`
-  - `experiments/d112_5x_base_vs_large_deployment_frontier.py`: `8ed554708c671ac1301be223cb9eb08178fce22b601aa804163d122c4a39cd7e`
+  - `experiments/preregistration/d112_5x_base_vs_large_deployment_frontier.json`: `f4925fcad95b0ab3800f5a05add045e9ee73486044bf741b6852017e26071b53`
+  - `experiments/d112_5x_base_vs_large_deployment_frontier.py`: `49adfd742553bf416a8cbdb09d04b58745001ac133549927dedfe9d3dcfeef97`
   - `experiments/d112_5x_g04_operational_discovery.py`: `9fdada8be60b27cc3c5ccff2a6a33b90e51a44f222d8d92e84f236b83fef6e96`
   - `experiments/d112_g03_embedding_discovery.py`: `cff03ba56a16c294f22628543410f29cbd3c3a1c774c6bf0c39990b8039dd1ab`
   - `experiments/d112_confidence_triage_discovery.py`: `be46e04fbe48ed598bd40e128d92c72f1f9e39c3056f5d1df4337ebb82f6ef95`

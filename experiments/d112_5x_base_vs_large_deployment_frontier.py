@@ -235,7 +235,7 @@ VERDICT_RULES = {
     'recommended_fast_layer_verdict': {
         'target': 'Live-editor fast-layer recommendation across MV-84/MV-88 x K=3/K=1',
         'deploy_large_k3': 'mv84_k3_p95_ms <= 100.0',
-        'deploy_large_k1': 'mv84_k1_p95_ms <= 100.0 AND mv84_k1_minus_mv88_k3_role_kappa_ci_lo > 0.0',
+        'deploy_large_k1': 'mv84_k1_p95_ms <= 100.0 AND mv84_k1_mean_minus_mv88_k3_role_kappa_ci_lo > 0.0',
         'deploy_base_k3': 'mv88_k3_p95_ms <= 100.0',
         'deploy_base_k1': 'otherwise',
     },
@@ -418,6 +418,10 @@ def verify_inputs(
         raise SystemExit('refused: mv88/plan.json table sha256 mismatch')
     if (p84.get('files_sha256') or {}).get('table') != upstream_sha256['mv84']['table_compat.jsonl']:
         raise SystemExit('refused: mv84/plan.json table sha256 mismatch')
+    sec88_sha = (p88.get('files_sha256') or {}).get('sections')
+    sec84_sha = (p84.get('files_sha256') or {}).get('sections')
+    if sec88_sha and sec84_sha and sec88_sha != sec84_sha:
+        raise SystemExit('refused: mv88/plan.json and mv84/plan.json sections sha256 mismatch')
 
     for lbl, pred_meta, p_sha, npz_sha in (
         ('mv88', pred88, upstream_sha256['mv88']['plan.json'], upstream_sha256['mv88']['predictions.npz']),
@@ -734,7 +738,7 @@ def verify_freeze(
         for key in shared_spec_keys:
             if rec.get(key) != frz.get(key):
                 raise SystemExit(f'refused: preregistration {key} mismatch vs freeze.json')
-        expected_bytes = (json.dumps(rec, indent=2) + '\n').encode('utf-8')
+        expected_bytes = (json.dumps(rec, indent=2, ensure_ascii=False, allow_nan=False) + '\n').encode('utf-8')
         if rp.read_bytes() != expected_bytes:
             raise SystemExit('refused: preregistration record bytes mutated')
         record_sha = mtm._sha256_file(rp)
@@ -823,7 +827,7 @@ def evaluate_verdicts(
 
     if b_k3_ok and l_k3_ok:
         v_latency = 'both_k3_under_100ms'
-    elif b_k3_ok or (b_k1_ok and not l_k3_ok):
+    elif b_k3_ok or (b_k1_ok and l_k3 is not None and l_k3 > LATENCY_BUDGET_MS):
         v_latency = 'base_k3_or_k1_unlocks_100ms_budget'
     else:
         v_latency = 'only_k1_or_neither_under_100ms'
@@ -1004,6 +1008,18 @@ def _extract_mv88_oof_hidden(corpus: dict, mv88_dir: Path, mb_base_dir: Path, de
     return vecs, meta
 
 
+def _head_classes_from_plan(plan_doc: dict) -> dict[str, list[str]]:
+    """Derive per-head class lists from a move_tagger_multi plan.json (matching mtm.build_plan)."""
+    if isinstance(plan_doc.get('heads'), dict):
+        return {h: list(spec['classes']) for h, spec in plan_doc['heads'].items()}
+    if isinstance(plan_doc.get('head_classes'), dict):
+        return {h: list(cls) for h, cls in plan_doc['head_classes'].items()}
+    roles = ct._extract_role_classes(plan_doc, 'mv88')
+    marks = op._extract_marks(plan_doc, 'mv88')
+    active_heads = plan_doc.get('active_heads') or ['role', *marks]
+    return {h: (list(roles) if h == 'role' else list(mtm.MARK_CLASSES)) for h in active_heads}
+
+
 def _benchmark_single_section_latency(
     corpus: dict,
     mv88_dir: Path,
@@ -1025,10 +1041,7 @@ def _benchmark_single_section_latency(
     n_warmup = min(LATENCY_WARMUP_SECTIONS, len(sections))
 
     plan88 = mtm._load_json(mv88_dir / 'plan.json', 'mv88/plan.json')
-    if isinstance(plan88.get('heads'), dict):
-        head_classes = {h: list(spec['classes']) for h, spec in plan88['heads'].items()}
-    else:
-        head_classes = plan88['head_classes']
+    head_classes = _head_classes_from_plan(plan88)
 
     def _load_tagger(mb_dir: Path, ckpt_path: Path, label: str) -> torch.nn.Module:
         enc, loading_info = AutoModel.from_pretrained(

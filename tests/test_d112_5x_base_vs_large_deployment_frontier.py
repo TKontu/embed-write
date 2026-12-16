@@ -150,7 +150,6 @@ def _build_synthetic_fixture(
             sections_rows.append({'doc': doc_id, 'section': sec_id, 'paragraphs': paras})
 
     n_total = cur_idx
-    head_classes = {'role': ROLES, **{m: ['no', 'yes'] for m in MARKS}}
 
     def _make_probs(quality_scale: float, rng_local: np.random.Generator) -> dict[str, np.ndarray]:
         arrays: dict[str, np.ndarray] = {}
@@ -194,11 +193,23 @@ def _build_synthetic_fixture(
             'training': {'seeds': list(seeds_tuple), 'dropout': 0.1},
         })
         sha_map['plan.json'] = _write_json(d_path / 'plan.json', {
+            'row': tag.upper(),
             'folds': 5,
             'roles': ROLES,
             'marks': MARKS,
-            'heads': {h: {'classes': cls} for h, cls in head_classes.items()},
-            'files_sha256': {'table': sha_map['table_compat.jsonl']},
+            'active_heads': ['role', *MARKS],
+            'skip_marks': [],
+            'arms': ['shared'],
+            'class_share_loss': True,
+            'code_sha256': '0' * 64,
+            'counts': {'n_eval': n_total},
+            'files': {'table': 'table_compat.jsonl', 'sections': 'sections_compat.jsonl'},
+            'files_sha256': {
+                'table': sha_map['table_compat.jsonl'],
+                'sections': mv88_sha['sections_compat.jsonl'],
+            },
+            'targets_sha256': '0' * 64,
+            'token_ids_sha256': '0' * 64,
         })
         if opaque_real_data_blobs:
             sha_map['predictions.npz'] = _write_bytes(d_path / 'predictions.npz', f'OPAQUE_{tag}_NPZ'.encode())
@@ -572,6 +583,52 @@ class TestMV95VerdictsExhaustive(unittest.TestCase):
         ))
         self.assertEqual(v5['live_latency_budget_verdict'], 'only_k1_or_neither_under_100ms')
         self.assertEqual(v5['recommended_fast_layer_verdict'], 'deploy_base_k1')
+
+        # None / NaN mv84_k3_p95_ms must NOT be treated as > 100.0 (M1)
+        for missing_l_k3 in (None, float('nan')):
+            v_missing = frontier.evaluate_verdicts(**dict(
+                inp, mv84_k3_p95_ms=missing_l_k3, mv84_k1_p95_ms=110.0, mv88_k3_p95_ms=115.0, mv88_k1_p95_ms=45.0,
+            ))
+            self.assertEqual(v_missing['live_latency_budget_verdict'], 'only_k1_or_neither_under_100ms')
+            self.assertNotEqual(v_missing['live_latency_budget_verdict'], 'base_k3_or_k1_unlocks_100ms_budget')
+
+
+class TestMV95PlanHeadClassesExtraction(unittest.TestCase):
+    def test_head_classes_from_real_mtm_plan_schema(self) -> None:
+        real_schema_plan = {
+            'active_heads': ['role', *MARKS],
+            'arms': ['shared'],
+            'class_share_loss': True,
+            'code_sha256': '0' * 64,
+            'counts': {'n_eval': 6037},
+            'files': {'table': 'table_compat.jsonl', 'sections': 'sections_compat.jsonl'},
+            'files_sha256': {'table': 'a' * 64, 'sections': 'b' * 64},
+            'folds': 5,
+            'marks': MARKS,
+            'roles': ROLES,
+            'row': 'MV-88',
+            'skip_marks': [],
+            'targets_sha256': 'c' * 64,
+            'token_ids_sha256': 'd' * 64,
+        }
+        self.assertNotIn('heads', real_schema_plan)
+        self.assertNotIn('head_classes', real_schema_plan)
+        hc = frontier._head_classes_from_plan(real_schema_plan)
+        self.assertEqual(list(hc.keys()), ['role', *MARKS])
+        self.assertEqual(hc['role'], ROLES)
+        self.assertEqual(len(hc['role']), 9)
+        for m in MARKS:
+            self.assertEqual(hc[m], ['no', 'yes'])
+
+        # Legacy/explicit dict formats remain supported
+        self.assertEqual(
+            frontier._head_classes_from_plan({'heads': {'role': {'classes': ROLES}, 'hedged': {'classes': ['no', 'yes']}}}),
+            {'role': ROLES, 'hedged': ['no', 'yes']},
+        )
+        self.assertEqual(
+            frontier._head_classes_from_plan({'head_classes': {'role': ROLES, 'hedged': ['no', 'yes']}}),
+            {'role': ROLES, 'hedged': ['no', 'yes']},
+        )
 
 
 class TestMV95PartCLatencyAndCudaSyncOrder(unittest.TestCase):
