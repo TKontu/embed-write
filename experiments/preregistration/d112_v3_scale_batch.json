@@ -1,0 +1,357 @@
+{
+  "row": "MV-78",
+  "decision": "D-112",
+  "phase": "Step 1 freeze / Step 2 preregistration (frozen under D-034, D-112 v3 scale-up batch)",
+  "basis": "LLM-built provisional D-112 v3 2,400-sentence fresh zero-overlap scale-up batch (reusing MV-67 exact audited 8-role + 9-mark scheme verbatim); NOT MV-44/MV-46 operator-edited final scheme; zero expert/operator judgment; zero model requests, zero fits, $0.00 USD cloud spend; decides nothing for MV-33/MV-43/MV-44/MV-46",
+  "model_requests_sent": 0,
+  "fits_run": 0,
+  "cloud_spend_usd": 0.0,
+  "readers": {
+    "A": {
+      "model": "c0.qwen3.8-27b-hq",
+      "card": "c0",
+      "provider": "local",
+      "base_url": null,
+      "price": null,
+      "cap_usd": null
+    },
+    "B": {
+      "model": "c2.gemma-26b",
+      "card": "c2",
+      "provider": "local",
+      "base_url": null,
+      "price": null,
+      "cap_usd": null
+    }
+  },
+  "decoding": {
+    "temperature": 0,
+    "presence_penalty": 0,
+    "max_tokens": 4096
+  },
+  "scheme_structure": {
+    "version": "d112-v3",
+    "mv67_scheme_sha256_exact_match": true,
+    "roles_count": 8,
+    "role_names": [
+      "propose_or_recommend",
+      "state_limitation_or_caveat",
+      "compare_or_contrast",
+      "define_or_classify",
+      "describe_method_or_procedure",
+      "report_finding_or_observation",
+      "explain_mechanism_or_cause",
+      "provide_background_or_context"
+    ],
+    "marks_count": 9,
+    "mark_names": [
+      "hedged",
+      "boosted",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative_or_contrastive",
+      "scope_or_limitation",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "examples_origin": "strictly synthetic technical-report sentences (zero private corpus text)"
+  },
+  "population": {
+    "main": {
+      "sections": 180,
+      "stretches": 190,
+      "sentences": 2404,
+      "documents": 9,
+      "areas": 4
+    },
+    "top-up": {
+      "sections": 0,
+      "stretches": 0,
+      "sentences": 0,
+      "documents": 0,
+      "areas": 0
+    }
+  },
+  "slice_selection_rule": "deterministic_balanced_round_robin_across_remaining_eligible_non_mv33_discovery_docs_excluding_mv61_to_mv73_prioritizing_unread_post_mv56_then_mv40_mv56_open_only_per_doc_cap_650_target_2400",
+  "slice_balance": {
+    "target_sentences": 2400,
+    "per_doc_cap": 650,
+    "max_doc_sentences": 646,
+    "max_doc_share": 0.2687,
+    "per_doc_sentence_counts_desc": [
+      646,
+      634,
+      441,
+      431,
+      142,
+      65,
+      21,
+      19,
+      5
+    ]
+  },
+  "slice_eligible_pools": {
+    "unread_post_mv56": {
+      "stretches": 634,
+      "sentences": 7406,
+      "documents": 4,
+      "sections": 592
+    },
+    "mv40_mv56_open_only": {
+      "stretches": 88,
+      "sentences": 1147,
+      "documents": 9,
+      "sections": 84
+    },
+    "combined": {
+      "stretches": 722,
+      "sentences": 8553,
+      "documents": 9,
+      "sections": 668
+    }
+  },
+  "slice_source_breakdown": {
+    "unread_post_mv56": {
+      "stretches": 172,
+      "sentences": 2074,
+      "documents": 4,
+      "sections": 166
+    },
+    "mv40_mv56_open_only": {
+      "stretches": 18,
+      "sentences": 330,
+      "documents": 6,
+      "sections": 15
+    }
+  },
+  "mv75_folds": {
+    "0": {
+      "documents": 2,
+      "stretches": 52,
+      "sentences": 583
+    },
+    "1": {
+      "documents": 2,
+      "stretches": 46,
+      "sentences": 639
+    },
+    "2": {
+      "documents": 2,
+      "stretches": 4,
+      "sentences": 86
+    },
+    "3": {
+      "documents": 1,
+      "stretches": 42,
+      "sentences": 646
+    },
+    "4": {
+      "documents": 2,
+      "stretches": 46,
+      "sentences": 450
+    }
+  },
+  "slice_exclusions": {
+    "mv33_docs_excluded": 7,
+    "mv33_docs_overlap": 0,
+    "test_half_docs_excluded": 29,
+    "test_half_docs_overlap": 0,
+    "mv42_docs_excluded": 0,
+    "mv42_docs_overlap": 0,
+    "mv43_docs_excluded": 3,
+    "mv43_docs_overlap": 0,
+    "mv51_sections_excluded": 812,
+    "mv51_sections_overlap": 0,
+    "mv37_sections_excluded": 181,
+    "mv37_sections_overlap": 0,
+    "mv61_stretches_excluded": 101,
+    "mv61_stretches_overlap": 0,
+    "mv63_stretches_excluded": 69,
+    "mv63_stretches_overlap": 0,
+    "mv64_stretches_excluded": 76,
+    "mv64_stretches_overlap": 0,
+    "mv67_stretches_excluded": 75,
+    "mv67_stretches_overlap": 0,
+    "mv71_stretches_excluded": 75,
+    "mv71_stretches_overlap": 0,
+    "mv73_stretches_excluded": 76,
+    "mv73_stretches_overlap": 0,
+    "sentence_keys_excluded": 5941,
+    "sentence_keys_overlap": 0
+  },
+  "mv67_baseline": {
+    "overall_role_kappa": 0.6126,
+    "overall_role_kappa_ci_95": [
+      0.5416,
+      0.6803
+    ],
+    "outside_mean_share": 0.0381,
+    "outside_mean_ci_95": [
+      0.0183,
+      0.0687
+    ],
+    "both_assigned_share": 0.9494,
+    "roles_passing_kappa": 6,
+    "roles_total": 8,
+    "marks_passing_kappa": 7,
+    "marks_total": 9,
+    "mean_mark_kappa": 0.6645,
+    "per_role_kappa": {
+      "propose_or_recommend": 0.7439,
+      "state_limitation_or_caveat": 0.6178,
+      "compare_or_contrast": 0.671,
+      "define_or_classify": 0.5401,
+      "describe_method_or_procedure": 0.6523,
+      "report_finding_or_observation": 0.645,
+      "explain_mechanism_or_cause": 0.6412,
+      "provide_background_or_context": 0.5089
+    },
+    "per_mark_kappa": {
+      "hedged": 0.7514,
+      "boosted": 0.5803,
+      "cites_source": 0.6936,
+      "quantified": 0.8008,
+      "evaluative": 0.6255,
+      "comparative_or_contrastive": 0.6312,
+      "scope_or_limitation": 0.3981,
+      "causal_or_explanatory": 0.7222,
+      "signposting_or_metadiscourse": 0.7776
+    }
+  },
+  "verdict_rules": {
+    "preconditions": {
+      "min_answered_role_share": 0.95,
+      "min_relabel_micro_share": 0.85,
+      "require_all_10_relabel_tasks_hold": true,
+      "population_mode": "fresh_zero_overlap_balanced_non_mv33_stretches",
+      "comparison_mode": "unpaired_fresh_scale_population_vs_mv67_reference"
+    },
+    "replicates_v3_at_scale": {
+      "description": "All four conditions hold simultaneously (given valid run): (R1) outside_mean <= 0.05 and both readers outside <= 0.15; (R2) overall_role_kappa >= 0.58; (R3) >= 6/8 roles achieve kappa >= 0.60; (R4) >= 7/9 marks achieve kappa >= 0.60.",
+      "max_outside_mean_share": 0.05,
+      "max_reader_outside_share": 0.15,
+      "min_overall_role_kappa": 0.58,
+      "min_roles_passing_060": 6,
+      "min_marks_passing_060": 7
+    },
+    "fails_replication": {
+      "description": "Triggered if ANY failure condition holds (given valid run): (F1) outside_mean > 0.10; OR (F2) overall_role_kappa < 0.50; OR (F3) < 4/8 roles achieve kappa >= 0.60; OR (F4) < 5/9 marks achieve kappa >= 0.60.",
+      "max_outside_mean_share_fail": 0.1,
+      "min_overall_role_kappa_floor": 0.5,
+      "min_roles_passing_floor": 4,
+      "min_marks_passing_floor": 5
+    },
+    "partial_replication": {
+      "description": "All remaining valid runs where neither replicates_v3_at_scale nor fails_replication triggers."
+    },
+    "invalid_run": {
+      "description": "Triggered if n_both_roles / n_total < 0.95, OR either reader fails 10% relabel stability (micro_share < 0.85 or any of the 10 tasks fails to hold), OR any core metric is missing."
+    }
+  },
+  "gates": {
+    "kappa": {
+      "least": 0.6
+    },
+    "outside": {
+      "most": 0.15
+    },
+    "bootstrap": {
+      "resamples": 2000,
+      "seed": 78001,
+      "unit": "whole_document",
+      "ci": 0.95
+    },
+    "soft": {
+      "most_without": 0.05
+    },
+    "relabel": {
+      "share": 0.1,
+      "least": 0.85,
+      "seed": 78002
+    },
+    "examples": {
+      "least": 10,
+      "documents": 2,
+      "areas": 2,
+      "seed": 78003
+    },
+    "folds": {
+      "number": 5,
+      "seed": 78004
+    },
+    "audit": {
+      "number": 40,
+      "seed": 78005
+    }
+  },
+  "step2_contract": {
+    "f1_partial_parse_handling": "Chunks with any unanswered/None sentence after parsing MUST remain status='partial' (eligible for retry up to MAX_PARSE_ATTEMPTS) and are NEVER silently promoted to status='ok' in journals or collapsed into full-error-only counts in prose.",
+    "f2_guard_unit_tests": "Unit tests for non-local provider, non-local endpoint URL, and invalid model alias MUST invoke check_dual_local_config and endpoint guards directly (bypassing freeze-hash mismatch) and assert the specific guard refusal message.",
+    "gq_lease_recording": "Step 2 runner MUST read both GQ_LEASE_ID and GQ_LEASE environment variables (os.environ.get(\"GQ_LEASE_ID\") or os.environ.get(\"GQ_LEASE\")) when recording the active gpuqueue lease id in journal headers and run summaries, so lease ids are never logged as null.",
+    "pass_bars": {
+      "role_kappa_least": 0.6,
+      "mark_kappa_least": 0.6,
+      "outside_most": 0.25,
+      "relabel_least": 0.85
+    }
+  },
+  "first_requests": {
+    "A": {
+      "label": 3210,
+      "relabel": 330,
+      "total": 3540
+    },
+    "B": {
+      "label": 3210,
+      "relabel": 330,
+      "total": 3540
+    }
+  },
+  "step2_commands": {
+    "label_A_c0": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 180m -n \"embed-write MV-78 label A\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d112_v3_scale_batch label A --out /work/embed-write/output/moves/mv78-r313 --prereg experiments/preregistration/d112_v3_scale_batch.json",
+    "label_B_c2": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 120m -n \"embed-write MV-78 label B\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d112_v3_scale_batch label B --out /work/embed-write/output/moves/mv78-r313 --prereg experiments/preregistration/d112_v3_scale_batch.json",
+    "unload_c0_d089": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 1m -n \"embed-write MV-78 unload c0\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c0.qwen3.8-27b-hq",
+    "unload_c2_d089": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 1m -n \"embed-write MV-78 unload c2\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ c2.gemma-26b",
+    "read_report": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-78 read\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.d112_v3_scale_batch read --out /work/embed-write/output/moves/mv78-r313 --prereg experiments/preregistration/d112_v3_scale_batch.json",
+    "compare_vs_mv67": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-78 compare\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 /work/embed-write/.venv/bin/python -m experiments.d112_v3_scale_batch compare --out /work/embed-write/output/moves/mv78-r313 --mv67-dir /work/embed-write/output/moves/mv67-r313 --prereg experiments/preregistration/d112_v3_scale_batch.json"
+  },
+  "sha256": {
+    "scheme.json": "516c97ed6f1c31aa4cdb023a7e0efaa25899ca29aa6649d23848532d3cbfe55b",
+    "sections.jsonl": "b6d524a87590e8d0af34f81390559cc83cd1f24b546ef07ce5bab4fedcaa8954",
+    "first_requests.json": "5d58f5cfe140465fcafc41ae2b061979b89394c88345e549d86076f7cc8d252e",
+    "freeze.json": "c0dddaac1ab7e470673ab0aed410b9da23a875807e1db9444665ffc51f7814d1"
+  },
+  "upstream_sha256": {
+    "mv67-r313/scheme.json": "516c97ed6f1c31aa4cdb023a7e0efaa25899ca29aa6649d23848532d3cbfe55b",
+    "mv67-r313/sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2",
+    "mv67-r313/freeze.json": "7544f63a4fafd0ee9e8636fc44dd48c80288fc083c31b56d098af6e1da3faa9a",
+    "mv67-r313/run/report.json": "916646d7c8d0ec4606b1fae9c6fb464ecf5a246b0b3557ba9bec8c8329081000",
+    "mv73-r313/sections.jsonl": "6f00a9af9d5c58c7c8031cbb5689696e329646da699dd61c66ab0ae1ed642e46",
+    "mv73-r313/freeze.json": "eb78ff50ee1600d13cd36687968fce3b064159cab9cb0474c3528887104ec89a",
+    "mv75-r313/table_compat.jsonl": "3ea64166eb5baaf0eca2586783c816aec981d0fb2be75706b51de94de2f75512"
+  },
+  "inputs_freezes_sha256": {
+    "mv40-r313/freeze.json": "dcb842787fd07815689e31095e7984c8f64a74a64ef4621620661181f7bc2588",
+    "mv56-r313/freeze.json": "282b098eebb987a62d3ca216f1bb26d0ad3d7716e702a990e76ddc8522741c63",
+    "mv33-r313/freeze.json": "a6baae5f0973c22e0b95c72c83221c1b58390742d4a271b08ed08107cea32e7b",
+    "mv42-r313/freeze.json": "2648cf1ca7919e86d5b9011dbf86cfff70d62f6b75c227604262a59ed580dc92",
+    "mv43-r313/freeze.json": "0889e6a5b60c35e0d04c6152d8f13d6670286feb160df050f52d5aed1f2b67d7",
+    "mv51-r313/freeze.json": "ddfb82c7a765c1d73c200b820a0658df1f0eb492f41f20233eb0a4feb714bddd",
+    "mv37-r313/freeze.json": "f888cc808ab1acbfbeee71c78509c550f5afafb42e029cb4d46798f99932f1c3",
+    "mv61-r313/sections.jsonl": "424e400c62e79ab4c9e7faf9b152aa8b596912ee5343d38a40703cd8e1b97f12",
+    "mv63-r313/sections.jsonl": "7b2810a6a41308ea64b2db05070e8662a95ccbc38688291c2beeadd81c4081d6",
+    "mv64-r313/sections.jsonl": "9bb3c16a9c6592052521d9147a77468887e340f6f44d51c7097742564c621c69",
+    "mv67-r313/sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2",
+    "mv71-r313/sections.jsonl": "4123c97cc9c167ff5301155ec5bf79a823b44fc73178e83ca236b7b8846138b2",
+    "mv73-r313/sections.jsonl": "6f00a9af9d5c58c7c8031cbb5689696e329646da699dd61c66ab0ae1ed642e46",
+    "mv75-r313/table_compat.jsonl": "3ea64166eb5baaf0eca2586783c816aec981d0fb2be75706b51de94de2f75512"
+  },
+  "code_sha256": {
+    "d112_v3_scale_batch.py": "b9d10cd993b1aac2a1b69978ea17db7a028911ec273e40c8be3748ef161d2448",
+    "d112_v3_scheme.py": "e6c4453f85734c30d4fe565d7faaeb774a790ca68511bb2e66315c5910119019",
+    "d112_v4_hybrid_scheme.py": "2fcfdf75e7aea54d8d6c5e343cc47b499ee9cfcf4872705539d52b986655528e",
+    "closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+    "card_rule.py": "737bc7e3bfdbef22e860d725431f0936964752eaf4a762612420ebdbec9410df"
+  }
+}
