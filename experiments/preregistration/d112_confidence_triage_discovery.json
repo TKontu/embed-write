@@ -1,0 +1,192 @@
+{
+  "gate": "d112_confidence_triage_discovery",
+  "row": "MV-89",
+  "decision": "D-112",
+  "version": "d112-confidence-triage-discovery-v1",
+  "provisional_rehearsal": true,
+  "not_g04_pass": true,
+  "not_mv46_final_scheme": true,
+  "status": "Step 1 review-gated D-034 freeze (D-110, D-111, D-112, D-039). Strictly LLM-built provisional D-112 v3 G-04.4/LY-03 fast-layer role confidence calibration & selective-triage discovery on audited MV-75 (3,633 sents), MV-76 (3,633 sents), and unseen MV-82/MV-78 (2,404 sents, 9/9 verbatim mv75_fold alignment). Strict Step-1 blindness: zero real-data label/prediction reads, zero np.load calls, zero fits, zero LLM requests, $0.00 USD. NOT a G-04 pass, NOT MV-46 final scheme, decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "disclaimer": "Strictly LLM-built/provisional D-112 v3 G-04.4/LY-03 fast-layer role confidence calibration and selective-triage discovery on D-023-audited MV-75 (ModernBERT-base 149M, 3,633 sents, PR #1514), MV-76 (ModernBERT-large 395M, 3,633 sents, PR #1517), MV-78 (2,404 unseen sents, PR #1527), and MV-82 (zero-shot external validation, PR #1529; D-110, D-111, D-112, D-034, D-039). NOT a G-04 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "predictions_npz_loaded": false,
+  "labels_inspected": false,
+  "fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "scorers": [
+    "max_prob",
+    "margin",
+    "neg_entropy",
+    "neg_seed_js"
+  ],
+  "coverage_grid": [
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    1.0
+  ],
+  "g04_target_err": 0.1,
+  "ece_bins": 10,
+  "log_clip_eps": 1e-12,
+  "temp_u_bounds": [
+    -3.0,
+    3.0
+  ],
+  "temp_grad_tol": 1e-12,
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "mv75_boot": 89100,
+    "mv82_boot": 89200
+  },
+  "role_classes": [
+    "propose_or_recommend",
+    "state_limitation_or_caveat",
+    "compare_or_contrast",
+    "define_or_classify",
+    "describe_method_or_procedure",
+    "report_finding_or_observation",
+    "explain_mechanism_or_cause",
+    "provide_background_or_context",
+    "other"
+  ],
+  "structural_counts": {
+    "mv75": {
+      "docs": 24,
+      "sections": 160,
+      "sentences": 3633,
+      "total_context_sentences": 4724,
+      "fold_counts": {
+        "0": {
+          "documents": 5,
+          "sentences": 669
+        },
+        "1": {
+          "documents": 5,
+          "sentences": 957
+        },
+        "2": {
+          "documents": 5,
+          "sentences": 831
+        },
+        "3": {
+          "documents": 4,
+          "sentences": 606
+        },
+        "4": {
+          "documents": 5,
+          "sentences": 570
+        }
+      }
+    },
+    "mv82": {
+      "docs": 9,
+      "sections": 180,
+      "sentences": 2404,
+      "total_context_sentences": 3601,
+      "fold_counts": {
+        "0": {
+          "documents": 2,
+          "sentences": 583
+        },
+        "1": {
+          "documents": 2,
+          "sentences": 639
+        },
+        "2": {
+          "documents": 2,
+          "sentences": 86
+        },
+        "3": {
+          "documents": 1,
+          "sentences": 646
+        },
+        "4": {
+          "documents": 2,
+          "sentences": 450
+        }
+      }
+    },
+    "combined": {
+      "unique_docs": 24,
+      "sections": 340,
+      "sentences": 6037,
+      "sentence_key_overlap_mv75_mv82": 0,
+      "mv33_docs_overlap": 0,
+      "mv33_docs_checked": 7,
+      "mv82_docs_fold_aligned": 9,
+      "document_fold_leakage": 0,
+      "fold_consistency_verified": true
+    }
+  },
+  "verdict_rules": {
+    "error_detection_verdict": {
+      "target": "MV-76 shared__role max_prob predicting fast-vs-slow disagreement",
+      "confidence_flags_disagreements_strongly": "mv76_cv_error_auroc_ci_lo >= 0.75 AND mv76_ext_error_auroc >= 0.75",
+      "confidence_flags_disagreements_moderately": "not strongly AND mv76_cv_error_auroc_ci_lo > 0.60 AND mv76_ext_error_auroc > 0.60",
+      "confidence_weak_or_uninformative": "otherwise"
+    },
+    "temp_scaling_verdict": {
+      "target": "MV-76 shared__role OOF temperature scaling delta_nll = nll_scaled - nll_raw",
+      "temp_scaling_improves_calibration": "mv76_cv_delta_nll_ci_hi < 0.0 AND mv76_ext_delta_nll < 0.0",
+      "temp_scaling_hurts_calibration": "not improves AND mv76_cv_delta_nll_ci_lo > 0.0",
+      "temp_scaling_neutral_or_mixed": "otherwise"
+    },
+    "selective_triage_verdict": {
+      "target": "MV-76 shared__role max_prob OOF cutoff at target cov=0.70",
+      "triage_lifts_accepted_quality_externally": "mv76_cv_delta_kappa_70_ci_lo > 0.0 AND mv76_ext_delta_kappa_70 > 0.0 AND mv76_ext_err_70 < mv76_ext_err_all",
+      "triage_hurts_or_fails_externally": "not lifts AND (mv76_cv_delta_kappa_70_ci_hi < 0.0 OR mv76_ext_err_70 >= mv76_ext_err_all)",
+      "triage_marginal_or_mixed": "otherwise"
+    },
+    "scorer_comparison_verdict": {
+      "target": "MV-76 shared__role paired delta_auroc = scorer - max_prob across margin, neg_entropy, neg_seed_js",
+      "alternative_beats_max_prob": "any alternative has mv76_cv_delta_auroc_ci_lo > 0.0 AND mv76_ext_delta_auroc > 0.0",
+      "max_prob_matches_or_beats_alternatives": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-89 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run."
+  },
+  "upstream_sha256": {
+    "mv75": {
+      "sections_compat.jsonl": "770c8809361dec0b38c2f75be9e865bdf015732dd706fb6576ca6a790c745935",
+      "table_compat.jsonl": "3ea64166eb5baaf0eca2586783c816aec981d0fb2be75706b51de94de2f75512",
+      "plan.json": "f8c6f57fe775ba88eef11a66144e85d78c39c1ac0f8e09775bcd1e4c58966d4e",
+      "predictions.json": "5fd381c77aa179e8ba0f422d1b13e47bcf3b8f9058412521ab5b41dfd25d346f",
+      "predictions.npz": "f04f4ce56100b52eea72f876616c4663075f654040006c1d3c04a2b658b8d034",
+      "results.json": "9afefbeb4f1dee22d9eea4805d7b2553a56a9877aad5afd3a8966bf0e93a6edc"
+    },
+    "mv76": {
+      "plan.json": "7ac7db1a79c4856e681458c1e331647a56370ff0418eea3257d3323bececc137",
+      "predictions.json": "1af56881d298503a837d00c1db35e3e8c69a7d441687a4e0657797d66ec45b46",
+      "predictions.npz": "953889f4c55d26aa885d51e3705255dc43614243cffb85fb08ee630d82478414",
+      "results.json": "e9c11ef3a8d2e51ca051ba12cb900711e2a6e2dc4e65a650229671feeafaa767"
+    },
+    "mv78": {
+      "freeze.json": "c0dddaac1ab7e470673ab0aed410b9da23a875807e1db9444665ffc51f7814d1",
+      "run/table.jsonl": "fb887d9ced644e2fe0aad8f9aea29b4e960bf9fdfbaf245d2a76b7e95f1c7db0",
+      "run/report.json": "71c4953c78c7fb0b86e8dc2347856f29d3782737326311f3497924405df95f6b"
+    },
+    "mv82": {
+      "sections_compat.jsonl": "0713f83eae616676ec4898b8b8316515c8a7ff82df21eca08aad1d4e1b8e3f4a",
+      "table_compat.jsonl": "a41161dab2cbafca804bdf92a86e890392622aa3aa7f45abe0ec5dc1d04003db",
+      "freeze.json": "85f9e694a76ae749c2cd09fe63581c640a09bd1bc93e10ad18b9d1b655f69502",
+      "mv75_predictions.npz": "79724a71be9cb24fa427aacf2f5b3cc014eaaeb049d7c0cb82506a1dca9b80c0",
+      "mv76_predictions.npz": "fed53b05fb4c1233dd35c80a2017bdf0c6f1b3d45cd67da71179a89633df21f9",
+      "score_meta.json": "349e8b0dbd52f17aac26a4490d3c82a35a73a674f80cf98e83d767875bb58b67",
+      "eval_results.json": "1f2d10bb8afa87aa1d75ddc41d40c9a75007a0678396255cb10963b19962c25a"
+    }
+  },
+  "freeze_sha256": "69197fff22aff920880d84b4759deb00c88e9f0b4b2dc06002dfd5e7cca65502",
+  "code_sha256": {
+    "d112_confidence_triage_discovery.py": "be46e04fbe48ed598bd40e128d92c72f1f9e39c3056f5d1df4337ebb82f6ef95",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "d112_pooled_3x_rehearsal.py": "a2283126b847c441730ef4431d9c924db1042f211dd9fa78199e5571ecff8140"
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-89 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_confidence_triage_discovery verify-freeze --out /work/embed-write/output/moves/mv89-r313 --record experiments/preregistration/d112_confidence_triage_discovery.json",
+    "run": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-89 Step 2 run\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_confidence_triage_discovery run --out /work/embed-write/output/moves/mv89-r313 --record experiments/preregistration/d112_confidence_triage_discovery.json"
+  }
+}

@@ -67,7 +67,9 @@ def _build_synthetic_fixture(root: Path, *, seed: int = 42, mv76_use_slice: bool
     mv78_dir = root / 'mv78'
     mv82_dir = root / 'mv82'
     mv33_dir = root / 'mv33'
-    mv33_dir.mkdir(parents=True, exist_ok=True)
+    for d_path in (mv75_dir, mv76_dir, mv78_dir, mv82_dir, mv33_dir):
+        d_path.mkdir(parents=True, exist_ok=True)
+    _write_jsonl(mv33_dir / 'sections.jsonl', [{'doc': 'mv33_holdout_doc_0', 'section': 's0'}])
 
     # 10 docs across 5 folds (2 docs per fold); first 5 docs also appear in mv82 with disjoint sections
     docs_by_fold = {f: [f'doc_{f}_{j}' for j in range(2)] for f in range(5)}
@@ -464,11 +466,37 @@ class TestConfidenceTriageDiscovery(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             fx = _build_synthetic_fixture(root)
+            # Strip ALL label fields from both table_compat.jsonl files and update plan/expected hashes
+            # to prove freeze() and verify_freeze() never inspect role/agreed_role/marks/agreed_marks.
+            for tbl_path, is_mv75 in (
+                (fx['mv75_dir'] / 'table_compat.jsonl', True),
+                (fx['mv82_dir'] / 'table_compat.jsonl', False),
+            ):
+                stripped = []
+                for line in tbl_path.read_text(encoding='utf-8').splitlines():
+                    if not line.strip():
+                        continue
+                    obj = json.loads(line)
+                    for k in ('role', 'agreed_role', 'marks', 'agreed_marks'):
+                        obj.pop(k, None)
+                    stripped.append(obj)
+                _write_jsonl(tbl_path, stripped)
+                if is_mv75:
+                    p75 = json.loads((fx['mv75_dir'] / 'plan.json').read_text(encoding='utf-8'))
+                    p75['files_sha256']['table'] = _sha256(tbl_path)
+                    _write_json(fx['mv75_dir'] / 'plan.json', p75)
+                    pred75 = json.loads((fx['mv75_dir'] / 'predictions.json').read_text(encoding='utf-8'))
+                    pred75['plan_sha256'] = _sha256(fx['mv75_dir'] / 'plan.json')
+                    _write_json(fx['mv75_dir'] / 'predictions.json', pred75)
+                    fx['expected_sha']['mv75']['table_compat.jsonl'] = _sha256(tbl_path)
+                    fx['expected_sha']['mv75']['plan.json'] = _sha256(fx['mv75_dir'] / 'plan.json')
+                    fx['expected_sha']['mv75']['predictions.json'] = _sha256(fx['mv75_dir'] / 'predictions.json')
+                else:
+                    fx['expected_sha']['mv82']['table_compat.jsonl'] = _sha256(tbl_path)
+
             out_dir = root / 'out_mv89'
             rec_path = root / 'prereg.json'
 
-            # Strip label fields from table_compat.jsonl? No, keep them intact and poison np.load
-            # + verify freeze() & verify_freeze() never call np.load and write strictly 1 file.
             def _forbid_np_load(*_args, **_kwargs):
                 raise AssertionError('np.load MUST NOT be called during Step 1 freeze/verify-freeze')
 
@@ -572,6 +600,45 @@ class TestConfidenceTriageDiscovery(unittest.TestCase):
                 ):
                     self.assertIn(metric, diff)
                     self.assertIsNotNone(diff[metric]['figure'])
+
+            # Verify fold-0 temperature & cutoffs depend strictly on folds != 0 (zero leakage):
+            # Re-fitting with fold-0 rows corrupted must yield identical T_0 and tau_0(cov).
+            cv_recs, cv_starts = ct._load_role_records(
+                fx['mv75_dir'] / 'sections_compat.jsonl',
+                fx['mv75_dir'] / 'table_compat.jsonl',
+                fold_key='fold',
+                role_classes=ROLES,
+                source_kind='mv75',
+            )
+            ev_idx = [cv_starts[(r['doc'], r['section'])] + r['sentence'] for r in cv_recs]
+            p76_s = ct._load_role_seed_probs(
+                fx['mv76_dir'] / 'predictions.npz',
+                expected_rows=len(cv_recs),
+                eval_indices=ev_idx,
+                label='test_mv76',
+            )
+            ag_m = np.array([r['y_true'] is not None for r in cv_recs], dtype=bool)
+            y_ag = np.array([r['y_true'] for r in cv_recs if r['y_true'] is not None], dtype=np.int64)
+            f_ag = np.array([r['fold'] for r in cv_recs if r['y_true'] is not None], dtype=np.int64)
+            p_bar_ag = np.mean(p76_s, axis=0)[ag_m]
+            sc_ag = ct.compute_confidence_scores(p76_s)['max_prob'][ag_m]
+            err_ag = (np.argmax(p_bar_ag, axis=1) != y_ag).astype(np.int8)
+
+            tf_orig = ct.fit_temperature_oof(p_bar_ag, y_ag, f_ag, n_folds=5)
+            co_orig = ct._fit_oof_triage_cutoffs(sc_ag, err_ag, f_ag, n_folds=5)
+
+            y_mut = y_ag.copy()
+            y_mut[f_ag == 0] = (y_mut[f_ag == 0] + 3) % 9
+            sc_mut = sc_ag.copy()
+            sc_mut[f_ag == 0] = 0.01
+            err_mut = err_ag.copy()
+            err_mut[f_ag == 0] = 1
+
+            tf_mut = ct.fit_temperature_oof(p_bar_ag, y_mut, f_ag, n_folds=5)
+            co_mut = ct._fit_oof_triage_cutoffs(sc_mut, err_mut, f_ag, n_folds=5)
+            self.assertAlmostEqual(tf_orig['fold_temperatures'][0], tf_mut['fold_temperatures'][0], places=12)
+            for cov_k in ('0.50', '0.70', '0.90', 'g04_10pct_policy'):
+                self.assertEqual(co_orig[cov_k][0], co_mut[cov_k][0])
 
             # Exhaustive 4 verdicts present
             verdicts = res['verdicts']
