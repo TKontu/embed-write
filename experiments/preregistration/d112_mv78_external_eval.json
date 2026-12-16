@@ -1,0 +1,879 @@
+{
+  "gate": "d112_mv78_external_eval",
+  "row": "MV-82",
+  "decision": "D-112",
+  "version": "d112-mv78-external-eval-v1",
+  "provisional_rehearsal": true,
+  "not_mv46_final_scheme": true,
+  "status": "Step 1 review-gated D-034 freeze (D-110, D-112). Strictly LLM-built provisional zero-shot external validation of D-023-audited MV-75 (ModernBERT-base, PR #1514), MV-76 (ModernBERT-large, PR #1517), and MV-79 nested-CV calibrated mark thresholds (PR #1522) on D-023-audited MV-78 (2,404 fresh zero-overlap sentences, PR #1527). Zero GPU inference, zero checkpoint loads, zero fits, zero LLM requests, $0.00 USD. NOT MV-46 final scheme and decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "disclaimer": "Strictly LLM-built/provisional zero-shot external validation of D-023-audited MV-75 (ModernBERT-base, PR #1514), MV-76 (ModernBERT-large, PR #1517), and MV-79 nested-CV calibrated mark thresholds (PR #1522) on D-023-audited MV-78 (2,404 fresh zero-overlap sentences, PR #1527; D-110, D-112, D-034). NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "gpu_inference_run": false,
+  "checkpoints_loaded": false,
+  "fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-82 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 score/evaluate."
+  },
+  "population": {
+    "documents": 9,
+    "areas": 4,
+    "sections": 180,
+    "stretches": 190,
+    "eval_sentences": 2404,
+    "total_context_sentences": 3601,
+    "folds": 5,
+    "fold_counts": {
+      "0": {
+        "documents": 2,
+        "sentences": 583
+      },
+      "1": {
+        "documents": 2,
+        "sentences": 639
+      },
+      "2": {
+        "documents": 2,
+        "sentences": 86
+      },
+      "3": {
+        "documents": 1,
+        "sentences": 646
+      },
+      "4": {
+        "documents": 2,
+        "sentences": 450
+      }
+    },
+    "agreed_by_head": {
+      "role": 1694,
+      "hedged": 2314,
+      "boosted": 2358,
+      "cites_source": 2099,
+      "quantified": 2303,
+      "evaluative": 2062,
+      "comparative_or_contrastive": 2279,
+      "scope_or_limitation": 2307,
+      "causal_or_explanatory": 2139,
+      "signposting_or_metadiscourse": 2342
+    },
+    "sentence_key_overlap_mv75": 0,
+    "sentence_key_overlap_mv76": 0,
+    "mv33_docs_overlap": 0,
+    "mv33_docs_checked": 7,
+    "document_fold_leakage": 0,
+    "fold_consistency_verified": true
+  },
+  "checkpoints_pinned": 60,
+  "selected_checkpoints": {
+    "mv75": {
+      "shared": {
+        "0": [
+          {
+            "seed": 75001,
+            "stem": "shared-s75001",
+            "safetensors_relpath": "fold-0/shared-s75001.safetensors",
+            "meta_relpath": "fold-0/shared-s75001.json",
+            "weights_sha256": "7992e71463f89ef3656aabcc976404becf3ab8e8f137c4dd1f749eb7f9ab78d3",
+            "meta_sha256": "b2b18bfbc2905003c0207c9e0226c9010dc04f6eb84bb7cfe851c78b809b9173"
+          },
+          {
+            "seed": 75002,
+            "stem": "shared-s75002",
+            "safetensors_relpath": "fold-0/shared-s75002.safetensors",
+            "meta_relpath": "fold-0/shared-s75002.json",
+            "weights_sha256": "3a1de654bc02c26e2bad3a0dc362edd0393f82620c1e18c4b55c833e98c07ea0",
+            "meta_sha256": "9e8f9533afdfda1da324564232826bcea9421cb69afa8c91d172aa4931f7faf3"
+          },
+          {
+            "seed": 75003,
+            "stem": "shared-s75003",
+            "safetensors_relpath": "fold-0/shared-s75003.safetensors",
+            "meta_relpath": "fold-0/shared-s75003.json",
+            "weights_sha256": "1ae406baa0a24d133e672ef4d029b14b98ce290f9fd2e6a172083fd410ab78a3",
+            "meta_sha256": "97692a5ee3896e15b1f320440461008d866fdb08fb0367521a726309f037ad93"
+          }
+        ],
+        "1": [
+          {
+            "seed": 75001,
+            "stem": "shared-s75001",
+            "safetensors_relpath": "fold-1/shared-s75001.safetensors",
+            "meta_relpath": "fold-1/shared-s75001.json",
+            "weights_sha256": "de4d9fb60944909effefc55354516570d936931d13a746d8078e50fe13b49b05",
+            "meta_sha256": "a9b860b803461f49f379b3563b77ebebb318aa33552c9a00549179b78d7e07c7"
+          },
+          {
+            "seed": 75002,
+            "stem": "shared-s75002",
+            "safetensors_relpath": "fold-1/shared-s75002.safetensors",
+            "meta_relpath": "fold-1/shared-s75002.json",
+            "weights_sha256": "1e1852641829fa28359630f9a5ad079b376e1c3c1cc69682ce84d478b8993cbf",
+            "meta_sha256": "59de9f56b2554ba5100c63af7bdd61443a48ea8407b1f33624e648f99441859b"
+          },
+          {
+            "seed": 75003,
+            "stem": "shared-s75003",
+            "safetensors_relpath": "fold-1/shared-s75003.safetensors",
+            "meta_relpath": "fold-1/shared-s75003.json",
+            "weights_sha256": "d9bde15cc105d438d2fdc6aa1cba865520b68ab258512b93a8bdbd7cdfb52590",
+            "meta_sha256": "714b9ff1b79c93112cc19d273245110f3ab71cd7005faf31461e02220f637853"
+          }
+        ],
+        "2": [
+          {
+            "seed": 75001,
+            "stem": "shared-s75001",
+            "safetensors_relpath": "fold-2/shared-s75001.safetensors",
+            "meta_relpath": "fold-2/shared-s75001.json",
+            "weights_sha256": "7c22ef43e15efa3cd93fa7d0af06375fad29a6de22e6a023fe7a75c29a0dd9af",
+            "meta_sha256": "5d3f104cdd49981465021457b9b3f6e3ea44591d51554a45265310a3ccaedee5"
+          },
+          {
+            "seed": 75002,
+            "stem": "shared-s75002",
+            "safetensors_relpath": "fold-2/shared-s75002.safetensors",
+            "meta_relpath": "fold-2/shared-s75002.json",
+            "weights_sha256": "d5524a87b71e13f62b0fcb1c3b2df044392e2657fd38745e8e4cf939ce84f54b",
+            "meta_sha256": "4903a7bbda33b31d1d64c86d2a56f3a54767ae5fb92aab18734256ea90ff7181"
+          },
+          {
+            "seed": 75003,
+            "stem": "shared-s75003",
+            "safetensors_relpath": "fold-2/shared-s75003.safetensors",
+            "meta_relpath": "fold-2/shared-s75003.json",
+            "weights_sha256": "553b90531a4fd0120755e59f5dc3bfa30b53c38f2659ecadcbaa1d5d428ad26c",
+            "meta_sha256": "3a70e530919c18d1c5fe6e1ba0198232021f5a0ae5a9618e26731ea4538f8fa5"
+          }
+        ],
+        "3": [
+          {
+            "seed": 75001,
+            "stem": "shared-s75001",
+            "safetensors_relpath": "fold-3/shared-s75001.safetensors",
+            "meta_relpath": "fold-3/shared-s75001.json",
+            "weights_sha256": "6f36ecaf611d724d7693fcf4833d76f58da584b517303e44a90c985f7b8a1a14",
+            "meta_sha256": "6b17c567da2b60f0220ac38c56f93f4f77ac59c087fed32d2e9d02414fcb028f"
+          },
+          {
+            "seed": 75002,
+            "stem": "shared-s75002",
+            "safetensors_relpath": "fold-3/shared-s75002.safetensors",
+            "meta_relpath": "fold-3/shared-s75002.json",
+            "weights_sha256": "794d500fd2674ca94f43970332c2bdb4bab3c97c73e441a99bef512e51b57dc0",
+            "meta_sha256": "24180d2db7b0ed8824937a4ff4e736f67546b07e575cacd5a4a36c0360121a9f"
+          },
+          {
+            "seed": 75003,
+            "stem": "shared-s75003",
+            "safetensors_relpath": "fold-3/shared-s75003.safetensors",
+            "meta_relpath": "fold-3/shared-s75003.json",
+            "weights_sha256": "40f56ded320b878044a9288170a96dfb577821d83b2fd9d400af86964aa6738f",
+            "meta_sha256": "360dc632d618a132d8ad4a35342b5e44dc3bb8132bb0b896aabca77694456e3e"
+          }
+        ],
+        "4": [
+          {
+            "seed": 75001,
+            "stem": "shared-s75001",
+            "safetensors_relpath": "fold-4/shared-s75001.safetensors",
+            "meta_relpath": "fold-4/shared-s75001.json",
+            "weights_sha256": "b9ddaa68087f9c620519fbc703d1a7fe02e82d761dbc8de7dc552461ed1dd8e7",
+            "meta_sha256": "bff06ec1c0bf6a06cf4ca9071376979589c9dd911fdd29fc1996f651604bbfea"
+          },
+          {
+            "seed": 75002,
+            "stem": "shared-s75002",
+            "safetensors_relpath": "fold-4/shared-s75002.safetensors",
+            "meta_relpath": "fold-4/shared-s75002.json",
+            "weights_sha256": "2fb4bd548d486df73e997f19b1b9a201919fa841b4c82d72dc3235600b05b1a3",
+            "meta_sha256": "e0dfee969b9ee793f9bff01677b059c24e7e8fbfdebfb6ece4f6253cf763b2ae"
+          },
+          {
+            "seed": 75003,
+            "stem": "shared-s75003",
+            "safetensors_relpath": "fold-4/shared-s75003.safetensors",
+            "meta_relpath": "fold-4/shared-s75003.json",
+            "weights_sha256": "779bd8c0cab0f1b579ebd408ea791ad18dc47d4e4c89cb962525f4a205676403",
+            "meta_sha256": "d4b85d879d64aa7ba093ca668c78f04dc547a925d92dd5543badcd87fca2eda0"
+          }
+        ]
+      },
+      "only:role": {
+        "0": [
+          {
+            "seed": 75001,
+            "stem": "only_3a_role-s75001",
+            "safetensors_relpath": "fold-0/only_3a_role-s75001.safetensors",
+            "meta_relpath": "fold-0/only_3a_role-s75001.json",
+            "weights_sha256": "80d9803968fe8bb94339faa18926a015460cea3b0a1233a78154d1fd2b1e8e00",
+            "meta_sha256": "0a2a27b513ec3204474ec20302ddc3e4a4221287f7e5dfd204b8a775cff0123f"
+          },
+          {
+            "seed": 75002,
+            "stem": "only_3a_role-s75002",
+            "safetensors_relpath": "fold-0/only_3a_role-s75002.safetensors",
+            "meta_relpath": "fold-0/only_3a_role-s75002.json",
+            "weights_sha256": "613b3c942dc1c59d1fd0635c15705657098caa1e82b7a8587e7496cdb1a72411",
+            "meta_sha256": "192c15ed8383f2b2ac185a77e7a252c01cf4b550d4a819ce3c9e3d40801d8479"
+          },
+          {
+            "seed": 75003,
+            "stem": "only_3a_role-s75003",
+            "safetensors_relpath": "fold-0/only_3a_role-s75003.safetensors",
+            "meta_relpath": "fold-0/only_3a_role-s75003.json",
+            "weights_sha256": "7f5962a8f25f2f1f9df96d01244840111c79b8da18cd185418d5b8a80fc07830",
+            "meta_sha256": "26630fdb74036eea3459bd93625dc6c0bd3ef27e45d3bfa7fe573e8ea594040e"
+          }
+        ],
+        "1": [
+          {
+            "seed": 75001,
+            "stem": "only_3a_role-s75001",
+            "safetensors_relpath": "fold-1/only_3a_role-s75001.safetensors",
+            "meta_relpath": "fold-1/only_3a_role-s75001.json",
+            "weights_sha256": "b5fa49666eb4411c7693cd56bbb05063483af88247827ba93d71feee400817ab",
+            "meta_sha256": "c25199c7df8e2c7c1d5ddf4f3f63354afac6b704815744f72ca3ce9e60330ba0"
+          },
+          {
+            "seed": 75002,
+            "stem": "only_3a_role-s75002",
+            "safetensors_relpath": "fold-1/only_3a_role-s75002.safetensors",
+            "meta_relpath": "fold-1/only_3a_role-s75002.json",
+            "weights_sha256": "fd1f876bdd78dabc250ac58a54a2018a465f6de89cfc4f871fa80fb1fdd7ce22",
+            "meta_sha256": "a39740ecf5cc6a4536fc824e1cd57090944542948caf13d3fd803ec397896408"
+          },
+          {
+            "seed": 75003,
+            "stem": "only_3a_role-s75003",
+            "safetensors_relpath": "fold-1/only_3a_role-s75003.safetensors",
+            "meta_relpath": "fold-1/only_3a_role-s75003.json",
+            "weights_sha256": "e8810355849260d9c68e54c77129d38fca372c028db1ea3620a69440f7c9df84",
+            "meta_sha256": "d2dee0ffbda56563e6aa435ad2e4c85c49aafe058de2cf27015a3ad321669a5d"
+          }
+        ],
+        "2": [
+          {
+            "seed": 75001,
+            "stem": "only_3a_role-s75001",
+            "safetensors_relpath": "fold-2/only_3a_role-s75001.safetensors",
+            "meta_relpath": "fold-2/only_3a_role-s75001.json",
+            "weights_sha256": "168e100e96be100fb41dc3c7b1dde6c5f497d07daf15387c0afb62f90951db0c",
+            "meta_sha256": "8e1c536af2519adbb96eab21e7f02ee048bbcba22ba2be3be9e300f1c36a30ed"
+          },
+          {
+            "seed": 75002,
+            "stem": "only_3a_role-s75002",
+            "safetensors_relpath": "fold-2/only_3a_role-s75002.safetensors",
+            "meta_relpath": "fold-2/only_3a_role-s75002.json",
+            "weights_sha256": "aa140b07160bdf116c07fc20a6eb5fd56ab11e3cc616d5cfa4f30f7e55230f89",
+            "meta_sha256": "d72f427d4f26af32c432bdb73ab073e198e44482d008f970eb439dc184b5d281"
+          },
+          {
+            "seed": 75003,
+            "stem": "only_3a_role-s75003",
+            "safetensors_relpath": "fold-2/only_3a_role-s75003.safetensors",
+            "meta_relpath": "fold-2/only_3a_role-s75003.json",
+            "weights_sha256": "4abdad86464dc28a4b72bc24f1b714058894f6f662552ec96578d3a7518eba54",
+            "meta_sha256": "9863114cbd9c2453d88c1d5b0e1940a6bc113307e2f7a90ef4ee89cf4d46b083"
+          }
+        ],
+        "3": [
+          {
+            "seed": 75001,
+            "stem": "only_3a_role-s75001",
+            "safetensors_relpath": "fold-3/only_3a_role-s75001.safetensors",
+            "meta_relpath": "fold-3/only_3a_role-s75001.json",
+            "weights_sha256": "da79f79e01d2c26b21f84f720358695771bace6ebc0426457d8f654635cd3cb1",
+            "meta_sha256": "b7ffcd2dd816d88b32c7ed7f4de3bf1a2a546d193474101e5d744cd758f06e0b"
+          },
+          {
+            "seed": 75002,
+            "stem": "only_3a_role-s75002",
+            "safetensors_relpath": "fold-3/only_3a_role-s75002.safetensors",
+            "meta_relpath": "fold-3/only_3a_role-s75002.json",
+            "weights_sha256": "906dd079aa117bd6453d761702748e1bb3ad4295ffacb4df1c96f5aad606ff87",
+            "meta_sha256": "874d844b9671ee89e01256718931e516221a1541ac38e869e5d13c38c9ac9dd9"
+          },
+          {
+            "seed": 75003,
+            "stem": "only_3a_role-s75003",
+            "safetensors_relpath": "fold-3/only_3a_role-s75003.safetensors",
+            "meta_relpath": "fold-3/only_3a_role-s75003.json",
+            "weights_sha256": "07b439833f243a59f03b16c4ce15af4efba3f7bfb9306d81bac41dea4c134599",
+            "meta_sha256": "3cee03916085650bfa2dc3f97910cedf8090ce3c2b28333b4d953c798c49fbc0"
+          }
+        ],
+        "4": [
+          {
+            "seed": 75001,
+            "stem": "only_3a_role-s75001",
+            "safetensors_relpath": "fold-4/only_3a_role-s75001.safetensors",
+            "meta_relpath": "fold-4/only_3a_role-s75001.json",
+            "weights_sha256": "b586662a925371d10de5a8889841c97cbf8fde94bf7d31bfa5081c2bed09c6ae",
+            "meta_sha256": "41631baecba78fe2dc28815b9eee37a213d9fde0f976c3795ef8660af70ea9ab"
+          },
+          {
+            "seed": 75002,
+            "stem": "only_3a_role-s75002",
+            "safetensors_relpath": "fold-4/only_3a_role-s75002.safetensors",
+            "meta_relpath": "fold-4/only_3a_role-s75002.json",
+            "weights_sha256": "d03f86a15b8c60221e7a40700fdc39d26cbadee2c7ff456eee0505034ac950da",
+            "meta_sha256": "34d762fe619e4ca0954dc1acb8be41a542649dac5ece50675a6ba111dab1d6db"
+          },
+          {
+            "seed": 75003,
+            "stem": "only_3a_role-s75003",
+            "safetensors_relpath": "fold-4/only_3a_role-s75003.safetensors",
+            "meta_relpath": "fold-4/only_3a_role-s75003.json",
+            "weights_sha256": "4ee900d6d0229f28b9ebe2a700f73a4608e62d0769b794b8139192b6acbf74a7",
+            "meta_sha256": "1c6b18e35a41f2626bae373b75d6dc51468581666785a38adc5ae067437be83b"
+          }
+        ]
+      }
+    },
+    "mv76": {
+      "shared": {
+        "0": [
+          {
+            "seed": 76001,
+            "stem": "shared-s76001",
+            "safetensors_relpath": "fold-0/shared-s76001.safetensors",
+            "meta_relpath": "fold-0/shared-s76001.json",
+            "weights_sha256": "23a828f2bafb7429828ac2be6985a044495af9204c85cb916babaaa54cf4cab2",
+            "meta_sha256": "7c246d2731076b7d6b51922d546776be0bbbaf1b426941cd31b085c1729f8ab7"
+          },
+          {
+            "seed": 76002,
+            "stem": "shared-s76002",
+            "safetensors_relpath": "fold-0/shared-s76002.safetensors",
+            "meta_relpath": "fold-0/shared-s76002.json",
+            "weights_sha256": "6ecc3b65f37f9d5b2ba745a8c9110ff19f4a6bcde68ea4d56b15f8b39bec384d",
+            "meta_sha256": "5a98def92224bb72d002c584808873886e5980bb101ac3a99bb0abf0a77921d2"
+          },
+          {
+            "seed": 76003,
+            "stem": "shared-s76003",
+            "safetensors_relpath": "fold-0/shared-s76003.safetensors",
+            "meta_relpath": "fold-0/shared-s76003.json",
+            "weights_sha256": "1ece569631d23cff8cb512332d8a4b08c8cbff25ba75c0d4eb0b1e1015aa8b9b",
+            "meta_sha256": "e35714f15142c4cdf20a719e419e2dd2b91d8b34905c1f9e8d7d0ee1b165cd99"
+          }
+        ],
+        "1": [
+          {
+            "seed": 76001,
+            "stem": "shared-s76001",
+            "safetensors_relpath": "fold-1/shared-s76001.safetensors",
+            "meta_relpath": "fold-1/shared-s76001.json",
+            "weights_sha256": "8b7c4152d9ed95e663d47859d4d38fc34cd10a0733c1b642694d24809fafe59f",
+            "meta_sha256": "2a236b81c38fdf6c03c30f0b1f4655817b8f53d0356aee78536650089b464406"
+          },
+          {
+            "seed": 76002,
+            "stem": "shared-s76002",
+            "safetensors_relpath": "fold-1/shared-s76002.safetensors",
+            "meta_relpath": "fold-1/shared-s76002.json",
+            "weights_sha256": "83fdf6d58344fc400e6308640c834eac82da2a77976fa8db0d80b52cc52d49d6",
+            "meta_sha256": "1058249a79c04ff16aa670ebed81e07290359d6eb5a9a63a751fe3fa87ec6535"
+          },
+          {
+            "seed": 76004,
+            "stem": "shared-s76004",
+            "safetensors_relpath": "fold-1/shared-s76004.safetensors",
+            "meta_relpath": "fold-1/shared-s76004.json",
+            "weights_sha256": "4adb711b437c3cd3ceb7ba6abcbac1eb2f57da397a1dde7fc2bd8aead63b3007",
+            "meta_sha256": "198cea0a8f44c893fc6fda49897d31f2e51c110d0732978f67f85c800d6fc31f"
+          }
+        ],
+        "2": [
+          {
+            "seed": 76001,
+            "stem": "shared-s76001",
+            "safetensors_relpath": "fold-2/shared-s76001.safetensors",
+            "meta_relpath": "fold-2/shared-s76001.json",
+            "weights_sha256": "d7015fbcd0c8d02f88234f7e1e38252a7999f8cca5dcff417f79adccbfabee74",
+            "meta_sha256": "f7d133a1f22efe524cf31fc55a61ff1e3ec3b62d9347d624f88e3be48a4fb1ee"
+          },
+          {
+            "seed": 76002,
+            "stem": "shared-s76002",
+            "safetensors_relpath": "fold-2/shared-s76002.safetensors",
+            "meta_relpath": "fold-2/shared-s76002.json",
+            "weights_sha256": "04fe4c7583210d9d1f84f207a3858ffbedc99a0d2e8d6f3bbc9b69632af51732",
+            "meta_sha256": "01c564995b2c709f097bc81ab6b9e22c8b59bdb88f5b1dc53154634f3c415cc7"
+          },
+          {
+            "seed": 76003,
+            "stem": "shared-s76003",
+            "safetensors_relpath": "fold-2/shared-s76003.safetensors",
+            "meta_relpath": "fold-2/shared-s76003.json",
+            "weights_sha256": "a3acfc9026ff11a5a9cc2dccc2cb47e770bf9d9e67c751bc4ee5146659e858fb",
+            "meta_sha256": "3e58ade30aad2cfd6bfed7e9590e0498976b340987e26d3d610404141312d94c"
+          }
+        ],
+        "3": [
+          {
+            "seed": 76001,
+            "stem": "shared-s76001",
+            "safetensors_relpath": "fold-3/shared-s76001.safetensors",
+            "meta_relpath": "fold-3/shared-s76001.json",
+            "weights_sha256": "6cbc4a6da0d785ebc13cbc8d05c70e203e3af532935d92161807c73e1f0fac8c",
+            "meta_sha256": "91c0d10348dafb323b4aee98dbadd4b4c978ac0f86b8b50835ae3c668f65237c"
+          },
+          {
+            "seed": 76002,
+            "stem": "shared-s76002",
+            "safetensors_relpath": "fold-3/shared-s76002.safetensors",
+            "meta_relpath": "fold-3/shared-s76002.json",
+            "weights_sha256": "5c8e6c41b6503d3f6fa0f76ac24a0976094156cd7d21b7e6c1febf193acac7ad",
+            "meta_sha256": "eea7cd12d8e00228633694a338d02453e2d766c067be5326a4df02fd07be17ee"
+          },
+          {
+            "seed": 76003,
+            "stem": "shared-s76003",
+            "safetensors_relpath": "fold-3/shared-s76003.safetensors",
+            "meta_relpath": "fold-3/shared-s76003.json",
+            "weights_sha256": "fffbd4e5efe90aaed717a61e9822fdeb8a34b2fed04b55725bb695dc903960bd",
+            "meta_sha256": "25dbf46ae74f01b772ed52c64b13f6c8d0b04a9e781f6a58315d0095ec3d08f4"
+          }
+        ],
+        "4": [
+          {
+            "seed": 76001,
+            "stem": "shared-s76001",
+            "safetensors_relpath": "fold-4/shared-s76001.safetensors",
+            "meta_relpath": "fold-4/shared-s76001.json",
+            "weights_sha256": "413216d95e9e0cea8cd11689eadeefb07865dc9c6a90cb7f88bfd44fa40d823d",
+            "meta_sha256": "410807a55c24b1fb00c9da13e845b20e4548e6757c38ab06ee954185cf976ec7"
+          },
+          {
+            "seed": 76002,
+            "stem": "shared-s76002",
+            "safetensors_relpath": "fold-4/shared-s76002.safetensors",
+            "meta_relpath": "fold-4/shared-s76002.json",
+            "weights_sha256": "486d482b9724dcf575117a50610c27da10b0825f03940ac4721ba5fc631ac02d",
+            "meta_sha256": "1bde62d6aaa2454b78ce758642eab8dbc8d03ba02377c5cb789ad1d5693d1a36"
+          },
+          {
+            "seed": 76003,
+            "stem": "shared-s76003",
+            "safetensors_relpath": "fold-4/shared-s76003.safetensors",
+            "meta_relpath": "fold-4/shared-s76003.json",
+            "weights_sha256": "204bbc2d354bfd97c54c790f2bf8e9c72d24474712d1f10cdeead4249c62da3c",
+            "meta_sha256": "cac36bdaad91f4633ac0453c2807570c90b4dcf17481807c11a64b9e547c2899"
+          }
+        ]
+      },
+      "only:role": {
+        "0": [
+          {
+            "seed": 76001,
+            "stem": "only_3a_role-s76001",
+            "safetensors_relpath": "fold-0/only_3a_role-s76001.safetensors",
+            "meta_relpath": "fold-0/only_3a_role-s76001.json",
+            "weights_sha256": "c10a844ae7617522bfb0252a152fb23021649aae6d1d1ee94b042be929d937fa",
+            "meta_sha256": "973b1c79c1cadf1a67468c4dbf9ddf99b0f0ea9deda3fe6408a81b9592d9afe8"
+          },
+          {
+            "seed": 76002,
+            "stem": "only_3a_role-s76002",
+            "safetensors_relpath": "fold-0/only_3a_role-s76002.safetensors",
+            "meta_relpath": "fold-0/only_3a_role-s76002.json",
+            "weights_sha256": "2a7f50766e78ffa102bed28aacc1ae705edd8567d9f3bb052fd889098437db6c",
+            "meta_sha256": "6bc7e853d8fbbe951db07a4bb600019cf5f36fa65e690b38603aff2932ba0b8a"
+          },
+          {
+            "seed": 76003,
+            "stem": "only_3a_role-s76003",
+            "safetensors_relpath": "fold-0/only_3a_role-s76003.safetensors",
+            "meta_relpath": "fold-0/only_3a_role-s76003.json",
+            "weights_sha256": "e3b62be4a5cd110bf50bb66e75924ee04cab429230ed178416ae4705fde577f7",
+            "meta_sha256": "074b565ce9cd4c01129f3a82fee2a4f2d00d9fedef0dc78e7da060a20b95e033"
+          }
+        ],
+        "1": [
+          {
+            "seed": 76001,
+            "stem": "only_3a_role-s76001",
+            "safetensors_relpath": "fold-1/only_3a_role-s76001.safetensors",
+            "meta_relpath": "fold-1/only_3a_role-s76001.json",
+            "weights_sha256": "9065ed9877aa83aad52ede7417bd7e4a314b1ddfb0188e27dc5146257b790cea",
+            "meta_sha256": "d63851631b65af253a2196e24b240fbe8ec46845f142e099564221d60fbbc5ce"
+          },
+          {
+            "seed": 76002,
+            "stem": "only_3a_role-s76002",
+            "safetensors_relpath": "fold-1/only_3a_role-s76002.safetensors",
+            "meta_relpath": "fold-1/only_3a_role-s76002.json",
+            "weights_sha256": "f307f866f7f5e537363683b5e593ad1939e62e7e1266b1de97be13dea7d7f530",
+            "meta_sha256": "a29dbd0dbadea8bfe7a692de63ee20e361d2a5bf1cfcbc7ac709fe5735ec7cf8"
+          },
+          {
+            "seed": 76003,
+            "stem": "only_3a_role-s76003",
+            "safetensors_relpath": "fold-1/only_3a_role-s76003.safetensors",
+            "meta_relpath": "fold-1/only_3a_role-s76003.json",
+            "weights_sha256": "fb5038be210dd52683a307a8e6fb9cff11920b356316aa426ac4aa8fe181c80d",
+            "meta_sha256": "309889acd3fd792f101253aa3a192f380bd72f7375477c0e71c1b6976d290f51"
+          }
+        ],
+        "2": [
+          {
+            "seed": 76001,
+            "stem": "only_3a_role-s76001",
+            "safetensors_relpath": "fold-2/only_3a_role-s76001.safetensors",
+            "meta_relpath": "fold-2/only_3a_role-s76001.json",
+            "weights_sha256": "6d1838880285949fd9072b6dfc8b596dbb5d6e018634d79721dad7d8d1ef209b",
+            "meta_sha256": "36523ee7d01023aed17b9e3c3a890e053f0f92c50697985cb435a34876aed796"
+          },
+          {
+            "seed": 76002,
+            "stem": "only_3a_role-s76002",
+            "safetensors_relpath": "fold-2/only_3a_role-s76002.safetensors",
+            "meta_relpath": "fold-2/only_3a_role-s76002.json",
+            "weights_sha256": "0bd37e3eb056930c71aab4ad5c9161306d5a744da6d8106fab9e7e47367574fa",
+            "meta_sha256": "805a3a4857f1ddfd15fef06fe36326ac7caf3986025adad42fd21cb9369edbfd"
+          },
+          {
+            "seed": 76003,
+            "stem": "only_3a_role-s76003",
+            "safetensors_relpath": "fold-2/only_3a_role-s76003.safetensors",
+            "meta_relpath": "fold-2/only_3a_role-s76003.json",
+            "weights_sha256": "6e66dfddb0473ccb44a79a1e9ef82a5cbd41980a03e16c3138974322cbb4a99f",
+            "meta_sha256": "23559a439dbc3b9f0d1fc21a538f80de61fc2281777f1abadbd6329d21e87485"
+          }
+        ],
+        "3": [
+          {
+            "seed": 76001,
+            "stem": "only_3a_role-s76001",
+            "safetensors_relpath": "fold-3/only_3a_role-s76001.safetensors",
+            "meta_relpath": "fold-3/only_3a_role-s76001.json",
+            "weights_sha256": "f0453244b1a98ed8c6022b9c0f8cacd21c10099c59409c75c132bde97407268a",
+            "meta_sha256": "bac24c765597ffb47c44fe93768acb7807a58c8ef9dc7716e166c61e693bddbc"
+          },
+          {
+            "seed": 76002,
+            "stem": "only_3a_role-s76002",
+            "safetensors_relpath": "fold-3/only_3a_role-s76002.safetensors",
+            "meta_relpath": "fold-3/only_3a_role-s76002.json",
+            "weights_sha256": "c5c8ab5d5779f9eb570aef40c176dc6ee54d4bf34665d45f258b09d737e5f750",
+            "meta_sha256": "c542ff3e950d0efcf5a2ef15b91a63d28392622b285cbd407a73b6c90669e28b"
+          },
+          {
+            "seed": 76003,
+            "stem": "only_3a_role-s76003",
+            "safetensors_relpath": "fold-3/only_3a_role-s76003.safetensors",
+            "meta_relpath": "fold-3/only_3a_role-s76003.json",
+            "weights_sha256": "139eef0dbb91959e6494f699d0ea12f3ba2a00d107407be63c2e0b66908d3582",
+            "meta_sha256": "2617a0cb77b3983e7266ae68d3f6da01aeb477397e4ffa1a1be6f1d18e0e0f01"
+          }
+        ],
+        "4": [
+          {
+            "seed": 76001,
+            "stem": "only_3a_role-s76001",
+            "safetensors_relpath": "fold-4/only_3a_role-s76001.safetensors",
+            "meta_relpath": "fold-4/only_3a_role-s76001.json",
+            "weights_sha256": "218d930f92a634e59707f3366605379a5005c2c446e976a400000ec6df5c2686",
+            "meta_sha256": "668c87fce2a5484e6db59537af613a55ac0764654e66e43b3943725c782ec5cc"
+          },
+          {
+            "seed": 76002,
+            "stem": "only_3a_role-s76002",
+            "safetensors_relpath": "fold-4/only_3a_role-s76002.safetensors",
+            "meta_relpath": "fold-4/only_3a_role-s76002.json",
+            "weights_sha256": "69aba84da015f1312fa618d6f0f6f3008dfbd252aa1371ed67bcbddc64a5100e",
+            "meta_sha256": "535c078a5d4ee86a456090a6d94333125eb4df5fe3ea471234c18e748264ea1a"
+          },
+          {
+            "seed": 76003,
+            "stem": "only_3a_role-s76003",
+            "safetensors_relpath": "fold-4/only_3a_role-s76003.safetensors",
+            "meta_relpath": "fold-4/only_3a_role-s76003.json",
+            "weights_sha256": "02bddbe29f0b9dca65d3bbaa21716a82731ce8e98fb6d978b8353a57d22fb95b",
+            "meta_sha256": "2f3a71746c1cd8dafbfeaeb00ffe34bce6b18caf3cd828959acb2c5360d4c1cd"
+          }
+        ]
+      }
+    }
+  },
+  "mv79_thresholds": {
+    "mv75": {
+      "hedged": [
+        0.25,
+        0.45,
+        0.375,
+        0.375,
+        0.225
+      ],
+      "boosted": [
+        0.075,
+        0.075,
+        0.075,
+        0.075,
+        0.075
+      ],
+      "cites_source": [
+        0.425,
+        0.425,
+        0.425,
+        0.425,
+        0.4
+      ],
+      "quantified": [
+        0.325,
+        0.325,
+        0.225,
+        0.325,
+        0.325
+      ],
+      "evaluative": [
+        0.275,
+        0.325,
+        0.5,
+        0.5,
+        0.225
+      ],
+      "comparative_or_contrastive": [
+        0.3,
+        0.325,
+        0.275,
+        0.325,
+        0.275
+      ],
+      "scope_or_limitation": [
+        0.125,
+        0.1,
+        0.275,
+        0.125,
+        0.125
+      ],
+      "causal_or_explanatory": [
+        0.375,
+        0.4,
+        0.4,
+        0.4,
+        0.4
+      ],
+      "signposting_or_metadiscourse": [
+        0.275,
+        0.25,
+        0.225,
+        0.175,
+        0.275
+      ]
+    },
+    "mv76": {
+      "hedged": [
+        0.275,
+        0.4,
+        0.4,
+        0.275,
+        0.25
+      ],
+      "boosted": [
+        0.1,
+        0.1,
+        0.175,
+        0.125,
+        0.1
+      ],
+      "cites_source": [
+        0.2,
+        0.2,
+        0.2,
+        0.2,
+        0.2
+      ],
+      "quantified": [
+        0.3,
+        0.35,
+        0.3,
+        0.225,
+        0.3
+      ],
+      "evaluative": [
+        0.375,
+        0.4,
+        0.45,
+        0.45,
+        0.35
+      ],
+      "comparative_or_contrastive": [
+        0.325,
+        0.325,
+        0.325,
+        0.325,
+        0.325
+      ],
+      "scope_or_limitation": [
+        0.225,
+        0.225,
+        0.225,
+        0.225,
+        0.225
+      ],
+      "causal_or_explanatory": [
+        0.3,
+        0.375,
+        0.3,
+        0.3,
+        0.375
+      ],
+      "signposting_or_metadiscourse": [
+        0.225,
+        0.225,
+        0.225,
+        0.325,
+        0.2
+      ]
+    }
+  },
+  "internal_3x_reference": {
+    "mv75": {
+      "shared": {
+        "role": 0.643981098958323,
+        "hedged": 0.8151109255678219,
+        "boosted": 0.0,
+        "cites_source": 0.734724615345236,
+        "quantified": 0.8848878671610683,
+        "evaluative": 0.7426375714688458,
+        "comparative_or_contrastive": 0.7099987171933065,
+        "scope_or_limitation": 0.16393022143831992,
+        "causal_or_explanatory": 0.7588607718969139,
+        "signposting_or_metadiscourse": 0.6935541964588201
+      },
+      "only:role": {
+        "role": 0.6388312298610938
+      },
+      "interference": {
+        "role": 0.005149869097229254
+      }
+    },
+    "mv76": {
+      "shared": {
+        "role": 0.6911482034027634,
+        "hedged": 0.8132118674882314,
+        "boosted": 0.0,
+        "cites_source": 0.7047728552849226,
+        "quantified": 0.8862886049168366,
+        "evaluative": 0.7508517309976136,
+        "comparative_or_contrastive": 0.7578636389966984,
+        "scope_or_limitation": 0.18501598485933762,
+        "causal_or_explanatory": 0.7848160254933888,
+        "signposting_or_metadiscourse": 0.6816557239117764
+      },
+      "only:role": {
+        "role": 0.7036890166086406
+      },
+      "interference": {
+        "role": -0.012540813205877188
+      }
+    }
+  },
+  "mv78_llm_ceiling": {
+    "role": 0.6525,
+    "role_ci_95": [
+      0.5813,
+      0.6889
+    ],
+    "mean_mark_kappa": 0.6502,
+    "marks": {
+      "hedged": 0.7935,
+      "boosted": 0.4867,
+      "cites_source": 0.5198,
+      "quantified": 0.8679,
+      "evaluative": 0.6478,
+      "comparative_or_contrastive": 0.5923,
+      "scope_or_limitation": 0.4618,
+      "causal_or_explanatory": 0.714,
+      "signposting_or_metadiscourse": 0.7682
+    }
+  },
+  "bootstrap": {
+    "unit": "document",
+    "draws": 2000,
+    "rng": "numpy.random.default_rng(seed)",
+    "percentile_method": "linear",
+    "seeds": {
+      "mv75_external": 82100,
+      "mv76_external": 82200,
+      "mv76_vs_mv75_external": 82300,
+      "mv79_threshold_transfer": 82400
+    },
+    "granularity_note": "Whole-document cluster bootstrap resamples 9 documents (vs. 24 documents in internal 3x CV), yielding coarser bootstrap confidence-interval granularity; fold 2 has 86 sentences across 2 docs and fold 3 has 646 sentences in 1 doc."
+  },
+  "verdict_rules": {
+    "passing_marks": [
+      "hedged",
+      "cites_source",
+      "quantified",
+      "evaluative",
+      "comparative_or_contrastive",
+      "causal_or_explanatory",
+      "signposting_or_metadiscourse"
+    ],
+    "external_generalization": {
+      "target": "MV-76 shared at 0.50 threshold",
+      "holds_externally": "mv76_shared_role >= 0.60 AND (mv76_shared_role - mv76_internal_role) >= -0.05 AND sum(mv76_mark_050[m] >= 0.60 for m in PASSING_MARKS) >= 5",
+      "partial_external_generalization": "not holds_externally AND (mv76_shared_role >= 0.55 OR sum(mv76_mark_050[m] >= 0.60 for m in PASSING_MARKS) >= 4)",
+      "degrades_externally": "otherwise"
+    },
+    "external_backbone_scaling": {
+      "target": "MV-76 minus MV-75 on shared__role (9-doc paired bootstrap 95% CI)",
+      "large_beats_base_externally": "delta_role_ci_lo > 0.0",
+      "large_neutral_externally": "delta_role_ci_lo <= 0.0 <= delta_role_ci_hi",
+      "base_beats_large_externally": "delta_role_ci_hi < 0.0"
+    },
+    "mv79_threshold_transfer": {
+      "target": "Separately for mv75 and mv76 across PASSING_MARKS (paired 9-doc bootstrap 95% CI vs 0.50)",
+      "thresholds_transfer_safely_with_gain": "all(delta_ci_hi[m] >= -0.02 for m in PASSING_MARKS) AND any(delta_ci_lo[m] > 0.0 for m in PASSING_MARKS)",
+      "thresholds_transfer_safely_neutral": "all(delta_ci_hi[m] >= -0.02 for m in PASSING_MARKS) AND not any(delta_ci_lo[m] > 0.0 for m in PASSING_MARKS)",
+      "thresholds_regressed_keep_050": "otherwise (any delta_ci_hi[m] < -0.02 on PASSING_MARKS)"
+    }
+  },
+  "upstream_sha256": {
+    "mv78": {
+      "sections.jsonl": "b6d524a87590e8d0af34f81390559cc83cd1f24b546ef07ce5bab4fedcaa8954",
+      "freeze.json": "c0dddaac1ab7e470673ab0aed410b9da23a875807e1db9444665ffc51f7814d1",
+      "run/table.jsonl": "fb887d9ced644e2fe0aad8f9aea29b4e960bf9fdfbaf245d2a76b7e95f1c7db0",
+      "run/report.json": "71c4953c78c7fb0b86e8dc2347856f29d3782737326311f3497924405df95f6b"
+    },
+    "mv75": {
+      "config.json": "c4ed05411aa6fa01d923182192d49e5a69f23123471bd09b5b7201bf26f14f0a",
+      "plan.json": "f8c6f57fe775ba88eef11a66144e85d78c39c1ac0f8e09775bcd1e4c58966d4e",
+      "predictions.json": "5fd381c77aa179e8ba0f422d1b13e47bcf3b8f9058412521ab5b41dfd25d346f",
+      "results.json": "9afefbeb4f1dee22d9eea4805d7b2553a56a9877aad5afd3a8966bf0e93a6edc",
+      "table_compat.jsonl": "3ea64166eb5baaf0eca2586783c816aec981d0fb2be75706b51de94de2f75512"
+    },
+    "mv76": {
+      "config.json": "51bee0d4fe97fa1f476c911380e8c0406b2171e1d16f1c425dadc1edf7847c9f",
+      "plan.json": "7ac7db1a79c4856e681458c1e331647a56370ff0418eea3257d3323bececc137",
+      "predictions.json": "1af56881d298503a837d00c1db35e3e8c69a7d441687a4e0657797d66ec45b46",
+      "results.json": "e9c11ef3a8d2e51ca051ba12cb900711e2a6e2dc4e65a650229671feeafaa767",
+      "table_compat.jsonl": "3ea64166eb5baaf0eca2586783c816aec981d0fb2be75706b51de94de2f75512"
+    },
+    "mv79": {
+      "freeze.json": "dd33115a95be16fc0c5b22cc1a396db7a74ed16216c400fdefa9af035576798d",
+      "calibration_results.json": "3a99e7486f9ec0ee6d4a798190972072aa1d4eb270345799edd73d804899d8fc"
+    }
+  },
+  "output_sha256": {
+    "sections_compat.jsonl": "0713f83eae616676ec4898b8b8316515c8a7ff82df21eca08aad1d4e1b8e3f4a",
+    "table_compat.jsonl": "a41161dab2cbafca804bdf92a86e890392622aa3aa7f45abe0ec5dc1d04003db"
+  },
+  "freeze_sha256": "85f9e694a76ae749c2cd09fe63581c640a09bd1bc93e10ad18b9d1b655f69502",
+  "code_sha256": {
+    "d112_mv78_external_eval.py": "6b4fc7f36a6fce1a04930402cf09fcd06ee0447737b924528b06b0367dc8ce7d",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "d112_mark_threshold_calibration.py": "51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d",
+    "moves_inventory.py": "87613248b7e01d0d88870d045ae9f2c9b4668cc944b9beb987f20ebe3db23487"
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-82 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mv78_external_eval verify-freeze --out /work/embed-write/output/moves/mv82-r313 --record experiments/preregistration/d112_mv78_external_eval.json",
+    "score": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -e 10m -n \"embed-write MV-82 score\" -- env PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mv78_external_eval score --out /work/embed-write/output/moves/mv82-r313 --record experiments/preregistration/d112_mv78_external_eval.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-82 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mv78_external_eval evaluate --out /work/embed-write/output/moves/mv82-r313 --record experiments/preregistration/d112_mv78_external_eval.json"
+  }
+}
