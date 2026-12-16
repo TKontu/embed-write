@@ -1022,8 +1022,8 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(mv79_row_m.group(1), "0.8886")
             self.assertNotEqual(mv79_row_m.group(1), "0.8054")
 
-            # Provenance pointer & status reflect audited MV-42..MV-89 and queued MV-88 5x base Step 2.
-            self.assertIn("MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair", html_text)
+            # Provenance pointer & status reflect audited MV-42–MV-93, running OOD-01, and queued MV-92/MV-88.
+            self.assertIn("MV-42–MV-93 audited; OOD-01 running on 2×3090; MV-92 &amp; MV-88 queued on 3090s", html_text)
             self.assertNotIn("MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active", html_text)
             self.assertNotIn("MV-42–MV-83 audited; MV-84 5x Step 1 running", html_text)
             self.assertNotIn("MV-80 &amp; MV-81 Step 2 running", html_text)
@@ -1173,7 +1173,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 "MV-85",
                 "MV-86",
-                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
+                "MV-42–MV-93 audited; OOD-01 running on 2×3090; MV-92 &amp; MV-88 queued on 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-78/MV-82/MV-81 token {tok!r} in rendered HTML")
 
@@ -1310,7 +1310,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "+0.1730",
                 "MV-84",
                 "Step 2",
-                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
+                "MV-42–MV-93 audited; OOD-01 running on 2×3090; MV-92 &amp; MV-88 queued on 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-80/81/83/84 token {tok!r} in rendered HTML")
 
@@ -1405,7 +1405,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-86",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
+                "MV-42–MV-93 audited; OOD-01 running on 2×3090; MV-92 &amp; MV-88 queued on 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-85/84/86 token {tok!r} in rendered HTML")
 
@@ -1501,7 +1501,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-87",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
+                "MV-42–MV-93 audited; OOD-01 running on 2×3090; MV-92 &amp; MV-88 queued on 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-86/84/87 token {tok!r} in rendered HTML")
 
@@ -1603,7 +1603,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
+                "MV-42–MV-93 audited; OOD-01 running on 2×3090; MV-92 &amp; MV-88 queued on 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-87/84/88 token {tok!r} in rendered HTML")
 
@@ -1819,7 +1819,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "Step 2",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
+                "MV-42–MV-93 audited; OOD-01 running on 2×3090; MV-92 &amp; MV-88 queued on 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-84/MV-89/MV-88 token {tok!r} in rendered HTML")
 
@@ -2026,7 +2026,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "D-116",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
+                "MV-42–MV-93 audited; OOD-01 running on 2×3090; MV-92 &amp; MV-88 queued on 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-90/MV-91/active token {tok!r} in rendered HTML")
 
@@ -2135,6 +2135,173 @@ class TestBuildDevLog(unittest.TestCase):
                 "42.11",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-90/MV-91 token {tok!r} did not propagate to rendered HTML")
+
+    def test_mv93_audited_rescue_metrics_headroom_and_active_status(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        self.assertIn("MV-93", readings, "Missing audited reading entry: MV-93")
+
+        # MV-93 audited Step 2 (5x MV-84 & BGE-M3 G-05 operational rescue & contextual grounding discovery)
+        mv93 = readings["MV-93"]
+        self.assertEqual(mv93["source"], "docs/discovery/d112-5x-g05-operational-rescue-results-r313.md")
+        self.assertEqual(mv93["status_label"], "Provisional")
+        for tok in (
+            "placement_unrescued_confirm_slow_layer",
+            "0.1524",
+            "28.50",
+            "missing_move_high_precision_subset_viable",
+            "len_gated_ge8",
+            "206",
+            "+0.0428",
+            "[+0.0118, +0.0715]",
+            "0.9266",
+            "0.3862",
+            "1.12",
+            "unsupported_still_high_volume_needs_slow_layer",
+            "C5_high_conf",
+            "15.58",
+            "4.5",
+            "0.6857",
+            "[0.5865, 0.7454]",
+        ):
+            self.assertIn(tok, mv93["reading"], f"Missing MV-93 metric {tok!r}")
+        for tok in ("6,037", "pure CPU", "0 GPU fits", "0.00 USD"):
+            self.assertIn(tok, mv93["population"], f"Missing MV-93 population token {tok!r}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            out_dir = tmp_path / "mv93-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=_resolve_template_dir(tmp_path),
+            )
+            html_bytes = (out_dir / "index.html").read_bytes()
+            html_text = html_bytes.decode("utf-8")
+            build_dev_log.check_privacy(html_text)
+            self.assertLessEqual(len(html_bytes), 12400)
+            # PR #1558 nit 2: reclaim >= 300 B headroom under the 12,400 B ceiling.
+            self.assertLessEqual(
+                len(html_bytes),
+                12100,
+                f"index.html is {len(html_bytes)} B (headroom {12400 - len(html_bytes)} B); expected <= 12,100 B (>= 300 B headroom)",
+            )
+
+            live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            for tok in (
+                "MV-93",
+                "placement_unrescued_confirm_slow_layer",
+                "0.1524",
+                "28.50",
+                "missing_move_high_precision_subset_viable",
+                "len_gated_ge8",
+                "206",
+                "+0.0428",
+                "[+0.0118, +0.0715]",
+                "0.9266",
+                "0.3862",
+                "1.12",
+                "unsupported_still_high_volume_needs_slow_layer",
+                "C5_high_conf",
+                "15.58",
+                "4.5",
+                "0.6857",
+                "[0.5865, 0.7454]",
+                "OOD-01",
+                "MV-92",
+                "MV-88",
+                str(live_todo["done_tasks"]),
+                str(live_todo["total_tasks"]),
+                "MV-42–MV-93 audited; OOD-01 running on 2×3090; MV-92 &amp; MV-88 queued on 3090s",
+            ):
+                self.assertIn(tok, html_text, f"Missing required MV-93/active token {tok!r} in rendered HTML")
+
+            self.assertNotIn("OOD-01 Step 1 in D-034 repair", html_text)
+            self.assertNotIn("MV-42–MV-91 audited", html_text)
+
+            # Dynamic parsing check on temp mutated markdown fixture for MV-93.
+            tmp_repo = tmp_path / "mutated-mv93"
+            (tmp_repo / "docs" / "discovery").mkdir(parents=True)
+            mv93_rel = "docs/discovery/d112-5x-g05-operational-rescue-results-r313.md"
+            mv93_src = (REPO_ROOT / mv93_rel).read_text(encoding="utf-8")
+            mv93_muts = (
+                ("placement_unrescued_confirm_slow_layer", "placement_rescue_mutated_verdict"),
+                ("missing_move_high_precision_subset_viable", "missing_move_rescue_mutated_verdict"),
+                ("unsupported_still_high_volume_needs_slow_layer", "unsupported_rescue_mutated_verdict"),
+                ("0.1524", "0.1944"),
+                ("28.50", "21.33"),
+                ("`206` secs", "`214` secs"),
+                ("+0.0428", "+0.0599"),
+                ("`+0.0118`, `+0.0715`", "`+0.0222`, `+0.0888`"),
+                ("0.9266", "0.9411"),
+                ("0.3862", "0.4255"),
+                ("`1.12` [`0.50`, `1.96`]", "`0.98` [`0.45`, `1.70`]"),
+                ("`15.58` | `4.5`", "`12.34` | `3.5`"),
+                ("`0.6857` [`0.5865`, `0.7454`]", "`0.7123` [`0.6111`, `0.7888`]"),
+            )
+            mv93_mut_text = mv93_src
+            for old, new in mv93_muts:
+                self.assertIn(old, mv93_mut_text, f"Expected {old!r} in MV-93 source markdown")
+                mv93_mut_text = mv93_mut_text.replace(old, new)
+            (tmp_repo / mv93_rel).write_text(mv93_mut_text, encoding="utf-8")
+            parsed_mv93 = build_dev_log._parse_single_reading(
+                tmp_repo,
+                {"item": "MV-93", "path": mv93_rel, "kind": "g05_rescue", "scope": "Mutated MV-93"},
+            )
+            self.assertIsNotNone(parsed_mv93)
+            assert parsed_mv93 is not None
+            for old, new in (
+                ("placement_unrescued_confirm_slow_layer", "placement_rescue_mutated_verdict"),
+                ("missing_move_high_precision_subset_viable", "missing_move_rescue_mutated_verdict"),
+                ("unsupported_still_high_volume_needs_slow_layer", "unsupported_rescue_mutated_verdict"),
+                ("0.1524", "0.1944"),
+                ("28.50", "21.33"),
+                ("206", "214"),
+                ("+0.0428", "+0.0599"),
+                ("[+0.0118, +0.0715]", "[+0.0222, +0.0888]"),
+                ("0.9266", "0.9411"),
+                ("0.3862", "0.4255"),
+                ("1.12", "0.98"),
+                ("15.58", "12.34"),
+                ("4.5", "3.5"),
+                ("0.6857", "0.7123"),
+                ("[0.5865, 0.7454]", "[0.6111, 0.7888]"),
+            ):
+                self.assertIn(new, parsed_mv93["reading"], f"Mutated MV-93 value {new!r} did not parse dynamically")
+                self.assertNotIn(old, parsed_mv93["reading"], f"Stale MV-93 literal {old!r} leaked into reading")
+
+            # Dynamic render_html propagation for mutated MV-93 reading.
+            mutated_readings = [
+                parsed_mv93 if r["item"] == "MV-93" else dict(r)
+                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
+            ]
+            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+            mutated_html = build_dev_log.render_html(
+                todo_data,
+                decisions,
+                mutated_readings,
+                backlog_history=[{"date": "2026-12-16", "total": 467, "done": 177, "open": 290}],
+            )
+            for tok in (
+                "placement_rescue_mutated_verdict",
+                "missing_move_rescue_mutated_verdict",
+                "unsupported_rescue_mutated_verdict",
+                "0.1944",
+                "21.33",
+                "214",
+                "+0.0599",
+                "[+0.0222, +0.0888]",
+                "0.9411",
+                "0.4255",
+                "0.98",
+                "12.34",
+                "3.5",
+                "0.7123",
+                "[0.6111, 0.7888]",
+            ):
+                self.assertIn(tok, mutated_html, f"Mutated MV-93 token {tok!r} did not propagate to rendered HTML")
 
     def test_a434_nits_dynamic_stall_parsing_and_no_stale_mv72_fallbacks(self) -> None:
         from scripts import build_dev_log
