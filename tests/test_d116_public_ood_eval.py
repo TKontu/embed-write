@@ -833,6 +833,329 @@ class D116PublicOodEvalTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 ood._verify_hf_model_files({'model_dir': str(mdir)})
 
+    def test_partial_chunk_tolerance_build_table_and_evaluate(self) -> None:
+        """D-034 Step 1b: partial chunks tolerated >= 0.95 coverage with exact denominators & 1:1 alignment."""
+        self.assertAlmostEqual(ood.MIN_TEACHER_COVERAGE, 0.95)
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            out, mv84, mv90_res, prereg = _make_synthetic_corpus(base)
+            ood.freeze(
+                out=out,
+                mv84_dir=mv84,
+                mv90_results_path=mv90_res,
+                record_path=prereg,
+                min_docs=16,
+                min_per_stratum=2,
+                target_sents_per_doc=84,
+            )
+            plan = json.loads((out / 'eval_plan.json').read_text(encoding='utf-8'))
+            stretches = plan['stretches']
+            all_chunks = [ch for st in stretches for ch in ood._stretch_to_subchunks(st, chunk_size=ood.LABEL_CHUNK_SIZE)]
+            self.assertGreaterEqual(len(all_chunks), 100)
+
+            # Mark 1 chunk partial for Reader A and 1 disjoint chunk partial for Reader B (~1-2% missing, >= 0.95)
+            partial_a_id = all_chunks[0]['chunk_id']
+            partial_b_id = all_chunks[1]['chunk_id']
+            n_miss_a = all_chunks[0]['n_sentences']
+            n_miss_b = all_chunks[1]['n_sentences']
+
+            rng = np.random.default_rng(123)
+            roles = list(ood.ROLE_CLASSES)
+            marks = list(ood.D112_V3_MARKS)
+            n_roles = len(roles)
+
+            # Build labels_A.jsonl and labels_B.jsonl (including a sentence inside the partial chunk that MUST be ignored)
+            labels_a_rows = []
+            labels_b_rows = []
+            gt_by_key: dict[tuple[str, str, int], tuple[str, dict[str, str]]] = {}
+            for ch in all_chunks:
+                sents_a = []
+                sents_b = []
+                for idx in range(ch['start'], ch['end']):
+                    r_idx = int(rng.integers(0, n_roles - 1))
+                    r_a = roles[r_idx]
+                    r_b = r_a if rng.random() < 0.92 else roles[(r_idx + 1) % (n_roles - 1)]
+                    m_a = {}
+                    m_b = {}
+                    for m in marks:
+                        va = 'yes' if rng.random() < 0.30 else 'no'
+                        vb = va if rng.random() < 0.92 else ('no' if va == 'yes' else 'yes')
+                        if m == 'hedged' and idx == ch['start']:
+                            va = 'unsure'
+                        m_a[m] = va
+                        m_b[m] = vb
+                    gt_by_key[(ch['doc'], ch['section'], idx)] = (r_a, m_a)
+                    sents_a.append({'index': idx, 'role': r_a, 'marks': m_a})
+                    sents_b.append({'index': idx, 'role': r_b, 'marks': m_b})
+
+                is_part_a = ch['chunk_id'] == partial_a_id
+                is_part_b = ch['chunk_id'] == partial_b_id
+                labels_a_rows.append({
+                    'chunk_id': ch['chunk_id'],
+                    'stretch_id': ch['stretch_id'],
+                    'doc': ch['doc'],
+                    'section': ch['section'],
+                    'start': ch['start'],
+                    'end': ch['end'],
+                    'reader': 'A',
+                    'status': 'partial' if is_part_a else 'ok',
+                    # Even if partial chunk carried stray sentences, _index MUST ignore non-ok chunks
+                    'sentences': sents_a[:1] if is_part_a else sents_a,
+                })
+                labels_b_rows.append({
+                    'chunk_id': ch['chunk_id'],
+                    'stretch_id': ch['stretch_id'],
+                    'doc': ch['doc'],
+                    'section': ch['section'],
+                    'start': ch['start'],
+                    'end': ch['end'],
+                    'reader': 'B',
+                    'status': 'partial' if is_part_b else 'ok',
+                    'sentences': sents_b[:1] if is_part_b else sents_b,
+                })
+
+            ood._atomic_jsonl(out / 'labels_A.jsonl', labels_a_rows)
+            ood._atomic_jsonl(out / 'labels_B.jsonl', labels_b_rows)
+
+            # Build relabel_A.jsonl including the chunk that was partial in labels_A to verify None skipping
+            rel_a_entries = []
+            for ch in [all_chunks[0], *plan['relabel_chunks'][:5]]:
+                sents_out = []
+                for idx in range(ch['start'], ch['end']):
+                    r_a, m_a = gt_by_key[(ch['doc'], ch['section'], idx)]
+                    sents_out.append({'index': idx, 'role': r_a, 'marks': m_a})
+                rel_a_entries.append({
+                    'chunk_id': ch['chunk_id'],
+                    'stretch_id': ch['stretch_id'],
+                    'doc': ch['doc'],
+                    'section': ch['section'],
+                    'start': ch['start'],
+                    'end': ch['end'],
+                    'reader': 'A',
+                    'status': 'ok',
+                    'sentences': sents_out,
+                })
+            ood._atomic_jsonl(out / 'relabel_A.jsonl', rel_a_entries)
+
+            # Run CLI build-table (pure CPU, 0 LLM calls)
+            rc = ood.main([
+                'build-table',
+                '--out', str(out),
+                '--mv84-dir', str(mv84),
+                '--mv90-results', str(mv90_res),
+                '--record', str(prereg),
+            ])
+            self.assertEqual(rc, 0)
+
+            table_rows = ood._read_jsonl(out / 'table_compat.jsonl', 'table_compat.jsonl')
+            n_eval = plan['n_eval_sentences']
+            self.assertEqual(len(table_rows), n_eval)
+            self.assertEqual(sum(1 for r in table_rows if not r['teacher_complete']), n_miss_a + n_miss_b)
+            for r in table_rows:
+                if not r['teacher_complete']:
+                    self.assertIsNone(r['agreed_role'])
+                    for m in marks:
+                        self.assertIsNone(r['agreed_marks'][m])
+
+            # Synthesize mv84_predictions.npz aligned 1:1 with n_eval
+            arrays: dict[str, np.ndarray] = {}
+            role_probs = np.full((5, 3, n_eval, n_roles), 0.01, dtype=np.float64)
+            for i, r in enumerate(table_rows):
+                t_role = r['agreed_role'] or r['role']['A'] or r['role']['B'] or roles[0]
+                role_probs[:, :, i, roles.index(t_role)] = 0.85
+            role_probs /= role_probs.sum(axis=-1, keepdims=True)
+            arrays['shared__role'] = role_probs
+            for m in marks:
+                mp = np.zeros((5, 3, n_eval, 2), dtype=np.float64)
+                for i, r in enumerate(table_rows):
+                    y = 1 if (r['agreed_marks'][m] == 'yes') else 0
+                    p1 = 0.85 if y == 1 else 0.15
+                    mp[:, :, i, 1] = p1
+                    mp[:, :, i, 0] = 1.0 - p1
+                arrays[f'shared__{m}'] = mp
+            np.savez_compressed(out / 'mv84_predictions.npz', **arrays)
+
+            res = ood.evaluate(
+                out=out,
+                mv84_dir=mv84,
+                mv90_results_path=mv90_res,
+                record_path=prereg,
+                bootstrap_draws=50,
+            )
+            cov = res['coverage']
+            self.assertEqual(cov['n_eval_sentences'], n_eval)
+            self.assertEqual(cov['n_reader_a_ok'], n_eval - n_miss_a)
+            self.assertEqual(cov['n_reader_b_ok'], n_eval - n_miss_b)
+            self.assertEqual(cov['n_both_ok'], n_eval - n_miss_a - n_miss_b)
+            self.assertEqual(cov['n_missing_a'], n_miss_a)
+            self.assertEqual(cov['n_missing_b'], n_miss_b)
+            self.assertEqual(cov['n_missing_any'], n_miss_a + n_miss_b)
+            self.assertAlmostEqual(cov['min_teacher_coverage'], 0.95)
+            self.assertAlmostEqual(cov['teacher_coverage'], (n_eval - n_miss_a - n_miss_b) / n_eval)
+
+            # Missing teacher rows MUST NOT be miscounted as 'unsure' in teacher_marks
+            n_complete = n_eval - n_miss_a - n_miss_b
+            for m in marks:
+                tm = res['teacher_agreement']['marks'][m]
+                self.assertEqual(tm['n_missing_teacher'], n_miss_a + n_miss_b)
+                self.assertEqual(tm['n_decisive'] + tm['n_unsure_any'], n_complete)
+            # Non-hedged marks had zero 'unsure' in synthetic labels -> unsure_rate MUST be 0.0
+            self.assertAlmostEqual(res['teacher_agreement']['marks']['quantified']['unsure_rate'], 0.0)
+            self.assertEqual(res['teacher_agreement']['marks']['quantified']['n_unsure_any'], 0)
+
+            # Per-domain and per-super-domain include n_complete and teacher_coverage
+            for dom, d_info in res['teacher_agreement']['per_domain'].items():
+                self.assertIn('n_complete', d_info, msg=dom)
+                self.assertIn('teacher_coverage', d_info, msg=dom)
+            for sd, s_info in res['teacher_agreement']['per_super_domain'].items():
+                self.assertIn('n_complete', s_info, msg=sd)
+                self.assertIn('teacher_coverage', s_info, msg=sd)
+
+            # Relabel skipped the partial chunk's None rows cleanly
+            rel_a_res = res['teacher_agreement']['intra_reader_relabel']['A']
+            self.assertTrue(rel_a_res['present'])
+            self.assertGreater(rel_a_res['n_matched'], 0)
+            self.assertAlmostEqual(rel_a_res['role_exact_match'], 1.0)
+            self.assertAlmostEqual(rel_a_res['marks']['quantified']['exact_match'], 1.0)
+
+    def test_coverage_below_threshold_fails_closed_in_build_table_and_evaluate(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            out, mv84, mv90_res, prereg = _make_synthetic_corpus(base)
+            ood.freeze(
+                out=out,
+                mv84_dir=mv84,
+                mv90_results_path=mv90_res,
+                record_path=prereg,
+                min_docs=16,
+                min_per_stratum=2,
+                target_sents_per_doc=84,
+            )
+            plan = json.loads((out / 'eval_plan.json').read_text(encoding='utf-8'))
+            stretches = plan['stretches']
+            all_chunks = [ch for st in stretches for ch in ood._stretch_to_subchunks(st, chunk_size=ood.LABEL_CHUNK_SIZE)]
+            marks = list(ood.D112_V3_MARKS)
+
+            # Make 10% of chunks partial for Reader A -> coverage ~0.90 < 0.95
+            n_drop = max(1, len(all_chunks) // 10)
+            drop_ids = {ch['chunk_id'] for ch in all_chunks[:n_drop]}
+            la_rows, lb_rows = [], []
+            for ch in all_chunks:
+                sents = [
+                    {'index': i, 'role': ood.ROLE_CLASSES[0], 'marks': {m: 'no' for m in marks}}
+                    for i in range(ch['start'], ch['end'])
+                ]
+                la_rows.append({
+                    'chunk_id': ch['chunk_id'], 'stretch_id': ch['stretch_id'],
+                    'doc': ch['doc'], 'section': ch['section'], 'start': ch['start'], 'end': ch['end'],
+                    'reader': 'A', 'status': 'partial' if ch['chunk_id'] in drop_ids else 'ok',
+                    'sentences': [] if ch['chunk_id'] in drop_ids else sents,
+                })
+                lb_rows.append({
+                    'chunk_id': ch['chunk_id'], 'stretch_id': ch['stretch_id'],
+                    'doc': ch['doc'], 'section': ch['section'], 'start': ch['start'], 'end': ch['end'],
+                    'reader': 'B', 'status': 'ok', 'sentences': sents,
+                })
+            ood._atomic_jsonl(out / 'labels_A.jsonl', la_rows)
+            ood._atomic_jsonl(out / 'labels_B.jsonl', lb_rows)
+
+            # _build_table_compat MUST fail closed below 0.95
+            with self.assertRaises(SystemExit):
+                ood._build_table_compat(out, stretches)
+
+            # Even if table_compat.jsonl is built with relaxed min_coverage=0.0, evaluate() MUST fail closed < 0.95
+            ood._build_table_compat(out, stretches, min_coverage=0.0)
+            n_eval = plan['n_eval_sentences']
+            arrays = {'shared__role': np.full((5, 3, n_eval, len(ood.ROLE_CLASSES)), 1.0 / len(ood.ROLE_CLASSES))}
+            for m in marks:
+                arrays[f'shared__{m}'] = np.full((5, 3, n_eval, 2), 0.5)
+            np.savez_compressed(out / 'mv84_predictions.npz', **arrays)
+
+            with self.assertRaises(SystemExit):
+                ood.evaluate(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg, bootstrap_draws=10)
+
+    def test_freeze_pin_step2_raw_blindness_and_mutation_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            out, mv84, mv90_res, prereg = _make_synthetic_corpus(base)
+            frz1 = ood.freeze(
+                out=out,
+                mv84_dir=mv84,
+                mv90_results_path=mv90_res,
+                record_path=prereg,
+                min_docs=16,
+                min_per_stratum=2,
+                target_sents_per_doc=84,
+            )
+            orig_eval_plan_sha = frz1['pool_sha256']['eval_plan.json']
+            orig_freeze_sha = frz1['freeze_sha256']
+
+            # Write 6 dummy raw Step-2 files (opaque bytes; freeze must NEVER call np.load or parse them)
+            raw_files = (
+                'labels_A.jsonl',
+                'relabel_A.jsonl',
+                'labels_B.jsonl',
+                'relabel_B.jsonl',
+                'mv84_predictions.npz',
+                'mv84_predictions.json',
+            )
+            for fname in raw_files:
+                (out / fname).write_bytes(f'opaque-raw-bytes-for-{fname}\n'.encode('utf-8'))
+
+            # Must refuse if table_compat.jsonl or results.json already exists
+            (out / 'table_compat.jsonl').write_text('{}\n', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                ood.freeze(
+                    out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg,
+                    min_docs=16, min_per_stratum=2, target_sents_per_doc=84, pin_step2_raw=True,
+                )
+            (out / 'table_compat.jsonl').unlink()
+
+            (out / 'results.json').write_text('{}\n', encoding='utf-8')
+            with self.assertRaises(SystemExit):
+                ood.freeze(
+                    out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg,
+                    min_docs=16, min_per_stratum=2, target_sents_per_doc=84, pin_step2_raw=True,
+                )
+            (out / 'results.json').unlink()
+
+            # Blind re-freeze with --pin-step2-raw: zero np.load calls, preserves exact eval_plan.json SHA-256
+            with mock.patch.object(np, 'load', side_effect=AssertionError('np.load forbidden in freeze --pin-step2-raw')):
+                frz2 = ood.freeze(
+                    out=out,
+                    mv84_dir=mv84,
+                    mv90_results_path=mv90_res,
+                    record_path=prereg,
+                    min_docs=16,
+                    min_per_stratum=2,
+                    target_sents_per_doc=84,
+                    pin_step2_raw=True,
+                )
+
+            self.assertEqual(frz2['pool_sha256']['eval_plan.json'], orig_eval_plan_sha)
+            self.assertEqual(set(frz2['step2_raw_sha256']), set(raw_files))
+            self.assertEqual(frz2['d034_amendment']['original_step1_freeze_sha256'], orig_freeze_sha)
+            self.assertAlmostEqual(frz2['min_teacher_coverage'], 0.95)
+            self.assertFalse((out / 'table_compat.jsonl').exists())
+            self.assertFalse((out / 'results.json').exists())
+
+            # verify_freeze succeeds cleanly
+            vf = ood.verify_freeze(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg)
+            self.assertTrue(vf['ok'])
+
+            # Mutating ANY of the 6 pinned raw files MUST fail closed in verify_freeze
+            for fname in raw_files:
+                fpath = out / fname
+                orig_bytes = fpath.read_bytes()
+                fpath.write_bytes(orig_bytes + b'X')
+                with self.assertRaises(SystemExit, msg=f'verify_freeze failed to reject mutation of {fname}'):
+                    ood.verify_freeze(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg)
+                fpath.write_bytes(orig_bytes)
+
+            self.assertTrue(
+                ood.verify_freeze(out=out, mv84_dir=mv84, mv90_results_path=mv90_res, record_path=prereg)['ok']
+            )
+
 
 if __name__ == '__main__':
     unittest.main()
