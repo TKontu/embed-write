@@ -238,6 +238,54 @@ class TestD112PlacementRival(unittest.TestCase):
         self.assertEqual(fit_tie['sigma_role'], 1.0)
         self.assertAlmostEqual(fit_tie['train_pair_acc'], 1.0, places=12)
 
+        # Case 4: zero fold leakage — perturbing held-out fold k does not alter fold_params[k]
+        def _role(_d: int, _s: int, p: int, _k: int) -> str:
+            return ROLES_9[p % 3]
+
+        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+            def _vec_clean(_sp: str, _d: int, _s: int, p: int, _k: int, dim: int) -> np.ndarray:
+                v = np.zeros(dim, dtype=np.float64)
+                v[p % dim] = 1.0
+                return v
+
+            def _vec_perturbed(_sp: str, d: int, _s: int, p: int, _k: int, dim: int) -> np.ndarray:
+                v = np.zeros(dim, dtype=np.float64)
+                if d % 5 == 0:
+                    v[(p + 4) % dim] = -5.0  # drastically perturb fold 0 only
+                else:
+                    v[p % dim] = 1.0
+                return v
+
+            fx1 = _build_mv86_fixture(
+                Path(tmp1), mv75_role_fn=_role, mv82_role_fn=_role, vec_fn=_vec_clean, run_mv85_step2=True,
+            )
+            fx2 = _build_mv86_fixture(
+                Path(tmp2), mv75_role_fn=_role, mv82_role_fn=_role, vec_fn=_vec_perturbed, run_mv85_step2=True,
+            )
+            for fx in (fx1, fx2):
+                pr.freeze(
+                    mv75_dir=fx['mv75_dir'], mv76_dir=fx['mv76_dir'], mv78_dir=fx['mv78_dir'],
+                    mv82_dir=fx['mv82_dir'], mv85_dir=fx['mv85_dir'], units_path=fx['units_path'],
+                    vectors_dir=fx['vectors_dir'], mv33_dir=fx['mv33_dir'], out=fx['out_dir'],
+                    record_path=fx['record_path'], expected_sha256=None,
+                )
+            r1 = pr.run(
+                out=fx1['out_dir'], mv75_dir=fx1['mv75_dir'], mv76_dir=fx1['mv76_dir'],
+                mv78_dir=fx1['mv78_dir'], mv82_dir=fx1['mv82_dir'], mv85_dir=fx1['mv85_dir'],
+                units_path=fx1['units_path'], vectors_dir=fx1['vectors_dir'], mv33_dir=fx1['mv33_dir'],
+                record_path=fx1['record_path'], expected_sha256=None, bootstrap_draws=50,
+            )
+            r2 = pr.run(
+                out=fx2['out_dir'], mv75_dir=fx2['mv75_dir'], mv76_dir=fx2['mv76_dir'],
+                mv78_dir=fx2['mv78_dir'], mv82_dir=fx2['mv82_dir'], mv85_dir=fx2['mv85_dir'],
+                units_path=fx2['units_path'], vectors_dir=fx2['vectors_dir'], mv33_dir=fx2['mv33_dir'],
+                record_path=fx2['record_path'], expected_sha256=None, bootstrap_draws=50,
+            )
+            self.assertEqual(
+                r1['mv75_teacher']['oof_fold_params']['0'],
+                r2['mv75_teacher']['oof_fold_params']['0'],
+            )
+
     def test_synthetic_end_to_end_run_parity_bootstrap_and_complementarity(self) -> None:
         """End-to-end synthetic freeze -> verify_freeze -> run checks role_loo parity, hybrids, CIs, complementarity."""
         rng = np.random.default_rng(77)
