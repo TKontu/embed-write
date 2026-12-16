@@ -917,6 +917,7 @@ class TestBuildDevLog(unittest.TestCase):
         for tok in (
             "7/7",
             "safe across passing marks",
+            "quantified 0.8863 -> 0.8886 [+0.0023]",
             "0.7048",
             "0.7657",
             "+0.0609",
@@ -1012,6 +1013,16 @@ class TestBuildDevLog(unittest.TestCase):
                 "I9",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-76..MV-80/CI/Track-E token {tok!r} in rendered HTML")
+
+            # MV-79 Table 1 Top mark kappa must report quantified kappa_oof (0.8886), not causal (0.8054).
+            mv79_row_m = re.search(
+                r"<tr><td>MV-79</td><td>[^<]*</td><td class=\"n\">[^<]*</td><td class=\"n\">([^<]+)</td>",
+                html_text,
+            )
+            self.assertIsNotNone(mv79_row_m, "Missing MV-79 row in #tab-trajectory")
+            assert mv79_row_m is not None
+            self.assertEqual(mv79_row_m.group(1), "0.8886")
+            self.assertNotEqual(mv79_row_m.group(1), "0.8054")
 
             # Provenance pointer & status reflect audited MV-77/MV-79 and running MV-78/MV-80.
             self.assertIn("MV-77", html_text)

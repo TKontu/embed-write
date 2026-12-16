@@ -1311,6 +1311,7 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             )
             return m.group(1) if m else ""
 
+        q76_050, q76_oof, q76_d = _cal_row(mv76_sec, "quantified")
         c76_050, c76_oof, c76_d = _cal_row(mv76_sec, "cites_source")
         cmp76_050, cmp76_oof, cmp76_d = _cal_row(mv76_sec, "comparative_or_contrastive")
         sg76_050, sg76_oof, sg76_d = _cal_row(mv76_sec, "signposting_or_metadiscourse")
@@ -1340,7 +1341,8 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
 
         reading_str = (
             f"{entry['scope']}: {n_pass}/{n_pass} passing marks '{verdict_txt}' and all > 0.70 on MV-76 "
-            f"(cites_source {c76_050} -> {c76_oof} [{c76_d}], comparative {cmp76_050} -> {cmp76_oof} [{cmp76_d}], "
+            f"(quantified {q76_050} -> {q76_oof} [{q76_d}], cites_source {c76_050} -> {c76_oof} [{c76_d}], "
+            f"comparative {cmp76_050} -> {cmp76_oof} [{cmp76_d}], "
             f"signposting {sg76_050} -> {sg76_oof} [{sg76_d}], causal {cs76_050} -> {cs76_oof} [{cs76_d}]); "
             f"rare marks partial below bar (scope_or_limitation {sc76_050} -> {sc76_oof} [{sc76_d}], PR-AUC {sc76_pr}; "
             f"boosted {b75_050} -> {b75_oof} MV-75 [PR-AUC {b75_pr}] / {b76_050} -> {b76_oof} MV-76 [PR-AUC {b76_pr}]) "
@@ -1732,8 +1734,6 @@ def _render_north_star_svg(readings_by_item: dict[str, dict[str, str]]) -> str:
     mv74_r = readings_by_item.get("MV-74", {}).get("reading", "")
     mv75_r = readings_by_item.get("MV-75", {}).get("reading", "")
     mv76_r = readings_by_item.get("MV-76", {}).get("reading", "")
-    mv77_r = readings_by_item.get("MV-77", {}).get("reading", "")
-    mv79_r = readings_by_item.get("MV-79", {}).get("reading", "")
 
     def _f(text: str, pat: str, default: float) -> float:
         return float(_extract_metric(text, pat, str(default)))
@@ -1974,6 +1974,7 @@ def render_html(
     mv77_d75_comp = _extract_metric(mv77_r, r"comparative [0-9.]+ \(([+-][0-9.]+)", "-0.0506")
     mv77_quant = _extract_metric(mv77_r, r"quantified ([0-9.]+)", "0.8886")
     mv79_pass = _extract_metric(mv79_r, r"(\d+/\d+) passing marks", "7/7")
+    mv79_quant_oof = _extract_metric(mv79_r, r"quantified [0-9.]+ -> ([0-9.]+)", "0.8886")
     mv79_cites_oof = _extract_metric(mv79_r, r"cites_source [0-9.]+ -> ([0-9.]+)", "0.7657")
     mv79_cites_d = _extract_metric(mv79_r, r"cites_source [0-9.]+ -> [0-9.]+ \[([+-][0-9.]+)\]", "+0.0609")
     mv79_comp_oof = _extract_metric(mv79_r, r"comparative [0-9.]+ -> ([0-9.]+)", "0.7906")
@@ -2045,7 +2046,7 @@ def render_html(
 <tr><td>MV-75</td><td>Base 3×, 1/9</td><td class="n">{html.escape(mv75_role)}</td><td class="n">{html.escape(mv75_quant)}</td><td>{html.escape(mv75_heads_pass)}H ({html.escape(mv75_heads_ci)} CI); D={html.escape(mv75_d)}</td></tr>
 <tr><td>MV-76</td><td>Large 3×, 1/9</td><td class="n">{html.escape(mv76_role)}</td><td class="n">{html.escape(mv76_quant)}</td><td>{html.escape(mv76_heads_pass)}H; {html.escape(mv76_d75_role)} vs 75; D={html.escape(mv76_d)}</td></tr>
 <tr><td>MV-77</td><td>Base 3× +marks</td><td class="n">{html.escape(mv77_role)}</td><td class="n">{html.escape(mv77_quant)}</td><td>{html.escape(mv77_d75_role)} vs 75; comp {html.escape(mv77_d75_comp)}</td></tr>
-<tr><td>MV-79</td><td>CV thresh 75/76</td><td class="n">—</td><td class="n">{html.escape(mv79_causal_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70; cites {html.escape(mv79_cites_oof)}</td></tr>
+<tr><td>MV-79</td><td>CV thresh 75/76</td><td class="n">—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70; cites {html.escape(mv79_cites_oof)}</td></tr>
 </tbody></table></div>
 </section>
 
