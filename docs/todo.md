@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 99 | 84 | 11 | 4 | 59 |
-| **Total** | | **467** | **405** | **39** | **23** | **176** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 99 | 84 | 11 | 4 | 60 |
+| **Total** | | **467** | **405** | **39** | **23** | **177** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -86,6 +86,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 ## Critical path
 
 **DeepSeek spend on this line (D-094, cap 20 USD, no run starts that could bring it above 18): 1.54 USD after MV-40, MV-56, and MV-42** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 cumulative = `1.5396` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
+
+**Diagnosing Round 180 update (2026-12-16, D-012):** Diagnosed Round 179's `wait --cause lane-running` early wakeup: healthy wait on active carried lanes ended early when `R313/A485` (`MV-93` Step 2) finished and opened `PR #1560`. Completed and ticked **`MV-93`** (`177/467` done; Step 2 `PR #1560`, merge `dd57d38`, strong-model D-023 clean-room audit on `gemini-4-neon-high` `ready-with-nits` `issuecomment-7782467613`, `0` blocking, `0` material, `1` benign phrasing nit; `4,441/4,441` leaf fields zero-import recomputed `max_abs_diff = 1.11e-16`, `MV-91` parity `0.0`, `1,856/1,856` doc checks exact, `19/19` GFM tables OK, `0` privacy hits across `182,500` 6-grams in 5 dirs, `signal_gates 0` violations; combined-main `dd57d38` verified `7/7` OK + `signal_gates 0` `bde890cbb5`): **`placement_unrescued_confirm_slow_layer`** (`[]`; best Task A1 `P@R50 = 0.1524`, `28.50 FF/doc`), **`missing_move_high_precision_subset_viable`** (`['len_gated_ge8']`: `|S_orig| >= 8`, `206` sections — `ΔPR-AUC = +0.0428 [+0.0118, +0.0715]`, `P@1FF = 0.9266`, `R@1FF = 0.3862`, `1.12 FF/doc`), and **`unsupported_still_high_volume_needs_slow_layer`** (`[]`; lowest `MV-84` mean `C5_high_conf = 15.58 > 10.0` [median `4.5`, max `76.0`, `κ = 0.6857 [0.5865, 0.7454]`]). Next: dispatch pure-CPU **`LP-18`** dev-log refresh (`R313/A486`) to publish audited `MV-93` and reclaim byte headroom under `12,400` B alongside the three active RTX 3090 analysis lanes (`A483` `OOD-01` Step 2 running on GPU 0 + GPU 1, `A481` `MV-92` Step 2 queued `#1`, `A470` `MV-88` Step 2 queued `#2/#3`).
 
 **Diagnosing Round 178 update (2026-12-16, D-012):** Diagnosed Round 177's `wait --cause lane-running` early wakeup: no tool/limit/backlog fault — all four lanes were healthy, and `R313/A484` (`MV-93` Step 1) finished cleanly and opened `PR #1559`. Independently strong-model D-034 reviewed (`gemini-4-neon-high`, `ready-with-nits` `issuecomment-7781766150`, `0` blocking, `0` material, `2` benign nits; `7/7` OK, `verify-freeze ok=true`, `signal_gates 0` violations, `0` privacy hits, producer-schema & hostile probes PASS) and merged **`MV-93` Step 1** (`PR #1559`, merge `4b1db9d`, combined-main verified `b991320d70`), then dispatched pure-CPU **`MV-93` Step 2** (`R313/A485`, `$0.00` USD) so the CPU stays stocked per D-102 alongside the three actively progressing RTX 3090 lanes: `A470` (`MV-88` Step 2: all 5 folds finished fitting, `predict` & `score fold0` queued on 3090), `A483` (`OOD-01` Step 2: Track B `qwen3.8-27b-hq` running on GPU 0 and Track A `gemma-26b` running on GPU 1), and `A481` (`MV-92` Step 2: `embed` queued `#1` on 3090). `176/467` done.
 
