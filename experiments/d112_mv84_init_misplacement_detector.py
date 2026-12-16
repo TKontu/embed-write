@@ -664,25 +664,42 @@ def assert_mv84_fold_match(
     mv84_fold_of_doc: dict[str, int],
     ckpt_meta: dict[str, Any] | None = None,
     *,
+    fold_of_doc: dict[str, int] | None = None,
     expected_plan_sha256: str | None = None,
     expected_weights_sha256: str | None = None,
 ) -> None:
-    """Fail-closed check that fold k's train/val docs and MV-84 checkpoint metadata match identically (zero leakage)."""
+    """Fail-closed check that fold k's active train/val docs, full fold map, and MV-84 checkpoint metadata align (zero leakage)."""
     assert_zero_doc_leakage(train_docs, val_docs)
     k = int(fold)
-    mv84_val_docs = {str(d) for d, f in mv84_fold_of_doc.items() if int(f) == k}
-    mv84_train_docs = {str(d) for d, f in mv84_fold_of_doc.items() if int(f) != k}
+    mv84_map = {str(d): int(f) for d, f in mv84_fold_of_doc.items()}
+    if fold_of_doc is not None:
+        cur_map = {str(d): int(f) for d, f in fold_of_doc.items()}
+        if cur_map != mv84_map:
+            raise SystemExit(
+                f'refused: full corpus fold_of_doc ({len(cur_map)} docs) does not match '
+                f'mv84_fold_of_doc ({len(mv84_map)} docs)'
+            )
+    mv84_val_docs = {d for d, f in mv84_map.items() if f == k}
+    mv84_train_docs = {d for d, f in mv84_map.items() if f != k}
     if not mv84_val_docs or not mv84_train_docs:
         raise SystemExit(f'refused: mv84 fold-{k} doc split is empty')
-    if set(val_docs) != mv84_val_docs:
+    tr_set = {str(d) for d in train_docs}
+    va_set = {str(d) for d in val_docs}
+    if not tr_set.isdisjoint(mv84_val_docs):
         raise SystemExit(
-            f'refused: fold-{k} val_docs ({len(set(val_docs))}) does not match mv84 fold-{k} held-out docs '
-            f'({len(mv84_val_docs)})'
+            f'refused: fold-{k} train_docs leaks {len(tr_set & mv84_val_docs)} mv84 fold-{k} held-out doc(s)'
         )
-    if set(train_docs) != mv84_train_docs:
+    if not va_set.isdisjoint(mv84_train_docs):
         raise SystemExit(
-            f'refused: fold-{k} train_docs ({len(set(train_docs))}) does not match mv84 fold-{k} train docs '
-            f'({len(mv84_train_docs)})'
+            f'refused: fold-{k} val_docs leaks {len(va_set & mv84_train_docs)} mv84 fold-{k} train doc(s)'
+        )
+    if not (va_set <= mv84_val_docs):
+        raise SystemExit(
+            f'refused: fold-{k} val_docs contains {len(va_set - mv84_val_docs)} doc(s) outside mv84 fold-{k} held-out docs'
+        )
+    if not (tr_set <= mv84_train_docs):
+        raise SystemExit(
+            f'refused: fold-{k} train_docs contains {len(tr_set - mv84_train_docs)} doc(s) outside mv84 fold-{k} train docs'
         )
     if ckpt_meta is not None:
         if int(ckpt_meta.get('fold', -1)) != k:
@@ -844,6 +861,11 @@ def fit(
         mv84_dir, units_path, vectors_dir,
     )
     mv84_table_folds = _load_mv84_table_fold_of_doc(mv84_dir)
+    if {str(d): int(f) for d, f in fold_of_doc.items()} != mv84_table_folds:
+        raise SystemExit(
+            f'refused: full corpus fold_of_doc ({len(fold_of_doc)} docs) does not match '
+            f'mv84/table_compat.jsonl ({len(mv84_table_folds)} docs)'
+        )
     mv84_plan_sha = ver['freeze']['upstream_sha256']['mv84']['plan.json']
 
     neg_by_sec: dict[tuple[str, str], list[tuple[int, dict]]] = {}
@@ -887,6 +909,7 @@ def fit(
             val_docs=val_docs,
             mv84_fold_of_doc=mv84_table_folds,
             ckpt_meta=ckpt_meta,
+            fold_of_doc=fold_of_doc,
             expected_plan_sha256=mv84_plan_sha,
             expected_weights_sha256=expected_weights_sha,
         )
@@ -1356,6 +1379,8 @@ def evaluate(
         raise SystemExit('refused: fit_summary.json freeze_sha256 mismatch')
     if fit_summary.get('zero_doc_leakage_verified') is not True:
         raise SystemExit('refused: fit_summary.json did not verify zero_doc_leakage')
+    if fit_summary.get('mv84_fold_doc_match_verified') is not True:
+        raise SystemExit('refused: fit_summary.json did not verify mv84_fold_doc_match')
 
     latency = mtm._load_json(out / 'latency.json', 'mv99/latency.json')
     if latency.get('freeze_sha256') != ver['freeze_sha256']:

@@ -1,6 +1,6 @@
 {
   "status": "frozen",
-  "freeze_sha256": "aaf398878e9332e3a427567dbe4381ca58f48252c2abeae82e2dbc624e999723",
+  "freeze_sha256": "5c610cd67cdcd39376180eb6ecf08f6cc37399cee13222ce37ea666524dcf08f",
   "gate": "d112_mv84_init_misplacement_detector",
   "row": "MV-99",
   "decision": "D-112",
@@ -147,7 +147,7 @@
     "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-99 Step 2 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mv84_init_misplacement_detector evaluate --out /work/embed-write/output/moves/mv99-r313 --record experiments/preregistration/d112_mv84_init_misplacement_detector.json"
   },
   "code_sha256": {
-    "d112_mv84_init_misplacement_detector.py": "82aac9c01fa6eddd79124d49833e8f8d4dfdff9043c2d78fa6b009991f26fb7c",
+    "d112_mv84_init_misplacement_detector.py": "3225afab6d6eed2b5a8de546f1a15ab4b5233cb06c689e395b714de95e99c388",
     "d112_trained_misplacement_detector.py": "06ef8072616b3f68d2e8570cdc169d02aef1d8876c6109eb441f2b907ca09f3c",
     "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
     "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",

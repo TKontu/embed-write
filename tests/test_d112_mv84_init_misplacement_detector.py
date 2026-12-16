@@ -255,6 +255,7 @@ def _make_eval_fixture(root: Path, *, n_docs: int = 10, n_folds: int = 5) -> dic
         'gate': m99.GATE,
         'freeze_sha256': ver['freeze_sha256'],
         'zero_doc_leakage_verified': True,
+        'mv84_fold_doc_match_verified': True,
         'n_items': len(meta_items),
         'n_folds': n_folds,
         'n_train_truncated_sections': 0,
@@ -443,6 +444,98 @@ class TestD112Mv84InitMisplacementDetector(unittest.TestCase):
                 expected_weights_sha256='wrong_hash',
             )
 
+    def test_mv84_fold_match_allows_doc_with_zero_eligible_sections_and_fails_closed(self) -> None:
+        # 24-doc corpus analogue: d5 (assigned to fold 2) has 0 eligible multi-paragraph sections
+        mv84_folds = {'d0': 0, 'd1': 0, 'd2': 1, 'd3': 1, 'd4': 2, 'd5': 2}
+        full_folds = dict(mv84_folds)
+        meta_f0 = {
+            'fold': 0,
+            'arm': 'shared',
+            'seed': m99.MV84_INIT_SEED,
+            'plan_sha256': 'abc123',
+            'weights_sha256': 'def456',
+        }
+        meta_f2 = dict(meta_f0, fold=2)
+
+        # Fold 0: d5 absent from eligible train_docs (strict subset of mv84_train_docs); passes
+        m99.assert_mv84_fold_match(
+            fold=0,
+            train_docs=['d2', 'd3', 'd4'],
+            val_docs=['d0', 'd1'],
+            mv84_fold_of_doc=mv84_folds,
+            ckpt_meta=meta_f0,
+            fold_of_doc=full_folds,
+            expected_plan_sha256='abc123',
+            expected_weights_sha256='def456',
+        )
+        # Fold 2: d5 absent from eligible val_docs (strict subset of mv84_val_docs); passes
+        m99.assert_mv84_fold_match(
+            fold=2,
+            train_docs=['d0', 'd1', 'd2', 'd3'],
+            val_docs=['d4'],
+            mv84_fold_of_doc=mv84_folds,
+            ckpt_meta=meta_f2,
+            fold_of_doc=full_folds,
+            expected_plan_sha256='abc123',
+            expected_weights_sha256='def456',
+        )
+
+        # Full fold map mismatch must fail closed
+        bad_full_folds = dict(full_folds, d5=1)
+        with self.assertRaises(SystemExit):
+            m99.assert_mv84_fold_match(
+                fold=0,
+                train_docs=['d2', 'd3', 'd4'],
+                val_docs=['d0', 'd1'],
+                mv84_fold_of_doc=mv84_folds,
+                ckpt_meta=meta_f0,
+                fold_of_doc=bad_full_folds,
+            )
+
+        # Cross-fold leak (held-out doc in train_docs) must fail closed
+        with self.assertRaises(SystemExit):
+            m99.assert_mv84_fold_match(
+                fold=0,
+                train_docs=['d1', 'd2', 'd3', 'd4'],
+                val_docs=['d0'],
+                mv84_fold_of_doc=mv84_folds,
+                ckpt_meta=meta_f0,
+                fold_of_doc=full_folds,
+            )
+
+        # Cross-fold leak (train doc in val_docs) must fail closed
+        with self.assertRaises(SystemExit):
+            m99.assert_mv84_fold_match(
+                fold=0,
+                train_docs=['d2', 'd3'],
+                val_docs=['d0', 'd1', 'd4'],
+                mv84_fold_of_doc=mv84_folds,
+                ckpt_meta=meta_f0,
+                fold_of_doc=full_folds,
+            )
+
+        # Unknown doc in train_docs must fail closed
+        with self.assertRaises(SystemExit):
+            m99.assert_mv84_fold_match(
+                fold=0,
+                train_docs=['d2', 'd3', 'd4', 'd_unknown'],
+                val_docs=['d0', 'd1'],
+                mv84_fold_of_doc=mv84_folds,
+                ckpt_meta=meta_f0,
+                fold_of_doc=full_folds,
+            )
+
+        # Unknown doc in val_docs must fail closed
+        with self.assertRaises(SystemExit):
+            m99.assert_mv84_fold_match(
+                fold=0,
+                train_docs=['d2', 'd3', 'd4'],
+                val_docs=['d0', 'd1', 'd_unknown'],
+                mv84_fold_of_doc=mv84_folds,
+                ckpt_meta=meta_f0,
+                fold_of_doc=full_folds,
+            )
+
     def test_extract_mv84_encoder_state_dict_ignores_heads_only_and_fails_closed(self) -> None:
         expected_keys = {
             'embeddings.tok_embeddings.weight',
@@ -600,6 +693,32 @@ class TestD112Mv84InitMisplacementDetector(unittest.TestCase):
             self.assertIn('mv84_init_placement_g05_verdict', res['verdicts'])
             self.assertIn('mv84_init_standalone_vs_base_verdict', res['verdicts'])
             self.assertEqual(res['verdicts']['trained_latency_viability_verdict'], 'under_100ms_per_section')
+
+            # Missing or False mv84_fold_doc_match_verified in fit_summary.json must fail closed
+            fit_sum_path = fx['out'] / 'fit_summary.json'
+            orig_fit_sum = json.loads(fit_sum_path.read_text(encoding='utf-8'))
+            for bad_val in (False, None):
+                bad_fit_sum = dict(orig_fit_sum)
+                if bad_val is None:
+                    bad_fit_sum.pop('mv84_fold_doc_match_verified', None)
+                else:
+                    bad_fit_sum['mv84_fold_doc_match_verified'] = bad_val
+                _write_json(fit_sum_path, bad_fit_sum)
+                with self.assertRaises(SystemExit):
+                    m99.evaluate(
+                        out=fx['out'],
+                        mv84_dir=fx['mv84_dir'],
+                        mv91_results_path=fx['mv91_results_path'],
+                        mv94_dir=fx['mv94_dir'],
+                        mv97_dir=fx['mv97_dir'],
+                        units_path=fx['units_path'],
+                        vectors_dir=fx['vectors_dir'],
+                        model_dir=fx['model_dir'],
+                        record_path=fx['record_path'],
+                        expected_sha256=None,
+                        bootstrap_draws=50,
+                    )
+            _write_json(fit_sum_path, orig_fit_sum)
 
             # Tampering mv97/results.json must fail parity check (after re-freezing)
             mv97_res_path = fx['mv97_dir'] / 'results.json'
