@@ -348,6 +348,12 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-112 v3 Stage-1 topical-rival & hybrid placement discovery (G-05 placement rival test per D-040 item 4) + MV-76 zero-shot student transfer",
     },
     {
+        "item": "MV-87",
+        "path": "docs/discovery/d112-missing-move-discovery-results-r313.md",
+        "kind": "missing_move_discovery",
+        "scope": "D-112 v3 Stage-1 missing-move & section move-composition discovery (G-05 missing-move test per D-039 & D-040 item 4) + MV-76 zero-shot student transfer",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -1614,6 +1620,67 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "source": rel_path,
         }
 
+    if kind == "missing_move_discovery":
+        v_mvb = _extract_first_match(text, (r"\|\s*`move_vs_base_verdict`\s*\|\s*\*\*`([^`]+)`\*\*",)) or "move_cooc_marginal_or_mixed"
+        v_tvm = _extract_first_match(text, (r"\|\s*`topic_vs_move_verdict`\s*\|\s*\*\*`([^`]+)`\*\*",)) or "comparable_or_mixed"
+        v_hvt = _extract_first_match(text, (r"\|\s*`hybrid_vs_topic_verdict`\s*\|\s*\*\*`([^`]+)`\*\*",)) or "moves_redundant_or_marginal_vs_topic"
+        v_stu = _extract_first_match(text, (r"\|\s*`student_missing_transfer_verdict`\s*\|\s*\*\*`([^`]+)`\*\*",)) or "student_weak_or_mixed_externally"
+
+        ta_m = re.search(r"### Task A: Planted Missing-Role Identification \(Teacher\)(.*?)(?=### Task B:|\Z)", text, flags=re.DOTALL)
+        tb_m = re.search(r"### Task B: Leave-Role-Out Section Presence Prediction \(Teacher[^)]*\)(.*?)(?=#### Per-Role|\Z)", text, flags=re.DOTALL)
+        sa_m = re.search(r"#### Task A: Planted Missing-Role Identification \(`MV-78` `all_student_eligible`\)(.*?)(?=#### Task B:|\Z)", text, flags=re.DOTALL)
+        sb_m = re.search(r"#### Task B: Leave-Role-Out Section Presence Prediction \(`MV-78` `all_student_eligible`[^)]*\)(.*?)(?=##### Per-Role|\Z)", text, flags=re.DOTALL)
+        sd_m = re.search(r"#### Task B: Leave-Role-Out Section Presence Prediction \(`MV-78` `teacher_eligible`[^)]*\)(.*?)(?=##### Per-Role|\Z)", text, flags=re.DOTALL)
+        ta_sec = ta_m.group(1) if ta_m else ""
+        tb_sec = tb_m.group(1) if tb_m else ""
+        sa_sec = sa_m.group(1) if sa_m else ""
+        sb_sec = sb_m.group(1) if sb_m else ""
+        sd_sec = sd_m.group(1) if sd_m else ""
+
+        def _mm_pair(sec: str, row_pat: str, d1: str, d2: str) -> tuple[str, str]:
+            m = re.search(rf"\|\s*{row_pat}\s*\|\s*`([+-]?[0-9.]+)`\s*\|[^|]+\|[^|]+\|\s*`([+-]?[0-9.]+)`", sec)
+            return m.groups() if m else (d1, d2)
+
+        def _mm_first(sec: str, row_pat: str, d1: str) -> str:
+            m = re.search(rf"\|\s*{row_pat}\s*\|\s*`([+-]?[0-9.]+)`", sec)
+            return m.group(1) if m else d1
+
+        base_cv, _base_ext = _mm_pair(ta_sec, r"`length_base_rate`\s*·\s*`missing_pair_acc`", "0.7056", "0.7258")
+        a_hmt_cv, a_hmt_ext = _mm_pair(ta_sec, r"Paired `hybrid_minus_topic` \(`missing_pair_acc`\)", "+0.0037", "+0.0068")
+        s_base_a = _mm_first(sa_sec, r"`length_base_rate`\s*·\s*`missing_pair_acc`", "0.8214")
+        b_tmb_cv, _b_tmb_ext = _mm_pair(tb_sec, r"Paired `topic_minus_base` \(`presence_macro_auc`\)", "+0.0017", "+0.0048")
+        sb_base = _mm_first(sb_sec, r"`length_base_rate`\s*·\s*`presence_macro_auc`", "0.5669")
+        sb_move = _mm_first(sb_sec, r"`move_cooc`\s*·\s*`presence_macro_auc`", "0.6693")
+        sb_topic = _mm_first(sb_sec, r"`bge_topic`\s*·\s*`presence_macro_auc`", "0.5865")
+        sb_mmb = _mm_first(sb_sec, r"Paired `move_minus_base` \(`presence_macro_auc`\)", "+0.1025")
+        sb_tmb = _mm_first(sb_sec, r"Paired `topic_minus_base` \(`presence_macro_auc`\)", "+0.0197")
+        sb_tmm = _mm_first(sb_sec, r"Paired `topic_minus_move` \(`presence_macro_auc`\)", "-0.0828")
+        sb_hmt = _mm_first(sb_sec, r"Paired `hybrid_minus_topic` \(`presence_macro_auc`\)", "+0.0449")
+        sb_hft = _mm_first(sb_sec, r"Paired `hybrid_fixed_minus_topic` \(`presence_macro_auc`\)", "+0.0657")
+        _sd_hmt_soft, sb_diag_hmt_hard = _mm_pair(sd_sec, r"Paired `hybrid_minus_topic` \(`presence_macro_auc`\)", "+0.0184", "+0.0116")
+        n75 = int(_extract_first_match(text, (r"\*\*MV-75\*\* \(`(\d[\d,]*)` sentences",)).replace(",", "") or "3633")
+        n78 = int(_extract_first_match(text, (r"\*\*MV-78\*\* \(`(\d[\d,]*)` fresh",)).replace(",", "") or "2404")
+        n_tot = f"{n75 + n78:,}"
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: Task A {v_mvb}, {v_tvm}, {v_hvt}, {v_stu} "
+                f"(length_base_rate {base_cv}–{s_base_a}; teacher hybrid_minus_topic {a_hmt_cv} CV / {a_hmt_ext} ext); "
+                f"Task B presence_macro_auc reverses MV-86 ext: bge_topic flat vs length ({b_tmb_cv}..{sb_tmb}), "
+                f"MV-78 mv76_soft move_cooc {sb_move} vs {sb_base}/{sb_topic} ({sb_mmb} vs len, {sb_tmm} topic-move), "
+                f"hybrid lift {sb_diag_hmt_hard}..{sb_hft} across 5 MV-78 arms (soft {sb_hmt}/{sb_hft}) "
+                "(D-023 audited; not a G-05 pass)."
+            ),
+            "population": (
+                f"{n_tot} zero-overlap sentences ({n75:,} MV-75 / 24 docs + {n78:,} MV-78 / 9 docs; "
+                "pure CPU, 0 GPU fits, 0 LLM requests); 0.00 USD cloud spend"
+            ),
+            "basis": "LLM-built (D-023 audited G-05 missing-move test on MV-75 & MV-78 local-LLM labels + PL-01 BGE-M3 + MV-76 zero-shot predictions; pure CPU, no expert judgment)",
+            "source": rel_path,
+        }
+
     if kind == "external_eval":
         v_ext = _extract_first_match(text, (r"\|\s*`external_generalization`\s*\|\s*\*\*`([^`]+)`\*\*",)) or "holds_externally"
         v_scale = _extract_first_match(text, (r"\|\s*`external_backbone_scaling`\s*\|\s*\*\*`([^`]+)`\*\*",)) or "large_beats_base_externally"
@@ -2360,6 +2427,7 @@ def render_html(
     mv83_r = readings_by_item.get("MV-83", {}).get("reading", "")
     mv85_r = readings_by_item.get("MV-85", {}).get("reading", "")
     mv86_r = readings_by_item.get("MV-86", {}).get("reading", "")
+    mv87_r = readings_by_item.get("MV-87", {}).get("reading", "")
 
     mv67_kappa = _extract_metric(mv67_r, r"overall role kappa ([0-9.]+)", "0.6126")
     mv67_outside = _extract_metric(mv67_r, r"outside ([0-9.]+)", "3.81")
@@ -2466,6 +2534,23 @@ def render_html(
     mv86_b_hmt_cv = _extract_metric(mv86_r, r"hybrid_oof[^\n]*?Task B ([+-]?[0-9.]+)/", "-0.0001")
     mv86_b_hmt_ext = _extract_metric(mv86_r, r"hybrid_oof[^\n]*?Task B [+-]?[0-9.]+/([+-]?[0-9.]+)", "+0.0002")
     mv86_s_hmt = _extract_metric(mv86_r, r"mv76_soft ([+-]?[0-9.]+) ext", "+0.0003")
+    mv87_mvb = _extract_metric(mv87_r, r"Task A ([a-z_]+),", "move_cooc_marginal_or_mixed")
+    mv87_tvm = _extract_metric(mv87_r, r"Task A [a-z_]+, ([a-z_]+),", "comparable_or_mixed")
+    mv87_hvt = _extract_metric(mv87_r, r"Task A [a-z_]+, [a-z_]+, ([a-z_]+),", "moves_redundant_or_marginal_vs_topic")
+    mv87_stu = _extract_metric(mv87_r, r"Task A [a-z_]+, [a-z_]+, [a-z_]+, ([a-z_]+)", "student_weak_or_mixed_externally")
+    mv87_base_lo = _extract_metric(mv87_r, r"length_base_rate ([0-9.]+)–", "0.7056")
+    mv87_base_hi = _extract_metric(mv87_r, r"length_base_rate [0-9.]+–([0-9.]+)", "0.8214")
+    mv87_a_hmt_cv = _extract_metric(mv87_r, r"teacher hybrid_minus_topic ([+-]?[0-9.]+) CV", "+0.0037")
+    mv87_a_hmt_ext = _extract_metric(mv87_r, r"teacher hybrid_minus_topic [+-]?[0-9.]+ CV / ([+-]?[0-9.]+) ext", "+0.0068")
+    mv87_b_tmb_lo = _extract_metric(mv87_r, r"bge_topic flat vs length \(([+-]?[0-9.]+)\.\.", "+0.0017")
+    mv87_b_tmb_hi = _extract_metric(mv87_r, r"bge_topic flat vs length \([+-]?[0-9.]+\.\.([+-]?[0-9.]+)\)", "+0.0197")
+    mv87_sb_move = _extract_metric(mv87_r, r"mv76_soft move_cooc ([0-9.]+) vs", "0.6693")
+    mv87_sb_base = _extract_metric(mv87_r, r"mv76_soft move_cooc [0-9.]+ vs ([0-9.]+)/", "0.5669")
+    mv87_sb_topic = _extract_metric(mv87_r, r"mv76_soft move_cooc [0-9.]+ vs [0-9.]+/([0-9.]+)", "0.5865")
+    mv87_sb_mmb = _extract_metric(mv87_r, r"\(([+-]?[0-9.]+) vs len,", "+0.1025")
+    mv87_sb_tmm = _extract_metric(mv87_r, r"vs len, ([+-]?[0-9.]+) topic-move\)", "-0.0828")
+    mv87_hyb_lo = _extract_metric(mv87_r, r"hybrid lift ([+-]?[0-9.]+)\.\.", "+0.0116")
+    mv87_hyb_hi = _extract_metric(mv87_r, r"hybrid lift [+-]?[0-9.]+\.\.([+-]?[0-9.]+)", "+0.0657")
 
     history = backlog_history or [{"date": latest_date, "total": total_tasks, "done": done_tasks, "open": open_tasks}]
     north_star_svg = _render_north_star_svg(readings_by_item)
@@ -2490,15 +2575,15 @@ def render_html(
 <main class="paper doc">
 <header class="titleblock">
 <p class="kicker">Development log · Public sources</p>
-<h1>MV-86 topical rival beats role placement; MV-84 5× running</h1>
+<h1>Stage-1 G-05 triangle complete: topic wins placement, moves lead missing-move AUC; 5× running</h1>
 <p class="subtitle">LLM-built Stage 1; 0 expert, 0 private text.</p>
 <dl><div><dt>Status</dt><dd><span class="chip warn">Phase 0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates} passed</dd></div><div><dt>Updated</dt><dd>{html.escape(latest_date)}</dd></div><div><dt>Cloud</dt><dd>{html.escape(spend_usd)} / {html.escape(cap_usd)} USD</dd></div></dl>
 </header>
 
 <section class="abstract" data-nonum>
 <h2>TL;DR Summary</h2>
-<p><strong>Progress:</strong> MV-78 (2,404s): {html.escape(mv78_verdict)} ({html.escape(mv78_kappa)}). MV-82: {html.escape(mv82_verdict)} — MV-76 ModernBERT-large {html.escape(mv82_76_role)} {html.escape(mv82_76_ci)} ({html.escape(mv82_76_only)}, D={html.escape(mv82_76_d)}, {html.escape(mv82_scale_d)} vs MV-75 {html.escape(mv82_75_role)}; cites→{html.escape(mv82_cites_cal)} [{html.escape(mv82_cites_d)}]). MV-80 (role-2x 2:1): {html.escape(mv80_verdict)} ({html.escape(mv80_role)}, {html.escape(mv80_d76)}; {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)})→1:1. MV-81: {html.escape(mv81_verdict)} ({html.escape(mv81_role)}; boosted→{html.escape(mv81_boost)} [{html.escape(mv81_boost_pr)}], {html.escape(mv81_scope_pr)})→boosted=10. MV-83 (6,037s): {html.escape(mv83_struct)} ({html.escape(mv83_dbi_cv)}/{html.escape(mv83_dbi_ext)}, swap {html.escape(mv83_swap_t)}) &amp; {html.escape(mv83_trans)} ({html.escape(mv83_r_trans)}/{html.escape(mv83_r_pos)}, {html.escape(mv83_s_dbi)}). MV-85: {html.escape(mv85_sig)} ({html.escape(mv85_pair_cv)}/{html.escape(mv85_pair_ext)}, Δp {html.escape(mv85_dsame_cv)}/{html.escape(mv85_dsame_ext)}, AUC {html.escape(mv85_auc_cv)}/{html.escape(mv85_auc_ext)}), {html.escape(mv85_marks)} ({html.escape(mv85_m_cv)}/{html.escape(mv85_m_ext)}), {html.escape(mv85_stu)} ({html.escape(mv85_s_hard)}/{html.escape(mv85_s_soft)}, AUC {html.escape(mv85_s_auc)}). MV-86: {html.escape(mv86_topic)} ({html.escape(mv86_tmr_cv)}/{html.escape(mv86_tmr_ext)}; B {html.escape(mv86_b_tmr_cv)}/{html.escape(mv86_b_tmr_ext)}), {html.escape(mv86_hyb)} ({html.escape(mv86_hmt_cv)}/{html.escape(mv86_hmt_ext)}; B {html.escape(mv86_b_hmt_cv)}/{html.escape(mv86_b_hmt_ext)}), {html.escape(mv86_stu)} ({html.escape(mv86_s_hmt)}). AP-06 (I9), LP-19.</p>
-<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed (G-01 provisional). Running: <strong>MV-84</strong> (5× large, 1:1, boosted=10) Step 2 dual-3090. Active: <strong>MV-87</strong> (missing-move, CPU) Step 1.</p>
+<p><strong>Progress:</strong> MV-78 (2,404s): {html.escape(mv78_verdict)}. MV-82: MV-76 ModernBERT-large {html.escape(mv82_76_ci)} ({html.escape(mv82_76_only)}, D={html.escape(mv82_76_d)}, vs MV-75 {html.escape(mv82_75_role)}; cites→{html.escape(mv82_cites_cal)} [{html.escape(mv82_cites_d)}]). MV-80 (role-2x 2:1): {html.escape(mv80_verdict)}→1:1. MV-81: {html.escape(mv81_verdict)}→boosted=10. MV-83 (6,037s): {html.escape(mv83_struct)} (swap {html.escape(mv83_swap_t)}) &amp; {html.escape(mv83_trans)} ({html.escape(mv83_s_dbi)}). MV-85: {html.escape(mv85_sig)} (Δp {html.escape(mv85_dsame_cv)}/{html.escape(mv85_dsame_ext)}), {html.escape(mv85_marks)} ({html.escape(mv85_m_cv)}/{html.escape(mv85_m_ext)}), {html.escape(mv85_stu)} (AUC {html.escape(mv85_s_auc)}). MV-86: {html.escape(mv86_topic)} (B {html.escape(mv86_b_tmr_cv)}/{html.escape(mv86_b_tmr_ext)}), {html.escape(mv86_hyb)} (B {html.escape(mv86_b_hmt_cv)}/{html.escape(mv86_b_hmt_ext)}), {html.escape(mv86_stu)}. MV-87: A {html.escape(mv87_mvb)}/{html.escape(mv87_tvm)}/{html.escape(mv87_hvt)}/{html.escape(mv87_stu)} (len {html.escape(mv87_base_lo)}–{html.escape(mv87_base_hi)}); B reverses MV-86 ext: topic flat ({html.escape(mv87_b_tmb_lo)}..{html.escape(mv87_b_tmb_hi)}), hybrid {html.escape(mv87_hyb_lo)}..{html.escape(mv87_hyb_hi)}. AP-06 (I9), LP-19.</p>
+<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed (G-01 provisional). Running: <strong>MV-84</strong> (5× large) Step 2 dual-3090; <strong>MV-88</strong> (5× base) Step 1.</p>
 </section>
 
 <div class="kpis">
@@ -2527,13 +2612,14 @@ def render_html(
 <tr><td>MV-75</td><td>Base 3×</td><td class="n">{html.escape(mv75_role)}</td><td class="n">{html.escape(mv75_quant)}</td><td>{html.escape(mv75_heads_pass)}H ({html.escape(mv75_heads_ci)} CI); {html.escape(mv75_d)}</td></tr>
 <tr><td>MV-76</td><td>Large 3×</td><td class="n">{html.escape(mv76_role)}</td><td class="n">{html.escape(mv76_quant)}</td><td>{html.escape(mv76_heads_pass)}H; {html.escape(mv76_d75_role)}; {html.escape(mv76_d)}</td></tr>
 <tr><td>MV-77</td><td>Base +m</td><td class="n">{html.escape(mv77_role)}</td><td class="n">{html.escape(mv77_quant)}</td><td>{html.escape(mv77_d75_role)}; comp {html.escape(mv77_d75_comp)}</td></tr>
-<tr><td>MV-79</td><td>CV cal</td><td class="n">—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70; cites {html.escape(mv79_cites_oof)}</td></tr>
+<tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70; cites {html.escape(mv79_cites_oof)}</td></tr>
 <tr><td>MV-80</td><td>Lrg 2:1</td><td class="n">{html.escape(mv80_role)}</td><td class="n">{html.escape(mv80_quant)}</td><td>{html.escape(mv80_d76)}; {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}</td></tr>
 <tr><td>MV-81</td><td>Lrg rare</td><td class="n">{html.escape(mv81_role)}</td><td class="n">{html.escape(mv81_quant)}</td><td>boost {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}); {html.escape(mv81_scope_pr)}</td></tr>
 <tr><td>MV-82</td><td>Ext 78</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)}; {html.escape(mv82_scale_d)}</td></tr>
 <tr><td>MV-83</td><td>G-05</td><td>—</td><td>—</td><td>Δbi {html.escape(mv83_dbi_cv)}/{html.escape(mv83_dbi_ext)}; r={html.escape(mv83_r_trans)}/{html.escape(mv83_r_pos)}</td></tr>
 <tr><td>MV-85</td><td>Place</td><td>—</td><td>—</td><td>{html.escape(mv85_pair_cv)}/{html.escape(mv85_pair_ext)}; AUC {html.escape(mv85_auc_cv)}/{html.escape(mv85_auc_ext)}; s {html.escape(mv85_s_hard)}/{html.escape(mv85_s_soft)}</td></tr>
 <tr><td>MV-86</td><td>Rival</td><td>—</td><td>—</td><td>{html.escape(mv86_bge_cv)}/{html.escape(mv86_bge_ext)} ({html.escape(mv86_tmr_cv)}/{html.escape(mv86_tmr_ext)}); {html.escape(mv86_hmt_cv)}/{html.escape(mv86_hmt_ext)}; s {html.escape(mv86_s_hmt)}</td></tr>
+<tr><td>MV-87</td><td>Miss</td><td>—</td><td>—</td><td>A {html.escape(mv87_a_hmt_cv)}/{html.escape(mv87_a_hmt_ext)}; B {html.escape(mv87_sb_move)} vs {html.escape(mv87_sb_base)}/{html.escape(mv87_sb_topic)} ({html.escape(mv87_sb_mmb)}/{html.escape(mv87_sb_tmm)})</td></tr>
 </tbody></table></div>
 </section>
 
@@ -2555,7 +2641,7 @@ def render_html(
 <summary>Provenance ({passed_gates}/{total_gates} gates · Phase 0)</summary>
 <ul>
 <li>Sources: <code>docs/todo.md</code>, <code>experiments/results/G-01.md</code>, <code>docs/decisions.md</code> (D-111, D-113, D-114)</li>
-<li>Discovery: <code>docs/discovery/</code> (MV-42–MV-86 audited; MV-84 5x Step 2 running; MV-87 Step 1 active)</li>
+<li>Discovery: <code>docs/discovery/</code> (MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active)</li>
 </ul>
 </details>
 </main>
