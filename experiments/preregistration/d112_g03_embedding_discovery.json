@@ -1,0 +1,235 @@
+{
+  "gate": "d112_g03_embedding_discovery",
+  "row": "MV-92",
+  "decision": "D-112",
+  "version": "d112-g03-embedding-discovery-v1",
+  "provisional_rehearsal": true,
+  "not_g03_pass": true,
+  "not_mv46_final_scheme": true,
+  "offline_only_i9": true,
+  "status": "Step 1 review-gated D-034 freeze (D-110, D-112, D-115, D-039, D-102, I9). Strictly LLM-built provisional D-112 G-03 (G-03.2-G-03.5) late-chunking, per-level whitening & MV-84 OOF representation embedding benchmark across all 24 non-MV-33 discovery docs (6,037 zero-overlap eval sents / 327 unique sections / 5 verbatim folds, 100% locally cached offline models). Strict Step-1 blindness: zero real-data vector/label/prediction reads, zero np.load calls, zero torch imports, zero GPU runs, zero LLM requests, $0.00 USD. NOT a G-03 pass, NOT MV-46 final scheme, decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "disclaimer": "Strictly LLM-built/provisional Stage-1 D-112 G-03 (G-03.2-G-03.5) late-chunking, per-level whitening & MV-84 OOF representation embedding discovery across all 24 non-MV-33 discovery docs (6,037 zero-overlap eval sentences / 327 unique sections / 5 verbatim folds, 100% locally cached offline models, invariant I9, $0.00 USD; D-023, D-034, D-039, D-069, D-081, D-102, D-110, D-112, D-115). NOT a G-03 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "vectors_npy_loaded": false,
+  "labels_inspected": false,
+  "gpu_runs": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "arms": [
+    "bge_m3_indep",
+    "bge_m3_late",
+    "minilm_indep",
+    "modernbert_large_late",
+    "mv84_oof_hidden"
+  ],
+  "normalizations": [
+    "raw",
+    "doc_centred",
+    "zca_whitened"
+  ],
+  "truncated_dims": [
+    128,
+    256,
+    512,
+    "full"
+  ],
+  "max_tokens": 2048,
+  "zca_eps": 0.01,
+  "logistic_l2_lambda": 1.0,
+  "logistic_grad_tol": 1e-10,
+  "bootstrap_draws": 2000,
+  "latency_cold_bar_s_per_1k_words": 2.0,
+  "seeds": {
+    "task1_boot": 92100,
+    "task2_boot": 92200,
+    "task3_boot": 92300,
+    "task3_intruder": 92301,
+    "task3_intruder_boot": 92302,
+    "task4_boot": 92400
+  },
+  "role_classes": [
+    "propose_or_recommend",
+    "state_limitation_or_caveat",
+    "compare_or_contrast",
+    "define_or_classify",
+    "describe_method_or_procedure",
+    "report_finding_or_observation",
+    "explain_mechanism_or_cause",
+    "provide_background_or_context",
+    "other"
+  ],
+  "mark_names": [
+    "hedged",
+    "boosted",
+    "cites_source",
+    "quantified",
+    "evaluative",
+    "comparative_or_contrastive",
+    "scope_or_limitation",
+    "causal_or_explanatory",
+    "signposting_or_metadiscourse"
+  ],
+  "structural_counts": {
+    "mv84": {
+      "docs": 24,
+      "sections": 327,
+      "sentences": 6037,
+      "total_context_sentences": 7241,
+      "raw_multi_para_sections_ge2_paras_ge2_sents": 246,
+      "raw_eligible_paragraphs": 1241,
+      "raw_eligible_sentences": 4962,
+      "fold_counts": {
+        "0": {
+          "documents": 5,
+          "sentences": 1252
+        },
+        "1": {
+          "documents": 5,
+          "sentences": 1596
+        },
+        "2": {
+          "documents": 5,
+          "sentences": 917
+        },
+        "3": {
+          "documents": 4,
+          "sentences": 1252
+        },
+        "4": {
+          "documents": 5,
+          "sentences": 1020
+        }
+      }
+    },
+    "bijection": {
+      "v3_units_rows": 40791,
+      "vectors_meta_done": 40791,
+      "mv84_context_sentences_matched": 7241,
+      "mv84_misses": 0,
+      "mv84_duplicates": 0,
+      "bijection_exact_1_to_1": true
+    },
+    "mv33_docs_checked": 7,
+    "mv33_docs_overlap": 0,
+    "document_fold_leakage": 0,
+    "mv84_checkpoints_pinned": 15
+  },
+  "verdict_rules": {
+    "late_chunking_verdict": {
+      "target": "Paired bge_m3_late - bge_m3_indep under doc_centred on Tasks 1 (macro-F1) & 2 (P@5)",
+      "late_chunking_beats_independent": "delta_cls_macro_f1_ci_lo > 0.0 AND delta_ret_p5_ci_lo > 0.0",
+      "late_chunking_hurts_vs_independent": "delta_cls_macro_f1_ci_hi < 0.0 OR delta_ret_p5_ci_hi < 0.0",
+      "late_chunking_mixed_or_marginal": "otherwise"
+    },
+    "whitening_verdict": {
+      "target": "Paired zca_whitened - doc_centred on bge_m3_indep Tasks 1, 2 (P@5), & 3 (home_pair_acc)",
+      "whitening_helps_broadly": "delta_ret_p5_ci_lo > 0.0 AND delta_place_acc_ci_lo >= -0.01",
+      "whitening_hurts": "delta_ret_p5_ci_hi < 0.0 AND delta_place_acc_ci_hi < 0.0",
+      "whitening_mixed_or_marginal": "otherwise"
+    },
+    "oof_representation_retrieval_verdict": {
+      "target": "Paired mv84_oof_hidden(raw) - best_frozen_bge(doc_centred) on Task 2 P@5 & MRR",
+      "mv84_oof_beats_frozen_for_exemplars": "delta_ret_p5_ci_lo > 0.0 AND delta_ret_mrr_ci_lo > 0.0",
+      "frozen_bge_matches_or_beats_mv84_oof": "otherwise"
+    },
+    "placement_embedding_verdict": {
+      "target": "Paired best non-baseline arm minus bge_m3_indep(doc_centred) on Task 3 home_pair_acc",
+      "new_arm_beats_bge_m3_indep_on_placement": "delta_place_acc_ci_lo > 0.0",
+      "bge_m3_indep_remains_best_on_placement": "otherwise"
+    },
+    "latency_bar_verdict": {
+      "target": "Task 4 RTX 3090 cold_s_per_1k_words vs G-03 < 2.0 s bar for winning arm",
+      "winning_arm_clears_2s_cold_bar": "winner_cold_s_per_1k_words < 2.0",
+      "winning_arm_exceeds_2s_cold_bar": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-92 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 GPU embed and CPU evaluate."
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "freeze.json": "28d9d59b19f6987b372cce2fe111abd7d99f946e8f7dce05a5bce3eef02ff67c",
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "config.json": "27c0e3a97f0ab38743c525c48288234ffe20c02991283811de14f12e7bc73527",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+      "slice_map.json": "534d4e87f8ecae44b907ad638a024e0c3be8b9b8fbdddf2aa6a8c437a5bd1ef3",
+      "fold-0/shared-s84001.safetensors": "3d8cd63a4bc0d6dafb48115538110ae53fe4ed2fb3210a4d02db6fbe87c0e0b1",
+      "fold-0/shared-s84001.json": "7ed182f099ab7be891144e5acb4a4a99852f84a5a1e93bc83940c389187c589a",
+      "fold-0/shared-s84002.safetensors": "7ed21ded6faee0669ed41da197b74825b13ae26b9a755be3930d8585dbef8f2b",
+      "fold-0/shared-s84002.json": "6f50353127db89e7925924622421c6bea4c743918c19eeb0f23939644af907d2",
+      "fold-0/shared-s84003.safetensors": "2372add3c2e2e6355089af1800df2fe404d9bb5dd4ea976f03d4400f7c220bcf",
+      "fold-0/shared-s84003.json": "4eb15a1cceffb656f99dfe44def2f4b872b5890dcbb333bbc9d7f58b44136f5b",
+      "fold-1/shared-s84001.safetensors": "d3a71a831a7f496cd189c59df34038a521da6540283c11a275f2ed4570527e40",
+      "fold-1/shared-s84001.json": "1de9273accc71a8c8c51ffb617d933047c3f16850e7c1885352de6ffa1c020b1",
+      "fold-1/shared-s84002.safetensors": "24b78a6cf5ffe4f06e7fc3dc6e807248dd9cc62559a5cce6b0224d46bf2285fb",
+      "fold-1/shared-s84002.json": "231bba96c38c78e73ef445c3b43a0fd1005039d412f2ae200bd13ab992a76fb8",
+      "fold-1/shared-s84003.safetensors": "789daeef3b7cc81efcde533f1efa7d00d82ad3f7a4002089ee31fa21800c37cd",
+      "fold-1/shared-s84003.json": "37f6a160bd40404c024fd066dade2072fda0001c269bcbd7ee876d0ca41e7416",
+      "fold-2/shared-s84001.safetensors": "e2d7c3e019d40ad3c44208d73e5c44bafcec2795510889c8d112e0a89d34cd80",
+      "fold-2/shared-s84001.json": "44553e61c6f78841abff6f972e75c56c3c04fce0d3121c9b7f97fcf541515549",
+      "fold-2/shared-s84002.safetensors": "7a770cf2487f0e9b1cb230cc5ecb7989edbb10c31ea2da50c10d69f1a5ed3acf",
+      "fold-2/shared-s84002.json": "6b71ca9a970124c15e8974dfde7d703b1e9b1c720a30320ff05ba752facd9385",
+      "fold-2/shared-s84003.safetensors": "589be7e7326227aaec8fbe700d16630a33d8631e8dd6541f0e80ad918e5b5f81",
+      "fold-2/shared-s84003.json": "38366ce491132426861687bd6a80f09b9acef454afe32bfdb9248fc2159b3b07",
+      "fold-3/shared-s84001.safetensors": "e750d6565e4f034db90045551818a667660ee759464df02a7e6d9dc6cd0b669b",
+      "fold-3/shared-s84001.json": "8b4490a51cc647389050f51ff368cdf0a2fd375a1683ac88224eaf67f90c6cc7",
+      "fold-3/shared-s84002.safetensors": "a949da9e8dbd447d2d5452fe788d54d5d920ed88bd70e0b6a4a32bca3bae5e15",
+      "fold-3/shared-s84002.json": "98d0ee996da406fc188b64cbab7ba88f9a44a2c6ec6c45d333168f6c55f8f92f",
+      "fold-3/shared-s84003.safetensors": "bf38895f86b71a3bbeb1c955ddaa13ed60882ca1c36ef759ce7310652426adad",
+      "fold-3/shared-s84003.json": "a0ebac51cc094f7cd517108f6d5e321689cfad154758e068c15685f01fa9799a",
+      "fold-4/shared-s84001.safetensors": "7c659588dfb55b71a4374f57d2889b105e8650f407b371a5d1aeea16bb9ec084",
+      "fold-4/shared-s84001.json": "7af582ac19422592bff897be93889c05c4ea16682f135683f672ab0e4f6e859e",
+      "fold-4/shared-s84002.safetensors": "d573e59a88aae067a15621b2019e693e1329b71ec8e2a319677f963b33bcdcee",
+      "fold-4/shared-s84002.json": "ee0e4f6d73726c2dc9ff3f608a7a5b90b1d44589206111025b959aa87e613e28",
+      "fold-4/shared-s84003.safetensors": "70fff0270ad1b04c7b76b758e6fac3e402369621687021c19fd9ed8bed180b83",
+      "fold-4/shared-s84003.json": "bd32ea1ecf6b498982f2a7fce6585beacae7bdbf6a2312de47f283b3ec845a8b"
+    },
+    "v3_units": {
+      "units-sentence.jsonl": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef"
+    },
+    "v3_vectors": {
+      "vectors-sentence.npy": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+      "vectors-sentence.json": "40ab7e3f577043a7b23ceff0f5717d9f399d8a0b796cda9a92caae4fb3695d14"
+    },
+    "bge_m3": {
+      "config.json": "26159e7ad065073448460117eb24b7a4572f6f4e78eadff65dc0a11c052449fa",
+      "tokenizer.json": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08",
+      "tokenizer_config.json": "a62b2b6784f990259fddef5f16388693a8043be4f69179e6a5257eeb3f9abac4",
+      "special_tokens_map.json": "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835",
+      "sentencepiece.bpe.model": "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865",
+      "pytorch_model.bin": "b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38"
+    },
+    "bge_m3_safetensors": {
+      "model.safetensors": "993b2248881724788dcab8c644a91dfd63584b6e5604ff2037cb5541e1e38e7e"
+    },
+    "minilm": {
+      "config.json": "6300193cb75e01cf80c96decef7187dfb33094d97cc1490b7ead6ff134476e4e",
+      "tokenizer.json": "2c3387be76557bd40970cec13153b3bbf80407865484b209e655e5e4729076b8",
+      "tokenizer_config.json": "5036ea374ffedd706e3bef33e2e0d6953cb868ef8a490e76e32ba0faa37a6b9b",
+      "special_tokens_map.json": "378eb3bf733eb16e65792d7e3fda5b8a4631387ca04d2015199c4d4f22ae554d",
+      "model.safetensors": "eaa086f0ffee582aeb45b36e34cdd1fe2d6de2bef61f8a559a1bbc9bd955917b"
+    },
+    "modernbert_large": {
+      "config.json": "55dca68059e98f0debf8eb63ab355c451c65b1f5d90fdca4754113fdaadd2cca",
+      "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+      "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2",
+      "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+      "model.safetensors": "44510fec5d3a81a1877f225637b869495f18e55f6f23a09abb9be0acc030295f"
+    }
+  },
+  "freeze_sha256": "81ca0bfe8214977b151091661c76028454128ea235ab9c32498f271026cbd8c9",
+  "code_sha256": {
+    "d112_g03_embedding_discovery.py": "425ea9d353cd783d923ba097a790d729a381887120be34a7d03fc70ce6126cc4",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "d112_placement_rival.py": "f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "d112_pooled_3x_rehearsal.py": "a2283126b847c441730ef4431d9c924db1042f211dd9fa78199e5571ecff8140",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121"
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-92 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g03_embedding_discovery verify-freeze --out /work/embed-write/output/moves/mv92-r313 --record experiments/preregistration/d112_g03_embedding_discovery.json",
+    "embed": "/work/gpuqueue/bin/gq run -c \"gpu.3090:14GB cpu:2\" -e 20m -n \"embed-write MV-92 Step 2 embed\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/venv/bin/python -m experiments.d112_g03_embedding_discovery embed --out /work/embed-write/output/moves/mv92-r313 --record experiments/preregistration/d112_g03_embedding_discovery.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-92 Step 2 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g03_embedding_discovery evaluate --out /work/embed-write/output/moves/mv92-r313 --record experiments/preregistration/d112_g03_embedding_discovery.json"
+  }
+}

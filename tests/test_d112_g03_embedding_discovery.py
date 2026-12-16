@@ -47,8 +47,7 @@ def _build_synthetic_fixture(root: Path, *, n_docs: int = 10, dim: int = 12) -> 
     bge_st_dir = root / 'models' / 'bge_m3_st'
     minilm_dir = root / 'models' / 'minilm'
     mb_dir = root / 'models' / 'modernbert_large'
-    mv33_dir = root / 'mv33'
-    mv33_dir.mkdir(parents=True, exist_ok=True)
+    mv33_dir = None
 
     roles = [
         'propose_or_recommend',
@@ -586,6 +585,78 @@ class TestExhaustiveVerdicts(unittest.TestCase):
         self.assertEqual(v_mixed['oof_representation_retrieval_verdict'], 'frozen_bge_matches_or_beats_mv84_oof')
         self.assertEqual(v_mixed['placement_embedding_verdict'], 'bge_m3_indep_remains_best_on_placement')
         self.assertEqual(v_mixed['latency_bar_verdict'], 'winning_arm_exceeds_2s_cold_bar')
+
+
+class TestSyntheticEvaluateEndToEnd(unittest.TestCase):
+    def test_evaluate_end_to_end_on_synthetic_vectors(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            fx = _build_synthetic_fixture(root, n_docs=10, dim=12)
+            out = root / 'out'
+            rec = root / 'prereg.json'
+
+            frz_res = emb.freeze(
+                mv84_dir=fx['mv84_dir'],
+                units_path=fx['units_path'],
+                vectors_dir=fx['vectors_dir'],
+                bge_dir=fx['bge_dir'],
+                bge_st_dir=fx['bge_st_dir'],
+                minilm_dir=fx['minilm_dir'],
+                mb_dir=fx['mb_dir'],
+                mv33_dir=fx['mv33_dir'],
+                out=out,
+                record_path=rec,
+                expected_sha256=fx['expected_sha'],
+            )
+
+            # Write synthetic vectors.npz and timings.json (no GPU/torch needed)
+            rng = np.random.default_rng(313)
+            n = fx['n_sents']
+            vec_path = out / 'vectors.npz'
+            np.savez(
+                vec_path,
+                bge_m3_indep=rng.normal(size=(n, 12)).astype(np.float32),
+                bge_m3_late=rng.normal(size=(n, 12)).astype(np.float32),
+                minilm_indep=rng.normal(size=(n, 8)).astype(np.float32),
+                modernbert_large_late=rng.normal(size=(n, 12)).astype(np.float32),
+                mv84_oof_hidden=rng.normal(size=(n, 12)).astype(np.float32),
+            )
+            vec_sha = _sha256_bytes(vec_path.read_bytes())
+            _write_json(out / 'timings.json', {
+                'row': emb.ROW,
+                'gate': emb.GATE,
+                'device': 'cpu',
+                'freeze_sha256': frz_res['freeze_sha256'],
+                'vectors_npz_sha256': vec_sha,
+                'n_eval_sentences': n,
+                'total_context_words': 500,
+                'arms': {
+                    'bge_m3_indep': {'cold_s_per_1k_words': None, 'warm_s_per_1k_words': None, 'peak_vram_mb': 0.0},
+                    'bge_m3_late': {'cold_s_per_1k_words': 1.2, 'warm_s_per_1k_words': 0.4, 'peak_vram_mb': 1024.0},
+                    'minilm_indep': {'cold_s_per_1k_words': 0.5, 'warm_s_per_1k_words': 0.1, 'peak_vram_mb': 256.0},
+                    'modernbert_large_late': {'cold_s_per_1k_words': 1.5, 'warm_s_per_1k_words': 0.6, 'peak_vram_mb': 2048.0},
+                    'mv84_oof_hidden': {'cold_s_per_1k_words': 3.0, 'warm_s_per_1k_words': 0.6, 'peak_vram_mb': 2048.0},
+                },
+            })
+
+            res = emb.evaluate(
+                out=out,
+                mv84_dir=fx['mv84_dir'],
+                units_path=fx['units_path'],
+                vectors_dir=fx['vectors_dir'],
+                bge_dir=fx['bge_dir'],
+                bge_st_dir=fx['bge_st_dir'],
+                minilm_dir=fx['minilm_dir'],
+                mb_dir=fx['mb_dir'],
+                mv33_dir=fx['mv33_dir'],
+                record_path=rec,
+                expected_sha256=fx['expected_sha'],
+                bootstrap_draws=20,
+            )
+            self.assertEqual(set(res['arms'].keys()), set(emb.ARMS))
+            self.assertEqual(len(res['verdicts']), 5)
+            self.assertEqual(res['verdicts']['latency_bar_verdict'], 'winning_arm_clears_2s_cold_bar')
+            self.assertTrue((out / 'results.json').is_file())
 
 
 if __name__ == '__main__':
