@@ -83,14 +83,18 @@ def _add_non_eval_context_sentences(fx: dict) -> None:
             paras = obj.get('paragraphs', [])
             if paras:
                 frame = paras[-1].get('frame', [])
-                next_idx = max((int(s['sentence']) for p in paras for s in p.get('frame', [])), default=-1) + 1
-                frame.append({
-                    'sentence': next_idx,
-                    'text': f'Context-only background sentence {next_idx} with {fx["secret_corpus_token"]}.',
-                })
+                frame.append(
+                    f'Context-only background sentence with {fx["secret_corpus_token"]}.'
+                )
             updated_lines.append(json.dumps(obj, ensure_ascii=False))
         sec_path.write_text('\n'.join(updated_lines) + '\n', encoding='utf-8')
-        fx[hash_key]['sections.jsonl'] = _sha256_file(sec_path)
+        new_sec_sha = _sha256_file(sec_path)
+        fx[hash_key]['sections.jsonl'] = new_sec_sha
+        frz_path = fx[dir_key] / 'freeze.json'
+        frz = json.loads(frz_path.read_text(encoding='utf-8'))
+        frz['sha256']['sections.jsonl'] = new_sec_sha
+        frz_path.write_text(json.dumps(frz, indent=2) + '\n', encoding='utf-8')
+        fx[hash_key]['freeze.json'] = _sha256_file(frz_path)
 
 
 def _write_shared_fold_models_and_predictions(
