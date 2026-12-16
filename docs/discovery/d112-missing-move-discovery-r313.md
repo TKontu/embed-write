@@ -3,10 +3,10 @@
 > **Disclaimer (D-110, D-112, D-034, D-039, D-040):** This is a strictly **LLM-built / provisional** Stage-1 missing-move & section move-composition discovery (`G-05` missing-move test per D-039 and D-040 item 4: "against a rival that uses topical similarity alone") on D-023-audited **MV-75** (`3,633` sentences across `24` non-MV-33 discovery documents, `160` sections; PR #1514), **MV-76** (`ModernBERT-large` `395M`, PR #1517), **MV-78** (`2,404` fresh zero-overlap sentences across `9` documents, `180` unique sections; PR #1527), and **MV-82** (zero-shot external validation, PR #1529), compared against a length-conditioned base-rate rival (`length_base_rate`) and PL-01's winning document-mean-centred BGE-M3 sentence vectors (`output/epistemic-dims/v3-vectors/vectors-sentence.npy`). It is **NOT** a `G-05` pass, is **NOT** MV-46's final operator-edited scheme, carries **zero expert or operator judgment**, and **decides nothing for MV-33, MV-43, MV-44, or MV-46**. Step 1 enforced strict D-034 blindness: **zero real-data label, prediction, or vector-value reads**, **zero `numpy.load` calls**, **zero GPU fits**, **zero LLM requests**, and **`$0.00` USD** cloud spend.
 
 - **Row & lane:** MV-87 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A465` (2026-12-16).
-- **Module & tests:** `experiments/d112_missing_move_discovery.py` (`verify_inputs`, `freeze`, `verify_freeze`, `fit_logistic_l2`, `predict_logistic_l2`, `extract_section_records`, `fit_fold_models`, `fit_nested_hybrid_fold`, `evaluate_missing_move_split`, `evaluate_verdicts`, `run`, CLI; caller: CLI, unwired in product code by design until `G-05` passes), `tests/test_d112_missing_move_discovery.py` (`6` tests, `0` failed, `0` skipped; TDD red commit `5bb09fb6ba16607c9371443026eaab49b986911b` under `gq` lease `4e2a8550fe`, green run under `gq` lease `154a414fe0`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py` modules and all prior `output/moves/` directories unmodified.
+- **Module & tests:** `experiments/d112_missing_move_discovery.py` (`verify_inputs`, `freeze`, `verify_freeze`, `fit_logistic_l2`, `predict_logistic_l2`, `extract_section_records`, `fit_fold_models`, `fit_nested_hybrid_fold`, `evaluate_missing_move_split`, `evaluate_verdicts`, `run`, CLI; caller: CLI, unwired in product code by design until `G-05` passes), `tests/test_d112_missing_move_discovery.py` (`7` tests, `0` failed, `0` skipped; initial TDD red commit `5bb09fb6ba16607c9371443026eaab49b986911b` under `gq` lease `4e2a8550fe`, repair TDD red commit `58a5b9eff84c3bdbf4b3021553481b45f461c7ce` under `gq` lease `7707acc001`, green run under `gq` lease `f668812657`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py` modules and all prior `output/moves/` directories unmodified.
 - **Preregistration record:** `experiments/preregistration/d112_missing_move_discovery.json` (aggregate structural & bijection counts, 8 substantive roles + `other` vocabulary, 9-mark vocabulary, exact solver & standardization spec, nested-OOF hybrid grid & bootstrap seeds, exhaustive 4-axis pre-registered verdict rules, Step 2 commands, and SHA-256 digests for all `20` pinned upstream files; zero corpus text, zero document IDs, zero section IDs, zero headings, zero real-data label, prediction, or vector-value summaries).
 - **Private freeze folder:** `/work/embed-write/output/moves/mv87-r313/` containing strictly `1` file after Step 1 (`freeze.json`; `step2_run = false`, `predictions_npz_loaded = false`, `vectors_npy_loaded = false`, `labels_inspected = false`, `cloud_spend_usd = 0.0`).
-- **Freeze & verify-freeze evidence:** `freeze` under `gq` lease `19ae3a3a81` (`cpu:2`, thread cap `2`), exit `0`; `verify-freeze` under `gq` lease `29a98c335e` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
+- **Freeze & verify-freeze evidence:** `freeze` under `gq` lease `3524001bf6` (`cpu:2`, thread cap `2`), exit `0`; `verify-freeze` under `gq` lease `2db317b9c6` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
 
 ## Scientific Objective & Strict Step-1 Blindness (D-034, D-039, D-040)
 
@@ -40,7 +40,7 @@ MV-87 completes the Stage-1 `G-05` discovery triangle (alongside audited `MV-83`
   - **Task A (Planted Missing-Role Identification):** deterministic enumeration over all sections with `2 <= |M(sec)| <= 7` and every `r ∈ M(sec)`. Strip all sentences of role `r` -> `S_{-r}` (`|S_{-r}| >= 1`), score all candidates `c ∈ C(sec, r) = {r} ∪ A(sec)` (`A(sec) = {0..7} \ M(sec)`), and compute `missing_pair_acc` (`tie = 0.5`, `tie_atol = 1e-12`), `missing_top1_acc` (exact tie-split), and `chance_top1 = mean(1 / |C(sec, r)|)`.
   - **Task B (Leave-Role-Out Section Presence Prediction, size-bias-free):** for each role `r ∈ {0..7}`, positives (`y = 1`) are sections with `r ∈ M(sec)` and `|M(sec)| >= 2` represented by `S_{-r}`; negatives (`y = 0`) are sections with `r ∉ M(sec)` and `|M(sec)| >= 1` represented by `S_orig`. Compute exact Mann-Whitney AUC (mid-ranks for ties, `tie_atol = 1e-12`) per role and `presence_macro_auc = mean(auc_0..auc_7)`.
 - **Pure-NumPy convex L2 logistic regression (`fit_logistic_l2`, strictly on `MV-75` training folds `!= k`):**
-  - Objective: `L(b, w) = sum_i [logaddexp(0, eta_i) - y_i * eta_i] + 0.5 * sum_d lambda_d * w_d^2` with unpenalized intercept `b`, initialized at `(0, 0)`, damped Newton-IRLS (`np.linalg.solve` primal for `D <= 64`, algebraically identical Schur+Woodbury `N × N` solve for `D > 64`) with Armijo backtracking (`c1 = 1e-4`, `beta = 0.5`), stopping at `max(abs(grad)) <= 1e-12` (max `100` iters). Constant labels -> deterministic `b = ±20.0, w = 0`.
+  - Objective: `L(b, w) = sum_i [logaddexp(0, eta_i) - y_i * eta_i] + 0.5 * sum_d lambda_d * w_d^2` with unpenalized intercept `b`, initialized at `(0, 0)`, damped Newton-IRLS (`np.linalg.solve` primal for `D <= 64`, algebraically identical Schur+Woodbury `N × N` solve for `D > 64`) with Armijo backtracking (`c1 = 1e-4`, `beta = 0.5`, ULP-safe relative tolerance `+ 1e-13 * max(1.0, abs(cur_loss))`), stopping at `max(abs(grad)) <= 1e-12` (max `100` iters; `fit_fold_models` fails closed with `SystemExit` if any model returns `converged=False`; `fit_nested_hybrid_fold` fails closed if `train_secs` contains `outer_fold`). Constant labels -> deterministic `b = ±20.0, w = 0`.
   - Feature sets (train-fold mean/std `ddof = 0`, fallback `1.0` if `std <= 1e-12`):
     1. `length_base_rate`: `[z(log(1 + |S|))]`, `λ = 1.0`.
     2. `move_cooc`: `[z(log(1 + |S|)), z(present_j)_{j != r}, z(share_j)_{j != r}]` (`15` dims, `present_j = 1 - prod_{s in S}(1 - p_s[j])`, `share_j = mean_{s in S} p_s[j]`), `λ = 1.0`.
@@ -75,17 +75,18 @@ MV-87 Step 2 (`run`) is executed **only after** this Step 1 freeze PR passes ind
 | Step | Lease ID | Claim | Thread Cap | Exit | Outcome |
 | --- | --- | --- | ---: | ---: | --- |
 | TDD red (`5bb09fb6ba16`) | `4e2a8550fe` | `cpu:2` | 2 | 1 | Intended `ImportError` before module creation |
-| Targeted unit tests | `154a414fe0` | `cpu:2` | 2 | 0 | `6` tests OK, `0` skipped (`5.146 s`) |
-| Step 1 `freeze` | `19ae3a3a81` | `cpu:2` | 2 | 0 | `0` label/pred/vector reads, `0` `np.load`, `$0.00` USD, strictly `1` private file (`freeze.json`) + preregistration JSON |
-| Step 1 `verify-freeze` | `29a98c335e` | `cpu:2` | 2 | 0 | `ok = true`, all `20` upstream file hashes + `freeze.json` + prereg + code hashes + bijection verified |
+| Repair TDD red (`58a5b9eff84c`) | `7707acc001` | `cpu:2` | 2 | 1 | Intended Armijo ULP stall failure on `N=128, D=1025` regression test |
+| Targeted unit tests | `f668812657` | `cpu:2` | 2 | 0 | `7` tests OK, `0` skipped (`7.421 s`) |
+| Step 1 `freeze` | `3524001bf6` | `cpu:2` | 2 | 0 | `0` label/pred/vector reads, `0` `np.load`, `$0.00` USD, strictly `1` private file (`freeze.json`) + preregistration JSON |
+| Step 1 `verify-freeze` | `2db317b9c6` | `cpu:2` | 2 | 0 | `ok = true`, all `20` upstream file hashes + `freeze.json` + prereg + code hashes + bijection verified |
 
 ## Pinned Hashes (sha256)
 
 - **MV-87 Step 1 private file (`/work/embed-write/output/moves/mv87-r313/`):**
-  - `freeze.json`: `62e9733fa90e95c27854311c30f9481de8f62eb35c48de957177f5fd48f0dd09`
+  - `freeze.json`: `29ad8d73d290352ef4c0dcd88c2df8f975563582d46e25c74b6dddb7241eb3db`
 - **Tracked preregistration & code:**
-  - `experiments/preregistration/d112_missing_move_discovery.json`: `7f8b4eb0b17f5878d28e904474646f3258048ffeb73f99d85268fbe1c73180a3`
-  - `experiments/d112_missing_move_discovery.py`: `1587bbeb749435efe6b65193e821b0197b7c5de7178be55c1bf5012db07fad8d`
+  - `experiments/preregistration/d112_missing_move_discovery.json`: `3d7d17066364dac8ebf454241ca74dc95442125faf1f917ffb10cffc0bcaec65`
+  - `experiments/d112_missing_move_discovery.py`: `8925251078e8c5b82b96570823208909c49d9b17c40437aa8926324e69f59c14`
   - `experiments/d112_placement_rival.py`: `f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda`
   - `experiments/d112_placement_discovery.py`: `2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a`
   - `experiments/move_tagger_multi.py`: `8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d`

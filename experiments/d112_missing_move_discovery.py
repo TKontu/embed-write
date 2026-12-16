@@ -588,7 +588,14 @@ def verify_freeze(
 # --- Step 2 mathematical primitives (tested on synthetic data in Step 1; NEVER run on real data in Step 1) ------
 
 def _sigmoid(eta: np.ndarray) -> np.ndarray:
-    return np.where(eta >= 0.0, 1.0 / (1.0 + np.exp(-eta)), np.exp(eta) / (1.0 + np.exp(eta)))
+    eta_arr = np.asarray(eta, dtype=np.float64)
+    out = np.empty_like(eta_arr, dtype=np.float64)
+    pos = eta_arr >= 0.0
+    neg = ~pos
+    out[pos] = 1.0 / (1.0 + np.exp(-eta_arr[pos]))
+    exp_neg = np.exp(eta_arr[neg])
+    out[neg] = exp_neg / (1.0 + exp_neg)
+    return out
 
 
 def _logistic_loss(X: np.ndarray, y: np.ndarray, b: float, w: np.ndarray, lam_vec: np.ndarray) -> float:
@@ -694,7 +701,7 @@ def fit_logistic_l2(
             cand_b = b + step * db
             cand_w = w + step * dw
             cand_loss = _logistic_loss(X_arr, y_arr, cand_b, cand_w, lam_vec)
-            if cand_loss <= cur_loss + ARMIJO_C1 * step * dir_deriv + 1e-15:
+            if cand_loss <= cur_loss + ARMIJO_C1 * step * dir_deriv + 1e-13 * max(1.0, abs(cur_loss)):
                 break
             step *= ARMIJO_BETA
         b = b + step * db
@@ -914,22 +921,40 @@ def fit_fold_models(
         entry: dict = {}
         if fit_base:
             Xb_s, mb, sb = _standardize_fit(X_base)
+            m_base = fit_logistic_l2(Xb_s, y, lam=LAMBDA_LEN)
+            if not m_base['converged']:
+                raise SystemExit(
+                    f'refused: length_base_rate logistic solver failed to converge for role {r} '
+                    f'(grad_norm={m_base["grad_norm"]}, iters={m_base["iters"]})'
+                )
             entry['length_base_rate'] = {
-                'model': fit_logistic_l2(Xb_s, y, lam=LAMBDA_LEN),
+                'model': m_base,
                 'mean': mb,
                 'std': sb,
             }
 
         Xm_s, mm_mean, mm_std = _standardize_fit(X_move)
+        m_move = fit_logistic_l2(Xm_s, y, lam=LAMBDA_MOVE)
+        if not m_move['converged']:
+            raise SystemExit(
+                f'refused: move_cooc logistic solver failed to converge for role {r} '
+                f'(grad_norm={m_move["grad_norm"]}, iters={m_move["iters"]})'
+            )
         entry['move_cooc'] = {
-            'model': fit_logistic_l2(Xm_s, y, lam=LAMBDA_MOVE),
+            'model': m_move,
             'mean': mm_mean,
             'std': mm_std,
         }
 
         Xt_s, mt_mean, mt_std = _standardize_fit(X_topic, cols=slice(0, 1))
+        m_topic = fit_logistic_l2(Xt_s, y, lam=lam_topic)
+        if not m_topic['converged']:
+            raise SystemExit(
+                f'refused: bge_topic logistic solver failed to converge for role {r} '
+                f'(grad_norm={m_topic["grad_norm"]}, iters={m_topic["iters"]})'
+            )
         entry['bge_topic'] = {
-            'model': fit_logistic_l2(Xt_s, y, lam=lam_topic),
+            'model': m_topic,
             'mean': mt_mean,
             'std': mt_std,
         }
@@ -976,6 +1001,8 @@ def fit_nested_hybrid_fold(
     w_grid: tuple[float, ...] = HYBRID_W_GRID,
 ) -> tuple[dict[int, dict], dict]:
     """Fit inner 4-fold LOFO hybrid params (sigma_topic, sigma_move, w_star) and outer 4-fold models."""
+    if any(s['fold'] == outer_fold for s in train_secs):
+        raise SystemExit(f'refused: train_secs contains outer_fold {outer_fold}')
     inner_folds = [f for f in range(N_FOLDS) if f != outer_fold]
     dt_list: list[float] = []
     dm_list: list[float] = []

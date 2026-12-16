@@ -244,9 +244,9 @@
       "vectors-sentence.json": "40ab7e3f577043a7b23ceff0f5717d9f399d8a0b796cda9a92caae4fb3695d14"
     }
   },
-  "freeze_sha256": "62e9733fa90e95c27854311c30f9481de8f62eb35c48de957177f5fd48f0dd09",
+  "freeze_sha256": "29ad8d73d290352ef4c0dcd88c2df8f975563582d46e25c74b6dddb7241eb3db",
   "code_sha256": {
-    "d112_missing_move_discovery.py": "1587bbeb749435efe6b65193e821b0197b7c5de7178be55c1bf5012db07fad8d",
+    "d112_missing_move_discovery.py": "8925251078e8c5b82b96570823208909c49d9b17c40437aa8926324e69f59c14",
     "d112_placement_rival.py": "f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda",
     "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
     "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
