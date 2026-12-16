@@ -1023,7 +1023,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertNotEqual(mv79_row_m.group(1), "0.8054")
 
             # Provenance pointer & status reflect audited MV-42..MV-89 and queued MV-88 5x base Step 2.
-            self.assertIn("MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090", html_text)
+            self.assertIn("MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair", html_text)
             self.assertNotIn("MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active", html_text)
             self.assertNotIn("MV-42–MV-83 audited; MV-84 5x Step 1 running", html_text)
             self.assertNotIn("MV-80 &amp; MV-81 Step 2 running", html_text)
@@ -1173,7 +1173,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 "MV-85",
                 "MV-86",
-                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
+                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-78/MV-82/MV-81 token {tok!r} in rendered HTML")
 
@@ -1310,7 +1310,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "+0.1730",
                 "MV-84",
                 "Step 2",
-                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
+                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-80/81/83/84 token {tok!r} in rendered HTML")
 
@@ -1405,7 +1405,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-86",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
+                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-85/84/86 token {tok!r} in rendered HTML")
 
@@ -1501,7 +1501,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-87",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
+                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-86/84/87 token {tok!r} in rendered HTML")
 
@@ -1603,7 +1603,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
+                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-87/84/88 token {tok!r} in rendered HTML")
 
@@ -1819,7 +1819,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "Step 2",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090",
+                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-84/MV-89/MV-88 token {tok!r} in rendered HTML")
 
@@ -1932,6 +1932,209 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.8711",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-84/MV-89 token {tok!r} did not propagate to rendered HTML")
+
+    def test_mv90_mv91_audited_operational_metrics_and_active_status(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        for key in ("MV-90", "MV-91"):
+            self.assertIn(key, readings, f"Missing audited reading entry: {key}")
+
+        # MV-90 audited Step 2 (5x MV-84 full 10-head G-04.2/G-04.4/LY-03/LY-07 operational discovery)
+        mv90 = readings["MV-90"]
+        self.assertEqual(mv90["source"], "docs/discovery/d112-5x-g04-operational-discovery-results-r313.md")
+        self.assertEqual(mv90["status_label"], "Provisional")
+        for tok in (
+            "5x_improves_triage_over_3x",
+            "all_passing_heads_within_g04_bounds",
+            "temp_scaling_hurts_passing_marks",
+            "single_seed_tradeoff_uncertain",
+            "0.2145",
+            "0.0600",
+            "+0.0594",
+            "-0.0154",
+            "0.6455",
+        ):
+            self.assertIn(tok, mv90["reading"], f"Missing MV-90 metric {tok!r}")
+        for tok in ("6,037", "pure CPU", "0 GPU fits", "0.00 USD"):
+            self.assertIn(tok, mv90["population"], f"Missing MV-90 population token {tok!r}")
+
+        # MV-91 audited Step 2 (5x MV-84 & BGE-M3 G-05 operational & D-091 derived signals discovery)
+        mv91 = readings["MV-91"]
+        self.assertEqual(mv91["source"], "docs/discovery/d112-5x-g05-operational-discovery-results-r313.md")
+        self.assertEqual(mv91["status_label"], "Provisional")
+        for tok in (
+            "placement_below_g05_operational_bar",
+            "0.1415",
+            "30.08",
+            "0.0732",
+            "missing_move_signal_real_but_below_g05_bar",
+            "+0.0540",
+            "[+0.0282, +0.0748]",
+            "0.8356",
+            "4.54",
+            "0.2703",
+            "derived_signals_faithful_but_high_volume",
+            "0.7226",
+            "55.67",
+        ):
+            self.assertIn(tok, mv91["reading"], f"Missing MV-91 metric {tok!r}")
+        for tok in ("6,037", "pure CPU", "0 GPU fits", "0.00 USD"):
+            self.assertIn(tok, mv91["population"], f"Missing MV-91 population token {tok!r}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            out_dir = tmp_path / "mv90-mv91-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=_resolve_template_dir(tmp_path),
+            )
+            html_bytes = (out_dir / "index.html").read_bytes()
+            html_text = html_bytes.decode("utf-8")
+            build_dev_log.check_privacy(html_text)
+            self.assertLessEqual(len(html_bytes), 12400)
+
+            live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            for tok in (
+                "MV-90",
+                "5x_improves_triage_over_3x",
+                "all_passing_heads_within_g04_bounds",
+                "temp_scaling_hurts_passing_marks",
+                "single_seed_tradeoff_uncertain",
+                "0.2145",
+                "0.0600",
+                "+0.0594",
+                "0.6455",
+                "MV-91",
+                "placement_below_g05_operational_bar",
+                "0.1415",
+                "30.08",
+                "0.0732",
+                "missing_move_signal_real_but_below_g05_bar",
+                "+0.0540",
+                "[+0.0282, +0.0748]",
+                "0.8356",
+                "4.54",
+                "0.2703",
+                "derived_signals_faithful_but_high_volume",
+                "0.7226",
+                "55.67",
+                "MV-88",
+                "MV-92",
+                "OOD-01",
+                "D-116",
+                str(live_todo["done_tasks"]),
+                str(live_todo["total_tasks"]),
+                "MV-42–MV-91 audited; MV-88/MV-92 queued on 3090s; OOD-01 Step 1 in D-034 repair",
+            ):
+                self.assertIn(tok, html_text, f"Missing required MV-90/MV-91/active token {tok!r} in rendered HTML")
+
+            self.assertNotIn("MV-42–MV-89 audited; MV-88 5× base Step 2 queued on 2×3090", html_text)
+
+            # Dynamic parsing check on temp mutated markdown files for MV-90 & MV-91.
+            tmp_repo = tmp_path / "mutated-mv90-mv91"
+            (tmp_repo / "docs" / "discovery").mkdir(parents=True)
+
+            # Mutated MV-90 markdown file
+            mv90_rel = "docs/discovery/d112-5x-g04-operational-discovery-results-r313.md"
+            mv90_src = (REPO_ROOT / mv90_rel).read_text(encoding="utf-8")
+            mv90_muts = (
+                ("5x_improves_triage_over_3x", "5x_triage_mutated"),
+                ("all_passing_heads_within_g04_bounds", "passing_heads_mutated"),
+                ("temp_scaling_hurts_passing_marks", "temp_scaling_marks_mutated"),
+                ("single_seed_tradeoff_uncertain", "single_seed_mutated"),
+                ("0.2145", "0.2233"),
+                ("0.0600", "0.0711"),
+                ("+0.0594", "+0.0688"),
+                ("-0.0154", "-0.0211"),
+                ("0.6455", "0.6677"),
+            )
+            mv90_mut_text = mv90_src
+            for old, new in mv90_muts:
+                self.assertIn(old, mv90_mut_text, f"Expected {old!r} in MV-90 source markdown")
+                mv90_mut_text = mv90_mut_text.replace(old, new)
+            (tmp_repo / mv90_rel).write_text(mv90_mut_text, encoding="utf-8")
+            parsed_mv90 = build_dev_log._parse_single_reading(
+                tmp_repo,
+                {"item": "MV-90", "path": mv90_rel, "kind": "g04_operational", "scope": "Mutated MV-90"},
+            )
+            self.assertIsNotNone(parsed_mv90)
+            assert parsed_mv90 is not None
+            for old, new in mv90_muts:
+                self.assertIn(new, parsed_mv90["reading"], f"Mutated MV-90 value {new!r} did not parse dynamically")
+                self.assertNotIn(old, parsed_mv90["reading"], f"Stale MV-90 literal {old!r} leaked into reading")
+
+            # Mutated MV-91 markdown file
+            mv91_rel = "docs/discovery/d112-5x-g05-operational-discovery-results-r313.md"
+            mv91_src = (REPO_ROOT / mv91_rel).read_text(encoding="utf-8")
+            mv91_muts = (
+                ("placement_below_g05_operational_bar", "placement_mutated_verdict"),
+                ("missing_move_signal_real_but_below_g05_bar", "missing_move_mutated_verdict"),
+                ("derived_signals_faithful_but_high_volume", "derived_signals_mutated_verdict"),
+                ("0.1415", "0.1888"),
+                ("30.08", "24.44"),
+                ("0.0732", "0.0911"),
+                ("+0.0540", "+0.0677"),
+                ("[+0.0282, +0.0748]", "[+0.0311, +0.0899]"),
+                ("0.8356", "0.8511"),
+                ("4.54", "3.22"),
+                ("0.2703", "0.3122"),
+                ("0.7226", "0.7444"),
+                ("55.67", "42.11"),
+            )
+            mv91_mut_text = mv91_src
+            for old, new in mv91_muts:
+                self.assertIn(old, mv91_mut_text, f"Expected {old!r} in MV-91 source markdown")
+                mv91_mut_text = mv91_mut_text.replace(old, new)
+            (tmp_repo / mv91_rel).write_text(mv91_mut_text, encoding="utf-8")
+            parsed_mv91 = build_dev_log._parse_single_reading(
+                tmp_repo,
+                {"item": "MV-91", "path": mv91_rel, "kind": "g05_operational", "scope": "Mutated MV-91"},
+            )
+            self.assertIsNotNone(parsed_mv91)
+            assert parsed_mv91 is not None
+            for old, new in mv91_muts:
+                self.assertIn(new, parsed_mv91["reading"], f"Mutated MV-91 value {new!r} did not parse dynamically")
+                self.assertNotIn(old, parsed_mv91["reading"], f"Stale MV-91 literal {old!r} leaked into reading")
+
+            # Dynamic render_html propagation for mutated MV-90 & MV-91 readings.
+            mutated_readings = [
+                parsed_mv90 if r["item"] == "MV-90" else (parsed_mv91 if r["item"] == "MV-91" else dict(r))
+                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
+            ]
+            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+            mutated_html = build_dev_log.render_html(
+                todo_data,
+                decisions,
+                mutated_readings,
+                backlog_history=[{"date": "2026-12-16", "total": 466, "done": 176, "open": 290}],
+            )
+            for tok in (
+                "5x_triage_mutated",
+                "passing_heads_mutated",
+                "temp_scaling_marks_mutated",
+                "single_seed_mutated",
+                "0.2233",
+                "0.0711",
+                "+0.0688",
+                "0.6677",
+                "placement_mutated_verdict",
+                "missing_move_mutated_verdict",
+                "derived_signals_mutated_verdict",
+                "0.1888",
+                "24.44",
+                "0.0911",
+                "+0.0677",
+                "[+0.0311, +0.0899]",
+                "0.8511",
+                "3.22",
+                "0.3122",
+                "0.7444",
+                "42.11",
+            ):
+                self.assertIn(tok, mutated_html, f"Mutated MV-90/MV-91 token {tok!r} did not propagate to rendered HTML")
 
     def test_a434_nits_dynamic_stall_parsing_and_no_stale_mv72_fallbacks(self) -> None:
         from scripts import build_dev_log
