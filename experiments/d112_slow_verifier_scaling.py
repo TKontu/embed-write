@@ -6,7 +6,7 @@ slow-layer ensemble (``qwen3.8-27b-hq + gemma-26b``, plus 3-model diagnostic) op
 two shortfalls (G-05 placement ``precision_at_r50 >= 0.70``, ``recall_at_r50 >= 0.50``,
 ``unperturbed_ff_per_doc_at_r50 <= 1.0`` and G-07.3 ablation ``ROC-AUC >= 0.65`` with ``ci_lo > 0.55``) on
 MV-94's exact pinned ``funnel_manifest.json`` (1,421 Part A funnel items + 374 Part B1 ``C5_high_conf``
-paragraphs + 74 Part B2 evidence-ablation pairs = 1,943 items, zero funnel changes, exact MV-94
+paragraphs + 74 Part B2 evidence-ablation pairs (= 148 items) = 1,943 items, zero funnel changes, exact MV-94
 ``gemma-26b`` parity <= 1e-12, private ``test_half`` completely untouched).
 
 Strictly LLM-built/provisional (D-012, D-023, D-034, D-039, D-069, D-081, D-089, D-091, D-102, D-108,
@@ -60,16 +60,18 @@ OUT = Path('/work/embed-write/output/moves/mv96-r313')
 RECORD = preregistration.DEFAULT_ROOT / f'{GATE}.json'
 
 MODEL_ARMS = ('qwen38_27b', 'qwen4_35b')
-MODEL_ARM_SPECS: dict[str, dict[str, str]] = {
+MODEL_ARM_SPECS: dict[str, dict[str, str | int]] = {
     'qwen38_27b': {
         'claim': 'llm=qwen3.8-27b-hq',
         'default_alias': 'c0.qwen3.8-27b-hq',
         'estimate': '120m',
+        'max_tokens': 4096,
     },
     'qwen4_35b': {
         'claim': 'llm=qwen4-35b-a3b-iq4',
         'default_alias': 'c0.qwen4-35b-a3b-iq4',
         'estimate': '90m',
+        'max_tokens': 16384,
     },
 }
 
@@ -125,7 +127,10 @@ DEFAULT_EXPECTED_SHA256: dict[str, dict[str, str]] = {
 }
 
 TEMPERATURE = slow.TEMPERATURE  # 0.0
-MAX_TOKENS = 1024  # headroom for <think>...</think> reasoning blocks before strict JSON
+MAX_TOKENS = 4096  # default baseline; per-arm budgets in MODEL_ARM_SPECS / MAX_TOKENS_BY_ARM (D-074)
+MAX_TOKENS_BY_ARM: dict[str, int] = {
+    arm: int(spec['max_tokens']) for arm, spec in MODEL_ARM_SPECS.items()
+}
 PROMPT_MAX_CHARS = slow.PROMPT_MAX_CHARS  # 32000
 MAX_ATTEMPTS = slow.MAX_ATTEMPTS  # 3
 HTTP_TIMEOUT = slow.HTTP_TIMEOUT  # 600.0
@@ -166,7 +171,7 @@ DISCLAIMER = (
     'Strictly LLM-built/provisional D-112 slow-layer local LLM verifier scaling & two-model ensemble '
     'discovery (Round 187, D-012, D-115; D-023, D-034, D-039, D-069, D-081, D-089, D-091, D-102, D-108, '
     'D-110, D-112, I9) on audited MV-94 exact pinned funnel_manifest.json (1,421 Part A funnel items + '
-    '374 Part B1 C5_high_conf paragraphs + 74 Part B2 ablation pairs = 1,943 items; zero funnel changes; '
+    '374 Part B1 C5_high_conf paragraphs + 74 Part B2 ablation pairs (= 148 items) = 1,943 items; zero funnel changes; '
     'private test_half completely untouched). NOT a G-05 or G-07 pass and NOT MV-46 final operator-edited '
     'scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.'
 )
@@ -256,29 +261,48 @@ def build_d089_unload_command(
     model_id: str | None = None,
     out: Path = OUT,
 ) -> str:
-    """Return the card-agnostic D-089 conditional llama-swap unload command for a model arm."""
+    """Return the card-agnostic, placement-safe D-089 conditional llama-swap unload command for a model arm."""
     if arm not in MODEL_ARM_SPECS:
         raise SystemExit(f'refused: unknown model arm {arm!r}')
+    spec = MODEL_ARM_SPECS[arm]
+    plain_claim = str(spec['claim']).removeprefix('llm=')
     note = f'embed-write MV-96 {arm} unload'
     if model_id is None:
         summary_path = Path(out) / f'verify_summary_{arm}.json'
         prefix = (
             'MODEL_ID=$(/work/embed-write/.venv/bin/python -c '
-            f'"import json; print(json.load(open(\'{summary_path}\'))[\'model\'])") && '
+            f'"import json, pathlib; p = pathlib.Path(\'{summary_path}\'); '
+            f'print((json.loads(p.read_text()) if p.is_file() else {{}}).get(\'model\') or \'{plain_claim}\')") && '
             '[ -n "$MODEL_ID" ] && '
         )
         target = '"$MODEL_ID"'
     else:
         prefix = ''
         target = model_id
+    inner = (
+        'base="${1#c[02].}"; '
+        'n=$(/work/gpuqueue/bin/gq status | grep -cE "llm=(c[02]\\.)?${base}( |$)"); '
+        '[ "$n" = 1 ] || { echo "left loaded: $n leases name $base"; exit 0; }; '
+        '. /work/gpuqueue/.env; '
+        'running_json=$(printf "header = \\"Authorization: Bearer %s\\"\\n" "$LLAMASWAP_API_KEY" | '
+        'curl -fsS -m 30 -K - "$LLAMASWAP_URL/running") && '
+        'cids=$(/work/embed-write/.venv/bin/python -c '
+        '"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); '
+        'items = data.get(\\"running\\", data) if isinstance(data, dict) else data; '
+        'pat = re.compile(r\\"^(c[02]\\.)?\\" + re.escape(base) + r\\"\\Z\\"); '
+        'ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) '
+        'for m in (it.get(\\"model\\") or it.get(\\"id\\"),) if isinstance(m, str) and pat.match(m)]; '
+        'print(\\"\\n\\".join(dict.fromkeys(ids)))" "$base" "$running_json") || '
+        '{ case "$1" in c[02].*) cids="$1" ;; *) cids="" ;; esac; }; '
+        '[ -n "$cids" ] || { echo "already unloaded: $base"; exit 0; }; '
+        'for cid in $cids; do '
+        'printf "header = \\"Authorization: Bearer %s\\"\\n" "$LLAMASWAP_API_KEY" | '
+        'curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$cid"; '
+        'done'
+    )
     return (
         f'{prefix}'
-        f'/work/gpuqueue/bin/gq run -c llm={target} -e 1m -n "{note}" -- bash -c \''
-        'n=$(/work/gpuqueue/bin/gq status | grep -cF "llm=$1"); '
-        '[ "$n" = 1 ] || { echo "left loaded: $n leases name $1"; exit 0; }; '
-        '. /work/gpuqueue/.env; '
-        'printf "header = \\"Authorization: Bearer %s\\"\\n" "$LLAMASWAP_API_KEY" | '
-        'curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$1"\' _ '
+        f'/work/gpuqueue/bin/gq run -c llm={target} -e 1m -n "{note}" -- bash -c \'{inner}\' _ '
         f'{target}'
     )
 
@@ -406,6 +430,7 @@ def freeze(
             'model_env': 'GQ_MODEL',
             'temperature': TEMPERATURE,
             'max_tokens': MAX_TOKENS,
+            'max_tokens_by_arm': MAX_TOKENS_BY_ARM,
             'prompt_max_chars': PROMPT_MAX_CHARS,
             'max_attempts': MAX_ATTEMPTS,
             'http_timeout_s': HTTP_TIMEOUT,
@@ -594,14 +619,27 @@ def verify(
 
     resolved_url, api_key, is_loopback = slow._resolve_gateway_config(base_url)
     lease_id = slow._active_lease_id()
-    resolved_model = model or os.environ.get('GQ_MODEL')
+    env_model = (os.environ.get('GQ_MODEL') or '').strip()
+    expected_base = str(MODEL_ARM_SPECS[model_arm]['claim']).removeprefix('llm=')
+    allowed_models = (expected_base, f'c0.{expected_base}', f'c2.{expected_base}')
     if not (allow_loopback_test and is_loopback):
         if not lease_id:
             raise SystemExit('refused: active gq lease required (GQ_LEASE_ID/GQ_LEASE missing)')
-        if not resolved_model:
+        if not env_model:
             raise SystemExit('refused: GQ_MODEL environment variable missing')
+        if model is not None and model != env_model:
+            raise SystemExit(
+                f'refused: --model {model!r} does not match GQ_MODEL {env_model!r}'
+            )
+        resolved_model = env_model
+        if resolved_model not in allowed_models:
+            raise SystemExit(
+                f'refused: GQ_MODEL {resolved_model!r} does not match arm {model_arm!r} '
+                f'(expected one of {list(allowed_models)})'
+            )
     else:
-        resolved_model = resolved_model or MODEL_ARM_SPECS[model_arm]['default_alias']
+        resolved_model = model or env_model or str(MODEL_ARM_SPECS[model_arm]['default_alias'])
+    arm_max_tokens = int(MODEL_ARM_SPECS[model_arm]['max_tokens'])
 
     manifest = mtm._load_json(mv94_dir / 'funnel_manifest.json', 'mv94/funnel_manifest.json')
     pa_journal = out / f'part_a_{model_arm}.jsonl'
@@ -661,7 +699,7 @@ def verify(
                 sys_p,
                 usr_p,
                 json_schema=schema,
-                max_tokens=MAX_TOKENS,
+                max_tokens=arm_max_tokens,
                 timeout=HTTP_TIMEOUT,
             )
             if fb:
@@ -701,7 +739,7 @@ def verify(
                     'prompt_chars': prompt_chars,
                     'latency_s': last_latency,
                 }
-            last_err = 'schema_validation_failed'
+            last_err = 'truncated_max_tokens' if last_finish == 'length' else 'schema_validation_failed'
 
         return None, {
             'item_id': item['item_id'],
@@ -755,6 +793,7 @@ def verify(
         'gate': GATE,
         'model_arm': model_arm,
         'model': resolved_model,
+        'max_tokens': arm_max_tokens,
         'lease_id': lease_id,
         'smoke_ok': smoke_ok,
         **counters,
@@ -768,12 +807,13 @@ def verify(
 def _verify_mv94_parity(
     fast_metrics: dict,
     gemma_part_a_metrics: dict,
+    two_layer_gemma_metrics: dict,
     gemma_part_b_metrics: dict,
     mv94_results_path: Path,
     *,
     atol: float = PARITY_ATOL,
 ) -> dict:
-    """Assert <= 1e-12 parity of recomputed MV-94 fast_bge_centred_loo & slow_gemma_score + Part B."""
+    """Assert <= 1e-12 parity of recomputed MV-94 fast_bge_centred_loo, slow_gemma_score, two_layer_oof & Part B."""
     ref = mtm._load_json(Path(mv94_results_path), 'mv94/results.json')
     metric_keys = (
         'pr_auc', 'roc_auc', 'precision_at_r50', 'recall_at_r50',
@@ -798,6 +838,7 @@ def _verify_mv94_parity(
     for arm_name, local_m in (
         ('fast_bge_centred_loo', fast_metrics),
         ('slow_gemma_score', gemma_part_a_metrics),
+        ('two_layer_oof', two_layer_gemma_metrics),
     ):
         ref_m = ref['part_a_placement']['arms'][arm_name]
         for mk in metric_keys:
@@ -1318,6 +1359,7 @@ def evaluate(
         _verify_mv94_parity(
             arms_a['fast_bge_centred_loo'],
             arms_a['slow_gemma_score'],
+            arms_a['two_layer_gemma_26b_oof'],
             arms_b['gemma_26b'],
             mv94_dir / 'results.json',
         )

@@ -5,6 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import shlex
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -275,12 +277,17 @@ class TestMV96SlowVerifierScaling(unittest.TestCase):
             self.assertEqual(set(frz['upstream_sha256']), {'mv94', 'mv84', 'mv91', 'mv93'})
             self.assertEqual(sum(len(v) for v in frz['upstream_sha256'].values()), 13)
             self.assertGreaterEqual(frz['llm_spec']['http_timeout_s'], 600.0)
+            self.assertEqual(frz['llm_spec']['max_tokens_by_arm'], {'qwen38_27b': 4096, 'qwen4_35b': 16384})
+            self.assertEqual(frz['model_arms']['qwen38_27b']['max_tokens'], 4096)
+            self.assertEqual(frz['model_arms']['qwen4_35b']['max_tokens'], 16384)
             self.assertEqual(frz['prompts']['part_a_system'], slow.PART_A_SYSTEM_PROMPT)
             self.assertEqual(frz['prompts']['part_b_system'], slow.PART_B_SYSTEM_PROMPT)
             for arm in scaling.MODEL_ARMS:
                 unload_cmd = frz['step2_commands'][f'd089_unload_{arm}']
                 self.assertIn(f'verify_summary_{arm}.json', unload_cmd)
                 self.assertIn('llm="$MODEL_ID"', unload_cmd)
+                self.assertIn('grep -cE "llm=(c[02]\\.)?${base}( |$)"', unload_cmd)
+                self.assertIn('$LLAMASWAP_URL/running', unload_cmd)
 
     def test_verify_freeze_tamper_detection_and_extra_step1_files(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -708,6 +715,185 @@ class TestMV96SlowVerifierScaling(unittest.TestCase):
         )
         self.assertEqual(v5['slow_scaling_ablation_verdict'], 'ablation_signal_verified')
         self.assertEqual(v5['slow_scaling_unsupported_verdict'], 'unsupported_unrescued_or_insensitive')
+
+    def test_per_arm_max_tokens_and_truncated_max_tokens_reporting(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_synthetic_mv96_fixture(Path(td), n_docs=10, sections_per_doc=2, paras_per_sec=2)
+            scaling.freeze(
+                mv94_dir=fx['mv94_dir'],
+                mv84_dir=fx['mv84_dir'],
+                mv91_results_path=fx['mv91_results_path'],
+                mv93_results_path=fx['mv93_results_path'],
+                out=fx['mv96_out'],
+                record_path=fx['record_path'],
+                expected_sha256=fx['expected_sha256'],
+            )
+
+            # 1. Verify qwen38_27b sends max_tokens=4096 and qwen4_35b sends max_tokens=16384,
+            #    and that a finish_reason=='length' failure on a real item records 'truncated_max_tokens'.
+            def _make_handler(truncate_first_real_item: bool):
+                def _handler(call_n: int, body: dict):
+                    # First 3 calls are synthetic smoke items -> succeed
+                    if truncate_first_real_item and 4 <= call_n <= 3 + scaling.MAX_ATTEMPTS:
+                        return 200, {
+                            'choices': [{
+                                'finish_reason': 'length',
+                                'message': {'content': '<think>long reasoning cut off mid-thought'},
+                            }],
+                        }
+                    user_msg = body['messages'][-1]['content']
+                    if '<<<TARGET>>>' in user_msg:
+                        return 200, {
+                            'choices': [{
+                                'finish_reason': 'stop',
+                                'message': {'content': '{"misplaced": false, "score": 1, "better_paragraph": null}'},
+                            }],
+                        }
+                    return 200, {
+                        'choices': [{
+                            'finish_reason': 'stop',
+                            'message': {
+                                'content': (
+                                    '{"unsupported": false, "severity": 1, "reason_code": "supported_in_paragraph"}'
+                                ),
+                            },
+                        }],
+                    }
+                return _handler
+
+            for arm, expected_mt, trunc_real in (('qwen38_27b', 4096, False), ('qwen4_35b', 16384, True)):
+                server, base_url, state = _start_fake_llm_server(_make_handler(trunc_real))
+                try:
+                    summary = scaling.verify(
+                        model_arm=arm,
+                        out=fx['mv96_out'],
+                        mv94_dir=fx['mv94_dir'],
+                        mv84_dir=fx['mv84_dir'],
+                        mv91_results_path=fx['mv91_results_path'],
+                        mv93_results_path=fx['mv93_results_path'],
+                        record_path=fx['record_path'],
+                        expected_sha256=fx['expected_sha256'],
+                        base_url=base_url,
+                        allow_loopback_test=True,
+                        backoff_base=0.0,
+                    )
+                    self.assertEqual(summary['max_tokens'], expected_mt)
+                    self.assertTrue(all(r['body']['max_tokens'] == expected_mt for r in state['requests']))
+                    if trunc_real:
+                        self.assertEqual(summary['items_failed'], 1)
+                        rows = [
+                            json.loads(line)
+                            for line in (fx['mv96_out'] / f'part_a_{arm}.jsonl').read_text(encoding='utf-8').splitlines()
+                        ]
+                        err_rows = [r for r in rows if r['status'] == 'error']
+                        self.assertEqual(len(err_rows), 1)
+                        self.assertEqual(err_rows[0]['finish_reason'], 'length')
+                        self.assertEqual(err_rows[0]['error'], 'truncated_max_tokens')
+                finally:
+                    server.shutdown()
+                    server.server_close()
+
+    def test_verify_model_env_guards_refuse_wrong_arm_and_cli_bypass(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_synthetic_mv96_fixture(Path(td), n_docs=10, sections_per_doc=2, paras_per_sec=2)
+            scaling.freeze(
+                mv94_dir=fx['mv94_dir'],
+                mv84_dir=fx['mv84_dir'],
+                mv91_results_path=fx['mv91_results_path'],
+                mv93_results_path=fx['mv93_results_path'],
+                out=fx['mv96_out'],
+                record_path=fx['record_path'],
+                expected_sha256=fx['expected_sha256'],
+            )
+            base_env = {k: v for k, v in os.environ.items() if k not in ('GQ_LEASE_ID', 'GQ_LEASE', 'GQ_MODEL')}
+
+            # 1. --model bypass refused when GQ_MODEL is unset (even with active GQ_LEASE_ID)
+            with mock.patch.dict(os.environ, {**base_env, 'GQ_LEASE_ID': 'lease-123'}, clear=True):
+                with self.assertRaisesRegex(SystemExit, 'GQ_MODEL environment variable missing'):
+                    scaling.verify(
+                        model_arm='qwen38_27b',
+                        out=fx['mv96_out'],
+                        mv94_dir=fx['mv94_dir'],
+                        mv84_dir=fx['mv84_dir'],
+                        mv91_results_path=fx['mv91_results_path'],
+                        mv93_results_path=fx['mv93_results_path'],
+                        record_path=fx['record_path'],
+                        expected_sha256=fx['expected_sha256'],
+                        base_url='http://127.0.0.1:9999',
+                        model='c0.qwen3.8-27b-hq',
+                        allow_loopback_test=False,
+                    )
+
+            # 2. Wrong-arm GQ_MODEL refused
+            with mock.patch.dict(
+                os.environ,
+                {**base_env, 'GQ_LEASE_ID': 'lease-123', 'GQ_MODEL': 'c0.qwen4-35b-a3b-iq4'},
+                clear=True,
+            ):
+                with self.assertRaisesRegex(SystemExit, 'does not match arm'):
+                    scaling.verify(
+                        model_arm='qwen38_27b',
+                        out=fx['mv96_out'],
+                        mv94_dir=fx['mv94_dir'],
+                        mv84_dir=fx['mv84_dir'],
+                        mv91_results_path=fx['mv91_results_path'],
+                        mv93_results_path=fx['mv93_results_path'],
+                        record_path=fx['record_path'],
+                        expected_sha256=fx['expected_sha256'],
+                        base_url='http://127.0.0.1:9999',
+                        allow_loopback_test=False,
+                    )
+
+            # 3. Mismatched --model vs GQ_MODEL refused
+            with mock.patch.dict(
+                os.environ,
+                {**base_env, 'GQ_LEASE_ID': 'lease-123', 'GQ_MODEL': 'c0.qwen3.8-27b-hq'},
+                clear=True,
+            ):
+                with self.assertRaisesRegex(SystemExit, 'does not match GQ_MODEL'):
+                    scaling.verify(
+                        model_arm='qwen38_27b',
+                        out=fx['mv96_out'],
+                        mv94_dir=fx['mv94_dir'],
+                        mv84_dir=fx['mv84_dir'],
+                        mv91_results_path=fx['mv91_results_path'],
+                        mv93_results_path=fx['mv93_results_path'],
+                        record_path=fx['record_path'],
+                        expected_sha256=fx['expected_sha256'],
+                        base_url='http://127.0.0.1:9999',
+                        model='c2.qwen3.8-27b-hq',
+                        allow_loopback_test=False,
+                    )
+
+    def test_d089_unload_command_syntax_and_missing_summary_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            for arm in scaling.MODEL_ARMS:
+                plain_claim = str(scaling.MODEL_ARM_SPECS[arm]['claim']).removeprefix('llm=')
+                cmd = scaling.build_d089_unload_command(arm, out=out_dir)
+
+                # Full command and inner bash -c script must both pass bash -n
+                res_full = subprocess.run(['bash', '-n', '-c', cmd], capture_output=True, text=True)
+                self.assertEqual(res_full.returncode, 0, msg=f'bash -n full failed: {res_full.stderr}')
+                tokens = shlex.split(cmd)
+                bash_idx = tokens.index('bash')
+                self.assertEqual(tokens[bash_idx + 1], '-c')
+                inner_script = tokens[bash_idx + 2]
+                res_inner = subprocess.run(['bash', '-n', '-c', inner_script], capture_output=True, text=True)
+                self.assertEqual(res_inner.returncode, 0, msg=f'bash -n inner failed: {res_inner.stderr}')
+
+                # Prefix falls back cleanly to plain claim when verify_summary_<arm>.json is absent
+                prefix_only = cmd.split(' && [ -n "$MODEL_ID" ]', 1)[0] + '; printf "%s" "$MODEL_ID"'
+                res_missing = subprocess.run(['bash', '-c', prefix_only], capture_output=True, text=True)
+                self.assertEqual(res_missing.returncode, 0, msg=res_missing.stderr)
+                self.assertEqual(res_missing.stdout, plain_claim)
+
+                # Prefix uses verify_summary_<arm>.json['model'] when present
+                summary_path = out_dir / f'verify_summary_{arm}.json'
+                _write_json(summary_path, {'model': f'c2.{plain_claim}'})
+                res_present = subprocess.run(['bash', '-c', prefix_only], capture_output=True, text=True)
+                self.assertEqual(res_present.returncode, 0, msg=res_present.stderr)
+                self.assertEqual(res_present.stdout, f'c2.{plain_claim}')
 
 
 if __name__ == '__main__':

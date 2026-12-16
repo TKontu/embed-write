@@ -1,6 +1,6 @@
 {
   "status": "frozen",
-  "freeze_sha256": "eb8360ee265c6a88039d3eeaf27f6498e409ec6181d8bde046f126eceb7c672d",
+  "freeze_sha256": "218787ef52b5380a85bd289085276eefb4cc968e718c3e6f23f7bee8afc092ef",
   "gate": "d112_slow_verifier_scaling",
   "row": "MV-96",
   "decision": "D-112",
@@ -10,7 +10,7 @@
   "not_g05_pass": true,
   "not_g07_pass": true,
   "not_mv46_final_scheme": true,
-  "disclaimer": "Strictly LLM-built/provisional D-112 slow-layer local LLM verifier scaling & two-model ensemble discovery (Round 187, D-012, D-115; D-023, D-034, D-039, D-069, D-081, D-089, D-091, D-102, D-108, D-110, D-112, I9) on audited MV-94 exact pinned funnel_manifest.json (1,421 Part A funnel items + 374 Part B1 C5_high_conf paragraphs + 74 Part B2 ablation pairs = 1,943 items; zero funnel changes; private test_half completely untouched). NOT a G-05 or G-07 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "disclaimer": "Strictly LLM-built/provisional D-112 slow-layer local LLM verifier scaling & two-model ensemble discovery (Round 187, D-012, D-115; D-023, D-034, D-039, D-069, D-081, D-089, D-091, D-102, D-108, D-110, D-112, I9) on audited MV-94 exact pinned funnel_manifest.json (1,421 Part A funnel items + 374 Part B1 C5_high_conf paragraphs + 74 Part B2 ablation pairs (= 148 items) = 1,943 items; zero funnel changes; private test_half completely untouched). NOT a G-05 or G-07 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
   "step2_run": false,
   "upstream_json_parsed": false,
   "np_load_called": false,
@@ -20,18 +20,24 @@
     "qwen38_27b": {
       "claim": "llm=qwen3.8-27b-hq",
       "default_alias": "c0.qwen3.8-27b-hq",
-      "estimate": "120m"
+      "estimate": "120m",
+      "max_tokens": 4096
     },
     "qwen4_35b": {
       "claim": "llm=qwen4-35b-a3b-iq4",
       "default_alias": "c0.qwen4-35b-a3b-iq4",
-      "estimate": "90m"
+      "estimate": "90m",
+      "max_tokens": 16384
     }
   },
   "llm_spec": {
     "model_env": "GQ_MODEL",
     "temperature": 0.0,
-    "max_tokens": 1024,
+    "max_tokens": 4096,
+    "max_tokens_by_arm": {
+      "qwen38_27b": 4096,
+      "qwen4_35b": 16384
+    },
     "prompt_max_chars": 32000,
     "max_attempts": 3,
     "http_timeout_s": 600.0,
@@ -187,13 +193,13 @@
   "step2_commands": {
     "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-96 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_slow_verifier_scaling verify-freeze --out /work/embed-write/output/moves/mv96-r313 --record experiments/preregistration/d112_slow_verifier_scaling.json",
     "verify_qwen38_27b": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 120m -n \"embed-write MV-96 Step 2 verify qwen38_27b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_slow_verifier_scaling verify --model-arm qwen38_27b --out /work/embed-write/output/moves/mv96-r313 --record experiments/preregistration/d112_slow_verifier_scaling.json",
-    "d089_unload_qwen38_27b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json; print(json.load(open('/work/embed-write/output/moves/mv96-r313/verify_summary_qwen38_27b.json'))['model'])\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-96 qwen38_27b unload\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ \"$MODEL_ID\"",
+    "d089_unload_qwen38_27b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv96-r313/verify_summary_qwen38_27b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-96 qwen38_27b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?${base}( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
     "verify_qwen4_35b": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 90m -n \"embed-write MV-96 Step 2 verify qwen4_35b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_slow_verifier_scaling verify --model-arm qwen4_35b --out /work/embed-write/output/moves/mv96-r313 --record experiments/preregistration/d112_slow_verifier_scaling.json",
-    "d089_unload_qwen4_35b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json; print(json.load(open('/work/embed-write/output/moves/mv96-r313/verify_summary_qwen4_35b.json'))['model'])\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-96 qwen4_35b unload\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cF \"llm=$1\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ \"$MODEL_ID\"",
+    "d089_unload_qwen4_35b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv96-r313/verify_summary_qwen4_35b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-96 qwen4_35b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?${base}( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
     "evaluate": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-96 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_slow_verifier_scaling evaluate --out /work/embed-write/output/moves/mv96-r313 --record experiments/preregistration/d112_slow_verifier_scaling.json"
   },
   "code_sha256": {
-    "d112_slow_verifier_scaling.py": "28a3a4b260c3823d184bad982d20402d9392f9174c8abcd0dcdf40ecbfb0b7c5",
+    "d112_slow_verifier_scaling.py": "53f0ca2dad5d5e7e1b524c07b8bc18ae754736202a7d8c52e8f0884fe7f68867",
     "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
     "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
     "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
