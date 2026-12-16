@@ -1,0 +1,172 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "aba45c5b645c846f1d0987fe84191bde8fd1dace6555b40f94b049c9738ea6fd",
+  "gate": "d112_trained_misplacement_detector",
+  "row": "MV-97",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-trained-misplacement-detector-v1",
+  "provisional_rehearsal": true,
+  "not_g05_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 self-supervised trained cross-paragraph misplacement detector (ModernBERT-base 149M, 5-fold doc-held-out CV, Round 187, D-023, D-034, D-039, D-069, D-081, D-102, D-108, D-110, D-112, D-115, I9) on MV-91/MV-93/MV-94 exact 5,208-item denominator (246 planted positives + 4,962 unperturbed negatives across 246 multi-paragraph sections / 24 docs / 5 verbatim folds). NOT a G-05 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; keeps private test_half completely untouched; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "gpu_fits_run": 0,
+  "model_weights_loaded": false,
+  "np_load_called": false,
+  "upstream_contents_read": false,
+  "mv91_results_parsed": false,
+  "mv94_results_parsed": false,
+  "cloud_spend_usd": 0.0,
+  "model_spec": {
+    "architecture": "ModernBERT-base",
+    "params_m": 149,
+    "hidden_size": 768,
+    "head": "linear_binary_misplacement_head_768_to_1",
+    "pooling": "mean_pool_per_sentence_span",
+    "section_format": "explicit_paragraph_markers_[P1]_[P2]_...",
+    "max_length": 2048,
+    "offline_env": {
+      "HF_HUB_OFFLINE": "1",
+      "TRANSFORMERS_OFFLINE": "1",
+      "USE_HUB_KERNELS": "NO"
+    },
+    "local_model_dir": "/work/embed-write-train/ModernBERT-base/8949b909ec900327062f0ebf497f51aef5e6f0c8",
+    "precision_cuda": "bfloat16_autocast"
+  },
+  "training_spec": {
+    "cv_folds": 5,
+    "k_seeds_per_fold": 1,
+    "zero_doc_leakage_enforced": true,
+    "self_supervised_only": true,
+    "zero_human_labels": true,
+    "epochs": 4,
+    "moves_per_section_per_epoch": 2,
+    "include_unperturbed_view": true,
+    "learning_rate": 3e-05,
+    "weight_decay": 0.01,
+    "warmup_share": 0.1,
+    "dropout": 0.1,
+    "sections_per_update": 8,
+    "max_grad_norm": 1.0,
+    "loss": "BCEWithLogitsLoss_pos_weight_clamped",
+    "pos_weight_max": 20.0
+  },
+  "evaluation_spec": {
+    "denominator": "exact_mv91_mv94_5208_items",
+    "expected_n_total": 5208,
+    "expected_n_pos": 246,
+    "expected_n_neg": 4962,
+    "expected_n_sections": 246,
+    "expected_n_docs": 24,
+    "arms": [
+      "fast_bge_centred_loo",
+      "slow_gemma_score",
+      "trained_modernbert_base",
+      "hybrid_trained_bge_oof"
+    ],
+    "hybrid_features": [
+      "bge_centred_loo",
+      "trained_modernbert_base"
+    ],
+    "hybrid_logistic_lambda": 1.0,
+    "logistic_gtol": 1e-12,
+    "logistic_max_iter": 100,
+    "parity_atol": 1e-12,
+    "bootstrap_draws": 2000,
+    "g05_bars": {
+      "min_precision": 0.7,
+      "min_recall": 0.5,
+      "max_unperturbed_ff_per_doc": 1.0
+    }
+  },
+  "latency_spec": {
+    "benchmark_id": "LY-01",
+    "checkpoint_fold": 0,
+    "batch_size": 1,
+    "cuda_synchronize": true,
+    "warmup_sections": 10,
+    "budget_median_ms": 100.0
+  },
+  "seeds": {
+    "part_a_perturb": 91001,
+    "part_a_insert": 93001,
+    "train_base": 97000,
+    "train_fold_0": 97000,
+    "train_fold_1": 97001,
+    "train_fold_2": 97002,
+    "train_fold_3": 97003,
+    "train_fold_4": 97004,
+    "boot": 97100
+  },
+  "verdict_rules": {
+    "trained_placement_g05_verdict": {
+      "target": "arms {trained_modernbert_base, hybrid_trained_bge_oof} vs fast_bge_centred_loo & slow_gemma_score on exact 5,208-item denominator",
+      "rescues_placement_to_g05_bar": "trained_modernbert_base OR hybrid_trained_bge_oof achieves precision_at_r50 >= 0.70 AND recall_at_r50 >= 0.50 AND unperturbed_ff_per_doc_at_r50 <= 1.0",
+      "beats_bge_and_gemma_below_g05_bar": "neither clears G-05 bar, AND at least one of {trained_modernbert_base, hybrid_trained_bge_oof} beats BOTH fast_bge_centred_loo and slow_gemma_score on BOTH delta_pr_auc (ci_lo > 0.0) AND delta_recall_at_1ff (ci_lo > 0.0)",
+      "beats_bge_only_below_g05_bar": "not above, AND at least one of {trained_modernbert_base, hybrid_trained_bge_oof} beats fast_bge_centred_loo on BOTH delta_pr_auc (ci_lo > 0.0) AND delta_recall_at_1ff (ci_lo > 0.0)",
+      "fails_to_beat_bge": "otherwise"
+    },
+    "hybrid_bge_gain_verdict": {
+      "target": "strictly OOF 2-feature L2-logistic hybrid_trained_bge_oof vs components {fast_bge_centred_loo, trained_modernbert_base}",
+      "hybrid_beats_both_components": "hybrid_trained_bge_oof beats BOTH fast_bge_centred_loo (delta_pr_auc ci_lo > 0.0) AND trained_modernbert_base (delta_pr_auc ci_lo > 0.0)",
+      "trained_alone_sufficient": "not above, AND trained_modernbert_base beats fast_bge_centred_loo (delta_pr_auc ci_lo > 0.0)",
+      "bge_dominates_or_mixed": "otherwise"
+    },
+    "trained_latency_viability_verdict": {
+      "target": "LY-01 live fold-0 CUDA section inference latency (batch_size=1, torch.cuda.synchronize(), 10 warmup + 246 sections)",
+      "fail_closed": "raises ValueError if median_ms_per_section is None, bool, non-numeric, non-finite (NaN/inf), or <= 0.0",
+      "under_100ms_per_section": "finite median_ms_per_section <= 100.0",
+      "above_100ms_per_section": "finite median_ms_per_section > 100.0"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-97 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_gpu_lease_and_offline_env": "Step 2 fit must run under gq -c \"gpu.3090:12GB cpu:4\" with HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO and matching thread caps (D-069, D-081, I9)."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-97 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_trained_misplacement_detector verify-freeze --out /work/embed-write/output/moves/mv97-r313 --record experiments/preregistration/d112_trained_misplacement_detector.json",
+    "fit": "/work/gpuqueue/bin/gq run -c \"gpu.3090:12GB cpu:4\" -e 30m -n \"embed-write MV-97 Step 2 fit\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO PYTHONDONTWRITEBYTECODE=1 /work/embed-write-train/venv/bin/python -m experiments.d112_trained_misplacement_detector fit --out /work/embed-write/output/moves/mv97-r313 --record experiments/preregistration/d112_trained_misplacement_detector.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-97 Step 2 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_trained_misplacement_detector evaluate --out /work/embed-write/output/moves/mv97-r313 --record experiments/preregistration/d112_trained_misplacement_detector.json"
+  },
+  "code_sha256": {
+    "d112_trained_misplacement_detector.py": "f6a46a13be52f750f59798f335674e54463aa224271a35fdebd31fd08cb0759c",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "freeze.json": "28d9d59b19f6987b372cce2fe111abd7d99f946e8f7dce05a5bce3eef02ff67c",
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+      "slice_map.json": "534d4e87f8ecae44b907ad638a024e0c3be8b9b8fbdddf2aa6a8c437a5bd1ef3"
+    },
+    "mv91": {
+      "results.json": "cd19afd4859fbd49650d76fbd0f33dfb45f7b05b1bbda1b6e98cfc48cd6a3b02"
+    },
+    "mv94": {
+      "funnel_manifest.json": "94953bc0336696171cd32b240e5ac043a473278147b631063b4ed23d5af413a9",
+      "part_a_journal.jsonl": "f454cce26e0e5457687e1654c84a449186c7522ece038f9047987cadd14eb205",
+      "results.json": "065673e9f44a640e3c2185a37ac01aaf6119bede39d1c015c16f878abf2d185c"
+    },
+    "v3_units": {
+      "units-sentence.jsonl": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef"
+    },
+    "v3_vectors": {
+      "vectors-sentence.npy": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+      "vectors-sentence.json": "40ab7e3f577043a7b23ceff0f5717d9f399d8a0b796cda9a92caae4fb3695d14"
+    },
+    "modernbert_base": {
+      "config.json": "1609d59e627c33eaed524b4f01e546d42e84190a079a5a5ded84b212c41c324f",
+      "model.safetensors": "340ac08b74eef0d7bdec2d7981a6a3d4249bf0e6aab60634b72ad02c2b8023a9",
+      "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+      "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+      "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+    }
+  }
+}
