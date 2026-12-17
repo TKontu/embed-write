@@ -143,3 +143,76 @@ MODEL_ID=$(/work/embed-write/.venv/bin/python -c "import json, pathlib; p = path
   --out /work/embed-write/output/moves/mv111-r313 \
   --record experiments/preregistration/d112_g05_contrastive_placement_verifier.json
 ```
+
+---
+
+## D-034 Amendment 1 (Pre-Evaluate Per-Item Enum Schema & Cryptographic Preservation of `A533`, Round 230 / `R313/A540`)
+
+- **Lane & base:** `R313/A540` (2026-12-17, pinned base `65a6d33c531ff20b1e661f896c7e8830b5ec6332`, pure CPU, `$0.00` USD, `0` LLM calls, `0` GPU fits, `0` `evaluate()` calls, `0` real-data JSON/JSONL parsing — raw-byte SHA-256 hashing ONLY).
+- **Exact `R313/A533` 1-item blocker:** During Step 2's first attempt (`R313/A533`), `qwen38_27b` completed **`989/989` OK** (`0` failed) and `qwen4_35b` completed **`988/989` OK, `1` failed**. That single `qwen4_35b` funnel item (`n_paragraphs = 19`, `target_para_idx = 14`) hit deterministic `schema_validation_failed` on all 3 greedy `temperature = 0.0` attempts because `CONTRASTIVE_JSON_SCHEMA` constrained `best_alt_para_idx >= -1` without constraining `< n_paragraphs` or `!= target_para_idx`. Strictly read-only Step-1 code was left untouched, `0` `evaluate()` calls were run, `0` metrics or verdicts were computed or seen, and all `1,977/1,978` completed responses remained preserved on disk.
+- **Amendment 1 change (minimal, pre-evaluate):**
+  1. Added `build_contrastive_json_schema(n_paragraphs: int, target_para_idx: int) -> dict` in `experiments/d112_g05_contrastive_placement_verifier.py` returning a fresh schema dict identical to `CONTRASTIVE_JSON_SCHEMA` except `properties['best_alt_para_idx']` is `{'type': 'integer', 'enum': [-1] + [i for i in range(n_paragraphs) if i != target_para_idx]}` (fail-closed `ValueError` on invalid inputs), and passed it to `client.chat_json(...)` inside `verify()`. **Zero changes** to `CONTRASTIVE_SYSTEM_PROMPT`, `CONTRASTIVE_USER_TEMPLATE`, `validate_contrastive_response()`, `compute_contrastive_score()`, `evaluate()`, `evaluate_verdicts()`, `BOOT_SEED`, or any threshold.
+  2. Archived original `freeze.json` (`66c5cdb2…`) verbatim to `freeze-superseded-a533.json` and `verify_summary_qwen4_35b.json` (`0ce6b4f2…`) verbatim to `verify_summary_qwen4_35b_pre_amendment.json`.
+  3. Added `--amendment-1` to `freeze()` and fail-closed `amendment_1` manifest verification in `verify_freeze()`: always verifies the 4 intact preserved files verbatim AND verifies that `contrastive_qwen4_35b.jsonl` has byte length `>= 501,002` (`== 501,002` when `allow_step2_outputs=False`) with exact `501,002`-byte prefix SHA-256 `eff5f0146a4045ba5f92cea64ec165ac9eef4d9f463672261567aadf302f7dfc`.
+- **Tests:** `tests/test_d112_g05_contrastive_placement_verifier.py` expanded from `5` to `8` tests (TDD red commit `ef0c1b6b9d9ac0aa67a1651be52184229a564c2f` under `gq` lease `ffba6dcc10`; TDD green commit `4efc78610d64940e325b9a57d1b5023ab692e752` under `gq` lease `3ff2bc4bdd`, `8/8` OK in `6.769 s`).
+
+### Amendment 1 Compute Leases (D-069, D-081)
+
+| Step | Lease ID | Claim | Thread Cap | Exit | Outcome |
+| --- | --- | --- | ---: | ---: | --- |
+| TDD red (`ef0c1b6b9d9a`) | `ffba6dcc10` | `cpu:2` | 2 | 1 | Intended 3 errors on new Amendment 1 tests (`5` existing OK) |
+| TDD green (`4efc78610d64`) | `3ff2bc4bdd` | `cpu:2` | 2 | 0 | `8` tests OK, `0` failed, `0` skipped (`6.769 s`) |
+| `freeze --amendment-1` + `verify-freeze` | `109dadd07c` | `cpu:2` | 2 | 0 | `ok = true`, `9` upstream + `4` intact + `501,002`-byte prefix verified, `$0.00` USD |
+
+### Amendment 1 Pinned Hashes (sha256)
+
+- **Refreshed MV-111 Amendment 1 freeze & tracked artifacts:**
+  - `/work/embed-write/output/moves/mv111-r313/freeze.json`: `7a1f027b1b2d7dca500296f9906a189adb0e04b6f51b7b10e61710d6882c8d6b`
+  - `experiments/preregistration/d112_g05_contrastive_placement_verifier.json`: `6534d659fcb0020f4f61d8843a1840d3b0fbef8bab753f5c353f7539fcbb038f`
+  - `experiments/d112_g05_contrastive_placement_verifier.py`: `31ec2e20b8490c219d33c0adfdf9051268b9179497c5de203b912709bc0d8ce4`
+- **Preserved `R313/A533` artifacts (`/work/embed-write/output/moves/mv111-r313/`):**
+  - `freeze-superseded-a533.json` (intact): `66c5cdb2642948205cbae7c3d2542ef2cd4f08490b60496c13df113395ff0dee`
+  - `contrastive_qwen38_27b.jsonl` (intact, `989/989 OK`): `077e5d8f1999a9301ac2a4224856d13d18de4111ce5815b953969b251237edb0`
+  - `verify_summary_qwen38_27b.json` (intact): `7580fd18d1384bf8376b63de03885d64f94e26b208d0c3bc8b2870b95a7cfd11`
+  - `verify_summary_qwen4_35b_pre_amendment.json` (intact): `0ce6b4f2684e2caa5b7507b210b7b32b808d7fcb62ed445e1c4175f89327c840`
+  - `contrastive_qwen4_35b.jsonl` (pre-resume prefix, exact `501,002` bytes, `988/989 OK`, `1` failed): `eff5f0146a4045ba5f92cea64ec165ac9eef4d9f463672261567aadf302f7dfc`
+
+### Step 2 Resume Commands (Only After Amendment 1 Passes D-034 Review & Merges)
+
+```sh
+# 1. Verify amended freeze & preserved A533 hashes/prefix (pure CPU, raw-byte hashes only)
+/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n "embed-write MV-111 Amendment 1 verify-freeze" -- \
+  env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 \
+  /work/embed-write/.venv/bin/python -m experiments.d112_g05_contrastive_placement_verifier verify-freeze \
+  --out /work/embed-write/output/moves/mv111-r313 \
+  --record experiments/preregistration/d112_g05_contrastive_placement_verifier.json
+
+# 2a. Resumable verify for qwen4_35b ONLY (queries 2 smoke items + 1 pending item, appends 1 ok line; qwen38_27b already 989/989 OK)
+/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 15m -n "embed-write MV-111 Step 2 resume qwen4_35b" -- \
+  env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 \
+  /work/embed-write/.venv/bin/python -m experiments.d112_g05_contrastive_placement_verifier verify \
+  --model-arm qwen4_35b \
+  --out /work/embed-write/output/moves/mv111-r313 \
+  --record experiments/preregistration/d112_g05_contrastive_placement_verifier.json
+
+# 2b. D-089 conditional llama-swap unload for qwen4_35b (card-agnostic, placement-safe, escaped ERE regex)
+MODEL_ID=$(/work/embed-write/.venv/bin/python -c "import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv111-r313/verify_summary_qwen4_35b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')") && [ -n "$MODEL_ID" ] && /work/gpuqueue/bin/gq run -c llm="$MODEL_ID" -e 1m -n "embed-write MV-111 qwen4_35b unload" -- bash -c '
+  base="${1#c[02].}"
+  n=$(/work/gpuqueue/bin/gq status | grep -cE "llm=(c[02]\.)?qwen4-35b-a3b-iq4(->c[02]\.qwen4-35b-a3b-iq4)?( |$)")
+  [ "$n" = 1 ] || { echo "left loaded: $n leases name $base"; exit 0; }
+  . /work/gpuqueue/.env
+  running_json=$(printf "header = \"Authorization: Bearer %s\"\n" "$LLAMASWAP_API_KEY" | curl -fsS -m 30 -K - "$LLAMASWAP_URL/running") &&
+    cids=$(/work/embed-write/.venv/bin/python -c "import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\"running\", data) if isinstance(data, dict) else data; pat = re.compile(r\"^(c[02]\.)?\" + re.escape(base) + r\"\Z\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\"model\") or it.get(\"id\"),) if isinstance(m, str) and pat.match(m)]; print(\"\n\".join(dict.fromkeys(ids)))" "$base" "$running_json") ||
+    { case "$1" in c[02].*) cids="$1" ;; *) cids="" ;; esac; }
+  [ -n "$cids" ] || { echo "already unloaded: $base"; exit 0; }
+  for cid in $cids; do
+    printf "header = \"Authorization: Bearer %s\"\n" "$LLAMASWAP_API_KEY" | curl -fsS -m 60 -K - -X POST "$LLAMASWAP_URL/api/models/unload/$cid"
+  done' _ "$MODEL_ID"
+
+# 3. Offline evaluation (verifies intact qwen38_27b + exact 501,002-byte qwen4_35b prefix, MV-108 & MV-103 parity <= 1e-12, 7 primary arms, bootstrap, 3-axis verdicts)
+/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n "embed-write MV-111 evaluate" -- \
+  env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 \
+  /work/embed-write/.venv/bin/python -m experiments.d112_g05_contrastive_placement_verifier evaluate \
+  --out /work/embed-write/output/moves/mv111-r313 \
+  --record experiments/preregistration/d112_g05_contrastive_placement_verifier.json
+```
