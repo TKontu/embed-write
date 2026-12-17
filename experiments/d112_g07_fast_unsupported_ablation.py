@@ -289,6 +289,7 @@ def _code_hashes() -> dict[str, str]:
         Path(pd.__file__).name: mtm._sha256_file(pd.__file__),
         Path(ood.__file__).name: mtm._sha256_file(ood.__file__),
         Path(mtm.__file__).name: mtm._sha256_file(mtm.__file__),
+        Path(preregistration.__file__).name: mtm._sha256_file(preregistration.__file__),
     }
 
 
@@ -662,6 +663,7 @@ def _load_mv114_dataset(
             table_rows.append(row)
 
     sec_meta_by_key: dict[tuple[str, str, int], tuple[int, int, str]] = {}
+    para_frames_by_key: dict[tuple[str, str, int], list[str]] = {}
     with (mv84_dir / 'sections_compat.jsonl').open('r', encoding='utf-8') as fh:
         for raw in fh:
             if not raw.strip():
@@ -672,8 +674,10 @@ def _load_mv114_dataset(
                 continue
             local_sent = 0
             for p_idx, para in enumerate(obj['paragraphs']):
-                for in_p_idx, text in enumerate(para['frame']):
-                    sec_meta_by_key[(doc, sec, local_sent)] = (int(p_idx), int(in_p_idx), str(text))
+                frame = [str(text) for text in para['frame']]
+                para_frames_by_key[(doc, sec, int(p_idx))] = frame
+                for in_p_idx, text in enumerate(frame):
+                    sec_meta_by_key[(doc, sec, local_sent)] = (int(p_idx), int(in_p_idx), text)
                     local_sent += 1
 
     eval_rows: list[dict] = []
@@ -771,12 +775,17 @@ def _load_mv114_dataset(
                     f'refused: mv104 query {q["query_id"]} eval_idx {ei} belongs to '
                     f'{(r["doc"], r["section"], r["para_idx"])} != {(doc, sec, p_idx)}'
                 )
-        intact_text = ' '.join(eval_rows[ei]['text'] for ei in all_para_idxs)
-        ablated_text = ' '.join(eval_rows[ei]['text'] for ei in rem_sorted)
-        if ablated_text != str(q['query_text']):
-            raise SystemExit(f'refused: reconstructed ablated_text mismatch vs mv104 query_text for {q["query_id"]}')
+        rem_text = ' '.join(eval_rows[ei]['text'] for ei in rem_sorted)
+        if rem_text != str(q['query_text']):
+            raise SystemExit(f'refused: reconstructed rem_text mismatch vs mv104 query_text for {q["query_id"]}')
 
         p_key = (doc, sec, p_idx)
+        if p_key not in para_frames_by_key:
+            raise SystemExit(f'refused: mv104 query {q["query_id"]} paragraph {p_key} missing from sections_compat.jsonl')
+        full_frame = para_frames_by_key[p_key]
+        pos_in_para_set = {int(eval_rows[ei]['in_para_idx']) for ei in pos_idxs}
+        intact_text = ' '.join(full_frame)
+        ablated_text = ' '.join(s for i, s in enumerate(full_frame) if i not in pos_in_para_set)
         in_b2 = bool(q['in_mv94_b2_slice'])
         mv94_pair_id = None
         mv94_intact_id = None
@@ -1493,22 +1502,40 @@ def _verify_upstream_parity(
     n_all_eligible: int,
     n_mv94_b2: int,
     mv103_recomputed_arms: dict[str, dict],
+    n_b1_items: int | None = None,
 ) -> dict:
     """Verify exact <= 1e-12 parity against pinned mv103/results.json and mv104/results.json."""
     max_diff = 0.0
     n_checked = 0
 
-    # MV-104 denominator counts
+    # MV-104 denominator counts (real mv104/results.json schema)
     mv104_pa = mv104_results.get('part_a') or {}
-    if int(mv104_pa.get('n_all_eligible', -1)) != int(n_all_eligible):
+    mv104_ae_n = (mv104_pa.get('all_eligible') or {}).get('n_queries', -1)
+    mv104_b2_n = (mv104_pa.get('mv94_b2_74_slice') or {}).get('n_queries', -1)
+    if int(mv104_ae_n) != int(n_all_eligible):
         raise SystemExit(
-            f'refused: MV-104 parity mismatch n_all_eligible={n_all_eligible} vs {mv104_pa.get("n_all_eligible")}'
+            f'refused: MV-104 parity mismatch part_a.all_eligible.n_queries={mv104_ae_n} vs {n_all_eligible}'
         )
-    if int(mv104_pa.get('n_mv94_b2_slice', -1)) != int(n_mv94_b2):
+    if int(mv104_b2_n) != int(n_mv94_b2):
         raise SystemExit(
-            f'refused: MV-104 parity mismatch n_mv94_b2_slice={n_mv94_b2} vs {mv104_pa.get("n_mv94_b2_slice")}'
+            f'refused: MV-104 parity mismatch part_a.mv94_b2_74_slice.n_queries={mv104_b2_n} vs {n_mv94_b2}'
         )
     n_checked += 2
+
+    mv104_pb = mv104_results.get('part_b') or {}
+    if n_b1_items is not None:
+        mv104_pb_b1 = mv104_pb.get('n_b1_items', -1)
+        if int(mv104_pb_b1) != int(n_b1_items):
+            raise SystemExit(
+                f'refused: MV-104 parity mismatch part_b.n_b1_items={mv104_pb_b1} vs {n_b1_items}'
+            )
+        n_checked += 1
+    mv104_pb_b2 = mv104_pb.get('n_b2_ablated_items', -1)
+    if int(mv104_pb_b2) != int(n_mv94_b2):
+        raise SystemExit(
+            f'refused: MV-104 parity mismatch part_b.n_b2_ablated_items={mv104_pb_b2} vs {n_mv94_b2}'
+        )
+    n_checked += 1
 
     def _chk(label: str, got: object, exp: object) -> None:
         nonlocal max_diff, n_checked
@@ -1861,7 +1888,7 @@ def evaluate(
     mv103_results = mtm._load_json(mv103_dir / 'results.json', 'mv103/results.json')
     mv104_results = mtm._load_json(mv104_dir / 'results.json', 'mv104/results.json')
     parity_checks = _verify_upstream_parity(
-        mv103_results, mv104_results, len(pairs), len(b2_pids), mv103_recomputed,
+        mv103_results, mv104_results, len(pairs), len(b2_pids), mv103_recomputed, n_b1_items=len(b1_items),
     )
 
     # Strictly OOF two-layer L2-logistic fusions on mv94_b2_74_slice -> predicts mv94_b2_74_slice & B1
@@ -1988,6 +2015,8 @@ def evaluate(
             (tl2m_b1_p >= SCORE_GATE_070 - SCORE_EPS).astype(np.int8),
             b1_docs, all_docs, draws=bootstrap_draws, seed=BOOT_SEED + 300,
         ),
+        # Note: mv103_* baseline arms store MV-103's `unsupported_binary` decision under the
+        # `p_ge_050` key in `b1_unperturbed` (matching headline 9.7500 `b1_flags_per_doc`).
         'mv103_decoupled_qwen38_27b': _eval_b1_arm_metrics(
             dec_raw['qwen38']['b1_u'],
             (dec_raw['qwen38']['b1_ea'] >= SCORE_GATE_070 - SCORE_EPS).astype(np.int8),

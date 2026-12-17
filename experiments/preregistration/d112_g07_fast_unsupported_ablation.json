@@ -1,6 +1,6 @@
 {
   "status": "frozen",
-  "freeze_sha256": "6305107cf97dfe947654f9e82d9ab574bae1f8c34bc4360e6228f4acb3cfb600",
+  "freeze_sha256": "baaa87ee67fe50b7f4525ba58ff29723633932f9d5d3ad6a8f2387d251d82220",
   "gate": "d112_g07_fast_unsupported_ablation",
   "row": "MV-114",
   "decision": "D-112",
@@ -151,7 +151,7 @@
     "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write MV-114 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_fast_unsupported_ablation evaluate --out /work/embed-write/output/moves/mv114-r313 --record experiments/preregistration/d112_g07_fast_unsupported_ablation.json"
   },
   "code_sha256": {
-    "d112_g07_fast_unsupported_ablation.py": "cb95f9f93aa91d9e50e972f05cc0e06d47daee1247df5599837ee0a2aef3e8ac",
+    "d112_g07_fast_unsupported_ablation.py": "17da2f922f33f641b0b07c88572023eb51bd4e9e28640580f6435c783c8cd9d3",
     "d112_g07_support_retrieval_and_cross_para.py": "8504410f2e639e8f3984d2d3ce3ea9066c4f2cfad66fe73d9ff20e1c4839b51e",
     "d112_mv99_funnel_and_decoupled_grounding.py": "61e1dca7c6749c18a4d70a57e65c433afe3c7016a176f88f698845e7007ab749",
     "d112_mv97_funnel_and_local_grounding.py": "0482f68b01ab085ee16d7706f84a91eddde47da16a38aaca24d0dc88dfdec8f9",
@@ -162,7 +162,8 @@
     "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
     "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
     "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
-    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d"
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7"
   },
   "upstream_sha256": {
     "mv84": {

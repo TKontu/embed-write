@@ -419,8 +419,12 @@ def _build_synthetic_fixture(
         json.dumps({
             'row': 'MV-104',
             'part_a': {
-                'n_all_eligible': len(queries),
-                'n_mv94_b2_slice': sum(1 for q in queries if q['in_mv94_b2_slice']),
+                'all_eligible': {'n_queries': len(queries)},
+                'mv94_b2_74_slice': {'n_queries': sum(1 for q in queries if q['in_mv94_b2_slice'])},
+            },
+            'part_b': {
+                'n_b1_items': len(b1_items),
+                'n_b2_ablated_items': len(pair_ids),
             },
         }),
         encoding='utf-8',
@@ -574,6 +578,74 @@ class TestMV114FastUnsupportedAblation(unittest.TestCase):
                     mv103_dir=fx['mv103_dir'],
                     mv104_dir=fx['mv104_dir'],
                 )
+
+    def test_dataset_reconstruction_preserves_unindexed_frame_sentences(self) -> None:
+        """Paragraphs with non-eval sentences in sections_compat para['frame'] preserve them in intact/ablated texts."""
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_synthetic_fixture(Path(td), n_docs=10, pairs_per_doc=3, b2_pairs_per_doc=2, b1_per_doc=2)
+            unindexed_b2 = 'Unindexed transitional sentence in B2 paragraph.'
+            unindexed_non_b2 = 'Unindexed contextual sentence in non-B2 paragraph.'
+
+            # Inject unindexed (non-eval) sentences into doc 0's p_idx=0 (in_b2) and p_idx=2 (non-b2)
+            sec_path = fx['mv84_dir'] / 'sections_compat.jsonl'
+            sec_objs = [json.loads(line) for line in sec_path.read_text(encoding='utf-8').splitlines() if line.strip()]
+            doc0 = sec_objs[0]['doc']
+            sec0 = sec_objs[0]['section']
+            # Insert unindexed sentence between claim (idx 0) and support (idx 1) in p_idx=0,
+            # and append unindexed sentence at the end of p_idx=2.
+            sec_objs[0]['paragraphs'][0]['frame'].insert(1, unindexed_b2)
+            sec_objs[0]['paragraphs'][2]['frame'].append(unindexed_non_b2)
+            sec_path.write_text('\n'.join(json.dumps(o) for o in sec_objs) + '\n', encoding='utf-8')
+
+            # Shift sentence indices in table_compat.jsonl for (doc0, sec0) to skip the 2 unindexed sentences:
+            # original local_sent: p0=[0,1], p1=[2,3], p2=[4,5], b1=[6,7]
+            # new local_sent:      p0=[0,(1 unidx),2], p1=[3,4], p2=[5,6,(7 unidx)], b1=[8,9]
+            sent_remap = {0: 0, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 8, 7: 9}
+            tbl_path = fx['mv84_dir'] / 'table_compat.jsonl'
+            tbl_objs = [json.loads(line) for line in tbl_path.read_text(encoding='utf-8').splitlines() if line.strip()]
+            for row in tbl_objs:
+                if row['doc'] == doc0 and row['section'] == sec0:
+                    row['sentence'] = sent_remap[int(row['sentence'])]
+            tbl_path.write_text('\n'.join(json.dumps(o) for o in tbl_objs) + '\n', encoding='utf-8')
+
+            # Update mv94 and mv103 funnel manifests for doc0 p_idx=0 B2 pair so intact & ablated preserve unindexed_b2
+            for man_path in (fx['mv94_dir'] / 'funnel_manifest.json', fx['mv103_dir'] / 'funnel_manifest.json'):
+                man = json.loads(man_path.read_text(encoding='utf-8'))
+                for it in man['part_b']['b2_items']:
+                    if it['doc'] == doc0 and int(it['target_para_idx']) == 0:
+                        if it['condition'] == 'intact':
+                            it['paragraphs'][0].insert(1, unindexed_b2)
+                        else:
+                            it['paragraphs'][0].append(unindexed_b2)
+                man_path.write_text(json.dumps(man), encoding='utf-8')
+
+            ds = mod._load_mv114_dataset(
+                mv84_dir=fx['mv84_dir'],
+                mv94_dir=fx['mv94_dir'],
+                mv103_dir=fx['mv103_dir'],
+                mv104_dir=fx['mv104_dir'],
+            )
+            by_key = {(p['doc'], p['section'], p['para_idx']): p for p in ds['pairs']}
+
+            # B2 pair (p_idx=0): intact has [claim, unindexed_b2, supp], ablated has [claim, unindexed_b2]
+            p0 = by_key[(doc0, sec0, 0)]
+            self.assertIn(unindexed_b2, p0['intact_text'])
+            self.assertIn(unindexed_b2, p0['ablated_text'])
+            self.assertEqual(p0['intact_text'], ' '.join(sec_objs[0]['paragraphs'][0]['frame']))
+            self.assertEqual(
+                p0['ablated_text'],
+                f"{sec_objs[0]['paragraphs'][0]['frame'][0]} {unindexed_b2}",
+            )
+
+            # Non-B2 pair (p_idx=2): intact has [claim, supp, unindexed_non_b2], ablated has [claim, unindexed_non_b2]
+            p2 = by_key[(doc0, sec0, 2)]
+            self.assertIn(unindexed_non_b2, p2['intact_text'])
+            self.assertIn(unindexed_non_b2, p2['ablated_text'])
+            self.assertEqual(p2['intact_text'], ' '.join(sec_objs[0]['paragraphs'][2]['frame']))
+            self.assertEqual(
+                p2['ablated_text'],
+                f"{sec_objs[0]['paragraphs'][2]['frame'][0]} {unindexed_non_b2}",
+            )
 
     def test_synthetic_end_to_end_evaluate_oof_fusion_and_parity(self) -> None:
         with tempfile.TemporaryDirectory() as td:
