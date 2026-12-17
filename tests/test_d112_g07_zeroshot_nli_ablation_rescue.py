@@ -114,7 +114,7 @@ def _build_synthetic_fixture(
     factcg_dir, factcg_hashes = _make_symlinked_hf_dir(root, 'factcg', mod.HF_SNAPSHOT_PINNED_FILES, 'factcg')
     nli_dir, nli_hashes = _make_symlinked_hf_dir(root, 'deberta_nli', mod.HF_SNAPSHOT_PINNED_FILES, 'deberta_nli')
 
-    plan = {'heads': {'role': {'classes': ROLES_9}, 'marks': {}}}
+    plan = {'roles': ROLES_9, 'marks': []}
     (mv84 / 'plan.json').write_text(json.dumps(plan), encoding='utf-8')
 
     all_docs = [f'synth_doc_{d:02d}' for d in range(n_docs)]
@@ -971,6 +971,48 @@ class TestMV116ZeroshotNliAblationRescue(unittest.TestCase):
         # Latency <= 0.0 must also fail closed
         v_zero_lat = mod.evaluate_verdicts(ae, b2, b1, {'factcg': {'median_ms': 0.0}, 'deberta_nli': {'median_ms': 40.0}})
         self.assertEqual(v_zero_lat['nli_ablation_latency_viability_verdict'], 'over_250ms_per_paragraph')
+
+    def test_extract_mv84_role_classes_schemas_and_fail_closed(self) -> None:
+        """_extract_mv84_role_classes MUST accept top-level roles, legacy heads.role.classes,
+        agreeing dual-schema plans, and fail closed when missing, invalid, or disagreeing.
+        """
+        # (a) Real MV-84 schema: top-level plan["roles"] with no "heads" key
+        self.assertEqual(
+            mod._extract_mv84_role_classes({'roles': list(ROLES_9), 'marks': []}),
+            ROLES_9,
+        )
+        # (b) Legacy schema: plan["heads"]["role"]["classes"]
+        self.assertEqual(
+            mod._extract_mv84_role_classes({'heads': {'role': {'classes': list(ROLES_9)}}}),
+            ROLES_9,
+        )
+        # Both present and agreeing
+        self.assertEqual(
+            mod._extract_mv84_role_classes({
+                'roles': list(ROLES_9),
+                'heads': {'role': {'classes': list(ROLES_9)}},
+            }),
+            ROLES_9,
+        )
+        # (c) Missing both or invalid/empty -> fail-closed SystemExit
+        for bad_plan in (
+            {},
+            {'marks': []},
+            {'roles': []},
+            {'roles': ['ok', 123]},
+            {'roles': 'not_a_list'},
+            {'heads': {}},
+            {'heads': {'role': {'classes': []}}},
+            {'heads': {'role': {'classes': ['ok', '']}}},
+        ):
+            with self.assertRaises(SystemExit):
+                mod._extract_mv84_role_classes(bad_plan)
+        # (d) Both present and disagreeing -> fail-closed SystemExit
+        with self.assertRaises(SystemExit):
+            mod._extract_mv84_role_classes({
+                'roles': list(ROLES_9),
+                'heads': {'role': {'classes': list(reversed(ROLES_9))}},
+            })
 
 
 if __name__ == '__main__':
