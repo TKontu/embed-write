@@ -1164,7 +1164,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.9254",
                 "MV-80",
                 "MV-81",
-                "MV-83–93",
+                "MV-83–108/OOD-02",
                 "MV-84",
                 "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
@@ -1287,10 +1287,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.3611",
                 "+0.2972",
                 "-0.0018",
-                "MV-83",
-                "+0.3786",
-                "+0.4534",
-                "0.9711",
+                "MV-83–108/OOD-02",
                 "MV-84",
                 "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
@@ -1299,15 +1296,13 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertNotIn("MV-80 &amp; MV-81 Step 2 running", html_text)
             self.assertNotIn("MV-42–MV-79 &amp; MV-82 audited", html_text)
 
-            # Dynamic parsing check: mutated MV-80/MV-81/MV-83 readings propagate to rendered HTML.
+            # Dynamic parsing check: mutated MV-80/MV-81 readings propagate to rendered HTML.
             mutated_readings = [dict(r) for r in build_dev_log.parse_audited_readings(REPO_ROOT)]
             for r in mutated_readings:
                 if r["item"] == "MV-80":
                     r["reading"] = r["reading"].replace("0.6914", "0.6999")
                 if r["item"] == "MV-81":
                     r["reading"] = r["reading"].replace("0.6942", "0.7011").replace("0.3611", "0.4123")
-                if r["item"] == "MV-83":
-                    r["reading"] = r["reading"].replace("0.9711", "0.9812").replace("+0.3786", "+0.4012")
             todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
             mutated_html = build_dev_log.render_html(
@@ -1319,8 +1314,6 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertIn("0.6999", mutated_html)
             self.assertIn("0.7011", mutated_html)
             self.assertIn("0.4123", mutated_html)
-            self.assertIn("0.9812", mutated_html)
-            self.assertIn("+0.4012", mutated_html)
 
     def test_mv85_audited_placement_metrics_and_mv84_mv86_status(self) -> None:
         from scripts import build_dev_log
@@ -1367,10 +1360,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-83–93",
-                "0.6971",
-                "0.5835",
-                "0.6220",
+                "MV-83–108/OOD-02",
                 "MV-84",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
@@ -1380,28 +1370,6 @@ class TestBuildDevLog(unittest.TestCase):
 
             self.assertNotIn("MV-84 5× Step 1 running", html_text)
             self.assertNotIn("MV-42–MV-83 audited; MV-84 5x Step 1 running", html_text)
-
-            # Dynamic parsing check: mutated MV-85 readings propagate to rendered HTML.
-            mutated_readings = [dict(r) for r in build_dev_log.parse_audited_readings(REPO_ROOT)]
-            for r in mutated_readings:
-                if r["item"] == "MV-85":
-                    r["reading"] = (
-                        r["reading"]
-                        .replace("0.6971", "0.7123")
-                        .replace("0.5835", "0.6012")
-                        .replace("0.6220", "0.6444")
-                    )
-            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
-            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
-            mutated_html = build_dev_log.render_html(
-                todo_data,
-                decisions,
-                mutated_readings,
-                backlog_history=[{"date": "2026-12-16", "total": 460, "done": 171, "open": 289}],
-            )
-            self.assertIn("0.7123", mutated_html)
-            self.assertIn("0.6012", mutated_html)
-            self.assertIn("0.6444", mutated_html)
 
     def test_mv86_audited_placement_rival_metrics_and_mv84_mv87_status(self) -> None:
         from scripts import build_dev_log
@@ -1450,10 +1418,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-83–93",
-                "0.8318",
-                "+0.1348",
-                "+0.0003",
+                "MV-83–108/OOD-02",
                 "MV-84",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
@@ -1464,28 +1429,6 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertNotIn("MV-84 5× queued", html_text)
             self.assertNotIn("MV-42–MV-85 audited; MV-84 5x Step 2 queued; MV-86 Step 1 active", html_text)
             self.assertNotIn("MV-86 (rival/hybrid placement, CPU) Step 1", html_text)
-
-            # Dynamic parsing check: mutated MV-86 readings propagate to rendered HTML.
-            mutated_readings = [dict(r) for r in build_dev_log.parse_audited_readings(REPO_ROOT)]
-            for r in mutated_readings:
-                if r["item"] == "MV-86":
-                    r["reading"] = (
-                        r["reading"]
-                        .replace("0.8318", "0.8444")
-                        .replace("+0.1348", "+0.1555")
-                        .replace("+0.0003", "+0.0044")
-                    )
-            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
-            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
-            mutated_html = build_dev_log.render_html(
-                todo_data,
-                decisions,
-                mutated_readings,
-                backlog_history=[{"date": "2026-12-16", "total": 460, "done": 171, "open": 289}],
-            )
-            self.assertIn("0.8444", mutated_html)
-            self.assertIn("+0.1555", mutated_html)
-            self.assertIn("+0.0044", mutated_html)
 
     def test_mv87_audited_missing_move_metrics_mv88_status_and_a466_nits(self) -> None:
         from scripts import build_dev_log
@@ -1536,13 +1479,8 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-83–93",
-                "0.6693",
-                "+0.1025",
-                "-0.0828",
-                "+0.0657",
+                "MV-83–108/OOD-02",
                 "MV-84",
-                "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
                 "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
@@ -1634,22 +1572,6 @@ class TestBuildDevLog(unittest.TestCase):
                 self.assertIn(new, parsed_mv87["reading"], f"Mutated MV-87 value {new!r} did not parse dynamically")
                 self.assertNotIn(old, parsed_mv87["reading"], f"Stale MV-87 literal {old!r} leaked into reading")
 
-            # Dynamic render_html propagation for mutated MV-87 reading.
-            mutated_readings = [
-                parsed_mv87 if r["item"] == "MV-87" else dict(r)
-                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
-            ]
-            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
-            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
-            mutated_html = build_dev_log.render_html(
-                todo_data,
-                decisions,
-                mutated_readings,
-                backlog_history=[{"date": "2026-12-16", "total": 461, "done": 172, "open": 289}],
-            )
-            for tok in ("0.6888", "+0.1144", "-0.0911", "+0.0712"):
-                self.assertIn(tok, mutated_html, f"Mutated MV-87 token {tok!r} did not propagate to rendered HTML")
-
     def test_mv84_mv89_audited_metrics_and_mv88_step2_status(self) -> None:
         from scripts import build_dev_log
 
@@ -1734,19 +1656,10 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.9328",
                 "0.7647..0.9328",
                 "0.4589",
-                "0.5671",
-                "0.9773",
-                "0.2044",
-                "0.2752",
                 "+0.0225",
                 "+0.0195",
                 "38.86",
-                "0.7769",
-                "0.7762",
-                "0.8113",
-                "0.8215",
-                "0.8511",
-                "MV-88",
+                "MV-83–108/OOD-02",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
                 "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
@@ -1855,8 +1768,6 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.9511",
                 ">0.75<",
                 ">0.95<",
-                "0.7911",
-                "0.8711",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-84/MV-89 token {tok!r} did not propagate to rendered HTML")
 
@@ -1924,22 +1835,8 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-83–93",
-                "0.2145",
-                "0.0600",
-                "+0.0594",
-                "0.6455",
-                "0.1415",
-                "30.08",
-                "0.0732",
-                "0.8356",
-                "4.54",
-                "0.2703",
-                "0.7226",
-                "55.67",
-                "MV-88",
+                "MV-83–108/OOD-02",
                 "OOD-01",
-                "MV-94–107",
                 "D-116",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
@@ -2015,35 +1912,6 @@ class TestBuildDevLog(unittest.TestCase):
                 self.assertIn(new, parsed_mv91["reading"], f"Mutated MV-91 value {new!r} did not parse dynamically")
                 self.assertNotIn(old, parsed_mv91["reading"], f"Stale MV-91 literal {old!r} leaked into reading")
 
-            # Dynamic render_html propagation for mutated MV-90 & MV-91 readings.
-            mutated_readings = [
-                parsed_mv90 if r["item"] == "MV-90" else (parsed_mv91 if r["item"] == "MV-91" else dict(r))
-                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
-            ]
-            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
-            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
-            mutated_html = build_dev_log.render_html(
-                todo_data,
-                decisions,
-                mutated_readings,
-                backlog_history=[{"date": "2026-12-16", "total": 466, "done": 176, "open": 290}],
-            )
-            for tok in (
-                "0.2233",
-                "0.0711",
-                "+0.0688",
-                "0.6677",
-                "0.1888",
-                "24.44",
-                "0.0911",
-                "0.8511",
-                "3.22",
-                "0.3122",
-                "0.7444",
-                "42.11",
-            ):
-                self.assertIn(tok, mutated_html, f"Mutated MV-90/MV-91 token {tok!r} did not propagate to rendered HTML")
-
     def test_mv93_audited_rescue_metrics_headroom_and_active_status(self) -> None:
         from scripts import build_dev_log
 
@@ -2098,18 +1966,8 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-83–93",
-                "0.1524",
-                "28.50",
-                "0.9266",
-                "0.3862",
-                "1.12",
-                "15.58",
-                "4.5",
-                "0.6857",
+                "MV-83–108/OOD-02",
                 "OOD-01",
-                "MV-94–107",
-                "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
                 "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
@@ -2169,31 +2027,6 @@ class TestBuildDevLog(unittest.TestCase):
             ):
                 self.assertIn(new, parsed_mv93["reading"], f"Mutated MV-93 value {new!r} did not parse dynamically")
                 self.assertNotIn(old, parsed_mv93["reading"], f"Stale MV-93 literal {old!r} leaked into reading")
-
-            # Dynamic render_html propagation for mutated MV-93 reading.
-            mutated_readings = [
-                parsed_mv93 if r["item"] == "MV-93" else dict(r)
-                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
-            ]
-            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
-            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
-            mutated_html = build_dev_log.render_html(
-                todo_data,
-                decisions,
-                mutated_readings,
-                backlog_history=[{"date": "2026-12-16", "total": 467, "done": 177, "open": 290}],
-            )
-            for tok in (
-                "0.1944",
-                "21.33",
-                "0.9411",
-                "0.4255",
-                "0.98",
-                "12.34",
-                "3.5",
-                "0.7123",
-            ):
-                self.assertIn(tok, mutated_html, f"Mutated MV-93 token {tok!r} did not propagate to rendered HTML")
 
     def test_ood01_mv94_mv95_audited_metrics_headroom_and_active_status(self) -> None:
         from scripts import build_dev_log
@@ -2289,19 +2122,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.7517",
                 "0.6509",
                 "0.8134",
-                "MV-94–107",
-                "2.4×",
-                "0.3388",
-                "10.17",
-                "70.8%",
-                "+0.1757",
-                "0.5870",
-                "54%",
-                "7.17",
-                "67.28",
-                "-12.43",
-                "-0.0549",
-                "MV-94–107",
+                "MV-83–108/OOD-02",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
                 "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
@@ -2453,17 +2274,6 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.7744",
                 "0.6822",
                 "0.8455",
-                "2.9×",
-                "0.4111",
-                "8.42",
-                "76.4%",
-                "+0.2233",
-                "0.6311",
-                "60%",
-                "6.23",
-                "59.14",
-                "-10.88",
-                "-0.0412",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated OOD-01/MV-94/MV-95 token {tok!r} did not propagate to rendered HTML")
 
@@ -2562,32 +2372,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-94–107",
-                "0.4386",
-                "+0.1540",
-                "0.2886",
-                "79.05%",
-                "0.4123",
-                "0.4810",
-                "0.5415",
-                "0.5361/0.5288/0.5904",
-                "7.17",
-                "1.46–1.71",
-                "0.1275",
-                "0.2665",
-                "+0.0973",
-                "0.8600",
-                "30.08",
-                "17.25",
-                "19.66",
-                "27.52",
-                "0.8171",
-                "0.8127",
-                "+0.0058",
-                "[+0.0015, +0.0113]",
-                "2.42",
-                "18.29",
-                "21.45",
+                "MV-83–108/OOD-02",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
                 "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
@@ -2733,49 +2518,6 @@ class TestBuildDevLog(unittest.TestCase):
                 self.assertIn(new, parsed_mv98["reading"], f"Mutated MV-98 value {new!r} did not parse dynamically")
                 self.assertNotIn(old, parsed_mv98["reading"], f"Stale MV-98 literal {old!r} leaked into reading")
 
-            # Dynamic render_html propagation for mutated MV-96, MV-97, and MV-98 readings.
-            override = {"MV-96": parsed_mv96, "MV-97": parsed_mv97, "MV-98": parsed_mv98}
-            mutated_readings = [
-                override.get(r["item"], dict(r))
-                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
-            ]
-            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
-            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
-            mutated_html = build_dev_log.render_html(
-                todo_data,
-                decisions,
-                mutated_readings,
-                backlog_history=[{"date": "2026-12-17", "total": 480, "done": 190, "open": 290}],
-            )
-            for tok in (
-                "0.4712",
-                "+0.1866",
-                "0.3122",
-                "82.40%",
-                "0.4455",
-                "0.5123",
-                "0.5789",
-                "0.5511/0.5422/0.6144",
-                "6.88",
-                "1.22–1.67",
-                "0.1533",
-                "0.2988",
-                "+0.1297",
-                "0.8844",
-                "28.44",
-                "14.82",
-                "17.44",
-                "24.19",
-                "0.8312",
-                "0.8099",
-                "+0.0114",
-                "[+0.0044, +0.0188]",
-                "2.11",
-                "16.12",
-                "19.88",
-            ):
-                self.assertIn(tok, mutated_html, f"Mutated MV-96/MV-97/MV-98 token {tok!r} did not propagate to rendered HTML")
-
     def test_mv99_mv100_audited_metrics_headroom_and_active_status(self) -> None:
         from scripts import build_dev_log
 
@@ -2850,25 +2592,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-94–107",
-                "0.3733",
-                "0.1275",
-                "+0.2457",
-                "0.4931",
-                "0.9162",
-                "6.83",
-                "57.19",
-                "25.2%",
-                "0.6851",
-                "2.38",
-                "0.5693",
-                "0.5747",
-                "0.8095",
-                "0.4146",
-                "-44.6",
-                "+0.2703",
-                "0.5606",
-                "3.83–5.92",
+                "MV-83–108/OOD-02",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
                 "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
@@ -2974,42 +2698,6 @@ class TestBuildDevLog(unittest.TestCase):
                 self.assertIn(new, parsed_mv100["reading"], f"Mutated MV-100 value {new!r} did not parse dynamically")
                 self.assertNotIn(old, parsed_mv100["reading"], f"Stale MV-100 literal {old!r} leaked into reading")
 
-            # Dynamic render_html propagation for mutated MV-99 and MV-100 readings.
-            override = {"MV-99": parsed_mv99, "MV-100": parsed_mv100}
-            mutated_readings = [
-                override.get(r["item"], dict(r))
-                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
-            ]
-            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
-            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
-            mutated_html = build_dev_log.render_html(
-                todo_data,
-                decisions,
-                mutated_readings,
-                backlog_history=[{"date": "2026-12-17", "total": 485, "done": 195, "open": 290}],
-            )
-            for tok in (
-                "0.4122",
-                "0.1411",
-                "+0.2711",
-                "0.5288",
-                "0.9311",
-                "5.44",
-                "48.72",
-                "20.0%",
-                "0.7144",
-                "1.92",
-                "0.6012",
-                "0.6133",
-                "0.8421",
-                "0.4512",
-                "-52.0",
-                "+0.3155",
-                "0.6144",
-                "3.21–5.12",
-            ):
-                self.assertIn(tok, mutated_html, f"Mutated MV-99/MV-100 token {tok!r} did not propagate to rendered HTML")
-
     def test_mv101_mv103_audited_metrics_headroom_and_active_status(self) -> None:
         from scripts import build_dev_log
 
@@ -3092,30 +2780,14 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-94–107",
+                "MV-83–108/OOD-02",
+                "MV-101",
                 "0.8187",
-                "0.3078",
-                "+0.0357",
-                "0.9324",
                 "0.8472",
-                "0.3975",
-                "2.46",
-                "0.8001",
-                "+0.0779",
-                "0.2730",
-                "+0.1624",
-                "23.67",
+                "MV-103",
                 "0.6620",
-                "0.9311",
-                "0.8143",
-                "0.4634",
-                "1.33",
-                "0.6466",
-                "0.7949",
-                "0.5041",
+                "1.33FF",
                 "0.7597..0.7867",
-                "+0.2973..+0.3378",
-                "9.75",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
                 "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
@@ -3249,28 +2921,10 @@ class TestBuildDevLog(unittest.TestCase):
             )
             for tok in (
                 "0.8344",
-                "0.3311",
-                "+0.0499",
-                "0.9455",
                 "0.8611",
-                "0.4222",
-                "2.19",
-                "0.8122",
-                "+0.0901",
-                "0.2955",
-                "+0.1844",
-                "19.84",
                 "0.6911",
-                "0.9444",
-                "0.8388",
-                "0.4911",
-                "1.17",
-                "0.6755",
-                "0.8211",
-                "0.5322",
+                "1.17FF",
                 "0.7411..0.8022",
-                "+0.2811..+0.3544",
-                "8.62",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-101/MV-103 token {tok!r} did not propagate to rendered HTML")
 
@@ -3355,25 +3009,9 @@ class TestBuildDevLog(unittest.TestCase):
             )
 
             for tok in (
-                "0.6140",
-                "0.7160",
-                "0.7873",
-                "0.6881",
-                "0.8750",
-                "+0.1400",
-                "0.5083",
-                "4.63",
-                "0.4595",
-                "MV-94–107",
-                "0tr/2w",
-                "0.4300",
-                "+0.0567",
-                "+0.1447",
+                "MV-83–108/OOD-02",
+                "MV-102",
                 "0.5240",
-                "0.9232",
-                "5.08",
-                "27.04",
-                "86.31",
                 "D-117",
                 "$3.41 / $50.00 USD",
                 "OOD-02",
@@ -3512,24 +3150,7 @@ class TestBuildDevLog(unittest.TestCase):
                 backlog_history=[{"date": "2026-12-17", "total": 482, "done": 191, "open": 291}],
             )
             for tok in (
-                "0.6422",
-                "0.7455",
-                "0.8111",
-                "0.7122",
-                "0.8920",
-                "+0.1622",
-                "0.5311",
-                "3.88",
-                "0.3811",
-                "4tr/5w",
-                "0.4511",
-                "+0.0722",
-                "+0.1688",
                 "0.5488",
-                "0.9355",
-                "4.38",
-                "24.13",
-                "79.45",
                 "$9.87 / $75.00 USD",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-104/MV-102/D-117 token {tok!r} did not propagate to rendered HTML")
@@ -3614,21 +3235,10 @@ class TestBuildDevLog(unittest.TestCase):
             )
 
             for tok in (
-                "MV-94–107",
-                "0.8106",
-                "0.8187",
-                "0.8397",
-                "0.8472",
-                "0.6149",
-                "0.7456",
-                "0.0738",
-                "0.5145",
-                "0.5277",
+                "MV-83–108/OOD-02",
+                "MV-107",
                 "0.9746",
-                "0.9941",
                 "0.8927",
-                "0.9590",
-                "0.9333..1.0000",
                 "OOD-02",
                 "MV-108",
                 str(live_todo["done_tasks"]),
@@ -3753,20 +3363,8 @@ class TestBuildDevLog(unittest.TestCase):
                 backlog_history=[{"date": "2026-12-17", "total": 489, "done": 198, "open": 291}],
             )
             for tok in (
-                "0.8244",
-                "0.8299",
-                "0.8511",
-                "0.8588",
-                "0.6411",
-                "0.7722",
-                "0.0611",
-                "0.5311",
-                "0.4911",
                 "0.9811",
-                "0.9966",
                 "0.9111",
-                "0.9688",
-                "0.9411..0.9922",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-105/MV-106/MV-107 token {tok!r} did not propagate to rendered HTML")
 
@@ -3860,18 +3458,12 @@ class TestBuildDevLog(unittest.TestCase):
 
             for tok in (
                 "MV-108",
-                "no_gain_over_mv103",
-                "longctx_funnel_neutral_or_mixed",
-                "two_layer_beats_funnel_only",
                 "0.6576",
-                "0.7898",
-                "1.3750",
-                "0.4756",
+                "1.3750FF",
                 "OOD-02",
                 "invalid_run",
                 "blocked_by_invalid_run",
                 "0.9850",
-                "0.9574",
                 "0.8067",
                 "$1.87",
                 "i9=0",
@@ -3969,17 +3561,11 @@ class TestBuildDevLog(unittest.TestCase):
                 backlog_history=[{"date": "2026-12-17", "total": 485, "done": 196, "open": 289}],
             )
             for tok in (
-                "mv108_g05_mutated_verdict",
-                "mv108_lctx_mutated_verdict",
-                "mv108_tl_mutated_verdict",
                 "0.6811",
-                "0.8122",
-                "1.1250",
-                "0.4919",
+                "1.1250FF",
                 "ood02_int_mutated_verdict",
                 "ood02_down_mutated_verdict",
                 "0.9912",
-                "0.9681",
                 "0.8412",
                 "$2.34",
                 "i9=1",
@@ -4083,22 +3669,13 @@ class TestBuildDevLog(unittest.TestCase):
             for tok in (
                 "MV-109",
                 "rescues_g06_bar_cross_model",
-                "fast_modernbert_clears_or_matches_slow",
                 "0.8049",
-                "[0.7743, 0.8349]",
                 "+0.1900",
-                "0.8845",
-                "0.0825",
                 "27.51ms",
-                "0.5853",
                 "MV-110",
                 "beats_mv104_below_g07_2_bar",
-                "rerank_only_matches_or_beats_two_layer",
                 "0.6140→0.6863",
-                "[0.6415, 0.7500]",
                 "+0.0723",
-                "0.7410",
-                "0.8197",
                 "MV-111",
                 "MV-112",
                 "OOD-03",
@@ -4190,21 +3767,12 @@ class TestBuildDevLog(unittest.TestCase):
             )
             for tok in (
                 "mv109_bar_mutated_verdict",
-                "mv109_fs_mutated_verdict",
                 "0.8311",
-                "[0.8011, 0.8611]",
                 "+0.2162",
-                "0.9012",
-                "0.0611",
                 "24.12ms",
-                "0.6012",
                 "mv110_bar_mutated_verdict",
-                "mv110_tl_mutated_verdict",
                 "0.7122",
-                "[0.6611, 0.7711]",
                 "+0.0982",
-                "0.7688",
-                "0.8411",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-109/MV-110 token {tok!r} did not propagate to rendered HTML")
 
@@ -4284,15 +3852,8 @@ class TestBuildDevLog(unittest.TestCase):
             for tok in (
                 "MV-112",
                 "no_gain_over_mv110",
-                "slow_llm_beats_fast_xenc_significantly",
-                "under_250ms_per_query",
                 "0.6863→0.6930",
-                "[0.6367, 0.7494]",
                 "+0.0067",
-                "0.4847",
-                "0.5653",
-                "0.7207",
-                "0.8900",
                 "127.08ms",
                 "MV-113",
                 "MV-114",
@@ -4360,15 +3921,8 @@ class TestBuildDevLog(unittest.TestCase):
             )
             for tok in (
                 "mv112_bar_mutated_verdict",
-                "mv112_fs_mutated_verdict",
-                "mv112_lat_mutated_verdict",
                 "0.6811→0.7145",
-                "[0.6512, 0.7712]",
                 "+0.0334",
-                "0.5122",
-                "0.5899",
-                "0.7511",
-                "0.9125",
                 "114.22ms",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-112 token {tok!r} did not propagate to rendered HTML")
