@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -866,6 +867,7 @@ class TestMV96SlowVerifierScaling(unittest.TestCase):
                     )
 
     def test_d089_unload_command_syntax_and_missing_summary_fallback(self) -> None:
+        host_python = '/work/embed-write/.venv/bin/python'
         with tempfile.TemporaryDirectory() as td:
             out_dir = Path(td)
             for arm in scaling.MODEL_ARMS:
@@ -873,6 +875,7 @@ class TestMV96SlowVerifierScaling(unittest.TestCase):
                 cmd = scaling.build_d089_unload_command(arm, out=out_dir)
 
                 # Full command and inner bash -c script must both pass bash -n
+                self.assertIn(host_python, cmd)
                 res_full = subprocess.run(['bash', '-n', '-c', cmd], capture_output=True, text=True)
                 self.assertEqual(res_full.returncode, 0, msg=f'bash -n full failed: {res_full.stderr}')
                 tokens = shlex.split(cmd)
@@ -883,7 +886,15 @@ class TestMV96SlowVerifierScaling(unittest.TestCase):
                 self.assertEqual(res_inner.returncode, 0, msg=f'bash -n inner failed: {res_inner.stderr}')
 
                 # Prefix falls back cleanly to plain claim when verify_summary_<arm>.json is absent
-                prefix_only = cmd.split(' && [ -n "$MODEL_ID" ]', 1)[0] + '; printf "%s" "$MODEL_ID"'
+                prefix_template = cmd.split(' && [ -n "$MODEL_ID" ]', 1)[0]
+                self.assertNotIn(
+                    host_python,
+                    prefix_template.replace(host_python, '/ci/runner/python'),
+                )
+                prefix_only = (
+                    prefix_template.replace(host_python, shlex.quote(sys.executable))
+                    + ' && printf "%s" "$MODEL_ID"'
+                )
                 res_missing = subprocess.run(['bash', '-c', prefix_only], capture_output=True, text=True)
                 self.assertEqual(res_missing.returncode, 0, msg=res_missing.stderr)
                 self.assertEqual(res_missing.stdout, plain_claim)
