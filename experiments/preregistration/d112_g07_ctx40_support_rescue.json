@@ -1,0 +1,333 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "a728957a955a6c277fa14d37b715e61d70d140940142cfec1113706265459816",
+  "gate": "d112_g07_ctx40_support_rescue",
+  "row": "MV-119",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-g07-ctx40-support-rescue-v1",
+  "provisional_rehearsal": true,
+  "not_g07_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 G-07.2 context-enriched top-40 listwise local-LLM support retrieval rescue (MV-112 exact 0.8900-ceiling top-40 pool + sanitized section heading & strictly intra-paragraph local context -> dual local-LLM listwise reranking + 5-fold doc-held-out OOF L2-logistic two-layer fusion; Recall@5 >= 0.80 proposed bar, Round 243, D-023, D-034, D-039, D-069, D-074, D-081, D-089, D-102, D-110, D-112, D-115, I9) on D-023-audited MV-84 (6,037 eval sentences / 24 docs / 5 verbatim folds), MV-104/MV-110/MV-112 frozen 250 all_eligible queries (74 mv94_b2_74_slice), and pinned v3_units (private test_half completely untouched; 100% offline I9; $0.00 USD cloud spend). NOT a G-07 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "model_weights_loaded": false,
+  "gpu_fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "model_arms": {
+    "qwen4_35b": {
+      "claim": "llm=qwen4-35b-a3b-iq4",
+      "default_alias": "c0.qwen4-35b-a3b-iq4",
+      "estimate": "90m",
+      "max_tokens": 16384
+    },
+    "qwen38_27b": {
+      "claim": "llm=qwen3.8-27b-hq",
+      "default_alias": "c0.qwen3.8-27b-hq",
+      "estimate": "120m",
+      "max_tokens": 8192
+    }
+  },
+  "llm_spec": {
+    "model_env": "GQ_MODEL",
+    "temperature": 0.0,
+    "max_tokens_by_arm": {
+      "qwen4_35b": 16384,
+      "qwen38_27b": 8192
+    },
+    "prompt_max_chars": 64000,
+    "max_neighbor_chars": 400,
+    "max_attempts": 3,
+    "http_timeout_s": 600.0,
+    "smoke_items": 2,
+    "strip_think_before_json": true,
+    "dynamic_per_query_enum_schema": true,
+    "top_k_return": 10,
+    "d089_unload_required": true
+  },
+  "prompts": {
+    "rerank_system": "You are an academic writing editor identifying which candidate sentences from the same document provide direct evidentiary support (such as a citation, quantitative result, concrete measurement, or explicit empirical finding) for the claims in a target paragraph.\nYou will be given <<<CLAIM_PARAGRAPH>>> and numbered candidate items [1]..[K] in shuffled order. Each candidate shows its section heading and local intra-paragraph context with the candidate sentence wrapped in <<CANDIDATE>> ... <</CANDIDATE>>. Judge strictly whether the <<CANDIDATE>> sentence itself (understood in its local context) directly supports the claims in <<<CLAIM_PARAGRAPH>>>.\nReturn up to 10 distinct supporting candidates in descending order of support in \"ranked_supports\", each with \"candidate_id\" (integer from 1..K) and \"support_score\" (float in [0.0, 1.0], where 1.0 = direct explicit supporting evidence and 0.0 = no support), and set \"reason_code\" to one of: direct_support_found, partial_support_only, no_direct_support_in_candidates.\nRespond with ONLY a valid JSON object matching this exact schema:\n{\"ranked_supports\": [{\"candidate_id\": <int in 1..K>, \"support_score\": <float 0..1>}, ...], \"reason_code\": <string>}",
+    "rerank_user_template": "<<<CLAIM_PARAGRAPH>>>\n{claim_paragraph}\n<<</CLAIM_PARAGRAPH>>>\n\nContext-enriched candidate sentences from the same document (shuffled order, IDs 1..{k}):\n{candidates_block}\n\nReturn ONLY the JSON object with keys \"ranked_supports\" (at most {max_return} distinct IDs in 1..{k} with 0..1 support_score) and \"reason_code\".",
+    "rerank_json_schema_k40": {
+      "name": "mv119_ctx40_top10_support_rerank",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "ranked_supports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "candidate_id": {
+                  "type": "integer",
+                  "enum": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20,
+                    21,
+                    22,
+                    23,
+                    24,
+                    25,
+                    26,
+                    27,
+                    28,
+                    29,
+                    30,
+                    31,
+                    32,
+                    33,
+                    34,
+                    35,
+                    36,
+                    37,
+                    38,
+                    39,
+                    40
+                  ]
+                },
+                "support_score": {
+                  "type": "number",
+                  "minimum": 0.0,
+                  "maximum": 1.0
+                }
+              },
+              "required": [
+                "candidate_id",
+                "support_score"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 10
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "direct_support_found",
+              "partial_support_only",
+              "no_direct_support_in_candidates"
+            ]
+          }
+        },
+        "required": [
+          "ranked_supports",
+          "reason_code"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "rerank_reason_codes": [
+      "direct_support_found",
+      "partial_support_only",
+      "no_direct_support_in_candidates"
+    ]
+  },
+  "evaluation_spec": {
+    "position_blind_invariant": "NO retriever, prompt, reranker, or two-layer fusion uses numeric doc/section/paragraph indices or distance features; section headings are stripped of leading numeric prefixes; same_section_hit_share and ranks_21_to_40_recovery_rate are recorded strictly as read-only diagnostics.",
+    "context_leakage_invariant": "Candidate local context [prev_sent] <<CANDIDATE>> cand_sent <</CANDIDATE>> [next_sent] is strictly bounded to cand.para_idx, and candidates from the query paragraph (cand.doc, cand.section, cand.para_idx) == (query.doc, query.section, query.para_idx) have prev_sent=None and next_sent=None (asserted fail-closed via assert_no_query_paragraph_leakage) so zero query-paragraph sentences ever leak into candidate context.",
+    "query_population": "Exact MV-104/MV-110/MV-112 frozen 250 all_eligible grounded claim+evidence paragraphs (74 mv94_b2_74_slice) across 24 non-MV-33 discovery docs / 5 verbatim MV-84 folds, parity-locked <= 1e-12 against MV-104 (0.6140), MV-110 (0.6863), and MV-112 (0.6930).",
+    "slices": [
+      "all_eligible",
+      "mv94_b2_74_slice"
+    ],
+    "top_k_ctx40": 40,
+    "top_k_mv110": 20,
+    "top_k_return": 10,
+    "presentation_shuffle": "random.Random(119001 + query_idx)",
+    "baseline_arms": [
+      "mv104_evprior_oof",
+      "mv110_evprior_rerank_2m_qwen",
+      "mv110_two_layer_evprior_qwen38_oof",
+      "mv110_two_layer_evprior_2m_oof",
+      "mv112_two_layer_evprior_xenc_qwen2m_oof"
+    ],
+    "primary_arms": [
+      "ctx40_rerank_qwen4_35b",
+      "ctx40_rerank_qwen38_27b",
+      "ctx40_rerank_2m_qwen",
+      "two_layer_ctx40_qwen4_oof",
+      "two_layer_ctx40_qwen38_oof",
+      "two_layer_ctx40_2m_oof"
+    ],
+    "diagnostic_arms": [
+      "two_layer_ctx40_plus_mv110_2m_oof"
+    ],
+    "all_arms": [
+      "mv104_evprior_oof",
+      "mv110_evprior_rerank_2m_qwen",
+      "mv110_two_layer_evprior_qwen38_oof",
+      "mv110_two_layer_evprior_2m_oof",
+      "mv112_two_layer_evprior_xenc_qwen2m_oof",
+      "ctx40_rerank_qwen4_35b",
+      "ctx40_rerank_qwen38_27b",
+      "ctx40_rerank_2m_qwen",
+      "two_layer_ctx40_qwen4_oof",
+      "two_layer_ctx40_qwen38_oof",
+      "two_layer_ctx40_2m_oof",
+      "two_layer_ctx40_plus_mv110_2m_oof"
+    ],
+    "metrics": [
+      "recall_at_5",
+      "hit_at_5",
+      "recall_at_1",
+      "recall_at_40",
+      "mrr",
+      "ndcg_at_5",
+      "same_section_hit_share",
+      "ranks_21_to_40_recovery_rate"
+    ],
+    "delta_metrics": [
+      "recall_at_5",
+      "hit_at_5",
+      "mrr",
+      "ndcg_at_5"
+    ],
+    "rerank_tie_break": "Single-model: (0 if in_top10 else 1, -support_score, ranked_pos, -stage1_oof_score, eval_idx). 2-model Borda: (-(borda_qwen4 + borda_qwen38), -stage1_oof_score, eval_idx).",
+    "two_layer_oof_spec": {
+      "folds": 5,
+      "doc_held_out": true,
+      "training_fold_standardization": true,
+      "logistic_lambda": 1.0,
+      "logistic_gtol": 1e-12,
+      "features_by_arm": {
+        "two_layer_ctx40_qwen4_oof": [
+          "stage1_oof_score",
+          "ctx40_qwen4_rr",
+          "ctx40_qwen4_score",
+          "ctx40_qwen4_in_top10"
+        ],
+        "two_layer_ctx40_qwen38_oof": [
+          "stage1_oof_score",
+          "ctx40_qwen38_rr",
+          "ctx40_qwen38_score",
+          "ctx40_qwen38_in_top10"
+        ],
+        "two_layer_ctx40_2m_oof": [
+          "stage1_oof_score",
+          "ctx40_qwen4_rr",
+          "ctx40_qwen4_score",
+          "ctx40_qwen4_in_top10",
+          "ctx40_qwen38_rr",
+          "ctx40_qwen38_score",
+          "ctx40_qwen38_in_top10"
+        ],
+        "two_layer_ctx40_plus_mv110_2m_oof": [
+          "stage1_oof_score",
+          "ctx40_qwen4_rr",
+          "ctx40_qwen4_score",
+          "ctx40_qwen4_in_top10",
+          "ctx40_qwen38_rr",
+          "ctx40_qwen38_score",
+          "ctx40_qwen38_in_top10",
+          "in_mv110_top20",
+          "mv110_qwen4_rr_or_0",
+          "mv110_qwen38_rr_or_0"
+        ]
+      }
+    },
+    "parity_atol": 1e-12,
+    "g07_2_recall_at_5_bar": 0.8,
+    "g07_2_recall_at_5_ci_lo_bar": 0.75
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "shuffle_seed": 119001,
+    "boot_seed": 119100,
+    "b2_slice_boot_seed": 120100
+  },
+  "verdict_rules": {
+    "g07_2_ctx40_rescue_bar_verdict": {
+      "target": "all_eligible recall_at_5 across the 6 primary MV-119 arms",
+      "rescues_g07_2_bar": "any of the 6 primary arms achieves recall_at_5 >= 0.80 AND recall_at_5.ci_lo >= 0.75 on all_eligible",
+      "beats_mv110_and_mv112_below_bar": "otherwise, if any of the 6 primary arms has strictly positive delta_recall_at_5.ci_lo > 0.0 vs BOTH mv110_two_layer_evprior_qwen38_oof (0.6863) and mv112_two_layer_evprior_xenc_qwen2m_oof (0.6930) on all_eligible",
+      "no_gain_over_mv110_and_mv112": "otherwise"
+    },
+    "g07_2_ctx40_vs_bare_top20_verdict": {
+      "target": "all_eligible paired delta ctx40_rerank_2m_qwen minus mv110_evprior_rerank_2m_qwen",
+      "ctx40_beats_bare_top20_significantly": "ctx40_rerank_2m_qwen - mv110_evprior_rerank_2m_qwen has delta_recall_at_5.ci_lo > 0.0 on all_eligible",
+      "ctx40_neutral_or_worse_than_bare_top20": "otherwise"
+    },
+    "g07_2_ctx40_b2_slice_verdict": {
+      "target": "mv94_b2_74_slice recall_at_5 across the 6 primary MV-119 arms",
+      "b2_slice_clears_g07_2_bar": "any of the 6 primary arms achieves recall_at_5 >= 0.80 on mv94_b2_74_slice",
+      "b2_slice_below_g07_2_bar": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-119 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_llm_leases_and_d089_unloads": "Step 2 rerank for qwen4_35b and qwen38_27b must run under gq -c llm=<model> using $GQ_MODEL and execute placement-safe card-agnostic D-089 conditional unload on exit."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-119 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_ctx40_support_rescue verify-freeze --out /work/embed-write/output/moves/mv119-r313 --record experiments/preregistration/d112_g07_ctx40_support_rescue.json",
+    "build_context": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-119 build-context\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_ctx40_support_rescue build-context --out /work/embed-write/output/moves/mv119-r313 --record experiments/preregistration/d112_g07_ctx40_support_rescue.json",
+    "rerank_qwen4_35b": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 90m -n \"embed-write MV-119 Step 2 rerank qwen4_35b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_ctx40_support_rescue rerank --model-arm qwen4_35b --out /work/embed-write/output/moves/mv119-r313 --record experiments/preregistration/d112_g07_ctx40_support_rescue.json",
+    "d089_unload_qwen4_35b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv119-r313/rerank_summary_qwen4_35b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-119 qwen4_35b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?${base}(->c[02]\\.${base})?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "rerank_qwen38_27b": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 120m -n \"embed-write MV-119 Step 2 rerank qwen38_27b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_ctx40_support_rescue rerank --model-arm qwen38_27b --out /work/embed-write/output/moves/mv119-r313 --record experiments/preregistration/d112_g07_ctx40_support_rescue.json",
+    "d089_unload_qwen38_27b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv119-r313/rerank_summary_qwen38_27b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-119 qwen38_27b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?${base}(->c[02]\\.${base})?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-119 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_ctx40_support_rescue evaluate --out /work/embed-write/output/moves/mv119-r313 --record experiments/preregistration/d112_g07_ctx40_support_rescue.json"
+  },
+  "code_sha256": {
+    "d112_g07_ctx40_support_rescue.py": "2ee275a0440b335d6c8ade7ab8fb108b0a056ef863b305e9967b1f589fc1e3e9",
+    "d112_g07_zeroshot_nli_support_rescue.py": "2405cec2c23634e1392a58ac225e776393237bb427674a25e1b5cfd64e34c30d",
+    "d112_g07_modernbert_xenc_rescue.py": "854e9f968ac26280457806ee42ee0d7a0c186123a728c98ed31768dcb247d83a",
+    "d112_g07_evprior_rerank_rescue.py": "3b6cc7afc34dafa38eff919355a35e531d77f91d4f1b28b71ae5f9ddd6a21288",
+    "d112_g07_support_retrieval_and_cross_para.py": "8504410f2e639e8f3984d2d3ce3ea9066c4f2cfad66fe73d9ff20e1c4839b51e",
+    "d112_mv97_funnel_and_local_grounding.py": "0482f68b01ab085ee16d7706f84a91eddde47da16a38aaca24d0dc88dfdec8f9",
+    "d112_slow_verifier_scaling.py": "53f0ca2dad5d5e7e1b524c07b8bc18ae754736202a7d8c52e8f0884fe7f68867",
+    "d112_g03_embedding_discovery.py": "cff03ba56a16c294f22628543410f29cbd3c3a1c774c6bf0c39990b8039dd1ab",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "d112_missing_move_discovery.py": "8925251078e8c5b82b96570823208909c49d9b17c40437aa8926324e69f59c14",
+    "d112_placement_rival.py": "f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "d112_mark_threshold_calibration.py": "51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566"
+    },
+    "mv104": {
+      "results.json": "cb84c963ac9ac6aa1d0786a29cd2a367dda7ec8e2649c65a93486cd5da083253"
+    },
+    "mv110": {
+      "candidates_manifest.json": "974b6484fb787aa3eb3f861c6404cb669e8a46261af34765001096acd8cf396f",
+      "rerank_qwen4_35b.jsonl": "e8ae0cac314849ceeed2a1b8201d151b1c98e4728279c5d87225ab6afca576ea",
+      "rerank_qwen38_27b.jsonl": "cf13726a1721d5472a9f01cdf51df504d20c2336435518ae41e8973ec2449631",
+      "results.json": "03b2e8ca51313f360f1e4776f388aed39fa99ffc626f0b066cc862b15f1ab203"
+    },
+    "mv112": {
+      "candidates_manifest.json": "0017ee039d00a8b7dca2e262964650b2ba642a840e7c99166ceee94ae2a2e76a",
+      "oof_xenc_scores.json": "e2099392509d27284da4eee7a0fb2c94cea5494f3fda2b53789557e048277509",
+      "results.json": "5f74581ebe95b44122ab61d15e2a97f0b1a5b96d01b8597a12ae67b693c8bb8f"
+    },
+    "v3_units": {
+      "units-sentence.jsonl": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef"
+    }
+  }
+}
