@@ -1,0 +1,272 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "aa1144a556ab268ec4a1c7b0ceeaca7bf8d9df4a0e75ce80a64017ca7ebe37b3",
+  "gate": "d112_mv101_missing_move_slow_verifier",
+  "row": "MV-105",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-mv101-missing-move-slow-verifier-v1",
+  "provisional_rehearsal": true,
+  "not_g05_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 two-layer MV-101 hybrid_mv84_large_cooc_oof missing-move funnel (r85 -> r80 -> r75 deterministic cap <= 1,800) -> strong local LLM verifier (qwen4-35b-a3b-iq4 + qwen3.8-27b-hq, 100% offline I9, $0.00 USD, Round 209, D-023, D-034, D-039, D-069, D-074, D-081, D-089, D-091, D-102, D-108, D-110, D-112, D-115, I9) on MV-91/MV-93/MV-98/MV-101 exact 293-section / 2,344-pair full_denominator (1,121 deleted positives + 1,223 naturally absent negatives across 24 docs / 5 verbatim folds) and len_gated_ge8 206-section / 1,648-pair subset (883 pos + 765 neg). NOT a G-05 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; keeps private test_half completely untouched; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "gpu_fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "model_arms": {
+    "qwen4_35b": {
+      "claim": "llm=qwen4-35b-a3b-iq4",
+      "default_alias": "c0.qwen4-35b-a3b-iq4",
+      "estimate": "120m",
+      "max_tokens": 16384
+    },
+    "qwen38_27b": {
+      "claim": "llm=qwen3.8-27b-hq",
+      "default_alias": "c0.qwen3.8-27b-hq",
+      "estimate": "150m",
+      "max_tokens": 8192
+    }
+  },
+  "llm_spec": {
+    "model_env": "GQ_MODEL",
+    "temperature": 0.0,
+    "max_tokens_by_arm": {
+      "qwen4_35b": 16384,
+      "qwen38_27b": 8192
+    },
+    "prompt_max_chars": 32000,
+    "max_attempts": 3,
+    "http_timeout_s": 600.0,
+    "smoke_items": 2,
+    "strip_think_before_json": true,
+    "d089_unload_required": true
+  },
+  "prompts": {
+    "blinded_section_view_only": true,
+    "system": "You are an academic writing editor auditing whether a specific rhetorical move is missing from an academic paper section. You will be given ONLY:\n1. An optional section heading (or \"(no heading)\" if absent),\n2. The section text wrapped in <<<SECTION_TEXT>>> ... <<</SECTION_TEXT>>>,\n3. A single candidate rhetorical move and its definition wrapped in <<<CANDIDATE_MISSING_MOVE>>> ... <<</CANDIDATE_MISSING_MOVE>>>.\nEvaluate strictly from this text alone:\n- \"role_expected_in_section\" (boolean): Would a well-written section of this kind and topic normally be expected to include this rhetorical move?\n- \"role_already_present\" (boolean): Is this rhetorical move already adequately covered in <<<SECTION_TEXT>>>?\n- \"missing_severity\" (integer 0..10): How strongly does this candidate move appear to be missing from this section? 0 = clearly already present or completely out of scope; 1..3 = unlikely to be missing; 4..6 = moderate or partial gap; 7..9 = strong expected gap that weakens the section; 10 = unmistakable, essential missing move.\n- \"missing_flag\" (boolean): True if this move should be flagged as missing from the section.\n- \"reason_code\": one of clear_gap_expected, partial_gap_helpful, already_covered, out_of_scope_for_section, too_short_or_unclear.\nRespond with ONLY a valid JSON object matching this exact schema:\n{\"role_expected_in_section\": <boolean>, \"role_already_present\": <boolean>, \"missing_severity\": <integer 0..10>, \"missing_flag\": <boolean>, \"reason_code\": \"clear_gap_expected\"|\"partial_gap_helpful\"|\"already_covered\"|\"out_of_scope_for_section\"|\"too_short_or_unclear\"}",
+    "user_template": "Section heading: {heading}\n\n<<<SECTION_TEXT>>>\n{section_text}\n<<</SECTION_TEXT>>>\n\n<<<CANDIDATE_MISSING_MOVE>>>\n{role_name}: {role_definition}\n<<</CANDIDATE_MISSING_MOVE>>>\n\nReturn ONLY the JSON object with keys \"role_expected_in_section\", \"role_already_present\", \"missing_severity\", \"missing_flag\", and \"reason_code\".",
+    "json_schema": {
+      "name": "mv105_missing_move_verdict",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "role_expected_in_section": {
+            "type": "boolean"
+          },
+          "role_already_present": {
+            "type": "boolean"
+          },
+          "missing_severity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "missing_flag": {
+            "type": "boolean"
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "clear_gap_expected",
+              "partial_gap_helpful",
+              "already_covered",
+              "out_of_scope_for_section",
+              "too_short_or_unclear"
+            ]
+          }
+        },
+        "required": [
+          "role_expected_in_section",
+          "role_already_present",
+          "missing_severity",
+          "missing_flag",
+          "reason_code"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "reason_codes": [
+      "clear_gap_expected",
+      "partial_gap_helpful",
+      "already_covered",
+      "out_of_scope_for_section",
+      "too_short_or_unclear"
+    ],
+    "substantive_role_definitions": {
+      "propose_or_recommend": "Proposes a new method, hypothesis, framework, design, policy, or actionable recommendation for practice or future work.",
+      "state_limitation_or_caveat": "Identifies a limitation, boundary condition, threat to validity, failure mode, or caveat restricting the scope or generality of the study or results.",
+      "compare_or_contrast": "Explicitly compares or contrasts two or more named methods, conditions, groups, baselines, time periods, or prior studies in similarity or difference.",
+      "define_or_classify": "Defines a key term, concept, construct, or variable, or classifies items into explicit categories or types.",
+      "describe_method_or_procedure": "Describes a concrete research step, experimental setup, apparatus, data source, sample selection, model configuration, or analytical procedure.",
+      "report_finding_or_observation": "Reports an empirical finding, measurement, statistical outcome, trend, or direct observation obtained by the study.",
+      "explain_mechanism_or_cause": "Explains why or how an observed pattern or effect occurs, providing a causal mechanism, theoretical rationale, or interpretive significance.",
+      "provide_background_or_context": "Provides established background knowledge, literature context, historical framing, or motivation situating the topic before presenting the study's own methods or findings."
+    }
+  },
+  "evaluation_spec": {
+    "denominator": "exact_mv91_mv93_mv98_mv101_293_sections_2344_pairs",
+    "expected_n_sections": 293,
+    "expected_n_total": 2344,
+    "expected_n_pos": 1121,
+    "expected_n_neg": 1223,
+    "expected_n_docs": 24,
+    "len_gated_ge8_expected": {
+      "n_sections": 206,
+      "n_total": 1648,
+      "n_pos": 883,
+      "n_neg": 765
+    },
+    "funnel_score_source": "recomputed strictly OOF MV-101 hybrid_mv84_large_cooc_oof (parity <= 1e-12 vs mv101-r313/results.json)",
+    "funnel_recall_targets": [
+      0.85,
+      0.8,
+      0.75
+    ],
+    "funnel_max_candidates": 1800,
+    "query_shuffle_seed": 105001,
+    "slow_score_rule": "missing_severity / 10.0 inside funnel, 0.0 outside funnel",
+    "slow_2m_rule": "0.5 * (slow_qwen4 + slow_qwen38)",
+    "two_layer_oof_features": {
+      "two_layer_mv101_qwen4_oof": [
+        "hybrid_mv84_large_cooc_oof",
+        "mv84_init_missing_large_cal_oof",
+        "funnel_indicator",
+        "slow_qwen4"
+      ],
+      "two_layer_mv101_qwen38_oof": [
+        "hybrid_mv84_large_cooc_oof",
+        "mv84_init_missing_large_cal_oof",
+        "funnel_indicator",
+        "slow_qwen38"
+      ],
+      "two_layer_mv101_qwen2m_oof": [
+        "hybrid_mv84_large_cooc_oof",
+        "mv84_init_missing_large_cal_oof",
+        "funnel_indicator",
+        "slow_2m_qwen"
+      ]
+    },
+    "len_gated_ge8_no_refit": true,
+    "two_layer_logistic_lambda": 1.0,
+    "logistic_gtol": 1e-12,
+    "logistic_max_iter": 100,
+    "parity_atol": 1e-12,
+    "baseline_arms": [
+      "length_base_rate",
+      "mv84_move_cooc",
+      "bge_topic",
+      "hybrid_oof",
+      "mv98_trained_modernbert_base",
+      "mv98_hybrid_trained_cooc_oof",
+      "mv84_init_missing_large",
+      "mv84_init_missing_large_cal_oof",
+      "hybrid_mv84_large_cooc_oof",
+      "hybrid_mv84_large_mv98_cooc_oof"
+    ],
+    "primary_arms": [
+      "mv105_funnel_qwen4",
+      "mv105_funnel_qwen38",
+      "mv105_funnel_2m_qwen",
+      "two_layer_mv101_qwen4_oof",
+      "two_layer_mv101_qwen38_oof",
+      "two_layer_mv101_qwen2m_oof"
+    ],
+    "g05_bars": {
+      "min_precision": 0.7,
+      "min_recall": 0.5,
+      "max_unperturbed_ff_per_doc": 1.0
+    }
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "query_shuffle": 105001,
+    "boot": 105100
+  },
+  "verdict_rules": {
+    "mv105_missing_g05_verdict": {
+      "target": "6 primary MV-105 arms {mv105_funnel_qwen4, mv105_funnel_qwen38, mv105_funnel_2m_qwen, two_layer_mv101_qwen4_oof, two_layer_mv101_qwen38_oof, two_layer_mv101_qwen2m_oof} vs hybrid_mv84_large_cooc_oof on exact 293-section / 2,344-pair full_denominator",
+      "rescues_missing_move_to_g05_bar": "any of the 6 MV-105 arms simultaneously clears precision_at_r50 >= 0.70 AND recall_at_r50 >= 0.50 AND unperturbed_ff_per_doc_at_r50 <= 1.0 on full_denominator",
+      "beats_mv101_hybrid_below_g05_bar": "none clears G-05 bar, AND any of the 6 MV-105 arms achieves delta_pr_auc.ci_lo > 0.0 OR delta_recall_at_1ff.ci_lo > 0.0 vs hybrid_mv84_large_cooc_oof on full_denominator",
+      "no_gain_over_mv101_hybrid": "otherwise"
+    },
+    "mv105_missing_len_gated_verdict": {
+      "target": "6 primary MV-105 arms vs hybrid_mv84_large_cooc_oof on exact 206-section / 1,648-pair len_gated_ge8 subset (no refitting)",
+      "clears_g05_bar_on_len_gated": "any of the 6 MV-105 arms simultaneously clears precision_at_r50 >= 0.70 AND recall_at_r50 >= 0.50 AND unperturbed_ff_per_doc_at_r50 <= 1.0 on len_gated_ge8",
+      "beats_mv101_on_len_gated_below_bar": "none clears G-05 bar on len_gated_ge8, AND any of the 6 MV-105 arms achieves delta_pr_auc.ci_lo > 0.0 OR delta_recall_at_1ff.ci_lo > 0.0 vs hybrid_mv84_large_cooc_oof on len_gated_ge8",
+      "no_gain_on_len_gated": "otherwise"
+    },
+    "mv105_two_layer_vs_funnel_only_verdict": {
+      "target": "two_layer_mv101_qwen2m_oof and mv105_funnel_2m_qwen vs hybrid_mv84_large_cooc_oof on full_denominator",
+      "two_layer_beats_funnel_only_and_fast": "two_layer_mv101_qwen2m_oof achieves delta_pr_auc.ci_lo > 0.0 vs BOTH mv105_funnel_2m_qwen AND hybrid_mv84_large_cooc_oof on full_denominator",
+      "slow_verifier_helps_in_either_form": "not above, AND either two_layer_mv101_qwen2m_oof OR mv105_funnel_2m_qwen achieves delta_pr_auc.ci_lo > 0.0 OR delta_recall_at_1ff.ci_lo > 0.0 vs hybrid_mv84_large_cooc_oof on full_denominator",
+      "slow_verifier_no_gain": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-105 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_llm_leases_and_d089_unloads": "Step 2 verify for qwen4_35b and qwen38_27b must run under gq -c llm=<model> using $GQ_MODEL and execute placement-safe card-agnostic D-089 conditional unload on exit."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-105 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mv101_missing_move_slow_verifier verify-freeze --out /work/embed-write/output/moves/mv105-r313 --record experiments/preregistration/d112_mv101_missing_move_slow_verifier.json",
+    "build_funnel": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-105 build-funnel\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mv101_missing_move_slow_verifier build-funnel --out /work/embed-write/output/moves/mv105-r313 --record experiments/preregistration/d112_mv101_missing_move_slow_verifier.json",
+    "verify_qwen4_35b": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 120m -n \"embed-write MV-105 Step 2 verify qwen4_35b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mv101_missing_move_slow_verifier verify --model-arm qwen4_35b --out /work/embed-write/output/moves/mv105-r313 --record experiments/preregistration/d112_mv101_missing_move_slow_verifier.json",
+    "d089_unload_qwen4_35b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv105-r313/verify_summary_qwen4_35b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-105 qwen4_35b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen4-35b-a3b-iq4(->c[02]\\.qwen4-35b-a3b-iq4)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "verify_qwen38_27b": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 150m -n \"embed-write MV-105 Step 2 verify qwen38_27b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mv101_missing_move_slow_verifier verify --model-arm qwen38_27b --out /work/embed-write/output/moves/mv105-r313 --record experiments/preregistration/d112_mv101_missing_move_slow_verifier.json",
+    "d089_unload_qwen38_27b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv105-r313/verify_summary_qwen38_27b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-105 qwen38_27b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen3\\.8-27b-hq(->c[02]\\.qwen3\\.8-27b-hq)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 5m -n \"embed-write MV-105 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mv101_missing_move_slow_verifier evaluate --out /work/embed-write/output/moves/mv105-r313 --record experiments/preregistration/d112_mv101_missing_move_slow_verifier.json"
+  },
+  "code_sha256": {
+    "d112_mv101_missing_move_slow_verifier.py": "f692306fa996e6ac6a728ed5b6b4d79426e7ca10b7549c8bd17d2b9afbde898a",
+    "d112_mv84_init_missing_move_detector.py": "8c6bff62fb31fc331950065e1b0e01f61189edc0a16833d3027327529cae0b77",
+    "d112_trained_missing_move_detector.py": "5c97c57def6e42ff4c462a8b633ab5d4469682f3c182aaaccbccddfac02b82a5",
+    "d112_mv99_funnel_and_decoupled_grounding.py": "61e1dca7c6749c18a4d70a57e65c433afe3c7016a176f88f698845e7007ab749",
+    "d112_mv97_funnel_and_local_grounding.py": "0482f68b01ab085ee16d7706f84a91eddde47da16a38aaca24d0dc88dfdec8f9",
+    "d112_slow_verifier_scaling.py": "53f0ca2dad5d5e7e1b524c07b8bc18ae754736202a7d8c52e8f0884fe7f68867",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "freeze.json": "28d9d59b19f6987b372cce2fe111abd7d99f946e8f7dce05a5bce3eef02ff67c",
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "config.json": "27c0e3a97f0ab38743c525c48288234ffe20c02991283811de14f12e7bc73527",
+      "predictions.npz": "8e46967b07c0579a0cb784d96580d5031198f071f71908078f6e5619b3689fd8",
+      "predictions.json": "4c32597c8e73f946a4712ad0cdf04e9057c67b3a8a9cd8a8fa6541f7360b8bb0",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566"
+    },
+    "mv91": {
+      "freeze.json": "a912d6ebd5e110198508f3add9f13813e0fd16d049aa01ba5c2fad4b5ebe342e",
+      "results.json": "cd19afd4859fbd49650d76fbd0f33dfb45f7b05b1bbda1b6e98cfc48cd6a3b02"
+    },
+    "mv93": {
+      "freeze.json": "f12954de08f748257624b031a3e142601d3bc32d5bccd6d3f4eb78b7ce1b533c",
+      "results.json": "4c98a76306ab91c23fb77436b49e5f51f67762ece55aac75c43fe48c1979c5ff"
+    },
+    "mv98": {
+      "freeze.json": "ed773a790624f80c0fa06b1e745dea282febfdee00fc9c341d4c0d26283bf3b7",
+      "results.json": "3c6a122f9e5c0eb7b680440630e3b086c26e0a87e2f64c5215683701f0f88035",
+      "oof_predictions.npz": "d1b29eb564330bbbcd82df40bb95231d10d61d6bc73c74c63229d6322d607c55"
+    },
+    "mv101": {
+      "freeze.json": "042768ad02ca2f1ac59f387db61ecb43b5c81e33c959c4590d2a9623097a404a",
+      "results.json": "8b5d78e00195fd68f9d3054bdac7c418981d27a0fc428d0ee7dbc5a5574abeb6",
+      "oof_predictions.npz": "02cb3b3cca3212b023273b87d623833b910d4a8ad7d0414e1216f6bafff859fd"
+    },
+    "v3_units": {
+      "units-sentence.jsonl": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef"
+    },
+    "v3_vectors": {
+      "vectors-sentence.npy": "5e94f8d64bc3fb467b8b12b57a4bb7155a084742fa8bc039b6d331ea6226794d",
+      "vectors-sentence.json": "40ab7e3f577043a7b23ceff0f5717d9f399d8a0b796cda9a92caae4fb3695d14"
+    }
+  }
+}
