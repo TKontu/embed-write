@@ -1023,7 +1023,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             # Provenance pointer & status reflect audited OOD-01 & MV-42–MV-98, with MV-99 & MV-100 Step 2 running.
             self.assertIn(
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
                 html_text,
             )
             self.assertNotIn("MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active", html_text)
@@ -1173,7 +1173,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-81",
                 "MV-83–93",
                 "MV-84",
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-78/MV-82/MV-81 token {tok!r} in rendered HTML")
 
@@ -1299,7 +1299,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "+0.4534",
                 "0.9711",
                 "MV-84",
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-80/81/83/84 token {tok!r} in rendered HTML")
 
@@ -1381,7 +1381,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-85/84/86 token {tok!r} in rendered HTML")
 
@@ -1464,7 +1464,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-86/84/87 token {tok!r} in rendered HTML")
 
@@ -1553,7 +1553,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-87/84/88 token {tok!r} in rendered HTML")
 
@@ -1764,7 +1764,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-84/MV-89/MV-88 token {tok!r} in rendered HTML")
 
@@ -1959,11 +1959,11 @@ class TestBuildDevLog(unittest.TestCase):
                 "55.67",
                 "MV-88",
                 "OOD-01",
-                "MV-94–102",
+                "MV-94–104",
                 "D-116",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-90/MV-91/active token {tok!r} in rendered HTML")
 
@@ -2136,11 +2136,11 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.6857",
                 "[0.5865, 0.7454]",
                 "OOD-01",
-                "MV-94–102",
+                "MV-94–104",
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-93/active token {tok!r} in rendered HTML")
 
@@ -2321,7 +2321,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.7517",
                 "0.6509",
                 "0.8134",
-                "MV-94–102",
+                "MV-94–104",
                 "2.4×",
                 "0.3388",
                 "10.17",
@@ -2333,10 +2333,10 @@ class TestBuildDevLog(unittest.TestCase):
                 "67.28",
                 "-12.43",
                 "-0.0549",
-                "MV-94–102",
+                "MV-94–104",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required OOD-01/MV-94/MV-95/active token {tok!r} in rendered HTML")
 
@@ -2594,7 +2594,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-94–102",
+                "MV-94–104",
                 "0.4386",
                 "+0.1540",
                 "0.2886",
@@ -2622,7 +2622,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "21.45",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-96/MV-97/MV-98/active token {tok!r} in rendered HTML")
 
@@ -2882,7 +2882,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-94–102",
+                "MV-94–104",
                 "0.3733",
                 "0.1275",
                 "+0.2457",
@@ -2901,10 +2901,9 @@ class TestBuildDevLog(unittest.TestCase):
                 "+0.2703",
                 "0.5606",
                 "3.83–5.92",
-                "MV-103",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-99/MV-100/active token {tok!r} in rendered HTML")
 
@@ -3125,7 +3124,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-94–102",
+                "MV-94–104",
                 "0.8187",
                 "0.3078",
                 "+0.0357",
@@ -3138,8 +3137,6 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.2730",
                 "+0.1624",
                 "23.67",
-                "MV-103",
-                "beats_mv100_and_mv99_below_g05_bar",
                 "0.6620",
                 "0.9311",
                 "0.8143",
@@ -3148,15 +3145,12 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.6466",
                 "0.7949",
                 "0.5041",
-                "ablation_signal_verified",
                 "0.7597..0.7867",
                 "+0.2973..+0.3378",
-                "reduces_unsupported_to_actionable_bar",
                 "9.75",
-                "MV-104",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-101/MV-103/active token {tok!r} in rendered HTML")
 
@@ -3298,9 +3292,6 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.2955",
                 "+0.1844",
                 "19.84",
-                "mv103_place_mutated_verdict",
-                "mv103_abl_mutated_verdict",
-                "mv103_unsup_mutated_verdict",
                 "0.6911",
                 "0.9444",
                 "0.8388",
@@ -3319,7 +3310,7 @@ class TestBuildDevLog(unittest.TestCase):
         from scripts import build_dev_log
 
         live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
-        self.assertEqual(live_todo["spend_usd"], "1.54")
+        self.assertEqual(live_todo["spend_usd"], "3.41")
         self.assertEqual(live_todo["cap_usd"], "50")
         self.assertEqual(live_todo["start_floor_usd"], "48")
 
@@ -3396,10 +3387,6 @@ class TestBuildDevLog(unittest.TestCase):
             )
 
             for tok in (
-                "MV-104",
-                "rerank_improves_below_g07_2_bar",
-                "bm25_or_mv84_competitive_or_mixed",
-                "cross_para_reduces_c5_below_10_ff",
                 "0.6140",
                 "0.7160",
                 "0.7873",
@@ -3409,7 +3396,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.5083",
                 "4.63",
                 "0.4595",
-                "MV-94–102",
+                "MV-94–104",
                 "0tr/2w",
                 "0.4300",
                 "+0.0567",
@@ -3420,14 +3407,14 @@ class TestBuildDevLog(unittest.TestCase):
                 "27.04",
                 "86.31",
                 "D-117",
-                "$1.54 / $50.00 USD",
+                "$3.41 / $50.00 USD",
                 "MV-105",
                 "MV-106",
                 "MV-107",
                 "OOD-02",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-104/MV-102/D-117 token {tok!r} in rendered HTML")
 
@@ -3532,11 +3519,13 @@ class TestBuildDevLog(unittest.TestCase):
 
             # 3) Mutated D-117 budget in temp docs/todo.md fixture
             todo_src = (REPO_ROOT / "docs" / "todo.md").read_text(encoding="utf-8")
-            todo_mut_text = todo_src.replace(
-                "total cap raised `$20 -> $50` USD, no run starts whose cap could bring it above `$48` USD; public open-license text ONLY per I9): 1.54 USD",
+            todo_mut_text, n_sub = re.subn(
+                r"total cap raised `\$20 -> \$\d+` USD, no run starts whose cap could bring it above `\$\d+` USD; public open-license text ONLY per I9\): [0-9.]+ USD",
                 "total cap raised `$20 -> $75` USD, no run starts whose cap could bring it above `$72` USD; public open-license text ONLY per I9): 9.87 USD",
+                todo_src,
+                count=1,
             )
-            self.assertNotEqual(todo_mut_text, todo_src, "Expected D-117 spend line in docs/todo.md")
+            self.assertEqual(n_sub, 1, "Expected D-117 spend line in docs/todo.md")
             mut_todo_path = tmp_repo / "docs" / "todo.md"
             mut_todo_path.write_text(todo_mut_text, encoding="utf-8")
             mutated_todo = build_dev_log.parse_todo_md(mut_todo_path)
@@ -3558,9 +3547,6 @@ class TestBuildDevLog(unittest.TestCase):
                 backlog_history=[{"date": "2026-12-17", "total": 482, "done": 191, "open": 291}],
             )
             for tok in (
-                "mv104_bar_mutated_verdict",
-                "mv104_cmp_mutated_verdict",
-                "mv104_rescue_mutated_verdict",
                 "0.6422",
                 "0.7455",
                 "0.8111",
@@ -3690,11 +3676,10 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.9590",
                 "0.9333..1.0000",
                 "OOD-02",
-                "$6/$48 cap",
                 "MV-108",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-107 audited; OOD-02 Step 1 merged, Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing",
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-105/MV-106/MV-107/OOD-02 token {tok!r} in rendered HTML")
 
@@ -3839,6 +3824,222 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.9411..0.9922",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-105/MV-106/MV-107 token {tok!r} did not propagate to rendered HTML")
+
+    def test_mv108_ood02_audited_metrics_headroom_and_mv109_mv110_status(self) -> None:
+        import ast
+        import inspect
+
+        from scripts import build_dev_log
+
+        live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+        self.assertEqual(live_todo["spend_usd"], "3.41")
+        self.assertEqual(live_todo["cap_usd"], "50")
+        self.assertEqual(live_todo["start_floor_usd"], "48")
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        for key in ("MV-108", "OOD-02"):
+            self.assertIn(key, readings, f"Missing audited reading entry: {key}")
+
+        # MV-108 audited Step 2 (D-112 two-layer zero-truncation MV-102 placement funnel -> local LLM verifier)
+        mv108 = readings["MV-108"]
+        self.assertEqual(mv108["source"], "docs/discovery/d112-mv102-zero-trunc-funnel-placement-results-r313.md")
+        self.assertEqual(mv108["status_label"], "Provisional")
+        for tok in (
+            "no_gain_over_mv103",
+            "longctx_funnel_neutral_or_mixed",
+            "two_layer_beats_funnel_only",
+            "two_layer_mv102_qwen2m_oof",
+            "0.6576",
+            "0.7898",
+            "1.3750",
+            "0.4756",
+            "+0.0157",
+        ):
+            self.assertIn(tok, mv108["reading"], f"Missing MV-108 metric {tok!r}")
+        for tok in ("5,208", "246", "989", "936", "53", "24 disjoint non-MV-33 docs", "0.00 USD"):
+            self.assertIn(tok, mv108["population"], f"Missing MV-108 population token {tok!r}")
+
+        # OOD-02 audited Step 2 (D-117 Track 1 blinded cloud DeepSeek 3rd-judge tie-breaker on public OOD-01)
+        ood02 = readings["OOD-02"]
+        self.assertEqual(ood02["source"], "docs/discovery/d117-ood02-deepseek-tiebreaker-results-r313.md")
+        self.assertEqual(ood02["status_label"], "Provisional")
+        for tok in (
+            "invalid_run",
+            "blocked_by_invalid_run",
+            "0.9850",
+            "0.9574",
+            "0.8067",
+            "$1.87",
+            "i9_violations=0",
+            "scope_or_limitation",
+            "epistemic_certainty",
+            "OOD-03",
+        ):
+            self.assertIn(tok, ood02["reading"], f"Missing OOD-02 metric {tok!r}")
+        for tok in ("40 public OOD-01 docs", "1,500", "300", "200", "deepseek-v4-pro", "$1.87", "I9"):
+            self.assertIn(tok, ood02["population"], f"Missing OOD-02 population token {tok!r}")
+
+        # Zero unused locals in render_html.
+        src = inspect.getsource(build_dev_log.render_html)
+        tree = ast.parse(src)
+        fn_node = tree.body[0]
+        assert isinstance(fn_node, ast.FunctionDef)
+        assigned: set[str] = set()
+        loaded: set[str] = set()
+        for node in ast.walk(fn_node):
+            if isinstance(node, ast.Name):
+                if isinstance(node.ctx, ast.Store):
+                    assigned.add(node.id)
+                elif isinstance(node.ctx, ast.Load):
+                    loaded.add(node.id)
+        unused_locals = sorted(name for name in (assigned - loaded) if not name.startswith("_"))
+        self.assertEqual(unused_locals, [], f"Unused locals in render_html: {unused_locals}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            out_dir = tmp_path / "mv108-ood02-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=_resolve_template_dir(tmp_path),
+            )
+            html_bytes = (out_dir / "index.html").read_bytes()
+            html_text = html_bytes.decode("utf-8")
+            build_dev_log.check_privacy(html_text)
+            self.assertLessEqual(len(html_bytes), 12400)
+            self.assertLessEqual(
+                len(html_bytes),
+                12100,
+                f"index.html is {len(html_bytes)} B (headroom {12400 - len(html_bytes)} B); expected <= 12,100 B (>= 300 B headroom)",
+            )
+
+            for tok in (
+                "MV-108",
+                "no_gain_over_mv103",
+                "longctx_funnel_neutral_or_mixed",
+                "two_layer_beats_funnel_only",
+                "0.6576",
+                "0.7898",
+                "1.3750",
+                "0.4756",
+                "OOD-02",
+                "invalid_run",
+                "blocked_by_invalid_run",
+                "0.9850",
+                "0.9574",
+                "0.8067",
+                "$1.87",
+                "i9=0",
+                "$3.41 / $50.00 USD",
+                "MV-109",
+                "MV-110",
+                "OOD-03",
+                str(live_todo["done_tasks"]),
+                str(live_todo["total_tasks"]),
+                "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
+            ):
+                self.assertIn(tok, html_text, f"Missing required MV-108/OOD-02/MV-109/MV-110 token {tok!r} in rendered HTML")
+
+            self.assertNotIn("MV-105–MV-107 audited; OOD-02 Step 2 live", html_text)
+            self.assertNotIn("OOD-02 Step 2 ($6/$48 cap) live; MV-108 Step 1 freezing", html_text)
+
+            # Dynamic parsing check on temp mutated markdown fixtures for MV-108 and OOD-02.
+            tmp_repo = tmp_path / "mutated-mv108-ood02"
+            (tmp_repo / "docs" / "discovery").mkdir(parents=True)
+
+            # 1) Mutated MV-108 markdown fixture
+            mv108_rel = "docs/discovery/d112-mv102-zero-trunc-funnel-placement-results-r313.md"
+            mv108_src = (REPO_ROOT / mv108_rel).read_text(encoding="utf-8")
+            mv108_muts = (
+                ("no_gain_over_mv103", "mv108_g05_mutated_verdict"),
+                ("longctx_funnel_neutral_or_mixed", "mv108_lctx_mutated_verdict"),
+                ("two_layer_beats_funnel_only", "mv108_tl_mutated_verdict"),
+                ("0.6576", "0.6811"),
+                ("0.7898", "0.8122"),
+                ("1.3750", "1.1250"),
+                ("0.4756", "0.4919"),
+                ("+0.0157", "+0.0244"),
+            )
+            mv108_mut_text = mv108_src
+            for old, new in mv108_muts:
+                self.assertIn(old, mv108_mut_text, f"Expected {old!r} in MV-108 source markdown")
+                mv108_mut_text = mv108_mut_text.replace(old, new)
+            (tmp_repo / mv108_rel).write_text(mv108_mut_text, encoding="utf-8")
+            parsed_mv108 = build_dev_log._parse_single_reading(
+                tmp_repo,
+                {"item": "MV-108", "path": mv108_rel, "kind": "mv108_zero_trunc_funnel_placement", "scope": "Mutated MV-108"},
+            )
+            self.assertIsNotNone(parsed_mv108)
+            assert parsed_mv108 is not None
+            for old, new in mv108_muts:
+                self.assertIn(new, parsed_mv108["reading"], f"Mutated MV-108 value {new!r} did not parse dynamically")
+                self.assertNotIn(old, parsed_mv108["reading"], f"Stale MV-108 literal {old!r} leaked into reading")
+
+            # 2) Mutated OOD-02 markdown fixture
+            ood02_rel = "docs/discovery/d117-ood02-deepseek-tiebreaker-results-r313.md"
+            ood02_src = (REPO_ROOT / ood02_rel).read_text(encoding="utf-8")
+            ood02_muts = (
+                ("`invalid_run`", "`ood02_int_mutated_verdict`"),
+                ("`blocked_by_invalid_run`", "`ood02_down_mutated_verdict`"),
+                ("`0.985000`", "`0.991200`"),
+                ("`0.957447`", "`0.968100`"),
+                ("`0.806667`", "`0.841200`"),
+                ("`$1.869818`", "`$2.341200`"),
+                ("| `i9_violations` | `0` |", "| `i9_violations` | `1` |"),
+            )
+            ood02_mut_text = ood02_src
+            for old, new in ood02_muts:
+                self.assertIn(old, ood02_mut_text, f"Expected {old!r} in OOD-02 source markdown")
+                ood02_mut_text = ood02_mut_text.replace(old, new)
+            (tmp_repo / ood02_rel).write_text(ood02_mut_text, encoding="utf-8")
+            parsed_ood02 = build_dev_log._parse_single_reading(
+                tmp_repo,
+                {"item": "OOD-02", "path": ood02_rel, "kind": "ood02_deepseek_tiebreaker", "scope": "Mutated OOD-02"},
+            )
+            self.assertIsNotNone(parsed_ood02)
+            assert parsed_ood02 is not None
+            for old, new in (
+                ("invalid_run", "ood02_int_mutated_verdict"),
+                ("blocked_by_invalid_run", "ood02_down_mutated_verdict"),
+                ("0.9850", "0.9912"),
+                ("0.9574", "0.9681"),
+                ("0.8067", "0.8412"),
+                ("$1.87", "$2.34"),
+                ("i9_violations=0", "i9_violations=1"),
+            ):
+                self.assertIn(new, parsed_ood02["reading"], f"Mutated OOD-02 value {new!r} did not parse dynamically")
+                self.assertNotIn(old, parsed_ood02["reading"], f"Stale OOD-02 literal {old!r} leaked into reading")
+
+            # Dynamic render_html propagation for mutated MV-108 and OOD-02 readings.
+            override = {"MV-108": parsed_mv108, "OOD-02": parsed_ood02}
+            mutated_readings = [
+                override.get(r["item"], dict(r))
+                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
+            ]
+            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+            mutated_html = build_dev_log.render_html(
+                live_todo,
+                decisions,
+                mutated_readings,
+                backlog_history=[{"date": "2026-12-17", "total": 485, "done": 196, "open": 289}],
+            )
+            for tok in (
+                "mv108_g05_mutated_verdict",
+                "mv108_lctx_mutated_verdict",
+                "mv108_tl_mutated_verdict",
+                "0.6811",
+                "0.8122",
+                "1.1250",
+                "0.4919",
+                "ood02_int_mutated_verdict",
+                "ood02_down_mutated_verdict",
+                "0.9912",
+                "0.9681",
+                "0.8412",
+                "$2.34",
+                "i9=1",
+            ):
+                self.assertIn(tok, mutated_html, f"Mutated MV-108/OOD-02 token {tok!r} did not propagate to rendered HTML")
 
     def test_a434_nits_dynamic_stall_parsing_and_no_stale_mv72_fallbacks(self) -> None:
         from scripts import build_dev_log
