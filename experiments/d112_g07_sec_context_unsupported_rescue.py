@@ -1076,7 +1076,9 @@ def select_length_debiased_intact_negatives(
     rng.shuffle(len_ge2_pool)
 
     cap = max(0, int(max_negatives))
-    if cap == 0 or (len(len1_pool) + len(len_ge2_pool)) <= cap:
+    if cap == 0:
+        return []
+    if (len(len1_pool) + len(len_ge2_pool)) <= cap:
         selected = len1_pool + len_ge2_pool
     else:
         half = cap // 2
@@ -1107,6 +1109,13 @@ def select_length_debiased_intact_negatives(
 
 
 # --- Step 2 Fast Layer: Two 5-Fold MV-84-Init ModernBERT-large Arms + Latency Benchmark -------------------------
+
+def _grad_accum_denom(b_num: int, n_batches: int, accum: int) -> int:
+    """Return micro-batch count in the gradient-accumulation window containing b_num."""
+    a = max(1, int(accum))
+    win_start = (int(b_num) // a) * a
+    return max(1, min(a, int(n_batches) - win_start))
+
 
 def _train_and_predict_fold_arm(
     *,
@@ -1187,7 +1196,7 @@ def _train_and_predict_fold_arm(
                 )
             ep_loss_vals.append(float(raw_loss.item()))
             is_accum_boundary = ((b_num + 1) % accum == 0) or ((b_num + 1) == n_batches)
-            denom = accum if ((b_num + 1) % accum == 0) else ((b_num % accum) + 1)
+            denom = _grad_accum_denom(b_num, n_batches, accum)
             (raw_loss / float(denom)).backward()
             if is_accum_boundary:
                 torch.nn.utils.clip_grad_norm_(model.parameters(), MAX_GRAD_NORM)
@@ -1832,6 +1841,18 @@ def evaluate(
         intact_n_sents = np.asarray(npz['intact_n_sents'], dtype=np.int64)
         ablated_n_sents = np.asarray(npz['ablated_n_sents'], dtype=np.int64)
         b1_n_sents = np.asarray(npz['b1_n_sents'], dtype=np.int64)
+        pair_folds = np.asarray(npz['pair_folds'], dtype=np.int64)
+        b1_folds = np.asarray(npz['b1_folds'], dtype=np.int64)
+        if not np.array_equal(intact_n_sents, np.asarray([int(p['intact_n_sents']) for p in pairs], dtype=np.int64)):
+            raise SystemExit('refused: oof_predictions.npz intact_n_sents mismatch vs dataset')
+        if not np.array_equal(ablated_n_sents, np.asarray([int(p['ablated_n_sents']) for p in pairs], dtype=np.int64)):
+            raise SystemExit('refused: oof_predictions.npz ablated_n_sents mismatch vs dataset')
+        if not np.array_equal(b1_n_sents, np.asarray([int(it['n_sents']) for it in b1_items], dtype=np.int64)):
+            raise SystemExit('refused: oof_predictions.npz b1_n_sents mismatch vs dataset')
+        if not np.array_equal(pair_folds, np.asarray([int(p['fold']) for p in pairs], dtype=np.int64)):
+            raise SystemExit('refused: oof_predictions.npz pair_folds mismatch vs dataset')
+        if not np.array_equal(b1_folds, np.asarray([int(it['fold']) for it in b1_items], dtype=np.int64)):
+            raise SystemExit('refused: oof_predictions.npz b1_folds mismatch vs dataset')
 
         so_int_logits = np.asarray(npz['sec_only_intact_logits'], dtype=np.float64)
         so_abl_logits = np.asarray(npz['sec_only_ablated_logits'], dtype=np.float64)
