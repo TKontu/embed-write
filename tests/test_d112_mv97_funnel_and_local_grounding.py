@@ -95,8 +95,8 @@ def _build_synthetic_mv100_fixture(
     mv91_results_path = fx96['mv91_results_path']
     mv93_results_path = fx96['mv93_results_path']
     mv96_dir = fx96['mv96_out']
-    units_path = root / 'units-sentence.jsonl'
-    vectors_dir = root / 'v3-vectors'
+    units_path = next(root.rglob('units-sentence.jsonl'))
+    vectors_dir = next(root.rglob('vectors-sentence.npy')).parent
     manifest94 = fx96['manifest']
 
     # Freeze MV-96 and populate synthetic MV-96 journals + results.json
@@ -458,14 +458,14 @@ class TestMV100FunnelAndLocalGrounding(unittest.TestCase):
                     )
                 self.assertIn('does not match arm', str(ctx.exception))
 
-            # Loopback fake LLM: injects <think> on call 4 and finish_reason=length truncation on call 5
-            call_seen = {'truncated_once': False}
+            # Loopback fake LLM: injects <think> once and finish_reason=length truncation once on live Part B
+            call_seen = {'truncated_once': False, 'think_once': False}
 
             def _handler(call_idx: int, body: dict):
                 self.assertEqual(body['max_tokens'], 16384)
                 usr = body['messages'][1]['content']
                 if '<<<TARGET_PARAGRAPH>>>' in usr:
-                    if not call_seen['truncated_once'] and call_idx >= 5:
+                    if not call_seen['truncated_once'] and call_idx >= 4:
                         call_seen['truncated_once'] = True
                         return 200, {
                             'choices': [{
@@ -481,7 +481,11 @@ class TestMV100FunnelAndLocalGrounding(unittest.TestCase):
                         'severity': 4,
                         'reason_code': 'no_local_evidence',
                     })
-                    text = f'<think>checking local evidence</think>\n{payload_json}' if call_idx == 4 else payload_json
+                    if not call_seen['think_once'] and call_idx >= 4:
+                        call_seen['think_once'] = True
+                        text = f'<think>checking local evidence</think>\n{payload_json}'
+                    else:
+                        text = payload_json
                     return 200, {'choices': [{'message': {'content': text}, 'finish_reason': 'stop'}]}
                 payload_json = json.dumps({'misplaced': True, 'score': 4, 'better_paragraph': 1})
                 return 200, {'choices': [{'message': {'content': payload_json}, 'finish_reason': 'stop'}]}
@@ -549,7 +553,7 @@ class TestMV100FunnelAndLocalGrounding(unittest.TestCase):
                     base_url='http://127.0.0.1:9292',
                     allow_loopback_test=True,
                 )
-            self.assertIn('mv96', str(ctx.exception).lower())
+            self.assertIn('mv-96', str(ctx.exception).lower())
 
     def test_evaluate_oof_logistic_parity_and_bootstrap(self) -> None:
         with tempfile.TemporaryDirectory() as td:
