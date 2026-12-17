@@ -108,6 +108,10 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(rep["steps"]["conversion_quality"]["counts"]["flags"]["no_headings"], 1)
         self.assert_private(text, printed)
 
+    def assert_no_zip_leak(self, text, tmp_root=None):
+        self.assertNotIn("BadZipFile", text)
+        self.assertNotIn("zip", text.lower())
+
     def test_corrupt_docx_counted_failed_privately(self):
         (self.src / "broken.docx").write_text(SECRET, encoding="utf-8")
         code, rep, text, printed = self.run_intake()
@@ -117,9 +121,31 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(rep["steps"]["annotation_sample"]["status"], "ok")
         self.assertEqual(rep["steps"]["conversion_quality"]["counts"]["flags"]
                          ["conversion_failed"], 1)
-        self.assertNotIn("BadZipFile", text)
-        self.assertNotIn("zip", text.lower())
+        self.assert_no_zip_leak(text)
         self.assert_private(text, printed)
+
+    def test_corrupt_docx_privacy_check_tolerates_zip_in_tempdir_path(self):
+        zip_tmp = Path(tempfile.mkdtemp(prefix="tmpzip-"))
+        self.addCleanup(shutil.rmtree, zip_tmp)
+        zip_src = zip_tmp / "src"
+        zip_src.mkdir()
+        for p in sorted(DEMO.glob("*.md")):
+            shutil.copy(p, zip_src / p.name)
+        (zip_src / "broken.docx").write_text(SECRET, encoding="utf-8")
+        zip_out = zip_tmp / "out"
+        so, se = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se):
+            code = intake.main(["run", str(zip_src), str(zip_out), "--genre", GENRE, "--force"])
+        self.assertEqual(code, 0)
+        text = (zip_out / intake.REPORT_NAME).read_text(encoding="utf-8")
+        printed = so.getvalue() + se.getvalue()
+        self.assertIn(str(zip_tmp), text)
+        self.assert_no_zip_leak(text, tmp_root=zip_tmp)
+        self.assert_private(text, printed)
+        with self.assertRaises(AssertionError):
+            self.assert_no_zip_leak(text + "\nBadZipFile", tmp_root=zip_tmp)
+        with self.assertRaises(AssertionError):
+            self.assert_no_zip_leak(text + "\nFile is not a zip file", tmp_root=zip_tmp)
 
     def test_failed_step_blocks_dependents(self):
         for p in self.src.iterdir():
