@@ -3,10 +3,10 @@
 > **Disclaimer (D-023, D-034, D-039, D-069, D-074, D-081, D-102, D-110, D-112, D-115, I9):** This is a strictly **LLM-built / provisional** Step 1 blind freeze for `MV-118` (`G-07.3` section-context & length-debiased fine-tuned `MV-84`-init `ModernBERT-large` unsupported-claim & evidence-ablation rescue + zero-new-LLM-cost two-layer decoupled-grounding fusion on `MV-104`/`MV-114`/`MV-116`'s exact frozen `250` `all_eligible_250` grounded claim+evidence paragraphs, `203` `len_ge2_both` pairs, `74` `mv94_b2_74_slice` parity pairs, and `374` unperturbed `B1` `C5_high_conf` paragraphs stratified into `b1_len1` and `b1_len_ge2` across `24` non-MV-33 discovery documents / `5` verbatim `MV-84` document folds; Round 241, freezing ahead per D-102). It is **NOT** a `G-07` pass, is **NOT** MV-46's final operator-edited scheme, carries **zero expert or operator judgment**, keeps locked private `test_half` completely untouched, and **decides nothing for MV-33, MV-43, MV-44, or MV-46**. Step 1 enforced strict D-034 blindness: **zero LLM calls**, **zero GPU fits**, **zero `numpy.load` calls**, **zero model weight loads**, **zero reads or JSON parsing of real corpus text, labels, predictions, vectors, or upstream `results.json`**, and **`$0.00` USD** cloud spend (100% offline invariant I9).
 
 - **Row & lane:** MV-118 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A551` (2026-12-17).
-- **Module & tests:** `experiments/d112_g07_sec_context_unsupported_rescue.py` (`verify_inputs`, `freeze`, `verify_freeze`, `format_section_with_target_para`, `_extract_mv84_role_classes`, `_extract_mv84_mark_yes_idx`, `select_length_debiased_intact_negatives`, `fit`, `evaluate`, `evaluate_verdicts`, CLI; caller: CLI, unwired in product code by design until `G-07` passes), `tests/test_d112_g07_sec_context_unsupported_rescue.py` (`6` tests, `0` failed, `0` skipped; TDD red commit `b0e41e9df98f` under `gq` lease `3da34c7b1d`, TDD green commit `abaf3e9b738a` under `gq` lease `02285a6bf1`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py`, `analysis/*.py`, `docs/todo*.md`, `docs/decisions.md`, and all prior `output/moves/` directories unmodified.
+- **Module & tests:** `experiments/d112_g07_sec_context_unsupported_rescue.py` (`verify_inputs`, `freeze`, `verify_freeze`, `format_section_with_target_para`, `_extract_mv84_role_classes`, `_extract_mv84_mark_yes_idx`, `select_length_debiased_intact_negatives`, `_grad_accum_denom`, `fit`, `evaluate`, `evaluate_verdicts`, CLI; caller: CLI, unwired in product code by design until `G-07` passes), `tests/test_d112_g07_sec_context_unsupported_rescue.py` (`7` tests, `0` failed, `0` skipped; initial TDD red `b0e41e9df98f` lease `3da34c7b1d`, initial TDD green `abaf3e9b738a` lease `02285a6bf1`, repair TDD red `d03bb777063d` lease `4e15f8f35d`, repair TDD green `295b051b852d` lease `838d47e5bc`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py`, `analysis/*.py`, `docs/todo*.md`, `docs/decisions.md`, and all prior `output/moves/` directories unmodified.
 - **Preregistration record:** `experiments/preregistration/d112_g07_sec_context_unsupported_rescue.json` (full-section `[TARGET_PARA]` & length-debiased negative specs, 2-arm 5-fold `MV-84`-init `ModernBERT-large` & latency specs, 5-arm evaluation & `MV-103`/`MV-104`/`MV-114` parity lock specs, `B1` `b1_len1`/`b1_len_ge2` stratification, seeds, exhaustive 4-axis pre-registered verdict rules, Step 2 `gq` commands, `15` code SHA-256 digests, and `29` pinned upstream raw-byte SHA-256 digests across `7` groups; zero corpus text, zero document IDs, zero section IDs, zero headings).
 - **Private freeze folder:** `/work/embed-write/output/moves/mv118-r313/` containing strictly `1` file after Step 1 (`freeze.json`; `step2_run = false`, `upstream_json_parsed = false`, `np_load_called = false`, `model_weights_loaded = false`, `gpu_fits_run = 0`, `requests_sent = 0`, `cloud_spend_usd = 0.0`).
-- **Freeze & verify-freeze evidence:** `freeze` + `verify-freeze` under `gq` lease `2e45af584d` (`cpu:2`, thread cap `2`), exit `0`, `step2_run = false`, `ok = true`, `files = ["freeze.json"]`.
+- **Freeze & verify-freeze evidence:** `freeze` + `verify-freeze` under `gq` lease `1450dfa371` (`cpu:2`, thread cap `2`), exit `0`, `step2_run = false`, `ok = true`, `files = ["freeze.json"]`.
 
 ## Scientific Objective & Strict Step-1 Blindness (D-034, D-102, D-112, D-115, I9)
 
@@ -58,17 +58,19 @@ MV-118 Step 2 (`verify-freeze` -> `fit` -> `evaluate`) executes **only after** t
 
 | Step | Lease ID | Claim | Thread Cap | Exit | Outcome |
 | --- | --- | --- | ---: | ---: | --- |
-| TDD red (`b0e41e9df98f`) | `3da34c7b1d` | `cpu:2` | 2 | 1 | Intended `ImportError` before module creation |
-| TDD green (`abaf3e9b738a`) | `02285a6bf1` | `cpu:2` | 2 | 0 | `6` tests OK, `0` failed, `0` skipped (`0.366 s`) |
-| Step 1 `freeze` + `verify-freeze` | `2e45af584d` | `cpu:2` | 2 | 0 | `ok = true`, `step2_run = false`, strictly `1` private file (`freeze.json`), all `29` upstream raw-byte SHA-256s verified |
+| Initial TDD red (`b0e41e9df98f`) | `3da34c7b1d` | `cpu:2` | 2 | 1 | Intended `ImportError` before module creation |
+| Initial TDD green (`abaf3e9b738a`) | `02285a6bf1` | `cpu:2` | 2 | 0 | `6` tests OK, `0` failed, `0` skipped (`0.366 s`) |
+| Repair TDD red (`d03bb777063d`) | `4e15f8f35d` | `cpu:2` | 2 | 1 | Intended `1` error + `2` failures for `_grad_accum_denom`, `max_negatives=0`, NPZ metadata check |
+| Repair TDD green (`295b051b852d`) | `838d47e5bc` | `cpu:2` | 2 | 0 | `7` tests OK, `0` failed, `0` skipped (`0.361 s`) |
+| Step 1 re-freeze + `verify-freeze` | `1450dfa371` | `cpu:2` | 2 | 0 | `ok = true`, `step2_run = false`, strictly `1` private file (`freeze.json`), all `29` upstream raw-byte SHA-256s verified |
 
 ## Pinned Hashes (sha256)
 
 - **MV-118 Step 1 private file (`/work/embed-write/output/moves/mv118-r313/`):**
-  - `freeze.json`: `020257bbf7243d2d9815e2ce51b619ae9a1cabb3ef94bd5af7dce8de8c989f08`
+  - `freeze.json`: `d9a3357b0570e187e8c3f560c27c0487ef344d945f44871123e2bf087ca8fdc3`
 - **Tracked preregistration & code:**
-  - `experiments/preregistration/d112_g07_sec_context_unsupported_rescue.json`: `7b17fa5e2ad1171ddec9e252dfe2c2a99e752a46a0d0cfa58175d2fa1fcf37c7`
-  - `experiments/d112_g07_sec_context_unsupported_rescue.py`: `2e62ca2d390c1a9c3d9ce55776a909303d430db6dac054bd916f7980bc176bb9`
+  - `experiments/preregistration/d112_g07_sec_context_unsupported_rescue.json`: `ebc15852cb3b733129b26d56217a84c2b8c779e9d350976069986b116f0fea31`
+  - `experiments/d112_g07_sec_context_unsupported_rescue.py`: `78af8f5738180e6ad6e79d0c0f0f81e8c3134d022a6992ea01ec2448984ee726`
   - `experiments/d112_g07_zeroshot_nli_ablation_rescue.py`: `2af442f66087cd5e77e4bda7e0cb0333947f44296326b15639e804f5b5c2ec55`
   - `experiments/d112_g07_fast_unsupported_ablation.py`: `17da2f922f33f641b0b07c88572023eb51bd4e9e28640580f6435c783c8cd9d3`
   - `experiments/d112_g07_support_retrieval_and_cross_para.py`: `8504410f2e639e8f3984d2d3ce3ea9066c4f2cfad66fe73d9ff20e1c4839b51e`
@@ -78,7 +80,7 @@ MV-118 Step 2 (`verify-freeze` -> `fit` -> `evaluate`) executes **only after** t
   - `experiments/d112_slow_verifier_scaling.py`: `53f0ca2dad5d5e7e1b524c07b8bc18ae754736202a7d8c52e8f0884fe7f68867`
   - `experiments/d112_two_layer_slow_verifier.py`: `0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2`
   - `experiments/d112_5x_g05_operational_rescue.py`: `9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70`
-  - `experiments/d112_5x_g05_operational_discovery.py`: `0df701003bd01c0d1619dd584e03a0097f5aec9c46fe736f0393faaacd18ccf`
+  - `experiments/d112_5x_g05_operational_discovery.py`: `0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf`
   - `experiments/d112_placement_discovery.py`: `2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a`
   - `experiments/d116_public_ood_eval.py`: `7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2`
   - `experiments/move_tagger_multi.py`: `8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d`
