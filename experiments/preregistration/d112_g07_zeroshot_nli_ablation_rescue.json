@@ -1,6 +1,6 @@
 {
   "status": "frozen",
-  "freeze_sha256": "8e34e12a81dadfc8415a2182d124897f74bc38e19f46877e704f87373d94f71a",
+  "freeze_sha256": "2185f1b627c2dae0c2e355d7c16f75c4c022cb9df00ffc72edd3069d87c8cd77",
   "gate": "d112_g07_zeroshot_nli_ablation_rescue",
   "row": "MV-116",
   "decision": "D-112",
@@ -208,7 +208,7 @@
     "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write MV-116 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_zeroshot_nli_ablation_rescue evaluate --out /work/embed-write/output/moves/mv116-r313 --record experiments/preregistration/d112_g07_zeroshot_nli_ablation_rescue.json"
   },
   "code_sha256": {
-    "d112_g07_zeroshot_nli_ablation_rescue.py": "571673b1d20603a353299db8cf3e92504054e8dfe887d02edd2a074c4a71c59d",
+    "d112_g07_zeroshot_nli_ablation_rescue.py": "2af442f66087cd5e77e4bda7e0cb0333947f44296326b15639e804f5b5c2ec55",
     "d112_g07_fast_unsupported_ablation.py": "17da2f922f33f641b0b07c88572023eb51bd4e9e28640580f6435c783c8cd9d3",
     "d112_g07_zeroshot_nli_support_rescue.py": "2405cec2c23634e1392a58ac225e776393237bb427674a25e1b5cfd64e34c30d",
     "d112_mv99_funnel_and_decoupled_grounding.py": "61e1dca7c6749c18a4d70a57e65c433afe3c7016a176f88f698845e7007ab749",

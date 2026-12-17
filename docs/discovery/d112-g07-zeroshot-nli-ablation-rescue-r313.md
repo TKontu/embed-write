@@ -3,10 +3,10 @@
 > **Disclaimer (D-023, D-034, D-039, D-069, D-074, D-081, D-102, D-110, D-112, D-115, I9):** This is a strictly **LLM-built / provisional** D-112 discovery freeze, freezing the next RTX 3090 zero-shot cross-encoder evidence-ablation scoring run ahead per D-102. It is **NOT** a `G-07` pass, is **NOT** MV-46's final operator-edited scheme, carries **zero expert or operator judgment**, keeps locked private `test_half` completely untouched, and **decides nothing for MV-33, MV-43, MV-44, or MV-46**. Step 1 enforced strict D-034 blindness: **zero real-data reads**, **zero JSON/JSONL/NPZ parsing of any upstream file** (raw-byte SHA-256 hashing of all `22` pinned upstream files ONLY, with HF snapshot symlinks resolved via `realpath`), **zero `numpy.load` calls**, **zero model weight loads**, **zero GPU runs**, **zero LLM calls**, and **`$0.00` USD** cloud spend.
 
 - **Row & lane:** MV-116 Step 1 of `docs/todo-09-corpus.md`, lane `R313/A547` (2026-12-17).
-- **Module & tests:** `experiments/d112_g07_zeroshot_nli_ablation_rescue.py` (`verify_inputs`, `freeze`, `verify_freeze`, `select_primary_claim_and_contexts`, `score`, `evaluate`, `evaluate_verdicts`, `check_factcg_polarity_logits`, `check_nli_polarity_logits`, CLI; caller: CLI, unwired in product code by design until `G-07` passes), `tests/test_d112_g07_zeroshot_nli_ablation_rescue.py` (`5` tests, `0` failed, `0` skipped; TDD red commit `bb0dfc1e4a1a8d4a313061b693906fc98ac23e16` under `gq` lease `3c36295763`, green under `gq` lease `43be454ea0`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py` modules, `analysis/*.py`, `docs/todo*.md`, `docs/decisions.md`, and prior `output/moves/` directories unmodified.
+- **Module & tests:** `experiments/d112_g07_zeroshot_nli_ablation_rescue.py` (`verify_inputs`, `freeze`, `verify_freeze`, `select_primary_claim_and_contexts`, `score`, `evaluate`, `evaluate_verdicts`, `check_factcg_polarity_logits`, `check_nli_polarity_logits`, `_extract_mv84_role_classes`, CLI; caller: CLI, unwired in product code by design until `G-07` passes), `tests/test_d112_g07_zeroshot_nli_ablation_rescue.py` (`6` tests, `0` failed, `0` skipped; initial TDD red `bb0dfc1e4a1a8d4a313061b693906fc98ac23e16` under `gq` lease `3c36295763` / green `43be454ea0`; `A547-2` repair TDD red `0366675c0da28328ac0f46c039631c418264d13f` under `gq` lease `eec7642698` / green under `gq` lease `0086b45f2c`, `cpu:2`, `OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2`). Leaves all prior `experiments/*.py` modules, `analysis/*.py`, `docs/todo*.md`, `docs/decisions.md`, and prior `output/moves/` directories unmodified.
 - **Preregistration record:** `experiments/preregistration/d112_g07_zeroshot_nli_ablation_rescue.json` (zero-shot scoring spec for `FactCG-DeBERTa-v3-Large` with `factcg_grounded_label_idx = 1` and `MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli` with `id2label = {0: "entailment", 1: "neutral", 2: "contradiction"}`, zero-leakage MV-84 OOF primary-claim selection rule, RTX 3090 single-paragraph section-context latency benchmark spec for both models, `<= 1e-12` parity lock against `MV-103` and `MV-104`, `len_ge2_both` length-controlled diagnostic slice, seeds, exhaustive 4-axis pre-registered verdict rules, Step 2 commands, and raw-byte SHA-256 digests for all `22` pinned upstream files; zero private corpus text, zero document IDs, zero section IDs, zero headings).
 - **Private freeze folder:** `/work/embed-write/output/moves/mv116-r313/` containing strictly `1` file after Step 1 (`freeze.json`; `step2_run = false`, `upstream_json_parsed = false`, `np_load_called = false`, `model_weights_loaded = false`, `gpu_runs = 0`, `requests_sent = 0`, `cloud_spend_usd = 0.0`).
-- **Freeze & verify-freeze evidence:** `freeze` + `verify-freeze` under `gq` lease `2d6d9e4baf` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
+- **Freeze & verify-freeze evidence:** `freeze` + `verify-freeze` under `gq` lease `0086b45f2c` (`cpu:2`, thread cap `2`), exit `0`, `ok = true`.
 
 ## Scientific Objective & Strict Step-1 Blindness (D-034, D-039, D-102, D-112, D-115)
 
@@ -19,7 +19,7 @@
    - Aggregates section-wide features (`sec_max_factcg_grounded_logit`, `sec_mean_top2_factcg_grounded_logit`, `sec_max_nli_entail_minus_contra`, `sec_max_nli_entail_logit`, `sec_min_nli_contra_logit`, `sec_max_nli_contra_logit`) AND intra-paragraph features (`para_max_factcg_grounded_logit`, `para_max_nli_entail_minus_contra`, `para_context_empty`; deterministic neutral fallback `0.0` when `p \ {c*}` is empty).
    - Saves `zeroshot_ablation_scores.npz`, `score_summary.json`, and `latency_benchmark.json` (RTX 3090 single-paragraph section-context batched pure-inference `median_ms`, `p95_ms`, `mean_ms`, `pct_under_250ms`, `peak_vram_mb` for both `factcg` and `deberta_nli` after `5` warmup paragraphs and `50` timed paragraphs with `torch.cuda.synchronize()`).
 2. **5-Fold Doc-Held-Out Evaluation (`evaluate` in Step 2, `BOOT_SEED = 116100`, `2,000`-draw whole-doc cluster bootstrap over `24` docs):**
-   - Verifies `<= 1e-12` parity against audited `MV-103` (`decoupled_qwen38_27b` `ablation_roc_auc = 0.7867`, `b1_flags_per_doc = 9.7500`, `decoupled_qwen4_35b`, `decoupled_2m_qwen`) and `MV-104` denominators.
+   - Verifies `<= 1e-12` parity against audited `MV-103` (`decoupled_qwen38_27b` `ablation_roc_auc = 0.7750`, `b1_flags_per_doc = 9.7500`; `decoupled_qwen4_35b` `ablation_roc_auc = 0.7867`; `decoupled_2m_qwen`) and `MV-104` denominators.
    - Evaluates **`6` primary arms** across `all_eligible_250`, `mv94_b2_74_slice`, `b1_unperturbed_374`, and the strictly length-controlled diagnostic slice `len_ge2_both` (pairs where both intact and ablated paragraphs have `>= 2` sentences):
      1. `factcg_sec_zeroshot`: raw `-sec_max_factcg_grounded_logit` for rank-invariant ablation metrics + strictly 5-fold OOF Platt calibration for `p >= 0.50` / `p >= 0.70` binary flag rates and B1 volume.
      2. `deberta_nli_sec_zeroshot`: raw `-sec_max_nli_entail_minus_contra` + strictly 5-fold OOF Platt calibration for binary flag rates and B1 volume.
@@ -60,15 +60,17 @@ MV-116 Step 2 (`verify-freeze` -> `score` -> `evaluate`) executes **only after**
 | --- | --- | --- | ---: | ---: | --- |
 | TDD red (`bb0dfc1e4a1a`) | `3c36295763` | `cpu:2` | 2 | 1 | Intended `ImportError` before module creation |
 | TDD green | `43be454ea0` | `cpu:2` | 2 | 0 | `5` tests OK, `0` failed, `0` skipped (`1.287 s`) |
-| Step 1 `freeze` + `verify-freeze` | `2d6d9e4baf` | `cpu:2` | 2 | 0 | `ok = true`, `22` upstream raw-byte hashes via `realpath`, `0` upstream reads, `0` `np.load`, `0` weight loads, `0` GPU runs, `0` LLM calls, `$0.00` USD |
+| Step 1 `freeze` + `verify-freeze` (A547-1) | `2d6d9e4baf` | `cpu:2` | 2 | 0 | `ok = true`, `22` upstream raw-byte hashes via `realpath` |
+| Repair TDD red (`0366675c0da2`) | `eec7642698` | `cpu:2` | 2 | 1 | Intended `SystemExit` on real `plan["roles"]` schema & missing `_extract_mv84_role_classes` |
+| Repair TDD green + `freeze` + `verify-freeze` (A547-2) | `0086b45f2c` | `cpu:2` | 2 | 0 | `6` tests OK (`0.685 s`), `ok = true`, `22` upstream raw-byte hashes via `realpath`, `0` upstream reads, `0` `np.load`, `0` weight loads, `0` GPU runs, `0` LLM calls, `$0.00` USD |
 
 ## Pinned Hashes (sha256)
 
 - **MV-116 Step 1 private file (`/work/embed-write/output/moves/mv116-r313/`):**
-  - `freeze.json`: `8e34e12a81dadfc8415a2182d124897f74bc38e19f46877e704f87373d94f71a`
+  - `freeze.json`: `2185f1b627c2dae0c2e355d7c16f75c4c022cb9df00ffc72edd3069d87c8cd77`
 - **Tracked preregistration & code:**
-  - `experiments/preregistration/d112_g07_zeroshot_nli_ablation_rescue.json`: `3aee2902e5dfa1dc0fbd3223b6f1163b3b11eb61bdb2e56a02e7c9deb44de713`
-  - `experiments/d112_g07_zeroshot_nli_ablation_rescue.py`: `571673b1d20603a353299db8cf3e92504054e8dfe887d02edd2a074c4a71c59d`
+  - `experiments/preregistration/d112_g07_zeroshot_nli_ablation_rescue.json`: `8fc8b573995d7612604029e6fae45627e56a14e0448e09e822b208977178d63d`
+  - `experiments/d112_g07_zeroshot_nli_ablation_rescue.py`: `2af442f66087cd5e77e4bda7e0cb0333947f44296326b15639e804f5b5c2ec55`
 - **Upstream audited inputs (`mv84` 4, `mv94` 2, `mv103` 4, `mv104` 2, `factcg` 5, `deberta_nli` 5):** all `22` upstream raw-byte SHA-256 digests are pinned verbatim in `experiments/preregistration/d112_g07_zeroshot_nli_ablation_rescue.json`.
 
 ## Step 2 Commands (Only After Step 1 Passes D-034 Review & Merges)

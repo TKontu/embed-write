@@ -674,6 +674,33 @@ def select_primary_claim_and_contexts(
     }
 
 
+def _extract_mv84_role_classes(plan: dict[str, Any]) -> list[str]:
+    """Extract role classes from mv84/plan.json, supporting both top-level roles and legacy heads.role.classes."""
+    if not isinstance(plan, dict):
+        raise SystemExit('refused: mv84/plan.json must be a JSON object')
+
+    def _validate(val: Any, label: str) -> list[str]:
+        if not isinstance(val, list) or not val or not all(isinstance(x, str) and bool(x.strip()) for x in val):
+            raise SystemExit(f'refused: mv84/plan.json {label} must be a non-empty list of strings')
+        return list(val)
+
+    top_roles: list[str] | None = None
+    if 'roles' in plan and plan['roles'] is not None:
+        top_roles = _validate(plan['roles'], 'roles')
+
+    legacy_roles: list[str] | None = None
+    heads = plan.get('heads')
+    role_head = heads.get('role') if isinstance(heads, dict) else None
+    if isinstance(role_head, dict) and 'classes' in role_head and role_head['classes'] is not None:
+        legacy_roles = _validate(role_head['classes'], 'heads.role.classes')
+
+    if top_roles is None and legacy_roles is None:
+        raise SystemExit('refused: mv84/plan.json missing roles and heads.role.classes')
+    if top_roles is not None and legacy_roles is not None and top_roles != legacy_roles:
+        raise SystemExit('refused: mv84/plan.json roles disagrees with heads.role.classes')
+    return top_roles if top_roles is not None else legacy_roles  # type: ignore[return-value]
+
+
 def _load_mv116_dataset(
     mv84_dir: Path,
     mv94_dir: Path,
@@ -687,9 +714,7 @@ def _load_mv116_dataset(
     mv104_dir = Path(mv104_dir)
 
     plan = mtm._load_json(mv84_dir / 'plan.json', 'mv84/plan.json')
-    role_classes = list(((plan.get('heads') or {}).get('role') or {}).get('classes') or [])
-    if not role_classes:
-        raise SystemExit('refused: mv84/plan.json missing heads.role.classes')
+    role_classes = _extract_mv84_role_classes(plan)
     unsupported_role_idxs = [i for i, r in enumerate(role_classes) if r in UNSUPPORTED_ROLES]
     if not unsupported_role_idxs:
         raise SystemExit('refused: mv84/plan.json contains none of UNSUPPORTED_ROLES')
