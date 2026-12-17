@@ -239,7 +239,7 @@ def _build_synthetic_fixture(
     (mv94 / 'results.json').write_text(json.dumps({'row': 'MV-94', 'ok': True}), encoding='utf-8')
     (mv103_dir / 'funnel_manifest.json').write_text(json.dumps(funnel_manifest), encoding='utf-8')
 
-    # Synthetic MV-103 Part B decoupled journals
+    # Synthetic MV-103 Part B decoupled journals (exact mv96._load_ok_journal schema: item_id, status, parsed)
     q4_journal: list[dict] = []
     q38_journal: list[dict] = []
     for it in b1_items:
@@ -248,22 +248,26 @@ def _build_synthetic_fixture(
         q4_journal.append({
             'item_id': it['item_id'],
             'status': 'ok',
-            'makes_substantive_claim': True,
-            'evidence_support_score': s4,
-            'local_evidence_present': s4 >= 4,
-            'evidence_count': max(0, s4 - 3),
-            'unsupported': s4 <= 3,
-            'reason_code': 'no_local_evidence' if s4 <= 3 else 'partial_evidence',
+            'parsed': {
+                'makes_substantive_claim': True,
+                'evidence_support_score': s4,
+                'local_evidence_present': s4 >= 4,
+                'evidence_count': max(0, s4 - 3),
+                'unsupported': s4 <= 3,
+                'reason_code': 'no_local_evidence' if s4 <= 3 else 'partial_evidence',
+            },
         })
         q38_journal.append({
             'item_id': it['item_id'],
             'status': 'ok',
-            'makes_substantive_claim': True,
-            'evidence_support_score': s38,
-            'local_evidence_present': s38 >= 4,
-            'evidence_count': max(0, s38 - 3),
-            'unsupported': s38 <= 3,
-            'reason_code': 'no_local_evidence' if s38 <= 3 else 'partial_evidence',
+            'parsed': {
+                'makes_substantive_claim': True,
+                'evidence_support_score': s38,
+                'local_evidence_present': s38 >= 4,
+                'evidence_count': max(0, s38 - 3),
+                'unsupported': s38 <= 3,
+                'reason_code': 'no_local_evidence' if s38 <= 3 else 'partial_evidence',
+            },
         })
     for it in b2_items:
         is_abl = it['condition'] == 'ablated'
@@ -272,22 +276,26 @@ def _build_synthetic_fixture(
         q4_journal.append({
             'item_id': it['item_id'],
             'status': 'ok',
-            'makes_substantive_claim': True,
-            'evidence_support_score': s4,
-            'local_evidence_present': not is_abl,
-            'evidence_count': 0 if is_abl else 2,
-            'unsupported': s4 <= 3,
-            'reason_code': 'no_local_evidence' if s4 <= 3 else 'grounded',
+            'parsed': {
+                'makes_substantive_claim': True,
+                'evidence_support_score': s4,
+                'local_evidence_present': not is_abl,
+                'evidence_count': 0 if is_abl else 2,
+                'unsupported': s4 <= 3,
+                'reason_code': 'no_local_evidence' if s4 <= 3 else 'grounded',
+            },
         })
         q38_journal.append({
             'item_id': it['item_id'],
             'status': 'ok',
-            'makes_substantive_claim': True,
-            'evidence_support_score': s38,
-            'local_evidence_present': not is_abl,
-            'evidence_count': 0 if is_abl else 2,
-            'unsupported': s38 <= 3,
-            'reason_code': 'no_local_evidence' if s38 <= 3 else 'grounded',
+            'parsed': {
+                'makes_substantive_claim': True,
+                'evidence_support_score': s38,
+                'local_evidence_present': not is_abl,
+                'evidence_count': 0 if is_abl else 2,
+                'unsupported': s38 <= 3,
+                'reason_code': 'no_local_evidence' if s38 <= 3 else 'grounded',
+            },
         })
 
     (mv103_dir / 'part_b_qwen4_35b.jsonl').write_text(
@@ -298,8 +306,8 @@ def _build_synthetic_fixture(
     )
 
     # Compute exact MV-103 Part B results.json for <= 1e-12 parity check
-    j4 = {r['item_id']: r for r in q4_journal}
-    j38 = {r['item_id']: r for r in q38_journal}
+    j4 = {r['item_id']: r['parsed'] for r in q4_journal}
+    j38 = {r['item_id']: r['parsed'] for r in q38_journal}
     b1_docs = [it['doc'] for it in b1_items]
     pairs_map: dict[str, dict[str, dict]] = {}
     for it in b2_items:
@@ -821,8 +829,8 @@ class TestMV114FastUnsupportedAblation(unittest.TestCase):
         self.assertEqual(v3['g07_3_fast_vs_slow_verdict'], 'slow_mv103_remains_superior')
         self.assertEqual(v3['g07_3_b1_volume_verdict'], 'fast_b1_unrescued_or_insensitive')
 
-        # Case 4: Fail-closed on None, NaN, inf, bool, <= 0 latency
-        for bad in (None, float('nan'), float('inf'), float('-inf'), True, False, 0.0, -5.0):
+        # Case 4: Fail-closed on None, NaN, inf, -inf, bool across all 4 axes
+        for bad in (None, float('nan'), float('inf'), float('-inf'), True, False):
             vb = mod.evaluate_verdicts(*_mk(
                 ae_auc=bad, ae_lo=bad, b2_auc=bad, b2_lo=bad,
                 slow_auc=bad, d_fast_lo=bad, d_tl38_lo=bad, d_tl2m_lo=bad,
@@ -834,6 +842,11 @@ class TestMV114FastUnsupportedAblation(unittest.TestCase):
                 'g07_3_b1_volume_verdict': 'fast_b1_unrescued_or_insensitive',
                 'trained_latency_viability_verdict': 'above_100ms_per_paragraph',
             })
+
+        # Case 5: Non-positive latency is fail-closed
+        for bad_lat in (0.0, -5.0):
+            vl = mod.evaluate_verdicts(*_mk(med_ms=bad_lat))
+            self.assertEqual(vl['trained_latency_viability_verdict'], 'above_100ms_per_paragraph')
 
     def test_cli_freeze_verify_freeze_and_step2_commands(self) -> None:
         with tempfile.TemporaryDirectory() as td:
