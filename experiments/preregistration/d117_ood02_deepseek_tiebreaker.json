@@ -3,13 +3,13 @@
   "gate": "d117_ood02_deepseek_tiebreaker",
   "decision": "D-117",
   "version": "d117-ood02-deepseek-tiebreaker-v1",
-  "frozen_utc": "2026-12-17T05:23:52+00:00",
+  "frozen_utc": "2026-12-17T05:45:05+00:00",
   "disclaimer": "Strictly LLM-built / provisional blinded cloud DeepSeek 3rd-judge tie-breaker on public OOD-01 disagreements (D-117, D-116, D-110, D-034, D-094, Invariant I9). Uses exclusively verified permissive-license arXiv papers and US public-domain Project Gutenberg non-fiction prose from output/public-ood-eval/; private corpus (input/ and output/moves/) is strictly untouched and never read or transmitted. NOT a gate pass, NOT MV-46 final operator-edited scheme, carries zero expert/operator judgment, and decides nothing for MV-33, MV-43, MV-44, or MV-46.",
   "step2_run": false,
   "requests_sent": 0,
   "actual_spend_usd": 0.0,
   "i9_violations": 0,
-  "gq_lease_id": "82a8b0ba38",
+  "gq_lease_id": "4b9e4bef97",
   "ood_dir": "/work/embed-write/output/public-ood-eval",
   "n_documents": 40,
   "license_counts": {
@@ -60,10 +60,11 @@
       "offpeak_input_hit_per_1m_usd": 0.022,
       "offpeak_output_per_1m_usd": 1.98,
       "concurrency_limit": 5,
-      "track1_expected_input_tokens": 1045000,
-      "track1_expected_output_tokens": 155000,
-      "track1_frozen_estimate_usd": 2.0,
-      "track1_run_cap_usd": 3.0
+      "track1_expected_batches": 656,
+      "track1_expected_input_tokens": 2000000,
+      "track1_expected_output_tokens": 200000,
+      "track1_frozen_estimate_usd": 4.0,
+      "track1_run_cap_usd": 6.0
     },
     "all_model_rates": {
       "deepseek-v4-pro": {
@@ -75,10 +76,11 @@
         "offpeak_input_hit_per_1m_usd": 0.022,
         "offpeak_output_per_1m_usd": 1.98,
         "concurrency_limit": 5,
-        "track1_expected_input_tokens": 1045000,
-        "track1_expected_output_tokens": 155000,
-        "track1_frozen_estimate_usd": 2.0,
-        "track1_run_cap_usd": 3.0
+        "track1_expected_batches": 656,
+        "track1_expected_input_tokens": 2000000,
+        "track1_expected_output_tokens": 200000,
+        "track1_frozen_estimate_usd": 4.0,
+        "track1_run_cap_usd": 6.0
       },
       "deepseek-flash": {
         "model_version": "DeepSeek-V4.1-Flash-1214",
@@ -89,18 +91,20 @@
         "offpeak_input_hit_per_1m_usd": 0.003,
         "offpeak_output_per_1m_usd": 0.6,
         "concurrency_limit": 2500,
-        "track1_expected_input_tokens": 1045000,
-        "track1_expected_output_tokens": 155000,
-        "track1_frozen_estimate_usd": 0.5,
-        "track1_run_cap_usd": 0.75
+        "track1_expected_batches": 656,
+        "track1_expected_input_tokens": 2000000,
+        "track1_expected_output_tokens": 200000,
+        "track1_frozen_estimate_usd": 1.0,
+        "track1_run_cap_usd": 1.5
       }
     },
     "prior_project_spend_usd": 1.54,
     "run_cap_multiplier": 1.5,
-    "frozen_estimate_usd": 2.0,
-    "run_cap_usd": 3.0,
+    "expected_batches": 656,
+    "frozen_estimate_usd": 4.0,
+    "run_cap_usd": 6.0,
     "cumulative_ceiling_usd": 48.0,
-    "max_cumulative_exposure_usd": 4.54
+    "max_cumulative_exposure_usd": 7.54
   },
   "prompt_sha256": {
     "role_system_prompt": "b223399177302215c3307b65dcc748fddabb5c675ebc89951c7a1f650766188a",
@@ -115,7 +119,7 @@
     "results.json": "6211f5785c8ed02ef97be050d1bdd73a3eb81d508cdf9dd7fa4bac90f8c39927"
   },
   "code_sha256": {
-    "experiments/d117_ood02_deepseek_tiebreaker.py": "3ef2b7a19cb43ba7ba38cb58552a7cb070003cc107c574e4c23f47ab9b2696d3",
+    "experiments/d117_ood02_deepseek_tiebreaker.py": "d653843e1d4fc3fc7908a05e39c873bcfa2d2475f73f50131c70fb7b1758c012",
     "docs/discovery/d117-carbon-rubric-advisory-r313.md": "8997bee68be97d4b6716c57b4299194d7117bb8aca86a7dd25373b89df08ad32"
   },
   "verdict_rules": {
@@ -138,6 +142,6 @@
       "destabilizes_core_roles_abort": "control_role_kappa < 0.80 or control_roles_1_4_kappa < 0.80"
     }
   },
-  "freeze_sha256": "98e02e8486a0e7ef00fbcdb9a6b224b0309438ed913b884bac271b83efd3f510",
+  "freeze_sha256": "0e3e70f995f1a6b6b9d5d42aa49f3eb5874f5e6182aaa8e77c2fd02165b2953b",
   "status": "Step 1 D-034 blind freeze (D-117 Track 1 OOD-02). Zero live DeepSeek API calls, $0.00 USD, raw-byte SHA-256 pinning of OOD-01 public artifacts only, zero reads of private corpus (I9)."
 }

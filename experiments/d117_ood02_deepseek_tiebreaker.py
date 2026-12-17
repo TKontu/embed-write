@@ -45,6 +45,8 @@ DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 FORBIDDEN_PRIVATE_ROOTS = (
     Path("/work/embed-write/input"),
     Path("/work/embed-write/output/moves"),
+    Path("/work/embed-write/output/epistemic-dims"),
+    Path("/work/embed-write/output/epistemic-corpus-v3"),
 )
 
 APPROVED_LICENSES = frozenset({
@@ -200,10 +202,11 @@ D094_MODEL_PRICING = {
         "offpeak_input_hit_per_1m_usd": 0.022,
         "offpeak_output_per_1m_usd": 1.98,
         "concurrency_limit": 5,
-        "track1_expected_input_tokens": 1_045_000,
-        "track1_expected_output_tokens": 155_000,
-        "track1_frozen_estimate_usd": 2.00,
-        "track1_run_cap_usd": 3.00,
+        "track1_expected_batches": 656,
+        "track1_expected_input_tokens": 2_000_000,
+        "track1_expected_output_tokens": 200_000,
+        "track1_frozen_estimate_usd": 4.00,
+        "track1_run_cap_usd": 6.00,
     },
     "deepseek-flash": {
         "model_version": "DeepSeek-V4.1-Flash-1214",
@@ -214,10 +217,11 @@ D094_MODEL_PRICING = {
         "offpeak_input_hit_per_1m_usd": 0.003,
         "offpeak_output_per_1m_usd": 0.60,
         "concurrency_limit": 2500,
-        "track1_expected_input_tokens": 1_045_000,
-        "track1_expected_output_tokens": 155_000,
-        "track1_frozen_estimate_usd": 0.50,
-        "track1_run_cap_usd": 0.75,
+        "track1_expected_batches": 656,
+        "track1_expected_input_tokens": 2_000_000,
+        "track1_expected_output_tokens": 200_000,
+        "track1_frozen_estimate_usd": 1.00,
+        "track1_run_cap_usd": 1.50,
     },
 }
 
@@ -324,10 +328,22 @@ SYNTHETIC_MARK_EXPECTED = {sid: label for sid, _, label in SYNTHETIC_MARK_SMOKE}
 
 # --- Strict Blinding Regex & Helpers --------------------------------------------------------------
 
-LEAKAGE_PATTERN = re.compile(
-    r"\b(?:gemma|qwen)(?:[-_\d.]|\b)|\b(?:reader_[ab]|labels_[ab]|teacher_[ab])\b|\b(?:c0|c2)\.",
+# Strict regex for system_prompt and non-prose metadata/keys (blocks bare model family names + runtime IDs)
+STRICT_LEAKAGE_PATTERN = re.compile(
+    r"(?<![a-z0-9])(?:gemma|qwen|deepseek)(?:[-_\d.]|(?![a-z0-9]))"
+    r"|(?<![a-z0-9])(?:reader_[ab]|labels_[ab]|teacher_[ab])(?![a-z0-9])"
+    r"|(?<![a-z0-9])(?:c0|c2)\.",
     re.IGNORECASE,
 )
+# Prose regex for public paper text in section_context/targets[].text (allows generic paper references
+# to "Gemma", "Qwen2", "Qwen3", "DeepSeek" while blocking local-teacher runtime identifiers)
+PROSE_LEAKAGE_PATTERN = re.compile(
+    r"(?<![a-z0-9])(?:gemma-26b|qwen3\.8)(?:[-_\w.]*)"
+    r"|(?<![a-z0-9])(?:reader_[ab]|labels_[ab]|teacher_[ab])(?![a-z0-9])"
+    r"|(?<![a-z0-9])(?:c0|c2)\.",
+    re.IGNORECASE,
+)
+LEAKAGE_PATTERN = STRICT_LEAKAGE_PATTERN
 _THINK_RE = re.compile(r"(?:<think>.*?(?:</think>|\Z))|(?:\A.*?</think>)", re.IGNORECASE | re.DOTALL)
 
 
@@ -395,7 +411,12 @@ def verify_public_provenance(
             if p == froot or _is_within(p, froot):
                 raise ValueError(f"I9 violation: path {p} resolves inside forbidden private root {froot}")
 
-    manifest_path = ood_resolved / "manifest.json"
+    manifest_path = (ood_resolved / "manifest.json").resolve()
+    if not _is_within(manifest_path, ood_resolved):
+        raise ValueError(f"I9 violation: manifest.json resolves outside {ood_resolved}: {manifest_path}")
+    for froot in resolved_forbidden:
+        if manifest_path == froot or _is_within(manifest_path, froot):
+            raise ValueError(f"I9 violation: manifest.json resolves inside forbidden private root {froot}")
     if not manifest_path.is_file():
         raise ValueError(f"Missing manifest.json in {ood_resolved}")
 
@@ -404,7 +425,12 @@ def verify_public_provenance(
     if not isinstance(docs, list) or not docs:
         raise ValueError(f"manifest.json in {ood_resolved} has no documents list")
 
-    sections_path = ood_resolved / "sections.jsonl"
+    sections_path = (ood_resolved / "sections.jsonl").resolve()
+    if not _is_within(sections_path, ood_resolved):
+        raise ValueError(f"I9 violation: sections.jsonl resolves outside {ood_resolved}: {sections_path}")
+    for froot in resolved_forbidden:
+        if sections_path == froot or _is_within(sections_path, froot):
+            raise ValueError(f"I9 violation: sections.jsonl resolves inside forbidden private root {froot}")
     if not sections_path.is_file():
         raise ValueError(f"Missing sections.jsonl in {ood_resolved}")
     expected_sec_sha = manifest.get("sections_sha256")
@@ -440,21 +466,22 @@ def verify_public_provenance(
             raise ValueError(f"Document {doc_id} missing valid 64-char sha256")
 
         raw_rel = doc.get("raw_path")
-        if raw_rel is not None:
-            raw_full = (ood_resolved / raw_rel).resolve()
-            if not _is_within(raw_full, ood_resolved):
-                raise ValueError(f"Document {doc_id} raw_path escapes {ood_resolved}: {raw_full}")
-            for froot in resolved_forbidden:
-                if raw_full == froot or _is_within(raw_full, froot):
-                    raise ValueError(f"I9 violation: document {doc_id} raw_path inside {froot}")
-            if verify_raw_files:
-                if not raw_full.is_file():
-                    raise ValueError(f"Document {doc_id} missing raw file {raw_full}")
-                actual_sha = _sha256_file(raw_full)
-                if actual_sha != expected_sha:
-                    raise ValueError(
-                        f"Document {doc_id} raw SHA-256 mismatch: expected {expected_sha}, got {actual_sha}"
-                    )
+        if not isinstance(raw_rel, str) or not raw_rel.strip():
+            raise ValueError(f"Document {doc_id} missing non-empty raw_path")
+        raw_full = (ood_resolved / raw_rel).resolve()
+        if not _is_within(raw_full, ood_resolved):
+            raise ValueError(f"Document {doc_id} raw_path escapes {ood_resolved}: {raw_full}")
+        for froot in resolved_forbidden:
+            if raw_full == froot or _is_within(raw_full, froot):
+                raise ValueError(f"I9 violation: document {doc_id} raw_path inside {froot}")
+        if verify_raw_files:
+            if not raw_full.is_file():
+                raise ValueError(f"Document {doc_id} missing raw file {raw_full}")
+            actual_sha = _sha256_file(raw_full)
+            if actual_sha != expected_sha:
+                raise ValueError(
+                    f"Document {doc_id} raw SHA-256 mismatch: expected {expected_sha}, got {actual_sha}"
+                )
 
     return {
         "ood_dir": str(ood_resolved),
@@ -534,33 +561,76 @@ def verify_zero_overlap_against_ood01(
 
 # --- 2. Strict Teacher-Blinding Anti-Leakage Guard ------------------------------------------------
 
-def assert_strict_blinding(system_prompt: str, user_payload: dict) -> str:
-    """Validate payload contains ONLY {'sent_id', 'text'} targets and zero teacher-identity leakage."""
+def assert_strict_blinding(
+    system_prompt: str,
+    user_payload: dict,
+    *,
+    expected_section_context: str | None = None,
+    expected_target_texts: dict[str, str] | None = None,
+) -> str:
+    """Validate strict structural payload allowlist, verbatim sections.jsonl match, and zero teacher leakage."""
     if not isinstance(system_prompt, str) or not system_prompt.strip():
         raise ValueError("Blinding failure: empty system_prompt")
     if not isinstance(user_payload, dict):
         raise ValueError("Blinding failure: user_payload must be a dict")
-    targets = user_payload.get("targets")
+    allowed_top_keys = {"doc_domain", "section_context", "targets"}
+    if set(user_payload.keys()) != allowed_top_keys:
+        raise ValueError(
+            f"Blinding failure: user_payload keys must be exactly {sorted(allowed_top_keys)}, "
+            f"got {sorted(user_payload.keys())}"
+        )
+    doc_domain = user_payload["doc_domain"]
+    if not isinstance(doc_domain, str) or not doc_domain.strip():
+        raise ValueError("Blinding failure: user_payload['doc_domain'] must be a non-empty str")
+    section_context = user_payload["section_context"]
+    if not isinstance(section_context, str) or not section_context.strip():
+        raise ValueError("Blinding failure: user_payload['section_context'] must be a non-empty str")
+    if expected_section_context is not None and section_context != expected_section_context:
+        raise ValueError("Blinding failure: section_context does not match pinned sections.jsonl verbatim")
+
+    targets = user_payload["targets"]
     if not isinstance(targets, list) or not targets:
         raise ValueError("Blinding failure: user_payload['targets'] must be a non-empty list")
     if len(targets) > MAX_TARGETS_PER_REQUEST:
         raise ValueError(f"Blinding failure: too many targets ({len(targets)} > {MAX_TARGETS_PER_REQUEST})")
+
+    # (a) Strict teacher-blinding regexes on system_prompt and non-prose metadata/keys
+    m_sys = STRICT_LEAKAGE_PATTERN.search(system_prompt)
+    if m_sys:
+        raise ValueError(f"Blinding failure: forbidden teacher token {m_sys.group(0)!r} found in system_prompt")
+    m_dom = STRICT_LEAKAGE_PATTERN.search(doc_domain)
+    if m_dom:
+        raise ValueError(f"Blinding failure: forbidden teacher token {m_dom.group(0)!r} found in doc_domain")
+
+    # (b) Prose regex (local-teacher runtime identifiers only) on section_context
+    m_ctx = PROSE_LEAKAGE_PATTERN.search(section_context)
+    if m_ctx:
+        raise ValueError(f"Blinding failure: forbidden runtime token {m_ctx.group(0)!r} found in section_context")
+
     for idx, t in enumerate(targets):
         if not isinstance(t, dict) or set(t.keys()) != {"sent_id", "text"}:
             raise ValueError(
                 f"Blinding failure: target[{idx}] keys must be exactly {{'sent_id', 'text'}}, got {set(t.keys()) if isinstance(t, dict) else type(t).__name__}"
             )
-        if not isinstance(t["sent_id"], str) or not t["sent_id"].strip():
+        sid = t["sent_id"]
+        txt = t["text"]
+        if not isinstance(sid, str) or not sid.strip():
             raise ValueError(f"Blinding failure: target[{idx}] invalid sent_id")
-        if not isinstance(t["text"], str) or not t["text"].strip():
+        if not isinstance(txt, str) or not txt.strip():
             raise ValueError(f"Blinding failure: target[{idx}] invalid text")
+        if expected_target_texts is not None:
+            if sid not in expected_target_texts or txt != expected_target_texts[sid]:
+                raise ValueError(
+                    f"Blinding failure: target[{idx}] ({sid}) text does not match pinned sections.jsonl verbatim"
+                )
+        m_sid = STRICT_LEAKAGE_PATTERN.search(sid)
+        if m_sid:
+            raise ValueError(f"Blinding failure: forbidden teacher token {m_sid.group(0)!r} found in target[{idx}].sent_id")
+        m_txt = PROSE_LEAKAGE_PATTERN.search(txt)
+        if m_txt:
+            raise ValueError(f"Blinding failure: forbidden runtime token {m_txt.group(0)!r} found in target[{idx}].text")
 
-    user_json = json.dumps(user_payload, ensure_ascii=False)
-    for label, text in (("system_prompt", system_prompt), ("user_prompt", user_json)):
-        m = LEAKAGE_PATTERN.search(text)
-        if m:
-            raise ValueError(f"Blinding failure: forbidden teacher token {m.group(0)!r} found in {label}")
-    return user_json
+    return json.dumps(user_payload, ensure_ascii=False)
 
 
 # --- 3. Strict JSON Schema & Rule-Consistency Parser (F1) -----------------------------------------
@@ -906,11 +976,22 @@ def _code_digests() -> dict[str, str]:
     return digests
 
 
-def _pinned_ood01_digests(ood_dir: Path) -> dict[str, str]:
+def _pinned_ood01_digests(
+    ood_dir: Path,
+    *,
+    forbidden_roots: tuple[Path, ...] = FORBIDDEN_PRIVATE_ROOTS,
+) -> dict[str, str]:
     """Hash ONLY raw bytes of the 6 pinned OOD-01 files — NEVER parse table_compat or labels."""
+    ood_resolved = Path(ood_dir).resolve()
+    resolved_forbidden = tuple(Path(r).resolve() for r in forbidden_roots)
     digests: dict[str, str] = {}
     for fname in PINNED_OOD01_FILES:
-        fpath = ood_dir / fname
+        fpath = (ood_resolved / fname).resolve()
+        if not _is_within(fpath, ood_resolved):
+            raise ValueError(f"I9 violation: pinned file {fname} resolves outside {ood_resolved}: {fpath}")
+        for froot in resolved_forbidden:
+            if fpath == froot or _is_within(fpath, froot):
+                raise ValueError(f"I9 violation: pinned file {fname} resolves inside forbidden private root {froot}")
         if not fpath.is_file():
             raise SystemExit(f"refused: missing pinned OOD-01 file {fpath}")
         digests[fname] = _sha256_file(fpath)
@@ -994,6 +1075,7 @@ def freeze(
             "all_model_rates": D094_MODEL_PRICING,
             "prior_project_spend_usd": PRIOR_PROJECT_SPEND_USD,
             "run_cap_multiplier": RUN_CAP_MULTIPLIER,
+            "expected_batches": rates["track1_expected_batches"],
             "frozen_estimate_usd": rates["track1_frozen_estimate_usd"],
             "run_cap_usd": rates["track1_run_cap_usd"],
             "cumulative_ceiling_usd": CUMULATIVE_HARD_CEILING_USD,
@@ -1184,8 +1266,18 @@ def _build_section_grouped_batches(
                 "section_context": context_str,
                 "targets": targets,
             }
-            # Enforce strict blinding on every constructed batch
-            assert_strict_blinding(system_prompt, payload)
+            expected_texts = {
+                it["sent_id"]: sec_sents[it["index"]]
+                for it in chunk
+                if 0 <= it["index"] < len(sec_sents)
+            }
+            # Enforce strict blinding + verbatim sections.jsonl match on every constructed batch
+            assert_strict_blinding(
+                system_prompt,
+                payload,
+                expected_section_context=context_str,
+                expected_target_texts=expected_texts,
+            )
             batch_num += 1
             batches.append({
                 "batch_id": f"{prefix}_{batch_num:04d}",
@@ -1609,11 +1701,13 @@ def _run_batch_journal(
     model: str,
     tracker: BudgetTracker,
     timeout: float,
+    sec_map: dict[tuple[str, str], list[str]] | None = None,
 ) -> dict:
     done = _load_completed_batches(journal_path)
     ok_count = len(done)
     partial_count = 0
     error_count = 0
+    sys_bytes = len(system_prompt.encode("utf-8"))
 
     for batch in batches:
         bid = batch["batch_id"]
@@ -1621,7 +1715,21 @@ def _run_batch_journal(
             continue
         payload = batch["payload"]
         expected_ids = [t["sent_id"] for t in payload["targets"]]
-        user_json = assert_strict_blinding(system_prompt, payload)
+        exp_ctx: str | None = None
+        exp_texts: dict[str, str] | None = None
+        if sec_map is not None:
+            sec_sents = sec_map.get((batch["doc"], batch["section"]), [])
+            exp_ctx = " ".join(f"[s{i}] {txt}" for i, txt in enumerate(sec_sents))
+            exp_texts = {
+                _sent_id(batch["doc"], batch["section"], i): txt
+                for i, txt in enumerate(sec_sents)
+            }
+        user_json = assert_strict_blinding(
+            system_prompt,
+            payload,
+            expected_section_context=exp_ctx,
+            expected_target_texts=exp_texts,
+        )
 
         last_parsed = None
         for attempt in range(1, MAX_PARSE_ATTEMPTS + 1):
@@ -1635,7 +1743,7 @@ def _run_batch_journal(
                 tracker.record_attempt(usage, req_b, resp_b)
                 parsed = parser_fn(content, expected_ids)
             except Exception as exc:
-                tracker.record_attempt(None, len(user_json.encode("utf-8")), 0)
+                tracker.record_attempt(None, sys_bytes + len(user_json.encode("utf-8")), 0)
                 parsed = {
                     "status": "error",
                     "decisions": {},
@@ -1695,13 +1803,23 @@ def adjudicate(
     freeze_obj = vf["freeze"]
     pricing = freeze_obj["d094_pricing"]
     use_model = model or pricing["selected_model"]
+    all_model_rates = pricing.get("all_model_rates", {})
+    if use_model in all_model_rates:
+        model_rates = all_model_rates[use_model]
+        frozen_est = float(model_rates["track1_frozen_estimate_usd"])
+        run_cap = float(model_rates["track1_run_cap_usd"])
+    else:
+        frozen_est = float(pricing["frozen_estimate_usd"])
+        run_cap = float(pricing["run_cap_usd"])
+
     key = api_key if api_key is not None else _load_api_key()
     _validate_endpoint(api_url)
+    sec_map = _load_section_sentences(Path(ood_dir).resolve() / "sections.jsonl")
 
     tracker = BudgetTracker(
         model=use_model,
-        frozen_estimate_usd=pricing["frozen_estimate_usd"],
-        run_cap_usd=pricing["run_cap_usd"],
+        frozen_estimate_usd=frozen_est,
+        run_cap_usd=run_cap,
         prior_project_spend_usd=pricing["prior_project_spend_usd"],
         cumulative_ceiling_usd=pricing["cumulative_ceiling_usd"],
     )
@@ -1719,19 +1837,21 @@ def adjudicate(
         tracker.fallback_estimated_requests = int(prev.get("fallback_estimated_requests", 0))
         prior_requests = tracker.requests_sent
 
-    smoke_res = _run_smoke_suite(
-        api_url=api_url,
-        api_key=key,
-        model=use_model,
-        tracker=tracker,
-        smoke_path=out_path / "smoke_result.json",
-        timeout=timeout,
-    )
-
+    smoke_path = out_path / "smoke_result.json"
+    smoke_res: dict | None = None
     budget_halted = False
-    halt_reason = None
+    halt_reason: str | None = None
     journal_stats: dict[str, dict] = {}
+    summary: dict | None = None
     try:
+        smoke_res = _run_smoke_suite(
+            api_url=api_url,
+            api_key=key,
+            model=use_model,
+            tracker=tracker,
+            smoke_path=smoke_path,
+            timeout=timeout,
+        )
         journal_stats["roles"] = _run_batch_journal(
             batches=manifest["role_batches"],
             journal_path=out_path / "adjudicate_roles.jsonl",
@@ -1742,6 +1862,7 @@ def adjudicate(
             model=use_model,
             tracker=tracker,
             timeout=timeout,
+            sec_map=sec_map,
         )
         journal_stats["marks"] = _run_batch_journal(
             batches=manifest["mark_batches"],
@@ -1753,6 +1874,7 @@ def adjudicate(
             model=use_model,
             tracker=tracker,
             timeout=timeout,
+            sec_map=sec_map,
         )
         journal_stats["relabel_roles"] = _run_batch_journal(
             batches=manifest["relabel_role_batches"],
@@ -1764,6 +1886,7 @@ def adjudicate(
             model=use_model,
             tracker=tracker,
             timeout=timeout,
+            sec_map=sec_map,
         )
         journal_stats["relabel_marks"] = _run_batch_journal(
             batches=manifest["relabel_mark_batches"],
@@ -1775,22 +1898,29 @@ def adjudicate(
             model=use_model,
             tracker=tracker,
             timeout=timeout,
+            sec_map=sec_map,
         )
     except BudgetCapExceeded as exc:
         budget_halted = True
         halt_reason = str(exc)
-
-    summary = {
-        **tracker.to_dict(),
-        "requests_sent_this_invocation": tracker.requests_sent - prior_requests,
-        "gq_lease_id": _gq_lease_id(),
-        "smoke_passed": bool(smoke_res["smoke_passed"]),
-        "smoke": smoke_res,
-        "budget_halted": budget_halted,
-        "halt_reason": halt_reason,
-        "journals": journal_stats,
-    }
-    _atomic_json(summary_path, summary)
+    finally:
+        if smoke_res is None and smoke_path.is_file():
+            try:
+                smoke_res = json.loads(smoke_path.read_text(encoding="utf-8"))
+            except Exception:
+                smoke_res = None
+        summary = {
+            **tracker.to_dict(),
+            "requests_sent_this_invocation": tracker.requests_sent - prior_requests,
+            "gq_lease_id": _gq_lease_id(),
+            "smoke_passed": bool(smoke_res.get("smoke_passed")) if isinstance(smoke_res, dict) else False,
+            "smoke": smoke_res,
+            "budget_halted": budget_halted,
+            "halt_reason": halt_reason,
+            "journals": journal_stats,
+        }
+        _atomic_json(summary_path, summary)
+    assert summary is not None
     return summary
 
 
@@ -1957,6 +2087,25 @@ def _bootstrap_ci(
     return {"lo": float(lo), "hi": float(hi)}
 
 
+def _scope_population_strata(complete_rows: list[dict]) -> Counter[str]:
+    """Count complete-teacher scope_or_limitation strata consistently with build_batches() (excluding 'unsure')."""
+    pop_strata: Counter[str] = Counter()
+    for r in complete_rows:
+        ms = r["marks"]["scope_or_limitation"]
+        if ms["A"] == "yes" and ms["B"] == "no":
+            pop_strata["scope_gemma_only"] += 1
+        elif ms["A"] == "no" and ms["B"] == "yes":
+            pop_strata["scope_qwen_only"] += 1
+        elif ms["A"] == "yes" and ms["B"] == "yes":
+            pop_strata["scope_both_yes"] += 1
+        elif ms["A"] == "no" and ms["B"] == "no":
+            if r["role"]["A"] == "state_limitation_or_caveat" or r["role"]["B"] == "state_limitation_or_caveat":
+                pop_strata["scope_both_no_role_lim"] += 1
+            else:
+                pop_strata["scope_both_no_random"] += 1
+    return pop_strata
+
+
 def evaluate(
     *,
     ood_dir: Path = DEFAULT_OOD_DIR,
@@ -2029,20 +2178,8 @@ def evaluate(
     relabel_kappa_fl = _cohen_kappa([a for a, _ in rel_mark_fl_pairs], [b for _, b in rel_mark_fl_pairs])
     relabel_kappa_ec = _cohen_kappa([a for a, _ in rel_mark_ec_pairs], [b for _, b in rel_mark_ec_pairs])
 
-    # Scope / limitation IPW population reconstruction over complete_rows
-    pop_strata: Counter[str] = Counter()
-    for r in complete_rows:
-        ms = r["marks"]["scope_or_limitation"]
-        if ms["A"] == "yes" and ms["B"] == "no":
-            pop_strata["scope_gemma_only"] += 1
-        elif ms["A"] == "no" and ms["B"] == "yes":
-            pop_strata["scope_qwen_only"] += 1
-        elif ms["A"] == "yes" and ms["B"] == "yes":
-            pop_strata["scope_both_yes"] += 1
-        elif r["role"]["A"] == "state_limitation_or_caveat" or r["role"]["B"] == "state_limitation_or_caveat":
-            pop_strata["scope_both_no_role_lim"] += 1
-        else:
-            pop_strata["scope_both_no_random"] += 1
+    # Scope / limitation IPW population reconstruction over complete_rows (excludes ('unsure', 'no') consistently)
+    pop_strata = _scope_population_strata(complete_rows)
 
     sampled_strata: Counter[str] = Counter()
     for sid, st in manifest["scope_slice_strata"].items():
@@ -2235,6 +2372,14 @@ def evaluate(
             mv84_consensus_n = len(y_cons)
             mv84_consensus_kappa = _cohen_kappa(y_cons, y_mv84)
 
+    adj_model = adj_summary.get("model")
+    all_rates_eval = vf["freeze"]["d094_pricing"].get("all_model_rates", {})
+    eval_run_cap = (
+        float(all_rates_eval[adj_model]["track1_run_cap_usd"])
+        if isinstance(adj_model, str) and adj_model in all_rates_eval
+        else float(vf["freeze"]["d094_pricing"]["run_cap_usd"])
+    )
+
     flat_metrics = {
         "adjudication_coverage": adjudication_coverage,
         "coverage_roles": cov_role,
@@ -2243,7 +2388,7 @@ def evaluate(
         "relabel_role_exact": relabel_role_exact,
         "relabel_mark_exact": relabel_mark_exact,
         "actual_spend_usd": float(adj_summary.get("actual_spend_usd", 0.0)),
-        "run_cap_usd": float(vf["freeze"]["d094_pricing"]["run_cap_usd"]),
+        "run_cap_usd": eval_run_cap,
         "i9_violations": int(vf["i9_violations"]),
         "kappa_ipw_ds_or_gemma": kappa_ipw_gemma,
         "kappa_ipw_ds_or_qwen": kappa_ipw_qwen,
