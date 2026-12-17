@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 119 | 104 | 11 | 4 | 79 |
-| **Total** | | **488** | **426** | **39** | **23** | **198** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 120 | 105 | 11 | 4 | 79 |
+| **Total** | | **489** | **427** | **39** | **23** | **198** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -86,6 +86,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 ## Critical path
 
 **DeepSeek spend on this line (D-094, amended by D-117: total cap raised `$20 -> $50` USD, no run starts whose cap could bring it above `$48` USD; public open-license text ONLY per I9): 3.41 USD after MV-40, MV-56, MV-42, and OOD-02** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 + `1.869818` OOD-02 cumulative = `3.409418` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
+
+**Round 228 update (2026-12-17, D-102, D-108, D-034):** Verified all three carried RTX 3090 lanes actively progressing (`A533` `MV-111` Step 2 running `qwen38_27b` on `c2` `5997a8dbbb`; `A537` `MV-112` Step 2 running `fit` on `c0` `343ed8a951`; `A538` `MV-113` Step 2 queued `#1` on `gpu.3090:1` `648ce3e8ac`), added **`MV-114`** (`docs/todo-09-corpus.md`: `G-07.3` fast-layer `MV-84`-init `ModernBERT-large` unsupported-claim & evidence-ablation detector + zero-new-LLM-cost two-layer fusion with audited `MV-103` decoupled grounding on `MV-104`'s `250` `all_eligible` pairs, `74`-pair `B2` parity slice & `374` `B1` `C5_high_conf` paragraphs, `gpu.3090:1`, `$0.00` USD), and dispatched pure-CPU Step 1 blind-freeze lane **`R313/A539`** so the next RTX 3090 run is frozen ahead of `A538` per D-102. `198/489` done.
 
 **Round 227 update (2026-12-17, D-102, D-108, D-034):** Reviewed and merged **`R313/A536`** (`MV-113` Step 1 D-034 blind freeze, `PR #1612`, head `e627a6da`) and immediately dispatched **`R313/A538`** (`MV-113` Step 2) to queue behind `A537` on `gpu.3090:1` per D-102: independent strong-model (`gemini-4-neon-high`) D-034 review **`ready-with-nits`** (`issuecomment-7800561718`, `0` blocking, `0` material, `3` minor notes; `6/6` OK, `verify-freeze ok=true` over `51` upstream raw-byte SHA-256s across `8` groups, read-only real-upstream dry-run `16/16` `s1_parity 0.0` + `344/344` `full_parity 0.0` vs `mv91`/`mv93`/`mv98`/`mv101` + `11/11` `MV-84` safetensors `170/170` encoder keys match + zero-leakage doc-context perturbation `0.0`, `signal_gates 0`, `0` privacy hits across `751,166` corpus 6-grams, audit `gq 0b51b9e055`/`c23c4a9994`/`d5823b5bfa`/`84f235e5e9`/`374ae3154d`/`d0fd0f9abb`; executor full gate `6,710` OK `skipped=64` `c8138f9612`), merged via `merge_guard` (`dc08becf`), combined-`main` verified (`f565697a31`, `6/6` OK + `verify-freeze ok=true` + `signal_gates 0`), and dispatched **`R313/A538`** (`MV-113` Step 2, `$0.00` USD) while carried **`A533`** (`MV-111` Step 2 on `c2` `5997a8dbbb`) and **`A537`** (`MV-112` Step 2 on `c0` `343ed8a951`) continue actively running on both RTX 3090s per D-102. `198/488` done.
 
