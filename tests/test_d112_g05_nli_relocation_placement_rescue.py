@@ -187,17 +187,17 @@ def _build_synthetic_fixture(root: Path, *, n_docs: int = 10) -> dict:
                     'true_home_paragraph': home_0 + 1,
                     'paragraphs': paras,
                 })
-                # MV-108 generic scores
-                s108_4 = int(rng.integers(6, 10)) if y else int(rng.integers(1, 5))
-                s108_38 = int(rng.integers(6, 10)) if y else int(rng.integers(1, 5))
+                # MV-108 generic scores (0..5 scale, 1-based better_paragraph)
+                s108_4 = int(rng.integers(3, 6)) if y else int(rng.integers(0, 3))
+                s108_38 = int(rng.integers(3, 6)) if y else int(rng.integers(0, 3))
                 best_p_108 = home_0 + 1 if y else t_p + 1
                 j_mv108_q4.append({
                     'item_id': iid,
                     'status': 'ok',
                     'parsed': {
                         'misplaced': bool(y),
-                        'confidence': s108_4,
-                        'best_paragraph': best_p_108,
+                        'score': s108_4,
+                        'better_paragraph': best_p_108,
                         'reason': 'synthetic',
                     },
                 })
@@ -206,8 +206,8 @@ def _build_synthetic_fixture(root: Path, *, n_docs: int = 10) -> dict:
                     'status': 'ok',
                     'parsed': {
                         'misplaced': bool(y),
-                        'confidence': s108_38,
-                        'best_paragraph': best_p_108,
+                        'score': s108_38,
+                        'better_paragraph': best_p_108,
                         'reason': 'synthetic',
                     },
                 })
