@@ -1023,7 +1023,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             # Provenance pointer & status reflect audited OOD-01 & MV-42–MV-98, with MV-99 & MV-100 Step 2 running.
             self.assertIn(
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
                 html_text,
             )
             self.assertNotIn("MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active", html_text)
@@ -1166,7 +1166,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-81",
                 "MV-83–93",
                 "MV-84",
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-78/MV-82/MV-81 token {tok!r} in rendered HTML")
 
@@ -1292,7 +1292,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "+0.4534",
                 "0.9711",
                 "MV-84",
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-80/81/83/84 token {tok!r} in rendered HTML")
 
@@ -1374,7 +1374,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-85/84/86 token {tok!r} in rendered HTML")
 
@@ -1457,7 +1457,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-86/84/87 token {tok!r} in rendered HTML")
 
@@ -1545,7 +1545,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-87/84/88 token {tok!r} in rendered HTML")
 
@@ -1749,7 +1749,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-84/MV-89/MV-88 token {tok!r} in rendered HTML")
 
@@ -1943,7 +1943,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "D-116",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-90/MV-91/active token {tok!r} in rendered HTML")
 
@@ -2112,7 +2112,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-93/active token {tok!r} in rendered HTML")
 
@@ -2304,7 +2304,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-94–107",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required OOD-01/MV-94/MV-95/active token {tok!r} in rendered HTML")
 
@@ -2590,7 +2590,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "21.45",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-96/MV-97/MV-98/active token {tok!r} in rendered HTML")
 
@@ -2871,7 +2871,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "3.83–5.92",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-99/MV-100/active token {tok!r} in rendered HTML")
 
@@ -3118,7 +3118,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "9.75",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-101/MV-103/active token {tok!r} in rendered HTML")
 
@@ -3379,7 +3379,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "OOD-02",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-104/MV-102/D-117 token {tok!r} in rendered HTML")
 
@@ -3633,7 +3633,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-108",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-105/MV-106/MV-107/OOD-02 token {tok!r} in rendered HTML")
 
@@ -3881,7 +3881,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "OOD-03",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-108/OOD-02/MV-109/MV-110 token {tok!r} in rendered HTML")
 
@@ -4105,7 +4105,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "$3.41 / $50.00 USD",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-109/MV-110/MV-111/MV-112 token {tok!r} in rendered HTML")
 
@@ -4302,7 +4302,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "$3.41 / $50.00 USD",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-112/MV-113/MV-114/MV-111/MV-115 token {tok!r} in rendered HTML")
 
@@ -4372,6 +4372,332 @@ class TestBuildDevLog(unittest.TestCase):
                 "114.22ms",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-112 token {tok!r} did not propagate to rendered HTML")
+
+    def test_mv111_mv113_mv114_mv115_mv116_audited_metrics_headroom_and_mv117_mv118_status(self) -> None:
+        import ast
+        import inspect
+
+        from scripts import build_dev_log
+
+        live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+        self.assertEqual(live_todo["spend_usd"], "3.41")
+        self.assertEqual(live_todo["cap_usd"], "50")
+        self.assertEqual(live_todo["start_floor_usd"], "48")
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        for key in ("MV-111", "MV-113", "MV-114", "MV-115", "MV-116"):
+            self.assertIn(key, readings, f"Missing audited reading entry: {key}")
+
+        # 1) MV-111 Amendment 1 (D-112 G-05 contrastive Stage-2 placement verifier rescue)
+        mv111 = readings["MV-111"]
+        self.assertEqual(mv111["source"], "docs/discovery/d112-g05-contrastive-placement-verifier-results-r313.md")
+        self.assertEqual(mv111["status_label"], "Provisional")
+        for tok in (
+            "no_gain_over_mv108_and_mv103",
+            "contrastive_neutral_or_worse_than_generic",
+            "target_para_hit_below_80pct",
+            "two_layer_combined_generic_plus_contrastive_oof",
+            "0.6640",
+            "0.8200",
+            "1.1250",
+            "3 false flags above",
+            "0.7843",
+            "0.7416",
+            "not a G-05 pass",
+        ):
+            self.assertIn(tok, mv111["reading"], f"Missing MV-111 metric {tok!r}")
+        for tok in ("5,208", "989", "24 disjoint non-MV-33 docs", "0.00 USD"):
+            self.assertIn(tok, mv111["population"], f"Missing MV-111 population token {tok!r}")
+
+        # 2) MV-113 (D-112 G-05 multi-seed K=3 MV-84 & doc-context missing-move rescue)
+        mv113 = readings["MV-113"]
+        self.assertEqual(mv113["source"], "docs/discovery/d112-g05-multiseed-docctx-missing-rescue-results-r313.md")
+        self.assertEqual(mv113["status_label"], "Provisional")
+        for tok in (
+            "no_gain_over_mv101_hybrid",
+            "no_gain_on_len_gated",
+            "neither_improves_over_mv101",
+            "under_100ms_k1_and_k3",
+            "0.8191",
+            "0.8209",
+            "3.7917",
+            "2.3750",
+            "27.87",
+            "85.13",
+            "not a G-05 pass",
+        ):
+            self.assertIn(tok, mv113["reading"], f"Missing MV-113 metric {tok!r}")
+        for tok in ("293", "2,344", "len_gated_ge8", "24 disjoint non-MV-33 docs", "0.00 USD"):
+            self.assertIn(tok, mv113["population"], f"Missing MV-113 population token {tok!r}")
+
+        # 3) MV-114 (D-112 G-07.3 fast-layer MV-84-init ModernBERT-large unsupported-claim ablation)
+        mv114 = readings["MV-114"]
+        self.assertEqual(mv114["source"], "docs/discovery/d112-g07-fast-unsupported-ablation-results-r313.md")
+        self.assertEqual(mv114["status_label"], "Provisional")
+        for tok in (
+            "fast_clears_ablation_bar",
+            "fast_matches_or_beats_slow_mv103",
+            "fast_b1_unrescued_or_insensitive",
+            "under_100ms_per_paragraph",
+            "0.9339",
+            "0.9273",
+            "+0.1523",
+            "14.46",
+            "23.15",
+            "not a G-07 pass",
+        ):
+            self.assertIn(tok, mv114["reading"], f"Missing MV-114 metric {tok!r}")
+        for tok in ("250", "74", "374", "24 disjoint non-MV-33 docs", "0.00 USD"):
+            self.assertIn(tok, mv114["population"], f"Missing MV-114 population token {tok!r}")
+
+        # 4) MV-115 (D-112 G-07.2 zero-shot NLI support retrieval rescue)
+        mv115 = readings["MV-115"]
+        self.assertEqual(mv115["source"], "docs/discovery/d112-g07-zeroshot-nli-support-rescue-results-r313.md")
+        self.assertEqual(mv115["status_label"], "Provisional")
+        for tok in (
+            "no_gain_over_mv110",
+            "slow_llm_beats_fast_nli_significantly",
+            "b2_slice_below_g07_2_bar",
+            "under_250ms_per_query",
+            "0.6877",
+            "0.6863",
+            "0.0687",
+            "0.2153",
+            "162.92",
+            "not a G-07 pass",
+        ):
+            self.assertIn(tok, mv115["reading"], f"Missing MV-115 metric {tok!r}")
+        for tok in ("250", "74", "9,926", "24 disjoint non-MV-33 docs", "0.00 USD"):
+            self.assertIn(tok, mv115["population"], f"Missing MV-115 population token {tok!r}")
+
+        # 5) MV-116 (D-112 G-07.3 zero-shot NLI unsupported-claim ablation rescue)
+        mv116 = readings["MV-116"]
+        self.assertEqual(mv116["source"], "docs/discovery/d112-g07-zeroshot-nli-ablation-rescue-results-r313.md")
+        self.assertEqual(mv116["status_label"], "Provisional")
+        for tok in (
+            "zeroshot_nli_ablation_weak_or_null",
+            "slow_mv103_remains_superior",
+            "fast_nli_b1_unrescued_or_insensitive",
+            "under_250ms_per_paragraph",
+            "0.6439",
+            "0.6262",
+            "0.4853–0.5187",
+            "137.46",
+            "not a G-07 pass",
+        ):
+            self.assertIn(tok, mv116["reading"], f"Missing MV-116 metric {tok!r}")
+        for tok in ("250", "203", "74", "374", "24 disjoint non-MV-33 docs", "0.00 USD"):
+            self.assertIn(tok, mv116["population"], f"Missing MV-116 population token {tok!r}")
+
+        # Zero unused locals in render_html.
+        src = inspect.getsource(build_dev_log.render_html)
+        tree = ast.parse(src)
+        fn_node = tree.body[0]
+        assert isinstance(fn_node, ast.FunctionDef)
+        assigned: set[str] = set()
+        loaded: set[str] = set()
+        for node in ast.walk(fn_node):
+            if isinstance(node, ast.Name):
+                if isinstance(node.ctx, ast.Store):
+                    assigned.add(node.id)
+                elif isinstance(node.ctx, ast.Load):
+                    loaded.add(node.id)
+        unused_locals = sorted(name for name in (assigned - loaded) if not name.startswith("_"))
+        self.assertEqual(unused_locals, [], f"Unused locals in render_html: {unused_locals}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            out_dir = tmp_path / "mv111-116-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=_resolve_template_dir(tmp_path),
+            )
+            html_bytes = (out_dir / "index.html").read_bytes()
+            html_text = html_bytes.decode("utf-8")
+            build_dev_log.check_privacy(html_text)
+            self.assertLessEqual(len(html_bytes), 12400)
+            self.assertLessEqual(
+                len(html_bytes),
+                12150,
+                f"index.html is {len(html_bytes)} B (headroom {12400 - len(html_bytes)} B); expected <= 12,150 B (>= 250 B headroom)",
+            )
+
+            for tok in (
+                "MV-111–116 audited; MV-117/118 live",
+                "MV-111",
+                "no_gain_over_mv108_and_mv103",
+                "contrastive_neutral_or_worse_than_generic",
+                "target_para_hit_below_80pct",
+                "0.6640",
+                "0.8200",
+                "1.1250FF",
+                "MV-113",
+                "no_gain_over_mv101_hybrid",
+                "under_100ms_k1_and_k3",
+                "0.8191/0.8209",
+                "3.7917/2.3750FF",
+                "27.87/85.13ms",
+                "MV-114",
+                "fast_clears_ablation_bar",
+                "fast_matches_or_beats_slow_mv103",
+                "fast_b1_unrescued_or_insensitive",
+                "0.9339/0.9273",
+                "+0.1523",
+                "14.46FF",
+                "23.15ms",
+                "MV-115",
+                "no_gain_over_mv110",
+                "slow_llm_beats_fast_nli_significantly",
+                "under_250ms_per_query",
+                "0.6863→0.6877",
+                "0.0687",
+                "0.2153",
+                "162.92ms",
+                "MV-116",
+                "zeroshot_nli_ablation_weak_or_null",
+                "slow_mv103_remains_superior",
+                "under_250ms_per_paragraph",
+                "0.6439/0.6262",
+                "0.4853–0.5187",
+                "137.46ms",
+                "MV-117",
+                "MV-118",
+                "OOD-03",
+                "$3.41 / $50.00 USD",
+                str(live_todo["done_tasks"]),
+                str(live_todo["total_tasks"]),
+                "OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred",
+            ):
+                self.assertIn(tok, html_text, f"Missing required MV-111..MV-118 token {tok!r} in rendered HTML")
+
+            self.assertNotIn("MV-112 audited; MV-111/113–115 live", html_text)
+            self.assertNotIn("MV-113 [G-05] running;", html_text)
+
+            # Dynamic parsing check on temp mutated markdown fixtures for MV-111, MV-113, MV-114, MV-115, MV-116.
+            tmp_repo = tmp_path / "mutated-mv111-116"
+            (tmp_repo / "docs" / "discovery").mkdir(parents=True)
+
+            fixture_specs = (
+                (
+                    "MV-111",
+                    "docs/discovery/d112-g05-contrastive-placement-verifier-results-r313.md",
+                    "mv111_g05_contrastive_placement",
+                    (
+                        ("no_gain_over_mv108_and_mv103", "mv111_g05_mut_v"),
+                        ("contrastive_neutral_or_worse_than_generic", "mv111_cvg_mut_v"),
+                        ("target_para_hit_below_80pct", "mv111_hit_mut_v"),
+                        ("0.6640", "0.6911"),
+                        ("0.8200", "0.8444"),
+                        ("1.1250", "1.0833"),
+                        ("0.7843", "0.8122"),
+                        ("0.7416", "0.7733"),
+                    ),
+                    ("mv111_g05_mut_v", "mv111_cvg_mut_v", "mv111_hit_mut_v", "0.6911", "0.8444", "1.0833FF", "0.8122/0.7733"),
+                ),
+                (
+                    "MV-113",
+                    "docs/discovery/d112-g05-multiseed-docctx-missing-rescue-results-r313.md",
+                    "mv113_g05_multiseed_docctx_missing",
+                    (
+                        ("no_gain_over_mv101_hybrid", "mv113_full_mut_v"),
+                        ("under_100ms_k1_and_k3", "mv113_lat_mut_v"),
+                        ("0.8191", "0.8312"),
+                        ("0.8209", "0.8345"),
+                        ("3.7917", "3.4167"),
+                        ("2.3750", "2.1250"),
+                        ("27.8709", "24.1200"),
+                        ("85.1287", "79.3400"),
+                    ),
+                    ("mv113_full_mut_v", "mv113_lat_mut_v", "0.8312/0.8345", "3.4167/2.1250FF", "24.12/79.34ms"),
+                ),
+                (
+                    "MV-114",
+                    "docs/discovery/d112-g07-fast-unsupported-ablation-results-r313.md",
+                    "mv114_g07_fast_unsupported_ablation",
+                    (
+                        ("fast_clears_ablation_bar", "mv114_abl_mut_v"),
+                        ("fast_matches_or_beats_slow_mv103", "mv114_vs_mut_v"),
+                        ("fast_b1_unrescued_or_insensitive", "mv114_b1_mut_v"),
+                        ("0.9339", "0.9412"),
+                        ("0.9273", "0.9355"),
+                        ("+0.1523", "+0.1605"),
+                        ("14.4583", "12.3410"),
+                        ("23.15 ms", "19.88 ms"),
+                    ),
+                    ("mv114_abl_mut_v", "mv114_vs_mut_v", "mv114_b1_mut_v", "0.9412/0.9355", "+0.1605", "12.34FF", "19.88ms"),
+                ),
+                (
+                    "MV-115",
+                    "docs/discovery/d112-g07-zeroshot-nli-support-rescue-results-r313.md",
+                    "mv115_g07_zeroshot_nli_support",
+                    (
+                        ("no_gain_over_mv110", "mv115_bar_mut_v"),
+                        ("slow_llm_beats_fast_nli_significantly", "mv115_fs_mut_v"),
+                        ("under_250ms_per_query", "mv115_lat_mut_v"),
+                        ("0.6877", "0.7011"),
+                        ("0.6863", "0.6812"),
+                        ("0.0687", "0.0912"),
+                        ("0.2153", "0.2444"),
+                        ("162.92 ms", "148.55 ms"),
+                    ),
+                    ("mv115_bar_mut_v", "mv115_fs_mut_v", "mv115_lat_mut_v", "0.6812→0.7011", "0.0912", "0.2444", "148.55ms"),
+                ),
+                (
+                    "MV-116",
+                    "docs/discovery/d112-g07-zeroshot-nli-ablation-rescue-results-r313.md",
+                    "mv116_g07_zeroshot_nli_ablation",
+                    (
+                        ("zeroshot_nli_ablation_weak_or_null", "mv116_abl_mut_v"),
+                        ("slow_mv103_remains_superior", "mv116_vs_mut_v"),
+                        ("under_250ms_per_paragraph", "mv116_lat_mut_v"),
+                        ("0.6439", "0.6511"),
+                        ("0.6262", "0.6344"),
+                        ("0.4853", "0.4911"),
+                        ("0.5187", "0.5299"),
+                        ("137.46", "122.33"),
+                    ),
+                    ("mv116_abl_mut_v", "mv116_vs_mut_v", "mv116_lat_mut_v", "0.6511/0.6344", "0.4911–0.5299", "122.33ms"),
+                ),
+            )
+
+            override: dict[str, dict[str, str]] = {}
+            expected_html_toks: list[str] = []
+            for item, rel_path, kind, muts, html_toks in fixture_specs:
+                src_text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+                mut_text = src_text
+                for old, new in muts:
+                    self.assertIn(old, mut_text, f"Expected {old!r} in {item} source markdown")
+                    mut_text = mut_text.replace(old, new)
+                (tmp_repo / rel_path).write_text(mut_text, encoding="utf-8")
+                parsed = build_dev_log._parse_single_reading(
+                    tmp_repo,
+                    {"item": item, "path": rel_path, "kind": kind, "scope": f"Mutated {item}"},
+                )
+                self.assertIsNotNone(parsed, f"Failed to parse mutated {item}")
+                assert parsed is not None
+                override[item] = parsed
+                expected_html_toks.extend(html_toks)
+                for old, new in muts:
+                    # Handle 4dp -> 2dp rounded latency/B1 tokens cleanly.
+                    check_new = new.replace(" ms", "")
+                    if re.fullmatch(r"\d+\.\d{4}", check_new) and check_new not in parsed["reading"]:
+                        check_new = f"{float(check_new):.2f}"
+                    self.assertIn(check_new, parsed["reading"], f"Mutated {item} value {check_new!r} did not parse dynamically")
+
+            mutated_readings = [
+                override.get(r["item"], dict(r))
+                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
+            ]
+            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+            mutated_html = build_dev_log.render_html(
+                live_todo,
+                decisions,
+                mutated_readings,
+                backlog_history=[{"date": "2026-12-17", "total": 493, "done": 204, "open": 289}],
+            )
+            for tok in expected_html_toks:
+                self.assertIn(tok, mutated_html, f"Mutated MV-111..MV-116 token {tok!r} did not propagate to rendered HTML")
 
     def test_a434_nits_dynamic_stall_parsing_and_no_stale_mv72_fallbacks(self) -> None:
         from scripts import build_dev_log
