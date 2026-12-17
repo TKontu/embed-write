@@ -1,13 +1,15 @@
-"""MV-119: D-112 G-07.2 Context-Enriched Top-40 Listwise Local-LLM Support Retrieval Rescue.
+"""MV-119: D-112 G-07.2 Symmetric Top-40 + Section-Heading Listwise Local-LLM Support Retrieval Rescue.
 
 Directly attacks both bottlenecks left open by audited MV-110 (0.6863 on bare isolated top-20, 0.8197
-ceiling), MV-112 (0.6930), and MV-115 (0.6877) by taking MV-112's exact 0.8900-ceiling top-40 candidate
-pool, enriching every candidate with its sanitized section heading plus strictly intra-paragraph
-``[prev_sent] <<CANDIDATE>> cand_sent <</CANDIDATE>> [next_sent]`` local context (with zero query-paragraph
-leakage), and running dual RTX 3090 position-blind single-pass listwise reranking (``qwen4-35b-a3b-iq4`` +
-``qwen3.8-27b-hq`` via ``$GQ_MODEL``, dynamic per-query ``enum`` JSON schema, ``temperature = 0.0``,
-``<think>`` stripping, D-089 conditional unload) plus 5-fold doc-held-out OOF L2-logistic two-layer fusion
-(100% offline I9, ``$0.00`` USD cloud spend, private ``test_half`` completely untouched).
+ceiling), MV-112 (0.6930), and MV-115 (0.6877) under Planner Amendment Option A by taking MV-112's exact
+0.8900-ceiling top-40 candidate pool, enriching every candidate with the 100% symmetric position-blind
+sanitized section heading + candidate sentence template (``Section: {sanitized_heading}\\n{candidate_sentence}``,
+zero intra-paragraph ``prev_sent``/``next_sent`` neighbors due to MV-104's within-paragraph positive structure,
+so zero format asymmetry can correlate with positive labels), and running dual RTX 3090 position-blind
+single-pass listwise reranking (``qwen4-35b-a3b-iq4`` + ``qwen3.8-27b-hq`` via ``$GQ_MODEL``, dynamic
+per-query ``enum`` JSON schema, ``temperature = 0.0``, ``PROMPT_MAX_CHARS = 32000``, ``<think>`` stripping,
+D-089 conditional unload) plus 5-fold doc-held-out OOF L2-logistic two-layer fusion (100% offline I9,
+``$0.00`` USD cloud spend, private ``test_half`` completely untouched).
 
 Strictly position-blind: ZERO numeric document, section, or paragraph indices and ZERO distance/proximity
 features in any prompt, reranker, or two-layer fusion (``same_section_hit_share`` and
@@ -137,8 +139,7 @@ TEMPERATURE = slow.TEMPERATURE  # 0.0
 MAX_TOKENS_BY_ARM: dict[str, int] = {
     arm: int(spec['max_tokens']) for arm, spec in MODEL_ARM_SPECS.items()
 }
-PROMPT_MAX_CHARS = 64000
-MAX_NEIGHBOR_CHARS = 400
+PROMPT_MAX_CHARS = slow.PROMPT_MAX_CHARS  # 32000
 MAX_ATTEMPTS = slow.MAX_ATTEMPTS  # 3
 HTTP_TIMEOUT = slow.HTTP_TIMEOUT  # 600.0
 
@@ -205,9 +206,9 @@ RERANK_SYSTEM_PROMPT = (
     'provide direct evidentiary support (such as a citation, quantitative result, concrete measurement, '
     'or explicit empirical finding) for the claims in a target paragraph.\n'
     'You will be given <<<CLAIM_PARAGRAPH>>> and numbered candidate items [1]..[K] in shuffled order. '
-    'Each candidate shows its section heading and local intra-paragraph context with the candidate sentence '
-    'wrapped in <<CANDIDATE>> ... <</CANDIDATE>>. Judge strictly whether the <<CANDIDATE>> sentence itself '
-    '(understood in its local context) directly supports the claims in <<<CLAIM_PARAGRAPH>>>.\n'
+    'Each candidate is formatted identically with its sanitized section heading ("Section: <heading>") '
+    'followed by the candidate sentence itself. Judge strictly whether each candidate sentence directly '
+    'supports the claims in <<<CLAIM_PARAGRAPH>>>.\n'
     'Return up to 10 distinct supporting candidates in descending order of support in "ranked_supports", '
     'each with "candidate_id" (integer from 1..K) and "support_score" (float in [0.0, 1.0], where 1.0 = '
     'direct explicit supporting evidence and 0.0 = no support), and set "reason_code" to one of: '
@@ -220,22 +221,22 @@ RERANK_SYSTEM_PROMPT = (
 
 RERANK_USER_TEMPLATE = (
     '<<<CLAIM_PARAGRAPH>>>\n{claim_paragraph}\n<<</CLAIM_PARAGRAPH>>>\n\n'
-    'Context-enriched candidate sentences from the same document (shuffled order, IDs 1..{k}):\n'
+    'Candidate sentences with sanitized section headings from the same document (shuffled order, IDs 1..{k}):\n'
     '{candidates_block}\n\n'
     'Return ONLY the JSON object with keys "ranked_supports" (at most {max_return} distinct IDs in 1..{k} '
     'with 0..1 support_score) and "reason_code".'
 )
 
 DISCLAIMER = (
-    'Strictly LLM-built/provisional D-112 G-07.2 context-enriched top-40 listwise local-LLM support '
-    'retrieval rescue (MV-112 exact 0.8900-ceiling top-40 pool + sanitized section heading & strictly '
-    'intra-paragraph local context -> dual local-LLM listwise reranking + 5-fold doc-held-out OOF '
-    'L2-logistic two-layer fusion; Recall@5 >= 0.80 proposed bar, Round 243, D-023, D-034, D-039, D-069, '
-    'D-074, D-081, D-089, D-102, D-110, D-112, D-115, I9) on D-023-audited MV-84 (6,037 eval sentences / '
-    '24 docs / 5 verbatim folds), MV-104/MV-110/MV-112 frozen 250 all_eligible queries (74 mv94_b2_74_slice), '
-    'and pinned v3_units (private test_half completely untouched; 100% offline I9; $0.00 USD cloud spend). '
-    'NOT a G-07 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; '
-    'decides nothing for MV-33, MV-43, MV-44, or MV-46.'
+    'Strictly LLM-built/provisional D-112 G-07.2 symmetric top-40 + sanitized section-heading listwise '
+    'local-LLM support retrieval rescue (Option A: MV-112 exact 0.8900-ceiling top-40 pool + position-blind '
+    'sanitized section heading with zero intra-paragraph neighbors -> dual local-LLM listwise reranking + '
+    '5-fold doc-held-out OOF L2-logistic two-layer fusion; Recall@5 >= 0.80 proposed bar, Round 243, D-023, '
+    'D-034, D-039, D-069, D-074, D-081, D-089, D-102, D-110, D-112, D-115, I9) on D-023-audited MV-84 '
+    '(6,037 eval sentences / 24 docs / 5 verbatim folds), MV-104/MV-110/MV-112 frozen 250 all_eligible '
+    'queries (74 mv94_b2_74_slice), and pinned v3_units (private test_half completely untouched; 100% '
+    'offline I9; $0.00 USD cloud spend). NOT a G-07 pass and NOT MV-46 final operator-edited scheme; '
+    'carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.'
 )
 
 STEP2_PRECONDITIONS = {
@@ -302,40 +303,38 @@ def _seeds_dict() -> dict[str, int]:
 
 
 def _sanitize_heading_position_blind(heading: str | None) -> str:
-    """Strip leading numeric section prefixes so zero numeric section index ever enters a prompt."""
-    raw = (heading or '').strip()
-    cleaned = re.sub(
-        r'^\s*(?:section\s+)?\d+(?:\.\d+)*\.?\s*[:\-–—]?\s*',
-        '',
-        raw,
-        flags=re.IGNORECASE,
-    ).strip()
+    """Strip repeated leading numeric section prefixes so zero numeric section index ever enters a prompt."""
+    cleaned = (heading or '').strip()
+    while cleaned:
+        nxt = re.sub(
+            r'^\s*(?:section\s+)?\d+(?:\.\d+)*\.?\s*[:\-–—]?\s*',
+            '',
+            cleaned,
+            flags=re.IGNORECASE,
+        ).strip()
+        if nxt == cleaned:
+            break
+        cleaned = nxt
     return cleaned if cleaned else 'General'
 
 
-def _clip_neighbor_sentence(text: str | None, *, max_chars: int = MAX_NEIGHBOR_CHARS) -> str | None:
-    if text is None:
-        return None
-    s = ' '.join(str(text).split())
-    if not s:
-        return None
-    if len(s) <= max_chars:
-        return s
-    return s[: max_chars - 3].rstrip() + '...'
-
-
-def assert_no_query_paragraph_leakage(
-    *,
-    cand_para_key: tuple[str, str, int],
-    query_para_key: tuple[str, str, int],
-    prev_sent: str | None,
-    next_sent: str | None,
-) -> None:
-    """Fail-closed guard ensuring no neighbor sentence ever comes from the query paragraph."""
-    if cand_para_key == query_para_key and (prev_sent is not None or next_sent is not None):
-        raise SystemExit(
-            f'refused: query paragraph leakage detected (cand_para_key == query_para_key == {query_para_key})'
-        )
+def assert_symmetric_candidate_format(cand: dict) -> tuple[str, str]:
+    """Fail-closed guard enforcing Option A 100% symmetric heading + candidate-sentence formatting."""
+    if not isinstance(cand, dict):
+        raise SystemExit('refused: candidate must be a dict')
+    if 'prev_sent' in cand or 'next_sent' in cand:
+        raise SystemExit('refused: neighbor keys prev_sent/next_sent forbidden under Option A symmetric format')
+    if cand.get('has_neighbor_context') is not False:
+        raise SystemExit('refused: candidate must record has_neighbor_context=False under Option A symmetric format')
+    heading = str(cand.get('heading') or '').strip()
+    if not heading or heading != _sanitize_heading_position_blind(heading):
+        raise SystemExit(f'refused: candidate heading is empty or unsanitized: {heading!r}')
+    text = str(cand.get('text') or '').strip()
+    if not text:
+        raise SystemExit('refused: candidate text must be non-empty')
+    if '<<CANDIDATE>>' in text or '<</CANDIDATE>>' in text:
+        raise SystemExit('refused: asymmetric <<CANDIDATE>> wrapper forbidden under Option A symmetric format')
+    return heading, text
 
 
 def build_rerank_json_schema(k: int) -> dict:
@@ -406,7 +405,8 @@ def build_d089_unload_command(
         target = model_id
     inner = (
         'base="${1#c[02].}"; '
-        'n=$(/work/gpuqueue/bin/gq status | grep -cE "llm=(c[02]\\.)?${base}(->c[02]\\.${base})?( |$)"); '
+        'esc=$(/work/embed-write/.venv/bin/python -c "import re, sys; print(re.escape(sys.argv[1]))" "$base"); '
+        'n=$(/work/gpuqueue/bin/gq status | grep -cE "llm=(c[02]\\.)?${esc}(->c[02]\\.${esc})?( |$)"); '
         '[ "$n" = 1 ] || { echo "left loaded: $n leases name $base"; exit 0; }; '
         '. /work/gpuqueue/.env; '
         'running_json=$(printf "header = \\"Authorization: Bearer %s\\"\\n" "$LLAMASWAP_API_KEY" | '
@@ -557,7 +557,6 @@ def freeze(
             'temperature': TEMPERATURE,
             'max_tokens_by_arm': MAX_TOKENS_BY_ARM,
             'prompt_max_chars': PROMPT_MAX_CHARS,
-            'max_neighbor_chars': MAX_NEIGHBOR_CHARS,
             'max_attempts': MAX_ATTEMPTS,
             'http_timeout_s': HTTP_TIMEOUT,
             'smoke_items': 2,
@@ -579,12 +578,13 @@ def freeze(
                 'same_section_hit_share and ranks_21_to_40_recovery_rate are recorded strictly as read-only '
                 'diagnostics.'
             ),
-            'context_leakage_invariant': (
-                'Candidate local context [prev_sent] <<CANDIDATE>> cand_sent <</CANDIDATE>> [next_sent] is '
-                'strictly bounded to cand.para_idx, and candidates from the query paragraph '
-                '(cand.doc, cand.section, cand.para_idx) == (query.doc, query.section, query.para_idx) have '
-                'prev_sent=None and next_sent=None (asserted fail-closed via assert_no_query_paragraph_leakage) '
-                'so zero query-paragraph sentences ever leak into candidate context.'
+            'format_symmetry_invariant': (
+                'Planner Amendment Option A: intra-paragraph prev_sent/next_sent neighbors are completely dropped '
+                'due to MV-104 within-paragraph positive structure (100% of positives in query_para_key, 0% of '
+                'negatives). Every candidate (whether in query_para_key or any other paragraph) uses the 100.0% '
+                'identical symmetric template "[i] Section: {sanitized_heading}\\n{candidate_sentence}" with '
+                'has_neighbor_context=False and zero <<CANDIDATE>> wrapper asymmetry, enforced fail-closed by '
+                'assert_symmetric_candidate_format in both build_context and format_rerank_prompt.'
             ),
             'query_population': (
                 'Exact MV-104/MV-110/MV-112 frozen 250 all_eligible grounded claim+evidence paragraphs '
@@ -752,9 +752,8 @@ def format_rerank_prompt(query: dict) -> str:
     cands = query['ctx40_candidates']
     blocks: list[str] = []
     for i, c in enumerate(cands, start=1):
-        heading = str(c.get('heading') or 'General')
-        ctx_win = str(c['context_window'])
-        blocks.append(f'[{i}] Section: {heading}\n{ctx_win}')
+        heading, text = assert_symmetric_candidate_format(c)
+        blocks.append(f'[{i}] Section: {heading}\n{text}')
     k = len(cands)
     prompt = RERANK_USER_TEMPLATE.format(
         claim_paragraph=query['query_text'],
@@ -818,7 +817,7 @@ def _rank_single_model_candidates(ctx40_candidates: list[dict], parsed: dict) ->
 
 
 def _synthetic_smoke_items() -> list[dict]:
-    """2-item synthetic smoke batch run before any live corpus prompt."""
+    """2-item synthetic smoke batch run before any live corpus prompt (Option A symmetric format)."""
     return [
         {
             'query_id': 'smoke_ctx40_1',
@@ -828,23 +827,22 @@ def _synthetic_smoke_items() -> list[dict]:
                     'presentation_id': 1,
                     'eval_idx': 0,
                     'heading': 'Results',
-                    'context_window': (
-                        'We ran five thermal cycles. '
-                        '<<CANDIDATE>> Synthetic trial measurements showed 2.1x conversion yield (Doe 2023). <</CANDIDATE>> '
-                        'No degradation was observed.'
-                    ),
+                    'has_neighbor_context': False,
+                    'text': 'Synthetic trial measurements showed 2.1x conversion yield (Doe 2023).',
                 },
                 {
                     'presentation_id': 2,
                     'eval_idx': 1,
                     'heading': 'Introduction',
-                    'context_window': '<<CANDIDATE>> Synthetic background notes that catalysts are widely studied. <</CANDIDATE>>',
+                    'has_neighbor_context': False,
+                    'text': 'Synthetic background notes that catalysts are widely studied.',
                 },
                 {
                     'presentation_id': 3,
                     'eval_idx': 2,
                     'heading': 'Methods',
-                    'context_window': '<<CANDIDATE>> Synthetic methods describe standard glassware cleaning. <</CANDIDATE>>',
+                    'has_neighbor_context': False,
+                    'text': 'Synthetic methods describe standard glassware cleaning.',
                 },
             ],
         },
@@ -856,34 +854,34 @@ def _synthetic_smoke_items() -> list[dict]:
                     'presentation_id': 1,
                     'eval_idx': 0,
                     'heading': 'Introduction',
-                    'context_window': '<<CANDIDATE>> Synthetic introduction summarizes membrane applications. <</CANDIDATE>>',
+                    'has_neighbor_context': False,
+                    'text': 'Synthetic introduction summarizes membrane applications.',
                 },
                 {
                     'presentation_id': 2,
                     'eval_idx': 1,
                     'heading': 'Experiments',
-                    'context_window': (
-                        'Pressures were stepped up to 100 bar. '
-                        '<<CANDIDATE>> Synthetic pressure tests recorded 0.00 mL/h leakage across 100 bar (Lee 2024). <</CANDIDATE>>'
-                    ),
+                    'has_neighbor_context': False,
+                    'text': 'Synthetic pressure tests recorded 0.00 mL/h leakage across 100 bar (Lee 2024).',
                 },
                 {
                     'presentation_id': 3,
                     'eval_idx': 2,
                     'heading': 'Conclusion',
-                    'context_window': '<<CANDIDATE>> Synthetic conclusion suggests future scale-up work. <</CANDIDATE>>',
+                    'has_neighbor_context': False,
+                    'text': 'Synthetic conclusion suggests future scale-up work.',
                 },
             ],
         },
     ]
 
 
-# --- Step 2a: Load MV-84 Paragraph Frames & Build Context-Enriched Top-40 Manifest -------------------------------
+# --- Step 2a: Load MV-84 Sanitized Headings & Build Symmetric Top-40 Manifest -------------------------------------
 
-def _load_mv84_eval_rows_and_frames(
+def _load_mv84_eval_rows(
     mv84_dir: Path,
-) -> tuple[list[dict], list[str], dict[str, int], dict[tuple[str, str, int], list[str]]]:
-    """Load mv84/{table_compat,sections_compat}.jsonl into aligned eval_rows + intra-paragraph frames."""
+) -> tuple[list[dict], list[str], dict[str, int]]:
+    """Load mv84/{table_compat,sections_compat}.jsonl into aligned eval_rows with sanitized section headings."""
     mv84_dir = Path(mv84_dir)
     table_rows: list[dict] = []
     used_secs: set[tuple[str, str]] = set()
@@ -902,7 +900,6 @@ def _load_mv84_eval_rows_and_frames(
             table_rows.append(row)
 
     sec_meta_by_key: dict[tuple[str, str, int], tuple[int, int, str, str]] = {}
-    para_frames_by_key: dict[tuple[str, str, int], list[str]] = {}
     with (mv84_dir / 'sections_compat.jsonl').open('r', encoding='utf-8') as fh:
         for raw in fh:
             if not raw.strip():
@@ -914,10 +911,8 @@ def _load_mv84_eval_rows_and_frames(
             heading = _sanitize_heading_position_blind(obj.get('heading'))
             local_sent = 0
             for p_idx, para in enumerate(obj['paragraphs']):
-                frame = [str(text) for text in para['frame']]
-                para_frames_by_key[(doc, sec, int(p_idx))] = frame
-                for in_p_idx, text in enumerate(frame):
-                    sec_meta_by_key[(doc, sec, local_sent)] = (int(p_idx), int(in_p_idx), text, heading)
+                for in_p_idx, text in enumerate(para['frame']):
+                    sec_meta_by_key[(doc, sec, local_sent)] = (int(p_idx), int(in_p_idx), str(text), heading)
                     local_sent += 1
 
     eval_rows: list[dict] = []
@@ -939,7 +934,7 @@ def _load_mv84_eval_rows_and_frames(
             'text': text,
         })
 
-    return eval_rows, sorted(fold_of_doc), fold_of_doc, para_frames_by_key
+    return eval_rows, sorted(fold_of_doc), fold_of_doc
 
 
 def build_context(
@@ -953,7 +948,7 @@ def build_context(
     record_path: Path | None = RECORD,
     expected_sha256: dict[str, dict[str, str]] | None = DEFAULT_EXPECTED_SHA256,
 ) -> dict:
-    """Step 2a: Enrich MV-112 top-40 candidates with sanitized heading + strictly intra-paragraph local context."""
+    """Step 2a: Enrich MV-112 top-40 candidates with 100% symmetric sanitized section heading (Option A)."""
     out = Path(out)
     ver = verify_freeze(
         out=out,
@@ -967,34 +962,26 @@ def build_context(
         allow_step2_outputs=True,
     )
 
-    eval_rows, all_docs, fold_of_doc, para_frames_by_key = _load_mv84_eval_rows_and_frames(mv84_dir)
+    eval_rows, all_docs, fold_of_doc = _load_mv84_eval_rows(mv84_dir)
     man112 = mtm._load_json(Path(mv112_dir) / 'candidates_manifest.json', 'mv112/candidates_manifest.json')
     if list(man112.get('all_docs') or []) != all_docs:
         raise SystemExit('refused: all_docs mismatch between mv84 and mv112/candidates_manifest.json')
     if int(man112.get('n_eval_sentences') or -1) != len(eval_rows):
         raise SystemExit('refused: n_eval_sentences mismatch between mv84 and mv112/candidates_manifest.json')
 
-    # Map (doc, section, para_idx, in_para_idx) -> eval_idx for exact remaining_eval_idxs leakage audit
-    pos_to_eval_idx: dict[tuple[str, str, int, int], int] = {
-        (r['doc'], r['section'], int(r['para_idx']), int(r['in_para_idx'])): int(r['eval_idx'])
-        for r in eval_rows
-    }
-
     queries_out: list[dict] = []
     n_cands_total = 0
     n_cands_same_para_as_query = 0
-    n_neighbors_from_query_para = 0
-    n_neighbors_matching_remaining = 0
-    n_cands_with_prev_or_next = 0
-    n_pos_with_prev_or_next = 0
+    n_cands_other_paras = 0
+    n_general_heading = 0
+    n_same_para_general_heading = 0
+    n_other_para_general_heading = 0
 
     for q in man112['queries']:
         q_doc = str(q['doc'])
         q_sec = str(q['section'])
         q_para_idx = int(q['para_idx'])
         q_para_key = (q_doc, q_sec, q_para_idx)
-        rem_set = {int(ei) for ei in q['remaining_eval_idxs']}
-        pos_set = {int(ei) for ei in q['pos_eval_idxs']}
 
         xenc_cands = list(q['xenc_candidates'])
         if not xenc_cands or len(xenc_cands) > TOP_K_CTX40:
@@ -1011,66 +998,40 @@ def build_context(
                 raise SystemExit(f'refused: mv84 alignment mismatch on {q["query_id"]} eval_idx={ei}')
 
             c_para_key = (row['doc'], row['section'], int(row['para_idx']))
-            in_p = int(row['in_para_idx'])
-            frame = para_frames_by_key[c_para_key]
-            if in_p < 0 or in_p >= len(frame):
-                raise SystemExit(f'refused: in_para_idx out of range for eval_idx={ei}')
+            is_same_para = c_para_key == q_para_key
+            is_general = row['heading'] == 'General'
 
             n_cands_total += 1
-            if c_para_key == q_para_key:
+            if is_same_para:
                 n_cands_same_para_as_query += 1
-                prev_sent = None
-                next_sent = None
-                prev_ei = None
-                next_ei = None
+                if is_general:
+                    n_same_para_general_heading += 1
             else:
-                prev_sent = _clip_neighbor_sentence(frame[in_p - 1]) if in_p > 0 else None
-                next_sent = _clip_neighbor_sentence(frame[in_p + 1]) if in_p + 1 < len(frame) else None
-                prev_ei = pos_to_eval_idx.get((*c_para_key, in_p - 1)) if prev_sent is not None else None
-                next_ei = pos_to_eval_idx.get((*c_para_key, in_p + 1)) if next_sent is not None else None
+                n_cands_other_paras += 1
+                if is_general:
+                    n_other_para_general_heading += 1
+            if is_general:
+                n_general_heading += 1
 
-            assert_no_query_paragraph_leakage(
-                cand_para_key=c_para_key,
-                query_para_key=q_para_key,
-                prev_sent=prev_sent,
-                next_sent=next_sent,
-            )
-            if (prev_ei is not None and prev_ei in rem_set) or (next_ei is not None and next_ei in rem_set):
-                n_neighbors_matching_remaining += 1
-                raise SystemExit(f'refused: neighbor sentence overlaps query remaining_eval_idxs on {q["query_id"]}')
-
-            if prev_sent is not None or next_sent is not None:
-                n_cands_with_prev_or_next += 1
-                if ei in pos_set:
-                    n_pos_with_prev_or_next += 1
-
-            parts: list[str] = []
-            if prev_sent is not None:
-                parts.append(prev_sent)
-            parts.append(f'<<CANDIDATE>> {row["text"]} <</CANDIDATE>>')
-            if next_sent is not None:
-                parts.append(next_sent)
-            ctx_window = ' '.join(parts)
-
-            ctx40_cands.append({
+            cand_obj = {
                 'presentation_id': pres_id,
                 'eval_idx': ei,
                 'doc': row['doc'],
                 'section': row['section'],
                 'heading': row['heading'],
                 'para_idx': int(row['para_idx']),
-                'in_para_idx': in_p,
+                'in_para_idx': int(row['in_para_idx']),
                 'stage1_rank': int(c['stage1_rank']),
                 'stage1_oof_score': float(c['stage1_oof_score']),
                 'in_mv110_top20': bool(c['in_mv110_top20']),
                 'label': int(c['label']),
-                'prev_sent': prev_sent,
+                'has_neighbor_context': False,
                 'text': row['text'],
-                'next_sent': next_sent,
-                'context_window': ctx_window,
-            })
+            }
+            assert_symmetric_candidate_format(cand_obj)
+            ctx40_cands.append(cand_obj)
 
-        queries_out.append({
+        q_entry = {
             'query_id': q['query_id'],
             'query_idx': int(q['query_idx']),
             'doc': q_doc,
@@ -1083,7 +1044,10 @@ def build_context(
             'pos_eval_idxs': [int(x) for x in q['pos_eval_idxs']],
             'stage1_top_k_eval_idxs': [int(x) for x in q['stage1_top_k_eval_idxs']],
             'ctx40_candidates': ctx40_cands,
-        })
+        }
+        # Fail-closed check: verify every rendered prompt satisfies symmetry & PROMPT_MAX_CHARS cap
+        format_rerank_prompt(q_entry)
+        queries_out.append(q_entry)
 
     manifest = {
         'row': ROW,
@@ -1096,13 +1060,20 @@ def build_context(
         'n_mv94_b2_slice': sum(1 for q in queries_out if q['in_mv94_b2_slice']),
         'top_k_ctx40': TOP_K_CTX40,
         'shuffle_seed': SHUFFLE_SEED,
-        'context_leakage_audit': {
+        'context_symmetry_audit': {
             'n_candidates_total': n_cands_total,
             'n_candidates_same_para_as_query': n_cands_same_para_as_query,
-            'n_neighbors_from_query_para': n_neighbors_from_query_para,
-            'n_neighbors_matching_remaining_eval_idxs': n_neighbors_matching_remaining,
-            'n_candidates_with_prev_or_next': n_cands_with_prev_or_next,
-            'n_pos_with_prev_or_next': n_pos_with_prev_or_next,
+            'n_candidates_other_paras': n_cands_other_paras,
+            'n_candidates_with_neighbor_context': 0,
+            'has_neighbor_context_all_false': True,
+            'format_template_identical_across_query_and_other_paras': True,
+            'n_candidates_general_heading_fallback': n_general_heading,
+            'general_heading_fallback_rate': (
+                float(n_general_heading) / float(n_cands_total) if n_cands_total > 0 else 0.0
+            ),
+            'n_same_para_general_heading_fallback': n_same_para_general_heading,
+            'n_other_para_general_heading_fallback': n_other_para_general_heading,
+            'zero_position_or_id_leaks': True,
         },
         'queries': queries_out,
     }
@@ -1309,10 +1280,10 @@ def rerank(
 # --- Step 2c: 5-Fold OOF Two-Layer Fusion, Parity Locks, Evaluation & Exhaustive 3-Axis Verdicts ----------------
 
 def _wratio_fn(num: np.ndarray, den: np.ndarray):
-    """Weighted ratio statistic for cluster bootstrap (returns 0.0 if denominator sum == 0)."""
-    def _fn(w: np.ndarray) -> float:
+    """Weighted ratio statistic for cluster bootstrap (returns None if denominator sum <= 0)."""
+    def _fn(w: np.ndarray) -> float | None:
         d = float(np.dot(w, den))
-        return float(np.dot(w, num) / d) if d > 0.0 else 0.0
+        return float(np.dot(w, num) / d) if d > 0.0 else None
     return _fn
 
 
@@ -1481,7 +1452,7 @@ def evaluate(
     if manifest.get('freeze_sha256') != ver['freeze_sha256']:
         raise SystemExit('refused: context_manifest.json freeze_sha256 mismatch')
 
-    eval_rows, all_docs, _, _ = _load_mv84_eval_rows_and_frames(mv84_dir)
+    eval_rows, all_docs, _ = _load_mv84_eval_rows(mv84_dir)
     if list(manifest.get('all_docs') or []) != all_docs:
         raise SystemExit('refused: all_docs mismatch between context_manifest.json and mv84')
 
@@ -1816,7 +1787,7 @@ def evaluate(
         'disclaimer': DISCLAIMER,
         'freeze_sha256': ver['freeze_sha256'],
         'bootstrap_draws': bootstrap_draws,
-        'context_leakage_audit': manifest['context_leakage_audit'],
+        'context_symmetry_audit': manifest['context_symmetry_audit'],
         'mv104_parity': mv104_parity,
         'mv110_parity': mv110_parity,
         'mv112_parity': mv112_parity,
@@ -1917,7 +1888,7 @@ def main(argv: list[str] | None = None) -> int:
             'ok': True,
             'n_all_eligible': res['n_all_eligible'],
             'n_mv94_b2_slice': res['n_mv94_b2_slice'],
-            'context_leakage_audit': res['context_leakage_audit'],
+            'context_symmetry_audit': res['context_symmetry_audit'],
         }, indent=2))
         return 0
 
