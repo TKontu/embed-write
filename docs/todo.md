@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 120 | 105 | 11 | 4 | 80 |
-| **Total** | | **489** | **427** | **39** | **23** | **199** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 121 | 106 | 11 | 4 | 80 |
+| **Total** | | **490** | **428** | **39** | **23** | **199** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -86,6 +86,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 ## Critical path
 
 **DeepSeek spend on this line (D-094, amended by D-117: total cap raised `$20 -> $50` USD, no run starts whose cap could bring it above `$48` USD; public open-license text ONLY per I9): 3.41 USD after MV-40, MV-56, MV-42, and OOD-02** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 + `1.869818` OOD-02 cumulative = `3.409418` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
+
+**Round 232 update (2026-12-17, D-102, D-108, D-034):** Verified all three carried RTX 3090 lanes actively progressing/queued (`A538` `MV-113` Step 2 running `fit` on RTX 3090 `648ce3e8ac`; `A541` `MV-114` Step 2 queued `#1` on `gpu.3090:1 cpu:4` `fcf4c5561c`; `A542` `MV-111` Amendment 1 Step 2 queued `#2` on `llm=qwen4-35b-a3b-iq4` `dda8fcd114`), added **`MV-115`** (`docs/todo-09-corpus.md`: `G-07.2` zero-shot pretrained factual-grounding & NLI cross-encoder support retrieval rescue using already-cached offline `FactCG-DeBERTa-v3-Large` + `DeBERTa-v3-large-mnli-fever-anli-ling-wanli` on `MV-112`'s `0.8900`-ceiling top-40 pool + fast/slow OOF two-layer fusion, `gpu.3090:1`, `$0.00` USD), and dispatched two pure-CPU lanes per D-102: **`R313/A543`** (`LP-18` dev-log refresh publishing audited `MV-112` and live `MV-113`/`MV-114`/`MV-111` Amendment 1 on `embed-write-log`) and **`R313/A544`** (`MV-115` Step 1 blind freeze). `199/490` done.
 
 **Round 231 update (2026-12-17, D-102, D-108, D-034):** Took over finished **`R313/A540`** (`MV-111` D-034 Amendment 1 Step 1, `PR #1615`, head `d701e833`, executor full gate `6,720` OK `skipped=64` `gq 208b4969ea`), ran independent strong-model (`gemini-4-neon-high`) D-034 review (**`ready`** `issuecomment-7802227145`, `0` blocking, `0` material, `0` minor; `8/8` OK, `verify-freeze ok=true`, all `7` private raw-byte SHA-256s verified verbatim, synthetic end-to-end resume & prefix-preservation + `evaluate()` OK, `bash -n` `2/2` `rc=0`, `signal_gates 0`, `0` privacy hits, audit `gq 7a240fdcfb`/`3d16128059`), merged via `merge_guard` (`3331e23d`), verified combined `main` (`8/8` OK + `verify-freeze ok=true` + `signal_gates 0` `gq 88e1842c30`), and immediately dispatched **`R313/A542`** (`MV-111` Amendment 1 Step 2: passed `verify-freeze`, queued `#2` on `llm=qwen4-35b-a3b-iq4` `gq dda8fcd114` for 1-item resume + D-089 unload -> `evaluate`, `$0.00` USD) behind carried **`A538`** (`MV-113` Step 2 running on RTX 3090 `648ce3e8ac`) and **`A541`** (`MV-114` Step 2 queued `#1` on `gpu.3090:1 cpu:4` `fcf4c5561c`) per D-102. `199/489` done.
 
