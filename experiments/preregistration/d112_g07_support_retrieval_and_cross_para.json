@@ -1,0 +1,371 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "23e192e803ed63293a79d98322fdde9dbe5ef8149fe72bb0eb37646db345361c",
+  "gate": "d112_g07_support_retrieval_and_cross_para",
+  "row": "MV-104",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-g07-support-retrieval-and-cross-para-v1",
+  "provisional_rehearsal": true,
+  "not_g07_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 G-07.2 within-document supporting-passage retrieval (Recall@5 >= 0.80 proposed bar) & G-07.2 -> G-07.3 cross-paragraph support verification discovery (Round 207, D-023, D-034, D-039, D-069, D-074, D-081, D-089, D-091, D-102, D-108, D-110, D-112, D-115, I9) on D-023-audited MV-84 (6,037 eval sentences / 24 docs / 327 sections / 5 verbatim folds), MV-90 cutoffs, MV-92 vectors, and MV-94 Part B items (374 B1 C5_high_conf + 74 B2 ablated controls = 448 items; private test_half completely untouched; $0.00 USD cloud spend). NOT a G-07 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "gpu_fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "model_arms": {
+    "qwen4_35b": {
+      "claim": "llm=qwen4-35b-a3b-iq4",
+      "default_alias": "c0.qwen4-35b-a3b-iq4",
+      "estimate": "90m",
+      "max_tokens": 16384
+    },
+    "qwen38_27b": {
+      "claim": "llm=qwen3.8-27b-hq",
+      "default_alias": "c0.qwen3.8-27b-hq",
+      "estimate": "120m",
+      "max_tokens": 8192
+    }
+  },
+  "llm_spec": {
+    "model_env": "GQ_MODEL",
+    "temperature": 0.0,
+    "max_tokens_by_arm": {
+      "qwen4_35b": 16384,
+      "qwen38_27b": 8192
+    },
+    "prompt_max_chars": 32000,
+    "max_attempts": 3,
+    "http_timeout_s": 600.0,
+    "smoke_items": 2,
+    "strip_think_before_json": true,
+    "d089_unload_required": true
+  },
+  "prompts": {
+    "part_a_rerank_system": "You are an academic writing editor identifying which candidate sentences from the same document provide direct evidentiary support (such as a citation, quantitative result, concrete measurement, or explicit empirical finding) for the claims in a target paragraph.\nYou will be given <<<CLAIM_PARAGRAPH>>> and numbered candidate sentences [1]..[K] in shuffled order. Score every candidate 1..K from 0 to 10 on direct evidentiary support for the claim paragraph (0 = unrelated or no evidentiary support; 5 = partial/indirect support; 10 = direct, explicit supporting evidence for the claim), and list up to 5 distinct candidate IDs in descending order of support.\nRespond with ONLY a valid JSON object matching this exact schema:\n{\"ranked_ids\": [<up to 5 distinct ints in 1..K>], \"support_scores\": {\"1\": <int 0..10>, ..., \"<K>\": <int 0..10>}}",
+    "part_a_rerank_user_template": "<<<CLAIM_PARAGRAPH>>>\n{claim_paragraph}\n<<</CLAIM_PARAGRAPH>>>\n\nCandidate sentences from the same document:\n{candidates_block}\n\nReturn ONLY the JSON object with keys \"ranked_ids\" and \"support_scores\" covering all IDs 1..{k}.",
+    "part_a_rerank_json_schema_k15": {
+      "name": "mv104_part_a_support_rerank",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "ranked_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 15
+            },
+            "maxItems": 5
+          },
+          "support_scores": {
+            "type": "object",
+            "properties": {
+              "1": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "2": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "3": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "4": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "5": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "6": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "7": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "8": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "9": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "10": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "11": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "12": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "13": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "14": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "15": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              }
+            },
+            "required": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10",
+              "11",
+              "12",
+              "13",
+              "14",
+              "15"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "ranked_ids",
+          "support_scores"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "part_b_cross_system": "You are an academic writing editor verifying whether an empirical, quantitative, or causal claim in a target paragraph is supported by passages retrieved from elsewhere in the same document.\nYou will be given <<<TARGET_PARAGRAPH>>> and <<<RETRIEVED_DOCUMENT_PASSAGES>>> (numbered [1]..[K]). Judge strictly from these texts:\n1. \"makes_substantive_claim\": boolean \u2014 whether the target paragraph makes an empirical finding, quantitative, mechanistic, or causal claim.\n2. \"cross_para_supported\": boolean \u2014 whether at least one retrieved passage provides direct supporting evidence (citation, measurement, data, or empirical result) for that claim.\n3. \"best_support_score\": integer 0..10 \u2014 strength of the best retrieved supporting passage (0 = none, 5 = partial/indirect, 10 = direct explicit support).\n4. \"supporting_candidate_ids\": list of distinct integers in 1..K naming the passages that support the claim (empty list [] if none).\n5. \"unsupported\": boolean \u2014 whether the target paragraph remains an unsupported substantive claim even given the retrieved passages.\n6. \"reason_code\": one of no_substantive_claim, supported_cross_paragraph, partial_cross_support, unsupported_even_with_context.\nRespond with ONLY a valid JSON object matching this exact schema:\n{\"makes_substantive_claim\": <boolean>, \"cross_para_supported\": <boolean>, \"best_support_score\": <int 0..10>, \"supporting_candidate_ids\": [<ints in 1..K>], \"unsupported\": <boolean>, \"reason_code\": <string>}",
+    "part_b_cross_user_template": "<<<TARGET_PARAGRAPH>>>\n{target_paragraph}\n<<</TARGET_PARAGRAPH>>>\n\n<<<RETRIEVED_DOCUMENT_PASSAGES>>>\n{passages_block}\n<<</RETRIEVED_DOCUMENT_PASSAGES>>>\n\nReturn ONLY the JSON object with keys \"makes_substantive_claim\", \"cross_para_supported\", \"best_support_score\", \"supporting_candidate_ids\", \"unsupported\", and \"reason_code\".",
+    "part_b_cross_json_schema_k5": {
+      "name": "mv104_part_b_cross_para_support",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "makes_substantive_claim": {
+            "type": "boolean"
+          },
+          "cross_para_supported": {
+            "type": "boolean"
+          },
+          "best_support_score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "supporting_candidate_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          },
+          "unsupported": {
+            "type": "boolean"
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "no_substantive_claim",
+              "supported_cross_paragraph",
+              "partial_cross_support",
+              "unsupported_even_with_context"
+            ]
+          }
+        },
+        "required": [
+          "makes_substantive_claim",
+          "cross_para_supported",
+          "best_support_score",
+          "supporting_candidate_ids",
+          "unsupported",
+          "reason_code"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "part_b_cross_reason_codes": [
+      "no_substantive_claim",
+      "supported_cross_paragraph",
+      "partial_cross_support",
+      "unsupported_even_with_context"
+    ]
+  },
+  "evaluation_spec": {
+    "position_blind_invariant": "NO retriever or reranker uses paragraph distance, sentence-index distance, or section-id match features; same_section_hit_share is recorded strictly as a read-only diagnostic.",
+    "part_a": {
+      "query_eligibility": "Exact MV-94 _build_part_b_items eligibility rule across all 24 non-MV-33 discovery docs: >= 1 MV-84 high-conf unhedged finding/mechanism + >= 1 cites_source/quantified support sentence S_pos(q) + 0 METHOD_ROLE sentences + >= 1 remaining sentence after removing S_pos(q).",
+      "slices": [
+        "all_eligible",
+        "mv94_b2_74_slice"
+      ],
+      "candidate_pool": "all eval sentences in doc(q) excluding remaining non-support sentences of q",
+      "fast_retrievers": [
+        "bm25_lexical",
+        "bge_m3_raw",
+        "bge_m3_doc_centred",
+        "mv84_oof_hidden",
+        "hybrid_bge_bm25_rrf",
+        "hybrid_bge_bm25_evprior_oof"
+      ],
+      "slow_rerankers": [
+        "rerank_qwen4_35b",
+        "rerank_qwen38_27b",
+        "rerank_2m_qwen"
+      ],
+      "bm25_params": {
+        "k1": 1.5,
+        "b": 0.75,
+        "tokenizer": "[a-z0-9]+ lowercase"
+      },
+      "rrf_k": 60,
+      "k_rerank": 15,
+      "rerank_presentation_shuffle": "random.Random(104100 + query_idx)",
+      "evprior_oof_features": [
+        "within_query_z_bge_m3_doc_centred",
+        "within_query_z_bm25_lexical",
+        "p_cites_source",
+        "p_quantified"
+      ],
+      "logistic_lambda": 1.0,
+      "logistic_gtol": 1e-12,
+      "g07_2_recall_at_5_bar": 0.8
+    },
+    "part_b": {
+      "source": "verbatim mv94-r313/funnel_manifest.json (374 B1 C5_high_conf + 74 B2 ablated = 448 items)",
+      "k_cross": 5,
+      "stage1_retriever": "hybrid_bge_bm25_rrf",
+      "b1_exclusion": "all sentences in target_para_idx of (doc, section)",
+      "b2_ablated_exclusion": "BOTH remaining sentences of target_para_idx AND deleted local support sentences S_pos",
+      "query_order_shuffle_seed": 104201,
+      "arms": [
+        "cross_para_qwen4_35b",
+        "cross_para_qwen38_27b",
+        "cross_para_2m_qwen"
+      ],
+      "ensemble_2m_rule": "best_support_score = 0.5 * (score_qwen4 + score_qwen38); cross_para_supported = (both cross_para_supported==true) OR (mean_best_support_score >= 6.0); unsupported = (both unsupported==true) OR ((either unsupported==true) AND mean_best_support_score <= 4.0); score_gated_unsupported = (mean_best_support_score <= 4.0)",
+      "rescue_bars": {
+        "max_flags_per_doc_rescue": 5.0,
+        "max_b2_false_rescue_rescue": 0.35,
+        "max_flags_per_doc_reduce": 10.0,
+        "max_b2_false_rescue_reduce": 0.5
+      }
+    }
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "part_a_boot": 104100,
+    "part_a_rerank_shuffle_base": 104100,
+    "part_b_boot": 104200,
+    "part_b_query_shuffle": 104201
+  },
+  "verdict_rules": {
+    "g07_2_retrieval_bar_verdict": {
+      "target": "Part A all_eligible recall_at_5 across 6 fast retrievers and 3 slow LLM top-15 rerankers",
+      "fast_retrieval_clears_g07_2_bar": "any of the 6 fast retrievers achieves recall_at_5 >= 0.80",
+      "llm_rerank_clears_g07_2_bar": "otherwise, if any of the 3 slow LLM rerankers achieves recall_at_5 >= 0.80 AND delta_recall_at_5 vs hybrid_bge_bm25_rrf has ci_lo > 0.0",
+      "rerank_improves_below_g07_2_bar": "otherwise, if any of the 3 slow LLM rerankers achieves delta_recall_at_5 vs hybrid_bge_bm25_rrf with ci_lo > 0.0",
+      "retrieval_below_g07_2_bar": "otherwise"
+    },
+    "g07_2_retriever_comparison_verdict": {
+      "target": "Part A all_eligible paired recall_at_5 comparisons across fast retrievers",
+      "hybrid_beats_bge_and_bm25": "hybrid_bge_bm25_rrf beats BOTH bge_m3_doc_centred (ci_lo > 0.0) AND bm25_lexical (ci_lo > 0.0)",
+      "bge_beats_bm25_and_mv84": "otherwise, if bge_m3_doc_centred OR bge_m3_raw beats BOTH bm25_lexical (ci_lo > 0.0) AND mv84_oof_hidden (ci_lo > 0.0)",
+      "bm25_or_mv84_competitive_or_mixed": "otherwise"
+    },
+    "cross_para_support_rescue_verdict": {
+      "target": "Part B cross-paragraph support arms {cross_para_qwen4_35b, cross_para_qwen38_27b, cross_para_2m_qwen} (same-arm gating)",
+      "cross_para_rescues_c5_with_specificity": "any single arm achieves b1_unsupported_flags_per_doc <= 5.0 AND b2_ablated_false_rescue_rate <= 0.35 AND delta_supported_rate.ci_lo > 0.0",
+      "cross_para_reduces_c5_below_10_ff": "otherwise, if any single arm achieves b1_unsupported_flags_per_doc <= 10.0 AND b2_ablated_false_rescue_rate <= 0.50",
+      "cross_para_unrescued_or_nonspecific": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-104 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_llm_leases_and_d089_unloads": "Step 2 verify for qwen4_35b and qwen38_27b must run under gq -c llm=<model> using $GQ_MODEL and execute placement-safe card-agnostic D-089 conditional unload on exit."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-104 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_support_retrieval_and_cross_para verify-freeze --out /work/embed-write/output/moves/mv104-r313 --record experiments/preregistration/d112_g07_support_retrieval_and_cross_para.json",
+    "build_candidates": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-104 build-candidates\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_support_retrieval_and_cross_para build-candidates --out /work/embed-write/output/moves/mv104-r313 --record experiments/preregistration/d112_g07_support_retrieval_and_cross_para.json",
+    "verify_qwen4_35b": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 90m -n \"embed-write MV-104 Step 2 verify qwen4_35b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_support_retrieval_and_cross_para verify --model-arm qwen4_35b --out /work/embed-write/output/moves/mv104-r313 --record experiments/preregistration/d112_g07_support_retrieval_and_cross_para.json",
+    "d089_unload_qwen4_35b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv104-r313/verify_summary_qwen4_35b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-104 qwen4_35b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?${base}(->c[02]\\.${base})?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "verify_qwen38_27b": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 120m -n \"embed-write MV-104 Step 2 verify qwen38_27b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_support_retrieval_and_cross_para verify --model-arm qwen38_27b --out /work/embed-write/output/moves/mv104-r313 --record experiments/preregistration/d112_g07_support_retrieval_and_cross_para.json",
+    "d089_unload_qwen38_27b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv104-r313/verify_summary_qwen38_27b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-104 qwen38_27b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?${base}(->c[02]\\.${base})?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-104 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_support_retrieval_and_cross_para evaluate --out /work/embed-write/output/moves/mv104-r313 --record experiments/preregistration/d112_g07_support_retrieval_and_cross_para.json"
+  },
+  "code_sha256": {
+    "d112_g07_support_retrieval_and_cross_para.py": "8504410f2e639e8f3984d2d3ce3ea9066c4f2cfad66fe73d9ff20e1c4839b51e",
+    "d112_mv97_funnel_and_local_grounding.py": "0482f68b01ab085ee16d7706f84a91eddde47da16a38aaca24d0dc88dfdec8f9",
+    "d112_slow_verifier_scaling.py": "53f0ca2dad5d5e7e1b524c07b8bc18ae754736202a7d8c52e8f0884fe7f68867",
+    "d112_g03_embedding_discovery.py": "cff03ba56a16c294f22628543410f29cbd3c3a1c774c6bf0c39990b8039dd1ab",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "d112_missing_move_discovery.py": "8925251078e8c5b82b96570823208909c49d9b17c40437aa8926324e69f59c14",
+    "d112_placement_rival.py": "f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "d112_mark_threshold_calibration.py": "51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "freeze.json": "28d9d59b19f6987b372cce2fe111abd7d99f946e8f7dce05a5bce3eef02ff67c",
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "config.json": "27c0e3a97f0ab38743c525c48288234ffe20c02991283811de14f12e7bc73527",
+      "predictions.npz": "8e46967b07c0579a0cb784d96580d5031198f071f71908078f6e5619b3689fd8",
+      "predictions.json": "4c32597c8e73f946a4712ad0cdf04e9057c67b3a8a9cd8a8fa6541f7360b8bb0",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566"
+    },
+    "mv90": {
+      "results.json": "78e11937dfb0060e7e8903ff8edd998c75f808dd10fae651c1693df260292e03"
+    },
+    "mv92": {
+      "freeze.json": "538b1127376c73252c0cc55e35f81dc2fc342ead901c6a03c1ef3baccb72dbb5",
+      "results.json": "65afe839826c3b444cc15d340338557c9abe9b3c9f4d45634b36b936da7b8db2",
+      "vectors.npz": "9a4e1dab2a16a8c8c3fce0468b4f9813cbff7555633621a66a508901007f7939"
+    },
+    "mv94": {
+      "freeze.json": "7e2147df42fcb8ffa5006969a6decdc47b8d79a364dd542bce95c544eba22533",
+      "funnel_manifest.json": "94953bc0336696171cd32b240e5ac043a473278147b631063b4ed23d5af413a9",
+      "results.json": "065673e9f44a640e3c2185a37ac01aaf6119bede39d1c015c16f878abf2d185c"
+    }
+  }
+}
