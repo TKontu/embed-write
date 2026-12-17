@@ -17,6 +17,7 @@ import numpy as np
 from experiments import d112_g07_ctx40_support_rescue as mv119
 from experiments import d112_g07_evprior_rerank_rescue as mv110
 from experiments import d112_g07_modernbert_xenc_rescue as mv112
+from experiments import d112_two_layer_slow_verifier as slow
 from tests.test_d112_5x_g05_operational_discovery import _sha256_file, _write_json
 from tests.test_d112_g07_evprior_rerank_rescue import _build_synthetic_mv110_fixture
 from tests.test_d112_g07_support_retrieval_and_cross_para import _write_jsonl
@@ -386,7 +387,7 @@ class TestMV119Ctx40SupportRescue(unittest.TestCase):
                     expected_sha256=fx['expected_sha256'],
                 )
 
-    def test_build_context_intra_paragraph_zero_query_leakage_and_position_blind_prompt(self) -> None:
+    def test_build_context_symmetric_section_heading_format_and_position_blind_prompt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fx = _build_synthetic_mv119_fixture(root, n_docs=8, sections_per_doc=2, paras_per_sec=4)
@@ -422,25 +423,29 @@ class TestMV119Ctx40SupportRescue(unittest.TestCase):
             )
             self.assertEqual(man1['queries'], man2['queries'])
             self.assertGreater(len(man1['queries']), 0)
-            self.assertEqual(man1['context_leakage_audit']['n_neighbors_from_query_para'], 0)
-            self.assertEqual(man1['context_leakage_audit']['n_neighbors_matching_remaining_eval_idxs'], 0)
-            self.assertGreater(man1['context_leakage_audit']['n_candidates_with_prev_or_next'], 0)
 
+            audit = man1['context_symmetry_audit']
+            self.assertNotIn('n_neighbors_from_query_para', audit)
+            self.assertEqual(audit['n_candidates_with_neighbor_context'], 0)
+            self.assertTrue(audit['has_neighbor_context_all_false'])
+            self.assertTrue(audit['format_template_identical_across_query_and_other_paras'])
+            self.assertGreater(audit['n_candidates_same_para_as_query'], 0)
+            self.assertGreater(audit['n_candidates_other_paras'], 0)
+            self.assertGreaterEqual(audit['general_heading_fallback_rate'], 0.0)
+            self.assertLessEqual(audit['general_heading_fallback_rate'], 1.0)
+            self.assertTrue(audit['zero_position_or_id_leaks'])
+
+            seen_same_para = False
+            seen_other_para = False
             for q in man1['queries']:
                 q_para_key = (q['doc'], q['section'], int(q['para_idx']))
                 cands = q['ctx40_candidates']
                 self.assertGreater(len(cands), 0)
                 self.assertLessEqual(len(cands), mv119.TOP_K_CTX40)
                 self.assertEqual([c['presentation_id'] for c in cands], list(range(1, len(cands) + 1)))
-                for c in cands:
-                    c_para_key = (c['doc'], c['section'], int(c['para_idx']))
-                    self.assertIn('<<CANDIDATE>>', c['context_window'])
-                    self.assertIn('<</CANDIDATE>>', c['context_window'])
-                    if c_para_key == q_para_key:
-                        self.assertIsNone(c['prev_sent'])
-                        self.assertIsNone(c['next_sent'])
-
                 prompt = mv119.format_rerank_prompt(q)
+                self.assertNotIn('<<CANDIDATE>>', prompt)
+                self.assertNotIn('<</CANDIDATE>>', prompt)
                 self.assertNotIn('para_idx', prompt)
                 self.assertNotIn('eval_idx', prompt)
                 self.assertNotIn('stage1_rank', prompt)
@@ -448,14 +453,90 @@ class TestMV119Ctx40SupportRescue(unittest.TestCase):
                 self.assertNotIn(q['doc'], prompt)
                 self.assertNotIn(q['section'], prompt)
 
-            # Explicit fail-closed assertion when query paragraph leaks into neighbor context
+                for i, c in enumerate(cands, start=1):
+                    c_para_key = (c['doc'], c['section'], int(c['para_idx']))
+                    if c_para_key == q_para_key:
+                        seen_same_para = True
+                    else:
+                        seen_other_para = True
+                    self.assertNotIn('prev_sent', c)
+                    self.assertNotIn('next_sent', c)
+                    self.assertFalse(c['has_neighbor_context'])
+                    self.assertNotIn('<<CANDIDATE>>', c['text'])
+                    self.assertNotIn('<</CANDIDATE>>', c['text'])
+                    expected_block = f'[{i}] Section: {c["heading"]}\n{c["text"]}'
+                    self.assertIn(expected_block, prompt)
+
+            self.assertTrue(seen_same_para)
+            self.assertTrue(seen_other_para)
+
+            # Explicit fail-closed format-symmetry checks
             with self.assertRaises(SystemExit):
-                mv119.assert_no_query_paragraph_leakage(
-                    cand_para_key=('doc0', 'sec0', 2),
-                    query_para_key=('doc0', 'sec0', 2),
-                    prev_sent='Leaked query sentence.',
-                    next_sent=None,
-                )
+                mv119.assert_symmetric_candidate_format({
+                    'heading': 'Results',
+                    'text': 'Sentence.',
+                    'has_neighbor_context': True,
+                })
+            with self.assertRaises(SystemExit):
+                mv119.assert_symmetric_candidate_format({
+                    'heading': 'Results',
+                    'text': 'Sentence.',
+                    'prev_sent': 'Neighbor sentence.',
+                })
+            with self.assertRaises(SystemExit):
+                mv119.assert_symmetric_candidate_format({
+                    'heading': 'Results',
+                    'text': '<<CANDIDATE>> Sentence. <</CANDIDATE>>',
+                    'has_neighbor_context': False,
+                })
+
+    def test_prompt_max_chars_matches_slow_client_cap(self) -> None:
+        self.assertEqual(mv119.PROMPT_MAX_CHARS, slow.PROMPT_MAX_CHARS)
+        self.assertEqual(mv119.PROMPT_MAX_CHARS, 32000)
+
+    def test_wratio_fn_returns_none_on_zero_denominator(self) -> None:
+        fn_zero_den = mv119._wratio_fn(
+            np.asarray([1.0, 2.0], dtype=np.float64),
+            np.asarray([0.0, 0.0], dtype=np.float64),
+        )
+        self.assertIsNone(fn_zero_den(np.asarray([1.0, 1.0], dtype=np.float64)))
+
+        fn_zero_w = mv119._wratio_fn(
+            np.asarray([1.0, 2.0], dtype=np.float64),
+            np.asarray([2.0, 2.0], dtype=np.float64),
+        )
+        self.assertIsNone(fn_zero_w(np.asarray([0.0, 0.0], dtype=np.float64)))
+        self.assertAlmostEqual(fn_zero_w(np.asarray([1.0, 1.0], dtype=np.float64)), 0.75)
+
+    def test_sanitize_heading_strips_repeated_numeric_prefixes(self) -> None:
+        self.assertEqual(mv119._sanitize_heading_position_blind('1.2.3 4 Results'), 'Results')
+        self.assertEqual(mv119._sanitize_heading_position_blind('Section 2.1 - 3.4: Methods'), 'Methods')
+        self.assertEqual(mv119._sanitize_heading_position_blind('1.2.3 4'), 'General')
+        self.assertEqual(mv119._sanitize_heading_position_blind('   '), 'General')
+        self.assertEqual(mv119._sanitize_heading_position_blind(None), 'General')
+
+    def test_d089_unload_command_escapes_dot_in_qwen38_model_name(self) -> None:
+        cmd = mv119.build_d089_unload_command('qwen38_27b', model_id='c0.qwen3.8-27b-hq')
+        proc = subprocess.run(['bash', '-n', '-c', cmd], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn('re.escape', cmd)
+        self.assertNotIn('llm=(c[02]\\.)?${base}', cmd)
+
+        # Execute the exact escaped grep matcher against synthetic gq status lines
+        check_script = (
+            'base="${1#c[02].}"; '
+            'esc=$(/work/embed-write/.venv/bin/python -c "import re, sys; print(re.escape(sys.argv[1]))" "$base"); '
+            'printf "llm=qwen3.8-27b-hq \\nllm=c0.qwen3.8-27b-hq \\nllm=qwen3X8-27b-hq \\n'
+            'llm=qwen3.8-27b-hq->c2.qwen3.8-27b-hq \\n" | '
+            'grep -cE "llm=(c[02]\\.)?${esc}(->c[02]\\.${esc})?( |$)"'
+        )
+        run_match = subprocess.run(
+            ['bash', '-c', check_script, '_', 'c0.qwen3.8-27b-hq'],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(run_match.returncode, 0, run_match.stderr)
+        self.assertEqual(run_match.stdout.strip(), '3')
 
     def test_dynamic_per_query_enum_json_schema_and_validation(self) -> None:
         schema40 = mv119.build_rerank_json_schema(40)
