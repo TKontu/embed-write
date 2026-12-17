@@ -1,0 +1,147 @@
+{
+  "row": "OOD-02",
+  "gate": "d117_ood02_deepseek_tiebreaker",
+  "decision": "D-117",
+  "version": "d117-ood02-deepseek-tiebreaker-v1",
+  "frozen_utc": "2026-12-17T05:45:05+00:00",
+  "disclaimer": "Strictly LLM-built / provisional blinded cloud DeepSeek 3rd-judge tie-breaker on public OOD-01 disagreements (D-117, D-116, D-110, D-034, D-094, Invariant I9). Uses exclusively verified permissive-license arXiv papers and US public-domain Project Gutenberg non-fiction prose from output/public-ood-eval/; private corpus (input/ and output/moves/) is strictly untouched and never read or transmitted. NOT a gate pass, NOT MV-46 final operator-edited scheme, carries zero expert/operator judgment, and decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "requests_sent": 0,
+  "actual_spend_usd": 0.0,
+  "i9_violations": 0,
+  "gq_lease_id": "4b9e4bef97",
+  "ood_dir": "/work/embed-write/output/public-ood-eval",
+  "n_documents": 40,
+  "license_counts": {
+    "CC BY 4.0": 29,
+    "CC BY-SA 4.0": 1,
+    "Public Domain (Project Gutenberg)": 10
+  },
+  "seeds": {
+    "draw_seed": 117001,
+    "batch_shuffle_seed": 117002,
+    "relabel_seed": 117003,
+    "boot_seed": 117100,
+    "boot_draws": 2000
+  },
+  "api_config": {
+    "endpoint": "https://api.deepseek.com/v1/chat/completions",
+    "primary_model": "deepseek-v4-pro",
+    "fallback_model": "deepseek-flash",
+    "temperature": 0.0,
+    "response_format": {
+      "type": "json_object"
+    },
+    "extra_body": {
+      "thinking": {
+        "type": "disabled"
+      }
+    },
+    "max_targets_per_request": 8,
+    "max_output_tokens": 1200,
+    "max_parse_attempts": 3,
+    "fallback_tokens_per_byte": 0.6
+  },
+  "d094_pricing": {
+    "verified_date": "2026-12-17",
+    "live_pricing_verified": true,
+    "source": "https://api-docs.deepseek.com/quick_start/pricing + GET https://api.deepseek.com/models",
+    "active_models_verified": [
+      "deepseek-flash",
+      "deepseek-v4-pro"
+    ],
+    "selected_model": "deepseek-v4-pro",
+    "rates": {
+      "model_version": "DeepSeek-V4-Pro-0813",
+      "peak_input_miss_per_1m_usd": 1.32,
+      "peak_input_hit_per_1m_usd": 0.044,
+      "peak_output_per_1m_usd": 3.96,
+      "offpeak_input_miss_per_1m_usd": 0.66,
+      "offpeak_input_hit_per_1m_usd": 0.022,
+      "offpeak_output_per_1m_usd": 1.98,
+      "concurrency_limit": 5,
+      "track1_expected_batches": 656,
+      "track1_expected_input_tokens": 2000000,
+      "track1_expected_output_tokens": 200000,
+      "track1_frozen_estimate_usd": 4.0,
+      "track1_run_cap_usd": 6.0
+    },
+    "all_model_rates": {
+      "deepseek-v4-pro": {
+        "model_version": "DeepSeek-V4-Pro-0813",
+        "peak_input_miss_per_1m_usd": 1.32,
+        "peak_input_hit_per_1m_usd": 0.044,
+        "peak_output_per_1m_usd": 3.96,
+        "offpeak_input_miss_per_1m_usd": 0.66,
+        "offpeak_input_hit_per_1m_usd": 0.022,
+        "offpeak_output_per_1m_usd": 1.98,
+        "concurrency_limit": 5,
+        "track1_expected_batches": 656,
+        "track1_expected_input_tokens": 2000000,
+        "track1_expected_output_tokens": 200000,
+        "track1_frozen_estimate_usd": 4.0,
+        "track1_run_cap_usd": 6.0
+      },
+      "deepseek-flash": {
+        "model_version": "DeepSeek-V4.1-Flash-1214",
+        "peak_input_miss_per_1m_usd": 0.3,
+        "peak_input_hit_per_1m_usd": 0.006,
+        "peak_output_per_1m_usd": 1.2,
+        "offpeak_input_miss_per_1m_usd": 0.15,
+        "offpeak_input_hit_per_1m_usd": 0.003,
+        "offpeak_output_per_1m_usd": 0.6,
+        "concurrency_limit": 2500,
+        "track1_expected_batches": 656,
+        "track1_expected_input_tokens": 2000000,
+        "track1_expected_output_tokens": 200000,
+        "track1_frozen_estimate_usd": 1.0,
+        "track1_run_cap_usd": 1.5
+      }
+    },
+    "prior_project_spend_usd": 1.54,
+    "run_cap_multiplier": 1.5,
+    "expected_batches": 656,
+    "frozen_estimate_usd": 4.0,
+    "run_cap_usd": 6.0,
+    "cumulative_ceiling_usd": 48.0,
+    "max_cumulative_exposure_usd": 7.54
+  },
+  "prompt_sha256": {
+    "role_system_prompt": "b223399177302215c3307b65dcc748fddabb5c675ebc89951c7a1f650766188a",
+    "mark_system_prompt": "698021f3f28f121607f1ac3c0fafb7ab946cd404a4b9f7da23b3511a10bd30f9"
+  },
+  "ood01_sha256": {
+    "manifest.json": "8ba3d8df5679f3a59114bfca875e1e2a3c04f0bc579879ce0fadec8d2378ca61",
+    "sections.jsonl": "9a52c5401b1eac98b7ee60f12cb4e8ac2a3fabd88de15803ef4035a707f4b8dc",
+    "labels_A.jsonl": "9f03d5483097bb3dae5e7b006d9ea3cd493c84a9838067b0a9597d9710dc26cf",
+    "labels_B.jsonl": "51f767ae8c46716be663e762181a10f901d5ff82fd2355bcc909b3d8a1634430",
+    "table_compat.jsonl": "8b317300a988faae3ff899abfc65a5682c52afbc800bedbd636728339b40a0f9",
+    "results.json": "6211f5785c8ed02ef97be050d1bdd73a3eb81d508cdf9dd7fa4bac90f8c39927"
+  },
+  "code_sha256": {
+    "experiments/d117_ood02_deepseek_tiebreaker.py": "d653843e1d4fc3fc7908a05e39c873bcfa2d2475f73f50131c70fb7b1758c012",
+    "docs/discovery/d117-carbon-rubric-advisory-r313.md": "8997bee68be97d4b6716c57b4299194d7117bb8aca86a7dd25373b89df08ad32"
+  },
+  "verdict_rules": {
+    "run_integrity_verdict": {
+      "valid_run": "adjudication_coverage >= 0.98 and relabel_role_exact >= 0.88 and relabel_mark_exact >= 0.95 and actual_spend_usd <= run_cap_usd and i9_violations == 0",
+      "invalid_run": "otherwise (all 3 downstream verdicts = blocked_by_invalid_run)"
+    },
+    "scope_or_limitation_disposition_verdict": {
+      "keep_scope_or_limitation": "max(kappa_ipw(DS_or, Gemma), kappa_ipw(DS_or, Qwen)) >= 0.65 and P(DS_or==yes|Gemma_only) >= 0.55 and P(DS_role!=state_limitation_or_caveat|DS_or==yes) >= 0.35",
+      "replace_with_atomic_flags_limitation": "not keep and P(DS_or==no|Gemma_only) >= 0.45 and relabel_kappa(DS_flags_limitation) >= 0.85 and P(DS_flags_limitation==yes|role_A_or_B==state_limitation_or_caveat and mark_both_no) >= 0.40 and P(DS_role!=state_limitation_or_caveat|DS_flags_limitation==yes) >= 0.35",
+      "drop_mark_keep_role_and_slow_layer": "otherwise"
+    },
+    "epistemic_certainty_calibration_verdict": {
+      "ready_for_track2_topup": "relabel_kappa(DS_epistemic_certainty) >= 0.80 and P(DS_ec==no|Gemma_only_boosted) >= 0.50 and P(DS_ec==no|hard_neg_controls_128) >= 0.92",
+      "needs_threshold_tightening": "otherwise"
+    },
+    "role_tiebreaker_diagnosis_verdict": {
+      "confirms_gemma_bg_and_explain_overreach": "control_role_kappa >= 0.80 and control_roles_1_4_kappa >= 0.80 and top3_qwen_win_rate >= 0.60 and three_way_split_rate <= 0.25",
+      "symmetric_or_three_way_ambiguity": "control_role_kappa >= 0.80 and control_roles_1_4_kappa >= 0.80 and (top3_qwen_win_rate < 0.60 or three_way_split_rate > 0.25)",
+      "destabilizes_core_roles_abort": "control_role_kappa < 0.80 or control_roles_1_4_kappa < 0.80"
+    }
+  },
+  "freeze_sha256": "0e3e70f995f1a6b6b9d5d42aa49f3eb5874f5e6182aaa8e77c2fd02165b2953b",
+  "status": "Step 1 D-034 blind freeze (D-117 Track 1 OOD-02). Zero live DeepSeek API calls, $0.00 USD, raw-byte SHA-256 pinning of OOD-01 public artifacts only, zero reads of private corpus (I9)."
+}
