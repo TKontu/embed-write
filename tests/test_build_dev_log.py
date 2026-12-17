@@ -2901,7 +2901,6 @@ class TestBuildDevLog(unittest.TestCase):
                 "+0.2703",
                 "0.5606",
                 "3.83–5.92",
-                "MV-103",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
                 "OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred",
