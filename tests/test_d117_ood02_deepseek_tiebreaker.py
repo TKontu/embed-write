@@ -220,6 +220,50 @@ class TestI9PublicProvenanceGuard(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mod.verify_public_provenance(ood_dir)
 
+    def test_i9_m1_raw_path_required_symlinks_and_extra_forbidden_roots(self):
+        # M-1: output/epistemic-dims and output/epistemic-corpus-v3 must be in FORBIDDEN_PRIVATE_ROOTS
+        forbidden_strs = {str(p) for p in mod.FORBIDDEN_PRIVATE_ROOTS}
+        self.assertIn("/work/embed-write/output/epistemic-dims", forbidden_strs)
+        self.assertIn("/work/embed-write/output/epistemic-corpus-v3", forbidden_strs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ood_dir = _make_synthetic_ood_dir(root)
+            manifest_path = ood_dir / "manifest.json"
+            orig_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+            # Missing raw_path must fail closed
+            no_raw = json.loads(json.dumps(orig_manifest))
+            del no_raw["documents"][0]["raw_path"]
+            manifest_path.write_text(json.dumps(no_raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                mod.verify_public_provenance(ood_dir)
+
+            # Empty raw_path must fail closed
+            empty_raw = json.loads(json.dumps(orig_manifest))
+            empty_raw["documents"][0]["raw_path"] = "   "
+            manifest_path.write_text(json.dumps(empty_raw), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                mod.verify_public_provenance(ood_dir)
+
+            # Symlinked manifest.json escaping ood_dir must fail closed
+            outside = root / "outside_manifest.json"
+            outside.write_text(json.dumps(orig_manifest), encoding="utf-8")
+            manifest_path.unlink()
+            manifest_path.symlink_to(outside)
+            with self.assertRaises(ValueError):
+                mod.verify_public_provenance(ood_dir)
+
+            # Restore real manifest.json, then symlink a pinned file outside ood_dir -> _pinned_ood01_digests must fail
+            manifest_path.unlink()
+            manifest_path.write_text(json.dumps(orig_manifest), encoding="utf-8")
+            outside_res = root / "outside_results.json"
+            outside_res.write_text('{"row":"OOD-01"}\n', encoding="utf-8")
+            (ood_dir / "results.json").unlink()
+            (ood_dir / "results.json").symlink_to(outside_res)
+            with self.assertRaises(ValueError):
+                mod._pinned_ood01_digests(ood_dir)
+
     def test_zero_overlap_helper(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -259,11 +303,58 @@ class TestStrictTeacherBlinding(unittest.TestCase):
         with self.assertRaises(ValueError):
             mod.assert_strict_blinding(mod.ROLE_SYSTEM_PROMPT, leaked_key_payload)
 
-        # Forbidden tokens in prompt or payload must fail closed
+        # B-1: Public arXiv prose discussing Gemma, Qwen2, Qwen3, or DeepSeek MUST be allowed in prose fields
+        arxiv_prose_payload = {
+            "doc_domain": "stem_arxiv",
+            "section_context": "[s0] Prior work compares Gemma, Qwen2, Qwen3, and DeepSeek on public benchmarks.",
+            "targets": [
+                {
+                    "sent_id": "s0",
+                    "text": "Prior work compares Gemma, Qwen2, Qwen3, and DeepSeek on public benchmarks.",
+                },
+            ],
+        }
+        mod.assert_strict_blinding(mod.ROLE_SYSTEM_PROMPT, arxiv_prose_payload)
+        mod.assert_strict_blinding(mod.MARK_SYSTEM_PROMPT, arxiv_prose_payload)
+
+        # B-1: Extra top-level keys must fail closed (strict structural payload allowlisting)
+        extra_top_key = json.loads(json.dumps(clean_payload))
+        extra_top_key["teacher_hint"] = "none"
+        with self.assertRaises(ValueError):
+            mod.assert_strict_blinding(mod.ROLE_SYSTEM_PROMPT, extra_top_key)
+
+        # B-1: Strict regexes still apply to system_prompt and non-prose metadata (doc_domain, sent_id)
+        for bad_meta in ["gemma", "qwen", "deepseek", "reader_a", "labels_b", "teacher_a", "c0.foo", "c2.bar"]:
+            with self.assertRaises(ValueError, msg=f"system_prompt failed to reject {bad_meta}"):
+                mod.assert_strict_blinding(f"{mod.ROLE_SYSTEM_PROMPT}\nNote: {bad_meta}", clean_payload)
+            bad_dom = json.loads(json.dumps(clean_payload))
+            bad_dom["doc_domain"] = f"stem_{bad_meta}"
+            with self.assertRaises(ValueError, msg=f"doc_domain failed to reject {bad_meta}"):
+                mod.assert_strict_blinding(mod.ROLE_SYSTEM_PROMPT, bad_dom)
+            bad_sid = json.loads(json.dumps(clean_payload))
+            bad_sid["targets"][0]["sent_id"] = f"doc_{bad_meta}_s0"
+            with self.assertRaises(ValueError, msg=f"sent_id failed to reject {bad_meta}"):
+                mod.assert_strict_blinding(mod.ROLE_SYSTEM_PROMPT, bad_sid)
+
+        # B-1: Verbatim sections.jsonl verification fails closed if prose is altered
+        with self.assertRaises(ValueError):
+            mod.assert_strict_blinding(
+                mod.ROLE_SYSTEM_PROMPT,
+                clean_payload,
+                expected_section_context="[s0] Different text.",
+            )
+        with self.assertRaises(ValueError):
+            mod.assert_strict_blinding(
+                mod.ROLE_SYSTEM_PROMPT,
+                clean_payload,
+                expected_target_texts={"s0": "Altered sentence.", "s1": "Plain public sentence two."},
+            )
+
+        # B-1: Exact local-teacher runtime identifiers in prose fields MUST still fail closed
         for bad_token in [
-            "gemma",
+            "gemma-26b",
             "Gemma-26b",
-            "qwen",
+            "qwen3.8",
             "Qwen3.8",
             "Reader_A",
             "reader_b",
@@ -465,6 +556,25 @@ class TestD094BudgetCircuitBreaker(unittest.TestCase):
             tracker2.check_before_request(0.60)
         self.assertEqual(ctx2.exception.reason, "cumulative_ceiling_usd")
 
+    def test_b2_resized_d094_pricing_and_caps(self):
+        pro = mod.D094_MODEL_PRICING["deepseek-v4-pro"]
+        flash = mod.D094_MODEL_PRICING["deepseek-flash"]
+        self.assertEqual(pro["track1_expected_batches"], 656)
+        self.assertEqual(pro["track1_expected_input_tokens"], 2_000_000)
+        self.assertEqual(pro["track1_expected_output_tokens"], 200_000)
+        self.assertEqual(pro["track1_frozen_estimate_usd"], 4.00)
+        self.assertEqual(pro["track1_run_cap_usd"], 6.00)
+
+        self.assertEqual(flash["track1_expected_batches"], 656)
+        self.assertEqual(flash["track1_expected_input_tokens"], 2_000_000)
+        self.assertEqual(flash["track1_expected_output_tokens"], 200_000)
+        self.assertEqual(flash["track1_frozen_estimate_usd"], 1.00)
+        self.assertEqual(flash["track1_run_cap_usd"], 1.50)
+        self.assertLessEqual(
+            mod.PRIOR_PROJECT_SPEND_USD + pro["track1_run_cap_usd"],
+            mod.CUMULATIVE_HARD_CEILING_USD,
+        )
+
 
 class TestStep1BlindnessAndVerifyFreeze(unittest.TestCase):
     """Required mechanical test #5: Step-1 Blindness, Single-File Freeze, and verify-freeze Refusals."""
@@ -636,6 +746,155 @@ class TestLoopbackAdjudicateAndEvaluate(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+    def test_m2_smoke_failure_persists_spend_and_minor5_flash_cap_and_minor6_sys_bytes(self):
+        secret_key = "sk-test-secret-m2-00000"
+
+        class FailSmokeHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                sys_msg = body["messages"][0]["content"]
+                user_payload = json.loads(body["messages"][1]["content"])
+                targets = user_payload["targets"]
+                is_role = "primary_role" in sys_msg
+                if is_role:
+                    decisions = [
+                        {
+                            "sent_id": t["sent_id"],
+                            "boundary_rule_applied": "core_role_1_3_4",
+                            "primary_role": "propose_or_recommend",  # always wrong for smoke -> fails smoke!
+                            "secondary_plausible_role": None,
+                            "ambiguous_boundary": False,
+                        }
+                        for t in targets
+                    ]
+                else:
+                    decisions = [
+                        {
+                            "sent_id": t["sent_id"],
+                            "epistemic_certainty": "no",
+                            "ec_rule": "plain_declarative_or_routine_proof",
+                            "flags_limitation": "no",
+                            "scope_bounded": "no",
+                            "lim_rule": "none",
+                        }
+                        for t in targets
+                    ]
+                resp = {
+                    "choices": [{"message": {"content": json.dumps({"decisions": decisions})}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 300, "completion_tokens": 100, "prompt_cache_hit_tokens": 0},
+                }
+                raw = json.dumps(resp).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ood_dir = _make_synthetic_ood_dir(root, n_docs=2, sents_per_doc=10)
+            out_dir = root / "out"
+            rec_path = root / "prereg.json"
+            # Freeze with default deepseek-v4-pro
+            mod.freeze(ood_dir=ood_dir, out_dir=out_dir, record_path=rec_path)
+            mod.build_batches(ood_dir=ood_dir, out_dir=out_dir, record_path=rec_path)
+
+            server = socketserver.TCPServer(("127.0.0.1", 0), FailSmokeHandler)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                api_url = f"http://127.0.0.1:{port}/v1/chat/completions"
+                # M-2 + Minor #5: run with --model deepseek-flash; smoke fails with SystemExit,
+                # yet adjudicate_summary.json MUST be persisted with actual spend AND flash cap ($1.50)!
+                with self.assertRaises(SystemExit):
+                    mod.adjudicate(
+                        ood_dir=ood_dir,
+                        out_dir=out_dir,
+                        record_path=rec_path,
+                        model="deepseek-flash",
+                        api_url=api_url,
+                        api_key=secret_key,
+                    )
+                summary_path = out_dir / "adjudicate_summary.json"
+                self.assertTrue(summary_path.is_file(), "adjudicate_summary.json must persist even on smoke failure")
+                summary = json.loads(summary_path.read_text(encoding="utf-8"))
+                self.assertFalse(summary["smoke_passed"])
+                self.assertGreater(summary["requests_sent"], 0)
+                self.assertGreater(summary["actual_spend_usd"], 0.0)
+                self.assertEqual(summary["model"], "deepseek-flash")
+                self.assertEqual(summary["frozen_estimate_usd"], 1.00)
+                self.assertEqual(summary["run_cap_usd"], 1.50)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+        # Minor #6: transport exception byte accounting includes system_prompt bytes
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tracker = mod.BudgetTracker(model="deepseek-v4-pro")
+            batch = {
+                "batch_id": "role_0001",
+                "doc": "pub_doc_00",
+                "section": "sec-1",
+                "payload": {
+                    "doc_domain": "stem_arxiv",
+                    "section_context": "[s0] Plain text.",
+                    "targets": [{"sent_id": "s0", "text": "Plain text."}],
+                },
+            }
+            user_json = json.dumps(batch["payload"], ensure_ascii=False)
+            expected_bytes_per_attempt = (
+                len(mod.ROLE_SYSTEM_PROMPT.encode("utf-8")) + len(user_json.encode("utf-8"))
+            )
+            expected_tokens_per_attempt = math.ceil(expected_bytes_per_attempt * mod.FALLBACK_TOKENS_PER_BYTE)
+            mod._run_batch_journal(
+                batches=[batch],
+                journal_path=root / "j.jsonl",
+                system_prompt=mod.ROLE_SYSTEM_PROMPT,
+                parser_fn=mod.parse_role_response,
+                api_url="http://127.0.0.1:1/unreachable",
+                api_key=secret_key,
+                model="deepseek-v4-pro",
+                tracker=tracker,
+                timeout=0.5,
+            )
+            self.assertEqual(tracker.requests_sent, mod.MAX_PARSE_ATTEMPTS)
+            self.assertEqual(
+                tracker.prompt_tokens,
+                expected_tokens_per_attempt * mod.MAX_PARSE_ATTEMPTS,
+            )
+
+    def test_minor7_evaluate_excludes_unsure_from_scope_both_no_ipw(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ood_dir = _make_synthetic_ood_dir(root, n_docs=2, sents_per_doc=10)
+            # Inject ('unsure', 'no') into one row of table_compat.jsonl
+            tpath = ood_dir / "table_compat.jsonl"
+            rows = [json.loads(line) for line in tpath.read_text(encoding="utf-8").splitlines() if line.strip()]
+            # Pick a row that was ('no', 'no') on scope_or_limitation (e.g. index 9 in doc 0)
+            rows[9]["marks"]["scope_or_limitation"] = {"A": "unsure", "B": "no"}
+            rows[9]["agreed_marks"]["scope_or_limitation"] = None
+            tpath.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+            out_dir = root / "out"
+            rec_path = root / "prereg.json"
+            mod.freeze(ood_dir=ood_dir, out_dir=out_dir, record_path=rec_path)
+            mod.build_batches(ood_dir=ood_dir, out_dir=out_dir, record_path=rec_path)
+
+            # Confirm build_batches excluded the ('unsure', 'no') sentence from scope_slice_strata
+            manifest = json.loads((out_dir / "batches_manifest.json").read_text(encoding="utf-8"))
+            unsure_sid = mod._sent_id(rows[9]["doc"], rows[9]["section"], int(rows[9]["index"]))
+            self.assertNotIn(unsure_sid, manifest["scope_slice_strata"])
+
+            # Confirm evaluate()'s IPW population counts also exclude ('unsure', 'no')
+            counts = mod._scope_population_strata(rows)
+            self.assertEqual(sum(counts.values()), len(rows) - 1)
 
     def test_evaluate_verdicts_all_branches_and_nan_bool_safety(self):
         base = {
