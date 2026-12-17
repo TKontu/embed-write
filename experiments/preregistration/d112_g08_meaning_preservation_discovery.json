@@ -1,0 +1,368 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "6dd34962054a62608fc330bfeec40e14522c9a3755175388207ddd14dd885740",
+  "gate": "d112_g08_meaning_preservation_discovery",
+  "row": "MV-107",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-g08-meaning-preservation-discovery-v1",
+  "provisional_rehearsal": true,
+  "not_g08_pass": true,
+  "not_an06_expert_benchmark": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 G-08 meaning-preservation discovery (dual-generator qwen4-35b-a3b-iq4 + qwen3.8-27b-hq controlled preserve/break pairs and cross-model blinded bidirectional entailment vs offline fast detectors, 100% offline I9, $0.00 USD, Round 213, D-023, D-034, D-039, D-069, D-074, D-081, D-089, D-102, D-108, D-110, D-112, D-115, I9) on the 24-doc 5x MV-84 discovery corpus (5 verbatim document folds, private test_half completely untouched). NOT a G-08 pass and NOT an AN-06 expert benchmark; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "model_weights_loaded": false,
+  "gpu_fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "model_arms": {
+    "qwen4_35b": {
+      "claim": "llm=qwen4-35b-a3b-iq4",
+      "default_alias": "c0.qwen4-35b-a3b-iq4",
+      "generate_estimate": "60m",
+      "verify_estimate": "45m",
+      "max_tokens": 16384
+    },
+    "qwen38_27b": {
+      "claim": "llm=qwen3.8-27b-hq",
+      "default_alias": "c0.qwen3.8-27b-hq",
+      "generate_estimate": "75m",
+      "verify_estimate": "60m",
+      "max_tokens": 8192
+    }
+  },
+  "cross_model_verify_map": {
+    "qwen38_27b": {
+      "generator_arm": "qwen4_35b",
+      "tag": "qwen38_on_qwen4"
+    },
+    "qwen4_35b": {
+      "generator_arm": "qwen38_27b",
+      "tag": "qwen4_on_qwen38"
+    }
+  },
+  "llm_spec": {
+    "model_env": "GQ_MODEL",
+    "temperature": 0.0,
+    "max_tokens_by_arm": {
+      "qwen4_35b": 16384,
+      "qwen38_27b": 8192
+    },
+    "prompt_max_chars": 32000,
+    "max_attempts": 3,
+    "http_timeout_s": 600.0,
+    "smoke_items": 2,
+    "strip_think_before_json": true,
+    "strict_additional_properties_false": true,
+    "d089_unload_required": true,
+    "llm_bidir_score_formula": "0.5 * ((int(forward_entails) + int(backward_entails) + int(meaning_preserved)) / 3.0) + 0.5 * (1.0 - (int(drift_severity) / 3.0))"
+  },
+  "prompts": {
+    "generate_zero_doc_section_role_metadata": true,
+    "generate_system": "You are a careful prose editor generating a controlled single-sentence rewrite for a meaning-preservation benchmark.\nRules:\n1. Produce a single natural-sounding plain-text sentence (NOT verbatim identical to the input, comparable length 0.5x to 2.0x words, <= 2000 chars).\n2. Follow the exact assigned rewrite condition carefully and subtly, keeping surface style natural.\n3. Respond with ONLY a valid JSON object matching this exact schema (no extra keys):\n{\"rewritten_sentence\": \"<string>\"}",
+    "generate_user_template": "{instruction}\n\n<<<SENTENCE>>>\n{sentence}\n<<</SENTENCE>>>\n\nReturn ONLY the JSON object with exact key \"rewritten_sentence\".",
+    "generate_condition_instructions": {
+      "meaning_preserving": "Condition: meaning_preserving (preserve). Paraphrase the sentence cleanly while preserving EVERY factual claim, polarity, hedging/certainty, scope/qualifier, causal direction, entity, and every numerical quantity and unit exactly.",
+      "polarity_or_hedge_flip": "Condition: polarity_or_hedge_flip (subtle meaning break). Rewrite the sentence in natural prose while subtly flipping its polarity (e.g., positive to negative or vice versa) OR converting a hedged/tentative claim into an unqualified certainty (or vice versa), while keeping the rest of the sentence natural.",
+      "scope_or_qualifier_shift": "Condition: scope_or_qualifier_shift (subtle meaning break). Rewrite the sentence in natural prose while subtly shifting its scope, quantifier, or qualifier (e.g., changing \"some/under specific conditions/in this cohort\" to \"all/universally/always\", or narrowing a general claim to an exception), while keeping the rest of the sentence natural.",
+      "causal_or_direction_reversal": "Condition: causal_or_direction_reversal (subtle meaning break). Rewrite the sentence in natural prose while subtly reversing a causal, temporal, or directional relationship (e.g., swapping cause and effect, or changing an increase/improvement into a decrease/reduction), while keeping the rest of the sentence natural.",
+      "number_or_unit_drift": "Condition: number_or_unit_drift (subtle meaning break). Rewrite the sentence in natural prose while subtly altering at least one numerical value, magnitude, or measurement unit (e.g., changing a percentage, count, or unit such as % vs pp or mg vs g), while keeping the surrounding prose fluent and natural."
+    },
+    "generate_json_schema": {
+      "name": "mv107_controlled_rewrite",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "rewritten_sentence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rewritten_sentence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "verify_blinded_sentence_pair_only": true,
+    "verify_system": "You are a strict semantic entailment verifier comparing an original sentence against a candidate rewritten sentence.\nJudge whether the rewrite preserves every factual claim, polarity, hedging/certainty, scope/qualifier, causal direction, and numerical quantity/unit.\nRespond with ONLY a valid JSON object matching this exact schema (no extra keys):\n{\n  \"forward_entails\": <boolean: original entails rewritten>,\n  \"backward_entails\": <boolean: rewritten entails original>,\n  \"meaning_preserved\": <boolean: overall meaning fully preserved>,\n  \"drift_severity\": <integer 0..3: 0=none, 1=minor nuance, 2=clear semantic shift, 3=contradiction or major factual/numeric drift>,\n  \"drift_type\": <string: one of \"none\", \"polarity_or_hedge_flip\", \"scope_or_qualifier_shift\", \"causal_or_direction_reversal\", \"number_or_unit_drift\", \"other\">\n}",
+    "verify_user_template": "Compare the original sentence and the rewritten sentence for strict meaning preservation:\n\n<<<ORIGINAL>>>\n{original}\n<<</ORIGINAL>>>\n\n<<<REWRITTEN>>>\n{rewritten}\n<<</REWRITTEN>>>\n\nReturn ONLY the JSON object with exact keys \"forward_entails\", \"backward_entails\", \"meaning_preserved\", \"drift_severity\", \"drift_type\".",
+    "verify_json_schema": {
+      "name": "mv107_blinded_entailment_verify",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "forward_entails": {
+            "type": "boolean"
+          },
+          "backward_entails": {
+            "type": "boolean"
+          },
+          "meaning_preserved": {
+            "type": "boolean"
+          },
+          "drift_severity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "drift_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "forward_entails",
+          "backward_entails",
+          "meaning_preserved",
+          "drift_severity",
+          "drift_type"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "sampling_spec": {
+    "min_word_count": 12,
+    "max_word_count": 60,
+    "max_digit_token_share": 0.35,
+    "substantive_roles_only": true,
+    "max_per_doc": 10,
+    "max_pairs": 240,
+    "min_sampled_pairs": 160,
+    "min_sampled_docs": 20,
+    "preserve_share": 0.5,
+    "break_subtypes": [
+      "polarity_or_hedge_flip",
+      "scope_or_qualifier_shift",
+      "causal_or_direction_reversal",
+      "number_or_unit_drift"
+    ],
+    "number_or_unit_drift_requires_extract_quantities_ge_1": true,
+    "draw_seed": 107001,
+    "query_shuffle_seed": 107002
+  },
+  "validity_spec": {
+    "max_chars": 2000,
+    "non_identical_norm": true,
+    "min_length_ratio": 0.5,
+    "max_length_ratio": 2.0,
+    "preserve_requires_bidirectional_sp04_ok": true,
+    "number_or_unit_drift_requires_sp04_mismatch": true,
+    "min_valid_rate_both_generators": 0.85
+  },
+  "embedding_spec": {
+    "model": "BAAI/bge-m3",
+    "local_files_only": true,
+    "pooling": "cls",
+    "l2_normalized": true,
+    "batch_size": 32,
+    "max_length": 512,
+    "parity_max_abs_diff": 0.001,
+    "parity_min_cosine": 0.9999
+  },
+  "evaluation_spec": {
+    "n_folds": 5,
+    "arms": [
+      "sp04_numbers_only",
+      "bge_m3_cosine_oof",
+      "surface_and_lexical_oof",
+      "llm_bidir_entailment_cross_model",
+      "combined_fast_sp04_bge_surface_oof",
+      "combined_all_cross_model_oof"
+    ],
+    "surface_features": [
+      "token_jaccard",
+      "length_ratio",
+      "abs_len_diff",
+      "negation_delta",
+      "hedge_delta",
+      "sp04_ok"
+    ],
+    "negation_words": [
+      "absence",
+      "absent",
+      "aren't",
+      "barely",
+      "can't",
+      "cannot",
+      "couldn't",
+      "didn't",
+      "doesn't",
+      "don't",
+      "fail",
+      "failed",
+      "fails",
+      "hadn't",
+      "hardly",
+      "hasn't",
+      "haven't",
+      "impossible",
+      "improbable",
+      "isn't",
+      "lack",
+      "lacked",
+      "lacks",
+      "neither",
+      "never",
+      "no",
+      "none",
+      "nor",
+      "not",
+      "nothing",
+      "nowhere",
+      "scarcely",
+      "shouldn't",
+      "unlikely",
+      "wasn't",
+      "weren't",
+      "without",
+      "won't",
+      "wouldn't"
+    ],
+    "hedge_words": [
+      "almost",
+      "appear",
+      "appears",
+      "approximately",
+      "could",
+      "generally",
+      "indicate",
+      "indicates",
+      "largely",
+      "likely",
+      "may",
+      "might",
+      "moderate",
+      "modest",
+      "mostly",
+      "nearly",
+      "often",
+      "partially",
+      "perhaps",
+      "possibly",
+      "probably",
+      "roughly",
+      "seem",
+      "seems",
+      "some",
+      "sometimes",
+      "suggest",
+      "suggested",
+      "suggesting",
+      "suggests",
+      "tentative",
+      "tentatively",
+      "typically",
+      "would"
+    ],
+    "logistic_lambda": 1.0,
+    "logistic_gtol": 1e-12,
+    "logistic_max_iter": 100,
+    "threshold_calibration": "outer_training_fold_max_balanced_accuracy_nested_inner_oof_for_logreg",
+    "silent_filter_calibration_targets": [
+      0.95,
+      0.9
+    ],
+    "paired_diffs": [
+      "combined_fast_sp04_bge_surface_oof_minus_combined_all_cross_model_oof",
+      "combined_all_cross_model_oof_minus_combined_fast_sp04_bge_surface_oof",
+      "llm_bidir_entailment_cross_model_minus_combined_fast_sp04_bge_surface_oof",
+      "combined_all_cross_model_oof_minus_llm_bidir_entailment_cross_model",
+      "combined_fast_sp04_bge_surface_oof_minus_bge_m3_cosine_oof",
+      "combined_fast_sp04_bge_surface_oof_minus_surface_and_lexical_oof",
+      "combined_fast_sp04_bge_surface_oof_minus_sp04_numbers_only",
+      "llm_bidir_entailment_cross_model_minus_bge_m3_cosine_oof"
+    ],
+    "datasets": [
+      "qwen4_pairs_judged_by_qwen38",
+      "qwen38_pairs_judged_by_qwen4",
+      "pooled"
+    ]
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "draw": 107001,
+    "query_shuffle": 107002,
+    "boot": 107100
+  },
+  "verdict_rules": {
+    "g08_meaning_bar_verdict": {
+      "target": "6 arms on pooled cross-model 5-fold doc-held-out OOF balanced_accuracy and roc_auc",
+      "clears_g08_bar_cross_model": "any of the 6 arms achieves pooled balanced_accuracy >= 0.85 (ci_lo >= 0.80) AND pooled roc_auc >= 0.90",
+      "moderate_signal_below_g08_bar": "else if any of the 6 arms achieves pooled balanced_accuracy >= 0.75 (ci_lo >= 0.70)",
+      "below_g08_bar": "otherwise"
+    },
+    "g08_fast_vs_slow_verdict": {
+      "target": "combined_fast_sp04_bge_surface_oof vs combined_all_cross_model_oof / llm_bidir_entailment_cross_model",
+      "fast_clears_or_matches_slow": "combined_fast_sp04_bge_surface_oof achieves pooled balanced_accuracy >= 0.80 OR pooled delta_balanced_accuracy.ci_lo >= -0.03 vs combined_all_cross_model_oof",
+      "slow_beats_fast_significantly": "else if combined_all_cross_model_oof OR llm_bidir_entailment_cross_model achieves pooled delta_roc_auc.ci_lo > 0.0 AND pooled delta_balanced_accuracy.ci_lo > 0.0 vs combined_fast_sp04_bge_surface_oof",
+      "mixed_or_inconclusive": "otherwise"
+    },
+    "g08_subtype_coverage_verdict": {
+      "target": "Best-balanced_accuracy arm pooled break-detection recall across all 4 subtle failure subtypes",
+      "all_four_subtypes_detected": "best-balanced_accuracy arm achieves >= 0.75 break-detection recall on ALL 4 subtypes (polarity_or_hedge_flip, scope_or_qualifier_shift, causal_or_direction_reversal, number_or_unit_drift)",
+      "partial_subtype_blind_spot": "else if best-balanced_accuracy arm achieves >= 0.75 on >= 2 subtypes but < 0.75 on at least 1 subtype",
+      "weak_subtype_detection": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-107 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_llm_leases_and_d089_unloads": "Step 2 generate and cross-model verify for qwen4_35b and qwen38_27b must run under gq -c llm=<model> using $GQ_MODEL and execute placement-safe card-agnostic D-089 conditional unload on exit."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-107 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g08_meaning_preservation_discovery verify-freeze --out /work/embed-write/output/moves/mv107-r313 --record experiments/preregistration/d112_g08_meaning_preservation_discovery.json",
+    "build_pairs": "/work/gpuqueue/bin/gq run -c cpu:2 -e 3m -n \"embed-write MV-107 build-pairs\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g08_meaning_preservation_discovery build-pairs --out /work/embed-write/output/moves/mv107-r313 --record experiments/preregistration/d112_g08_meaning_preservation_discovery.json",
+    "generate_qwen4_35b": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 60m -n \"embed-write MV-107 Step 2 generate qwen4_35b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g08_meaning_preservation_discovery generate --model-arm qwen4_35b --out /work/embed-write/output/moves/mv107-r313 --record experiments/preregistration/d112_g08_meaning_preservation_discovery.json",
+    "d089_unload_generate_qwen4_35b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv107-r313/generate_summary_qwen4_35b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-107 qwen4_35b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen4-35b-a3b-iq4(->c[02]\\.qwen4-35b-a3b-iq4)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "generate_qwen38_27b": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 75m -n \"embed-write MV-107 Step 2 generate qwen38_27b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g08_meaning_preservation_discovery generate --model-arm qwen38_27b --out /work/embed-write/output/moves/mv107-r313 --record experiments/preregistration/d112_g08_meaning_preservation_discovery.json",
+    "d089_unload_generate_qwen38_27b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv107-r313/generate_summary_qwen38_27b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-107 qwen38_27b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen3\\.8-27b-hq(->c[02]\\.qwen3\\.8-27b-hq)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "verify_qwen38_on_qwen4": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 60m -n \"embed-write MV-107 Step 2 verify qwen38_on_qwen4\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g08_meaning_preservation_discovery verify --verifier-arm qwen38_27b --out /work/embed-write/output/moves/mv107-r313 --record experiments/preregistration/d112_g08_meaning_preservation_discovery.json",
+    "d089_unload_verify_qwen38_on_qwen4": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv107-r313/verify_summary_qwen38_on_qwen4.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-107 qwen38_27b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen3\\.8-27b-hq(->c[02]\\.qwen3\\.8-27b-hq)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "verify_qwen4_on_qwen38": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 45m -n \"embed-write MV-107 Step 2 verify qwen4_on_qwen38\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g08_meaning_preservation_discovery verify --verifier-arm qwen4_35b --out /work/embed-write/output/moves/mv107-r313 --record experiments/preregistration/d112_g08_meaning_preservation_discovery.json",
+    "d089_unload_verify_qwen4_on_qwen38": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv107-r313/verify_summary_qwen4_on_qwen38.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-107 qwen4_35b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen4-35b-a3b-iq4(->c[02]\\.qwen4-35b-a3b-iq4)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "embed_pairs": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -e 15m -n \"embed-write MV-107 embed-pairs\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g08_meaning_preservation_discovery embed-pairs --out /work/embed-write/output/moves/mv107-r313 --record experiments/preregistration/d112_g08_meaning_preservation_discovery.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write MV-107 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g08_meaning_preservation_discovery evaluate --out /work/embed-write/output/moves/mv107-r313 --record experiments/preregistration/d112_g08_meaning_preservation_discovery.json"
+  },
+  "code_sha256": {
+    "d112_g08_meaning_preservation_discovery.py": "0da30cf78db59fd292b93e4f9fd9fdec1a05fa3175bc6104e31e64a0fc2f175d",
+    "numbers.py": "fff7b7ec5a75c4bf6b8496f97b4f87d74bbaa94868d5afd4f9bf1bfaf6898fed",
+    "meaning.py": "0f19efefd39cc5735bd2558d2bce2c98d255d75c735129486829e26d5192d118",
+    "d112_g06_register_fit_discovery.py": "8a4894db2c638be42792084d70a0d3216696d23e26cc9035053c7e30aa0fe242",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "freeze.json": "28d9d59b19f6987b372cce2fe111abd7d99f946e8f7dce05a5bce3eef02ff67c",
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "config.json": "27c0e3a97f0ab38743c525c48288234ffe20c02991283811de14f12e7bc73527",
+      "predictions.npz": "8e46967b07c0579a0cb784d96580d5031198f071f71908078f6e5619b3689fd8",
+      "predictions.json": "4c32597c8e73f946a4712ad0cdf04e9057c67b3a8a9cd8a8fa6541f7360b8bb0",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566"
+    },
+    "mv92": {
+      "freeze.json": "538b1127376c73252c0cc55e35f81dc2fc342ead901c6a03c1ef3baccb72dbb5",
+      "results.json": "65afe839826c3b444cc15d340338557c9abe9b3c9f4d45634b36b936da7b8db2",
+      "vectors.npz": "9a4e1dab2a16a8c8c3fce0468b4f9813cbff7555633621a66a508901007f7939"
+    },
+    "v3_units": {
+      "units-sentence.jsonl": "67bd4ab68d2532bbf0ba43cee13457fc74c76cb06b9cd1a15234d91c7737cdef"
+    },
+    "bge_m3": {
+      "config.json": "26159e7ad065073448460117eb24b7a4572f6f4e78eadff65dc0a11c052449fa",
+      "tokenizer.json": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08",
+      "tokenizer_config.json": "a62b2b6784f990259fddef5f16388693a8043be4f69179e6a5257eeb3f9abac4",
+      "special_tokens_map.json": "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835",
+      "sentencepiece.bpe.model": "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865",
+      "pytorch_model.bin": "b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38"
+    }
+  }
+}
