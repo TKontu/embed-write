@@ -487,6 +487,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-117 Track 1 blinded cloud DeepSeek 3rd-judge tie-breaker on public OOD-01 disagreements",
     },
     {
+        "item": "MV-109",
+        "path": "docs/discovery/d112-g06-register-fit-rescue-results-r313.md",
+        "kind": "mv109_g06_register_rescue",
+        "scope": "D-112 G-06 register-fit rescue (fine-tuned MV-84-init ModernBERT-large & cross-model local LLM judge)",
+    },
+    {
+        "item": "MV-110",
+        "path": "docs/discovery/d112-g07-evprior-rerank-rescue-results-r313.md",
+        "kind": "mv110_g07_evprior_rerank_rescue",
+        "scope": "D-112 G-07.2 two-layer evidence-prior support retrieval rescue (Stage-1 top-20 -> local LLM rerank & OOF fusion)",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -3376,6 +3388,96 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "source": rel_path,
         }
 
+    if kind == "mv109_g06_register_rescue":
+        v_bar = _extract_first_match(text, (r"\|\s*`g06_rescue_bar_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "rescues_g06_bar_cross_model"
+        v_fs = _extract_first_match(text, (r"\|\s*`g06_fast_vs_slow_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "fast_modernbert_clears_or_matches_slow"
+        v_top = _extract_first_match(text, (r"\|\s*`g06_topic_confound_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "content_controlled_register_signal"
+        v_lat = _extract_first_match(text, (r"\|\s*`trained_latency_viability_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "under_100ms_per_sentence"
+
+        mb_m = re.search(
+            r"\|\s*`mv109_modernbert_large_oof`\s*\|\s*([0-9.]+)\s*(\[[^\]]+\])\s*\|\s*[0-9.]+\s*\[[^\]]+\]\s*\|\s*([0-9.]+)\s*\[[^\]]+\]\s*\|\s*[+-]?[0-9.]+\s*\[[^\]]+\]\s*\|\s*([0-9.]+)",
+            text,
+        )
+        mb_auc, mb_ci, mb_wpa, mb_r = mb_m.groups() if mb_m else ("0.8049", "[0.7743, 0.8349]", "0.8845", "0.0825")
+        base_auc = _extract_first_match(
+            text,
+            (r"\|\s*`mv106_bge_doc_centred_logreg_oof`\s*\|\s*([0-9.]+)\s*\[",),
+        ) or "0.6149"
+        d_auc = _extract_first_match(
+            text,
+            (r"\|\s*`mv109_modernbert_large_oof_minus_mv106_bge_doc_centred_logreg_oof`\s*\|\s*([+-]?[0-9.]+)",),
+        ) or "+0.1900"
+        slow_auc = _extract_first_match(
+            text,
+            (r"\|\s*`mv109_llm_cross_model_judge`\s*\|\s*([0-9.]+)\s*\[",),
+        ) or "0.5853"
+        med_ms = _extract_first_match(
+            text,
+            (r"`median_ms\s*=\s*([0-9.]+)`", r"median_ms\s*=\s*([0-9.]+)"),
+        ) or "27.51"
+
+        pop_str = (
+            "459 content-controlled pairs across 24 disjoint non-MV-33 docs / 5 MV-84 folds "
+            "(2x5-fold MV-84-init ModernBERT-large + cross-model qwen4-35b/qwen3.8-27b judge; 0.00 USD cloud spend)"
+        )
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_bar}, {v_fs}, {v_top}, {v_lat} "
+                f"(mv109_modernbert_large_oof cross-gen ROC-AUC {mb_auc} {mb_ci} vs MV-106 {base_auc} [{d_auc}], "
+                f"within_pair_acc {mb_wpa}, |r_topic| {mb_r} <= 0.25, {med_ms} ms median; "
+                f"slow judge {slow_auc}) (D-023 audited; not a G-06 pass)."
+            ),
+            "population": pop_str,
+            "basis": "LLM-built (D-023 audited fine-tuned MV-84-init ModernBERT-large & cross-model local LLM judge; no expert judgment)",
+            "source": rel_path,
+        }
+
+    if kind == "mv110_g07_evprior_rerank_rescue":
+        v_bar = _extract_first_match(text, (r"\|\s*`g07_2_rescue_bar_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "beats_mv104_below_g07_2_bar"
+        v_tl = _extract_first_match(text, (r"\|\s*`g07_2_two_layer_vs_rerank_only_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "rerank_only_matches_or_beats_two_layer"
+        v_b2 = _extract_first_match(text, (r"\|\s*`g07_2_b2_slice_bar_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "b2_slice_below_g07_2_bar"
+
+        slice1_text, _, slice2_text = text.partition("## Slice 2:")
+        base_r5 = _extract_first_match(
+            slice1_text,
+            (r"\|\s*`mv104_evprior_oof`\s*\|\s*[^|]+\|\s*([0-9.]+)\s*`?\[",),
+        ) or "0.6140"
+        tl_m = re.search(
+            r"\|\s*`two_layer_evprior_qwen38_oof`\s*\|\s*[^|]+\|\s*([0-9.]+)\s*`?(\[[^\]]+\])`?\s*\|\s*[0-9.]+\s*`?\[[^\]]+\]`?\s*\|\s*[0-9.]+\s*`?\[[^\]]+\]`?\s*\|\s*([0-9.]+)",
+            slice1_text,
+        )
+        tl_r5, tl_ci, r20_ceil = tl_m.groups() if tl_m else ("0.6863", "[0.6415, 0.7500]", "0.8197")
+        d_r5 = _extract_first_match(
+            slice1_text,
+            (r"\|\s*`two_layer_evprior_qwen38_oof_minus_mv104_evprior_oof`\s*\|\s*([+-]?[0-9.]+)",),
+        ) or "+0.0723"
+        b2_r5 = _extract_first_match(
+            slice2_text or text,
+            (r"\|\s*`two_layer_evprior_qwen38_oof`\s*\|\s*[^|]+\|\s*([0-9.]+)\s*`?\[",),
+        ) or "0.7410"
+
+        pop_str = (
+            "250 all_eligible grounded claim+evidence paragraphs (74 mv94_b2_74_slice) across 6,037 sentences / "
+            "24 disjoint non-MV-33 docs / 5 MV-84 folds (Stage-1 top-20 -> qwen4-35b & qwen3.8-27b; 0.00 USD cloud spend)"
+        )
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_bar}, {v_tl}, {v_b2} "
+                f"(two_layer_evprior_qwen38_oof Recall@5 {base_r5} -> {tl_r5} {tl_ci} [{d_r5}], "
+                f"mv94_b2_74_slice {b2_r5}, Stage-1 top-20 ceiling {r20_ceil}) "
+                "(D-023 audited; not a G-07 pass)."
+            ),
+            "population": pop_str,
+            "basis": "LLM-built (D-023 audited Stage-1 evprior top-20 -> local qwen4-35b & qwen3.8-27b rerank & OOF fusion; no expert judgment)",
+            "source": rel_path,
+        }
+
     if kind == "external_eval":
         v_ext = _extract_first_match(text, (r"\|\s*`external_generalization`\s*\|\s*\*\*`([^`]+)`\*\*",)) or "holds_externally"
         v_scale = _extract_first_match(text, (r"\|\s*`external_backbone_scaling`\s*\|\s*\*\*`([^`]+)`\*\*",)) or "large_beats_base_externally"
@@ -4148,6 +4250,8 @@ def render_html(
     mv107_r = readings_by_item.get("MV-107", {}).get("reading", "")
     mv108_r = readings_by_item.get("MV-108", {}).get("reading", "")
     ood02_r = readings_by_item.get("OOD-02", {}).get("reading", "")
+    mv109_r = readings_by_item.get("MV-109", {}).get("reading", "")
+    mv110_r = readings_by_item.get("MV-110", {}).get("reading", "")
 
     mv67_kappa = _extract_metric(mv67_r, r"overall role kappa ([0-9.]+)", "0.6126")
     mv67_outside = _extract_metric(mv67_r, r"outside ([0-9.]+)", "3.81")
@@ -4208,13 +4312,7 @@ def render_html(
     mv81_scope_pr = _extract_metric(mv81_r, r"scope_or_limitation PR-AUC [0-9.]+ \(([+-][0-9.]+)\)", "-0.0018")
     mv82_verdict = _extract_metric(mv82_r, r": ([a-z_]+) —", "holds_externally")
     mv82_76_role = _extract_metric(mv82_r, r"shared__role ([0-9.]+)", "0.7191")
-    mv82_76_ci = _extract_metric(mv82_r, r"shared__role [0-9.]+ (\[[^\]]+\])", "[0.6735, 0.7539]")
-    mv82_76_only = _extract_metric(mv82_r, r"only:role ([0-9.]+)", "0.7158")
-    mv82_76_d = _extract_metric(mv82_r, r"D = ([+-]?[0-9.]+)", "+0.0032")
-    mv82_75_role = _extract_metric(mv82_r, r"MV-75 ([0-9.]+)", "0.6533")
     mv82_scale_d = _extract_metric(mv82_r, r"large_beats_base_externally \(([+-][0-9.]+)", "+0.0658")
-    mv82_cites_cal = _extract_metric(mv82_r, r"MV-76 cites_source [0-9.]+ -> ([0-9.]+)", "0.7581")
-    mv82_cites_d = _extract_metric(mv82_r, r"MV-76 cites_source [0-9.]+ -> [0-9.]+ \[([+-][0-9.]+)\]", "+0.1132")
     mv82_quant_cal = _extract_metric(mv82_r, r"MV-76 cites_source[^,]+, quantified ([0-9.]+)", "0.9254")
     mv83_dbi_cv = _extract_metric(mv83_r, r"Δ_bigram ([+-]?[0-9.]+) CV", "+0.3786")
     mv83_dbi_ext = _extract_metric(mv83_r, r"CV / ([+-]?[0-9.]+) ext", "+0.4534")
@@ -4225,7 +4323,6 @@ def render_html(
     mv86_bge_cv = _extract_metric(mv86_r, r"bge_centred_loo ([0-9.]+) vs", "0.8318")
     mv86_tmr_cv = _extract_metric(mv86_r, r"\[([+-]?[0-9.]+)\] CV", "+0.1348")
     mv86_s_hmt = _extract_metric(mv86_r, r"mv76_soft ([+-]?[0-9.]+) ext", "+0.0003")
-    mv87_mvb = _extract_metric(mv87_r, r"Task A ([a-z_]+),", "move_cooc_marginal_or_mixed")
     mv87_sb_move = _extract_metric(mv87_r, r"mv76_soft move_cooc ([0-9.]+) vs", "0.6693")
     mv87_sb_mmb = _extract_metric(mv87_r, r"\(([+-]?[0-9.]+) vs len,", "+0.1025")
     mv87_sb_tmm = _extract_metric(mv87_r, r"vs len, ([+-]?[0-9.]+) topic-move\)", "-0.0828")
@@ -4244,14 +4341,8 @@ def render_html(
     mv84_serve_s = _extract_metric(mv84_r, r"heads, ([0-9.]+) s on RTX 3090\)", "38.86")
     mv89_auroc_cv = _extract_metric(mv89_r, r"error_auroc ([0-9.]+) CV", "0.7769")
     mv89_auroc_ext = _extract_metric(mv89_r, r"error_auroc [0-9.]+ CV / ([0-9.]+) ext", "0.7762")
-    mv89_ece_cv_raw = _extract_metric(mv89_r, r"ECE ([0-9.]+) ->", "0.0651")
-    mv89_ece_cv_cal = _extract_metric(mv89_r, r"ECE [0-9.]+ -> ([0-9.]+) CV", "0.0170")
-    mv89_ece_ext_raw = _extract_metric(mv89_r, r"CV / ([0-9.]+) ->", "0.0552")
-    mv89_ece_ext_cal = _extract_metric(mv89_r, r"CV / [0-9.]+ -> ([0-9.]+) ext", "0.0301")
     mv89_k70_cv = _extract_metric(mv89_r, r"cov=0\.70 kappa [0-9.]+ -> ([0-9.]+) CV", "0.8113")
     mv89_k70_ext = _extract_metric(mv89_r, r"cov=0\.70 kappa [0-9.]+ -> [0-9.]+ CV / [0-9.]+ -> ([0-9.]+) ext", "0.8215")
-    mv89_p10_cov = _extract_metric(mv89_r, r"g04_10pct_policy ([0-9.]+%) ext", "60.33%")
-    mv89_p10_err = _extract_metric(mv89_r, r"ext at ([0-9.]+%) err", "9.98%")
     mv89_p10_k = _extract_metric(mv89_r, r"err / kappa ([0-9.]+)\)", "0.8511")
     mv90_d_cov = _extract_metric(mv90_r, r"g04_10pct_policy cov ([+-]?[0-9.]+)", "+0.0594")
     mv90_cov10 = _extract_metric(mv90_r, r"full 5x cov ([0-9.]+)\)", "0.6455")
@@ -4260,8 +4351,6 @@ def render_html(
     mv91_a1_p = _extract_metric(mv91_r, r"Task A1 P@R50 ([0-9.]+)", "0.1415")
     mv91_a1_ff = _extract_metric(mv91_r, r"Task A1 P@R50 [0-9.]+, ([0-9.]+) FF/doc", "30.08")
     mv91_a1_r1 = _extract_metric(mv91_r, r"Task A1[^\n]*?R@1FF ([0-9.]+)\)", "0.0732")
-    mv91_b_dp = _extract_metric(mv91_r, r"hybrid_oof ΔPR-AUC ([+-]?[0-9.]+)", "+0.0540")
-    mv91_b_ci = _extract_metric(mv91_r, r"hybrid_oof ΔPR-AUC [+-]?[0-9.]+ (\[[^\]]+\])", "[+0.0282, +0.0748]")
     mv91_b_p = _extract_metric(mv91_r, r"hybrid_oof[^\n]*?P@R50 ([0-9.]+)", "0.8356")
     mv91_b_ff = _extract_metric(mv91_r, r"hybrid_oof[^\n]*?P@R50 [0-9.]+, ([0-9.]+) FF/doc", "4.54")
     mv91_b_r1 = _extract_metric(mv91_r, r"hybrid_oof[^\n]*?R@1FF ([0-9.]+)\)", "0.2703")
@@ -4269,16 +4358,12 @@ def render_html(
     mv91_c_fpd = _extract_metric(mv91_r, r"unsupported κ [0-9.]+, ([0-9.]+) flags/doc", "55.67")
     mv93_a1_p = _extract_metric(mv93_r, r"best Task A1 P@R50 ([0-9.]+)", "0.1524")
     mv93_a1_ff = _extract_metric(mv93_r, r"best Task A1 P@R50 [0-9.]+, ([0-9.]+) FF/doc", "28.50")
-    mv93_b_secs = _extract_metric(mv93_r, r"len_gated_ge8 (\d+) secs:", "206")
-    mv93_b_dp = _extract_metric(mv93_r, r"len_gated_ge8 \d+ secs: ΔPR-AUC ([+-]?[0-9.]+)", "+0.0428")
-    mv93_b_ci = _extract_metric(mv93_r, r"ΔPR-AUC [+-]?[0-9.]+ (\[[^\]]+\])", "[+0.0118, +0.0715]")
     mv93_b_p1 = _extract_metric(mv93_r, r"P@1FF ([0-9.]+)", "0.9266")
     mv93_b_r1 = _extract_metric(mv93_r, r"R@1FF ([0-9.]+)", "0.3862")
     mv93_b_ff1 = _extract_metric(mv93_r, r"R@1FF [0-9.]+, ([0-9.]+) FF/doc", "1.12")
     mv93_c_mean = _extract_metric(mv93_r, r"C5_high_conf mean ([0-9.]+)", "15.58")
     mv93_c_med = _extract_metric(mv93_r, r"C5_high_conf mean [0-9.]+, med ([0-9.]+)", "4.5")
     mv93_c_k = _extract_metric(mv93_r, r"κ ([0-9.]+) \[", "0.6857")
-    mv93_c_k_ci = _extract_metric(mv93_r, r"κ [0-9.]+ (\[[^\]]+\])", "[0.5865, 0.7454]")
     ood01_role_k = _extract_metric(ood01_r, r"MV-84 role κ ([0-9.]+)", "0.7337")
     ood01_role_ci = _extract_metric(ood01_r, r"MV-84 role κ [0-9.]+ (\[[^\]]+\])", "[0.7049, 0.7596]")
     ood01_marks_rng = _extract_metric(ood01_r, r"7/7 passing marks ([0-9.]+\.\.[0-9.]+)", "0.7756..0.8951")
@@ -4382,9 +4467,6 @@ def render_html(
     mv104_rr_r5 = _extract_metric(mv104_r, r"rerank_qwen38_27b [+-]?[0-9.]+ -> ([0-9.]+);", "0.5083")
     mv104_b1_ff = _extract_metric(mv104_r, r"cross_para_qwen38_27b B1 ([0-9.]+) FF/doc", "4.63")
     mv104_b2_fr = _extract_metric(mv104_r, r"b2_false_rescue ([0-9.]+)\)", "0.4595")
-    mv105_g05_v = _extract_metric(mv105_r, r": ([0-9a-z_]+),", "no_gain_over_mv101_hybrid")
-    mv105_ge8_v = _extract_metric(mv105_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "no_gain_on_len_gated")
-    mv105_sv_v = _extract_metric(mv105_r, r": [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+) \(", "slow_verifier_no_gain")
     mv105_tl_full = _extract_metric(mv105_r, r"two_layer_mv101_qwen2m_oof ([0-9.]+)", "0.8106")
     mv105_hyb_full = _extract_metric(mv105_r, r"hybrid_mv84_large_cooc_oof ([0-9.]+)", "0.8187")
     mv105_tl_ge8 = _extract_metric(mv105_r, r"len_gated_ge8 ([0-9.]+) vs", "0.8397")
@@ -4419,6 +4501,23 @@ def render_html(
     ood02_role = _extract_metric(ood02_r, r"role relabel ([0-9.]+) < 0\.88", "0.8067")
     ood02_spend = _extract_metric(ood02_r, r"spend \$([0-9.]+) <= \$6\.00", "1.87")
     ood02_i9 = _extract_metric(ood02_r, r"i9_violations=(\d+)", "0")
+    mv109_bar_v = _extract_metric(mv109_r, r": ([0-9a-z_]+),", "rescues_g06_bar_cross_model")
+    mv109_fs_v = _extract_metric(mv109_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "fast_modernbert_clears_or_matches_slow")
+    mv109_auc = _extract_metric(mv109_r, r"cross-gen ROC-AUC ([0-9.]+)", "0.8049")
+    mv109_ci = _extract_metric(mv109_r, r"cross-gen ROC-AUC [0-9.]+ (\[[^\]]+\])", "[0.7743, 0.8349]")
+    mv109_d = _extract_metric(mv109_r, r"vs MV-106 [0-9.]+ \[([+-]?[0-9.]+)\]", "+0.1900")
+    mv109_wpa = _extract_metric(mv109_r, r"within_pair_acc ([0-9.]+),", "0.8845")
+    mv109_r_top = _extract_metric(mv109_r, r"\|r_topic\| ([0-9.]+) <= 0\.25", "0.0825")
+    mv109_ms = _extract_metric(mv109_r, r", ([0-9.]+) ms median;", "27.51")
+    mv109_slow = _extract_metric(mv109_r, r"slow judge ([0-9.]+)\)", "0.5853")
+    mv110_bar_v = _extract_metric(mv110_r, r": ([0-9a-z_]+),", "beats_mv104_below_g07_2_bar")
+    mv110_tl_v = _extract_metric(mv110_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "rerank_only_matches_or_beats_two_layer")
+    mv110_base = _extract_metric(mv110_r, r"Recall@5 ([0-9.]+) ->", "0.6140")
+    mv110_r5 = _extract_metric(mv110_r, r"Recall@5 [0-9.]+ -> ([0-9.]+)", "0.6863")
+    mv110_ci = _extract_metric(mv110_r, r"Recall@5 [0-9.]+ -> [0-9.]+ (\[[^\]]+\])", "[0.6415, 0.7500]")
+    mv110_d = _extract_metric(mv110_r, r"\[([+-]?[0-9.]+)\], mv94_b2_74_slice", "+0.0723")
+    mv110_b2 = _extract_metric(mv110_r, r"mv94_b2_74_slice ([0-9.]+),", "0.7410")
+    mv110_r20 = _extract_metric(mv110_r, r"Stage-1 top-20 ceiling ([0-9.]+)\)", "0.8197")
 
     history = backlog_history or [{"date": latest_date, "total": total_tasks, "done": done_tasks, "open": open_tasks}]
     north_star_svg = _render_north_star_svg(readings_by_item)
@@ -4442,14 +4541,14 @@ def render_html(
 <main class="paper doc">
 <header class="titleblock">
 <p class="kicker">Dev log</p>
-<h1>MV-108 &amp; OOD-02 audited; MV-109/110 live</h1>
+<h1>MV-109 &amp; MV-110 audited; MV-111/112 live</h1>
 <p class="subtitle">LLM-built; 0 expert.</p>
 <dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates}</dd></div><div><dt>Date</dt><dd>{html.escape(latest_date)}</dd></div><div><dt>Cloud</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
-<p><strong>Progress:</strong> MV-78 {html.escape(mv78_verdict)}. MV-82 {html.escape(mv82_76_ci)} {html.escape(mv82_76_only)} {html.escape(mv82_76_d)} {html.escape(mv82_75_role)} {html.escape(mv82_cites_cal)} {html.escape(mv82_cites_d)}. MV-84 {html.escape(mv84_verdict)} {html.escape(mv84_pass_rng)} {html.escape(mv84_boost_pr)}/{html.escape(mv84_boost_roc)} {html.escape(mv84_scope)}/{html.escape(mv84_scope_oof)} {html.escape(mv84_serve_s)}s. MV-83–93 6,037 {html.escape(mv87_mvb)}. MV-89 {html.escape(mv89_ece_cv_raw)}→{html.escape(mv89_ece_cv_cal)}/{html.escape(mv89_ece_ext_raw)}→{html.escape(mv89_ece_ext_cal)} {html.escape(mv89_p10_cov)}@{html.escape(mv89_p10_err)}. MV-91 {html.escape(mv91_b_dp)} {html.escape(mv91_b_ci)}. MV-93 len_gated_ge8 ({html.escape(mv93_b_secs)}) {html.escape(mv93_b_dp)} {html.escape(mv93_b_ci)} C5_high_conf {html.escape(mv93_c_k_ci)}. OOD-01 (D-116) {html.escape(ood01_role_ci)}. MV-105 {html.escape(mv105_g05_v)} {html.escape(mv105_ge8_v)} {html.escape(mv105_sv_v)}. MV-106 {html.escape(mv106_bar_v)} {html.escape(mv106_top_v)} {html.escape(mv106_cmp_v)}. MV-107 {html.escape(mv107_bar_v)} {html.escape(mv107_fs_v)} {html.escape(mv107_sub_v)}. MV-108 {html.escape(mv108_g05_v)} {html.escape(mv108_lctx_v)} {html.escape(mv108_tl_v)}. OOD-02 {html.escape(ood02_int_v)} ({html.escape(ood02_down_v)}; OOD-03 deferred). D-117 (${html.escape(cap_usd)} cap, I9). AP-06, LP-19.</p>
-<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed. MV-109 [G-06] running &amp; MV-110 [G-07.2] queued on 3090s ($0); OOD-03 deferred.</p>
+<p><strong>Progress:</strong> MV-78 {html.escape(mv78_verdict)}. MV-84 {html.escape(mv84_verdict)} {html.escape(mv84_pass_rng)} {html.escape(mv84_boost_pr)}/{html.escape(mv84_boost_roc)} {html.escape(mv84_scope)}/{html.escape(mv84_scope_oof)} {html.escape(mv84_serve_s)}s. OOD-01 (D-116) {html.escape(ood01_role_ci)}. MV-106 {html.escape(mv106_bar_v)} {html.escape(mv106_top_v)} {html.escape(mv106_cmp_v)}. MV-107 {html.escape(mv107_bar_v)} {html.escape(mv107_fs_v)} {html.escape(mv107_sub_v)}. MV-108 {html.escape(mv108_g05_v)} {html.escape(mv108_lctx_v)} {html.escape(mv108_tl_v)}. OOD-02 {html.escape(ood02_int_v)} ({html.escape(ood02_down_v)}; OOD-03 deferred). MV-109 {html.escape(mv109_bar_v)} {html.escape(mv109_fs_v)}. MV-110 {html.escape(mv110_bar_v)} {html.escape(mv110_tl_v)}. D-117 (${html.escape(cap_usd)} cap, I9). AP-06, LP-19.</p>
+<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed. MV-111 [G-05] Step 2 on 3090s &amp; MV-112 [G-07.2] Step 1 freezing ($0); OOD-03 deferred.</p>
 </section>
 <div class="kpis">
 <div class="kpi warn"><span class="l">Gates</span><span class="v">{passed_gates} / {total_gates}</span>G-01 prov.</div>
@@ -4464,7 +4563,7 @@ def render_html(
 <div class="tw"><table id="tab-trajectory">
 <caption>Audited (LLM-built).</caption>
 <thead><tr><th>Run</th><th>Arm</th><th class="n">Role</th><th class="n">Mark</th><th>Result</th></tr></thead>
-<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%; D-114 {html.escape(mv71_atomic)}; 9R+10M {html.escape(mv73_hybrid)}</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-69/70/72/74</td><td>B 1–2×</td><td>{html.escape(mv69_role)} {html.escape(mv70_role)} {html.escape(mv72_role)} {html.escape(mv74_role)}</td><td>{html.escape(mv69_quant)} {html.escape(mv70_quant)} {html.escape(mv72_quant)} {html.escape(mv74_quant)}</td><td>{html.escape(mv69_causal)} {html.escape(mv70_sign)} {html.escape(mv72_hedged)} {html.escape(mv72_d)}; {html.escape(mv74_marks_pass)}M {html.escape(mv74_d67)}</td></tr><tr><td>MV-75/MV-77</td><td>B 3×/+m</td><td>{html.escape(mv75_role)} {html.escape(mv77_role)}</td><td>{html.escape(mv75_quant)} {html.escape(mv77_quant)}</td><td>{html.escape(mv75_heads_pass)}H ({html.escape(mv75_heads_ci)}) {html.escape(mv75_d)}; +m {html.escape(mv77_d75_role)} {html.escape(mv77_d75_comp)}</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}; 2:1 {html.escape(mv80_d76)} {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}; rare {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}) {html.escape(mv81_scope_pr)}</td></tr><tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70 {html.escape(mv79_cites_oof)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>MV-83–93</td><td>G5/4R</td><td>-</td><td>-</td><td>{html.escape(mv83_dbi_cv)}/{html.escape(mv83_dbi_ext)} {html.escape(mv83_r_trans)}; {html.escape(mv85_pair_cv)}/{html.escape(mv85_pair_ext)} {html.escape(mv85_s_auc)}; {html.escape(mv86_bge_cv)} {html.escape(mv86_tmr_cv)} {html.escape(mv86_s_hmt)}; {html.escape(mv87_sb_move)} {html.escape(mv87_sb_mmb)}/{html.escape(mv87_sb_tmm)} {html.escape(mv87_hyb_hi)}; {html.escape(mv89_auroc_cv)}/{html.escape(mv89_auroc_ext)} {html.escape(mv89_k70_cv)}/{html.escape(mv89_k70_ext)} {html.escape(mv89_p10_k)}; {html.escape(mv90_role_err)}/{html.escape(mv90_max_mark)} {html.escape(mv90_d_cov)} {html.escape(mv90_cov10)}; A1 {html.escape(mv91_a1_p)}/{html.escape(mv91_a1_ff)}/{html.escape(mv91_a1_r1)} B {html.escape(mv91_b_p)}/{html.escape(mv91_b_ff)}/{html.escape(mv91_b_r1)} C {html.escape(mv91_c_k)}/{html.escape(mv91_c_fpd)}; R {html.escape(mv93_a1_p)}/{html.escape(mv93_a1_ff)} {html.escape(mv93_b_p1)}/{html.escape(mv93_b_r1)}/{html.escape(mv93_b_ff1)} {html.escape(mv93_c_mean)}/{html.escape(mv93_c_med)}/{html.escape(mv93_c_k)}</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr><tr><td>MV-94–104</td><td>Sl/Tr</td><td>-</td><td>-</td><td>{html.escape(mv94_ratio)} {html.escape(mv94_p)} {html.escape(mv94_ff)} {html.escape(mv94_hit)}; {html.escape(mv94_abl_d)} {html.escape(mv94_abl_auc)}; -{html.escape(mv94_c5_cut)} {html.escape(mv94_c5_ff)}; {html.escape(mv95_l1_p95)}ms MV-88 {html.escape(mv95_tri_pp)} {html.escape(mv95_p5_d)}; {html.escape(mv96_q4_pr)}/{html.escape(mv96_q4_dpr)}/{html.escape(mv96_q4_r1)}/{html.escape(mv96_q4_hit)} {html.escape(mv96_q38_pr)} {html.escape(mv96_e3_pr)}/{html.escape(mv96_e3_p)} {html.escape(mv96_abl_rng)} {html.escape(mv96_b1_g)}→{html.escape(mv96_b1_rng)}; {html.escape(mv97_solo_pr)}/{html.escape(mv97_hyb_pr)}({html.escape(mv97_hyb_dpr)}) {html.escape(mv97_hyb_roc)} {html.escape(mv97_bge_ff)}→{html.escape(mv97_hyb_ff)} {html.escape(mv97_med_ms)}/{html.escape(mv97_p95_ms)}; {html.escape(mv98_hyb_pr)}/{html.escape(mv98_base_pr)} {html.escape(mv98_ge8_dpr)} {html.escape(mv98_ge8_ci)} {html.escape(mv98_ge8_ff)} {html.escape(mv98_med_ms)}/{html.escape(mv98_p95_ms)}; {html.escape(mv99_solo_pr)}/{html.escape(mv99_mv97_base_pr)}({html.escape(mv99_d_vs_base)}) {html.escape(mv99_hyb_pr)} {html.escape(mv99_hyb_roc)} {html.escape(mv99_hyb_ff)} {html.escape(mv99_med_ms)} {html.escape(mv99_trunc_pct)}%tr; {html.escape(mv100_f2m_p)}/{html.escape(mv100_f2m_ff)}/{html.escape(mv100_f2m_pr)} {html.escape(mv100_tl2m_pr)} {html.escape(mv100_tl2m_p1)}/{html.escape(mv100_tl2m_r1)} {html.escape(mv100_ev_drop_pp)} {html.escape(mv100_b2_dflag)} {html.escape(mv100_b2_roc)} {html.escape(mv100_b1_rng)}; {html.escape(mv101_hyb_pr)}/{html.escape(mv101_hyb_r1)}({html.escape(mv101_hyb_dr1)}) {html.escape(mv101_hyb_p1)} {html.escape(mv101_ge8_pr)}/{html.escape(mv101_ge8_r1)}/{html.escape(mv101_ge8_ff)} {html.escape(mv101_solo_pr)}({html.escape(mv101_solo_dpr)}) {html.escape(mv101_cal_r1)}({html.escape(mv101_cal_dr1)}) {html.escape(mv101_med_ms)} {html.escape(mv101_trunc)}tr; {html.escape(mv102_trunc)}tr/{html.escape(mv102_win)}w {html.escape(mv102_ens3_pr)}({html.escape(mv102_ens3_d99)} &gt;2k {html.escape(mv102_gt2k_d)}) {html.escape(mv102_hyb_pr)}/{html.escape(mv102_hyb_roc)} {html.escape(mv102_hyb_ff)} {html.escape(mv102_k1_ms)}/{html.escape(mv102_k3_ms)}; {html.escape(mv103_tl2m_pr)}/{html.escape(mv103_tl2m_roc)} {html.escape(mv103_tl2m_p1)}/{html.escape(mv103_tl2m_r1)} {html.escape(mv103_ff)}FF {html.escape(mv103_f2m_pr)} {html.escape(mv103_f2m_p)}/{html.escape(mv103_f2m_r)} {html.escape(mv103_abl_roc)} {html.escape(mv103_abl_df)} {html.escape(mv103_b1)}; {html.escape(mv104_ev_r5)}/{html.escape(mv104_ev_h5)}/{html.escape(mv104_ev_r15)} b2 {html.escape(mv104_b2_r5)}/{html.escape(mv104_b2_r15)} rr {html.escape(mv104_rr_d)}→{html.escape(mv104_rr_r5)} B1 {html.escape(mv104_b1_ff)}FF B2 {html.escape(mv104_b2_fr)}</td></tr><tr><td>MV-105–107</td><td>G5/6/8</td><td>-</td><td>-</td><td>{html.escape(mv105_tl_full)}/{html.escape(mv105_hyb_full)} {html.escape(mv105_tl_ge8)}/{html.escape(mv105_hyb_ge8)}; {html.escape(mv106_best_auc)}/{html.escape(mv106_best_wpa)} {html.escape(mv106_best_r)} ({html.escape(mv106_raw_auc)}/{html.escape(mv106_raw_r)}); {html.escape(mv107_all_ba)}/{html.escape(mv107_all_auc)} {html.escape(mv107_fast_ba)}/{html.escape(mv107_fast_auc)} {html.escape(mv107_sub_rng)}</td></tr><tr><td>MV-108/OOD-02</td><td>G5/I9</td><td>-</td><td>-</td><td>{html.escape(mv108_pr)}/{html.escape(mv108_p50)} {html.escape(mv108_ff)}FF {html.escape(mv108_r1ff)}; {html.escape(ood02_cov)}/{html.escape(ood02_mark)}/{html.escape(ood02_role)} ${html.escape(ood02_spend)} i9={html.escape(ood02_i9)}</td></tr></tbody></table></div>
+<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%; D-114 {html.escape(mv71_atomic)}; 9R+10M {html.escape(mv73_hybrid)}</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-69/70/72/74</td><td>B 1–2×</td><td>{html.escape(mv69_role)} {html.escape(mv70_role)} {html.escape(mv72_role)} {html.escape(mv74_role)}</td><td>{html.escape(mv69_quant)} {html.escape(mv70_quant)} {html.escape(mv72_quant)} {html.escape(mv74_quant)}</td><td>{html.escape(mv69_causal)} {html.escape(mv70_sign)} {html.escape(mv72_hedged)} {html.escape(mv72_d)}; {html.escape(mv74_marks_pass)}M {html.escape(mv74_d67)}</td></tr><tr><td>MV-75/MV-77</td><td>B 3×/+m</td><td>{html.escape(mv75_role)} {html.escape(mv77_role)}</td><td>{html.escape(mv75_quant)} {html.escape(mv77_quant)}</td><td>{html.escape(mv75_heads_pass)}H ({html.escape(mv75_heads_ci)}) {html.escape(mv75_d)}; +m {html.escape(mv77_d75_role)} {html.escape(mv77_d75_comp)}</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}; 2:1 {html.escape(mv80_d76)} {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}; rare {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}) {html.escape(mv81_scope_pr)}</td></tr><tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70 {html.escape(mv79_cites_oof)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>MV-83–93</td><td>G5/4R</td><td>-</td><td>-</td><td>{html.escape(mv83_dbi_cv)}/{html.escape(mv83_dbi_ext)} {html.escape(mv83_r_trans)}; {html.escape(mv85_pair_cv)}/{html.escape(mv85_pair_ext)} {html.escape(mv85_s_auc)}; {html.escape(mv86_bge_cv)} {html.escape(mv86_tmr_cv)} {html.escape(mv86_s_hmt)}; {html.escape(mv87_sb_move)} {html.escape(mv87_sb_mmb)}/{html.escape(mv87_sb_tmm)} {html.escape(mv87_hyb_hi)}; {html.escape(mv89_auroc_cv)}/{html.escape(mv89_auroc_ext)} {html.escape(mv89_k70_cv)}/{html.escape(mv89_k70_ext)} {html.escape(mv89_p10_k)}; {html.escape(mv90_role_err)}/{html.escape(mv90_max_mark)} {html.escape(mv90_d_cov)} {html.escape(mv90_cov10)}; A1 {html.escape(mv91_a1_p)}/{html.escape(mv91_a1_ff)}/{html.escape(mv91_a1_r1)} B {html.escape(mv91_b_p)}/{html.escape(mv91_b_ff)}/{html.escape(mv91_b_r1)} C {html.escape(mv91_c_k)}/{html.escape(mv91_c_fpd)}; R {html.escape(mv93_a1_p)}/{html.escape(mv93_a1_ff)} {html.escape(mv93_b_p1)}/{html.escape(mv93_b_r1)}/{html.escape(mv93_b_ff1)} {html.escape(mv93_c_mean)}/{html.escape(mv93_c_med)}/{html.escape(mv93_c_k)}</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr><tr><td>MV-94–105</td><td>Sl/Tr</td><td>-</td><td>-</td><td>{html.escape(mv94_ratio)} {html.escape(mv94_p)} {html.escape(mv94_ff)} {html.escape(mv94_hit)}; {html.escape(mv94_abl_d)} {html.escape(mv94_abl_auc)}; -{html.escape(mv94_c5_cut)} {html.escape(mv94_c5_ff)}; {html.escape(mv95_l1_p95)}ms MV-88 {html.escape(mv95_tri_pp)} {html.escape(mv95_p5_d)}; {html.escape(mv96_q4_pr)}/{html.escape(mv96_q4_dpr)}/{html.escape(mv96_q4_r1)}/{html.escape(mv96_q4_hit)} {html.escape(mv96_q38_pr)} {html.escape(mv96_e3_pr)}/{html.escape(mv96_e3_p)} {html.escape(mv96_abl_rng)} {html.escape(mv96_b1_g)}→{html.escape(mv96_b1_rng)}; {html.escape(mv97_solo_pr)}/{html.escape(mv97_hyb_pr)}({html.escape(mv97_hyb_dpr)}) {html.escape(mv97_hyb_roc)} {html.escape(mv97_bge_ff)}→{html.escape(mv97_hyb_ff)} {html.escape(mv97_med_ms)}/{html.escape(mv97_p95_ms)}; {html.escape(mv98_hyb_pr)}/{html.escape(mv98_base_pr)} {html.escape(mv98_ge8_dpr)} {html.escape(mv98_ge8_ci)} {html.escape(mv98_ge8_ff)} {html.escape(mv98_med_ms)}/{html.escape(mv98_p95_ms)}; {html.escape(mv99_solo_pr)}/{html.escape(mv99_mv97_base_pr)}({html.escape(mv99_d_vs_base)}) {html.escape(mv99_hyb_pr)} {html.escape(mv99_hyb_roc)} {html.escape(mv99_hyb_ff)} {html.escape(mv99_med_ms)} {html.escape(mv99_trunc_pct)}%tr; {html.escape(mv100_f2m_p)}/{html.escape(mv100_f2m_ff)}/{html.escape(mv100_f2m_pr)} {html.escape(mv100_tl2m_pr)} {html.escape(mv100_tl2m_p1)}/{html.escape(mv100_tl2m_r1)} {html.escape(mv100_ev_drop_pp)} {html.escape(mv100_b2_dflag)} {html.escape(mv100_b2_roc)} {html.escape(mv100_b1_rng)}; {html.escape(mv101_hyb_pr)}/{html.escape(mv101_hyb_r1)}({html.escape(mv101_hyb_dr1)}) {html.escape(mv101_hyb_p1)} {html.escape(mv101_ge8_pr)}/{html.escape(mv101_ge8_r1)}/{html.escape(mv101_ge8_ff)} {html.escape(mv101_solo_pr)}({html.escape(mv101_solo_dpr)}) {html.escape(mv101_cal_r1)}({html.escape(mv101_cal_dr1)}) {html.escape(mv101_med_ms)} {html.escape(mv101_trunc)}tr; {html.escape(mv102_trunc)}tr/{html.escape(mv102_win)}w {html.escape(mv102_ens3_pr)}({html.escape(mv102_ens3_d99)} &gt;2k {html.escape(mv102_gt2k_d)}) {html.escape(mv102_hyb_pr)}/{html.escape(mv102_hyb_roc)} {html.escape(mv102_hyb_ff)} {html.escape(mv102_k1_ms)}/{html.escape(mv102_k3_ms)}; {html.escape(mv103_tl2m_pr)}/{html.escape(mv103_tl2m_roc)} {html.escape(mv103_tl2m_p1)}/{html.escape(mv103_tl2m_r1)} {html.escape(mv103_ff)}FF {html.escape(mv103_f2m_pr)} {html.escape(mv103_f2m_p)}/{html.escape(mv103_f2m_r)} {html.escape(mv103_abl_roc)} {html.escape(mv103_abl_df)} {html.escape(mv103_b1)}; {html.escape(mv104_ev_r5)}/{html.escape(mv104_ev_h5)}/{html.escape(mv104_ev_r15)} b2 {html.escape(mv104_b2_r5)}/{html.escape(mv104_b2_r15)} rr {html.escape(mv104_rr_d)}→{html.escape(mv104_rr_r5)} B1 {html.escape(mv104_b1_ff)}FF B2 {html.escape(mv104_b2_fr)}; {html.escape(mv105_tl_full)}/{html.escape(mv105_hyb_full)} {html.escape(mv105_tl_ge8)}/{html.escape(mv105_hyb_ge8)}</td></tr><tr><td>MV-106/107</td><td>G6/8</td><td>-</td><td>-</td><td>{html.escape(mv106_best_auc)}/{html.escape(mv106_best_wpa)} {html.escape(mv106_best_r)} ({html.escape(mv106_raw_auc)}/{html.escape(mv106_raw_r)}); {html.escape(mv107_all_ba)}/{html.escape(mv107_all_auc)} {html.escape(mv107_fast_ba)}/{html.escape(mv107_fast_auc)} {html.escape(mv107_sub_rng)}</td></tr><tr><td>MV-108/OOD-02</td><td>G5/I9</td><td>-</td><td>-</td><td>{html.escape(mv108_pr)}/{html.escape(mv108_p50)} {html.escape(mv108_ff)}FF {html.escape(mv108_r1ff)}; {html.escape(ood02_cov)}/{html.escape(ood02_mark)}/{html.escape(ood02_role)} ${html.escape(ood02_spend)} i9={html.escape(ood02_i9)}</td></tr><tr><td>MV-109/110</td><td>G6/7</td><td>-</td><td>-</td><td>{html.escape(mv109_auc)} {html.escape(mv109_ci)} ({html.escape(mv109_d)}) {html.escape(mv109_wpa)} {html.escape(mv109_r_top)} {html.escape(mv109_ms)}ms/{html.escape(mv109_slow)}; {html.escape(mv110_base)}→{html.escape(mv110_r5)} {html.escape(mv110_ci)} ({html.escape(mv110_d)}) b2 {html.escape(mv110_b2)} top20 {html.escape(mv110_r20)}</td></tr></tbody></table></div>
 </section>
 <section id="sec-examples">
 <h2>Examples</h2>
@@ -4482,7 +4581,7 @@ def render_html(
 <summary>Provenance</summary>
 <ul>
 <li><code>docs/todo.md</code>, <code>docs/decisions.md</code> (D-111–D-117; ${html.escape(cap_usd_fmt)} cap, I9)</li>
-<li><code>docs/discovery/</code> (OOD-01/02 &amp; MV-42–MV-108 audited; MV-109/MV-110 Step 2 on 3090s, $0; OOD-03 deferred)</li>
+<li><code>docs/discovery/</code> (OOD-01/02 &amp; MV-42–MV-110 audited; MV-111 Step 2 on 3090s &amp; MV-112 Step 1 freezing, $0; OOD-03 deferred)</li>
 </ul>
 </details>
 </main>
