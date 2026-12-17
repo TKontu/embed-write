@@ -875,6 +875,119 @@ class TestMV121Step1FreezeAndPipeline(unittest.TestCase):
             self.assertEqual(v['mv121_target_para_hit_verdict'], 'nli_target_para_hit_below_80pct')
             self.assertEqual(v['nli_relocation_latency_viability_verdict'], 'over_250ms_per_candidate')
 
+    def test_factcg_log_odds_gauge_invariance_and_sign_flip_counterexample(self) -> None:
+        item = {
+            'item_id': 'C_fcg_gauge',
+            'doc': 'd0',
+            'section': 's0',
+            'fold': 0,
+            'paragraphs': [
+                ['Target sentence.', 'Curr para peer sentence.'],
+                ['Alt para sentence.'],
+            ],
+            'target_para_idx': 0,
+            'target_sent_idx': 0,
+        }
+        spec = mod.extract_candidate_zero_oracle_spec(item)
+        # 2 other sentences (curr peer at p=0, alt at p=1) => 4 bidirectional pairs
+        nli_logits = np.tile(np.asarray([[1.0, 0.0, -1.0]], dtype=np.float64), (4, 1))
+        # Sign-flip counterexample:
+        # curr=[-1.0, 1.5] -> log-odds = +2.50; alt=[5.0, 2.0] -> log-odds = -3.00
+        # alt_minus_curr_factcg_max must be -3.00 - 2.50 = -5.50 (raw logit[:,1] gave +0.50)
+        fcg_logits = np.asarray(
+            [
+                [-1.0, 1.5],
+                [-1.0, 1.5],
+                [5.0, 2.0],
+                [5.0, 2.0],
+            ],
+            dtype=np.float64,
+        )
+        feats_base, _ = mod.aggregate_relocation_features([spec], nli_logits, fcg_logits)
+        self.assertAlmostEqual(float(feats_base['curr_factcg_max'][0]), 2.5, places=12)
+        self.assertAlmostEqual(float(feats_base['alt_factcg_max'][0]), -3.0, places=12)
+        self.assertAlmostEqual(float(feats_base['alt_minus_curr_factcg_max'][0]), -5.5, places=12)
+        self.assertAlmostEqual(float(feats_base['alt_minus_curr_factcg_mean'][0]), -5.5, places=12)
+
+        # Arbitrary per-pair additive gauge shift [c_i, c_i] must leave all FactCG features invariant
+        shifts = np.asarray([[3.7], [-11.2], [42.0], [-0.25]], dtype=np.float64)
+        fcg_shifted = fcg_logits + shifts
+        feats_shifted, _ = mod.aggregate_relocation_features([spec], nli_logits, fcg_shifted)
+        for key in (
+            'curr_factcg_max',
+            'curr_factcg_mean',
+            'alt_factcg_max',
+            'alt_factcg_mean',
+            'alt_minus_curr_factcg_max',
+            'alt_minus_curr_factcg_mean',
+        ):
+            self.assertAlmostEqual(float(feats_shifted[key][0]), float(feats_base[key][0]), places=12)
+
+    def test_verify_freeze_rejects_bool_zero_and_records_factcg_spec_and_lease_id(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            up = _write_dummy_upstream(root)
+            out = root / 'mv121-out'
+            rec = root / 'prereg.json'
+            frz = mod.freeze(
+                mv84_dir=up['mv84_dir'],
+                mv102_dir=up['mv102_dir'],
+                mv103_dir=up['mv103_dir'],
+                mv108_dir=up['mv108_dir'],
+                mv111_dir=up['mv111_dir'],
+                factcg_dir=up['factcg_dir'],
+                nli_dir=up['nli_dir'],
+                out=out,
+                record_path=rec,
+                expected_sha256=up['expected_sha256'],
+            )
+            self.assertEqual(frz['scoring_spec'].get('factcg_score_definition'), 'logits[:, 1] - logits[:, 0]')
+
+            frz_path = out / 'freeze.json'
+            orig_frz = json.loads(frz_path.read_text(encoding='utf-8'))
+            for bad_field in ('gpu_runs', 'requests_sent', 'cloud_spend_usd'):
+                tampered = copy.deepcopy(orig_frz)
+                tampered[bad_field] = False
+                frz_path.write_text(json.dumps(tampered), encoding='utf-8')
+                with self.assertRaises(SystemExit, msg=f'verify_freeze must reject {bad_field}=False'):
+                    mod.verify_freeze(
+                        out=out,
+                        mv84_dir=up['mv84_dir'],
+                        mv102_dir=up['mv102_dir'],
+                        mv103_dir=up['mv103_dir'],
+                        mv108_dir=up['mv108_dir'],
+                        mv111_dir=up['mv111_dir'],
+                        factcg_dir=up['factcg_dir'],
+                        nli_dir=up['nli_dir'],
+                        record_path=None,
+                        expected_sha256=up['expected_sha256'],
+                    )
+            frz_path.write_text(json.dumps(orig_frz), encoding='utf-8')
+
+            # Also verify score() records lease_id in score_summary.json
+            fx = _build_synthetic_fixture(root / 'fx', n_docs=10)
+            out2 = root / 'mv121-out2'
+            rec2 = root / 'prereg2.json'
+            mod.freeze(
+                mv84_dir=fx['mv84_dir'], mv102_dir=fx['mv102_dir'], mv103_dir=fx['mv103_dir'],
+                mv108_dir=fx['mv108_dir'], mv111_dir=fx['mv111_dir'],
+                factcg_dir=fx['factcg_dir'], nli_dir=fx['nli_dir'],
+                out=out2, record_path=rec2, expected_sha256=fx['expected_sha256'],
+            )
+            stub_torch, stub_tf = _make_stub_torch_and_transformers()
+            with mock.patch.dict(sys.modules, {'torch': stub_torch, 'transformers': stub_tf}):
+                with mock.patch.dict(os.environ, {'GQ_LEASE_ID': 'test-lease-121'}, clear=False):
+                    sc_res = mod.score(
+                        out=out2,
+                        mv84_dir=fx['mv84_dir'], mv102_dir=fx['mv102_dir'], mv103_dir=fx['mv103_dir'],
+                        mv108_dir=fx['mv108_dir'], mv111_dir=fx['mv111_dir'],
+                        factcg_dir=fx['factcg_dir'], nli_dir=fx['nli_dir'],
+                        record_path=rec2, expected_sha256=fx['expected_sha256'],
+                    )
+            self.assertEqual(sc_res.get('lease_id'), 'test-lease-121')
+            summary_disk = json.loads((out2 / 'score_summary.json').read_text(encoding='utf-8'))
+            self.assertEqual(summary_disk.get('lease_id'), 'test-lease-121')
+
 
 if __name__ == '__main__':
     unittest.main()
