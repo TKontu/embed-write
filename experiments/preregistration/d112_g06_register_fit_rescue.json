@@ -1,0 +1,271 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "b1153215a9be73fdc2e5786ab68a3cdb232263ca7c4c7b63cc83666a10d2ba45",
+  "gate": "d112_g06_register_fit_rescue",
+  "row": "MV-109",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-g06-register-fit-rescue-v1",
+  "provisional_rehearsal": true,
+  "not_g06_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 G-06 register-fit rescue (MV-84-init ModernBERT-large 395M classifier + strictly cross-model local-LLM register judge with qwen4-35b-a3b-iq4 + qwen3.8-27b-hq, 100% offline I9, $0.00 USD, Round 218, D-023, D-034, D-039, D-069, D-074, D-081, D-089, D-102, D-108, D-110, D-112, D-115, I9) on MV-106 exact frozen 459-pair content-controlled dual-generator benchmark across 24 non-MV-33 discovery docs / 5 verbatim MV-84 folds (private test_half completely untouched). NOT a G-06 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "model_weights_loaded": false,
+  "gpu_fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "fast_layer_spec": {
+    "backbone": "ModernBERT-large (395M)",
+    "mv84_fold_matched_init": true,
+    "mv84_init_seed": 84001,
+    "expected_mv84_encoder_keys": 170,
+    "ignored_key_prefix": "heads.",
+    "pooling": "mean_non_pad_tokens",
+    "hidden_size": 1024,
+    "max_length": 256,
+    "epochs": 6,
+    "batch_size": 16,
+    "encoder_lr": 2e-05,
+    "head_lr": 0.0001,
+    "weight_decay": 0.01,
+    "warmup_share": 0.1,
+    "dropout": 0.1,
+    "max_grad_norm": 1.0,
+    "precision_cuda": "bfloat16_autocast",
+    "separate_generator_models": [
+      "modernbert_large_trained_on_qwen4",
+      "modernbert_large_trained_on_qwen38"
+    ],
+    "n_folds": 5,
+    "total_fold_fits": 10,
+    "fit_seed": 109001,
+    "latency_spec": {
+      "checkpoint_fold": 0,
+      "train_gen": "qwen4",
+      "batch_size": 1,
+      "cuda_synchronize": true,
+      "warmup_sentences": 10,
+      "budget_ms": 100.0,
+      "pure_inference_mode": true,
+      "timing_scope": "gpu_forward_pass_with_h2d_copy_after_pretokenization_batch_size_1"
+    }
+  },
+  "slow_layer_spec": {
+    "strictly_cross_model_zero_self_judging": true,
+    "judge_arms": {
+      "qwen4_on_qwen38": {
+        "judge_generator": "qwen4",
+        "target_generator": "qwen38",
+        "claim": "llm=qwen4-35b-a3b-iq4",
+        "default_alias": "c0.qwen4-35b-a3b-iq4",
+        "estimate": "90m",
+        "max_tokens": 16384
+      },
+      "qwen38_on_qwen4": {
+        "judge_generator": "qwen38",
+        "target_generator": "qwen4",
+        "claim": "llm=qwen3.8-27b-hq",
+        "default_alias": "c0.qwen3.8-27b-hq",
+        "estimate": "120m",
+        "max_tokens": 8192
+      }
+    },
+    "model_env": "GQ_MODEL",
+    "temperature": 0.0,
+    "prompt_max_chars": 32000,
+    "max_attempts": 3,
+    "http_timeout_s": 600.0,
+    "smoke_items": 2,
+    "strip_think_before_json": true,
+    "d089_unload_required": true,
+    "query_shuffle_seed": 109002,
+    "score_formula": "off_register_score = (10 - register_fit_score) / 10.0",
+    "prompts": {
+      "blinded_single_sentence_only": true,
+      "system": "You are a careful technical-prose register evaluator. Read the single isolated sentence and judge ONLY whether it reads like authentic domain-expert technical prose or generic default-LLM prose (smooth, generic, formulaic, or watered-down phrasing).\nRules:\n1. Judge register and prose style ONLY from the isolated sentence; do not speculate about factual accuracy or external context.\n2. Score register_fit_score as an integer from 0 to 10, where 10 = unmistakably authentic domain-expert technical prose and 0 = unmistakably generic default-LLM prose.\n3. Set off_register_flag to true if the sentence reads like generic default-LLM prose, else false.\n4. Choose reason_code strictly from: \"authentic_technical_prose\", \"mild_llm_smoothing\", \"generic_llm_phrasing\", \"hedged_or_formulaic_llm\", \"mixed_or_uncertain\".\n5. Respond with ONLY a valid JSON object matching this exact schema:\n{\"register_fit_score\": <int 0..10>, \"off_register_flag\": <bool>, \"reason_code\": \"<enum>\"}",
+      "user_template": "Evaluate the register of the following isolated sentence:\n\n<<<SENTENCE>>>\n{sentence}\n<<</SENTENCE>>>\n\nReturn ONLY the JSON object with keys \"register_fit_score\", \"off_register_flag\", and \"reason_code\".",
+      "json_schema": {
+        "name": "mv109_cross_model_register_judge",
+        "strict": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "register_fit_score": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10
+            },
+            "off_register_flag": {
+              "type": "boolean"
+            },
+            "reason_code": {
+              "type": "string",
+              "enum": [
+                "authentic_technical_prose",
+                "mild_llm_smoothing",
+                "generic_llm_phrasing",
+                "hedged_or_formulaic_llm",
+                "mixed_or_uncertain"
+              ]
+            }
+          },
+          "required": [
+            "register_fit_score",
+            "off_register_flag",
+            "reason_code"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "evaluation_spec": {
+    "n_folds": 5,
+    "arms": [
+      "mv106_bge_doc_centred_logreg_oof",
+      "mv106_combined_all_oof",
+      "mv109_modernbert_large_oof",
+      "mv109_llm_cross_model_judge",
+      "mv109_two_layer_modernbert_slow_oof",
+      "mv109_two_layer_all_oof"
+    ],
+    "mv109_arms": [
+      "mv109_modernbert_large_oof",
+      "mv109_llm_cross_model_judge",
+      "mv109_two_layer_modernbert_slow_oof",
+      "mv109_two_layer_all_oof"
+    ],
+    "same_gen_arms": [
+      "mv106_bge_doc_centred_logreg_oof",
+      "mv106_combined_all_oof",
+      "mv109_modernbert_large_oof"
+    ],
+    "parity_atol": 1e-12,
+    "logistic_lambda": 1.0,
+    "logistic_gtol": 1e-12,
+    "logistic_max_iter": 100,
+    "two_layer_modernbert_slow_features": [
+      "modernbert_logit",
+      "slow_score"
+    ],
+    "two_layer_all_features": [
+      "mv106_bge_doc_centred",
+      "modernbert_logit",
+      "slow_score"
+    ],
+    "topic_cosine_control": "abs_pearson_r_with_topic_cosine on corpus sentences (MV-106 verbatim)",
+    "cross_paired_diffs": [
+      "mv109_modernbert_large_oof_minus_mv106_bge_doc_centred_logreg_oof",
+      "mv109_llm_cross_model_judge_minus_mv106_bge_doc_centred_logreg_oof",
+      "mv109_two_layer_modernbert_slow_oof_minus_mv106_bge_doc_centred_logreg_oof",
+      "mv109_two_layer_all_oof_minus_mv106_bge_doc_centred_logreg_oof",
+      "mv109_llm_cross_model_judge_minus_mv109_modernbert_large_oof",
+      "mv109_two_layer_modernbert_slow_oof_minus_mv109_modernbert_large_oof",
+      "mv109_two_layer_modernbert_slow_oof_minus_mv109_llm_cross_model_judge",
+      "mv109_two_layer_all_oof_minus_mv109_modernbert_large_oof",
+      "mv109_two_layer_all_oof_minus_mv109_llm_cross_model_judge",
+      "mv109_two_layer_all_oof_minus_mv109_two_layer_modernbert_slow_oof"
+    ],
+    "same_paired_diffs": [
+      "mv109_modernbert_large_oof_minus_mv106_bge_doc_centred_logreg_oof",
+      "mv109_modernbert_large_oof_minus_mv106_combined_all_oof"
+    ],
+    "regimes": [
+      "cross_qwen4_to_qwen38",
+      "cross_qwen38_to_qwen4",
+      "pooled_cross_generator",
+      "same_qwen4",
+      "same_qwen38",
+      "pooled_same_generator"
+    ]
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "fit": 109001,
+    "query_shuffle": 109002,
+    "boot": 109100,
+    "mv84_init": 84001
+  },
+  "verdict_rules": {
+    "g06_rescue_bar_verdict": {
+      "target": "4 MV-109 arms on pooled cross-generator 5-fold doc-held-out OOF ROC-AUC & |r_topic|",
+      "rescues_g06_bar_cross_model": "any mv109_* arm achieves pooled cross-generator roc_auc >= 0.80, ci_lo >= 0.75, AND abs_pearson_r_with_topic_cosine <= 0.25",
+      "beats_mv106_below_g06_bar": "else if any mv109_* arm has significant positive delta_roc_auc (ci_lo > 0.0) vs mv106_bge_doc_centred_logreg_oof",
+      "no_gain_over_mv106": "otherwise"
+    },
+    "g06_fast_vs_slow_verdict": {
+      "target": "mv109_modernbert_large_oof vs mv109_llm_cross_model_judge on pooled cross-generator ROC-AUC",
+      "fast_modernbert_clears_or_matches_slow": "mv109_modernbert_large_oof clears >= 0.80 cross-gen (ci_lo >= 0.75, |r_topic| <= 0.25) OR (delta(slow - fast) ci_lo <= 0.0 AND mv109_modernbert_large_oof beats MV-106 with ci_lo > 0.0)",
+      "slow_llm_beats_fast_significantly": "else if delta(slow - fast) (mv109_llm_cross_model_judge - mv109_modernbert_large_oof) has ci_lo > 0.0",
+      "both_weak_below_bar": "otherwise"
+    },
+    "g06_topic_confound_verdict": {
+      "target": "Best mv109_* pooled cross-generator arm by finite ROC-AUC",
+      "content_controlled_register_signal": "best mv109_* pooled cross-generator arm achieves roc_auc >= 0.65, ci_lo >= 0.60, AND abs_pearson_r_with_topic_cosine <= 0.25",
+      "topic_confounded_or_null": "otherwise"
+    },
+    "trained_latency_viability_verdict": {
+      "target": "Fold-0 ModernBERT-large single-sentence pure-inference latency (median_ms & p95_ms)",
+      "under_100ms_per_sentence": "0.0 < median_ms < 100.0 AND 0.0 < p95_ms < 100.0",
+      "over_100ms_per_sentence": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-109 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_gpu_and_llm_leases_with_d089_unloads": "Step 2 fit must run under gq -c gpu.3090:1 with /work/embed-write-train/venv/bin/python (HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO); Step 2 judge for qwen4_on_qwen38 and qwen38_on_qwen4 must run under gq -c llm=<model> using $GQ_MODEL and execute placement-safe card-agnostic D-089 conditional unload on exit."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-109 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g06_register_fit_rescue verify-freeze --out /work/embed-write/output/moves/mv109-r313 --record experiments/preregistration/d112_g06_register_fit_rescue.json",
+    "fit": "/work/gpuqueue/bin/gq run -c \"gpu.3090:1 cpu:4\" -e 45m -n \"embed-write MV-109 Step 2 fit\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d112_g06_register_fit_rescue fit --out /work/embed-write/output/moves/mv109-r313 --record experiments/preregistration/d112_g06_register_fit_rescue.json",
+    "judge_qwen4_on_qwen38": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 90m -n \"embed-write MV-109 Step 2 judge qwen4_on_qwen38\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g06_register_fit_rescue judge --judge-arm qwen4_on_qwen38 --out /work/embed-write/output/moves/mv109-r313 --record experiments/preregistration/d112_g06_register_fit_rescue.json",
+    "d089_unload_qwen4_on_qwen38": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv109-r313/judge_summary_qwen4_on_qwen38.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-109 qwen4_on_qwen38 unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen4-35b-a3b-iq4(->c[02]\\.qwen4-35b-a3b-iq4)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "judge_qwen38_on_qwen4": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 120m -n \"embed-write MV-109 Step 2 judge qwen38_on_qwen4\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g06_register_fit_rescue judge --judge-arm qwen38_on_qwen4 --out /work/embed-write/output/moves/mv109-r313 --record experiments/preregistration/d112_g06_register_fit_rescue.json",
+    "d089_unload_qwen38_on_qwen4": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv109-r313/judge_summary_qwen38_on_qwen4.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-109 qwen38_on_qwen4 unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen3\\.8-27b-hq(->c[02]\\.qwen3\\.8-27b-hq)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write MV-109 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g06_register_fit_rescue evaluate --out /work/embed-write/output/moves/mv109-r313 --record experiments/preregistration/d112_g06_register_fit_rescue.json"
+  },
+  "code_sha256": {
+    "d112_g06_register_fit_rescue.py": "fd8878132f4b5fe3189da14fd289c6b828ab8d4809b20bc9a68ba7c7de307f76",
+    "d112_g06_register_fit_discovery.py": "8a4894db2c638be42792084d70a0d3216696d23e26cc9035053c7e30aa0fe242",
+    "d112_mv84_init_misplacement_detector.py": "3225afab6d6eed2b5a8de546f1a15ab4b5233cb06c689e395b714de95e99c388",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+      "fold-0/shared-s84001.safetensors": "3d8cd63a4bc0d6dafb48115538110ae53fe4ed2fb3210a4d02db6fbe87c0e0b1",
+      "fold-0/shared-s84001.json": "7ed182f099ab7be891144e5acb4a4a99852f84a5a1e93bc83940c389187c589a",
+      "fold-1/shared-s84001.safetensors": "d3a71a831a7f496cd189c59df34038a521da6540283c11a275f2ed4570527e40",
+      "fold-1/shared-s84001.json": "1de9273accc71a8c8c51ffb617d933047c3f16850e7c1885352de6ffa1c020b1",
+      "fold-2/shared-s84001.safetensors": "e2d7c3e019d40ad3c44208d73e5c44bafcec2795510889c8d112e0a89d34cd80",
+      "fold-2/shared-s84001.json": "44553e61c6f78841abff6f972e75c56c3c04fce0d3121c9b7f97fcf541515549",
+      "fold-3/shared-s84001.safetensors": "e750d6565e4f034db90045551818a667660ee759464df02a7e6d9dc6cd0b669b",
+      "fold-3/shared-s84001.json": "8b4490a51cc647389050f51ff368cdf0a2fd375a1683ac88224eaf67f90c6cc7",
+      "fold-4/shared-s84001.safetensors": "7c659588dfb55b71a4374f57d2889b105e8650f407b371a5d1aeea16bb9ec084",
+      "fold-4/shared-s84001.json": "7af582ac19422592bff897be93889c05c4ea16682f135683f672ab0e4f6e859e"
+    },
+    "mv106": {
+      "freeze.json": "c894e4eccabebbc5eb637f209749fdf0e21ca20612d4a2a88dcf4599059384fb",
+      "pairs_manifest.json": "70d29f5a1373dedf4b479d0cfd31c1387fbd0d802fac403c8b159d7435d65b06",
+      "rewrites_qwen4_35b.jsonl": "ff293221f2c3daaebdfdaf840bb238542c4f6f30fc65453971c0c679d26de376",
+      "rewrites_qwen38_27b.jsonl": "74db8c87415656671bb3c10b6d0ab8cedce522bdaa95b2129059e55a57da7381",
+      "rewrite_embeddings.npz": "524057632702c117d3df2c24a1354c6c5e087b1c6ceefab0d45aebde36d81d21",
+      "results.json": "cac43ca955ad8393265545bc123f6d5447fef1bd3294466b3447b16073e0af1f"
+    },
+    "modernbert_large": {
+      "config.json": "55dca68059e98f0debf8eb63ab355c451c65b1f5d90fdca4754113fdaadd2cca",
+      "model.safetensors": "44510fec5d3a81a1877f225637b869495f18e55f6f23a09abb9be0acc030295f",
+      "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+      "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+      "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+    }
+  }
+}
