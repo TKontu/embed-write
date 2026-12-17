@@ -442,6 +442,7 @@ def freeze(
             'factcg_model_id': FACTCG_MODEL_ID,
             'factcg_grounded_label_idx': FACTCG_GROUNDED_LABEL_IDX,
             'factcg_ungrounded_label_idx': FACTCG_UNGROUNDED_LABEL_IDX,
+            'factcg_score_definition': 'logits[:, 1] - logits[:, 0]',
             'polarity_controls': {
                 'entailed_pair': list(POLARITY_ENTAILED_PAIR),
                 'contradicted_pair': list(POLARITY_CONTRADICTED_PAIR),
@@ -541,7 +542,14 @@ def verify_freeze(
     for flag in ('step2_run', 'upstream_json_parsed', 'np_load_called', 'model_weights_loaded'):
         if frz.get(flag) is not False:
             raise SystemExit(f'refused: Step 1 freeze.json must record {flag}=false')
-    if frz.get('gpu_runs') != 0 or frz.get('requests_sent') != 0 or frz.get('cloud_spend_usd') != 0.0:
+    gpu_runs = frz.get('gpu_runs')
+    requests_sent = frz.get('requests_sent')
+    cloud_spend = frz.get('cloud_spend_usd')
+    if (
+        not slow._is_strict_int(gpu_runs) or gpu_runs != 0
+        or not slow._is_strict_int(requests_sent) or requests_sent != 0
+        or not g05._is_finite_num(cloud_spend) or float(cloud_spend) != 0.0
+    ):
         raise SystemExit('refused: Step 1 freeze.json must record gpu_runs=0, requests_sent=0, cloud_spend_usd=0.0')
     if frz.get('bootstrap_draws') != BOOTSTRAP_DRAWS:
         raise SystemExit('refused: Step 1 freeze.json bootstrap_draws mismatch')
@@ -685,7 +693,7 @@ def aggregate_relocation_features(
     nli_diff_all = nli_arr[:, NLI_ENTAIL_LABEL_IDX] - nli_arr[:, NLI_CONTRA_LABEL_IDX]
     nli_eprob_all = nli_probs[:, NLI_ENTAIL_LABEL_IDX]
     nli_cprob_all = nli_probs[:, NLI_CONTRA_LABEL_IDX]
-    fcg_grd_all = fcg_arr[:, FACTCG_GROUNDED_LABEL_IDX]
+    fcg_grd_all = fcg_arr[:, FACTCG_GROUNDED_LABEL_IDX] - fcg_arr[:, FACTCG_UNGROUNDED_LABEL_IDX]
 
     feats: dict[str, np.ndarray] = {k: np.zeros(n_cands, dtype=np.float64) for k in FEATURE_KEYS}
     best_alt_para = np.full(n_cands, -1, dtype=np.int64)
@@ -1063,6 +1071,7 @@ def score(
         'row': ROW,
         'gate': GATE,
         'freeze_sha256': ver['freeze_sha256'],
+        'lease_id': slow._active_lease_id(),
         'device': device_str,
         'precision': precision,
         'zero_oracle_peeking': True,
