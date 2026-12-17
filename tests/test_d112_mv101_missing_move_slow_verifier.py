@@ -480,6 +480,58 @@ class TestMV105MissingMoveSlowVerifier(unittest.TestCase):
         obj, _ = slow._extract_json_object(raw_text)
         self.assertEqual(m105.validate_missing_move_response(obj), valid)
 
+        # Truncation guard in verify(): finish_reason='length' with truncated JSON records truncated_max_tokens
+        with tempfile.TemporaryDirectory() as td:
+            fx = _make_opaque_upstream_fixture(Path(td))
+            common = dict(
+                mv84_dir=fx['mv84_dir'],
+                mv91_dir=fx['mv91_dir'],
+                mv93_dir=fx['mv93_dir'],
+                mv98_dir=fx['mv98_dir'],
+                mv101_dir=fx['mv101_dir'],
+                units_path=fx['units_path'],
+                vectors_dir=fx['vectors_dir'],
+                out=fx['out'],
+                record_path=fx['record_path'],
+                expected_sha256=fx['expected_sha256'],
+            )
+            m105.freeze(**common)
+            ver = m105.verify_freeze(**common)
+            _write_json(fx['out'] / 'funnel_manifest.json', {
+                'row': m105.ROW,
+                'gate': m105.GATE,
+                'freeze_sha256': ver['freeze_sha256'],
+                'query_order': ['trunc_item'],
+                'funnel_items': [{
+                    'item_id': 'trunc_item',
+                    'heading': 'Results',
+                    'section_text': 'Measured value was 4.2.',
+                    'role_name': 'state_limitation_or_caveat',
+                    'role_definition': m105.SUBSTANTIVE_ROLE_DEFINITIONS['state_limitation_or_caveat'],
+                }],
+            })
+
+            def trunc_responder(body, call_idx):
+                if call_idx <= 2:
+                    return 200, {'choices': [{'message': {'content': json.dumps(valid)}, 'finish_reason': 'stop'}]}
+                return 200, {'choices': [{'message': {'content': '<think>unfinished...'}, 'finish_reason': 'length'}]}
+
+            server, url, _ = _start_mock_llm_server(trunc_responder)
+            try:
+                summary = m105.verify(
+                    'qwen4_35b', **common,
+                    base_url=url, model='c0.qwen4-35b-a3b-iq4',
+                    allow_loopback_test=True, backoff_base=0.0,
+                )
+            finally:
+                server.shutdown()
+                server.server_close()
+
+            self.assertEqual(summary['items_failed'], 1)
+            self.assertEqual(summary['truncated_max_tokens'], m105.MAX_ATTEMPTS)
+            jrow = json.loads((fx['out'] / 'missing_qwen4_35b.jsonl').read_text(encoding='utf-8').strip())
+            self.assertEqual(jrow['error'], 'truncated_max_tokens')
+
     def test_verify_loopback_guards_smoke_resume_and_d089_unload(self) -> None:
         # Check D-089 unload command for both arms (including literal dot escaping)
         cmd_q4 = m105.build_d089_unload_command('qwen4_35b')
@@ -648,6 +700,24 @@ class TestMV105MissingMoveSlowVerifier(unittest.TestCase):
             self.assertIn('mv105_two_layer_vs_funnel_only_verdict', res['verdicts'])
             self.assertIn('qwen4_35b', res['verifier_telemetry'])
             self.assertIn('qwen38_27b', res['verifier_telemetry'])
+
+            # OOF standardization strictly inside training folds: mutating held-out fold 0 features
+            # must NOT change fold 0's training mu/sigma/weights/intercept
+            all_meta = manifest['all_items_meta']
+            folds_vec = np.asarray([int(m['fold']) for m in all_meta], dtype=np.int64)
+            y_vec = np.asarray([int(m['y']) for m in all_meta], dtype=np.int8)
+            f0 = np.asarray([float(m['hybrid_mv84_large_cooc_oof']) for m in all_meta], dtype=np.float64)
+            f1 = np.asarray([float(m['mv84_init_missing_large_cal_oof']) for m in all_meta], dtype=np.float64)
+            f2 = np.asarray([1.0 if m['in_funnel'] else 0.0 for m in all_meta], dtype=np.float64)
+            f3 = np.where(f2 > 0.5, 0.7, 0.0)
+            _, info_a = m105.mv100._fit_multi_feature_oof_logistic([f0, f1, f2, f3], y_vec, folds_vec, n_folds=5, lam=1.0)
+            f0_mut = f0.copy()
+            f0_mut[folds_vec == 0] = 12345.0
+            _, info_b = m105.mv100._fit_multi_feature_oof_logistic([f0_mut, f1, f2, f3], y_vec, folds_vec, n_folds=5, lam=1.0)
+            self.assertEqual(info_a['0']['mu'], info_b['0']['mu'])
+            self.assertEqual(info_a['0']['sigma'], info_b['0']['sigma'])
+            self.assertEqual(info_a['0']['weights'], info_b['0']['weights'])
+            self.assertEqual(info_a['0']['intercept'], info_b['0']['intercept'])
 
             # Parity mismatch refusal test: perturb mv101/results.json and re-evaluate with expected_sha256=None
             bad_mv101 = json.loads((fx['mv101_dir'] / 'results.json').read_text(encoding='utf-8'))
