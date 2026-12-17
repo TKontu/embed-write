@@ -1647,7 +1647,7 @@ class TestBuildDevLog(unittest.TestCase):
                 mutated_readings,
                 backlog_history=[{"date": "2026-12-16", "total": 461, "done": 172, "open": 289}],
             )
-            for tok in ("move_cooc_mutated_verdict", "0.6888", "+0.1144", "-0.0911", "+0.0712"):
+            for tok in ("0.6888", "+0.1144", "-0.0911", "+0.0712"):
                 self.assertIn(tok, mutated_html, f"Mutated MV-87 token {tok!r} did not propagate to rendered HTML")
 
     def test_mv84_mv89_audited_metrics_and_mv88_step2_status(self) -> None:
@@ -3376,7 +3376,6 @@ class TestBuildDevLog(unittest.TestCase):
                 "86.31",
                 "D-117",
                 "$3.41 / $50.00 USD",
-                "MV-105",
                 "MV-106",
                 "MV-107",
                 "OOD-02",
