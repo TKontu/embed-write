@@ -1,6 +1,6 @@
 {
   "status": "frozen",
-  "freeze_sha256": "68c9488757ea6ce207cda48544366c2cab8afc685a0955868c449b7f9e43060f",
+  "freeze_sha256": "988bf2d14e426bdd0a64fb0d9f6da3f2d265c21a54a287ad48546107aafe829e",
   "gate": "d112_g05_nli_relocation_placement_rescue",
   "row": "MV-121",
   "decision": "D-112",
@@ -29,6 +29,7 @@
     "factcg_model_id": "yaxili96/FactCG-DeBERTa-v3-Large",
     "factcg_grounded_label_idx": 1,
     "factcg_ungrounded_label_idx": 0,
+    "factcg_score_definition": "logits[:, 1] - logits[:, 0]",
     "polarity_controls": {
       "entailed_pair": [
         "The bridge is 42 meters long.",
@@ -165,7 +166,7 @@
     "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write MV-121 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g05_nli_relocation_placement_rescue evaluate --out /work/embed-write/output/moves/mv121-r313 --record experiments/preregistration/d112_g05_nli_relocation_placement_rescue.json"
   },
   "code_sha256": {
-    "d112_g05_nli_relocation_placement_rescue.py": "f3d4c0e508ae9827f3386f939bbbcf5bee5451c222d338804e8e86594ddb032f",
+    "d112_g05_nli_relocation_placement_rescue.py": "9417120dc496bbca7763e5b7692104e86377c79f191f32150c3d9432a0c14e2b",
     "d112_g05_contrastive_placement_verifier.py": "31ec2e20b8490c219d33c0adfdf9051268b9179497c5de203b912709bc0d8ce4",
     "d112_g07_zeroshot_nli_support_rescue.py": "2405cec2c23634e1392a58ac225e776393237bb427674a25e1b5cfd64e34c30d",
     "d112_mv102_zero_trunc_funnel_placement.py": "0c995772f8cfc98e413075b6e210136ac85f5deceda337a93804db39ffb47bcf",
