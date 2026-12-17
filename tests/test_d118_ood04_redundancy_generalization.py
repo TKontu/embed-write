@@ -187,11 +187,11 @@ def _fake_bge_encode(bge_dir: Path, texts: list[str], **kwargs) -> np.ndarray:
             v[0] = 0.88
             v[1] = 0.45
             v[2] = 0.10
-        elif 'discussion' in low or 'normalization filter' in low or 'baseline' in low:
-            # High cosine with sec-1 body sentences (topical overlap ~0.82)
-            v[0] = 0.80
-            v[1] = 0.55
-            v[3] = 0.22
+        elif 'discussion' in low or 'alternative' in low or 'ablation' in low or 'interacts' in low:
+            # Moderate-high cosine with sec-1 body sentences (topical overlap ~0.82 < 0.95)
+            v[0] = 0.65
+            v[1] = 0.45
+            v[3] = 0.60
         else:
             v[0] = 0.86
             v[1] = 0.48
@@ -284,9 +284,14 @@ class TestOOD04RedundancyGeneralization(unittest.TestCase):
                 self.assertEqual(frz['gpu_runs'], 0)
                 self.assertEqual(frz['requests_sent'], 0)
                 self.assertEqual(frz['cloud_spend_usd'], 0.0)
+                expected_upstream_count = (
+                    len(mod.OOD01_PINNED_FILES)
+                    + len(mod.BGE_M3_PINNED_FILES)
+                    + 2 * len(mod.HF_SNAPSHOT_PINNED_FILES)
+                )
                 self.assertEqual(
                     sum(len(v) for v in frz['upstream_sha256'].values()),
-                    17,
+                    expected_upstream_count,
                 )
 
                 ver = mod.verify_freeze(
