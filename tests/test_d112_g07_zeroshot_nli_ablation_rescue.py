@@ -530,8 +530,10 @@ def _make_fake_torch_and_transformers():
                     flags.append(2.0)  # entailed control
                 elif '100 meters' in hyp:
                     flags.append(-2.0)  # contradicted control
-                elif 'Synthetic evidence' in prem:
-                    flags.append(1.5)  # strong grounding signal
+                elif 'Synthetic evidence ' in prem and 'Synthetic claim ' in hyp:
+                    prem_id = prem.split('Synthetic evidence ', 1)[1].split(':', 1)[0]
+                    hyp_id = hyp.split('Synthetic claim ', 1)[1].split(':', 1)[0]
+                    flags.append(1.5 if prem_id == hyp_id else -0.5)
                 else:
                     flags.append(-0.5)  # weak background
             arr = np.asarray(flags, dtype=np.float32)[:, None]
