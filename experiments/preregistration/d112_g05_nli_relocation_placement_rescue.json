@@ -1,0 +1,220 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "68c9488757ea6ce207cda48544366c2cab8afc685a0955868c449b7f9e43060f",
+  "gate": "d112_g05_nli_relocation_placement_rescue",
+  "row": "MV-121",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-g05-nli-relocation-placement-rescue-v1",
+  "provisional_rehearsal": true,
+  "not_g05_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 G-05 placement cross-paragraph discourse-NLI relocation-margin & two-layer rescue (MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli + yaxili96/FactCG-DeBERTa-v3-Large on MV-108 exact 989-candidate zero-truncation r85 funnel & MV-91..MV-111 exact 5,208-item placement denominator: 246 planted positives + 4,962 unperturbed negatives across 246 multi-paragraph sections / 24 non-MV-33 discovery docs / 5 verbatim MV-84 folds; private test_half completely untouched; 100% offline I9; 0 new LLM calls; $0.00 USD; D-023, D-034, D-039, D-069, D-074, D-081, D-102, D-108, D-110, D-112, D-115, I9). NOT a G-05 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "model_weights_loaded": false,
+  "gpu_runs": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "scoring_spec": {
+    "zero_shot_only": true,
+    "fine_tuning": false,
+    "local_files_only": true,
+    "zero_oracle_peeking": true,
+    "deberta_nli_model_id": "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli",
+    "nli_entail_label_idx": 0,
+    "nli_neutral_label_idx": 1,
+    "nli_contra_label_idx": 2,
+    "factcg_model_id": "yaxili96/FactCG-DeBERTa-v3-Large",
+    "factcg_grounded_label_idx": 1,
+    "factcg_ungrounded_label_idx": 0,
+    "polarity_controls": {
+      "entailed_pair": [
+        "The bridge is 42 meters long.",
+        "The bridge is 42 meters long."
+      ],
+      "contradicted_pair": [
+        "The bridge is 42 meters long.",
+        "The bridge is 100 meters long."
+      ],
+      "verified_before_real_data_reads": true
+    },
+    "pair_order": "bidirectional [(target_sent, s), (s, target_sent)] for every other sentence s in section",
+    "max_length": 512,
+    "truncation": true,
+    "batch_size": 32,
+    "precision_cuda": "bfloat16_autocast",
+    "single_sent_curr_para_fallback": "0.0 with explicit binary indicators has_prev, has_next, curr_para_has_other (zero NaNs)",
+    "nli_best_alt_para_idx_rule": "deterministic argmax over non-empty p != curr_para of mean bidirectional NLI entail_minus_contra, tie-broken by earliest paragraph index p (-1 if none)",
+    "curr_adj_contra_max_definition": "max bidirectional NLI softmax contradiction probability over existing immediate neighbors {prev, next} (0.0 if none)",
+    "saved_feature_keys": [
+      "has_prev",
+      "has_next",
+      "prev_nli_diff",
+      "next_nli_diff",
+      "curr_adj_nli_mean",
+      "curr_adj_contra_max",
+      "curr_para_has_other",
+      "log1p_curr_para_len",
+      "curr_nli_max",
+      "curr_nli_mean",
+      "curr_nli_prob_max",
+      "curr_factcg_max",
+      "curr_factcg_mean",
+      "alt_nli_max",
+      "alt_nli_mean",
+      "alt_nli_prob_max",
+      "alt_factcg_max",
+      "alt_factcg_mean",
+      "alt_minus_curr_nli_max",
+      "alt_minus_curr_nli_mean",
+      "alt_minus_curr_nli_prob_max",
+      "alt_minus_curr_factcg_max",
+      "alt_minus_curr_factcg_mean"
+    ],
+    "model_feature_keys": [
+      "alt_minus_curr_nli_max",
+      "alt_minus_curr_nli_mean",
+      "alt_minus_curr_nli_prob_max",
+      "alt_minus_curr_factcg_max",
+      "alt_minus_curr_factcg_mean",
+      "curr_adj_nli_mean",
+      "curr_adj_contra_max",
+      "curr_nli_max",
+      "curr_nli_mean",
+      "alt_nli_max",
+      "alt_nli_mean",
+      "curr_factcg_max",
+      "alt_factcg_max",
+      "has_prev",
+      "has_next",
+      "curr_para_has_other",
+      "log1p_curr_para_len"
+    ],
+    "latency_spec": {
+      "models": [
+        "deberta_nli",
+        "factcg"
+      ],
+      "scope": "single_candidate_bidirectional_section_batch",
+      "warmup_candidates": 5,
+      "n_bench_candidates": 50,
+      "cuda_synchronize": true,
+      "budget_ms": 250.0,
+      "timing_scope": "gpu_single_candidate_bidirectional_section_batch_forward_pass_with_h2d_copy_after_pretokenization"
+    }
+  },
+  "evaluation_spec": {
+    "denominator": "exact MV-91..MV-111 5,208-item placement denominator (246 pos + 4,962 neg, 24 docs, 5 folds)",
+    "funnel_source": "mv108-r313/funnel_manifest.json (989 candidates, 207 pos, 782 neg, r85)",
+    "n_folds": 5,
+    "baseline_arms": [
+      "hybrid_mv102_mv97_bge_oof",
+      "two_layer_mv102_qwen2m_oof",
+      "two_layer_combined_generic_plus_contrastive_oof"
+    ],
+    "primary_arms": [
+      "nli_relocation_funnel_oof",
+      "two_layer_mv102_nli_fast_oof",
+      "two_layer_mv108_qwen2m_nli_oof",
+      "two_layer_mv111_combined_nli_oof"
+    ],
+    "parity_atol": 1e-12,
+    "logistic_lambda": 1.0,
+    "logistic_gtol": 1e-12,
+    "logistic_max_iter": 100,
+    "standardization": "strictly inside each training fold (fold != k)",
+    "non_funnel_scoring": "for nli_relocation_funnel_oof, non-funnel items scored deterministically below funnel min: min(funnel_oof) - 1.0 + 1e-6 * (mv102_hyb - max(mv102_hyb)); for two-layer arms, NLI features are 0.0 outside funnel with explicit funnel_ind",
+    "target_para_hit_diagnostic": "nli_best_alt_para_argmax_hit evaluated on all 207 funnel positives and on detected positives at @R50"
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "boot": 121100
+  },
+  "verdict_rules": {
+    "mv121_placement_g05_rescue_verdict": {
+      "target": "4 primary MV-121 arms vs two_layer_mv102_qwen2m_oof (MV-108) and two_layer_combined_generic_plus_contrastive_oof (MV-111) on exact 5,208-item denominator",
+      "clears_g05_placement_bar": "any primary arm clears precision_at_r50 >= 0.70 AND recall_at_r50 >= 0.50 AND unperturbed_ff_per_doc_at_r50 <= 1.0 on exact 5,208-item denominator",
+      "beats_mv108_and_mv111_below_bar": "else if any primary arm achieves strictly positive delta_pr_auc.ci_lo > 0.0 OR delta_recall_at_1ff.ci_lo > 0.0 vs BOTH two_layer_mv102_qwen2m_oof (MV-108) and two_layer_combined_generic_plus_contrastive_oof (MV-111)",
+      "no_gain_over_mv108_and_mv111": "otherwise"
+    },
+    "mv121_fast_nli_vs_stage1_verdict": {
+      "target": "zero-LLM two_layer_mv102_nli_fast_oof vs hybrid_mv102_mv97_bge_oof (MV-102 Stage 1)",
+      "fast_nli_beats_mv102_stage1": "two_layer_mv102_nli_fast_oof achieves delta_pr_auc.ci_lo > 0.0 OR delta_recall_at_1ff.ci_lo > 0.0 vs hybrid_mv102_mv97_bge_oof",
+      "fast_nli_neutral_or_worse": "otherwise"
+    },
+    "mv121_target_para_hit_verdict": {
+      "target": "nli_best_alt_para_argmax_hit on all 207 funnel positives and on detected positives at @R50",
+      "nli_target_para_hit_clears_80pct": "nli_best_alt_para_argmax_hit >= 0.80 on all 207 funnel positives OR on detected positives at @R50 for any primary arm",
+      "nli_target_para_hit_below_80pct": "otherwise"
+    },
+    "nli_relocation_latency_viability_verdict": {
+      "target": "RTX 3090 single-candidate batched pure-inference median_ms for DeBERTa-NLI and FactCG",
+      "under_250ms_per_candidate": "both deberta_nli.median_ms and factcg.median_ms are strictly finite > 0.0 (non-bool) AND min(deberta_nli.median_ms, factcg.median_ms) <= 250.0",
+      "over_250ms_per_candidate": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-121 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_gpu_and_cpu_leases_zero_llm_calls": "Step 2 score must run under gq -c \"gpu.3090:1 cpu:4\" with /work/embed-write-train/venv/bin/python (HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO, thread-capped at 4 per D-081); Step 2 evaluate runs on CPU under gq -c cpu:4 (thread-capped at 4). ZERO fine-tuning, ZERO LLM calls."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-121 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g05_nli_relocation_placement_rescue verify-freeze --out /work/embed-write/output/moves/mv121-r313 --record experiments/preregistration/d112_g05_nli_relocation_placement_rescue.json",
+    "score": "/work/gpuqueue/bin/gq run -c \"gpu.3090:1 cpu:4\" -e 25m -n \"embed-write MV-121 Step 2 score\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d112_g05_nli_relocation_placement_rescue score --out /work/embed-write/output/moves/mv121-r313 --record experiments/preregistration/d112_g05_nli_relocation_placement_rescue.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write MV-121 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g05_nli_relocation_placement_rescue evaluate --out /work/embed-write/output/moves/mv121-r313 --record experiments/preregistration/d112_g05_nli_relocation_placement_rescue.json"
+  },
+  "code_sha256": {
+    "d112_g05_nli_relocation_placement_rescue.py": "f3d4c0e508ae9827f3386f939bbbcf5bee5451c222d338804e8e86594ddb032f",
+    "d112_g05_contrastive_placement_verifier.py": "31ec2e20b8490c219d33c0adfdf9051268b9179497c5de203b912709bc0d8ce4",
+    "d112_g07_zeroshot_nli_support_rescue.py": "2405cec2c23634e1392a58ac225e776393237bb427674a25e1b5cfd64e34c30d",
+    "d112_mv102_zero_trunc_funnel_placement.py": "0c995772f8cfc98e413075b6e210136ac85f5deceda337a93804db39ffb47bcf",
+    "d112_mv97_funnel_and_local_grounding.py": "0482f68b01ab085ee16d7706f84a91eddde47da16a38aaca24d0dc88dfdec8f9",
+    "d112_slow_verifier_scaling.py": "53f0ca2dad5d5e7e1b524c07b8bc18ae754736202a7d8c52e8f0884fe7f68867",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566"
+    },
+    "mv102": {
+      "oof_predictions.npz": "b4d62ee11addfa56012f341984ac4c055d2e63609baf0e5190cd7f9da4327a48",
+      "results.json": "480c48babea3b3a8f651618c89f7d24d7975a564ee9748d9e6e52b1c56710a9e"
+    },
+    "mv103": {
+      "results.json": "91d029cd7392db7387157a1fe2e3fefc0e13bf6338bfbbfa23de28ec4d00e074"
+    },
+    "mv108": {
+      "funnel_manifest.json": "18b09bb5f896af2927efa6b924b9b4ae1c7cc50fbb4d3e9b83c4b89bf8b023c1",
+      "part_a_qwen4_35b.jsonl": "5d892d791ff6ad7c4fece2210aaa7ba1eca6bd3c2d3b91f89d565a904d51ea07",
+      "part_a_qwen38_27b.jsonl": "bf3c6010dd288e4e7a418a5519f7801beb682a8ec8f9968fec2f74c9df6559a3",
+      "results.json": "c20f34b6e3227c04bada7887718c6c63555cc2489c5d21bd36e6c8fe1a82e3be"
+    },
+    "mv111": {
+      "contrastive_qwen4_35b.jsonl": "2741371fb674b99396ceacfdcd248f394b64e415de340c4963cffc6e68ae01ed",
+      "contrastive_qwen38_27b.jsonl": "077e5d8f1999a9301ac2a4224856d13d18de4111ce5815b953969b251237edb0",
+      "results.json": "829d0632667813e5abc7879c70ef64fa885fc3b75a83a73820d1065c205a1230"
+    },
+    "factcg": {
+      "config.json": "6cd7a7f11c44516a4a8e4378514ee0c18e4bf5fa252857fd56254db2e4279184",
+      "tokenizer_config.json": "557b3d33d3f41b81ad769244e506549e98a1857d41dd58160aacd4d98d710b5a",
+      "tokenizer.json": "05402ffae6dd382a8491b1d29bfc139bec5d332662e86a026f433ce54c25c202",
+      "spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "model.safetensors": "379a343d1ca25c9dfe24ae149f76cc958ea4f09c00dae88bd49bbbf58c749d5e"
+    },
+    "deberta_nli": {
+      "config.json": "7f9d420b616691c5b575bab8839719aefbddc656d8e1316519414b097ce43e3d",
+      "tokenizer_config.json": "556a192d83e3edb45a09a6207095dd9295c3b2279062e5cc430feac4cb7a0817",
+      "tokenizer.json": "7aa118770f066a74530d161c7d0b994d0629cc0ff3a0df213f184192773f960a",
+      "spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "model.safetensors": "c03cd208bf920b4fbbb182a0535859a566e8acc3477d2b536bf87b769978524b"
+    }
+  }
+}
