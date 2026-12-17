@@ -1939,7 +1939,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "55.67",
                 "MV-88",
                 "OOD-01",
-                "MV-94–105",
+                "MV-94–107",
                 "D-116",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
@@ -2108,7 +2108,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "4.5",
                 "0.6857",
                 "OOD-01",
-                "MV-94–105",
+                "MV-94–107",
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
@@ -2289,7 +2289,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.7517",
                 "0.6509",
                 "0.8134",
-                "MV-94–105",
+                "MV-94–107",
                 "2.4×",
                 "0.3388",
                 "10.17",
@@ -2301,7 +2301,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "67.28",
                 "-12.43",
                 "-0.0549",
-                "MV-94–105",
+                "MV-94–107",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
                 "OOD-01/02 &amp; MV-42–MV-110/MV-112 audited; MV-113 running, MV-114/MV-111 A1 queued, MV-115 freezing, $0; OOD-03 deferred",
@@ -2562,7 +2562,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-94–105",
+                "MV-94–107",
                 "0.4386",
                 "+0.1540",
                 "0.2886",
@@ -2850,7 +2850,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-94–105",
+                "MV-94–107",
                 "0.3733",
                 "0.1275",
                 "+0.2457",
@@ -3092,7 +3092,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
-                "MV-94–105",
+                "MV-94–107",
                 "0.8187",
                 "0.3078",
                 "+0.0357",
@@ -3364,7 +3364,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.5083",
                 "4.63",
                 "0.4595",
-                "MV-94–105",
+                "MV-94–107",
                 "0tr/2w",
                 "0.4300",
                 "+0.0567",
@@ -3376,8 +3376,6 @@ class TestBuildDevLog(unittest.TestCase):
                 "86.31",
                 "D-117",
                 "$3.41 / $50.00 USD",
-                "MV-106",
-                "MV-107",
                 "OOD-02",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
