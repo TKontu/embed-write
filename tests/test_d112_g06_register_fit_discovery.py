@@ -25,7 +25,7 @@ ROLES_9 = [
     'report_finding_or_observation',
     'explain_mechanism_or_cause',
     'provide_background_or_context',
-    'outside',
+    'other',
 ]
 
 
@@ -324,6 +324,9 @@ class TestD112G06RegisterFitDiscovery(unittest.TestCase):
             'This sentence has plenty of words to pass length but has outside role.', 'outside'
         ))
         self.assertFalse(mod.is_eligible_sentence(
+            'This sentence has plenty of words to pass length but has other role.', 'other'
+        ))
+        self.assertFalse(mod.is_eligible_sentence(
             'See https://example.org/file for the complete experimental dataset and notes.', 'describe_method_or_procedure'
         ))
         self.assertFalse(mod.is_eligible_sentence(
@@ -364,7 +367,7 @@ class TestD112G06RegisterFitDiscovery(unittest.TestCase):
             self.assertEqual(m1['n_docs_represented'], 10)
             self.assertEqual([it['item_id'] for it in m1['items']], [it['item_id'] for it in m2['items']])
             self.assertEqual(m1['query_order'], m2['query_order'])
-            self.assertTrue(all(it['mv84_role'] != 'outside' for it in m1['items']))
+            self.assertTrue(all(it['mv84_role'] not in mod.OUTSIDE_ROLE_NAMES for it in m1['items']))
             # Fail closed when below min_sampled
             with self.assertRaises(SystemExit):
                 mod.build_pairs(
