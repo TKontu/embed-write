@@ -483,7 +483,7 @@ class TestMV115ZeroShotNLISupportRescue(unittest.TestCase):
             np.savez(
                 npz_path,
                 freeze_sha256=np.asarray(frz_sha),
-                query_ids=np.asarray(q_ids, dtype=object),
+                query_ids=np.asarray(q_ids, dtype=str),
                 query_offsets=np.asarray(q_offsets, dtype=np.int64),
                 candidate_eval_idxs=np.asarray(cand_eis, dtype=np.int64),
                 factcg_grounded_logit=np.asarray(fcg_logit, dtype=np.float64),
