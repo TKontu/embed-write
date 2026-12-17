@@ -109,8 +109,12 @@ class IntakeTest(unittest.TestCase):
         self.assert_private(text, printed)
 
     def assert_no_zip_leak(self, text, tmp_root=None):
-        self.assertNotIn("BadZipFile", text)
-        self.assertNotIn("zip", text.lower())
+        root = Path(self.tmp if tmp_root is None else tmp_root)
+        scrubbed = text
+        for prefix in sorted({str(root), str(root.resolve())}, key=len, reverse=True):
+            scrubbed = scrubbed.replace(prefix, "<TMP>")
+        self.assertNotIn("BadZipFile", scrubbed)
+        self.assertNotIn("zip", scrubbed.lower())
 
     def test_corrupt_docx_counted_failed_privately(self):
         (self.src / "broken.docx").write_text(SECRET, encoding="utf-8")
