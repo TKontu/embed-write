@@ -1,0 +1,259 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "2185f1b627c2dae0c2e355d7c16f75c4c022cb9df00ffc72edd3069d87c8cd77",
+  "gate": "d112_g07_zeroshot_nli_ablation_rescue",
+  "row": "MV-116",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-g07-zeroshot-nli-ablation-rescue-v1",
+  "provisional_rehearsal": true,
+  "not_g07_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 G-07.3 zero-shot pretrained FactCG-DeBERTa-v3-Large + DeBERTa-v3-large-mnli-fever-anli-ling-wanli unsupported-claim & evidence-ablation rescue (100% offline I9, $0.00 USD, zero fine-tuning, zero new LLM calls, D-023, D-034, D-039, D-069, D-074, D-081, D-102, D-110, D-112, D-115, I9) on MV-104/MV-103/MV-114 exact frozen 250 all_eligible grounded claim+evidence paragraphs (500 paired intact vs ablated items, including MV-94/MV-103 exact 74-pair B2 parity slice and length-controlled len_ge2_both diagnostic slice) and MV-94/MV-103 374 unperturbed B1 C5_high_conf paragraphs across 24 non-MV-33 discovery docs / 5 verbatim MV-84 folds (private test_half completely untouched). NOT a G-07 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "model_weights_loaded": false,
+  "gpu_runs": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "scoring_spec": {
+    "zero_shot_only": true,
+    "fine_tuning": false,
+    "local_files_only": true,
+    "factcg_model_id": "yaxili96/FactCG-DeBERTa-v3-Large",
+    "factcg_grounded_label_idx": 1,
+    "factcg_ungrounded_label_idx": 0,
+    "nli_model_id": "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli",
+    "nli_entail_label_idx": 0,
+    "nli_neutral_label_idx": 1,
+    "nli_contra_label_idx": 2,
+    "polarity_controls": {
+      "entailed_pair": [
+        "The bridge is 42 meters long.",
+        "The bridge is 42 meters long."
+      ],
+      "contradicted_pair": [
+        "The bridge is 42 meters long.",
+        "The bridge is 100 meters long."
+      ]
+    },
+    "primary_claim_selection": {
+      "rule": "argmax_{s in p} sum_{r in UNSUPPORTED_ROLES} p_mv84_oof(s, r), tie-broken by earliest in_para_idx",
+      "unsupported_roles": [
+        "explain_mechanism_or_cause",
+        "interpret_or_conclude",
+        "report_finding_or_observation"
+      ],
+      "zero_oracle_peeking": true
+    },
+    "pair_order": "(premise=e in section(p) \\ {c*}, hypothesis=c*)",
+    "max_length": 512,
+    "truncation": true,
+    "batch_size": 32,
+    "precision_cuda": "bfloat16_or_float16_autocast",
+    "intra_para_empty_fallback": "0.0 with explicit para_context_empty indicator",
+    "aggregated_features": [
+      "sec_max_factcg_grounded_logit",
+      "sec_mean_top2_factcg_grounded_logit",
+      "sec_max_nli_entail_minus_contra",
+      "sec_max_nli_entail_logit",
+      "sec_min_nli_contra_logit",
+      "sec_max_nli_contra_logit",
+      "para_max_factcg_grounded_logit",
+      "para_max_nli_entail_minus_contra",
+      "para_context_empty"
+    ],
+    "latency_spec": {
+      "models": [
+        "factcg",
+        "deberta_nli"
+      ],
+      "scope": "single_paragraph_section_context_batch",
+      "warmup_paragraphs": 5,
+      "n_bench_paragraphs": 50,
+      "cuda_synchronize": true,
+      "budget_ms": 250.0,
+      "timing_scope": "gpu_single_paragraph_section_context_batch_forward_pass_with_h2d_copy_after_pretokenization"
+    }
+  },
+  "evaluation_spec": {
+    "n_folds": 5,
+    "fast_zeroshot_arms": [
+      "factcg_sec_zeroshot",
+      "deberta_nli_sec_zeroshot",
+      "fast_zeroshot_nli_sec_oof",
+      "fast_zeroshot_nli_para_sec_oof"
+    ],
+    "two_layer_arms": [
+      "two_layer_nli_decoupled_qwen38_oof",
+      "two_layer_nli_decoupled_qwen2m_oof"
+    ],
+    "primary_arms": [
+      "factcg_sec_zeroshot",
+      "deberta_nli_sec_zeroshot",
+      "fast_zeroshot_nli_sec_oof",
+      "fast_zeroshot_nli_para_sec_oof",
+      "two_layer_nli_decoupled_qwen38_oof",
+      "two_layer_nli_decoupled_qwen2m_oof"
+    ],
+    "mv103_baseline_arms": [
+      "mv103_decoupled_qwen38_27b",
+      "mv103_decoupled_qwen4_35b",
+      "mv103_decoupled_2m_qwen"
+    ],
+    "parity_atol": 1e-12,
+    "logistic_lambda": 1.0,
+    "logistic_gtol": 1e-12,
+    "logistic_max_iter": 100,
+    "standalone_calibration": "factcg_sec_zeroshot (-sec_max_factcg_grounded_logit) and deberta_nli_sec_zeroshot (-sec_max_nli_entail_minus_contra) use raw zero-shot scores for rank-invariant ROC-AUC/PR-AUC/within_pair_acc and strictly 5-fold doc-held-out OOF Platt calibration for p>=0.50 / p>=0.70 flag rates and B1 volume.",
+    "features_by_arm": {
+      "factcg_sec_zeroshot": [
+        "-sec_max_factcg_grounded_logit"
+      ],
+      "deberta_nli_sec_zeroshot": [
+        "-sec_max_nli_entail_minus_contra"
+      ],
+      "fast_zeroshot_nli_sec_oof": [
+        "sec_max_factcg_grounded_logit",
+        "sec_mean_top2_factcg_grounded_logit",
+        "sec_max_nli_entail_logit",
+        "sec_max_nli_contra_logit"
+      ],
+      "fast_zeroshot_nli_para_sec_oof": [
+        "sec_max_factcg_grounded_logit",
+        "sec_mean_top2_factcg_grounded_logit",
+        "sec_max_nli_entail_logit",
+        "sec_max_nli_contra_logit",
+        "para_max_factcg_grounded_logit",
+        "para_max_nli_entail_minus_contra",
+        "para_context_empty"
+      ],
+      "two_layer_nli_decoupled_qwen38_oof": [
+        "sec_max_factcg_grounded_logit",
+        "sec_mean_top2_factcg_grounded_logit",
+        "sec_max_nli_entail_logit",
+        "sec_max_nli_contra_logit",
+        "mv103_decoupled_qwen38_score"
+      ],
+      "two_layer_nli_decoupled_qwen2m_oof": [
+        "sec_max_factcg_grounded_logit",
+        "sec_mean_top2_factcg_grounded_logit",
+        "sec_max_nli_entail_logit",
+        "sec_max_nli_contra_logit",
+        "mv103_decoupled_qwen4_score",
+        "mv103_decoupled_qwen38_score"
+      ]
+    },
+    "mv103_score_definition": "evidence_absence = (10 - evidence_support_score) / 10.0",
+    "b1_thresholds": [
+      0.5,
+      0.7
+    ],
+    "slices": [
+      "all_eligible_250",
+      "len_ge2_both",
+      "mv94_b2_74_slice",
+      "b1_unperturbed_374"
+    ],
+    "metrics": [
+      "ablation_roc_auc",
+      "ablation_pr_auc",
+      "within_pair_acc",
+      "intact_flag_rate",
+      "ablated_flag_rate",
+      "delta_flag_rate",
+      "paired_flip_rate",
+      "reverse_flip_rate",
+      "b1_flags_per_doc",
+      "b1_flags_per_doc_at_07"
+    ]
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "boot": 116100
+  },
+  "verdict_rules": {
+    "g07_3_zeroshot_nli_ablation_verdict": {
+      "target": "4 fast/zero-shot arms ablation_roc_auc on all_eligible_250 and mv94_b2_74_slice",
+      "zeroshot_nli_clears_ablation_bar": "any of the 4 fast/zero-shot arms achieves ablation_roc_auc >= 0.65 AND ci_lo > 0.55 on BOTH all_eligible_250 and mv94_b2_74_slice",
+      "zeroshot_nli_clears_all_eligible_only": "else if any of the 4 fast/zero-shot arms achieves ablation_roc_auc >= 0.65 AND ci_lo > 0.55 on all_eligible_250",
+      "zeroshot_nli_ablation_weak_or_null": "otherwise"
+    },
+    "g07_3_zeroshot_nli_vs_slow_verdict": {
+      "target": "4 fast/zero-shot arms and 2 two-layer arms vs mv103_decoupled_qwen38_27b on mv94_b2_74_slice",
+      "fast_nli_matches_or_beats_slow_mv103": "on mv94_b2_74_slice, any of the 4 fast/zero-shot arms achieves ablation_roc_auc >= mv103_decoupled_qwen38_27b.ablation_roc_auc OR paired delta_ablation_roc_auc.ci_lo >= -0.05",
+      "two_layer_nli_beats_slow_mv103": "else if either two_layer_nli_decoupled_qwen38_oof or two_layer_nli_decoupled_qwen2m_oof achieves strictly positive paired delta_ablation_roc_auc.ci_lo > 0.0 vs mv103_decoupled_qwen38_27b on mv94_b2_74_slice",
+      "slow_mv103_remains_superior": "otherwise"
+    },
+    "g07_3_zeroshot_nli_b1_volume_verdict": {
+      "target": "ablation-verified fast/zero-shot arms B1 374 C5_high_conf paragraphs flags_per_doc",
+      "fast_nli_reduces_b1_to_actionable_bar": "any fast/zero-shot arm with ablation_roc_auc >= 0.65 and ci_lo > 0.55 on all_eligible_250 achieves 0.0 <= b1_flags_per_doc <= 10.0 at p >= 0.50",
+      "fast_nli_high_conf_reduces_b1_to_actionable_bar": "else if any such ablation-verified fast/zero-shot arm achieves 0.0 <= b1_flags_per_doc_at_07 <= 10.0 at p >= 0.70",
+      "fast_nli_b1_unrescued_or_insensitive": "otherwise"
+    },
+    "nli_ablation_latency_viability_verdict": {
+      "target": "RTX 3090 single-paragraph section-context batched pure-inference median_ms for both FactCG and DeBERTa-NLI",
+      "under_250ms_per_paragraph": "both factcg.median_ms and deberta_nli.median_ms are strictly finite > 0.0 (non-bool) AND min(factcg.median_ms, deberta_nli.median_ms) <= 250.0",
+      "over_250ms_per_paragraph": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-116 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_gpu_and_cpu_leases_zero_llm_calls": "Step 2 score must run under gq -c \"gpu.3090:1 cpu:4\" with /work/embed-write-train/venv/bin/python (HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO, thread-capped at 4 per D-081); Step 2 evaluate runs on CPU under gq -c cpu:4 (thread-capped at 4). ZERO fine-tuning, ZERO LLM calls."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-116 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_zeroshot_nli_ablation_rescue verify-freeze --out /work/embed-write/output/moves/mv116-r313 --record experiments/preregistration/d112_g07_zeroshot_nli_ablation_rescue.json",
+    "score": "/work/gpuqueue/bin/gq run -c \"gpu.3090:1 cpu:4\" -e 20m -n \"embed-write MV-116 Step 2 score\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d112_g07_zeroshot_nli_ablation_rescue score --out /work/embed-write/output/moves/mv116-r313 --record experiments/preregistration/d112_g07_zeroshot_nli_ablation_rescue.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write MV-116 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g07_zeroshot_nli_ablation_rescue evaluate --out /work/embed-write/output/moves/mv116-r313 --record experiments/preregistration/d112_g07_zeroshot_nli_ablation_rescue.json"
+  },
+  "code_sha256": {
+    "d112_g07_zeroshot_nli_ablation_rescue.py": "2af442f66087cd5e77e4bda7e0cb0333947f44296326b15639e804f5b5c2ec55",
+    "d112_g07_fast_unsupported_ablation.py": "17da2f922f33f641b0b07c88572023eb51bd4e9e28640580f6435c783c8cd9d3",
+    "d112_g07_zeroshot_nli_support_rescue.py": "2405cec2c23634e1392a58ac225e776393237bb427674a25e1b5cfd64e34c30d",
+    "d112_mv99_funnel_and_decoupled_grounding.py": "61e1dca7c6749c18a4d70a57e65c433afe3c7016a176f88f698845e7007ab749",
+    "d112_slow_verifier_scaling.py": "53f0ca2dad5d5e7e1b524c07b8bc18ae754736202a7d8c52e8f0884fe7f68867",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "predictions.npz": "8e46967b07c0579a0cb784d96580d5031198f071f71908078f6e5619b3689fd8",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566"
+    },
+    "mv94": {
+      "funnel_manifest.json": "94953bc0336696171cd32b240e5ac043a473278147b631063b4ed23d5af413a9",
+      "results.json": "065673e9f44a640e3c2185a37ac01aaf6119bede39d1c015c16f878abf2d185c"
+    },
+    "mv103": {
+      "funnel_manifest.json": "7ece51de628d16a2f72ca47e2b668c4cf26bc230304ae5c1b571d22af6900e9c",
+      "part_b_qwen4_35b.jsonl": "edf43e6f6555bbbb19776d7dfd074af83411d9811e7e93bc09bacea760d8acee",
+      "part_b_qwen38_27b.jsonl": "137a5437f23d64c8a3a68d4edb958661036ffa42e9b977b490b4e47a926e6b89",
+      "results.json": "91d029cd7392db7387157a1fe2e3fefc0e13bf6338bfbbfa23de28ec4d00e074"
+    },
+    "mv104": {
+      "candidates_manifest.json": "0ba9c2e9cb55490e59bcc8944af489c4bcba4be7224ebed6bb4e38d93c792507",
+      "results.json": "cb84c963ac9ac6aa1d0786a29cd2a367dda7ec8e2649c65a93486cd5da083253"
+    },
+    "factcg": {
+      "config.json": "6cd7a7f11c44516a4a8e4378514ee0c18e4bf5fa252857fd56254db2e4279184",
+      "tokenizer_config.json": "557b3d33d3f41b81ad769244e506549e98a1857d41dd58160aacd4d98d710b5a",
+      "tokenizer.json": "05402ffae6dd382a8491b1d29bfc139bec5d332662e86a026f433ce54c25c202",
+      "spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "model.safetensors": "379a343d1ca25c9dfe24ae149f76cc958ea4f09c00dae88bd49bbbf58c749d5e"
+    },
+    "deberta_nli": {
+      "config.json": "7f9d420b616691c5b575bab8839719aefbddc656d8e1316519414b097ce43e3d",
+      "tokenizer_config.json": "556a192d83e3edb45a09a6207095dd9295c3b2279062e5cc430feac4cb7a0817",
+      "tokenizer.json": "7aa118770f066a74530d161c7d0b994d0629cc0ff3a0df213f184192773f960a",
+      "spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "model.safetensors": "c03cd208bf920b4fbbb182a0535859a566e8acc3477d2b536bf87b769978524b"
+    }
+  }
+}
