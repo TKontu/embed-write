@@ -40,8 +40,8 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
-| `todo-09-corpus.md` | Reference corpus, annotation, source items | 111 | 96 | 11 | 4 | 71 |
-| **Total** | | **479** | **417** | **39** | **23** | **189** |
+| `todo-09-corpus.md` | Reference corpus, annotation, source items | 112 | 97 | 11 | 4 | 71 |
+| **Total** | | **480** | **418** | **39** | **23** | **189** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
@@ -86,6 +86,8 @@ Thresholds are proposals until confirmed; see `todo-01-experiments.md`.
 ## Critical path
 
 **DeepSeek spend on this line (D-094, cap 20 USD, no run starts that could bring it above 18): 1.54 USD after MV-40, MV-56, and MV-42** (`0.5828` MV-40 + `0.3252` MV-56 + `0.6316` MV-42 cumulative = `1.5396` USD at the peak price; MV-41 spent `0.00` USD; the provider's bill was not read).
+
+**Diagnosing Round 212 update (2026-12-17, D-012, D-102, D-108, D-034):** Diagnosed Round 211's `wait --cause lane-running` early wakeup as healthy: carried pure-CPU **`R313/A515`** (`MV-105` Step 1 D-034 blind freeze, `PR #1590`, head `f9979090`, executor full gate `6,657` OK `skipped=64` `6e776c4f0c`) completed cleanly, while carried **`A508`** (`MV-102` Step 2 `fit` on GPU 1 `1431a75e44`) and **`A513`** (`MV-104` Step 2 finished both `qwen4_35b` + `qwen38_27b` + `evaluate` and is running its full gate) remain actively progressing. Ran independent strong-model D-034 review on `PR #1590` (`gemini-4-neon-high`, **`ready`** `issuecomment-7794486137`, `0` blocking, `0` material, `2` minor advisory notes; `7/7` OK, `verify-freeze ok=true`, `signal_gates 0`, `0` privacy hits across `88` doc IDs / `327` sec IDs / `751,166` v3 6-grams; read-only real-upstream `build-funnel` + synthetic-JSONL `evaluate()` dry-run `0` crashes, `20/20` pinned opens, `344/344` 10-arm parity `0.0`, `0` B-1/prompt/fold leaks, `1,458` `r85` candidates [`84.66%` OOF recall], audit leases `a5371fe294`/`b96c7702a2`), merged via `merge_guard` (`6d2cea25`), and verified combined `main` (`7/7` OK + `verify-freeze ok=true` + `signal_gates 0` `cab8d0ce08`). Immediately dispatched **`R313/A516`** (`MV-105` Step 2: `verify-freeze` -> `build-funnel` -> `llm=qwen3.8-27b-hq` warm on idle GPU 0 `c2` + `llm=qwen4-35b-a3b-iq4` + D-089 unloads + `evaluate`, `$0.00` USD) to restock GPU 0 immediately per D-102, and added **`MV-106`** (`docs/todo-09-corpus.md`: first operational `G-06` content-controlled register-fit discovery with dual local generators `qwen4-35b` + `qwen3.8-27b`, cross-generator generalization & topic-confound controls, `$0.00` USD), dispatching pure-CPU Step 1 blind-freeze lane **`R313/A517`** to freeze the next RTX 3090 run ahead per D-102. `189/480` done.
 
 **Round 210 update (2026-12-17, D-102, D-108):** Took over finished carried pure-CPU lane **`R313/A514`** (`LP-18` dev-log refresh, `PR #1589`, head `6ead5393`, executor full gate `6,651` OK `skipped=64` `d959c16218`), ran independent review (**`ready`**, `0` blocking/material/minor, `issuecomment-7794067578`, `36/36` OK + `signal_gates 0` `44227033df`, `12,008` B = `392` B headroom, `402` main prose words, all 4 Chromium PNGs visually inspected), merged via `merge_guard` (`5f72a7f5`), and verified combined `main` (`36/36` OK + `signal_gates 0` `d7a93fa7e1`), publishing audited `MV-101` and `MV-103` live on `embed-write-log`. Carried lanes **`A508`** (`MV-102` Step 2 `fit` on GPU 1 `1431a75e44`), **`A513`** (`MV-104` Step 2 `qwen38_27b` on GPU 0 `add2356397`), and **`A515`** (`MV-105` Step 1 D-034 blind freeze on CPU `4f7f9129fe`) remain actively progressing. `189/479` done.
 
