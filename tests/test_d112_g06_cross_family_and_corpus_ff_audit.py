@@ -153,12 +153,18 @@ def _build_synthetic_fixture(
 
     (mv84 / 'table_compat.jsonl').write_text('\n'.join(table_lines) + '\n', encoding='utf-8')
     (mv84 / 'sections_compat.jsonl').write_text('\n'.join(sec_lines) + '\n', encoding='utf-8')
+    plan_sha = mod.mtm._sha256_file(mv84 / 'plan.json')
     for f in range(5):
         fdir = mv84 / f'fold-{f}'
         fdir.mkdir(parents=True, exist_ok=True)
-        (fdir / f'shared-s{mod.MV84_INIT_SEED}.safetensors').write_bytes(f'SYNTH_CKPT_{f}'.encode('utf-8'))
+        ckpt_p = fdir / f'shared-s{mod.MV84_INIT_SEED}.safetensors'
+        ckpt_p.write_bytes(f'SYNTH_CKPT_{f}'.encode('utf-8'))
         (fdir / f'shared-s{mod.MV84_INIT_SEED}.json').write_text(json.dumps({
-            'fold': f, 'arm': 'shared', 'seed': mod.MV84_INIT_SEED,
+            'fold': f,
+            'arm': 'shared',
+            'seed': mod.MV84_INIT_SEED,
+            'plan_sha256': plan_sha,
+            'weights_sha256': mod.mtm._sha256_file(ckpt_p),
         }), encoding='utf-8')
 
     # MV-92 vectors.npz
@@ -641,12 +647,13 @@ class TestMV120CrossFamilyAndCorpusFFAudit(unittest.TestCase):
             ) -> tuple[dict[str, np.ndarray], np.ndarray, dict]:
                 def _score_list(txts: list[str]) -> np.ndarray:
                     out_l = []
-                    for t in txts:
+                    for idx_t, t in enumerate(txts):
                         low = t.lower()
+                        jitter = ((idx_t % 5) - 2) * 0.03
                         if 'plain gemma' in low or 'plain granite' in low or 'generic summary' in low or 'plain default' in low:
-                            out_l.append(2.2)
+                            out_l.append(2.2 + jitter)
                         else:
-                            out_l.append(-2.0)
+                            out_l.append(-2.0 + jitter)
                     return np.asarray(out_l, dtype=np.float64)
 
                 preds = {k: _score_list(v) for k, v in val_text_groups.items()}
