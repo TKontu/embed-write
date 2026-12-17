@@ -982,7 +982,7 @@ class TestBuildDevLog(unittest.TestCase):
             for tok in (
                 "Best student (MV-84)",
                 "MV-76",
-                "ModernBERT-large",
+                "ModernBERT",
                 "0.6911",
                 "0.7037",
                 "-0.0125",
@@ -1002,8 +1002,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.7657",
                 "MV-78",
                 "2,404",
-                "MV-80",
-                "role-2x",
+                "MV-76/80/81",
                 "2:1",
                 "LP-19",
                 "AP-06",
@@ -1024,7 +1023,7 @@ class TestBuildDevLog(unittest.TestCase):
 
             # Provenance pointer & status reflect audited OOD-01 & MV-42–MV-98, with MV-99 & MV-100 Step 2 running.
             self.assertIn(
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
                 html_text,
             )
             self.assertNotIn("MV-42–MV-87 audited; MV-84 5× large Step 2 running; MV-88 5× base Step 1 active", html_text)
@@ -1174,7 +1173,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-81",
                 "MV-83/85–87",
                 "MV-84",
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-78/MV-82/MV-81 token {tok!r} in rendered HTML")
 
@@ -1286,26 +1285,21 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertLessEqual(len(html_bytes), 12400)
 
             for tok in (
-                "MV-80",
-                "reject_role2x_keep_mv76_1to1",
+                "MV-76/80/81",
                 "0.6914",
                 "+0.0002",
                 "-0.0532",
                 "-0.0621",
-                "1:1",
-                "MV-81",
-                "partial_gain_needs_more_positives",
                 "0.6942",
                 "0.3611",
                 "+0.2972",
                 "-0.0018",
-                "boosted",
                 "MV-83",
                 "+0.3786",
                 "+0.4534",
                 "0.9711",
                 "MV-84",
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-80/81/83/84 token {tok!r} in rendered HTML")
 
@@ -1387,7 +1381,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-85/84/86 token {tok!r} in rendered HTML")
 
@@ -1470,7 +1464,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-84",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-86/84/87 token {tok!r} in rendered HTML")
 
@@ -1559,7 +1553,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-87/84/88 token {tok!r} in rendered HTML")
 
@@ -1770,7 +1764,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-84/MV-89/MV-88 token {tok!r} in rendered HTML")
 
@@ -1965,12 +1959,11 @@ class TestBuildDevLog(unittest.TestCase):
                 "55.67",
                 "MV-88",
                 "OOD-01",
-                "MV-94",
-                "MV-95",
+                "MV-94/95",
                 "D-116",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-90/MV-91/active token {tok!r} in rendered HTML")
 
@@ -2128,10 +2121,8 @@ class TestBuildDevLog(unittest.TestCase):
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
                 "MV-93",
-                "placement_unrescued_confirm_slow_layer",
                 "0.1524",
                 "28.50",
-                "missing_move_high_precision_subset_viable",
                 "len_gated_ge8",
                 "206",
                 "+0.0428",
@@ -2139,19 +2130,17 @@ class TestBuildDevLog(unittest.TestCase):
                 "0.9266",
                 "0.3862",
                 "1.12",
-                "unsupported_still_high_volume_needs_slow_layer",
                 "C5_high_conf",
                 "15.58",
                 "4.5",
                 "0.6857",
                 "[0.5865, 0.7454]",
                 "OOD-01",
-                "MV-94",
-                "MV-95",
+                "MV-94/95",
                 "MV-88",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-93/active token {tok!r} in rendered HTML")
 
@@ -2223,9 +2212,6 @@ class TestBuildDevLog(unittest.TestCase):
                 backlog_history=[{"date": "2026-12-16", "total": 467, "done": 177, "open": 290}],
             )
             for tok in (
-                "placement_rescue_mutated_verdict",
-                "missing_move_rescue_mutated_verdict",
-                "unsupported_rescue_mutated_verdict",
                 "0.1944",
                 "21.33",
                 "214",
@@ -2329,29 +2315,21 @@ class TestBuildDevLog(unittest.TestCase):
             live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
             for tok in (
                 "OOD-01",
-                "strong_ood_generalization",
                 "0.7337",
                 "[0.7049, 0.7596]",
-                "all_7_passing_marks_generalize",
                 "0.7756..0.8951",
-                "stem_vs_prose_gap_uncertain",
                 "0.7517",
                 "0.6509",
                 "0.8134",
-                "MV-94",
-                "slow_layer_fails_to_rescue_placement",
+                "MV-94/95",
                 "2.4×",
                 "0.3388",
                 "10.17",
                 "70.8%",
-                "ablation_signal_weak_or_null",
                 "+0.1757",
                 "0.5870",
-                "slow_layer_unsupported_unrescued_or_insensitive",
                 "54%",
                 "7.17",
-                "MV-95",
-                "deploy_large_k1",
                 "67.28",
                 "-12.43",
                 "-0.0549",
@@ -2359,7 +2337,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-97",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required OOD-01/MV-94/MV-95/active token {tok!r} in rendered HTML")
 
@@ -2502,27 +2480,20 @@ class TestBuildDevLog(unittest.TestCase):
                 backlog_history=[{"date": "2026-12-16", "total": 470, "done": 182, "open": 288}],
             )
             for tok in (
-                "strong_ood_mutated_verdict",
                 "0.7612",
                 "[0.7211, 0.7899]",
-                "all_7_marks_mutated_verdict",
                 "0.7811..0.9123",
-                "stem_prose_mutated_verdict",
                 "0.7744",
                 "0.6822",
                 "0.8455",
-                "slow_place_mutated_verdict",
                 "2.9×",
                 "0.4111",
                 "8.42",
                 "76.4%",
-                "ablation_mutated_verdict",
                 "+0.2233",
                 "0.6311",
-                "slow_unsup_mutated_verdict",
                 "60%",
                 "6.23",
-                "deploy_base_k3_mutated",
                 "59.14",
                 "-10.88",
                 "-0.0412",
@@ -2664,7 +2635,7 @@ class TestBuildDevLog(unittest.TestCase):
                 "MV-100",
                 str(live_todo["done_tasks"]),
                 str(live_todo["total_tasks"]),
-                "OOD-01 &amp; MV-42–MV-98 audited; MV-99 (MV-84-init ModernBERT-large misplacement) &amp; MV-100 (MV-97 r80 funnel + local-evidence grounding) Step 2 running on RTX 3090s",
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
             ):
                 self.assertIn(tok, html_text, f"Missing required MV-96/MV-97/MV-98/active token {tok!r} in rendered HTML")
 
@@ -2857,6 +2828,256 @@ class TestBuildDevLog(unittest.TestCase):
                 "19.88",
             ):
                 self.assertIn(tok, mutated_html, f"Mutated MV-96/MV-97/MV-98 token {tok!r} did not propagate to rendered HTML")
+
+    def test_mv99_mv100_audited_metrics_headroom_and_active_status(self) -> None:
+        from scripts import build_dev_log
+
+        readings = {r["item"]: r for r in build_dev_log.parse_audited_readings(REPO_ROOT)}
+        for key in ("MV-99", "MV-100"):
+            self.assertIn(key, readings, f"Missing audited reading entry: {key}")
+
+        # MV-99 audited Step 2 (D-112 MV-84-initialized ModernBERT-large cross-paragraph misplacement detector)
+        mv99 = readings["MV-99"]
+        self.assertEqual(mv99["source"], "docs/discovery/d112-mv84-init-misplacement-detector-results-r313.md")
+        self.assertEqual(mv99["status_label"], "Provisional")
+        for tok in (
+            "beats_mv97_hybrid_and_gemma_below_g05_bar",
+            "mv84_large_beats_mv97_base_and_bge",
+            "under_100ms_per_section",
+            "0.3733",
+            "0.1275",
+            "+0.2457",
+            "0.4931",
+            "0.9162",
+            "6.83",
+            "57.19 ms",
+            "0 LLM calls",
+            "25.2%",
+        ):
+            self.assertIn(tok, mv99["reading"], f"Missing MV-99 metric {tok!r}")
+        for tok in ("5,208", "24 disjoint non-MV-33 docs", "0.00 USD"):
+            self.assertIn(tok, mv99["population"], f"Missing MV-99 population token {tok!r}")
+
+        # MV-100 audited Step 2 (D-112 MV-97 trained-hybrid r80 funnel & G-07.3 local-evidence grounding)
+        mv100 = readings["MV-100"]
+        self.assertEqual(mv100["source"], "docs/discovery/d112-mv97-funnel-and-local-grounding-results-r313.md")
+        self.assertEqual(mv100["status_label"], "Provisional")
+        for tok in (
+            "no_gain_over_mv96_bge_funnel",
+            "mv100_mv97_funnel_2m_qwen",
+            "0.6851",
+            "2.38",
+            "0.5693",
+            "two_layer_mv97_qwen2m_oof",
+            "0.5747",
+            "0.8095",
+            "0.4146",
+            "ablation_signal_weak_or_null",
+            "-44.6 pp",
+            "+0.2703",
+            "0.5606",
+            "unsupported_unrescued_or_insensitive",
+            "3.83–5.92",
+        ):
+            self.assertIn(tok, mv100["reading"], f"Missing MV-100 metric {tok!r}")
+        for tok in ("5,208", "1,430", "522", "24 disjoint non-MV-33 docs", "0.00 USD"):
+            self.assertIn(tok, mv100["population"], f"Missing MV-100 population token {tok!r}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            out_dir = tmp_path / "mv99-mv100-out"
+            build_dev_log.build_dev_log(
+                repo_root=REPO_ROOT,
+                out_dir=out_dir,
+                template_dir=_resolve_template_dir(tmp_path),
+            )
+            html_bytes = (out_dir / "index.html").read_bytes()
+            html_text = html_bytes.decode("utf-8")
+            build_dev_log.check_privacy(html_text)
+            self.assertLessEqual(len(html_bytes), 12400)
+            self.assertLessEqual(
+                len(html_bytes),
+                12100,
+                f"index.html is {len(html_bytes)} B (headroom {12400 - len(html_bytes)} B); expected <= 12,100 B (>= 300 B headroom)",
+            )
+
+            live_todo = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            for tok in (
+                "MV-99",
+                "beats_mv97_hybrid_and_gemma_below_g05_bar",
+                "mv84_large_beats_mv97_base_and_bge",
+                "under_100ms_per_section",
+                "0.3733",
+                "0.1275",
+                "+0.2457",
+                "0.4931",
+                "0.9162",
+                "6.83",
+                "57.19",
+                "25.2%",
+                "MV-100",
+                "no_gain_over_mv96_bge_funnel",
+                "0.6851",
+                "2.38",
+                "0.5693",
+                "0.5747",
+                "0.8095",
+                "0.4146",
+                "ablation_signal_weak_or_null",
+                "-44.6",
+                "+0.2703",
+                "0.5606",
+                "unsupported_unrescued_or_insensitive",
+                "3.83–5.92",
+                "MV-101",
+                "MV-102",
+                "MV-103",
+                str(live_todo["done_tasks"]),
+                str(live_todo["total_tasks"]),
+                "OOD-01 &amp; MV-42–MV-100 audited; MV-101 (MV-84-init missing-move), MV-102 (long-context 3-seed misplacement) &amp; MV-103 (MV-99 r85 funnel + decoupled grounding) Step 2 running on RTX 3090s",
+            ):
+                self.assertIn(tok, html_text, f"Missing required MV-99/MV-100/active token {tok!r} in rendered HTML")
+
+            self.assertNotIn("OOD-01 &amp; MV-42–MV-98 audited", html_text)
+            self.assertNotIn("MV-96, MV-97 &amp; MV-98 audited; MV-99 &amp; MV-100 running", html_text)
+
+            # Dynamic parsing check on temp mutated markdown fixtures for MV-99 and MV-100.
+            tmp_repo = tmp_path / "mutated-mv99-mv100"
+            (tmp_repo / "docs" / "discovery").mkdir(parents=True)
+
+            # 1) Mutated MV-99 markdown fixture
+            mv99_rel = "docs/discovery/d112-mv84-init-misplacement-detector-results-r313.md"
+            mv99_src = (REPO_ROOT / mv99_rel).read_text(encoding="utf-8")
+            mv99_muts = (
+                ("beats_mv97_hybrid_and_gemma_below_g05_bar", "mv99_g05_mutated_verdict"),
+                ("mv84_large_beats_mv97_base_and_bge", "mv99_solo_mutated_verdict"),
+                ("under_100ms_per_section", "mv99_lat_mutated_verdict"),
+                ("0.3733", "0.4122"),
+                ("0.1275", "0.1411"),
+                ("+0.2457", "+0.2711"),
+                ("0.4931", "0.5288"),
+                ("0.9162", "0.9311"),
+                ("6.8333", "5.4400"),
+                ("57.1911", "48.7210"),
+                ("n_eval_truncated_sentences = 1,314", "n_eval_truncated_sentences = 1,042"),
+            )
+            mv99_mut_text = mv99_src
+            for old, new in mv99_muts:
+                self.assertIn(old, mv99_mut_text, f"Expected {old!r} in MV-99 source markdown")
+                mv99_mut_text = mv99_mut_text.replace(old, new)
+            (tmp_repo / mv99_rel).write_text(mv99_mut_text, encoding="utf-8")
+            parsed_mv99 = build_dev_log._parse_single_reading(
+                tmp_repo,
+                {"item": "MV-99", "path": mv99_rel, "kind": "mv84_init_misplacement", "scope": "Mutated MV-99"},
+            )
+            self.assertIsNotNone(parsed_mv99)
+            assert parsed_mv99 is not None
+            for old, new in (
+                ("beats_mv97_hybrid_and_gemma_below_g05_bar", "mv99_g05_mutated_verdict"),
+                ("mv84_large_beats_mv97_base_and_bge", "mv99_solo_mutated_verdict"),
+                ("under_100ms_per_section", "mv99_lat_mutated_verdict"),
+                ("0.3733", "0.4122"),
+                ("0.1275", "0.1411"),
+                ("+0.2457", "+0.2711"),
+                ("0.4931", "0.5288"),
+                ("0.9162", "0.9311"),
+                ("6.83", "5.44"),
+                ("57.19 ms", "48.72 ms"),
+                ("25.2%", "20.0%"),
+            ):
+                self.assertIn(new, parsed_mv99["reading"], f"Mutated MV-99 value {new!r} did not parse dynamically")
+                self.assertNotIn(old, parsed_mv99["reading"], f"Stale MV-99 literal {old!r} leaked into reading")
+
+            # 2) Mutated MV-100 markdown fixture
+            mv100_rel = "docs/discovery/d112-mv97-funnel-and-local-grounding-results-r313.md"
+            mv100_src = (REPO_ROOT / mv100_rel).read_text(encoding="utf-8")
+            mv100_muts = (
+                ("no_gain_over_mv96_bge_funnel", "mv100_place_mutated_verdict"),
+                ("ablation_signal_weak_or_null", "mv100_abl_mutated_verdict"),
+                ("unsupported_unrescued_or_insensitive", "mv100_unsup_mutated_verdict"),
+                ("0.6851", "0.7144"),
+                ("2.3750", "1.9200"),
+                ("0.5693", "0.6012"),
+                ("0.5747", "0.6133"),
+                ("0.8095", "0.8421"),
+                ("0.4146", "0.4512"),
+                ("0.6892", "0.7300"),
+                ("0.2432", "0.2100"),
+                ("+0.2703", "+0.3155"),
+                ("0.5606", "0.6144"),
+                ("5.9167", "5.1200"),
+                ("3.8333", "3.2100"),
+            )
+            mv100_mut_text = mv100_src
+            for old, new in mv100_muts:
+                self.assertIn(old, mv100_mut_text, f"Expected {old!r} in MV-100 source markdown")
+                mv100_mut_text = mv100_mut_text.replace(old, new)
+            (tmp_repo / mv100_rel).write_text(mv100_mut_text, encoding="utf-8")
+            parsed_mv100 = build_dev_log._parse_single_reading(
+                tmp_repo,
+                {"item": "MV-100", "path": mv100_rel, "kind": "mv97_funnel_grounding", "scope": "Mutated MV-100"},
+            )
+            self.assertIsNotNone(parsed_mv100)
+            assert parsed_mv100 is not None
+            for old, new in (
+                ("no_gain_over_mv96_bge_funnel", "mv100_place_mutated_verdict"),
+                ("ablation_signal_weak_or_null", "mv100_abl_mutated_verdict"),
+                ("unsupported_unrescued_or_insensitive", "mv100_unsup_mutated_verdict"),
+                ("0.6851", "0.7144"),
+                ("2.38", "1.92"),
+                ("0.5693", "0.6012"),
+                ("0.5747", "0.6133"),
+                ("0.8095", "0.8421"),
+                ("0.4146", "0.4512"),
+                ("-44.6 pp", "-52.0 pp"),
+                ("+0.2703", "+0.3155"),
+                ("0.5606", "0.6144"),
+                ("3.83–5.92", "3.21–5.12"),
+            ):
+                self.assertIn(new, parsed_mv100["reading"], f"Mutated MV-100 value {new!r} did not parse dynamically")
+                self.assertNotIn(old, parsed_mv100["reading"], f"Stale MV-100 literal {old!r} leaked into reading")
+
+            # Dynamic render_html propagation for mutated MV-99 and MV-100 readings.
+            override = {"MV-99": parsed_mv99, "MV-100": parsed_mv100}
+            mutated_readings = [
+                override.get(r["item"], dict(r))
+                for r in build_dev_log.parse_audited_readings(REPO_ROOT)
+            ]
+            todo_data = build_dev_log.parse_todo_md(REPO_ROOT / "docs" / "todo.md")
+            decisions = build_dev_log.parse_decisions_md(REPO_ROOT / "docs" / "decisions.md", min_id=100)
+            mutated_html = build_dev_log.render_html(
+                todo_data,
+                decisions,
+                mutated_readings,
+                backlog_history=[{"date": "2026-12-17", "total": 485, "done": 195, "open": 290}],
+            )
+            for tok in (
+                "mv99_g05_mutated_verdict",
+                "mv99_solo_mutated_verdict",
+                "mv99_lat_mutated_verdict",
+                "0.4122",
+                "0.1411",
+                "+0.2711",
+                "0.5288",
+                "0.9311",
+                "5.44",
+                "48.72",
+                "20.0%",
+                "mv100_place_mutated_verdict",
+                "mv100_abl_mutated_verdict",
+                "mv100_unsup_mutated_verdict",
+                "0.7144",
+                "1.92",
+                "0.6012",
+                "0.6133",
+                "0.8421",
+                "0.4512",
+                "-52.0",
+                "+0.3155",
+                "0.6144",
+                "3.21–5.12",
+            ):
+                self.assertIn(tok, mutated_html, f"Mutated MV-99/MV-100 token {tok!r} did not propagate to rendered HTML")
 
     def test_a434_nits_dynamic_stall_parsing_and_no_stale_mv72_fallbacks(self) -> None:
         from scripts import build_dev_log
