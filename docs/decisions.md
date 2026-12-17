@@ -1759,6 +1759,16 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the planner's (D-031). **Unchanged:** I1–I9, D-019, D-023, D-034, D-039, D-050, D-069, D-079, D-080, D-081, D-089, D-094, D-100, D-102, D-108, D-110, D-111, D-112, D-113, D-115, D-116, D-117, and strict private-corpus / `test_half` isolation.
 - **Overturn:** the operator any item; the loop manager any planner choice (D-031).
 
+## D-119 — Schedule two unscheduled gaps (`OOD-05` D-117 Track (b) self-consistency-filtered public top-up set & `MV-122`/`MV-123` final production checkpoint + one-shot `test_half` prep) as `agy --model claude-opus-5-5-medium` lanes alongside D-118 work (2026-12-17, operator ruling via loop-manager, 16:05Z & 16:06Z clarification, Round 251)
+
+- **Decision:** Schedule two unscheduled gaps immediately alongside D-118 work without interrupting running lanes, keeping both RTX 3090s and CPU stocked (D-102):
+  1. **Gap 1 — `OOD-05` (`docs/todo-01-experiments.md`, D-117 Track (b) public training/top-up set):** Because `OOD-02` Track 1 read `invalid_run` on role self-relabel (`0.8067 < 0.88`, while marks already passed `0.9574`), build a cleaner public-only (`arXiv CC-BY` + `Project Gutenberg` only, zero private text per I9) top-up set for the ambiguous/rare heads using DeepSeek adjudication, accepting only labels that pass a pre-registered DeepSeek self-consistency filter (e.g., keep role labels only where DeepSeek re-reads agree; marks already passed `0.9574`). Stay within the `$50.00` USD total cap (`$3.41` spent, `$48.00` ceiling) and budget-cap the run (D-034, D-094, D-117).
+  2. **Gap 2 — `MV-122` & `MV-123` (`docs/todo-09-corpus.md`, final production checkpoint + one-shot `test_half` prep):**
+     - **`MV-122`:** Freeze and train one full-data `ModernBERT-large` production checkpoint with **8 roles + 8 marks** (the `7` passing marks + `epistemic_certainty`; **`scope_or_limitation` DROPPED** per the D-117 carbon advisory Option (i)), with `MV-89` temperature scaling and calibrated thresholds baked into the serve bundle, optionally including Gap 1's (`OOD-05`) public top-up if it passes its pre-registered gate. Do **NOT** touch the locked private `test_half`.
+     - **`MV-123`:** Following row preparing (but **NOT** running) the one-shot locked private `test_half` evaluation.
+- **Runner & model clarification (16:06Z):** Launch the lanes for `OOD-05` and `MV-122` through the Antigravity CLI (`agy --model claude-opus-5-5-medium`, Herdr `--kind agy`), **NOT** the Claude Code CLI (`claude`) or its quota; D-108 `runner = agy` stays in force, and each lane's result records its launch command. `claude-opus-5-5-medium` is not `carbon`/`hydrogen`, so the global model escalation rule is unaffected. Rest of the loop stays unchanged (default lanes; `strong_model = gemini-4-neon-high` for diagnose/strategic rounds and high-risk reviews).
+- **Whose this is:** the operator's. **Unchanged:** I1–I9, D-023, D-034, D-069, D-081, D-089, D-094, D-102, D-108, D-110, D-117, D-118, and strict locked private `test_half` isolation.
+
 
 
 
