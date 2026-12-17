@@ -1,0 +1,248 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "8ca6770afb8c259ad7bc576756c9434dccfa380fb09bdb695623dfb01e9f7599",
+  "gate": "d112_rd02_redundancy_vs_recap_discovery",
+  "row": "MV-117",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-rd02-redundancy-vs-recap-discovery-v1",
+  "provisional_rehearsal": true,
+  "not_g04_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 RD-01/RD-02 cross-section redundancy vs intentional recap discovery (100% offline I9, $0.00 USD cloud spend, D-023, D-034, D-039, D-069, D-074, D-081, D-089, D-102, D-108, D-110, D-112, D-115, I9) on MV-84/MV-92 exact frozen 24 non-MV-33 discovery documents / 5 verbatim MV-84 folds (private test_half completely untouched). NOT a G-04 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "model_weights_loaded": false,
+  "gpu_runs": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "pair_build_spec": {
+    "rd01_thresholds": [
+      0.75,
+      0.8,
+      0.85,
+      0.9
+    ],
+    "rd01_primary_threshold": 0.85,
+    "max_class_a_per_doc": 10,
+    "max_class_b_per_doc": 10,
+    "max_class_c_per_doc": 10,
+    "min_word_count": 10,
+    "max_word_count": 65,
+    "max_digit_token_share": 0.35,
+    "recap_section_types": [
+      "abstract",
+      "conclusion",
+      "conclusions",
+      "executive_summary",
+      "recommendations",
+      "summary"
+    ],
+    "heading_normalization": "deterministic_strip_numbering_and_recap_keyword_map_plus_raw_audit"
+  },
+  "llm_spec": {
+    "model_arms": [
+      "qwen4_35b",
+      "qwen38_27b"
+    ],
+    "cross_model_partner": {
+      "qwen4_35b": "qwen38_27b",
+      "qwen38_27b": "qwen4_35b"
+    },
+    "zero_self_judging": true,
+    "temperature": 0.0,
+    "http_timeout_s": 600.0,
+    "max_attempts": 3,
+    "verify_labels": [
+      "repetition",
+      "intentional_recap",
+      "topical_overlap"
+    ]
+  },
+  "scoring_spec": {
+    "zero_shot_only": true,
+    "fine_tuning": false,
+    "local_files_only": true,
+    "factcg_model_id": "yaxili96/FactCG-DeBERTa-v3-Large",
+    "factcg_grounded_label_idx": 1,
+    "factcg_ungrounded_label_idx": 0,
+    "nli_model_id": "MoritzLaurer/DeBERTa-v3-large-mnli-fever-anli-ling-wanli",
+    "nli_entail_label_idx": 0,
+    "nli_neutral_label_idx": 1,
+    "nli_contra_label_idx": 2,
+    "polarity_controls": {
+      "entailed_pair": [
+        "The bridge is 42 meters long.",
+        "The bridge is 42 meters long."
+      ],
+      "contradicted_pair": [
+        "The bridge is 42 meters long.",
+        "The bridge is 100 meters long."
+      ]
+    },
+    "bidirectional_order": [
+      "(s1, s2)",
+      "(s2, s1)"
+    ],
+    "max_length": 512,
+    "batch_size": 32,
+    "precision_cuda": "bfloat16_or_float16_autocast",
+    "mv84_role_cosine_class_a_proxy": "cosine(role_oof(source_sentence), mean_role_oof(target_section))",
+    "fast_features": [
+      "bge_cosine",
+      "factcg_bidir_min",
+      "deberta_nli_bidir_min",
+      "mv84_role_cosine",
+      "section_rule"
+    ],
+    "latency_spec": {
+      "models": [
+        "factcg",
+        "deberta_nli"
+      ],
+      "scope": "single_pair_bidirectional_batch_of_2",
+      "warmup_pairs": 5,
+      "n_bench_pairs": 50,
+      "cuda_synchronize": true,
+      "budget_ms": 100.0,
+      "timing_scope": "gpu_single_pair_bidirectional_forward_pass_with_h2d_copy_after_pretokenization"
+    }
+  },
+  "evaluation_spec": {
+    "n_folds": 5,
+    "fast_arms": [
+      "bge_cosine",
+      "factcg_bidir_min",
+      "deberta_nli_bidir_min",
+      "fast_rd_oof"
+    ],
+    "slow_arms": [
+      "slow_rd02_qwen4",
+      "slow_rd02_qwen38",
+      "slow_rd02_2m"
+    ],
+    "two_layer_arms": [
+      "two_layer_rd_oof"
+    ],
+    "all_eval_arms": [
+      "bge_cosine",
+      "factcg_bidir_min",
+      "deberta_nli_bidir_min",
+      "fast_rd_oof",
+      "slow_rd02_qwen4",
+      "slow_rd02_qwen38",
+      "slow_rd02_2m",
+      "two_layer_rd_oof"
+    ],
+    "logistic_lambda": 1.0,
+    "logistic_gtol": 1e-12,
+    "logistic_max_iter": 100,
+    "metrics": [
+      "repetition_roc_auc",
+      "repetition_pr_auc",
+      "balanced_accuracy",
+      "recap_specificity",
+      "topical_overlap_specificity",
+      "rd01_ff_per_doc"
+    ]
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "draw": 117001,
+    "query_shuffle": 117002,
+    "boot": 117100
+  },
+  "verdict_rules": {
+    "rd02_repetition_bar_verdict": {
+      "target": "cross-model slow arms (slow_rd02_qwen4, slow_rd02_qwen38, slow_rd02_2m) and two_layer_rd_oof",
+      "clears_rd02_bar_cross_model": "any cross-model slow or two-layer arm achieves repetition_roc_auc >= 0.85 AND repetition_roc_auc.ci_lo >= 0.80 AND recap_specificity >= 0.80 AND topical_overlap_specificity >= 0.80",
+      "partial_signal_below_bar": "else if any cross-model slow or two-layer arm achieves repetition_roc_auc >= 0.70 AND repetition_roc_auc.ci_lo > 0.60",
+      "rd02_weak_or_null": "otherwise"
+    },
+    "rd02_fast_vs_slow_verdict": {
+      "target": "fast_rd_oof vs best slow arm (slow_rd02_qwen4, slow_rd02_qwen38, slow_rd02_2m)",
+      "fast_matches_or_beats_slow": "fast_rd_oof paired delta_roc_auc.ci_lo >= -0.05 vs the best slow arm",
+      "slow_beats_fast_significantly": "otherwise"
+    },
+    "rd01_unperturbed_volume_verdict": {
+      "target": "unperturbed non-recap candidate pairs/doc at BGE-M3 cos >= 0.85 after normalized section_rule",
+      "actionable_volume_after_section_rule": "0.0 <= rd01_ff_per_doc_at_085 <= 5.0",
+      "high_volume_needs_slow_filter": "otherwise"
+    },
+    "fast_rd_latency_viability_verdict": {
+      "target": "RTX 3090 single-pair bidirectional pure-inference median_ms for both FactCG and DeBERTa-NLI",
+      "under_100ms_per_pair": "both factcg.median_ms and deberta_nli.median_ms are strictly finite > 0.0 (non-bool) AND min(factcg.median_ms, deberta_nli.median_ms) <= 100.0",
+      "above_100ms_per_pair": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-117 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_leases_and_d089_unloads": "Step 2 build-pairs runs on CPU under gq -c cpu:2 (thread cap 2); generate and verify for qwen4_35b and qwen38_27b run on RTX 3090s under gq -c llm=<model> using $GQ_MODEL with placement-safe card-agnostic D-089 conditional unload on exit; score-fast runs under gq -c \"gpu.3090:1 cpu:4\" with /work/embed-write-train/venv/bin/python (HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO, thread cap 4); evaluate runs under gq -c cpu:4."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-117 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_rd02_redundancy_vs_recap_discovery verify-freeze --out /work/embed-write/output/moves/mv117-r313 --record experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json",
+    "build_pairs": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-117 build-pairs\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_rd02_redundancy_vs_recap_discovery build-pairs --out /work/embed-write/output/moves/mv117-r313 --record experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json",
+    "generate_qwen4_35b": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 45m -n \"embed-write MV-117 Step 2 generate qwen4_35b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_rd02_redundancy_vs_recap_discovery generate --model-arm qwen4_35b --out /work/embed-write/output/moves/mv117-r313 --record experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json",
+    "d089_unload_generate_qwen4_35b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv117-r313/generate_summary_qwen4_35b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-117 qwen4_35b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen4-35b-a3b-iq4(->c[02]\\.qwen4-35b-a3b-iq4)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "generate_qwen38_27b": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 60m -n \"embed-write MV-117 Step 2 generate qwen38_27b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_rd02_redundancy_vs_recap_discovery generate --model-arm qwen38_27b --out /work/embed-write/output/moves/mv117-r313 --record experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json",
+    "d089_unload_generate_qwen38_27b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv117-r313/generate_summary_qwen38_27b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-117 qwen38_27b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen3\\.8-27b-hq(->c[02]\\.qwen3\\.8-27b-hq)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "verify_qwen4_35b": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 90m -n \"embed-write MV-117 Step 2 verify qwen4_35b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_rd02_redundancy_vs_recap_discovery verify --model-arm qwen4_35b --out /work/embed-write/output/moves/mv117-r313 --record experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json",
+    "d089_unload_verify_qwen4_35b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv117-r313/verify_summary_qwen4_35b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-117 qwen4_35b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen4-35b-a3b-iq4(->c[02]\\.qwen4-35b-a3b-iq4)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "verify_qwen38_27b": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 120m -n \"embed-write MV-117 Step 2 verify qwen38_27b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_rd02_redundancy_vs_recap_discovery verify --model-arm qwen38_27b --out /work/embed-write/output/moves/mv117-r313 --record experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json",
+    "d089_unload_verify_qwen38_27b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv117-r313/verify_summary_qwen38_27b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-117 qwen38_27b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen3\\.8-27b-hq(->c[02]\\.qwen3\\.8-27b-hq)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "score_fast": "/work/gpuqueue/bin/gq run -c \"gpu.3090:1 cpu:4\" -e 20m -n \"embed-write MV-117 Step 2 score-fast\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d112_rd02_redundancy_vs_recap_discovery score-fast --out /work/embed-write/output/moves/mv117-r313 --record experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 10m -n \"embed-write MV-117 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_rd02_redundancy_vs_recap_discovery evaluate --out /work/embed-write/output/moves/mv117-r313 --record experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json"
+  },
+  "code_sha256": {
+    "d112_rd02_redundancy_vs_recap_discovery.py": "edb0127c5428b4d1aa280e482828b1d971e80fbd2fe918dd319fab91e68cf814",
+    "redundancy.py": "0862f308aef1791be2d6c491c5b9f6deda20c2957e024129045efa68703e5278",
+    "redundancy_recap.py": "fc62f0e7f5de6a099f1a8342d4a24737e95275a2460a9d10daaefffbe0a23eee",
+    "d112_g07_zeroshot_nli_ablation_rescue.py": "2af442f66087cd5e77e4bda7e0cb0333947f44296326b15639e804f5b5c2ec55",
+    "d112_g07_zeroshot_nli_support_rescue.py": "2405cec2c23634e1392a58ac225e776393237bb427674a25e1b5cfd64e34c30d",
+    "d112_g07_fast_unsupported_ablation.py": "17da2f922f33f641b0b07c88572023eb51bd4e9e28640580f6435c783c8cd9d3",
+    "d112_g08_meaning_preservation_discovery.py": "0da30cf78db59fd292b93e4f9fd9fdec1a05fa3175bc6104e31e64a0fc2f175d",
+    "d112_g06_register_fit_discovery.py": "8a4894db2c638be42792084d70a0d3216696d23e26cc9035053c7e30aa0fe242",
+    "d112_g07_support_retrieval_and_cross_para.py": "8504410f2e639e8f3984d2d3ce3ea9066c4f2cfad66fe73d9ff20e1c4839b51e",
+    "d112_g03_embedding_discovery.py": "cff03ba56a16c294f22628543410f29cbd3c3a1c774c6bf0c39990b8039dd1ab",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "preregistration.py": "a3c518182a09062a9b7c558675ada24b8dba49eeff7f764623bbebec9c27bbe7"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "predictions.npz": "8e46967b07c0579a0cb784d96580d5031198f071f71908078f6e5619b3689fd8",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566"
+    },
+    "mv92": {
+      "vectors.npz": "9a4e1dab2a16a8c8c3fce0468b4f9813cbff7555633621a66a508901007f7939"
+    },
+    "bge_m3": {
+      "config.json": "26159e7ad065073448460117eb24b7a4572f6f4e78eadff65dc0a11c052449fa",
+      "tokenizer.json": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08",
+      "tokenizer_config.json": "a62b2b6784f990259fddef5f16388693a8043be4f69179e6a5257eeb3f9abac4",
+      "special_tokens_map.json": "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835",
+      "sentencepiece.bpe.model": "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865",
+      "pytorch_model.bin": "b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38"
+    },
+    "factcg": {
+      "config.json": "6cd7a7f11c44516a4a8e4378514ee0c18e4bf5fa252857fd56254db2e4279184",
+      "tokenizer_config.json": "557b3d33d3f41b81ad769244e506549e98a1857d41dd58160aacd4d98d710b5a",
+      "tokenizer.json": "05402ffae6dd382a8491b1d29bfc139bec5d332662e86a026f433ce54c25c202",
+      "spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "model.safetensors": "379a343d1ca25c9dfe24ae149f76cc958ea4f09c00dae88bd49bbbf58c749d5e"
+    },
+    "deberta_nli": {
+      "config.json": "7f9d420b616691c5b575bab8839719aefbddc656d8e1316519414b097ce43e3d",
+      "tokenizer_config.json": "556a192d83e3edb45a09a6207095dd9295c3b2279062e5cc430feac4cb7a0817",
+      "tokenizer.json": "7aa118770f066a74530d161c7d0b994d0629cc0ff3a0df213f184192773f960a",
+      "spm.model": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd",
+      "model.safetensors": "c03cd208bf920b4fbbb182a0535859a566e8acc3477d2b536bf87b769978524b"
+    }
+  }
+}
