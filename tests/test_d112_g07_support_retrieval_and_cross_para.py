@@ -72,17 +72,27 @@ def _build_synthetic_mv104_fixture(
 
     rng = np.random.default_rng(seed)
     role_classes = [
-        'background_context',
-        'empirical_finding',
-        'method_or_design',
-        'mechanism_or_theory',
-        'limitation_or_caveat',
-        'research_gap',
-        'contribution_or_goal',
-        'implication_or_application',
-        'metadiscourse',
+        'give_background_or_context',
+        'report_finding_or_observation',
+        'describe_method_or_procedure',
+        'explain_mechanism_or_cause',
+        'state_limitation_or_caveat',
+        'identify_gap_or_problem',
+        'state_goal_or_contribution',
+        'interpret_or_conclude',
+        'other',
     ]
-    mark_names = ['cites_source', 'quantified', 'hedged', 'contrastive', 'causal']
+    mark_names = [
+        'cites_source',
+        'quantified',
+        'hedged',
+        'boosted',
+        'contrastive',
+        'causal',
+        'first_person',
+        'meta_structural',
+        'evaluative',
+    ]
     role_to_idx = {r: i for i, r in enumerate(role_classes)}
 
     plan = {
@@ -128,22 +138,22 @@ def _build_synthetic_mv104_fixture(
                 # Para 2: background + cross-para support for Para 1's topic
                 if p_idx == 0:
                     specs = [
-                        (f'The {topic} reaction accelerates conversion across thermal cycles.', 'empirical_finding', {'cites_source': 0.05, 'quantified': 0.05, 'hedged': 0.05}),
-                        (f'Measurements of {topic} conversion reached 84.2 percent in Smith 2021.', 'empirical_finding', {'cites_source': 0.92, 'quantified': 0.90, 'hedged': 0.05}),
-                        (f'This {topic} mechanism improves stability under load.', 'mechanism_or_theory', {'cites_source': 0.05, 'quantified': 0.05, 'hedged': 0.05}),
+                        (f'The {topic} reaction accelerates conversion across thermal cycles.', 'report_finding_or_observation', {'cites_source': 0.05, 'quantified': 0.05, 'hedged': 0.05}),
+                        (f'Measurements of {topic} conversion reached 84.2 percent in Smith 2021.', 'report_finding_or_observation', {'cites_source': 0.92, 'quantified': 0.90, 'hedged': 0.05}),
+                        (f'This {topic} mechanism improves stability under load.', 'explain_mechanism_or_cause', {'cites_source': 0.05, 'quantified': 0.05, 'hedged': 0.05}),
                     ]
                 elif p_idx == 1:
                     specs = [
-                        (f'The {topic} membrane eliminates degradation completely.', 'empirical_finding', {'cites_source': 0.04, 'quantified': 0.04, 'hedged': 0.04}),
-                        (f'Furthermore the {topic} structure prevents drift.', 'mechanism_or_theory', {'cites_source': 0.05, 'quantified': 0.05, 'hedged': 0.05}),
-                        (f'Such {topic} behavior dominates the observed regime.', 'background_context', {'cites_source': 0.05, 'quantified': 0.05, 'hedged': 0.05}),
+                        (f'The {topic} membrane eliminates degradation completely.', 'report_finding_or_observation', {'cites_source': 0.04, 'quantified': 0.04, 'hedged': 0.04}),
+                        (f'Furthermore the {topic} structure prevents drift.', 'explain_mechanism_or_cause', {'cites_source': 0.05, 'quantified': 0.05, 'hedged': 0.05}),
+                        (f'Such {topic} behavior dominates the observed regime.', 'give_background_or_context', {'cites_source': 0.05, 'quantified': 0.05, 'hedged': 0.05}),
                     ]
                 else:
                     prev_topic = topics[(d_idx * 3 + s_idx * 2 + 1) % len(topics)]
                     specs = [
-                        (f'Independent trials on {prev_topic} membrane reported 91.5 percent durability in Lee 2022.', 'empirical_finding', {'cites_source': 0.93, 'quantified': 0.91, 'hedged': 0.05}),
-                        (f'Prior {topic} literature outlines standard baselines.', 'background_context', {'cites_source': 0.85, 'quantified': 0.10, 'hedged': 0.10}),
-                        (f'We follow the {topic} measurement protocol.', 'method_or_design', {'cites_source': 0.10, 'quantified': 0.10, 'hedged': 0.10}),
+                        (f'Independent trials on {prev_topic} membrane reported 91.5 percent durability in Lee 2022.', 'report_finding_or_observation', {'cites_source': 0.93, 'quantified': 0.91, 'hedged': 0.05}),
+                        (f'Prior {topic} literature outlines standard baselines.', 'give_background_or_context', {'cites_source': 0.85, 'quantified': 0.10, 'hedged': 0.10}),
+                        (f'We follow the {topic} measurement protocol.', 'describe_method_or_procedure', {'cites_source': 0.10, 'quantified': 0.10, 'hedged': 0.10}),
                     ]
 
                 for text, role_name, m_overrides in specs:
@@ -190,11 +200,15 @@ def _build_synthetic_mv104_fixture(
     # MV-90 results.json with per-fold role cutoffs (low enough to accept synthetic 0.92 roles)
     mv90_res = {
         'row': 'MV-90',
-        'selective_risk': {
-            'role_9class': {
-                'fold_cutoffs': [
-                    {'fold': k, 'tau_90': 0.50} for k in range(5)
-                ],
+        'block2_calibration_and_triage': {
+            'full_5x': {
+                'role': {
+                    'selective_triage': {
+                        'g04_10pct_policy': {
+                            'fold_taus': [0.50] * 5,
+                        },
+                    },
+                },
             },
         },
     }
