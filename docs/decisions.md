@@ -1717,6 +1717,20 @@ expert judged anything; none is gate evidence.
 - **Unchanged:** I1–I9, D-019, D-023, D-034, D-039, D-050, D-069, D-081, D-089, D-094, D-102, D-108, D-110, D-111, D-112, D-113, D-115, and strict private-corpus / `test_half` isolation.
 - **Overturn:** the operator.
 
+## D-117 — Cloud DeepSeek API 3rd-judge tie-breaker & public ambiguous/rare-term training dataset on open-license documents, with cloud budget cap raised to $50 USD (2026-12-17, operator ruling + addendum via loop-manager; recorded by planner in supervised round 215)
+
+- **Context:** Across D-112 v3 (`MV-67`, `MV-71`, `MV-84`, `OOD-01`) local dual-teacher labelling (`qwen3.8-27b-hq` vs `gemma-26b`), `7/7` passing marks and the `8` substantive roles generalize well, whereas `scope_or_limitation` (where Gemma fires 2–3.5× more often than Qwen), `boosted` (rare), and ambiguous role boundary cases show substantial local-teacher disagreement. Under Invariant I9, private corpus text must remain strictly local, while public open-license documents (`arXiv CC-BY` + `Project Gutenberg`, D-116) can be judged via cloud APIs with zero private-data exposure.
+- **Ruling (04:50Z) + Addendum (04:50Z):**
+  1. **Cloud DeepSeek API authorized on public open-license text ONLY:** Authorizes using the cloud DeepSeek API (`DEEPSEEK_API_KEY` in `.env`) **strictly on PUBLIC open-license documents** (`arXiv CC-BY` + `Project Gutenberg` — **NEVER** private corpus text, strictly preserving Invariant I9 and keeping the locked private `test_half` completely untouched) for two goals:
+     - **(a) 3rd-judge tie-breaker:** Adjudicate `qwen3.8-27b-hq` vs `gemma-26b` disagreements on public `OOD-01` sentences (especially `scope_or_limitation`, `boosted`, and ambiguous roles) to diagnose which local teacher is right and settle how to handle `scope_or_limitation` (e.g., drop vs atomic `flags_limitation` vs adjudicated label).
+     - **(b) Cleaner public training / top-up dataset:** Construct a higher-signal public training / top-up dataset for the ambiguous and rare categories (`boosted`, `scope_or_limitation`, ambiguous roles) using DeepSeek adjudication on public open-license text, so the distilled `ModernBERT-large` encoder improves on weak/rare heads without touching locked private `test_half` (and remains cleanly reusable for a future public Hugging Face release).
+  2. **Cloud API budget cap raised to `$50` USD (amending D-094's `$20` USD cap):** Raises the cumulative cloud DeepSeek API budget cap from `$20.00` USD to **`$50.00` USD** (currently `~$1.54` USD spent across `MV-40`, `MV-56`, and `MV-42`; keeping D-094's `$2.00` safety buffer so no run starts whose spending cap would bring the cumulative total above **`$48.00` USD**, and work stops before `$50.00` USD).
+  3. **D-034 freeze, budget caps & privacy guards:** Every cloud DeepSeek run must be preregistered and frozen under D-034 with explicit expected token counts, provider price, a hard per-run USD spending cap (`1.5×` estimate, enforced before every request), strict code-enforced provenance checks refusing any non-public / private-corpus path (Invariant I9), and actual USD spend logged in its result and in `docs/todo.md` (and reflected in the next `LP-18` dev-log refresh).
+  4. **Scheduling:** Schedule alongside active local-GPU lanes without interrupting running jobs.
+- **Unchanged:** I1–I9 (zero private corpus text ever sent to cloud APIs), D-019, D-023, D-034, D-039, D-050, D-069, D-081, D-089, D-094 (token/cap accounting rules kept; total cap raised `$20 -> $50` USD), D-102, D-108, D-110, D-111, D-112, D-113, D-115, D-116, and strict private-corpus / `test_half` isolation.
+- **Overturn:** the operator.
+
+
 
 
 
