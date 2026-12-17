@@ -731,6 +731,34 @@ class TestMV118Step1BlindFreezeAndEvaluation(unittest.TestCase):
             )
             self.assertEqual(negs_empty, [])
 
+            # Verify max_negatives=0 explicitly returns [] instead of all negatives
+            negs_zero = mod.select_length_debiased_intact_negatives(
+                ds,
+                fold=0,
+                train_docs={d for d, f in ds['fold_of_doc'].items() if f != 0},
+                val_docs={d for d, f in ds['fold_of_doc'].items() if f == 0},
+                max_negatives=0,
+            )
+            self.assertEqual(negs_zero, [])
+
+    def test_grad_accum_denom_uniform_window_sizes(self) -> None:
+        self.assertEqual(
+            [mod._grad_accum_denom(b, 5, 2) for b in range(5)],
+            [2, 2, 2, 2, 1],
+        )
+        self.assertEqual(
+            [mod._grad_accum_denom(b, 5, 3) for b in range(5)],
+            [3, 3, 3, 2, 2],
+        )
+        self.assertEqual(
+            [mod._grad_accum_denom(b, 4, 2) for b in range(4)],
+            [2, 2, 2, 2],
+        )
+        self.assertEqual(
+            [mod._grad_accum_denom(b, 3, 1) for b in range(3)],
+            [1, 1, 1],
+        )
+
     def test_synthetic_end_to_end_evaluate_parity_b1_strata_and_verdicts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -855,6 +883,31 @@ class TestMV118Step1BlindFreezeAndEvaluation(unittest.TestCase):
                 res['verdicts']['trained_latency_viability_verdict'],
                 'under_100ms_per_section',
             )
+
+            # Verify evaluate() rejects tampered NPZ metadata fields
+            with np.load(npz_path, allow_pickle=False) as orig_npz:
+                base_arrays = {k: orig_npz[k].copy() for k in orig_npz.files}
+            for tamper_key in ('intact_n_sents', 'ablated_n_sents', 'b1_n_sents', 'pair_folds', 'b1_folds'):
+                tampered = {k: v.copy() for k, v in base_arrays.items()}
+                tampered[tamper_key][0] = int(tampered[tamper_key][0]) + 1
+                np.savez(npz_path, **tampered)
+                (out / 'fit_summary.json').write_text(
+                    json.dumps({
+                        'row': 'MV-118',
+                        'gate': mod.GATE,
+                        'freeze_sha256': frz_sha,
+                        'oof_predictions_sha256': mtm._sha256_file(npz_path),
+                    }),
+                    encoding='utf-8',
+                )
+                with self.assertRaises(SystemExit, msg=f'expected refusal on tampered {tamper_key}'):
+                    mod.evaluate(
+                        out=out,
+                        **upstream_paths,
+                        record_path=rec,
+                        expected_sha256=None,
+                        bootstrap_draws=20,
+                    )
 
     def test_evaluate_verdicts_all_branches_and_fail_closed(self) -> None:
         def _mk_auc(fig: float, lo: float) -> dict:
