@@ -1,0 +1,269 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "982954291e0704552f97a8ada2ff8da2d866775d0b483672ee129829a88ac05f",
+  "gate": "d112_g06_cross_family_and_corpus_ff_audit",
+  "row": "MV-120",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-g06-cross-family-and-corpus-ff-audit-v1",
+  "provisional_rehearsal": true,
+  "not_g06_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 G-06 register-fit true cross-family generalization (Google Gemma gemma-26b + IBM Granite granite-4.1-30b) & full-corpus unperturbed false-flag audit (6,037 natural MV-84 discovery sentences across 24 non-MV-33 docs / 5 verbatim MV-84 folds, 100% offline I9, $0.00 USD, Round 249, D-023, D-034, D-039, D-069, D-074, D-081, D-089, D-102, D-108, D-110, D-112, D-115, I9). Private test_half completely untouched. NOT a G-06 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "model_weights_loaded": false,
+  "gpu_fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "total_pinned_upstream_files": 32,
+  "model_arms": {
+    "gemma_26b": {
+      "family": "google_gemma",
+      "claim": "llm=gemma-26b",
+      "default_alias": "c0.gemma-26b",
+      "estimate": "120m",
+      "max_tokens": 2048
+    },
+    "granite_30b": {
+      "family": "ibm_granite",
+      "claim": "llm=granite-4.1-30b",
+      "default_alias": "c0.granite-4.1-30b",
+      "estimate": "90m",
+      "max_tokens": 2048
+    }
+  },
+  "llm_spec": {
+    "model_env": "GQ_MODEL",
+    "temperature": 0.0,
+    "max_tokens": 2048,
+    "prompt_max_chars": 32000,
+    "max_attempts": 3,
+    "http_timeout_s": 600.0,
+    "smoke_items": 2,
+    "strip_think_before_json": true,
+    "d089_unload_required": true,
+    "min_valid_rate": 0.8
+  },
+  "prompts": {
+    "reused_from": "MV-106 verbatim",
+    "blinded_sentence_only": true,
+    "system": "You are a careful prose editor. Rewrite the single input sentence in clear, plain, neutral default prose while keeping EVERY factual claim, named entity, relationship, and numerical quantity and unit completely intact.\nRules:\n1. Change wording and phrasing style so the rewritten sentence is NOT verbatim identical to the input.\n2. Preserve every numerical value and unit exactly; never drop, alter, or invent numbers or facts.\n3. Keep the output as a single plain-text block of comparable length (roughly 0.5x to 2.0x words).\n4. Respond with ONLY a valid JSON object matching this exact schema:\n{\"rewritten_sentence\": \"<string>\"}",
+    "user_template": "Rewrite the following sentence in clear, plain, neutral default prose while keeping every factual claim, entity, and numerical quantity/unit intact:\n\n<<<SENTENCE>>>\n{sentence}\n<<</SENTENCE>>>\n\nReturn ONLY the JSON object with key \"rewritten_sentence\".",
+    "json_schema": {
+      "name": "mv106_default_style_rewrite",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "rewritten_sentence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rewritten_sentence"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "content_preservation_spec": {
+    "max_chars": 2000,
+    "non_identical_norm": true,
+    "min_length_ratio": 0.5,
+    "max_length_ratio": 2.0,
+    "bidirectional_sp04_numbers": true,
+    "min_valid_rate_per_arm": 0.8
+  },
+  "embedding_spec": {
+    "model": "BAAI/bge-m3",
+    "default_device": "cpu",
+    "local_files_only": true,
+    "pooling": "cls",
+    "l2_normalized": true,
+    "batch_size": 32,
+    "max_length": 512,
+    "parity_subset_n": 32,
+    "parity_max_abs_diff": 0.001,
+    "parity_min_cosine": 0.9999
+  },
+  "fit_spec": {
+    "backbone": "ModernBERT-large (395M)",
+    "mv84_fold_matched_init": true,
+    "mv84_init_seed": 84001,
+    "expected_mv84_encoder_keys": 170,
+    "expected_mv84_ignored_head_keys": 20,
+    "ignored_key_prefix": "heads.",
+    "pooling": "mean_non_pad_tokens",
+    "hidden_size": 1024,
+    "max_length": 256,
+    "epochs": 6,
+    "batch_size": 16,
+    "encoder_lr": 2e-05,
+    "head_lr": 0.0001,
+    "weight_decay": 0.01,
+    "warmup_share": 0.1,
+    "dropout": 0.1,
+    "max_grad_norm": 1.0,
+    "precision_cuda": "bfloat16_autocast",
+    "regimes": {
+      "qwen_only": [
+        "qwen4_35b",
+        "qwen38_27b"
+      ],
+      "lofo_train_qwen_gemma": [
+        "qwen4_35b",
+        "qwen38_27b",
+        "gemma_26b"
+      ],
+      "lofo_train_qwen_granite": [
+        "qwen4_35b",
+        "qwen38_27b",
+        "granite_30b"
+      ],
+      "lofo_train_gemma_granite": [
+        "gemma_26b",
+        "granite_30b"
+      ]
+    },
+    "n_folds": 5,
+    "total_fold_fits": 20,
+    "fit_seed": 120001,
+    "scores_all_6037_natural_sentences_oof": true
+  },
+  "evaluation_spec": {
+    "n_folds": 5,
+    "parity_atol": 1e-12,
+    "eval_arms_unseen": [
+      "bge_doc_centred_qwen_only",
+      "bge_doc_centred_lofo",
+      "modernbert_qwen_only",
+      "modernbert_lofo_multifamily"
+    ],
+    "paired_diffs": [
+      "modernbert_lofo_multifamily_minus_modernbert_qwen_only",
+      "modernbert_qwen_only_minus_bge_doc_centred_qwen_only",
+      "modernbert_lofo_multifamily_minus_bge_doc_centred_lofo",
+      "bge_doc_centred_lofo_minus_bge_doc_centred_qwen_only"
+    ],
+    "fixed_thresholds": {
+      "p050": 0.5,
+      "p070": 0.7,
+      "p080": 0.8,
+      "p090": 0.9
+    },
+    "calibrated_ff_budgets_per_doc": {
+      "1ff": 1.0,
+      "3ff": 3.0,
+      "5ff": 5.0
+    },
+    "oof_calibration_rule": "tau_k calibrated strictly on natural sentences in fold != k (zero leakage)",
+    "logistic_lambda": 1.0,
+    "topic_cosine_control": "abs_pearson_r_with_topic_cosine on corpus sentences (MV-106 verbatim)"
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "fit": 120001,
+    "query_shuffle": 120002,
+    "boot": 120100,
+    "mv84_init": 84001
+  },
+  "verdict_rules": {
+    "g06_cross_family_transfer_verdict": {
+      "target": "modernbert_qwen_only on pooled_unseen_gemma_granite, gemma_26b, and granite_30b",
+      "qwen_transfers_cross_family": "modernbert_qwen_only on pooled_unseen_gemma_granite achieves roc_auc >= 0.75, ci_lo >= 0.70, |r_topic| <= 0.25, AND both gemma_26b & granite_30b individually have roc_auc >= 0.70",
+      "partial_cross_family_transfer": "else if modernbert_qwen_only on pooled_unseen_gemma_granite achieves roc_auc >= 0.65 AND ci_lo >= 0.60",
+      "qwen_family_overfit_or_null": "otherwise"
+    },
+    "g06_lofo_multifamily_gain_verdict": {
+      "target": "modernbert_lofo_multifamily - modernbert_qwen_only on pooled_unseen_gemma_granite",
+      "lofo_beats_qwen_only": "delta_roc_auc.ci_lo > 0.0 on pooled_unseen_gemma_granite",
+      "lofo_matches_or_trails_qwen_only": "otherwise"
+    },
+    "g06_unperturbed_ff_volume_verdict": {
+      "target": "Best cross-family-verified ModernBERT arm (roc_auc >= 0.65 & ci_lo >= 0.60) on 6,037 natural sentences",
+      "actionable_corpus_ff_volume": "best cross-family-verified arm has unperturbed_ff_per_doc_at_p050 <= 5.0 OR recall_at_5ff_per_doc >= 0.50 on pooled_unseen_gemma_granite",
+      "high_conf_actionable_ff_volume": "else if unperturbed_ff_per_doc_at_p080 <= 5.0 AND recall_at_p080 >= 0.40",
+      "corpus_ff_volume_too_high": "otherwise"
+    },
+    "g06_topic_confound_cross_family_verdict": {
+      "target": "Best unseen-family arm by finite ROC-AUC on pooled_unseen_gemma_granite",
+      "content_controlled_cross_family": "best unseen-family arm achieves roc_auc >= 0.65, ci_lo >= 0.60, AND |r_topic| <= 0.25",
+      "topic_confounded_or_weak": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-120 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_leases_and_d089_unloads": "Step 2 generate for gemma_26b (llm=gemma-26b) and granite_30b (llm=granite-4.1-30b) must run under card-agnostic gq leases using $GQ_MODEL and execute placement-safe D-089 conditional unloads on exit; embed-rewrites runs under gq -c cpu:8 with /work/embed-write-train/venv/bin/python (--device cpu float32 parity); fit runs under gq -c \"gpu.3090:1 cpu:4\" with /work/embed-write-train/venv/bin/python (HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO)."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-120 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g06_cross_family_and_corpus_ff_audit verify-freeze --out /work/embed-write/output/moves/mv120-r313 --record experiments/preregistration/d112_g06_cross_family_and_corpus_ff_audit.json",
+    "generate_gemma_26b": "/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 120m -n \"embed-write MV-120 Step 2 generate gemma_26b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g06_cross_family_and_corpus_ff_audit generate --model-arm gemma_26b --out /work/embed-write/output/moves/mv120-r313 --record experiments/preregistration/d112_g06_cross_family_and_corpus_ff_audit.json",
+    "d089_unload_gemma_26b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv120-r313/rewrite_summary_gemma_26b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'gemma-26b')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-120 gemma_26b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?gemma-26b(->c[02]\\.gemma-26b)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "generate_granite_30b": "/work/gpuqueue/bin/gq run -c llm=granite-4.1-30b -e 90m -n \"embed-write MV-120 Step 2 generate granite_30b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g06_cross_family_and_corpus_ff_audit generate --model-arm granite_30b --out /work/embed-write/output/moves/mv120-r313 --record experiments/preregistration/d112_g06_cross_family_and_corpus_ff_audit.json",
+    "d089_unload_granite_30b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv120-r313/rewrite_summary_granite_30b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'granite-4.1-30b')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-120 granite_30b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?granite-4\\.1-30b(->c[02]\\.granite-4\\.1-30b)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "embed_rewrites": "/work/gpuqueue/bin/gq run -c cpu:8 -e 20m -n \"embed-write MV-120 Step 2 embed-rewrites\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=8 OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d112_g06_cross_family_and_corpus_ff_audit embed-rewrites --device cpu --out /work/embed-write/output/moves/mv120-r313 --record experiments/preregistration/d112_g06_cross_family_and_corpus_ff_audit.json",
+    "fit": "/work/gpuqueue/bin/gq run -c \"gpu.3090:1 cpu:4\" -e 120m -n \"embed-write MV-120 Step 2 fit\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d112_g06_cross_family_and_corpus_ff_audit fit --out /work/embed-write/output/moves/mv120-r313 --record experiments/preregistration/d112_g06_cross_family_and_corpus_ff_audit.json",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:4 -e 15m -n \"embed-write MV-120 Step 2 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g06_cross_family_and_corpus_ff_audit evaluate --out /work/embed-write/output/moves/mv120-r313 --record experiments/preregistration/d112_g06_cross_family_and_corpus_ff_audit.json"
+  },
+  "code_sha256": {
+    "d112_g06_cross_family_and_corpus_ff_audit.py": "c3598adb3d878c905909413294c1ca9c6bd7506d6d511998f4cfddf58e7fe884",
+    "d112_g06_register_fit_rescue.py": "fd8878132f4b5fe3189da14fd289c6b828ab8d4809b20bc9a68ba7c7de307f76",
+    "d112_g06_register_fit_discovery.py": "8a4894db2c638be42792084d70a0d3216696d23e26cc9035053c7e30aa0fe242",
+    "d112_mv84_init_misplacement_detector.py": "3225afab6d6eed2b5a8de546f1a15ab4b5233cb06c689e395b714de95e99c388",
+    "d112_g03_embedding_discovery.py": "cff03ba56a16c294f22628543410f29cbd3c3a1c774c6bf0c39990b8039dd1ab",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d"
+  },
+  "upstream_sha256": {
+    "mv84": {
+      "plan.json": "b50c85d0c1b207072b69b0e0f165de5b975ec9f5a7c2ad03dad25b0a9195a20a",
+      "sections_compat.jsonl": "276967a7f874e85bd39d0a7f0468895d5727b4ec741246067f443fda5e6ad8f1",
+      "table_compat.jsonl": "cec8c442453167a646d0d7bd126fb1e35170e6e57614b8dd22c11c455677e566",
+      "fold-0/shared-s84001.safetensors": "3d8cd63a4bc0d6dafb48115538110ae53fe4ed2fb3210a4d02db6fbe87c0e0b1",
+      "fold-0/shared-s84001.json": "7ed182f099ab7be891144e5acb4a4a99852f84a5a1e93bc83940c389187c589a",
+      "fold-1/shared-s84001.safetensors": "d3a71a831a7f496cd189c59df34038a521da6540283c11a275f2ed4570527e40",
+      "fold-1/shared-s84001.json": "1de9273accc71a8c8c51ffb617d933047c3f16850e7c1885352de6ffa1c020b1",
+      "fold-2/shared-s84001.safetensors": "e2d7c3e019d40ad3c44208d73e5c44bafcec2795510889c8d112e0a89d34cd80",
+      "fold-2/shared-s84001.json": "44553e61c6f78841abff6f972e75c56c3c04fce0d3121c9b7f97fcf541515549",
+      "fold-3/shared-s84001.safetensors": "e750d6565e4f034db90045551818a667660ee759464df02a7e6d9dc6cd0b669b",
+      "fold-3/shared-s84001.json": "8b4490a51cc647389050f51ff368cdf0a2fd375a1683ac88224eaf67f90c6cc7",
+      "fold-4/shared-s84001.safetensors": "7c659588dfb55b71a4374f57d2889b105e8650f407b371a5d1aeea16bb9ec084",
+      "fold-4/shared-s84001.json": "7af582ac19422592bff897be93889c05c4ea16682f135683f672ab0e4f6e859e"
+    },
+    "mv92": {
+      "vectors.npz": "9a4e1dab2a16a8c8c3fce0468b4f9813cbff7555633621a66a508901007f7939"
+    },
+    "mv106": {
+      "pairs_manifest.json": "70d29f5a1373dedf4b479d0cfd31c1387fbd0d802fac403c8b159d7435d65b06",
+      "rewrites_qwen4_35b.jsonl": "ff293221f2c3daaebdfdaf840bb238542c4f6f30fc65453971c0c679d26de376",
+      "rewrites_qwen38_27b.jsonl": "74db8c87415656671bb3c10b6d0ab8cedce522bdaa95b2129059e55a57da7381",
+      "rewrite_embeddings.npz": "524057632702c117d3df2c24a1354c6c5e087b1c6ceefab0d45aebde36d81d21",
+      "results.json": "cac43ca955ad8393265545bc123f6d5447fef1bd3294466b3447b16073e0af1f"
+    },
+    "mv109": {
+      "modernbert_oof_predictions.npz": "943689982e3f4ae6c058f20fe508af1da84d4a90c4b7c8f13de0e068a1bc3df5",
+      "results.json": "3052a317d8bb24b3ce764d029129d55412f89f333b2c0234bc00ba77978e4684"
+    },
+    "modernbert_large": {
+      "config.json": "55dca68059e98f0debf8eb63ab355c451c65b1f5d90fdca4754113fdaadd2cca",
+      "model.safetensors": "44510fec5d3a81a1877f225637b869495f18e55f6f23a09abb9be0acc030295f",
+      "special_tokens_map.json": "ea97ecdbcc73713039d8d64dbb05e3689495c96657fbd9a18f5bed381be81049",
+      "tokenizer.json": "9fd55248d51d33976b324fc11592e28071da7d41e0e9401dfb7082e30574b7b1",
+      "tokenizer_config.json": "3cd2017ff46d0a527e5d39cae39272eccfa1f19bb9f89b05d166aab2e38354e2"
+    },
+    "bge_m3": {
+      "config.json": "26159e7ad065073448460117eb24b7a4572f6f4e78eadff65dc0a11c052449fa",
+      "tokenizer.json": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08",
+      "tokenizer_config.json": "a62b2b6784f990259fddef5f16388693a8043be4f69179e6a5257eeb3f9abac4",
+      "special_tokens_map.json": "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835",
+      "sentencepiece.bpe.model": "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865",
+      "pytorch_model.bin": "b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38"
+    }
+  }
+}
