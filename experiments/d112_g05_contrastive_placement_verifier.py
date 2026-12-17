@@ -28,6 +28,8 @@ Caller: its own command line, unwired in product code by design until G-05 passe
 from __future__ import annotations
 
 import argparse
+import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -82,6 +84,36 @@ STEP2_ONLY_FILES = (
     'verify_summary_qwen38_27b.json',
     'results.json',
 )
+
+AMENDMENT1_INTACT_FILES = (
+    'freeze-superseded-a533.json',
+    'contrastive_qwen38_27b.jsonl',
+    'verify_summary_qwen38_27b.json',
+    'verify_summary_qwen4_35b_pre_amendment.json',
+)
+AMENDMENT1_PREFIX_FILE = 'contrastive_qwen4_35b.jsonl'
+AMENDMENT1_STEP1_FILES = (
+    'contrastive_qwen38_27b.jsonl',
+    'contrastive_qwen4_35b.jsonl',
+    'freeze-superseded-a533.json',
+    'freeze.json',
+    'verify_summary_qwen38_27b.json',
+    'verify_summary_qwen4_35b.json',
+    'verify_summary_qwen4_35b_pre_amendment.json',
+)
+DEFAULT_AMENDMENT1_EXPECTED: dict[str, object] = {
+    'intact_sha256': {
+        'freeze-superseded-a533.json': '66c5cdb2642948205cbae7c3d2542ef2cd4f08490b60496c13df113395ff0dee',
+        'contrastive_qwen38_27b.jsonl': '077e5d8f1999a9301ac2a4224856d13d18de4111ce5815b953969b251237edb0',
+        'verify_summary_qwen38_27b.json': '7580fd18d1384bf8376b63de03885d64f94e26b208d0c3bc8b2870b95a7cfd11',
+        'verify_summary_qwen4_35b_pre_amendment.json': '0ce6b4f2684e2caa5b7507b210b7b32b808d7fcb62ed445e1c4175f89327c840',
+    },
+    'prefix': {
+        'file': AMENDMENT1_PREFIX_FILE,
+        'n_bytes': 501002,
+        'prefix_sha256': 'eff5f0146a4045ba5f92cea64ec165ac9eef4d9f463672261567aadf302f7dfc',
+    },
+}
 
 MV108_PINNED_FILES = (
     'freeze.json',
@@ -212,6 +244,20 @@ CONTRASTIVE_JSON_SCHEMA = {
         'additionalProperties': False,
     },
 }
+
+
+def build_contrastive_json_schema(n_paragraphs: int, target_para_idx: int) -> dict:
+    """Build a fresh per-item JSON schema constraining best_alt_para_idx to {-1} U ({0..n-1} \\ {target})."""
+    if not slow._is_strict_int(n_paragraphs) or n_paragraphs < 2:
+        raise ValueError(f'n_paragraphs must be an int >= 2, got {n_paragraphs!r}')
+    if not slow._is_strict_int(target_para_idx) or not (0 <= target_para_idx < n_paragraphs):
+        raise ValueError(f'target_para_idx must be an int in [0, {n_paragraphs}), got {target_para_idx!r}')
+    schema = copy.deepcopy(CONTRASTIVE_JSON_SCHEMA)
+    schema['schema']['properties']['best_alt_para_idx'] = {
+        'type': 'integer',
+        'enum': [-1] + [i for i in range(n_paragraphs) if i != target_para_idx],
+    }
+    return schema
 
 DISCLAIMER = (
     'Strictly LLM-built/provisional D-112 G-05 placement contrastive Stage-2 verifier rescue '
@@ -485,6 +531,165 @@ def verify_inputs(
     return {'upstream_sha256': upstream_sha256}
 
 
+def _sha256_prefix(path: Path, n_bytes: int | None = None) -> tuple[int, str]:
+    """Stream raw bytes of ``path`` (never parses JSON/JSONL) and return (total_size, sha256_of_prefix)."""
+    p = Path(path)
+    if not p.is_file():
+        raise SystemExit(f'refused: missing required preserved file {p}')
+    total_size = p.stat().st_size
+    if n_bytes is not None and total_size < n_bytes:
+        raise SystemExit(
+            f'refused: {p.name} truncated to {total_size} bytes (expected >= {n_bytes} preserved prefix bytes)'
+        )
+    remaining = total_size if n_bytes is None else n_bytes
+    h = hashlib.sha256()
+    with p.open('rb') as fh:
+        while remaining > 0:
+            chunk = fh.read(min(65536, remaining))
+            if not chunk:
+                raise SystemExit(f'refused: unexpected EOF while hashing prefix of {p.name}')
+            h.update(chunk)
+            remaining -= len(chunk)
+    return total_size, h.hexdigest()
+
+
+def _build_amendment1_manifest(
+    out: Path,
+    expected_amendment1: dict[str, object] | None,
+) -> dict:
+    """Hash preserved A533 files as raw bytes ONLY (0 JSON/JSONL parsing) for D-034 Amendment 1."""
+    if (out / 'results.json').exists():
+        raise SystemExit('refused: Step 2 evaluate output results.json already exists; Amendment 1 must precede evaluate()')
+    present = sorted(p.name for p in out.iterdir())
+    unexpected = [name for name in present if name not in AMENDMENT1_STEP1_FILES]
+    if unexpected:
+        raise SystemExit(f'refused: unexpected files in Amendment 1 out dir: {unexpected}')
+
+    exp_intact = (
+        expected_amendment1.get('intact_sha256')
+        if isinstance(expected_amendment1, dict)
+        else None
+    )
+    intact_hashes: dict[str, str] = {}
+    for fname in AMENDMENT1_INTACT_FILES:
+        fpath = out / fname
+        if not fpath.is_file():
+            raise SystemExit(f'refused: missing required Amendment 1 preserved file {fpath}')
+        digest = mtm._sha256_file(fpath)
+        if isinstance(exp_intact, dict) and fname in exp_intact and digest != exp_intact[fname]:
+            raise SystemExit(
+                f'refused: Amendment 1 preserved file {fname} sha256 mismatch '
+                f'(got {digest}, expected {exp_intact[fname]})'
+            )
+        intact_hashes[fname] = digest
+
+    cur_q4_sum = out / 'verify_summary_qwen4_35b.json'
+    if not cur_q4_sum.is_file():
+        raise SystemExit(f'refused: missing {cur_q4_sum} before Amendment 1 freeze')
+    if mtm._sha256_file(cur_q4_sum) != intact_hashes['verify_summary_qwen4_35b_pre_amendment.json']:
+        raise SystemExit(
+            'refused: verify_summary_qwen4_35b.json does not match verify_summary_qwen4_35b_pre_amendment.json'
+        )
+
+    prefix_bytes, prefix_sha = _sha256_prefix(out / AMENDMENT1_PREFIX_FILE, n_bytes=None)
+    exp_prefix = expected_amendment1.get('prefix') if isinstance(expected_amendment1, dict) else None
+    if isinstance(exp_prefix, dict):
+        if prefix_bytes != exp_prefix.get('n_bytes') or prefix_sha != exp_prefix.get('prefix_sha256'):
+            raise SystemExit(
+                f'refused: Amendment 1 preserved prefix {AMENDMENT1_PREFIX_FILE} mismatch '
+                f'(got {prefix_bytes} bytes {prefix_sha}, expected {exp_prefix.get("n_bytes")} bytes '
+                f'{exp_prefix.get("prefix_sha256")})'
+            )
+
+    return {
+        'version': f'{VERSION}-amendment1',
+        'pre_evaluate': True,
+        'evaluate_run': False,
+        'amendment_1_resume_pending': True,
+        'reason': (
+            'Per-item enum JSON schema for best_alt_para_idx '
+            '({-1} U ({0..n_paragraphs-1} \\ {target_para_idx})) '
+            'to prevent deterministic out-of-range/self-index schema_validation_failed '
+            'on 1/989 qwen4_35b item observed in R313/A533 before any evaluate() call.'
+        ),
+        'per_item_schema_builder': 'build_contrastive_json_schema(n_paragraphs, target_para_idx)',
+        'superseded_freeze_file': 'freeze-superseded-a533.json',
+        'superseded_freeze_sha256': intact_hashes['freeze-superseded-a533.json'],
+        'a533_completed_items_preserved': {
+            'qwen38_27b_ok': 989,
+            'qwen4_35b_ok': 988,
+            'qwen4_35b_failed': 1,
+        },
+        'preserved_intact_sha256': intact_hashes,
+        'preserved_prefix': {
+            'file': AMENDMENT1_PREFIX_FILE,
+            'n_bytes': prefix_bytes,
+            'prefix_sha256': prefix_sha,
+        },
+    }
+
+
+def _verify_amendment1_manifest(
+    out: Path,
+    am1: object,
+    *,
+    present: list[str],
+    allow_step2_outputs: bool,
+) -> None:
+    """Fail-closed raw-byte verification of D-034 Amendment 1 preserved files & prefix."""
+    if not isinstance(am1, dict):
+        raise SystemExit('refused: freeze.json amendment_1 must be a dict')
+    intact_map = am1.get('preserved_intact_sha256')
+    if not isinstance(intact_map, dict) or set(intact_map) != set(AMENDMENT1_INTACT_FILES):
+        raise SystemExit('refused: freeze.json amendment_1 missing preserved_intact_sha256 entries')
+    pref = am1.get('preserved_prefix')
+    if (
+        not isinstance(pref, dict)
+        or pref.get('file') != AMENDMENT1_PREFIX_FILE
+        or not slow._is_strict_int(pref.get('n_bytes'))
+        or pref['n_bytes'] < 0
+        or not isinstance(pref.get('prefix_sha256'), str)
+    ):
+        raise SystemExit('refused: freeze.json amendment_1 malformed preserved_prefix')
+
+    if not allow_step2_outputs and present != sorted(AMENDMENT1_STEP1_FILES):
+        raise SystemExit(
+            f'refused: Amendment 1 Step 1 out dir must contain strictly {list(AMENDMENT1_STEP1_FILES)}, '
+            f'found {present}'
+        )
+
+    for fname in AMENDMENT1_INTACT_FILES:
+        exp_sha = intact_map.get(fname)
+        fpath = out / fname
+        if not isinstance(exp_sha, str) or not fpath.is_file():
+            raise SystemExit(f'refused: missing Amendment 1 preserved file {fpath}')
+        actual_sha = mtm._sha256_file(fpath)
+        if actual_sha != exp_sha:
+            raise SystemExit(
+                f'refused: Amendment 1 preserved file {fname} sha256 mismatch '
+                f'(got {actual_sha}, expected {exp_sha})'
+            )
+
+    n_bytes = int(pref['n_bytes'])
+    actual_bytes, actual_prefix_sha = _sha256_prefix(out / AMENDMENT1_PREFIX_FILE, n_bytes=n_bytes)
+    if not allow_step2_outputs and actual_bytes != n_bytes:
+        raise SystemExit(
+            f'refused: {AMENDMENT1_PREFIX_FILE} has {actual_bytes} bytes before Step 2 resume '
+            f'(expected exact {n_bytes} bytes)'
+        )
+    if actual_prefix_sha != pref['prefix_sha256']:
+        raise SystemExit(
+            f'refused: {AMENDMENT1_PREFIX_FILE} preserved {n_bytes}-byte prefix sha256 mismatch '
+            f'(got {actual_prefix_sha}, expected {pref["prefix_sha256"]})'
+        )
+    if not allow_step2_outputs:
+        cur_q4_sum = out / 'verify_summary_qwen4_35b.json'
+        if not cur_q4_sum.is_file() or mtm._sha256_file(cur_q4_sum) != intact_map['verify_summary_qwen4_35b_pre_amendment.json']:
+            raise SystemExit(
+                'refused: verify_summary_qwen4_35b.json diverged from pre-amendment snapshot before Step 2 resume'
+            )
+
+
 def freeze(
     mv108_dir: Path = MV108_DIR,
     mv103_dir: Path = MV103_DIR,
@@ -492,16 +697,24 @@ def freeze(
     out: Path = OUT,
     record_path: Path | None = RECORD,
     expected_sha256: dict[str, dict[str, str]] | None = DEFAULT_EXPECTED_SHA256,
+    amendment_1: bool = False,
+    expected_amendment1: dict[str, object] | None = DEFAULT_AMENDMENT1_EXPECTED,
 ) -> dict:
     """Step 1 D-034 blind freeze: hashes 9 upstream files as raw bytes ONLY and writes strictly freeze.json."""
     out = Path(out)
     resolved_out = out.resolve()
     if resolved_out.is_relative_to(mtm.REPO) and not resolved_out.is_relative_to(mtm.REPO / 'output'):
         raise SystemExit('refused: output folder must lie outside tracked repository files (use output/...)')
-    for fname in STEP2_ONLY_FILES:
-        if (out / fname).exists():
-            raise SystemExit(f'refused: Step 2 output already exists at {out / fname}')
-    out.mkdir(mode=0o700, parents=True, exist_ok=True)
+    amendment1_manifest: dict | None = None
+    if amendment_1:
+        if not out.is_dir():
+            raise SystemExit(f'refused: Amendment 1 out dir does not exist: {out}')
+        amendment1_manifest = _build_amendment1_manifest(out, expected_amendment1)
+    else:
+        for fname in STEP2_ONLY_FILES:
+            if (out / fname).exists():
+                raise SystemExit(f'refused: Step 2 output already exists at {out / fname}')
+        out.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     verified = verify_inputs(
         mv108_dir=mv108_dir,
@@ -596,6 +809,8 @@ def freeze(
         'code_sha256': code_sha,
         'upstream_sha256': verified['upstream_sha256'],
     }
+    if amendment1_manifest is not None:
+        freeze_obj['amendment_1'] = amendment1_manifest
 
     frz_path = out / 'freeze.json'
     ood._atomic_json(frz_path, freeze_obj)
@@ -636,8 +851,16 @@ def verify_freeze(
         raise SystemExit('refused: Step 1 freeze.json bootstrap_draws mismatch')
 
     present = sorted(p.name for p in out.iterdir())
-    if not allow_step2_outputs and present != sorted(STEP1_FILES):
-        raise SystemExit(f'refused: Step 1 out dir must contain strictly {list(STEP1_FILES)}, found {present}')
+    if 'amendment_1' in frz:
+        _verify_amendment1_manifest(
+            out,
+            frz['amendment_1'],
+            present=present,
+            allow_step2_outputs=allow_step2_outputs,
+        )
+    else:
+        if not allow_step2_outputs and present != sorted(STEP1_FILES):
+            raise SystemExit(f'refused: Step 1 out dir must contain strictly {list(STEP1_FILES)}, found {present}')
     if 'freeze.json' not in present:
         raise SystemExit('refused: missing required Step 1 file freeze.json')
 
@@ -774,6 +997,7 @@ def verify(
         usr_p = format_contrastive_prompt(item)
         n_paras = int(item['n_paragraphs'])
         t_p = int(item['target_para_idx'])
+        item_schema = build_contrastive_json_schema(n_paras, t_p)
         prompt_chars = slow._assert_prompt_within_cap(sys_p, usr_p, cap=PROMPT_MAX_CHARS)
 
         last_err: str | None = None
@@ -788,7 +1012,7 @@ def verify(
                 resolved_model,
                 sys_p,
                 usr_p,
-                json_schema=CONTRASTIVE_JSON_SCHEMA,
+                json_schema=item_schema,
                 max_tokens=arm_max_tokens,
                 timeout=HTTP_TIMEOUT,
             )
@@ -1319,7 +1543,9 @@ def main(argv: list[str] | None = None) -> int:
     for name in ('freeze', 'verify-freeze', 'verify', 'evaluate'):
         sp = sub.add_parser(name)
         _add_common(sp)
-        if name == 'verify-freeze':
+        if name == 'freeze':
+            sp.add_argument('--amendment-1', action='store_true')
+        elif name == 'verify-freeze':
             sp.add_argument('--allow-step2-outputs', action='store_true')
         elif name == 'verify':
             sp.add_argument('--model-arm', choices=MODEL_ARMS, required=True)
@@ -1338,8 +1564,14 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if args.cmd == 'freeze':
-        res = freeze(**common)
-        print(json.dumps({'ok': True, 'row': ROW, 'step2_run': res['step2_run'], 'out': str(args.out)}))
+        res = freeze(**common, amendment_1=args.amendment_1)
+        print(json.dumps({
+            'ok': True,
+            'row': ROW,
+            'step2_run': res['step2_run'],
+            'amendment_1': 'amendment_1' in res,
+            'out': str(args.out),
+        }))
     elif args.cmd == 'verify-freeze':
         res = verify_freeze(**common, allow_step2_outputs=args.allow_step2_outputs)
         print(json.dumps({

@@ -1,6 +1,6 @@
 {
   "status": "frozen",
-  "freeze_sha256": "66c5cdb2642948205cbae7c3d2542ef2cd4f08490b60496c13df113395ff0dee",
+  "freeze_sha256": "7a1f027b1b2d7dca500296f9906a189adb0e04b6f51b7b10e61710d6882c8d6b",
   "gate": "d112_g05_contrastive_placement_verifier",
   "row": "MV-111",
   "decision": "D-112",
@@ -217,7 +217,7 @@
     "evaluate": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-111 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g05_contrastive_placement_verifier evaluate --out /work/embed-write/output/moves/mv111-r313 --record experiments/preregistration/d112_g05_contrastive_placement_verifier.json"
   },
   "code_sha256": {
-    "d112_g05_contrastive_placement_verifier.py": "1769f40a89124656f314155f0a60dc8c250cbdb63cb5e75772a22a8e444cd5d7",
+    "d112_g05_contrastive_placement_verifier.py": "31ec2e20b8490c219d33c0adfdf9051268b9179497c5de203b912709bc0d8ce4",
     "d112_mv102_zero_trunc_funnel_placement.py": "0c995772f8cfc98e413075b6e210136ac85f5deceda337a93804db39ffb47bcf",
     "d112_mv99_long_context_multiseed_misplacement.py": "65312be4fa6a6fa33e9eb03c83440e333260fc5e17cf92895c4cb7b33df5c103",
     "d112_mv99_funnel_and_decoupled_grounding.py": "61e1dca7c6749c18a4d70a57e65c433afe3c7016a176f88f698845e7007ab749",
@@ -249,6 +249,32 @@
       "part_a_qwen4_35b.jsonl": "62009c8df73ef648d40853ec1a757beb252273fb2eec47790b306852f4a281fc",
       "part_a_qwen38_27b.jsonl": "e2f71b27c0334b69c2a39bd983493f9bb934293b7bc12fc01f74edb74e68f29f",
       "results.json": "91d029cd7392db7387157a1fe2e3fefc0e13bf6338bfbbfa23de28ec4d00e074"
+    }
+  },
+  "amendment_1": {
+    "version": "d112-g05-contrastive-placement-verifier-v1-amendment1",
+    "pre_evaluate": true,
+    "evaluate_run": false,
+    "amendment_1_resume_pending": true,
+    "reason": "Per-item enum JSON schema for best_alt_para_idx ({-1} U ({0..n_paragraphs-1} \\ {target_para_idx})) to prevent deterministic out-of-range/self-index schema_validation_failed on 1/989 qwen4_35b item observed in R313/A533 before any evaluate() call.",
+    "per_item_schema_builder": "build_contrastive_json_schema(n_paragraphs, target_para_idx)",
+    "superseded_freeze_file": "freeze-superseded-a533.json",
+    "superseded_freeze_sha256": "66c5cdb2642948205cbae7c3d2542ef2cd4f08490b60496c13df113395ff0dee",
+    "a533_completed_items_preserved": {
+      "qwen38_27b_ok": 989,
+      "qwen4_35b_ok": 988,
+      "qwen4_35b_failed": 1
+    },
+    "preserved_intact_sha256": {
+      "freeze-superseded-a533.json": "66c5cdb2642948205cbae7c3d2542ef2cd4f08490b60496c13df113395ff0dee",
+      "contrastive_qwen38_27b.jsonl": "077e5d8f1999a9301ac2a4224856d13d18de4111ce5815b953969b251237edb0",
+      "verify_summary_qwen38_27b.json": "7580fd18d1384bf8376b63de03885d64f94e26b208d0c3bc8b2870b95a7cfd11",
+      "verify_summary_qwen4_35b_pre_amendment.json": "0ce6b4f2684e2caa5b7507b210b7b32b808d7fcb62ed445e1c4175f89327c840"
+    },
+    "preserved_prefix": {
+      "file": "contrastive_qwen4_35b.jsonl",
+      "n_bytes": 501002,
+      "prefix_sha256": "eff5f0146a4045ba5f92cea64ec165ac9eef4d9f463672261567aadf302f7dfc"
     }
   }
 }
