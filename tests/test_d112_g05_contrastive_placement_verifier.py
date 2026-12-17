@@ -548,6 +548,178 @@ class TestMV111ContrastivePlacementVerifier(unittest.TestCase):
             self.assertEqual(vb['mv111_contrastive_vs_generic_prompt_verdict'], 'contrastive_neutral_or_worse_than_generic')
             self.assertEqual(vb['mv111_target_para_hit_verdict'], 'target_para_hit_below_80pct')
 
+    def test_build_contrastive_json_schema_per_item_enum_and_validation(self) -> None:
+        # Module constant remains intact for backward compatibility
+        self.assertEqual(
+            mv111.CONTRASTIVE_JSON_SCHEMA['schema']['properties']['best_alt_para_idx'],
+            {'type': 'integer', 'minimum': -1},
+        )
+
+        # Valid (n_paragraphs, target_para_idx) cases including the A533 shape (19, 14)
+        for n_paras, t_idx in ((2, 0), (2, 1), (3, 1), (19, 14)):
+            sc = mv111.build_contrastive_json_schema(n_paras, t_idx)
+            expected_enum = [-1] + [i for i in range(n_paras) if i != t_idx]
+            prop = sc['schema']['properties']['best_alt_para_idx']
+            self.assertEqual(prop, {'type': 'integer', 'enum': expected_enum})
+            self.assertNotIn(t_idx, prop['enum'])
+            self.assertIn(-1, prop['enum'])
+            self.assertNotIn(n_paras, prop['enum'])
+            # Fresh copy: mutating returned schema must not mutate module constant
+            prop['enum'].append(999)
+            self.assertEqual(
+                mv111.CONTRASTIVE_JSON_SCHEMA['schema']['properties']['best_alt_para_idx'],
+                {'type': 'integer', 'minimum': -1},
+            )
+
+        # Invalid inputs fail closed with ValueError
+        for bad_n, bad_t in (
+            (1, 0),
+            (0, 0),
+            (-2, 0),
+            (3, -1),
+            (3, 3),
+            (3, 10),
+            (True, 0),
+            (3, False),
+            (3, True),
+        ):
+            with self.assertRaises(ValueError, msg=f'should reject ({bad_n!r}, {bad_t!r})'):
+                mv111.build_contrastive_json_schema(bad_n, bad_t)  # type: ignore[arg-type]
+
+    def test_verify_sends_per_item_enum_schema_for_smoke_and_funnel_items(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_synthetic_mv111_fixture(Path(td))
+            mv111.freeze(**_common_kwargs(fx))
+            funnel_items = fx['manifest108']['part_a']['funnel_items']
+            smoke_items = mv111._synthetic_smoke_items()
+            expected_items = list(smoke_items) + list(funnel_items)
+
+            def _handler(_req_idx: int, body: dict):
+                enum_vals = body['response_format']['json_schema']['schema']['properties']['best_alt_para_idx']['enum']
+                alt_p = enum_vals[1] if len(enum_vals) > 1 else -1
+                payload = {
+                    'current_para_fit': 4,
+                    'best_alt_para_idx': alt_p,
+                    'best_alt_para_fit': 6,
+                    'removal_improves_current_para': 5,
+                    'misplaced_flag': False,
+                    'reason_code': mv111.CONTRASTIVE_REASON_CODES[0],
+                }
+                return 200, {'choices': [{'message': {'content': json.dumps(payload)}, 'finish_reason': 'stop'}]}
+
+            server, url, state = _start_fake_llm_server(_handler)
+            try:
+                summary = mv111.verify(
+                    'qwen4_35b',
+                    **_common_kwargs(fx),
+                    base_url=url,
+                    model='c0.qwen4-35b-a3b-iq4',
+                    allow_loopback_test=True,
+                    backoff_base=0.0,
+                )
+            finally:
+                server.shutdown()
+                server.server_close()
+
+            self.assertEqual(summary['items_ok'], len(funnel_items))
+            self.assertEqual(len(state['requests']), len(expected_items))
+            for req, item in zip(state['requests'], expected_items):
+                n_p = int(item['n_paragraphs'])
+                t_p = int(item['target_para_idx'])
+                expected_enum = [-1] + [i for i in range(n_p) if i != t_p]
+                sent_prop = req['body']['response_format']['json_schema']['schema']['properties']['best_alt_para_idx']
+                self.assertEqual(sent_prop, {'type': 'integer', 'enum': expected_enum})
+
+    def test_amendment1_freeze_and_verify_freeze_prefix_preservation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            fx = _build_synthetic_mv111_fixture(Path(td), opaque_bytes_for_blindness=True)
+            out_dir = fx['mv111_out']
+            out_dir.mkdir(parents=True, exist_ok=True)
+
+            # Populate opaque non-JSON bytes to prove strict raw-byte hashing (0 JSON/JSONL parsing, 0 np.load)
+            superseded_bytes = b'\x00\xffOPAQUE_FREEZE_SUPERSEDED_A533'
+            q38_jsonl_bytes = b'\x00\xffOPAQUE_QWEN38_JSONL_989_OK\n'
+            q38_sum_bytes = b'\x00\xffOPAQUE_QWEN38_SUMMARY'
+            q4_sum_bytes = b'\x00\xffOPAQUE_QWEN4_SUMMARY_PRE_AMEND'
+            q4_prefix_bytes = b'\x00\xffOPAQUE_QWEN4_JSONL_988_OK_1_ERR\n'
+
+            (out_dir / 'freeze-superseded-a533.json').write_bytes(superseded_bytes)
+            (out_dir / 'contrastive_qwen38_27b.jsonl').write_bytes(q38_jsonl_bytes)
+            (out_dir / 'verify_summary_qwen38_27b.json').write_bytes(q38_sum_bytes)
+            (out_dir / 'verify_summary_qwen4_35b_pre_amendment.json').write_bytes(q4_sum_bytes)
+            (out_dir / 'verify_summary_qwen4_35b.json').write_bytes(q4_sum_bytes)
+            (out_dir / 'contrastive_qwen4_35b.jsonl').write_bytes(q4_prefix_bytes)
+
+            exp_am1 = {
+                'intact_sha256': {
+                    'freeze-superseded-a533.json': _sha256_file(out_dir / 'freeze-superseded-a533.json'),
+                    'contrastive_qwen38_27b.jsonl': _sha256_file(out_dir / 'contrastive_qwen38_27b.jsonl'),
+                    'verify_summary_qwen38_27b.json': _sha256_file(out_dir / 'verify_summary_qwen38_27b.json'),
+                    'verify_summary_qwen4_35b_pre_amendment.json': _sha256_file(
+                        out_dir / 'verify_summary_qwen4_35b_pre_amendment.json'
+                    ),
+                },
+                'prefix': {
+                    'file': 'contrastive_qwen4_35b.jsonl',
+                    'n_bytes': len(q4_prefix_bytes),
+                    'prefix_sha256': _sha256_file(out_dir / 'contrastive_qwen4_35b.jsonl'),
+                },
+            }
+
+            # Refuse amendment_1 freeze if evaluate output results.json already exists
+            (out_dir / 'results.json').write_bytes(b'{}')
+            with self.assertRaises(SystemExit):
+                mv111.freeze(**_common_kwargs(fx), amendment_1=True, expected_amendment1=exp_am1)
+            (out_dir / 'results.json').unlink()
+
+            with mock.patch.object(np, 'load', side_effect=AssertionError('np.load forbidden in Step 1')):
+                frz = mv111.freeze(**_common_kwargs(fx), amendment_1=True, expected_amendment1=exp_am1)
+                ver = mv111.verify_freeze(**_common_kwargs(fx), allow_step2_outputs=False)
+
+            self.assertTrue(ver['ok'])
+            self.assertIs(frz['step2_run'], False)
+            self.assertEqual(frz['requests_sent'], 0)
+            self.assertIn('amendment_1', frz)
+            self.assertEqual(frz['amendment_1']['preserved_prefix']['n_bytes'], len(q4_prefix_bytes))
+            self.assertEqual(
+                frz['amendment_1']['preserved_prefix']['prefix_sha256'],
+                exp_am1['prefix']['prefix_sha256'],
+            )
+            self.assertEqual(frz['amendment_1']['preserved_intact_sha256'], exp_am1['intact_sha256'])
+
+            # Appending 1 new resumed ok JSONL line to contrastive_qwen4_35b.jsonl:
+            # fails when allow_step2_outputs=False, passes when allow_step2_outputs=True
+            resumed_line = b'{"item_id": "resumed_1", "status": "ok"}\n'
+            (out_dir / 'contrastive_qwen4_35b.jsonl').write_bytes(q4_prefix_bytes + resumed_line)
+            (out_dir / 'verify_summary_qwen4_35b.json').write_bytes(b'{"items_ok": 1, "items_failed": 0}\n')
+            with self.assertRaises(SystemExit):
+                mv111.verify_freeze(**_common_kwargs(fx), allow_step2_outputs=False)
+            ver_step2 = mv111.verify_freeze(**_common_kwargs(fx), allow_step2_outputs=True)
+            self.assertTrue(ver_step2['ok'])
+
+            # Mutating any byte in the preserved prefix fails closed even when allow_step2_outputs=True
+            mutated_prefix = b'\x01' + q4_prefix_bytes[1:] + resumed_line
+            (out_dir / 'contrastive_qwen4_35b.jsonl').write_bytes(mutated_prefix)
+            with self.assertRaises(SystemExit):
+                mv111.verify_freeze(**_common_kwargs(fx), allow_step2_outputs=True)
+
+            # Truncating below n_bytes fails closed
+            (out_dir / 'contrastive_qwen4_35b.jsonl').write_bytes(q4_prefix_bytes[:-1])
+            with self.assertRaises(SystemExit):
+                mv111.verify_freeze(**_common_kwargs(fx), allow_step2_outputs=True)
+
+            # Restore valid qwen4_35b, then mutate preserved qwen38_27b -> fails closed
+            (out_dir / 'contrastive_qwen4_35b.jsonl').write_bytes(q4_prefix_bytes + resumed_line)
+            (out_dir / 'contrastive_qwen38_27b.jsonl').write_bytes(b'TAMPERED' + q38_jsonl_bytes[8:])
+            with self.assertRaises(SystemExit):
+                mv111.verify_freeze(**_common_kwargs(fx), allow_step2_outputs=True)
+
+            # Restore qwen38_27b, then mutate freeze-superseded-a533.json -> fails closed
+            (out_dir / 'contrastive_qwen38_27b.jsonl').write_bytes(q38_jsonl_bytes)
+            (out_dir / 'freeze-superseded-a533.json').write_bytes(b'TAMPERED' + superseded_bytes[8:])
+            with self.assertRaises(SystemExit):
+                mv111.verify_freeze(**_common_kwargs(fx), allow_step2_outputs=True)
+
 
 if __name__ == '__main__':
     unittest.main()
