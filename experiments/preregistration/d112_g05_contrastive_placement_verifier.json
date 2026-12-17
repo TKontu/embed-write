@@ -1,0 +1,254 @@
+{
+  "status": "frozen",
+  "freeze_sha256": "66c5cdb2642948205cbae7c3d2542ef2cd4f08490b60496c13df113395ff0dee",
+  "gate": "d112_g05_contrastive_placement_verifier",
+  "row": "MV-111",
+  "decision": "D-112",
+  "strategic_decision": "D-115",
+  "version": "d112-g05-contrastive-placement-verifier-v1",
+  "provisional_rehearsal": true,
+  "not_g05_pass": true,
+  "not_mv46_final_scheme": true,
+  "disclaimer": "Strictly LLM-built/provisional D-112 G-05 placement contrastive Stage-2 verifier rescue (MV-108 exact 989-candidate zero-truncation r85 funnel -> contrastive fit-margin & counterfactual-removal local-LLM verifier qwen4-35b-a3b-iq4 + qwen3.8-27b-hq & two-layer OOF fusion; Round 222, D-023, D-034, D-039, D-069, D-074, D-081, D-089, D-102, D-108, D-110, D-112, D-115, I9) on MV-91..MV-108 exact 5,208-item placement denominator (246 planted positives + 4,962 unperturbed negatives across 246 multi-paragraph sections / 24 non-MV-33 discovery docs / 5 verbatim folds; private test_half completely untouched; 100% offline/local $0.00 USD cloud spend). NOT a G-05 pass and NOT MV-46 final operator-edited scheme; carries zero expert/operator judgment; decides nothing for MV-33, MV-43, MV-44, or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "gpu_fits_run": 0,
+  "requests_sent": 0,
+  "cloud_spend_usd": 0.0,
+  "model_arms": {
+    "qwen4_35b": {
+      "claim": "llm=qwen4-35b-a3b-iq4",
+      "default_alias": "c0.qwen4-35b-a3b-iq4",
+      "estimate": "120m",
+      "max_tokens": 16384
+    },
+    "qwen38_27b": {
+      "claim": "llm=qwen3.8-27b-hq",
+      "default_alias": "c0.qwen3.8-27b-hq",
+      "estimate": "180m",
+      "max_tokens": 8192
+    }
+  },
+  "llm_spec": {
+    "model_env": "GQ_MODEL",
+    "temperature": 0.0,
+    "max_tokens_by_arm": {
+      "qwen4_35b": 16384,
+      "qwen38_27b": 8192
+    },
+    "prompt_max_chars": 32000,
+    "max_attempts": 3,
+    "http_timeout_s": 600.0,
+    "smoke_items": 2,
+    "strip_think_before_json": true,
+    "d089_unload_required": true
+  },
+  "prompts": {
+    "contrastive_system": "You are an academic writing editor evaluating sentence placement via contrastive paragraph fit and counterfactual removal. You will be given a section divided into 0-based numbered paragraphs P0..P(m-1). Exactly one sentence is wrapped in <<<TARGET>>> ... <<</TARGET>>> inside its current paragraph. Perform two explicit tests:\n1. Contrastive fit: rate how coherently the target sentence fits in its CURRENT paragraph (0..10), identify the single BEST alternative paragraph index (0-based integer != current paragraph, or -1 if no alternative paragraph fits better), and rate how coherently the target sentence would fit in that best alternative paragraph (0..10; if best_alt_para_idx is -1, rate the best alternative paragraph fit 0..10 anyway).\n2. Counterfactual removal: rate how much REMOVING the target sentence improves the coherence and logical flow of its current paragraph (0 = removing it breaks flow or leaves an obvious gap; 10 = removing it makes the current paragraph clearly smoother and more coherent).\nRespond with ONLY a valid JSON object matching this exact schema:\n{\"current_para_fit\": <integer 0..10>, \"best_alt_para_idx\": <integer -1 or 0..m-1 != current>, \"best_alt_para_fit\": <integer 0..10>, \"removal_improves_current_para\": <integer 0..10>, \"misplaced_flag\": <boolean>, \"reason_code\": <string>}\nAllowed reason_code values: belongs_in_current_paragraph, clear_topic_mismatch_better_alt, disrupts_local_flow_and_fits_alt, method_or_result_out_of_place, borderline_or_transitional.",
+    "contrastive_user_template": "Section paragraphs (0-based indices P0..P{max_para_idx}; target sentence is currently in P{target_para_idx}):\n\n{paragraphs_block}\n\nReturn ONLY the JSON object with keys \"current_para_fit\", \"best_alt_para_idx\", \"best_alt_para_fit\", \"removal_improves_current_para\", \"misplaced_flag\", and \"reason_code\".",
+    "contrastive_json_schema": {
+      "name": "mv111_contrastive_placement_verdict",
+      "strict": true,
+      "schema": {
+        "type": "object",
+        "properties": {
+          "current_para_fit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "best_alt_para_idx": {
+            "type": "integer",
+            "minimum": -1
+          },
+          "best_alt_para_fit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "removal_improves_current_para": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "misplaced_flag": {
+            "type": "boolean"
+          },
+          "reason_code": {
+            "type": "string",
+            "enum": [
+              "belongs_in_current_paragraph",
+              "clear_topic_mismatch_better_alt",
+              "disrupts_local_flow_and_fits_alt",
+              "method_or_result_out_of_place",
+              "borderline_or_transitional"
+            ]
+          }
+        },
+        "required": [
+          "current_para_fit",
+          "best_alt_para_idx",
+          "best_alt_para_fit",
+          "removal_improves_current_para",
+          "misplaced_flag",
+          "reason_code"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "contrastive_reason_codes": [
+      "belongs_in_current_paragraph",
+      "clear_topic_mismatch_better_alt",
+      "disrupts_local_flow_and_fits_alt",
+      "method_or_result_out_of_place",
+      "borderline_or_transitional"
+    ],
+    "derived_score_formula": "((best_alt_para_fit - current_para_fit + 10.0) / 20.0 + (removal_improves_current_para / 10.0)) / 2.0 (clamped to [0.0, 1.0]; 0.0 outside funnel)"
+  },
+  "evaluation_spec": {
+    "denominator": "exact_mv91_through_mv108_5208_items",
+    "funnel_source": "exact_frozen_mv108_989_candidate_r85_funnel",
+    "baseline_arms": [
+      "hybrid_mv102_mv97_bge_oof",
+      "mv108_mv102_funnel_2m_qwen",
+      "two_layer_mv102_qwen2m_oof",
+      "mv103_mv99_funnel_2m_qwen",
+      "two_layer_mv99_qwen2m_oof"
+    ],
+    "primary_arms": [
+      "contrastive_funnel_qwen4",
+      "contrastive_funnel_qwen38",
+      "contrastive_funnel_2m_qwen",
+      "two_layer_contrastive_qwen4_oof",
+      "two_layer_contrastive_qwen38_oof",
+      "two_layer_contrastive_2m_oof",
+      "two_layer_combined_generic_plus_contrastive_oof"
+    ],
+    "contrastive_tiebreak": "SLOW_TIEBREAK_EPS * hybrid_mv102_mv97_bge_oof",
+    "two_layer_oof_features": {
+      "two_layer_contrastive_qwen4_oof": [
+        "hybrid_mv102_mv97_bge_oof",
+        "funnel_indicator",
+        "fit_margin_q4",
+        "removal_q4",
+        "current_fit_q4",
+        "best_alt_fit_q4"
+      ],
+      "two_layer_contrastive_qwen38_oof": [
+        "hybrid_mv102_mv97_bge_oof",
+        "funnel_indicator",
+        "fit_margin_q38",
+        "removal_q38",
+        "current_fit_q38",
+        "best_alt_fit_q38"
+      ],
+      "two_layer_contrastive_2m_oof": [
+        "hybrid_mv102_mv97_bge_oof",
+        "funnel_indicator",
+        "fit_margin_q4",
+        "removal_q4",
+        "current_fit_q4",
+        "best_alt_fit_q4",
+        "fit_margin_q38",
+        "removal_q38",
+        "current_fit_q38",
+        "best_alt_fit_q38"
+      ],
+      "two_layer_combined_generic_plus_contrastive_oof": [
+        "hybrid_mv102_mv97_bge_oof",
+        "funnel_indicator",
+        "generic_q4",
+        "generic_q38",
+        "fit_margin_q4",
+        "removal_q4",
+        "current_fit_q4",
+        "best_alt_fit_q4",
+        "fit_margin_q38",
+        "removal_q38",
+        "current_fit_q38",
+        "best_alt_fit_q38"
+      ]
+    },
+    "two_layer_logistic_lambda": 1.0,
+    "logistic_gtol": 1e-12,
+    "logistic_max_iter": 100,
+    "parity_atol": 1e-12,
+    "slow_tiebreak_eps": 1e-06,
+    "g05_bars": {
+      "min_precision": 0.7,
+      "min_recall": 0.5,
+      "max_unperturbed_ff_per_doc": 1.0,
+      "target_para_hit_bar": 0.8
+    }
+  },
+  "bootstrap_draws": 2000,
+  "seeds": {
+    "boot": 111100
+  },
+  "verdict_rules": {
+    "mv111_placement_g05_rescue_verdict": {
+      "target": "7 primary MV-111 arms vs two_layer_mv102_qwen2m_oof (MV-108) and two_layer_mv99_qwen2m_oof (MV-103) on exact 5,208-item denominator",
+      "rescues_placement_to_g05_bar": "any of the 7 primary arms achieves precision_at_r50 >= 0.70 AND recall_at_r50 >= 0.50 AND unperturbed_ff_per_doc_at_r50 <= 1.0",
+      "beats_mv108_and_mv103_below_g05_bar": "no primary arm clears G-05 bar, AND any primary arm has strictly positive delta_pr_auc.ci_lo > 0.0 vs BOTH two_layer_mv102_qwen2m_oof and two_layer_mv99_qwen2m_oof, OR strictly positive delta_recall_at_1ff.ci_lo > 0.0 vs BOTH",
+      "no_gain_over_mv108_and_mv103": "otherwise"
+    },
+    "mv111_contrastive_vs_generic_prompt_verdict": {
+      "target": "contrastive_funnel_2m_qwen vs mv108_mv102_funnel_2m_qwen AND two_layer_contrastive_2m_oof vs two_layer_mv102_qwen2m_oof on exact 5,208-item denominator",
+      "contrastive_beats_generic_verifier": "(contrastive_funnel_2m_qwen - mv108_mv102_funnel_2m_qwen) delta_pr_auc.ci_lo > 0.0 OR (two_layer_contrastive_2m_oof - two_layer_mv102_qwen2m_oof) delta_pr_auc.ci_lo > 0.0",
+      "contrastive_neutral_or_worse_than_generic": "otherwise"
+    },
+    "mv111_target_para_hit_verdict": {
+      "target": "Target-paragraph hit rate among detected positives for contrastive_qwen4_35b and contrastive_qwen38_27b",
+      "target_para_hit_ge_80pct": "either contrastive_qwen4_35b or contrastive_qwen38_27b binary flags achieves target-paragraph hit rate >= 0.80 among detected positives",
+      "target_para_hit_below_80pct": "otherwise"
+    }
+  },
+  "step2_preconditions": {
+    "requires_step1_d034_review_and_merge": "MV-111 Step 1 must pass independent strong-model D-034 review and merge to main before Step 2 run.",
+    "requires_gq_llm_leases_and_d089_unloads": "Step 2 verify for qwen4_35b and qwen38_27b must run in parallel on both RTX 3090s under gq -c llm=<model> using $GQ_MODEL and execute placement-safe card-agnostic D-089 conditional unload on exit."
+  },
+  "step2_commands": {
+    "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 2m -n \"embed-write MV-111 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g05_contrastive_placement_verifier verify-freeze --out /work/embed-write/output/moves/mv111-r313 --record experiments/preregistration/d112_g05_contrastive_placement_verifier.json",
+    "verify_qwen4_35b": "/work/gpuqueue/bin/gq run -c llm=qwen4-35b-a3b-iq4 -e 120m -n \"embed-write MV-111 Step 2 verify qwen4_35b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g05_contrastive_placement_verifier verify --model-arm qwen4_35b --out /work/embed-write/output/moves/mv111-r313 --record experiments/preregistration/d112_g05_contrastive_placement_verifier.json",
+    "d089_unload_qwen4_35b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv111-r313/verify_summary_qwen4_35b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen4-35b-a3b-iq4')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-111 qwen4_35b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen4-35b-a3b-iq4(->c[02]\\.qwen4-35b-a3b-iq4)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "verify_qwen38_27b": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 180m -n \"embed-write MV-111 Step 2 verify qwen38_27b\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g05_contrastive_placement_verifier verify --model-arm qwen38_27b --out /work/embed-write/output/moves/mv111-r313 --record experiments/preregistration/d112_g05_contrastive_placement_verifier.json",
+    "d089_unload_qwen38_27b": "MODEL_ID=$(/work/embed-write/.venv/bin/python -c \"import json, pathlib; p = pathlib.Path('/work/embed-write/output/moves/mv111-r313/verify_summary_qwen38_27b.json'); print((json.loads(p.read_text()) if p.is_file() else {}).get('model') or 'qwen3.8-27b-hq')\") && [ -n \"$MODEL_ID\" ] && /work/gpuqueue/bin/gq run -c llm=\"$MODEL_ID\" -e 1m -n \"embed-write MV-111 qwen38_27b unload\" -- bash -c 'base=\"${1#c[02].}\"; n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[02]\\.)?qwen3\\.8-27b-hq(->c[02]\\.qwen3\\.8-27b-hq)?( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $base\"; exit 0; }; . /work/gpuqueue/.env; running_json=$(printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 30 -K - \"$LLAMASWAP_URL/running\") && cids=$(/work/embed-write/.venv/bin/python -c \"import json, re, sys; base = sys.argv[1]; data = json.loads(sys.argv[2]); items = data.get(\\\"running\\\", data) if isinstance(data, dict) else data; pat = re.compile(r\\\"^(c[02]\\.)?\\\" + re.escape(base) + r\\\"\\Z\\\"); ids = [m for it in (items if isinstance(items, list) else []) if isinstance(it, dict) for m in (it.get(\\\"model\\\") or it.get(\\\"id\\\"),) if isinstance(m, str) and pat.match(m)]; print(\\\"\\n\\\".join(dict.fromkeys(ids)))\" \"$base\" \"$running_json\") || { case \"$1\" in c[02].*) cids=\"$1\" ;; *) cids=\"\" ;; esac; }; [ -n \"$cids\" ] || { echo \"already unloaded: $base\"; exit 0; }; for cid in $cids; do printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$cid\"; done' _ \"$MODEL_ID\"",
+    "evaluate": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-111 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_g05_contrastive_placement_verifier evaluate --out /work/embed-write/output/moves/mv111-r313 --record experiments/preregistration/d112_g05_contrastive_placement_verifier.json"
+  },
+  "code_sha256": {
+    "d112_g05_contrastive_placement_verifier.py": "1769f40a89124656f314155f0a60dc8c250cbdb63cb5e75772a22a8e444cd5d7",
+    "d112_mv102_zero_trunc_funnel_placement.py": "0c995772f8cfc98e413075b6e210136ac85f5deceda337a93804db39ffb47bcf",
+    "d112_mv99_long_context_multiseed_misplacement.py": "65312be4fa6a6fa33e9eb03c83440e333260fc5e17cf92895c4cb7b33df5c103",
+    "d112_mv99_funnel_and_decoupled_grounding.py": "61e1dca7c6749c18a4d70a57e65c433afe3c7016a176f88f698845e7007ab749",
+    "d112_mv84_init_misplacement_detector.py": "3225afab6d6eed2b5a8de546f1a15ab4b5233cb06c689e395b714de95e99c388",
+    "d112_mv97_funnel_and_local_grounding.py": "0482f68b01ab085ee16d7706f84a91eddde47da16a38aaca24d0dc88dfdec8f9",
+    "d112_slow_verifier_scaling.py": "53f0ca2dad5d5e7e1b524c07b8bc18ae754736202a7d8c52e8f0884fe7f68867",
+    "d112_trained_misplacement_detector.py": "06ef8072616b3f68d2e8570cdc169d02aef1d8876c6109eb441f2b907ca09f3c",
+    "d112_two_layer_slow_verifier.py": "0c9eac5a72237d919c4fb497daff6f96cd45bd6110b4123784c4f96277547ca2",
+    "d112_5x_g05_operational_rescue.py": "9210a9f7bd70a0a5b2ff28684ff7feeb506000bda19df024c375521a79607e70",
+    "d112_5x_g05_operational_discovery.py": "0df701003bd01c0d1619dd584e03a0097f5aec9c46fe5736f0393faaacd18ccf",
+    "d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "d112_missing_move_discovery.py": "8925251078e8c5b82b96570823208909c49d9b17c40437aa8926324e69f59c14",
+    "d112_placement_rival.py": "f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda",
+    "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
+    "d112_mark_threshold_calibration.py": "51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d",
+    "move_tagger_multi.py": "8bea7e8e447f0af19a6827b588df3b8e97e0d75dbaf39533961633227902e78d",
+    "membership.py": "88dab100f22e0a4c70b106831ad9ca0734bebb6e17233d641d06cd5e6fb0a121"
+  },
+  "upstream_sha256": {
+    "mv108": {
+      "freeze.json": "45ab82618024723f3cf7a15b8b5c6ef33a8d5e2a78e26b6d55a1ed8a8e796655",
+      "funnel_manifest.json": "18b09bb5f896af2927efa6b924b9b4ae1c7cc50fbb4d3e9b83c4b89bf8b023c1",
+      "part_a_qwen4_35b.jsonl": "5d892d791ff6ad7c4fece2210aaa7ba1eca6bd3c2d3b91f89d565a904d51ea07",
+      "part_a_qwen38_27b.jsonl": "bf3c6010dd288e4e7a418a5519f7801beb682a8ec8f9968fec2f74c9df6559a3",
+      "results.json": "c20f34b6e3227c04bada7887718c6c63555cc2489c5d21bd36e6c8fe1a82e3be"
+    },
+    "mv103": {
+      "freeze.json": "d17179c630237c8bf6051a3135e4e0c84f1ca79cab26d0e0c9a3296dcdc8bd60",
+      "part_a_qwen4_35b.jsonl": "62009c8df73ef648d40853ec1a757beb252273fb2eec47790b306852f4a281fc",
+      "part_a_qwen38_27b.jsonl": "e2f71b27c0334b69c2a39bd983493f9bb934293b7bc12fc01f74edb74e68f29f",
+      "results.json": "91d029cd7392db7387157a1fe2e3fefc0e13bf6338bfbbfa23de28ec4d00e074"
+    }
+  }
+}
