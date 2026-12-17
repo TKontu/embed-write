@@ -116,10 +116,12 @@ def _build_synthetic_corpus(root: Path, *, n_docs: int = 10, sents_per_doc: int 
                     f'across {4 + (s_idx % 3)} laboratory trials, which may indicate a modest effect.'
                 )
             else:
-                # Non-quantity eligible sentence
+                # Non-quantity eligible sentence (unique per doc/sentence without introducing digits)
                 role_idx = s_idx % 8
+                tag_d = chr(ord('a') + (d_idx % 26))
+                tag_s = chr(ord('a') + (s_idx % 26))
                 text = (
-                    f'In this synthetic observation, gentle cooling appears to stabilize the polymer '
+                    f'In synthetic cohort {tag_d}{tag_s}, gentle cooling appears to stabilize the polymer '
                     f'membrane during extended operation under controlled chamber conditions.'
                 )
             frame_sents.append(text)
