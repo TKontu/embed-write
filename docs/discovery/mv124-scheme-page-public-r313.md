@@ -100,3 +100,33 @@ Known when this was written (whole-pool counts from the premise check, lease `4c
 (193 arXiv, 240 Gutenberg) of 40 documents (30, 10); 3,360 labelled sentences, 3,322 with both teachers, in 259
 sections; the labelled Gutenberg sections are long (median 1,051 words), so the cap decides how many of them can be
 shown whole (1 at 400 words, 3 at 500, 4 at 600, 8 at 750).
+
+### 3.3 Amendment 1 to 3.2, made from counts only, before any text was read and before the freeze
+
+**What happened.** The grid of 3.2 ran once (lease `2d4166decb`, `cpu:4`, thread cap 4; nothing written, numbers
+only). At 3 examples a candidate the rule of 3.1 has all it needs after 4 or 5 sections ("no more than the examples
+need"), so the number of sections asked for never binds:
+
+| Longest section | Sections asked | Sections taken (arXiv + Gutenberg) | Examples | Without example | Too few | Words |
+| --- | --- | --- | --- | --- | --- | --- |
+| 400 | 5 to 10 (6 points, all the same) | 5 (4 + 1) | 45 | 0 | 0 | 1,691 |
+| 500, 600, 750 | 5 to 10 (18 points, all the same) | 4 (3 + 1) | 45 | 0 | 0 | 1,622 |
+
+No point has 2,500 to 3,500 words. 3.2 says the lane then returns a blocked result. That clause was this lane's own
+and stricter than its packet, which names "the examples for each candidate" among the four numbers to be fixed "so
+that the whole page is about 2,500 to 3,500 words"; 3.2 had fixed that number at 3 in advance without need. The
+amendment is made here and not hidden, so that the planner's review and the D-023 audit can refuse it: if it is
+refused, the remedy is a blocked result on 3.2 as written, and nothing below this line stands.
+
+**What is changed, and only this.** The examples a candidate are no longer fixed at 3; they join the grid. The rule
+of 3.1 (`PUBLIC_RULE`, the code at `345e7eca`), the seed 124001, the grid of longest section and sections, the word
+range and the order of preference stay as written.
+
+**Amended 3.2.** For examples a candidate = 4, 5, 6, 7, 8 in this order, run the grid of 3.2. Take the smallest
+number of examples at which a point has 2,500 to 3,500 words and no candidate without an example, and stop there.
+Among that number's points, as before: the fewest candidates with too few examples; then the most examples; then
+the smaller longest section; then the fewer sections. If no number up to 8 has such a point, the lane returns a
+blocked result.
+
+**What was known when this was written.** The table above and the whole-pool counts of 3.2. No sentence, heading or
+document of the pool had been read by the lane, and no freeze existed.
