@@ -1,0 +1,251 @@
+{
+  "row": "OOD-05",
+  "decision": "D-119",
+  "version": "d119-ood05-public-topup-self-consistency-v1",
+  "disclaimer": "LLM-built / provisional (D-110, D-115, D-117, D-119). Labels come from one cloud judge agreeing with itself, which measures stability, not correctness. Public arXiv CC BY and Project Gutenberg text only; no private corpus text and no locked test_half document is read or sent (I9). Carries no expert or operator judgment, is NOT a gate pass, and decides nothing for MV-33, MV-43, MV-44 or MV-46.",
+  "step2_run": false,
+  "upstream_json_parsed": false,
+  "np_load_called": false,
+  "requests_sent": 0,
+  "gpu_runs": 0,
+  "actual_spend_usd": 0.0,
+  "ood_dir": "/work/embed-write/output/public-ood-eval",
+  "out_dir": "/work/embed-write/output/public-ood-topup",
+  "pool_sha256": {
+    "files": {
+      "manifest.json": "8ba3d8df5679f3a59114bfca875e1e2a3c04f0bc579879ce0fadec8d2378ca61",
+      "sections.jsonl": "9a52c5401b1eac98b7ee60f12cb4e8ac2a3fabd88de15803ef4035a707f4b8dc",
+      "eval_plan.json": "b409b3f51668bda6ec4c87b78c2e7340b0552ac69f665ad11dd993ccb42b494d"
+    },
+    "raw_tree_sha256": "fa8415bf1e62aa39f4dd40b4f1c0ae5e2a3ed78d0c4b21d4c8c6115b8f735730",
+    "n_raw_files": 40
+  },
+  "code_sha256": {
+    "experiments/d119_ood05_public_topup_self_consistency.py": "eb5e4222956b0f57f0ee37d39c5626f0c6acb78116d9284956e473517faaf684",
+    "experiments/d117_ood02_deepseek_tiebreaker.py": "d653843e1d4fc3fc7908a05e39c873bcfa2d2475f73f50131c70fb7b1758c012",
+    "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3"
+  },
+  "prompt_sha256": {
+    "role_read_1": "b223399177302215c3307b65dcc748fddabb5c675ebc89951c7a1f650766188a",
+    "role_read_2": "49b6011efb910445c40e10861b436fbc0e8886d06c493adccdd78c6c9e01dc55",
+    "mark_read_1": "2ad9df82b79a12e82c768103dc0b747b0eb357803f7ae6df466c691e0d6f66a6",
+    "mark_read_2": "8a268c7c7f70a94e25a2f1c828596cd206198f727827617470f399f78afeeaf6"
+  },
+  "candidates": {
+    "licenses": [
+      "CC BY 4.0",
+      "CC-BY-4.0",
+      "Public Domain (Project Gutenberg)",
+      "PUBLIC-DOMAIN-GUTENBERG"
+    ],
+    "source_hosts": [
+      "arxiv.org",
+      "export.arxiv.org",
+      "gutenberg.org",
+      "www.gutenberg.org"
+    ],
+    "excluded": "every OOD-01 eval sentence (by position and by normalized text)",
+    "role_heads": [
+      "propose_or_recommend",
+      "state_limitation_or_caveat",
+      "compare_or_contrast",
+      "define_or_classify",
+      "describe_method_or_procedure",
+      "report_finding_or_observation",
+      "explain_mechanism_or_cause",
+      "provide_background_or_context"
+    ],
+    "mark_heads": [
+      "epistemic_certainty",
+      "boosted"
+    ],
+    "excluded_heads": [
+      "scope_or_limitation"
+    ],
+    "strata": {
+      "role": [
+        {
+          "stratum": "rare_compare",
+          "cues": [
+            "compare"
+          ],
+          "quota": 250
+        },
+        {
+          "stratum": "rare_define",
+          "cues": [
+            "define"
+          ],
+          "quota": 250
+        },
+        {
+          "stratum": "rare_propose",
+          "cues": [
+            "propose"
+          ],
+          "quota": 120
+        },
+        {
+          "stratum": "rare_limitation",
+          "cues": [
+            "limitation"
+          ],
+          "quota": 150
+        },
+        {
+          "stratum": "pair_background_method",
+          "cues": [
+            "background",
+            "method"
+          ],
+          "quota": 150
+        },
+        {
+          "stratum": "pair_background_finding",
+          "cues": [
+            "background",
+            "finding"
+          ],
+          "quota": 150
+        },
+        {
+          "stratum": "pair_explain_finding",
+          "cues": [
+            "explain",
+            "finding"
+          ],
+          "quota": 150
+        },
+        {
+          "stratum": "unfiltered",
+          "cues": [],
+          "quota": 130
+        }
+      ],
+      "mark": [
+        {
+          "stratum": "certainty_cue",
+          "cues": [
+            "certainty"
+          ],
+          "quota": 200
+        },
+        {
+          "stratum": "booster_cue",
+          "cues": [
+            "booster"
+          ],
+          "quota": 150
+        },
+        {
+          "stratum": "hard_negative_cue",
+          "cues": [
+            "hard_negative"
+          ],
+          "quota": 150
+        }
+      ]
+    },
+    "cue_patterns": {
+      "compare": "\\b(compared (?:to|with)|whereas|in contrast|by contrast|unlike|outperform\\w*|similar to|than)\\b",
+      "define": "\\b(defined as|denotes?|refers? to|we define|is called|are called|termed|classified|categori[sz]ed|divided into|consists? of)\\b",
+      "propose": "\\b(should|ought to|recommend\\w*|future (?:work|research|studies)|we propose)\\b",
+      "limitation": "\\b(limitations?|limited|caveats?|cannot|unable|fails? to|failed|does not (?:account|capture|consider|include)|beyond the scope|restricted to)\\b",
+      "method": "\\b(we (?:use|used|apply|applied|train|trained|measure|measured|compute|computed|collect|collected|estimate|estimated)|procedure|algorithm|protocol|(?:was|were|is|are) (?:computed|calculated|trained|sampled|estimated|measured|collected))\\b",
+      "finding": "\\b(we (?:find|found|observe|observed|show)|results?|increased?|decreased?|reduced|shown? in|theorem|proposition)\\b",
+      "background": "(\\bet al\\b|\\bprevious(?:ly)?\\b|\\bprior\\b|\\bstudies\\b|\\bliterature\\b|\\bhistorically\\b|\\bsection \\d|\\(\\d{4}\\)|\\[\\d+)",
+      "explain": "\\b(because|due to|caused by|therefore|thus|leads? to|owing to|as a result|arises? from)\\b",
+      "certainty": "\\b(conclusively|undoubtedly|unmistakabl[ye]|indisputabl[ye]|irrefutabl[ye]|unequivocal(?:ly)?|beyond (?:any )?doubt|without (?:a )?doubt|no doubt|definitively|definitely|strongly confirms?|clearly (?:demonstrat|establish|confirm|prov|show|indicat)\\w*)\\b",
+      "booster": "\\b(clearly|certainly|surely|obviously|evidently|indeed|undeniabl[ye]|must|prov(?:e|es|ed|en)|demonstrates?)\\b",
+      "hard_negative": "\\b(crucial|critical|essential|compelling|robust|superior|remarkabl[ye]|highly|sharply|dramatically|substantially|markedly|significant(?:ly)?|strictly)\\b"
+    },
+    "words": [
+      6,
+      80
+    ],
+    "max_per_doc_per_stratum": 15,
+    "draw_seed": 119001,
+    "quota_scales": [
+      1.0,
+      0.9,
+      0.8,
+      0.7,
+      0.6,
+      0.5
+    ]
+  },
+  "self_consistency_filter": {
+    "reads": 2,
+    "read_1": "OOD-02 role prompt verbatim; marks in order epistemic_certainty, boosted",
+    "read_2": "same definitions, elimination framing, reversed label/field order and target order",
+    "role": "kept only when both reads give the same primary_role and it is not 'other'",
+    "marks": "each head kept only when both reads give the same value",
+    "unread": "a sentence missing either read is never kept"
+  },
+  "api": {
+    "endpoint": "https://api.deepseek.com/v1/chat/completions",
+    "model": "deepseek-v4-pro",
+    "temperature": 0.0,
+    "extra_body": {
+      "thinking": {
+        "type": "disabled"
+      }
+    },
+    "max_targets_per_request": 8,
+    "max_output_tokens": 1200,
+    "max_attempts": 3
+  },
+  "budget": {
+    "run_cap_usd": 10.0,
+    "preflight_target_usd": 8.0,
+    "prior_project_spend_usd": 3.41,
+    "cumulative_ceiling_usd": 48.0,
+    "pricing": {
+      "model_version": "DeepSeek-V4-Pro-0813",
+      "peak_input_miss_per_1m_usd": 1.32,
+      "peak_input_hit_per_1m_usd": 0.044,
+      "peak_output_per_1m_usd": 3.96,
+      "offpeak_input_miss_per_1m_usd": 0.66,
+      "offpeak_input_hit_per_1m_usd": 0.022,
+      "offpeak_output_per_1m_usd": 1.98,
+      "concurrency_limit": 5,
+      "track1_expected_batches": 656,
+      "track1_expected_input_tokens": 2000000,
+      "track1_expected_output_tokens": 200000,
+      "track1_frozen_estimate_usd": 4.0,
+      "track1_run_cap_usd": 6.0
+    },
+    "pricing_source": "https://api-docs.deepseek.com/quick_start/pricing + GET https://api.deepseek.com/models",
+    "pricing_verified_date": "2026-12-18",
+    "est_tokens_per_byte": 0.3,
+    "est_output_tokens_per_target": 110
+  },
+  "thresholds": {
+    "min_read_coverage": 0.95,
+    "min_role_acceptance": 0.6,
+    "min_role_accepted": 500,
+    "role_head_floor": 40,
+    "min_role_heads_at_floor": 6,
+    "min_mark_agreement": 0.95,
+    "mark_positive_floor": 30,
+    "mark_positive_doc_floor": 10,
+    "smoke_min_role": 0.75,
+    "smoke_min_mark": 0.8
+  },
+  "verdict_rules": {
+    "run_integrity_verdict": "valid_run iff role and mark read coverage >= min_read_coverage, i9_violations == 0, eval_sentence_overlap == 0, spend <= run cap <= 10.00, smoke passed and the run was not halted by the budget; else invalid_run",
+    "role_topup_verdict": "role_topup_sufficient iff acceptance >= min_role_acceptance, accepted >= min_role_accepted and heads with >= role_head_floor accepted labels >= min_role_heads_at_floor; else role_topup_insufficient",
+    "mark_topup_verdict": "a head is ready iff agreement >= min_mark_agreement, positives >= mark_positive_floor and documents with a positive >= mark_positive_doc_floor; epistemic_certainty_ready | boosted_only_ready | rare_marks_masked. A head that is not ready is null in every dataset row",
+    "topup_gate_verdict": "topup_gate_passed iff valid_run and role_topup_sufficient; else topup_gate_failed",
+    "fail_closed": "None, NaN, infinity, wrong types and bool-for-number never pass; invalid_run sets the role and mark verdicts to blocked_by_invalid_run"
+  },
+  "step2_commands": [
+    "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write OOD-05 Step 2 verify-freeze\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_ood05_public_topup_self_consistency verify-freeze --out /work/embed-write/output/public-ood-topup --record experiments/preregistration/d119_ood05_public_topup_self_consistency.json",
+    "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write OOD-05 Step 2 build-batches\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_ood05_public_topup_self_consistency build-batches --out /work/embed-write/output/public-ood-topup --record experiments/preregistration/d119_ood05_public_topup_self_consistency.json",
+    "/work/gpuqueue/bin/gq run -c cpu:2 -e 2h -n \"embed-write OOD-05 Step 2 adjudicate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_ood05_public_topup_self_consistency adjudicate --out /work/embed-write/output/public-ood-topup --record experiments/preregistration/d119_ood05_public_topup_self_consistency.json --allow-cloud",
+    "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write OOD-05 Step 2 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_ood05_public_topup_self_consistency evaluate --out /work/embed-write/output/public-ood-topup --record experiments/preregistration/d119_ood05_public_topup_self_consistency.json"
+  ],
+  "frozen_utc": "2026-12-18T22:35:24+00:00",
+  "gq_lease_id": "573d85e406",
+  "freeze_sha256": "6a2c374b59344a8e1a548058baa81bcb28802022afe0e8da717e7350dedc1481"
+}
