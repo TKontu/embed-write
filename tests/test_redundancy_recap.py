@@ -11,16 +11,20 @@ import unittest
 from analysis.redundancy import RedundantPair, Unit, redundant_pairs
 from analysis.redundancy_recap import (
     DEFAULT_RECAP_SECTION_TYPES,
+    FAST_METHOD_REF,
     LEVELS,
     METHOD_REF,
     SOURCES,
     VERDICT_INTENTIONAL_RECAP,
     VERDICT_REPETITION,
     VERDICTS,
+    FastRecapScore,
     RecapVerdict,
     UnitContext,
     classify_pair,
+    classify_pair_two_layer,
     classify_redundant_pairs,
+    classify_redundant_pairs_two_layer,
     emit_redundancy_signals,
     is_recap_section_pair,
     parse_recap_response,
@@ -71,9 +75,10 @@ class RecapSectionRuleTests(unittest.TestCase):
         self.assertEqual(VERDICT_REPETITION, "repetition")
         self.assertEqual(VERDICT_INTENTIONAL_RECAP, "intentional_recap")
         self.assertEqual(VERDICTS, frozenset({"repetition", "intentional_recap"}))
-        self.assertEqual(SOURCES, frozenset({"section_rule", "llm"}))
+        self.assertEqual(SOURCES, frozenset({"section_rule", "fast_scorer", "llm"}))
         self.assertEqual(LEVELS, frozenset({"sentence", "block", "section"}))
         self.assertEqual(METHOD_REF, "rd-02-slow-recap-check")
+        self.assertEqual(FAST_METHOD_REF, "rd-02-fast-recap-check")
         self.assertTrue(
             {"summary", "executive_summary", "abstract", "conclusion", "conclusions", "recommendations"}
             <= set(DEFAULT_RECAP_SECTION_TYPES)
@@ -446,6 +451,311 @@ class ValidationAndBoundaryTests(unittest.TestCase):
     def test_remote_llm_url_rejected_without_opt_in_i9(self):
         with self.assertRaisesRegex(ValueError, "remote"):
             LLMClient("https://example.com/v1", "remote-model")
+
+
+class TwoLayerFastFirstTests(unittest.TestCase):
+    def test_fast_recap_score_validation(self):
+        valid = FastRecapScore(repetition_prob=0.82, rationale="High overlap across body sections.")
+        self.assertEqual(valid.repetition_prob, 0.82)
+        self.assertEqual(valid.rationale, "High overlap across body sections.")
+        int_bound = FastRecapScore(repetition_prob=1, rationale="Boundary probability.")
+        self.assertIsInstance(int_bound.repetition_prob, float)
+        self.assertEqual(int_bound.repetition_prob, 1.0)
+
+        for prob, rationale in (
+            (True, "ok"),
+            (False, "ok"),
+            (float("nan"), "ok"),
+            (float("inf"), "ok"),
+            (float("-inf"), "ok"),
+            (-0.01, "ok"),
+            (1.01, "ok"),
+            ("0.5", "ok"),
+            (0.5, ""),
+            (0.5, "   "),
+            (0.5, None),
+        ):
+            with self.subTest(prob=prob, rationale=rationale), self.assertRaises(ValueError):
+                FastRecapScore(repetition_prob=prob, rationale=rationale)
+
+    def test_fast_method_ref_and_payload_keys_have_no_banned_i8_words(self):
+        for word in BANNED_WORDS:
+            self.assertNotIn(word, FAST_METHOD_REF.lower())
+            self.assertNotIn(word, METHOD_REF.lower())
+
+    def test_two_layer_section_rule_short_circuits_fast_and_llm(self):
+        fast_calls: list[tuple] = []
+        llm_calls: list[dict] = []
+
+        def fast_scorer(pair, first, second):
+            fast_calls.append((pair, first, second))
+            return FastRecapScore(0.95, "Fast model output.")
+
+        client = LLMClient("http://127.0.0.1:8000/v1", "test-model", transport=_make_transport([], llm_calls))
+        verdict = classify_pair_two_layer(
+            _pair(),
+            _ctx("n1", "s1", "methods", "We audited forty sites."),
+            _ctx("n2", "s2", "conclusion", "Forty sites were audited."),
+            fast_scorer=fast_scorer,
+            client=client,
+        )
+        self.assertEqual(verdict.verdict, VERDICT_INTENTIONAL_RECAP)
+        self.assertEqual(verdict.confidence, 1.0)
+        self.assertEqual(verdict.source, "section_rule")
+        self.assertEqual(fast_calls, [])
+        self.assertEqual(llm_calls, [])
+
+    def test_two_layer_high_confidence_fast_repetition_skips_llm(self):
+        llm_calls: list[dict] = []
+        client = LLMClient("http://127.0.0.1:8000/v1", "test-model", transport=_make_transport([], llm_calls))
+
+        def fast_scorer(pair, first, second):
+            return FastRecapScore(0.88, "Duplicate claim across body sections.")
+
+        verdict = classify_pair_two_layer(
+            _pair(),
+            _ctx("n1", "s1", "background", "Latency peaked at 40 ms."),
+            _ctx("n2", "s2", "analysis", "Latency peaked at 40 ms."),
+            fast_scorer=fast_scorer,
+            client=client,
+            low_threshold=0.25,
+            high_threshold=0.75,
+        )
+        self.assertEqual(verdict.verdict, VERDICT_REPETITION)
+        self.assertAlmostEqual(verdict.confidence, 0.88)
+        self.assertEqual(verdict.rationale, "Duplicate claim across body sections.")
+        self.assertEqual(verdict.source, "fast_scorer")
+        self.assertEqual(llm_calls, [])
+
+        # Exact boundary prob == high_threshold also skips LLM
+        boundary = classify_pair_two_layer(
+            _pair(),
+            _ctx("n1", "s1", "background", "Latency peaked at 40 ms."),
+            _ctx("n2", "s2", "analysis", "Latency peaked at 40 ms."),
+            fast_scorer=lambda p, a, b: FastRecapScore(0.75, "At high threshold."),
+            client=client,
+            low_threshold=0.25,
+            high_threshold=0.75,
+        )
+        self.assertEqual(boundary.verdict, VERDICT_REPETITION)
+        self.assertAlmostEqual(boundary.confidence, 0.75)
+        self.assertEqual(boundary.source, "fast_scorer")
+        self.assertEqual(llm_calls, [])
+
+    def test_two_layer_low_confidence_fast_recap_skips_llm(self):
+        llm_calls: list[dict] = []
+        client = LLMClient("http://127.0.0.1:8000/v1", "test-model", transport=_make_transport([], llm_calls))
+
+        verdict = classify_pair_two_layer(
+            _pair(),
+            _ctx("n1", "s1", "background", "Baseline policy expires in June."),
+            _ctx("n2", "s2", "discussion", "As noted earlier, the policy expires in June."),
+            fast_scorer=lambda p, a, b: FastRecapScore(0.15, "Explicit callback phrase."),
+            client=client,
+            low_threshold=0.25,
+            high_threshold=0.75,
+        )
+        self.assertEqual(verdict.verdict, VERDICT_INTENTIONAL_RECAP)
+        self.assertAlmostEqual(verdict.confidence, 0.85)
+        self.assertEqual(verdict.rationale, "Explicit callback phrase.")
+        self.assertEqual(verdict.source, "fast_scorer")
+        self.assertEqual(llm_calls, [])
+
+        # Exact boundary prob == low_threshold also skips LLM
+        boundary = classify_pair_two_layer(
+            _pair(),
+            _ctx("n1", "s1", "background", "Baseline policy expires in June."),
+            _ctx("n2", "s2", "discussion", "As noted earlier, the policy expires in June."),
+            fast_scorer=lambda p, a, b: FastRecapScore(0.25, "At low threshold."),
+            client=client,
+            low_threshold=0.25,
+            high_threshold=0.75,
+        )
+        self.assertEqual(boundary.verdict, VERDICT_INTENTIONAL_RECAP)
+        self.assertAlmostEqual(boundary.confidence, 0.75)
+        self.assertEqual(boundary.source, "fast_scorer")
+        self.assertEqual(llm_calls, [])
+
+    def test_two_layer_uncertain_band_escalates_to_llm_when_client_provided(self):
+        llm_calls: list[dict] = []
+        reply = json.dumps({
+            "verdict": "repetition",
+            "confidence": 0.91,
+            "rationale": "Restates earlier finding without synthesis.",
+        })
+        client = LLMClient("http://127.0.0.1:8000/v1", "test-model", transport=_make_transport([reply], llm_calls))
+        sampling = SamplingParams(seed=7, temperature=0.0, top_p=1.0, max_tokens=128)
+
+        verdict = classify_pair_two_layer(
+            _pair(),
+            _ctx("n1", "s1", "methods", "Costs fell by 10%."),
+            _ctx("n2", "s2", "discussion", "Costs dropped by ten percent."),
+            fast_scorer=lambda p, a, b: FastRecapScore(0.52, "Borderline overlap."),
+            client=client,
+            sampling=sampling,
+            low_threshold=0.25,
+            high_threshold=0.75,
+        )
+        self.assertEqual(len(llm_calls), 1)
+        self.assertEqual(llm_calls[0]["seed"], 7)
+        self.assertEqual(verdict.verdict, VERDICT_REPETITION)
+        self.assertAlmostEqual(verdict.confidence, 0.91)
+        self.assertEqual(verdict.source, "llm")
+
+    def test_two_layer_uncertain_band_falls_back_deterministically_without_client(self):
+        pair = _pair()
+        first = _ctx("n1", "s1", "methods", "Costs fell by 10%.")
+        second = _ctx("n2", "s2", "discussion", "Costs dropped by ten percent.")
+
+        v_rep = classify_pair_two_layer(
+            pair,
+            first,
+            second,
+            fast_scorer=lambda p, a, b: FastRecapScore(0.60, "Leans toward repetition."),
+            client=None,
+        )
+        self.assertEqual(v_rep.verdict, VERDICT_REPETITION)
+        self.assertAlmostEqual(v_rep.confidence, 0.60)
+        self.assertEqual(v_rep.source, "fast_scorer")
+
+        v_tie = classify_pair_two_layer(
+            pair,
+            first,
+            second,
+            fast_scorer=lambda p, a, b: FastRecapScore(0.50, "Exact midpoint."),
+            client=None,
+        )
+        self.assertEqual(v_tie.verdict, VERDICT_REPETITION)
+        self.assertAlmostEqual(v_tie.confidence, 0.50)
+        self.assertEqual(v_tie.source, "fast_scorer")
+
+        v_recap = classify_pair_two_layer(
+            pair,
+            first,
+            second,
+            fast_scorer=lambda p, a, b: FastRecapScore(0.40, "Leans toward recap."),
+            client=None,
+        )
+        self.assertEqual(v_recap.verdict, VERDICT_INTENTIONAL_RECAP)
+        self.assertAlmostEqual(v_recap.confidence, 0.60)
+        self.assertEqual(v_recap.source, "fast_scorer")
+
+    def test_two_layer_validation_errors(self):
+        pair = _pair("n1", "n2", "s1", "s2")
+        first = _ctx("n1", "s1", "body", "A.")
+        second = _ctx("n2", "s2", "body", "B.")
+        ok_fast = lambda p, a, b: FastRecapScore(0.8, "Repeat.")
+
+        # Cross-level I2 rejection
+        with self.assertRaises(ValueError):
+            classify_pair_two_layer(
+                pair,
+                _ctx("n1", "s1", "body", "A.", level="sentence"),
+                _ctx("n2", "s2", "body", "B.", level="block"),
+                fast_scorer=ok_fast,
+            )
+        # Non-callable fast_scorer
+        with self.assertRaises(TypeError):
+            classify_pair_two_layer(pair, first, second, fast_scorer="not-callable")
+        # Wrong return type from fast_scorer
+        with self.assertRaises(TypeError):
+            classify_pair_two_layer(pair, first, second, fast_scorer=lambda p, a, b: (0.9, "bad"))
+        # Invalid thresholds
+        for lo, hi in (
+            (-0.1, 0.75),
+            (0.25, 1.1),
+            (0.8, 0.2),
+            (True, 0.75),
+            (0.25, False),
+            (float("nan"), 0.75),
+            (0.25, float("inf")),
+        ):
+            with self.subTest(lo=lo, hi=hi), self.assertRaises(ValueError):
+                classify_pair_two_layer(
+                    pair, first, second, fast_scorer=ok_fast, low_threshold=lo, high_threshold=hi
+                )
+
+    def test_classify_redundant_pairs_two_layer_suppression_and_ordering(self):
+        p1 = _pair("n1", "n2", "s1", "s2", 0.96)  # suppressed
+        p2 = _pair("n1", "n3", "s1", "s3", 0.94)  # conclusion -> section_rule
+        p3 = _pair("n2", "n4", "s2", "s4", 0.93)  # high fast -> fast_scorer repetition
+        p4 = _pair("n1", "n4", "s1", "s4", 0.91)  # uncertain -> llm
+        contexts = {
+            "n1": _ctx("n1", "s1", "methods", "Alpha."),
+            "n2": _ctx("n2", "s2", "analysis", "Beta."),
+            "n3": _ctx("n3", "s3", "conclusion", "Gamma."),
+            "n4": _ctx("n4", "s4", "discussion", "Delta."),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            store = SuppressionStore(os.path.join(tmp, "suppressions.jsonl"))
+            store.mark("doc-2l", "n2", "n1")
+            suppressed = store.suppressed("doc-2l")
+
+        fast_probs = {("n2", "n4"): 0.90, ("n1", "n4"): 0.55}
+        fast_seen: list[tuple[str, str]] = []
+
+        def fast_scorer(pair, first, second):
+            key = (pair.first, pair.second)
+            fast_seen.append(key)
+            return FastRecapScore(fast_probs[key], f"Fast estimate for {key[0]}-{key[1]}.")
+
+        llm_calls: list[dict] = []
+        reply = json.dumps({"verdict": "intentional_recap", "confidence": 0.84, "rationale": "Callback."})
+        client = LLMClient("http://127.0.0.1:8000/v1", "test-model", transport=_make_transport([reply], llm_calls))
+
+        verdicts = classify_redundant_pairs_two_layer(
+            [p1, p2, p3, p4],
+            contexts,
+            fast_scorer=fast_scorer,
+            client=client,
+            suppressed=suppressed,
+        )
+        self.assertEqual([v.pair for v in verdicts], [p2, p3, p4])
+        self.assertEqual(fast_seen, [("n2", "n4"), ("n1", "n4")])
+        self.assertEqual(len(llm_calls), 1)
+        self.assertEqual([v.source for v in verdicts], ["section_rule", "fast_scorer", "llm"])
+        self.assertEqual(
+            [v.verdict for v in verdicts],
+            [VERDICT_INTENTIONAL_RECAP, VERDICT_REPETITION, VERDICT_INTENTIONAL_RECAP],
+        )
+
+    def test_emit_redundancy_signals_provisional_vs_confirmed_and_i6_flag(self):
+        p_fast = _pair("n1", "n2", "s1", "s2", 0.95)
+        p_llm = _pair("n1", "n3", "s1", "s3", 0.92)
+        v_fast = RecapVerdict(p_fast, VERDICT_REPETITION, 0.89, "Fast repetition match.", "fast_scorer")
+        v_llm = RecapVerdict(p_llm, VERDICT_REPETITION, 0.93, "Confirmed repetition.", "llm")
+        contexts = {
+            "n1": _ctx("n1", "s1", "body", "A."),
+            "n2": _ctx("n2", "s2", "body", "A."),
+            "n3": _ctx("n3", "s3", "body", "A."),
+        }
+        # Default flags (G-04 off, I6): emits nothing
+        self.assertEqual(
+            emit_redundancy_signals([v_fast, v_llm], contexts, computed_at="2026-12-17T15:00:00Z"),
+            (),
+        )
+
+        # Enabled G-04 flag: fast_scorer -> provisional + FAST_METHOD_REF, llm -> confirmed + METHOD_REF
+        flags = dict(default_flags())
+        flags["redundancy"] = SignalFlag("redundancy", ("G-04",), enabled=True)
+        signals = emit_redundancy_signals(
+            [v_fast, v_llm],
+            contexts,
+            computed_at="2026-12-17T15:00:00Z",
+            flags=flags,
+        )
+        self.assertEqual(len(signals), 2)
+        sig_fast, sig_llm = signals
+        self.assertEqual(sig_fast.layer, "provisional")
+        self.assertEqual(sig_fast.method_ref, FAST_METHOD_REF)
+        self.assertEqual(sig_fast.value["source"], "fast_scorer")
+        self.assertEqual(sig_llm.layer, "confirmed")
+        self.assertEqual(sig_llm.method_ref, METHOD_REF)
+        self.assertEqual(sig_llm.value["source"], "llm")
+        for sig in signals:
+            for key in sig.value:
+                for word in BANNED_WORDS:
+                    self.assertNotIn(word, key.lower())
 
 
 if __name__ == "__main__":

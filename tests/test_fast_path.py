@@ -276,5 +276,158 @@ class FastPathWarmLatencyBenchmarkTest(unittest.TestCase):
         )
 
 
+class FastPathRedundancyHookTest(unittest.TestCase):
+    def test_redundancy_fn_non_callable_rejected(self):
+        with self.assertRaises(TypeError):
+            FastPath(
+                embed_fn=_fake_embed,
+                classify_fn=_fake_classify,
+                redundancy_fn="not-callable",
+            )
+
+    def test_redundancy_fn_default_none_unchanged_and_i6_default_off_hides_provisional(self):
+        reconciler = LayerReconciler()
+        fp_default = FastPath(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            reconciler=reconciler,
+        )
+        node = DirtyNode(node_id="s1", text="Repeated claim.", section_id="sec1")
+        res_default = fp_default.on_dirty([node])
+        self.assertEqual(res_default.emitted, ())
+        self.assertEqual(res_default.visible, ())
+
+        calls = []
+
+        def red_fn(nodes, embs):
+            calls.append((nodes, embs))
+            return [
+                _sig(
+                    n.node_id,
+                    "redundancy",
+                    value={"other_node_id": "s0", "verdict": "repetition", "source": "fast_scorer"},
+                    confidence=0.88,
+                    method_ref="rd-02-fast-recap-check",
+                    layer="provisional",
+                )
+                for n in nodes
+            ]
+
+        fp_off = FastPath(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            redundancy_fn=red_fn,
+            reconciler=reconciler,
+        )
+        res_off = fp_off.on_dirty([node])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(res_off.emitted, ())
+        self.assertEqual(res_off.visible, ())
+        self.assertEqual(reconciler.state("s1", "sentence", "redundancy"), "empty")
+
+    def test_redundancy_fn_enabled_reconciles_and_filters_via_ly07(self):
+        reconciler = LayerReconciler()
+        visibility = VisibilityPolicy.from_rates({"redundancy": 0.05}, gate_passed=True)
+        fp = FastPath(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            redundancy_fn=lambda nodes, embs: [
+                _sig(
+                    n.node_id,
+                    "redundancy",
+                    value={"other_node_id": "s0", "verdict": "repetition", "source": "fast_scorer"},
+                    confidence=0.91,
+                    method_ref="rd-02-fast-recap-check",
+                    layer="provisional",
+                )
+                for n in nodes
+            ],
+            reconciler=reconciler,
+            flags=_enable_flags("redundancy"),
+            visibility=visibility,
+        )
+        node = DirtyNode(node_id="s2", text="Repeated claim.", section_id="sec2")
+        res = fp.on_dirty([node])
+        self.assertEqual([s.kind for s in res.emitted], ["redundancy"])
+        self.assertEqual([s.kind for s in res.visible], ["redundancy"])
+        self.assertEqual(res.visible[0].layer, "provisional")
+        self.assertEqual(res.visible[0].method_ref, "rd-02-fast-recap-check")
+        self.assertEqual(reconciler.state("s2", "sentence", "redundancy"), "provisional")
+
+        # Unpassed G-04 visibility hides provisional redundancy even if flag enabled
+        fp_hidden = FastPath(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            redundancy_fn=lambda nodes, embs: [
+                _sig(
+                    n.node_id,
+                    "redundancy",
+                    value={"other_node_id": "s0", "verdict": "repetition", "source": "fast_scorer"},
+                    confidence=0.91,
+                    method_ref="rd-02-fast-recap-check",
+                    layer="provisional",
+                )
+                for n in nodes
+            ],
+            reconciler=LayerReconciler(),
+            flags=_enable_flags("redundancy"),
+            visibility=VisibilityPolicy.from_rates({"redundancy": 0.05}, gate_passed=False),
+        )
+        res_hidden = fp_hidden.on_dirty([node])
+        self.assertEqual(len(res_hidden.emitted), 1)
+        self.assertEqual(res_hidden.visible, ())
+
+    def test_redundancy_fn_non_provisional_signal_raises_value_error(self):
+        fp = FastPath(
+            embed_fn=_fake_embed,
+            classify_fn=_fake_classify,
+            redundancy_fn=lambda nodes, embs: [
+                _sig(n.node_id, "redundancy", layer="confirmed", method_ref="rd-02-slow-recap-check")
+                for n in nodes
+            ],
+            flags=_enable_flags("redundancy"),
+        )
+        with self.assertRaises(ValueError):
+            fp.on_dirty([DirtyNode(node_id="s1", text="Text.")])
+
+    def test_warm_on_dirty_with_redundancy_fn_under_100ms(self):
+        reconciler = LayerReconciler()
+        visibility = VisibilityPolicy.from_rates(
+            {"move": 0.05, "redundancy": 0.05},
+            gate_passed=True,
+        )
+        fp = FastPath(
+            embed_fn=lambda nodes: {n.node_id: (float(i), 0.5) for i, n in enumerate(nodes)},
+            classify_fn=lambda nodes, embs: [_sig(n.node_id, "move", confidence=0.85) for n in nodes],
+            redundancy_fn=lambda nodes, embs: [
+                _sig(
+                    n.node_id,
+                    "redundancy",
+                    value={"other_node_id": "s-0", "verdict": "repetition", "source": "fast_scorer"},
+                    confidence=0.87,
+                    method_ref="rd-02-fast-recap-check",
+                    layer="provisional",
+                )
+                for n in nodes
+            ],
+            reconciler=reconciler,
+            flags=_enable_flags("move", "redundancy"),
+            visibility=visibility,
+        )
+        nodes = tuple(
+            DirtyNode(node_id=f"s-{i}", text=f"Synthetic sentence {i}.", section_id=f"sec-{i // 5}")
+            for i in range(20)
+        )
+        fp.on_dirty(nodes)
+        res = fp.on_dirty(nodes)
+        self.assertEqual(len(res.emitted), 40)
+        self.assertEqual(len(res.visible), 40)
+        self.assertLess(
+            res.elapsed_ms,
+            100.0,
+            f"warm on_dirty with redundancy_fn took {res.elapsed_ms:.2f} ms (limit < 100 ms)",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

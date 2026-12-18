@@ -22,7 +22,7 @@ memory and calls, bounded by RD-01 ``limit``; no corpus loops).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 import json
 import math
@@ -38,7 +38,7 @@ from generation.run_record import SamplingParams
 VERDICT_REPETITION = "repetition"
 VERDICT_INTENTIONAL_RECAP = "intentional_recap"
 VERDICTS = frozenset({VERDICT_REPETITION, VERDICT_INTENTIONAL_RECAP})
-SOURCES = frozenset({"section_rule", "llm"})
+SOURCES = frozenset({"section_rule", "fast_scorer", "llm"})
 LEVELS = frozenset({"sentence", "block", "section"})
 DEFAULT_RECAP_SECTION_TYPES = frozenset({
     "summary",
@@ -49,6 +49,7 @@ DEFAULT_RECAP_SECTION_TYPES = frozenset({
     "recommendations",
 })
 METHOD_REF = "rd-02-slow-recap-check"
+FAST_METHOD_REF = "rd-02-fast-recap-check"
 DEFAULT_SAMPLING = SamplingParams(seed=0, temperature=0.0, top_p=1.0, max_tokens=256)
 
 _FENCE_RE = re.compile(r"^```(?:json)?\s*\n(.*?)\n```$", re.IGNORECASE | re.DOTALL)
@@ -60,12 +61,16 @@ def _require_non_empty_str(name: str, value: object) -> str:
     return value
 
 
-def _validate_confidence(value: object) -> float:
+def _validate_unit_interval(name: str, value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError("confidence must be a finite float in [0.0, 1.0]")
+        raise ValueError(f"{name} must be a finite float in [0.0, 1.0]")
     if not math.isfinite(value) or not 0.0 <= value <= 1.0:
-        raise ValueError("confidence must be a finite float in [0.0, 1.0]")
+        raise ValueError(f"{name} must be a finite float in [0.0, 1.0]")
     return float(value)
+
+
+def _validate_confidence(value: object) -> float:
+    return _validate_unit_interval("confidence", value)
 
 
 def _normalize_section_type(section_type: str, field_name: str = "section_type") -> str:
@@ -87,6 +92,17 @@ class UnitContext:
             _require_non_empty_str(field_name, getattr(self, field_name))
         if not isinstance(self.level, str) or self.level not in LEVELS:
             raise ValueError(f"level must be one of {sorted(LEVELS)}")
+
+
+@dataclass(frozen=True)
+class FastRecapScore:
+    repetition_prob: float
+    rationale: str
+
+    def __post_init__(self) -> None:
+        prob = _validate_unit_interval("repetition_prob", self.repetition_prob)
+        object.__setattr__(self, "repetition_prob", prob)
+        _require_non_empty_str("rationale", self.rationale)
 
 
 @dataclass(frozen=True)
@@ -181,6 +197,34 @@ def parse_recap_response(raw: str) -> tuple[str, float, str]:
     return verdict, confidence, rationale_raw.strip()
 
 
+def _validate_pair_and_contexts(
+    pair: RedundantPair,
+    first: UnitContext,
+    second: UnitContext,
+) -> None:
+    if not isinstance(pair, RedundantPair):
+        raise TypeError("pair must be a RedundantPair")
+    if not isinstance(first, UnitContext) or not isinstance(second, UnitContext):
+        raise TypeError("first and second must be UnitContext instances")
+    if first.node_id != pair.first or second.node_id != pair.second:
+        raise ValueError("context node_ids must match pair.first and pair.second")
+    if first.section_id != pair.first_section or second.section_id != pair.second_section:
+        raise ValueError("context section_ids must match pair.first_section and pair.second_section")
+    if first.level != second.level:
+        raise ValueError("cross-level pair rejected (invariant I2)")
+
+
+def _validate_two_layer_thresholds(
+    low_threshold: float,
+    high_threshold: float,
+) -> tuple[float, float]:
+    lo = _validate_unit_interval("low_threshold", low_threshold)
+    hi = _validate_unit_interval("high_threshold", high_threshold)
+    if lo > hi:
+        raise ValueError("low_threshold must be <= high_threshold")
+    return lo, hi
+
+
 def classify_pair(
     pair: RedundantPair,
     first: UnitContext,
@@ -192,16 +236,7 @@ def classify_pair(
     consult_llm_on_recap_section: bool = False,
 ) -> RecapVerdict:
     """Classify one cross-section pair as repetition or intentional recap."""
-    if not isinstance(pair, RedundantPair):
-        raise TypeError("pair must be a RedundantPair")
-    if not isinstance(first, UnitContext) or not isinstance(second, UnitContext):
-        raise TypeError("first and second must be UnitContext instances")
-    if first.node_id != pair.first or second.node_id != pair.second:
-        raise ValueError("context node_ids must match pair.first and pair.second")
-    if first.section_id != pair.first_section or second.section_id != pair.second_section:
-        raise ValueError("context section_ids must match pair.first_section and pair.second_section")
-    if first.level != second.level:
-        raise ValueError("cross-level pair rejected (invariant I2)")
+    _validate_pair_and_contexts(pair, first, second)
 
     if not consult_llm_on_recap_section and is_recap_section_pair(
         first.section_type, second.section_type, recap_section_types
@@ -225,6 +260,82 @@ def classify_pair(
         confidence=confidence,
         rationale=rationale,
         source="llm",
+    )
+
+
+def classify_pair_two_layer(
+    pair: RedundantPair,
+    first: UnitContext,
+    second: UnitContext,
+    *,
+    fast_scorer: Callable[[RedundantPair, UnitContext, UnitContext], FastRecapScore],
+    client: LLMClient | None = None,
+    sampling: SamplingParams | None = None,
+    recap_section_types: Collection[str] = DEFAULT_RECAP_SECTION_TYPES,
+    consult_llm_on_recap_section: bool = False,
+    low_threshold: float = 0.25,
+    high_threshold: float = 0.75,
+) -> RecapVerdict:
+    """Fast-first two-layer classifier: section rule -> fast model -> optional LLM."""
+    _validate_pair_and_contexts(pair, first, second)
+    if not callable(fast_scorer):
+        raise TypeError("fast_scorer must be callable")
+    lo, hi = _validate_two_layer_thresholds(low_threshold, high_threshold)
+
+    if not consult_llm_on_recap_section and is_recap_section_pair(
+        first.section_type, second.section_type, recap_section_types
+    ):
+        return RecapVerdict(
+            pair=pair,
+            verdict=VERDICT_INTENTIONAL_RECAP,
+            confidence=1.0,
+            rationale="restate-by-design section type",
+            source="section_rule",
+        )
+
+    fast_result = fast_scorer(pair, first, second)
+    if not isinstance(fast_result, FastRecapScore):
+        raise TypeError("fast_scorer must return a FastRecapScore")
+    prob = fast_result.repetition_prob
+
+    if prob >= hi:
+        return RecapVerdict(
+            pair=pair,
+            verdict=VERDICT_REPETITION,
+            confidence=prob,
+            rationale=fast_result.rationale,
+            source="fast_scorer",
+        )
+    if prob <= lo:
+        return RecapVerdict(
+            pair=pair,
+            verdict=VERDICT_INTENTIONAL_RECAP,
+            confidence=1.0 - prob,
+            rationale=fast_result.rationale,
+            source="fast_scorer",
+        )
+
+    if client is not None:
+        if not isinstance(client, LLMClient):
+            raise TypeError("client must be an LLMClient when LLM review is required")
+        effective_sampling = DEFAULT_SAMPLING if sampling is None else sampling
+        raw = client.complete(render_recap_prompt(pair, first, second), effective_sampling)
+        verdict, confidence, rationale = parse_recap_response(raw)
+        return RecapVerdict(
+            pair=pair,
+            verdict=verdict,
+            confidence=confidence,
+            rationale=rationale,
+            source="llm",
+        )
+
+    verdict = VERDICT_REPETITION if prob >= 0.5 else VERDICT_INTENTIONAL_RECAP
+    return RecapVerdict(
+        pair=pair,
+        verdict=verdict,
+        confidence=max(prob, 1.0 - prob),
+        rationale=fast_result.rationale,
+        source="fast_scorer",
     )
 
 
@@ -258,6 +369,45 @@ def classify_redundant_pairs(
     return tuple(verdicts)
 
 
+def classify_redundant_pairs_two_layer(
+    pairs: Iterable[RedundantPair],
+    contexts: Mapping[str, UnitContext],
+    *,
+    fast_scorer: Callable[[RedundantPair, UnitContext, UnitContext], FastRecapScore],
+    client: LLMClient | None = None,
+    sampling: SamplingParams | None = None,
+    suppressed: frozenset = frozenset(),
+    recap_section_types: Collection[str] = DEFAULT_RECAP_SECTION_TYPES,
+    consult_llm_on_recap_section: bool = False,
+    low_threshold: float = 0.25,
+    high_threshold: float = 0.75,
+) -> tuple[RecapVerdict, ...]:
+    """Filter RD-03 suppressed pairs, then classify remaining pairs via two-layer path."""
+    if not callable(fast_scorer):
+        raise TypeError("fast_scorer must be callable")
+    lo, hi = _validate_two_layer_thresholds(low_threshold, high_threshold)
+    remaining = filter_suppressed(pairs, suppressed)
+    verdicts: list[RecapVerdict] = []
+    for pair in remaining:
+        first = contexts[pair.first]
+        second = contexts[pair.second]
+        verdicts.append(
+            classify_pair_two_layer(
+                pair,
+                first,
+                second,
+                fast_scorer=fast_scorer,
+                client=client,
+                sampling=sampling,
+                recap_section_types=recap_section_types,
+                consult_llm_on_recap_section=consult_llm_on_recap_section,
+                low_threshold=lo,
+                high_threshold=hi,
+            )
+        )
+    return tuple(verdicts)
+
+
 def emit_redundancy_signals(
     verdicts: Iterable[RecapVerdict],
     contexts: Mapping[str, UnitContext],
@@ -265,8 +415,9 @@ def emit_redundancy_signals(
     computed_at: str,
     flags: Mapping[str, SignalFlag] | None = None,
     method_ref: str = METHOD_REF,
+    fast_method_ref: str = FAST_METHOD_REF,
 ) -> tuple[Signal, ...]:
-    """Emit confirmed redundancy Signals for repetitions only when gate G-04 is enabled."""
+    """Emit redundancy Signals for repetitions only when gate G-04 is enabled."""
     _require_non_empty_str("computed_at", computed_at)
     active_flags = default_flags() if flags is None else flags
     flag = active_flags.get("redundancy")
@@ -280,6 +431,12 @@ def emit_redundancy_signals(
         if verdict.verdict != VERDICT_REPETITION:
             continue
         second_ctx = contexts[verdict.pair.second]
+        if verdict.source == "fast_scorer":
+            layer = "provisional"
+            sig_method_ref = fast_method_ref
+        else:
+            layer = "confirmed"
+            sig_method_ref = method_ref
         signals.append(
             Signal(
                 node_id=verdict.pair.second,
@@ -295,8 +452,8 @@ def emit_redundancy_signals(
                     "source": verdict.source,
                 },
                 confidence=verdict.confidence,
-                method_ref=method_ref,
-                layer="confirmed",
+                method_ref=sig_method_ref,
+                layer=layer,
                 computed_at=computed_at,
             )
         )
