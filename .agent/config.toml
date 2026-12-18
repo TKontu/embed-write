@@ -23,6 +23,6 @@ human_tasks = "[H] tasks and the [H] half of [A->H] belong to the expert; agents
 [supervisor]
 # Herdr names are global across repos; keeps the planner at round-planner-embed-write
 name = "embed-write"
-# D-108: run the supervised loop on agy while Claude and Codex are at their limits.
-runner = "agy"
-strong_model = "gemini-4-neon-high"
+# D-120: back on Claude Code; D-108's agy period ended 2026-12-18. No strong_model line: the
+# supervisor's default for this runner applies (claude-fable-5-2, D-014).
+runner = "claude"
