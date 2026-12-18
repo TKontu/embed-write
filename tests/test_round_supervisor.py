@@ -2044,5 +2044,222 @@ class AgyRunnerTests(unittest.TestCase):
                 rs.Supervisor(rs.Config(runner="agy"), [], herdr=FakeHerdr(agy_busy)).preflight(allow_other=False)
 
 
+class AgyLimitTests(unittest.TestCase):
+    """agy (Antigravity CLI) words and times its quota notices differently from Claude Code."""
+
+    AGY = rs.dataclasses.replace(CFG, runner='agy')
+    stamp = staticmethod(UsageLimitTests.stamp)
+    # The quota screen of a live agy planner on 2026-12-18, without its account rows.
+    SCREEN = "\n".join((
+        "    supervisor then runs a diagnosing round first. Then end your turn; a new session takes",
+        "    the next round.",
+        "",
+        "⚠ You've reached your Google AI Ultra quota limit. Resets Dec 24 at 3:59 PM.",
+        "Add AI credits:",
+        "",
+        "─" * 100,
+        ">",
+        "─" * 100,
+        "Antigravity CLI  quota limit reached",
+        "Quota limit reached  (Google AI Ultra)",
+        "",
+        "> Add AI credits",
+        "  Purchase top-up credits in your browser",
+        "  Switch model",
+        "  Continue with another available model (/model)",
+        "  Not now",
+        "  Wait until quota resets Dec 24 at 3:59 PM",
+        "",
+        "Keyboard: ↑/↓ Navigate  enter Select  esc Close",
+        "",
+        " " * 60 + "accept-edits · Claude Sonnet 5.5 · medium",
+    ))
+    # The HTTP 429 texts in the agy CLI log of 2026-12-17 and 18, with the time span each names.
+    MESSAGES = (
+        ("Third-party quota reached. Please switch to Gemini models or upgrade your subscription "
+         "to increase your limits. Resets in 162h32m13s", 162 * 3600 + 32 * 60 + 13),
+        ("5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit "
+         "to reset. Resets in 4h33m37s", 4 * 3600 + 33 * 60 + 37),
+        ("Individual quota reached. Please upgrade your subscription to increase your limits. "
+         "Resets in 100h2m50s", 100 * 3600 + 2 * 60 + 50),
+    )
+
+    def setUp(self):
+        # agy states local time: read it in a zone that is not UTC (POSIX form, needs no tzdata).
+        zone = mock.patch.dict(os.environ, {'TZ': 'EET-2'})
+        zone.start()
+        rs.time.tzset()
+        self.addCleanup(rs.time.tzset)
+        self.addCleanup(zone.stop)
+
+    def supervised(self, screen, started, status='blocked'):
+        h = mock.Mock()
+        h.agent.return_value = {'agent_status': status}
+        h.screen.return_value = screen
+        h.prompt.return_value = (0, '')
+        sup = rs.Supervisor(self.AGY, [], herdr=h)
+        sup.t = tracker(started=started, last_progress=started)
+        return sup
+
+    def test_the_live_quota_screen_reads_as_limited_until_its_local_reset(self):
+        now = self.stamp('2026-12-18T14:00:00')
+        reset = self.stamp('2026-12-24T13:59:00')  # 15:59 where the planner runs, UTC+2 here
+        self.assertEqual(limit_on_screen(self.SCREEN, now), (True, reset))
+        message, chooser = (self.SCREEN.splitlines()[n] for n in (3, 17))
+        for shown in (message, message.removeprefix('⚠ '), f'│ {message} │', chooser,
+                      message.replace(' Resets', '\nResets'), message.replace(' at ', ' at\n')):
+            self.assertEqual(limit_on_screen(shown, now), (True, reset), shown)
+        # a zone, should agy name one, is kept; Claude Code's times stay UTC
+        self.assertEqual(limit_on_screen(message.replace('PM.', 'PM (UTC).'), now),
+                         (True, self.stamp('2026-12-24T15:59:00')))
+        self.assertEqual(limit_on_screen("You've hit your limit · resets 3pm", now),
+                         (True, self.stamp('2026-12-18T15:00:00')))
+
+    def test_the_429_messages_read_as_limited_for_the_time_span_they_name(self):
+        now = self.stamp('2026-12-17T17:04:00')
+        for text, span in self.MESSAGES:
+            for shown in (text, f'⚠ {text}.', f'● {text}', f'│ {text} │',
+                          rs.textwrap.fill(f'⚠ {text}', 100), rs.textwrap.fill(f'⚠ {text}', 60),
+                          rs.textwrap.fill(f'⚠ {text}', 60) + '\nAdd AI credits:\nhttps://x.test'):
+                self.assertEqual(limit_on_screen(shown, now), (True, now + span), shown)
+            bare = text.split(' Resets')[0]
+            self.assertEqual(limit_on_screen(f'⚠ {bare}\nAdd AI credits:', now), (True, None))
+            self.assertEqual(limit_on_screen(f'⚠ {bare} Resets in 900h', now), (True, None))
+
+    def test_text_about_limits_is_not_an_agy_notice(self):
+        prompts = rs.AGY_RUNNER_PROMPT + rs.DIAGNOSE_PROMPT + rs.STRATEGIC_PROMPT + rs.ROUND_PROMPT
+        log_row = ("E1218 02:11:31.141830    5711 errorreport.go:271] agent executor error: "
+                   "transport error (ResourceExhausted, HTTP 429): " + self.MESSAGES[2][0])
+        copies = [form.format(text) for text, _ in self.MESSAGES
+                  for form in ('"{}"', '85:{}', '    85\t{}', '+{}', '- {}', 'The screen showed {}')]
+        for shown in (prompts, 'Approaching usage limit · resets at 3pm', 'time limit reached',
+                      log_row, 'Antigravity CLI  quota limit reached',
+                      'Quota limit reached  (Google AI Ultra)', 'Disk quota reached on /data',
+                      'Individual quota reached and the planner waits', *copies):
+            self.assertEqual(limit_on_screen(shown, T0), (False, None), shown[:90])
+
+    def test_a_time_span_is_read_once_because_it_ages_on_screen(self):
+        now = self.stamp('2026-12-17T17:04:00')
+        text, span = self.MESSAGES[0]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, 'STATE', Path(tmp)), \
+             mock.patch.object(rs, 'newest_activity', return_value=now - 600):
+            sup = self.supervised(f'⚠ {text}', now)
+            for later in (0, 3600, 100 * 3600):
+                self.assertEqual(sup.observe(now + later).limit_until, now + span)
+
+    def test_the_reset_is_waited_out_then_the_chooser_closed_and_the_planner_asked_on(self):
+        start = self.stamp('2026-12-17T17:04:00')
+        text, span = self.MESSAGES[0]  # 162 h: far beyond limit_max_s and the round cap
+        end = start + span + CFG.limit_margin_s
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, 'STATE', Path(tmp)), \
+             mock.patch.object(rs, 'newest_activity', return_value=start - 600) as activity, \
+             mock.patch.object(rs.Supervisor, 'refresh_progress'), \
+             mock.patch.object(rs, 'news'), mock.patch.object(rs, 'log') as log, \
+             mock.patch.object(rs.time, 'sleep'), mock.patch.object(rs.time, 'time') as clock:
+            sup = self.supervised(f'⚠ {text}', start)
+            sent = lambda: [c[0] for c in sup.herdr.method_calls if c[0] in ('keys', 'prompt')]
+            for stamp in range(int(start), int(end), 600):
+                clock.return_value = stamp
+                self.assertTrue(sup.step())
+            self.assertEqual((sent(), sup.t.nudges, sup.t.limit_until), ([], 0, end))
+            self.assertEqual([c.args[0] for c in log.call_args_list], ['round 4: wait usage limit'])
+            clock.return_value = end
+            self.assertTrue(sup.step())
+            self.assertEqual(sent(), ['keys', 'prompt'])  # Herdr refuses a prompt while it is open
+            sup.herdr.keys.assert_called_once_with('esc')
+            self.assertEqual((sup.t.nudges, sup.t.paused_s), (0, end - start))
+            # the planner works again: the wait counts neither as silence nor toward the round cap
+            activity.return_value = clock.return_value = end + 60
+            sup.herdr.agent.return_value = {'agent_status': 'working'}
+            self.assertTrue(sup.step())
+            self.assertEqual((sent(), log.call_args.args[0]), (['keys', 'prompt'], 'round 4: wait '))
+
+    def test_a_time_span_left_on_screen_is_not_waited_for_twice(self):
+        # The same notice, still shown after its reset: one nudge, one bounded wait, then recycle.
+        now = self.stamp('2026-12-17T17:04:00')
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, 'STATE', Path(tmp)), \
+             mock.patch.object(rs, 'newest_activity', return_value=now - 600) as activity, \
+             mock.patch.object(rs.Supervisor, 'refresh_progress'), \
+             mock.patch.object(rs.Supervisor, 'end_session', side_effect=RuntimeError('recycled')), \
+             mock.patch.object(rs, 'news'), mock.patch.object(rs, 'log'), \
+             mock.patch.object(rs.time, 'sleep'), mock.patch.object(rs.time, 'time') as clock:
+            sup = self.supervised('⚠ Individual quota reached. Resets in 1h0m0s', now)
+            ended = None
+            for elapsed in range(0, 5 * 86400, CFG.poll_s):
+                clock.return_value = now + elapsed
+                try:
+                    sup.step()
+                except RuntimeError as exc:
+                    self.assertEqual(str(exc), 'recycled')
+                    ended = elapsed
+                    break
+                if sup.herdr.prompt.call_count == 1 and activity.return_value < now:
+                    activity.return_value = now + elapsed + 1  # the nudge writes the transcript
+            self.assertIsNotNone(ended)
+            self.assertLessEqual(ended, 3600 + CFG.limit_margin_s + CFG.limit_max_s + CFG.poll_s * 7)
+            sup.herdr.prompt.assert_called_once()
+            sup.herdr.keys.assert_called_once_with('esc')
+
+    def limited_rounds(self, limit_until, wait_s):
+        """Rounds that meet a limit at once, are asked on at its end and never answer."""
+        t, routes = tracker(main_at_start='a'), []
+        for _ in range(8):
+            t = tracker(main_at_start='a', recycles=t.recycles, no_advance=t.no_advance,
+                        limited_recycle=t.limited_recycle, diagnosing=t.diagnosing,
+                        last_cause=t.last_cause, repeats=t.repeats)
+            seen = {'activity': T0 - 600, 'limited': True, 'limit_until': limit_until}
+            asked = rs.decide(CFG, t, obs(0, **seen))
+            if wait_s:
+                self.assertEqual(asked.reason, 'usage limit')
+                asked = rs.decide(CFG, t, obs(wait_s, **seen))
+            self.assertEqual(asked.kind, 'nudge_limit')
+            ended = rs.decide(CFG, t, obs(wait_s + CFG.settle_s, **seen))
+            self.assertEqual(ended.kind, 'recycle')
+            breaker = rs.after_round(CFG, t, recycled=True, main_sha='a')
+            routes.append(rs.between_rounds(CFG, t, ended, breaker, now=T0).kind)
+            if routes[-1] == 'halt':
+                break
+        return routes, t
+
+    def test_rounds_that_waited_for_a_stated_reset_never_add_up_to_a_halt(self):
+        # 2026-12-17 and 18: four limited rounds in a row were recycled and the loop halted.
+        routes, t = self.limited_rounds(T0 + 3600, 3600 + CFG.limit_margin_s)
+        self.assertEqual((routes, t.recycles, t.no_advance), (['next'] * 8, 0, 0))
+
+    def test_a_notice_without_a_future_reset_still_reaches_the_breaker(self):
+        # The bound that is kept: only the first such recycle is exempt, the rest count.
+        for limit_until, wait_s in ((None, CFG.limit_max_s), (T0 - 3600, 0)):
+            routes, _ = self.limited_rounds(limit_until, wait_s)
+            self.assertEqual(routes, ['next', 'next', 'diagnose', 'diagnose', 'halt'])
+
+    def test_a_nudge_herdr_could_not_deliver_spends_no_nudge(self):
+        # Rounds 254 and 255: one of the three logged nudges reached the agy CLI.
+        now = T0 + CFG.silence_s + 60
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rs, 'STATE', Path(tmp)), \
+             mock.patch.object(rs, 'newest_activity', return_value=T0), \
+             mock.patch.object(rs.Supervisor, 'refresh_progress'), \
+             mock.patch.object(rs, 'news') as news, mock.patch.object(rs, 'log') as log, \
+             mock.patch.object(rs.time, 'time', return_value=now) as clock:
+            sup = self.supervised('an ordinary screen', T0, status='idle')
+            sup.herdr.prompt.return_value = (1, 'agent_blocked')
+            self.assertTrue(sup.step())
+            self.assertEqual((sup.t.nudges, sup.t.undelivered, sup.t.last_nudge), (0, 1, now))
+            self.assertIn('did not reach', news.call_args.args[1])
+            self.assertIn('agent_blocked', log.call_args.args[0])
+            sup.herdr.prompt.return_value = (0, '')
+            clock.return_value = now + CFG.nudge_gap_s
+            self.assertTrue(sup.step())
+            self.assertEqual((sup.t.nudges, sup.t.undelivered), (1, 0))
+            self.assertIn('Nudged the planner', news.call_args.args[1])
+
+    def test_three_undelivered_nudges_in_a_row_recycle_under_their_own_reason(self):
+        late = obs(CFG.silence_s, activity=T0)
+        self.assertEqual(rs.decide(CFG, tracker(undelivered=CFG.max_nudges - 1), late).kind,
+                         'nudge_silent')
+        ended = rs.decide(CFG, tracker(undelivered=CFG.max_nudges), late)
+        self.assertEqual((ended.kind, ended.reason),
+                         ('recycle', '3 nudges in a row could not be delivered'))
+
+
 if __name__ == "__main__":
     unittest.main()
