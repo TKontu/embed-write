@@ -75,7 +75,7 @@ dry run.
 | Round active time (usage-limit waits excluded; those without a known reset only up to 6 h in total) older than | 12 h | Recycle |
 | 2 consecutive recycles, or the default branch unchanged over 3 rounds | | Diagnosing round (below) |
 | A planner's `--outcome halt` | | Diagnosing round (below) |
-| A planner's `--outcome wait --cause C --until T` | up to 12 h (1 h when C names lanes) | Wait for T, or end early when a lane result (a file under `.agent-runs/*/results/` or `.agent-runs/*/incoming/*.json`, name or mtime; never `.tmp` files or lane logs), lane agent status, PR head or main changes (probed every `fingerprint_s`); then diagnose again |
+| A planner's `--outcome wait --cause C --until T` | up to 12 h (1 h when C names lanes) | Wait for T, or end early when a lane result (a file under `.agent-runs/*/results/` or `.agent-runs/*/incoming/*.json`, name or mtime; never `.tmp` files or lane logs), lane agent status, PR head or main changes (probed every `fingerprint_s`); then diagnose again. After a wait on running lanes the next round is a normal one on the default model, unless the breaker (2 consecutive recycles, or the default branch unchanged over 3 rounds) tripped: then it diagnoses for that reason |
 | The same cause unresolved by 2 diagnosing rounds in a row (a planner's halt or wait cause, or the breaker's own `no-advance`/`recycled` when a diagnosing round left main unmoved). A wait on running lanes never counts: it waits up to 1 h and ends early when a lane reports (writes its `incoming/*.json` or `results/` file) | | HALT and notify, with that cause |
 
 **Round kinds and models (D-014).**
@@ -99,6 +99,10 @@ cause and when it clears. Only the operator's `stop` and `stop-after-round` halt
 An advance of the default branch resets the cause count; a round ending `continue` without moving it
 does not. A wait whose `until` is still in the future is pending, not unresolved, so a multi-day
 limit waits in 12 h steps without halting; once its time has passed, the same cause escalates.
+A wait on running lanes is expected (D-017), not a cause to diagnose: the round after it is a
+normal round. Such rounds still count as rounds without an advance, so a loop whose default branch
+stays unchanged over 3 rounds reaches a diagnosing round through lane waits too, and stays
+diagnosing, one round per lane wait, until the branch advances.
 
 Completion sentinels take precedence over usage-limit waits. A sentinel or transcript activity newer
 than the wait start cancels the wait and its breaker exemption. Otherwise, planner usage-limit

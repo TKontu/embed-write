@@ -615,6 +615,7 @@ def between_rounds(
     (`no-advance`, `recycled`) when a diagnosing round ended without moving main. A wait whose
     `until` is still in the future is pending, not unresolved, so it never escalates. A round
     that ends `continue` keeps the count; only an advance of main (after_round) resets it.
+    A wait on running lanes is followed by a normal round (D-017), unless the breaker tripped.
     """
     start = time.time() if now is None else now
 
@@ -635,10 +636,12 @@ def between_rounds(
         elif unresolved(ended.cause):
             t.diagnosing = False
             return Action("halt", f"unresolved after diagnosis: {ended.cause} ({ended.reason})")
-        t.diagnosing = True
-        t.diagnose_reason = ended.reason
+        lane = ended.kind == "wait_requested" and "lane" in ended.cause
+        # Running lanes are expected (D-017), so the round after such a wait is a normal one;
+        # only the breaker (a frozen main, repeated recycles) still makes it a diagnosing round.
+        t.diagnosing = not lane or breaker is not None
+        t.diagnose_reason = breaker.reason if lane and breaker is not None else ended.reason
         if ended.kind == "wait_requested":
-            lane = "lane" in ended.cause
             cap = cfg.lane_wait_max_s if lane else cfg.wait_max_s
             until = min(ended.until or start + cap, start + cap)
             if lane and until <= start:  # a past or missing --until must not spin rounds
@@ -1020,7 +1023,8 @@ class Supervisor:
         until = route.until or time.time()
         mins = max(0, int((until - time.time()) // 60))
         log(f"wait {mins} min for {route.cause}: {route.reason}")
-        news("watchdog", f"Waiting {mins} min for {route.cause}, then diagnosing again"[:NOTE_MAX])
+        then = "diagnosing again" if self.t.diagnosing else "the next round"
+        news("watchdog", f"Waiting {mins} min for {route.cause}, then {then}"[:NOTE_MAX])
         start_signal, next_probe = self.wake_signal(), time.time() + self.cfg.fingerprint_s
         while time.time() < until:
             if (STATE / "STOP").exists():
@@ -1036,7 +1040,7 @@ class Supervisor:
                     start_signal = now_signal
                 elif now_signal is not None and now_signal != start_signal:
                     log(f"wait ended early: a lane, PR or main changed ({route.cause})")
-                    news("watchdog", "Wait ended early: a lane reported or work moved; diagnosing")
+                    news("watchdog", f"Wait ended early: a lane reported or work moved; now {then}")
                     return True
             time.sleep(min(self.cfg.poll_s, max(0.0, until - time.time())))
         return True

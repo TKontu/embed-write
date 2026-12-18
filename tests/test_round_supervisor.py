@@ -213,6 +213,51 @@ class PolicyTests(unittest.TestCase):
             w = rs.Action("wait_requested", "r", cause="lane-running", until=until)
             self.assertEqual(rs.between_rounds(CFG, t, w, None, now=T0).until, T0 + CFG.lane_wait_max_s)
 
+    def test_a_wait_on_running_lanes_is_followed_by_a_normal_round(self):
+        # 66 of the 68 diagnosing rounds of the agy era followed an ordinary lane wait (D-017).
+        w = rs.Action("wait_requested", "A550 still running", cause="lane-running")
+        for t in (tracker(), tracker(diagnosing=True, diagnose_reason="earlier")):
+            out = rs.between_rounds(CFG, t, w, None, now=T0)
+            self.assertEqual((out.kind, out.until), ("wait", T0 + CFG.lane_wait_max_s))
+            self.assertFalse(t.diagnosing)
+            kind = rs.round_kind(t, T0, last_strategic=T0, cfg=CFG)
+            self.assertEqual((kind, rs.model_args(kind, CFG)), ("normal", []))
+        # every other wait, and a halt request, still lead to a diagnosing round
+        for ended in (rs.Action("wait_requested", "codex", cause="executor-limit", until=T0 + 600),
+                      rs.Action("wait_requested", "codex", cause="executor-limit"),
+                      rs.Action("halt_requested", "done", cause="goal")):
+            t = tracker()
+            rs.between_rounds(CFG, t, ended, None, now=T0)
+            self.assertEqual((t.diagnosing, t.diagnose_reason), (True, ended.reason))
+
+    def test_a_frozen_main_still_reaches_a_diagnosing_round_through_lane_waits(self):
+        # The breaker is not escaped: main unchanged across max_no_advance rounds is diagnosed.
+        t = tracker(main_at_start="a")
+        w = rs.Action("wait_requested", "lane still running", cause="lane-running")
+        kinds = []
+        for _ in range(CFG.max_no_advance + 2):
+            breaker = rs.after_round(CFG, t, recycled=False, main_sha="a")
+            self.assertEqual(rs.between_rounds(CFG, t, w, breaker, now=T0).kind, "wait")  # never a halt
+            kinds.append(rs.round_kind(t, T0, last_strategic=T0, cfg=CFG))
+        self.assertEqual(kinds, ["normal", "normal", "diagnose", "diagnose", "diagnose"])
+        self.assertEqual(t.diagnose_reason, "main unchanged across 5 rounds")
+        # diagnosing rounds that then end without moving main still halt on the repeated cause
+        routes = []
+        for _ in range(2):
+            breaker = rs.after_round(CFG, t, recycled=False, main_sha="a")
+            routes.append(rs.between_rounds(CFG, t, rs.Action("next"), breaker, now=T0).kind)
+        self.assertEqual(routes, ["diagnose", "halt"])
+        # lane waits and plain rounds mixed: the third round without an advance is diagnosed
+        t = tracker(main_at_start="a")
+        for ended in (rs.Action("next"), w, rs.Action("next")):
+            route = rs.between_rounds(
+                CFG, t, ended, rs.after_round(CFG, t, recycled=False, main_sha="a"), now=T0)
+        self.assertEqual((route.kind, t.diagnosing), ("diagnose", True))
+        # an advance of main returns the loop to normal rounds
+        t = tracker(main_at_start="a", diagnosing=True, no_advance=5)
+        rs.between_rounds(CFG, t, w, rs.after_round(CFG, t, recycled=False, main_sha="b"), now=T0)
+        self.assertFalse(t.diagnosing)
+
     def test_a_wait_is_capped(self):
         t = tracker(diagnosing=True)
         w = rs.Action("wait_requested", "r", cause="c", until=T0 + 10 * CFG.wait_max_s)
@@ -285,6 +330,44 @@ class StateTests(unittest.TestCase):
         with mock.patch.object(rs.time, "sleep"), mock.patch.object(rs, "main_sha", lambda _r: "a"):
             sup.begin_round(6)
         self.assertNotIn("DIAGNOSING ROUND", sent[1])
+
+    def test_lane_waits_start_normal_rounds_until_the_breaker_trips(self):
+        sent, started, waits = [], [], []
+
+        class Recording(FakeHerdr):
+            def new_tab(self):
+                return "t", "p"
+
+            def start(self, _pane, _session, _round, extra):
+                started.append(list(extra))
+
+            def prompt(self, text):
+                sent.append(text)
+                return 0, ""
+
+        sup = rs.Supervisor(rs.with_overrides(CFG, ["gap_s=0"]), (), Recording([]))
+        sup.t = rs.Tracker(round=4, started=T0, last_progress=T0, main_at_start="{}")
+        sup.wait_until = lambda route: waits.append(route.until - rs.time.time()) or True
+        rs._dump(self.tmp / "strategic.json", {"at": rs.time.time() - 60})  # no strategic round due
+        with mock.patch.object(rs.time, "sleep"):
+            for round_no in range(4, 4 + CFG.max_no_advance):  # main never moves
+                rs._dump(self.tmp / "complete.json", {
+                    "round": round_no, "outcome": "wait", "cause": "lane-running", "reason": "A550"})
+                self.assertTrue(sup.step())
+        for prompt, args in zip(sent[:2], started[:2]):
+            self.assertFalse(prompt.startswith("DIAGNOSING ROUND"))
+            self.assertNotIn("--model", args)
+        self.assertIn("because: main unchanged across 3 rounds", sent[2])
+        self.assertEqual(started[2][-2:], ["--model", CFG.strong_model])
+        for waited in waits:
+            self.assertAlmostEqual(waited, CFG.lane_wait_max_s, delta=5)
+
+    def test_wait_news_names_the_round_that_follows(self):
+        sup = rs.Supervisor(CFG, (), FakeHerdr([]))
+        for diagnosing, expected in ((False, "then the next round"), (True, "then diagnosing again")):
+            sup.t = rs.Tracker(diagnosing=diagnosing)
+            self.assertTrue(sup.wait_until(rs.Action("wait", "r", cause="lane-running", until=0)))
+            self.assertTrue(rs.read_news()[-1]["text"].endswith(expected))
 
     def test_a_wait_ends_early_when_a_lane_reports(self):
         sup = rs.Supervisor(rs.with_overrides(CFG, ["poll_s=0", "fingerprint_s=0"]), (), FakeHerdr([]))
