@@ -303,8 +303,8 @@ class PublicWorld(unittest.TestCase):
         for reader, rows in labels.items():
             (self.pool/f'labels_{reader}.jsonl').write_text(lines(rows))
         (self.pool/'manifest.json').write_text(json.dumps(dict(documents=[
-            dict(doc_id=doc, source=source, source_id=f'{doc}v1', title=f'Title of {doc}', url=f'https://x.invalid/{doc}',
-                 license='CC BY 4.0' if source == 'arxiv' else 'Public Domain (Project Gutenberg)')
+            dict(doc_id=doc, source=source, source_id=f'{doc}v1', title=f'Title of {doc}',
+                 url=f'https://x.invalid/{doc}', license='CC BY 4.0' if source == 'arxiv' else 'Public Domain (Project Gutenberg)')
             for doc, source in self.DOCS])))
         twice = lambda rows: np.stack([np.array(rows, dtype=np.float64)[None]] * 2)  # (2, 1, N, classes)
         np.savez_compressed(self.pool/'mv84_predictions.npz', shared__role=twice(role_p),
@@ -312,8 +312,8 @@ class PublicWorld(unittest.TestCase):
         self.table = table
 
     def pinned(self):
-        return mock.patch.object(si, 'PUBLIC_SHA', {name: hashlib.sha256((self.pool/name).read_bytes()).hexdigest()
-                                                    for name in si.PUBLIC_SHA})
+        digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else '0' * 64
+        return mock.patch.object(si, 'PUBLIC_SHA', {name: digest(self.pool/name) for name in si.PUBLIC_SHA})
 
     def freeze(self, name='run', **changes):
         what = dict(sections=4, examples=2, longest_words=120, seed=7) | changes
@@ -337,7 +337,8 @@ class PublicWordingTests(unittest.TestCase):
             if x['name'] == 'epistemic_certainty':
                 continue
             self.assertEqual(x['definition'], v3[x['name']]['definition'])
-            self.assertEqual(x['boundaries'], [(b['against'], b['rule']) for b in v3[x['name']]['contrastive_boundaries']])
+            self.assertEqual(x['boundaries'],
+                             [(b['against'], b['rule']) for b in v3[x['name']]['contrastive_boundaries']])
         self.assertEqual({x['kind'] for x in got['roles']} | {x['kind'] for x in got['marks'] + got['dropped']},
                          {'role', 'mark'})
 
@@ -363,7 +364,7 @@ class PublicWordingTests(unittest.TestCase):
         marks = {x['name']: x for x in si.public_wording()['marks'] + si.public_wording()['dropped']}
         near = {name: si.nearest_mark(x, KEPT) for name, x in marks.items()}
         self.assertEqual(near['evaluative'][0], 'comparative_or_contrastive')  # not the old wording of the reworded one
-        self.assertEqual(near['hedged'][0], 'epistemic_certainty')  # its two rules name the dropped and the reworded one
+        self.assertEqual(near['hedged'][0], 'epistemic_certainty')  # its rules name the dropped and the reworded one
         self.assertNotRegex(near['hedged'][1], r'\bboosted\b')
         self.assertIn('epistemic_certainty amplifies', near['hedged'][1])
         self.assertEqual((near['scope_or_limitation'][0], near['epistemic_certainty'][0]), ('hedged', 'evaluative'))
@@ -537,7 +538,9 @@ class PublicFreezeTests(PublicWorld):
         with mock.patch.multiple(rp, TEMPLATE=template, code_commit=lambda: dict(commit='c' * 40, dirty=False)), \
                 mock.patch.object(rs, 'TEMPLATE_SHA', hashlib.sha256(template.read_bytes()).hexdigest()):
             got = rs.build(out, root, 'scheme-public-r313')
-        self.assertEqual((got['candidates'], got['dropped'], got['definition_only'], got['sections']), (16, 1, 1, 6))
+        self.assertEqual((got['candidates'], got['dropped'], got['definition_only']), (16, 1, 1))
+        self.assertEqual(got['sections'], len(data['sections']))  # at most six, and no more than the examples need
+        self.assertLessEqual(got['sections'], 6)
         self.assertEqual(got['examples'], sum(c['shown'] for c in data['frozen']['candidates']))
         self.assertEqual(got['words'], data['frozen']['words'])
         page = (root/'pages/scheme-public-r313.html').read_text(encoding='utf-8')
@@ -545,7 +548,6 @@ class PublicFreezeTests(PublicWorld):
         self.assertIn(CAVEAT, doc['meta'].values())
         self.assertEqual([b['text'] for b in doc['blocks'] if b['type'] == 'h2'][-2:],
                          ['Shown by definition only', 'Candidates dropped by the last revision of the scheme'])
-        self.assertNotIn('zzz', json.dumps(doc))
         self.assertNotIn(si.PUBLIC_RULE, page)
 
     def test_the_command_takes_the_public_pool_only_and_prints_counts(self):

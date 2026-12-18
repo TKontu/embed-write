@@ -191,7 +191,7 @@ class PublicPageTest(unittest.TestCase):
         for wrong in ('yes', False, 1):
             self.refuses('public_text', lambda d: d.update(public_text=wrong))
         self.refuses('not_shown', lambda d: d.pop('not_shown'))  # the list itself is still asked for
-        self.refuses('not to be shown', lambda d: (d.update(public_text=True),
+        self.refuses('not to be shown', lambda d: (d.update(not_shown=['kept-away-2']),  # a list given still holds
                                                    d['sections'][1].update(document='kept-away-2')))
 
     def test_a_candidate_shown_by_definition_only_stands_after_the_text(self):
@@ -239,6 +239,17 @@ class PublicPageTest(unittest.TestCase):
         self.assertNotIn('MV-42', json.dumps(view, ensure_ascii=False))
         self.refuses('dropped_by', lambda d: d.update(dropped_by=' '))
         self.refuses('dropped_by', lambda d: d.update(dropped_by=7))
+
+    def test_an_input_in_the_form_of_mv43_gives_the_page_of_the_base_commit(self):
+        """The digest is of this page as the builder of base 0ea716fc made it, before MV-124 touched the builder:
+        MV-43's frozen page stays reproducible."""
+        self.data['candidates'][0] |= {'note': 'Passed after one revision', 'fields': {'Decided on': 'set 2'}}
+        self.data['dropped'] = [{'kind': 'role', 'name': 'delta', 'definition': 'A spare role.',
+                                 'test': 'Is it spare?', 'reason': 'too rare in this order',
+                                 'fields': {'Decided on': 'set 1'}}]
+        made = json.dumps(rs.page_data(self.data), ensure_ascii=False, sort_keys=True).encode()
+        self.assertEqual(hashlib.sha256(made).hexdigest(),
+                         '42625405602e9b31ff5d1a660054cd185491bd61c8f6d22e20133e69e21897e9')
 
     def test_the_record_of_the_freeze_rides_along_and_is_not_on_the_page(self):
         plain, _ = rs.page_data(scheme())
