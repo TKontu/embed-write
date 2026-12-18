@@ -302,7 +302,11 @@ class TestBuildBatches(Base):
         self.assertEqual(_sha(self.out / "batches_manifest.json"), before)
 
     def test_quota_shrinks_to_the_preflight_target_or_refuses(self):
-        full = self.res["estimate_usd"]
+        # Quotas small enough to bind on the synthetic pool.
+        self.patch("STRATA", {k: tuple((s, c, 6) for s, c, _ in v) for k, v in mod.STRATA.items()})
+        (self.out / "batches_manifest.json").unlink()
+        mod.freeze(**self.paths)
+        full = mod.build_batches(**self.paths)["estimate_usd"]
         (self.out / "batches_manifest.json").unlink()
         (self.out / "freeze.json").unlink()
         with mock.patch.object(mod, "PREFLIGHT_TARGET_USD", full * 0.9):
@@ -365,7 +369,9 @@ class TestBudget(Base):
         (self.out / "spend_ledger.jsonl").write_text(
             json.dumps({"event": "reserve", "id": 1, "usd": 9.975}) + "\n")
         # The live breaker alone, with the preflight estimate out of the way.
+        (self.out / "batches_manifest.json").unlink()
         with mock.patch.object(mod, "estimate_run_usd", return_value=0.0):
+            mod.build_batches(**self.paths)
             first = self.adjudicate(judge)
             sent = len(judge.payloads)
             second = self.adjudicate(judge)
