@@ -189,3 +189,95 @@ The reworded mark is the lowest, so the sentence in its bubble holds; the freeze
 | 4 | arxiv | 440 | 18 | 7 |
 | 5 | gutenberg | 733 | 26 | 7 |
 | 6 | gutenberg | 492 | 15 | 8 |
+
+## 5. The build (from the frozen record, unchanged)
+
+- **Command** (lease `4fb407f4da`, `cpu:4`, thread cap 4, exit 0; clean checkout at `ff348949`):
+  `python -m service.review_scheme build --out /work/embed-write/output/moves/mv124-r313
+  --root /work/embed-write/output/moves/mv124-r313/preview-root --page scheme-public-r313`
+- **Result:** 16 candidates, 60 examples, 1 by definition only, 1 dropped, 6 sections, 2,800 words; 38 blocks and 62
+  margin items (60 examples, 1 definition only, 1 dropped).
+- **Hashes (all private, under `/work/embed-write/output/moves/mv124-r313/`):**
+  - `freeze.json`: `4a9c0fe184fe861574640d4769850c8d626e598f10158b75af1546dd912850ea` (the same after the build and
+    after the look)
+  - `page_sha256` (in the page and its key): `8766b6d2040c106ea96a548cd013829b07e3fa58d356ffa8da4eda3b5331701a`
+  - `preview-root/pages/scheme-public-r313.html`: `77148e1f2e5682dfefe4d961d9d45c0837c271fd0b5771aea21003f92a5e53ab`
+  - `key-scheme-public-r313-8766b6d2040c.json`: `707ff24b5e8eefbdd859be797d46a6dacb7c164201a76a5ec441a96eb9e79464`
+  - `preview-root/pages.json`: `a8e06b5a0b25a007403d064e5b8be0237fc535a3f9fd2c56b1ec6ce6dc0c70a9`
+  - template `doc-review/index.html`, unchanged: `4ae06ca19afceb65d6568fd083bf71e2f6020dab6d96ac06582bdcad6c9ba0a6`
+- **Not done, on purpose:** no `review link`, no change to `output/review-server/pages.json`, no restart of the
+  review server. The preview root holds `pages.json` and `pages/` and nothing else.
+
+## 6. The look in a real browser (D-079, D-080)
+
+Headless Chromium 141.0.7390.37 against a loopback `service.review_server` on the preview root, started and stopped
+by the look's own process ids; lease `ecd4643dd9` (`cpu:4`, thread cap 4, exit 0). Script and output are private:
+`look/look.mjs` (sha256 `57700943…1222afbfa`), `look/look.json` (sha256 `bd579c21…91a9be52`), 12 screenshots under
+`look/shots/` (`{1440,1000,390}-{top,middle-selected,only-selected,dropped-selected}.png`), all taken before any
+answer existed. No network: `cdn.jsdelivr.net` blocked by the debugger and every host but 127.0.0.1 by the
+resolver, so the page was measured in system fonts (the template's stated fallback).
+
+| Viewport | Anchors exact | Paper equals the frozen blocks | Bubbles opened / visible | Fields and content exact | Overlaps (at rest, selected) | Bubble on the paper | Sideways scroll | Selected bubble off its line (px) | Save and reload | Console or page errors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1440×900 | 62/62 | yes | 62/62, 62/62 | 62/62, 62/62 | 0, 0 | 0 | 0 | max 4, median 4 | holds after a reload | 0 |
+| 1000×800 | 62/62 | yes | 62/62, 62/62 | 62/62, 62/62 | 0, 0 | 0 | 0 | max 4, median 4 | holds from the server alone | 0 |
+| 390×844 | 62/62 | yes | 62/62 in the bottom sheet, 62/62 within the screen | 62/62, 62/62 | n/a | n/a | 0 | n/a (sheet) | holds from the server alone | 0 |
+
+- "Fields and content exact": title, body, the two field rows, the answers (five, or "Leave dropped" and "Keep") and
+  the note field of every bubble equal the page's data. The caveat stands in the top line and under the title at
+  all three widths; no legend strip; the first thing on the paper is the title.
+- **Save and reload:** at 1440 px one example was answered "Keep" with a note, the definition-only candidate
+  "Rename" and the dropped one "Keep"; after "Saved to server" the page was reloaded and showed them. At 1000 and
+  390 px the browser's own store was emptied first, and the same answers came back from the server.
+- **`summary()` on those answers:** `candidates 16, candidates_answered 2, complete false, examples 60,
+  examples_answered 1, comments 1, choices {Keep 1, Rename 1}, dropped 1, dropped_answered 1, dropped_choices
+  {Leave dropped 0, Keep 1}, definition_only 1, definition_only_answered 1`. The synthetic answers and their history
+  were then removed; the preview root is as built.
+- **Earlier tries, for the record:** lease `92ea4711b4` ended without a result (Chromium aborts on this host without
+  user namespaces; the look now starts it without its sandbox, as `tests/browser` does, and says so in
+  `look.json`). Lease `9985276435` passed every check with the same counts, but its screenshots were taken after
+  the synthetic answers and showed "Decided"; the look was reordered and run again, and only the last run's files
+  are kept.
+- **The lane's own reading of the screenshots (LLM-built; not the loop manager's judgment, which is still owed):**
+  the page is the paper with highlights in place and one bubble beside each, at all three widths; the template's
+  dense mode folds unselected bubbles to one line; nothing stands above the text but title, subtitle and the meta
+  line. The rough spots are listed under residuals.
+
+## 7. Residuals and what the review should decide
+
+1. **Amendment 1 (3.3)** changed this lane's own parameter rule after the first count-only grid and before any text
+   was read. It needs the planner's and the audit's acceptance; refused, the outcome is a blocked result on 3.2.
+2. **The wording is the scheme's, not rewritten.** Definitions and tests are word for word what the labelling
+   models were given (and, for the reworded mark, what the advisory locks), so the reader judges the scheme as it
+   is. Several tests are in the scheme's rule style (capitals, "->"). A bubble's definition, test and question run
+   to 73 words at the median and 107 at most. A plainer wording would be a new LLM-built text and is the planner's
+   to order.
+3. **The text is rough in places, and nothing was changed after seeing it.** Of the 112 sentences of the six
+   sections, 13 have a gap where the pool's conversion dropped a formula, all in three of the four arXiv sections;
+   5 of the 47 highlighted sentences have such a gap, and 5 have fewer than 8 words, at least one of them a
+   fragment that OOD-01's sentence splitter cut at an abbreviation. The subtitle says "The text is rough as
+   converted." A rule that asks at least 8 words of an example and passes over sections with dropped formulas
+   would be an amendment after the preview; it is not made here.
+4. **Density.** 47 of 112 sentences are highlighted (60 bubbles; one sentence carries 3); in the first three
+   sections 28 of 53.
+5. **Prose is thin.** Both Gutenberg sections are from one book (5 documents: 4 arXiv, 1 Gutenberg); only 8
+   Gutenberg sections of the pool fit at 750 words.
+6. **Licence line.** The meta line gives source id and licence of each shown document, not title and authors
+   (the manifest holds no authors). Whether that is enough attribution for CC BY text on a page shown to the
+   operator is for the release.
+7. **Template, as in MV-43:** the Review menu lists the shared answer "Keep" once, with the hint of the proposed
+   candidates; a tall selected bubble (definition only, dropped) has its note field below the fold at 1440×900
+   until a short scroll.
+8. **MV-43's frozen page** is shown reproducible by a pinned digest of the builder's output on an input of its
+   form (base against head), not by rebuilding MV-43's private page: this lane may not read `output/moves/mv43-r313`.
+9. **Not checked by this lane:** MV-122's Step 1 record (PR #1638, not merged) was not opened; the definition of
+   `epistemic_certainty` is the one the packet settles. No private corpus file and no other `output/moves/`
+   directory was read; no model was asked; no GPU; no network but the push and the PR.
+10. **Outside a lease:** one run of `tests.test_review_scheme` during development (0.1 s, one thread), and reads of
+    the manifest's metadata and of this lane's own `freeze.json` for the counts above. Every recorded run is under
+    its lease.
+11. **Owed after this lane (D-023, D-034, D-110 item 1):** the planner's review, a clean-room audit, the loop
+    manager's judgment from the screenshots, and the operator's answer on `MV-43-release`. Nothing is linked live.
+
+seen: private `/work/embed-write/output/moves/mv124-r313/freeze.json`,
+`…/preview-root/pages/scheme-public-r313.html`, `…/look/look.json`.
