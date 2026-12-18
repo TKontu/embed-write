@@ -1800,3 +1800,31 @@ expert judged anything; none is gate evidence.
 - **Raised to the operator (dashboard item `MV-43-release`):** D-110 item 1 holds MV-43 offline until MV-33's marks arrive, and MV-33's page is withdrawn. May the refreshed scheme page (MV-124, public text) be shown without those marks, before `test_half` is opened? The planner recommends yes. Nothing waits on the answer except the showing itself.
 - **Whose this is:** the planner's (D-031). **Unchanged:** I1–I9, D-019, D-023, D-034, D-039, D-050, D-069, D-079, D-080, D-081, D-089, D-094, D-100, D-102, D-110, D-111, D-112, D-116, D-117, D-118, D-119, D-120, and strict locked private `test_half` isolation.
 - **Overturn:** the operator any item; the loop manager any planner choice (D-031).
+
+## D-122 — The development log is kept up to date as things progress (2026-12-18, operator ruling via loop-manager, 22:20Z; refines D-111 and LP-18)
+
+- **Operator's words:** "Ensure log is kept up to date when things progress."
+- **What the log is:** the static development log of LP-18 (`scripts/build_dev_log.py`, output in `output/dev-log`, shown through reviewserver with `--kind log`, D-111).
+- **Observed when the ruling came:** the page was last built 2026-12-17 13:12Z and was behind `main`: MV-117 Step 2, MV-118 Step 2 and MV-120 Step 1 had merged since, and D-118 to D-120 were recorded.
+- **Applied as (the loop manager's operational reading, delegated D-031; the mechanics may be changed for better ones, the aim not):**
+  1. An LP-18 refresh lane is dispatched now, beside the analysis lanes, and `output/dev-log` is rebuilt after its merge (round 256: lane `R313/A565`).
+  2. From now on, a round that merges an audited result, changes a gate or a milestone, or records an operator ruling also refreshes the log in that round, or carries the refresh lane into the next.
+  3. `HANDOFF.md` states the log's build time and the last result it covers. A round that ends with the log behind `main` posts an `issue` note.
+- **Unchanged:** D-113 (TL;DR in academic style, the length cap, zero private text), D-111, D-023, I9.
+- **Whose this is:** the aim is the operator's; the mechanics are the loop manager's (D-031). **Overturn:** the operator.
+
+## D-123 — Round 256: how frozen runs are started when `main` or the queue tool differs from what the freeze assumed; MV-122 runs without the top-up; OOD-05 is repaired before any spend (2026-12-18, planner, supervised round 256 on `claude-fable-5-2`; delegated, D-031)
+
+- **What happened:**
+  1. The planner merged PR #1634 (RD-02/LY-01) before PR #1635 (OOD-04 Step 1). #1634 changes `analysis/redundancy_recap.py`, one of the 15 code files OOD-04's freeze pins, so on `main` at `e4f43d2b` `verify-freeze` reads "refused: code has changed since freeze.json". The audit of #1635 had checked `main` before #1634. The first Step 2 lane (`R313/A567`, pinned to the merge commit) was stopped 40 seconds after launch, before any lease or artifact.
+  2. The ledger's evidence line for `R313/A559` says the planner re-ran `verify-freeze` on combined `main`. It did, and the outcome was that refusal: the line was written before the output was read, and `resolve` is terminal. This entry and a comment on PR #1635 (`issuecomment-7855550645`) are the correction.
+  3. Frozen Step 2 commands of OOD-04, MV-121 and MV-122 give two `gq` claims as one quoted string (`-c "gpu.3090:1 cpu:4"`). `gq` takes one claim for each `-c` and rejects the string ("bad claim syntax"). `bash -n`, which the freeze audits ran, cannot see this. Lane `R313/A568` stopped on it with a blocked result, as its packet told it to.
+  4. The D-034 audit of MV-122 Step 1 (PR #1638) found that `calibrate` fits temperatures and thresholds only on MV-84's out-of-fold predictions, so a checkpoint trained with OOD-05's public top-up would carry calibration from models that never saw it. The D-034 audit of OOD-05 Step 1 (PR #1640) found that MV-122's reader refuses OOD-05's output at seven points, and that OOD-05's count floors were fixed against a plan of 1,350 candidates where the public pool yields 837.
+- **Decided:**
+  1. **A freeze runs from the tree it pinned.** When a file that an unrun freeze pins has changed on `main`, Step 2 runs from a worktree at the freeze PR's audited head, the results record names that tree, and `main` is not merged into the branch. Before merging any PR, the planner checks whether it changes a file pinned by a freeze whose Step 2 has not run, and merges the freeze's Step 2 first or accepts this rule knowingly. OOD-04 Step 2 runs so (`R313/A568`, base `663c01a8`).
+  2. **Claims as separate options.** A frozen command that gives several `gq` claims in one quoted string is submitted with the same claims as separate `-c` options and every other token unchanged; the results record lists this as a submission-form deviation. No frozen file changes. New freezes write one claim for each `-c`, and their audits check each claim against `gq`'s claim syntax.
+  3. **Evidence after output.** A ledger evidence line is written only after the output it cites has been read.
+  4. **MV-122 Step 2 runs the default path, without `--topup-dir`** (`R313/A570`, Claude Opus 5.5, D-119). D-119 made the top-up optional. A checkpoint that includes it needs its own freeze, with calibration from models trained with it and a reader for the rows OOD-05 really writes.
+  5. **OOD-05 Step 1 (PR #1640) is not merged yet.** Its guards hold (public-only text, budget, secrets; audit `ready-with-nits`). It gets a bounded repair before any request is sent: count floors that the public pool can meet, and rows a section-level reader can take. Spend on the DeepSeek line stays 3.41 USD of 50.00.
+- **Whose this is:** the planner's (D-031). **Unchanged:** I1–I9, D-023, D-034, D-069, D-081, D-089, D-094, D-102, D-117, D-119, D-120, D-121, and strict locked private `test_half` isolation.
+- **Overturn:** the operator any item; the loop manager any planner choice (D-031).
