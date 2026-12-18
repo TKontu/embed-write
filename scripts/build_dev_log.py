@@ -7,17 +7,12 @@ product code. Reads ONLY tracked public project documentation (`docs/todo.md`,
 self-contained static HTML page using `/work/reviewserver/templates/report/` (`report.css`
 and `report.js` copied verbatim), following D-113's concise TL;DR academic layout with
 strictly synthetic illustrative examples and collapsible Appendix provenance.
-
-Every build ends with one line, `dev-log built <UTC time> covers-through <row id>`, and writes
-the same two values to `build.json` beside `index.html` and into the page's meta row, so the
-state of the log can be read from the build itself.
 """
 
 from __future__ import annotations
 
 import argparse
-import datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP
 import hashlib
 import html
 import json
@@ -540,18 +535,6 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-112 G-07.3 zero-shot FactCG & DeBERTa-NLI unsupported-claim ablation rescue",
     },
     {
-        "item": "MV-117",
-        "path": "docs/discovery/d112-rd02-redundancy-vs-recap-discovery-results-r313.md",
-        "kind": "mv117_rd02_redundancy_recap",
-        "scope": "D-112 RD-01/RD-02 cross-section redundancy vs intentional recap discovery (fast NLI vs cross-model local LLM & two-layer OOF)",
-    },
-    {
-        "item": "MV-118",
-        "path": "docs/discovery/d112-g07-sec-context-unsupported-rescue-results-r313.md",
-        "kind": "mv118_g07_sec_context_unsupported",
-        "scope": "D-112 G-07.3 section-context & length-debiased MV-84-init ModernBERT-large unsupported-claim & evidence-ablation rescue",
-    },
-    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -911,93 +894,9 @@ def parse_decisions_md(decisions_path: pathlib.Path, min_id: int = 100) -> list[
                 "date": date_str,
                 "title": _strip_md(title_clean),
                 "summary": summary,
-                "body": sanitize_text("\n".join(body_lines)),
             }
         )
     return decisions
-
-
-# Rows in progress, named on the page without any figure (item, records on `main` when this
-# line was written, state shown while that still holds). The state of each row is re-read from
-# the tracked record headings at every build (`parse_record_index`): a row leaves the line when
-# its results record lands, and loses its state note when its freeze lands.
-_IN_PROGRESS: tuple[tuple[str, str, str], ...] = (
-    ("MV-119", "freeze", "Step 2 audit owed"),
-    ("MV-120", "freeze", "Step 2 running"),
-    ("MV-121", "", "Step 1 in audit"),
-    ("OOD-04", "", "Step 1 in audit"),
-    ("OOD-05", "", "Step 1 started"),
-    ("MV-122", "", "Step 1 started"),
-    ("MV-124", "", "started"),
-)
-
-_MISSING = "n/a"
-_RECORD_H1_RE = re.compile(r"#\s+((?:MV|OOD)-\d+)\b(.*)")
-
-
-def parse_record_index(repo_root: pathlib.Path) -> dict[str, str]:
-    """Map each MV-/OOD- row to the newest kind of record `main` holds for it.
-
-    Reads only the first line of every tracked `docs/discovery/*.md`: `results` when a record
-    headed with the row is a results record (heading or file name), else `freeze`.
-    """
-    index: dict[str, str] = {}
-    discovery = repo_root / "docs" / "discovery"
-    if not discovery.is_dir():
-        return index
-    for path in sorted(discovery.glob("*.md")):
-        with path.open(encoding="utf-8") as handle:
-            m = _RECORD_H1_RE.match(handle.readline())
-        if not m:
-            continue
-        is_results = "-results-" in path.name or re.search(r"\bresults\b", m.group(2), re.IGNORECASE)
-        if is_results or m.group(1) not in index:
-            index[m.group(1)] = "results" if is_results else "freeze"
-    return index
-
-
-def in_progress_rows(record_index: dict[str, str] | None) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """Split the watched rows into (frozen without a result, not yet frozen), each (item, note)."""
-    frozen: list[tuple[str, str]] = []
-    open_rows: list[tuple[str, str]] = []
-    for item, expected, note in _IN_PROGRESS:
-        state = expected if record_index is None else record_index.get(item, "")
-        if state == "results":
-            continue
-        (frozen if state == "freeze" else open_rows).append((item, note if state == expected else ""))
-    return frozen, open_rows
-
-
-def _join_rows(rows: list[tuple[str, str]]) -> str:
-    """Join (item, note) rows, naming a shared note once: `A, B (note); C`."""
-    groups: list[tuple[list[str], str]] = []
-    for item, note in rows:
-        if groups and groups[-1][1] == note:
-            groups[-1][0].append(item)
-        else:
-            groups.append(([item], note))
-    return "; ".join(", ".join(items) + (f" ({note})" if note else "") for items, note in groups)
-
-
-def covers_through(readings: list[dict[str, str]]) -> str:
-    """Row id of the newest audited result among the parsed readings (catalog order)."""
-    rows = [r["item"] for r in readings if re.fullmatch(r"(?:MV|OOD)-\d+", r["item"])]
-    return rows[-1] if rows else _MISSING
-
-
-def _fig(text: str, pattern: str, group: int = 1) -> str:
-    """One figure parsed from a tracked record, or `n/a`: never a hand-typed fallback."""
-    m = re.search(pattern, text)
-    return m.group(group) if m else _MISSING
-
-
-def _fmt_fig(value: str, places: int, signed: bool = False) -> str:
-    """Round a parsed figure half-up to `places` decimals in exact decimal arithmetic, or `n/a`."""
-    try:
-        rounded = Decimal(value).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
-    except InvalidOperation:
-        return _MISSING
-    return f"{rounded:+f}" if signed else f"{rounded:f}"
 
 
 def _extract_first_match(text: str, patterns: tuple[str, ...]) -> str:
@@ -3817,99 +3716,6 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "source": rel_path,
         }
 
-    if kind == "mv117_rd02_redundancy_recap":
-        verdict_re = r"\|\s*`%s`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?"
-        v_bar = _fig(text, verdict_re % "rd02_repetition_bar_verdict")
-        v_fs = _fig(text, verdict_re % "rd02_fast_vs_slow_verdict")
-        v_vol = _fig(text, verdict_re % "rd01_unperturbed_volume_verdict")
-        v_lat = _fig(text, verdict_re % "fast_rd_latency_viability_verdict")
-        tl_re = r"\|\s*`two_layer_rd_oof`\s*\|[^|]*\|\s*`([0-9.]+)`\s*\[`([0-9.]+)`,\s*`([0-9.]+)`\]"
-        two_layer = _fig(text, tl_re)
-        two_layer_ci = f"[{_fig(text, tl_re, 2)}, {_fig(text, tl_re, 3)}]"
-        fast = _fig(text, r"\|\s*`fast_rd_oof`\s*\|[^|]*\|\s*`([0-9.]+)`")
-        slow = _fig(text, r"\|\s*`slow_rd02_2m`\s*\|[^|]*\|\s*`([0-9.]+)`")
-        delta_re = r"\|\s*`fast_rd_oof`\s*vs\s*`slow_rd02_2m`\s*\|\s*`([+-][0-9.]+)`\s*\|\s*`(\[[^\]]+\])`"
-        delta = _fmt_fig(_fig(text, delta_re), 4, signed=True)
-        delta_ci = _fig(text, delta_re, 2)
-        pairs_per_doc = _fig(text, r"`rd01_ff_per_doc_at_085\s*=\s*([0-9.]+)`")
-        med_ms = _fmt_fig(_fig(text, r"`min_median_ms\s*=\s*([0-9.]+)\s*ms"), 2)
-        pairs_re = r"`(\d+)` scored pairs \(`(\d+)` valid Class A[^+]*\+\s*`(\d+)` Class B\s*\+\s*`(\d+)` Class C"
-        docs_re = r"\(`(\d+)` non-MV-33 documents,\s*`(\d+)` verbatim"
-        spend = _fig(text, r"\*\*Cloud spend:\*\*\s*\*\*`\$([0-9.]+)` USD")
-        return {
-            "item": entry["item"],
-            "status_cls": "warn",
-            "status_label": "Provisional",
-            "reading": (
-                f"{entry['scope']}: {v_bar}, {v_fs}, {v_vol}, {v_lat} "
-                f"(two_layer_rd_oof repetition ROC-AUC {two_layer} {two_layer_ci}, fast_rd_oof {fast} vs slow_rd02_2m {slow} "
-                f"[{delta} {delta_ci}], {_fmt_fig(pairs_per_doc, 4)} non-recap pairs/doc after section_rule (rd01_ff_per_doc_at_085), "
-                f"{med_ms} ms/pair) (D-023 audited; not a G-04 pass)."
-            ),
-            "population": (
-                f"{_fig(text, pairs_re)} pooled cross-model pairs ({_fig(text, pairs_re, 2)} planted paraphrases, "
-                f"{_fig(text, pairs_re, 3)} recap, {_fig(text, pairs_re, 4)} topical-overlap) across "
-                f"{_fig(text, docs_re)} disjoint non-MV-33 docs / {_fig(text, docs_re, 2)} MV-84 folds ({spend} USD cloud spend)"
-            ),
-            "basis": "LLM-built (D-023 audited 5-fold doc-held-out fast NLI vs cross-model local LLM redundancy discovery; no expert judgment)",
-            "source": rel_path,
-            "verdicts": f"{v_bar} {v_fs} {v_vol} {v_lat}",
-            "two_layer": two_layer,
-            "fast": fast,
-            "slow": slow,
-            "delta": delta,
-            "pairs_per_doc": _fmt_fig(pairs_per_doc, 2),
-            "ms": med_ms,
-        }
-
-    if kind == "mv118_g07_sec_context_unsupported":
-        verdict_re = r"\|\s*`%s`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?"
-        v_abl = _fig(text, verdict_re % "g07_3_sec_ablation_verdict")
-        v_b1 = _fig(text, verdict_re % "g07_3_sec_b1_volume_verdict")
-        v_vs = _fig(text, verdict_re % "g07_3_sec_vs_mv103_and_mv114_verdict")
-        v_lat = _fig(text, verdict_re % "trained_latency_viability_verdict")
-        s1_text, _, rest_text = text.partition("## Slice 2:")
-        s2_text, _, rest_text = rest_text.partition("## Slice 3:")
-        s3_text, _, s4_text = rest_text.partition("## Slice 4:")
-        arm_re = r"\|\s*`mv118_sec_debiased_oof`\s*\|[^|]*\|\s*([0-9.]+)\s*`(\[[^\]]+\])`"
-        auc_all, auc_all_ci = _fig(s1_text, arm_re), _fig(s1_text, arm_re, 2)
-        auc_ge2 = _fig(s2_text, arm_re)
-        auc_b2 = _fig(s3_text, arm_re)
-        two_layer = _fig(s3_text, r"\|\s*`two_layer_mv118_decoupled_qwen2m_oof`\s*\|[^|]*\|\s*([0-9.]+)\s*`\[")
-        b1_re = r"\|\s*`mv118_sec_debiased_oof`\s*\|[^|]*\|[^|]*\|\s*(?:\*\*)?([0-9.]+)\s*`(\[[^\]]+\])`"
-        b1_ff, b1_ci = _fig(s4_text, b1_re), _fig(s4_text, b1_re, 2)
-        b1_mv114 = _fig(s4_text, r"\|\s*`mv114_modernbert_large_oof`[^|]*\|[^|]*\|[^|]*\|\s*([0-9.]+)\s*\|")
-        med_ms = _fmt_fig(_fig(text, r"`median_ms_per_section\s*=\s*([0-9.]+)\s*ms`"), 2)
-        docs_re = r"`(\d+)` non-MV-33 discovery documents across `(\d+)` verbatim"
-        spend = _fig(text, r"\*\*`\$([0-9.]+)` USD\*\* cloud spend")
-        n_all = _fig(text, r"`(\d+)` `all_eligible_250` grounded")
-        n_ge2 = _fig(text, r"`(\d+)` `len_ge2_both` length-controlled")
-        n_b2 = _fig(text, r"`(\d+)` `mv94_b2_74_slice` parity")
-        n_b1 = _fig(text, r"plus `(\d+)` unperturbed `B1`")
-        return {
-            "item": entry["item"],
-            "status_cls": "warn",
-            "status_label": "Provisional",
-            "reading": (
-                f"{entry['scope']}: {v_abl}, {v_b1}, {v_vs}, {v_lat} "
-                f"(mv118_sec_debiased_oof ablation ROC-AUC {auc_all} {auc_all_ci} all_eligible_250 / {auc_ge2} len_ge2_both / "
-                f"{auc_b2} mv94_b2_74_slice, B1 {b1_ff} flags/doc {b1_ci} (b1_flags_per_doc) vs MV-114 {b1_mv114}, "
-                f"two_layer_mv118_decoupled_qwen2m_oof {two_layer}, {med_ms} ms/section) (D-023 audited; not a G-07 pass)."
-            ),
-            "population": (
-                f"{n_all} all_eligible_250 grounded paragraphs ({n_ge2} len_ge2_both; {n_b2} mv94_b2_74_slice) + "
-                f"{n_b1} B1 paragraphs across "
-                f"{_fig(text, docs_re)} disjoint non-MV-33 docs / {_fig(text, docs_re, 2)} MV-84 folds ({spend} USD cloud spend)"
-            ),
-            "basis": "LLM-built (D-023 audited 5-fold doc-held-out MV-84-init ModernBERT-large full-section unsupported-claim detector; zero LLM calls, no expert judgment)",
-            "source": rel_path,
-            "verdicts": f"{v_abl} {v_b1} {v_vs} {v_lat}",
-            "auc": f"{auc_all}/{auc_ge2}/{auc_b2}",
-            "b1": f"{_fmt_fig(b1_mv114, 2)}→{_fmt_fig(b1_ff, 2)}",
-            "two_layer": two_layer,
-            "ms": med_ms,
-        }
-
     if kind == "mv112_g07_modernbert_xenc_rescue":
         v_bar = _extract_first_match(text, (r"\|\s*`g07_2_xenc_rescue_bar_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "no_gain_over_mv110"
         v_fs = _extract_first_match(text, (r"\|\s*`g07_2_fast_xenc_vs_slow_llm_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "slow_llm_beats_fast_xenc_significantly"
@@ -4680,14 +4486,8 @@ def render_html(
     decisions: list[dict[str, str]],
     readings: list[dict[str, str]],
     backlog_history: list[dict[str, Any]] | None = None,
-    built_at: str = "",
-    record_index: dict[str, str] | None = None,
 ) -> str:
-    """Render the concise D-113 Addendum report HTML using /work/reviewserver/templates/report/.
-
-    `built_at` (UTC, ISO) and the newest audited row are shown in the title block's meta row.
-    `record_index` (`parse_record_index`) decides which watched rows are still in progress.
-    """
+    """Render the concise D-113 Addendum report HTML using /work/reviewserver/templates/report/."""
     total_gates = len(todo_data["gates"]) or 12
     passed_gates = sum(
         1
@@ -4841,6 +4641,8 @@ def render_html(
     mv112_d = _extract_metric(mv112_r, r"vs MV-110 [0-9.]+ \[([+-]?[0-9.]+)\]", "+0.0067")
     mv112_ms = _extract_metric(mv112_r, r", ([0-9.]+) ms median\)", "127.08")
     mv111_g05_v = _extract_metric(mv111_r, r": ([0-9a-z_]+),", "no_gain_over_mv108_and_mv103")
+    mv111_cvg_v = _extract_metric(mv111_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "contrastive_neutral_or_worse_than_generic")
+    mv111_hit_v = _extract_metric(mv111_r, r": [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+) \(", "target_para_hit_below_80pct")
     mv111_pr = _extract_metric(mv111_r, r"two_layer_combined_generic_plus_contrastive_oof PR-AUC ([0-9.]+)", "0.6640")
     mv111_p50 = _extract_metric(mv111_r, r"P@R50 ([0-9.]+),", "0.8200")
     mv111_ff = _extract_metric(mv111_r, r"FF/doc@R50 ([0-9.]+)", "1.1250")
@@ -4848,6 +4650,7 @@ def render_html(
     mv111_hit_q4 = _extract_metric(mv111_r, r"target-para hit ([0-9.]+) /", "0.7843")
     mv111_hit_q38 = _extract_metric(mv111_r, r"target-para hit [0-9.]+ / ([0-9.]+)\)", "0.7416")
     mv113_full_v = _extract_metric(mv113_r, r": ([0-9a-z_]+),", "no_gain_over_mv101_hybrid")
+    mv113_lat_v = _extract_metric(mv113_r, r": [0-9a-z_]+, [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+) \(", "under_100ms_k1_and_k3")
     mv113_ens3_pr = _extract_metric(mv113_r, r"hybrid_mv113_ens3_cooc_oof PR-AUC ([0-9.]+),", "0.8191")
     mv113_docctx_pr = _extract_metric(mv113_r, r"hybrid_mv113_ens3_cooc_docctx_oof ([0-9.]+),", "0.8209")
     mv113_full_ff = _extract_metric(mv113_r, r"FF/doc@R50 ([0-9.]+) full /", "3.7917")
@@ -4855,6 +4658,7 @@ def render_html(
     mv113_k1_ms = _extract_metric(mv113_r, r"k1 ([0-9.]+) ms /", "27.87")
     mv113_k3_ms = _extract_metric(mv113_r, r"k3 ([0-9.]+) ms\)", "85.13")
     mv114_abl_v = _extract_metric(mv114_r, r": ([0-9a-z_]+),", "fast_clears_ablation_bar")
+    mv114_vs_v = _extract_metric(mv114_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "fast_matches_or_beats_slow_mv103")
     mv114_b1_v = _extract_metric(mv114_r, r": [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+),", "fast_b1_unrescued_or_insensitive")
     mv114_all_roc = _extract_metric(mv114_r, r"all_eligible_250 ROC-AUC ([0-9.]+)", "0.9339")
     mv114_b2_roc = _extract_metric(mv114_r, r"mv94_b2_74_slice ([0-9.]+)", "0.9273")
@@ -4862,62 +4666,20 @@ def render_html(
     mv114_b1_ff = _extract_metric(mv114_r, r"B1 ([0-9.]+) FF/doc", "14.46")
     mv114_ms = _extract_metric(mv114_r, r", ([0-9.]+) ms/para\)", "23.15")
     mv115_bar_v = _extract_metric(mv115_r, r": ([0-9a-z_]+),", "no_gain_over_mv110")
+    mv115_fs_v = _extract_metric(mv115_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "slow_llm_beats_fast_nli_significantly")
+    mv115_lat_v = _extract_metric(mv115_r, r": [0-9a-z_]+, [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+) \(", "under_250ms_per_query")
     mv115_hyb_r5 = _extract_metric(mv115_r, r"Recall@5 ([0-9.]+) \[", "0.6877")
     mv115_mv110_r5 = _extract_metric(mv115_r, r"vs MV-110 ([0-9.]+) \[", "0.6863")
     mv115_factcg_r5 = _extract_metric(mv115_r, r"FactCG ([0-9.]+),", "0.0687")
     mv115_deberta_r5 = _extract_metric(mv115_r, r"DeBERTa-NLI ([0-9.]+),", "0.2153")
     mv115_ms = _extract_metric(mv115_r, r", ([0-9.]+) ms median\)", "162.92")
     mv116_abl_v = _extract_metric(mv116_r, r": ([0-9a-z_]+),", "zeroshot_nli_ablation_weak_or_null")
+    mv116_vs_v = _extract_metric(mv116_r, r": [0-9a-z_]+, ([0-9a-z_]+),", "slow_mv103_remains_superior")
+    mv116_lat_v = _extract_metric(mv116_r, r": [0-9a-z_]+, [0-9a-z_]+, [0-9a-z_]+, ([0-9a-z_]+) \(", "under_250ms_per_paragraph")
     mv116_all_roc = _extract_metric(mv116_r, r"ROC-AUC ([0-9.]+) \[", "0.6439")
     mv116_b2_roc = _extract_metric(mv116_r, r"all / ([0-9.]+) \[", "0.6262")
     mv116_sec_rng = _extract_metric(mv116_r, r"section-only ([0-9.]+–[0-9.]+),", "0.4853–0.5187")
     mv116_ms = _extract_metric(mv116_r, r", ([0-9.]+) ms/para\)", "137.46")
-
-    def _new(item: str, key: str) -> str:
-        return html.escape(readings_by_item.get(item, {}).get(key, _MISSING))
-
-    # A record that is absent from the checkout shows `n/a` for its whole row.
-    mv117_row = (
-        f'AUC 2L {_new("MV-117", "two_layer")} fast {_new("MV-117", "fast")} slow {_new("MV-117", "slow")} '
-        f'({_new("MV-117", "delta")}) {_new("MV-117", "pairs_per_doc")}pair/doc {_new("MV-117", "ms")}ms'
-        if "MV-117" in readings_by_item
-        else _MISSING
-    )
-    mv118_row = (
-        f'AUC {_new("MV-118", "auc")} B1 {_new("MV-118", "b1")}FF 2L {_new("MV-118", "two_layer")} {_new("MV-118", "ms")}ms'
-        if "MV-118" in readings_by_item
-        else _MISSING
-    )
-
-    covers = html.escape(covers_through(readings))
-    built = html.escape(built_at)
-    shown_date = built[:10] or html.escape(latest_date)
-    built_meta = f"<div><dt>Built</dt><dd>{built}</dd></div>" if built else ""
-
-    decisions_by_id = {d["id"]: d for d in decisions}
-    halt_m = re.search(
-        r"no progress from (\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z) to (\d{4}-\d{2}-\d{2} \d{2}:\d{2}Z)",
-        decisions_by_id.get("D-121", {}).get("body", ""),
-    )
-    halt = f" {halt_m.group(1)}–{halt_m.group(2)}" if halt_m else ""
-    course = "; ".join(
-        f"{dec_id} {clause}"
-        for dec_id, clause in (
-            ("D-118", "rescue wave, then public OOD check and fast layer behind flags"),
-            ("D-119", "OOD-05 public top-up set, MV-122 production checkpoint, MV-123 one-shot test prepared, not run"),
-            ("D-120", f"loop idle{halt} (runner quota), back on Claude Code"),
-            ("D-121", "MV-124 scheme page for a person before the one-shot test"),
-        )
-        if dec_id in decisions_by_id
-    )
-    last_decision = decisions[-1]["id"] if decisions else "D-111"
-    frozen_rows, open_rows = in_progress_rows(record_index)
-    in_progress = "".join(
-        f" {label}: {html.escape(_join_rows(rows))}."
-        for label, rows in (("Frozen, no result yet", frozen_rows), ("Not yet frozen", open_rows))
-        if rows
-    )
-    n_in_progress = len(frozen_rows) + len(open_rows)
 
     history = backlog_history or [{"date": latest_date, "total": total_tasks, "done": done_tasks, "open": open_tasks}]
     north_star_svg = _render_north_star_svg(readings_by_item)
@@ -4932,7 +4694,7 @@ def render_html(
 </head>
 <body>
 <header id="bar"><div class="in">
-<div class="ttl"><h1>Semantic Text Workbench</h1><p class="sub">Dev log · Phase 0 · {shown_date}</p></div>
+<div class="ttl"><h1>Semantic Text Workbench</h1><p class="sub">Dev log · Phase 0 · {html.escape(latest_date)}</p></div>
 <div class="acts">
 <button class="ib" id="toc-btn" type="button" title="Contents (C)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="t">Contents</span></button>
 <button class="ib" id="theme" type="button" aria-label="Theme: auto" title="Theme: auto"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
@@ -4941,15 +4703,14 @@ def render_html(
 <main class="paper doc">
 <header class="titleblock">
 <p class="kicker">Dev log</p>
-<h1>Audited through {covers}; {n_in_progress} rows in progress</h1>
+<h1>MV-111–116 audited; MV-117/118 live</h1>
 <p class="subtitle">LLM-built; 0 expert.</p>
-<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates}</dd></div>{built_meta}<div><dt>Covers</dt><dd>{covers}</dd></div><div><dt>Cloud</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
+<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div><div><dt>Gates</dt><dd>{passed_gates} / {total_gates}</dd></div><div><dt>Date</dt><dd>{html.escape(latest_date)}</dd></div><div><dt>Cloud</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
-<p><strong>Progress:</strong> MV-78 {html.escape(mv78_verdict)}. MV-84 {html.escape(mv84_verdict)} {html.escape(mv84_pass_rng)} {html.escape(mv84_serve_s)}s. OOD-01 (D-116) {html.escape(ood01_role_ci)}; OOD-02 {html.escape(ood02_int_v)} ({html.escape(ood02_down_v)}). MV-109 {html.escape(mv109_bar_v)}; MV-110 {html.escape(mv110_bar_v)}; MV-112 {html.escape(mv112_bar_v)}. MV-111 A1 {html.escape(mv111_g05_v)}. MV-113 {html.escape(mv113_full_v)}. MV-114 {html.escape(mv114_abl_v)} {html.escape(mv114_b1_v)}. MV-115 {html.escape(mv115_bar_v)}. MV-116 {html.escape(mv116_abl_v)}. MV-117 {_new("MV-117", "verdicts")}. MV-118 {_new("MV-118", "verdicts")}. D-117 (${html.escape(cap_usd)} cap, I9). AP-06, LP-19.</p>
-<p><strong>Course:</strong> {course}.</p>
-<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{in_progress} No unaudited figure is shown. OOD-03 deferred.</p>
+<p><strong>Progress:</strong> MV-78 {html.escape(mv78_verdict)}. MV-84 {html.escape(mv84_verdict)} {html.escape(mv84_pass_rng)} {html.escape(mv84_serve_s)}s. OOD-01 (D-116) {html.escape(ood01_role_ci)}; OOD-02 {html.escape(ood02_int_v)} ({html.escape(ood02_down_v)}). MV-109 {html.escape(mv109_bar_v)}; MV-110 {html.escape(mv110_bar_v)}; MV-112 {html.escape(mv112_bar_v)}. MV-111 A1 {html.escape(mv111_g05_v)} {html.escape(mv111_cvg_v)} {html.escape(mv111_hit_v)}. MV-113 {html.escape(mv113_full_v)} {html.escape(mv113_lat_v)}. MV-114 {html.escape(mv114_abl_v)} {html.escape(mv114_vs_v)} {html.escape(mv114_b1_v)}. MV-115 {html.escape(mv115_bar_v)} {html.escape(mv115_fs_v)} {html.escape(mv115_lat_v)}. MV-116 {html.escape(mv116_abl_v)} {html.escape(mv116_vs_v)} {html.escape(mv116_lat_v)}. D-117 (${html.escape(cap_usd)} cap, I9). AP-06, LP-19.</p>
+<p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed. MV-117 [RD-01/RD-02] &amp; MV-118 [G-07.3] Step 1 blind freezes in progress ($0); OOD-03 deferred.</p>
 </section>
 <div class="kpis">
 <div class="kpi warn"><span class="l">Gates</span><span class="v">{passed_gates} / {total_gates}</span>G-01 prov.</div>
@@ -4964,7 +4725,7 @@ def render_html(
 <div class="tw"><table id="tab-trajectory">
 <caption>Audited (LLM-built).</caption>
 <thead><tr><th>Run</th><th>Arm</th><th class="n">Role</th><th class="n">Mark</th><th>Result</th></tr></thead>
-<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%; D-114 {html.escape(mv71_atomic)}; 9R+10M {html.escape(mv73_hybrid)}</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-69/70/72/74</td><td>B 1–2×</td><td>{html.escape(mv69_role)} {html.escape(mv70_role)} {html.escape(mv72_role)} {html.escape(mv74_role)}</td><td>{html.escape(mv69_quant)} {html.escape(mv70_quant)} {html.escape(mv72_quant)} {html.escape(mv74_quant)}</td><td>{html.escape(mv69_causal)} {html.escape(mv70_sign)} {html.escape(mv72_hedged)} {html.escape(mv72_d)}; {html.escape(mv74_marks_pass)}M {html.escape(mv74_d67)}</td></tr><tr><td>MV-75/MV-77</td><td>B 3×/+m</td><td>{html.escape(mv75_role)} {html.escape(mv77_role)}</td><td>{html.escape(mv75_quant)} {html.escape(mv77_quant)}</td><td>{html.escape(mv75_heads_pass)}H ({html.escape(mv75_heads_ci)}) {html.escape(mv75_d)}; +m {html.escape(mv77_d75_role)} {html.escape(mv77_d75_comp)}</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}; 2:1 {html.escape(mv80_d76)} {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}; rare {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}) {html.escape(mv81_scope_pr)}</td></tr><tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70 {html.escape(mv79_cites_oof)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr><tr><td>MV-83–108/OOD-02</td><td>G5–8</td><td>-</td><td>-</td><td>MV-101 {html.escape(mv101_hyb_pr)}/{html.escape(mv101_ge8_pr)}; MV-102 {html.escape(mv102_hyb_pr)}; MV-103 {html.escape(mv103_tl2m_pr)} {html.escape(mv103_ff)}FF {html.escape(mv103_abl_roc)}; MV-107 {html.escape(mv107_all_ba)}/{html.escape(mv107_fast_ba)}; MV-108 {html.escape(mv108_pr)}/{html.escape(mv108_ff)}FF; OOD-02 {html.escape(ood02_cov)}/{html.escape(ood02_role)} ${html.escape(ood02_spend)} i9={html.escape(ood02_i9)}</td></tr><tr><td>MV-109/110/112</td><td>G6/7</td><td>-</td><td>-</td><td>MV-109 {html.escape(mv109_auc)} ({html.escape(mv109_d)}) {html.escape(mv109_ms)}ms; MV-110 {html.escape(mv110_base)}→{html.escape(mv110_r5)} ({html.escape(mv110_d)}); MV-112 {html.escape(mv112_mv110_r5)}→{html.escape(mv112_hyb_r5)} ({html.escape(mv112_d)}) {html.escape(mv112_ms)}ms</td></tr><tr><td>MV-111/113</td><td>G5</td><td>-</td><td>-</td><td>A1 {html.escape(mv111_pr)} P@R50 {html.escape(mv111_p50)} {html.escape(mv111_ff)}FF (+{html.escape(mv111_above)}) hit {html.escape(mv111_hit_q4)}/{html.escape(mv111_hit_q38)}; MV-113 {html.escape(mv113_ens3_pr)}/{html.escape(mv113_docctx_pr)} {html.escape(mv113_full_ff)}/{html.escape(mv113_ge8_ff)}FF {html.escape(mv113_k1_ms)}/{html.escape(mv113_k3_ms)}ms</td></tr><tr><td>MV-114–116</td><td>G7</td><td>-</td><td>-</td><td>MV-114 {html.escape(mv114_all_roc)}/{html.escape(mv114_b2_roc)} ({html.escape(mv114_d_slow)}) B1 {html.escape(mv114_b1_ff)}FF {html.escape(mv114_ms)}ms; MV-115 {html.escape(mv115_mv110_r5)}→{html.escape(mv115_hyb_r5)} FCG {html.escape(mv115_factcg_r5)}/NLI {html.escape(mv115_deberta_r5)} {html.escape(mv115_ms)}ms; MV-116 {html.escape(mv116_all_roc)}/{html.escape(mv116_b2_roc)} sec {html.escape(mv116_sec_rng)} {html.escape(mv116_ms)}ms</td></tr><tr><td>MV-117/118</td><td>RD/G7</td><td>-</td><td>-</td><td>MV-117 {mv117_row}; MV-118 {mv118_row}</td></tr></tbody></table></div>
+<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%; D-114 {html.escape(mv71_atomic)}; 9R+10M {html.escape(mv73_hybrid)}</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-69/70/72/74</td><td>B 1–2×</td><td>{html.escape(mv69_role)} {html.escape(mv70_role)} {html.escape(mv72_role)} {html.escape(mv74_role)}</td><td>{html.escape(mv69_quant)} {html.escape(mv70_quant)} {html.escape(mv72_quant)} {html.escape(mv74_quant)}</td><td>{html.escape(mv69_causal)} {html.escape(mv70_sign)} {html.escape(mv72_hedged)} {html.escape(mv72_d)}; {html.escape(mv74_marks_pass)}M {html.escape(mv74_d67)}</td></tr><tr><td>MV-75/MV-77</td><td>B 3×/+m</td><td>{html.escape(mv75_role)} {html.escape(mv77_role)}</td><td>{html.escape(mv75_quant)} {html.escape(mv77_quant)}</td><td>{html.escape(mv75_heads_pass)}H ({html.escape(mv75_heads_ci)}) {html.escape(mv75_d)}; +m {html.escape(mv77_d75_role)} {html.escape(mv77_d75_comp)}</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}; 2:1 {html.escape(mv80_d76)} {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}; rare {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}) {html.escape(mv81_scope_pr)}</td></tr><tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70 {html.escape(mv79_cites_oof)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr><tr><td>MV-83–108/OOD-02</td><td>G5–8</td><td>-</td><td>-</td><td>MV-101 {html.escape(mv101_hyb_pr)}/{html.escape(mv101_ge8_pr)}; MV-102 {html.escape(mv102_hyb_pr)}; MV-103 {html.escape(mv103_tl2m_pr)} {html.escape(mv103_ff)}FF {html.escape(mv103_abl_roc)}; MV-107 {html.escape(mv107_all_ba)}/{html.escape(mv107_fast_ba)}; MV-108 {html.escape(mv108_pr)}/{html.escape(mv108_ff)}FF; OOD-02 {html.escape(ood02_cov)}/{html.escape(ood02_role)} ${html.escape(ood02_spend)} i9={html.escape(ood02_i9)}</td></tr><tr><td>MV-109/110/112</td><td>G6/7</td><td>-</td><td>-</td><td>MV-109 {html.escape(mv109_auc)} ({html.escape(mv109_d)}) {html.escape(mv109_ms)}ms; MV-110 {html.escape(mv110_base)}→{html.escape(mv110_r5)} ({html.escape(mv110_d)}); MV-112 {html.escape(mv112_mv110_r5)}→{html.escape(mv112_hyb_r5)} ({html.escape(mv112_d)}) {html.escape(mv112_ms)}ms</td></tr><tr><td>MV-111/113</td><td>G5</td><td>-</td><td>-</td><td>A1 {html.escape(mv111_pr)} P@R50 {html.escape(mv111_p50)} {html.escape(mv111_ff)}FF (+{html.escape(mv111_above)}) hit {html.escape(mv111_hit_q4)}/{html.escape(mv111_hit_q38)}; MV-113 {html.escape(mv113_ens3_pr)}/{html.escape(mv113_docctx_pr)} {html.escape(mv113_full_ff)}/{html.escape(mv113_ge8_ff)}FF {html.escape(mv113_k1_ms)}/{html.escape(mv113_k3_ms)}ms</td></tr><tr><td>MV-114–116</td><td>G7</td><td>-</td><td>-</td><td>MV-114 {html.escape(mv114_all_roc)}/{html.escape(mv114_b2_roc)} ({html.escape(mv114_d_slow)}) B1 {html.escape(mv114_b1_ff)}FF {html.escape(mv114_ms)}ms; MV-115 {html.escape(mv115_mv110_r5)}→{html.escape(mv115_hyb_r5)} FCG {html.escape(mv115_factcg_r5)}/NLI {html.escape(mv115_deberta_r5)} {html.escape(mv115_ms)}ms; MV-116 {html.escape(mv116_all_roc)}/{html.escape(mv116_b2_roc)} sec {html.escape(mv116_sec_rng)} {html.escape(mv116_ms)}ms</td></tr></tbody></table></div>
 </section>
 <section id="sec-examples">
 <h2>Examples</h2>
@@ -4981,8 +4742,8 @@ def render_html(
 <details id="provenance">
 <summary>Provenance</summary>
 <ul>
-<li><code>docs/todo.md</code>, <code>docs/decisions.md</code> (D-111–{html.escape(last_decision)}; ${html.escape(cap_usd_fmt)} cap, I9)</li>
-<li><code>docs/discovery/</code> (OOD-01/02 &amp; MV-42–{covers} audited; {n_in_progress} rows in progress, no figures; OOD-03 deferred)</li>
+<li><code>docs/todo.md</code>, <code>docs/decisions.md</code> (D-111–D-117; ${html.escape(cap_usd_fmt)} cap, I9)</li>
+<li><code>docs/discovery/</code> (OOD-01/02 &amp; MV-42–MV-116 audited; MV-117 &amp; MV-118 Step 1 freezing, $0; OOD-03 deferred)</li>
 </ul>
 </details>
 </main>
@@ -4997,13 +4758,8 @@ def build_dev_log(
     out_dir: pathlib.Path | None = None,
     template_dir: pathlib.Path = DEFAULT_TEMPLATE_DIR,
     milestones_limit: int = DEFAULT_MILESTONES_LIMIT,
-    built_at: str | None = None,
 ) -> dict[str, Any]:
-    """Build the static development log into out_dir and return checksums and counts.
-
-    `built_at` is the UTC build time shown on the page and written to `build.json` beside
-    `index.html` (default: now); pass a fixed value for a byte-reproducible build.
-    """
+    """Build the static development log into out_dir and return checksums and counts."""
     if out_dir is None:
         raise SystemExit("--out is required")
 
@@ -5023,19 +4779,7 @@ def build_dev_log(
     readings = parse_audited_readings(repo)
     backlog_history = parse_backlog_history(repo)
 
-    built_utc = built_at or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", built_utc):
-        raise SystemExit(f"--built-at must be UTC as YYYY-MM-DDTHH:MM:SSZ, got {built_utc!r}")
-    covers = covers_through(readings)
-
-    html_text = render_html(
-        todo_data,
-        decisions,
-        readings,
-        backlog_history=backlog_history,
-        built_at=built_utc,
-        record_index=parse_record_index(repo),
-    )
+    html_text = render_html(todo_data, decisions, readings, backlog_history=backlog_history)
     check_privacy(html_text)
 
     target.mkdir(parents=True, exist_ok=True)
@@ -5054,15 +4798,9 @@ def build_dev_log(
         raise SystemExit("Template asset checksum verification failed after copy")
 
     html_dst.write_text(html_text, encoding="utf-8")
-    (target / "build.json").write_text(
-        json.dumps({"built_utc": built_utc, "covers_through": covers}, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
 
     return {
         "out_dir": str(target),
-        "built_utc": built_utc,
-        "covers_through": covers,
         "index_sha256": _sha256(html_dst),
         "index_bytes": len(html_text.encode("utf-8")),
         "report_css_sha256": actual_css_sha,
@@ -5075,11 +4813,6 @@ def build_dev_log(
         "decisions_count": len(decisions),
         "backlog_points": len(backlog_history),
     }
-
-
-def build_line(result: dict[str, Any]) -> str:
-    """The one line that states the log's state: when it was built and which result it covers last."""
-    return f"dev-log built {result['built_utc']} covers-through {result['covers_through']}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -5110,21 +4843,14 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         help="Number of latest R313 parts to include (default: 20).",
     )
-    parser.add_argument(
-        "--built-at",
-        default=None,
-        help="UTC build time as YYYY-MM-DDTHH:MM:SSZ (default: now); fix it for a reproducible build.",
-    )
     args = parser.parse_args(argv)
     result = build_dev_log(
         repo_root=args.repo,
         out_dir=args.out,
         template_dir=args.template_dir,
         milestones_limit=args.milestones_limit,
-        built_at=args.built_at,
     )
     print(json.dumps(result, indent=2, sort_keys=True))
-    print(build_line(result))
     return 0
 
 
