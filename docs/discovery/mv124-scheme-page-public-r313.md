@@ -130,3 +130,62 @@ blocked result.
 
 **What was known when this was written.** The table above and the whole-pool counts of 3.2. No sentence, heading or
 document of the pool had been read by the lane, and no freeze existed.
+
+## 4. The freeze (made once, before the build; nothing in it was changed afterwards)
+
+- **Chosen by the amended 3.2** (lease `32237aad2a`, `cpu:4`, thread cap 4; count-only, numbers only). At 4 examples
+  a candidate, 5 of the 24 points have 2,500 to 3,500 words and no candidate without an example: longest section
+  750 with 6 to 10 sections asked, all five the same page (6 sections taken, 2,800 words, 60 examples, 0 too few).
+  The fewer sections decide: **4 examples a candidate, longest section 750 words, 6 sections, seed 124001**. The
+  other 19 points at 4 examples have 1,691 to 2,334 words; 5, 6, 7 and 8 examples were not run, as the rule says.
+- **Command** (lease `63636e2cc1`, `cpu:4`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, exit 0,
+  code `345e7eca`): `python -m service.scheme_inputs --public --out /work/embed-write/output/moves/mv124-r313
+  --sections 6 --examples 4 --longest-words 750 --seed 124001`
+- **`freeze.json`** (private): sha256 `4a9c0fe184fe861574640d4769850c8d626e598f10158b75af1546dd912850ea`. It holds
+  the builder's input and, under `frozen`, the rule (`PUBLIC_RULE`), the parameters, the hashes of the six inputs
+  and of the two wording files, and the counts below.
+- **Population:** 3,360 labelled sentences, 3,322 with both teachers, in 259 sections; 134 of those
+  sections may be shown at 750 words (126 arXiv, 8 Gutenberg).
+- **Page:** 16 candidates (8 roles, 8 marks), 15 with 4 examples each (60 examples), 1 by definition only, 1 dropped
+  candidate in the appendix; 6 sections of 5 documents (4 arXiv sections, 2 Gutenberg sections); 2,800 words on
+  the paper, the two appendices included. `without_example`: 0. `too_few_examples`: 0. `not_shown`: empty
+  (`public_text`: true).
+
+| Kind | Candidate | Nearest neighbour (by the rule) | Same label from both teachers and MV-84, whole pool | … in sections that may be shown | … in the 6 sections taken | Shown |
+| --- | --- | --- | --- | --- | --- | --- |
+| role | `propose_or_recommend` | `provide_background_or_context` | 55 | 22 | 4 | 4 |
+| role | `state_limitation_or_caveat` | `explain_mechanism_or_cause` | 117 | 45 | 4 | 4 |
+| role | `compare_or_contrast` | `report_finding_or_observation` | 95 | 35 | 4 | 4 |
+| role | `define_or_classify` | `provide_background_or_context` | 141 | 97 | 4 | 4 |
+| role | `describe_method_or_procedure` | `provide_background_or_context` | 332 | 207 | 11 | 4 |
+| role | `report_finding_or_observation` | `provide_background_or_context` | 337 | 130 | 11 | 4 |
+| role | `explain_mechanism_or_cause` | `report_finding_or_observation` | 270 | 92 | 4 | 4 |
+| role | `provide_background_or_context` | `describe_method_or_procedure` | 311 | 163 | 6 | 4 |
+| mark | `hedged` | `epistemic_certainty` | 157 | 52 | 9 | 4 |
+| mark | `epistemic_certainty` | `evaluative` | 0 | 0 | 0 | 0 |
+| mark | `cites_source` | `signposting_or_metadiscourse` | 360 | 170 | 10 | 4 |
+| mark | `quantified` | `cites_source` | 260 | 145 | 11 | 4 |
+| mark | `evaluative` | `comparative_or_contrastive` | 290 | 69 | 14 | 4 |
+| mark | `comparative_or_contrastive` | `evaluative` | 200 | 73 | 5 | 4 |
+| mark | `causal_or_explanatory` | `comparative_or_contrastive` | 460 | 192 | 16 | 4 |
+| mark | `signposting_or_metadiscourse` | `cites_source` | 372 | 224 | 13 | 4 |
+
+`epistemic_certainty` has no example by rule. Its wording comes from
+`docs/discovery/d117-carbon-rubric-advisory-r313.md` (sha256
+`8997bee68be97d4b6716c57b4299194d7117bb8aca86a7dd25373b89df08ad32`), section 1(b), the "Locked `epistemic_certainty`
+Rubric Specification" (`legacy_alias: "boosted"`); not the MV-71 wording of `experiments/d114_atomic_scheme.py`.
+Under the old name the pool holds 4 sentences on which both teachers and MV-84 agree; none is shown. For
+`scope_or_limitation` that count is 21; none is shown.
+
+Kappa between the two teachers on the 3,322 sentences that both labelled (OOD-01's local teachers `c0.gemma-26b`
+and `c2.qwen3.8-27b-hq`; LLM-built, no person's label), the 8 kept marks: `hedged` 0.7421, `epistemic_certainty` 0.4618, `cites_source` 0.8869, `quantified` 0.8525, `evaluative` 0.5966, `comparative_or_contrastive` 0.5978, `causal_or_explanatory` 0.6443, `signposting_or_metadiscourse` 0.7904.
+The reworded mark is the lowest, so the sentence in its bubble holds; the freeze would have refused otherwise.
+
+| Section, in the order shown | Group | Words | Sentences | Examples highlighted |
+| --- | --- | --- | --- | --- |
+| 1 | arxiv | 340 | 20 | 13 |
+| 2 | arxiv | 361 | 15 | 13 |
+| 3 | arxiv | 369 | 18 | 12 |
+| 4 | arxiv | 440 | 18 | 7 |
+| 5 | gutenberg | 733 | 26 | 7 |
+| 6 | gutenberg | 492 | 15 | 8 |
