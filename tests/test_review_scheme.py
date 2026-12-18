@@ -169,6 +169,85 @@ class PageTest(unittest.TestCase):
                 self.refuses(pattern, change)
 
 
+class PublicPageTest(unittest.TestCase):
+    """What MV-124's public input needs of the builder; MV-43's input reads as before (the tests above)."""
+    ONLY = {'kind': 'mark', 'name': 'delta', 'definition': 'The sentence is sure of itself.',
+            'test': 'Is there a word that says so?', 'question': 'Is this worth a mark?',
+            'note': 'No example is shown: the ones on file follow an older wording', 'definition_only': True}
+
+    def setUp(self):
+        self.data = scheme()
+
+    def refuses(self, pattern, change):
+        data = copy.deepcopy(self.data)
+        change(data)
+        with self.assertRaisesRegex(Refusal, pattern):
+            rs.page_data(data)
+
+    def test_public_text_may_have_no_document_to_keep_away(self):
+        self.data.update(not_shown=[], public_text=True)
+        view, shows = rs.page_data(self.data)
+        self.assertEqual((len(shows), len(view['blocks'])), (6, len(rs.page_data(scheme())[0]['blocks'])))
+        for wrong in ('yes', False, 1):
+            self.refuses('public_text', lambda d: d.update(public_text=wrong))
+        self.refuses('not_shown', lambda d: d.pop('not_shown'))  # the list itself is still asked for
+        self.refuses('not to be shown', lambda d: (d.update(public_text=True),
+                                                   d['sections'][1].update(document='kept-away-2')))
+
+    def test_a_candidate_shown_by_definition_only_stands_after_the_text(self):
+        self.data['candidates'].append(dict(self.ONLY))
+        view, shows = rs.page_data(self.data)
+        self.assertEqual(view['blocks'][-2], {'id': 'only-heading', 'type': 'h2', 'text': 'Shown by definition only'})
+        self.assertEqual(view['blocks'][-1], {'id': 'only-1', 'type': 'p',
+                                              'text': 'Mark: delta — no example sentence is shown.'})
+        last = view['annotations'][-1]
+        self.assertEqual((last['id'], shows[last['id']], last['title']), ('q007', 'delta',
+                                                                          'Mark: delta (definition only)'))
+        self.assertEqual(last['body'], 'Definition: The sentence is sure of itself. Test: Is there a word that says '
+                                       'so? Question: Is this worth a mark? Note: No example is shown: the ones on '
+                                       'file follow an older wording.')
+        self.assertEqual(last['options'], ['Keep', 'Rename', 'Merge with another', 'Split', 'Drop'])
+        self.assertEqual((last['block'], last['start'], last['end'], last['side'], last['kind'], last['status']),
+                         ('only-1', 0, len(view['blocks'][-1]['text']), 'right', 'question', 'open'))
+        self.assertEqual(view['annotations'][0]['title'], 'Role: alpha (1 of 2)')  # the others count as before
+        self.assertEqual(len(view['annotations']), 7)
+
+    def test_definition_only_is_explicit_and_never_beside_an_example(self):
+        sentence = lambda d: d['sections'][0]['paragraphs'][0]['sentences'][0]
+        add = lambda d, **over: d['candidates'].append({**self.ONLY, **over})
+        self.refuses('definition_only', lambda d: add(d, definition_only='yes'))
+        self.refuses('definition_only', lambda d: add(d, definition_only=False))
+        self.refuses('definition_only', lambda d: d['candidates'].append(
+            {k: v for k, v in self.ONLY.items() if k != 'note'}))  # the page says why no example stands
+        self.refuses('definition only', lambda d: (add(d), sentence(d).update(marks=['delta'])))
+        self.refuses('no example sentence for delta', lambda d: d['candidates'].append(
+            {k: v for k, v in self.ONLY.items() if k != 'definition_only'}))
+
+    def test_the_dropped_appendix_names_who_dropped_and_stands_last(self):
+        self.data['candidates'].append(dict(self.ONLY))
+        self.data.update(dropped_by='the last revision of the scheme', dropped=[
+            {'kind': 'mark', 'name': 'epsilon', 'definition': 'A spare mark.', 'test': 'Does it mark?',
+             'reason': 'the readers did not agree on it'}])
+        view, _ = rs.page_data(self.data)
+        self.assertEqual([b['id'] for b in view['blocks'][-4:]], ['only-heading', 'only-1', 'dropped-heading',
+                                                                  'dropped-1'])
+        self.assertEqual(view['blocks'][-2]['text'], 'Candidates dropped by the last revision of the scheme')
+        hints = {o['label']: o['hint'] for o in view['annotations'][-1]['options']}
+        self.assertEqual(list(hints), ['Leave dropped', 'Keep'])
+        self.assertIn('as the last revision of the scheme dropped it', hints['Leave dropped'])
+        self.assertEqual(view['option_hints']['Leave dropped'], hints['Leave dropped'])
+        self.assertNotIn('MV-42', json.dumps(view, ensure_ascii=False))
+        self.refuses('dropped_by', lambda d: d.update(dropped_by=' '))
+        self.refuses('dropped_by', lambda d: d.update(dropped_by=7))
+
+    def test_the_record_of_the_freeze_rides_along_and_is_not_on_the_page(self):
+        plain, _ = rs.page_data(scheme())
+        self.data['frozen'] = {'rule': 'zzz-the-rule', 'counts': {'alpha': 2}}
+        view, _ = rs.page_data(self.data)
+        self.assertEqual(view, plain)
+        self.refuses('frozen', lambda d: d.update(frozen=['zzz']))
+
+
 class BuildTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -268,6 +347,30 @@ class BuildTest(unittest.TestCase):
             rs.summary(self.out, self.save(doc, {d_ids[0]: {'choice': 'Rename'}}))
         with self.assertRaises(Refusal):
             rs.summary(self.out, self.save(doc, {q_ids[0]: {'choice': 'Leave dropped'}}))
+
+
+    def test_build_and_summary_count_a_candidate_shown_by_definition_only(self):
+        data = scheme()
+        data['candidates'].append(dict(PublicPageTest.ONLY))
+        data.update(not_shown=[], public_text=True)
+        (self.out / 'freeze.json').write_text(json.dumps(data), encoding='utf-8')
+        got, doc = self.built()
+        self.assertEqual((got['candidates'], got['examples'], got['definition_only']), (4, 6, 1))
+        key = json.loads(next(self.out.glob('key-*.json')).read_text(encoding='utf-8'))
+        self.assertEqual(key['definition_only'], {'q007': 'delta'})
+        before = rs.summary(self.out, self.root / 'answers.json')
+        self.assertEqual((before['candidates'], before['examples'], before['definition_only'],
+                          before['definition_only_answered'], before['complete']), (4, 6, 1, 0, False))
+        ids = [a['id'] for a in doc['annotations']]
+        s = rs.summary(self.out, self.save(doc, {i: {'choice': 'Keep'} for i in ids[:3]}))
+        self.assertEqual((s['candidates_answered'], s['complete']), (3, False))  # delta is still open
+        s = rs.summary(self.out, self.save(doc, {**{i: {'choice': 'Keep'} for i in ids[:3]},
+                                                 'q007': {'choice': 'Rename', 'note': 'another name'}}))
+        self.assertEqual((s['candidates_answered'], s['complete'], s['examples_answered'],
+                          s['definition_only_answered'], s['comments']), (4, True, 3, 1, 1))
+        self.assertEqual(s['choices'], {'Keep': 3, 'Rename': 1, 'Merge with another': 0, 'Split': 0, 'Drop': 0})
+        with self.assertRaises(Refusal):
+            rs.summary(self.out, self.save(doc, {'q007': {'choice': 'Leave dropped'}}))
 
 
 if __name__ == '__main__':

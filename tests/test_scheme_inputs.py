@@ -4,10 +4,15 @@ import contextlib
 import hashlib
 import io
 import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest import mock
 
+import numpy as np
+
 from experiments import candidate_test as t
+from experiments.d112_v3_scheme import build_v3_scheme
 from service import review_placement as rp, review_scheme as rs, scheme_inputs as si
 from service.review_calibration import Refusal
 from tests import test_candidate_test as invented
@@ -222,6 +227,340 @@ class NoDraftTests(Scheme):
         with self.assertRaisesRegex(Refusal, 'planner'):
             self.draft()
         self.assertFalse((self.out/'draft').exists())
+
+
+V3 = build_v3_scheme()  # tracked wording only: names, definitions and boundary rules, no document text
+ROLES9 = (*(r['name'] for r in V3['roles']), 'other')
+MARKS9 = tuple(m['name'] for m in V3['marks'])
+KEPT = tuple(m for m in MARKS9 if m not in ('boosted', 'scope_or_limitation'))
+CAVEAT = 'LLM-built; no person has confirmed any label'
+
+
+class PublicWorld(unittest.TestCase):
+    """An invented public pool in the files of OOD-01: four documents in two groups, six of every eight sentences
+    labelled by two teachers and scored by a tagger. Sentence ``n`` has role ``n % 9`` of the nine classes from
+    teacher A; B differs where ``n % 5 == 0``, the tagger where ``n % 7 == 0``, and B is missing where
+    ``n % 23 == 0``. Mark ``j`` stands for A where ``(n + j) % 3 == 0``, for B also only where ``n % 4``, for the
+    tagger also only where ``n % 5``; on the mark ``least`` B agrees only where ``n % 4 == 0``."""
+    DOCS = (('ax1', 'arxiv'), ('ax2', 'arxiv'), ('pg1', 'gutenberg'), ('pg2', 'gutenberg'))
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.pool, self.out = Path(tmp.name)/'pool', Path(tmp.name)/'out'
+        self.pool.mkdir()
+        self.make()
+
+    @staticmethod
+    def number(text) -> int:
+        return int(text.split()[1])
+
+    def make(self, least='boosted', never=None):
+        sections, table, labels, role_p, mark_p, n = [], [], {'A': [], 'B': []}, [], {m: [] for m in MARKS9}, 0
+        for doc, source in self.DOCS:
+            names = ['s1', 's2', 's3'] + ['long'] * (doc == 'ax1') + ['torn'] * (doc == 'ax2') + ['bare']
+            for name in names:
+                paragraphs, rows = [], {'A': [], 'B': []}
+                for k in range(2):
+                    frame = [f'Sentence {n + i} of {doc} {name} stands here in plain words.' for i in range(4)]
+                    n += 4
+                    text = ' '.join(frame[:-1] if name == 'torn' and k else frame)
+                    paragraphs.append(dict(paragraph=k, text=text, frame=frame))
+                if name == 'long':
+                    paragraphs.append(dict(paragraph=2, text='filler ' * 200, frame=[]))
+                sections.append(dict(doc=doc, section=name, heading=f'Heading of {doc} {name}', paragraphs=paragraphs,
+                                     domain=f'{source}_x', super_domain=source, source=source))
+                if name == 'bare':  # no label at all: never drawn
+                    continue
+                for index, text in enumerate(x for q in paragraphs for x in q['frame'][:3]):
+                    i, place = self.number(text), (index // 3) * 4 + index % 3  # the last of each four is unlabelled
+                    a = ROLES9[i % 9]
+                    b = ROLES9[(i + 1) % 9] if i % 5 == 0 or a == never else a
+                    marks_a = {m: 'yes' if (i + j) % 3 == 0 else 'no' for j, m in enumerate(MARKS9)}
+                    marks_b = {m: 'yes' if v == 'yes' and (i % 4 == 0) == (m == least) else 'no'
+                               for m, v in marks_a.items()}
+                    whole = i % 23 != 0
+                    rows['A'].append(dict(index=place, role=a, marks=marks_a))
+                    if whole:
+                        rows['B'].append(dict(index=place, role=b, marks=marks_b))
+                    table.append(dict(
+                        doc=doc, domain=f'{source}_x', super_domain=source, section=name, index=place,
+                        role=dict(A=a, B=b if whole else None), agreed_role=a if whole and a == b else None,
+                        marks={m: dict(A=marks_a[m], B=marks_b[m] if whole else None) for m in MARKS9},
+                        agreed_marks={m: marks_a[m] if whole and marks_a[m] == marks_b[m] else None for m in MARKS9},
+                        teacher_complete=whole))
+                    tagger = (i + 2) % 9 if i % 7 == 0 else i % 9
+                    role_p.append([0.84 if c == tagger else 0.02 for c in range(9)])
+                    for j, m in enumerate(MARKS9):
+                        yes = 0.8 if (i + j) % 3 == 0 and i % 5 else 0.2
+                        mark_p[m].append([1 - yes, yes])
+                for reader, its in rows.items():
+                    labels[reader].append(dict(doc=doc, section=name, status='ok', reader=reader, sentences=its))
+        labels['A'].append(dict(doc='ax1', section='s1', status='error', reader='A', sentences=[]))
+        lines = lambda rows: ''.join(json.dumps(r) + '\n' for r in rows)
+        (self.pool/'sections.jsonl').write_text(lines(sections))
+        (self.pool/'table_compat.jsonl').write_text(lines(table))
+        for reader, rows in labels.items():
+            (self.pool/f'labels_{reader}.jsonl').write_text(lines(rows))
+        (self.pool/'manifest.json').write_text(json.dumps(dict(documents=[
+            dict(doc_id=doc, source=source, source_id=f'{doc}v1', title=f'Title of {doc}', url=f'https://x.invalid/{doc}',
+                 license='CC BY 4.0' if source == 'arxiv' else 'Public Domain (Project Gutenberg)')
+            for doc, source in self.DOCS])))
+        twice = lambda rows: np.stack([np.array(rows, dtype=np.float64)[None]] * 2)  # (2, 1, N, classes)
+        np.savez_compressed(self.pool/'mv84_predictions.npz', shared__role=twice(role_p),
+                            **{f'shared__{m}': twice(rows) for m, rows in mark_p.items()})
+        self.table = table
+
+    def pinned(self):
+        return mock.patch.object(si, 'PUBLIC_SHA', {name: hashlib.sha256((self.pool/name).read_bytes()).hexdigest()
+                                                    for name in si.PUBLIC_SHA})
+
+    def freeze(self, name='run', **changes):
+        what = dict(sections=4, examples=2, longest_words=120, seed=7) | changes
+        with self.pinned():
+            got = si.public_freeze(self.out/name, **what, source=self.pool)
+        path = self.out/name/'freeze.json'
+        return got, json.loads(path.read_bytes()) if path.exists() else None
+
+
+class PublicWordingTests(unittest.TestCase):
+    """The wording MV-122 trains, read from the two pinned tracked files. No data."""
+
+    def test_eight_roles_and_eight_marks_in_the_wording_that_stands(self):
+        got = si.public_wording()
+        self.assertEqual([x['name'] for x in got['roles']], list(ROLES9[:8]))
+        self.assertEqual([x['name'] for x in got['marks']],
+                         [{'boosted': 'epistemic_certainty'}.get(m, m) for m in MARKS9 if m != 'scope_or_limitation'])
+        self.assertEqual([x['name'] for x in got['dropped']], ['scope_or_limitation'])
+        v3 = {x['name']: x for x in V3['roles'] + V3['marks']}
+        for x in got['roles'] + got['marks'] + got['dropped']:
+            if x['name'] == 'epistemic_certainty':
+                continue
+            self.assertEqual(x['definition'], v3[x['name']]['definition'])
+            self.assertEqual(x['boundaries'], [(b['against'], b['rule']) for b in v3[x['name']]['contrastive_boundaries']])
+        self.assertEqual({x['kind'] for x in got['roles']} | {x['kind'] for x in got['marks'] + got['dropped']},
+                         {'role', 'mark'})
+
+    def test_the_reworded_mark_has_the_locked_wording_and_not_the_old_one(self):
+        its = next(x for x in si.public_wording()['marks'] if x['name'] == 'epistemic_certainty')
+        old = next(m for m in V3['marks'] if m['name'] == 'boosted')
+        self.assertEqual(its['legacy_alias'], 'boosted')
+        self.assertNotIn(its['definition'], (old['definition'], ''))
+        self.assertTrue(its['definition'].startswith('Contains an explicit lexical amplifier'))
+        self.assertTrue(its['test'].startswith('Does the sentence use an explicit lexical epistemic-certainty'))
+        for text in (its['definition'], its['test']):  # the record's markdown is not shown to the reader
+            self.assertNotRegex(text, r'[`*>]')
+        self.assertEqual(its['source'], dict(file='docs/discovery/d117-carbon-rubric-advisory-r313.md',
+                                             sha256=si.WORDING['docs/discovery/d117-carbon-rubric-advisory-r313.md'],
+                                             section='1(b)', legacy_alias='boosted'))
+
+    def test_a_changed_wording_file_refuses(self):
+        for name in si.WORDING:
+            with mock.patch.dict(si.WORDING, {name: '0' * 64}), self.assertRaisesRegex(Refusal, 'pinned'):
+                si.public_wording()
+
+    def test_the_nearest_neighbour_of_a_mark_is_a_mark_that_stays(self):
+        marks = {x['name']: x for x in si.public_wording()['marks'] + si.public_wording()['dropped']}
+        near = {name: si.nearest_mark(x, KEPT) for name, x in marks.items()}
+        self.assertEqual(near['evaluative'][0], 'comparative_or_contrastive')  # not the old wording of the reworded one
+        self.assertEqual(near['hedged'][0], 'epistemic_certainty')  # its two rules name the dropped and the reworded one
+        self.assertNotRegex(near['hedged'][1], r'\bboosted\b')
+        self.assertIn('epistemic_certainty amplifies', near['hedged'][1])
+        self.assertEqual((near['scope_or_limitation'][0], near['epistemic_certainty'][0]), ('hedged', 'evaluative'))
+        for name, (against, rule) in near.items():
+            self.assertIn(against, (*KEPT, 'epistemic_certainty'))
+            self.assertTrue(rule.strip())
+
+    def test_the_nearest_neighbour_of_a_role_is_the_one_the_teachers_gave_in_its_place_most(self):
+        role = dict(name='a', boundaries=[('b', 'rule b'), ('c', 'rule c')])
+        self.assertEqual(si.nearest_role(role, {'c': 3, 'b': 3, 'd': 9}), ('b', 'rule b'))  # d has no rule; a tie
+        self.assertEqual(si.nearest_role(role, {'c': 4, 'b': 3}), ('c', 'rule c'))
+        self.assertEqual(si.nearest_role(role, {}), ('b', 'rule b'))
+        with self.assertRaisesRegex(Refusal, 'boundary'):
+            si.nearest_role(dict(name='a', boundaries=[('other', 'x')]), {})
+
+
+class PublicFreezeTests(PublicWorld):
+    def examples(self, data, name):
+        return [self.number(x['text']) for s in data['sections'] for p in s['paragraphs'] for x in p['sentences']
+                if name in (x.get('role'), *x.get('marks', []))]
+
+    def test_an_example_has_both_teachers_and_the_tagger(self):
+        got, data = self.freeze(sections=12, examples=200)
+        shown = 0
+        for c in data['candidates']:
+            its = self.examples(data, c['name'])
+            shown += len(its)
+            for i in its:
+                self.assertTrue(i % 5 and i % 23)  # B gave another label, the tagger said no, or B is missing
+                if c['kind'] == 'role':
+                    self.assertTrue(ROLES9[i % 9] == c['name'] and i % 7)
+                else:
+                    self.assertTrue((i + MARKS9.index(c['name'])) % 3 == 0 and i % 4)
+        self.assertEqual(shown, got['examples'])
+        both = [t for t in self.table if t['agreed_role'] and t['agreed_role'] != 'other']
+        self.assertGreater(len(both), sum(len(self.examples(data, r)) for r in ROLES9[:8]))  # the tagger took some away
+        self.assertEqual(self.examples(data, 'other'), [])
+
+    def test_the_reworded_mark_stands_by_definition_only_and_the_dropped_one_in_the_appendix(self):
+        got, data = self.freeze(sections=12, examples=200)
+        its = {c['name']: c for c in data['candidates']}
+        self.assertEqual(list(its), [*ROLES9[:8], 'hedged', 'epistemic_certainty', *KEPT[1:]])
+        self.assertEqual([c['name'] for c in data['candidates'] if c.get('definition_only')], ['epistemic_certainty'])
+        note = its['epistemic_certainty']['note']
+        self.assertIn('older', note)
+        self.assertIn('agreed least', note)
+        self.assertEqual(len([x for x in note.rstrip('.') if x in '.?!']), 0)  # one plain sentence
+        for name in ('epistemic_certainty', 'boosted', 'scope_or_limitation'):
+            self.assertEqual(self.examples(data, name), [])
+        dropped, = data['dropped']
+        self.assertEqual((dropped['kind'], dropped['name']), ('mark', 'scope_or_limitation'))
+        self.assertTrue(dropped['reason'] and dropped['definition'] and dropped['test'])
+        self.assertEqual((data['not_shown'], data['public_text']), ([], True))
+        self.assertNotIn('MV-42', json.dumps(data))
+        self.assertEqual((got['candidates'], got['roles'], got['marks'], got['dropped'], got['definition_only'],
+                          got['without_example']), (16, 8, 8, 1, 1, 0))
+        for c in data['candidates']:
+            self.assertEqual(c['question'], si.QUESTIONS[c['kind']].format(name=c['name']))
+            self.assertIn(c['fields']['Nearest neighbour'], its)
+
+    def test_the_note_on_the_reworded_mark_is_checked_against_the_labels(self):
+        self.make(least='hedged')
+        with self.assertRaisesRegex(Refusal, 'agreed least'):
+            self.freeze()
+        self.assertFalse((self.out/'run').exists())
+
+    def test_both_groups_are_drawn_and_a_section_is_shown_whole(self):
+        got, data = self.freeze(sections=2, examples=1)
+        self.assertEqual([s['document'][:2] for s in data['sections']], ['ax', 'pg'])
+        self.assertEqual((got['sections'], got['arxiv_sections'], got['gutenberg_sections']), (2, 1, 1))
+        for s in data['sections']:
+            self.assertEqual([len(p['sentences']) for p in s['paragraphs']], [4, 4])
+            self.assertTrue(s['heading'].startswith('Heading of '))
+        _, data = self.freeze('all', sections=30, examples=200)
+        keys = [s['heading'].split()[-2:] for s in data['sections']]
+        self.assertEqual(keys, sorted(keys, key=lambda k: ([d for d, _ in self.DOCS].index(k[0]), k[1])))
+        self.assertEqual({k[1] for k in keys}, {'s1', 's2', 's3'})  # never the long, the torn or the unlabelled one
+        with self.assertRaisesRegex(Refusal, 'group'):
+            self.freeze('one', sections=1)
+        with self.assertRaisesRegex(Refusal, 'no section'):
+            self.freeze('short', longest_words=20)
+
+    def test_a_candidate_with_no_agreed_sentence_is_shown_by_definition_only_and_counted(self):
+        self.make(never='compare_or_contrast')
+        got, data = self.freeze(sections=12, examples=2)
+        only = {c['name']: c['note'] for c in data['candidates'] if c.get('definition_only')}
+        self.assertEqual(set(only), {'epistemic_certainty', 'compare_or_contrast'})
+        self.assertNotEqual(only['compare_or_contrast'], only['epistemic_certainty'])
+        self.assertEqual((got['candidates'], got['definition_only'], got['without_example']), (16, 2, 1))
+        self.assertEqual(data['frozen']['without_example'], ['compare_or_contrast'])
+
+    def test_the_record_holds_the_rule_the_parameters_counts_and_hashes_and_no_text(self):
+        got, data = self.freeze(examples=3)
+        frozen = data['frozen']
+        self.assertEqual(frozen['row'], 'MV-124')
+        self.assertEqual(frozen['rule'], si.PUBLIC_RULE)
+        self.assertEqual(frozen['parameters'], dict(sections=4, examples=3, longest_words=120, seed=7))
+        self.assertEqual(frozen['inputs'], {name: hashlib.sha256((self.pool/name).read_bytes()).hexdigest()
+                                            for name in si.PUBLIC_SHA})
+        self.assertEqual(frozen['wording']['files'], si.WORDING)
+        self.assertEqual(frozen['wording']['epistemic_certainty']['legacy_alias'], 'boosted')
+        counts = {c['name']: c for c in frozen['candidates']}
+        self.assertEqual(len(counts), 16)
+        for name, c in counts.items():
+            self.assertEqual(c['shown'], len(self.examples(data, name)))
+            self.assertLessEqual(c['shown'], min(3, c['in_sections_taken']))
+            self.assertLessEqual(c['in_sections_taken'], c['agreed_on_file'])
+        self.assertEqual(frozen['too_few_examples'], [n for n, c in counts.items() if 0 < c['shown'] < 3])
+        self.assertEqual(got['too_few_examples'], len(frozen['too_few_examples']))
+        self.assertEqual(frozen['definition_only_by_rule'], ['epistemic_certainty'])
+        self.assertEqual(min(frozen['teacher_kappa'], key=frozen['teacher_kappa'].get), 'epistemic_certainty')
+        self.assertEqual(got['words'], frozen['words'])
+        held = json.dumps(frozen)
+        for s in data['sections']:
+            self.assertNotIn(s['heading'], held)
+            for p in s['paragraphs']:
+                for x in p['sentences']:
+                    self.assertNotIn(x['text'], held)
+
+    def test_the_caveat_and_the_licence_of_each_shown_document_stand_under_the_title(self):
+        _, data = self.freeze(sections=2, examples=1)
+        self.assertIn(CAVEAT, data['meta'].values())
+        text = ' | '.join(data['meta'].values())
+        for s in data['sections']:
+            self.assertIn(f"{s['document']}v1", text)
+        self.assertIn('CC BY 4.0', text)
+        self.assertIn('Public Domain (Project Gutenberg)', text)
+        self.assertNotIn('ax2v1' if data['sections'][0]['document'] == 'ax1' else 'ax1v1', text)  # shown ones only
+
+    def test_the_seed_gives_the_bytes_and_a_count_writes_nothing(self):
+        got, _ = self.freeze()
+        self.freeze('again')
+        self.freeze('third', seed=8, examples=1)
+        self.freeze('fourth', seed=9, examples=1)
+        raw = lambda name: (self.out/name/'freeze.json').read_bytes()
+        self.assertEqual(raw('run'), raw('again'))
+        self.assertNotEqual(raw('third'), raw('fourth'))
+        with self.pinned():
+            counted = si.public_freeze(self.out/'count', sections=4, examples=2, longest_words=120, seed=7,
+                                       source=self.pool, count_only=True)
+        self.assertEqual(counted, got)
+        self.assertFalse((self.out/'count').exists())
+        with self.assertRaisesRegex(Refusal, 'exists'):
+            self.freeze()
+
+    def test_it_reads_the_pinned_files_of_the_public_pool_and_nothing_outside_it(self):
+        with self.assertRaisesRegex(Refusal, 'pinned'):  # the real hashes do not fit the invented files
+            si.public_freeze(self.out/'run', sections=4, examples=2, longest_words=120, seed=7, source=self.pool)
+        path = self.pool/'sections.jsonl'
+        elsewhere = self.pool.parent/'elsewhere.jsonl'
+        path.rename(elsewhere)
+        with self.assertRaisesRegex(Refusal, 'sections.jsonl'):
+            self.freeze()
+        path.symlink_to(elsewhere)  # the same bytes, kept outside the pool
+        with self.assertRaisesRegex(Refusal, 'outside'):
+            self.freeze()
+        path.unlink()
+        elsewhere.rename(path)
+        row = json.loads((self.pool/'labels_B.jsonl').read_text().splitlines()[0])
+        row['sentences'][0]['role'] = 'other' if row['sentences'][0]['role'] != 'other' else ROLES9[0]
+        with (self.pool/'labels_B.jsonl').open('a') as stream:
+            stream.write(json.dumps(row) + '\n')
+        with self.assertRaisesRegex(Refusal, 'label files'):  # the joined table is not what the teachers said
+            self.freeze()
+        self.assertFalse(self.out.exists())
+
+    def test_from_the_public_freeze_to_the_page(self):
+        _, data = self.freeze(sections=6, examples=2)
+        out, root, template = self.out/'run', self.out/'pages', self.out/'index.html'
+        template.write_bytes(b'<!doctype html><script type="application/json" id="review-data">\n{}\n</script>')
+        with mock.patch.multiple(rp, TEMPLATE=template, code_commit=lambda: dict(commit='c' * 40, dirty=False)), \
+                mock.patch.object(rs, 'TEMPLATE_SHA', hashlib.sha256(template.read_bytes()).hexdigest()):
+            got = rs.build(out, root, 'scheme-public-r313')
+        self.assertEqual((got['candidates'], got['dropped'], got['definition_only'], got['sections']), (16, 1, 1, 6))
+        self.assertEqual(got['examples'], sum(c['shown'] for c in data['frozen']['candidates']))
+        self.assertEqual(got['words'], data['frozen']['words'])
+        page = (root/'pages/scheme-public-r313.html').read_text(encoding='utf-8')
+        doc = json.loads(page[page.index('{'):page.rindex('}') + 1])
+        self.assertIn(CAVEAT, doc['meta'].values())
+        self.assertEqual([b['text'] for b in doc['blocks'] if b['type'] == 'h2'][-2:],
+                         ['Shown by definition only', 'Candidates dropped by the last revision of the scheme'])
+        self.assertNotIn('zzz', json.dumps(doc))
+        self.assertNotIn(si.PUBLIC_RULE, page)
+
+    def test_the_command_takes_the_public_pool_only_and_prints_counts(self):
+        args = ['--out', str(self.out/'run'), '--sections', '4', '--examples', '2', '--longest-words', '120',
+                '--seed', '7']
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            si.main([*args, '--count-only'])  # a count belongs to the public freeze
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            si.main([*args, '--public', '--source', str(self.pool)])  # no other place can be named
+        for more, written in ((['--count-only'], False), ([], True)):
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed), self.pinned(), mock.patch.object(si, 'PUBLIC', self.pool):
+                si.main([*args, '--public', *more])
+            self.assertTrue(all(isinstance(x, int) for x in json.loads(printed.getvalue()).values()))
+            self.assertEqual((self.out/'run'/'freeze.json').exists(), written)
 
 
 if __name__ == '__main__':
