@@ -439,9 +439,11 @@ class Decide(unittest.TestCase):
                 exp.decide(self.r1(c=_arm(passed=False)), {**self.r2(), 'valid': bad})
         with self.assertRaisesRegex(SystemExit, 'valid'):
             exp.decide({})
-        for arm in 'cm':
+        for arm in 'CM':
+            one = self.r1()
+            one[arm]['states'][LIMIT] = 'good'
             with self.assertRaisesRegex(SystemExit, 'state'):
-                exp.decide(self.r1(**{arm: _arm(states={LIMIT: 'good'}, kappa={LIMIT: 0.7})}))
+                exp.decide(one)
 
     def test_validity_names_the_cause_and_gives_one_repair_at_most(self):
         ok, low = {'gemma': 0.9, 'qwen': 0.95}, {'gemma': 0.899, 'qwen': 0.95}
@@ -1024,7 +1026,8 @@ class Ends(unittest.TestCase):
         exp.write_rows(out / 'csabstruct.jsonl', exp.human_rows(csab))
         exp.write_rows(out / 'cues.jsonl', [{**r, 'stretch': [0, 1], 'hit': k % 2 == 0} for k, r in enumerate(_rows(10))])
         for patch in (mock.patch.dict(os.environ, {'GQ_LEASE_ID': 'test-lease'}), mock.patch.object(exp, 'verify_freeze'),
-                      mock.patch.object(exp, 'DRAWS', 20), mock.patch.object(exp.time, 'sleep')):
+                      mock.patch.object(exp, 'DRAWS', 20), mock.patch.object(exp.time, 'sleep'),
+                      mock.patch.object(os, 'fsync')):  # thousands of small lines
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -1073,7 +1076,7 @@ class Ends(unittest.TestCase):
         self.assertLessEqual(set(held), {'row', 'round', 'basis', 'valid', 'answered', 'repeated', 'repaired', 'causes',
                                          'decision', 'marks', 'epistemic_certainty'})
         for text in (json.dumps(held), json.dumps(screen)):
-            for word in ('kappa', 'ci95', 'guard', 'passed', 'both', 'state', 'matches', 'pair'):
+            for word in ('kappa', 'ci95', 'guard', 'passed', 'both', 'state', 'matches', 'named_'):
                 self.assertNotIn(word, text)
         return held
 

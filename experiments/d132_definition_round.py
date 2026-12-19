@@ -6,13 +6,16 @@ Caller: its own command line (unwired in product code by design; the frozen word
     python -m experiments.d132_definition_round freeze | verify-freeze      (Step 1, no request)
     python -m experiments.d132_definition_round read --reader gemma --round 1 --model "$GQ_MODEL"      (Step 2)
     python -m experiments.d132_definition_round score --round 1                                        (Step 2)
+    python -m experiments.d132_definition_round repair --reader gemma --round 1 --model "$GQ_MODEL"    (only if the score
+                                                                                                        names this reader)
     python -m experiments.d132_definition_round amend --amendment FILE      (only if round 1 asks for round 2)
 
 Arms: P is the present v3 wording, M is v3 without its two contradicting clauses and with the three tie-breakers of
 D-117 section 1(c), C is section B of the wording advice with the corrections listed in ``CORRECTIONS``. ``decide``
 is the one rule that says which wording is frozen. Two marks are read beside in their present wording (P) and one new
-wording (N), and ``decide_mark`` says which stays (D-134). LLM-built and provisional: no expert or operator judgment is in
-it. The locked private ``test_half`` is refused by document id and never opened.
+wording (N), and ``decide_mark`` says which stays (D-134). An invalid reading ends too, as "not measured" (D-140).
+LLM-built and provisional: no expert or operator judgment is in it. The locked private ``test_half`` is refused by
+document id and never opened.
 """
 from __future__ import annotations
 
@@ -66,6 +69,8 @@ PUBLIC_PER_DOC, PRIVATE_PER_DOC, CUE_HITS, CUE_OTHERS = 60, 110, 300, 300
 CLOSED_SLICES = tuple(f'{m}-r313' for m in ('mv61', 'mv63', 'mv64', 'mv67', 'mv71', 'mv73', 'mv78'))
 ROUND_1_STAGES = ('rulecheck', 'markcheck', 'round1', 'marks', 'csabstruct', 'cues')  # the rule checks first
 ROUND_2_STAGES = ('rulecheck2', 'round2', 'csabstruct2')
+ROLE_STAGES = {1: ('rulecheck', 'round1', 'csabstruct'), 2: ROUND_2_STAGES}  # what a repair reading reads again
+PING = 'Answer with the one word yes.'  # asked only to see whether the gateway is alive; its answer is not used
 STAGE_FILE = dict(rulecheck='rulecheck.jsonl', round1='round-1.jsonl', csabstruct='csabstruct.jsonl', cues='cues.jsonl',
                   markcheck='markcheck.jsonl', marks='round-1.jsonl',  # the marks are read on round 1's own sentences
                   rulecheck2='rulecheck.jsonl', round2='round-2.jsonl', csabstruct2='csabstruct.jsonl')
@@ -73,18 +78,21 @@ BARS = dict(
     O1_overall_kappa_least=0.60, O2_low_of_difference_to_P_above=-0.02, O3_guards_tripped=0,
     O4_answered_least=0.95, O4_self_repeat_least=0.90, label_pass=dict(kappa=0.60, low=0.50), label_weak=dict(kappa=0.50),
     guard_role_share_of_P_least=0.5, guard_role_share_most=0.45, guard_other_mean_most=0.05, guard_spread_fall_most=0.10,
-    guard_human_match_fall_most=0.03, rule_check_least=0.85, not_worse_than=-0.02, role_fall=0.05, pair_share=0.25,
+    guard_human_match_fall_most=0.03, rule_check_least=0.85, nine_cases_least=0.85, not_worse_than=-0.02, role_fall=0.05,
+    pair_share=0.25,
     certainty=dict(kappa=0.60, low=0.50, both_yes=30, list_agreement_below=0.80),
     mark=dict(kappa=0.60, low=0.50, low_of_difference_above=0.0, private_difference_above=0.0,
               public_low_of_difference_above=-0.02, agreed_yes_of_P_least=0.75, check_least=0.85))
-# The private files of the first freeze (A587-1). The amendment adds files; these stay byte for byte.
-FIRST_FREEZE_SHA256 = {
+# The private files of the two earlier freezes (A587-1, and the two of the marks from A587-2); they stay byte for byte.
+HELD_SHA256 = {
     'arms.json': '6b25cf4bb5379b1144a1e65a9394dbedc8bbb78c2afd1ff149ca12a9e5016749',
     'rulecheck.jsonl': 'ab13a302eee397b91fe5e4888224dcc2038e8a5ba361823fcefce0f9f652bc2c',
     'round-1.jsonl': 'fd8ec030797e5066cb75b1811cd9b27211bc5ec1970a1e7f4d17b4eb57fdff84',
     'round-2.jsonl': '4936697fe20ef3ba7535324cc88d1654e00f52a75997cd570c83a7944e6e9e27',
     'csabstruct.jsonl': 'f98e5197fe7a6de2f5b9397d39ec9bd2a72f1e898db5d750be1215ccec79b579',
-    'cues.jsonl': 'fc3af6d63bf4872046e197c9b51b86339aa7481d2c918fea4644d77cb95b801c'}
+    'cues.jsonl': 'fc3af6d63bf4872046e197c9b51b86339aa7481d2c918fea4644d77cb95b801c',
+    'marks.json': 'b3270bf5d2d98c36a0a6333730fa1be0c5276f5a22a9f6950345e9c29cf734f5',
+    'markcheck.jsonl': '272bf95dd70f72bf4c37481af8d32bf357efe147974ea0cb22d001c4bdd40ea1'}
 
 PROPOSE, LIMIT, COMPARE, DEFINE, METHOD, FINDING, EXPLAIN, BACKGROUND = ROLES = tuple(
     r['name'] for r in v3.build_v3_scheme()['roles'])
@@ -550,6 +558,16 @@ CORRECTIONS = (
          now='if no question is answered yes, take the role whose question comes closest.',
          reason='"Not a default" for background and "not other" for prose left a sentence with eight answers of no without '
                 'a role. v3 had this way out.'),
+    dict(where='3 compare, question', was='If it reports a single condition\'s outcome without an explicit comparator, use '
+                                          'report_finding_or_observation.',
+         now='If it reports a single condition\'s outcome without an explicit comparator, or how one outcome changed, use '
+             'report_finding_or_observation.',
+         reason='The question now says what the corrected rule against finding says. Listed late, after the audit; the text '
+                'of C has not changed.'),
+    dict(where='all boundary rules', was='short role names: background, finding and the like',
+         now=BACKGROUND,
+         reason='The advice shortens role names in its rules. C writes each in full, because the reply must hold the full '
+                'name. Listed late, after the audit; the text of C has not changed.'),
 )
 
 # Arm M: v3 with these deletions and these three rules, nothing else.
@@ -782,10 +800,15 @@ RULE_CHECK = tuple(
 
 def rule_check(arm: str, answers, right) -> dict:
     """Share right for one reader; no answer is wrong. M is judged on the nine 1(c) cases only: its text holds those
-    rules, while the pair sentences follow rules that only C states."""
-    use = [k for k, x in enumerate(RULE_CHECK) if x['kind'] == 'edge' or arm not in 'PM']
-    good = sum(answers[k] > 0 and answers[k] == right[k] for k in use)
-    return dict(right=int(good), of=len(use), share=good / len(use), holds=good / len(use) >= BARS['rule_check_least'])
+    rules, while the pair sentences follow rules that only C states. C and C2 must hold on all sentences and on the nine
+    cases taken alone (D-140). The nine-case share is reported for every wording."""
+    def share(its, bar):
+        good = int(sum(answers[k] > 0 and answers[k] == right[k] for k in its))
+        return dict(right=good, of=len(its), share=good / len(its)), good / len(its) >= BARS[bar]
+    edge = [k for k, x in enumerate(RULE_CHECK) if x['kind'] == 'edge']
+    nine, nine_holds = share(edge, 'nine_cases_least')
+    used, holds = share(edge if arm in 'PM' else range(len(RULE_CHECK)), 'rule_check_least')
+    return dict(used, nine_cases=nine, holds=holds and nine_holds)
 
 
 # --- files --------------------------------------------------------------------------------------------------------
@@ -1223,9 +1246,9 @@ def freeze(out: Path = DEFAULT_OUT, public: Path = DEFAULT_PUBLIC, record: Path 
     files = {'arms.json': arms_bytes(), 'rulecheck.jsonl': row_bytes(rule_rows()), 'round-1.jsonl': row_bytes(rows[1]),
              'round-2.jsonl': row_bytes(rows[2]), 'csabstruct.jsonl': row_bytes(human), 'cues.jsonl': row_bytes(cues),
              'marks.json': marks_bytes(), 'markcheck.jsonl': row_bytes(mark_rows())}
-    moved = sorted(n for n, want in FIRST_FREEZE_SHA256.items() if _sha(files[n]) != want)
+    moved = sorted(n for n, want in HELD_SHA256.items() if _sha(files[n]) != want)
     if moved:
-        raise SystemExit(f'refused: {moved} differ from the first freeze; the amendment draws nothing again')
+        raise SystemExit(f'refused: {moved} differ from the earlier freezes; an amendment draws nothing again')
     sha = {name: put(out / name, data) for name, data in files.items()}
     for name in files:
         if name.endswith('.jsonl'):
@@ -1234,10 +1257,13 @@ def freeze(out: Path = DEFAULT_OUT, public: Path = DEFAULT_PUBLIC, record: Path 
     jobs = {s: Counter('mark' if j['task'] in MARK_TASKS else 'role' for j in build_jobs(s, load_rows(out / STAGE_FILE[s])))
             for s in (*ROUND_1_STAGES, *ROUND_2_STAGES)}
     sec = _seconds()
-    minutes = {r: {k: round(sum(jobs[s][kind] * sec[r][kind] for s in stages for kind in ('role', 'mark')) / 60)
-                   for k, stages in (('round_1', ROUND_1_STAGES), ('round_2', ROUND_2_STAGES))} for r in READERS}
+    minutes = {r: {k: round(sum(jobs[s][kind] * sec[r][kind] for s in stages for kind in kinds) / 60)
+                   for k, stages, kinds in (('round_1', ROUND_1_STAGES, ('role', 'mark')),
+                                            ('round_2', ROUND_2_STAGES, ('role', 'mark')),
+                                            ('repair_1', ROLE_STAGES[1], ('role',)), ('repair_2', ROLE_STAGES[2], ('role',)))}
+               for r in READERS}
     obj = {
-        'status': 'frozen', 'row': 'MV-127', 'decision': 'D-132', 'amendment': 'D-134',
+        'status': 'frozen', 'row': 'MV-127', 'decision': 'D-132', 'amendment': 'D-134, D-140',
         'gate': 'd132_definition_round', 'provisional': True, 'not_a_gate_pass': True,
         'basis': 'LLM-built wording, sentences and rules; no expert or operator judgment.',
         'requests_sent': 0, 'gpu_used': False, 'cloud_spend_usd': 0.0, 'step2_run': False,
@@ -1249,6 +1275,9 @@ def freeze(out: Path = DEFAULT_OUT, public: Path = DEFAULT_PUBLIC, record: Path 
                                   'two near misses' for name in MARK_ADDED},
         'stored_mark_figures': STORED,
         'readers': READERS, 'decoding': dict(temperature=0, max_tokens=MAX_TOKENS, attempts=ATTEMPTS, chunk=CHUNK),
+        'invalid_reading': 'A request that does not parse is asked in halves, then sentence by sentence. Too few answers '
+                           'end the round. A reader that does not repeat reads the role requests of the round once more. '
+                           'Still invalid: M after round 1, the best of round 1 after round 2, as not measured.',
         'seeds': SEED, 'bootstrap_draws': DRAWS, 'bars': BARS,
         'public_text': dict(documents=manifest['n_documents'], licences=manifest['license_counts'],
                             strata=manifest['stratum_counts'], **report),
@@ -1346,73 +1375,155 @@ def check_model(reader: str, model: str) -> str:
     return model
 
 
+def returned_model(reader: str, model: str) -> str:
+    """What the gateway names in its reply, from all stored journals of MV-63 to MV-78: Gemma's alias as asked, and for
+    Qwen on either card the bare name."""
+    return model if reader == 'gemma' else 'qwen3.8-27b'
+
+
+def load_journal(path: Path) -> tuple[dict[str, dict], list[dict]]:
+    """(job key -> record, headers). A last line without its end was cut by a kill and is dropped."""
+    data = Path(path).read_bytes() if Path(path).is_file() else b''
+    records = [json.loads(x) for x in data[:data.rfind(b'\n') + 1].split(b'\n') if x.strip()]
+    return ({r['job_key']: r for r in records if r['event'] == 'job'}, [r for r in records if r['event'] == 'header'])
+
+
+def _journal_path(out: Path, stage: str, reader: str, repair: bool = False) -> Path:
+    return Path(out) / 'run' / f"{stage}-{reader}{'-repair' if repair else ''}.jsonl"
+
+
+def _request(client, reader: str, model: str, prompt: str, parse, n: int, pause: float, log: dict) -> list:
+    """The answers of one request after at most three attempts; None where a line did not parse. If no attempt got a reply
+    and the gateway is silent too, the reading stops; if the gateway answers, the request counts as not parsed."""
+    answer, replied = [None] * n, False
+    for attempt in range(1, ATTEMPTS + 1):
+        log['requests'] += 1
+        try:
+            resp = client.chat(model, prompt, max_tokens=MAX_TOKENS, timeout=TIMEOUT)
+        except d114._TransientError as exc:
+            log['error'] = str(exc)
+            time.sleep(pause * attempt)
+            continue
+        replied = True
+        if resp.get('text') is not None and resp.get('model') != returned_model(reader, model):
+            raise SystemExit(f"stopped: asked {model}, the gateway returned {resp.get('model')!r}")
+        log['seconds'] += resp.get('seconds') or 0.0
+        log['finish_reason'], log['cut'] = resp.get('finish_reason'), log['cut'] or bool(resp.get('cut'))
+        answer = parse(resp.get('text') or '', n)
+        if None not in answer:
+            break
+    if not replied:
+        try:
+            client.chat(model, PING, max_tokens=16, timeout=TIMEOUT)
+        except d114._TransientError as exc:
+            raise SystemExit(f'stopped: the gateway gives no reply ({exc}); run the command again to resume') from None
+    return answer
+
+
+def _ask(request, chunk: tuple[int, int]) -> tuple[list, str]:
+    """D-140 item 1: a request that does not parse is asked in two halves, a half that fails sentence by sentence. What
+    still fails is None. ``request`` takes a chunk."""
+    a, b = chunk
+    answer = request((a, b))
+    if None not in answer:
+        return answer, 'ok'
+    if b - a == 1:
+        return [None], 'unanswered'
+    labels = []
+    for i, j in mz.chunks(b - a, (b - a + 1) // 2):
+        half = request((a + i, a + j))
+        if None in half:
+            half = [request((a + k, a + k + 1))[0] for k in range(i, j)] if j - i > 1 else [None]
+        labels += half
+    return labels, 'split'
+
+
 def read_stage(out: Path, stage: str, reader: str, model: str, arms: dict, *, client=None, pause: float = 2.0,
-               best: str = 'C') -> dict:
-    """Ask every open job. Resumable: only a fully parsed answer is done; a partial one is stored as partial and asked
-    again. The journal holds answers and counts, no text."""
+               best: str = 'C', repair: bool = False) -> dict:
+    """Ask every open job, or for a repair reading every role job, into its own file. Resumable: a job is stored once it is
+    final, so a stop loses at most the job it was in. The journal holds answers and counts, no text."""
     check_model(reader, model)
     lease = d114._active_lease_id()
     if not lease:
         raise SystemExit('refused: an active gq lease is needed')
     rows = load_rows(Path(out) / STAGE_FILE[stage])
-    jobs = build_jobs(stage, rows, best)
+    jobs = [j for j in build_jobs(stage, rows, best) if not (repair and j['task'] in MARK_TASKS)]
     marks = mark_texts()
     client = client or d114.LocalClient()
     length = client.probe_model(model).get('max_model_len')
-    journal = Path(out) / 'run' / f'{stage}-{reader}.jsonl'
-    done = {k for k, r in d114._load_journal(journal)[0].items() if r['status'] == 'ok'}
-    d114._append_jsonl(journal, dict(event='header', stage=stage, reader=reader, model=model, lease_id=lease,
+    journal = _journal_path(out, stage, reader, repair)
+    done = load_journal(journal)[0]
+    if journal.is_file():
+        data = journal.read_bytes()
+        if not data.endswith(b'\n'):  # a kill cut the last line; nothing may be appended to it
+            os.truncate(journal, data.rfind(b'\n') + 1)
+    d114._append_jsonl(journal, dict(event='header', stage=stage, reader=reader, model=model, lease_id=lease, repair=repair,
                                      max_model_len=length, started_at=d114._utc_now()))
-    tally, dead = Counter(ok=0, partial=0, error=0), 0
     for job in jobs:
         if job['job_key'] in done:
-            tally['ok'] += 1
             continue
-        view, chunk = rows[job['row']], tuple(job['chunk'])
-        n, mark = chunk[1] - chunk[0], job['task'] in MARK_TASKS
-        prompt = (v3.build_mark_prompt(view, chunk, marks[job['task']]) if mark
-                  else role_prompt(job['task'], view, chunk, arms))
-        answer, status, resp, seconds, error = [None] * n, 'error', {}, 0.0, None
-        for attempt in range(1, ATTEMPTS + 1):
-            try:
-                resp = client.chat(model, prompt, max_tokens=MAX_TOKENS, timeout=TIMEOUT)
-            except d114._TransientError as exc:
-                error = str(exc)
-                time.sleep(pause * attempt)
-                continue
-            error = None
-            seconds += resp.get('seconds') or 0.0
-            answer = (v3.parse_marks if mark else lambda t, k: v3.parse_roles(t, k, ROLES))(resp.get('text') or '', n)
-            missing = sum(x is None for x in answer)
-            status = 'ok' if not missing else 'partial' if missing < n else 'error'
-            if status == 'ok':
-                break
-        tally[status] += 1
-        d114._append_jsonl(journal, {**job, 'event': 'job', 'status': status, 'attempts': attempt, 'labels': answer,
-                                     'error': error, 'finish_reason': resp.get('finish_reason'), 'cut': bool(resp.get('cut')),
-                                     'returned_model': resp.get('model'), 'model': model, 'lease_id': lease,
-                                     'prompt_bytes': len(prompt.encode('utf-8')), 'seconds': round(seconds, 3)})
-        dead = dead + 1 if error else 0
-        if dead == 5:
-            raise SystemExit(f'stopped: five jobs in a row got no reply ({error}); run the command again to resume')
-    return dict(stage=stage, reader=reader, model=model, lease_id=lease, jobs=len(jobs), **tally)
+        view, task, mark = rows[job['row']], job['task'], job['task'] in MARK_TASKS
+        log = dict(requests=0, seconds=0.0, error=None, finish_reason=None, cut=False)
+
+        def prompt(chunk):
+            return v3.build_mark_prompt(view, chunk, marks[task]) if mark else role_prompt(task, view, chunk, arms)
+
+        def request(chunk):
+            return _request(client, reader, model, prompt(chunk), v3.parse_marks if mark else
+                            lambda t, k: v3.parse_roles(t, k, ROLES), chunk[1] - chunk[0], pause, log)
+        labels, status = _ask(request, tuple(job['chunk']))
+        log['seconds'] = round(log['seconds'], 3)
+        done[job['job_key']] = record = {**job, 'event': 'job', 'status': status, 'labels': labels, **log, 'model': model,
+                                         'lease_id': lease, 'prompt_bytes': len(prompt(tuple(job['chunk'])).encode('utf-8'))}
+        d114._append_jsonl(journal, record)
+    its = [done[j['job_key']] for j in jobs]
+    status = Counter(r['status'] for r in its)
+    return dict(stage=stage, reader=reader, model=model, lease_id=lease, repair=repair, jobs=len(jobs),
+                **{k: status[k] for k in ('ok', 'split', 'unanswered')},
+                split_by_task=dict(sorted(Counter(r['task'] for r in its if r['status'] == 'split').items())),
+                sentences_unanswered=sum(x is None for r in its for x in r['labels']))
+
+
+def _read_jobs(out: Path, stage: str, reader: str, rows: list[dict], best: str = 'C') -> list[tuple[dict, dict]]:
+    """Every job of a stage with its stored answer. After a repair reading only the new role answers count (D-140). A
+    reading that is not finished is refused, so that it cannot pass for an invalid one."""
+    path, fixed = _journal_path(out, stage, reader), _journal_path(out, stage, reader, True)
+    old, new, its = load_journal(path)[0], load_journal(fixed)[0], []
+    for job in build_jobs(stage, rows, best):
+        again = fixed.is_file() and job['task'] not in MARK_TASKS
+        rec = (new if again else old).get(job['job_key'])
+        if rec is None:
+            raise SystemExit(f'refused: {(fixed if again else path).name} is not finished; run the same command again')
+        its.append((job, rec))
+    return its
 
 
 def load_answers(out: Path, stages, reader: str, rows: list[dict], best: str = 'C') -> tuple[dict, dict]:
-    """(first reading, second reading): unit -> task -> codes. Only complete answers count; the rest is -1."""
+    """(first reading, second reading): unit -> task -> codes. A sentence without an answer is -1."""
     got = {'first': defaultdict(dict), 'again': defaultdict(dict)}
     for stage in stages:
-        journal = Path(out) / 'run' / f'{stage}-{reader}.jsonl'
-        if not journal.is_file():
-            raise SystemExit(f'refused: {journal.name} is missing')
-        done = d114._load_journal(journal)[0]
-        for job in build_jobs(stage, rows, best):
-            rec, n = done.get(job['job_key']), job['chunk'][1] - job['chunk'][0]
-            labels = rec['labels'] if rec and rec['status'] == 'ok' else [None] * n
+        for job, rec in _read_jobs(out, stage, reader, rows, best):
+            labels = rec['labels']
             if job['task'] in MARK_TASKS:
                 labels = [{'yes': 1, 'no': 0}.get(x) for x in labels]  # unsure counts as no answer
             got[job['stage']][job['unit']][job['task']] = [-1 if x is None else int(x) for x in labels]
     return dict(got['first']), dict(got['again'])
+
+
+def split_requests(out: Path, stage: str, rows: list[dict], best: str = 'C') -> tuple[dict, dict[str, np.ndarray]]:
+    """How many requests were asked in parts, for each wording and reader, both passes; and for each wording the sentences
+    of the first pass that no such request touched."""
+    counts, whole = defaultdict(dict), defaultdict(list)
+    for who in READERS:
+        sentences = defaultdict(list)
+        for job, rec in _read_jobs(out, stage, who, rows, best):
+            task, is_split = job['task'], rec['status'] == 'split'
+            counts[task][who] = counts[task].get(who, 0) + is_split
+            if job['stage'] == 'first':
+                sentences[task] += [(job['unit'], not is_split)] * (job['chunk'][1] - job['chunk'][0])
+        for task, its in sentences.items():
+            whole[task].append([ok for _, ok in sorted(its, key=lambda x: x[0])])
+    return dict(counts), {task: np.logical_and.reduce(its) for task, its in whole.items()}
 
 
 # --- Step 2: the measures -----------------------------------------------------------------------------------------
@@ -1557,6 +1668,14 @@ def collapse_guard(p_gemma, p_qwen, new_gemma, new_qwen) -> list[str]:
     return trips
 
 
+def became_background(sample: Sample, arm: str) -> dict:
+    """How many sentences the readers disagreed on under P and both call background under this wording. Reported beside,
+    deciding nothing: the collapse guard does not see agreement bought this way."""
+    (p, q), (a, b), k = sample.roles['P'], sample.roles[arm], NAMES.index(BACKGROUND)
+    apart = sample.complete & (p != q)
+    return dict(disagreed_under_P=int(apart.sum()), now_both_background=int((apart & (a == k) & (b == k)).sum()))
+
+
 HUMAN_MAP = {'background': {BACKGROUND}, 'method': {METHOD}, 'result': {FINDING, COMPARE, EXPLAIN}}
 
 
@@ -1594,13 +1713,42 @@ def _above(x, bar) -> bool:
     return x is not None and math.isfinite(x) and x > bar
 
 
+def validity(answered: dict[str, float], repeated: dict[str, float | None], repaired=()) -> dict:
+    """Is the reading of a round valid, why not, and who reads again (D-140). Too few answers: nobody, it would fail in the
+    same way. A reader that does not repeat: once. ``repaired``: the readers that have read again in this round; every
+    reader with that cause was named together, so there is no further repair."""
+    few = [part for part, x in answered.items() if not x >= BARS['O4_answered_least']]
+    low = [who for who, x in repeated.items() if x is None or not x >= BARS['O4_self_repeat_least']]
+    return dict(valid=not few and not low,
+                causes=[f'too few sentences answered: {part}' for part in few]
+                + [f'too few roles repeated: {who}' for who in low],
+                repair=[] if few or repaired else low)
+
+
+def _is_valid(facts: dict) -> bool:
+    if not isinstance(facts.get('valid'), bool):
+        raise SystemExit(f"refused: valid is {facts.get('valid')!r}, not true or false")
+    return facts['valid']
+
+
+def _invalid_end(facts: dict, number: int, keeps: str, text: str) -> dict:
+    if facts.get('repair'):
+        return dict(status=f'repair_round_{number}', frozen=None, repair=list(facts['repair']), reasons=[
+            'invalid reading: the named readers read the role requests of this round once more'])
+    return dict(status='not_measured', frozen=keeps, repair=[], reasons=[text])
+
+
 def decide(one: dict, two: dict | None = None) -> dict:
-    """Which wording is frozen (packet item 8, section G). Pure; every input gets an answer.
+    """Which wording is frozen (packet item 8, section G, D-140). Pure; every input gets an answer or is refused.
 
     ``one``: valid, c_minus_m_low, and for C and M: passed (O1 to O3), states, kappa, fell, pair (role -> (pair, share)).
-    ``two``: valid, c2_passed, c2_minus_best_low, c2_label_kappa, best_label_kappa."""
-    if not one['valid']:
-        return dict(status='repeat_round_1', frozen=None, reasons=['invalid run: repair it and read the same sentences again'])
+    ``two``: valid, c2_passed, c2_minus_best_low, c2_label_kappa, best_label_kappa.
+    If invalid, either holds only valid and repair, the readers that read again."""
+    if not _is_valid(one):
+        return _invalid_end(one, 1, 'M', 'invalid reading: M is frozen, not measured; there is no round 2')
+    unknown = {x for a in 'CM' for x in one[a]['states'].values()} - {'pass', 'weak', 'fail'}
+    if unknown:
+        raise SystemExit(f'refused: unknown state {sorted(map(str, unknown))}')
     c, m, bar = one['C'], one['M'], BARS['not_worse_than']
     choice = 'C' if c['passed'] and _above(one['c_minus_m_low'], bar) else 'M' if m['passed'] else None
     # The table of section G: round 2 is read beside C if C passed overall, else M. A C that is worse than a passing M
@@ -1627,9 +1775,8 @@ def decide(one: dict, two: dict | None = None) -> dict:
                  revert_to_m=list(look['fell']), best=best)
     if two is None:
         return dict(status='round_2', frozen=None, reasons=reasons, **named)
-    if not two['valid']:
-        return dict(status='repeat_round_2', frozen=None, reasons=['invalid run: repair it and read the same sentences '
-                                                                   'again'], **named)
+    if not _is_valid(two):
+        return _invalid_end(two, 2, best, f'invalid reading: round 2 gives no figure; {best}, the best of round 1, stays')
     old = two['best_label_kappa']
     higher = _above(two['c2_label_kappa'], old if old is not None and math.isfinite(old) else -math.inf)
     if two['c2_passed'] and _above(two['c2_minus_best_low'], bar) and higher:
@@ -1649,15 +1796,16 @@ def label_outcome(role: str, state: str) -> dict:
 
 def decide_mark(facts: dict) -> dict:
     """D-134 item 3, pure: N replaces P for one mark only if every condition holds. A figure that is missing or undefined
-    fails its condition, so every input ends in N or in the default P."""
+    fails its condition, so every input ends in N or in the default P. An invalid reading names nothing else."""
     bar = BARS['mark']
+    if facts.get('valid') is not True:
+        return dict(frozen='P', failed=['the run is valid'])
 
     def least(name, value):
         x = facts.get(name)
         return x is not None and math.isfinite(x) and x >= value
     yes_p = facts.get('agreed_yes_p')
     held = {
-        'the run is valid': facts.get('valid') is True,
         'kappa under N, pooled': least('kappa_n', bar['kappa']),
         'its lower end, pooled': least('low_n', bar['low']),
         'lower end of N minus P, pooled': _above(facts.get('low_difference'), bar['low_of_difference_above']),
@@ -1675,7 +1823,7 @@ def decide_mark(facts: dict) -> dict:
 def certainty_outcome(kappa, low, both_yes, list_agreement) -> str:
     """The mark stays only if all three conditions of section D hold; else the word list replaces it."""
     bar = BARS['certainty']
-    real = all(x is not None and math.isfinite(x) for x in (kappa, low, list_agreement))
+    real = all(x is not None and math.isfinite(x) for x in (kappa, low, both_yes, list_agreement))
     keep = (real and kappa >= bar['kappa'] and low >= bar['low'] and both_yes >= bar['both_yes']
             and list_agreement < bar['list_agreement_below'])
     return 'trained_mark' if keep else 'word_list'
@@ -1715,13 +1863,52 @@ def _binary(a, b, docs, draws, seed) -> dict:
     return dict(kappa=_num(point), ci95=_ci(boot), both_yes=int(conf[:, 1, 1].sum()), sentences=int(conf.sum()))
 
 
+def _named_for_repair(out: Path, number: int) -> list[str]:
+    """The readers that the last invalid score of this round sent to read again."""
+    path = Path(out) / f'invalid-round-{number}.json'
+    return _load(path)['decision']['repair'] if path.is_file() else []
+
+
+def repair_round(out: Path, number: int, reader: str, model: str, arms: dict, *, best: str = 'C') -> list[dict]:
+    """D-140 item 3: all role requests of the round once more, into new files. Refused unless the last score names this
+    reader, and once it is finished. One that was stopped is resumed."""
+    if reader not in _named_for_repair(out, number):
+        raise SystemExit(f'refused: no score of round {number} names the repeat share of {reader} as the cause')
+    open_jobs = 0
+    for stage in ROLE_STAGES[number]:
+        done = load_journal(_journal_path(out, stage, reader, True))[0]
+        open_jobs += sum(j['task'] not in MARK_TASKS and j['job_key'] not in done
+                         for j in build_jobs(stage, load_rows(Path(out) / STAGE_FILE[stage]), best))
+    if not open_jobs:
+        raise SystemExit(f'refused: {reader} has had its one repair reading of round {number}')
+    return [read_stage(out, s, reader, model, arms, best=best, repair=True) for s in ROLE_STAGES[number]]
+
+
 def score_round(out: Path, number: int, *, draws: int = DRAWS, best: str = 'C') -> dict:
-    """All measures, guards and bars of one round, then ``decide``. Counts and figures only."""
+    """All measures, guards and bars of one round, then ``decide``. Counts and figures only. Of an invalid reading only the
+    answered and the repeated shares, before any agreement is computed (D-140 item 6)."""
     out, seed = Path(out), SEED['bootstrap']
     main, rule, human_stage = (('round1',), ('rulecheck',), ('csabstruct',)) if number == 1 else (
         ('round2',), ('rulecheck', 'rulecheck2'), ('csabstruct', 'csabstruct2'))
-    rows = load_rows(out / STAGE_FILE[main[0]])
+    repaired = _named_for_repair(out, number)
+    for who, stage in itertools.product(repaired, ROLE_STAGES[number]):
+        if not _journal_path(out, stage, who, True).is_file():
+            raise SystemExit(f'refused: the repair reading of {who} for round {number} is not finished')
+    rows, hrows = load_rows(out / STAGE_FILE[main[0]]), load_rows(out / STAGE_FILE['csabstruct'])
     sample, marks, repeat, _ = _sample_of(out, main, rows, best)
+    hsample, _, _, place = _sample_of(out, human_stage, hrows)
+    answered = dict(sample=sample.coverage, csabstruct=hsample.coverage)
+    check = validity(answered, repeat, repaired)
+    head = dict(row='MV-127', round=number, basis='Two local language models; no expert or operator judgment.',
+                valid=check['valid'], repaired=repaired)
+    if not check['valid']:
+        decision = decide(check) if number == 1 else decide(_load(out / 'results-round-1.json')['decision_input'], check)
+        result = dict(head, answered={k: _num(x) for k, x in answered.items()}, repeated=repeat, causes=check['causes'],
+                      decision=decision)
+        if number == 1 and decision['frozen']:  # what the pure rules give without any figure: the defaults
+            result |= dict(marks={name: decide_mark({})['frozen'] for name in MARK_ADDED},
+                           epistemic_certainty=certainty_outcome(None, None, None, None))
+        return result
     got = measure(sample, draws=draws, seed=seed)
     new = [a for a in sample.roles if a != 'P']
 
@@ -1729,8 +1916,6 @@ def score_round(out: Path, number: int, *, draws: int = DRAWS, best: str = 'C') 
     rule_sample = _sample_of(out, rule, rule_rows())[0]
     rules = {a: {who: rule_check(a, rule_sample.roles[a][i].tolist(), right) for i, who in enumerate(READERS)}
              for a in rule_sample.roles}
-    hrows = load_rows(out / STAGE_FILE['csabstruct'])
-    hsample, _, _, place = _sample_of(out, human_stage, hrows)
     humans = human_report(hsample, np.array([hrows[r]['human'][i] for r, i in place]), draws, seed)
 
     share = {a: (c.sum(1) / max(c.sum(), 1), c.sum(0) / max(c.sum(), 1)) for a in sample.roles for c in [pooled(sample, a)]}
@@ -1747,8 +1932,6 @@ def score_round(out: Path, number: int, *, draws: int = DRAWS, best: str = 'C') 
                          and _above((diff['overall']['ci95'] or [None])[0], BARS['O2_low_of_difference_to_P_above']))
         fell[a] = [r for r in ROLES if (d := diff['roles'][r])['point'] is not None and d['ci95']
                    and d['point'] < -BARS['role_fall'] and d['ci95'][1] < 0]
-    valid = (sample.coverage >= BARS['O4_answered_least'] and hsample.coverage >= BARS['O4_answered_least']
-             and all(x is not None and x >= BARS['O4_self_repeat_least'] for x in repeat.values()))
 
     def facts(a):
         arm = got['arms'][a]
@@ -1765,31 +1948,56 @@ def score_round(out: Path, number: int, *, draws: int = DRAWS, best: str = 'C') 
         both = [np.where((x < 0) | (s < 0), -1, (x == NAMES.index(BACKGROUND)) & (s == 1)).astype(int)
                 for x, s in ((g, sign[0]), (q, sign[1]))]
         orient[a] = _binary(*both, docs, draws, seed)
+    splits = {s: split_requests(out, s, load_rows(out / STAGE_FILE[s]), best)
+              for s in (ROUND_1_STAGES if number == 1 else ROUND_2_STAGES)}
+    whole = np.logical_and.reduce([splits[main[0]][1][a] for a in sample.roles])
+    without = measure(sample, draws=draws, seed=seed, keep=whole)
     result = dict(
-        row='MV-127', round=number, basis='Two local language models; no expert or operator judgment.', valid=valid,
-        coverage=_num(sample.coverage), coverage_csabstruct=_num(hsample.coverage), self_repeat=repeat, pooled=got,
+        head, coverage=_num(sample.coverage), coverage_csabstruct=_num(hsample.coverage), self_repeat=repeat, pooled=got,
+        split_requests={s: counts for s, (counts, _) in splits.items()},
+        without_split_requests=dict(  # beside, deciding nothing
+            arms={a: dict(x['overall'], sentences=x['sentences']) for a, x in without['arms'].items()},
+            difference={k: x['overall'] for k, x in without['difference'].items()}),
+        became_background={a: became_background(sample, a) for a in new},
         by_source={s: measure(sample, draws=draws, seed=seed, keep=sample.source == s) for s in sorted(set(sample.source))},
         orient_label=orient, rule_check=rules, csabstruct=humans, guards=guards, passed_overall=passed)
     if number == 1:
-        one = dict(valid=valid, C=facts('C'), M=facts('M'), c_minus_m_low=low('C', 'M'))
+        one = dict(valid=True, C=facts('C'), M=facts('M'), c_minus_m_low=low('C', 'M'))
         result |= dict(decision_input=one, decision=decide(one), certainty=_certainty(out, draws, seed),
                        marks=score_marks(out, draws=draws, seed=seed))
     else:
         first = _load(out / 'results-round-1.json')
         label = first['decision']['named_label']
-        two = dict(valid=valid, c2_passed=passed['C2'], c2_minus_best_low=low('C2', best),
+        two = dict(valid=True, c2_passed=passed['C2'], c2_minus_best_low=low('C2', best),
                    c2_label_kappa=got['arms']['C2']['roles'][label]['kappa'],
                    best_label_kappa=got['arms'][best]['roles'][label]['kappa'])
         result |= dict(decision_input=two, decision=decide(first['decision_input'], two))
+
+    def outcomes(arm):
+        return {r: dict(state=s, **label_outcome(r, s)) for r in ROLES for s in [got['arms'][arm]['roles'][r]['state']]}
     frozen = result['decision']['frozen']
     if frozen:
-        states = {r: got['arms'][frozen]['roles'][r]['state'] for r in ROLES}
-        result['labels'] = {r: dict(state=s, **label_outcome(r, s)) for r, s in states.items()}
+        result['labels'] = outcomes(frozen)
         mapping = {r: x['merged_into'] for r, x in result['labels'].items() if x['merged_into']}
         if mapping:
             merged = Sample(docs, sample.source, {a: tuple(merge_roles(x, mapping) for x in p) for a, p in sample.roles.items()})
             result['after_merge'] = measure(merged, draws=draws, seed=seed)['arms'][frozen]
+    else:
+        result['labels_if_round_2_is_invalid'] = outcomes(result['decision']['best'])
     return result
+
+
+def write_score(out: Path, number: int, best: str, draws: int) -> dict:
+    """Store the score once and return what the screen shows. An invalid one gets a name of its own."""
+    res = score_round(out, number, best=best, draws=draws)
+    name = (f'results-round-{number}' if res['valid'] else
+            f"invalid-round-{number}{'-after-repair' if res['repaired'] else ''}") + '.json'
+    sha = put(Path(out) / name, _json_bytes(res))
+    if not res['valid']:
+        return dict(file=name, sha256=sha, **res)
+    return dict(file=name, sha256=sha, valid=True, passed=res['passed_overall'], guards=res['guards'],
+                decision=res['decision'],
+                marks={k: x['decision'] for k, x in res.get('marks', {}).get('candidates', {}).items()})
 
 
 def mark_check(name: str, answers) -> dict:
@@ -1808,14 +2016,28 @@ def score_marks(out: Path, *, draws: int = DRAWS, seed: int = SEED['bootstrap'])
     read = {who: load_answers(out, ('marks',), who, rows) for who in READERS}
     checked = {who: load_answers(out, ('markcheck',), who, checks)[0] for who in READERS}
     where = [rows[jobs[u]['row']] for u in units for _ in range(*jobs[u]['chunk'])]
+    counts, untouched = split_requests(out, 'marks', rows)
     found = {}
     for name in MARK_ADDED:
         tasks = {w: f'{name}:{w}' for w in 'PN'}
         sample = Sample([r['doc'] for r in where], [r['source'] for r in where], {
             w: tuple(np.array([x for u in units for x in read[who][0][u][t]], dtype=int) for who in READERS)
             for w, t in tasks.items()})
+        repeat = {}
+        for who in READERS:
+            pairs = [(x, y) for u, its in read[who][1].items() for t in tasks.values()
+                     for x, y in zip(read[who][0][u][t], its[t]) if x >= 0 and y >= 0]
+            repeat[who] = _num(sum(x == y for x, y in pairs) / len(pairs)) if pairs else None
+        valid = (sample.coverage >= BARS['O4_answered_least']
+                 and all(x is not None and x >= BARS['O4_self_repeat_least'] for x in repeat.values()))
+        if not valid:  # no agreement figure of an invalid reading (D-140); the present wording stays
+            found[name] = dict(decision=decide_mark(dict(valid=False)), measured=False, coverage=_num(sample.coverage),
+                               self_repeat=repeat)
+            continue
         weights, scopes = sample.weights(draws, seed), {}
-        for scope, keep in (('pooled', None), ('private', sample.source == 'private'), ('public', sample.source != 'private')):
+        whole = np.logical_and.reduce([untouched[t] for t in tasks.values()])
+        for scope, keep in (('pooled', None), ('private', sample.source == 'private'), ('public', sample.source != 'private'),
+                            ('without_split', whole)):
             per_doc = {w: sample.confusion(w, keep) for w in tasks}
             point = {w: kappas(c.sum(0))[0] for w, c in per_doc.items()}
             boot = {w: kappas((weights @ c.reshape(len(c), 81)).reshape(-1, 9, 9))[0] for w, c in per_doc.items()}
@@ -1826,13 +2048,6 @@ def score_marks(out: Path, *, draws: int = DRAWS, seed: int = SEED['bootstrap'])
                 difference=dict(point=_num(point['N'] - point['P']), ci95=_ci(boot['N'] - boot['P'])))
         check = {w: {who: mark_check(name, [checked[who][k][t][0] for k, r in enumerate(checks) if r['mark'] == name])
                      for who in READERS} for w, t in tasks.items()}
-        repeat = {}
-        for who in READERS:
-            pairs = [(x, y) for u, its in read[who][1].items() for t in tasks.values()
-                     for x, y in zip(read[who][0][u][t], its[t]) if x >= 0 and y >= 0]
-            repeat[who] = _num(sum(x == y for x, y in pairs) / len(pairs)) if pairs else None
-        valid = (sample.coverage >= BARS['O4_answered_least']
-                 and all(x is not None and x >= BARS['O4_self_repeat_least'] for x in repeat.values()))
         pooled_n, yes = scopes['pooled']['wordings']['N'], {w: x['both'] for w, x in scopes['pooled']['wordings'].items()}
         facts = dict(valid=valid, kappa_n=pooled_n['kappa'], low_n=(pooled_n['ci95'] or [None])[0],
                      low_difference=(scopes['pooled']['difference']['ci95'] or [None])[0],
@@ -1843,8 +2058,9 @@ def score_marks(out: Path, *, draws: int = DRAWS, seed: int = SEED['bootstrap'])
         decision = decide_mark(facts)
         kept = scopes['pooled']['wordings'][decision['frozen']]
         found[name] = dict(
-            decision=decision, decision_input=facts, scopes=scopes, check=check, coverage=_num(sample.coverage),
-            self_repeat=repeat, reader_against_reader=dict(
+            decision=decision, measured=True, decision_input=facts, check=check, coverage=_num(sample.coverage),
+            split_requests={w: counts[t] for w, t in tasks.items()}, without_split_requests=scopes.pop('without_split'),
+            scopes=scopes, self_repeat=repeat, reader_against_reader=dict(
                 kappa=kept['kappa'], ci95=kept['ci95'], state=label_state(kept['kappa'], (kept['ci95'] or [None])[0])))
     return dict(candidates=found, stored=STORED)
 
@@ -1896,6 +2112,8 @@ def apply_amendment(arms: dict, decision: dict, amendment: dict) -> dict:
 
 def amend(out: Path, amendment_path: Path, record: Path = DEFAULT_AMENDMENT_RECORD) -> dict:
     """Freeze the wording of round 2. It is read only after its own D-034 audit."""
+    if not (Path(out) / 'results-round-1.json').is_file():
+        raise SystemExit('refused: round 1 has no valid score, so there is no round 2')
     decision, amendment = _load(Path(out) / 'results-round-1.json')['decision'], _load(amendment_path)
     c2 = apply_amendment(build_arms(), decision, amendment)
     sha = put(Path(out) / 'arm-c2.json', _json_bytes(c2))
@@ -1909,6 +2127,8 @@ def _arms_for(out: Path, number: int, record: Path) -> tuple[dict, str]:
     arms = build_arms()
     if number == 1:
         return arms, 'C'
+    if not (Path(out) / 'arm-c2.json').is_file():
+        raise SystemExit('refused: round 2 has no frozen amendment')
     held, data = _load(record), (Path(out) / 'arm-c2.json').read_bytes()
     if _sha(data) != held['arm_c2_sha256'] or _sha((Path(out) / 'results-round-1.json').read_bytes()) != held[
             'results_round_1_sha256']:
@@ -1920,19 +2140,25 @@ def _arms_for(out: Path, number: int, record: Path) -> tuple[dict, str]:
 
 def step2_commands(minutes: dict | None = None) -> dict[str, str]:
     """Every command of Step 2 with its lease. The readers claim a model, not a card."""
-    minutes = minutes or {r: dict(round_1=120, round_2=60) for r in READERS}
+    minutes = minutes or {r: dict(round_1=120, round_2=60, repair_1=60, repair_2=60) for r in READERS}
     gq, run = '/work/gpuqueue/bin/gq run', '/work/embed-write/.venv/bin/python -m experiments.d132_definition_round'
 
     def env(n):
         return f'PYTHONPATH=. OPENBLAS_NUM_THREADS={n} OMP_NUM_THREADS={n} MKL_NUM_THREADS={n}'
     out = {'verify': f'{gq} -c cpu:1 -e 2m -n "embed-write MV-127 verify" -- env {env(1)} {run} verify-freeze'}
     for k in (1, 2):
-        for r, model in READERS.items():
-            est = int(minutes[r][f'round_{k}'] * 1.3) + 10  # MV-78's seconds a job, 30 % more, and the load
-            out[f'read_{r}_round_{k}'] = (f'{gq} -c llm={model} -e {est}m -n "embed-write MV-127 read {r} round {k}" -- bash -c '
-                                          f'\'{env(1)} {run} read --reader {r} --round {k} --model "$GQ_MODEL"\'')
-        out[f'score_round_{k}'] = (f'{gq} -c cpu:2 -e 5m -n "embed-write MV-127 score {k}" -- env {env(2)} {run} score '
-                                   f'--round {k}')
+        if k == 2:
+            out['amend'] = (f'{gq} -c cpu:1 -e 2m -n "embed-write MV-127 amend" -- env {env(1)} {run} amend --amendment '
+                            f'{DEFAULT_OUT / "amendment.json"}')
+        for what, name in (('read', 'round'), ('repair', 'repair')):
+            for r, model in READERS.items():
+                est = int(minutes[r][f'{name}_{k}'] * 1.3) + 10  # MV-78's seconds a job, 30 % more, and the load
+                out[f'{what}_{r}_round_{k}'] = (
+                    f'{gq} -c llm={model} -e {est}m -n "embed-write MV-127 {what} {r} round {k}" -- bash -c '
+                    f'\'{env(1)} {run} {what} --reader {r} --round {k} --model "$GQ_MODEL"\'')
+            if what == 'read':
+                out[f'score_round_{k}'] = (f'{gq} -c cpu:2 -e 5m -n "embed-write MV-127 score {k}" -- env {env(2)} {run} '
+                                           f'score --round {k}')
     for r, model in READERS.items():
         out[f'unload_{r}'] = (
             f'M=$({run} used-model --reader {r}); {gq} -c llm=$M -e 1m -n "embed-write MV-127 unload {r}" -- bash -c \''
@@ -1946,7 +2172,7 @@ def step2_commands(minutes: dict | None = None) -> dict[str, str]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='command', required=True)
-    for name in ('fetch', 'freeze', 'verify-freeze', 'read', 'score', 'amend', 'used-model'):
+    for name in ('fetch', 'freeze', 'verify-freeze', 'read', 'score', 'repair', 'amend', 'used-model'):
         p = sub.add_parser(name)
         p.add_argument('--out', type=Path, default=DEFAULT_OUT)
         p.add_argument('--public', type=Path, default=DEFAULT_PUBLIC)
@@ -1954,11 +2180,11 @@ def main(argv=None) -> int:
         p.add_argument('--amendment-record', type=Path, default=DEFAULT_AMENDMENT_RECORD)
         if name == 'fetch':
             p.add_argument('--allow-network', action='store_true')
-        if name in ('read', 'used-model'):
+        if name in ('read', 'repair', 'used-model'):
             p.add_argument('--reader', choices=list(READERS), required=True)
-        if name in ('read', 'score'):
+        if name in ('read', 'score', 'repair'):
             p.add_argument('--round', type=int, choices=(1, 2), required=True)
-        if name == 'read':
+        if name in ('read', 'repair'):
             p.add_argument('--model', required=True)
         if name == 'amend':
             p.add_argument('--amendment', type=Path, required=True)
@@ -1970,7 +2196,7 @@ def main(argv=None) -> int:
     elif a.command == 'verify-freeze':
         got = verify_freeze(a.out, a.record, a.public)
     elif a.command == 'used-model':
-        heads = [h for p in sorted((a.out / 'run').glob(f'*-{a.reader}.jsonl')) for h in d114._load_journal(p)[1]]
+        heads = [h for p in sorted((a.out / 'run').glob(f'*-{a.reader}*.jsonl')) for h in load_journal(p)[1]]
         print(max(heads, key=lambda h: h['started_at'])['model'])
         return 0
     else:
@@ -1982,12 +2208,10 @@ def main(argv=None) -> int:
             if a.command == 'read':
                 got = [read_stage(a.out, s, a.reader, a.model, arms, best=best)
                        for s in (ROUND_1_STAGES if a.round == 1 else ROUND_2_STAGES)]
+            elif a.command == 'repair':
+                got = repair_round(a.out, a.round, a.reader, a.model, arms, best=best)
             else:
-                res = score_round(a.out, a.round, best=best)
-                sha = put(a.out / f'results-round-{a.round}.json', _json_bytes(res))
-                got = dict(sha256=sha, valid=res['valid'], passed=res['passed_overall'], guards=res['guards'],
-                           decision=res['decision'],
-                           marks={k: x['decision'] for k, x in res.get('marks', {}).get('candidates', {}).items()})
+                got = write_score(a.out, a.round, best, DRAWS)
     print(json.dumps(got, indent=2, ensure_ascii=False))
     return 0
 
