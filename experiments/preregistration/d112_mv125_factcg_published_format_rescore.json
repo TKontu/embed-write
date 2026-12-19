@@ -1,11 +1,11 @@
 {
   "status": "frozen",
-  "freeze_sha256": "b4cf9748ab5a201569f65a6361926d8fa60d229cc24d60189aa672799b9bd4cd",
+  "freeze_sha256": "09518b8445004386adfbe3fb02b5eaeb0e174897f9b2aba7b0f75758e503995f",
   "gate": "d112_mv125_factcg_published_format_rescore",
   "row": "MV-125",
   "decision": "D-112",
   "format_ruling": "D-124",
-  "version": "d112-mv125-factcg-published-format-rescore-v1",
+  "version": "d112-mv125-factcg-published-format-rescore-v2",
   "provisional_rehearsal": true,
   "not_a_gate_pass": true,
   "disclaimer": "LLM-built and provisional re-score of two audited negatives (MV-115, G-07.2 support retrieval on 250 queries with their top-40 pools; MV-121, G-05 placement on 5,208 items with a 989-candidate funnel and code-planted positives; 24 non-MV-33 discovery documents, 5 MV-84 folds) in which only the FactCG features change: yaxili96/FactCG-DeBERTa-v3-Large called in the input format of its authors' public code instead of as a plain sentence pair. Not a G-05 or G-07 pass, no expert judgment, private test_half untouched, 0 LLM calls, $0.00 USD. Decides nothing for MV-33, MV-43, MV-44 or MV-46.",
@@ -96,7 +96,7 @@
       "premise_text_a": "the text of one candidate sentence of the query's Stage-1 top-40 pool",
       "hypothesis_text_b": "the query_text of that query: the sentences of the claim paragraph that remain after the evidence sentences are taken out, joined by one space (MV-104 code)",
       "directions": 1,
-      "scoring_unit": "one query; its pool (at most 40 pairs) is one batch",
+      "scoring_unit": "one query; its pool (at most 40 pairs) is one batch unless the token bound of scoring_spec.batching closes a batch earlier",
       "batch_size": 40,
       "stated_from": "experiments/d112_g07_zeroshot_nli_support_rescue.py and the MV-104 module; no data read"
     },
@@ -106,17 +106,21 @@
       "hypothesis_text_b": "one sentence: the other of the two",
       "directions": 2,
       "direction_order": "[(target, s), (s, target)] for every other sentence s of the section",
-      "scoring_unit": "one funnel candidate; the pairs of its one section, in batches of 32",
+      "scoring_unit": "one funnel candidate; the pairs of its one section, in batches of at most 32 under the token bound of scoring_spec.batching",
       "batch_size": 32,
       "stated_from": "experiments/d112_g05_nli_relocation_placement_rescue.py; no data read"
     },
     "unit_checks_in_score": {
       "when": "after the control check, before any forward pass on real data; fail-closed",
-      "prompt_tokens": "0 prompts of either template may exceed 512 tokens (counted with the tokenizer, special tokens included, no truncation); so nothing is truncated and the authors' 2048 against the 512 of MV-115 and MV-121 makes no difference",
+      "prompt_tokens": "0 prompts of either template may exceed 2048 tokens, the authors' own max_length (counted with the tokenizer, special tokens included, no truncation); at or under it the authors' call truncates nothing",
+      "stop_bound_tokens": 2048,
+      "prompts_over_512_tokens": "not a stop condition: for each row and each call the prompts longer than 512 tokens are counted, with their share of the prompts and the number and share of units (queries of MV-115, candidates of MV-121) with at least one such prompt; evaluate reports them and no verdict rule reads them",
+      "report_threshold_tokens": 512,
       "premise_chunk": "every premise has at most 550 whitespace-separated tokens (one chunk)",
+      "premise_whitespace_tokens_allowed": 550,
       "plain_pair_tokens": "counted and reported only (the audited call truncated at 512)"
     },
-    "gpu_memory_bound": "one batch on the GPU at a time (at most 40 prompts of at most 512 tokens), plus the logits of the unit in progress; never more than one section's pairs"
+    "gpu_memory_bound": "one batch on the GPU at a time: at most 40 prompts, at most 20480 padded tokens and n * L * L <= 10485760 (n prompts padded to L tokens), plus the logits of the unit in progress; never more than one section's pairs"
   },
   "control_check": {
     "premises": [
@@ -176,6 +180,21 @@
       "MV-115": 40,
       "MV-121": 32
     },
+    "batching": {
+      "rule": "within one unit, consecutive prompts in pair order; a batch closes when the next prompt would make it longer than max_prompts_per_batch or would make n * L * L exceed max_prompts_times_longest_squared (n prompts, L tokens of the longest prompt of the batch, to which the batch is padded); no sorting by length",
+      "max_prompts_per_batch": {
+        "MV-115": 40,
+        "MV-121": 32
+      },
+      "max_prompts_times_longest_squared": 10485760,
+      "max_padded_tokens_per_batch": 20480,
+      "max_prompts_of_2048_tokens_in_a_batch": 2,
+      "basis": "the bound is the worst case of the frozen plain-pair call, 40 pairs of 512 tokens: 40 * 512 * 512. Attention memory grows with n * L * L, so the attention tensors of a batch of long prompts are no larger than in that case; with n <= 40 the bound also keeps n * L <= 40 * 512 padded tokens",
+      "lengths_used": "the token counts of the unit check: the full prompt for the two templates (nothing is truncated at or under 2048); min(count, 512) for the plain-pair call, which truncates at 512",
+      "where_no_prompt_is_long": "a unit whose prompts all have at most 512 tokens gets the fixed-size batches of the superseded freeze (40 for MV-115, 32 for MV-121); the plain-pair call always does",
+      "control_check": "the 24 synthetic control pairs of a call are one batch, as before",
+      "not_measured": "fixed without a GPU run: the memory of a batch at the bound is an analytic bound, not a measurement; score reports peak_vram_mb for each row and call"
+    },
     "runs_once": "score refuses when score_summary.json already exists",
     "latency_spec": {
       "units": {
@@ -187,6 +206,7 @@
       "cuda_synchronize": true,
       "budget_ms": 250.0,
       "timing_scope": "gpu_forward_passes_of_one_unit_with_h2d_copy_after_pretokenization_all_units_timed",
+      "batches": "latency_benchmark.json repeats the batching rule and gives, for each row and call, the number of batches, how many the token bound closed early, in how many units, and the largest batch (prompts, padded tokens, n * L * L)",
       "reported": [
         "median_ms",
         "p95_ms",
@@ -297,6 +317,21 @@
     "latency_axes": {
       "MV-115": "nli_latency_viability_verdict",
       "MV-121": "nli_relocation_latency_viability_verdict"
+    },
+    "prompt_length_report": {
+      "what": "for each row and each call: the prompts longer than 512 tokens, their share of the prompts, and the number and share of units (queries of MV-115, candidates of MV-121) with at least one such prompt; taken from the unit checks of score and checked for consistency, fail-closed",
+      "threshold_tokens": 512,
+      "units": {
+        "MV-115": "query",
+        "MV-121": "candidate"
+      },
+      "prompts": {
+        "MV-115": "one candidate sentence of the query's top-40 pool against the query text",
+        "MV-121": "one pass: the target sentence against another sentence of its section, in either direction"
+      },
+      "read_by_a_verdict_rule": false,
+      "reading": "descriptive; no verdict rule reads these counts. The plain-pair calls of MV-115 and MV-121 truncated at 512 tokens; the published-format call does not (its bound is the authors' 2048, and score refuses above it). The count for the plain-pair call is the number of pairs that call truncates; the counts for the two templates are the prompts that a 512-token call would not have held in full.",
+      "results_record": "the results record of Step 2 states these counts beside the verdicts"
     }
   },
   "bootstrap_draws": 2000,
@@ -429,6 +464,29 @@
     "leases": "verify-freeze under cpu:2; score under gpu.3090:1 and cpu:4 given as two -c options (D-123 item 2); evaluate under cpu:4; math threads capped at the cpu claim (D-081); 0 LLM calls, 0 fine-tuning.",
     "interpreters": "score needs transformers and torch: /work/embed-write-train/venv/bin/python, as MV-121 Step 2 did; verify-freeze and evaluate run on /work/embed-write/.venv/bin/python."
   },
+  "amendment": {
+    "what": "planner amendment before the D-034 audit (supervised round 257; delegated, D-031) to item 3 of ruling D-124, made from a residual of the superseded head",
+    "supersedes": {
+      "freeze_sha256": "b4cf9748ab5a201569f65a6361926d8fa60d229cc24d60189aa672799b9bd4cd",
+      "head": "993958ae28b278444fd9aad61d57c4a632bf16c0",
+      "version": "d112-mv125-factcg-published-format-rescore-v1",
+      "audited": false,
+      "step2_run": false
+    },
+    "changes": [
+      "the length bound is the authors' own: score refuses only if a prompt of either template exceeds 2048 tokens; \"0 prompts exceed 512 tokens\" is no longer a stop condition",
+      "score counts, for each row and each call, the prompts longer than 512 tokens; evaluate reports the counts with the share of prompts and of units they touch; descriptive, no verdict rule reads them; the results record of Step 2 states them beside the verdicts",
+      "batches are formed under a fixed bound (scoring_spec.batching), so a prompt of 2048 tokens cannot exhaust a 24 GB card; the latency file says how the batches were formed",
+      "the version is v2 and this block names the superseded freeze"
+    ],
+    "unchanged": "the check that every premise has at most 550 whitespace-separated tokens; both template arms and the plain-pair call; the control check and its margin; the reuse and the parity lock; the verdict rules; the seeds; the Step 2 commands; the pinned upstream files; the pinned code files other than this module",
+    "decided_with": {
+      "real_data_reads": 0,
+      "tokenizer_outputs_on_real_data": 0,
+      "model_weight_loads": 0,
+      "gpu_runs": 0
+    }
+  },
   "step2_commands": {
     "verify_freeze": "/work/gpuqueue/bin/gq run -c cpu:2 -e 4m -n \"embed-write MV-125 verify-freeze (thread cap 2)\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d112_mv125_factcg_published_format_rescore verify-freeze --out /work/embed-write/output/moves/mv125-r313 --record experiments/preregistration/d112_mv125_factcg_published_format_rescore.json",
     "score": "/work/gpuqueue/bin/gq run -c gpu.3090:1 -c cpu:4 -e 35m -n \"embed-write MV-125 Step 2 score (thread cap 4)\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 RAYON_NUM_THREADS=4 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO /work/embed-write-train/venv/bin/python -m experiments.d112_mv125_factcg_published_format_rescore score --out /work/embed-write/output/moves/mv125-r313 --record experiments/preregistration/d112_mv125_factcg_published_format_rescore.json",
@@ -479,7 +537,7 @@
     "d112_mark_threshold_calibration.py": "51b45637f76ac3e1026015a07541b25341a7e39b09e8f0ac1d1b091d7369e81d",
     "d112_missing_move_discovery.py": "8925251078e8c5b82b96570823208909c49d9b17c40437aa8926324e69f59c14",
     "d112_mv102_zero_trunc_funnel_placement.py": "0c995772f8cfc98e413075b6e210136ac85f5deceda337a93804db39ffb47bcf",
-    "d112_mv125_factcg_published_format_rescore.py": "d00e0d523b5431f9c990f25d299309e093363fe4dc9960037e87aa2f686229d6",
+    "d112_mv125_factcg_published_format_rescore.py": "68436ebeb388dcc864d4a3c662585b6f5afa3fca7ea0b8560ff58df449c17add",
     "d112_mv97_funnel_and_local_grounding.py": "0482f68b01ab085ee16d7706f84a91eddde47da16a38aaca24d0dc88dfdec8f9",
     "d112_placement_discovery.py": "2a65ae0b2b9576023a334d661b1aea56669af5d89e44de783643138d02f18d0a",
     "d112_placement_rival.py": "f183a8966c1001c7436cc12dcadd134819e9e2b0c9bc62673c9f0b456f9f0dda",
