@@ -2246,3 +2246,13 @@ The audit found the freeze ready, with two weak points that a rule closes and no
 - **Beside (PR #1680, merge `8bae85e1`):** moving the limits of a request by a few sentences changes `13 %` of Gemma's labels and `8 %` of Qwen's; reading the same request again changes `1 %` and `0 %`. So part of what looks like disagreement of two readers comes from how the text was cut.
 - **What it does not show:** two models can agree and both be wrong. No person has judged a label.
 - **Overturn:** the loop-manager (D-031); the operator for the scheme.
+
+## D-153 — The scheme page says where its examples fit badly and is offered for a computer only; Sonnet is the first outside judge to try in MV-131 (2026-12-19, planner, supervised round 3 after round 261, on the D-023 audits of PR #1684, `issuecomment-7876133588`, and PR #1685, `issuecomment-7876013871`; delegated, D-031; under D-130, D-151 and D-152)
+
+- **The page (MV-124, Planner Amendment 2 to lane R313/A605):**
+  1. Words only. The rule, the sections and the examples stay as frozen; no example is swapped by hand, also where an example fits badly. The page says instead that some examples fit badly and that the definition is what is judged.
+  2. The standing caveat "no person has confirmed any label" becomes "no person has checked a label on a sentence" on this page. Since D-151 the old words contradict "2 already accepted".
+  3. At `390` px three questions lose the first tap, and a second tap can save another answer. The cause is in the operator's shared review template, outside this repository. It is neither changed nor patched here; the operator is asked (dashboard, open). **Until it is mended the page is offered for a computer only.**
+  4. A browser look counts answers only if they were given with real input events; a click made by a script inside the page does not show that a person's click is saved.
+- **The outside judges (MV-133):** Sonnet is the first one to try in MV-131, for comparing two ways of asking over many sentences, after a repeat check on that task. Windows of two to four sentences have not been measured. No outside judge decides a single sentence, and none is supported yet for MV-130. Haiku is not asked again: its failure does not hang on the two cut reads.
+- **Overturn:** the loop-manager (D-031); the operator for the page and the template.
