@@ -1,7 +1,7 @@
 {
   "row": "OOD-05",
   "decision": "D-119",
-  "version": "d119-ood05-public-topup-self-consistency-v1",
+  "version": "d119-ood05-public-topup-self-consistency-v2",
   "disclaimer": "LLM-built / provisional (D-110, D-115, D-117, D-119). Labels come from one cloud judge agreeing with itself, which measures stability, not correctness. Public arXiv CC BY and Project Gutenberg text only; no private corpus text and no locked test_half document is read or sent (I9). Carries no expert or operator judgment, is NOT a gate pass, and decides nothing for MV-33, MV-43, MV-44 or MV-46.",
   "step2_run": false,
   "upstream_json_parsed": false,
@@ -21,7 +21,7 @@
     "n_raw_files": 40
   },
   "code_sha256": {
-    "experiments/d119_ood05_public_topup_self_consistency.py": "eb5e4222956b0f57f0ee37d39c5626f0c6acb78116d9284956e473517faaf684",
+    "experiments/d119_ood05_public_topup_self_consistency.py": "29a61a4eeb75d26466b1ead755aeb6f9cca2914eafe3a2f0e0c11940af3ff96b",
     "experiments/d117_ood02_deepseek_tiebreaker.py": "d653843e1d4fc3fc7908a05e39c873bcfa2d2475f73f50131c70fb7b1758c012",
     "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3"
   },
@@ -220,11 +220,72 @@
     "est_tokens_per_byte": 0.3,
     "est_output_tokens_per_target": 110
   },
+  "planner_amendment_1": {
+    "title": "Planner Amendment 1 (pre-run)",
+    "authority": "planner, supervised round 257; delegated (D-031) under D-123 item 5",
+    "what_changed": [
+      "min_role_accepted and role_head_floor follow the number of role candidates the pool yields",
+      "topup_dataset.jsonl holds one row per section in MV-122's row format; the per-sentence rows move to topup_sentences.jsonl",
+      "results.json carries topup_gate_verdict and i9_violations at top level"
+    ],
+    "why": "The count floors assumed 1350 role candidates and the public pool yields 837, so the gate would probably fail for a reason that says nothing about label quality; and MV-122's reader refused the per-sentence output.",
+    "known_when_fixed": {
+      "basis": "input-side dry run of the D-034 audit of PR #1640, recomputed by the lane without printing or storing text",
+      "role_candidates": 837,
+      "requests": 1016,
+      "estimate_usd": 5.5,
+      "certainty_cue_candidates": 55,
+      "certainty_cue_documents": 11,
+      "judge_replies": 0
+    },
+    "unchanged": "min_role_heads_at_floor, acceptance and coverage minima, mark and smoke floors, integrity rules, budget, prompts, seeds, quotas, strata and cue patterns",
+    "supersedes_version": "d119-ood05-public-topup-self-consistency-v1",
+    "supersedes_freeze_sha256": "6a2c374b59344a8e1a548058baa81bcb28802022afe0e8da717e7350dedc1481"
+  },
+  "dataset": {
+    "file": "topup_dataset.jsonl",
+    "sources": [
+      "arxiv_cc_by",
+      "project_gutenberg"
+    ],
+    "marks": [
+      "epistemic_certainty"
+    ],
+    "rows": "one per (doc, section) with at least one accepted label; `sentence` is the 0-based index over the section's frames in paragraph order; `area` is the pool's domain",
+    "row_format": {
+      "doc": "str",
+      "section": "str",
+      "area": "str",
+      "source": "one of sources",
+      "heading": "str|null",
+      "paragraphs": [
+        {
+          "text": "str",
+          "frame": [
+            "sentence"
+          ]
+        }
+      ],
+      "labels": [
+        {
+          "sentence": "int",
+          "role": "role class|null",
+          "marks": {
+            "mark": "yes|no"
+          }
+        }
+      ]
+    },
+    "audit_file": "topup_sentences.jsonl"
+  },
   "thresholds": {
     "min_read_coverage": 0.95,
     "min_role_acceptance": 0.6,
+    "planned_role_candidates": 1350,
     "min_role_accepted": 500,
+    "min_role_accepted_lower_bound": 250,
     "role_head_floor": 40,
+    "role_head_floor_lower_bound": 20,
     "min_role_heads_at_floor": 6,
     "min_mark_agreement": 0.95,
     "mark_positive_floor": 30,
@@ -234,8 +295,9 @@
   },
   "verdict_rules": {
     "run_integrity_verdict": "valid_run iff role and mark read coverage >= min_read_coverage, i9_violations == 0, eval_sentence_overlap == 0, spend <= run cap <= 10.00, smoke passed and the run was not halted by the budget; else invalid_run",
-    "role_topup_verdict": "role_topup_sufficient iff acceptance >= min_role_acceptance, accepted >= min_role_accepted and heads with >= role_head_floor accepted labels >= min_role_heads_at_floor; else role_topup_insufficient",
-    "mark_topup_verdict": "a head is ready iff agreement >= min_mark_agreement, positives >= mark_positive_floor and documents with a positive >= mark_positive_doc_floor; epistemic_certainty_ready | boosted_only_ready | rare_marks_masked. A head that is not ready is null in every dataset row",
+    "role_floors": "n = counts.candidates.role of batches_manifest.json, P = planned_role_candidates, ratio = min(1, n / P); min_role_accepted_effective = max(250, ceil(500 * ratio)); role_head_floor_effective = max(20, ceil(40 * ratio)); a missing, zero, non-integer or bool n fails closed",
+    "role_topup_verdict": "role_topup_sufficient iff acceptance >= min_role_acceptance, accepted >= min_role_accepted_effective and heads with >= role_head_floor_effective accepted labels >= min_role_heads_at_floor; else role_topup_insufficient",
+    "mark_topup_verdict": "a head is ready iff agreement >= min_mark_agreement, positives >= mark_positive_floor and documents with a positive >= mark_positive_doc_floor; epistemic_certainty_ready | boosted_only_ready | rare_marks_masked. A head that is not ready is left out of every dataset row and null in the audit file",
     "topup_gate_verdict": "topup_gate_passed iff valid_run and role_topup_sufficient; else topup_gate_failed",
     "fail_closed": "None, NaN, infinity, wrong types and bool-for-number never pass; invalid_run sets the role and mark verdicts to blocked_by_invalid_run"
   },
@@ -245,7 +307,7 @@
     "/work/gpuqueue/bin/gq run -c cpu:2 -e 2h -n \"embed-write OOD-05 Step 2 adjudicate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_ood05_public_topup_self_consistency adjudicate --out /work/embed-write/output/public-ood-topup --record experiments/preregistration/d119_ood05_public_topup_self_consistency.json --allow-cloud",
     "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write OOD-05 Step 2 evaluate\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONDONTWRITEBYTECODE=1 /work/embed-write/.venv/bin/python -m experiments.d119_ood05_public_topup_self_consistency evaluate --out /work/embed-write/output/public-ood-topup --record experiments/preregistration/d119_ood05_public_topup_self_consistency.json"
   ],
-  "frozen_utc": "2026-12-18T22:35:24+00:00",
-  "gq_lease_id": "573d85e406",
-  "freeze_sha256": "6a2c374b59344a8e1a548058baa81bcb28802022afe0e8da717e7350dedc1481"
+  "frozen_utc": "2026-12-19T00:27:07+00:00",
+  "gq_lease_id": "31ac0659ac",
+  "freeze_sha256": "e33ee78b68294fbda7cd9257dc54a04834a9d2d93cb43be02443d723bf9624e9"
 }
