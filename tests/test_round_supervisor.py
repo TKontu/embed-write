@@ -668,6 +668,44 @@ class StateTests(unittest.TestCase):
         self.assertTrue(self.restart("b").t.strong_used)
         self.assertFalse(self.restart("c").t.strong_used)
 
+    def test_a_restart_between_rounds_goes_on_from_the_stored_number(self):
+        # LP-25: adopt() returned before it took the number, so every restart began round 1 again
+        for cfg in (STRONG, rs.dataclasses.replace(STRONG, runner="agy")):
+            with self.subTest(runner=cfg.runner):
+                self.begin(rs.Supervisor(STRONG, (), self.launcher([], [])), 7)
+                rs._dump(self.tmp / "complete.json", {"round": 7, "outcome": "continue"})
+                for expected in (8, 9):  # each restart begins one round
+                    sup = self.restart("a", cfg)
+                    self.assertEqual(sup.t.round, expected)
+                    self.assertEqual(rs._load(self.tmp / "current.json")["round"], expected)
+                    self.assertEqual(rs.read_news()[-1]["text"], f"Round {expected} started")
+
+    def test_a_restart_without_a_stored_number_begins_round_1(self):
+        old = {"session": "s", "tab": "t", "started": T0}
+        contents = [None, b"", b"{", b"[]", b"\xff", json.dumps(old).encode()]
+        contents += [json.dumps({**old, "round": bad}).encode() for bad in ("x", None, [7], True)]
+        for content in contents:
+            for cfg in (STRONG, rs.dataclasses.replace(STRONG, runner="agy")):
+                with self.subTest(content=content, runner=cfg.runner):
+                    path = self.tmp / "current.json"
+                    path.unlink(missing_ok=True)
+                    if content is not None:
+                        path.write_bytes(content)
+                    self.assertEqual(self.restart("a", cfg).t.round, 1)
+                    self.assertEqual(rs._load(path)["round"], 1)
+
+    def test_an_adopted_round_keeps_its_number(self):
+        cur = {"round": 7, "session": "s", "tab": "t", "started": T0}
+        for agents, extra in (
+            ([{"name": rs.AGENT}], {}),
+            ([], {"usage_limit": {"had_limit": True}}),  # a limit wait is adopted without its agent
+        ):
+            with self.subTest(agents=agents), mock.patch.object(FakeHerdr, "agents", lambda _s: agents):
+                rs._dump(self.tmp / "current.json", {**cur, **extra})
+                sup = self.restart("a")
+                self.assertEqual((sup.t.round, sup.session), (7, "s"))
+                self.assertEqual(rs._load(self.tmp / "current.json"), {**cur, **extra})  # none begun
+
     def step_to_the_next_round(self, sup):
         rs._dump(self.tmp / "complete.json", {"round": sup.t.round, "outcome": "continue"})
         sup.herdr.listed = []
