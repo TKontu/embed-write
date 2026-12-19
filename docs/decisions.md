@@ -1900,8 +1900,9 @@ expert judged anything; none is gate evidence.
 - **Supersedes:** D-014. Also the model named in D-023 and D-034: their audits and freeze reviews stay independent and stay required, but run on the default model. An open row that says "strong-model audit" means that.
 - **Changed (loop-manager's reading of the ruling):**
   1. The daily strategic round is removed from the supervisor.
-  2. A diagnosing round runs on the default model. Only when it leaves the breaker tripped, or itself asks to halt, does one round run on `strong_model`; if that fails too, the loop halts for the operator. So a planner's halt request can now take one round more than before. A reached goal or an owed operator decision never leads to a strong-model round.
+  2. A diagnosing round runs on the default model. Only when it leaves the breaker tripped, or itself asks to halt, does one round run on `strong_model`; if that fails too, the loop halts for the operator. There is no second strong-model round until main has advanced. So a planner's halt request can now take one round more than before. A reached goal or an owed operator decision never leads to a strong-model round.
   3. For a critical question the planner may make one bounded strong-model call, with a one-line reason in the record. If the Fable limit is out it uses Opus and does not wait.
-- **Interim:** `strong_model` stays `claude-opus-5-5` until the Fable limit resets (`2026-12-25 14:00 UTC`); then the line is removed from `.agent/config.toml`. This settles the question D-127 left open.
+  4. "Never for reviews, audits, lanes or fixers" is the loop-manager's reading of the two cases the operator named, not the operator's words.
+- **Interim:** `strong_model` stays `claude-opus-5-5` until the Fable limit resets (`2026-12-25 14:00 UTC`) and until the supervisor no longer waits out a usage limit in a stuck round: today such a round would wait for the reset instead of continuing on the default model. Then the line is removed from `.agent/config.toml`. This settles the question D-127 left open.
 - **Also recorded:** in the operator's global agent rules, for all projects.
 - **Overturn:** the operator.

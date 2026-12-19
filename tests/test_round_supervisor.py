@@ -291,11 +291,11 @@ class PolicyTests(unittest.TestCase):
         # the default model diagnoses first, then one strong round, then the operator
         self.assertEqual(seen, [("diagnose", "diagnose"), ("diagnose", "stuck"), ("halt", "normal")])
         # another cause from the strong round does not buy a second one
-        t = tracker(diagnosing=True, stuck=True, last_cause="other", repeats=1)
+        t = tracker(diagnosing=True, stuck=True, strong_used=True, last_cause="other", repeats=1)
         out = rs.between_rounds(CFG, t, rs.Action("halt_requested", "x", cause="new"), None, now=T0)
         self.assertEqual(out.kind, "halt")
         # a reached goal or an owed operator decision is no reason for the strong model
-        for cause in ("goal", "goal-reached", "blocked-on-operator"):
+        for cause in ("goal", "goal-reached", "Blocked-on-Operator", "owed-decision"):
             t = tracker()
             owed = rs.Action("halt_requested", "x", cause=cause)
             self.assertEqual(rs.between_rounds(CFG, t, owed, None, now=T0).kind, "diagnose")
@@ -304,6 +304,32 @@ class PolicyTests(unittest.TestCase):
         t = tracker()
         rs.between_rounds(CFG, t, rs.Action("wait_requested", "codex", cause="executor-limit"), None, now=T0)
         self.assertEqual(rs.round_kind(t), "diagnose")
+
+    def test_a_strong_round_that_waits_does_not_buy_a_second_one(self):
+        # review of #1660: the wait cleared `stuck`, so strong rounds repeated and the halt was lost
+        give_up = rs.Action("halt_requested", "no way on", cause="tool-broken")
+        go_on = rs.Action("next")
+        for failed in (give_up, go_on):
+            for cause, until in (("tool-broken", T0 - 1), ("lane-running", None), ("ci", T0 + 600)):
+                with self.subTest(failed=failed.kind, wait=cause):
+                    t, kinds, route = tracker(main_at_start="a", no_advance=2), [], None
+                    ended = failed
+                    for _ in range(12):
+                        breaker = rs.after_round(CFG, t, recycled=False, main_sha="a")
+                        route = rs.between_rounds(CFG, t, ended, breaker, now=T0)
+                        if route.kind == "halt":
+                            break
+                        kinds.append(rs.round_kind(t))
+                        ended = (rs.Action("wait_requested", "w", cause=cause, until=until)
+                                 if kinds[-1] == "stuck" else failed)
+                    self.assertEqual((route.kind, kinds.count("stuck")), ("halt", 1), kinds)
+        # only an advance of main makes a later problem a new one, after a usage limit too
+        for limited in (False, True):
+            t = tracker(main_at_start="a", strong_used=True, had_limit=limited, limit_stated=limited)
+            rs.after_round(CFG, t, recycled=False, main_sha="a")
+            self.assertTrue(t.strong_used)
+            rs.after_round(CFG, t, recycled=False, main_sha="b")
+            self.assertFalse(t.strong_used)
 
     def test_repeated_lane_waits_with_a_frozen_main_are_not_stuck(self):
         t = tracker(main_at_start="a")
@@ -580,7 +606,9 @@ class StateTests(unittest.TestCase):
         text = rs.round_prompt(rs.ROUND_PROMPT, 3, cfg)
         self.assertIn("claude -p --model claude-opus-5-5", text)
         self.assertIn('Agent tool model "opus"', text)
+        self.assertIn("at present also the default model", text)
         text = rs.round_prompt(rs.ROUND_PROMPT, 3, rs.config_from({}))
+        self.assertNotIn("at present also the default model", text)
         self.assertIn('Agent tool model "fable"', text)
         self.assertIn("never for reviews", text)
 

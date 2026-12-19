@@ -299,7 +299,7 @@ decisions in HANDOFF.md.
   HANDOFF.md. Never close lane tabs, remove lane worktrees or delete branches by hand. round.py init
   refuses a new round while an earlier closed round has leftovers; --allow-leftovers is the
   operator's alone.
-- The strong model (Agent tool model "{strong_alias}") is never for reviews, audits, lanes, fixers or
+- The strong model ({strong_note}) is never for reviews, audits, lanes, fixers or
   planned rounds (D-128), also where an older row says "strong-model audit": those run on the
   default model. Use it for one bounded call only when an epistemic question, or a fundamentally
   critical question or open design decision, affects much of the project downstream; record the
@@ -338,7 +338,7 @@ are unavailable.
 - Start each executor lane in its own Herdr tab (`herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <lane worktree> --label {lane_prefix}r<N>-a<M>`) using:
     agy -p --mode auto --dangerously-skip-permissions -- "<the lane's full task>"
   Never start a lane from the main checkout or with --add-dir.
-- Independent reviews of high-risk PRs use the strong model ({strong_model}).
+- Independent reviews of high-risk PRs run in a fresh session on the default model (D-128).
 
 """
 STUCK_PROMPT = """STRONG-MODEL ROUND (D-128): a diagnosing round on the default model did not get the loop moving.
@@ -361,8 +361,9 @@ fix that cause:
    Then plan and run whatever work that unlocks, as in a normal round.
 4. End with --outcome continue if you acted. If only an external event can unblock every lane,
    end with --outcome wait --cause <code> --reason "<evidence>" [--until <ISO time>]. If no lane
-   can work around it, end with --outcome halt --cause <code> --reason "<evidence>". The same cause
-   twice in a row halts the loop for the operator; waiting on running lanes (cause naming a lane)
+   can work around it, end with --outcome halt --cause <code> --reason "<evidence>". Use the cause
+   goal-reached or blocked-on-operator when that is why. Any other halt, or a round that leaves
+   main unmoved, gets one strong-model round (D-128), then halts the loop for the operator; waiting on running lanes (cause naming a lane)
    never escalates and ends early when a lane reports.
 Then continue with the normal round instructions below.
 
@@ -435,6 +436,7 @@ class Tracker:
     no_advance: int = 0
     diagnosing: bool = False  # this round reconciles and diagnoses instead of planning (D-012)
     stuck: bool = False  # a default-model diagnosis failed: one strong-model round (D-128)
+    strong_used: bool = False  # that round was spent; only an advance of main gives another
     diagnose_reason: str = ""
     last_cause: str = ""
     repeats: int = 0
@@ -586,11 +588,12 @@ def after_round(cfg: Config, t: Tracker, *, recycled: bool, main_sha: str) -> Ac
     if exempt:
         if advanced:
             t.recycles, t.no_advance, t.last_cause, t.repeats = 0, 0, "", 0
+            t.strong_used = False
         return None
     t.no_advance = 0 if advanced else t.no_advance + 1
     t.recycles = t.recycles + 1 if recycled else 0
     if advanced:
-        t.last_cause, t.repeats = "", 0
+        t.last_cause, t.repeats, t.strong_used = "", 0, False
     if t.recycles >= cfg.max_recycles:
         return Action("diagnose", f"{t.recycles} consecutive failed (recycled) rounds", cause="recycled")
     if t.no_advance >= cfg.max_no_advance:
@@ -614,9 +617,12 @@ def model_args(kind: str, cfg: Config) -> list[str]:
 def round_prompt(prompt: str, round_no: int, cfg: Config) -> str:
     """The round prompt with its names filled in; the Agent tool takes a model's family alias."""
     alias = next((a for a in ("opus", "sonnet", "haiku", "fable") if a in cfg.strong_model), cfg.strong_model)
+    note = f'Agent tool model "{alias}"'
+    if cfg.strong_model == cfg.default_model:
+        note += "; at present also the default model, so these limits matter once they differ"
     return prompt.format(
         round=round_no, script=SELF, lane_prefix=LANE_PREFIX,
-        default_model=cfg.default_model or "<model>", strong_alias=alias,
+        default_model=cfg.default_model or "<model>", strong_alias=alias, strong_note=note,
     )  # fmt: skip
 
 
@@ -653,12 +659,13 @@ def between_rounds(
             gave_up = ended.kind == "halt_requested"
             # D-128: a default-model diagnosis that gives up earns one strong-model round, unless
             # the goal is reached or the operator owes something.
-            if gave_up and t.diagnosing and not t.stuck and not any(
-                word in ended.cause for word in ("goal", "operator")
+            if gave_up and t.diagnosing and not t.strong_used and not any(
+                word in ended.cause.lower() for word in ("goal", "operator", "owed")
             ):
-                t.stuck, t.diagnose_reason = True, ended.reason
+                t.stuck = t.strong_used = True
+                t.diagnose_reason = ended.reason
                 return Action("diagnose", ended.reason, cause=ended.cause)
-            if again or (gave_up and t.stuck):
+            if again or (gave_up and t.diagnosing and t.strong_used):
                 t.diagnosing = t.stuck = False
                 return Action("halt", f"unresolved after diagnosis: {ended.cause} ({ended.reason})")
         t.stuck = False
@@ -678,10 +685,10 @@ def between_rounds(
     if breaker is not None:
         if t.diagnosing:
             again = unresolved(breaker.cause)
-            if t.stuck or again:
+            if t.strong_used or again:
                 t.diagnosing = t.stuck = False
                 return Action("halt", f"unresolved after diagnosis: {breaker.cause} ({breaker.reason})")
-            t.stuck = True  # D-128: the default model's diagnosis did not help
+            t.stuck = t.strong_used = True  # D-128: the default model's diagnosis did not help
         t.diagnosing, t.diagnose_reason = True, breaker.reason
         return breaker
     t.diagnosing = t.stuck = False
