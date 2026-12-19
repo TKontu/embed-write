@@ -546,3 +546,139 @@ marks are those of section 4; the reworded mark is the lowest (0.4618), so the f
   1 by its definition only; 1 dropped candidate at the end; counted, not written down). No line above the text and
   no layout of our own.
 - **Attribution (m2, Amendment 2 (c)):** a `source` item in the left margin beside each of the 7 headings.
+
+### 9.5 The second build (from the frozen record, unchanged)
+
+- **Command** (lease `33593bfd33`, `cpu:4`, thread cap 4, exit 0; clean checkout at `239eb9e5`):
+  `python -m service.review_scheme build --out /work/embed-write/output/moves/mv124b-r313
+  --root /work/embed-write/output/moves/mv124b-r313/preview-root --page scheme-public-r313-b`
+- **Result:** 16 candidates, 60 examples, 1 by definition only, 1 dropped, 7 sources, 7 sections, 2,621 words; 40
+  blocks and 69 margin items (60 examples, 1 definition only, 1 dropped, 7 sources).
+- **Hashes (all private, under `/work/embed-write/output/moves/mv124b-r313/`):**
+  - `freeze.json`: `1c7a498da29620e5c8aaa33975dce984b25c8921dc8c55871816216e03b17e5f` (the same after the build
+    and after the look)
+  - `page_sha256` (in the page and its key): `653822c478665532e21da5171950401232ed4c3164675ad84e480aab274f3007`
+  - `preview-root/pages/scheme-public-r313-b.html`: `8246647a4cb81a61b0b2672af30d3c4100ba6a4087a187900cf270048b4066f6`
+  - `key-scheme-public-r313-b-653822c47866.json`: `13304044e4b6262464203b73361bb0ed981dee57fabf146acc9e90a7ed161b92`
+  - `preview-root/pages.json`: `eccfc8e4598328d6f9d6e5326564e0851c40cd825afc974738ff77a770992d8e`
+  - template `doc-review/index.html`, unchanged: `4ae06ca19afceb65d6568fd083bf71e2f6020dab6d96ac06582bdcad6c9ba0a6`
+- **The first build is untouched:** its `freeze.json`, page, key, `pages.json`, `look.json` and `look.mjs` still
+  have the hashes of sections 4 to 6, and no file under `mv124-r313/` is newer than the second freeze.
+- **Not done, on purpose:** no `review link`, no change to `output/review-server/pages.json`, no restart of the
+  review server. The preview root holds `pages.json` and `pages/` and nothing else.
+
+### 9.6 Amendment 2 checked on the built page's own JSON (counts only)
+
+Lease `24db3d11c6` (`cpu:2`, thread cap 2). The check reads the page's `review-data` and the freeze, has its own
+regular expressions, and compares its verdicts with the freeze's functions only at the end (the same on all 164
+texts).
+
+| Check | Count |
+| --- | --- |
+| Highlighted sentences (60 bubbles; one sentence carries 3) | 51 |
+| … that fail (a) | **0** |
+| … that fail (b): fewer than 8 words, lowercase or `(` at the start, no stop at the end, cut at an abbreviation | **0** (0, 0, 0, 0) |
+| … shortest, in words | 9 |
+| … that end in one of the ten bare strings without being that abbreviation (the other reading of (b) 4) | 1 (an ordinary word of 10 letters) |
+| Sentences of the 7 sections, all found in their paragraph on the page | 113 of 113 |
+| … that fail (a) | **0** (0 sections) |
+| Paragraphs of the page with the pattern of (a) anywhere, between sentences too (stricter than the rule) | 0 of 29 |
+| Candidates with examples, and examples of each | 15, 4 each |
+| Sections with a complete `source` item (title, note, http address, licence, on the heading) | 7 of 7 |
+| The caveat is the first entry of `meta`; "How to answer" and "Scheme" follow | yes |
+
+### 9.7 The look in a real browser (D-079, D-080)
+
+Headless Chromium 141.0.7390.37 against a loopback `service.review_server` on the preview root, started and stopped
+by the look's own process ids; lease `7960c739bf` (`cpu:4`, thread cap 4, exit 0). Script and output are private:
+`look/look.mjs` (the first build's script, adapted: source items have no answer fields; the first screen and
+titles under the status pill are measured), `look/look.json`, 18 screenshots under `look/shots/`
+(`{1440,1000,390}-{top,first-selected,source-selected,middle-selected,only-selected,dropped-selected}.png`), all
+taken before any answer existed. No network (as in section 6); the page was measured in system fonts.
+
+| Viewport | Anchors exact | Paper equals the frozen blocks | Bubbles opened / visible | Fields and content exact | Overlaps (at rest, selected) | Bubble on the paper | Sideways scroll | Selected bubble off its line (px) | Save and reload | Console or page errors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1440×900 | 69/69 | yes | 69/69, 69/69 | 69/69, 69/69 | 0, 0 | 0 | 0 | max 4, median 4 | holds after a reload | 0 |
+| 1000×800 | 69/69 | yes | 69/69, 69/69 | 69/69, 69/69 | 0, 0 | 0 | 0 | max 4, median 4 | holds from the server alone | 0 |
+| 390×844 | 69/69 | yes | 69/69 in the bottom sheet, 69/69 within the screen | 69/69, 69/69 | n/a | n/a | 0 | n/a (sheet) | holds from the server alone | 0 |
+
+- The 69 are 62 questions and the 7 source items; a source item opens with its title, note and two fields and has
+  no answers and no note field (7 of 7 at each width). At 1440 px the sources stand in the left margin, at 1000 px
+  in the one column with the template's dashed look, at 390 px in the bottom sheet.
+- **First screen:** the caveat, "How to answer" with the five answers and "16 labels: 8 roles … and 8 marks" stand
+  under the title at all three widths; no legend strip; the first thing on the paper is the title. The first
+  heading starts at 546 of 900 px (1440), 534 of 800 (1000) and 657 of 844 (390).
+- **Save and reload, and `summary()`:** as in section 6, with the same synthetic answers: `candidates 16,
+  candidates_answered 2, complete false, examples 60, examples_answered 1, comments 1, choices {Keep 1, Rename 1},
+  dropped 1, dropped_answered 1, dropped_choices {Leave dropped 0, Keep 1}, definition_only 1,
+  definition_only_answered 1`. The synthetic answers were removed; the preview root is as built.
+- **m1, measured and not patched:** at 1440 px a line of the title runs under the status pill in 20 of the 62
+  selected question bubbles (the audit's count), in 0 at 1000 and 390 px. It is a limit of the shared template (a
+  long name without a space in a narrow title row). Screenshot for the template's owner:
+  `/work/embed-write/output/moves/mv124b-r313/look/shots/1440-first-selected.png`.
+
+### 9.8 The lane's own reading of the page (LLM-built; not the loop manager's judgment, which is still owed)
+
+The lane opened the 18 screenshots and, after the build, read the page's text once.
+
+- **What a first-time reader meets on the first screen (1440×900):** the title as a question; the italic subtitle
+  (a proposal made by language models; one answer for each role or mark is enough; the text is rough as
+  converted); then eleven lines of small grey text that begin with "LLM-built; no person has confirmed any label",
+  say how to answer, count the labels and gloss "role" and "mark", say what a highlight means, give the reading
+  time and list the seven documents with their licences; under a rule the first heading with the document's
+  title, its address and licence in the left margin, the first paragraph with two highlighted sentences, and two
+  folded bubbles beside them. Everything the ruling asks for is there. It is a dense paragraph (146 words in one run
+  with "·" between the entries, as the template sets `meta`), and a reader in a hurry may skip it.
+- **The text** now reads as prose. No sentence has a gap where a formula stood; every highlighted sentence is whole
+  by the two rules. The five arXiv sections are from five papers and the two Gutenberg sections from two books.
+- **What the rules do not catch, counted on the built page (lease `cdbb41ed46`, counts only; nothing was changed
+  after seeing it):**
+  1. **4 of the 51 highlighted sentences (5 of the 60 bubbles, all in section 5) begin with a citation number in
+     square brackets.** Two are the second half of a sentence that the pool's splitter cut after "et al."; two
+     begin where the conversion left no author name before the number. Rule (b) 2 as ruled passes them: it tests a
+     lowercase letter and `(`, while D-047 rule 2, which it refers to, asks for an uppercase letter or an opening
+     quote. Under D-047's wording these 4 would be no examples, and no other highlighted sentence would fail.
+  2. Not highlighted, shown because sections are whole: 3 sentences that end where the splitter cut at an
+     abbreviation (sections 1 and 5; in section 1 the figure number after it is missing), 2 that begin with a
+     citation or footnote number and 1 that begins with a lowercase letter (two of these three are footnote
+     lines at the end of section 6).
+  3. Section 6 marks italics with underscores in 5 sentences (2 of them highlighted); the headings of sections 6
+     and 7 are made by the pool's sectioning and end in a part number.
+  4. The bubbles speak the scheme's own rule style, as ruled (median 70 words, the longest 187: the one of
+     `epistemic_certainty` with its note). The answers of that bubble and of the dropped one are below the fold at
+     1440×900 until a short scroll.
+- **Would the lane show this page?** To the loop manager and to the audit: yes, as it is. To the operator: the
+  lane would first settle point 1, because a writer will read a sentence that begins with "[n]" as broken, and
+  it touches 5 bubbles of 3 candidates. That needs one more rule from the planner (the start of an example as D-047
+  rule 2 has it) and a third freeze; the lane did not make it, because a rule added after reading the page is
+  exactly what Amendment 2 was to avoid. If the planner prefers the page as it is, section 5 is the one to warn
+  about. This is an LLM's reading, not a person's.
+
+### 9.9 Residuals of the repair
+
+1. **Point 1 of 9.8** (4 highlighted sentences begin with a citation number): for the planner; not changed.
+2. **m4, the part that is not checked:** `build` now refuses public text that is only claimed, but it cannot tell
+   whether the address of a source holds the text shown, nor whether the hashes under `frozen.inputs` are those of
+   a public pool. Both would mean that the builder reads the pool (or the network); it reads only its input by
+   design, and the freeze that writes the input reads the pool with pinned hashes (I9). A forged input that names
+   sources and hashes would pass.
+3. **(b) 4 was read on the last word** (8.3). One highlighted sentence ends in an ordinary word whose last letters
+   are those of an abbreviation; under the bare reading of the ruling it would be no example.
+4. **The audit's "at least 13 eligible examples" is 12 here** at 750 words (9.2); at the chosen 500 words the
+   fewest are 8 (`hedged`), and every candidate has its 4.
+5. **Attribution:** title, address and licence, no authors (the manifest has none). Whether that is enough for
+   CC BY text shown to the operator is for the release. The Gutenberg addresses are those of the plain-text files.
+   The note "excerpt, converted; formulas dropped" stands on the two Gutenberg sections too, as ruled.
+6. **"In the margin beside it"** in "How to answer" is true at 1440 and 1000 px; at 390 px the bubble is the
+   template's bottom sheet.
+7. **m1** (9.7) is the template owner's; one screenshot path is given.
+8. **Red count:** 16 of 61 test methods failed at `86823482` (20 failures and 44 errors with subtests).
+9. **Outside a lease:** reads of this lane's own outputs (hashes, `look.json`, the page's text for 9.8, the first
+   session's transcript for 8.1) and of the first freeze's `frozen.rule` for its hash. Every count, the grid, the
+   freeze, the build, the checks and the look ran under the leases named.
+10. **Owed after this lane (D-023, D-034, D-110 item 1):** a fresh independent audit, the loop manager's judgment
+    from the screenshots, and the operator's answer on `MV-43-release`. Nothing is linked live, and nothing is
+    shown to the operator by this lane.
+
+seen (second build): private `/work/embed-write/output/moves/mv124b-r313/freeze.json`,
+`…/preview-root/pages/scheme-public-r313-b.html`, `…/look/look.json`.
