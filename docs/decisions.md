@@ -2220,3 +2220,29 @@ The audit found the freeze ready, with two weak points that a rule closes and no
 **Also noted:** DeepSeek failed the second trial (`13` of `16`, two replies cut at `1,024` tokens) and is out for MV-132 by D-149's own rule; Kimi is admitted. The panel is MiniMax and Kimi.
 
 **Overturn:** the loop-manager (D-031); the limit in item 5 is the operator's.
+
+## D-151 — Background and compare-or-contrast are accepted into the scheme as they stand in wording M (2026-12-19, operator ruling via loop-manager; under D-132 and D-133)
+
+- **Operator's words:** on the report that background stood at `0.56` and compare or contrast at `0.59`, both below the `0.60` bar: "Still above 50. I think we should fold in." Asked which were meant: "I mean 0.56 and 0.59 are above 0.50, should fold in".
+- **The loop-manager's reading, kept by the planner:**
+  1. `provide_background_or_context` and `compare_or_contrast` go into the frozen scheme as full roles, as M words them. They are not dropped, not merged into other roles and not reworded again.
+  2. Their being under `0.60` does not hold up the freeze of the scheme, the short page (MV-124) or the work after it.
+- **The condition for applying it is met.** The ruling was given on unaudited figures and holds only if both values stay above `0.50`. The D-023 audit of round 2 (`issuecomment-7873871934`, `0` values differ) confirms `0.557` (`0.501` to `0.610`) for background and `0.586` (`0.521` to `0.652`) for compare or contrast.
+- **What it does not say:** it names these two roles only. It sets no general bar of `0.50`, changes no frozen rule or result of MV-127, and does not decide `states_own_conclusion`, which stays a candidate for the page. Both measured values are still reported, with "weak" beside them as the frozen rule names it. MV-130 and MV-131 keep their order.
+- **What follows (planner, D-031):** the page shows both roles with their definition, their value and "weak", says that the operator has accepted them, and does not ask about them again. It asks `16` questions instead of `18`. This reaches lane R313/A605 as Planner Amendment 1 after its first result and before its audit.
+- **Overturn:** the operator.
+
+## D-152 — The definition round has ended: the role wording is M, and the operator's page is built with it (2026-12-19, planner, supervised round 2 after round 261; delegated, D-031; under D-132, D-133 and D-148)
+
+- **Result (PR #1681, merge `e1b145b5`; D-023 audit `ready-with-nits` `issuecomment-7873871934`, `2,872` values recomputed, `0` differ):** C2 does not take over. It misses all three conditions: the overall bars (lower end against P `-0.027`, bar `-0.02`; Gemma's spread of roles `0.886`, bar `0.90`), not worse than M (`-0.032`, bar `-0.02`), and a higher agreement on limitation than M (`0.604` against `0.646`). On public text alone the rule gives M too.
+- **D-143's count:** repeated sentences with a role in both readings: Gemma `284` of `284`, Qwen `282` of `284` (bar `95 %`). Round 2 is measured.
+- **Decided:**
+  1. **M is the wording of the eight roles.** There is no third round. The seven trained marks keep their present wording (round 1), and `epistemic_certainty` is found by the fixed word list.
+  2. **Why M, said openly:** it removes two contradictions, adds the rules of D-117 section 1(c) and passes every bar. **It was not shown to agree better than the present wording:** `+0.012` in round 1 and `+0.002` in round 2, and both intervals include `0`. Agreement is about `0.63` in all wordings.
+  3. **Shown as weak:** `compare_or_contrast` (`0.586`) and `provide_background_or_context` (`0.557`). Limitation was weak in round 1 (`0.581`) and passes in round 2 (`0.646`); that change is not shown to be real. No label is merged. The operator has accepted the first two as full roles (D-151).
+  4. **The scheme is not frozen yet.** It is frozen by decision after the operator's look (D-132 item 3). D-132's holds stay until then.
+  5. **The page (lane R313/A605, MV-124)** takes its text and examples from MV-127's round 1 papers, because both readers have labelled them under M. Only `hedged` and `quantified` are read there anew, locally, in their unchanged wording. The candidate `states_own_conclusion` stands on it as a question (D-135 item 6).
+  6. **The sealed judges are opened:** the one score of MV-132 runs now (lane R313/A606), without a ruling. Nobody reads C2 with an outside judge. MV-133's score waits for its own two uses and for MV-132's result.
+- **Beside (PR #1680, merge `8bae85e1`):** moving the limits of a request by a few sentences changes `13 %` of Gemma's labels and `8 %` of Qwen's; reading the same request again changes `1 %` and `0 %`. So part of what looks like disagreement of two readers comes from how the text was cut.
+- **What it does not show:** two models can agree and both be wrong. No person has judged a label.
+- **Overturn:** the loop-manager (D-031); the operator for the scheme.
