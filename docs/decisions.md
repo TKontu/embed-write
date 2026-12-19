@@ -1971,3 +1971,24 @@ expert judged anything; none is gate evidence.
 - **Interim:** `strong_model` stays `claude-opus-5-5` until the Fable limit resets (`2026-12-25 14:00 UTC`) and until the supervisor no longer waits out a usage limit in a stuck round: today such a round would wait for the reset instead of continuing on the default model. Then the line is removed from `.agent/config.toml`. This settles the question D-127 left open.
 - **Also recorded:** in the operator's global agent rules, for all projects.
 - **Overturn:** the operator.
+
+## D-134 — Two of the seven "strong" marks join the definition round as candidates: `cites_source` and `comparative_or_contrastive` (2026-12-19, planner, supervised round 259, on the loop-manager's correction; delegated, D-031; narrows D-132 item 2)
+
+- **The correction (loop-manager):** "leave the seven strong marks alone" was the loop-manager's own premise and the records do not support it for all seven. The `0.76` to `0.93` figures are the trained model against agreed labels, not reader against reader.
+- **Reader against reader, present wording (Cohen's kappa, two local models, LLM-built; no person judged a label):** `cites_source` `0.694` (MV-67), `0.617` (MV-73), `0.520` (MV-78), `0.887` on public text (OOD-01). `comparative_or_contrastive` `0.631`, `0.475`, `0.592`, `0.598`. `evaluative` `0.626` (MV-67), `0.648` (MV-78), `0.597` on public text.
+- **Why the second reader (Gemma) marks `cites_source` twice as often on private text** (planner, counts by code on the stored labels of MV-67, MV-78 and OOD-01; no sentence was read or shown):
+  1. **Not internal standards or document numbers.** Of its `288` one-sided yes in MV-78, `0 %` hold a bracket reference, an author and year or a standard's number; `6 %` hold a document code (`7 %` of the agreed yes, `3 %` of the agreed no). Words for a supplier, client or laboratory: `5 %`, as in the agreed no (`6 %`).
+  2. **`70 %` show no sign of a source that the count looks for.** `58 %` hold only some capitalised name, but so do `44 %` of the agreed no, so organisations named without a citation may explain a part and are not shown to be the cause.
+  3. **Not carried over from a cited neighbour.** They stand beside an agreed yes less often than chance (`0.115` against `0.161`); they gather weakly among themselves (`0.552` against `0.481`).
+  4. **Public text hides the weakness:** `78 %` of its agreed yes hold a formal citation, `22 %` in MV-78. The mark is firm where citations are formal and weak where they are not.
+- **`comparative_or_contrastive`:** the same lean in all three sets. Only `12` to `20 %` of Gemma's one-sided yes hold a comparison word ("than", "compared", "whereas", "unlike"), against `46` to `53 %` of the agreed yes; `23` to `31 %` hold only a contrast word such as "however" or "but" (about `10 %` of the agreed no).
+- **Decided:**
+  1. **Both join round 1 as candidates**, each with one new wording (N) beside the present one (P), on the same sentences, readers and batches. N adds only the rule that answers the cause. `cites_source`: the source must be named in this sentence as the origin of the statement; a name that is only the subject, and a fact without its source, are no. `comparative_or_contrastive`: both sides must stand in this sentence; "however", "but" or "although" alone is no.
+  2. **One attempt, no second round.** MV-71's stricter texts for both marks brought no gain (`-0.019`, `-0.011`), but neither named these causes.
+  3. **The present wording is the default.** N replaces P for a mark only if all hold: kappa under N at least `0.60` with the lower end at least `0.50`, pooled; the lower end of N minus P above `0`, pooled; N minus P above `0` on the private sentences; the lower end of N minus P above `-0.02` on the public ones; the agreed yes under N at least `0.75` of those under P; both readers at least `85 %` right on the mark's synthetic sentences. Otherwise P stays word for word and its weakness is stated.
+  4. **The other five stay word for word.** `evaluative` in particular: tightening it cost `-0.072` in MV-71. Its `0.597` on public text is stated.
+  5. **The page and every later record** give each mark its reader-against-reader figure, and do not call all seven equally firm.
+- **If N wins for a mark:** that mark is read again on all training and evaluation rows, with the role re-read. The operator sees the wording on the page before the scheme is frozen (D-132 item 3).
+- **How it reaches the freeze:** as Planner Amendment 1 to lane A587, after its first result and before the D-034 audit and the merge. No sentence will have been read by a reader by then.
+- **Limits:** the cue counts are word patterns, not judgments; that a sentence shows no listed sign does not prove that Gemma is wrong.
+- **Overturn:** the loop-manager (D-031); the operator for D-132.
