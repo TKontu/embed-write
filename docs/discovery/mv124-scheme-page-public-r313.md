@@ -859,3 +859,146 @@ those of section 4; the reworded mark is the lowest (0.4618), so the freeze did 
 | 5 | arxiv | 478 | 22 | 3 |
 | 6 | gutenberg | 492 | 15 | 7 |
 | 7 | gutenberg | 399 | 12 | 10 |
+
+### 10.4 The third build (from the frozen record, unchanged)
+
+- **Command** (lease `44728e0b67`, `cpu:4`, thread cap 4, exit 0; clean checkout at `5adb19f6`):
+  `python -m service.review_scheme build --out /work/embed-write/output/moves/mv124c-r313
+  --root /work/embed-write/output/moves/mv124c-r313/preview-root --page scheme-public-r313-c`
+- **Result:** 16 candidates, 60 examples, 1 by definition only, 1 dropped, 7 sources, 7 sections, 2,621 words; 40
+  blocks and 69 margin items (60 examples, 1 definition only, 1 dropped, 7 sources).
+- **Hashes (all private, under `/work/embed-write/output/moves/mv124c-r313/`):**
+  - `freeze.json`: `eaaeecb7e4ab500fa0f3eb76a6807145af3a5e93f11cc08b5c98a89c3909a98e` (the same after the build
+    and after the look)
+  - `page_sha256` (in the page and its key): `fea340361e4af62b62f30037fbd8e40a133664c99a8c43e0e539ad8a983877ec`
+  - `preview-root/pages/scheme-public-r313-c.html`: `a2bf75720cdb5435ca2bd61e4025abeadff0184c74333069e3edec766943cdfe`
+  - `key-scheme-public-r313-c-fea340361e4a.json`: `0a7135575ee92d8187cb21fc8987b1467ee49d9e0bb75328bb66e5a5b1d9ac45`
+  - `preview-root/pages.json`: `2a190b664096dad23ce93382f052a397c1d94004faa8deb885969becc1fcfca5`
+  - template `doc-review/index.html`, unchanged: `4ae06ca19afceb65d6568fd083bf71e2f6020dab6d96ac06582bdcad6c9ba0a6`
+- **The first and the second build are untouched:** no file under `mv124-r313/` or `mv124b-r313/` is newer than
+  the third freeze, and their `freeze.json` have the hashes of sections 4 and 9.3. One file was read from the
+  second build and copied: its `look/look.mjs` (the look's script, no text of the pool), and its other scripts
+  were the model for those of the third.
+- **Not done, on purpose:** no `review link`, no change to `output/review-server/pages.json`, no restart of the
+  review server. The preview root holds `pages.json` and `pages/` and nothing else.
+
+### 10.5 Amendments 2 and 3 checked on the built page's own JSON (counts only)
+
+Lease `5a694f0909` (`cpu:2`, thread cap 2). The check reads the page's `review-data` and the freeze, has its own
+regular expressions and its own list of opening quotes, and compares its verdicts with the freeze's functions only
+at the end (the same on all 113 sentences). (b2) item 2 is checked twice: from the page alone (the text that
+stands before a highlight in its section, in its paragraph block or the paragraph blocks before it) and by the
+sentences as the pool splits them.
+
+| Check | Count |
+| --- | --- |
+| Highlighted sentences (60 bubbles; one sentence carries 3) | 49 |
+| … that fail (a) | **0** |
+| … that fail (b): fewer than 8 words, lowercase or `(` at the start, no stop at the end, cut at an abbreviation | **0** (0, 0, 0, 0) |
+| … that fail (b2) item 1: no uppercase letter or opening quote at the start | **0** (49 start with an uppercase letter, 0 with a quote, 0 with a square bracket, a digit or an underscore) |
+| … that fail (b2) item 2: directly after a sentence cut at an abbreviation | **0** by the page's text, **0** by the pool's sentences (1 highlighted sentence is the first of its section) |
+| … that fail (a), (b) or (b2); bubbles on such a sentence | **0**; 0 |
+| … shortest, in words | 9 |
+| … that end in one of the ten bare strings without being that abbreviation (the other reading of (b) 4) | 1 (an ordinary word) |
+| Sentences of the 7 sections, all found in their paragraph on the page | 113 of 113 |
+| … that fail (a) | **0** (0 sections) |
+| … that may be examples by (b) and (b2), labelled or not | 92 (99 by (b) alone) |
+| Paragraphs of the page with the pattern of (a) anywhere, between sentences too (stricter than the rule) | 0 of 29 |
+| Candidates with examples, and examples of each | 15, 4 each; `epistemic_certainty` by its definition only |
+| Sections with a complete `source` item (title, note, http address, licence, on the heading) | 7 of 7 |
+| The caveat is the first entry of `meta`; "How to answer" and "Scheme" follow | yes |
+
+### 10.6 The look in a real browser (D-079, D-080)
+
+Headless Chromium 141.0.7390.37 against a loopback `service.review_server` on the preview root, started and stopped
+by the look's own process ids; lease `94e1d0873c` (`cpu:4`, thread cap 4, exit 0). Script and output are private:
+`look/look.mjs` (the second build's script, byte for byte), `look/look.json`, 18 screenshots under `look/shots/`
+(`{1440,1000,390}-{top,first-selected,source-selected,middle-selected,only-selected,dropped-selected}.png`), all
+taken before any answer existed. No network (as in section 6); the page was measured in system fonts.
+
+| Viewport | Anchors exact | Paper equals the frozen blocks | Bubbles opened / visible | Fields and content exact | Overlaps (at rest, selected) | Bubble on the paper | Sideways scroll | Selected bubble off its line (px) | Save and reload | Console or page errors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1440×900 | 69/69 | yes | 69/69, 69/69 | 69/69, 69/69 | 0, 0 | 0 | 0 | max 4, median 4 | holds after a reload | 0 |
+| 1000×800 | 69/69 | yes | 69/69, 69/69 | 69/69, 69/69 | 0, 0 | 0 | 0 | max 4, median 4 | holds from the server alone | 0 |
+| 390×844 | 69/69 | yes | 69/69 in the bottom sheet, 69/69 within the screen | 69/69, 69/69 | n/a | n/a | 0 | n/a (sheet) | holds from the server alone | 0 |
+
+- The 69 are 62 questions and the 7 source items (7 of 7 open at each width, with title, note and two fields).
+- **First screen:** as in 9.7, since `meta` is unchanged: the caveat, "How to answer" and "16 labels: 8 roles …
+  and 8 marks" stand under the title at all three widths; the first heading starts at 546 of 900 px (1440), 534 of
+  800 (1000) and 657 of 844 (390).
+- **Save and reload, and `summary()`:** with the same synthetic answers as before: `candidates 16,
+  candidates_answered 2, complete false, examples 60, examples_answered 1, comments 1, choices {Keep 1, Rename 1},
+  dropped 1, dropped_answered 1, dropped_choices {Leave dropped 0, Keep 1}, definition_only 1,
+  definition_only_answered 1`. The synthetic answers were removed; the preview root is as built.
+- **m1, measured and not patched:** at 1440 px a line of the title runs under the status pill in 20 of the 62
+  selected question bubbles, in 0 at 1000 and 390 px; a limit of the shared template. Screenshot for the
+  template's owner: `/work/embed-write/output/moves/mv124c-r313/look/shots/1440-first-selected.png`.
+
+### 10.7 What a reader of the page still meets, counted on the third build (10.2)
+
+Lease `b2ea4650a2` (`cpu:2`, thread cap 2; counts only). Nothing was changed after seeing these; no rule is added
+for them, as ruled.
+
+| Kind | On the page | Highlighted among them |
+| --- | --- | --- |
+| 1. Sentences cut at an abbreviation, shown and not highlighted | 3 (sections 1 and 5); each is followed in its section by its second half, 3 more sentences | 0, and 0 of the second halves |
+| 2. Footnote lines at a section's end (the paragraphs that close a section and hold no sentence with an uppercase letter or opening quote at its start) | 2, both at the end of section 6 | 0 |
+| 3. Sentences with underscores that mark italics in Gutenberg text | 5, all in section 6 | 1 |
+| 4. Headings made by the pool's sectioning (they end in a part number) | 2 of 7 (sections 6 and 7) | n/a |
+
+Beside these: 7 of the 113 sentences do not start with an uppercase letter or an opening quote (6 with a citation
+or footnote number in square brackets, 1 with a lowercase letter; 5 in section 5, 2 in section 6, the two
+footnote lines of kind 2 among them), and none is highlighted; in the second build 4 of them were. Section 5 is
+the roughest: 7 of its 22 sentences are a cut sentence or start with a citation number, and it carries 3
+highlighted sentences (9 in the second build). Highlighted sentences by section: 11 of 20, 6 of 14, 6 of 8, 9 of
+22, 3 of 22, 5 of 15, 9 of 12.
+
+### 10.8 The lane's own reading of the page (LLM-built; not the loop manager's judgment, which is still owed)
+
+The lane opened 8 of the 18 screenshots (at 1440 px the top, the first example, a middle example, the
+definition-only bubble and the dropped candidate; at 1000 px the first example; at 390 px the top and the first
+example) and, after the build, read the page's text once.
+
+- **First screen:** as described in 9.8; it is the same text. Title, italic subtitle, the dense `meta` paragraph
+  (146 words) that begins with the caveat, says how to answer and counts the labels; then the first heading with
+  its source in the left margin and the first highlighted sentences with folded bubbles beside them.
+- **The examples:** every one of the 49 highlighted sentences reads as a whole sentence: it starts with an
+  uppercase letter, ends in a stop, has no gap, and none is the tail of a sentence cut before it. The damage that
+  the second build's residual named is gone from the examples.
+- **The text between the examples** is as rough as 10.7 counts it. Section 5 (dense with citation numbers) reads broken in
+  places: sentences end at an abbreviation and the next begins with a
+  number in square brackets. None of these is highlighted, the subtitle says "The text is rough as converted",
+  and the source item beside the heading says "excerpt, converted". A writer will still notice it.
+- **Not a matter of form, and left to the reader by design:** whether a label fits its sentence. A few will
+  be argued with (a mark on a sentence where its wording is faint); that is the question the page asks.
+- **Would the lane show this page?** Yes: to the audit and the loop manager as it is, and, if they agree, to the
+  operator. The one place the lane would point to beforehand is section 5. This is an LLM's reading, not a
+  person's.
+
+### 10.9 Residuals of repair 2
+
+1. **The roughness of 10.7** stays by ruling; the audit judges whether it matters. Section 5 is the place.
+2. **(b2) was not made blind** (10): the lane had read the second build's text and named the 4 sentences; the
+   planner made the rule from the lane's counts. What the rule could not steer: which sections are taken (the same
+   7 as before, by the unchanged greedy rule) and which sentences the seeded draw keeps.
+3. **The readings of (b2)** are the lane's, written in 10.1 before any count: "the sentence before it" crosses a
+   paragraph's end inside the section; the opening quotes are the six of D-047's code. Under (b2) item 2 a whole
+   sentence that stands after a cut one is no example either (1 such sentence in section 1, where the cut sentence
+   lost only a figure number).
+4. **One correction to the red tests** (10.3), in the invented pool only; the red count stands as measured: 6 of 67
+   test methods at `0ec2facb`.
+5. **Unchanged from repair 1** (9.9): m4's unchecked part (a forged input that names sources and hashes would
+   pass); (b) item 4 read on the last word (1 highlighted sentence ends in an ordinary word with those letters);
+   attribution without authors; "in the margin beside it" is the bottom sheet at 390 px; the bubble of
+   `epistemic_certainty` (187 words) and the dropped one have their answers below the fold at 1440×900 until a
+   short scroll; m1 is the template owner's.
+6. **Outside a lease:** reads of this lane's own outputs (hashes, `look.json`, the screenshots, the page's text for
+   10.8). One lease (`f071373217`) ended on a slip in the lane's own counting script and printed nothing; the
+   counts of 10.7 are those of the corrected script. Every count, the grid, the freeze, the build, the checks and
+   the look ran under the leases named.
+7. **Owed after this lane (D-023, D-034, D-110 item 1):** a fresh independent audit, the loop manager's judgment
+   from the screenshots, and the operator's answer on `MV-43-release`. Nothing is linked live, and nothing is
+   shown to the operator by this lane.
+
+seen (third build): private `/work/embed-write/output/moves/mv124c-r313/freeze.json`,
+`…/preview-root/pages/scheme-public-r313-c.html`, `…/look/look.json`.
