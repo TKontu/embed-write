@@ -6442,6 +6442,111 @@ class TestBuildDevLog(unittest.TestCase):
         self.assertIn(" Not named here: 40 rows in progress, 10 merged results.", shortest)
         self.assertEqual(build_dev_log.over_caps(shortest), [])
 
+    def _check_progress_line(
+        self, page: str, states: dict[str, bool], index: dict[str, str], covered: set[str]
+    ) -> list[str]:
+        """The in-progress line of `page` accounts for every row it is due; returns the rows in progress.
+
+        A group without a row is left out of the line (LP-26). The line has two forms: it names rows
+        under the label of their group and counts the rest, or, at its shortest, it only counts.
+        """
+        from scripts import build_dev_log
+
+        progress = build_dev_log.in_progress_rows(states, index, covered)
+        in_order = [item for group, _label in build_dev_log._PROGRESS_GROUPS for item in progress[group]]
+        # Which rows are due is said here once more, so that a sorting that forgets one is seen.
+        watched = {item for item in {*states, *index} if build_dev_log._watched(item)}
+        merged = {item for item in watched if index.get(item) == "results"}
+        is_open = {item for item in watched - merged - build_dev_log._HELD_ROWS if states.get(item) is False}
+        self.assertEqual(sorted(in_order), sorted(is_open))
+        self.assertEqual(sorted(progress["uncovered"]), sorted(merged - covered))
+
+        next_p = self._paragraph(page, "Next")
+        shortest = re.search(r" Not named here: ([^.]*)\.", next_p)
+        if shortest:
+            counts = {noun: int(n) for n, noun in re.findall(r"(\d+) (row|merged result)s?\b", shortest.group(1))}
+            due = {"row": len(is_open), "merged result": len(merged - covered)}
+            self.assertEqual(counts, {noun: n for noun, n in due.items() if n})
+        named: list[str] = []
+        kinds = {"frozen": "freeze", "page": "page", "other": "other", "open": None, "uncovered": "results"}
+        for group, label in (*build_dev_log._PROGRESS_GROUPS, ("uncovered", build_dev_log._MERGED_LABEL)):
+            seg_m = re.search(rf" {label}: ([^.]*)\.", next_p)
+            self.assertEqual(seg_m is not None, bool(progress[group]) and not shortest, label)
+            if seg_m is None:
+                continue
+            items = re.findall(r"(?:MV|OOD)-\d+", seg_m.group(1))
+            rest = re.search(r"\+(\d+) more$|^(\d+) rows?$", seg_m.group(1))
+            self.assertEqual(len(items) + int(rest.group(1) or rest.group(2) if rest else 0), len(progress[group]), label)
+            self.assertTrue(set(items) <= set(progress[group]), label)
+            for item in items:
+                self.assertEqual(index.get(item), kinds[group], f"{item} stands under {label!r}")
+                if group != "uncovered":
+                    named.append(item)
+                    self.assertIs(states.get(item), False, f"{item} is shown as in progress but is not an open tracked row")
+        self.assertLessEqual(len(named), build_dev_log._MAX_ROWS_NAMED)
+        self.assertEqual(sorted(named), sorted(set(named)))
+        return in_order
+
+    def test_an_empty_group_is_left_out_in_every_form_of_the_line_and_a_dropped_row_is_caught(self) -> None:
+        # LP-26: the only row with a record of another kind got its results record, and the page was
+        # so full that the line took its shortest form. The group was rightly empty, and the live
+        # test failed. Here the same move is made on the pinned state, in both forms of the line.
+        from unittest import mock
+
+        from scripts import build_dev_log
+
+        covered = {entry["item"] for entry in build_dev_log._READING_CATALOG}
+        named, shortest = build_dev_log._MAX_ROWS_NAMED, 0
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            repo = _copy_fixture(tmp_path / "repo")
+            discovery = repo / "docs" / "discovery"
+
+            def check(form: int, out: str) -> tuple[str, list[str]]:
+                states, index = build_dev_log.parse_row_states(repo), build_dev_log.parse_record_index(repo)
+                with mock.patch.object(build_dev_log, "_MAX_ROWS_NAMED", form):
+                    _res, page = self._build(repo, tmp_path / out)
+                    return self._paragraph(page, "Next"), self._check_progress_line(page, states, index, covered)
+
+            def lost(form: int, out: str, **broken: object) -> None:
+                with mock.patch.multiple(build_dev_log, **broken), self.assertRaises(AssertionError):
+                    check(form, out)
+
+            (discovery / "fixture-mv126-advice-r313.md").write_text("# MV-126 · Fixture advice\n", encoding="utf-8")
+            (discovery / "fixture-mv124-page-r313.md").write_text("# MV-124 · Fixture page\n", encoding="utf-8")
+            rows = ["OOD-07", "MV-124", "MV-126", "OOD-08"]
+            line, in_order = check(named, "before-named")
+            self.assertIn(" Record of another kind: MV-126.", line)
+            self.assertEqual(in_order, rows)
+            self.assertEqual(check(shortest, "before-shortest"), (" 0/12 gates read passed. Not named here: 4 rows in progress.", rows))
+
+            (discovery / "fixture-mv126-results-r313.md").write_text("# MV-126 · Fixture run: Step 2 Results\n", encoding="utf-8")
+            rows.remove("MV-126")
+            line, in_order = check(named, "after-named")
+            self.assertNotIn("Record of another kind", line)
+            self.assertEqual(in_order, rows)
+            self.assertEqual(
+                check(shortest, "after-shortest"),
+                (" 0/12 gates read passed. Not named here: 3 rows in progress, 1 merged result.", rows),
+            )
+
+            # A builder that loses a row is caught in both forms: a line that leaves one out (each
+            # group, and the merged results), and a sorting of the rows that forgets one.
+            line_of, sort_of = build_dev_log.progress_line, build_dev_log.in_progress_rows
+            for form in (named, shortest):
+                for group in ("frozen", "page", "open", "uncovered"):
+                    with self.subTest(form=form, lost=group):
+                        lost(
+                            form,
+                            f"line-{form}-{group}",
+                            progress_line=lambda progress, names: line_of({**progress, group: progress[group][1:]}, names),
+                        )
+                        lost(
+                            form,
+                            f"sort-{form}-{group}",
+                            in_progress_rows=lambda *args: {**(rows := sort_of(*args)), group: rows[group][1:]},
+                        )
+
     def test_live_build_holds_what_stays_true_when_main_moves(self) -> None:
         # The one test that builds from the live checkout (D-123 item 6). It asserts shape, caps,
         # privacy and agreement of the page with the parser at this moment. It holds no literal of
@@ -6504,21 +6609,7 @@ class TestBuildDevLog(unittest.TestCase):
         # No row is shown as in progress whose results record exists; each one is an open tracked
         # row, and it stands under the label of the kind of record the checkout holds for it.
         states = build_dev_log.parse_row_states(REPO_ROOT)
-        progress = build_dev_log.in_progress_rows(states, index, set(catalog))
-        next_p = self._paragraph(page, "Next")
-        named: list[str] = []
-        kinds = {"frozen": "freeze", "page": "page", "other": "other", "open": None}
-        for group, label in build_dev_log._PROGRESS_GROUPS:
-            seg_m = re.search(rf" {label}: ([^.]*)\.", next_p)
-            self.assertEqual(seg_m is not None or " Not named here: " in next_p, bool(progress[group]), label)
-            for item in re.findall(r"(?:MV|OOD)-\d+", seg_m.group(1)) if seg_m else []:
-                named.append(item)
-                self.assertEqual(index.get(item), kinds[group], f"{item} stands under {label!r}")
-                self.assertIs(states.get(item), False, f"{item} is shown as in progress but is not an open tracked row")
-        in_order = [item for group, _label in build_dev_log._PROGRESS_GROUPS for item in progress[group]]
-        self.assertLessEqual(len(named), build_dev_log._MAX_ROWS_NAMED)
-        self.assertEqual(sorted(named), sorted(set(named)))
-        self.assertTrue(set(named) <= set(in_order))
+        in_order = self._check_progress_line(page, states, index, set(catalog))
         self.assertIn(f"; {len(in_order)} rows in progress</h1>", page)
         # Each newest result on the page comes from a record in the checkout (shape only, no figure).
         for item in re.findall(r"\(((?:MV|OOD)-\d+)\):", self._paragraph(page, "Newest results")):

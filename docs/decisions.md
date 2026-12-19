@@ -2176,3 +2176,33 @@ expert judged anything; none is gate evidence.
   5. **Reported beside MV-132's panel,** never counted into its end: Sonnet with each judge and each local reader. It decides nothing about the wording.
 - **What stands in every record:** Claude Opus wrote the wording advice (D-133) and Claude lanes wrote the candidate wordings, so **a Claude judge is not independent on which wording is better**. It is worth more on the sentences on which Qwen and Gemma differ (use two), and later for MV-130 and MV-131, each with a freeze of its own.
 - **Overturn:** the operator for the limits; the loop-manager for the design (D-031).
+
+## D-148 — The definition round goes on to its second and last round: what the one amendment may do (2026-12-19, planner, supervised round 2 after round 261, with the loop-manager's input; delegated, D-031; under D-132, D-133 and D-140, after round 1 was scored and before any sentence of round 2 is read)
+
+- **Round 1 (PR #1672; D-023 audit `issuecomment-7870652618`, `3,161` values recomputed, `0` differ):** agreement of the two local readers is `0.621` for P, `0.633` for M and `0.659` for C. M passes every bar. C misses one: Gemma gets `7` of the nine 1(c) cases right and needs `8`. The frozen rule asks for round 2; M is the wording that stays if C2 does not take over.
+- **Counts the planner has to state:** D-143 item 2: `249` of `249` repeated sentences have a role in both readings, for each reader (bar `95 %`), so round 1 is measured. D-141 item 1: `338` of `343` certainty cues (bar `326`), measured; `epistemic_certainty` becomes the word list. Both marks of D-134 keep their present wording.
+- **Decided:**
+  1. **The bar stays.** No exception for C after its figures were seen.
+  2. **Round 2 is read.** It costs about `2` hours of the two readers and no money. Ending in M now would give up a wording that may be better, for a miss of one case.
+  3. **The amendment stays inside the freeze.** It may change only limitation and finding: definition, question, examples, near misses, and the rule of one against the other. The right label of both missed cases is finding, so the two rules (what the work proves is a finding; "indicates that" alone is no causal link) may be made clearer in finding's own text. Finding's rules against background and against explanation stay closed.
+  4. **The named pair is a tie.** Under C, limitation is confused with finding `30` times and with background also `30` times. The code took finding because it stands first in the list of roles. No rule for a tie was written down; the frozen code's choice stands and is said openly.
+  5. **The cases are known.** C2 is written by someone who knows the nine cases and the two misses. No check sentence, paraphrase or look-alike goes into the wording, and every record says that C2's share on the nine cases is weaker evidence than C's was.
+  6. **If C2 misses, M is frozen** with weak labels shown as weak. There is no third round (D-132).
+- **A warning no guard sees:** `83` of the `852` sentences on which the readers disagreed under P became agreed background under C (`34` under M). In `60` of them Gemma already said background and Qwen followed; Qwen had said method `26` times and finding `13` times. Counted as still disagreeing, a worst case after the fact, C's gain over P falls from `+0.037` to `+0.000` (`-0.024` to `+0.025`). Against a pure fallback: on the sentences where nobody says background, kappa also rises, from `0.707` to `0.731`. The record and the operator's page (MV-124) say this in plain words, and the same count is given for C2.
+- **Order:** the amendment (lane A597), its own D-034 audit, at most one repair (D-141 item 3), the merge, then the readers. The outside judges' answers stay sealed until the wording is final (D-146 item 5).
+- **Overturn:** the loop-manager (D-031); the operator for D-132.
+
+## D-149 — Two outside judges failed their trial on technical grounds: one repair and a second trial for these two (2026-12-19, planner, supervised round 2 after round 261, on the loop-manager's finding; delegated, D-031; under D-146, whose operator's words are "just execute the judge tests")
+
+- **What happened (admission of MV-132, 16:58Z):** MiniMax-M3 is admitted (rule check `79` of `84`, nine cases `9` of `9`, repeat `0.883`, bar `0.88`). DeepSeek and Kimi failed the trial of `16` calls and were asked nothing more, so **no label quality is known for either**.
+  - **Kimi, `0` of `16`:** all replies finished normally with about `10` tokens. The frozen check takes any nonzero count of reasoning tokens as thinking. Three synthetic sentences that the loop-manager sent by hand, outside the ledger, gave the plain label, an empty reasoning text and a count of `1`.
+  - **DeepSeek, `14` of `16`:** two replies were cut at `128` tokens; `15` were needed. What stood in the two replies is not known.
+- **Decided:**
+  1. **They are repaired, not dropped.** Thinking now means: a non-empty reasoning text, a thinking tag in the reply, or more than `4` reasoning tokens. An empty block is counted with a token or so; four tokens hold no reasoning. The reply limit for the two is `1024`. **The parser stays:** a reply that explains itself and gives no plain label still fails.
+  2. **A fresh trial and admission for these two only,** with the same sentences, prompts and bars. The old rows are kept and reported beside. One repair: what fails now is out for this row.
+  3. **MiniMax is untouched.** It stays at `128` (`0` of its `628` replies were cut) and starts use one at once. The record says which judge had which limit.
+  4. **The old freeze is not opened again.** It refuses a new freeze once requests exist, and rightly. The change is a small module of its own with its own record, lock, ledger and folder (lane A600), so MiniMax's reading does not hold up the two others.
+  5. **A short independent audit of the difference** before any request.
+- **Said openly in every record:** the change was made after the trial had failed. The guard, the sealing (D-146 items 5 and 6), the money stop of `150` USD for the row and "decides nothing" are unchanged.
+- **For MV-133:** the same two points go into its freeze by Planner Amendment 1 to lane A596, before its audit.
+- **Overturn:** the loop-manager (D-031).
