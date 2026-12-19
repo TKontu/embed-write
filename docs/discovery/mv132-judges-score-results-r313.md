@@ -9,8 +9,8 @@
 
 **Result: a panel of two, MiniMax-M3 and Kimi.**
 
-- **The wordings cannot be told apart by these judges.** Agreement of the judges with the local readers is 0.628 under P, 0.659 under M and 0.678 under C. C is 0.045 above P, but the interval (-0.023 to 0.112) includes 0. For M against P the panel has no figure.
-- **Where Gemma and Qwen differ, both judges side with Qwen more often:** 20 of 40 sentences, against 8 for Gemma.
+- **No difference between the wordings is shown.** Agreement of the judges with the local readers is 0.628 under P, 0.659 under M and 0.678 under C. On the sentences with a role under both, C is 0.045 above P, but the interval (-0.023 to 0.112) includes 0. For M against P and for M against C the panel has no figure.
+- **Where Gemma and Qwen differ, both judges side with Qwen more often:** 20 of 40 sentences, against 8 for Gemma. In use one, where two sentences of the question differ, it was 12 and 5 of the same 40.
 - **Judges almost never see two functions in a disputed sentence:** 1 of 40 for each.
 - **The judges are steady enough to compare groups of sentences, not to settle a single one.** Under M about a quarter of the sentences did not get the same answer three times.
 
@@ -41,7 +41,7 @@ Use one: 200 public sentences in 40 documents, three reads for each wording. Two
 | Kimi | C | 197 of 200 (0.985) | 163 (0.815) | 34 | 3 |
 
 - Every one of the 1,800 reads of each judge gave an answer (own count). A missing role always means three different answers.
-- **This is not the repeat check.** That one compared two votes on other sentences. The vote on these sentences was not repeated.
+- **This is not the repeat check.** That one compared two votes on other sentences. The same question was not voted on twice. 75 of these sentences were also voted on in use two, where two sentences of the question differ. On the 40 disputed ones the vote was the same for 31 (MiniMax) and 27 (Kimi), on the 35 others for 30 each (own count, not frozen).
 
 ## 3. Use one: agreement under P, M and C
 
@@ -161,14 +161,14 @@ Two judges are no majority. Where they differ, the panel says nothing.
 **Is an outside judge steady enough? For comparing groups of sentences, yes, with limits. For a verdict on one sentence, no.**
 
 - **The bar was passed narrowly.** MiniMax's repeat share is exactly at it (53 of 60). The freeze says that a judge with a true share of 0.84 passes in 24 % of cases.
-- **They are less steady on the hard cases, which are what MV-131 is about.** Under M in use one, all three reads were equal on these shares (own count, not frozen):
+- **Both had fewer equal reads on the hard cases, which are what MV-131 is about; the sample is too small to show it for MiniMax.** Under M in use one, all three reads were equal on these shares (own count, not frozen):
 
 | | The 40 disputed sentences of use two | The other 160 |
 | --- | ---: | ---: |
 | MiniMax | 26 (0.650) | 121 (0.756) |
 | Kimi | 24 (0.600) | 132 (0.825) |
 
-- **MV-131:** a judge can be the held-back reader that compares two ways of asking over many sentences, with three reads and an interval. "Three different answers" and "judges differ" must stay allowed results.
+- **MV-131:** a judge can be the held-back reader that compares two ways of asking over many sentences, with three reads and an interval, but only after a repeat check of its own on hard sentences: there the vote changed on 9 (MiniMax) and 13 (Kimi) of 40 when two sentences of the question changed. Here 200 sentences gave an interval of about 0.07 to each side, so a smaller difference needs more sentences. "Three different answers" and "judges differ" must stay allowed results.
 - **MV-130 asks another question,** whether grounds are stated. Steadiness on roles does not carry over. It needs an admission check of its own.
 - **Probably only MiniMax is left by then.** Kimi's provider plans to retire `kimi-k2.6` by the end of December 2026. One judge is reported alone and is no panel.
 - Only public text: nothing private may be sent.
