@@ -15,7 +15,9 @@ from pathlib import Path
 from unittest import mock
 
 from experiments import d117_ood02_deepseek_tiebreaker as tb
+from experiments import d119_mv122_production_checkpoint as mv122
 from experiments import d119_ood05_public_topup_self_consistency as mod
+from experiments import move_tagger_multi as mtm
 
 KEY = "sk-test-secret-ood05"
 SENTS = (
@@ -59,8 +61,11 @@ def _make_pool(root: Path) -> Path:
             for tpl in SENTS:
                 n += 1
                 frame.append(tpl.format(n=n))
+            # Two paragraphs, so a paragraph-local sentence index would be caught; one heading is empty.
             sections.append({"doc": doc, "section": f"sec-{s}", "domain": domain, "super_domain": sup,
-                             "paragraphs": [{"paragraph": 0, "text": " ".join(frame), "frame": frame}]})
+                             "source": "synthetic", "heading": "" if (d, s) == (0, 1) else f"Part {s}",
+                             "paragraphs": [{"paragraph": i, "text": " ".join(f), "frame": f}
+                                            for i, f in enumerate((frame[:5], frame[5:]))]})
         stretches.append({"doc": doc, "section": "sec-1", "start": 0, "end": 4, "n_sentences": 4})
         gut = sup == "gutenberg_prose"
         docs.append({
@@ -229,6 +234,22 @@ class TestStep1Blindness(Base):
             mod.verify_freeze(**self.paths)
 
 
+    def test_freeze_carries_amendment_1_and_the_row_format_of_the_reader(self):
+        mod.freeze(**self.paths)
+        frz = json.loads((self.out / "freeze.json").read_text())
+        self.assertEqual(frz["version"], "d119-ood05-public-topup-self-consistency-v2")
+        amendment = frz["planner_amendment_1"]
+        self.assertEqual(amendment["title"], "Planner Amendment 1 (pre-run)")
+        self.assertEqual(amendment["supersedes_freeze_sha256"],
+                         "6a2c374b59344a8e1a548058baa81bcb28802022afe0e8da717e7350dedc1481")
+        self.assertEqual(amendment["known_when_fixed"]["judge_replies"], 0)
+        self.assertEqual(amendment["known_when_fixed"]["role_candidates"], 837)
+        reader = mv122.SPEC["topup"]
+        self.assertEqual(frz["dataset"]["row_format"], reader["row_format"])
+        self.assertEqual(frz["dataset"]["sources"], reader["sources"])
+        self.assertTrue(set(frz["dataset"]["marks"]) <= set(mv122.MARKS))
+
+
 class TestI9(Base):
     def test_every_subcommand_refuses_paths_outside_the_public_roots(self):
         private = self.root / "private"
@@ -262,6 +283,16 @@ class TestI9(Base):
                 self._rewrite_doc(**change)
                 with self.assertRaises(ValueError):
                     mod.build_batches(**self.paths)
+
+    def test_source_needs_a_licence_and_a_host_that_belong_together(self):
+        arxiv, gut = "https://arxiv.org/html/1", "https://www.gutenberg.org/1"
+        for licence, url, want in (
+                ("CC BY 4.0", arxiv, "arxiv_cc_by"), ("CC-BY-4.0", "https://export.arxiv.org/1", "arxiv_cc_by"),
+                ("Public Domain (Project Gutenberg)", gut, "project_gutenberg"),
+                ("CC BY 4.0", gut, None), ("Public Domain (Project Gutenberg)", arxiv, None),
+                ("CC BY-SA 4.0", arxiv, None), ("CC BY 4.0", "https://example.com/arxiv.org", None)):
+            with self.subTest(licence=licence, url=url):
+                self.assertEqual(mod.topup_source({"license": licence, "url": url}), want)
 
     def test_adjudicate_is_offline_unless_opted_in(self):
         mod.freeze(**self.paths)
@@ -444,6 +475,7 @@ class TestEndToEnd(Base):
     def setUp(self):
         super().setUp()
         for name, value in (("MIN_ROLE_ACCEPTED", 8), ("ROLE_HEAD_FLOOR", 1), ("MIN_ROLE_HEADS_AT_FLOOR", 4),
+                            ("MIN_ROLE_ACCEPTED_LOWER", 8), ("ROLE_HEAD_FLOOR_LOWER", 1),
                             ("MARK_POSITIVE_FLOOR", 2), ("MARK_POSITIVE_DOC_FLOOR", 2)):
             self.patch(name, value)
 
@@ -452,8 +484,98 @@ class TestEndToEnd(Base):
         mod.build_batches(**self.paths)
         self.summary = self.adjudicate(judge)
         res = mod.evaluate(**self.paths)
-        rows = [json.loads(x) for x in (self.out / "topup_dataset.jsonl").read_text().splitlines()]
+        self.sections, rows = ([json.loads(x) for x in (self.out / name).read_text().splitlines()]
+                               for name in ("topup_dataset.jsonl", "topup_sentences.jsonl"))
         return res, rows
+
+    def assert_top_level_equals_nested(self, res):
+        self.assertEqual(res["topup_gate_verdict"], res["verdicts"]["topup_gate_verdict"])
+        self.assertEqual(res["i9_violations"], res["metrics"]["i9_violations"])
+        self.assertIs(type(res["i9_violations"]), int)
+
+    def test_mv122_reader_accepts_a_passed_run_and_refuses_the_rest(self):
+        res, rows = self.run_all(_Mock())
+        self.assert_top_level_equals_nested(res)
+        self.assertEqual(res["eligible_mark_heads"], ["epistemic_certainty", "boosted"])
+        got = mv122.load_topup(self.out, {"locked-01"})
+        self.assertEqual(got["dataset_sha256"], _sha(self.out / "topup_dataset.jsonl"))
+        self.assertEqual(got["documents"], 3)
+        self.assertEqual(len(got["sections"]), len(self.sections))
+
+        # Every accepted label arrives under the sentence it was given for, and nothing else does.
+        text = {(s["doc"], s["section"]): [x for p in s["paragraphs"] for x in p["frame"]] for s in got["sections"]}
+        table = {(t["doc"], t["section"], t["sentence"]): t for t in got["table"]}
+        want = {(r["doc"], r["section"], r["index"]): r for r in rows
+                if r["role"] or r["marks"]["epistemic_certainty"]}
+        self.assertEqual(table.keys(), want.keys())
+        self.assertTrue(any(key[2] >= 5 for key in want))  # second paragraph
+        for key, r in want.items():
+            self.assertEqual(text[key[:2]][key[2]], r["text"])
+            self.assertEqual(table[key]["role"]["A"], r["role"])
+            self.assertEqual(table[key]["marks"]["epistemic_certainty"]["A"], r["marks"]["epistemic_certainty"])
+        # The trainer's own parsers take the rows as well.
+        files = {k: self.root / f"{k}.jsonl" for k in ("sections", "table")}
+        for k, path in files.items():
+            _write_jsonl(path, got[k])
+        by_key, _ = mtm._read_sections(files["sections"])
+        self.assertEqual(len(mtm._read_table(files["table"], by_key, mv122.ROLE_CLASSES, mv122.MARKS)[0]), len(want))
+
+        with self.assertRaisesRegex(SystemExit, "private"):
+            mv122.load_topup(self.out, {"pub_doc_0"})
+        with (self.out / "topup_dataset.jsonl").open("a") as fh:
+            fh.write("\n")
+        with self.assertRaisesRegex(SystemExit, "topup_dataset_sha256"):
+            mv122.load_topup(self.out, {"locked-01"})
+
+    def test_mv122_reader_refuses_a_failed_gate(self):
+        self.patch("MIN_ROLE_HEADS_AT_FLOOR", 9)
+        res, _ = self.run_all(_Mock())
+        self.assertTrue(self.sections)
+        self.assert_top_level_equals_nested(res)
+        self.assertEqual(res["topup_gate_verdict"], "topup_gate_failed")
+        with self.assertRaisesRegex(SystemExit, "topup_gate_verdict"):
+            mv122.load_topup(self.out, {"locked-01"})
+
+    def test_i9_violation_reaches_the_top_level_and_drops_the_rows(self):
+        self.run_all(_Mock())
+        with mock.patch.object(mod, "topup_source", return_value=None):
+            res = mod.evaluate(**self.paths)
+        self.assertEqual(res["i9_violations"], len(self.manifest()["candidates"]))
+        self.assert_top_level_equals_nested(res)
+        self.assertEqual(res["topup_gate_verdict"], "topup_gate_failed")
+        self.assertEqual((self.out / "topup_dataset.jsonl").read_text(), "")
+
+    def test_section_rows_follow_the_frozen_format(self):
+        res, rows = self.run_all(_Mock())
+        pool = {(r["doc"], r["section"]): r
+                for r in map(json.loads, (self.ood / "sections.jsonl").read_text().splitlines())}
+        keys = [(s["doc"], s["section"]) for s in self.sections]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual(res["n_dataset_rows"], len(self.sections))
+        self.assertEqual(res["n_sentence_rows"], len(rows))
+        self.assertEqual(res["topup_sentences_sha256"], _sha(self.out / "topup_sentences.jsonl"))
+        self.assertGreater(res["use_limits"]["ood01_eval_sentences_as_unlabelled_context"], 0)
+        for s in self.sections:
+            src = pool[(s["doc"], s["section"])]
+            self.assertEqual(set(s), {"doc", "section", "area", "source", "heading", "paragraphs", "labels"})
+            self.assertEqual(s["area"], src["domain"])
+            self.assertEqual(s["source"], "project_gutenberg" if s["doc"] == "pub_doc_2" else "arxiv_cc_by")
+            self.assertEqual(s["heading"], src["heading"] or None)
+            self.assertEqual(s["paragraphs"], [{"text": p["text"], "frame": p["frame"]} for p in src["paragraphs"]])
+            self.assertTrue(s["labels"])
+            for label in s["labels"]:
+                self.assertEqual(set(label), {"sentence", "role", "marks"})
+                self.assertTrue(label["role"] or label["marks"])
+                self.assertTrue(set(label["marks"]) <= {"epistemic_certainty"})
+                self.assertTrue(set(label["marks"].values()) <= {"yes", "no"})
+
+    def test_results_show_planned_and_effective_floors(self):
+        res, _ = self.run_all(_Mock())
+        n = self.manifest()["counts"]["candidates"]["role"]
+        self.assertEqual(res["role_floors"], {
+            "n_role_candidates": n, "planned_role_candidates": 1350,
+            "min_role_accepted": {"planned": 8, "effective": 8},
+            "role_head_floor": {"planned": 1, "effective": 1}, "min_role_heads_at_floor": 4})
 
     def test_agreeing_judge_passes_and_dataset_is_pinned(self):
         judge = _Mock()
@@ -495,6 +617,9 @@ class TestEndToEnd(Base):
         self.assertEqual(res["verdicts"]["mark_topup_verdict"], "rare_marks_masked")
         self.assertEqual(res["eligible_mark_heads"], [])
         self.assertTrue(all(v is None for r in rows for v in r["marks"].values()))
+        self.assertTrue(self.sections)
+        self.assertTrue(all(label["marks"] == {} for s in self.sections for label in s["labels"]))
+        mv122.load_topup(self.out, {"locked-01"})
         self.assertGreater(res["metrics"]["mark_heads"]["epistemic_certainty"]["positives"], 0)
         self.assertEqual(res["verdicts"]["topup_gate_verdict"], "topup_gate_passed")
 
@@ -518,7 +643,7 @@ class TestVerdicts(unittest.TestCase):
         "role_read_coverage": 0.99, "mark_read_coverage": 0.99, "i9_violations": 0,
         "eval_sentence_overlap": 0, "actual_spend_usd": 5.0, "run_cap_usd": 10.0,
         "smoke_passed": True, "budget_halted": False, "role_acceptance_rate": 0.8,
-        "n_role_accepted": 900, "n_role_heads_at_floor": 8,
+        "n_role_candidates": 1350, "n_role_accepted": 900, "n_role_heads_at_floor": 8,
         "mark_heads": {h: {"agreement": 0.97, "positives": 40, "positive_docs": 15}
                        for h in ("epistemic_certainty", "boosted")},
     }
@@ -541,6 +666,28 @@ class TestVerdicts(unittest.TestCase):
                          "boosted_only_ready")
         self.assertEqual(self.gate(mark_heads={"epistemic_certainty": low, "boosted": low})["mark_topup_verdict"],
                          "rare_marks_masked")
+
+    def test_role_floors_follow_the_number_of_candidates(self):
+        self.assertEqual(mod.PLANNED_ROLE_CANDIDATES, 1350)
+        for n, want in ((837, (310, 25)), (838, (311, 25)), (1350, (500, 40)), (5000, (500, 40)),
+                        (675, (250, 20)), (100, (250, 20)), (1, (250, 20))):
+            with self.subTest(n=n):
+                self.assertEqual(mod.role_floors(n), want)
+        for bad in (None, 0, -1, True, False, 837.0, float("nan"), "837"):
+            with self.subTest(bad=bad):
+                self.assertIsNone(mod.role_floors(bad))
+                v = self.gate(n_role_candidates=bad)
+                self.assertEqual(v["run_integrity_verdict"], "valid_run")
+                self.assertEqual(v["role_topup_verdict"], "role_topup_insufficient")
+                self.assertEqual(v["topup_gate_verdict"], "topup_gate_failed")
+        missing = {k: v for k, v in self.GOOD.items() if k != "n_role_candidates"}
+        self.assertEqual(mod.evaluate_verdicts(missing)["topup_gate_verdict"], "topup_gate_failed")
+
+    def test_verdict_uses_the_effective_floor(self):
+        self.assertEqual(self.gate(n_role_candidates=837, n_role_accepted=310)["topup_gate_verdict"],
+                         "topup_gate_passed")
+        self.assertEqual(self.gate(n_role_candidates=837, n_role_accepted=309)["topup_gate_verdict"],
+                         "topup_gate_failed")
 
     def test_integrity_is_fail_closed(self):
         nan, inf = float("nan"), float("inf")
