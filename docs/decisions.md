@@ -2143,3 +2143,19 @@ expert judged anything; none is gate evidence.
 - **Left to rules for Step 2a (minor 4, 5, 7):** no repeated runs against http 5xx; a trial that failed in an outage is reported as an outage, and the planner decides; `score-admission` never runs beside `admission`; a judge that fails for money is reported as that. Above about `0.377` tokens a byte both would.
 - **How it reaches the freeze:** Planner Amendment 2 to lane A593, then an audit of the difference. No judge has been asked.
 - **Overturn:** the loop-manager (D-031); I9 stands above it.
+
+## D-146 — Cost no longer decides the judge tests: three judges, all 200 sentences, and use one at once (2026-12-19, operator ruling via loop-manager, 14:30Z; the design by the planner, supervised round 2 after round 261, D-031; before any request)
+
+- **Operator's words:** "DO not worry about the budget. just execute the judge tests". **The loop-manager's reading, kept by the planner:** for MV-132 the row's `10` USD cap does not hold, nor the `50` USD total where it would stop this row. It is about money and speed, not about the private-text guard or the audit.
+- **Replaces** D-144 items 1, 2 and 4, D-139 item 5 and the cost limit of D-138 and D-139, for this row only. Other paid rows keep D-117's total; this row's spending is logged and counted apart.
+- **Decided:**
+  1. **Three judges again:** DeepSeek, MiniMax-M3 and Kimi (`kimi-k2.6`, the operator supplied its key). If one fails admission or goes away, the others go on. Kimi's retirement at the end of December matters for later rows only.
+  2. **DeepSeek is `deepseek-v4-pro`,** chosen once, before any answer is read. Price was the only reason for `deepseek-flash`. It is the larger model and the one that D-138's figures belong to (`0.8067`, `0.7354`, under another way of asking); no record here compares the two. It also labelled the public top-up (OOD-05), which is stated and does not touch the comparison of wordings. If its documentation does not allow thinking off with a set temperature, `deepseek-flash` stays.
+  3. **All `200` sentences for every admitted judge,** none cut for money. A slow judge does not hold up the others.
+  4. **A technical stop only,** against a loop or a retry storm: `3` times the module's own estimate for each judge and phase, and `150` USD for the row. The planner expects about `49` USD at `0.25` tokens a byte, and about `68` at `0.35`. The real spending is logged for every request.
+  5. **Use one starts as soon as admission is closed.** It waited for MV-127 only to save a third of its cost. It reads the three wordings P, M and C on the same sentences. **Nobody reads its answers before MV-127's wording is final,** round 2 included: the code gives no figure and prints no label until then, and no one who writes or audits a wording opens them. An amended wording (C2) would be read afterwards on the same sentences.
+  6. **Use two starts when MV-127's round 1 has its final score,** because it needs the two local readers' answers: on the wording that is then frozen or, if round 2 is asked for, on the best of round 1. Its answers stay unread in the same way.
+  7. **D-145 stands and goes further:** an instruction is also compared, by the code, with every section of the three private documents, not only with the sampled rows.
+- **Unchanged:** public and synthetic text only; the three admission bars; the panel informs and decides nothing about the wording; one independent audit before any request.
+- **How it reaches the freeze:** Planner Amendment 3 to lane A593. Its second amendment (D-145) was delivered at `395da7d7` before this ruling arrived; the audit that had begun was stopped, and one audit now covers both.
+- **Overturn:** the operator; the loop-manager for the design (D-031).
