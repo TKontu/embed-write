@@ -1908,6 +1908,30 @@ expert judged anything; none is gate evidence.
 - **Before the operator gets a link:** an independent D-023 audit on Opus, then the loop-manager's own look in a browser. Nothing is linked live before that.
 - **Unchanged:** D-100 (the answers are a touchpoint, not ground truth), D-079, D-080, D-119, D-121 item 2, I9. **Overturn:** items 1 to 3 the operator; the page's rule the loop-manager (D-031).
 
+## D-132 — The label definitions are closed before any more downstream work (2026-12-19, operator ruling via loop-manager, 07:50Z; the round's design by the planner, D-031)
+
+*(Placed beside D-130, whose page it postpones. D-128 is reserved for PR #1660 and D-131 for PR #1662.)*
+
+- **Operator's words:** "Are the role / mark definitions now strong, precise and clear enough? Are we frozen on them? we should not focus on downstream if that is still open."
+- **Answer from the records: no, they are still open.**
+  1. The wording MV-122 was trained on (`experiments/d112_v3_scheme.py`) contradicts itself: `report_finding_or_observation` takes in "or cited empirical work" and `describe_method_or_procedure` "or a cited study's protocol", while `provide_background_or_context` is reserved for external prior literature. D-117's advisory named this in its section 1(c).
+  2. The advisory's tie-breaker rules reached the cloud judge's prompt (OOD-02) and, through it, OOD-05's `639` public top-up labels. They never reached the two local readers or the discovery rows. **So the top-up and the discovery rows follow two different role wordings.**
+  3. Agreement of the two readers: `define_or_classify` `0.540` (MV-67) and `0.588` (MV-78), background `0.509` and `0.576`, all roles `0.613` and `0.653`; `0.599` on public text (OOD-01). The larger and later MV-78 is better than MV-67, but the same two roles stay under `0.60`.
+  4. `epistemic_certainty`: the `0.46` on public text was measured with the old `boosted` wording. The new wording has passed twice on private text, `0.693` (MV-71) and `0.713` (MV-73), and was never read by the two readers on public text. Most training rows still carry the old wording.
+  5. No person has looked at the scheme.
+- **Ruled:**
+  1. Closing the definitions is the top priority. No new downstream work that depends on the scheme starts before that. Running lanes finish.
+  2. One definition round (row MV-127), frozen before it runs (D-034): contradictions removed, the 1(c) rules applied, `define_or_classify` and `epistemic_certainty` kept, reworded or dropped. The seven strong marks stay word for word. Both local readers read the new and the present wording on the same sentences, none of them used to write the wording. The pass bar and the limit on rewording rounds are fixed beforehand.
+  3. The 15-minute page (D-130) is built with the resulting wording, so the operator looks once. Then the scheme is frozen by decision. Relabelling and retraining follow only where the wording changed.
+  4. MV-123 Step 2 stays unauthorized and its freeze waits for the final wording.
+  5. One bounded strong-model consultation on the wording is allowed. Fable's limit is out, so it runs on Opus (D-127). Reason on record: a critical question with much downstream.
+- **Held until the scheme is frozen:** product wiring of the role and mark models; rescues for G-05 to G-08; OOD-07; any retraining or new labels under the present wording; the merge of MV-123's freeze (PR #1655); showing or auditing a page with the present wording.
+- **Running, left to finish:** A582 (MV-123 freeze v3; kept as a branch, rebuilt on the final wording), A585 (MV-126 Step 2; its answer holds for the present labels only, and item 2 above limits what it can say), A586 (MV-124 page; its builder is kept, its page is not shown).
+- **Judged independent of the scheme:** loop and tooling rows (LP-22, PR #1660, PR #1662) and the development log. OOD-07 scores repetition and reads no role label, but the ruling names it, so it is held.
+- **The end is built in (planner):** at most two wording rounds, the second on fresh sentences. A label that still fails after the second is merged, dropped or shown as weak by a rule fixed in the freeze. No third round without the operator.
+- **What agreement cannot show:** two models can agree and both be wrong. MV-71 also warns that a wider rewording can lower agreement (`-0.022` overall). The freeze needs a check against that.
+- **Unchanged:** D-079, D-080, D-100, D-126, D-129, I9. **Overturn:** the ruled items the operator; the round's design the loop-manager (D-031).
+
 ## D-127 — Every round, lane and subagent names its model; Fable only where it is chosen (2026-12-19, operator ruling via loop-manager, 06:06Z)
 
 - **Ruling (operator's words):** "Ensure we are not using fable nondeliberatly in the loop."

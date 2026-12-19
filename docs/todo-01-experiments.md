@@ -551,6 +551,7 @@ documentation row does not change `experiments/gates/` or unlock any product fla
   - **Step 1 (CPU, blind, review-gated, D-034):** freeze new paraphrases of OOD-04's `240` planted public sentences, with OOD-04's prompt and checks, by at least one local model outside the Qwen family (`gemma-26b`; a second family if one is served); the cut-off `5.5625` unchanged; OOD-04's recap and topical pairs reused as scored. Primary reading: recall on the new paraphrases, paired by sentence with the stored Qwen ones, whole-document bootstrap; one exhaustive verdict with the margin fixed before any paraphrase exists. Rejected paraphrases are counted, not replaced.
   - **Step 2 (after the freeze is audited and merged):** generate under an `llm=` lease, score the zero-shot NLI on one GPU, evaluate, record, D-023 audit.
   - **What it decides:** whether `5.5625` stays the candidate for the G-04 fast layer. Unintentional repetition by real writers stays open; not a gate pass.
+  - **held (D-132, 2026-12-19):** not started before the label definitions are closed (MV-127), as the operator named it. It reads no role label.
 
 ---
 
