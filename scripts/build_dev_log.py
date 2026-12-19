@@ -722,6 +722,18 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-138 outside judges on public sentences of MV-127's round 1",
     },
     {
+        "item": "MV-133",
+        "path": "docs/discovery/mv133-claude-score-results-r313.md",
+        # Which of the two Claude models was admitted stands in the record of the admission.
+        "beside": "docs/discovery/mv133-claude-judge-results-r313.md",
+        "kind": "mv133_claude_judge",
+        "gate": "D-147",
+        "lead": "Claude Sonnet as outside judge",
+        "ended": "Sonnet is reported beside the others",
+        "limit": "steady is not the same as right",
+        "scope": "D-147 Claude Sonnet 5.5 on MV-132's public sentences, reported beside its panel",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -994,6 +1006,21 @@ def parse_todo_md(todo_path: pathlib.Path, milestones_limit: int = DEFAULT_MILES
         start_floor_usd = spend_match.group(2)
         spend_usd = spend_match.group(3)
 
+    # What the outside judges cost is counted apart from that cap, in a sentence on the same line. The
+    # page shows it only while the sentence is there; every amount in it must be a judge's, because
+    # the page calls them so. Otherwise the build stops.
+    judges_usd: list[str] = []
+    apart_match = re.search(
+        r"^\*\*DeepSeek spend on this line .*?\*\*Counted apart from this cap:\*\*(.*)$", text, flags=re.MULTILINE
+    )
+    if apart_match:
+        judges_usd = re.findall(r"\bjudge[^`]*`([0-9]+\.[0-9]+)`(?: of `[0-9.]+`)? USD", apart_match.group(1))
+        if not judges_usd or len(judges_usd) != apart_match.group(1).count("USD"):
+            raise SystemExit(
+                "dev-log: docs/todo.md: wanted only amounts of outside judges (judge ... `<x.xx>` USD) after "
+                f"'Counted apart from this cap:', found {apart_match.group(1).strip()!r}. The build stops."
+            )
+
     # Recent R313 parts
     part_re = re.compile(r"^- \*\*R313, part (\d+) \(([^)]+)\):\*\*\s*(.*)$")
     milestones: list[dict[str, Any]] = []
@@ -1039,6 +1066,7 @@ def parse_todo_md(todo_path: pathlib.Path, milestones_limit: int = DEFAULT_MILES
         "spend_usd": spend_usd,
         "cap_usd": cap_usd,
         "start_floor_usd": start_floor_usd,
+        "judges_usd": judges_usd,
         "milestones": recent_milestones,
         "latest_part": recent_milestones[0]["part"] if recent_milestones else 0,
         "latest_date": recent_milestones[0]["date"] if recent_milestones else "unknown",
@@ -1144,7 +1172,7 @@ _HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
 # moves to the table only, then the next oldest. The newest result always keeps its sentence.
 # The budget is no cap of its own: it is what leaves the page of the usual docs state 250 B or
 # more under the byte cap of `PAGE_CAPS`, with a table row for each result of the paragraph. It
-# holds four sentences since the table lost its typed rows of MV-69 to MV-77 (base-size runs,
+# holds up to four sentences since the table lost its typed rows of MV-69 to MV-77 (base-size runs,
 # overtaken by MV-76 to MV-84) and of MV-83 to MV-116 and OOD-02 (rescue runs in codes). The
 # records of those rows stay where the provenance pointer says.
 _TLDR_NEWEST = 4
@@ -5031,6 +5059,63 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "outcome": entry["limit"],
         }
 
+    if kind == "mv133_claude_judge":
+        rec = _Record(rel_path, text)
+        beside = repo_root / entry["beside"]
+        if not beside.is_file():
+            raise SystemExit(
+                f"dev-log: {entry['beside']}: wanted the admission record of {entry['item']}, found no such file. "
+                "The page claims to cover this row, so the build stops."
+            )
+        admission = _Record(entry["beside"], sanitize_text(beside.read_text(encoding="utf-8")))
+        rec.fig(r'\*\*Result: "(%s)"\.\*\*' % entry["ended"])
+        admission.fig(r"\| End \| all three \| \*\*(admitted)\*\* \| \*\*not admitted\*\* \|")
+        steady_re = r"\*\*Sonnet is steady\.\*\* In the repeat check (\d+) of (\d+) votes were equal"
+        equal, n_votes = rec.fig(steady_re), rec.fig(steady_re, 2)
+        bar = admission.fig(r"\| Repeat check, voted: equal of %s \| (\d+) of %s \| passed \| \*\*failed\*\* \|" % (n_votes, n_votes))
+        side_re = r"Sonnet sides with Qwen more often:\*\* (\d+) of (\d+) sentences, against (\d+) for Gemma"
+        qwen, n_hard, gemma = (rec.fig(side_re, g) for g in range(1, 4))
+        use_re = r"Use one: (\d+) public sentences in (\d+) documents"
+        n_sent, n_docs = rec.fig(use_re), rec.fig(use_re, 2)
+        gap_re = r"\| Mean of these two \| ([+-][0-9.]+) \((-[0-9.]+) to (\+[0-9.]+)\), (\d+) \| [+-][0-9.]+ \(-[0-9.]+ to \+[0-9.]+\), \d+ \|"
+        # How the record and its audit (PR #1685) say the result may be read, each in the record's own words.
+        kept = rec.fig(r"It decides nothing about the wording: (M) stays")
+        rec.fig(r"(This does not show that Qwen is right)")
+        rec.fig(r"(\*\*No difference between the wordings is shown\.\*\*)")
+        rec.fig(r"(Sonnet is not independent on this question: Claude Opus wrote the wording advice and Claude lanes wrote the candidates)")
+        rec.fig(r"(\*\*Steadiness is not correctness\.\*\*)")
+        rec.fig(r"How steady it is on a window of two to four sentences, [^\n]*(has not been measured)")
+        rec.fig(r"(No judge is supported for a verdict on a single sentence)")
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: decides nothing about the wording, {kept} stays (repeat check {equal} of {n_votes} votes equal, "
+                f"bar {bar}; {entry['limit']}; M minus P {rec.fig(gap_re)} [{rec.fig(gap_re, 2)}, {rec.fig(gap_re, 3)}] on "
+                f"{rec.fig(gap_re, 4)} sentences, not independent on the wording; on {n_hard} disputed sentences with Qwen {qwen}, "
+                f"with Gemma {gemma}; Haiku not admitted) (D-023 audited; windows of two to four sentences not measured; no judge "
+                "supported for a verdict on a single sentence; not a gate pass)."
+            ),
+            "population": f"{n_sent} public sentences of {n_docs} public documents ({rec.fig(r'\*\*The row\*\* \| ([0-9.]+) \|')} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; one cloud model beside two local ones on public text; no expert judgment)",
+            "source": rel_path,
+            "verdict": "decides nothing;",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"repeat {equal}/{n_votes}; Qwen {qwen}, Gemma {gemma} of {n_hard}",
+            "tldr": (
+                f"in a repeat check {equal} of {n_votes} votes were the same (bar ≥ {bar}), but {entry['limit']}; where the readers "
+                f"differ, it sides with Qwen on {qwen} of {n_hard} public sentences, with Gemma on {gemma}, which does not show that Qwen is "
+                "right; no difference between the wordings is shown, and it is not independent there, because Claude wrote the "
+                "candidate wordings; steadiness on windows of several sentences was not measured; Haiku was not admitted; no judge is "
+                "supported for a verdict on a single sentence"
+            ),
+            "docs": n_docs,
+            "docs_said": "public",
+            "outcome": f"the wording stays {kept}",
+        }
+
     if kind == "mv112_g07_modernbert_xenc_rescue":
         v_bar = _extract_first_match(text, (r"\|\s*`g07_2_xenc_rescue_bar_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "no_gain_over_mv110"
         v_fs = _extract_first_match(text, (r"\|\s*`g07_2_fast_xenc_vs_slow_llm_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "slow_llm_beats_fast_xenc_significantly"
@@ -5849,6 +5934,9 @@ def render_html(
     cap_usd = todo_data["cap_usd"]
     cap_usd_fmt = str(Decimal(cap_usd).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
+    judges = " + ".join(f"${html.escape(usd)}" for usd in todo_data.get("judges_usd", []))
+    judges_meta = f"<div><dt>Outside judges, counted apart</dt><dd>{judges} USD</dd></div>" if judges else ""
+
     readings_by_item = {r["item"]: r for r in readings}
     mv67_r = readings_by_item.get("MV-67", {}).get("reading", "")
     mv71_r = readings_by_item.get("MV-71", {}).get("reading", "")
@@ -5973,7 +6061,7 @@ def render_html(
 <p class="kicker">Dev log</p>
 <h1>Audited through {covers}; {n_in_progress} rows in progress</h1>
 <p class="subtitle">LLM-built; 0 expert.</p>
-<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div>{built_meta}<div><dt>DeepSeek</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
+<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div>{built_meta}<div><dt>DeepSeek</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div>{judges_meta}</dl>
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
