@@ -27,9 +27,12 @@ the section's heading.
 The short form (D-130: at most 15 minutes for reading and answering together): ``"short": true``, and on every
 candidate and every dropped one ``"plain"``, one plain sentence of at most 25 words. Each label then has exactly one
 question, at its first example in the text, with its plain sentence; a further example shows the label and asks
-nothing; optional on every candidate or on none, ``"firm"``, one short sentence on how far two readers agree, stands
-after the plain one; a candidate with ``"proposed": true`` is not in the scheme yet, is called a candidate and has the
-answers "Leave out" and "Add"; the full wording (definition, test, note, fields) is an item of the left margin beside the question, which
+nothing; optional on every candidate or on none, ``"firm"``, one short sentence on how far two readers agree, stands on
+a line of its own between the plain sentence and the question (the template's ``fields``, which it shows there);
+optional ``"aside"``, one sentence of at most 15 words on the examples, follows the plain one; a candidate with
+``"proposed": true`` is not in the scheme yet, is called a candidate and has the answers "Leave out" and "Add"; one with
+``"accepted"``, the date, and no ``question`` is settled: it is shown like the others, says so, takes a note and asks
+nothing; the full wording (definition, test, note, fields) is an item of the left margin beside the question, which
 the template folds to its title until it is clicked. ``estimate`` gives the time the page takes and ``build`` refuses
 above ``SHORT_LIMIT``. Names stand with spaces for underscores, so that the template can break a long one.
 
@@ -82,14 +85,16 @@ PARTS = ('name', 'definition', 'test', 'question')
 DROPPED_PARTS = ('name', 'definition', 'test', 'reason')
 SOURCE_PARTS = ('title', 'url', 'licence')
 SHORT_LIMIT = 13 * 60  # seconds, for reading and answering; the ruling (D-130) is at most 15 minutes for the whole
-WORDS_A_MINUTE, SECONDS_A_QUESTION, PLAIN_WORDS, FIRM_WORDS = 200, 15, 25, 12
-SHORT_SUBTITLE = ('Language models proposed these {count} labels. Click a highlighted sentence to see its label: is it '
-                  'one thing, worth having and well named? One click answers; a comment is optional. The text is '
+WORDS_A_MINUTE, SECONDS_A_QUESTION, PLAIN_WORDS, FIRM_WORDS, ASIDE_WORDS = 200, 15, 25, 12, 15
+SHORT_SUBTITLE = ('Language models proposed these {count} labels{accepted}. Click a highlighted sentence to see its '
+                  'label: is it one thing, worth having and well named? One click answers; a comment is optional. The text is '
                   'rough as converted.')
+SHORT_ACCEPTED = ' ({accepted} already accepted; {asked} ask one question each)'
 SHORT_DROPPED_QUESTION = 'Leave it dropped?'
 SHORT_DROPPED_HEADING = 'Dropped from the scheme'
 _ADDRESS = re.compile(r'https?://\S+')
 _SHA256 = re.compile(r'[0-9a-f]{64}')
+_DATE = re.compile(r'\d{1,2} [A-Z][a-z]+ \d{4}')
 
 
 def _keys(value, what, required, optional=()) -> dict:
@@ -140,16 +145,25 @@ def _short(data) -> bool:
 def _candidates(data) -> dict:
     """{name: candidate}, in the input's order."""
     out, plain = {}, ('plain',) * _short(data)
-    more = ('firm', 'proposed') if plain else ()
+    more = ('firm', 'proposed', 'accepted', 'aside') if plain else ()
     for n, entry in enumerate(_list(data['candidates'], 'candidates'), 1):
-        _keys(entry, f'candidate {n}', ('kind', *PARTS, *plain), ('note', 'fields', 'definition_only', *more))
+        settled = bool(plain) and isinstance(entry, dict) and 'accepted' in entry
+        parts = [k for k in PARTS if not (settled and k == 'question')]
+        _keys(entry, f'candidate {n}', ('kind', *parts, *plain), ('note', 'fields', 'definition_only', *more))
         if entry['kind'] not in ('role', 'mark'):
             raise Refusal(f'refused: candidate {n}: kind is neither role nor mark')
-        got = {'kind': entry['kind'], **{k: _text(entry[k], f'candidate {n}: {k}') for k in PARTS}}
+        got = {'kind': entry['kind'], **{k: _text(entry[k], f'candidate {n}: {k}') for k in parts}}
         if plain:
             got['plain'] = _plain(entry['plain'], f'candidate {n}')
         if 'firm' in entry:
             got['firm'] = _plain(entry['firm'], f'candidate {n}', 'firm', FIRM_WORDS)
+        if 'aside' in entry:
+            got['aside'] = _plain(entry['aside'], f'candidate {n}', 'aside', ASIDE_WORDS)
+        if settled:
+            date = entry['accepted']
+            if not (isinstance(date, str) and _DATE.fullmatch(date)) or 'proposed' in entry or 'firm' not in entry:
+                raise Refusal(f'refused: candidate {n}: accepted is a date, beside firm and without proposed')
+            got['accepted'] = date
         if entry.get('proposed', True) is not True:
             raise Refusal(f'refused: candidate {n}: proposed is true or is left out')
         if 'proposed' in entry:
@@ -203,7 +217,7 @@ def _meta(data, candidates, dropped=()) -> dict:
     meta = {_text(k, 'a meta label'): _text(v, 'a meta value') for k, v in meta.items()}
     shown = ' | '.join(part for pair in meta.items() for part in pair)
     for c in candidates.values():
-        if any(re.search(rf'(?<!\w){re.escape(c[k])}(?!\w)', shown, re.IGNORECASE) for k in PARTS):
+        if any(re.search(rf'(?<!\w){re.escape(c[k])}(?!\w)', shown, re.IGNORECASE) for k in PARTS if k in c):
             raise Refusal(f'refused: meta shows {c["name"]} above the text; a candidate stands in the margin only')
     for d in dropped:
         if any(re.search(rf'(?<!\w){re.escape(d[k])}(?!\w)', shown, re.IGNORECASE) for k in ('name', 'definition', 'test')):
@@ -281,25 +295,50 @@ def _named(name) -> str:
     return name.replace('_', ' ')
 
 
-def _short_page(candidates, dropped, places, shows, by) -> tuple[list, list, dict, dict, dict, dict]:
+def _short_page(candidates, dropped, places, shows, by) -> tuple[list, list, dict, dict, dict, dict, dict]:
     """The short form: (blocks after the text, items, {question: label}, {question: dropped label}, those of the
-    first that stand by definition only, {question: its words}). ``places`` and ``shows`` are the examples in
-    reading order. Caller: ``_page_data``."""
-    blocks, items, asked, dropped_asked, only_asked, questions = [], [], {}, {}, {}, {}
+    first that stand by definition only, {question: its words}, {item: accepted label}). ``places`` and ``shows`` are
+    the examples in reading order. Caller: ``_page_data``."""
+    blocks, items, asked, dropped_asked, only_asked, questions, settled = [], [], {}, {}, {}, {}, {}
+    lines = any('firm' in c for c in candidates.values())  # then each bubble has its lines, the dropped ones too
+    wordings = 0
 
     def ask(ident, place, c, question, options):
-        name = _named(c['name'])
+        nonlocal wordings
+        name, body = _named(c['name']), [c['plain'], *([c['aside']] if 'aside' in c else [])]
         kind = f'Candidate {c["kind"]}' if 'proposed' in c else c['kind'].capitalize()
-        items.append({**place, 'id': ident, 'side': 'right', 'kind': 'question', 'status': 'open',
-                      'title': f'{kind}: {name}', 'options': options,
-                      'body': ' '.join([c['plain'], *([c['firm']] if 'firm' in c else []), question])})
+        rows = {'Agreement': c['firm']} if 'firm' in c else {}
+        if question is None:
+            rows['Decision'] = f'Accepted on {c["accepted"]}.'
+        elif lines:
+            rows['Question'] = question
+        else:
+            body.append(question)
+        items.append({**place, 'id': ident, 'side': 'right', 'title': f'{kind}: {name}', 'options': options,
+                      **({'kind': 'decision', 'status': 'decided'} if question is None else
+                         {'kind': 'question', 'status': 'open'}),
+                      'body': ' '.join(body), **({'fields': rows} if rows else {})})
         body = [f'Definition: {_stop(c["definition"])}', f'Test: {_stop(c["test"])}']
         if 'note' in c:
             body.append(f'Note: {_stop(c["note"])}')
-        items.append({**place, 'id': f'w{len(questions) + 1:03d}', 'side': 'left', 'kind': 'meta',
+        wordings += 1
+        items.append({**place, 'id': f'w{wordings:03d}', 'side': 'left', 'kind': 'meta',
                       'title': f'Full wording: {name}', 'body': ' '.join(body),
                       'fields': {'Name': c['name'], **c.get('fields', {})}})
-        questions[ident] = question
+        if question is not None:
+            questions[ident] = question
+
+    def show(place, c) -> bool:
+        """The bubble of a label of the scheme; whether it asks something. An accepted one does not."""
+        if 'accepted' in c:
+            ident = f'a{len(settled) + 1:03d}'
+            ask(ident, place, c, None, [])  # no answers; the template still offers its note
+            settled[ident] = c['name']
+            return False
+        ident = f'q{len(asked) + 1:03d}'
+        ask(ident, place, c, c['question'], answers(c))
+        asked[ident] = c['name']
+        return True
 
     def answers(c):
         return [{'label': o, 'hint': h} for o, h in PROPOSED_HINTS.items()] if 'proposed' in c else list(HINTS)
@@ -311,22 +350,19 @@ def _short_page(candidates, dropped, places, shows, by) -> tuple[list, list, dic
     again = 0
     for place in places:
         c = candidates[shows[place['id']]]
-        if c['name'] in asked.values():
+        if c['name'] in (*asked.values(), *settled.values()):
             again += 1
             items.append({**place, 'id': f'e{again:03d}', 'side': 'right', 'kind': 'meta',
                           'title': f'Again: {_named(c["name"])}'})
             continue
-        ident = f'q{len(asked) + 1:03d}'
-        ask(ident, place, c, c['question'], answers(c))
-        asked[ident] = c['name']
+        show(place, c)
     only = [c for c in candidates.values() if 'definition_only' in c]
     if only:
         blocks.append({'id': 'only-heading', 'type': 'h2', 'text': ONLY_HEADING})
     for k, c in enumerate(only, 1):
-        ident = f'q{len(asked) + 1:03d}'
-        ask(ident, line(f'only-{k}', f'{c["kind"].capitalize()}: {_named(c["name"])} — no example in this text.'), c,
-            c['question'], answers(c))
-        asked[ident] = only_asked[ident] = c['name']
+        place = line(f'only-{k}', f'{c["kind"].capitalize()}: {_named(c["name"])} — no example in this text.')
+        if show(place, c):
+            only_asked[list(asked)[-1]] = c['name']
     if dropped:
         blocks.append({'id': 'dropped-heading', 'type': 'h2', 'text': SHORT_DROPPED_HEADING})
     for k, d in enumerate(dropped, 1):
@@ -334,7 +370,7 @@ def _short_page(candidates, dropped, places, shows, by) -> tuple[list, list, dic
         ask(ident, line(f'dropped-{k}', f'{d["kind"].capitalize()}: {_named(d["name"])} — {_stop(d["reason"])}'), d,
             SHORT_DROPPED_QUESTION, [{'label': o, 'hint': h} for o, h in _dropped_hints(by).items()])
         dropped_asked[ident] = d['name']
-    return blocks, items, asked, dropped_asked, only_asked, questions
+    return blocks, items, asked, dropped_asked, only_asked, questions, settled
 
 
 def _estimate(view, questions) -> dict:
@@ -354,8 +390,10 @@ def _estimate(view, questions) -> dict:
         words['labels'] += count(a['title'])
         if a['id'] in questions:
             words['questions'] += count(questions[a['id']])
-            words['definitions'] += count(a['body']) - count(questions[a['id']])
+            words['definitions'] += count(a['body'], *fields(a)) - count(questions[a['id']])
             words['answers'] += count(*(o if isinstance(o, str) else o['label'] for o in a['options']))
+        elif a['kind'] == 'decision':  # an accepted label: in sight like a question, and nothing to answer
+            words['definitions'] += count(a['body'], *fields(a))
         else:
             behind += count(a.get('body', ''), *fields(a))
     reading, answering = words.total() * 60 / WORDS_A_MINUTE, len(questions) * SECONDS_A_QUESTION
@@ -364,9 +402,10 @@ def _estimate(view, questions) -> dict:
             'seconds': round(reading + answering, 1), 'minutes': round((reading + answering) / 60, 2)}
 
 
-def _page_data(data) -> tuple[dict, dict, dict, dict, dict | None]:
+def _page_data(data) -> tuple[dict, dict, dict, dict, dict | None, dict]:
     """The template's document, {item id: candidate's name}, {dropped id: candidate's name}, the items of the
-    first that stand by definition only, and the estimate of the short form (None for the long one)."""
+    first that stand by definition only, the estimate of the short form (None for the long one), and {item id: name}
+    of the accepted labels, which ask nothing."""
     _keys(data, 'the input', ('candidates', 'not_shown', 'sections'),
           ('meta', 'dropped', 'public_text', 'dropped_by', 'frozen', 'short'))
     public, short = _public(data), _short(data)
@@ -417,16 +456,19 @@ def _page_data(data) -> tuple[dict, dict, dict, dict, dict | None]:
         if 'Time' in meta or any(re.search(rf'(?<!\w){re.escape(_named(c["name"]).casefold())}(?!\w)', shown)
                                  for c in (*candidates.values(), *dropped)):
             raise Refusal('refused: meta holds the time, which the builder gives, or the name of a label')
-        more, items, asked, dropped_asked, only_asked, questions = _short_page(candidates, dropped, places, shows, by)
+        more, items, asked, dropped_asked, only_asked, questions, settled = _short_page(candidates, dropped, places,
+                                                                                        shows, by)
+        said = SHORT_ACCEPTED.format(accepted=len(settled), asked=len(questions)) if settled else ''
         first = dict(list(meta.items())[:1])
-        view = {'schema': 'doc-review/1', 'title': TITLE, 'subtitle': SHORT_SUBTITLE.format(count=len(questions)),
+        subtitle = SHORT_SUBTITLE.format(count=len(questions) + len(settled), accepted=said)
+        view = {'schema': 'doc-review/1', 'title': TITLE, 'subtitle': subtitle,
                 'meta': {**first, 'Time': 'about 0 minutes', **meta},
                 'option_hints': dict(HINTS) | ({'Leave dropped': _dropped_hints(by)['Leave dropped']} if dropped
                                                else {}),
                 'blocks': blocks + more, 'annotations': items + sources}
         took = _estimate(view, questions)
         view['meta']['Time'] = f'about {math.ceil(took["seconds"] / 60)} minutes'
-        return view, asked, dropped_asked, only_asked, took
+        return view, asked, dropped_asked, only_asked, took, settled
     items = []
     for place in places:
         c = candidates[shows[place['id']]]
@@ -471,11 +513,12 @@ def _page_data(data) -> tuple[dict, dict, dict, dict, dict | None]:
     option_hints = dict(HINTS) | ({'Leave dropped': dropped_hints['Leave dropped']} if dropped else {})
     return ({'schema': 'doc-review/1', 'title': TITLE, 'subtitle': SUBTITLE, 'meta': _meta(data, candidates, dropped),
              'option_hints': option_hints, 'blocks': blocks, 'annotations': items + sources},
-            shows, dropped_shows, only_shows, None)
+            shows, dropped_shows, only_shows, None, {})
 
 
 def page_data(data) -> tuple[dict, dict]:
-    """The template's document, and {item id: candidate's name} for the key. Caller: ``build``."""
+    """The template's document, and {item id: candidate's name} of all that asks something. Caller: the public freeze
+    (``scheme_inputs.public_freeze``), for the builder's checks."""
     view, shows, dropped_shows, *_ = _page_data(data)
     return view, shows | dropped_shows
 
@@ -501,20 +544,23 @@ def build(out, root, page=PAGE) -> dict:
         data = json.loads(raw)
     except ValueError:
         raise Refusal('refused: freeze.json is not JSON') from None
-    view, shows, dropped_shows, only, took = _page_data(data)
+    view, shows, dropped_shows, only, took, settled = _page_data(data)
     if took and took['seconds'] > SHORT_LIMIT:
         raise Refusal(f'refused: the page takes {took["minutes"]} minutes, above {SHORT_LIMIT / 60:g} minutes')
     html, page_sha, template_sha = rp.render_doc_review(page, view, template)
     waiting = {c['name'] for c in data['candidates'] if 'proposed' in c}
     proposed = {ident: name for ident, name in shows.items() if name in waiting}
     choices = ({ident: {o: o for o in (PROPOSED_HINTS if ident in proposed else HINTS)} for ident in shows}
-               | {ident: {o: o for o in DROPPED_HINTS} for ident in dropped_shows})
+               | {ident: {o: o for o in DROPPED_HINTS} for ident in dropped_shows}
+               | {ident: {} for ident in settled})  # a note, and no answer
     key = {'page': page, 'page_sha256': page_sha, 'template_sha256': template_sha,
            'freeze_sha256': hashlib.sha256(raw).hexdigest(), 'code': code, 'items': shows, 'choices': choices}
     if dropped_shows:
         key['dropped'] = dropped_shows
     if proposed:
         key['proposed'] = proposed
+    if settled:
+        key['accepted'] = settled
     if only:
         key['definition_only'] = only
     if took:
@@ -532,6 +578,8 @@ def build(out, root, page=PAGE) -> dict:
         result['dropped'] = len(dropped_shows)
     if only:
         result['definition_only'] = len(only)
+    if settled:
+        result['accepted'] = len(settled)
     sources = sum(a['kind'] == 'source' for a in view['annotations'])
     if sources:
         result['sources'] = sources
@@ -575,7 +623,10 @@ def summary(out, answers, page=PAGE) -> dict:
     if key.get('proposed'):
         result['proposed_choices'] = {o: choices[o] for o in PROPOSED_HINTS}
     if key.get('short'):
-        result |= {'questions': len(key['choices']), 'questions_answered': choices.total() + dropped_answered}
+        result |= {'questions': len(key['choices']) - len(key.get('accepted', {})),
+                   'questions_answered': choices.total() + dropped_answered}
+    if key.get('accepted'):
+        result['accepted'] = len(key['accepted'])
     return result
 
 

@@ -48,6 +48,8 @@ label in the wording that stands. ``FINAL_RULE`` is the rule, on top of ``SHORT_
 chosen: an exact search over every set of whole sections of different documents, bounded by the words of a step
 (``SHORT_STEPS``); the next step is taken only if the page would take longer than the builder allows. ``PLAIN`` holds the
 one plain sentence that stands for each label, ``firmness`` the few words on how far the two readers agree.
+``FINAL_AMENDMENT_1`` (the planner's, after the first build) adds to the rule: the two roles of ``ACCEPTED`` are shown
+and ask nothing, so the page has 18 labels and 16 questions.
 """
 from __future__ import annotations
 
@@ -448,6 +450,21 @@ FINAL_RULE = (
     'M. Marks, present wording: MV-67, MV-78, OOD-01 and, where they were read there, the sentences of round 1 (MV-127, '
     'MV-128). The last one below 0.60: weak; an earlier one below 0.60: weak in that many of the tests; none: agree well '
     'enough.')
+ACCEPTED = dict.fromkeys(('provide_background_or_context', 'compare_or_contrast'), '19 December 2026')  # D-151
+FINAL_AMENDMENT_1 = (
+    'Planner Amendment 1 to packet R313/A605, added to the rule above after the first build was looked at and before '
+    'the page was made again. ACCEPTED: the operator has accepted provide_background_or_context and '
+    'compare_or_contrast as full roles, as M words them (D-151). Both are shown like every other label and say so; they '
+    'ask nothing and offer no answers. QUESTIONS: all 18 labels are shown and 16 ask one question each; where '
+    'FINAL_RULE and SHORT_RULE count 18 and 17, 16 holds, in the estimate too. AGREEMENT: its words stand on a line of '
+    'their own between the plain sentence and the question. EXAMPLES: if both examples of '
+    'provide_background_or_context name a numbered or lettered section, appendix, table, figure or equation, its bubble '
+    'says that they are signposting and what the role mainly is. Sections, examples, steps, seed and labels follow from '
+    'the rule as before, with no new reading by a model and nothing swapped by hand.')
+BACKGROUND = 'provide_background_or_context'
+SIGNPOSTING_ONLY = 'The examples here are signposting; the role is mainly earlier work and setting.'
+_POINTS = re.compile(r'\b(?:Sections?|Sec\.|Appendix|Appendices|Tables?|Figures?|Figs?\.|Equations?|Eqs?\.)\s+'
+                     r'\(?(?:\d|[A-Z]\b)')
 _SIDE = re.compile(
     r'\b(?:funding|financial\s+support|acknowledge?ments?|author(?:s|[\'’]s|s[\'’])?\s+contributions?'
     r'|contributions?\s+of\s+(?:the\s+)?authors?|(?:competing|conflicts?\s+of|declarations?\s+of)\s+interests?'
@@ -921,6 +938,12 @@ def side_matter(heading) -> bool:
     return bool(_SIDE.search(heading or ''))
 
 
+def only_signposting(texts) -> bool:
+    """Whether a label has two examples and both name another part of their own paper by its number or letter
+    (``FINAL_AMENDMENT_1``). Caller: ``final_freeze``."""
+    return len(texts) > 1 and all(_POINTS.search(rp.show(text)) for text in texts)
+
+
 def firmness(kappas) -> str:
     """The words on agreement that stand in a bubble, from the stored kappas of the two readers, oldest first. Caller:
     ``_final_agreement``."""
@@ -1142,7 +1165,9 @@ def final_freeze(out, seed, *, source=None, count_only=False, steps=None) -> dic
                     at['role'] = name
                 else:
                     at.setdefault('marks', []).append(name)
-            its |= dict(firm=firm, question=KEEP)
+            its |= dict(firm=firm) | (dict(accepted=ACCEPTED[name]) if name in ACCEPTED else dict(question=KEEP))
+            if name == BACKGROUND and only_signposting([frames[key][i] for key, i in picked.get(name, ())]):
+                its['aside'] = SIGNPOSTING_ONLY
             if 'place' in x:
                 its |= dict(question=ADD, proposed=True)
             if not picked.get(name):
@@ -1158,7 +1183,8 @@ def final_freeze(out, seed, *, source=None, count_only=False, steps=None) -> dic
     sha = lambda name: hashlib.sha256((out/name).read_bytes()).hexdigest()
     frozen = dict(
         row='MV-124', rule=PUBLIC_RULE, amendment_2=AMENDMENT_2, amendment_3=AMENDMENT_3, short_rule=SHORT_RULE,
-        final_rule=FINAL_RULE, parameters=dict(seed=seed, examples=SHORT_EXAMPLES, steps=[list(step) for step in steps]),
+        final_rule=FINAL_RULE, final_amendment_1=FINAL_AMENDMENT_1,
+        parameters=dict(seed=seed, examples=SHORT_EXAMPLES, steps=[list(step) for step in steps]),
         inputs=FINAL_SHA | {name: sha(name) for name in (CANDIDATES, *(f'run/{mv124_two_marks.STAGE}-{who}.jsonl'
                                                                        for who in d132.READERS))},
         wording=dict(roles='M', files={V3_FILE: hashlib.sha256((REPO/V3_FILE).read_bytes()).hexdigest()}),
