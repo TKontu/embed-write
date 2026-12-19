@@ -446,6 +446,18 @@ class Selection(unittest.TestCase):
         self.assertEqual(sum(not r['hit'] for r in cues), 50)
         self.assertGreater(sum(r['hit'] for r in cues), 40)
 
+    def test_cues_hold_no_text_of_an_earlier_slice_or_of_round_2(self):
+        secs = _public()
+        rows, _ = exp.draw_public(secs, set(), len)
+
+        def text(r):
+            return exp.text_key([s for p in r['paragraphs'] for s in p['frame']][r['stretch'][0]])
+        first = exp.draw_cues(secs, rows[2], others=50)
+        seen = {text(r) for r in first[:20]}
+        got = {text(r) for r in exp.draw_cues(secs, rows[2], seen=seen, others=50)}
+        self.assertFalse(got & seen)
+        self.assertFalse(got & exp._texts(rows[2]))
+
     def test_private_draw_caps_documents_and_gives_a_section_to_one_round(self):
         pool = [((f'doc{d}', f's{k}'), 0, 10) for d in range(3) for k in range(30 if d else 3)]
         got = exp.draw_private(pool)
@@ -468,7 +480,7 @@ class Selection(unittest.TestCase):
             return {'section': [doc, sec], 'start': 0, 'end': 5}
         order = [st('a', f's{k}') for k in range(10)] + [st('t33', 's0'), st('m33', 's0')]
         put('mv40-r313/freeze.json', {'discovery': {'order': order, 'drawn': 1},
-                                      'test': {'order': [st(f't{k}', 's0') for k in range(29 + 5)][:29] }})
+                                      'test': {'order': [st(f't{k}', 's0') for k in range(29)]}})
         put('mv56-r313/freeze.json', {'discovery': {'order': [st('a', 's1')], 'drawn': 1}})
         put('mv33-r313/freeze.json', {'sections': [{'key': ['m33', 's0']}]})
         put('mv42-r313/freeze.json', {'documents': []})
@@ -559,7 +571,8 @@ class FakeClient:
 
     def chat(self, alias, prompt, *, max_tokens, timeout):
         self.calls.append(prompt)
-        n = sum(line.split('.')[0].isdigit() and 'SENTENCE' in line for line in prompt.splitlines())
+        n = sum('SENTENCE' in line and (line.split('.')[0].isdigit() or line.startswith('   SENTENCE:'))
+                for line in prompt.splitlines())
         word = self.answer if 'Inventory' in prompt else 'no'
         n = max(n, 1) - (1 if len(self.calls) in self.short else 0)
         return {'text': '\n'.join(f'{i}: {word}' for i in range(1, n + 1)), 'finish_reason': 'stop', 'cut': False,
