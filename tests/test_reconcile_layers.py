@@ -2,6 +2,7 @@
 
 import unittest
 from dataclasses import replace
+from threading import Event, Lock, Thread
 
 from analysis.reconcile_layers import LayerReconciler
 from analysis.signals import Signal
@@ -152,6 +153,139 @@ class LayerReconcilerTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(error):
                 self.store.remove(*args)
             self.assertIs(self.store.current(*self.key), item)
+
+
+WAIT = 5  # seconds; the limit of every wait below
+
+
+class WatchedLock:
+    """Stands in for the store's lock: counts its use, tells when one must wait."""
+
+    def __init__(self, contended):
+        self.lock, self.contended, self.taken = Lock(), contended, 0
+
+    def __enter__(self):
+        if not self.lock.acquire(blocking=False):
+            self.contended.set()
+            if not self.lock.acquire(timeout=WAIT):
+                raise TimeoutError("the store's lock was not released")
+        self.taken += 1
+
+    def __exit__(self, *exc):
+        self.lock.release()
+
+
+class PausingDict(dict):
+    """Calls ``pause`` once: after a read, inside a scan or at the end of one."""
+
+    def arm(self, point, pause):
+        self.point, self.pause = point, pause
+
+    def _reach(self, point):
+        if self.pause is not None and point == self.point:
+            pause, self.pause = self.pause, None
+            pause()
+
+    def get(self, key, default=None):
+        value = super().get(key, default)
+        self._reach("read")
+        return value
+
+    def items(self):
+        for pair in super().items():
+            yield pair
+            self._reach("scan")
+        self._reach("scan end")
+
+
+class LayerReconcilerConcurrencyTests(unittest.TestCase):
+    """LY-10: two threads in a forced order; no test relies on chance or sleep."""
+
+    def setUp(self):
+        self.store = LayerReconciler()
+        self.key = ("n1", "sentence", "move")
+
+    def interleave(self, first, point, second):
+        """Run ``second`` in another thread while ``first`` is paused at ``point``.
+
+        ``first`` goes on when ``second`` has ended or waits for the store's
+        lock, whichever the store makes happen. Returns both return values.
+        """
+        moved, returned = Event(), []
+
+        def other():
+            try:
+                returned.append(second())
+            finally:
+                moved.set()
+
+        thread = Thread(target=other, daemon=True)
+
+        def pause():
+            thread.start()
+            if not moved.wait(WAIT):
+                raise TimeoutError("the second call neither ended nor waited")
+
+        self.store._entries = PausingDict(self.store._entries)
+        self.store._lock = WatchedLock(moved)
+        self.store._entries.arm(point, pause)
+        result = first()
+        self.assertIsNotNone(thread.ident, f"the first call never reached {point!r}")
+        thread.join(WAIT)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(returned), 1, "the second call raised")
+        return result, returned[0]
+
+    def test_confirmed_offer_inside_a_provisional_one_is_kept(self):
+        confirmed = signal("confirmed", value="evidence")
+        transitions = self.interleave(lambda: self.store.offer(signal(), "a"), "read",
+                                      lambda: self.store.offer(confirmed, "a"))
+        self.assertIs(self.store.current(*self.key), confirmed)
+        self.assertEqual(transitions, ("set_provisional", "confirm"))
+
+    def test_offer_inside_a_remove_is_kept(self):
+        old, new = signal("confirmed"), signal("confirmed", value="evidence")
+        self.store.offer(old, "a")
+        removed, _ = self.interleave(lambda: self.store.remove(old, "a"), "read",
+                                     lambda: self.store.offer(new, "b"))
+        self.assertTrue(removed)
+        self.assertIs(self.store.current(*self.key), new)
+
+    def test_invalidate_does_not_raise_when_a_key_is_added_during_its_scan(self):
+        self.store.offer(signal(), "a")
+        self.store.offer(signal(node_id="n2"), "a")
+        added = signal(node_id="n3")
+        self.interleave(lambda: self.store.invalidate("n1", "b"), "scan",
+                        lambda: self.store.offer(added, "a"))
+        self.assertEqual(self.store.state(*self.key), "empty")
+        self.assertIs(self.store.current("n3", "sentence", "move"), added)
+
+    def test_invalidate_does_not_raise_when_a_stale_key_is_removed_meanwhile(self):
+        old = signal()
+        self.store.offer(old, "a")
+        self.interleave(lambda: self.store.invalidate("n1", "b"), "scan end",
+                        lambda: self.store.remove(old, "a"))
+        self.assertEqual(self.store.state(*self.key), "empty")
+
+    def test_invalidate_keeps_a_newer_result_offered_meanwhile(self):
+        self.store.offer(signal(), "a")
+        new = signal("confirmed", value="evidence")
+        self.interleave(lambda: self.store.invalidate("n1", "b"), "scan end",
+                        lambda: self.store.offer(new, "b"))
+        self.assertIs(self.store.current(*self.key), new)
+
+    def test_every_public_method_takes_the_lock_and_gives_it_back(self):
+        item = signal()
+        calls = {"offer": (item, "a"), "current": self.key, "state": self.key,
+                 "remove": (item, "a"), "invalidate": ("n1", "a")}
+        self.assertEqual(set(calls), {name for name in vars(LayerReconciler)
+                                      if not name.startswith("_")})
+        for name, args in calls.items():
+            with self.subTest(method=name):
+                lock = self.store._lock = WatchedLock(Event())
+                getattr(self.store, name)(*args)
+                self.assertEqual(lock.taken, 1)
+                self.assertFalse(lock.lock.locked())
 
 
 if __name__ == "__main__":

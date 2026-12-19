@@ -6,7 +6,7 @@ import time
 import unittest
 from dataclasses import replace
 from hashlib import sha256
-from threading import Event
+from threading import Event, Lock, local
 
 from analysis.fast_path import DirtyNode, EditedSection, FastPath, FastPathResult
 from analysis.reconcile_layers import LayerReconciler
@@ -427,6 +427,185 @@ class FastPathRedundancyHookTest(unittest.TestCase):
             100.0,
             f"warm on_dirty with redundancy_fn took {res.elapsed_ms:.2f} ms (limit < 100 ms)",
         )
+
+
+WAIT = 5  # seconds; the limit of every wait below
+
+
+class _OfferHook(LayerReconciler):
+    """Calls ``after`` once, right after the first provisional offer is stored."""
+
+    after = None
+
+    def offer(self, signal, content_hash):
+        transition = super().offer(signal, content_hash)
+        if signal.layer == "provisional" and self.after is not None:
+            after, self.after = self.after, None
+            after()
+        return transition
+
+
+class FastPathOlderReviewTest(unittest.TestCase):
+    """LY-10: a review of older text that ends inside ``on_dirty`` (forced order)."""
+
+    OLD, NEW = "Old sentence.", "New sentence."
+    CONTEXT = {"genre": "report"}
+
+    def build(self, *, with_triage):
+        """Reviews of OLD wait for ``release``; each gives s1 its text as value."""
+        self.started, self.release = Event(), Event()
+
+        def review(text, context):
+            if text == self.OLD:
+                self.started.set()
+                if not self.release.wait(WAIT):
+                    raise TimeoutError("review was not released")
+            return [_sig("s1", value=text, method_ref="slow/v1")]
+
+        self.store = _OfferHook()
+        self.slow = SlowPath(review, reconciler=self.store)
+        self.addCleanup(self.slow.shutdown)
+        self.addCleanup(self.release.set)
+        self.fast = FastPath(
+            embed_fn=_fake_embed,
+            classify_fn=lambda nodes, embs: [
+                _sig(n.node_id, value=n.text, confidence=0.9) for n in nodes
+            ],
+            reconciler=self.store,
+            slow_path=self.slow,
+            triage=TriageSession(self.slow, session_id="t", cutoff=0.5) if with_triage else None,
+            flags=_enable_flags("move"),
+        )
+
+    def edit_while_review_ends(self, identity, edited):
+        """Edit s1 to NEW; the review of OLD ends right after the new offer."""
+        running = self.slow.submit(identity, self.OLD, self.CONTEXT)
+        self.assertTrue(self.started.wait(WAIT))
+        outcome = []
+
+        def end_review():
+            self.release.set()
+            outcome.append(running.result(WAIT))
+
+        self.store.after = end_review
+        self.fast.on_dirty([DirtyNode("s1", self.NEW, section_id="sec")],
+                           edited_sections=edited)
+        self.assertEqual(len(outcome), 1, "no provisional signal was offered")
+        return outcome[0]
+
+    def test_older_section_review_does_not_replace_the_newer_result(self):
+        self.build(with_triage=False)
+        outcome = self.edit_while_review_ends(
+            "sec", [EditedSection("sec", self.NEW, self.CONTEXT)])
+        kept = self.store.current("s1", "sentence", "move")
+        self.assertEqual((kept.value, kept.layer), (self.NEW, "provisional"))
+        self.assertEqual(outcome, "stale")
+
+    def test_older_section_review_is_stale_when_only_the_section_id_is_given(self):
+        self.build(with_triage=False)
+        self.assertEqual(self.edit_while_review_ends("sec", ["sec"]), "stale")
+        self.assertEqual(self.store.current("s1", "sentence", "move").value, self.NEW)
+
+    def test_older_sentence_review_does_not_replace_the_newer_result(self):
+        self.build(with_triage=False)
+        outcome = self.edit_while_review_ends("s1", [])
+        kept = self.store.current("s1", "sentence", "move")
+        self.assertEqual((kept.value, kept.layer), (self.NEW, "provisional"))
+        self.assertEqual(outcome, "stale")
+
+    def test_the_review_triage_submits_is_accepted_and_the_older_one_is_not(self):
+        self.build(with_triage=True)
+        outcome = self.edit_while_review_ends(
+            "sec", [EditedSection("sec", self.NEW, self.CONTEXT)])
+        self.slow.shutdown()  # waits for the review triage submitted
+        kept = self.store.current("s1", "sentence", "move")
+        self.assertEqual((kept.value, kept.layer), (self.NEW, "confirmed"))
+        self.assertEqual((outcome, self.slow.discard_count), ("stale", 1))
+
+    def test_running_review_of_the_reported_text_is_not_made_stale(self):
+        # Reported as edited with the text and context under review, or only
+        # passed along for its context (edited=False): the review stays good.
+        for with_triage in (False, True):
+            for section in (EditedSection("sec", self.OLD, self.CONTEXT),
+                            EditedSection("sec", "other", {}, edited=False)):
+                with self.subTest(with_triage=with_triage, edited=section.edited):
+                    self.build(with_triage=with_triage)
+                    running = self.slow.submit("sec", self.OLD, self.CONTEXT)
+                    self.assertTrue(self.started.wait(WAIT))
+                    self.fast.on_dirty([DirtyNode("s1", self.OLD, section_id="sec")],
+                                       edited_sections=[section])
+                    self.release.set()
+                    self.assertEqual(running.result(WAIT), "accepted")
+
+
+class FastPathLockOrderTest(unittest.TestCase):
+    """LY-10: SlowPath's lock, then the store's; no outside code under the store's."""
+
+    def test_lock_order_and_no_outside_code_under_the_store_lock(self):
+        held_by_thread = local()
+        nested, outside = set(), {}
+
+        def held():
+            return tuple(getattr(held_by_thread, "names", ()))
+
+        class NamedLock:
+            def __init__(self, name):
+                self.name, self.lock = name, Lock()
+
+            def __enter__(self):
+                nested.update((outer, self.name) for outer in held())
+                if not self.lock.acquire(timeout=WAIT):
+                    raise TimeoutError(f"{self.name} lock was not released")
+                held_by_thread.names = held() + (self.name,)
+
+            def __exit__(self, *exc):
+                held_by_thread.names = held()[:-1]
+                self.lock.release()
+
+        def runs(name, result=None):
+            def call(*args):
+                outside.setdefault(name, set()).update(held())
+                return result(*args) if result is not None else None
+            return call
+
+        class Labels:
+            append = staticmethod(runs("label store"))
+
+        store = LayerReconciler()
+        slow = SlowPath(runs("review", lambda text, context: [_sig("s1", value=text)]),
+                        reconciler=store, label_store=Labels(), model_version="t",
+                        clock=runs("clock"))
+        self.addCleanup(slow.shutdown)
+        store._lock, slow._lock = NamedLock("store"), NamedLock("slow")
+        provisional = lambda nodes, _: [_sig(n.node_id, confidence=0.1) for n in nodes]
+        fast = FastPath(
+            embed_fn=runs("embed", _fake_embed),
+            classify_fn=runs("classify", provisional),
+            sequence_fn=runs("sequence", provisional),
+            register_fn=runs("register", provisional),
+            redundancy_fn=runs("redundancy", provisional),
+            reconciler=store,
+            slow_path=slow,
+            triage=TriageSession(slow, session_id="t", cutoff=0.5),
+            flags=_enable_flags("move"),
+        )
+        future = slow.submit("sec", "Old.", {})
+        future.add_done_callback(runs("callback"))
+        self.assertEqual(future.result(WAIT), "accepted")
+        fast.on_dirty([DirtyNode("s1", "New.", section_id="sec")],
+                      edited_sections=[EditedSection("sec", "New.")],
+                      deleted_sections=["gone"])
+        slow.current("s1", "sentence", "move")
+        slow.forget("sec")
+        slow.shutdown()
+
+        self.assertEqual(nested, {("slow", "store")})
+        self.assertEqual(set(outside), {"embed", "classify", "sequence", "register",
+                                        "redundancy", "review", "label store", "clock",
+                                        "callback"})
+        for name, locks in outside.items():
+            with self.subTest(outside=name):
+                self.assertNotIn("store", locks)
 
 
 if __name__ == "__main__":
