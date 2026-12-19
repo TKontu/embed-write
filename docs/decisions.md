@@ -2206,3 +2206,17 @@ expert judged anything; none is gate evidence.
 - **Said openly in every record:** the change was made after the trial had failed. The guard, the sealing (D-146 items 5 and 6), the money stop of `150` USD for the row and "decides nothing" are unchanged.
 - **For MV-133:** the same two points go into its freeze by Planner Amendment 1 to lane A596, before its audit.
 - **Overturn:** the loop-manager (D-031).
+
+## D-150 — Claude as an outside judge: the rules that bind its run (MV-133 Step 2) (2026-12-19, planner, supervised round 2 after round 261; delegated, D-031; under D-147 and the D-034 audit of PR #1678)
+
+The audit found the freeze ready, with two weak points that a rule closes and no code (`issuecomment-7873286662`). Stated before the first request (`issuecomment-7873286955`):
+
+1. **A trial lost only to http 4xx, with no reply received, is repaired once:** the cause is found, that model's journal is renamed and kept, the same command is run again. It is not the model's failure.
+2. **Nobody runs `score-uses` of MV-132 or MV-133 while MV-127's round 2 is open,** and the rulings `round-1-not-measured` and `round-2-not-approved` are given to no command of either row: both are false since D-148, and with one of them a score would open sealed answers (D-146 item 5). `--close` and `--without-mv132` only on the planner's written word.
+3. **A run is ended with SIGTERM only,** and the process must be gone before the same command is started again.
+4. **Checkpoint before Sonnet's use one:** measured tokens a byte, cache reads and the projected cost. Up to `75` USD the run goes on by itself; above that the planner decides.
+5. **The operator's limit of `100` USD is real money, and the ledger could be up to `10 %` low** if the account were set to a region in the United States. So no use begins if the ledger plus its projected cost would pass `88` USD. The stop in code stays at `100`.
+
+**Also noted:** DeepSeek failed the second trial (`13` of `16`, two replies cut at `1,024` tokens) and is out for MV-132 by D-149's own rule; Kimi is admitted. The panel is MiniMax and Kimi.
+
+**Overturn:** the loop-manager (D-031); the limit in item 5 is the operator's.
