@@ -1053,9 +1053,13 @@ class Supervisor:
         """A restarted supervisor resumes the live round instead of duplicating it."""
         cur = _load(STATE / "current.json")
         agent = self.herdr.agent()
-        # D-128: between rounds too the strong round stays spent until main has moved (begin_round
-        # compares). A file that does not say counts as spent; no file, as no round yet.
+        # Between rounds the next round goes on from the stored number, and the strong round stays
+        # spent until main has moved (D-128; begin_round compares). There a file that does not say
+        # counts as spent; no file, as no round yet. A live round adopted below from a file in the
+        # old format, without the flag, counts as not spent.
         known = cur or {}
+        stored = known.get("round")
+        self.t.round = stored if type(stored) is int else 0
         self.t.strong_used = bool(known.get("strong_used", (STATE / "current.json").exists()))
         self.t.main_at_start = known.get("main_at_start") or ""
         if not cur:
@@ -1069,10 +1073,7 @@ class Supervisor:
                     f"refusing: live {cur_runner} agent {AGENT} still exists; "
                     f"stop it before switching to {self.cfg.runner}"
                 )
-            prev_round = int(cur.get("round") or 0)
-            if prev_round > self.t.round:
-                self.t.round = prev_round
-            log(f"not adopting round {prev_round}: runner {cur_runner} != {self.cfg.runner}")
+            log(f"not adopting round {self.t.round}: runner {cur_runner} != {self.cfg.runner}")
             return False
         if agent is None and not cur.get("usage_limit", {}).get("had_limit"):
             return False
@@ -1656,8 +1657,8 @@ def status() -> int:
 
 
 def dry_run(cfg: Config, extra: Sequence[str]) -> int:
-    """Show the policy and the read-only preconditions; start and change nothing. Refuses what
-    `run` refuses, without the note in the news."""
+    """Show the policy and the read-only preconditions; start and change nothing. Refuses the model
+    settings that `run` refuses, without the note in the news; the other preconditions it only shows."""
     try:
         pinned, flags = pinned_models(cfg, extra)
     except loop_models.ModelError as exc:
