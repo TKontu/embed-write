@@ -1,0 +1,82 @@
+{
+  "row": "MV-127",
+  "status": "frozen",
+  "round": 2,
+  "decision": {
+    "status": "round_2",
+    "frozen": null,
+    "reasons": [
+      "C misses the overall bar"
+    ],
+    "named_label": "state_limitation_or_caveat",
+    "named_pair": [
+      "state_limitation_or_caveat",
+      "report_finding_or_observation"
+    ],
+    "revert_to_m": [],
+    "best": "M"
+  },
+  "amendment": {
+    "why": "Round 1 asked for round 2 with limitation against finding as the named pair. C2 is C with six changes in these two roles: a negation alone is no limit, a caveat on a result is one, and the two rules that Gemma missed (what this work proves is a finding; a sign read as evidence is no causal link) are said in the text of finding itself. Written knowing the nine 1(c) cases and both misses, so the share of C2 on the nine cases is weaker evidence than that of C (D-148).",
+    "changes": [
+      {
+        "role": "state_limitation_or_caveat",
+        "field": "test",
+        "old": "A fault or poor result that was measured is report_finding_or_observation.)",
+        "new": "A fault or poor result that was measured is report_finding_or_observation. A \"not\", \"no\" or \"only\" alone is no limit: the sentence must say where an analysis, method, model, tool or claim stops holding, is incomplete or cannot be relied on.)",
+        "reason": "Qwen takes many sentences with a negation for a limit, also when nothing is limited. The sentence names no other role, so the later questions decide.",
+        "aims_at": "limitation against finding, Qwen on limitation (23 of the 30); by the same wording also Qwen on limitation against background, explanation and method",
+        "risk": "Qwen may also give up true limits. Limitation may become rarer, towards the collapse guard (half of its share under P)."
+      },
+      {
+        "role": "state_limitation_or_caveat",
+        "field": "contrastive_boundaries",
+        "against": "report_finding_or_observation",
+        "old": "That a method, model, tool or claim does not hold, cannot be used or cannot be generalized is state_limitation_or_caveat.",
+        "new": "That a method, model, tool or claim does not hold or cannot be used, or what a result does not show or guarantee, is state_limitation_or_caveat. That something studied does not happen, differ or depend on something else is report_finding_or_observation.",
+        "reason": "Says both sides of the pair: a caveat on a result is a limit, which Gemma misses; a negative result is a finding, which Qwen misses. \"Cannot be generalized\" already stands in the first sentence of this rule.",
+        "aims_at": "limitation against finding, both directions",
+        "risk": "\"Differ\" may pull a comparison into finding. A negative fact taken as known may become finding instead of background."
+      },
+      {
+        "role": "state_limitation_or_caveat",
+        "field": "near_misses",
+        "old": "Three of the nine relief valves failed to open at their rated pressure.",
+        "new": "It follows from Lemma 4 that the length of the round trip does not depend on where it starts.",
+        "why_not": "A proved result that says \"not\" and limits no method or claim -> report_finding_or_observation.",
+        "reason": "One sentence shows two rules: \"not\" alone is no limit, and what is proved is a finding. The measured fault that stood here is still in the question, in the rule against finding and in the second example of finding.",
+        "aims_at": "limitation against finding, Qwen on limitation; finding against background, Gemma on background (missed rule a)",
+        "risk": "A measured fault may be called a limit more often, because one of its two example sentences is gone."
+      },
+      {
+        "role": "report_finding_or_observation",
+        "field": "test",
+        "old": "(including baseline facts of the investigated case)?",
+        "new": "(including baseline facts of the investigated case, and any theorem, lemma or bound that this work derives)?",
+        "reason": "C says only \"proved\". The named forms make the rule visible where the role is asked for.",
+        "aims_at": "finding against background, Gemma on background (missed rule a)",
+        "risk": "A theorem cited from elsewhere may become finding instead of background. A step of a proof may become finding instead of method."
+      },
+      {
+        "role": "report_finding_or_observation",
+        "field": "test",
+        "old": "if it gives an explicit causal/mechanistic link for *why*, use explain_mechanism_or_cause.)",
+        "new": "if it gives an explicit causal/mechanistic link for *why*, use explain_mechanism_or_cause; a sign that something is so (\"suggests that\", \"shows that\"), with no process named, is not such a link.)",
+        "reason": "C says it only in the boundary rule, which both readers passed over.",
+        "aims_at": "finding against explanation, both readers on explanation (missed rule b)",
+        "risk": "A sentence that names a cause after \"suggests that\" may become finding instead of explanation."
+      },
+      {
+        "role": "report_finding_or_observation",
+        "field": "examples",
+        "old": "Across all 42 test rigs, median bearing temperature stabilized at 68.4 C within two hours.",
+        "new": "Two different handwritings in the ledger suggest that the clerk was replaced in the middle of the year.",
+        "reason": "No example of finding showed a sign read as evidence. The plain measurement that stood here is the easiest case; a recorded observation and a result read from a figure stay as examples.",
+        "aims_at": "finding against explanation, both readers on explanation (missed rule b)",
+        "risk": "A guess about a cause may be read as finding. One plain measured example less."
+      }
+    ]
+  },
+  "arm_c2_sha256": "3389d5022382f859ff89d24cfac72be79ab5a4db376b57b265da7572bcfe26a2",
+  "results_round_1_sha256": "b81be386a9d28701bb78acb68f14f645365a454cf7b648bba5648d955f51d6cd"
+}
