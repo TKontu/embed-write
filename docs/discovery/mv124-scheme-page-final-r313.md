@@ -11,8 +11,10 @@ private preview and is linked nowhere. An independent D-023 audit and the loop m
 gets it.
 
 **What stands now.** Sections 1 to 13 describe the first build, page `scheme-public-r313-e`, with 18 questions; it is kept
-and is not shown. Planner Amendment 1 (D-151) made the page again: **18 labels and 16 questions**, page
-`scheme-public-r313-f`. Section 14 has what changed and its figures.
+and is not shown. Planner Amendment 1 (D-151) made the page again with **18 labels and 16 questions**, page
+`scheme-public-r313-f` (section 14); it is kept and not shown either. After its D-023 audit Planner Amendment 2 changed
+words on the page: **`scheme-public-r313-g` is the page that stands** (section 15). Until the shared template is mended
+it is offered for a computer, not a phone. Section 3 holds the plain sentences as they stand now.
 
 **Order.** Sections 1 to 5 were committed and pushed with the code before the candidate sections were frozen, before
 the two marks were read, before any label of the sample was counted and before this lane read any text of it. What the
@@ -85,7 +87,8 @@ length and that each is one sentence. The full wording behind the click holds th
 every boundary rule, word for word from `arms.json` (M) and the present scheme. Where a plain sentence has a condition
 that the definition does not show, it comes from a boundary rule: adopted protocols are method, others' methods and
 findings are background, results derived in the work are findings, and a bare change is a finding and no cause. Whether
-each sentence is true to its full wording is a reading, which the audit should repeat.
+each sentence is true to its full wording is a reading, which the audit should repeat. The sentences of `hedged` and
+`provide_background_or_context` are those of Amendment 2 (section 15); the first two builds had others.
 
 | Place and label | Plain sentence (words) | Full definition |
 | --- | --- | --- |
@@ -96,8 +99,8 @@ each sentence is true to its full wording is a reading, which the audit should r
 | scheme: role `describe_method_or_procedure` | Describes how this work collected, sampled, filtered or modelled data, configured instruments, applied criteria or ran tests, adopted protocols included, never background or others’ methods. (25) | Describes how THIS report, study, or author collected data, sampled, filtered, modeled, configured instruments, applied criteria, or ran tests — never general domain background. |
 | scheme: role `report_finding_or_observation` | Reports what this work measured, observed, inspected, recorded, estimated or derived, including baseline facts about its subject; never findings of cited work. (22) | Reports what THIS report, study, or author measured, observed, inspected, recorded, or estimated — including baseline facts and current case measurements of the investigated subject. |
 | scheme: role `explain_mechanism_or_cause` | Explicitly explains why or how something happens by its cause or mechanism; never a bare finding (even of a change), a definition or a limitation. (25) | Explicitly explains why or how a phenomenon, system behavior, or result occurs via a stated causal or mechanistic link (how/why X produces, drives, or governs Y) — never a bare finding, taxonomic definition, or study limitation. |
-| scheme: role `provide_background_or_context` | Gives earlier literature, even its findings, historical or regulatory setting, outside scene-setting or mere signposting; never this work’s findings or methods, nor mechanisms or limitations. (25) | Strictly reserved for external prior literature, historical or regulatory setting, pure scene-setting BEFORE/OUTSIDE the present investigation, or document signposting — never own findings, own methods, system mechanisms, or limitations. |
-| scheme: mark `hedged` | Softens a claim with an explicit word of uncertainty or possibility, such as “may”, “likely” or “suggests”. (17) | Contains an explicit epistemic, uncertainty, or possibility marker ("may", "might", "could", "likely", "appears", "suggests", "approximately", "tentatively", "uncertain") that modifies a claim. |
+| scheme: role `provide_background_or_context` | Gives earlier literature, even its findings, historical or regulatory setting, general scene-setting or mere signposting; never this work’s findings or methods, nor mechanisms or limitations. (25) | Strictly reserved for external prior literature, historical or regulatory setting, pure scene-setting BEFORE/OUTSIDE the present investigation, or document signposting — never own findings, own methods, system mechanisms, or limitations. |
+| scheme: mark `hedged` | Softens a claim with an explicit word of uncertainty or possibility, such as “may”, “likely” or “approximately”. (17) | Contains an explicit epistemic, uncertainty, or possibility marker ("may", "might", "could", "likely", "appears", "suggests", "approximately", "tentatively", "uncertain") that modifies a claim. |
 | scheme: mark `epistemic_certainty` | Contains one of a fixed list of certainty phrases, such as “undoubtedly” or “clearly shows”, unless a denial stands just before it. (22) | Contains one of these phrases: conclusively, undoubtedly, unmistakably, indisputably, irrefutably, definitively, beyond doubt, without doubt, a form of “strongly confirm”, or “clearly” directly before a form of show, demonstrate, establish, confirm or prove. It does not count if “not”, “cannot”, “far from” or a word ending in “n’t” stands in the three words before it. |
 | scheme: mark `cites_source` | Credits a claim, method, dataset or finding to an outside source: a citation, reference number, named author or organisation, or named earlier study. (23) | Explicitly attributes a claim, method, dataset, or finding to an external source via an in-text citation, reference bracket, named author/organization, or named prior study. |
 | scheme: mark `quantified` | States a real quantity, such as a measurement, count, percentage, statistic or parameter, but not bare years, citation numbers or section, table and figure numbers. (25) | States a substantive quantity, measurement, count, percentage, statistical value, or numeric parameter (excluding bare calendar years, citation numbers, and section/table/figure labels). |
@@ -325,6 +328,7 @@ stopped in the queue by this session's time limit for background commands and ne
 | 1000 | 54/54 | 54/54 | 0, 0, 0 | 0 | 18/18, 18/18 | 0 | 18/18 | 18 open, then 0 open | yes | 0 |
 | 1440 | 54/54 | 54/54 | 0, 0, 0 | 0 | 18/18, 18/18 | 0 | 18/18 | 18 open, then 0 open | yes | 0 |
 
+- The clicks of this look were scripted, so "18/18" does not show what a real tap does at 390 px (sections 14 and 15).
 - The 54 items are 18 questions, 18 full wordings, 14 further examples and 4 sources. At rest no full wording is in sight.
 - The candidate is titled "Candidate mark", has the answers "Leave out" and "Add", and nothing is preselected. There is
   no button that keeps all.
@@ -360,7 +364,7 @@ An LLM's reading, after the freeze; nothing was changed for it.
 
 1. **D-151 is applied** (section 14). It was recorded on `main` after this lane's base, so the first build still asked all 18
    questions and is not shown. The second build shows `provide_background_or_context` and `compare_or_contrast` as
-   accepted and asks 16.
+   accepted and asks 16; the page that stands is the one of section 15, which asks the same 16.
 2. **12.89 of 13 minutes:** there is no room for more words in sight. The text is 578 words, the last step of the rule.
 3. **Firm words are counts against one bar.** "Weak in one of four tests" for `cites_source` comes from one private set (0.520);
    the two latest tests give 0.876 and 0.887. The tests differ in text, so a later one is no better measurement of the same thing.
@@ -371,6 +375,7 @@ An LLM's reading, after the freeze; nothing was changed for it.
 6. **Template,** as in PR #1663: at 390 px the full wording stands in the same sheet under the question; "Item n of 54" steps
    through every item, not the 18 questions; the menu calls full wordings "sources"; with a tall full wording open,
    bubbles that are not selected stand lower than their lines. The count in the top line is right.
+   At 390 px three questions lose the first real tap (section 15).
 7. **The 15 seconds a question and 200 words a minute** are the ruling's figures, not measured on a reader.
 8. **Attribution:** title, address and licence, no authors (the manifest has none).
 9. **Web fonts** were not seen (offline look).
@@ -395,10 +400,11 @@ for word (a test holds its hash); the new constant `FINAL_AMENDMENT_1` stands be
 3. **Agreement has its own line,** named "Agreement", between the plain sentence and the line "Question" (or "Decision"), in
    17 bubbles; the dropped mark has none, as before. These are the template's own `fields`, unchanged. It sets their values
    in a small typewriter face.
-4. **Background's examples.** After the rebuild both still only point to other sections of their papers. The bubble says:
-   "The examples here are signposting; the role is mainly earlier work and setting." (13 words). The code decides this by a
-   pattern (both examples name a numbered or lettered section, appendix, table, figure or equation), and this lane read
-   both sentences to confirm it. No example was swapped.
+4. **Background's examples.** After the rebuild the second example only points to other sections; the first names a section but states a requirement of the paper's own construction.
+   The bubble says: "Neither example is typical; the role is mainly earlier work and setting." (12 words; corrected by
+   Amendment 2, the page of this section still calls both examples signposting, in 13 words). The code decides by a
+   pattern (both examples name a numbered or lettered section, appendix, table, figure or equation), which cannot see what
+   a sentence does. This lane read both sentences and wrongly confirmed it; the audit found the fault. No example was swapped.
 5. **No choice by hand and no new reading.** The candidate files, made again, are byte for byte those of section 6, and the
    two journals of `hedged` and `quantified` were copied unchanged. `states_own_conclusion` stays a candidate with its question.
 
@@ -461,6 +467,9 @@ byte-identical in freeze and page (lease `896012ca9f`). Targeted tests at `cffdf
 | 1000 | 54/54 | 54/54 | 0, 0, 0 | 0 | 18/18, 18/18 | 2/2 | 17/17 | 16/16 | 16 open, then 0 open | yes | 0 |
 | 1440 | 54/54 | 54/54 | 0, 0, 0 | 0 | 18/18, 18/18 | 2/2 | 17/17 | 16/16 | 16 open, then 0 open | yes | 0 |
 
+The clicks were scripted. With real taps at 390 px, q002, q006 and q010 lose the first tap (a fault of the shared template).
+So "16/16" at 390 px is a figure of scripted clicks and not of taps; section 15 has the look with real input.
+
 "Right" means: highlighted, "Decided", no answers, the date, a note field. The run before it (lease `5166427f45`) failed on one
 check of the script's own, which expected nothing to be decided at first sight; every other check had passed. The
 synthetic answers are removed; 39 screenshots are in `mv124f-r313/look/shots/`.
@@ -484,3 +493,113 @@ stand. Point 1 is now said openly on the page but not cured, and point 6 is met 
 
 seen: private `/work/embed-write/output/moves/mv124f-r313/freeze.json`,
 `…/preview-root/pages/scheme-public-r313-f.html`, `…/look/look.json`.
+
+## 15. Planner Amendment 2 (the audit of the second build): words on the page, and a look with real input
+
+Applied once on the same branch, after the D-023 audit of head `11920da9` (needs-fix: 0 blocking, 3 material, 3 minor; its rules,
+figures, rebuild and sources held). Red `72a6b0c4` (tests only: 119 run, 5 failures, 1 error, lease `a0e5afb888`), code
+`ec4dd560` (119 run, 0 failed, 0 skipped, lease `74cb168ea3`), pushed before the page was made. `FINAL_RULE` and
+`FINAL_AMENDMENT_1` are unchanged, word for word (a test holds their hashes); `FINAL_AMENDMENT_2` stands beside them in the freeze.
+
+**What changed on the page**
+
+1. **Background (M1).** Its bubble says "Neither example is typical; the role is mainly earlier work and setting." (12 words), and
+   its plain sentence "general scene-setting" where "outside scene-setting" could be read as "except scene-setting". The
+   premise was checked: the new sentence says nothing that M's wording does not say. M names prior literature, historical
+   or regulatory setting, "pure scene-setting BEFORE/OUTSIDE the present investigation" and document signposting, and its
+   rule against `other` takes any sentence introducing a topic. That the scene lies outside the work is no longer said by
+   a word of its own, but by "never this work’s findings or methods". M's own wording is not touched.
+2. **Examples (M2).** The top line says that some examples fit badly, so the definition is to be judged. No example was swapped.
+3. **The first screen (m1)** says "LLM-built; no person has checked a label on a sentence". The planner confirmed this
+   departure from the row's standing words, which contradict "2 already accepted" since D-151.
+4. **Time (m2):** "about 13 minutes, full wordings not counted". The number still comes from the estimate. The long form, which
+   gives no estimate, is unchanged.
+5. **`hedged` (m3)** ends with: such as “may”, “likely” or “approximately”. All three stand in the full wording; the sentence
+   still has 17 words.
+
+Compared with the second build, only the plain sentence and the added sentence of background, the plain sentence of `hedged`, and
+"Labels", "Time" and "Examples" of the top line differ. Sections, examples, steps, label counts and inputs are the same. The candidate
+files, made again, are byte for byte those of section 6, the two journals were copied unchanged, and no model read anything.
+
+**The steps,** computed again. The rule takes the same one.
+
+| Words allowed | Sections | Words of text | Labels with an example, of 16 | … with two | Estimate (minutes) | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1,000 to 1,200 | 6 | 1,000 | 16 | 16 | 15.05 | above 13 |
+| at most 1,000 | 5 | 734 | 16 | 16 | 13.62 | above 13 |
+| at most 800 | 5 | 734 | 16 | 16 | 13.62 | above 13 |
+| at most 600 | 4 | 578 | 16 | 14 | 12.7 | taken |
+
+**The estimate, with its working**
+
+| Kind | Words | Seconds at 200 a minute |
+| --- | --- | --- |
+| Text | 578 | 173.4 |
+| Plain definitions, with the words on agreement and the names of the lines | 540 | 162.0 |
+| Names of labels on all items | 210 | 63.0 |
+| Introduction (title, subtitle, meta line) | 157 | 47.1 |
+| Answer labels | 104 | 31.2 |
+| Sources | 80 | 24.0 |
+| Headings and the lines without an example | 38 | 11.4 |
+| Questions | 33 | 9.9 |
+| **All words shown** | **1,740** | **522.0** |
+
+522.0 seconds of reading and 16 questions at 15 seconds (240.0) are 762.0 seconds = 12.70 minutes, as
+the audit's trial gave. The 3,715 words of full wording are not in it. A count written apart from the code gives the same number of words.
+
+**Freeze, build and rebuild** (lease `7e93cfb2e4`, clean checkout at `ec4dd560`): made again twice in a scratch folder under hash
+seeds 1 and 77, every file byte for byte the same. The third build, made again with this code, is still byte-identical in
+freeze and page (lease `5dc45b4805`). `page_sha256`: `fe2f2a23a63a0270074562c44a13c3dbe0571593e7b1fc78763f992676768911`.
+
+| File, under `/work/embed-write/output/moves/` (private) | SHA-256 |
+| --- | --- |
+| `mv124g-r313/candidates.jsonl` | `f9dccb9648aa0bad56a5a5c97d2d767de7568c726990ee5cf37c060e3f9e6361` |
+| `mv124g-r313/candidates.json` | `3f6a20f78a8d022b95873198f0c906e3e669c0dc1196dff30e7ef1db3019fc57` |
+| `mv124g-r313/run/two-gemma.jsonl` | `26a4747b93a56492b8d0042bf442a655a355d56e1da3b27ab8738295a61e3055` |
+| `mv124g-r313/run/two-qwen.jsonl` | `5f5719552542e431118845ee96136536e2232be7199b430059e1e2aa4ba41283` |
+| `mv124g-r313/freeze.json` | `e4f592f3b5ca958bbb2ebc98150c0d5108c0b41088656f0d75fb16518a6c9ed5` |
+| `mv124g-r313/preview-root/pages/scheme-public-r313-g.html` | `afc64294420ef556f42a8738e61972b45bcd66bc61a1a5b36a00acca7320cbc0` |
+| `mv124g-r313/preview-root/pages.json` | `551ff89c2c8cc7e74e33f8a4c625d063bce6bc1c71f1d0847a9042ab3de46543` |
+| `mv124g-r313/key-scheme-public-r313-g-fe2f2a23a63a.json` | `9b14d6f03d449fce0ce09d08d7fae9b18ceb1db676ec9cebfaf2314849d0f03a` |
+| `mv124g-r313/look/look.mjs` | `85248b7b1e4c6e7c06317b1e831117319962960286e3ae390ec9ab4129b1e72f` |
+| `mv124g-r313/look/look.json` | `9258384b987ce62695f5213e9fabf24e277e307f831fdd97dc5c1dadcbd622bc` |
+| `mv124g-r313/look/pagecheck.py` | `7d7eb6c6b9ad7c2a4bd6496848b626efedfaf00c4c77946fcea720b089244b0d` |
+| `mv124g-r313/look/figures.py` | `f1bc437f4c822dd8601f858474bec188faeb872df4528c84b42bf218aad87ded` |
+| `mv124g-r313/look/scan.py` | `74d58ee4e06b93b38feee63e59e9c184aed45834cd54e53c7f86da4b913325e8` |
+
+**The look, with the browser's own input** (headless Chromium 141.0.7390.37, offline, port 8797, stopped at the end; lease
+`d160410e11`): the mouse at 1440 and 1000 px, touch at 390 px, the Escape key. Every item was selected, every wording opened
+and closed and every answer given this way (541 presses). While the answers were given, the page counted the
+mouse and click events that did not come from the browser's input: 0. Scripted are only scrolling a thing into view and reading the page.
+
+| Width | Anchors exact | Items opened | Overlaps (rest, selected, all answered) | Sideways scroll | Full wording opens, closes | Accepted roles right | Agreement on its own line | Answers saved by one real click or tap | Count | Holds after reload | Console errors |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 390 | 54/54 | 54/54 | n/a | 0 | 18/18, 18/18 | 2/2 | 17/17 | 13/16 (q002, q006, q010 lost) | 16 open, then 0 open | yes | 0 |
+| 1000 | 54/54 | 54/54 | 0, 0, 0 | 0 | 18/18, 18/18 | 2/2 | 17/17 | 16/16 | 16 open, then 0 open | yes | 0 |
+| 1440 | 54/54 | 54/54 | 0, 0, 0 | 0 | 18/18, 18/18 | 2/2 | 17/17 | 16/16 | 16 open, then 0 open | yes | 0 |
+
+- **At 390 px one real tap saves 13 of 16 answers.** `q002`, `q006` and `q010` lose it: they stand second on a sentence they
+  share with another label, and the sheet is rebuilt before the click arrives. These are the audit's three and no more. The lost tap saved
+  nothing and changed no other answer; a second tap, aimed anew at the same answer, saved it each time. Aimed at
+  the same place instead, it can save another answer, as the audit saw: the sheet has moved.
+- The fault is in the operator's shared template, which was not changed, copied or worked round. **The page is offered for a
+  computer until the template is mended.**
+- The count "0 open" at 390 px is after these second taps. Every answer saved was read back from the server.
+- The synthetic answers are removed; 41 screenshots are in `mv124g-r313/look/shots/`.
+
+**Figures, gates, privacy.** `look/figures.py` compares every figure on the new page, in sections 6 and 7, in the step table of
+section 14 and in this section, the 18 plain sentences of section 3 and every hash in this file with the stored results, the freezes and the look:
+431 comparisons, 0 mismatches. `analysis.signal_gates`: 0 violations. The page rules of section 9 hold as there, with 16 questions. Privacy scan of
+the tracked files this branch changes against `main`, and of the page: 0 private sequences, titles or ids, 0 secrets. What its
+patterns did find was read one by one: the same harmless words as in sections 10 and 14.
+
+**What still reads badly** (an LLM's reading of the screenshots; nothing was changed for it):
+
+- The top line grew from 142 to 157 words, title and subtitle included. It now holds two things a reader must not miss, that examples may
+  fit badly and that agreement is not correctness, in the middle of a dense grey run.
+- "Neither example is typical" is milder than the audit's reading, which holds the first example's label to be wrong.
+- "Neither example is typical" follows the definition in the same paragraph and type.
+- The rest of section 12 (points 2 to 5 and 7 to 9) and the last two points of section 14 stand.
+
+seen: private `/work/embed-write/output/moves/mv124g-r313/freeze.json`,
+`…/preview-root/pages/scheme-public-r313-g.html`, `…/look/look.json`.
