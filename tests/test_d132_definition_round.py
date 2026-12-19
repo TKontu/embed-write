@@ -1,8 +1,10 @@
 """Offline tests for experiments.d132_definition_round (MV-127 Step 1). Invented text only; no request leaves a test."""
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
+import io
 import itertools
 import json
 import os
@@ -80,6 +82,11 @@ class Wording(unittest.TestCase):
         for c in exp.CORRECTIONS:
             self.assertTrue(c['reason'] and c['where'])
             self.assertIn(' '.join(c['now'].split()), prompt)
+
+    def test_every_change_of_c_is_listed(self):
+        self.assertEqual(len(exp.CORRECTIONS), 17)
+        self.assertTrue(any('or how one outcome changed' in c['now'] for c in exp.CORRECTIONS))
+        self.assertTrue(any('short' in c['was'] and c['now'] == BACKGROUND for c in exp.CORRECTIONS))
 
     def test_seven_marks_are_byte_identical_to_v3(self):
         want = [m for m in v3.build_v3_scheme()['marks'] if m['name'] in exp.SEVEN_MARKS]
@@ -206,7 +213,10 @@ class DecideMark(unittest.TestCase):
         for pick in itertools.product((True, False), repeat=len(fields)):
             got = exp.decide_mark({'agreed_yes_p': 100} | {f: (good if ok else bad)[f] for f, ok in zip(fields, pick)})
             self.assertEqual(got['frozen'], 'N' if all(pick) else 'P')
-            self.assertEqual(len(got['failed']), pick.count(False))
+            # an invalid reading names no other condition: that would tell something about the agreement (D-140)
+            self.assertEqual(len(got['failed']), pick.count(False) if pick[0] else 1)
+            if not pick[0]:
+                self.assertEqual(got['failed'], ['the run is valid'])
 
 
 class RuleCheck(unittest.TestCase):
@@ -247,6 +257,24 @@ class RuleCheck(unittest.TestCase):
         self.assertFalse(exp.rule_check('C', only_edge, only_edge)['holds'])
 
 
+    def test_c_and_c2_must_also_get_85_percent_of_the_nine_cases(self):
+        right = [ROLES.index(x['role']) + 1 for x in exp.RULE_CHECK]
+        edge = [k for k, x in enumerate(exp.RULE_CHECK) if x['kind'] == 'edge']
+        for arm in ('C', 'C2', 'M'):
+            for wrong, holds in ((1, True), (2, False), (9, False)):
+                some = [-1 if k in edge[:wrong] else r for k, r in enumerate(right)]
+                got = exp.rule_check(arm, some, right)
+                self.assertEqual(got['holds'], holds, (arm, wrong))
+                self.assertEqual((got['nine_cases']['right'], got['nine_cases']['of']), (9 - wrong, 9))
+        # the gap of the audit: 75 of 84 is above 85 %, with all nine cases wrong
+        self.assertGreaterEqual(exp.rule_check('C', some, right)['share'], 0.85)
+
+    def test_the_nine_case_share_is_reported_for_every_wording(self):
+        right = [ROLES.index(x['role']) + 1 for x in exp.RULE_CHECK]
+        for arm in ('P', 'M', 'C', 'C2'):
+            self.assertEqual(exp.rule_check(arm, right, right)['nine_cases'], {'right': 9, 'of': 9, 'share': 1.0})
+
+
 class CertaintyList(unittest.TestCase):
     def test_hits(self):
         for s in ('The trial conclusively settled it.', 'Undoubtedly the dam leaked.', 'It is beyond doubt that it fell.',
@@ -276,7 +304,8 @@ class CertaintyList(unittest.TestCase):
         keep = dict(kappa=0.60, low=0.50, both_yes=30, list_agreement=0.79)
         self.assertEqual(exp.certainty_outcome(**keep), 'trained_mark')
         for change in (dict(kappa=0.59), dict(low=0.49), dict(both_yes=29), dict(list_agreement=0.80),
-                       dict(kappa=None), dict(low=float('nan')), dict(list_agreement=None)):
+                       dict(kappa=None), dict(low=float('nan')), dict(list_agreement=None), dict(both_yes=None),
+                       dict(both_yes=float('nan')), dict.fromkeys(keep)):
             self.assertEqual(exp.certainty_outcome(**{**keep, **change}), 'word_list', change)
 
 
@@ -377,14 +406,56 @@ def _arm(passed=True, states=None, fell=(), kappa=None, shares=None):
 
 
 class Decide(unittest.TestCase):
-    def r1(self, c=None, m=None, lo=0.0, valid=True):
+    def r1(self, c=None, m=None, lo=0.0, valid=True, repair=()):
+        if not valid:
+            return dict(valid=False, repair=list(repair), causes=['x'])  # an invalid score holds no figure
         return dict(valid=valid, C=c or _arm(), M=m or _arm(), c_minus_m_low=lo)
 
-    def r2(self, passed=True, lo=0.0, new=0.7, old=0.5, valid=True):
+    def r2(self, passed=True, lo=0.0, new=0.7, old=0.5, valid=True, repair=()):
+        if not valid:
+            return dict(valid=False, repair=list(repair), causes=['x'])
         return dict(valid=valid, c2_passed=passed, c2_minus_best_low=lo, c2_label_kappa=new, best_label_kappa=old)
 
-    def test_invalid_round_1_is_repeated_on_the_same_sentences(self):
-        self.assertEqual(exp.decide(self.r1(valid=False))['status'], 'repeat_round_1')
+    def test_invalid_round_1_asks_for_the_one_repair_or_ends_in_m(self):
+        got = exp.decide(self.r1(valid=False, repair=['qwen']))
+        self.assertEqual((got['status'], got['frozen'], got['repair']), ('repair_round_1', None, ['qwen']))
+        got = exp.decide(self.r1(valid=False))
+        self.assertEqual((got['status'], got['frozen'], got['repair']), ('not_measured', 'M', []))
+        self.assertEqual(exp.decide(dict(valid=False))['status'], 'not_measured')
+
+    def test_invalid_round_2_asks_for_the_one_repair_or_keeps_the_best_of_round_1(self):
+        for one, best in ((self.r1(c=_arm(states={COMPARE: 'fail'})), 'C'), (self.r1(c=_arm(passed=False)), 'M')):
+            got = exp.decide(one, self.r2(valid=False, repair=['gemma']))
+            self.assertEqual((got['status'], got['frozen'], got['repair']), ('repair_round_2', None, ['gemma']))
+            got = exp.decide(one, self.r2(valid=False))
+            self.assertEqual((got['status'], got['frozen'], got['repair']), ('not_measured', best, []))
+            self.assertEqual(set(got), {'status', 'frozen', 'repair', 'reasons'})  # nothing of round 1's agreement
+
+    def test_a_valid_that_is_no_boolean_and_an_unknown_state_are_refused(self):
+        for bad in (None, float('nan'), 1, 0, 'yes', np.True_):
+            with self.assertRaisesRegex(SystemExit, 'valid', msg=repr(bad)):
+                exp.decide({**self.r1(), 'valid': bad})
+            with self.assertRaisesRegex(SystemExit, 'valid', msg=repr(bad)):
+                exp.decide(self.r1(c=_arm(passed=False)), {**self.r2(), 'valid': bad})
+        with self.assertRaisesRegex(SystemExit, 'valid'):
+            exp.decide({})
+        for arm in 'cm':
+            with self.assertRaisesRegex(SystemExit, 'state'):
+                exp.decide(self.r1(**{arm: _arm(states={LIMIT: 'good'}, kappa={LIMIT: 0.7})}))
+
+    def test_validity_names_the_cause_and_gives_one_repair_at_most(self):
+        ok, low = {'gemma': 0.9, 'qwen': 0.95}, {'gemma': 0.899, 'qwen': 0.95}
+        full = {'sample': 0.95, 'csabstruct': 0.95}
+        self.assertEqual(exp.validity(full, ok), dict(valid=True, causes=[], repair=[]))
+        got = exp.validity(full, low)
+        self.assertEqual((got['valid'], got['repair']), (False, ['gemma']))
+        self.assertEqual(exp.validity(full, {'gemma': None, 'qwen': 0.1})['repair'], ['gemma', 'qwen'])
+        self.assertEqual(exp.validity(full, low, ['gemma'])['repair'], [])  # once
+        for part in full:  # too few answers: no second reading, also when a reader does not repeat
+            for repeat in (ok, low):
+                got = exp.validity({**full, part: 0.9499}, repeat)
+                self.assertEqual((got['valid'], got['repair']), (False, []))
+                self.assertTrue(any(part in c for c in got['causes']))
 
     def test_c_frozen(self):
         got = exp.decide(self.r1())
@@ -439,7 +510,6 @@ class Decide(unittest.TestCase):
                 (nothing, self.r2(), 'C2'), (nothing, self.r2(passed=False), 'M'), (nothing, self.r2(lo=-0.3), 'M')):
             got = exp.decide(r1, r2)
             self.assertEqual((got['status'], got['frozen']), ('frozen', want))
-        self.assertEqual(exp.decide(fail, self.r2(valid=False))['status'], 'repeat_round_2')
 
     def test_round_2_without_a_trigger_is_refused(self):
         with self.assertRaises(SystemExit):
@@ -462,10 +532,9 @@ class Decide(unittest.TestCase):
             for args in itertools.product((True, False), (0.0, -0.02, None), (0.7, 0.5, None), (0.5, None), (True, False)):
                 two = exp.decide(r1, self.r2(*args))
                 seen.add(two['status'])
-                self.assertIn(two['status'], ('frozen', 'repeat_round_2'))
-                if two['status'] == 'frozen':
-                    self.assertIn(two['frozen'], ('C2', one['best']))
-        self.assertEqual(seen, {'repeat_round_1', 'frozen', 'round_2', 'repeat_round_2'})
+                self.assertIn(two['status'], ('frozen', 'not_measured'))
+                self.assertIn(two['frozen'], ('C2', one['best']))
+        self.assertEqual(seen, {'frozen', 'round_2', 'not_measured'})  # a repair is asked for only by name
 
     def test_outcome_of_every_label_and_state(self):
         merged = {DEFINE: BACKGROUND, COMPARE: FINDING, EXPLAIN: FINDING}
@@ -675,22 +744,40 @@ class Fetch(unittest.TestCase):
             h.redirect_request(mock.Mock(), None, 302, 'x', {}, 'https://example.org/a')
 
 
+def _asked(prompt):
+    """The sentences a prompt asks about."""
+    return [line.split('SENTENCE:', 1)[1].strip() for line in prompt.splitlines()
+            if 'SENTENCE:' in line and (line.split('.')[0].isdigit() or line.startswith('   SENTENCE:'))]
+
+
 class FakeClient:
-    """Answers every prompt with one role or 'no'; can leave lines out."""
-    def __init__(self, answer=FINDING, short=()):
-        self.answer, self.short, self.calls = answer, set(short), []
+    """Answers every prompt with one role or 'no'. ``bad``: for these sentences the reply never parses. ``silent``: no
+    reply at all. ``wobble``: the same role prompt gets another role each time. ``down``: the gateway is gone."""
+    def __init__(self, answer=FINDING, *, bad=lambda its: False, silent=lambda its: False, wobble=False, down=False,
+                 returned=None):
+        self.answer, self.bad, self.silent, self.wobble, self.down = answer, bad, silent, wobble, down
+        self.returned, self.calls, self.seen, self.pings = returned, [], {}, 0
 
     def probe_model(self, alias):
         return {'max_model_len': 32768}
 
     def chat(self, alias, prompt, *, max_tokens, timeout):
+        if prompt == exp.PING:
+            self.pings += 1
+            if self.down:
+                raise d114._TransientError('connection')
+            return {'text': 'yes', 'model': None}
         self.calls.append(prompt)
-        n = sum('SENTENCE' in line and (line.split('.')[0].isdigit() or line.startswith('   SENTENCE:'))
-                for line in prompt.splitlines())
+        its = _asked(prompt)
+        if self.down or self.silent(its):
+            raise d114._TransientError('timeout')
         word = self.answer if 'Inventory' in prompt else 'no'
-        n = max(n, 1) - (1 if len(self.calls) in self.short else 0)
-        return {'text': '\n'.join(f'{i}: {word}' for i in range(1, n + 1)), 'finish_reason': 'stop', 'cut': False,
-                'model': alias, 'prompt_tokens': 1, 'seconds': 0.0}
+        if self.wobble and 'Inventory' in prompt:
+            self.seen[prompt] = self.seen.get(prompt, 0) + 1
+            word = ROLES[self.seen[prompt] % 8]
+        text = 'I cannot say.' if self.bad(its) else '\n'.join(f'{i}: {word}' for i in range(1, max(len(its), 1) + 1))
+        return {'text': text, 'finish_reason': 'stop', 'cut': False, 'prompt_tokens': 1, 'seconds': 0.0,
+                'model': self.returned or ('qwen3.8-27b' if 'qwen' in alias else alias)}
 
 
 def _rows(docs=12, n=10, source='arxiv'):
@@ -771,15 +858,98 @@ class Reading(unittest.TestCase):
             self.assertEqual(prompt, v3.build_mark_prompt(rows[job['row']], tuple(job['chunk']),
                                                           exp.mark_candidates()[name][wording]))
 
-    def test_a_partial_answer_is_never_complete_and_is_asked_again_on_resume(self):
-        got = self.read(FakeClient(short=(1, 2, 3)))
-        self.assertEqual((got['partial'], got['jobs']), (1, 12 * 4 + 2 * 3))
-        units, sample = exp.load_answers(self.out, ['round1'], 'gemma', exp.load_rows(self.out / 'round-1.jsonl'))
-        first = min(units)
-        self.assertEqual(sum((np.array(v) == -1).any() for v in units[first].values()), 1)
-        client = FakeClient()
+    def labels(self, stage='round1', reader='gemma'):
+        return {k: r for k, r in exp.load_journal(self.out / 'run' / f'{stage}-{reader}.jsonl')[0].items()}
+
+    def test_a_request_that_does_not_parse_is_asked_in_two_halves(self):
+        client = FakeClient(bad=lambda its: len(its) == 10 and its[0].startswith('Made up line 0 '))
         got = self.read(client)
-        self.assertEqual((got['partial'], len(client.calls)), (0, 1))
+        hit = [r for r in self.labels().values() if r['row'] == 0]
+        self.assertEqual({r['status'] for r in hit}, {'split'})
+        self.assertFalse([r for r in hit if None in r['labels']])
+        self.assertEqual(got['split'], len(hit))
+        self.assertEqual(sum(got['split_by_task'].values()), len(hit))
+        self.assertEqual(got['sentences_unanswered'], 0)
+        self.assertEqual(len(client.calls), got['jobs'] + len(hit) * (2 + 2))  # two more attempts, then two halves
+        whole = [p for p in client.calls if len(_asked(p)) == 10]
+        half = [p for p in client.calls if len(_asked(p)) == 5]
+        arms, view = exp.build_arms(), exp.load_rows(self.out / 'round-1.jsonl')[0]
+        for a in 'PMC':  # the same section and the same wording
+            self.assertIn(exp.role_prompt(a, view, (5, 10), arms), half)
+            self.assertEqual(whole.count(exp.role_prompt(a, view, (0, 10), arms)) % 3, 0)
+
+    def test_a_half_that_fails_is_asked_sentence_by_sentence_and_only_the_rest_is_unanswered(self):
+        client = FakeClient(bad=lambda its: 'Made up line 0 3 about a pump.' in its)
+        got = self.read(client)
+        hit = [r for r in self.labels().values() if r['row'] == 0]
+        for r in hit:
+            self.assertEqual([k for k, x in enumerate(r['labels']) if x is None], [3])
+            self.assertEqual(r['requests'], 3 + 3 + 4 + 3 + 1)  # whole, first half, its five sentences, second half
+        self.assertEqual(got['sentences_unanswered'], len(hit))
+        units, _ = exp.load_answers(self.out, ['round1'], 'gemma', exp.load_rows(self.out / 'round-1.jsonl'))
+        self.assertEqual(sum(x == -1 for its in units.values() for v in its.values() for x in v),
+                         sum(r['stage'] == 'first' for r in hit))
+        again = FakeClient()
+        self.read(again)
+        self.assertEqual(again.calls, [])  # it is final: the same request would fail again
+
+    def test_a_single_sentence_gets_its_three_attempts_and_no_split(self):
+        exp.write_rows(self.out / 'markcheck.jsonl', exp.mark_rows())
+        target = exp.MARK_CHECK[0]['text']
+        client = FakeClient(bad=lambda its: its == [target])
+        got = exp.read_stage(self.out, 'markcheck', 'gemma', 'c0.gemma-26b', exp.build_arms(), client=client, pause=0)
+        self.assertEqual((got['split'], got['unanswered']), (0, 2))
+        self.assertEqual(sum(_asked(p) == [target] for p in client.calls), 6)
+
+    def test_a_dead_gateway_stops_the_reading_and_stores_nothing_for_the_request(self):
+        client = FakeClient(down=True)
+        with self.assertRaisesRegex(SystemExit, 'again'):
+            self.read(client)
+        self.assertEqual((len(client.calls), client.pings, self.labels()), (3, 1, {}))
+        got = self.read(FakeClient())
+        self.assertEqual((got['ok'], got['split']), (got['jobs'], 0))
+
+    def test_a_request_without_reply_while_the_gateway_answers_is_asked_in_parts(self):
+        got = self.read(FakeClient(silent=lambda its: len(its) == 10 and its[0].startswith('Made up line 0 ')))
+        self.assertGreater(got['split'], 0)
+        self.assertEqual(got['sentences_unanswered'], 0)
+
+    def test_the_returned_model_is_the_one_the_gateway_really_names(self):
+        self.read(FakeClient())
+        exp.read_stage(self.out, 'round1', 'qwen', 'c2.qwen3.8-27b-hq', exp.build_arms(), client=FakeClient(), pause=0)
+        for stage, reader, model, wrong in (('marks', 'gemma', 'c0.gemma-26b', 'c2.gemma-26b'),
+                                            ('marks', 'qwen', 'c0.qwen3.8-27b-hq', 'c0.qwen3.8-27b-hq'),
+                                            ('marks', 'gemma', 'c0.gemma-26b', 'qwen3.8-27b')):
+            with self.assertRaisesRegex(SystemExit, 'returned'):
+                exp.read_stage(self.out, stage, reader, model, exp.build_arms(), client=FakeClient(returned=wrong), pause=0)
+            self.assertEqual(self.labels(stage, reader), {})
+
+    def test_a_reply_without_content_is_no_answer_and_no_wrong_model(self):
+        client = FakeClient()
+        good, calls = client.chat, []
+
+        def chat(alias, prompt, **k):
+            calls.append(prompt)
+            return {'text': None, 'model': None, 'seconds': 0.0} if len(calls) == 1 else good(alias, prompt, **k)
+        client.chat = chat
+        got = self.read(client)
+        self.assertEqual((got['ok'], len(calls)), (got['jobs'], got['jobs'] + 1))
+
+    def test_a_line_cut_by_a_kill_is_dropped_and_its_request_asked_again(self):
+        self.read(FakeClient())
+        journal = self.out / 'run' / 'round1-gemma.jsonl'
+        whole, rows = journal.read_bytes(), exp.load_rows(self.out / 'round-1.jsonl')
+        want = self.labels()
+        for cut in (1, 40):  # only the line end is missing, or half of the line
+            journal.write_bytes(whole[:-cut])
+            with self.assertRaisesRegex(SystemExit, 'not finished'):
+                exp.load_answers(self.out, ['round1'], 'gemma', rows)
+            client = FakeClient()
+            self.read(client)
+            self.assertEqual(len(client.calls), 1)
+            for line in journal.read_text().splitlines():
+                json.loads(line)
+            self.assertEqual({k: r['labels'] for k, r in self.labels().items()}, {k: r['labels'] for k, r in want.items()})
 
     def test_a_private_or_wrong_model_is_refused(self):
         for model in ('c0.qwen3.8-27b-hq', 'gpt-x', 'c1.gemma-26b', ''):
@@ -839,6 +1009,236 @@ class EndToEnd(unittest.TestCase):
                 exp.score_round(out, 1, draws=20)
 
 
+class Ends(unittest.TestCase):
+    """D-140: the frozen commands alone lead from any reading to an end. Every step here goes through ``main``."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = out = Path(tmp.name)
+        exp.write_rows(out / 'round-1.jsonl', _rows(8, 20) + _rows(4, 20, 'gutenberg') + _rows(3, 20, 'private'))
+        exp.write_rows(out / 'round-2.jsonl', _rows(8, 20, 'arxiv2') + _rows(3, 20, 'private2'))
+        exp.write_rows(out / 'rulecheck.jsonl', exp.rule_rows())
+        exp.write_rows(out / 'markcheck.jsonl', exp.mark_rows())
+        csab = [{'sentences': ['We did a thing.', 'It worked.'], 'labels': ['method', 'result']}] * 6
+        exp.write_rows(out / 'csabstruct.jsonl', exp.human_rows(csab))
+        exp.write_rows(out / 'cues.jsonl', [{**r, 'stretch': [0, 1], 'hit': k % 2 == 0} for k, r in enumerate(_rows(10))])
+        for patch in (mock.patch.dict(os.environ, {'GQ_LEASE_ID': 'test-lease'}), mock.patch.object(exp, 'verify_freeze'),
+                      mock.patch.object(exp, 'DRAWS', 20), mock.patch.object(exp.time, 'sleep')):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_command(self, name, *args, client=None):
+        screen = io.StringIO()
+        with mock.patch.object(d114, 'LocalClient', return_value=client), contextlib.redirect_stdout(screen):
+            exp.main([name, '--out', str(self.out), '--amendment-record', str(self.out / 'amendment-record.json'),
+                      *map(str, args)])
+        return json.loads(screen.getvalue())
+
+    def read(self, who, number, client, command='read'):
+        return self.run_command(command, '--reader', who, '--round', number, '--model', f'c0.{exp.READERS[who]}',
+                                client=client)
+
+    def amend(self):
+        decision = json.loads((self.out / 'results-round-1.json').read_text())['decision']
+        pair = [r for r in decision['named_pair'] or [] if r in ROLES][:1]
+        old = {r['name']: r['definition'] for r in exp.build_arms()['C']['roles']}
+        amendment = dict(why='test', changes=[dict(role=r, field='definition', old=old[r], new='Invented.') for r in pair])
+        (self.out / 'amendment.json').write_text(json.dumps(amendment))
+        return self.run_command('amend', '--amendment', self.out / 'amendment.json')
+
+    def follow(self, clients):
+        """Do what the commands say until they say it has ended. ``clients``: (round, command, reader) -> fake options."""
+        def client(number, command, who):
+            return FakeClient(**clients.get((number, command, who), {}))
+        steps = []
+        for number in (1, 2):
+            for who in exp.READERS:
+                self.read(who, number, client(number, 'read', who))
+            got = self.run_command('score', '--round', number)
+            steps.append(got['decision']['status'])
+            if steps[-1] == f'repair_round_{number}':
+                for who in got['decision']['repair']:
+                    self.read(who, number, client(number, 'repair', who), 'repair')
+                got = self.run_command('score', '--round', number)
+                steps.append(got['decision']['status'])
+            if steps[-1] != 'round_2':
+                return steps, got
+            self.amend()
+        self.fail(f'no end: {steps}')
+
+    def check_invalid_file(self, name, screen):
+        held = json.loads((self.out / name).read_text())
+        self.assertFalse(held['valid'])
+        self.assertLessEqual(set(held), {'row', 'round', 'basis', 'valid', 'answered', 'repeated', 'repaired', 'causes',
+                                         'decision', 'marks', 'epistemic_certainty'})
+        for text in (json.dumps(held), json.dumps(screen)):
+            for word in ('kappa', 'ci95', 'guard', 'passed', 'both', 'state', 'matches', 'pair'):
+                self.assertNotIn(word, text)
+        return held
+
+    BAD_SAMPLE = dict(bad=lambda its: any(x.startswith('Made up line') and x.split()[4] in '01' for x in its))
+    BAD_HUMAN = dict(bad=lambda its: 'It worked.' in its)
+    WOBBLE = dict(wobble=True)
+
+    def test_round_1_with_too_few_answers_ends_in_m_not_measured(self):
+        for options, part in ((self.BAD_SAMPLE, 'sample'), (self.BAD_HUMAN, 'csabstruct'),
+                              ({**self.BAD_SAMPLE, 'wobble': True}, 'sample')):
+            with self.subTest(part=part, wobble='wobble' in options):
+                steps, got = self.follow({(1, 'read', 'qwen'): options})
+                self.assertEqual((steps, got['decision']['frozen']), (['not_measured'], 'M'))
+                held = self.check_invalid_file('invalid-round-1.json', got)
+                self.assertTrue(any(part in c for c in held['causes']))
+                self.assertLess(held['answered'][part], 0.95)
+                self.assertEqual(held['marks'], {CITES: 'P', SIDES: 'P'})
+                self.assertEqual(held['epistemic_certainty'], 'word_list')
+                self.assertFalse((self.out / 'results-round-1.json').exists())
+                with self.assertRaisesRegex(SystemExit, 'refused'):  # no second reading, and no round 2
+                    self.read('qwen', 1, FakeClient(), 'repair')
+                (self.out / 'amendment.json').write_text(json.dumps(dict(why='x', changes=[])))
+                with self.assertRaisesRegex(SystemExit, 'refused'):
+                    self.run_command('amend', '--amendment', self.out / 'amendment.json')
+                with self.assertRaisesRegex(SystemExit, 'refused'):
+                    self.read('qwen', 2, FakeClient())
+            (self.out / 'invalid-round-1.json').unlink()
+            for p in (self.out / 'run').iterdir():
+                p.unlink()
+
+    def test_a_repair_that_helps_counts_alone_and_the_old_reading_is_kept(self):
+        self.read('gemma', 1, FakeClient(wobble=True))
+        self.read('qwen', 1, FakeClient())
+        old = {p.name: p.read_bytes() for p in (self.out / 'run').iterdir()}
+        with self.assertRaisesRegex(SystemExit, 'refused'):  # no score has named it yet
+            self.read('gemma', 1, FakeClient(), 'repair')
+        got = self.run_command('score', '--round', 1)
+        self.assertEqual((got['decision']['status'], got['decision']['repair']), ('repair_round_1', ['gemma']))
+        held = self.check_invalid_file('invalid-round-1.json', got)
+        self.assertNotIn('marks', held)  # nothing has ended yet
+        self.assertLess(held['repeated']['gemma'], 0.9)
+        with self.assertRaisesRegex(SystemExit, 'refused'):  # the other reader is not the cause
+            self.read('qwen', 1, FakeClient(), 'repair')
+        with self.assertRaisesRegex(SystemExit, 'repair'):  # the repair comes before the next score
+            self.run_command('score', '--round', 1)
+        client = FakeClient()
+        self.read('gemma', 1, client, 'repair')
+        self.assertFalse([p for p in client.calls if 'Inventory' not in p])  # role requests only
+        roles = sum(j['task'] not in exp.MARK_TASKS for s in exp.ROLE_STAGES[1]
+                    for j in exp.build_jobs(s, exp.load_rows(self.out / exp.STAGE_FILE[s])))
+        self.assertEqual(len(client.calls), roles)  # both passes, all wordings
+        for name, data in old.items():
+            self.assertEqual((self.out / 'run' / name).read_bytes(), data, name)
+        with self.assertRaisesRegex(SystemExit, 'refused'):  # once
+            self.read('gemma', 1, FakeClient(), 'repair')
+        got = self.run_command('score', '--round', 1)
+        self.assertTrue(got['valid'])
+        held = json.loads((self.out / 'results-round-1.json').read_text())
+        self.assertEqual((held['self_repeat']['gemma'], held['repaired']), (1.0, ['gemma']))
+        self.assertEqual(held['pooled']['arms']['C']['roles'][FINDING]['share_gemma'], 1.0)  # only the new answers count
+        self.assertTrue((self.out / 'invalid-round-1.json').exists())
+
+    def test_a_repair_cut_by_a_kill_is_finished_and_is_not_a_second_one(self):
+        self.read('gemma', 1, FakeClient(wobble=True))
+        self.read('qwen', 1, FakeClient())
+        self.run_command('score', '--round', 1)
+        self.read('gemma', 1, FakeClient(), 'repair')
+        for stage, keep in (('round1', -30), ('csabstruct', 0)):  # cut in a line, and killed before the last stage
+            path = self.out / 'run' / f'{stage}-gemma-repair.jsonl'
+            path.write_bytes(path.read_bytes()[:keep])
+        with self.assertRaisesRegex(SystemExit, 'not finished'):
+            self.run_command('score', '--round', 1)
+        (self.out / 'run' / 'csabstruct-gemma-repair.jsonl').unlink()
+        with self.assertRaisesRegex(SystemExit, 'not finished'):
+            self.run_command('score', '--round', 1)
+        self.read('gemma', 1, FakeClient(), 'repair')
+        self.assertTrue(self.run_command('score', '--round', 1)['valid'])
+
+    def test_every_way_to_an_invalid_round_1_ends(self):
+        wobble = self.WOBBLE
+        for clients, want in (
+                ({(1, 'read', 'gemma'): wobble, (1, 'repair', 'gemma'): wobble}, ['repair_round_1', 'not_measured']),
+                ({(1, 'read', w): wobble for w in exp.READERS} | {(1, 'repair', 'qwen'): wobble},
+                 ['repair_round_1', 'not_measured']),
+                ({(1, 'read', 'gemma'): wobble, (1, 'repair', 'gemma'): self.BAD_HUMAN}, ['repair_round_1', 'not_measured'])):
+            steps, got = self.follow(clients)
+            self.assertEqual((steps, got['decision']['frozen']), (want, 'M'))
+            held = self.check_invalid_file('invalid-round-1-after-repair.json', got)
+            self.assertEqual((held['marks'], held['epistemic_certainty']), ({CITES: 'P', SIDES: 'P'}, 'word_list'))
+            for who in held['repaired']:
+                with self.assertRaisesRegex(SystemExit, 'refused'):
+                    self.read(who, 1, FakeClient(), 'repair')
+            for p in [*(self.out / 'run').iterdir(), *self.out.glob('invalid-*')]:
+                p.unlink()
+
+    def round_2(self, clients, want):
+        steps, got = self.follow(clients)
+        self.assertEqual(steps, ['round_2', *want])
+        return got, json.loads((self.out / 'results-round-1.json').read_text())
+
+    def test_round_2_with_too_few_answers_keeps_the_best_of_round_1(self):
+        got, first = self.round_2({(2, 'read', 'gemma'): self.BAD_SAMPLE}, ['not_measured'])
+        self.assertEqual(got['decision']['frozen'], first['decision']['best'])
+        held = self.check_invalid_file('invalid-round-2.json', got)
+        self.assertNotIn('marks', held)  # decided in round 1
+        self.assertEqual(set(first['labels_if_round_2_is_invalid']), set(ROLES))
+        self.assertFalse((self.out / 'results-round-2.json').exists())
+
+    def test_round_2_with_too_few_answers_on_csabstruct_ends(self):
+        got, first = self.round_2({(2, 'read', 'qwen'): self.BAD_HUMAN}, ['not_measured'])
+        self.assertTrue(any('csabstruct' in c for c in got['causes']))
+        self.assertEqual(got['decision']['frozen'], first['decision']['best'])
+
+    def test_round_2_repair_that_helps(self):
+        got, _ = self.round_2({(2, 'read', 'gemma'): self.WOBBLE}, ['repair_round_2', 'frozen'])
+        self.assertTrue(got['valid'])
+        self.assertTrue((self.out / 'results-round-2.json').exists())
+
+    def test_round_2_repair_that_does_not_help(self):
+        got, first = self.round_2({(2, c, 'gemma'): self.WOBBLE for c in ('read', 'repair')},
+                                  ['repair_round_2', 'not_measured'])
+        self.assertEqual(got['decision']['frozen'], first['decision']['best'])
+        self.check_invalid_file('invalid-round-2-after-repair.json', got)
+
+    def test_each_round_has_its_own_repair(self):
+        clients = {(k, 'read', 'gemma'): self.WOBBLE for k in (1, 2)}
+        steps, got = self.follow(clients)
+        self.assertEqual(steps, ['repair_round_1', 'round_2', 'repair_round_2', 'frozen'])
+
+    def test_a_score_before_the_reading_is_finished_is_refused(self):
+        self.read('gemma', 1, FakeClient())
+        with self.assertRaisesRegex(SystemExit, 'round1-qwen'):
+            self.run_command('score', '--round', 1)
+        self.assertFalse(list(self.out.glob('*round-1*.json')))
+
+    def test_split_requests_and_the_agreement_without_them_are_reported(self):
+        def first_ten(its):
+            return len(its) == 10 and its[0] == 'Made up line 0 0 about a pump.'
+        self.read('gemma', 1, FakeClient(bad=first_ten))
+        self.read('qwen', 1, FakeClient())
+        self.run_command('score', '--round', 1)
+        held = json.loads((self.out / 'results-round-1.json').read_text())
+        for task in 'PMC':
+            self.assertGreaterEqual(held['split_requests']['round1'][task]['gemma'], 3)  # one chunk in each source
+            self.assertEqual(held['split_requests']['round1'][task]['qwen'], 0)
+            self.assertEqual(held['without_split_requests']['arms'][task]['sentences'], 300 - 30)
+        self.assertEqual(held['pooled']['arms']['C']['sentences'], 300)
+        for x in held['marks']['candidates'].values():
+            self.assertGreaterEqual(x['split_requests']['N']['gemma'], 3)
+            self.assertEqual(x['without_split_requests']['wordings']['N']['sentences'], 300 - 30)
+
+    def test_used_model_also_finds_a_repair(self):
+        self.follow({(1, 'read', 'gemma'): self.WOBBLE, (1, 'repair', 'gemma'): self.WOBBLE})
+        with contextlib.redirect_stdout(io.StringIO()) as screen:
+            exp.main(['used-model', '--reader', 'gemma', '--out', str(self.out)])
+        self.assertEqual(screen.getvalue().strip(), 'c0.gemma-26b')
+
+
+class Background8(unittest.TestCase):
+    def test_disagreements_of_p_that_became_agreed_background(self):
+        f, b, m = (exp.NAMES.index(x) for x in (FINDING, BACKGROUND, METHOD))
+        s = _sample({'P': [f, f, m, b, f, f], 'C': [b, b, b, b, f, b]}, {'P': [m, b, m, b, m, m], 'C': [b, b, b, b, f, -1]})
+        self.assertEqual(exp.became_background(s, 'C'), {'disagreed_under_P': 3, 'now_both_background': 2})
+
+
 class MarkScore(unittest.TestCase):
     """The two candidates from journals with known answers."""
 
@@ -889,8 +1289,11 @@ class MarkScore(unittest.TestCase):
 
     def test_too_few_answers_keep_p(self):
         got = self.score(lambda who, w, i: 'unsure' if w == 'N' and i % 15 == 2 else self.better(who, w, i))
-        self.assertLess(got['candidates'][CITES]['coverage'], 0.95)
-        self.assertEqual(got['candidates'][CITES]['decision']['frozen'], 'P')
+        got = got['candidates'][CITES]
+        self.assertLess(got['coverage'], 0.95)
+        self.assertEqual(got['decision'], dict(frozen='P', failed=['the run is valid']))
+        self.assertEqual(set(got), {'decision', 'measured', 'coverage', 'self_repeat'})  # no figure of an invalid reading
+        self.assertFalse(got['measured'])
 
     def test_one_mark_does_not_decide_for_the_other(self):
         check = (lambda job, right: 0 if job['task'] == f'{CITES}:N' else right)
@@ -899,14 +1302,16 @@ class MarkScore(unittest.TestCase):
 
 
 class Freeze(unittest.TestCase):
-    def test_the_sample_is_the_one_of_the_first_freeze(self):
+    def test_the_sample_is_the_one_of_the_earlier_freezes(self):
         held = json.loads(exp.DEFAULT_RECORD.read_text(encoding='utf-8'))
-        self.assertEqual(set(exp.FIRST_FREEZE_SHA256), {'arms.json', 'rulecheck.jsonl', 'round-1.jsonl', 'round-2.jsonl',
-                                                       'csabstruct.jsonl', 'cues.jsonl'})
-        for name, want in exp.FIRST_FREEZE_SHA256.items():
-            self.assertEqual(held['sha256'][name], want, name)
-        self.assertEqual(exp._sha(exp.arms_bytes()), exp.FIRST_FREEZE_SHA256['arms.json'])
-        self.assertEqual(held['amendment'], 'D-134')
+        self.assertEqual(set(exp.HELD_SHA256), {'arms.json', 'rulecheck.jsonl', 'round-1.jsonl', 'round-2.jsonl',
+                                               'csabstruct.jsonl', 'cues.jsonl', 'marks.json', 'markcheck.jsonl'})
+        self.assertEqual(held['sha256'], exp.HELD_SHA256)
+        for name, now in (('arms.json', exp.arms_bytes()), ('marks.json', exp.marks_bytes()),
+                          ('rulecheck.jsonl', exp.row_bytes(exp.rule_rows())),
+                          ('markcheck.jsonl', exp.row_bytes(exp.mark_rows()))):
+            self.assertEqual(exp._sha(now), exp.HELD_SHA256[name], name)
+        self.assertEqual(held['amendment'], 'D-134, D-140')
         self.assertEqual(held['jobs_a_reader']['marks'], {'mark': 1844})
 
     def test_write_once_then_identical_then_refuse(self):
@@ -935,7 +1340,11 @@ class Freeze(unittest.TestCase):
         for name, cmd in cmds.items():
             self.assertIn('/work/gpuqueue/bin/gq run', cmd, name)
             self.assertIn('embed-write', cmd, name)
+        self.assertIn('amend --amendment ', cmds['amend'])
         for reader, model in exp.READERS.items():
+            for k in (1, 2):
+                self.assertIn(f'-c llm={model} ', cmds[f'repair_{reader}_round_{k}'])
+                self.assertIn(f'repair --reader {reader} --round {k} --model "$GQ_MODEL"', cmds[f'repair_{reader}_round_{k}'])
             self.assertIn(f'-c llm={model} ', cmds[f'read_{reader}_round_1'])
             self.assertIn('"$GQ_MODEL"', cmds[f'read_{reader}_round_1'])
 
