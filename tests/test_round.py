@@ -883,6 +883,257 @@ class RoundTests(unittest.TestCase):
         (self.repo / "README.md").write_text("dirty\n")
         self.cli("init", "R1", "--base", "main", ok=False)
 
+    # LP-21: `assign --lane-base REF` writes the lane's pinned base into the packet header.
+
+    def empty_commit(self, message):
+        self.git("commit", "--allow-empty", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def assign(self, *extra, assignment="A1", item="TASK-1", branch="docs/task", ok=True):
+        return self.cli(
+            "assign", "R1", assignment, "--item", item, "--branch", branch,
+            "--spec", str(self.spec), *extra, ok=ok,
+        )
+
+    def packet_path(self, assignment="A1"):
+        return self.repo / ".agent-runs/R1/prompts" / f"{assignment}.md"
+
+    def packet_of_today(self, base, assignment="A1", item="TASK-1", branch="docs/task"):
+        """The packet bytes `assign` wrote before LP-21, spelled out and not derived."""
+        return (
+            f"# Assignment R1/{assignment}\n\n"
+            f"Base-SHA: {base}\nItem: {item}\nBranch: {branch}\n\n"
+            "Use an isolated checkout of this base. "
+            "Return revision-bound evidence; do not merge.\n\n"
+            "Document the approved behavior. Check whitespace.\n"
+        ).encode()
+
+    def assert_nothing_assigned(self, before):
+        self.assertEqual(self.manifest(), before)
+        self.assertFalse((self.repo / ".agent-runs/R1/prompts").exists())
+
+    def test_assign_without_lane_base_keeps_todays_packet_bytes_and_ledger_keys(self):
+        self.cli("init", "R1", "--base", "main")
+        self.empty_commit("main moves on after the round opened")
+        self.assign()
+        expected = self.packet_of_today(self.base)
+        self.assertEqual(self.packet_path().read_bytes(), expected)
+        self.assertEqual(
+            self.manifest(),
+            {
+                "version": 1,
+                "id": "R1",
+                "base_sha": self.base,
+                "state": "open",
+                "assignments": {
+                    "A1": {
+                        "item": "TASK-1",
+                        "branch": "docs/task",
+                        "packet": "prompts/A1.md",
+                        "packet_sha256": hashlib.sha256(expected).hexdigest(),
+                        "state": "assigned",
+                        "results": [],
+                    }
+                },
+            },
+        )
+
+    def test_lane_base_is_named_once_in_the_packet_and_the_ledger_keeps_both(self):
+        self.cli("init", "R1", "--base", "main")
+        lane_base = self.empty_commit("lane base")
+        self.assertNotEqual(lane_base, self.base)
+        self.assign("--lane-base", lane_base)
+        packet = self.packet_path().read_bytes()
+        self.assertEqual(packet, self.packet_of_today(lane_base))
+        self.assertEqual(packet.decode().count("Base-SHA:"), 1)
+        self.assertEqual(packet.decode().count(lane_base), 1)
+        self.assertNotIn(self.base, packet.decode())
+        manifest = self.manifest()
+        self.assertEqual(manifest["version"], 1)
+        self.assertEqual(manifest["base_sha"], self.base)
+        assignment = manifest["assignments"]["A1"]
+        self.assertEqual(assignment["pinned_base_sha"], lane_base)
+        self.assertNotIn("lane_base_sha", assignment)
+        self.assertEqual(
+            assignment["packet_sha256"], hashlib.sha256(packet).hexdigest()
+        )
+        status = json.loads(self.cli("status", "R1").stdout)
+        self.assertEqual(status, manifest)
+        self.assertEqual(status["base_sha"], self.base)
+        self.assertEqual(status["assignments"]["A1"]["pinned_base_sha"], lane_base)
+
+    def test_lane_base_ref_is_stored_and_written_as_its_full_commit_sha(self):
+        self.cli("init", "R1", "--base", "main")
+        lane_base = self.empty_commit("lane base")
+        self.assign("--lane-base", "main")
+        self.assertEqual(
+            self.manifest()["assignments"]["A1"]["pinned_base_sha"], lane_base
+        )
+        self.assertEqual(
+            self.packet_path().read_bytes(), self.packet_of_today(lane_base)
+        )
+
+    def test_lane_base_equal_to_the_round_base_is_allowed(self):
+        self.cli("init", "R1", "--base", "main")
+        self.assign("--lane-base", self.base)
+        self.assertEqual(
+            self.packet_path().read_bytes(), self.packet_of_today(self.base)
+        )
+        self.assertEqual(
+            self.manifest()["assignments"]["A1"]["pinned_base_sha"], self.base
+        )
+
+    def test_lane_base_that_does_not_exist_is_refused_and_nothing_is_written(self):
+        self.cli("init", "R1", "--base", "main")
+        tree = self.git("rev-parse", "HEAD^{tree}")
+        before = self.manifest()
+        for ref in ("no-such-ref", "0" * 40, "", tree):
+            with self.subTest(ref=ref):
+                rejected = self.assign("--lane-base", ref, ok=False)
+                self.assertIn("Cannot assign: Lane base", rejected.stderr)
+                self.assertIn("does not name a commit", rejected.stderr)
+                self.assertNotIn("Traceback", rejected.stderr)
+                self.assert_nothing_assigned(before)
+
+    def test_lane_base_that_is_not_a_descendant_is_refused_and_nothing_is_written(self):
+        parent = self.base
+        self.base = self.empty_commit("round base")
+        self.cli("init", "R1", "--base", "main")
+        self.git("checkout", "-qb", "sibling", parent)
+        sibling = self.empty_commit("sibling of the round base")
+        before = self.manifest()
+        for name, ref in (("older", parent), ("sibling", sibling)):
+            with self.subTest(case=name):
+                rejected = self.assign("--lane-base", ref, ok=False)
+                self.assertIn(
+                    "Cannot assign: Lane base does not descend from the round base",
+                    rejected.stderr,
+                )
+                self.assert_nothing_assigned(before)
+
+    def test_result_at_or_after_the_pinned_lane_base_is_accepted(self):
+        self.cli("init", "R1", "--base", "main")
+        lane_base = self.empty_commit("lane base")
+        self.assign("--lane-base", lane_base)
+        self.cli(
+            "record", "R1", "--result",
+            str(self.submit(base_sha=lane_base, head_sha=lane_base)),
+        )
+        assignment = self.manifest()["assignments"]["A1"]
+        self.assertEqual(assignment["state"], "result-ready")
+        # `lane_base_sha` keeps its meaning: the base the latest result names.
+        self.assertEqual(assignment["lane_base_sha"], lane_base)
+        self.assertEqual(assignment["pinned_base_sha"], lane_base)
+        later = self.empty_commit("lane rebased")
+        self.cli(
+            "record", "R1", "--result",
+            str(self.submit(base_sha=later, head_sha=later)),
+        )
+        assignment = self.manifest()["assignments"]["A1"]
+        self.assertEqual(assignment["lane_base_sha"], later)
+        self.assertEqual(assignment["pinned_base_sha"], lane_base)
+        self.assertEqual(self.manifest()["base_sha"], self.base)
+        self.cli(
+            "resolve", "R1", "A1", "--outcome", "merged", "--head", later,
+            "--merge", later, "--evidence", "Independent review",
+        )
+        self.assertEqual(
+            self.manifest()["assignments"]["A1"]["pinned_base_sha"], lane_base
+        )
+
+    def test_result_older_than_the_pinned_lane_base_is_refused(self):
+        self.cli("init", "R1", "--base", "main")
+        middle = self.empty_commit("between the round base and the lane base")
+        lane_base = self.empty_commit("lane base")
+        self.git("checkout", "-qb", "aside", middle)
+        aside = self.empty_commit("descends from the round base, not from the lane base")
+        self.assign("--lane-base", lane_base)
+        before = self.manifest()
+        for name, older in (("round base", self.base), ("middle", middle), ("aside", aside)):
+            with self.subTest(case=name):
+                rejected = self.cli(
+                    "record", "R1", "--result",
+                    str(self.submit(base_sha=older, head_sha=lane_base)), ok=False,
+                )
+                self.assertIn("Result base mismatch", rejected.stderr)
+                self.assertIn("pinned lane base", rejected.stderr)
+                self.assertEqual(self.manifest(), before)
+                self.assertFalse((self.repo / ".agent-runs/R1/results").exists())
+        blocked = self.blocked_result()
+        rejected = self.cli("record", "R1", "--result", str(blocked), ok=False)
+        self.assertIn("pinned lane base", rejected.stderr)
+        self.assertEqual(self.manifest(), before)
+
+    def test_pin_binds_only_its_own_assignment(self):
+        self.cli("init", "R1", "--base", "main")
+        middle = self.empty_commit("between the round base and the lane base")
+        lane_base = self.empty_commit("lane base")
+        self.assign("--lane-base", lane_base)
+        self.assign(assignment="A2", item="TASK-2", branch="docs/other")
+        assignments = self.manifest()["assignments"]
+        self.assertNotIn("pinned_base_sha", assignments["A2"])
+        self.assertEqual(
+            self.packet_path("A2").read_bytes(),
+            self.packet_of_today(self.base, "A2", "TASK-2", "docs/other"),
+        )
+        result = self.submit(
+            assignment="A2", packet_sha256=assignments["A2"]["packet_sha256"],
+            base_sha=middle, head_sha=middle,
+        )
+        self.cli("record", "R1", "--result", str(result))
+        self.assertEqual(self.manifest()["assignments"]["A2"]["lane_base_sha"], middle)
+
+    def test_old_manifest_without_lane_bases_loads_and_behaves_unchanged(self):
+        # A ledger as round.py wrote it before LP-21: built by hand, not by `assign`.
+        root = self.repo / ".agent-runs/R1"
+        packet = self.packet_of_today(self.base)
+        (root / "prompts").mkdir(parents=True)
+        self.packet_path().write_bytes(packet)
+        old = {
+            "version": 1,
+            "id": "R1",
+            "base_sha": self.base,
+            "state": "open",
+            "assignments": {
+                "A1": {
+                    "item": "TASK-1",
+                    "branch": "docs/task",
+                    "packet": "prompts/A1.md",
+                    "packet_sha256": hashlib.sha256(packet).hexdigest(),
+                    "state": "assigned",
+                    "results": [],
+                }
+            },
+        }
+        (root / "round.json").write_text(json.dumps(old, indent=2) + "\n")
+        self.assertEqual(json.loads(self.cli("status", "R1").stdout), old)
+        later = self.empty_commit("the lane's own, later base")
+        self.cli(
+            "record", "R1", "--result",
+            str(self.submit(base_sha=later, head_sha=later)),
+        )
+        assignment = self.manifest()["assignments"]["A1"]
+        self.assertEqual(assignment["lane_base_sha"], later)
+        self.assertNotIn("pinned_base_sha", assignment)
+        # A result at the round base is still accepted: no pin, so the round base governs.
+        self.cli("record", "R1", "--result", str(self.submit()))
+        self.cli(
+            "resolve", "R1", "A1", "--outcome", "merged", "--head", self.base,
+            "--merge", self.base, "--evidence", "Independent review",
+        )
+        terminal = self.manifest()["assignments"]["A1"]
+        self.assertNotIn("pinned_base_sha", terminal)
+        # A new lane with a pinned base joins the old ledger; the terminal lane is untouched.
+        self.assign(
+            "--lane-base", later, assignment="A2", item="TASK-2", branch="docs/other"
+        )
+        manifest = self.manifest()
+        self.assertEqual(manifest["version"], 1)
+        self.assertEqual(manifest["base_sha"], self.base)
+        self.assertEqual(manifest["assignments"]["A1"], terminal)
+        self.assertEqual(manifest["assignments"]["A2"]["pinned_base_sha"], later)
+        self.assertEqual(self.packet_path().read_bytes(), packet)
+
 
 if __name__ == "__main__":
     unittest.main()
