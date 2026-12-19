@@ -358,6 +358,13 @@ def short(data):
     return data
 
 
+def accepted(data):
+    """The short input after the second role was accepted: it has a date and no question."""
+    data['candidates'][1]['accepted'] = '19 December 2026'
+    del data['candidates'][1]['question']
+    return data
+
+
 class ShortPageTest(unittest.TestCase):
     """D-130: one question for each label, at its first example; the full wording behind a click; a time limit."""
 
@@ -385,14 +392,18 @@ class ShortPageTest(unittest.TestCase):
         self.assertEqual(set(self.shows), {a['id'] for a in asked})
         self.assertEqual(self.at(asked[0]), 'The path to the mill starts behind the old school and follows the stream.')
         self.assertEqual({(a['side'], a['kind'], a['status']) for a in asked}, {('right', 'question', 'open')})
-        self.assertEqual(asked[0]['body'], 'Sets the scene for the walk. Readers agree well enough. Keep it?')
+        self.assertEqual(asked[0]['body'], 'Sets the scene for the walk.')
+        self.assertEqual(list(asked[0]['fields'].items()),
+                         [('Agreement', 'Readers agree well enough.'), ('Question', 'Keep it?')])
         self.assertEqual(asked[0]['options'], ['Keep', 'Rename', 'Merge with another', 'Split', 'Drop'])
-        self.assertEqual(asked[-1]['body'], 'Marks a spare thing. Leave it dropped?')
+        self.assertEqual((asked[-1]['body'], asked[-1]['fields']),
+                         ('Marks a spare thing.', {'Question': 'Leave it dropped?'}))
         self.assertEqual([o['label'] for o in asked[-1]['options']], ['Leave dropped', 'Keep'])
 
     def test_a_proposed_label_is_named_so_and_has_its_own_two_answers(self):
         got = self.by['q002']
-        self.assertEqual(got['body'], 'Says what is dry. Weak on walks. Add it?')
+        self.assertEqual((got['body'], got['fields']),
+                         ('Says what is dry.', {'Agreement': 'Weak on walks.', 'Question': 'Add it?'}))
         self.assertEqual([o['label'] for o in got['options']], ['Leave out', 'Add'])
         self.assertTrue(all(o['hint'] for o in got['options']))
         self.assertFalse({'choice', 'default', 'selected'} & set(got))  # nothing is chosen beforehand
@@ -401,19 +412,22 @@ class ShortPageTest(unittest.TestCase):
         self.refuses('proposed', lambda d: (d.pop('short'), [c.pop('plain') for c in d['candidates'] + d['dropped']],
                                             [c.pop('firm') for c in d['candidates']]))  # the long form has none
 
-    def test_the_words_on_agreement_stand_in_every_bubble_or_in_none(self):
+    def test_the_words_on_agreement_have_a_line_of_their_own_in_every_bubble_or_in_none(self):
         for ident, name in self.shows.items():
             c = next((c for c in self.data['candidates'] if c['name'] == name), None)
-            if c:
-                self.assertIn(f"{c['plain']} {c['firm']} ", self.by[ident]['body'])
+            if c:  # the template shows the body, then each field on a line of its own, then the answers
+                self.assertEqual(self.by[ident]['body'], c['plain'])
+                self.assertEqual(list(self.by[ident]['fields'].items()),
+                                 [('Agreement', c['firm']), ('Question', c['question'])])
         self.refuses('firm', lambda d: d['candidates'][0].pop('firm'))
         self.refuses('firm', lambda d: d['candidates'][0].update(firm='word ' * 12 + 'word.'))
         self.refuses('firm', lambda d: d['candidates'][0].update(firm='Agreed. Or not.'))
         for c in self.data['candidates']:
             c.pop('firm')
         view, _ = rs.page_data(self.data)
-        self.assertEqual(next(a for a in view['annotations'] if a['id'] == 'q001')['body'],
-                         'Sets the scene for the walk. Keep it?')
+        first = next(a for a in view['annotations'] if a['id'] == 'q001')
+        self.assertEqual(first['body'], 'Sets the scene for the walk. Keep it?')  # without them as it was
+        self.assertNotIn('fields', first)
 
     def test_a_further_example_shows_the_label_and_asks_nothing(self):
         again = [a for a in self.view['annotations'] if a['id'].startswith('e')]
@@ -424,6 +438,54 @@ class ShortPageTest(unittest.TestCase):
         for a in again:  # the template gives an item of this kind no status, no answer and no note, and counts none
             self.assertEqual((a['side'], a['kind']), ('right', 'meta'))
             self.assertFalse({'options', 'body', 'status', 'fields'} & set(a))
+
+    def test_an_accepted_label_is_shown_in_full_and_asks_nothing(self):
+        before, data = rs.estimate(self.data), accepted(self.data)
+        view, shows = rs.page_data(data)
+        by = {a['title']: a for a in view['annotations']}
+        got = by['Role: beta or bravo']
+        self.assertEqual((got['side'], got['kind'], got['status'], got['options']), ('right', 'decision', 'decided', []))
+        self.assertEqual(got['body'], 'Tells what the walker met.')
+        self.assertEqual(list(got['fields'].items()), [('Agreement', 'Weak: readers often disagree.'),
+                                                       ('Decision', 'Accepted on 19 December 2026.')])
+        self.assertEqual(self.at(got), self.at(self.by['q003']))  # at its first example, as before
+        full = by['Full wording: beta or bravo']
+        self.assertEqual((full['body'], full['fields']), next(
+            (a['body'], a['fields']) for a in self.view['annotations'] if a['title'] == 'Full wording: beta or bravo'))
+        self.assertIn('Again: beta or bravo', by)
+        asked = [a for a in view['annotations'] if a['kind'] == 'question']
+        self.assertEqual([a['id'] for a in asked], ['q001', 'q002', 'q003', 'q004', 'd001'])
+        self.assertEqual(set(shows), {a['id'] for a in asked})
+        self.assertNotIn('beta_or_bravo', shows.values())
+        self.assertEqual(len({a['id'] for a in view['annotations']}), len(view['annotations']))
+        self.assertIn('these 6 labels', view['subtitle'])
+        self.assertIn('1 already accepted; 5 ask one question each', view['subtitle'])
+        self.assertNotIn('accepted', self.view['subtitle'])
+        after = rs.estimate(data)
+        self.assertEqual((after['questions'], after['answering_seconds']), (5, 75))
+        self.assertEqual(after['words']['answers'], before['words']['answers'] - 7)
+        self.assertEqual(after['words']['questions'], before['words']['questions'] - 2)
+        self.assertEqual(after['words']['definitions'], before['words']['definitions'] + 5)  # the date; Decision, Question
+        self.assertEqual(after['words_behind_a_click'], before['words_behind_a_click'])
+
+    def test_what_an_accepted_label_may_not_have(self):
+        accepted(self.data)
+        for change in (dict(question='Keep it?'), dict(proposed=True), dict(accepted=True), dict(accepted='last week')):
+            with self.subTest(change):
+                self.refuses('accepted|question', lambda d: d['candidates'][1].update(change))
+        self.refuses('accepted|firm', lambda d: [c.pop('firm') for c in d['candidates']])
+        self.refuses('question', lambda d: d['candidates'][0].pop('question'))
+
+    def test_a_word_on_the_examples_follows_the_plain_sentence(self):
+        self.data['candidates'][0]['aside'] = 'The examples here are poor; the role is mainly scenery.'
+        view, _ = rs.page_data(self.data)
+        first = next(a for a in view['annotations'] if a['id'] == 'q001')
+        self.assertEqual(first['body'], 'Sets the scene for the walk. The examples here are poor; the role is mainly '
+                                        'scenery.')
+        self.assertEqual(rs.estimate(self.data)['words']['definitions'],
+                         rs.estimate(short(scheme()))['words']['definitions'] + 10)
+        self.refuses('15 words', lambda d: d['candidates'][0].update(aside='word ' * 15 + 'word.'))
+        self.refuses('one sentence', lambda d: d['candidates'][0].update(aside='Poor. Or not.'))
 
     def test_the_full_wording_stands_in_the_left_margin_beside_the_question(self):
         full = [a for a in self.view['annotations'] if a['id'].startswith('w')]
@@ -473,7 +535,7 @@ class ShortPageTest(unittest.TestCase):
             'sources': n(*(x for a in items if a['kind'] == 'source'
                            for x in (a['title'], a['body'], *a['fields'], *a['fields'].values()))),
             'labels': n(*(a['title'] for a in items if a['kind'] != 'source')),
-            'definitions': 6 + 5 + 2 + 4 + 4 + 4 + (4 + 4 + 6 + 3 + 3),  # with the words on agreement
+            'definitions': 6 + 5 + 2 + 4 + 4 + 4 + (4 + 4 + 6 + 3 + 3) + (2 * 5 + 1),  # with agreement, line names
             'questions': 4 * 2 + 2 + 3,
             'answers': 4 * 7 + 3 + 3}
         self.assertEqual(got['words'], want)
@@ -647,6 +709,22 @@ class BuildTest(unittest.TestCase):
         for ident in ('e001', 'w001', 'src001'):
             with self.assertRaises(Refusal):
                 rs.summary(self.out, self.save(doc, {ident: {'choice': 'Keep'}}))
+
+    def test_an_accepted_label_takes_a_note_and_no_answer(self):
+        (self.out / 'freeze.json').write_text(json.dumps(accepted(short(scheme()))), encoding='utf-8')
+        got, doc = self.built()
+        self.assertEqual((got['candidates'], got['accepted'], got['dropped'], got['questions']), (4, 1, 1, 5))
+        key = json.loads(next(self.out.glob('key-*.json')).read_text(encoding='utf-8'))
+        (ident, name), = key['accepted'].items()
+        self.assertEqual((name, key['choices'][ident]), ('beta_or_bravo', {}))
+        self.assertNotIn(ident, key['items'])
+        answers = {i: {'choice': 'Keep'} for i in ('q001', 'q003', 'q004')} | {
+            'q002': {'choice': 'Leave out'}, 'd001': {'choice': 'Leave dropped'}, ident: {'note': 'fine by me'}}
+        s = rs.summary(self.out, self.save(doc, answers))
+        self.assertEqual((s['questions'], s['questions_answered'], s['candidates'], s['complete']), (5, 5, 4, True))
+        self.assertEqual((s['accepted'], s['comments']), (1, 1))
+        with self.assertRaises(Refusal):
+            rs.summary(self.out, self.save(doc, {ident: {'choice': 'Keep'}}))
 
     def test_a_short_page_above_the_limit_is_refused_and_nothing_is_written(self):
         data = short(scheme())

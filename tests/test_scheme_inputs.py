@@ -910,6 +910,9 @@ class BestSetTests(unittest.TestCase):
         self.assertIsNone(si.best_set([('a', 50, {'x': 1}), ('a', 50, {'y': 1})], 100, 100))  # one document
 
 
+FINAL_RULE_SHA = 'a0d35c98285688ba30fa52b3fa2548863fa66200f47f1c0e1f50730ae006f489'  # as frozen in the first build
+
+
 class FinalWorld(Rougher):
     """An invented copy of what the final short page is made from: MV-127's round 1 with arXiv, Gutenberg and private
     rows, both readers' journals, the wordings and the stored results. Sentence ``n`` has role ``1 + n % 8`` under M
@@ -1278,10 +1281,22 @@ class FinalFreezeTests(FinalWorld):
             if s['heading'].endswith('s3'):  # its first two sentences were never read
                 self.assertFalse(any({'role', 'marks'} & set(x) for x in s['paragraphs'][0]['sentences'][:2]))
 
-    def test_eighteen_questions_one_for_each_label(self):
+    def test_eighteen_labels_and_sixteen_questions_two_roles_are_accepted(self):
         got, data = self.final()
         view, shows = rs.page_data(data)
-        self.assertEqual((got['questions'], len(shows), len(set(shows.values()))), (18, 18, 18))
+        self.assertEqual((got['questions'], len(shows), len(set(shows.values()))), (16, 16, 16))
+        self.assertEqual(len(data['candidates'] + data['dropped']), 18)
+        settled = {'provide_background_or_context', 'compare_or_contrast'}  # D-151 names these two only
+        self.assertEqual({c['name'] for c in data['candidates']} - set(shows.values()), settled)
+        self.assertEqual({c['name']: c['accepted'] for c in data['candidates'] if 'accepted' in c},
+                         dict.fromkeys(settled, '19 December 2026'))
+        items = [a for a in view['annotations'] if a['kind'] == 'decision']
+        self.assertEqual({a['title'].removeprefix('Role: ').replace(' ', '_') for a in items}, settled)
+        for a in items:
+            self.assertEqual((a['options'], a['status'], a['fields']['Decision']),
+                             ([], 'decided', 'Accepted on 19 December 2026.'))
+        self.assertEqual(sum(a['title'].startswith('Full wording') for a in view['annotations']), 18)
+        self.assertEqual(sum(a.get('status') == 'open' for a in view['annotations']), 16)
         by = {shows[a['id']]: a for a in view['annotations'] if a['id'] in shows}
         options = lambda name: [o if isinstance(o, str) else o['label'] for o in by[name]['options']]
         self.assertEqual(options('scope_or_limitation'), ['Leave dropped', 'Keep'])
@@ -1289,8 +1304,35 @@ class FinalFreezeTests(FinalWorld):
         self.assertEqual(by[own.CANDIDATE]['title'], 'Candidate mark: states own conclusion')
         self.assertEqual(options('hedged')[0], 'Keep')
         for c in data['candidates']:
-            self.assertEqual((c['plain'], c['question']),
-                             (si.PLAIN[c['name']], 'Add it?' if c['name'] == own.CANDIDATE else 'Keep it?'))
+            self.assertEqual((c['plain'], c.get('question')), (
+                si.PLAIN[c['name']], None if c['name'] in settled else
+                'Add it?' if c['name'] == own.CANDIDATE else 'Keep it?'))
+
+    def test_the_word_on_backgrounds_examples_stands_only_if_both_point_to_the_paper_itself(self):
+        point = ['The construction of Section 2 needs a closed loop.', 'These roles are seen in Sections 6–8.']
+        self.assertTrue(si.only_signposting(point))
+        self.assertTrue(si.only_signposting(['As shown in Appendix B, it holds.', 'Table 3 lists the older seals.']))
+        self.assertFalse(si.only_signposting([point[0], 'Earlier work found that seals fail early.']))
+        self.assertFalse(si.only_signposting(point[:1]))  # the sentence speaks of examples
+        self.assertFalse(si.only_signposting([]))
+        self.assertFalse(si.only_signposting(['This section of pipe is old.', 'The table was set for two people.']))
+        self.assertLessEqual(len(si.SIGNPOSTING_ONLY.split()), 15)
+        for word in ('signposting', 'mainly', 'earlier work', 'setting'):
+            self.assertIn(word, si.SIGNPOSTING_ONLY)
+        _, data = self.final()
+        self.assertFalse([c for c in data['candidates'] if 'aside' in c])
+        with mock.patch.object(si, 'only_signposting', lambda texts: True):
+            _, data = self.final('pointing')
+        self.assertEqual({c['name']: c['aside'] for c in data['candidates'] if 'aside' in c},
+                         {'provide_background_or_context': si.SIGNPOSTING_ONLY})
+
+    def test_the_amendment_rides_along_and_changes_no_frozen_rule(self):
+        _, data = self.final()
+        self.assertEqual(data['frozen']['final_amendment_1'], si.FINAL_AMENDMENT_1)
+        for words in ('D-151', '16', 'provide_background_or_context', 'compare_or_contrast'):
+            self.assertIn(words, si.FINAL_AMENDMENT_1)
+        self.assertEqual(hashlib.sha256(si.FINAL_RULE.encode()).hexdigest(), FINAL_RULE_SHA)
+        self.assertNotIn('0.50', json.dumps([si.FINAL_AMENDMENT_1, data['meta'], data['candidates']]))
 
     def test_the_words_and_the_figures_on_agreement_come_from_the_stored_results(self):
         self.kappa |= {('second', 'compare_or_contrast'): 0.586, ('first', 'compare_or_contrast'): 0.621,
@@ -1341,6 +1383,8 @@ class FinalFreezeTests(FinalWorld):
         view, shows = rs.page_data(data)
         self.assertEqual(next(iter(view['meta'].values())), CAVEAT)
         self.assertIn('18 labels', view['subtitle'])
+        self.assertIn('2 already accepted; 16 ask one question each', view['subtitle'])
+        self.assertNotIn('18 questions', json.dumps(view))
         meta = ' '.join(view['meta'].values())
         self.assertEqual(meta.count('trained'), 1)
         for words in ('earlier wording', 'only after this page', 'not that the label is right'):
@@ -1411,7 +1455,7 @@ class FinalFreezeTests(FinalWorld):
             self.read()
             si.main(['--final', 'page', '--seed', '7', *where])
         one, other = map(json.loads, printed.getvalue().splitlines())
-        self.assertEqual((one['sections'], other['questions']), (24, 18))
+        self.assertEqual((one['sections'], other['questions']), (24, 16))
         self.assertNotIn('plain words', printed.getvalue())
 
     def test_the_steps_and_the_seed_are_those_of_the_packet(self):
