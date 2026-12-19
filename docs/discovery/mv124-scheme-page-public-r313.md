@@ -7,13 +7,17 @@ Everything here is LLM-built; no person has confirmed any label. This file holds
 hashes only: no sentence, heading, title or document id of the pool is quoted. The page is a private preview and is
 linked nowhere (D-110 item 1; dashboard item `MV-43-release`).
 
-**Two builds.** Sections 1 to 7 are the record of the first build (head `3994e865`). Its D-023 audit (PR #1644,
-issuecomment-7857621721; LLM-built, no person's judgment) read needs-fix: the builder, the freeze and the browser
-checks held, the page as a picture of the scheme did not, and this record stated an order that was wrong. The first
-build is **superseded and never shown**; its files stay untouched under `/work/embed-write/output/moves/mv124-r313/`
-and its hashes stay in sections 4 to 6. Section 8 is the repair: what the planner ruled (supervised round 257,
+**Three builds; only the third is a candidate for showing.** Sections 1 to 7 are the record of the first build
+(head `3994e865`). Its D-023 audit (PR #1644, issuecomment-7857621721; LLM-built, no person's judgment) read
+needs-fix: the builder, the freeze and the browser checks held, the page as a picture of the scheme did not, and this
+record stated an order that was wrong. Section 8 is repair 1: what the planner ruled (supervised round 257,
 delegated, D-031; D-124 at that round's reconcile), the correction of the order (8.1), the note on Amendment 1 (8.2)
-and Planner Amendment 2 (8.3), all three committed before any count, grid, freeze or build of the repair ran.
+and Planner Amendment 2 (8.3), all three committed before any count, grid, freeze or build of that repair ran.
+Section 9 is the second build (head `a6adc727`), whose own residual named 4 highlighted sentences that begin with a
+citation number. Section 10 is repair 2: Planner Amendment 3, committed alone before any count, grid, freeze or
+build of the third session, and the third build. The first and the second build are **superseded and were never
+shown**; their files stay untouched under `/work/embed-write/output/moves/mv124-r313/` and
+`/work/embed-write/output/moves/mv124b-r313/`, and their hashes stay in sections 4 to 6 and 9.
 
 ## 1. Premises, checked at the base before any code
 
@@ -682,3 +686,76 @@ The lane opened the 18 screenshots and, after the build, read the page's text on
 
 seen (second build): private `/work/embed-write/output/moves/mv124b-r313/freeze.json`,
 `…/preview-root/pages/scheme-public-r313-b.html`, `…/look/look.json`.
+
+## 10. Repair 2: Planner Amendment 3, fixed before the third session counted or built anything
+
+The second build (section 9, head `a6adc727`) was not audited. Its builder named a residual (9.8 point 1, 9.9
+item 1): 4 of its 51 highlighted sentences (5 of 60 bubbles, 3 candidates, all in one section) begin with a citation
+number in square brackets, two of them the second half of a sentence that the pool's splitter cut after "et al.";
+rule (b) item 2 tests a lowercase letter and `(`, while D-047 asks for an uppercase letter or an opening quote. The
+planner agreed that a second audit should not be spent on a page whose builder already names four damaged examples
+(the first audit failed the page on damaged examples), and fixed one more rule (supervised round 257; delegated,
+D-031; recorded on main at that round's reconcile). **The second build is superseded and was never shown.**
+
+This section, down to 10.2, was committed alone, as a change of this record only, **before** any count, grid,
+freeze or build of the third session and before any code of it was written. What the lane knew when it wrote it,
+said plainly because this rule is not blind: the lane had read the text of the 7 sections of the second build once
+(9.8) and, in its first session, the 6 sections of the first build as its screenshots showed them; it had counted
+the 4 sentences itself and reported them. The planner made the rule from those reported counts alone; the lane did
+not choose it. Sections 1 to 9 stand as written, but for the paragraph under the title, which now names three
+builds.
+
+### 10.1 Planner Amendment 3 (round 257), with the exact reading the code will give it
+
+**(b2) Example rule, added to (b) of Planner Amendment 2.** A sentence is an example only if, besides the frozen
+rule of 3.1 and (b) of 8.3:
+
+1. **it starts with an uppercase letter or an opening quotation mark** (D-047 item 1, "shown placement sentences
+   must be whole"). Reading: the first character of the sentence in the builder's display form
+   (`review_placement.show`, as in 8.3) is an uppercase letter (`str.isupper`) or one of the six opening quotes
+   that D-047's own code in `service/review_placement.py` takes (`"` `'` `“` `‘` `«` `„`); the freeze calls that
+   code and has no list of its own. A sentence that starts with a digit, a bracket of any kind, an underscore or
+   any other sign is no example. (b) item 2 (no lowercase letter, no `(`) stays in the rule and is now implied.
+2. **the sentence before it in the same section, if there is one, does not end in one of the abbreviations listed
+   in (b)** (so the second half of a cut sentence is no example). Reading (the lane's, written before any count):
+   "the sentence before it" is the sentence that stands directly before it in the section's reading order as the
+   pool splits the section, labelled or not, also where that sentence is the last of the paragraph before; the
+   first sentence of a section has none, and a sentence of another section is never looked at. The test on that
+   sentence is the test of (b) item 4 as 8.3 reads it, in the same display form: it ends in one of `Fig.` `Eq.`
+   `Sec.` `Ref.` `Tab.` `e.g.` `i.e.` `cf.` `vs.` `al.` on its last word, with no letter directly before the
+   abbreviation, upper and lower case alike.
+
+A sentence that fails (b2) is no example; it stays in the text if its section is shown. (b2) does not pass a
+section over.
+
+**(a2) Nothing else changes.** The section rule (a), the rest of (b), the attribution (c), the first-screen text
+and the bubble of `epistemic_certainty` stay as they are. The parameters follow rule (d) of 8.3 unchanged: for 4, 5,
+6, 7, 8 examples a candidate in this order, the grid longest section ∈ {400, 500, 600, 750} words × sections ∈ {5,
+6, 7, 8, 9, 10}, `--count-only`, numbers only, now over the sections that pass (a) and the sentences that pass (b)
+and (b2); the smallest number of examples at which a point has 2,500 to 3,500 words and no candidate without an
+example; among that number's points the fewest candidates with too few examples, then the most examples, then the
+smaller longest section, then the fewer sections. Seed 124001. If no number up to 8 has such a point, or a
+candidate other than `epistemic_certainty` is left without an example at the point the rule gives, the lane writes
+a blocked result and relaxes nothing.
+
+**(e2) Where.** A new private folder `/work/embed-write/output/moves/mv124c-r313/` (`freeze.json`,
+`preview-root/`, `look/`) and the page name `scheme-public-r313-c`. Nothing under
+`/work/embed-write/output/moves/mv124-r313/` or `/work/embed-write/output/moves/mv124b-r313/` is touched; the
+record keeps the hashes of both.
+
+**What the rule may do that the lane can say before counting.** The grid of 9.2 is run again, so the page may come
+out with other parameters, other sections and other examples than the second build; nothing of the second build is
+carried over by hand. Sentences of the Gutenberg group that begin with an underscore (the mark of italics in that
+text) or with a footnote number are no examples under item 1. How many sentences each item removes is counted by
+the freeze and given in 10.3.
+
+### 10.2 What a reader of the page still meets, and no rule removes
+
+The planner's ruling names four kinds of roughness that stay, because sections are shown whole and no rule is
+added for them; the audit judges whether they matter. Each is counted on the third build as it was on the second
+(9.8 points 2 and 3), and the counts are given in 10.7:
+
+1. sentences cut at an abbreviation that are shown and not highlighted;
+2. footnote lines at a section's end;
+3. underscores that mark italics in Gutenberg text;
+4. headings made by the pool's sectioning.
