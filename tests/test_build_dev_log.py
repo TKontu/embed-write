@@ -4970,7 +4970,7 @@ class TestBuildDevLog(unittest.TestCase):
             mv127 = (
                 " Wording of the eight roles, two rounds (MV-127): wording M is kept because it removes two"
                 " contradictions and passes every bar, not shown to agree better than the present one (kappa 0.628"
-                " against 0.627, 2,612 sentences); background and comparison are weak (0.56, 0.59), accepted by the"
+                " against 0.627, 2,612 sentences); background and comparison are weak (0.56, 0.59; bar 0.60), accepted by the"
                 " operator’s ruling, not a measurement; the scheme is not frozen yet."
             )
             mv128 = (
@@ -5333,6 +5333,7 @@ class TestBuildDevLog(unittest.TestCase):
                         "| all (2599) | 0.611 (0.597 to 0.657) | 0.613 (0.592 to 0.662) |",
                     ),
                     ("0.557 (0.501 to 0.610) weak", "0.534 (0.501 to 0.610) weak"),
+                    ("`pass`: at least 0.60 with its lower end", "`pass`: at least 0.62 with its lower end"),
                 ),
             )
             self._mutate(
@@ -5350,7 +5351,7 @@ class TestBuildDevLog(unittest.TestCase):
                 self._paragraph(mutated_html, "Newest results"),
                 head_wide
                 + mv132.replace("200 public", "210 public").replace("20 of 40", "21 of 44").replace("on 8 (12 and 5", "on 9 (13 and 6")
-                + mv127.replace("0.628 against 0.627, 2,612", "0.613 against 0.611, 2,599").replace("(0.56,", "(0.53,")
+                + mv127.replace("0.628 against 0.627, 2,612", "0.613 against 0.611, 2,599").replace("(0.56,", "(0.53,").replace("bar 0.60)", "bar 0.62)")
                 + mv128.replace("kappa 0.64", "kappa 0.62").replace("2,614", "2,601").replace("0.55 on", "0.53 on").replace("909", "911")
                 + mv126.replace("+0.036 (+0.005 to +0.072)", "+0.041 (+0.010 to +0.083)").replace("2,171", "2,200").replace("-0.12)", "-0.15)")
                 + " Private repetition cut-off on public text, not refit (OOD-06): on 40 public documents it catches 433/480"
@@ -5600,13 +5601,24 @@ class TestBuildDevLog(unittest.TestCase):
                     message = failing_build(label, lambda repo, rel=rel, pair=pair: self._mutate(repo, rel, (pair,)))
                     self.assertIn(wanted, message)
                     self.assertIn(rel.replace("-09-corpus", "*"), message)
-            # The page says "not frozen yet" only while that row is open.
-            for mark, outcome in ((" ", "the scheme is not frozen yet"), ("~", "the scheme is not frozen yet"), ("x", "not a gate result")):
-                repo = _copy_fixture(tmp_path / f"scheme-{ord(mark)}")
-                self._mutate(repo, "docs/todo-09-corpus.md", (("- [ ] **MV-127**", f"- [{mark}] **MV-127**"),))
-                _res, page = self._build(repo, tmp_path / f"scheme-out-{ord(mark)}")
-                self.assertIn(f"not a measurement; {outcome}.", self._paragraph(page, "Newest results"))
-                self.assertEqual("not frozen yet" in page, mark != "x")
+            # The page says "not frozen yet" only while that row is open. The candidate mark of MV-128
+            # follows the same row (finding 1 of the review of PR #1686): the operator decides on it
+            # before the scheme is frozen, so after that the page says only what it was when it was read.
+            still_open = ("the scheme is not frozen yet", "a candidate for the operator, not in the scheme", "candidate, not in the scheme;")
+            closed = ("not a gate result", "a candidate when it was read", "candidate when read;")
+            for mark, (outcome, candidate, verdict) in ((" ", still_open), ("~", still_open), ("x", closed)):
+                with self.subTest(scheme_row=mark):
+                    repo = _copy_fixture(tmp_path / f"scheme-{ord(mark)}")
+                    self._mutate(repo, "docs/todo-09-corpus.md", (("- [ ] **MV-127**", f"- [{mark}] **MV-127**"),))
+                    _res, page = self._build(repo, tmp_path / f"scheme-out-{ord(mark)}")
+                    newest = self._paragraph(page, "Newest results")
+                    self.assertIn(f"not a measurement; {outcome}.", newest)
+                    self.assertEqual("not frozen yet" in page, mark != "x")
+                    self.assertIn(f"; {candidate}.", newest)
+                    self.assertTrue(self._table_rows(page)["MV-128"].startswith(f"D-135 | {verdict} "))
+                    self.assertEqual("not in the scheme" in page, mark != "x")
+                    (parsed,) = (r for r in build_dev_log.parse_audited_readings(repo) if r["item"] == "MV-128")
+                    self.assertIn(f": {candidate} (kappa ", parsed["reading"])
 
             # 2) A verdict line is absent: the message names the file and the line it wanted.
             for rel, axis in (
@@ -5798,6 +5810,7 @@ class TestBuildDevLog(unittest.TestCase):
                 ("other-wording", self._MV127_REL, ('"frozen": "M"', '"frozen": "C2"'), '"frozen": "(M)"'),
                 ("no-reason-for-m", self._MV127_REL, ("not because it was shown to be better than P", "and it is better than P"), "shown to be better than P"),
                 ("no-longer-weak", self._MV127_REL, ("0.586 (0.521 to 0.652) weak", "0.611 (0.551 to 0.652) pass"), "compare_or_contrast"),
+                ("no-role-bar", self._MV127_REL, ("`pass`: at least 0.60 with its lower end", "`pass`: high enough, with its lower end"), "with its lower end"),
                 ("shown-better", self._MV127_REL, ("+0.002 (-0.016 to +0.021) | -0.007", "+0.032 (+0.016 to +0.051) | -0.007"), "all "),
                 ("other-best", self._MV127_FIRST_REL, ('"best": "M"', '"best": "P"'), '"best": "(M)"'),
                 ("no-panel", self._MV132_REL, ("**Result: a panel of two, MiniMax-M3 and Kimi.**", "**Result: one judge.**"), "a panel of two"),
