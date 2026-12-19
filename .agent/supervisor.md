@@ -274,8 +274,9 @@ therefore names a model at every launch, from one table in `.agent/config.toml`
   `scripts/loop_models.py audit --hours 24` does the same by hand for lanes.
 
 Limits: codex, agy and opencode have no allow-list here, so a session of theirs could still switch
-model; the audit reads Claude and Codex transcripts only. A running supervisor keeps its old settings until it is
-restarted.
+model; the audit reads Claude and Codex transcripts only, and of a planner only a Claude one. It
+covers lanes whose worktree was already removed if a poll (every `fingerprint_s`) saw them. A running
+supervisor keeps its old settings until it is restarted.
 
 ## Operating it
 

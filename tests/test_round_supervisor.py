@@ -2139,7 +2139,7 @@ class AgyRunnerTests(unittest.TestCase):
             sup.begin_round(25)
             self.assertEqual(len(prompts), 1)
             self.assertIn("RUNNER OVERRIDE (D-108)", prompts[0])
-            self.assertIn("agy -p --mode auto --dangerously-skip-permissions", prompts[0])
+            self.assertIn("run agy --role increment -- -p --mode auto --dangerously-skip-permissions", prompts[0])
             # Once agent_session populates later, observe() captures and persists it.
             herdr.listed[0]["agent_session"] = {"agent": "agy", "value": "conv-abc-123"}
             sup.observe(T0 + 260)

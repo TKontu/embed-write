@@ -303,7 +303,8 @@ decisions in HANDOFF.md.
   its own model: an unnamed one inherits the user's default (D-127).
 - Executor lanes run on Claude Code (operator ruling D-120, docs/decisions.md). Codex or OpenCode
   where reasonable; a Codex lane runs, in the lane tab,
-  codex exec --approve-for-me -C <lane worktree> "<the lane's full task>". This host cannot create
+  python3 scripts/loop_models.py run codex --role increment -- exec --approve-for-me
+  -C <lane worktree> "<the lane's full task>". This host cannot create
   user namespaces, so Codex's -s workspace-write sandbox (bwrap) fails every command; never use it,
   and never --full-auto (removed). Planning, review and merge stay in Claude.
 - Release finished lanes with python3 scripts/lane_cleanup.py --go --sweep after merge-round and
@@ -349,7 +350,7 @@ AGY_RUNNER_PROMPT = """RUNNER OVERRIDE (D-108): This loop is running on `agy` (A
 are unavailable.
 - Planning, review, merge and executor lanes all run on `agy`.
 - Start each executor lane in its own Herdr tab (`herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <lane worktree> --label {lane_prefix}r<N>-a<M>`) using:
-    agy -p --mode auto --dangerously-skip-permissions -- "<the lane's full task>"
+    python3 scripts/loop_models.py run agy --role increment -- -p --mode auto --dangerously-skip-permissions -- "<the lane's full task>"
   Never start a lane from the main checkout or with --add-dir.
 - Independent reviews of high-risk PRs run in a fresh session on the default model (D-128).
 
@@ -917,7 +918,7 @@ class Supervisor:
         try:
             table = loop_models.parse_table(CONFIG)
             found = loop_models.audit(
-                table, since, lanes=loop_models.lane_paths(ROOT), root=ROOT, session=self.session
+                table, since, lanes=loop_models.seen_lanes(path, ROOT), root=ROOT, session=self.session
             )
         except Exception as exc:  # noqa: BLE001 - a check after the fact must not stop the loop
             log(f"model audit failed: {exc!r}")
@@ -1082,6 +1083,7 @@ class Supervisor:
         if now - self.fp_at < self.cfg.fingerprint_s:
             return
         self.fp_at = now
+        loop_models.track_lanes(STATE / "models_audit.json", ROOT)  # before a cleanup removes them
         new = fingerprint(self.herdr.run)
         if new is None:
             return
