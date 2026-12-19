@@ -2004,3 +2004,28 @@ expert judged anything; none is gate evidence.
 - **How it reaches the freeze:** as Planner Amendment 1 to lane A587, after its first result and before the D-034 audit and the merge. No sentence will have been read by a reader by then.
 - **Limits:** the cue counts are word patterns, not judgments; that a sentence shows no listed sign does not prove that Gemma is wrong.
 - **Overturn:** the loop-manager (D-031); the operator for D-132.
+
+## D-135 — One candidate mark, `states_own_conclusion`, is tested before the scheme is frozen; no present label is dropped for want of a place (2026-12-19, planner, supervised round 259, on the loop-manager's proposal; delegated, D-031; under D-132)
+
+- **The operator (via loop-manager, 2026-12-19)** finds every present role and mark appropriate and asked whether there are clear gaps. A bounded read-only Opus review, reported by the loop-manager, found one worth testing.
+- **The gap:** `report_finding_or_observation` holds both what was measured and what the author argues for (about `37 %` of MV-78's sentences, mean of two local readers). D-024 asked for "conclusion asserted as settled" beside observed fact.
+- **For and against, from the records (LLM-built):** MV-27's two readers agreed on the old role `conclude` at `0.741` and `0.717`, under another scheme in which it also covered recommendations. Redrawing that line gave no shown gain (`0.675` against `0.671`). Inferred against observed was parked as a probe measure.
+- **Decided:**
+  1. **A mark, not a ninth role.** The eight roles and D-133 item 2 stand. A claim the work argues for keeps the role finding; the mark says that it is argued.
+  2. **Definition:** the sentence states something the author inferred, interpreted or argues for, beyond what was directly measured, recorded or cited. **Question:** does it assert a conclusion of this author that a reader could accept the data and still dispute? A hedged conclusion is yes. No: a bare recommendation, a conclusion that belongs to a cited source, a measured or computed value, a description of method.
+  3. **Its own row and freeze (MV-128), apart from MV-127:** round 1's sentences reused by hash, run after that round's requests, no part in its pass rule, no change to lane A587.
+  4. **Bar, all must hold:** kappa at least `0.60` with the lower end at least `0.50`, pooled, with private and public reported apart; agreed yes at least `3 %` of the sentences; both readers at least `85 %` right on synthetic sentences; not mostly a copy: for `evaluative` and for `causal_or_explanatory` alike, under `80 %` of its agreed yes also carry that mark, and kappa between the two agreed marks is under `0.60`. Both marks are read with their present wording on the same sentences for this.
+  5. **One attempt.** If any condition fails or cannot be computed, the scheme is frozen without it.
+  6. **If it passes,** it goes on the operator's page for their decision. Nothing is trained on it before that.
+- **Not now:** aim or problem statement, and stated grounds (a check across sentences), are kept as later rows MV-129 and MV-130. Assumptions and requirements get no row.
+- **`epistemic_certainty`:** D-133 item 4 replaces the trained mark by a word list and so keeps its place, which fits the operator's view. The page says so.
+- **What this does not change:** a label that fails its agreement bar is still handled by the rule of D-132; any merge or drop is shown to the operator as such.
+- **Overturn:** the loop-manager (D-031); the operator for the scheme.
+
+## D-136 — Two later uses of a widening window: the grounds of a claim first, hard role and mark cases second (2026-12-19, planner, supervised round 259, on an operator idea via the loop-manager; delegated, D-031; not before the scheme is frozen, D-132)
+
+- **Operator's words:** "The system could also label with sliding window of single to multiple sentences when no good agreement / confidence cannot be achieved". For stated grounds the operator points out that the answer often depends on several sentences.
+- **Decided: both are kept as later rows; nothing starts now and MV-127 does not change.** Order: MV-130 first, after the scheme is frozen, then MV-131.
+  1. **MV-130, grounds of a claim by a widening window.** It starts only from claims: sentences with `states_own_conclusion` if MV-128 passes, otherwise the best claim signal there is. The search goes sentence, neighbours, paragraph, section, and stops at the first that holds the grounds. Output: grounds here, grounds nearby with the sentences named, or none found. The unit judged stays the claim. **The definition of "grounds given" comes first:** EP-43's two critics agreed at `0.597` on three answers but at `0.413` on given or not given. Claims whose named grounds were removed are part of the test: in EP-43 that changed `0.701` of one critic's answers against `0.103` for other removed units; the other critic read "not decided".
+  2. **MV-131, the window as a fallback on hard cases.** Only where the readers differ or the model's confidence is low: the question is asked again on two to four sentences and the answer is given back to each sentence. MV-26 found no gain from segments used everywhere (`0.647` against `0.654` for single sentences, under an older scheme), and role readers already see the whole section, so context alone is not new; the fallback on hard cases is untested. **Two controls:** the same hard sentences asked again without a window, and a judge that took no part, a held-back reader or checked labels, because asking only the disagreements again raises agreement by itself. "Two functions" is an allowed answer.
+- **Overturn:** the loop-manager (D-031).
