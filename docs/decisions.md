@@ -2087,3 +2087,14 @@ expert judged anything; none is gate evidence.
   7. **C must also get at least `85 %` of the nine 1(c) cases right, taken alone** (`8` of `9`, as M must), beside its bar on all `84`. Without this it could pass while failing all nine (finding A2). It holds for C2 too.
 - **How it reaches the freeze:** Planner Amendment 2 to lane A587, then an audit of the difference, then the merge. No sentence has been read by a reader.
 - **Overturn:** the loop-manager (D-031); the operator for D-132.
+
+## D-141 — Two ends of the definition round that its code leaves to a rule: too few certainty answers, and a round 2 that is not approved (2026-12-19, planner, supervised round 1 after round 261, on the D-034 audit of PR #1665, `issuecomment-7867225295`; delegated, D-031; completes D-140, before any reading)
+
+- **The gaps:** (a) the frozen score has no bar for unanswered certainty cues. In the audit's test `207` of `343` were missing and it still said `trained_mark`. (b) If round 1 asks for round 2 and the new text of the named pair never passes its audit, the commands wait without a frozen wording.
+- **Decided:**
+  1. **Certainty.** If `certainty.sentences` in `results-round-1.json` is below `326` of `343` (`95 %`), `epistemic_certainty` becomes the word list, called "not measured", and no kappa is given for it, whatever the stored file says. "Unsure" counts as unanswered. The rule can only move the outcome to the default.
+  2. **Stability of the certainty answers** is not measured: the cues are read once and a repair does not read them again. The record and the page say so.
+  3. **Round 2 not approved.** The amendment gets one repair after its audit. If it is not approved then, round 2 is not read and the round ends as D-140 item 4 ends an invalid round 2: the best of round 1 stays, round 2 is called "not measured".
+  4. **No reading of round 2 before the amendment's audit is posted.** The code does not check this; the planner does, when it assigns the lane.
+- **Why not in the code:** each is one number or one fact against a fixed rule, set before any reading. A fourth freeze would delay the round for unlikely cases.
+- **Overturn:** the loop-manager (D-031); the operator for D-132.
