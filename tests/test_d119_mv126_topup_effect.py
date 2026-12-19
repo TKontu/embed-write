@@ -17,6 +17,7 @@ import tempfile
 import types
 import unittest
 from unittest import mock
+import venv
 
 import numpy as np
 
@@ -75,6 +76,24 @@ class FakeEngine:
 
     def load(self, path):
         return json.loads(Path(path).read_text(encoding='utf-8'))
+
+
+def imported_files(repo, module, python=sys.executable):
+    """The files of ``repo`` that a fresh Python in ``repo`` has loaded once it imported ``module``.
+
+    The files of an installed environment do not count: what lies below the prefix of that Python, when the prefix is a
+    folder inside ``repo``, and what lies in a ``site-packages`` or ``dist-packages`` folder of any other environment."""
+    probe = ('import importlib, sys; from pathlib import Path\n'
+             'repo = Path.cwd().resolve()\n'
+             'importlib.import_module(sys.argv[1])\n'
+             'fs = {Path(x.__file__).resolve() for x in list(sys.modules.values()) if getattr(x, "__file__", None)}\n'
+             'envs = {Path(p).resolve() for p in (sys.prefix, sys.exec_prefix)}\n'
+             'envs = {e for e in envs if repo in e.parents}\n'
+             'own = {f.relative_to(repo) for f in fs if f.is_relative_to(repo) and not envs & set(f.parents)}\n'
+             'own = {f for f in own if not {"site-packages", "dist-packages"} & set(f.parts)}\n'
+             'print("\\n".join(sorted(map(str, own))))')
+    done = subprocess.run([python, '-c', probe, module], cwd=repo, capture_output=True, text=True, check=True)
+    return done.stdout.split()
 
 
 def public_sections():
@@ -276,15 +295,33 @@ class Step1Freeze(Base):
         self.assertTrue(all(re.fullmatch('[0-9a-f]{64}', d) for v in mod.EXPECTED_SHA256.values() for d in v.values()))
 
     def test_code_pins_are_what_python_really_imports(self):
-        probe = ('import sys; from pathlib import Path\n'
-                 'from experiments import d119_mv126_topup_effect as m\n'
-                 'fs = {Path(x.__file__).resolve() for x in list(sys.modules.values()) if getattr(x, "__file__", None)}\n'
-                 'print("\\n".join(sorted(str(f.relative_to(m.REPO)) for f in fs if f.is_relative_to(m.REPO))))')
-        done = subprocess.run([sys.executable, '-c', probe], cwd=mod.REPO, capture_output=True, text=True, check=True)
-        self.assertEqual(list(mod.code_files()), done.stdout.split())
+        self.assertEqual(list(mod.code_files()), imported_files(mod.REPO, f'experiments.{mod.GATE}'))
         self.assertIn('experiments/d119_mv126_topup_effect.py', mod.code_files())
         self.assertIn('service/network_guard.py', mod.code_files())
         self.assertFalse([f for f in mod.code_files() if f.startswith('tests/')])
+
+    def test_an_environment_inside_the_checkout_is_not_repository_code(self):
+        # LP-26: a checkout may hold its own environment under any folder name. Its packages do not count as code of
+        # the repository; a module of the repository that only the running program asks for still does.
+        for name in ('.venv', 'env-of-another-name'):
+            with self.subTest(name=name):
+                repo = self.root / name.strip('.') / 'repo'
+                (repo / 'pkg').mkdir(parents=True)
+                for file, text in {'__init__.py': '', 'a.py': 'import installed\nfrom pkg import b\n', 'b.py': '',
+                                   'unpinned.py': ''}.items():
+                    (repo / 'pkg' / file).write_text(text)
+                venv.create(repo / name, symlinks=True, with_pip=False)
+                python = repo / name / 'bin' / 'python'
+                site_packages = subprocess.run(
+                    [python, '-c', 'import sysconfig; print(sysconfig.get_path("purelib"))'],
+                    capture_output=True, text=True, check=True).stdout.strip()
+                (Path(site_packages) / 'installed.py').write_text('')
+                pins = ['pkg/__init__.py', 'pkg/a.py', 'pkg/b.py']
+                self.assertEqual(list(mod.code_files(repo, 'pkg/a.py')), pins)
+                self.assertEqual(imported_files(repo, 'pkg.a', python), pins)
+                with (repo / 'pkg' / 'b.py').open('a') as f:
+                    f.write('import importlib\nimportlib.import_module("pkg.unpinned")\n')
+                self.assertEqual(imported_files(repo, 'pkg.a', python), [*pins, 'pkg/unpinned.py'])
 
     def test_unpinned_repository_module_is_named_and_a_bare_name_is_not(self):
         def module(name, file):
