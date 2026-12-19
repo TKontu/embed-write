@@ -5,7 +5,7 @@
 - **The reading is valid, and the frozen rule asks for round 2. No wording is frozen.**
 - **M passes every bar. C misses one:** Gemma gets `7` of the nine 1(c) cases right and needs `8`. On all `84` check sentences it gets `77`, which would be enough.
 - **C has the highest agreement** on the same sentences: kappa `0.659`, against `0.633` for M and `0.621` for P. C minus P is `+0.037` (`+0.011` to `+0.063`). M minus P is `+0.012` (`-0.008` to `+0.031`), so M's gain is not shown.
-- **The rule names one pair for round 2:** `state_limitation_or_caveat` against `report_finding_or_observation`. It is the largest pair of C's lowest label, with `30` of that label's `114` disagreements.
+- **The rule names one pair for round 2:** `state_limitation_or_caveat` against `report_finding_or_observation`. It holds `30` of the `114` disagreements of C's lowest label. **That is a tie:** limitation against background holds `30` as well (see "The decision").
 - **That pair is not why C missed.** Gemma's two wrong cases are about finding against background and finding against explanation. See "The decision".
 - **Both marks keep their present wording.** `cites_source` reads `0.876` (pass), `comparative_or_contrastive` `0.620` (pass).
 - **`epistemic_certainty` becomes the word list.** It was measured: `338` of `343` cue sentences were answered by both readers, and the bar is `326`.
@@ -50,7 +50,7 @@
 }
 ```
 
-In words: C misses the overall bar, so round 2 repairs C. No label fails and none fell against P. C's `define_or_classify` and `provide_background_or_context` both pass, so neither is the cause. The rule then takes C's lowest label and its largest pair. `best` is M: it stays if round 2 does not produce a better wording.
+In words: C misses the overall bar, so round 2 repairs C. No label fails and none fell against P. C's `define_or_classify` and `provide_background_or_context` both pass, so neither is the cause. The rule then takes C's lowest label and its largest pair. **Two pairs are equally large:** limitation against finding (`7` with Gemma on limitation, `23` with Qwen) and limitation against background (`1` and `29`), `30` each; explanation follows with `27`. The code took finding because it stands first in the list of roles. Neither the freeze record nor a test names a rule for a tie; the frozen code's choice stands (D-148), and `amend` accepts only that pair. `best` is M: it stays if round 2 does not produce a better wording.
 
 **The pair the rule names,** in sentences:
 
@@ -70,12 +70,14 @@ In words: C misses the overall bar, so round 2 repairs C. No label fails and non
 | C | gutenberg | 0 | 9 | 31 | 10 |
 | C | private | 5 | 0 | 9 | 3 |
 
-**For the planner, before the amendment is ordered.** C was stopped by the nine 1(c) cases, and the named pair touches neither of the two that Gemma got wrong:
+**For the planner, before the amendment is ordered.** C was stopped by the nine 1(c) cases. The named pair is not the cause: neither case that Gemma got wrong is limitation against finding. But finding is the right label of both, so round 2 can reach them through finding's own text:
 
 - Case 3 (a proposition that this work proves) is finding against background. Gemma got it right under P and M and wrong under C.
 - Case 9 ("indicates that") is finding against explanation. Both readers got it wrong under all three wordings.
 
-C2 is judged on the same nine cases. If the new text of the named pair does not also move one of these two answers, C2 misses the same bar, and the rule then ends in M. This is a reading of the frozen rule, not a proposal to change it.
+The amendment may change finding's definition, question, examples and near misses, and the rule between limitation and finding. It may not change finding's rules against background and against explanation, nor any other role.
+
+C2 is judged on the same nine cases. If the new text does not move one of these two answers, or loses one of the other seven, C2 misses the same bar, and the rule then ends in M. This is a reading of the frozen rule, not a proposal to change it.
 
 ## Bars and guards
 
@@ -403,7 +405,8 @@ Background and `signposting_or_metadiscourse` = yes.
 ## Answers, repeats and requests split
 
 - **Answered by both readers in every wording:** `0.998` of the sample (`2624` of `2629` sentences) and `1.000` of CSAbstruct.
-- **Roles repeated:** Gemma `0.983`, Qwen `0.999`. The marks' own repeat shares stand above.
+- **Enough repeats to count them (D-143 item 2):** `249` of `249` repeated sentences have a role in both readings, for each reader and each wording; the bar is `95 %`. Round 1 is measured.
+- **Roles repeated:** Gemma `0.983` (`734` of `747` answers), Qwen `0.999` (`746` of `747`). The marks' own repeat shares stand above.
 - **Cut answers:** `1`, from Qwen. **Requests that timed out or got no reply:** `0`.
 - The fallback was needed for `11` jobs of Gemma and `15` of Qwen, out of `5190` each. `8` more single-sentence requests (certainty cues) stayed unanswered after three attempts.
 
@@ -465,13 +468,27 @@ Requests. "More than one request" counts retries and the parts of a split. Minut
 
 - The two readers agree more under C than under P, and the interval excludes 0. They also agree more under C than under M, by `+0.026` (`+0.002` to `+0.048`).
 - C's largest gains are in `provide_background_or_context` (`+0.093`) and `describe_method_or_procedure` (`+0.067`) against P. No role fell by more than 0.05.
-- The gain was not bought by a loss against CSAbstruct: both readers match the crowd labels slightly more often under M and C than under P.
-- The main disagreement is the same in every wording: Gemma says background where Qwen says finding or method. C narrows it for method (from `33.9` to `20.6` sentences in 1,000) and not for finding (`34.3` and `34.7`).
+- The gain was not bought by a loss against CSAbstruct: each reader matches the crowd labels slightly more often under M and C than under P. This does not hold for background: the abstract sentences that both readers call background match the crowd label less often under C (`348` of `513`, 67.8 %) than under P (`342` of `473`, 72.3 %) or M (`353` of `485`, 72.8 %).
+- The largest disagreement is the same in every wording: Gemma says background where Qwen says finding. Under C the second largest is no longer background against method but Gemma's explanation against Qwen's finding (`24.8` in 1,000). C narrows background against method (from `33.9` to `20.6` sentences in 1,000) and not for finding (`34.3` and `34.7`).
 
 **Not supported:**
 
 - **That C or M labels more sentences correctly.** The crowd labels cover three roles on abstracts. For the rest only a person can tell.
-- **That C's gain is free of agreement bought with background.** `83` of the `852` sentences the readers disagreed on under P became agreed background under C, against `34` under M. The collapse guard does not see this, and nobody judged those sentences.
+- **That C's gain is free of agreement bought with background.** `83` of the `852` sentences the readers disagreed on under P became agreed background under C, against `34` under M. The collapse guard does not see this, and nobody judged those sentences. In the other direction, `24` sentences that both called background under P are disagreed on under C. Counted by the D-023 audit, after the fact and read by no rule:
+
+  | Became agreed background | Sentences | Only Gemma moved | Only Qwen moved | Both moved |
+  | --- | ---: | ---: | ---: | ---: |
+  | C, all | 83 | 12 | 60 | 11 |
+  | C, public | 76 | 12 | 54 | 10 |
+  | C, private | 7 | 0 | 6 | 1 |
+  | M, all | 34 | 4 | 25 | 5 |
+  | M, public | 33 | 4 | 24 | 5 |
+  | M, private | 1 | 0 | 1 | 0 |
+
+  - In the `60`, Gemma already said background. Qwen had said method `26` times, finding `13`, compare `6`, other `5`, propose `4`, define `4` and limitation `2`.
+  - **Worst case:** with the `83` counted as still disagreeing, C's gain over P is `+0.0002` (`-0.024` to `+0.025`) and not `+0.037`. It is a worst case because it takes away gains and keeps losses; with the `24` put back too it is `+0.011` (`-0.013` to `+0.034`).
+  - **Against a pure fallback:** on the `1,895` sentences where nobody says background under P or C, kappa still rises from `0.707` to `0.731`, and more sentences became agreed method (`108`) than agreed background.
+  - **For a fallback:** on CSAbstruct the newly agreed background matches the crowd label about as often as chance would give there (43 % against 41 %).
 - **Anything firm about private text.** `229` sentences in `3` documents were read and `227` count for the roles. The interval of C minus P there runs from `-1.000` to `+0.024`.
 - **That literary text works as well.** On Gutenberg `state_limitation_or_caveat` and `provide_background_or_context` fail under every wording.
 - **That N is worse than P for the two marks.** Its gain was not shown; that is all.
