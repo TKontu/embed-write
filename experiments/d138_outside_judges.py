@@ -1,4 +1,4 @@
-"""MV-132 (D-138, D-139, D-144): outside judges read public sentences of MV-127's round 1, blind, beside MV-127.
+"""MV-132 (D-138, D-139, D-144, D-145): outside judges read public sentences of MV-127's round 1, blind, beside MV-127.
 
 Caller: its own command line (unwired in product code by design, D-138 item 2)::
 
@@ -35,6 +35,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import warnings
 
 import numpy as np
 
@@ -106,6 +107,7 @@ READS, MAX_TOKENS, ATTEMPTS, TIMEOUT = 3, 128, 3, 120.0
 BARS = dict(trial_parsed_least=15, trial_calls=16, rule_share_least=0.85, repeat_share_least=0.88)
 TRIAL, REPEAT, ONE, PAIRS = 16, 60, 200, 40  # sentences; use two reads PAIRS disputed and as many agreed ones
 MIN_ONE, MIN_PAIRS = 40, 10  # below this a use gives no figure: one sentence for each of the 40 documents
+MIN_ROLES = 95  # per cent: D-143's share, taken for each rater of a figure of use one (D-145)
 DEAD_IN_A_ROW, WAITS = 5, 8
 DRAWS = d132.DRAWS
 SEED = dict(ood01=132001, order=132002, pairs=132003, bootstrap=132004)
@@ -119,6 +121,7 @@ ESTIMATE_BASIS = ('MV-78 measured 0.211 (Qwen) and 0.222 (Gemma) tokens a byte o
 
 EXPECTED = {'arxiv': [165, 1800, 30], 'gutenberg': [53, 600, 10], 'private': [24, 229, 3]}  # rows, sentences, documents
 SOURCES = ('arxiv', 'gutenberg')
+GUARD_FILES = ('round-1.jsonl', 'round-2.jsonl')  # no instruction may hold words of their private rows (I9, D-145)
 
 LIMITS = (
     'A majority of models is not the truth, and they may share errors.',
@@ -126,6 +129,29 @@ LIMITS = (
     'Nothing is said about private text.',
     'Repeating measures steadiness, not correctness.',
     'No expert judgment is replaced.')
+LEFT_BY_D145 = (
+    'Lasting http 5xx uses up a judge\'s money: every reply that fails so keeps its full reservation, about 0.005 USD. Rule: '
+    'admission is not run again and again against a provider that answers so.',
+    'Two failed trial calls fail a judge for good, also in an outage. Rule: a trial that failed by http errors is reported as '
+    'an outage, and the planner decides.',
+    'Scoring reads the ledger without the lock and could cut a line that is being written. Rule: score-admission never runs '
+    'beside admission.')
+BINDS = dict(
+    step_2a=(
+        'Merge the audited head only, and run from a base where verify-freeze is ok.',
+        'Report the measured tokens a byte. Above about 0.377 (the audit\'s figure) a judge fails for money: call that money, '
+        'not an unfit judge.',
+        'The three rules under limits_left_by_d145.',
+        'No other paid run of the project at the same time: the ledger does not see it.'),
+    step_2b=(
+        'If C2 is chosen, the code compares it with the private rows of both rounds. It does not see the other sections of the '
+        'three private documents; compare arm-c2.json with them before uses.',
+        'The planner states D-143\'s count for each scored round of MV-127 before the first uses; a later ruling is refused.',
+        'If a judge is gone for good, name it with uses --lost first; that is taken only if its last run ended in that stop.'),
+    local=(
+        'Only after MV-127\'s round 1 has ended, a repair included, and after lane A591\'s jobs.',
+        'Use the named cards as frozen, resume on the same card, and check that the lease gives the claimed name.',
+        'Report the number of sentences beside every share; below 95 % there is no share.'))
 BASIS = ('Outside language models on public and synthetic text; LLM-built and provisional. It decides nothing about the '
          'wording: MV-127 has its own rule.')
 
@@ -288,11 +314,21 @@ class Gate:
             raise Refused('the prompt is not one public section and one sentence of it')
 
 
+def private_rows(paths: Paths) -> dict[str, list[dict]]:
+    """The private rows of both rounds of MV-127, from the files as it froze them. A missing or other file stops the run."""
+    held, out = d132._load(paths.d132_record)['sha256'], {}
+    for name in GUARD_FILES:
+        path = paths.mv127 / name
+        if not path.is_file() or d132._sha(path.read_bytes()) != held[name]:
+            raise SystemExit(f'refused: {name} is missing or not as MV-127 froze it')
+        out[name] = [r for r in d132.load_rows(path) if r.get('source') not in SOURCES]
+    return out
+
+
 def build_gate(paths: Paths, arms: dict) -> Gate:
-    rows = d132.load_rows(paths.mv127 / 'round-1.jsonl')
     return Gate([head_of(w, arms, two) for w in arms for two in (False, True)],
                 [Public(paths.public), Public(paths.ood01)], d132.rule_rows(),
-                [r for r in rows if r.get('source') not in SOURCES])
+                itertools.chain(*private_rows(paths).values()))
 
 
 # --- the money -------------------------------------------------------------------------------------------------------
@@ -302,7 +338,12 @@ def _cut_tail(path: Path) -> None:
     reservation whose request was never sent or a settlement, and then the full reservation stays."""
     data = path.read_bytes() if path.is_file() else b'\n'
     if data and not data.endswith(b'\n'):
+        _say_cut(path)
         os.truncate(path, data.rfind(b'\n') + 1)
+
+
+def _say_cut(path: Path) -> None:
+    warnings.warn(f'{path.name}: the last line was cut by a kill and is dropped', stacklevel=2)
 
 
 class Ledger(ood05.SpendLedger):
@@ -562,8 +603,12 @@ def _done(paths: Paths, phase: str, judge: str) -> dict[str, dict]:
 
 
 def _stops(paths: Paths) -> list[dict]:
+    """Without a cut last line. It is not cut off here: scoring holds no lock, and the line may be just being written."""
     path = paths.out / 'run' / 'stops.jsonl'
-    return d132.load_rows(path) if path.is_file() else []
+    data = path.read_bytes() if path.is_file() else b''
+    if data and not data.endswith(b'\n'):
+        _say_cut(path)
+    return [json.loads(x) for x in data[:data.rfind(b'\n') + 1].split(b'\n') if x.strip()]
 
 
 def _last_stop(paths: Paths, phase: str, judge: str) -> str | None:
@@ -573,6 +618,12 @@ def _last_stop(paths: Paths, phase: str, judge: str) -> str | None:
 
 def _lost(paths: Paths) -> list[str]:
     return [s['judge'] for s in _stops(paths) if s['why'] == 'lost']
+
+
+def _stopped_by_provider(paths: Paths, judge: str) -> bool:
+    """Whether this judge's last run of the uses ended in a stop of its provider. Every run writes that it started."""
+    its = [s['why'] for s in _stops(paths) if s['phase'] != 'admission' and s['judge'] == judge]
+    return bool(its) and its[-1].startswith('provider')
 
 
 class Reading:
@@ -803,6 +854,7 @@ def _setting(paths: Paths, ruling: str | None = None) -> tuple[dict, dict, dict,
     local = local_answers(paths, d132.load_rows(paths.mv127 / 'round-1.jsonl'))
     base = local[end['read_on_round_1']]
     pairs = pick_two(d132._load(paths.out / 'plan.json')['order'], base['gemma'], base['qwen'], PAIRS)
+    build_gate(paths, arms)  # a wording that the gate refuses does not fix the choice
     d132.put(held, d132._json_bytes(end))
     d132.put(paths.out / 'use-two.json', d132._json_bytes(pairs))
     return end, arms, local, pairs
@@ -833,13 +885,14 @@ def uses(paths: Paths, *, allow_cloud: bool, lost: str | None = None, ruling: st
     if (paths.out / 'results.json').exists():
         raise SystemExit('refused: the row is scored')
     if lost is not None:
-        why = next((w for w in (_last_stop(paths, p, lost) for p in ('two', 'one')) if w), '')
-        if lost not in admitted or not why.startswith('provider'):
-            raise SystemExit(f'refused: no provider stopped {lost}')
-        d114._append_jsonl(paths.out / 'run' / 'stops.jsonl', dict(phase='uses', judge=lost, why='lost', at=d114._utc_now()))
+        with _alone(paths):
+            if lost not in admitted or not _stopped_by_provider(paths, lost):
+                raise SystemExit(f'refused: the last run of {lost} did not end in a stop of its provider')
+            _cut_tail(paths.out / 'run' / 'stops.jsonl')
+            d114._append_jsonl(paths.out / 'run' / 'stops.jsonl', dict(phase='uses', judge=lost, why='lost', at=d114._utc_now()))
     judges = [j for j in admitted if j not in _lost(paths)]
     if not judges:
-        raise SystemExit('refused: no judge is left; the row has ended')
+        raise SystemExit('ended: no judge is left; score-uses writes the result')
     end, arms, _, pairs = _setting(paths, ruling)
     held = d132._load(paths.record)['budget']
     stopped = []
@@ -852,6 +905,8 @@ def uses(paths: Paths, *, allow_cloud: bool, lost: str | None = None, ruling: st
             reading = Reading(paths, phase, judges, cloud, arms)
             if any(_last_stop(paths, phase, j) == 'money' for j in judges):
                 continue
+            for j in judges:
+                d114._append_jsonl(paths.out / 'run' / 'stops.jsonl', dict(phase='uses', judge=j, why='started', at=d114._utc_now()))
             if not all(reading.block(b) for b in blocks):
                 why = {j: w for j in judges if (w := _last_stop(paths, phase, j))}
                 stopped.append({phase: why})
@@ -862,19 +917,29 @@ def uses(paths: Paths, *, allow_cloud: bool, lost: str | None = None, ruling: st
 
 # --- Step 2b: the figures --------------------------------------------------------------------------------------------
 
-def agreement(docs, sources, pairs: list[dict]) -> dict:
+def agreement(docs, sources, raters: dict, pairs: list[tuple]) -> dict:
     """Mean Cohen's kappa of some pairs of raters under each wording, on the sentences that all of them gave a role, and the
-    difference with whole-document intervals on the same draws. ``pairs``: wording -> two code arrays, or None."""
-    arms = [a for a in ('present', 'chosen') if all(p[a] is not None for p in pairs)]
-    keep = np.logical_and.reduce([x >= 0 for p in pairs for a in arms for x in p[a]])
+    difference with whole-document intervals on the same draws. ``raters``: name -> wording -> codes, or None where it
+    never read that wording. As D-145 rules, there is no figure unless every rater has a role under each wording compared
+    for ``MIN_ROLES`` % of the sentences read, and ``MIN_ONE`` sentences have one from all of them."""
+    names = list(dict.fromkeys(itertools.chain(*pairs)))
+    arms = [a for a in ('present', 'chosen') if all(raters[x][a] is not None for x in names)]
+    has = {x: np.logical_and.reduce([raters[x][a] >= 0 for a in arms]) for x in names}
+    keep = np.logical_and.reduce(list(has.values()))
+    out = dict(measured=True, sentences=int(keep.sum()), without_a_role=int((~keep).sum()),
+               answered={x: int(h.sum()) for x, h in has.items()}, present=None, chosen=None)
+    few = [x for x in names if 100 * out['answered'][x] < MIN_ROLES * len(docs)]
+    if few or out['sentences'] < MIN_ONE:
+        return out | dict(measured=False, why='not measured: ' + (
+            f'a role for less than {MIN_ROLES} % of the sentences read from {", ".join(few)}' if few else
+            f'fewer than {MIN_ONE} sentences have a role from every rater'))
     weights, point, boot = None, {}, {}
     for a in arms:
-        samples = [d132.Sample(docs, sources, {a: p[a]}) for p in pairs]
+        samples = [d132.Sample(docs, sources, {a: (raters[x][a], raters[y][a])}) for x, y in pairs]
         weights = samples[0].weights(DRAWS, SEED['bootstrap']) if weights is None else weights
         tables = [s.confusion(a, keep) for s in samples]
         point[a] = float(np.mean([d132.kappas(t.sum(0))[0] for t in tables]))
         boot[a] = np.mean([d132.kappas((weights @ t.reshape(-1, 81)).reshape(-1, 9, 9))[0] for t in tables], axis=0)
-    out = dict(sentences=int(keep.sum()), without_a_role=int((~keep).sum()), present=None, chosen=None)
     out |= {a: dict(kappa=d132._num(point[a]), ci95=d132._ci(boot[a])) for a in arms}
     if len(arms) == 2:
         ci = d132._ci(boot['chosen'] - boot['present'])
@@ -909,17 +974,13 @@ def score_one(docs_source: dict, blocks: list, done: dict, end: dict, local: dic
     for who in d132.READERS:
         raters[who] = {a: np.array([local[w][who][p] for p in places]) if w in local else None
                        for a, w in (('present', 'P'), ('chosen', end['chosen']))}
-
-    def pair(x, y):
-        return {a: None if raters[x][a] is None or raters[y][a] is None else (raters[x][a], raters[y][a])
-                for a in ('present', 'chosen')}
     among = list(itertools.combinations(done, 2))
     beside = [(j, who) for j in done for who in d132.READERS]
-    return dict(measured=True, sentences=n, below_200=n < 200, documents=len(set(docs)),
-                judges_with_each_other=agreement(docs, sources, [pair(*x) for x in among]) if among else None,
-                judges_with_local_readers=agreement(docs, sources, [pair(*x) for x in beside]),
-                pairs={'+'.join(x): agreement(docs, sources, [pair(*x)]) for x in [*among, *beside, tuple(d132.READERS)]},
-                splits=splits)
+    pairs = {'+'.join(x): agreement(docs, sources, raters, [x]) for x in [*among, *beside, tuple(d132.READERS)]}
+    return dict(measured=any(pairs['+'.join(x)]['measured'] for x in [*among, *beside]), sentences=n, below_200=n < 200,
+                documents=len(set(docs)),
+                judges_with_each_other=agreement(docs, sources, raters, among) if among else None,
+                judges_with_local_readers=agreement(docs, sources, raters, beside), pairs=pairs, splits=splits)
 
 
 def _kind(label, split: str, gemma: int, qwen: int) -> str:
@@ -968,16 +1029,21 @@ def score_two(docs_source: dict, blocks: list, done: dict, pairs: list) -> dict:
 
 
 def score_uses(paths: Paths, *, close: bool = False) -> dict:
-    """The row's result. What stopped for another reason than money is refused, unless ``--close`` gives it up."""
+    """The row's result. What stopped for another reason than money is refused, unless ``--close`` gives it up; a judge
+    that its provider had stopped then counts as lost. With no judge left the result says so, with the money spent."""
     verify_freeze(paths)
-    admitted, lost = d132._load(paths.out / 'admission.json') if _admitted(paths) else {}, _lost(paths)
-    judges = [j for j in _admitted(paths) if j not in lost]
-    if not judges or not (paths.out / 'choice.json').is_file():
+    if not _admitted(paths) or not (paths.out / 'choice.json').is_file():
         raise SystemExit('refused: there is nothing to score')
+    admitted, lost = d132._load(paths.out / 'admission.json'), _lost(paths)
+    lost += [j for j in admitted['judges'] if close and j not in lost and _stopped_by_provider(paths, j)]
+    judges = [j for j in admitted['judges'] if j not in lost]
     end, _, local, pairs = _setting(paths)
     docs_source = Public(paths.public).source
     blocks, got = _blocks(paths, end, pairs), {}
     for phase, scorer, more in (('one', score_one, (end, local)), ('two', score_two, (pairs,))):
+        if not judges:
+            got[phase] = dict(measured=False, why='no judge is left')
+            continue
         done = {j: _done(paths, phase, j) for j in judges}
         by = 'money' if any(_last_stop(paths, phase, j) == 'money' for j in judges) else None
         if _finished(blocks[phase], done) < len(blocks[phase]) and not by:
@@ -1025,6 +1091,9 @@ def local_read(paths: Paths, reader: str, model: str) -> dict:
         raise SystemExit('refused: an active gq lease is needed')
     rows, arms = d132.load_rows(paths.mv127 / 'round-1.jsonl'), d132.build_arms()
     journal = paths.out / 'run' / f'local-{reader}.jsonl'
+    begun = d132.load_journal(journal)[1]
+    if begun and begun[-1]['model'] != model:
+        raise SystemExit(f"refused: this reading was begun on {begun[-1]['model']} and stays on that card")
     with local_only():
         client = d114.LocalClient()
         client.probe_model(model)
@@ -1151,7 +1220,7 @@ def _build(paths: Paths) -> tuple[bytes, bytes]:
     plan_bytes = d132._json_bytes(plan)
     files = [REPO / 'experiments' / f'{n}.py' for n in _CODE]
     record = {
-        'status': 'frozen', 'row': 'MV-132', 'decision': 'D-138, D-139, D-144', 'gate': 'd138_outside_judges', 'provisional': True,
+        'status': 'frozen', 'row': 'MV-132', 'decision': 'D-138, D-139, D-144, D-145', 'gate': 'd138_outside_judges', 'provisional': True,
         'not_a_gate_pass': True, 'basis': BASIS, 'limits': list(LIMITS), 'requests_sent': 0, 'gpu_used': False,
         'cloud_spend_usd': 0.0, 'step2_run': False,
         'judges': {j: {k: v for k, v in x.items() if k != 'key'} for j, x in JUDGES.items()}, 'looked_up': LOOKED_UP,
@@ -1161,7 +1230,14 @@ def _build(paths: Paths) -> tuple[bytes, bytes]:
         'bars': BARS, 'admission_wording': 'C', 'repeat_check': repeat_power(),
         'rule_check': dict(sentences=len(d132.RULE_CHECK), needed=math.ceil(BARS['rule_share_least'] * len(d132.RULE_CHECK))),
         'ends': list(ENDS), 'seeds': SEED, 'bootstrap_draws': DRAWS,
-        'uses': dict(one_sentences_most=ONE, one_sentences_least=MIN_ONE, two_pairs_most=PAIRS, two_pairs_least=MIN_PAIRS),
+        'uses': dict(one_sentences_most=ONE, one_sentences_least=MIN_ONE, two_pairs_most=PAIRS, two_pairs_least=MIN_PAIRS,
+                     one_roles_least_percent=MIN_ROLES, one_figure_needs=(
+                         f'A figure is given only if every rater in it has a role, under each wording it compares, for at least '
+                         f'{MIN_ROLES} % of the sentences that every judge has read (unclear is none), and at least {MIN_ONE} '
+                         'sentences have one from all of its raters. Otherwise it is not measured: the counts and no figure.')),
+        'private_text_guard': dict(words_in_a_row=6, private_rows={n: len(x) for n, x in private_rows(paths).items()},
+                                   sha256={n: d132._sha((paths.mv127 / n).read_bytes()) for n in GUARD_FILES}),
+        'limits_left_by_d145': list(LEFT_BY_D145), 'binds': {k: list(v) for k, v in BINDS.items()},
         'sample': dict(round_1_sha256=d132._sha(raw), rows_sentences_documents=counts, public_rows=len(kept),
                        public_sentences=len(plan['order']), refused_private_rows=private, plan_sha256=d132._sha(plan_bytes),
                        ood01_sha256={n: d132._sha((paths.ood01 / n).read_bytes()) for n in (
@@ -1253,7 +1329,8 @@ def main(argv=None) -> int:
             p.add_argument('--model', required=True)
     a, paths = ap.parse_args(argv), PATHS
     if a.command == 'used-model':
-        print(d132.load_journal(paths.out / 'run' / f'local-{a.reader}.jsonl')[1][-1]['model'])
+        begun = d132.load_journal(paths.out / 'run' / f'local-{a.reader}.jsonl')[1]
+        print(begun[-1]['model'] if begun else LOCAL_CLAIMS[a.reader])  # no line yet: what the command claims
         return 0
     if a.command == 'freeze':
         got = freeze(paths)

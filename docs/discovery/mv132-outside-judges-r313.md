@@ -1,9 +1,9 @@
 # MV-132 Step 1: outside judges beside the definition round, frozen before any request
 
-- **Status:** frozen, waiting for its D-034 audit. No model was asked, cloud or local. No GPU. `0.00` USD.
+- **Status:** frozen again after its D-034 audit (`ready-with-nits`) with the repairs of D-145, waiting for the audit of the difference. No model was asked, cloud or local. No GPU. `0.00` USD.
 - **What it is:** everything Step 2 needs to ask DeepSeek and MiniMax-M3 about public sentences of MV-127's round 1. LLM-built and provisional; no expert or operator judged a label.
 - **It decides nothing about the wording.** MV-127's rule stays the only one (D-138 item 2).
-- **Row, rulings:** MV-132; D-138, D-139 (which holds where they differ), D-117, D-141, D-142 (card claims), D-143 (repeat shares), D-144 (two judges). **Code:** `experiments/d138_outside_judges.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d138_outside_judges.py`. **Record:** `experiments/preregistration/d138_outside_judges.json`, sha256 `3bbdc86920b37941c264c50192322ca1716261fdf3d104d4ff1526e90d7df79c`. **Private output:** `output/moves/mv132-r313/`, now only `plan.json` (places, no text), sha256 `958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685`.
+- **Row, rulings:** MV-132; D-138, D-139 (which holds where they differ), D-117, D-141, D-142 (card claims), D-143 (repeat shares), D-144 (two judges), D-145 (the guard covers both rounds; an agreement needs answers). **Code:** `experiments/d138_outside_judges.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d138_outside_judges.py`. **Record:** `experiments/preregistration/d138_outside_judges.json`, sha256 `c337c3367b196e75c47254649e9822f7e1daf3ce58cc1cb312261b414f11a580`. **Private output:** `output/moves/mv132-r313/`, now only `plan.json` (places, no text), sha256 `958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685`.
 
 ## 1. Two judges, and what that costs
 
@@ -51,7 +51,7 @@ The prices that the row took from iknosreview agree with this. The pages are lis
 Round 1 holds 218 public rows (2,400 sentences, 40 documents) and 24 private rows (229 sentences, 3 documents). Two separate checks stand before a request:
 
 1. **Before a prompt is built.** A row counts as public only if its source is on the list, its document is in the manifest of `output/public-mv127` under that source and with an allowed licence, and its heading, paragraphs and sentences equal that folder's section. The prompt is then built from the folder's copy, not from the row. Private rows are left out and counted; any other row that fails stops the whole run.
-2. **On the finished prompt, just before sending.** It must be a frozen instruction, then one whole public section, then one sentence of that section. Anything else is refused before money is reserved. An instruction that holds six words in a row of a private row is refused too; this also covers an amended wording (C2).
+2. **On the finished prompt, just before sending.** It must be a frozen instruction, then one whole public section, then one sentence of that section. Anything else is refused before money is reserved. An instruction that holds six words in a row of a private row of round 1 (24 rows) or round 2 (26 rows) is refused too; this also covers an amended wording (C2). If one of the two files is missing or its hash is not the one MV-127 froze, the run stops before anything is sent (D-145).
 
 The local re-reading may use private rows. While it runs, the process refuses to make or use a cloud client.
 
@@ -70,11 +70,12 @@ The local re-reading may use private rows. While it runs, the process refuses to
 ## 6. The uses (Step 2b)
 
 - **Use one:** the present wording against the chosen one, on the same sentences. Mean kappa of the judges with each other and with the local readers, each pair alone, and the difference with intervals from whole documents. Sentences without a role from every rater in the comparison are left out and counted.
+- **When use one gives a figure (D-145).** Each figure of agreement stands on its own raters. It is given only if every one of them has a role for at least `95 %` of the sentences that every judge has read, and at least `40` sentences have a role from all of them. "Unclear" is no role. Where both wordings are compared, a sentence counts for a rater only if it has a role under both. Otherwise the figure is "not measured": the counts are given for each rater, and no figure.
 - **Use two:** up to 40 sentences on which Qwen and Gemma differ, each with one on which they agree, from the same document where possible. The share of "two functions" is compared between the two groups. The wording is the one the local readers used for those answers.
 - **If the present wording is chosen,** use one falls away.
 - **If an amended wording (C2) is chosen,** the local readers never read it on round 1. Then the judges are compared with each other under it, the figure against the local readers is empty, and use two takes the answers under its base wording.
 - **If the planner rules on a round of MV-127** (D-141 item 3, D-143 item 2), no stored file says so. `uses --ruling` then takes M after a round 1 that is not measured, and the best of round 1 after a round 2 that is not measured or not approved. It is given with the first `uses` command. A ruling that comes later, or does not fit the files, is refused. Figures against the local readers are still given and carry that status.
-- **No figure** is given below 40 sentences (one for each document) or 10 pairs.
+- **No figure** is given below 40 sentences (one for each document) or 10 pairs read by every judge.
 
 ## 7. How it can end
 
@@ -87,6 +88,9 @@ The local re-reading may use private rows. While it runs, the process refuses to
 | The money ends in admission | the judge it hits fails, the other goes on |
 | The money ends in use one or two | what every judge has finished counts: an even, smaller sample |
 | A provider stops answering | the same command resumes; given up with `--close` or `--lost`, the judge no longer counts |
+| A judge came back after a stop | it counts, and `--lost` is refused: only a judge whose last run ended in a stop can be given up |
+| Both judges are lost in Step 2b | `score-uses` still writes the result: no usable panel, with the money spent |
+| A kill cut the last line of a journal or of the list of stops | the line is dropped, the command says so and goes on |
 | A run is open | the score refuses it and names what is open |
 
 ## 8. Money
@@ -101,6 +105,7 @@ The local re-reading may use private rows. While it runs, the process refuses to
 Qwen and Gemma read 39 chunks of round 1 again in the present wording, with every limit moved by five sentences: 60 requests each, free. These are the chunks MV-127 itself reads twice, so moved limits and the same limits again are compared on the same sentences. It changes nothing in MV-127.
 - **Share of answers:** as D-143 rules for MV-127, no share is given unless 95 % of the sentences have an answer in all three readings. The number asked stands beside it. The judges' own repeat check needs no such rule, because there a missing answer counts as unequal.
 - **Cards (D-142):** the local commands claim Gemma on c2 and Qwen on c0, as MV-127's reads do. The packet's form, a plain model name, is false under the queue's present setting: the lease then returns the plain name and MV-127's check refuses it. A test holds each claimed name against that check. No lease on a model was taken in this step.
+- **One card for a whole reading (D-145):** a resumed reading refuses the other card. If a reading failed before its first line, `used-model` gives the claimed name, so the unload command still works.
 
 ## 10. Commands of Step 2
 
@@ -129,7 +134,7 @@ M=$(/work/embed-write/.venv/bin/python -m experiments.d138_outside_judges used-m
 
 ## 11. Choices of this lane
 
-The decisions leave these open: 60 repeat sentences; 40 pairs; a fifth of the money kept for use two; the two floors in section 6; one attempt for a trial call; that a judge is asked nothing more after a failed check; the agreed sentence taken from the same document.
+The decisions leave these open: 60 repeat sentences; 40 pairs; a fifth of the money kept for use two; the two floors in section 6; one attempt for a trial call; that a judge is asked nothing more after a failed check; the agreed sentence taken from the same document; that a rater's `95 %` is counted on sentences with a role under both wordings, as D-143 counts both readings.
 
 ## 12. Limits
 
@@ -141,3 +146,30 @@ The decisions leave these open: 60 repeat sentences; 40 pairs; a fifth of the mo
 - No expert judgment is replaced.
 - Trial and repeat check use OOD-01's sentences and the uses MV-127's, so steadiness is measured on other documents than it is used on.
 - The instruction tells a reader to take the first role that fits. That may hold "two functions" down in both groups, so only the difference between the groups says something.
+
+**Left as they are, with D-145's rules for Step 2a:**
+
+- **Lasting http 5xx uses up a judge's money.** Every reply that fails so keeps its full reservation, about `0.005` USD. Rule: admission is not run again and again against a provider that answers so.
+- **Two failed trial calls fail a judge for good,** also in an outage. Rule: a trial that failed by http errors is reported as an outage, and the planner decides.
+- **Scoring reads the ledger without the lock** and could cut a line that is being written. Rule: `score-admission` never runs beside `admission`.
+
+## 13. What binds the next steps (from the audit)
+
+**Step 2a**
+
+1. Merge the audited head only, and run from a base where `verify-freeze` is ok.
+2. Report the measured tokens a byte. Above about `0.377` (the audit's figure) a judge fails for money. Call that money, not an unfit judge.
+3. Keep the three rules above.
+4. Make no other paid run of the project at the same time. The ledger does not see it.
+
+**Step 2b**
+
+1. If C2 is chosen, the code compares it with the private rows of both rounds. It does not see the other sections of the three private documents, so compare `arm-c2.json` with them before `uses`.
+2. The planner states D-143's count for each scored round of MV-127 before the first `uses`. A later ruling is refused.
+3. If a judge is gone for good, name it with `uses --lost` first.
+
+**Local re-read**
+
+1. Run it only after MV-127's round 1 has ended, a repair included, and after lane A591's jobs.
+2. Use the named cards as frozen, resume on the same card, and check that the lease gives the claimed name.
+3. Report the number of sentences beside every share. Below `95 %` there is no share.

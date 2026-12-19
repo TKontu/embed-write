@@ -1,7 +1,7 @@
 {
   "status": "frozen",
   "row": "MV-132",
-  "decision": "D-138, D-139, D-144",
+  "decision": "D-138, D-139, D-144, D-145",
   "gate": "d138_outside_judges",
   "provisional": true,
   "not_a_gate_pass": true,
@@ -119,7 +119,43 @@
     "one_sentences_most": 200,
     "one_sentences_least": 40,
     "two_pairs_most": 40,
-    "two_pairs_least": 10
+    "two_pairs_least": 10,
+    "one_roles_least_percent": 95,
+    "one_figure_needs": "A figure is given only if every rater in it has a role, under each wording it compares, for at least 95 % of the sentences that every judge has read (unclear is none), and at least 40 sentences have one from all of its raters. Otherwise it is not measured: the counts and no figure."
+  },
+  "private_text_guard": {
+    "words_in_a_row": 6,
+    "private_rows": {
+      "round-1.jsonl": 24,
+      "round-2.jsonl": 26
+    },
+    "sha256": {
+      "round-1.jsonl": "fd8ec030797e5066cb75b1811cd9b27211bc5ec1970a1e7f4d17b4eb57fdff84",
+      "round-2.jsonl": "4936697fe20ef3ba7535324cc88d1654e00f52a75997cd570c83a7944e6e9e27"
+    }
+  },
+  "limits_left_by_d145": [
+    "Lasting http 5xx uses up a judge's money: every reply that fails so keeps its full reservation, about 0.005 USD. Rule: admission is not run again and again against a provider that answers so.",
+    "Two failed trial calls fail a judge for good, also in an outage. Rule: a trial that failed by http errors is reported as an outage, and the planner decides.",
+    "Scoring reads the ledger without the lock and could cut a line that is being written. Rule: score-admission never runs beside admission."
+  ],
+  "binds": {
+    "step_2a": [
+      "Merge the audited head only, and run from a base where verify-freeze is ok.",
+      "Report the measured tokens a byte. Above about 0.377 (the audit's figure) a judge fails for money: call that money, not an unfit judge.",
+      "The three rules under limits_left_by_d145.",
+      "No other paid run of the project at the same time: the ledger does not see it."
+    ],
+    "step_2b": [
+      "If C2 is chosen, the code compares it with the private rows of both rounds. It does not see the other sections of the three private documents; compare arm-c2.json with them before uses.",
+      "The planner states D-143's count for each scored round of MV-127 before the first uses; a later ruling is refused.",
+      "If a judge is gone for good, name it with uses --lost first; that is taken only if its last run ended in that stop."
+    ],
+    "local": [
+      "Only after MV-127's round 1 has ended, a repair included, and after lane A591's jobs.",
+      "Use the named cards as frozen, resume on the same card, and check that the lease gives the claimed name.",
+      "Report the number of sentences beside every share; below 95 % there is no share."
+    ]
   },
   "sample": {
     "round_1_sha256": "fd8ec030797e5066cb75b1811cd9b27211bc5ec1970a1e7f4d17b4eb57fdff84",
@@ -321,7 +357,7 @@
     "experiments/open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
     "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3",
     "service/segment.py": "5f72f6201dcefc760fda11161b419e711f658b7b4d20d7511842fd10feb50383",
-    "experiments/d138_outside_judges.py": "a5c602e0c774df8164cc1ba6810cc4f4347b21da29cf8d84e9ef305b2573ea2f",
+    "experiments/d138_outside_judges.py": "7a08a698d208d056d2ade8aeab7812f82737859bd9c065652f913251aae62ce7",
     "experiments/d117_ood02_deepseek_tiebreaker.py": "d653843e1d4fc3fc7908a05e39c873bcfa2d2475f73f50131c70fb7b1758c012",
     "experiments/d119_ood05_public_topup_self_consistency.py": "29a61a4eeb75d26466b1ead755aeb6f9cca2914eafe3a2f0e0c11940af3ff96b",
     "experiments/trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a"
