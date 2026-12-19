@@ -35,13 +35,13 @@ Track E can start today. Track R decides whether the project continues.
 | `todo-01-experiments.md` | Gates G-01 to G-12 | 117 | 84 | 17 | 16 | 31 |
 | `todo-02-embedding.md` | Embedding service, cache | 28 | 28 | 0 | 0 | 22 |
 | `todo-03-document-model.md` | Markdown round-trip, node identity | 27 | 27 | 0 | 0 | 26 |
-| `todo-04-analysis.md` | Pattern model, two-layer analysis | 48 | 46 | 0 | 2 | 18 |
+| `todo-04-analysis.md` | Pattern model, two-layer analysis | 49 | 47 | 0 | 2 | 18 |
 | `todo-05-visualization.md` | Overlays, legend, inspector | 35 | 30 | 5 | 0 | 2 |
 | `todo-06-editor.md` | Editor, app shell | 47 | 46 | 1 | 0 | 18 |
 | `todo-07-proposals.md` | Proposals, verification, edit log, automatic drafting | 46 | 43 | 3 | 0 | 8 |
 | `todo-08-evaluation.md` | Evaluation harness | 29 | 26 | 2 | 1 | 1 |
 | `todo-09-corpus.md` | Reference corpus, annotation, source items | 133 | 117 | 11 | 5 | 95 |
-| **Total** | | **510** | **447** | **39** | **24** | **221** |
+| **Total** | | **511** | **448** | **39** | **24** | **221** |
 
 Expert labelling is not on the critical path: moves are measured, not human-labelled (D-026, D-039, D-040); the 39 `[H]` tasks remain for thresholds, sanity checks and later gates.
 
