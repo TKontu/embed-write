@@ -307,3 +307,11 @@ Folder `/work/embed-write/output/moves/mv125-r313/`. `freeze.json` at the top is
 6. **Labels.** MV-115's support labels are LLM-built and MV-121's positives are planted by code. Neither row says how FactCG would do against the expert's judgment.
 7. **MV-116** calls FactCG in the same plain-pair form and is not re-scored here; its FactCG figures keep that caveat.
 8. **Latency.** The sums over both models mix populations; a measured figure for both models over all units needs a new freeze.
+
+## Audit note (planner, 2026-12-19, after the D-023 audit of PR #1658)
+
+The record above is the audited text, unchanged. The independent audit (`claude-opus-5-5`, `ready-with-nits`, `issuecomment-7862348729`) recomputed `1,254` cells with its own code without a mismatch and asks for three additions. The figures of item 1 are the auditor's and post hoc; no rule was frozen for them.
+
+1. **Chance level (M1).** Five random picks from the same pools give `Recall@5` `0.1133`. FactCG alone in the published format is `+0.0077` `[-0.0451, +0.0501]` against that, and the audited plain-pair call was below it (`-0.0446` `[-0.0695, -0.0236]`). The rise from `0.0687` to `0.1210` is therefore a rise from below chance to chance.
+2. **Losses (m1).** With the inference template these intervals lie below zero as well, and did not before: the fast arm against Stage 1 (PR-AUC `-0.0386`, recall at one false flag `-0.0528`); MV-111 plus the features against MV-111, recall at one false flag `-0.0650` `[-0.1265, -0.0168]`; MV-108 plus the features against MV-111, PR-AUC `-0.0224` `[-0.0431, -0.0026]`.
+3. **Two caveats of MV-121's audit (m2).** The paragraph hit of `0.3768` equals chance (`0.3742`), and `23` of the `24` documents carry items.
