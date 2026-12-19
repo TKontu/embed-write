@@ -473,7 +473,7 @@ class ShortPageTest(unittest.TestCase):
             'sources': n(*(x for a in items if a['kind'] == 'source'
                            for x in (a['title'], a['body'], *a['fields'], *a['fields'].values()))),
             'labels': n(*(a['title'] for a in items if a['kind'] != 'source')),
-            'definitions': 6 + 5 + 2 + 4 + 4 + 4 + (4 + 4 + 5 + 3 + 3),  # with the words on agreement
+            'definitions': 6 + 5 + 2 + 4 + 4 + 4 + (4 + 4 + 6 + 3 + 3),  # with the words on agreement
             'questions': 4 * 2 + 2 + 3,
             'answers': 4 * 7 + 3 + 3}
         self.assertEqual(got['words'], want)

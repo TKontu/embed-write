@@ -22,6 +22,7 @@ from experiments.d112_v3_scheme import build_mark_prompt, build_v3_scheme
 from service import review_placement as rp, review_scheme as rs, scheme_inputs as si
 from service.review_calibration import Refusal
 from tests import test_candidate_test as invented
+from tests.test_d132_definition_round import _asked
 
 M, D = 'M', 'D'
 # the marks with yes or no answers on the final page, as the invented journals number them
@@ -912,9 +913,10 @@ class BestSetTests(unittest.TestCase):
 class FinalWorld(Rougher):
     """An invented copy of what the final short page is made from: MV-127's round 1 with arXiv, Gutenberg and private
     rows, both readers' journals, the wordings and the stored results. Sentence ``n`` has role ``1 + n % 8`` under M
-    from Gemma; Qwen differs where ``n % 5 == 0`` and gives none where ``n % 23 == 0``. Mark ``j`` is a yes of Gemma
-    where ``(n + j) % 3 == 0``, of Qwen also only where ``n % 4``, and Qwen is unsure where ``n % 23 == 0``. Under P and
-    C, under N and in every second reading both readers agree on something else, which must never be shown."""
+    from Gemma; Qwen differs where ``n % 5 == 0`` and gives none if also ``n % 23 == 0``. Mark ``j`` is a yes of Gemma
+    where ``(n + j) % 3 == 0``, of Qwen also only where ``n % 4`` (the candidate: 1 or 2), and Qwen is unsure where
+    ``n % 23 == 0``. Under P and C, under N and in every second reading both readers agree on something else, which must
+    never be shown."""
     DOCS = (*((f'ax{k}', 'arxiv') for k in range(1, 9)), ('pg1', 'gutenberg'), ('pv1', 'private'))
     GAPS = {doc: 'here , in' for doc, _ in DOCS}
     STEPS = ((240, 330), (0, 240), (0, 160))
@@ -963,7 +965,7 @@ class FinalWorld(Rougher):
         if task.endswith(':N') or again:
             return 'yes'
         j = MARKS_READ.index(self.TASKS.get(task, task))
-        yes = (i + j) % 3 == 0 and (reader == 'gemma' or i % 4 > 0)
+        yes = (i + j) % 3 == 0 and (reader == 'gemma' or i % 4 in ((1, 2) if task == own.CANDIDATE else (1, 2, 3)))
         return 'unsure' if reader == 'qwen' and i % 23 == 0 else 'yes' if yes else 'no'
 
     def journal(self, path, reader, jobs, rows):
@@ -1133,7 +1135,8 @@ class TwoMarksTests(FinalWorld):
 
         def chat(self, alias, prompt, *, max_tokens, timeout):
             self.calls.append(prompt)
-            return {'text': '\n'.join(f'{k}: yes' for k in range(1, 11)), 'finish_reason': 'stop', 'cut': False,
+            asked = len(_asked(prompt))
+            return {'text': '\n'.join(f'{k}: yes' for k in range(1, asked + 1)), 'finish_reason': 'stop', 'cut': False,
                     'seconds': 0.0, 'model': 'qwen3.8-27b' if 'qwen' in alias else alias}
 
     def ask(self, reader='gemma', model='c2.gemma-26b'):
@@ -1250,8 +1253,9 @@ class FinalFreezeTests(FinalWorld):
             its = self.examples(data, c['name'])
             self.assertLessEqual(len(its), 2)
             self.assertEqual(not its, c.get('definition_only', False), c['name'])
+            opening = {self.number(s['paragraphs'][0]['sentences'][0]['text']) for s in data['sections']}
             for i in its:
-                self.assertNotIn(i % 16, self.BAD)
+                self.assertTrue(i % 16 not in self.BAD or i % 32 == 28 and i in opening, i)  # 28 is plain (Rougher)
                 self.assertTrue(i % 23, c['name'])
                 if c['kind'] == 'role':
                     self.assertTrue(i % 5)
