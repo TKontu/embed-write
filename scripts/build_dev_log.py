@@ -18,7 +18,8 @@ the line it wanted, when such a record is absent or, for the newest rows, when a
 figure line is; no placeholder and no remembered value is shown instead (D-122, D-123).
 
 The page keeps inside its length caps (`PAGE_CAPS`, D-113 addendum) by itself: the newest-results
-paragraph holds a budget of characters (the oldest result moves to the table only), the
+paragraph holds a budget of characters (the oldest result moves to the table only), the table row
+the older results share names a fixed number of them (the oldest leaves the page first), the
 in-progress line names fewer rows when the page would pass a cap, and a build that is still too
 long stops.
 """
@@ -635,12 +636,89 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-118 public out-of-domain check of the MV-117 repetition-versus-recap detectors (open-licence and public-domain documents)",
     },
     {
+        "item": "OOD-05",
+        "path": "docs/discovery/d119-ood05-public-topup-self-consistency-results-r313.md",
+        "kind": "ood05_public_topup",
+        "gate": "D-119",
+        "lead": "Role labels on public text",
+        "bar_reached": "topup_gate_passed",
+        "bar_below": "topup_gate_failed",
+        # What the verdict name says and does not say (PR #1652): it is never shown without this.
+        "limit": "no project gate",
+        "scope": "D-119 public top-up set of role labels, kept where two reads by one cloud model agree",
+    },
+    {
+        "item": "MV-125",
+        "path": "docs/discovery/d112-mv125-factcg-published-format-rescore-results-r313.md",
+        "kind": "mv125_factcg_published_format",
+        "gate": "G-07.2/G-05",
+        "lead": "The fact checker FactCG, called as its authors do",
+        # The third pre-registered verdict says that the control stopped the run. Nothing was scored
+        # then, the page has no words for it, and such a record stops the build.
+        "bar_reached": "factcg_negatives_hold_in_published_format",
+        "bar_below": "factcg_negatives_change_in_published_format",
+        # How its D-023 audit says the result may be read (PR #1658; row MV-125). The results
+        # record does not hold the sentence, so it is typed here, without a figure.
+        "limit": "not FactCG in general (audit)",
+        "scope": "D-112 re-score of MV-115 and MV-121 with FactCG in its published input format",
+    },
+    {
+        "item": "OOD-06",
+        "path": "docs/discovery/d118-ood06-cutoff-transfer-results-r313.md",
+        "kind": "ood06_cutoff_transfer",
+        "gate": "D-118",
+        "lead": "Private repetition cut-off on public text, not refit",
+        "bar_reached": "cutoff_transfers",
+        "bar_below": "cutoff_transfers_in_part cutoff_does_not_transfer",
+        # The reading its D-023 audit fixed (PR #1659), beside the verdict name; each part of it is
+        # also wanted as a statement of the record.
+        "limit": "same paraphrasers, prose recap unmeasured",
+        "scope": "D-118 transfer of the private zero-shot NLI repetition cut-off to OOD-04's public pairs, no refit",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
         "scope": "Late-chunking single-sentence invalidation benchmark (RTX 3090 & CPU)",
     },
 )
+
+# The pre-registered labels of every verdict axis a strict reader takes from a record beside its
+# bar axis (the vocabulary of a bar axis stands in the catalog). A label outside its set stops the
+# build, so a changed or mistyped record is seen even where the page does not print the label.
+_VERDICT_SETS: dict[str, str] = {
+    "rd02_fast_vs_slow_verdict": "fast_matches_or_beats_slow slow_beats_fast_significantly",
+    "rd01_unperturbed_volume_verdict": "actionable_volume_after_section_rule high_volume_needs_slow_filter",
+    "fast_rd_latency_viability_verdict": "under_100ms_per_pair above_100ms_per_pair",
+    "g07_3_sec_b1_volume_verdict": (
+        "fast_sec_rescues_b1_to_actionable_bar fast_sec_high_conf_rescues_b1 fast_sec_b1_still_unrescued"
+    ),
+    "g07_3_sec_vs_mv103_and_mv114_verdict": (
+        "beats_mv103_and_cuts_mv114_b1 cuts_mv114_b1_below_mv103_auc no_b1_reduction_over_mv114"
+    ),
+    "trained_latency_viability_verdict": "under_100ms_per_section above_100ms_per_section",
+    "g07_2_ctx40_vs_bare_top20_verdict": "ctx40_beats_bare_top20_significantly ctx40_neutral_or_worse_than_bare_top20",
+    "g07_2_ctx40_b2_slice_verdict": "b2_slice_clears_g07_2_bar b2_slice_below_g07_2_bar",
+    "mv121_fast_nli_vs_stage1_verdict": "fast_nli_beats_mv102_stage1 fast_nli_neutral_or_worse",
+    "mv121_target_para_hit_verdict": "nli_target_para_hit_clears_80pct nli_target_para_hit_below_80pct",
+    "nli_relocation_latency_viability_verdict": "under_250ms_per_candidate over_250ms_per_candidate",
+    "g06_lofo_multifamily_gain_verdict": "lofo_beats_qwen_only lofo_matches_or_trails_qwen_only",
+    "g06_topic_confound_cross_family_verdict": "content_controlled_cross_family topic_confounded_or_weak",
+    "isolation_verdict": "isolated isolation_violated",
+    "training_verdict": "trained_ok training_failed",
+    "calibration_verdict": "calibration_improves calibration_neutral_or_mixed calibration_invalid",
+    "serve_verdict": "serve_ready serve_not_ready",
+    "ood_fast_vs_slow_verdict": "fast_matches_or_beats_slow_ood slow_beats_fast_ood",
+    "ood_stem_vs_prose_gap_verdict": "holds_across_stem_and_prose stem_prose_gap_detected",
+    "ood_rd01_volume_verdict": "actionable_ood_volume high_ood_volume_needs_slow_filter",
+    "run_integrity_verdict": "valid_run invalid_run",
+    "role_topup_verdict": "role_topup_sufficient role_topup_insufficient",
+    "mark_topup_verdict": "epistemic_certainty_ready boosted_only_ready rare_marks_masked",
+    "mv125_control_verdict": "control_passed_primary_call control_stopped_run",
+    "mv125_template_agreement_verdict": (
+        "templates_agree_on_every_axis templates_differ_on_an_axis not_evaluated_control_stopped_run"
+    ),
+}
 
 
 def _sha256(path: pathlib.Path) -> str:
@@ -1019,6 +1097,11 @@ _HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
 # more under the byte cap of `PAGE_CAPS`, with a table row for each result of the paragraph.
 _TLDR_NEWEST = 4
 _TLDR_CHARS = 960
+# The results that are no longer in the paragraph share one table row. It names at most this many,
+# the newest of them: when a result joins, the oldest leaves the page. Its record stays where the
+# provenance pointer says, whose range covers every audited row. So the row does not grow with
+# each refresh.
+_OLDER_NAMED = 3
 # How many rows the in-progress line names over all its groups before it counts the rest
 # ("+2 more"), and how many merged results it names that the page does not show yet.
 _MAX_ROWS_NAMED = 6
@@ -1036,6 +1119,7 @@ _MERGED_LABEL = "Merged, not yet on this page"
 _RECORD_H1_RE = re.compile(r"#\s+((?:MV|OOD)-\d+)\b(.*)")
 _RESULTS_H1_RE = re.compile(r"\bresults\b", re.IGNORECASE)
 _STEP2_RESULTS_H1_RE = re.compile(r"\bstep 2\b[^.;:(]*\bresults\b", re.IGNORECASE)
+_BOTH_STEPS_H1_RE = re.compile(r"\bfreeze\s*(?:&|\+|and)\s*step 2\b[^.;:(]*\bresults\s*(?:\([^)]*\))?\s*$", re.IGNORECASE)
 _FREEZE_H1_RE = re.compile(r"\bstep 1\b.*\bfreeze\b|\bfreeze\b.*\bstep 1\b", re.IGNORECASE)
 _PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
 _RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
@@ -1049,15 +1133,16 @@ def _record_kind(file_name: str, heading: str) -> str:
     `results`: a results record. `freeze`: a Step 1 freeze, the preregistration of a Step 2.
     `page`: the record of a built page or preview, which has no Step 2. `other`: anything else.
 
-    The file name decides first (`-results-`). A heading that names a Step 1 freeze is a freeze
-    even when it holds the word "results" (a freeze of a results reader, "results follow"); it is
-    a results record only when it names the Step 2 results as well, as a record of both steps does.
+    The file name decides first (`-results-`). A heading that names a Step 1 freeze is a freeze,
+    also when it names the results or the Step 2 results ("freeze before the Step 2 results"). The
+    one exception is the record of both steps, whose heading ends on the pair ("Step 1 Freeze &
+    Step 2 ... Results"). Only then do the results patterns count.
     """
-    if "-results-" in file_name or _STEP2_RESULTS_H1_RE.search(heading):
+    if "-results-" in file_name or _BOTH_STEPS_H1_RE.search(heading):
         return "results"
     if _FREEZE_H1_RE.search(heading):
         return "freeze"
-    if _RESULTS_H1_RE.search(heading):
+    if _STEP2_RESULTS_H1_RE.search(heading) or _RESULTS_H1_RE.search(heading):
         return "results"
     if _PAGE_H1_RE.search(heading):
         return "page"
@@ -1247,6 +1332,18 @@ def _shared_label(items: list[str]) -> str:
     return "/".join(parts)
 
 
+def _audited_mv(numbers: list[int]) -> str:
+    """The audited MV rows for the pointer: a range, then each row after the first gap by itself.
+
+    `MV-42–MV-122/125`: a watched row without an audited result (held, or in progress) is not
+    inside the range. Below the watched rows the range is the one the log has always named.
+    """
+    last = max((n for n in numbers if n < _WATCH_FROM["MV"]), default=min(numbers))
+    while last + 1 in numbers:
+        last += 1
+    return "/".join([f"MV-42–MV-{last}", *(str(n) for n in sorted(numbers) if n > last)])
+
+
 def covers_through(readings: list[dict[str, str]]) -> str:
     """Row id of the newest audited result among the parsed readings (catalog order)."""
     rows = [r["item"] for r in readings if _ROW_ID_RE.fullmatch(r["item"])]
@@ -1273,14 +1370,31 @@ class _Record:
             )
         return m.group(group)
 
-    def verdict(self, axis: str) -> str:
-        m = re.search(r"\|\s*`%s`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?" % re.escape(axis), self.text)
+    def _label(self, axis: str) -> str:
+        """The label of one axis: a table row (a note in brackets may follow the axis) or `axis = label`."""
+        name = re.escape(axis)
+        m = re.search(r"\|\s*`%s`(?:\s*\([^|]*\))?\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?" % name, self.text) or re.search(
+            r"^%s = ([a-z0-9_]+)$" % name, self.text, flags=re.MULTILINE
+        )
         if not m:
             raise SystemExit(
-                f"dev-log: {self.rel_path}: wanted the verdict line | `{axis}` | **`<verdict>`** | ..., "
-                "found none. The page claims to cover this record, so the build stops."
+                f"dev-log: {self.rel_path}: wanted the verdict line | `{axis}` | **`<verdict>`** | ... "
+                f"(or {axis} = <verdict>), found none. The page claims to cover this record, so the build stops."
             )
         return m.group(1)
+
+    def _outside(self, axis: str, known: str, label: str) -> SystemExit:
+        return SystemExit(
+            f"dev-log: {self.rel_path}: wanted the verdict line | `{axis}` | **`<verdict>`** | ... with one of "
+            f"{known}; found {label!r}. The build stops."
+        )
+
+    def verdict(self, axis: str) -> str:
+        """Label of an axis that decides no outcome on the page, checked against its set all the same."""
+        label, known = self._label(axis), _VERDICT_SETS[axis]
+        if label not in known.split():
+            raise self._outside(axis, known, label)
+        return label
 
     def bar(self, axis: str, entry: dict[str, str], key: str = "bar") -> tuple[str, bool]:
         """Verdict of a bar axis and whether it says the bar was reached.
@@ -1288,16 +1402,13 @@ class _Record:
         The answer follows the parsed verdict and the pre-registered vocabulary of the axis
         (catalog: `<key>_reached`, `<key>_below`); a verdict outside it stops the build.
         """
-        verdict = self.verdict(axis)
+        verdict = self._label(axis)
         reached, below = entry[f"{key}_reached"], entry[f"{key}_below"]
         if verdict in reached.split():
             return verdict, True
         if verdict in below.split():
             return verdict, False
-        raise SystemExit(
-            f"dev-log: {self.rel_path}: wanted the verdict line | `{axis}` | **`<verdict>`** | ... with one of "
-            f"{reached} {below}; found {verdict!r}. The build stops."
-        )
+        raise self._outside(axis, f"{reached} {below}", verdict)
 
     def bar_note(self, pattern: str, group: int = 1) -> str:
         """A bar with the side that counts as reached, as the record's own rule states it.
@@ -4526,6 +4637,144 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "outcome": outcome,
         }
 
+    if kind == "ood05_public_topup":
+        rec = _Record(rel_path, text)
+        v_gate, passed = rec.bar("topup_gate_verdict", entry)
+        others = [rec.verdict(axis) for axis in ("run_integrity_verdict", "role_topup_verdict", "mark_topup_verdict")]
+        kept_re = r"`([0-9,]+)` of `([0-9,]+)` candidates were kept"
+        n_kept, n_cand = rec.fig(kept_re), rec.fig(kept_re, 2)
+        set_re = r"`(\d+)` whole sections from `(\d+)` documents"
+        n_docs = rec.fig(set_re, 2)
+        clean_re = r"Dropping those sections leaves `(\d+)` labels, and only `(\d+)` of `(\d+)` heads"
+        spend = rec.fig(r"\*\*Spend:\*\* `\$([0-9.]+)`")
+        # What the sentence says of the set, in the record's own words. "Nothing was trained" is a
+        # statement about that run; a later row trains on the set, so the page does not say "yet".
+        rec.fig(r"The dataset holds \*\*(no mark label at all)\*\*")
+        rec.fig(r"(Both reads come from one model)")
+        rec.fig(r"\*\*(not that the label is correct)\*\*")
+        rec.fig(r"(Nothing was trained)")
+        v_read = f"{v_gate}, {entry['limit']};"
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_read} {', '.join(others)} ({n_kept} of {n_cand} candidates kept, kappa between the two "
+                f"reads {rec.fig(r'kappa between the two role reads is `([0-9.]+)`')}; no mark label; "
+                f"{rec.fig(clean_re)} labels and {rec.fig(clean_re, 2)} of {rec.fig(clean_re, 3)} heads without the sections that "
+                "also hold OOD-01 evaluation sentences) (D-023 audited; agreement is stability, not correctness; "
+                "no model trained in this run; not a gate pass)."
+            ),
+            "population": (
+                f"{n_cand} candidate sentences, {n_kept} kept, in {rec.fig(set_re)} sections of {n_docs} public documents "
+                f"({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; two reads by one cloud model on public text, no second judge; no expert judgment)",
+            "source": rel_path,
+            # The verdict name goes nowhere without what it does not say.
+            "verdict": v_read,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{n_kept}/{n_cand} roles, no marks",
+            "tldr": (
+                f"{n_kept} of {n_cand} sentences from {n_docs} public documents kept, where two reads by one model agree "
+                "(stable, not shown correct); no usable mark labels; no model trained in this run"
+            ),
+            "docs": n_docs,
+            "docs_said": "public",
+            "outcome": "not a gate result" if passed else "the set’s own conditions missed, not a gate result",
+        }
+
+    if kind == "mv125_factcg_published_format":
+        rec = _Record(rel_path, text)
+        v_sum, hold = rec.bar("mv125_factcg_negatives_summary_verdict", entry)
+        others = [rec.verdict(axis) for axis in ("mv125_control_verdict", "mv125_template_agreement_verdict")]
+        q_re = r"\*\*MV-115:\*\* `([0-9,]+)` grounded claim paragraphs \([^)]*\) from `(\d+)` discovery documents"
+        n_q, n_docs = rec.fig(q_re), rec.fig(q_re, 2)
+        n_items = rec.fig(r"\*\*MV-121:\*\* `([0-9,]+)` placement items")
+        alone_re = r"FactCG alone rises from ([0-9.]+) to ([0-9.]+) `Recall@5`"
+        r5 = rec.fig(alone_re, 2)
+        # The chance level is the auditor's and post hoc; the record's audit note holds it.
+        chance = rec.fig(r"random picks from the same pools give `Recall@5` `([0-9.]+)`")
+        gap_re = r"published format is `([+-][0-9.]+)` `(\[[^\]]+\])` against that"
+        rec.fig(r"(a rise from below chance to chance)")
+        spend = rec.fig(r"`\$([0-9.]+)` USD")
+        v_read = f"{v_sum}, {entry['limit']};"
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_read} {', '.join(others)} (FactCG alone Recall@5 {rec.fig(alone_re)} -> {r5}, chance {chance}, "
+                f"difference {rec.fig(gap_re)} {rec.fig(gap_re, 2)}, post hoc by the auditor) "
+                "(D-023 audited; not a G-05 or G-07 pass)."
+            ),
+            "population": (
+                f"{n_q} grounded claim paragraphs (MV-115) and {n_items} placement items (MV-121) across "
+                f"{n_docs} disjoint non-MV-33 docs ({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited re-score of two audited rows; LLM-built support labels, planted positives; no expert judgment)",
+            "source": rel_path,
+            "verdict": v_read,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{r5} vs chance {chance}",
+            "tldr": (
+                f"the negatives of MV-115 (support for a claim, {n_q} paragraphs) and MV-121 (misplaced sentences, {n_items} items) "
+                f"{'hold' if hold else 'do not all hold'}; alone it is at chance (Recall@5 {_fmt_fig(r5, 2)} against "
+                f"{_fmt_fig(chance, 2)})"
+            ),
+            "docs": n_docs,
+            "outcome": f"a finding on these data, {entry['limit']}",
+        }
+
+    if kind == "ood06_cutoff_transfer":
+        rec = _Record(rel_path, text)
+        v_cut, reached = rec.bar("ood06_cutoff_transfer_verdict", entry)
+        cells = r" \| \*\*`([0-9.]+)`\*\* \(`(\d+)` of `(\d+)`\) \|[^|]*\| `%s ([0-9.]+)`" % _CMP
+        rows = [
+            r"\| Recall on paraphrases" + cells,
+            r"\| Recap specificity, all `\d+` pairs \(\*\*governs\*\*\)" + cells,
+            r"\| Topical-overlap specificity" + cells,
+        ]
+        figs = "/".join(rec.fig(row) for row in rows)
+        hit, recap, topical = (f"{rec.fig(row, 2)}/{rec.fig(row, 3)}" for row in rows)
+        bars = " / ".join(dict.fromkeys(rec.bar_note(row, 4) for row in rows))
+        lead_re = r"taken from the private discovery labels alone \(`([0-9.]+)`\), works unchanged on the `(\d+)` public documents"
+        n_docs = rec.fig(lead_re, 2)
+        pairs_re = r"`([0-9,]+)` pairs from `%s` open-licence or public-domain documents" % re.escape(n_docs)
+        prose_re = r"\*\*Recap in prose is unmeasured\*\* \(`(\d+)` documents, `(\d+)` pairs\)"
+        spend = rec.fig(r"CPU only, `\$([0-9.]+)` USD")
+        # What the audit's reading rests on, in the record's own words.
+        rec.fig(r"paraphrases come from the (same two local models)")
+        rec.fig(r"\*\*Not supported:\*\*[^\n]*(anything about repetitions a writer makes unintentionally)")
+        v_read = f"{v_cut}, {entry['limit']};"
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_read} (deberta_nli_bidir_min at the private cut-off {rec.fig(lead_re)}: recall {hit} paraphrases, "
+                f"specificity {recap} recap and {topical} topical-overlap pairs, each {bars}; prose recap {rec.fig(prose_re, 2)} pairs "
+                f"from {rec.fig(prose_re)} documents) (D-023 audited; repetitions people write are not tested; not a G-04 pass)."
+            ),
+            "population": f"{rec.fig(pairs_re)} pooled pairs across {n_docs} public OOD-01 docs ({spend} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; LLM paraphrases as positives, negatives assumed from section types; no expert judgment)",
+            "source": rel_path,
+            "verdict": v_read,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": figs,
+            "tldr": (
+                f"on {n_docs} public documents it catches {hit} paraphrases and spares {recap} recap and {topical} same-topic "
+                f"pairs (each {bars}); only paraphrases by the same two models, not repetitions people write; "
+                "recap in prose unmeasured"
+            ),
+            "docs": n_docs,
+            "docs_said": "public",
+            "outcome": "bars reached" if reached else _BAR_OUTCOME[False],
+        }
+
     if kind == "mv112_g07_modernbert_xenc_rescue":
         v_bar = _extract_first_match(text, (r"\|\s*`g07_2_xenc_rescue_bar_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "no_gain_over_mv110"
         v_fs = _extract_first_match(text, (r"\|\s*`g07_2_fast_xenc_vs_slow_llm_verdict`\s*\|\s*(?:\*\*)?`([^`]+)`(?:\*\*)?",)) or "slow_llm_beats_fast_xenc_significantly"
@@ -5508,7 +5757,8 @@ def render_html(
     same_docs = f", {html.escape(next(iter(docs_n)))} documents {docs_each}" if len(docs_n) == 1 else ""
     newest_tldr = " ".join(html.escape(_tldr_sentence(r)) for r in reversed(shown))
     # Table 1: one row for each shown result; the older ones share one row, without their intervals.
-    older = newest[: -len(shown)] if shown else []
+    # Of those at most `_OLDER_NAMED`, the newest: the oldest leaves the page first.
+    older = newest[: -len(shown)][-_OLDER_NAMED:] if shown else []
     table_rows = [(r["item"], r["gate"], f'{r["verdict"]} {r["row"]}') for r in shown]
     if older:
         cells = "; ".join(re.sub(r" \[[^\]]*\]", "", f'{r["verdict"]} {r["row"]}') for r in older)
@@ -5519,12 +5769,12 @@ def render_html(
     )
 
     covers = html.escape(covers_through(readings) or "none")
-    # The pointer to the records: the OOD rows by number, the MV rows as a range to the newest.
+    # The pointer to the records: the OOD rows by number, the MV rows as a range (`_audited_mv`).
     row_ids = [_row_key(r["item"]) for r in readings if _ROW_ID_RE.fullmatch(r["item"])]
     ood_rows = "/".join(f"{number:02d}" for family, number in row_ids if family == "OOD")
     mv_rows = [number for family, number in row_ids if family == "MV"]
     audited_rows = html.escape(
-        " & ".join(part for part in (f"OOD-{ood_rows}" if ood_rows else "", f"MV-42–MV-{max(mv_rows)}" if mv_rows else "") if part)
+        " & ".join(part for part in (f"OOD-{ood_rows}" if ood_rows else "", _audited_mv(mv_rows) if mv_rows else "") if part)
         or "none"
     )
     built = html.escape(built_at)
