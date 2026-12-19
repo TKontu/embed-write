@@ -1,0 +1,85 @@
+{
+  "cutoffs": null,
+  "decision": "D-118",
+  "gate": "d118_ood06_cutoff_transfer",
+  "row": "OOD-06",
+  "rule": {
+    "arms": [
+      "deberta_nli_bidir_min",
+      "bge_cosine",
+      "factcg_bidir_min"
+    ],
+    "arms_left_out": {
+      "fast_rd_oof": "MV-117 fitted this logistic model inside its evaluate stage and stored neither the model, nor fold models, nor its out-of-fold scores (results.json holds summaries only); it also takes mv84_role_cosine, which OOD-04 does not have. It cannot be formed without a refit.",
+      "slow_rd02_2m": "Its operating point in MV-117 is the judge's own label (for slow_rd02_2m: that label on planted pairs and a mean score >= 0.5 on the others), fixed in frozen code and not fit on private labels. OOD-04 already applied it unchanged, so there is no cut-off to transfer; forming the arm would also open MV-117's verify journals, which hold model replies about private text.",
+      "slow_rd02_qwen38": "Its operating point in MV-117 is the judge's own label (for slow_rd02_2m: that label on planted pairs and a mean score >= 0.5 on the others), fixed in frozen code and not fit on private labels. OOD-04 already applied it unchanged, so there is no cut-off to transfer; forming the arm would also open MV-117's verify journals, which hold model replies about private text.",
+      "slow_rd02_qwen4": "Its operating point in MV-117 is the judge's own label (for slow_rd02_2m: that label on planted pairs and a mean score >= 0.5 on the others), fixed in frozen code and not fit on private labels. OOD-04 already applied it unchanged, so there is no cut-off to transfer; forming the arm would also open MV-117's verify journals, which hold model replies about private text.",
+      "two_layer_rd_oof": "MV-117 fitted this logistic model inside its evaluate stage and stored neither the model, nor fold models, nor its out-of-fold scores (results.json holds summaries only); it also takes mv84_role_cosine, which OOD-04 does not have. It cannot be formed without a refit."
+    },
+    "bars": {
+      "recall_paraphrase_min": 0.8,
+      "recap_specificity_min": 0.8,
+      "source": "recap and topical-overlap specificity: OOD-04's frozen bars, unchanged (docs/discovery/d118-ood04-redundancy-generalization-r313.md, line 38). Recall on paraphrases: OOD-04 froze no such bar; set here at the level of its two rate bars, before MV-117's scores were opened.",
+      "topical_overlap_specificity_min": 0.8
+    },
+    "bootstrap": {
+      "draws": 2000,
+      "seed": 606100,
+      "unit": "whole document"
+    },
+    "cutoff_rule": {
+      "branch_1": "if MV-117's frozen record or its audited results.json names an operating cut-off for the arm, that value unchanged. Mechanically: a number stored under a key that matches \"cut-off\" or \"threshold\", on a path that also names the arm. Two different values, or a named value that is not a finite number, are refused.",
+      "branch_2": "otherwise the cut-off that maximizes Youden's J (recall on paraphrase pairs plus specificity on all non-paraphrase pairs minus one) on MV-117's stored scores for the arm against MV-117's own labels, all pairs once, ties to the higher cut-off, stored to full precision. Candidates are the observed scores; J is compared exactly, in integers.",
+      "inputs": [
+        "mv117/fast_scores.npz",
+        "mv117/results.json",
+        "experiments/preregistration/d112_rd02_redundancy_vs_recap_discovery.json"
+      ],
+      "labels": "the class letter MV-117's own code wrote into each pair key of fast_scores.npz (A planted repetition, label 1; B intentional recap and C topical overlap, label 0)",
+      "order": "for each arm, branch_1; if it gives nothing, branch_2",
+      "out_of_fold": "not applicable: the arms are stored scores that nothing was fit to produce; MV-117 stored no out-of-fold score and no fitted model"
+    },
+    "population": {
+      "expected": {
+        "all": {
+          "docs": 40,
+          "intentional_recap": 108,
+          "planted_repetition": 480,
+          "topical_overlap": 240
+        },
+        "gutenberg_prose": {
+          "docs": 10,
+          "intentional_recap": 12,
+          "planted_repetition": 120,
+          "topical_overlap": 60
+        },
+        "stem_arxiv": {
+          "docs": 30,
+          "intentional_recap": 96,
+          "planted_repetition": 360,
+          "topical_overlap": 180
+        }
+      },
+      "ood04_freeze_sha256": "a5dec943a3ab0796846af8575d5632a6a32bb1b42736de7a449c6b7dad2b3c08",
+      "rule": "every pair of OOD-04's fast_scores.npz once; apply refuses any other count"
+    },
+    "primary_arm": "deberta_nli_bidir_min",
+    "score_direction": "a pair is flagged as a repetition when its score >= the cut-off",
+    "verdict_rule": {
+      "axis": "ood06_cutoff_transfer_verdict",
+      "cutoff_does_not_transfer": "otherwise",
+      "cutoff_transfers": "recall >= bar AND recap specificity >= bar AND topical-overlap specificity >= bar",
+      "cutoff_transfers_in_part": "recall >= bar AND exactly one of the two specificities >= its bar",
+      "fail_closed": "a figure that is None, NaN, infinite, a bool, not a number or outside [0, 1] gives cutoff_does_not_transfer",
+      "other_arms": "the same readings are reported for the other arms; the summary never reads them",
+      "reads": "the primary arm only, all 40 public documents, point estimates at the frozen cut-off",
+      "recap_in_prose": "unmeasured whatever the figures (2 documents, 12 pairs): the figure is printed, tagged unmeasured, and no reading takes it as an input of its own. The summary reads recap specificity over all 108 recap pairs, as OOD-04's bar did; what it would read on the 96 arXiv pairs alone is reported beside it and is not a rule.",
+      "stratum_readings": {
+        "gutenberg_prose": "recall and topical-overlap specificity only, on the 10 Gutenberg documents: transfers_against_topical_overlap_recap_unmeasured when both clear their bars, else does_not_transfer_against_topical_overlap_recap_unmeasured",
+        "stem_arxiv": "the same three-way reading on the 30 arXiv documents"
+      }
+    }
+  },
+  "status": "rule_fixed_cutoffs_pending",
+  "version": "d118-ood06-cutoff-transfer-v1"
+}

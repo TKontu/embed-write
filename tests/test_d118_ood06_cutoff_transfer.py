@@ -58,7 +58,7 @@ def _make_repo(root: Path) -> Path:
 
 
 def _mv117_rows() -> list[tuple[str, float, float, float]]:
-    """(pair key, nli, bge, factcg). NLI: positives 5..8, negatives 1..4 and one 5.5 (a false alarm)."""
+    """(pair key, nli, bge, factcg). NLI: positives 5..8, negatives 1, 2, 3 and 5.5 (a false alarm)."""
     rows = []
     nli_pos = [5.0, 6.0, 7.0, 8.0]
     for i, s in enumerate(nli_pos):
@@ -66,7 +66,7 @@ def _mv117_rows() -> list[tuple[str, float, float, float]]:
     nli_recap = [1.0, 2.0]
     for i, s in enumerate(nli_recap):
         rows.append((f'mv117_B_{i + 11:04d}::natural', s, 0.70 + 0.01 * i, 0.25 + i))
-    nli_top = [3.0, 4.0, 5.5]
+    nli_top = [3.0, 5.5]
     for i, s in enumerate(nli_top):
         rows.append((f'mv117_C_{i + 21:04d}::natural', s, 0.80 + 0.01 * i, -0.25 + i))
     return rows
@@ -311,7 +311,7 @@ class CutoffRuleTests(unittest.TestCase):
             self.assertEqual(stored, got)
             self.assertEqual(sorted(stored['arms']), sorted(mod.ARMS))
             nli = stored['arms']['deberta_nli_bidir_min']
-            # Positives 5,6,7,8; negatives 1,2,3,4,5.5: J = 0.8 at 5.0 and at 6.0 -> the higher, 6.0.
+            # Positives 5,6,7,8; negatives 1,2,3,5.5: J = 0.75 at 5.0 and at 6.0 -> the higher, 6.0.
             self.assertEqual(nli['branch'], 'youden_j')
             self.assertEqual(nli['cutoff'], 6.0)
             self.assertEqual(nli['n_tied_maxima'], 2)
@@ -319,12 +319,12 @@ class CutoffRuleTests(unittest.TestCase):
             self.assertEqual(nli['mv117_at_cutoff']['recap_specificity'], 1.0)
             self.assertEqual(nli['mv117_at_cutoff']['topical_overlap_specificity'], 1.0)
             self.assertEqual(nli['mv117_at_cutoff']['n'],
-                             {'planted_repetition': 4, 'intentional_recap': 2, 'topical_overlap': 3})
-            self.assertEqual(stored['n_pairs'], 9)
+                             {'planted_repetition': 4, 'intentional_recap': 2, 'topical_overlap': 2})
+            self.assertEqual(stored['n_pairs'], 8)
             self.assertEqual(stored['primary_arm'], 'deberta_nli_bidir_min')
             self.assertEqual(stored['code_sha256'], {rel: _sha(env.repo / rel) for rel in mod.CODE_FILES})
             # Nothing that names a pair leaves the score table.
-            self.assertNotIn('mv117_', json.dumps(stored))
+            self.assertIsNone(re.search(r'mv117_[ABC]_\d', json.dumps(stored)))
 
     def test_fit_cutoff_takes_a_named_cutoff_unchanged(self) -> None:
         results = {'arms': {'deberta_nli_bidir_min': {'operating_cutoff': 1.25}}}
@@ -423,7 +423,7 @@ class FreezeTests(unittest.TestCase):
             self.assertEqual(frz['cutoffs']['deberta_nli_bidir_min']['branch'], 'youden_j')
             self.assertEqual(sorted(frz['cutoffs']), sorted(mod.ARMS))
             self.assertEqual(frz['upstream_sha256'], env.expected)
-            self.assertNotIn('mv117_', json.dumps(rec))
+            self.assertIsNone(re.search(r'mv117_[ABC]_\d', json.dumps(rec)))
 
     def test_freeze_refuses_without_cutoffs_or_twice(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -718,7 +718,8 @@ class ApplyTests(unittest.TestCase):
             self.assertIn(res['verdicts']['ood06_cutoff_transfer_verdict'], mod.TRANSFER_VERDICTS)
             # Aggregates only: no pair, document or text leaves the stored tables.
             dumped = json.dumps(res)
-            for needle in ('ood04_', 'mv117_', 'a public sentence', '"s1"', '"g1"'):
+            self.assertIsNone(re.search(r'(ood04|mv117)_[ABC]_\d', dumped))
+            for needle in ('a public sentence', '"s1"', '"g1"'):
                 self.assertNotIn(needle, dumped)
             # A second run gives the same file (fixed seed).
             self.assertEqual(mod.apply(**env.apply_kwargs()), res)
