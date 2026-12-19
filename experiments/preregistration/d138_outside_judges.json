@@ -1,0 +1,421 @@
+{
+  "status": "frozen",
+  "row": "MV-132",
+  "decision": "D-138, D-139",
+  "gate": "d138_outside_judges",
+  "provisional": true,
+  "not_a_gate_pass": true,
+  "basis": "Outside language models on public and synthetic text; LLM-built and provisional. It decides nothing about the wording: MV-127 has its own rule.",
+  "limits": [
+    "A majority of models is not the truth, and they may share errors.",
+    "DeepSeek labelled the public top-up (OOD-05), so it is not independent of a model trained on that.",
+    "Nothing is said about private text.",
+    "Repeating measures steadiness, not correctness.",
+    "No expert judgment is replaced."
+  ],
+  "requests_sent": 0,
+  "gpu_used": false,
+  "cloud_spend_usd": 0.0,
+  "step2_run": false,
+  "judges": {
+    "deepseek": {
+      "model": "deepseek-flash",
+      "host": "api.deepseek.com",
+      "url": "https://api.deepseek.com/chat/completions",
+      "budget": "max_tokens",
+      "body": {
+        "thinking": {
+          "type": "disabled"
+        },
+        "temperature": 0
+      },
+      "usd": {
+        "input": 0.3,
+        "hit": 0.006,
+        "output": 1.2
+      },
+      "sources": [
+        "https://api-docs.deepseek.com/quick_start/pricing",
+        "https://api-docs.deepseek.com/api/create-chat-completion",
+        "https://api-docs.deepseek.com/guides/thinking_mode"
+      ],
+      "says": "Served by DeepSeek-V4.1-Flash-1214. Thinking is on by default and goes off with this field; temperature 0 to 2 works with thinking off. system_fingerprint is documented. OOD-05 used the other model, deepseek-v4-pro, which is still offered at 1.32 and 3.96.",
+      "open": [
+        "the model name that the reply gives"
+      ]
+    },
+    "minimax": {
+      "model": "MiniMax-M3",
+      "host": "api.minimax.io",
+      "url": "https://api.minimax.io/v1/chat/completions",
+      "budget": "max_completion_tokens",
+      "body": {
+        "thinking": {
+          "type": "disabled"
+        }
+      },
+      "usd": {
+        "input": 0.3,
+        "hit": 0.06,
+        "output": 1.2
+      },
+      "sources": [
+        "https://platform.minimax.io/docs/guides/pricing-paygo",
+        "https://platform.minimax.io/docs/api-reference/text-openai-api",
+        "https://platform.minimax.io/docs/guides/text-models-matrix.md"
+      ],
+      "says": "Listed as a legacy model, no retirement date found. Thinking is on by default on this endpoint and goes off with this field. Temperature is fixed at 1 and top_p at 0.95, so neither is sent. The price is after a discount that the page calls permanent.",
+      "open": [
+        "whether a reply holds no thinking with the field set",
+        "whether system_fingerprint is given"
+      ]
+    },
+    "kimi": {
+      "model": "kimi-k2.6",
+      "host": "api.moonshot.ai",
+      "url": "https://api.moonshot.ai/v1/chat/completions",
+      "budget": "max_completion_tokens",
+      "body": {
+        "thinking": {
+          "type": "disabled"
+        },
+        "temperature": 0.6
+      },
+      "usd": {
+        "input": 0.95,
+        "hit": 0.16,
+        "output": 4.0
+      },
+      "sources": [
+        "https://platform.kimi.ai/docs/pricing/chat",
+        "https://platform.kimi.ai/docs/openapi.json",
+        "https://platform.kimi.ai/docs/api/models-overview.md",
+        "https://platform.kimi.ai/docs/pricing/limits"
+      ],
+      "says": "Deprecated: the provider plans to retire it at the end of December 2026, and it is closed to accounts registered from November 2026. Temperature is fixed at 0.6 with thinking off; any other value is an error.",
+      "open": [
+        "whether this account may still use the model",
+        "the account tier (the lowest allows 3 requests a minute)",
+        "the exact day of retirement",
+        "whether system_fingerprint is given"
+      ]
+    }
+  },
+  "looked_up": "2026-12-19",
+  "reads": 3,
+  "max_reply_tokens": 128,
+  "attempts_a_read": {
+    "trial": 1,
+    "other": 3
+  },
+  "label": "two equal reads of three; three different ones are unclear; fewer than two equal of two are no answer",
+  "bars": {
+    "trial_parsed_least": 15,
+    "trial_calls": 16,
+    "rule_share_least": 0.85,
+    "repeat_share_least": 0.88
+  },
+  "admission_wording": "C",
+  "repeat_check": {
+    "sentences": 60,
+    "needed": 53,
+    "passes_if_true_share_is": {
+      "0.75": 0.009,
+      "0.80": 0.067,
+      "0.84": 0.236,
+      "0.88": 0.567,
+      "0.92": 0.896,
+      "0.95": 0.99
+    }
+  },
+  "rule_check": {
+    "sentences": 84,
+    "needed": 72
+  },
+  "ends": [
+    "no usable panel",
+    "one judge, reported alone",
+    "a panel of two",
+    "a panel of three"
+  ],
+  "seeds": {
+    "ood01": 132001,
+    "order": 132002,
+    "pairs": 132003,
+    "bootstrap": 132004
+  },
+  "bootstrap_draws": 2000,
+  "uses": {
+    "one_sentences_most": 200,
+    "one_sentences_least": 40,
+    "two_pairs_most": 40,
+    "two_pairs_least": 10
+  },
+  "sample": {
+    "round_1_sha256": "fd8ec030797e5066cb75b1811cd9b27211bc5ec1970a1e7f4d17b4eb57fdff84",
+    "rows_sentences_documents": {
+      "arxiv": [
+        165,
+        1800,
+        30
+      ],
+      "gutenberg": [
+        53,
+        600,
+        10
+      ],
+      "private": [
+        24,
+        229,
+        3
+      ]
+    },
+    "public_rows": 218,
+    "public_sentences": 2400,
+    "refused_private_rows": 24,
+    "plan_sha256": "958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685",
+    "ood01_sha256": {
+      "manifest.json": "8ba3d8df5679f3a59114bfca875e1e2a3c04f0bc579879ce0fadec8d2378ca61",
+      "sections.jsonl": "9a52c5401b1eac98b7ee60f12cb4e8ac2a3fabd88de15803ef4035a707f4b8dc",
+      "eval_plan.json": "b409b3f51668bda6ec4c87b78c2e7340b0552ac69f665ad11dd993ccb42b494d"
+    }
+  },
+  "local_beside": {
+    "chunks": 39,
+    "requests_a_reader": 60,
+    "wording": "P",
+    "limits_moved_by": 5
+  },
+  "instruction_sha256": {
+    "P": "e25922014daaa47d36e51b842681eea7aef9d8492598b457705237ff2535e3df",
+    "P two": "0abd5c33e76183523897cee8cee4a4af69e6da6b9998c09c3f26d9c21159b7c6",
+    "M": "eeb8227f2ad5e9397c1a9583f198865620f4152e4cb4d2e4be9ef80279ddbf1f",
+    "M two": "dec7c4b29fe50e3d6376d02a9eb836d0ee8825841fd0ff5354d4127861c13aa6",
+    "C": "93b2752128e26f423407f3df1bcb929cacd5fa9049985eccf5aab3b6f0ea2814",
+    "C two": "84990587b68926846e2cf5056aa22fd3b30f2465c9b6b14d2acc91e9d542896d"
+  },
+  "budget": {
+    "admission": {
+      "deepseek": {
+        "requests": 628,
+        "prompt_bytes": 15556233,
+        "estimate_usd": 1.1818,
+        "cap_usd": 1.7727
+      },
+      "minimax": {
+        "requests": 628,
+        "prompt_bytes": 15556233,
+        "estimate_usd": 1.1818,
+        "cap_usd": 1.7727
+      },
+      "kimi": {
+        "requests": 628,
+        "prompt_bytes": 15556233,
+        "estimate_usd": 3.7448,
+        "cap_usd": 5.6173
+      }
+    },
+    "use_one": {
+      "deepseek": {
+        "requests": 1200,
+        "prompt_bytes": 35090544,
+        "estimate_usd": 2.6606,
+        "cap_usd": 3.9909
+      },
+      "minimax": {
+        "requests": 1200,
+        "prompt_bytes": 35090544,
+        "estimate_usd": 2.6606,
+        "cap_usd": 3.9909
+      },
+      "kimi": {
+        "requests": 1200,
+        "prompt_bytes": 35090544,
+        "estimate_usd": 8.43,
+        "cap_usd": 12.645
+      }
+    },
+    "use_two": {
+      "deepseek": {
+        "requests": 240,
+        "prompt_bytes": 7308033,
+        "estimate_usd": 0.5539,
+        "cap_usd": 0.8308
+      },
+      "minimax": {
+        "requests": 240,
+        "prompt_bytes": 7308033,
+        "estimate_usd": 0.5539,
+        "cap_usd": 0.8308
+      },
+      "kimi": {
+        "requests": 240,
+        "prompt_bytes": 7308033,
+        "estimate_usd": 1.7549,
+        "cap_usd": 2.6323
+      }
+    },
+    "row_cap_usd": 10.0,
+    "project_ceiling_usd": 48.0,
+    "spent_before_usd": 6.26361,
+    "cap_times": 1.5,
+    "tokens_per_byte": 0.25,
+    "reply_tokens": 20,
+    "basis": "MV-78 measured 0.211 (Qwen) and 0.222 (Gemma) tokens a byte on 691 of these prompts; DeepSeek documents about 0.3 for an English character. 0.25 is taken for all three. The trial measures the real figure.",
+    "use_one_share": 0.8,
+    "admission_total_usd": 6.11,
+    "if_admitted": [
+      {
+        "judges": [
+          "deepseek",
+          "minimax",
+          "kimi"
+        ],
+        "left_after_admission_usd": 3.89,
+        "use_one_fits": 45,
+        "use_one_200_usd": 13.75,
+        "use_two_usd": 2.86,
+        "row_total_for_200_usd": 22.72
+      },
+      {
+        "judges": [
+          "deepseek",
+          "minimax"
+        ],
+        "left_after_admission_usd": 3.89,
+        "use_one_fits": 117,
+        "use_one_200_usd": 5.32,
+        "use_two_usd": 1.11,
+        "row_total_for_200_usd": 12.54
+      },
+      {
+        "judges": [
+          "deepseek",
+          "kimi"
+        ],
+        "left_after_admission_usd": 3.89,
+        "use_one_fits": 56,
+        "use_one_200_usd": 11.09,
+        "use_two_usd": 2.31,
+        "row_total_for_200_usd": 19.51
+      },
+      {
+        "judges": [
+          "minimax",
+          "kimi"
+        ],
+        "left_after_admission_usd": 3.89,
+        "use_one_fits": 56,
+        "use_one_200_usd": 11.09,
+        "use_two_usd": 2.31,
+        "row_total_for_200_usd": 19.51
+      },
+      {
+        "judges": [
+          "deepseek"
+        ],
+        "left_after_admission_usd": 3.89,
+        "use_one_fits": 200,
+        "use_one_200_usd": 2.66,
+        "use_two_usd": 0.55,
+        "row_total_for_200_usd": 9.32
+      },
+      {
+        "judges": [
+          "minimax"
+        ],
+        "left_after_admission_usd": 3.89,
+        "use_one_fits": 200,
+        "use_one_200_usd": 2.66,
+        "use_two_usd": 0.55,
+        "row_total_for_200_usd": 9.32
+      },
+      {
+        "judges": [
+          "kimi"
+        ],
+        "left_after_admission_usd": 3.89,
+        "use_one_fits": 73,
+        "use_one_200_usd": 8.43,
+        "use_two_usd": 1.75,
+        "row_total_for_200_usd": 16.29
+      }
+    ],
+    "rule": "Use one reads the seeded order until 200 sentences or until its part of the money is gone; the ledger settles at the reported tokens, cached ones at the cache price. No discount is counted on in this table."
+  },
+  "step2_commands": [
+    {
+      "step": "2a",
+      "condition": "the D-034 audit of this freeze is posted and the pull request is merged",
+      "check": "gh pr view <the pull request of lane A593> --json state,comments",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 90m -n \"embed-write MV-132 admission\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges admission --allow-cloud"
+    },
+    {
+      "step": "2a",
+      "condition": "admission has ended for every judge; if a provider will not answer again, add --close",
+      "check": "the command refuses and names the judge that is open",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 3m -n \"embed-write MV-132 score-admission\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges score-admission"
+    },
+    {
+      "step": "2b",
+      "condition": "MV-127's rule has chosen a wording, and the admission is closed with at least one judge",
+      "check": "ls /work/embed-write/output/moves/mv127-r313/results-round-*.json /work/embed-write/output/moves/mv127-r313/invalid-round-*.json; the command refuses without them. If round 2 was not approved (D-141 item 3), add --round-2-not-approved",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 150m -n \"embed-write MV-132 uses\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges uses --allow-cloud"
+    },
+    {
+      "step": "2b",
+      "condition": "both uses have ended; a judge its provider stopped for good is named first with uses --lost <judge>, or the rest is given up with --close",
+      "check": "the command refuses and names the use that is open",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-132 score-uses\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges score-uses"
+    },
+    {
+      "step": "beside",
+      "condition": "MV-127's round 1 requests have ended, a repair included",
+      "check": "ls /work/embed-write/output/moves/mv127-r313/results-round-1.json /work/embed-write/output/moves/mv127-r313/invalid-round-1*.json; the command refuses without them",
+      "command": "/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 10m -n \"embed-write MV-132 local gemma\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges local --reader gemma --model \"$GQ_MODEL\"'"
+    },
+    {
+      "step": "beside",
+      "condition": "the local reading of gemma has ended, also after a failure (D-089)",
+      "check": "/work/gpuqueue/bin/gq status",
+      "command": "M=$(/work/embed-write/.venv/bin/python -m experiments.d138_outside_judges used-model --reader gemma); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n \"embed-write MV-132 unload gemma\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[0-9]+[.])?gemma-26b( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ \"$M\""
+    },
+    {
+      "step": "beside",
+      "condition": "MV-127's round 1 requests have ended, a repair included",
+      "check": "ls /work/embed-write/output/moves/mv127-r313/results-round-1.json /work/embed-write/output/moves/mv127-r313/invalid-round-1*.json; the command refuses without them",
+      "command": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 10m -n \"embed-write MV-132 local qwen\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges local --reader qwen --model \"$GQ_MODEL\"'"
+    },
+    {
+      "step": "beside",
+      "condition": "the local reading of qwen has ended, also after a failure (D-089)",
+      "check": "/work/gpuqueue/bin/gq status",
+      "command": "M=$(/work/embed-write/.venv/bin/python -m experiments.d138_outside_judges used-model --reader qwen); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n \"embed-write MV-132 unload qwen\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[0-9]+[.])?qwen3[.]8-27b-hq( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ \"$M\""
+    },
+    {
+      "step": "beside",
+      "condition": "both local readings have ended",
+      "check": "the command refuses and names the reader that is open",
+      "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 2m -n \"embed-write MV-132 score-local\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges score-local"
+    }
+  ],
+  "mv127_record_sha256": "c1a63c2930742fe3afa0a8d969a8b8034071a212e56b80bd6e73548bb7e82f66",
+  "code_sha256": {
+    "experiments/closed_labelling.py": "3bd0ead13a3733f9bc5eae93677cd843a5e4a3ff776d1bb63dbeec07b87698ca",
+    "experiments/candidate_test.py": "9ca45cc9d206999c5c6f7ebc900e573bf77c70d760ea084cfffa7606d25c499e",
+    "experiments/d112_v3_scheme.py": "e6c4453f85734c30d4fe565d7faaeb774a790ca68511bb2e66315c5910119019",
+    "experiments/d114_atomic_scheme.py": "fbcf37765be6ab132f71d6185570502ac1b46b0ede847edf5d69a05e72f570cb",
+    "experiments/d116_public_ood_eval.py": "7e2e895a4bd49dd0be629414bd2b2874be389b2e765fb7a942e8db7f91406ae2",
+    "experiments/d119_mv122_production_checkpoint.py": "73bbf9193e6c98fc33955fd7655b5f874762106a77327ae9c8e4c74a8d74891a",
+    "experiments/d132_definition_round.py": "a3381126cbf303403e9373e12ae3852cd32dd080ad8ae6659fdee6c72dec87be",
+    "experiments/moves_targets.py": "7cec8a46a2200417bfaf30fd824ff29fee052485e2223facf4f54f577ba402f7",
+    "experiments/moves_zones.py": "de910ad70918724cdb92791742865908cee22eac4c64a63fe5f468037eafd96d",
+    "experiments/open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
+    "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3",
+    "service/segment.py": "5f72f6201dcefc760fda11161b419e711f658b7b4d20d7511842fd10feb50383",
+    "experiments/d138_outside_judges.py": "eb05d1ef582234099ceb16b72587b07e0cb3b045cca125ba936b8552de84f11c",
+    "experiments/d117_ood02_deepseek_tiebreaker.py": "d653843e1d4fc3fc7908a05e39c873bcfa2d2475f73f50131c70fb7b1758c012",
+    "experiments/d119_ood05_public_topup_self_consistency.py": "29a61a4eeb75d26466b1ead755aeb6f9cca2914eafe3a2f0e0c11940af3ff96b",
+    "experiments/trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a"
+  }
+}

@@ -117,7 +117,7 @@ def http_error(code):
 
 class World(unittest.TestCase):
     """The whole of Step 2 on invented text, through the module's own commands, with sockets blocked."""
-    ONE, PAIRS = 24, 6
+    ONE, PAIRS, REPEAT = 24, 6, 12
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -138,7 +138,7 @@ class World(unittest.TestCase):
         expected = {'arxiv': [8, 160, 8], 'gutenberg': [4, 80, 4], 'private': [1, 20, 1]}
         blocked = mock.Mock(side_effect=AssertionError('a socket was opened'))
         for patch in (mock.patch.object(exp, 'PATHS', self.paths), mock.patch.object(exp, 'EXPECTED', expected),
-                      mock.patch.object(exp, 'ONE', self.ONE), mock.patch.object(exp, 'PAIRS', self.PAIRS),
+                      mock.patch.object(exp, 'ONE', self.ONE), mock.patch.object(exp, 'PAIRS', self.PAIRS), mock.patch.object(exp, 'REPEAT', self.REPEAT),
                       mock.patch.object(exp, 'DRAWS', 20), mock.patch.object(exp, 'MIN_ONE', 8),
                       mock.patch.object(exp, 'MIN_PAIRS', 2), mock.patch.object(exp.time, 'sleep'),
                       mock.patch.object(os, 'fsync'), mock.patch.object(d132, 'verify_freeze', return_value={'ok': True}),
@@ -456,7 +456,7 @@ class Client(World):
             with self.subTest(repr(bad)):
                 (self.paths.out / 'ledger.jsonl').unlink(missing_ok=True)
                 with contextlib.suppress(exp.Stopped):
-                    self.ask(Net(fail=lambda *a: bad))
+                    self.ask(Net(fail=lambda *a: bad), 'kimi')
                 self.assertEqual(self.ledger.spent > 0.005, kept)
 
     def test_a_cut_an_empty_and_a_thinking_reply_are_no_answer(self):
@@ -691,7 +691,7 @@ class Freeze(World):
     def test_the_plan(self):
         self.freeze()
         plan = json.loads((self.paths.out / 'plan.json').read_text())
-        self.assertEqual((len(plan['trial']), len(plan['repeat']), len(plan['order'])), (16, 60, 240))
+        self.assertEqual((len(plan['trial']), len(plan['repeat']), len(plan['order'])), (16, self.REPEAT, 240))
         self.assertFalse({tuple(x) for x in plan['trial']} & {tuple(x) for x in plan['repeat']})
         self.assertEqual(len({tuple(x) for x in plan['order']}), 240)
         self.assertEqual(len({x[0] for x in plan['order'][:12]}), 12)  # any start of the order is even over documents
@@ -750,7 +750,7 @@ class Step2(World):
         net = Net()
         got = self.admit(net)
         self.assertEqual((got['end'], got['judges']), ('a panel of three', list(exp.JUDGES)))
-        self.assertEqual(len(net.sent), 3 * (16 + 84 * 3 + 60 * 6))
+        self.assertEqual(len(net.sent), 3 * (16 + 84 * 3 + self.REPEAT * 6))
         self.assertTrue(all('How to label:' in p for p in net.prompts()))  # admission uses wording C
         self.local_round()
         net = Net()
@@ -838,14 +838,13 @@ class Step2(World):
         for p in (self.paths.out / 'run').glob('*.jsonl'):
             with p.open('a') as f:
                 f.write('{"event": "job", "key": "rep')
-        second = Net()
-        got = self.admit(second)
-        self.assertEqual(got['end'], 'a panel of three')
-        done = 3 * (16 + 84 * 3 + 60 * 6)
+        second, third = Net(), Net()
+        self.command('admission', '--allow-cloud', net=second)
+        done = 3 * (16 + 84 * 3 + self.REPEAT * 6)
         self.assertTrue(done <= len(second.sent) + 700 <= done + 3)
-        third = Net()
         self.command('admission', '--allow-cloud', net=third)
         self.assertEqual(third.sent, [])
+        self.assertEqual(self.command('score-admission')['end'], 'a panel of three')
 
     def test_a_cut_reply_is_asked_again_and_counts_as_a_failed_trial_call(self):
         self.freeze()
@@ -858,7 +857,7 @@ class Step2(World):
         self.freeze()
         got = self.admit(only_rule)
         self.assertEqual(got['end'], 'a panel of three')
-        self.assertEqual(len(only_rule.sent), 3 * (16 + 84 * 4 + 60 * 6))
+        self.assertEqual(len(only_rule.sent), 3 * (16 + 84 * 4 + self.REPEAT * 6))
 
     def tearDownFiles(self):
         for p in sorted(self.paths.out.rglob('*'), reverse=True):
@@ -879,13 +878,13 @@ class Step2(World):
         self.admit()
         self.local_round()
         spent = exp.Ledger(self.paths.out / 'ledger.jsonl', {}).spent
-        with mock.patch.object(exp, 'ROW_USD', spent + 2.0):
+        with mock.patch.object(exp, 'ROW_USD', spent + 1.0), mock.patch.object(exp, 'verify_freeze'):
             self.command('uses', '--allow-cloud')
             again = Net()
             self.command('uses', '--allow-cloud', net=again)
             self.assertEqual(again.sent, [])  # ended, not open
             self.command('score-uses')
-            self.assertLessEqual(exp.Ledger(self.paths.out / 'ledger.jsonl', {}).spent, spent + 2.0)
+            self.assertLessEqual(exp.Ledger(self.paths.out / 'ledger.jsonl', {}).spent, spent + 1.0)
         res = self.results()
         self.assertEqual(res['end'], 'a panel of three')
         self.assertTrue(0 < res['use_one']['sentences'] < self.ONE)
@@ -897,7 +896,7 @@ class Step2(World):
         self.admit()
         self.local_round()
         spent = exp.Ledger(self.paths.out / 'ledger.jsonl', {}).spent
-        with mock.patch.object(exp, 'ROW_USD', spent + 0.01):
+        with mock.patch.object(exp, 'ROW_USD', spent + 0.01), mock.patch.object(exp, 'verify_freeze'):
             self.command('uses', '--allow-cloud')
             self.command('score-uses')
         res = self.results()
