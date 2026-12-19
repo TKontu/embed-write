@@ -4959,11 +4959,11 @@ class TestBuildDevLog(unittest.TestCase):
             #    tested, the figure with its basis, the limit its audit named, and whether the bar
             #    was reached. MV-122 is a checkpoint and is said as one. The OOD rows name their own
             #    documents, so the count the others share is said "unless said".
-            head = " (LLM-built, provisional; no person has judged a label; no gate pass)."
-            head_wide = " (LLM-built, provisional; no person has judged a label, 24 documents unless said; no gate pass)."
+            head = " (LLM-built, provisional; no person has checked a label on a sentence; no gate pass)."
+            head_wide = " (LLM-built, provisional; no person has checked a label on a sentence, 24 documents unless said; no gate pass)."
             mv132 = (
-                " Two outside AI judges beside the two local readers (MV-132): on 200 public sentences they show no"
-                " difference between the wordings; where the readers differ, both side with Qwen on 20 of 40, with Gemma"
+                " Two outside AI judges beside the two local readers (MV-132): on 200 public sentences no"
+                " difference between the wordings is shown; where the readers differ, both side with Qwen on 20 of 40, with Gemma"
                 " on 8 (12 and 5 when the question changed), which does not show that Qwen is right; decides nothing"
                 " about the wording."
             )
@@ -5080,6 +5080,8 @@ class TestBuildDevLog(unittest.TestCase):
             # The gate count is said once in the TL;DR and once on its tile, not a third time
             # in the title block.
             self.assertNotIn("<dt>Gates</dt>", html_text)
+            # The spend is the DeepSeek line of docs/todo.md, not all cloud spend (MV-132 has its own).
+            self.assertIn("<dt>DeepSeek</dt><dd>$3.41 / $50.00 USD</dd>", html_text)
 
             # 2) Table 1 keeps one row for each result of the paragraph, with its verdict
             #    identifier and exact figures; the older ones share one row, without intervals.
@@ -5100,7 +5102,7 @@ class TestBuildDevLog(unittest.TestCase):
             self.assertEqual(
                 rows["MV-127"], "D-132 | wording M kept, not shown to agree better; 0.628 vs 0.627, +0.002 [-0.016, +0.021]"
             )
-            self.assertEqual(rows["MV-132"], "D-138 | decides nothing; C−P +0.045 [-0.023, +0.112]; Qwen 20, Gemma 8 of 40")
+            self.assertEqual(rows["MV-132"], "D-138 | decides nothing; rewrite C−P +0.045 [-0.023, +0.112]; Qwen 20, Gemma 8 of 40")
             # Room for the newest: the typed rows of overtaken base-size runs and of the rescue runs
             # left the table. What stays are the runs the trajectory needs, then the parsed rows.
             self.assertEqual(
@@ -5464,7 +5466,7 @@ class TestBuildDevLog(unittest.TestCase):
             private_only = [r for r in readings.values() if "docs_said" not in r]
             self.assertTrue(
                 self._paragraph(build_dev_log.render_html(todo_data, decisions, private_only), "Newest results").startswith(
-                    " (LLM-built, provisional; no person has judged a label, 24 documents each; no gate pass). The fact"
+                    " (LLM-built, provisional; no person has checked a label on a sentence, 24 documents each; no gate pass). The fact"
                 )
             )
             self.assertEqual(readings["OOD-04"]["docs"], "40")

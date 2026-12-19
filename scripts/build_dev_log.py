@@ -5020,9 +5020,9 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "verdict": "decides nothing;",
             "gate": entry["gate"],
             "lead": entry["lead"],
-            "row": f"C−P {diff} [{lo}, {hi}]; Qwen {qwen}, Gemma {gemma} of {n_hard}",
+            "row": f"rewrite C−P {diff} [{lo}, {hi}]; Qwen {qwen}, Gemma {gemma} of {n_hard}",
             "tldr": (
-                f"on {n_sent} public sentences they show no difference between the wordings; where the readers differ, both side with "
+                f"on {n_sent} public sentences no difference between the wordings is shown; where the readers differ, both side with "
                 f"Qwen on {qwen} of {n_hard}, with Gemma on {gemma} ({rec.fig(other_re)} and {rec.fig(other_re, 2)} when the question "
                 "changed), which does not show that Qwen is right"
             ),
@@ -5973,11 +5973,11 @@ def render_html(
 <p class="kicker">Dev log</p>
 <h1>Audited through {covers}; {n_in_progress} rows in progress</h1>
 <p class="subtitle">LLM-built; 0 expert.</p>
-<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div>{built_meta}<div><dt>Cloud</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
+<dl><div><dt>Phase</dt><dd><span class="chip warn">0 open</span></dd></div>{built_meta}<div><dt>DeepSeek</dt><dd>${html.escape(spend_usd)} / ${html.escape(cap_usd_fmt)} USD</dd></div></dl>
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
-<p><strong>Newest results</strong> (LLM-built, provisional; no person has judged a label{same_docs}; no gate pass). {newest_tldr}</p>
+<p><strong>Newest results</strong> (LLM-built, provisional; no person has checked a label on a sentence{same_docs}; no gate pass). {newest_tldr}</p>
 <p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{in_progress}</p>
 </section>
 <div class="kpis">
