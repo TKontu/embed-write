@@ -34,6 +34,14 @@ builder's form with the record of the freeze under ``frozen``, and prints counts
 conversion dropped something is passed over, only a whole sentence is an example, and each section names its source.
 ``AMENDMENT_3`` (the planner's, before the second build's audit) adds: an example starts with an uppercase letter or an
 opening quote, and does not stand directly after a sentence cut at an abbreviation.
+
+The short page (D-130: at most 15 minutes for reading and answering) is made from the same pool::
+
+    python -m service.scheme_inputs --public --short [--count-only] --out OUT --seed N
+
+``SHORT_RULE`` says how its sections are chosen: an exact search over every set of whole arXiv sections of different
+documents, bounded by the words of a step (``SHORT_STEPS``); the next step is taken only if the page would take longer
+than the builder allows. ``PLAIN`` holds the one plain sentence that stands for each label on that page.
 """
 from __future__ import annotations
 
@@ -363,6 +371,77 @@ CAVEAT = 'LLM-built; no person has confirmed any label'
 GROUPS = {'arxiv': 'arXiv:', 'gutenberg': 'Project Gutenberg '}
 
 
+SHORT_STEPS, SHORT_EXAMPLES = ((1000, 1200), (0, 1000), (0, 800), (0, 600)), 2
+SHORT_RULE = (
+    'The short page (D-130; packet R313/A586), added to the rule and to Amendments 2 and 3 above and written before '
+    'any count, grid or freeze of it. SECTIONS: whole sections of the arXiv group that the rule and Amendment 2 let '
+    'through and that hold at least one sentence that may be an example by the rule and Amendments 2 and 3; a set '
+    'takes at most one section of a document. Words are those of the sections\' paragraphs as the page shows them. '
+    'STEPS: first the sets of 1,000 to 1,200 words in all; if there is none, the freeze refuses. CHOICE: the set that '
+    'shows the most labels with at least one example; then the most labels with at least two; then the fewest words; '
+    'then the seeded order (seed 124015): the sections, sorted by document and section, are permuted once by the '
+    'seed, and of two equal sets the one wins that holds the earliest section in which they differ. SEARCH: '
+    'exhaustive. Every set within the words is covered, document by document; of the sets that agree in their words '
+    'and in which labels they show once and twice, only the one that wins the seeded order is carried on, which loses '
+    'no better set, because what is added later counts the same for all of them. No greedy order is used. EXAMPLES: '
+    'of the sentences of a label in the set the seeded draw keeps at most 2, as in the rule; a label without one is '
+    'shown by its definition only; epistemic_certainty always is. TIME: the builder\'s estimate (every word that '
+    'stands on the page without the click that opens the full wording, at 200 a minute, and 15 seconds for each of '
+    'the 17 questions) may not be above 13 minutes. If it is, the next set is chosen by the same rule among the sets '
+    'of at most 1,000 words, then 800, then 600, with no lower bound, and each step tried is recorded; above 13 '
+    'minutes at 600 words the freeze refuses. Nothing is chosen or dropped by hand. Sections stand in the order of '
+    'sections.jsonl.')
+SHORT_QUESTION = 'Keep this label as it is?'
+PLAIN = {  # one plain sentence for each label, beside the full wording it sums up (``public_wording``)
+    'propose_or_recommend': 'Recommends an action, policy, design choice, setting, change in operation or direction '
+                            'for future work.',
+    'state_limitation_or_caveat': 'States a limit, caveat, weakness, failure or missing data of an analysis, system, '
+                                  'method or claim, even if it mentions a cause or background.',
+    'compare_or_contrast': 'Explicitly compares, contrasts or challenges two or more methods, groups, conditions, '
+                           'baselines, views, or earlier claims or findings.',
+    'define_or_classify': 'Formally defines a technical term, concept, variable or metric, or sorts items into named '
+                          'classes, without claiming what causes what.',
+    'describe_method_or_procedure': 'Describes how this study, or a cited one, collected data, sampled, filtered, '
+                                    'modelled, set up instruments, applied criteria or ran tests; never general '
+                                    'background.',
+    'report_finding_or_observation': 'Reports what this study, or cited empirical work, measured, observed, '
+                                     'inspected, recorded or estimated, including baseline facts and current '
+                                     'measurements of its subject.',
+    'explain_mechanism_or_cause': 'Explicitly explains why or how something happens by stating the cause or mechanism; '
+                                  'never a bare finding, a definition or a limitation of the study.',
+    'provide_background_or_context': 'Gives earlier literature, historical or regulatory setting, scene-setting '
+                                     'outside this study, or document signposting; never the study\'s own findings '
+                                     'or methods, mechanisms, or limitations.',
+    'hedged': 'Softens a claim with an explicit word of uncertainty or possibility, such as “may”, “likely” or '
+              '“suggests”.',
+    'epistemic_certainty': 'Adds an explicit word of certainty, such as “undoubtedly” or “conclusively”, that '
+                           'commits the author to a claim\'s truth more strongly than a plain statement.',
+    'cites_source': 'Credits a claim, method, dataset or finding to an outside source: a citation, reference number, '
+                    'named author or organisation, or named earlier study.',
+    'quantified': 'States a real quantity, such as a measurement, count, percentage, statistic or parameter, but not '
+                  'bare years, citation numbers or section, table and figure numbers.',
+    'evaluative': 'Judges the value, quality, desirability, adequacy or importance of a method, result, problem or '
+                  'thing, with words such as “effective”, “poor” or “critical”.',
+    'comparative_or_contrastive': 'Explicitly compares or contrasts at least two named things, conditions, periods, '
+                                  'groups or baselines, with words such as “higher than” or “whereas”.',
+    'causal_or_explanatory': 'Explicitly states a cause and its effect, a mechanism, or a reason and its '
+                             'consequence, with words such as “because” or “leads to”.',
+    'signposting_or_metadiscourse': 'Refers explicitly to the document itself: its structure, sections, tables, '
+                                    'figures, equations or line of argument, as in “we next examine”.',
+    'scope_or_limitation': 'Sets an explicit limit or caveat on where a claim, model or analysis holds or what it '
+                           'covers, as in “only applies to”.'}
+# Audit finding m5 of the third build: "a newer definition" could be read as the wording shown. Figures as above.
+SHORT_CERTAINTY_NOTE = (
+    'The trained tagger did not learn this mark from the wording above. It learned it under an older name, boosted, '
+    'from labels made by two language models with two earlier definitions: 4,836 of its 6,037 training sentences were '
+    'read under the first and 1,201 under the second, and neither is the wording shown here. Only 5 of the 53 '
+    'sentences that both models marked lie among the 1,201. No example is shown, because no sentence on file was '
+    'read under the wording shown here; of the eight marks kept this is the one on which the two models agreed least')
+SHORT_NO_EXAMPLE_NOTE = ('No example is shown: in this short text no whole sentence got this label from both models '
+                         'and the tagger')
+SHORT_DROPPED_REASON = 'two language models kept disagreeing on it'
+
+
 def has_gap(text) -> bool:
     """Whether a sentence, as the page would show it, has whitespace before one of , . ; : ) or has ( before
     whitespace or before ): the trace of something the conversion dropped (Amendment 2, section rule). Caller:
@@ -551,19 +630,19 @@ def _public_sections(path, labelled, longest_words) -> tuple[dict, int, Counter]
     return views, seen, gaps
 
 
-def public_freeze(out, sections, examples, longest_words, seed, *, source=None, count_only=False) -> dict:
-    """Write OUT/freeze.json for ``review_scheme.build`` from the public pool, once, and return counts; with
-    ``count_only`` nothing is written. ``source`` is the pool unless a test gives an invented one. Caller: this
-    module's command line with ``--public``, run by the lane of MV-124; the page it leads to stays unwired by
-    design until MV-124's release (dashboard item MV-43-release)."""
+def _public_place(out, source) -> tuple[Path, Path]:
+    """(the private folder, with no freeze in it yet; the pool, resolved)."""
     out, root = Path(out), Path(source or PUBLIC).resolve()
     _root(out.resolve(), 'output directory')
     if (out/FREEZE).exists():
         raise Refusal('refused: a freeze exists there; give a new folder')
-    if min(sections, examples) < 1:
-        raise Refusal('refused: at least one section and one example')
+    return out, root
+
+
+def _public_pool(root, longest_words) -> dict:
+    """What a freeze needs of the pool: the wording, the labels, the sections that may be shown (``views``) and the
+    sentences that may be examples in them (``fits``), with the counts on the way. Callers: the two public freezes."""
     files = {name: _pool_file(root, name) for name in PUBLIC_SHA}
-    arguments = dict(sections=sections, examples=examples, longest_words=longest_words, seed=seed)
     wording = public_wording()
     roles = [x['name'] for x in wording['roles']]
     nine = [x.get('legacy_alias', x['name']) for x in wording['marks']] + [x['name'] for x in wording['dropped']]
@@ -587,10 +666,17 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
     for key, i in (x for its in whole.values() for x in its):
         start, after = not starts_whole(frames[key][i]), i > 0 and cut_at_abbreviation(frames[key][i - 1])
         took.update(start=start, after_a_cut=after, both=start and after)
-    taken, picked = choose(fits, {key: key[0] for key in views}, sections, examples, seed,
-                           groups={key: views[key]['source'] for key in views})
-    taken.sort(key=order.get)
+    return dict(files=files, wording=wording, passing=passing, given=given, confused=confused, population=population,
+                kept=kept, page=page, views=views, seen=seen, gaps=gaps, agreed=agreed, whole=whole, fits=fits,
+                took=took)
 
+
+def _public_shown(pool, taken, picked) -> tuple[dict, list, list, list, dict]:
+    """Of the sections taken and the examples picked: ({section: {place: its labels}}, the candidates and the dropped
+    one in the builder's form, the counts for the record, the manifest's documents). Callers: the two freezes."""
+    wording, given, confused, passing, population = (pool[k] for k in ('wording', 'given', 'confused', 'passing',
+                                                                       'population'))
+    agreed, whole, fits, files = (pool[k] for k in ('agreed', 'whole', 'fits', 'files'))
     carried = {key: {} for key in taken}
     for (kind, name), places in picked.items():
         for key, i in places:
@@ -623,6 +709,63 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
         dropped.append(dict(kind=x['kind'], name=x['name'], definition=x['definition'], test=rule,
                             reason=DROPPED_REASON, fields={'Nearest neighbour': near}))
     documents = {d['doc_id']: d for d in json.loads(files['manifest.json'].read_bytes())['documents']}
+    return carried, candidates, counts, dropped, documents
+
+
+def _public_sections_shown(pool, taken, carried, documents) -> list:
+    """The sections taken, whole, each with its source. Callers: the two freezes."""
+    return [_section(pool['views'][key], key, carried[key]) | dict(source=dict(
+        title=documents[key[0]]['title'], url=documents[key[0]].get('abs_url') or documents[key[0]]['url'],
+        licence=documents[key[0]]['license'], note=SOURCE_NOTE)) for key in taken]
+
+
+def _public_record(pool, taken, carried, counts, parameters, examples) -> dict:
+    """What the record of a freeze holds whichever page it is for: rules, parameters, hashes and counts, and no
+    text. Callers: the two freezes."""
+    views, files, wording, given = (pool[k] for k in ('views', 'files', 'wording', 'given'))
+    fit_by_group = Counter(view['source'] for view in views.values())
+    # sorted: a set of names has another order in every process, and the freeze must give the same bytes
+    documents_by_group = Counter(group for _, group in sorted({(key[0], view['source'])
+                                                               for key, view in views.items()}))
+    return dict(
+        row='MV-124', rule=PUBLIC_RULE, amendment_2=AMENDMENT_2, amendment_3=AMENDMENT_3, parameters=parameters,
+        inputs={name: PUBLIC_SHA[name] for name in files},
+        wording=dict(files=dict(WORDING), **{NEW_NAME: next(x['source'] for x in wording['marks'] if 'source' in x)}),
+        population=pool['population'] | dict(
+            labelled_sections=pool['seen'], sections_that_fit=len(views),
+            sections_that_fit_by_group=dict(fit_by_group), documents_that_fit_by_group=dict(documents_by_group),
+            passed_over_for_a_gap=pool['gaps'].total(), passed_over_for_a_gap_by_group=dict(pool['gaps'])),
+        teacher_kappa={name: round(value, 4) for name, value in pool['kept'].items()},
+        candidates=counts, no_example_by_amendment_3={name: int(pool['took'][name]) for name in
+                                                      ('start', 'after_a_cut', 'both')},
+        definition_only_by_rule=[NEW_NAME],
+        without_example=[c['name'] for c in counts if not c['shown'] and c['name'] != NEW_NAME],
+        old_labels_not_shown={NEW_NAME: len(given['mark', OLD_NAME]), DROPPED_NAME: len(given['mark', DROPPED_NAME])},
+        too_few_examples=[c['name'] for c in counts if 0 < c['shown'] < examples],
+        sections=[dict(group=views[key]['source'], words=section_words(views[key]),
+                       sentences=sum(len(p['frame']) for p in views[key]['paragraphs']),
+                       examples=sum(len(v.get('marks', ())) + ('role' in v) for v in carried[key].values()))
+                  for key in taken],
+        documents=len({key[0] for key in taken}))
+
+
+def public_freeze(out, sections, examples, longest_words, seed, *, source=None, count_only=False) -> dict:
+    """Write OUT/freeze.json for ``review_scheme.build`` from the public pool, once, and return counts; with
+    ``count_only`` nothing is written. ``source`` is the pool unless a test gives an invented one. Caller: this
+    module's command line with ``--public``, run by the lane of MV-124; the page it leads to stays unwired by
+    design until MV-124's release (dashboard item MV-43-release)."""
+    out, root = _public_place(out, source)
+    if min(sections, examples) < 1:
+        raise Refusal('refused: at least one section and one example')
+    arguments = dict(sections=sections, examples=examples, longest_words=longest_words, seed=seed)
+    pool = _public_pool(root, longest_words)
+    views, fits, page = pool['views'], pool['fits'], pool['page']
+    order = {key: n for n, key in enumerate(views)}
+    taken, picked = choose(fits, {key: key[0] for key in views}, sections, examples, seed,
+                           groups={key: views[key]['source'] for key in views})
+    taken.sort(key=order.get)
+
+    carried, candidates, counts, dropped, documents = _public_shown(pool, taken, picked)
     shown_documents = list(dict.fromkeys(key[0] for key in taken))
     licences = '; '.join(f"{GROUPS[d['source']]}{d['source_id']}, {d['license']}"
                          for d in map(documents.__getitem__, shown_documents))
@@ -644,29 +787,9 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
                             'tagger',
               'Reading time': '30 to 45 minutes',
               'Text': f'public documents, each section whole. {licences}'},
-        sections=[_section(views[key], key, carried[key]) | dict(source=dict(
-            title=documents[key[0]]['title'], url=documents[key[0]].get('abs_url') or documents[key[0]]['url'],
-            licence=documents[key[0]]['license'], note=SOURCE_NOTE)) for key in taken])
+        sections=_public_sections_shown(pool, taken, carried, documents))
     without = [c['name'] for c in counts if not c['shown'] and c['name'] != NEW_NAME]
-    data['frozen'] = dict(
-        row='MV-124', rule=PUBLIC_RULE, amendment_2=AMENDMENT_2, amendment_3=AMENDMENT_3, parameters=arguments,
-        inputs={name: PUBLIC_SHA[name] for name in files},
-        wording=dict(files=dict(WORDING), **{NEW_NAME: next(x['source'] for x in wording['marks'] if 'source' in x)}),
-        population=population | dict(labelled_sections=seen, sections_that_fit=len(views),
-                                     sections_that_fit_by_group=dict(fit_by_group),
-                                     documents_that_fit_by_group=dict(documents_by_group),
-                                     passed_over_for_a_gap=gaps.total(), passed_over_for_a_gap_by_group=dict(gaps)),
-        teacher_kappa={name: round(value, 4) for name, value in kept.items()},
-        candidates=counts, no_example_by_amendment_3={name: int(took[name]) for name in
-                                                      ('start', 'after_a_cut', 'both')},
-        definition_only_by_rule=[NEW_NAME], without_example=without,
-        old_labels_not_shown={NEW_NAME: len(given['mark', OLD_NAME]), DROPPED_NAME: len(given['mark', DROPPED_NAME])},
-        too_few_examples=[c['name'] for c in counts if 0 < c['shown'] < examples],
-        sections=[dict(group=views[key]['source'], words=section_words(views[key]),
-                       sentences=sum(len(p['frame']) for p in views[key]['paragraphs']),
-                       examples=sum(len(v.get('marks', ())) + ('role' in v) for v in carried[key].values()))
-                  for key in taken],
-        documents=len(shown_documents))
+    data['frozen'] = _public_record(pool, taken, carried, counts, arguments, examples)
     view, _ = review_scheme.page_data(data)  # the builder's own checks, before anything is written
     data['frozen']['words'] = sum(rp.words(b['text']) for b in view['blocks'])
     if not count_only:
@@ -678,24 +801,128 @@ def public_freeze(out, sections, examples, longest_words, seed, *, source=None, 
                 gutenberg_sections=by_group['gutenberg'], words=data['frozen']['words'],
                 sections_that_fit_arxiv=fit_by_group['arxiv'], sections_that_fit_gutenberg=fit_by_group['gutenberg'],
                 documents_that_fit_arxiv=documents_by_group['arxiv'],
-                documents_that_fit_gutenberg=documents_by_group['gutenberg'], passed_over_for_a_gap=gaps.total(),
-                fewest_eligible_examples=min(len(fits[c]) for c in page))
+                documents_that_fit_gutenberg=documents_by_group['gutenberg'],
+                passed_over_for_a_gap=pool['gaps'].total(), fewest_eligible_examples=min(len(fits[c]) for c in page))
+
+
+def best_set(rows, least, most) -> list | None:
+    """The places in ``rows`` of the set that ``SHORT_RULE`` chooses, or None. ``rows``, in the seeded order:
+    (document, words, {label: its sentences that may be examples}). The search is exhaustive over the sets with at
+    most one section of a document and ``least`` to ``most`` words: document by document, every reachable (words,
+    labels shown once, labels shown twice) keeps the set that wins the seeded order, which is the larger number when
+    the first section is the highest bit. The states are at most the sets; the pool has some dozens of sections.
+    Caller: ``short_freeze``."""
+    bits = {name: 1 << k for k, name in enumerate(sorted({name for _, _, have in rows for name in have}))}
+    by_document = {}
+    for k, (document, words, have) in enumerate(rows):
+        by_document.setdefault(document, []).append((
+            words, sum(bits[x] for x, n in have.items() if n), sum(bits[x] for x, n in have.items() if n > 1),
+            1 << (len(rows) - 1 - k)))
+    states = {(0, 0, 0): 0}
+    for its in by_document.values():
+        after = dict(states)
+        for (words, once, twice), held in states.items():
+            for more, one, two, place in its:
+                if words + more <= most:
+                    key = (words + more, once | one, twice | two | (once & one))
+                    if after.get(key, -1) < held | place:
+                        after[key] = held | place
+        states = after
+    ends = [(once.bit_count(), twice.bit_count(), -words, held)
+            for (words, once, twice), held in states.items() if held and words >= least]
+    if not ends:
+        return None
+    held = max(ends)[-1]
+    return [k for k in range(len(rows)) if held >> (len(rows) - 1 - k) & 1]
+
+
+def _short_input(pool, taken, picked) -> tuple[dict, dict, list]:
+    """(the builder's input in its short form, {section: {place: its labels}}, counts). Caller: ``short_freeze``."""
+    carried, candidates, counts, dropped, documents = _public_shown(pool, taken, picked)
+    for c in candidates:
+        c.update(plain=PLAIN[c['name']], question=SHORT_QUESTION)
+        if 'note' in c:
+            c['note'] = SHORT_CERTAINTY_NOTE if c['name'] == NEW_NAME else SHORT_NO_EXAMPLE_NOTE
+    for d in dropped:
+        d.update(plain=PLAIN[d['name']], note=f"Dropped because {d['reason']}", reason=SHORT_DROPPED_REASON)
+    return dict(
+        candidates=candidates, not_shown=[], public_text=True, short=True, dropped_by=DROPPED_BY, dropped=dropped,
+        meta={'Labels': CAVEAT,
+              'Definitions': 'each is a one-sentence summary; the model was trained on the full wording, which opens '
+                             'with a click on “Full wording” (one label differs, as its full wording says)',
+              'Kinds': 'a role is what a sentence does, a mark is something true of it',
+              'Examples': 'two language models and the trained tagger gave the sentence this label; “Again” marks '
+                          'a second one and asks nothing'},
+        sections=_public_sections_shown(pool, taken, carried, documents)), carried, counts
+
+
+def short_freeze(out, seed, *, source=None, count_only=False, steps=None) -> dict:
+    """Write OUT/freeze.json for the short page (``SHORT_RULE``), once, and return counts; with ``count_only``
+    nothing is written. ``source`` and ``steps`` are the pool and ``SHORT_STEPS`` unless a test gives others. Caller:
+    this module's command line with ``--public --short``; the page is shown only after its audit (D-130)."""
+    out, root = _public_place(out, source)
+    steps = steps or SHORT_STEPS
+    pool = _public_pool(root, max(most for _, most in steps))
+    fits = {c: [x for x in its if pool['views'][x[0]]['source'] == 'arxiv'] for c, its in pool['fits'].items()}
+    have = {}
+    for c, its in fits.items():
+        for key, _ in its:
+            have.setdefault(key, Counter())[c] += 1
+    keys, order, tried = sorted(have), {key: n for n, key in enumerate(pool['views'])}, []
+    parameters = dict(seed=seed, examples=SHORT_EXAMPLES, steps=[list(step) for step in steps])
+    for least, most in steps:
+        rng = np.random.default_rng(seed)
+        seeded = [keys[k] for k in rng.permutation(len(keys))]
+        got = best_set([(key[0], section_words(pool['views'][key]), have[key]) for key in seeded], least, most)
+        if got is None:
+            raise Refusal(f'refused: no set of sections has {least:,} to {most:,} words')
+        taken = sorted((seeded[k] for k in got), key=order.get)
+        picked = {}
+        for c, places in fits.items():
+            its = sorted(x for x in places if x[0] in taken)
+            picked[c] = {its[k] for k in rng.permutation(len(its))[:SHORT_EXAMPLES]}
+        data, carried, counts = _short_input(pool, taken, picked)
+        data['frozen'] = _public_record(pool, taken, carried, counts, parameters, SHORT_EXAMPLES)
+        took = review_scheme.estimate(data)  # with the builder's own checks, before anything is written
+        tried.append(dict(least=least, most=most, sections=len(taken),
+                          text_words=sum(section_words(pool['views'][key]) for key in taken),
+                          labels_shown=sum(c['shown'] > 0 for c in counts),
+                          labels_shown_twice=sum(c['shown'] > 1 for c in counts), seconds=took['seconds'],
+                          minutes=took['minutes']))
+        if took['seconds'] <= review_scheme.SHORT_LIMIT:
+            break
+    else:
+        raise Refusal(f"refused: {took['minutes']} minutes at the last step, above "
+                      f'{review_scheme.SHORT_LIMIT / 60:g} minutes')
+    data['frozen'] |= dict(short_rule=SHORT_RULE, sections_to_choose_from=len(keys),
+                           documents_to_choose_from=len({k[0] for k in keys}), steps_tried=tried, estimate=took)
+    if not count_only:
+        rp.write_freeze(out, data)
+    return dict(sections_to_choose_from=len(keys), documents_to_choose_from=len({k[0] for k in keys}),
+                steps_tried=tried, sections=len(taken), text_words=tried[-1]['text_words'],
+                examples=sum(c['shown'] for c in counts), questions=took['questions'], estimate=took)
 
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     p.add_argument('--out', required=True, help='a private folder for the two files')
     for name, text in (('--sections', 'the most sections'), ('--examples', 'examples a candidate'),
-                       ('--longest-words', 'the longest section'), ('--seed', 'of the draw')):
-        p.add_argument(name, type=int, required=True, help=text)
+                       ('--longest-words', 'the longest section')):
+        p.add_argument(name, type=int, help=text + '; asked for, but not with --short')
+    p.add_argument('--seed', type=int, required=True, help='of the draw')
     p.add_argument('--public', action='store_true', help="MV-124: from the public pool of OOD-01; writes freeze.json")
+    p.add_argument('--short', action='store_true', help='with --public: the short page, by SHORT_RULE')
     p.add_argument('--count-only', action='store_true', help='with --public: print the counts and write nothing')
     a = vars(p.parse_args(argv))
-    public, count_only = a.pop('public'), a.pop('count_only')
-    if count_only and not public:
-        p.error('--count-only goes with --public')
+    public, count_only, short = a.pop('public'), a.pop('count_only'), a.pop('short')
+    if (count_only or short) and not public:
+        p.error('--count-only and --short go with --public')
+    given = [a[name] is not None for name in ('sections', 'examples', 'longest_words')]
+    if any(given) if short else not all(given):
+        p.error('--sections, --examples and --longest-words are all asked for, and none with --short')
     try:
-        got = public_freeze(**a, count_only=count_only) if public else draft(**a)
+        got = (short_freeze(a['out'], a['seed'], count_only=count_only) if short else
+               public_freeze(**a, count_only=count_only) if public else draft(**a))
     except Refusal as exc:
         p.exit(2, f'scheme draft refused: {exc}\n')
     print(json.dumps(got))
