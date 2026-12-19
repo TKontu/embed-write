@@ -6,7 +6,9 @@ import json
 import math
 import os
 from pathlib import Path
+import shlex
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -525,7 +527,7 @@ class TestMV119Ctx40SupportRescue(unittest.TestCase):
         # Execute the exact escaped grep matcher against synthetic gq status lines
         check_script = (
             'base="${1#c[02].}"; '
-            'esc=$(/work/embed-write/.venv/bin/python -c "import re, sys; print(re.escape(sys.argv[1]))" "$base"); '
+            f'esc=$({shlex.quote(sys.executable)} -c "import re, sys; print(re.escape(sys.argv[1]))" "$base"); '
             'printf "llm=qwen3.8-27b-hq \\nllm=c0.qwen3.8-27b-hq \\nllm=qwen3X8-27b-hq \\n'
             'llm=qwen3.8-27b-hq->c2.qwen3.8-27b-hq \\n" | '
             'grep -cE "llm=(c[02]\\.)?${esc}(->c[02]\\.${esc})?( |$)"'
