@@ -5,6 +5,7 @@ import copy
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import tempfile
 import unittest
@@ -311,12 +312,158 @@ class PublicPageTest(unittest.TestCase):
         self.assertEqual(hashlib.sha256(made).hexdigest(),
                          '42625405602e9b31ff5d1a660054cd185491bd61c8f6d22e20133e69e21897e9')
 
+    def test_the_long_form_of_public_text_gives_the_page_of_the_base_commit(self):
+        """The digest is of the builder of base 6c058e25 on an input in the form of MV-124's third build."""
+        data = public(self.data)
+        data['candidates'].append(dict(self.ONLY))
+        data.update(dropped_by='the last revision of the scheme', dropped=[
+            {'kind': 'mark', 'name': 'epsilon', 'definition': 'A spare mark.', 'test': 'Does it mark?',
+             'reason': 'the readers did not agree on it'}])
+        made = json.dumps(rs.page_data(data), ensure_ascii=False, sort_keys=True).encode()
+        self.assertEqual(hashlib.sha256(made).hexdigest(), '5b82be05a853d27f4208dcdedc9cc61b9e86e622a12d900e83c13f82b32fa702')
+
     def test_the_record_of_the_freeze_rides_along_and_is_not_on_the_page(self):
         plain, _ = rs.page_data(scheme())
         self.data['frozen'] = {'rule': 'zzz-the-rule', 'counts': {'alpha': 2}}
         view, _ = rs.page_data(self.data)
         self.assertEqual(view, plain)
         self.refuses('frozen', lambda d: d.update(frozen=['zzz']))
+
+
+def short(data):
+    """The invented input in the short form (D-130): public, one label by definition only, one dropped, and one
+    plain sentence for each label."""
+    public(data)
+    data['candidates'].append(dict(PublicPageTest.ONLY))
+    for c, plain in zip(data['candidates'], ('Sets the scene for the walk.', 'Tells what the walker met.',
+                                             'Counts something.', 'Is sure of itself.'), strict=True):
+        c.update(plain=plain, question='Keep this label as it is?')
+    data['candidates'][1].update(name='beta_or_bravo', fields={'Nearest neighbour': 'alpha'})
+    for section in data['sections']:
+        for p in section['paragraphs']:
+            for s in p['sentences']:
+                if s.get('role') == 'beta':
+                    s['role'] = 'beta_or_bravo'
+    data.update(short=True, dropped=[{
+        'kind': 'mark', 'name': 'epsilon_or_echo', 'definition': 'A spare mark, in its full wording.',
+        'test': 'Does it mark?', 'reason': 'two readers did not agree on it', 'plain': 'Marks a spare thing.',
+        'note': 'Tried five times'}])
+    data['meta'] = {'Labels': 'made by a machine'}
+    return data
+
+
+class ShortPageTest(unittest.TestCase):
+    """D-130: one question for each label, at its first example; the full wording behind a click; a time limit."""
+
+    def setUp(self):
+        self.data = short(scheme())
+        self.view, self.shows = rs.page_data(self.data)
+        self.by = {a['id']: a for a in self.view['annotations']}
+        self.texts = {b['id']: b['text'].encode('utf-16-le') for b in self.view['blocks']}
+
+    def at(self, a):
+        return self.texts[a['block']][2 * a['start']:2 * a['end']].decode('utf-16-le')
+
+    def refuses(self, pattern, change):
+        data = copy.deepcopy(self.data)
+        change(data)
+        with self.assertRaisesRegex(Refusal, pattern):
+            rs.page_data(data)
+
+    def test_each_label_has_one_question_at_its_first_example(self):
+        asked = [a for a in self.view['annotations'] if a.get('options')]
+        self.assertEqual([(a['id'], a['title'], self.shows[a['id']]) for a in asked], [
+            ('q001', 'Role: alpha', 'alpha'), ('q002', 'Role: beta or bravo', 'beta_or_bravo'),
+            ('q003', 'Mark: gamma', 'gamma'), ('q004', 'Mark: delta', 'delta'),
+            ('d001', 'Mark: epsilon or echo', 'epsilon_or_echo')])
+        self.assertEqual(set(self.shows), {a['id'] for a in asked})
+        self.assertEqual(self.at(asked[0]), 'The path to the mill starts behind the old school and follows the stream.')
+        self.assertEqual({(a['side'], a['kind'], a['status']) for a in asked}, {('right', 'question', 'open')})
+        self.assertEqual(asked[0]['body'], 'Sets the scene for the walk. Keep this label as it is?')
+        self.assertEqual(asked[0]['options'], ['Keep', 'Rename', 'Merge with another', 'Split', 'Drop'])
+        self.assertEqual(asked[-1]['body'], 'Marks a spare thing. Leave it dropped?')
+        self.assertEqual([o['label'] for o in asked[-1]['options']], ['Leave dropped', 'Keep'])
+
+    def test_a_further_example_shows_the_label_and_asks_nothing(self):
+        again = [a for a in self.view['annotations'] if a['id'].startswith('e')]
+        self.assertEqual([(a['id'], a['title'], self.at(a)) for a in again], [
+            ('e001', 'Again: alpha', 'The lock closes at dusk, and boats wait below it until morning.'),
+            ('e002', 'Again: gamma', 'That evening eleven boats were waiting.'),
+            ('e003', 'Again: beta or bravo', 'One of them drifted loose and turned slowly in the basin.')])
+        for a in again:  # the template gives an item of this kind no status, no answer and no note, and counts none
+            self.assertEqual((a['side'], a['kind']), ('right', 'meta'))
+            self.assertFalse({'options', 'body', 'status', 'fields'} & set(a))
+
+    def test_the_full_wording_stands_in_the_left_margin_beside_the_question(self):
+        full = [a for a in self.view['annotations'] if a['id'].startswith('w')]
+        asked = [a for a in self.view['annotations'] if a.get('options')]
+        self.assertEqual([(a['block'], a['start'], a['end']) for a in full],
+                         [(a['block'], a['start'], a['end']) for a in asked])
+        self.assertEqual({(a['side'], a['kind']) for a in full}, {('left', 'meta')})
+        self.assertEqual([a['title'] for a in full][:2], ['Full wording: alpha', 'Full wording: beta or bravo'])
+        self.assertEqual(full[0]['body'], 'Definition: The sentence sets the scene for the walk. Test: Could a walker '
+                                          'read it before leaving?')
+        self.assertEqual(full[1]['fields'], {'Name': 'beta_or_bravo', 'Nearest neighbour': 'alpha'})
+        self.assertIn('Note: No example is shown', full[3]['body'])
+        self.assertEqual(full[4]['body'], 'Definition: A spare mark, in its full wording. Test: Does it mark? '
+                                          'Note: Tried five times.')
+        shown = json.dumps([self.view['blocks'], self.view['meta'], asked], ensure_ascii=False)
+        for c in self.data['candidates'] + self.data['dropped']:
+            self.assertNotIn(c['definition'], shown)
+            self.assertNotIn(c['test'], shown)
+
+    def test_labels_without_an_example_come_after_the_text_in_the_same_form(self):
+        self.assertEqual([(b['type'], b['text']) for b in self.view['blocks'][-4:]], [
+            ('h2', 'Shown by definition only'), ('p', 'Mark: delta — no example in this text.'),
+            ('h2', 'Dropped from the scheme'), ('p', 'Mark: epsilon or echo — two readers did not agree on it.')])
+        self.assertEqual(self.at(self.by['q004']), 'Mark: delta — no example in this text.')
+
+    def test_the_first_screen_says_what_is_asked_and_the_time(self):
+        minutes = math.ceil(rs.estimate(self.data)['seconds'] / 60)  # rounded up, never down
+        self.assertEqual(list(self.view['meta'].items()),
+                         [('Labels', 'made by a machine'), ('Time', f'about {minutes} minutes')])
+        self.assertIn('5 labels', self.view['subtitle'])
+        self.assertIn('rough as converted', self.view['subtitle'])
+        self.refuses('meta', lambda d: d.update(meta={'Note': 'beta or bravo is weak'}))
+        self.refuses('meta', lambda d: d.update(meta={'Time': 'a minute'}))
+
+    def test_the_estimate_counts_every_word_shown_without_a_click_once(self):
+        got = rs.estimate(self.data)
+        n = lambda *texts: sum(len(t.split()) for t in texts)
+        paper = [b for b in self.view['blocks'] if b['type'] == 'p']
+        items = self.view['annotations']
+        want = {
+            'introduction': n(self.view['title'], self.view['subtitle'], *self.view['meta'],
+                              *self.view['meta'].values()),
+            'text': n(*(b['text'] for b in paper[:-2])),
+            'headings': n(*(b['text'] for b in self.view['blocks'] if b['type'] == 'h2'),
+                          *(b['text'] for b in paper[-2:])),
+            'sources': n(*(x for a in items if a['kind'] == 'source'
+                           for x in (a['title'], a['body'], *a['fields'], *a['fields'].values()))),
+            'labels': n(*(a['title'] for a in items if a['kind'] != 'source')),
+            'definitions': 6 + 5 + 2 + 4 + 4,
+            'questions': 4 * 6 + 3,
+            'answers': 4 * 7 + 3}
+        self.assertEqual(got['words'], want)
+        self.assertEqual((got['words_shown'], got['questions']), (sum(want.values()), 5))
+        self.assertAlmostEqual(got['reading_seconds'], sum(want.values()) * 60 / 200)
+        self.assertEqual(got['answering_seconds'], 75)
+        self.assertAlmostEqual(got['seconds'], got['reading_seconds'] + 75)
+        behind = n(*(x for a in items if a['id'].startswith('w')
+                     for x in (a['body'], *a['fields'], *a['fields'].values())))
+        self.assertEqual(got['words_behind_a_click'], behind)
+        self.assertEqual((rs.WORDS_A_MINUTE, rs.SECONDS_A_QUESTION, rs.SHORT_LIMIT), (200, 15, 13 * 60))
+
+    def test_the_short_form_is_explicit_and_needs_one_plain_sentence_for_each_label(self):
+        self.refuses('short', lambda d: d.update(short='yes'))
+        self.refuses('plain', lambda d: d.pop('short'))  # the long form has no place for it
+        self.refuses('plain', lambda d: d['candidates'][0].pop('plain'))
+        self.refuses('plain', lambda d: d['dropped'][0].pop('plain'))
+        self.refuses('25 words', lambda d: d['candidates'][0].update(plain='word ' * 25 + 'word.'))
+        self.refuses('one sentence', lambda d: d['candidates'][0].update(plain='Sets the scene. Or not.'))
+        self.refuses('one sentence', lambda d: d['candidates'][0].update(plain='Sets the scene'))
+        self.data['candidates'][0]['plain'] = 'word ' * 24 + 'word.'
+        rs.page_data(self.data)
 
 
 class BuildTest(unittest.TestCase):
@@ -445,6 +592,41 @@ class BuildTest(unittest.TestCase):
             rs.summary(self.out, self.save(doc, {'q007': {'choice': 'Leave dropped'}}))
         with self.assertRaises(Refusal):  # a source takes no answer
             rs.summary(self.out, self.save(doc, {'src001': {'choice': 'Keep'}}))
+
+    def test_a_short_page_is_built_with_its_estimate_and_counted_by_label(self):
+        data = short(scheme())
+        (self.out / 'freeze.json').write_text(json.dumps(data), encoding='utf-8')
+        got, doc = self.built()
+        self.assertEqual((got['candidates'], got['examples'], got['definition_only'], got['dropped'],
+                          got['questions'], got['sources']), (4, 6, 1, 1, 5, 2))
+        self.assertEqual(got['estimate'], rs.estimate(data))
+        key = json.loads(next(self.out.glob('key-*.json')).read_text(encoding='utf-8'))
+        self.assertEqual(sorted(key['choices']), ['d001', 'q001', 'q002', 'q003', 'q004'])
+        keep = {i: {'choice': 'Keep'} for i in ('q001', 'q002', 'q003', 'q004')}
+        s = rs.summary(self.out, self.save(doc, keep))
+        self.assertEqual((s['candidates'], s['candidates_answered'], s['complete']), (4, 4, True))
+        self.assertEqual((s['questions'], s['questions_answered']), (5, 4))
+        s = rs.summary(self.out, self.save(doc, {**keep, 'd001': {'choice': 'Leave dropped', 'note': 'yes'}}))
+        self.assertEqual((s['questions_answered'], s['comments']), (5, 1))
+        for ident in ('e001', 'w001', 'src001'):
+            with self.assertRaises(Refusal):
+                rs.summary(self.out, self.save(doc, {ident: {'choice': 'Keep'}}))
+
+    def test_a_short_page_above_the_limit_is_refused_and_nothing_is_written(self):
+        data = short(scheme())
+        (self.out / 'freeze.json').write_text(json.dumps(data), encoding='utf-8')
+        seconds = rs.estimate(data)['seconds']
+        with mock.patch.object(rs, 'SHORT_LIMIT', seconds - 0.1), self.assertRaisesRegex(Refusal, 'minutes'):
+            rs.build(self.out, self.root)
+        self.assertFalse(self.root.exists() or list(self.out.glob('key-*')))
+        more = data['sections'][0]['paragraphs'][1]  # the real limit, with a text that is too long for it
+        more['text'] = 'word ' * 2600
+        (self.out / 'freeze.json').write_text(json.dumps(data), encoding='utf-8')
+        with self.assertRaisesRegex(Refusal, '13 minutes'):
+            rs.build(self.out, self.root)
+        more['text'] = 'word ' * 1500
+        (self.out / 'freeze.json').write_text(json.dumps(data), encoding='utf-8')
+        self.built()
 
     def test_a_build_of_mv43s_form_counts_no_source(self):
         got, doc = self.built()
