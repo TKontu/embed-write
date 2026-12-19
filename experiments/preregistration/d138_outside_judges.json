@@ -358,8 +358,8 @@
     },
     {
       "step": "2b",
-      "condition": "MV-127's rule has chosen a wording, and the admission is closed with at least one judge",
-      "check": "ls /work/embed-write/output/moves/mv127-r313/results-round-*.json /work/embed-write/output/moves/mv127-r313/invalid-round-*.json; the command refuses without them. If round 2 was not approved (D-141 item 3), add --round-2-not-approved",
+      "condition": "MV-127's rule has chosen a wording, the planner has stated D-143's count of repeated answers for each scored round, and the admission is closed with at least one judge",
+      "check": "ls /work/embed-write/output/moves/mv127-r313/results-round-*.json /work/embed-write/output/moves/mv127-r313/invalid-round-*.json; the command refuses without them. Where the planner's ruling replaces the file (D-141 item 3, D-143 item 2), add --ruling with one of round-1-not-measured, round-2-not-measured, round-2-not-approved",
       "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 150m -n \"embed-write MV-132 uses\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges uses --allow-cloud"
     },
     {
@@ -413,7 +413,7 @@
     "experiments/open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
     "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3",
     "service/segment.py": "5f72f6201dcefc760fda11161b419e711f658b7b4d20d7511842fd10feb50383",
-    "experiments/d138_outside_judges.py": "7cf4a5e819b244c4c84e192d458aa5b113d292b4256b6fffbdc7c04509b582ac",
+    "experiments/d138_outside_judges.py": "33fd47b5cecbcd0451c8045b8c9749546fcb70390600d6f2929ab1977296c6b8",
     "experiments/d117_ood02_deepseek_tiebreaker.py": "d653843e1d4fc3fc7908a05e39c873bcfa2d2475f73f50131c70fb7b1758c012",
     "experiments/d119_ood05_public_topup_self_consistency.py": "29a61a4eeb75d26466b1ead755aeb6f9cca2914eafe3a2f0e0c11940af3ff96b",
     "experiments/trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a"

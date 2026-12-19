@@ -566,10 +566,44 @@ class Choice(World):
         self.decide('results-round-1.json', status='round_2', frozen=None, best='C')
         with self.assertRaises(SystemExit):
             exp.mv127_end(self.mv127)
-        self.assertEqual(exp.mv127_end(self.mv127, not_approved=True),
-                         dict(chosen='C', read_on_round_1='C', status='round 2 not approved (D-141)'))
+        self.assertEqual(exp.mv127_end(self.mv127, 'round-2-not-approved'),
+                         dict(chosen='C', read_on_round_1='C', status='round-2-not-approved'))
+        with self.assertRaises(SystemExit):  # it was not read yet
+            exp.mv127_end(self.mv127, 'round-2-not-measured')
         self.decide('results-round-2.json', status='frozen', frozen='C2')
         self.assertEqual(exp.mv127_end(self.mv127), dict(chosen='C2', read_on_round_1='C', status='frozen'))
+        self.assertEqual(exp.mv127_end(self.mv127, 'round-2-not-measured'),
+                         dict(chosen='C', read_on_round_1='C', status='round-2-not-measured'))
+        with self.assertRaises(SystemExit):  # it was read, so it was approved
+            exp.mv127_end(self.mv127, 'round-2-not-approved')
+
+    def test_the_planner_can_rule_a_round_not_measured_whatever_its_file_says(self):
+        # D-143 item 2: the file of round 1 may name any wording; the round then ends with M (D-140 item 4).
+        with self.assertRaises(SystemExit):
+            exp.mv127_end(self.mv127, 'round-1-not-measured')
+        for said in (dict(status='frozen', frozen='C'), dict(status='round_2', frozen=None, best='C')):
+            self.decide('results-round-1.json', **said)
+            self.assertEqual(exp.mv127_end(self.mv127, 'round-1-not-measured'),
+                             dict(chosen='M', read_on_round_1='M', status='round-1-not-measured'))
+        self.decide('results-round-1.json', status='frozen', frozen='C')
+        for ruling in ('round-2-not-approved', 'round-2-not-measured'):
+            with self.assertRaises(SystemExit):  # there was no round 2
+                exp.mv127_end(self.mv127, ruling)
+
+    def test_a_ruling_after_the_first_request_is_refused_not_ignored(self):
+        self.freeze()
+        self.admit()
+        self.local_round()
+        self.decide('results-round-1.json', status='frozen', frozen='C')
+        self.command('uses', '--allow-cloud', '--ruling', 'round-1-not-measured')
+        held = (self.paths.out / 'choice.json').read_bytes()
+        self.assertEqual(json.loads(held)['chosen'], 'M')
+        self.command('uses', '--allow-cloud')  # goes on with the choice as made
+        self.command('uses', '--allow-cloud', '--ruling', 'round-1-not-measured')
+        self.assertEqual((self.paths.out / 'choice.json').read_bytes(), held)
+        (self.paths.out / 'choice.json').write_bytes(d132._json_bytes(dict(chosen='C', read_on_round_1='C', status='frozen')))
+        with self.assertRaises(SystemExit):
+            self.command('uses', '--allow-cloud', '--ruling', 'round-1-not-measured')
 
     def test_mv127_takes_nothing_from_this_row(self):
         tree = ast.parse(inspect.getsource(d132))
@@ -1064,6 +1098,14 @@ class Step2(World):
             self.assertEqual(res['readers'][who]['limits_moved'], 1.0)
             self.assertEqual(res['readers'][who]['same_limits'], 1.0)
             self.assertGreater(res['readers'][who]['sentences'], 0)
+            self.assertEqual(res['readers'][who]['asked'], res['readers'][who]['sentences'])
+
+    def test_a_share_of_few_answers_is_no_share(self):
+        its = [('arxiv', True, True)] * 94 + [('arxiv', None, None)] * 6
+        self.assertEqual(exp.local_shares(its), dict(asked=100, sentences=94, limits_moved=None, same_limits=None))
+        self.assertEqual(exp.local_shares(its[1:94] + [('arxiv', False, True)] * 2 + its[-5:]),
+                         dict(asked=100, sentences=95, limits_moved=93 / 95, same_limits=1.0))
+        self.assertIsNone(exp.local_shares([])['limits_moved'])
 
     def test_the_local_tenth_is_mv127s_own_tenth(self):
         units = {j['unit'] for j in d132.build_jobs('round1', self.rows) if j['stage'] == 'again'}

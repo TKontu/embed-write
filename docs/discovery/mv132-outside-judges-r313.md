@@ -3,7 +3,7 @@
 - **Status:** frozen, waiting for its D-034 audit. No model was asked, cloud or local. No GPU. `0.00` USD.
 - **What it is:** everything Step 2 needs to ask DeepSeek, MiniMax-M3 and `kimi-k2.6` about public sentences of MV-127's round 1. LLM-built and provisional; no expert or operator judged a label.
 - **It decides nothing about the wording.** MV-127's rule stays the only one (D-138 item 2).
-- **Row, rulings:** MV-132; D-138, D-139 (which holds where they differ), D-117, D-141, D-142 (card claims). **Code:** `experiments/d138_outside_judges.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d138_outside_judges.py`. **Record:** `experiments/preregistration/d138_outside_judges.json`, sha256 `e9f4e3422e73d2b933998a97d8a19bacad37e7bd0d0dff392d0ec7e46249aaf4`. **Private output:** `output/moves/mv132-r313/`, now only `plan.json` (places, no text), sha256 `958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685`.
+- **Row, rulings:** MV-132; D-138, D-139 (which holds where they differ), D-117, D-141, D-142 (card claims), D-143 (repeat shares). **Code:** `experiments/d138_outside_judges.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d138_outside_judges.py`. **Record:** `experiments/preregistration/d138_outside_judges.json`, sha256 `38771109096523c683af064d83b55196dece6b796271b9ea6d2f9637ab7e9b8d`. **Private output:** `output/moves/mv132-r313/`, now only `plan.json` (places, no text), sha256 `958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685`.
 
 ## 1. For the planner, before the audit
 
@@ -76,6 +76,7 @@ The local re-reading may use private rows. While it runs, the process refuses to
 - **Use two:** up to 40 sentences on which Qwen and Gemma differ, each with one on which they agree, from the same document where possible. The share of "two functions" is compared between the two groups. The wording is the one the local readers used for those answers.
 - **If the present wording is chosen,** use one falls away.
 - **If an amended wording (C2) is chosen,** the local readers never read it on round 1. Then the judges are compared with each other under it, the figure against the local readers is empty, and use two takes the answers under its base wording.
+- **If the planner rules on a round of MV-127** (D-141 item 3, D-143 item 2), no stored file says so. `uses --ruling` then takes M after a round 1 that is not measured, and the best of round 1 after a round 2 that is not measured or not approved. It is given with the first `uses` command. A ruling that comes later, or does not fit the files, is refused. Figures against the local readers are still given and carry that status.
 - **No figure** is given below 40 sentences (one for each document) or 10 pairs.
 
 ## 7. How it can end
@@ -101,6 +102,7 @@ The local re-reading may use private rows. While it runs, the process refuses to
 ## 9. Beside: the local readers with moved limits
 
 Qwen and Gemma read 39 chunks of round 1 again in the present wording, with every limit moved by five sentences: 60 requests each, free. These are the chunks MV-127 itself reads twice, so moved limits and the same limits again are compared on the same sentences. It changes nothing in MV-127.
+- **Share of answers:** as D-143 rules for MV-127, no share is given unless 95 % of the sentences have an answer in all three readings. The number asked stands beside it. The judges' own repeat check needs no such rule, because there a missing answer counts as unequal.
 - **Cards (D-142):** the local commands claim Gemma on c2 and Qwen on c0, as MV-127's reads do. The packet's form, a plain model name, is false under the queue's present setting: the lease then returns the plain name and MV-127's check refuses it. A test holds each claimed name against that check. No lease on a model was taken in this step.
 
 ## 10. Commands of Step 2
@@ -112,7 +114,7 @@ The order, each condition and how to check it stand in the record under `step2_c
 /work/gpuqueue/bin/gq run -c cpu:1 -e 90m -n "embed-write MV-132 admission" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges admission --allow-cloud
 # 2a: when admission has ended for every judge; if a provider will not answer again, add --close
 /work/gpuqueue/bin/gq run -c cpu:1 -e 3m -n "embed-write MV-132 score-admission" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges score-admission
-# 2b: when MV-127's rule has chosen a wording, and the admission is closed with at least one judge
+# 2b: when MV-127's rule has chosen a wording, the planner has stated D-143's count of repeated answers for each scored round, and the admission is closed with at least one judge
 /work/gpuqueue/bin/gq run -c cpu:1 -e 150m -n "embed-write MV-132 uses" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges uses --allow-cloud
 # 2b: when both uses have ended; a judge its provider stopped for good is named first with uses --lost <judge>, or the rest is given up with --close
 /work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n "embed-write MV-132 score-uses" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d138_outside_judges score-uses

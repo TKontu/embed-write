@@ -760,14 +760,28 @@ def _decision(mv127: Path, number: int) -> dict:
     raise SystemExit(f'refused: round {number} of MV-127 has not ended')
 
 
-def mv127_end(mv127: Path, not_approved: bool = False) -> dict:
+# What the planner may rule about MV-127 that none of its files says: D-143 item 2 for "not measured" (too few sentences
+# answered in both readings), D-141 item 3 for "not approved". The wording that stays is fixed by D-140 item 4.
+RULINGS = ('round-1-not-measured', 'round-2-not-measured', 'round-2-not-approved')
+
+
+def mv127_end(mv127: Path, ruling: str | None = None) -> dict:
     """Which wording MV-127's own rule has chosen, read from its files, and the wording its readers used on round 1's
     sentences: an amended one (C2) was read on round 2 only, so its base stands in. Nothing of this row goes in."""
     one = _decision(mv127, 1)
+    if ruling == 'round-1-not-measured':
+        return dict(chosen='M', read_on_round_1='M', status=ruling)
+    if ruling and one['status'] != 'round_2':
+        raise SystemExit(f'refused: {ruling}, but round 1 of MV-127 asked for no round 2')
     if one['status'] != 'round_2':
         return dict(chosen=one['frozen'], read_on_round_1=one['frozen'], status=one['status'])
-    if not_approved:  # D-141 item 3: the planner's ruling, no file says it
-        return dict(chosen=one['best'], read_on_round_1=one['best'], status='round 2 not approved (D-141)')
+    if ruling == 'round-2-not-approved' and any(
+            (Path(mv127) / f'{x}-round-2.json').is_file() for x in ('results', 'invalid')):
+        raise SystemExit('refused: round 2 of MV-127 was read, so it was approved')
+    if ruling:
+        if ruling == 'round-2-not-measured':
+            _decision(mv127, 2)  # refuses a round that has not ended
+        return dict(chosen=one['best'], read_on_round_1=one['best'], status=ruling)
     two = _decision(mv127, 2)
     return dict(chosen=two['frozen'], read_on_round_1=one['best'] if two['frozen'] == 'C2' else two['frozen'],
                 status=two['status'])
@@ -783,10 +797,12 @@ def local_answers(paths: Paths, rows: list[dict]) -> dict[str, dict[str, dict]]:
 
 # --- Step 2b: the two uses -------------------------------------------------------------------------------------------
 
-def _setting(paths: Paths, not_approved: bool) -> tuple[dict, dict, dict, list]:
+def _setting(paths: Paths, ruling: str | None = None) -> tuple[dict, dict, dict, list]:
     """(what MV-127 chose, the wordings, the local answers, use two's pairs), fixed by the first run."""
     held = paths.out / 'choice.json'
-    end = d132._load(held) if held.is_file() else mv127_end(paths.mv127, not_approved)
+    end = d132._load(held) if held.is_file() else mv127_end(paths.mv127, ruling)
+    if ruling and end['status'] != ruling:
+        raise SystemExit(f"refused: the uses have begun with {end['chosen']} ({end['status']}); the ruling {ruling} came later")
     if end['chosen'] not in ('P', 'M', 'C', 'C2'):
         raise SystemExit(f"refused: MV-127 names {end['chosen']!r}")
     arms = d132._arms_for(paths.mv127, 2 if end['chosen'] == 'C2' else 1, paths.d132_amendment)[0]
@@ -813,7 +829,7 @@ def _admitted(paths: Paths) -> list[str]:
     return d132._load(paths.out / 'admission.json')['judges']
 
 
-def uses(paths: Paths, *, allow_cloud: bool, lost: str | None = None, not_approved: bool = False) -> dict:
+def uses(paths: Paths, *, allow_cloud: bool, lost: str | None = None, ruling: str | None = None) -> dict:
     """Step 2b. Use one takes the seeded order sentence by sentence, all judges and both wordings together, up to ONE
     sentences or until its part of the money is gone; what every judge has finished is an even, smaller sample."""
     if allow_cloud is not True:
@@ -830,7 +846,7 @@ def uses(paths: Paths, *, allow_cloud: bool, lost: str | None = None, not_approv
     judges = [j for j in admitted if j not in _lost(paths)]
     if not judges:
         raise SystemExit('refused: no judge is left; the row has ended')
-    end, arms, _, pairs = _setting(paths, not_approved)
+    end, arms, _, pairs = _setting(paths, ruling)
     held = d132._load(paths.record)['budget']
     stopped = []
     with _alone(paths):
@@ -964,7 +980,7 @@ def score_uses(paths: Paths, *, close: bool = False) -> dict:
     judges = [j for j in _admitted(paths) if j not in lost]
     if not judges or not (paths.out / 'choice.json').is_file():
         raise SystemExit('refused: there is nothing to score')
-    end, _, local, pairs = _setting(paths, False)
+    end, _, local, pairs = _setting(paths)
     docs_source = Public(paths.public).source
     blocks, got = _blocks(paths, end, pairs), {}
     for phase, scorer, more in (('one', score_one, (end, local)), ('two', score_two, (pairs,))):
@@ -1036,6 +1052,15 @@ def local_read(paths: Paths, reader: str, model: str) -> dict:
                 status=dict(Counter(r['status'] for r in done.values())))
 
 
+def local_shares(its: list[tuple]) -> dict:
+    """Of (source, equal with moved limits, equal with the same limits), None where an answer is missing. As D-143 rules for
+    MV-127: no share unless at least 95 % of the sentences have every answer."""
+    full = [x for x in its if x[1] is not None]
+    enough = bool(full) and 100 * len(full) >= 95 * len(its)
+    return dict(asked=len(its), sentences=len(full), limits_moved=sum(x[1] for x in full) / len(full) if enough else None,
+                same_limits=sum(x[2] for x in full) / len(full) if enough else None)
+
+
 def score_local(paths: Paths) -> dict:
     """Share of equal roles, first reading against moved limits and against the same limits, on the same sentences."""
     rows = d132.load_rows(paths.mv127 / 'round-1.jsonl')
@@ -1051,13 +1076,10 @@ def score_local(paths: Paths) -> dict:
             for i, moved in zip(range(*j['window']), done[j['job_key']]['labels']):
                 if start <= i < end:
                     a, b = first[j['unit']]['P'][i - start], again[j['unit']]['P'][i - start]
-                    if a >= 0 and b >= 0 and moved is not None:
-                        its.append((rows[j['row']]['source'], a == moved, a == b))
-
-        def shares(part):
-            return dict(sentences=len(part), limits_moved=sum(x[1] for x in part) / len(part) if part else None,
-                        same_limits=sum(x[2] for x in part) / len(part) if part else None)
-        readers[who] = shares(its) | dict(by_source={s: shares([x for x in its if x[0] == s]) for s in sorted({x[0] for x in its})})
+                    full = a >= 0 and b >= 0 and moved is not None
+                    its.append((rows[j['row']]['source'], a == moved if full else None, a == b if full else None))
+        readers[who] = local_shares(its) | dict(
+            by_source={s: local_shares([x for x in its if x[0] == s]) for s in sorted({x[0] for x in its})})
     result = dict(row='MV-132', basis='Two local models, the present wording; reported beside, it changes nothing in MV-127.',
                   readers=readers)
     d132.put(paths.out / 'local.json', d132._json_bytes(result))
@@ -1193,9 +1215,10 @@ def step2_commands() -> list[dict]:
         return f'{gq} -c cpu:{n} -e {minutes}m -n "embed-write MV-132 {args.split()[0]}" -- env {env(n)} {run} {args}'
     merged = ('the D-034 audit of this freeze is posted and the pull request is merged',
               'gh pr view <the pull request of lane A593> --json state,comments')
-    chosen = ("MV-127's rule has chosen a wording, and the admission is closed with at least one judge",
-              f'ls {real.mv127}/results-round-*.json {real.mv127}/invalid-round-*.json; the command refuses without them. If '
-              'round 2 was not approved (D-141 item 3), add --round-2-not-approved')
+    chosen = ("MV-127's rule has chosen a wording, the planner has stated D-143's count of repeated answers for each scored "
+              'round, and the admission is closed with at least one judge',
+              f'ls {real.mv127}/results-round-*.json {real.mv127}/invalid-round-*.json; the command refuses without them. Where '
+              f"the planner's ruling replaces the file (D-141 item 3, D-143 item 2), add --ruling with one of {', '.join(RULINGS)}")
     ended = ("MV-127's round 1 requests have ended, a repair included",
              f'ls {real.mv127}/results-round-1.json {real.mv127}/invalid-round-1*.json; the command refuses without them')
     its = [('2a', *merged, cpu(90, 'admission --allow-cloud')),
@@ -1228,7 +1251,7 @@ def main(argv=None) -> int:
             p.add_argument('--close', action='store_true')
         if name == 'uses':
             p.add_argument('--lost', choices=list(JUDGES))
-            p.add_argument('--round-2-not-approved', action='store_true')
+            p.add_argument('--ruling', choices=RULINGS)
         if name in ('local', 'used-model'):
             p.add_argument('--reader', choices=list(d132.READERS), required=True)
         if name == 'local':
@@ -1247,7 +1270,7 @@ def main(argv=None) -> int:
         verify_freeze(paths)
         got = score_admission(paths, close=a.close)
     elif a.command == 'uses':
-        got = uses(paths, allow_cloud=a.allow_cloud, lost=a.lost, not_approved=a.round_2_not_approved)
+        got = uses(paths, allow_cloud=a.allow_cloud, lost=a.lost, ruling=a.ruling)
     elif a.command == 'score-uses':
         got = score_uses(paths, close=a.close)
     else:
