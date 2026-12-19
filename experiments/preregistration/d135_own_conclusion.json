@@ -19,9 +19,10 @@
   "counted_on": {
     "answered": "All sentences of the sample: the share that both readers answered with yes or no for all three marks. Unsure is no answer.",
     "repeat": "For each reader and mark: the sentences of the tenth of the chunks read twice that have yes or no both times.",
+    "repeat_answered": "For each reader and mark: all sentences of that tenth, the share that has yes or no both times (D-143).",
     "kappa, low, agreed_yes": "The sentences answered as above, private and public together.",
     "share": "The sentences answered as above on which both readers gave the candidate yes: the share on which both also gave the present mark yes.",
-    "kappa between marks": "The sentences answered as above on which the two readers agree on the candidate and also agree on the present mark, yes or no: the agreed answer to one against the other.",
+    "kappa between marks": "The sentences answered as above on which the two readers agree on the candidate and also agree on the present mark, yes or no: the agreed answer to one against the other. This one decides. Beside it, deciding nothing: the same with a disagreement counted as no.",
     "check": "The check sentences, each reader apart; no answer is wrong."
   },
   "reported_beside": "Private and public apart; the roles both readers gave in round 1 of MV-127, for each of its three wordings, only if that round has a valid score. They decide nothing.",
@@ -58,8 +59,8 @@
     "merged": "git fetch -q origin main && git diff --exit-code --stat origin/main -- experiments/d135_own_conclusion.py experiments/preregistration/d135_own_conclusion.json && echo merged",
     "ready": "/work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion ready",
     "verify": "/work/gpuqueue/bin/gq run -c cpu:1 -e 2m -n \"embed-write MV-128 verify\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion verify-freeze",
-    "read_gemma": "/work/gpuqueue/bin/gq run -c llm=gemma-26b -e 21m -n \"embed-write MV-128 read gemma\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion read --reader gemma --model \"$GQ_MODEL\"'",
-    "read_qwen": "/work/gpuqueue/bin/gq run -c llm=qwen3.8-27b-hq -e 58m -n \"embed-write MV-128 read qwen\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion read --reader qwen --model \"$GQ_MODEL\"'",
+    "read_gemma": "/work/gpuqueue/bin/gq run -c llm=c2.gemma-26b -e 21m -n \"embed-write MV-128 read gemma\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion read --reader gemma --model \"$GQ_MODEL\"'",
+    "read_qwen": "/work/gpuqueue/bin/gq run -c llm=c0.qwen3.8-27b-hq -e 58m -n \"embed-write MV-128 read qwen\" -- bash -c 'PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion read --reader qwen --model \"$GQ_MODEL\"'",
     "score": "/work/gpuqueue/bin/gq run -c cpu:2 -e 5m -n \"embed-write MV-128 score\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion score",
     "unload_gemma": "M=$(/work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion used-model --reader gemma); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n \"embed-write MV-128 unload gemma\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[0-9]+[.])?gemma-26b( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ \"$M\"",
     "unload_qwen": "M=$(/work/embed-write/.venv/bin/python -m experiments.d135_own_conclusion used-model --reader qwen); /work/gpuqueue/bin/gq run -c llm=$M -e 1m -n \"embed-write MV-128 unload qwen\" -- bash -c 'n=$(/work/gpuqueue/bin/gq status | grep -cE \"llm=(c[0-9]+[.])?qwen3[.]8-27b-hq( |$)\"); [ \"$n\" = 1 ] || { echo \"left loaded: $n leases name $1\"; exit 0; }; . /work/gpuqueue/.env; printf \"header = \\\"Authorization: Bearer %s\\\"\\n\" \"$LLAMASWAP_API_KEY\" | curl -fsS -m 60 -K - -X POST \"$LLAMASWAP_URL/api/models/unload/$1\"' _ \"$M\""
@@ -109,6 +110,48 @@
     },
     "repeat_qwen_causal_or_explanatory": {
       "least": 0.9,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_gemma_states_own_conclusion": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_gemma_evaluative": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_gemma_causal_or_explanatory": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_qwen_states_own_conclusion": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_qwen_evaluative": {
+      "least": 0.95,
+      "range": [
+        0,
+        1
+      ]
+    },
+    "repeat_answered_qwen_causal_or_explanatory": {
+      "least": 0.95,
       "range": [
         0,
         1
@@ -231,7 +274,7 @@
     "experiments/open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
     "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3",
     "service/segment.py": "5f72f6201dcefc760fda11161b419e711f658b7b4d20d7511842fd10feb50383",
-    "experiments/d135_own_conclusion.py": "d41d5badc93df6ffc949aeedbbf0d4bf63954ae4dc831a6f4aa6415e8a65374f",
+    "experiments/d135_own_conclusion.py": "d4b3cf267b4b9e8959b07e69d8811ee98232900aab749f7e7bffbd5ae5175b03",
     "experiments/moves_reader_budget.py": "2a3afa876c30716c7a696e382b9680c8fa2677e21d616fd6287b1971dbe2f619"
   }
 }
