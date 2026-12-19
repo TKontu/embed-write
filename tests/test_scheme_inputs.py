@@ -910,7 +910,9 @@ class BestSetTests(unittest.TestCase):
         self.assertIsNone(si.best_set([('a', 50, {'x': 1}), ('a', 50, {'y': 1})], 100, 100))  # one document
 
 
+FINAL_CAVEAT = 'LLM-built; no person has checked a label on a sentence'  # two roles are accepted (D-151)
 FINAL_RULE_SHA = 'a0d35c98285688ba30fa52b3fa2548863fa66200f47f1c0e1f50730ae006f489'  # as frozen in the first build
+FINAL_AMENDMENT_1_SHA = '738b4e01b3a431701b6d6d5cfa7f9d180fbb20b98680fb875e13dbd04bc13b8c'  # as frozen in the second
 
 
 class FinalWorld(Rougher):
@@ -1242,6 +1244,17 @@ class FinalWordingTests(unittest.TestCase):
                 self.assertIn(word, si.PLAIN[name], name)
         self.assertNotRegex(si.PLAIN['describe_method_or_procedure'], 'or a cited one')
 
+    def test_background_cannot_be_read_as_all_but_scene_setting(self):
+        self.assertEqual(si.PLAIN['provide_background_or_context'],
+                         'Gives earlier literature, even its findings, historical or regulatory setting, general '
+                         'scene-setting or mere signposting; never this work’s findings or methods, nor mechanisms or '
+                         'limitations.')
+
+    def test_hedged_names_a_word_for_the_approximate_and_each_is_in_the_full_wording(self):
+        self.assertTrue(si.PLAIN['hedged'].endswith('such as “may”, “likely” or “approximately”.'))
+        for word in ('may', 'likely', 'approximately'):
+            self.assertIn(f'"{word}"', self.wording['hedged']['definition'])
+
     def test_how_firm_a_label_is_follows_from_its_figures_alone(self):
         self.assertEqual(si.firmness([0.61, 0.70]), 'Readers agree well enough.')
         self.assertEqual(si.firmness([0.70, 0.599]), 'Weak: readers often disagree.')
@@ -1317,8 +1330,8 @@ class FinalFreezeTests(FinalWorld):
         self.assertFalse(si.only_signposting([]))
         self.assertFalse(si.only_signposting(['This section of pipe is old.', 'The table was set for two people.']))
         self.assertLessEqual(len(si.SIGNPOSTING_ONLY.split()), 15)
-        for word in ('signposting', 'mainly', 'earlier work', 'setting'):
-            self.assertIn(word, si.SIGNPOSTING_ONLY)
+        self.assertEqual(si.SIGNPOSTING_ONLY,
+                         'Neither example is typical; the role is mainly earlier work and setting.')
         _, data = self.final()
         self.assertFalse([c for c in data['candidates'] if 'aside' in c])
         with mock.patch.object(si, 'only_signposting', lambda texts: True):
@@ -1332,7 +1345,12 @@ class FinalFreezeTests(FinalWorld):
         for words in ('D-151', '16', 'provide_background_or_context', 'compare_or_contrast'):
             self.assertIn(words, si.FINAL_AMENDMENT_1)
         self.assertEqual(hashlib.sha256(si.FINAL_RULE.encode()).hexdigest(), FINAL_RULE_SHA)
-        self.assertNotIn('0.50', json.dumps([si.FINAL_AMENDMENT_1, data['meta'], data['candidates']]))
+        self.assertEqual(data['frozen']['final_amendment_2'], si.FINAL_AMENDMENT_2)
+        for words in ('D-023', 'no example is swapped', 'sections, examples, steps, seed'):
+            self.assertIn(words, si.FINAL_AMENDMENT_2)
+        self.assertEqual(hashlib.sha256(si.FINAL_AMENDMENT_1.encode()).hexdigest(), FINAL_AMENDMENT_1_SHA)
+        self.assertNotIn('0.50', json.dumps([si.FINAL_AMENDMENT_1, si.FINAL_AMENDMENT_2, data['meta'],
+                                             data['candidates']]))
 
     def test_the_words_and_the_figures_on_agreement_come_from_the_stored_results(self):
         self.kappa |= {('second', 'compare_or_contrast'): 0.586, ('first', 'compare_or_contrast'): 0.621,
@@ -1381,7 +1399,12 @@ class FinalFreezeTests(FinalWorld):
     def test_the_first_screen_claims_no_more_than_is_known(self):
         _, data = self.final()
         view, shows = rs.page_data(data)
-        self.assertEqual(next(iter(view['meta'].values())), CAVEAT)
+        self.assertEqual(next(iter(view['meta'].items())), ('Labels', FINAL_CAVEAT))
+        self.assertNotIn('confirmed', json.dumps(view['meta']))  # two roles are: they are accepted
+        self.assertEqual(view['meta']['Examples'],
+                         'two language models, the readers, both gave the sentence this label; some examples fit '
+                         'badly, so judge the definition; “Again” marks a second one and asks nothing')
+        self.assertRegex(view['meta']['Time'], r'^about \d+ minutes, full wordings not counted$')
         self.assertIn('18 labels', view['subtitle'])
         self.assertIn('2 already accepted; 16 ask one question each', view['subtitle'])
         self.assertNotIn('18 questions', json.dumps(view))

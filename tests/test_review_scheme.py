@@ -515,7 +515,8 @@ class ShortPageTest(unittest.TestCase):
     def test_the_first_screen_says_what_is_asked_and_the_time(self):
         minutes = math.ceil(rs.estimate(self.data)['seconds'] / 60)  # rounded up, never down
         self.assertEqual(list(self.view['meta'].items()),
-                         [('Labels', 'made by a machine'), ('Time', f'about {minutes} minutes')])
+                         [('Labels', 'made by a machine'), ('Time', f'about {minutes} minutes, full wordings '
+                                                                        'not counted')])
         self.assertIn('6 labels', self.view['subtitle'])
         self.assertIn('rough as converted', self.view['subtitle'])
         self.refuses('meta', lambda d: d.update(meta={'Note': 'beta or bravo is weak'}))
