@@ -331,13 +331,19 @@ class PublicPageTest(unittest.TestCase):
 
 
 def short(data):
-    """The invented input in the short form (D-130): public, one label by definition only, one dropped, and one
-    plain sentence for each label."""
+    """The invented input in the short form (D-130): public, one label by definition only, one dropped, one that is
+    only proposed, and for each label one plain sentence and a few words on how far two readers agree."""
     public(data)
     data['candidates'].append(dict(PublicPageTest.ONLY))
-    for c, plain in zip(data['candidates'], ('Sets the scene for the walk.', 'Tells what the walker met.',
-                                             'Counts something.', 'Is sure of itself.'), strict=True):
-        c.update(plain=plain, question='Keep this label as it is?')
+    data['candidates'].append({'kind': 'mark', 'name': 'zeta_or_zulu', 'definition': 'A mark not yet in the scheme.',
+                               'test': 'Is it new?', 'question': 'Add it?', 'proposed': True})
+    for c, plain, firm in zip(data['candidates'], (
+            'Sets the scene for the walk.', 'Tells what the walker met.', 'Counts something.', 'Is sure of itself.',
+            'Says what is dry.'), ('Readers agree well enough.', 'Weak: readers often disagree.',
+                                   'Weak in one of two tests.', 'A word list.', 'Weak on walks.'), strict=True):
+        c.update(plain=plain, firm=firm)
+        c['question'] = c['question'] if 'proposed' in c else 'Keep it?'
+    data['sections'][0]['paragraphs'][0]['sentences'][1]['marks'] = ['zeta_or_zulu']
     data['candidates'][1].update(name='beta_or_bravo', fields={'Nearest neighbour': 'alpha'})
     for section in data['sections']:
         for p in section['paragraphs']:
@@ -373,16 +379,41 @@ class ShortPageTest(unittest.TestCase):
     def test_each_label_has_one_question_at_its_first_example(self):
         asked = [a for a in self.view['annotations'] if a.get('options')]
         self.assertEqual([(a['id'], a['title'], self.shows[a['id']]) for a in asked], [
-            ('q001', 'Role: alpha', 'alpha'), ('q002', 'Role: beta or bravo', 'beta_or_bravo'),
-            ('q003', 'Mark: gamma', 'gamma'), ('q004', 'Mark: delta', 'delta'),
-            ('d001', 'Mark: epsilon or echo', 'epsilon_or_echo')])
+            ('q001', 'Role: alpha', 'alpha'), ('q002', 'Candidate mark: zeta or zulu', 'zeta_or_zulu'),
+            ('q003', 'Role: beta or bravo', 'beta_or_bravo'), ('q004', 'Mark: gamma', 'gamma'),
+            ('q005', 'Mark: delta', 'delta'), ('d001', 'Mark: epsilon or echo', 'epsilon_or_echo')])
         self.assertEqual(set(self.shows), {a['id'] for a in asked})
         self.assertEqual(self.at(asked[0]), 'The path to the mill starts behind the old school and follows the stream.')
         self.assertEqual({(a['side'], a['kind'], a['status']) for a in asked}, {('right', 'question', 'open')})
-        self.assertEqual(asked[0]['body'], 'Sets the scene for the walk. Keep this label as it is?')
+        self.assertEqual(asked[0]['body'], 'Sets the scene for the walk. Readers agree well enough. Keep it?')
         self.assertEqual(asked[0]['options'], ['Keep', 'Rename', 'Merge with another', 'Split', 'Drop'])
         self.assertEqual(asked[-1]['body'], 'Marks a spare thing. Leave it dropped?')
         self.assertEqual([o['label'] for o in asked[-1]['options']], ['Leave dropped', 'Keep'])
+
+    def test_a_proposed_label_is_named_so_and_has_its_own_two_answers(self):
+        got = self.by['q002']
+        self.assertEqual(got['body'], 'Says what is dry. Weak on walks. Add it?')
+        self.assertEqual([o['label'] for o in got['options']], ['Leave out', 'Add'])
+        self.assertTrue(all(o['hint'] for o in got['options']))
+        self.assertFalse({'choice', 'default', 'selected'} & set(got))  # nothing is chosen beforehand
+        self.assertEqual(got['status'], 'open')
+        self.refuses('proposed', lambda d: d['candidates'][4].update(proposed='yes'))
+        self.refuses('proposed', lambda d: (d.pop('short'), [c.pop('plain') for c in d['candidates'] + d['dropped']],
+                                            [c.pop('firm') for c in d['candidates']]))  # the long form has none
+
+    def test_the_words_on_agreement_stand_in_every_bubble_or_in_none(self):
+        for ident, name in self.shows.items():
+            c = next((c for c in self.data['candidates'] if c['name'] == name), None)
+            if c:
+                self.assertIn(f"{c['plain']} {c['firm']} ", self.by[ident]['body'])
+        self.refuses('firm', lambda d: d['candidates'][0].pop('firm'))
+        self.refuses('firm', lambda d: d['candidates'][0].update(firm='word ' * 12 + 'word.'))
+        self.refuses('firm', lambda d: d['candidates'][0].update(firm='Agreed. Or not.'))
+        for c in self.data['candidates']:
+            c.pop('firm')
+        view, _ = rs.page_data(self.data)
+        self.assertEqual(next(a for a in view['annotations'] if a['id'] == 'q001')['body'],
+                         'Sets the scene for the walk. Keep it?')
 
     def test_a_further_example_shows_the_label_and_asks_nothing(self):
         again = [a for a in self.view['annotations'] if a['id'].startswith('e')]
@@ -400,12 +431,13 @@ class ShortPageTest(unittest.TestCase):
         self.assertEqual([(a['block'], a['start'], a['end']) for a in full],
                          [(a['block'], a['start'], a['end']) for a in asked])
         self.assertEqual({(a['side'], a['kind']) for a in full}, {('left', 'meta')})
-        self.assertEqual([a['title'] for a in full][:2], ['Full wording: alpha', 'Full wording: beta or bravo'])
+        self.assertEqual([a['title'] for a in full][:3],
+                         ['Full wording: alpha', 'Full wording: zeta or zulu', 'Full wording: beta or bravo'])
         self.assertEqual(full[0]['body'], 'Definition: The sentence sets the scene for the walk. Test: Could a walker '
                                           'read it before leaving?')
-        self.assertEqual(full[1]['fields'], {'Name': 'beta_or_bravo', 'Nearest neighbour': 'alpha'})
-        self.assertIn('Note: No example is shown', full[3]['body'])
-        self.assertEqual(full[4]['body'], 'Definition: A spare mark, in its full wording. Test: Does it mark? '
+        self.assertEqual(full[2]['fields'], {'Name': 'beta_or_bravo', 'Nearest neighbour': 'alpha'})
+        self.assertIn('Note: No example is shown', full[4]['body'])
+        self.assertEqual(full[5]['body'], 'Definition: A spare mark, in its full wording. Test: Does it mark? '
                                           'Note: Tried five times.')
         shown = json.dumps([self.view['blocks'], self.view['meta'], asked], ensure_ascii=False)
         for c in self.data['candidates'] + self.data['dropped']:
@@ -416,13 +448,13 @@ class ShortPageTest(unittest.TestCase):
         self.assertEqual([(b['type'], b['text']) for b in self.view['blocks'][-4:]], [
             ('h2', 'Shown by definition only'), ('p', 'Mark: delta — no example in this text.'),
             ('h2', 'Dropped from the scheme'), ('p', 'Mark: epsilon or echo — two readers did not agree on it.')])
-        self.assertEqual(self.at(self.by['q004']), 'Mark: delta — no example in this text.')
+        self.assertEqual(self.at(self.by['q005']), 'Mark: delta — no example in this text.')
 
     def test_the_first_screen_says_what_is_asked_and_the_time(self):
         minutes = math.ceil(rs.estimate(self.data)['seconds'] / 60)  # rounded up, never down
         self.assertEqual(list(self.view['meta'].items()),
                          [('Labels', 'made by a machine'), ('Time', f'about {minutes} minutes')])
-        self.assertIn('5 labels', self.view['subtitle'])
+        self.assertIn('6 labels', self.view['subtitle'])
         self.assertIn('rough as converted', self.view['subtitle'])
         self.refuses('meta', lambda d: d.update(meta={'Note': 'beta or bravo is weak'}))
         self.refuses('meta', lambda d: d.update(meta={'Time': 'a minute'}))
@@ -441,14 +473,14 @@ class ShortPageTest(unittest.TestCase):
             'sources': n(*(x for a in items if a['kind'] == 'source'
                            for x in (a['title'], a['body'], *a['fields'], *a['fields'].values()))),
             'labels': n(*(a['title'] for a in items if a['kind'] != 'source')),
-            'definitions': 6 + 5 + 2 + 4 + 4,
-            'questions': 4 * 6 + 3,
-            'answers': 4 * 7 + 3}
+            'definitions': 6 + 5 + 2 + 4 + 4 + 4 + (4 + 4 + 5 + 3 + 3),  # with the words on agreement
+            'questions': 4 * 2 + 2 + 3,
+            'answers': 4 * 7 + 3 + 3}
         self.assertEqual(got['words'], want)
-        self.assertEqual((got['words_shown'], got['questions']), (sum(want.values()), 5))
+        self.assertEqual((got['words_shown'], got['questions']), (sum(want.values()), 6))
         self.assertAlmostEqual(got['reading_seconds'], sum(want.values()) * 60 / 200)
-        self.assertEqual(got['answering_seconds'], 75)
-        self.assertAlmostEqual(got['seconds'], got['reading_seconds'] + 75)
+        self.assertEqual(got['answering_seconds'], 90)
+        self.assertAlmostEqual(got['seconds'], got['reading_seconds'] + 90)
         behind = n(*(x for a in items if a['id'].startswith('w')
                      for x in (a['body'], *a['fields'], *a['fields'].values())))
         self.assertEqual(got['words_behind_a_click'], behind)
@@ -598,16 +630,20 @@ class BuildTest(unittest.TestCase):
         (self.out / 'freeze.json').write_text(json.dumps(data), encoding='utf-8')
         got, doc = self.built()
         self.assertEqual((got['candidates'], got['examples'], got['definition_only'], got['dropped'],
-                          got['questions'], got['sources']), (4, 6, 1, 1, 5, 2))
+                          got['questions'], got['sources']), (5, 7, 1, 1, 6, 2))
         self.assertEqual(got['estimate'], rs.estimate(data))
         key = json.loads(next(self.out.glob('key-*.json')).read_text(encoding='utf-8'))
-        self.assertEqual(sorted(key['choices']), ['d001', 'q001', 'q002', 'q003', 'q004'])
-        keep = {i: {'choice': 'Keep'} for i in ('q001', 'q002', 'q003', 'q004')}
+        self.assertEqual(sorted(key['choices']), ['d001', 'q001', 'q002', 'q003', 'q004', 'q005'])
+        self.assertEqual((key['proposed'], sorted(key['choices']['q002'])), ({'q002': 'zeta_or_zulu'}, ['Add', 'Leave out']))
+        keep = {i: {'choice': 'Keep'} for i in ('q001', 'q003', 'q004', 'q005')} | {'q002': {'choice': 'Add'}}
         s = rs.summary(self.out, self.save(doc, keep))
-        self.assertEqual((s['candidates'], s['candidates_answered'], s['complete']), (4, 4, True))
-        self.assertEqual((s['questions'], s['questions_answered']), (5, 4))
+        self.assertEqual((s['candidates'], s['candidates_answered'], s['complete']), (5, 5, True))
+        self.assertEqual((s['questions'], s['questions_answered']), (6, 5))
+        self.assertEqual((s['choices']['Keep'], s['proposed_choices']), (4, {'Leave out': 0, 'Add': 1}))
+        with self.assertRaises(Refusal):  # a proposed label cannot be answered as one of the scheme
+            rs.summary(self.out, self.save(doc, {'q002': {'choice': 'Keep'}}))
         s = rs.summary(self.out, self.save(doc, {**keep, 'd001': {'choice': 'Leave dropped', 'note': 'yes'}}))
-        self.assertEqual((s['questions_answered'], s['comments']), (5, 1))
+        self.assertEqual((s['questions_answered'], s['comments']), (6, 1))
         for ident in ('e001', 'w001', 'src001'):
             with self.assertRaises(Refusal):
                 rs.summary(self.out, self.save(doc, {ident: {'choice': 'Keep'}}))

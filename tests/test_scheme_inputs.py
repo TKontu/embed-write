@@ -6,8 +6,10 @@ import hashlib
 import io
 import itertools
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -15,12 +17,15 @@ from unittest import mock
 import numpy as np
 
 from experiments import candidate_test as t
-from experiments.d112_v3_scheme import build_v3_scheme
+from experiments import d132_definition_round as d132, d135_own_conclusion as own, mv124_two_marks as two
+from experiments.d112_v3_scheme import build_mark_prompt, build_v3_scheme
 from service import review_placement as rp, review_scheme as rs, scheme_inputs as si
 from service.review_calibration import Refusal
 from tests import test_candidate_test as invented
 
 M, D = 'M', 'D'
+# the marks with yes or no answers on the final page, as the invented journals number them
+MARKS_READ = (*d132.SEVEN_MARKS, own.CANDIDATE)
 HIDDEN = 'd0'  # holds examples of every role, and MV-33 shows it
 
 
@@ -869,41 +874,6 @@ class PublicAmendment3Tests(Rougher):
                     self.assertNotIn(x['text'], held)
 
 
-class ShortWorld(Rougher):
-    """The rough pool with more arXiv documents, so that a set of several documents can be taken."""
-    DOCS = (*PublicWorld.DOCS, ('ax3', 'arxiv'), ('ax4', 'arxiv'))
-    GAPS = {**Rough.GAPS, 'ax3': 'here , in', 'ax4': 'here ( in'}
-    STEPS = ((180, 260), (0, 180), (0, 100))
-
-    def short(self, name='run', **changes):
-        what = dict(seed=7, steps=self.STEPS) | changes
-        with self.pinned():
-            got = si.short_freeze(self.out/name, **what, source=self.pool)
-        path = self.out/name/'freeze.json'
-        return got, json.loads(path.read_bytes()) if path.exists() else None
-
-
-class PlainSentenceTests(unittest.TestCase):
-    """The 17 plain sentences beside the full wording. No data."""
-
-    def test_every_label_has_one_plain_sentence_of_at_most_25_words(self):
-        wording = si.public_wording()
-        names = [x['name'] for x in wording['roles'] + wording['marks'] + wording['dropped']]
-        self.assertEqual(list(si.PLAIN), names)
-        self.assertEqual(len(names), 17)
-        for name, text in si.PLAIN.items():
-            with self.subTest(name):
-                self.assertLessEqual(len(text.split()), 25)
-                self.assertEqual(rs._plain(text, name), text)
-                self.assertNotRegex(text, r'_|\b(boosted|epistemic)\b')
-
-    def test_the_note_on_the_reworded_mark_names_both_older_definitions(self):
-        note = si.SHORT_CERTAINTY_NOTE
-        for words in ('6,037', '4,836', '1,201', '5 of the 53', 'neither is the wording shown here', 'agreed least'):
-            self.assertIn(words, note)
-        self.assertNotIn('newer definition', note)  # audit finding m5: read as the wording shown
-
-
 class BestSetTests(unittest.TestCase):
     """The choice of the sections, against a plain enumeration on invented counts. No data."""
 
@@ -939,109 +909,512 @@ class BestSetTests(unittest.TestCase):
         self.assertIsNone(si.best_set([('a', 50, {'x': 1}), ('a', 50, {'y': 1})], 100, 100))  # one document
 
 
-class ShortFreezeTests(ShortWorld):
+class FinalWorld(Rougher):
+    """An invented copy of what the final short page is made from: MV-127's round 1 with arXiv, Gutenberg and private
+    rows, both readers' journals, the wordings and the stored results. Sentence ``n`` has role ``1 + n % 8`` under M
+    from Gemma; Qwen differs where ``n % 5 == 0`` and gives none where ``n % 23 == 0``. Mark ``j`` is a yes of Gemma
+    where ``(n + j) % 3 == 0``, of Qwen also only where ``n % 4``, and Qwen is unsure where ``n % 23 == 0``. Under P and
+    C, under N and in every second reading both readers agree on something else, which must never be shown."""
+    DOCS = (*((f'ax{k}', 'arxiv') for k in range(1, 9)), ('pg1', 'gutenberg'), ('pv1', 'private'))
+    GAPS = {doc: 'here , in' for doc, _ in DOCS}
+    STEPS = ((240, 330), (0, 240), (0, 160))
+    HEADINGS = {'thanks': 'Funding and Acknowledgements'}
+    TASKS = {'signposting': 'signposting_or_metadiscourse', 'cites_source:P': 'cites_source',
+             'comparative_or_contrastive:P': 'comparative_or_contrastive'}
+
+    def names(self, doc) -> list:
+        return ['s1', 's2', 's3', 'gap', 'short', 'thanks'] + ['torn'] * (doc == 'ax2') + ['long'] * (doc == 'ax1')
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root, self.out = Path(tmp.name)/'output', Path(tmp.name)/'out'
+        rows, n = [], 0
+        for doc, source in self.DOCS:
+            for name in self.names(doc):
+                paragraphs = []
+                for k in range(1 if name == 'short' else 2):
+                    frame = [self.sentence(n + i, doc, name) for i in range(4)]
+                    n += 4
+                    paragraphs.append(dict(text=' '.join(frame[:-1] if name == 'torn' else frame), frame=frame))
+                if name == 'long':
+                    paragraphs.append(dict(text='filler ' * 1300, frame=[]))
+                whole = sum(len(p['frame']) for p in paragraphs)
+                for stretch in {'s2': ([0, 5], [5, 8]), 's3': ([2, 8],)}.get(name, ([0, whole],)):
+                    rows.append(dict(doc=doc, section=name, area=f'{source}_x', use='main', paragraphs=paragraphs,
+                                     heading=self.HEADINGS.get(name, f'Heading of {doc} {name}'), stretch=stretch,
+                                     source=source))
+        self.rows = rows
+        self.manifest = [dict(doc_id=doc, source=source, title=f'Title of {doc}', url=f'https://x.invalid/{doc}',
+                              abs_url=f'https://x.invalid/abs/{doc}', license='CC BY 4.0')
+                         for doc, source in self.DOCS if source != 'private']
+        self.kappa = dict.fromkeys((*d132.ROLES, *d132.SEVEN_MARKS, 'scope_or_limitation', own.CANDIDATE), 0.7)
+        self.write()
+        env = mock.patch.dict(os.environ, {'GQ_LEASE_ID': 'test-lease'})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def codes(self, reader, task, i, again=False):
+        """The stored answer of a reader on sentence ``i``."""
+        if task in ('P', 'M', 'C'):
+            if task != 'M' or again:
+                return 1 + (i + 3) % 8
+            return 1 + i % 8 if reader == 'gemma' or i % 5 else None if i % 23 == 0 else 1 + (i + 1) % 8
+        if task.endswith(':N') or again:
+            return 'yes'
+        j = MARKS_READ.index(self.TASKS.get(task, task))
+        yes = (i + j) % 3 == 0 and (reader == 'gemma' or i % 4 > 0)
+        return 'unsure' if reader == 'qwen' and i % 23 == 0 else 'yes' if yes else 'no'
+
+    def journal(self, path, reader, jobs, rows):
+        frames = [[s for p in r['paragraphs'] for s in p['frame']] for r in rows]
+        d132.write_rows(path, [dict(event='header')] + [dict(j, event='job', status='ok', labels=[
+            self.codes(reader, j['task'], self.number(frames[j['row']][i]), j['stage'] == 'again')
+            for i in range(*j['chunk'])]) for j in jobs])
+
+    def put(self, name, data):
+        path = self.root/name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data if isinstance(data, bytes) else json.dumps(data).encode())
+
+    def write(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+        self.put('moves/mv127-r313/round-1.jsonl', d132.row_bytes(self.rows))
+        self.put('moves/mv127-r313/arms.json', d132.arms_bytes())
+        self.put('moves/mv128-r313/marks.json', own.files()['marks.json'])
+        self.put('public-mv127/manifest.json', dict(documents=self.manifest))
+        roles = lambda add: dict(pooled=dict(arms=dict(M=dict(roles={
+            r: dict(kappa=self.kappa.get((add, r), self.kappa[r]), ci95=[0.51, 0.79]) for r in d132.ROLES}))))
+        figure = lambda m, its: self.kappa.get((its, m), self.kappa[m])
+        marks = [*d132.SEVEN_MARKS, 'scope_or_limitation']
+        self.put('moves/mv127-r313/results-round-1.json', roles('first') | dict(
+            certainty=dict(list_agreement=0.987988, shared_answers=333, sentences=338, outcome='word_list'),
+            marks=dict(candidates={m: dict(reader_against_reader=dict(kappa=figure(m, 'latest')))
+                                   for m in ('cites_source', 'comparative_or_contrastive')})))
+        self.put('moves/mv127-r313/results-round-2.json', roles('second') | dict(decision=dict(status='frozen', frozen='M')))
+        self.put('moves/mv128-r313/results.json', dict(
+            decision=dict(outcome='shown_to_the_operator_as_a_candidate'), scopes=dict(pooled=dict(marks={
+                m: dict(kappa=figure(m, 'latest'), sentences=1000, both_yes=200, only_first=150, only_second=20)
+                for m in own.marks()}))))
+        for name in ('mv67', 'mv78'):
+            self.put(f'moves/{name}-r313/run/report.json', dict(marks=[dict(name=m, kappa=figure(m, name)) for m in marks]))
+        self.put('public-ood-eval/results.json', dict(teacher_agreement=dict(marks={
+            m: dict(kappa=figure(m, 'public')) for m in marks})))
+        for reader in d132.READERS:
+            for stage in ('round1', 'marks'):
+                self.journal(self.root/f'moves/mv127-r313/run/{stage}-{reader}.jsonl', reader,
+                             d132.build_jobs(stage, self.rows), self.rows)
+            self.journal(self.root/f'moves/mv128-r313/run/main-{reader}.jsonl', reader,
+                         own.build_jobs('main', self.rows), self.rows)
+
+    def pinned(self):
+        digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        return mock.patch.object(si, 'FINAL_SHA', {name: digest(self.root/name) for name in si.FINAL_SHA})
+
+    def candidates(self, name='run', **changes):
+        with self.pinned():
+            got = si.final_candidates(self.out/name, source=self.root, **changes)
+        path = self.out/name/si.CANDIDATES
+        return got, d132.load_rows(path) if path.exists() else None
+
+    def read(self, name='run', less=()):
+        """Both readers' answers to the two new marks; for a mark in ``less`` Qwen says unsure too often."""
+        rows = d132.load_rows(self.out/name/si.CANDIDATES)
+        for reader in d132.READERS:
+            path = self.out/name/'run'/f'two-{reader}.jsonl'
+            self.journal(path, reader, two.build_jobs('two', rows), rows)
+            if less and reader == 'qwen':
+                its = d132.load_rows(path)
+                for x in its:
+                    if x.get('task') in less:
+                        x['labels'] = ['unsure', *x['labels'][1:]]
+                path.write_bytes(d132.row_bytes(its))
+
+    def final(self, name='run', less=(), **changes):
+        if not (self.out/name/si.CANDIDATES).exists():
+            self.candidates(name)
+            self.read(name, less)
+        with self.pinned():
+            got = si.final_freeze(self.out/name, **(dict(seed=7, steps=self.STEPS) | changes), source=self.root)
+        path = self.out/name/'freeze.json'
+        return got, json.loads(path.read_bytes()) if path.exists() else None
+
     def examples(self, data, name):
         return [self.number(x['text']) for s in data['sections'] for p in s['paragraphs'] for x in p['sentences']
                 if name in (x.get('role'), *x.get('marks', []))]
 
-    def test_whole_arxiv_sections_of_different_documents_within_the_words(self):
-        got, data = self.short()
-        documents = [s['document'] for s in data['sections']]
-        self.assertTrue(all(d.startswith('ax') for d in documents))
-        self.assertEqual(len(set(documents)), len(documents))
-        self.assertTrue(180 <= got['text_words'] <= 260)
-        for s in data['sections']:
-            self.assertEqual([len(p['sentences']) for p in s['paragraphs']], [4, 4])
-            self.assertNotIn('gap', s['heading'])
-            self.assertIn('source', s)
-        self.assertEqual((data['short'], data['public_text'], data['not_shown']), (True, True, []))
 
-    def test_at_most_two_examples_a_label_and_one_question_each(self):
-        got, data = self.short()
+class FinalCandidatesTests(FinalWorld):
+    """Which sections may be shown and are read for the two new marks."""
+
+    def test_only_clean_arxiv_sections_of_sixty_words_or_more_are_taken(self):
+        got, rows = self.candidates()
+        self.assertEqual({(r['doc'][:2], r['section']) for r in rows}, {('ax', 's1'), ('ax', 's2'), ('ax', 's3')})
+        self.assertEqual((got['sections'], got['documents'], got['rows']), (24, 8, 32))
+        self.assertEqual(got['passed_over'], dict(too_long=1, sentence_not_in_paragraph=1, gap=8,
+                                                  under_60_words=8, side_matter=8, no_licence=0))
+        self.assertEqual(si.MIN_SECTION_WORDS, 60)
+
+    def test_a_private_or_gutenberg_row_is_dropped_before_anything_but_its_source_is_read(self):
+        self.candidates()
+        for name in (si.CANDIDATES, si.CANDIDATES_RECORD):
+            held = (self.out/'run'/name).read_text()
+            self.assertFalse(re.search(r'pv1|pg1', held), name)
+        for r in self.rows:  # whatever else such a row holds, even nothing, the outcome is the same
+            if r['source'] != 'arxiv':
+                for key in set(r) - {'source', 'stretch'}:
+                    del r[key]
+        path = self.root/'moves/mv127-r313/round-1.jsonl'
+        path.write_bytes(d132.row_bytes(self.rows))
+        self.candidates('bare')
+        self.assertEqual(*((self.out/name/si.CANDIDATES).read_bytes() for name in ('run', 'bare')))
+
+    def test_a_document_without_a_licence_is_not_taken_and_an_unknown_one_refuses(self):
+        self.manifest[0]['license'] = ''
+        self.write()
+        got, rows = self.candidates()
+        self.assertNotIn('ax1', {r['doc'] for r in rows})
+        self.assertEqual(got['passed_over']['no_licence'], 3)
+        self.manifest.pop(1)
+        self.write()
+        with self.assertRaisesRegex(Refusal, 'manifest'):
+            self.candidates('other')
+
+    def test_a_heading_of_side_matter(self):
+        for text in ('Funding', 'Acknowledgments', '7 Acknowledgements', 'Author Contributions', 'Authors’ contributions',
+                     'Competing interests', 'Conflict of Interest', 'Data availability', 'Data and code availability',
+                     'Availability of data and materials', 'CRediT author contribution statement'):
+            self.assertTrue(si.side_matter(text), text)
+        for text in ('Data', 'Our contributions', 'Available methods', 'Results', '', None, 'Interest rates'):
+            self.assertFalse(si.side_matter(text), text)
+
+    def test_the_jobs_are_round_1s_chunks_of_those_rows_once_for_each_mark(self):
+        got, rows = self.candidates()
+        jobs = two.build_jobs('two', rows)
+        places = {(j['unit'], *j['chunk']): (self.rows[j['row']]['doc'], self.rows[j['row']]['section'])
+                  for j in d132.build_jobs('round1', self.rows) if j['stage'] == 'first'}
+        for j in jobs:
+            r = rows[j['row']]
+            self.assertEqual(places[(j['unit'], *j['chunk'])], (r['doc'], r['section']))
+        self.assertEqual(Counter(j['task'] for j in jobs), dict.fromkeys(('hedged', 'quantified'), got['jobs'] // 2))
+        self.assertEqual({j['stage'] for j in jobs}, {'first'})
+        firsts = Counter(j['task'] for j in jobs[::2])
+        self.assertLessEqual(abs(firsts['hedged'] - firsts['quantified']), 1)  # the order is balanced
+        self.assertEqual(sum(b - a for j in jobs for a, b in [j['chunk']]), 2 * got['sentences_to_read'])
+
+    def test_it_is_made_once_and_a_count_writes_nothing(self):
+        counted, rows = self.candidates(count_only=True)
+        self.assertIsNone(rows)
+        self.assertFalse((self.out/'run').exists())
+        self.assertEqual(self.candidates()[0], counted)
+        with self.assertRaisesRegex(Refusal, 'exist'):
+            self.candidates()
+
+    def test_a_changed_input_refuses(self):
+        with self.pinned():
+            for name in si.FINAL_SHA:
+                path = self.root/name
+                data = path.read_bytes()
+                path.write_bytes(data + b'\n')
+                with self.subTest(name), self.assertRaisesRegex(Refusal, 'pinned'):
+                    si.final_candidates(self.out/'run', source=self.root)
+                path.write_bytes(data)
+
+
+class TwoMarksTests(FinalWorld):
+    """The one new reading: the present wording, MV-127's prompt, parser and journal, the candidate rows only."""
+
+    class Client:
+        def __init__(self):
+            self.calls = []
+
+        def probe_model(self, alias):
+            return {'max_model_len': 32768}
+
+        def chat(self, alias, prompt, *, max_tokens, timeout):
+            self.calls.append(prompt)
+            return {'text': '\n'.join(f'{k}: yes' for k in range(1, 11)), 'finish_reason': 'stop', 'cut': False,
+                    'seconds': 0.0, 'model': 'qwen3.8-27b' if 'qwen' in alias else alias}
+
+    def ask(self, reader='gemma', model='c2.gemma-26b'):
+        client = self.Client()
+        return two.read(self.out/'run', reader, model, client=client, pause=0), client.calls
+
+    def test_the_wording_is_the_present_one_word_for_word(self):
+        v3 = {m['name']: m for m in build_v3_scheme()['marks']}
+        self.assertEqual(two.marks(), {m: v3[m] for m in ('hedged', 'quantified')})
+
+    def test_each_job_sends_the_prompt_of_mv127_on_its_own_row(self):
+        _, rows = self.candidates()
+        got, calls = self.ask()
+        jobs = two.build_jobs('two', rows)
+        plain = [{k: v for k, v in r.items() if k != 'units'} for r in rows]
+        self.assertEqual(calls, [build_mark_prompt(plain[j['row']], tuple(j['chunk']), two.marks()[j['task']])
+                                 for j in jobs])
+        self.assertEqual((got['jobs'], got['sentences_unanswered']), (len(jobs), 0))
+        self.assertFalse(any('pv1' in c or 'pg1' in c for c in calls))
+        self.assertEqual(self.ask()[1], [])  # resumable, and done
+        self.assertNotIn('plain words', (self.out/'run'/'run'/'two-gemma.jsonl').read_text())
+
+    def test_it_refuses_another_card_a_changed_row_and_a_missing_freeze(self):
+        with self.assertRaisesRegex(SystemExit, 'refused'):
+            self.ask()
+        self.candidates()
+        with self.assertRaisesRegex(SystemExit, 'refused'):
+            self.ask(model='c0.gemma-26b')
+        path = self.out/'run'/si.CANDIDATES
+        path.write_bytes(path.read_bytes() + b'\n')
+        with self.assertRaisesRegex(SystemExit, 'differ'):
+            self.ask()
+
+
+class FinalWordingTests(unittest.TestCase):
+    """The plain sentences beside the wording that will be frozen. No data."""
+
+    def setUp(self):
+        self.wording = {x['name']: x for x in si.final_wording(d132.arms_bytes(), own.files()['marks.json'])}
+
+    def test_eighteen_labels_in_their_order(self):
+        kinds = Counter((x['kind'], x.get('place', 'scheme')) for x in self.wording.values())
+        self.assertEqual(kinds, {('role', 'scheme'): 8, ('mark', 'scheme'): 8, ('mark', 'candidate'): 1,
+                                 ('mark', 'dropped'): 1})
+        self.assertEqual(list(si.PLAIN), list(self.wording))
+        self.assertEqual(list(self.wording)[-2:], [own.CANDIDATE, 'scope_or_limitation'])
+
+    def test_every_plain_sentence_is_one_sentence_of_at_most_25_words(self):
+        for name, text in si.PLAIN.items():
+            with self.subTest(name):
+                self.assertEqual(rs._plain(text, name), text)
+                self.assertNotRegex(text, r'_|\b(boosted|epistemic|kappa)\b')
+
+    def test_the_roles_have_all_of_m_and_nothing_of_the_old_wording(self):
+        m = d132.build_arms()['M']['roles']
+        for r in m:
+            x = self.wording[r['name']]
+            self.assertEqual(x['definition'], r['definition'])
+            for part in (r['test'], *(b['rule'] for b in r['contrastive_boundaries'])):
+                self.assertIn(part, x['test'])
+        held = json.dumps(list(self.wording.values()), ensure_ascii=False)
+        for clause in d132.DELETED_CLAUSES:
+            self.assertNotIn(clause.strip(), held)
+        for _, _, rule in d132.TIE_BREAKERS:
+            self.assertIn(json.dumps(rule, ensure_ascii=False)[1:-1], held)
+
+    def test_the_marks_have_the_present_wording_and_the_candidate_its_own(self):
+        for m in [*d132.seven_marks(), own.OWN_CONCLUSION]:
+            x = self.wording[m['name']]
+            self.assertEqual(x['definition'], m['definition'])
+            for part in (m['test'], m['no'], m.get('threshold_calibration') or '',
+                         *(b['rule'] for b in m.get('contrastive_boundaries', []))):
+                self.assertIn(part, x['test'])
+
+    def test_the_word_list_is_the_one_in_the_code(self):
+        x = self.wording['epistemic_certainty']
+        for phrase in ('conclusively', 'undoubtedly', 'unmistakably', 'indisputably', 'irrefutably', 'definitively',
+                       'beyond doubt', 'without doubt', 'strongly confirm', 'strongly confirms', 'strongly confirmed',
+                       'strongly confirming'):
+            self.assertTrue(d132.certainty_hit(f'The seal {phrase} failed.'), phrase)
+        for stem in ('show', 'demonstrate', 'establish', 'confirm', 'prove'):
+            self.assertTrue(d132.certainty_hit(f'The runs clearly {stem} it.'), stem)
+            self.assertIn(stem, x['definition'])
+        for word in ('conclusively', 'undoubtedly', 'unmistakably', 'indisputably', 'irrefutably', 'definitively',
+                     'beyond doubt', 'without doubt', 'strongly confirm', 'three words'):
+            self.assertIn(word, x['definition'])
+        self.assertFalse(d132.certainty_hit('The runs do not clearly show it.'))
+
+    def test_the_conditions_that_move_a_sentence_in_or_out_are_in_the_plain_sentence(self):
+        for name, words in {
+                'describe_method_or_procedure': ('this work', 'adopted', 'never', 'background', 'others’ methods'),
+                'report_finding_or_observation': ('this work', 'baseline', 'derived', 'never', 'cited work'),
+                'explain_mechanism_or_cause': ('why or how', 'never', 'finding', 'change', 'definition', 'limitation'),
+                'provide_background_or_context': ('earlier literature', 'findings', 'setting', 'signposting', 'never',
+                                                  'this work’s', 'mechanisms', 'limitations'),
+                'state_limitation_or_caveat': ('even if', 'cause', 'background', 'missing data', 'scope'),
+                'epistemic_certainty': ('fixed list', 'unless'),
+                own.CANDIDATE: ('hedged', 'beyond', 'cited', 'never', 'recommendation', 'method')}.items():
+            for word in words:
+                self.assertIn(word, si.PLAIN[name], name)
+        self.assertNotRegex(si.PLAIN['describe_method_or_procedure'], 'or a cited one')
+
+    def test_how_firm_a_label_is_follows_from_its_figures_alone(self):
+        self.assertEqual(si.firmness([0.61, 0.70]), 'Readers agree well enough.')
+        self.assertEqual(si.firmness([0.70, 0.599]), 'Weak: readers often disagree.')
+        self.assertEqual(si.firmness([0.55, 0.62]), 'Weak in one of two tests.')
+        self.assertEqual(si.firmness([0.63, 0.592, 0.598, 0.62]), 'Weak in two of four tests.')
+
+
+class FinalFreezeTests(FinalWorld):
+    def test_an_example_has_both_readers_first_answer_in_the_wording_that_stands(self):
+        _, data = self.final()
         for c in data['candidates']:
             its = self.examples(data, c['name'])
             self.assertLessEqual(len(its), 2)
-            self.assertEqual(not its, c.get('definition_only', False))
-            self.assertEqual((c['plain'], c['question']), (si.PLAIN[c['name']], si.SHORT_QUESTION))
+            self.assertEqual(not its, c.get('definition_only', False), c['name'])
             for i in its:
                 self.assertNotIn(i % 16, self.BAD)
-        self.assertEqual(self.examples(data, 'epistemic_certainty'), [])
-        certain = next(c for c in data['candidates'] if c['name'] == 'epistemic_certainty')
-        self.assertEqual(certain['note'], si.SHORT_CERTAINTY_NOTE)
-        self.assertEqual(got['questions'], 17)
-        _, shows = rs.page_data(data)
-        self.assertEqual(len(shows), 17)
-        self.assertEqual(len(set(shows.values())), 17)
+                self.assertTrue(i % 23, c['name'])
+                if c['kind'] == 'role':
+                    self.assertTrue(i % 5)
+                    self.assertEqual(d132.NAMES[1 + i % 8], c['name'])
+                else:
+                    self.assertTrue(i % 4)
+                    self.assertEqual((i + MARKS_READ.index(c['name'])) % 3, 0)
+        shown = {c['name'] for c in data['candidates'] if 'definition_only' not in c}
+        self.assertTrue({'hedged', 'quantified', own.CANDIDATE} <= shown)
 
-    def test_the_first_screen_holds_the_three_things_and_the_sentence_on_the_summary(self):
-        _, data = self.short()
-        view, _ = rs.page_data(data)
-        meta = view['meta']
-        self.assertEqual(next(iter(meta.values())), CAVEAT)
-        self.assertRegex(meta['Time'], r'^about \d+ minutes$')
-        self.assertIn('rough as converted', view['subtitle'])
-        self.assertIn('17 labels', view['subtitle'])
-        self.assertIn('summary', meta['Definitions'])
-        self.assertIn('trained', meta['Definitions'])
+    def test_only_a_sentence_that_was_read_is_an_example_and_a_section_is_shown_whole(self):
+        _, data = self.final()
+        documents = [s['document'] for s in data['sections']]
+        self.assertEqual(len(set(documents)), len(documents))
+        for s in data['sections']:
+            self.assertEqual([len(p['sentences']) for p in s['paragraphs']], [4, 4])
+            self.assertEqual(s['source']['title'], f"Title of {s['document']}")
+            self.assertEqual(s['source']['url'], f"https://x.invalid/abs/{s['document']}")
+            self.assertEqual(s['source']['licence'], 'CC BY 4.0')
+            if s['heading'].endswith('s3'):  # its first two sentences were never read
+                self.assertFalse(any({'role', 'marks'} & set(x) for x in s['paragraphs'][0]['sentences'][:2]))
 
-    def test_the_record_holds_the_rule_the_steps_and_the_estimate_and_no_text(self):
-        got, data = self.short()
+    def test_eighteen_questions_one_for_each_label(self):
+        got, data = self.final()
+        view, shows = rs.page_data(data)
+        self.assertEqual((got['questions'], len(shows), len(set(shows.values()))), (18, 18, 18))
+        by = {shows[a['id']]: a for a in view['annotations'] if a['id'] in shows}
+        options = lambda name: [o if isinstance(o, str) else o['label'] for o in by[name]['options']]
+        self.assertEqual(options('scope_or_limitation'), ['Leave dropped', 'Keep'])
+        self.assertEqual(options(own.CANDIDATE), ['Leave out', 'Add'])
+        self.assertEqual(by[own.CANDIDATE]['title'], 'Candidate mark: states own conclusion')
+        self.assertEqual(options('hedged')[0], 'Keep')
+        for c in data['candidates']:
+            self.assertEqual((c['plain'], c['question']),
+                             (si.PLAIN[c['name']], 'Add it?' if c['name'] == own.CANDIDATE else 'Keep it?'))
+
+    def test_the_words_and_the_figures_on_agreement_come_from_the_stored_results(self):
+        self.kappa |= {('second', 'compare_or_contrast'): 0.586, ('first', 'compare_or_contrast'): 0.621,
+                       ('first', 'state_limitation_or_caveat'): 0.581, ('second', 'state_limitation_or_caveat'): 0.646,
+                       ('latest', 'evaluative'): 0.574, ('mv78', 'cites_source'): 0.5198,
+                       ('latest', own.CANDIDATE): 0.6419}
+        self.write()
+        _, data = self.final()
+        by = {c['name']: c for c in data['candidates'] + data['dropped']}
+        for name, firm, figures in (
+                ('compare_or_contrast', 'Weak: readers often disagree.', ('0.586', '0.621', 'not shown to be real')),
+                ('state_limitation_or_caveat', 'Weak in one of two tests.', ('0.646', '0.581', 'not shown to be real')),
+                ('define_or_classify', 'Readers agree well enough.', ('0.700', '0.510 to 0.790')),
+                ('evaluative', 'Weak: readers often disagree.', ('0.574', '0.700')),
+                ('cites_source', 'Weak in one of four tests.', ('0.520',)),
+                (own.CANDIDATE, 'Weak on research papers; one reader says yes far more often.',
+                 ('0.642', '35 %', '22 %')),
+                ('epistemic_certainty', 'A word list, not a trained mark.', ('0.988', '333'))):
+            with self.subTest(name):
+                self.assertEqual(by[name]['firm'], firm)
+                for text in figures:
+                    self.assertIn(text, by[name]['note'])
+        self.assertNotIn('not shown to be real', by['define_or_classify']['note'])
+        self.assertNotIn('firm', by['scope_or_limitation'])
+        self.assertIn('0.700', by['scope_or_limitation']['note'])
+
+    def test_the_candidates_figure_on_papers_is_counted_from_the_journals(self):
+        _, data = self.final()
+        pairs = [(self.codes('gemma', own.CANDIDATE, i), self.codes('qwen', own.CANDIDATE, i))
+                 for r in self.rows if r['source'] == 'arxiv'
+                 for i in [self.number(s) for p in r['paragraphs'] for s in p['frame']][slice(*r['stretch'])] if i % 23]
+        want = si._kappa([a == 'yes' for a, _ in pairs], [b == 'yes' for _, b in pairs])
+        self.assertEqual(data['frozen']['candidate_on_papers'], dict(kappa=round(want, 6), sentences=len(pairs)))
+        note = next(c['note'] for c in data['candidates'] if c['name'] == own.CANDIDATE)
+        self.assertIn(f'{want:.3f}', note)
+
+    def test_a_new_mark_with_too_few_answers_is_shown_by_its_definition_only(self):
+        got, data = self.final(less=('hedged',))
+        self.assertEqual(self.examples(data, 'hedged'), [])
+        self.assertTrue(self.examples(data, 'quantified'))
+        self.assertIn('95 %', next(c['note'] for c in data['candidates'] if c['name'] == 'hedged'))
+        answered = data['frozen']['new_reading']['answered']
+        self.assertLess(answered['hedged']['qwen'], 0.95)
+        self.assertGreaterEqual(min(answered['quantified'].values()), 0.95)
+
+    def test_the_first_screen_claims_no_more_than_is_known(self):
+        _, data = self.final()
+        view, shows = rs.page_data(data)
+        self.assertEqual(next(iter(view['meta'].values())), CAVEAT)
+        self.assertIn('18 labels', view['subtitle'])
+        meta = ' '.join(view['meta'].values())
+        self.assertEqual(meta.count('trained'), 1)
+        for words in ('earlier wording', 'only after this page', 'not that the label is right'):
+            self.assertIn(words, meta)
+        seen = ' '.join([view['title'], view['subtitle'], meta, *(b['text'] for b in view['blocks']),
+                         *(a['title'] + a.get('body', '') for a in view['annotations'] if a['side'] == 'right')])
+        self.assertNotRegex(seen, r'(?i)kappa|\barms?\b|\bMV-?\d|\bD-\d|0\.\d|gemma|qwen|_')
+        self.assertNotRegex(json.dumps(view), r'(?i)\b(better|improved) (than the (present|old|earlier)|wording)')
+
+    def test_the_record_holds_rules_hashes_and_counts_and_no_text(self):
+        got, data = self.final()
         frozen = data['frozen']
-        self.assertEqual((frozen['rule'], frozen['amendment_2'], frozen['amendment_3'], frozen['short_rule']),
-                         (si.PUBLIC_RULE, si.AMENDMENT_2, si.AMENDMENT_3, si.SHORT_RULE))
-        self.assertEqual(frozen['parameters'], dict(seed=7, examples=2, steps=[list(x) for x in self.STEPS]))
+        self.assertEqual((frozen['rule'], frozen['amendment_2'], frozen['amendment_3'], frozen['short_rule'],
+                          frozen['final_rule']), (si.PUBLIC_RULE, si.AMENDMENT_2, si.AMENDMENT_3, si.SHORT_RULE, si.FINAL_RULE))
+        self.assertEqual(set(si.FINAL_SHA) - set(frozen['inputs']), set())
+        self.assertEqual({k for k in frozen['inputs'] if k not in si.FINAL_SHA},
+                         {'candidates.jsonl', 'run/two-gemma.jsonl', 'run/two-qwen.jsonl'})
         self.assertEqual(frozen['estimate'], rs.estimate(data))
         self.assertEqual(frozen['estimate'], got['estimate'])
-        self.assertEqual(len(frozen['steps_tried']), 1)
-        self.assertEqual(frozen['steps_tried'][0]['seconds'], got['estimate']['seconds'])
         held = json.dumps(frozen)
         for s in data['sections']:
-            self.assertNotIn(s['heading'], held)
-            for p in s['paragraphs']:
-                for x in p['sentences']:
-                    self.assertNotIn(x['text'], held)
+            for text in (s['heading'], s['document'], *(x['text'] for p in s['paragraphs'] for x in p['sentences'])):
+                self.assertNotIn(text, held)
 
     def test_above_the_limit_the_next_step_is_taken_and_below_the_last_it_refuses(self):
-        first, _ = self.short()
+        first, _ = self.final()
+        self.assertTrue(240 <= first['text_words'] <= 330)
         with mock.patch.object(rs, 'SHORT_LIMIT', first['estimate']['seconds'] - 0.1):
-            got, data = self.short('next')
+            got, data = self.final('next')
             self.assertEqual(len(data['frozen']['steps_tried']), 2)
-            self.assertLessEqual(got['text_words'], 180)
-            self.assertLess(got['estimate']['seconds'], first['estimate']['seconds'])
+            self.assertLessEqual(got['text_words'], 240)
         with mock.patch.object(rs, 'SHORT_LIMIT', 60), self.assertRaisesRegex(Refusal, 'minutes'):
-            self.short('never')
+            self.final('never')
         with self.assertRaisesRegex(Refusal, 'no set'):
-            self.short('none', steps=((5000, 6000),))
-        self.assertFalse((self.out/'never').exists() or (self.out/'none').exists())
+            self.final('none', steps=((5000, 6000),))
+        self.assertFalse((self.out/'never'/'freeze.json').exists() or (self.out/'none'/'freeze.json').exists())
 
     def test_the_seed_gives_the_bytes_and_a_count_writes_nothing(self):
-        got, _ = self.short()
-        self.short('again')
-        raw = lambda name: (self.out/name/'freeze.json').read_bytes()
-        self.assertEqual(raw('run'), raw('again'))
-        counted, data = self.short('count', count_only=True)
-        self.assertEqual((counted, data), (got, None))
-        self.assertFalse((self.out/'count').exists())
+        counted, data = self.final(count_only=True)
+        self.assertIsNone(data)
+        self.assertEqual(self.final()[0], counted)
+        self.final('again')
+        self.assertEqual(*((self.out/name/'freeze.json').read_bytes() for name in ('run', 'again')))
         with self.assertRaisesRegex(Refusal, 'exists'):
-            self.short()
+            self.final()
 
-    def test_the_command_takes_the_seed_alone(self):
-        args = ['--out', str(self.out/'run'), '--seed', '7', '--short']
-        for wrong in (args, [*args, '--public', '--examples', '3'], [*args[:2], *args[4:], '--public']):
+    def test_it_refuses_rows_that_are_not_the_frozen_ones_and_a_round_that_did_not_keep_m(self):
+        self.candidates()
+        self.read()
+        path = self.out/'run'/si.CANDIDATES
+        path.write_bytes(path.read_bytes() + b'\n')
+        with self.assertRaisesRegex((Refusal, SystemExit), 'differ'):
+            self.final()
+        self.put('moves/mv127-r313/results-round-2.json', dict(decision=dict(status='frozen', frozen='P')))
+        with self.assertRaisesRegex(Refusal, 'M'):
+            self.final('other')
+
+    def test_the_command_has_two_steps_and_prints_counts(self):
+        where = ['--out', str(self.out/'run')]
+        for wrong in (['--final', 'page', *where], ['--final', 'page', '--public', '--seed', '7', *where],
+                      ['--final', 'page', '--seed', '7', '--examples', '2', *where], ['--short', '--seed', '7', *where]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 si.main(wrong)
-        for more, written in ((['--count-only'], False), ([], True)):
-            printed = io.StringIO()
-            with contextlib.redirect_stdout(printed), self.pinned(), mock.patch.object(si, 'PUBLIC', self.pool), \
-                    mock.patch.object(si, 'SHORT_STEPS', self.STEPS):
-                si.main([*args, '--public', *more])
-            self.assertEqual(json.loads(printed.getvalue())['questions'], 17)
-            self.assertEqual((self.out/'run'/'freeze.json').exists(), written)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), self.pinned(), mock.patch.object(si, 'OUTPUT', self.root), \
+                mock.patch.object(si, 'SHORT_STEPS', self.STEPS):
+            si.main(['--final', 'candidates', *where])
+            self.read()
+            si.main(['--final', 'page', '--seed', '7', *where])
+        one, other = map(json.loads, printed.getvalue().splitlines())
+        self.assertEqual((one['sections'], other['questions']), (24, 18))
+        self.assertNotIn('plain words', printed.getvalue())
 
     def test_the_steps_and_the_seed_are_those_of_the_packet(self):
         self.assertEqual(si.SHORT_STEPS, ((1000, 1200), (0, 1000), (0, 800), (0, 600)))
         self.assertEqual(si.SHORT_EXAMPLES, 2)
-        self.assertIn('124015', si.SHORT_RULE)
+        for words in ('124015', '60 words', 'M', 'MV-84', 'hedged', 'quantified', '95 %'):
+            self.assertIn(words, si.FINAL_RULE)
 
 
 if __name__ == '__main__':
