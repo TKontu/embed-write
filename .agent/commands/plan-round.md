@@ -29,6 +29,18 @@ Write each spec using [the assignment template](../../templates/assignment.md), 
 python3 scripts/round.py assign ROUND A1 --item TASK-1 --branch task/short-name --spec /path/to/spec.md
 ```
 
+A lane that starts from a commit later than the round base gets it pinned in the same call:
+
+```sh
+python3 scripts/round.py assign ROUND A1 --item TASK-1 --branch task/short-name --spec /path/to/spec.md --lane-base FULL_SHA_OR_REF
+```
+
+`--lane-base` must name a commit that is the round base or descends from it; otherwise `assign`
+refuses and writes nothing. The packet header then names the lane's base as its one `Base-SHA`, so
+the spec need not correct the header, and the ledger keeps both: the round's `base_sha` and the
+assignment's `pinned_base_sha` (`status` shows them). A result for that lane must name the pinned
+base or a descendant. Without the option the header names the round base, as before.
+
 The generated packet includes identity/base and is bound by one stored SHA-256. Inspect its scope,
 resource access and complete acceptance. Provision required ignored artifacts securely. The packet
 must work in an isolated checkout without the planner's local files. Deliver the packet unchanged,

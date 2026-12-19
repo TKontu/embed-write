@@ -73,15 +73,21 @@ def bound_packet(root, assignment):
 
 
 def validate_result(repo, data, manifest, assignment):
-    if data["base_sha"] != manifest["base_sha"]:
+    # The base the packet names: the lane's pinned base if `assign` was given one, else the round's.
+    pinned = "pinned_base_sha" in assignment
+    base = assignment["pinned_base_sha"] if pinned else manifest["base_sha"]
+    mismatch = "Result base mismatch"
+    if pinned:
+        mismatch += f": not the pinned lane base {base} or a descendant"
+    if data["base_sha"] != base:
         require(
             isinstance(data["base_sha"], str) and FULL_SHA.fullmatch(data["base_sha"]),
-            "Result base mismatch",
+            mismatch,
         )
         try:
-            git(repo, "merge-base", "--is-ancestor", manifest["base_sha"], data["base_sha"])
+            git(repo, "merge-base", "--is-ancestor", base, data["base_sha"])
         except ValueError:
-            raise ValueError("Result base mismatch") from None
+            raise ValueError(mismatch) from None
     require(
         data["packet_sha256"] == assignment["packet_sha256"], "Result packet mismatch"
     )
@@ -195,6 +201,21 @@ def assign(repo, root, manifest, args):
     )
     spec = Path(args.spec).read_text()
     require(spec.strip(), "Assignment spec is empty")
+    base = manifest["base_sha"]
+    if args.lane_base is not None:
+        # Checked before anything is written: a refused lane base leaves no packet behind.
+        try:
+            base = commit(repo, args.lane_base)
+        except ValueError:
+            raise ValueError(
+                f"Lane base {args.lane_base!r} does not name a commit"
+            ) from None
+        try:
+            git(repo, "merge-base", "--is-ancestor", manifest["base_sha"], base)
+        except ValueError:
+            raise ValueError(
+                f"Lane base does not descend from the round base {manifest['base_sha']}"
+            ) from None
     relative = f"prompts/{args.assignment}.md"
     packet = inside(root, relative)
     require(
@@ -203,7 +224,7 @@ def assign(repo, root, manifest, args):
     packet.parent.mkdir(parents=True, exist_ok=True)
     content = (
         f"# Assignment {manifest['id']}/{args.assignment}\n\n"
-        f"Base-SHA: {manifest['base_sha']}\nItem: {args.item}\nBranch: {args.branch}\n\n"
+        f"Base-SHA: {base}\nItem: {args.item}\nBranch: {args.branch}\n\n"
         "Use an isolated checkout of this base. Return revision-bound evidence; do not merge.\n\n"
         + spec
     )
@@ -216,6 +237,9 @@ def assign(repo, root, manifest, args):
         "state": "assigned",
         "results": [],
     }
+    if args.lane_base is not None:
+        # Its own key: `lane_base_sha` is the base the latest result names (see record).
+        assignments[args.assignment]["pinned_base_sha"] = base
 
 
 def record(repo, root, manifest, args):
@@ -422,6 +446,12 @@ def parser():
             sub.add_argument("assignment")
             for field in ("item", "branch", "spec"):
                 sub.add_argument(f"--{field}", required=True)
+            sub.add_argument(
+                "--lane-base",
+                metavar="REF",
+                help="the lane's pinned base, the round base or a descendant; written as the "
+                "packet's Base-SHA and kept on the assignment as pinned_base_sha",
+            )
         elif name == "record":
             sub.add_argument("--result", required=True)
         elif name == "resolve":
