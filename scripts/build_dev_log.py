@@ -676,6 +676,51 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
         "scope": "D-118 transfer of the private zero-shot NLI repetition cut-off to OOD-04's public pairs, no refit",
     },
     {
+        "item": "MV-126",
+        "path": "docs/discovery/d119-mv126-topup-effect-results-r313.md",
+        "kind": "mv126_topup_effect",
+        "gate": "D-119",
+        "lead": "Public role labels (OOD-05) added to training",
+        # The page has words for this end only; the other pre-registered ones stop the build.
+        "bar_reached": "topup_helps_public_without_private_harm",
+        "bar_below": "",
+        # How its D-023 audit says the verdict name may be read (PR #1671).
+        "limit": "clean public sections only, fragile (audit)",
+        "scope": "D-119 MV-84's recipe trained again with OOD-05's public role labels",
+    },
+    {
+        "item": "MV-128",
+        "path": "docs/discovery/mv128-own-conclusion-results-r313.md",
+        "kind": "mv128_own_conclusion",
+        "gate": "D-135",
+        "lead": "A candidate mark for the author’s own conclusion",
+        "ended": "shown_to_the_operator_as_a_candidate",
+        "limit": "a candidate for the operator, not in the scheme",
+        "scope": "D-135 agreement of two local readers on the candidate mark states_own_conclusion",
+    },
+    {
+        "item": "MV-127",
+        "path": "docs/discovery/mv127-definition-round-2-results-r313.md",
+        # Round 1 has a record of its own; the page claims to cover both.
+        "beside": "docs/discovery/mv127-definition-round-results-r313.md",
+        "kind": "mv127_definition_round",
+        "gate": "D-132",
+        "lead": "Wording of the eight roles, two rounds",
+        "ended": "M",
+        "limit": "not shown to agree better",
+        "scope": "D-132 definition round: present wording P against M and two rewrites",
+    },
+    {
+        "item": "MV-132",
+        "path": "docs/discovery/mv132-judges-score-results-r313.md",
+        "kind": "mv132_outside_judges",
+        "gate": "D-138",
+        "lead": "Two outside AI judges beside the two local readers",
+        "ended": "a panel of two",
+        "limit": "decides nothing about the wording",
+        "scope": "D-138 outside judges on public sentences of MV-127's round 1",
+    },
+    {
         "item": "IR-03",
         "path": "experiments/results/IR-03-late-chunking-invalidation.md",
         "kind": "benchmark",
@@ -686,6 +731,8 @@ _READING_CATALOG: tuple[dict[str, str], ...] = (
 # The pre-registered labels of every verdict axis a strict reader takes from a record beside its
 # bar axis (the vocabulary of a bar axis stands in the catalog). A label outside its set stops the
 # build, so a changed or mistyped record is seen even where the page does not print the label.
+# An invalid run gives both label axes of OOD-05 the same label (its freeze, `fail_closed`).
+_INVALID_RUN = "blocked_by_invalid_run"
 _VERDICT_SETS: dict[str, str] = {
     "rd02_fast_vs_slow_verdict": "fast_matches_or_beats_slow slow_beats_fast_significantly",
     "rd01_unperturbed_volume_verdict": "actionable_volume_after_section_rule high_volume_needs_slow_filter",
@@ -712,12 +759,13 @@ _VERDICT_SETS: dict[str, str] = {
     "ood_stem_vs_prose_gap_verdict": "holds_across_stem_and_prose stem_prose_gap_detected",
     "ood_rd01_volume_verdict": "actionable_ood_volume high_ood_volume_needs_slow_filter",
     "run_integrity_verdict": "valid_run invalid_run",
-    "role_topup_verdict": "role_topup_sufficient role_topup_insufficient",
-    "mark_topup_verdict": "epistemic_certainty_ready boosted_only_ready rare_marks_masked",
+    "role_topup_verdict": f"role_topup_sufficient role_topup_insufficient {_INVALID_RUN}",
+    "mark_topup_verdict": f"epistemic_certainty_ready boosted_only_ready rare_marks_masked {_INVALID_RUN}",
     "mv125_control_verdict": "control_passed_primary_call control_stopped_run",
     "mv125_template_agreement_verdict": (
         "templates_agree_on_every_axis templates_differ_on_an_axis not_evaluated_control_stopped_run"
     ),
+    "topup_marks_verdict": "marks_harmed marks_safe marks_uncertain",
 }
 
 
@@ -1094,14 +1142,17 @@ _HELD_ROWS: frozenset[str] = frozenset({"MV-123"})
 # `_TLDR_CHARS` characters of their sentences: when the newest do not fit, the oldest of them
 # moves to the table only, then the next oldest. The newest result always keeps its sentence.
 # The budget is no cap of its own: it is what leaves the page of the usual docs state 250 B or
-# more under the byte cap of `PAGE_CAPS`, with a table row for each result of the paragraph.
+# more under the byte cap of `PAGE_CAPS`, with a table row for each result of the paragraph. It
+# holds four sentences since the table lost its typed rows of MV-69 to MV-77 (base-size runs,
+# overtaken by MV-76 to MV-84) and of MV-83 to MV-116 and OOD-02 (rescue runs in codes). The
+# records of those rows stay where the provenance pointer says.
 _TLDR_NEWEST = 4
-_TLDR_CHARS = 960
+_TLDR_CHARS = 1300
 # The results that are no longer in the paragraph share one table row. It names at most this many,
 # the newest of them: when a result joins, the oldest leaves the page. Its record stays where the
 # provenance pointer says, whose range covers every audited row. So the row does not grow with
 # each refresh.
-_OLDER_NAMED = 3
+_OLDER_NAMED = 2
 # How many rows the in-progress line names over all its groups before it counts the rest
 # ("+2 more"), and how many merged results it names that the page does not show yet.
 _MAX_ROWS_NAMED = 6
@@ -1119,8 +1170,12 @@ _MERGED_LABEL = "Merged, not yet on this page"
 _RECORD_H1_RE = re.compile(r"#\s+((?:MV|OOD)-\d+)\b(.*)")
 _RESULTS_H1_RE = re.compile(r"\bresults\b", re.IGNORECASE)
 _STEP2_RESULTS_H1_RE = re.compile(r"\bstep 2\b[^.;:(]*\bresults\b", re.IGNORECASE)
-_BOTH_STEPS_H1_RE = re.compile(r"\bfreeze\s*(?:&|\+|and)\s*step 2\b[^.;:(]*\bresults\s*(?:\([^)]*\))?\s*$", re.IGNORECASE)
-_FREEZE_H1_RE = re.compile(r"\bstep 1\b.*\bfreeze\b|\bfreeze\b.*\bstep 1\b", re.IGNORECASE)
+_BOTH_STEPS_H1_RE = re.compile(
+    r"\bfreeze\s*(?:&|\+|and)\s*step 2\b(?![^.;:(]*\b(?:no|without|before)\b)[^.;:(]*\bresults\s*(?:\([^)]*\))?\s*$", re.IGNORECASE
+)
+_FREEZE_H1_RE = re.compile(
+    r"\bstep 1\b.*\bfreeze\b|\bfreeze\b.*\bstep 1\b|\bfreeze\s+before\b.*\bresults\b", re.IGNORECASE
+)
 _PAGE_H1_RE = re.compile(r"\b(?:page|preview)\b", re.IGNORECASE)
 _RECORD_RANK = {"results": 3, "freeze": 2, "page": 1, "other": 0}
 _ROW_RE = re.compile(r"^- \[([ xX~])\] \*\*((?:MV|OOD)-\d+)\*\*", re.MULTILINE)
@@ -1134,9 +1189,10 @@ def _record_kind(file_name: str, heading: str) -> str:
     `page`: the record of a built page or preview, which has no Step 2. `other`: anything else.
 
     The file name decides first (`-results-`). A heading that names a Step 1 freeze is a freeze,
-    also when it names the results or the Step 2 results ("freeze before the Step 2 results"). The
-    one exception is the record of both steps, whose heading ends on the pair ("Step 1 Freeze &
-    Step 2 ... Results"). Only then do the results patterns count.
+    also when it names the results or the Step 2 results, and so is a "freeze before" the results
+    that names no step. The one exception is the record of both steps, whose heading ends on the
+    pair ("Step 1 Freeze & Step 2 ... Results") and does not deny it ("Step 2 protocol, no
+    results"). Only then do the results patterns count.
     """
     if "-results-" in file_name or _BOTH_STEPS_H1_RE.search(heading):
         return "results"
@@ -1307,15 +1363,15 @@ def newest_shown(newest: list[dict[str, str]]) -> list[dict[str, str]]:
 def _shared_label(items: list[str]) -> str:
     """Label of the table row that older results share, in their order: `MV-117–119/121`.
 
-    The family of the first row is said once, and three or more rows in a row by number are a
-    range, as the typed rows of the table write them. The first column stays narrow that way
-    as results join the row: on a phone a longer label pushes every result further sideways.
+    A family is said again only where it changes (`OOD-05/MV-125/OOD-06`), so a bare number always
+    belongs to the row before it. Three or more rows in a row by number are a range, as the typed
+    rows of the table write them. The first column stays narrow that way as results join the row:
+    on a phone a longer label pushes every result further sideways.
     """
-    family = items[0].split("-")[0] if items else ""
 
     def name(index: int) -> str:
-        item = items[index]
-        return item if index == 0 or item.split("-")[0] != family else item.split("-")[-1]
+        family, number = items[index].split("-")
+        return number if index and items[index - 1].split("-")[0] == family else items[index]
 
     parts: list[str] = []
     start = 0
@@ -1408,7 +1464,7 @@ class _Record:
             return verdict, True
         if verdict in below.split():
             return verdict, False
-        raise self._outside(axis, f"{reached} {below}", verdict)
+        raise self._outside(axis, f"{reached} {below}".strip(), verdict)
 
     def bar_note(self, pattern: str, group: int = 1) -> str:
         """A bar with the side that counts as reached, as the record's own rule states it.
@@ -4718,11 +4774,11 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "verdict": v_read,
             "gate": entry["gate"],
             "lead": entry["lead"],
-            "row": f"{r5} vs chance {chance}",
+            "row": f"MV-115 Recall@5 {r5} vs chance {chance} (auditor, post hoc)",
             "tldr": (
                 f"the negatives of MV-115 (support for a claim, {n_q} paragraphs) and MV-121 (misplaced sentences, {n_items} items) "
-                f"{'hold' if hold else 'do not all hold'}; alone it is at chance (Recall@5 {_fmt_fig(r5, 2)} against "
-                f"{_fmt_fig(chance, 2)})"
+                f"{'hold' if hold else 'do not all hold'}; alone it is at chance on MV-115 (Recall@5 {_fmt_fig(r5, 2)} against "
+                f"{_fmt_fig(chance, 2)}, the auditor’s post hoc figure)"
             ),
             "docs": n_docs,
             "outcome": f"a finding on these data, {entry['limit']}",
@@ -4773,6 +4829,199 @@ def _parse_single_reading(repo_root: pathlib.Path, entry: dict[str, str]) -> dic
             "docs": n_docs,
             "docs_said": "public",
             "outcome": "bars reached" if reached else _BAR_OUTCOME[False],
+        }
+
+    if kind == "mv126_topup_effect":
+        rec = _Record(rel_path, text)
+        v_role, _reached = rec.bar("topup_effect_verdict", entry)
+        v_marks = rec.verdict("topup_marks_verdict")
+        row_re = r"\| `%s` \| ([0-9,]+) \| (\d+) \| [^|]+ \| [^|]+ \| ([+-][0-9.]+) \| \[([+-][0-9.]+), ([+-][0-9.]+)\] \|"
+        clean_re, all_re, private_re = (row_re % name for name in ("public_clean", "public_all_context_exposed", "private"))
+        n_clean, n_docs, gain, lo, hi = (rec.fig(clean_re, g) for g in range(1, 6))
+        # The audit's check, after the fact: an interval with 0 inside, as the sentence says.
+        alone_re = r"Without that one model, \(b\) is ([+-][0-9.]+) \[(-[0-9.]+), (\+[0-9.]+)\]"
+        rec.fig(r"(one of the 14 differences read by this verdict has its upper end below the margin: `comparative_or_contrastive` on \(b\))")
+        mark_re = (
+            r"### Marks, public_clean\n(?:[^#]*\n)?\| `comparative_or_contrastive` \| [0-9,]+ \| \d+ \| [^|]+ \| [^|]+ "
+            r"\| (-[0-9.]+) \| (\[[^\]]+\]) \|"
+        )
+        rec.fig(r"(This result holds for the present labels only)")
+        spend = rec.fig(r"`\$([0-9.]+)` USD")
+        v_read = f"{v_role}, {entry['limit']};"
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {v_read} {v_marks} (role kappa {gain} [{lo}, {hi}] on {n_clean} sentences in clean public "
+                f"sections, {rec.fig(all_re, 3)} on all {rec.fig(all_re)}, private {rec.fig(private_re, 3)} "
+                f"[{rec.fig(private_re, 4)}, {rec.fig(private_re, 5)}]; without one failed model {rec.fig(alone_re)} "
+                f"[{rec.fig(alone_re, 2)}, {rec.fig(alone_re, 3)}], after the fact; comparative_or_contrastive "
+                f"{rec.fig(mark_re)} {rec.fig(mark_re, 2)}) (D-023 audited; holds for the present labels only; not a gate pass)."
+            ),
+            "population": (
+                f"{n_clean} agreed role sentences of {n_docs} public documents in sections without a top-up row; "
+                f"{rec.fig(private_re)} private ones of {rec.fig(private_re, 2)} ({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; kappa against labels on which two local models agree; no expert judgment)",
+            "source": rel_path,
+            "verdict": v_read,
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{gain} [{lo}, {hi}]; {v_marks} {rec.fig(mark_re)}",
+            "tldr": (
+                f"role kappa {_fmt_fig(gain, 3, True)} ({_fmt_fig(lo, 3, True)} to {_fmt_fig(hi, 3, True)}) on {n_clean} sentences "
+                f"in clean public sections, {_fmt_fig(rec.fig(all_re, 3), 3, True)} on all {rec.fig(all_re)}; without one failed "
+                f"model the interval includes 0 (audit); the comparison mark got worse ({_fmt_fig(rec.fig(mark_re), 2)})"
+            ),
+            "docs": n_docs,
+            "docs_said": "public",
+            "outcome": "a fragile gain on clean public sections only",
+        }
+
+    if kind == "mv128_own_conclusion":
+        rec = _Record(rel_path, text)
+        rec.fig(r"\*\*Outcome, verbatim from the stored result:\*\* `(%s)`" % entry["ended"])
+        pooled_re = r"\| `states_own_conclusion` \| pooled \| (\d+) \| ([0-9.]+) \| ([0-9.]+) to ([0-9.]+) \|"
+        n_sent, kappa, lo, hi = (rec.fig(pooled_re, g) for g in range(1, 5))
+        n_sent = f"{int(n_sent):,}"
+        bar = f"bar ≥ {rec.fig(r'`kappa` . at least ([0-9.]+) ')}"
+        papers = rec.fig(r"On the arXiv papers alone kappa is ([0-9.]+), below the bar")
+        yes_re = r"Gemma does on ([0-9,]+) of the [0-9,]+ answered sentences, Qwen on ([0-9,]+)\."
+        src_re = r"On the (\d+) arXiv papers alone kappa is [0-9.]+ [^;]*; on the (\d+) Gutenberg books"
+        n_private = rec.fig(r"\*\*The private part is \d+ sentences in (\d+) documents,\*\*")
+        n_docs = str(int(rec.fig(src_re)) + int(rec.fig(src_re, 2)) + int(n_private))
+        rec.fig(r"(nothing is added to the scheme and nothing is trained on the mark)")
+        spend = rec.fig(r"`\$([0-9.]+)` USD")
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {entry['limit']} (kappa {kappa} [{lo}, {hi}], {bar}; {papers} on the arXiv papers alone, "
+                f"below that bar; yes from Gemma {rec.fig(yes_re)}, from Qwen {rec.fig(yes_re, 2)}) "
+                "(D-023 audited; agreement is not correctness; not a gate pass)."
+            ),
+            "population": (
+                f"{n_sent} sentences both readers answered, {n_docs} documents: {rec.fig(src_re)} arXiv papers, "
+                f"{rec.fig(src_re, 2)} Gutenberg books, {n_private} private ({spend} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; two local models read one frozen wording; no expert judgment)",
+            "source": rel_path,
+            "verdict": "candidate, not in the scheme;",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{kappa} [{lo}, {hi}], papers {papers}",
+            "tldr": (
+                f"the two local readers agree, kappa {_fmt_fig(kappa, 2)} ({bar}) on {n_sent} sentences, but "
+                f"{_fmt_fig(papers, 2)} on scientific papers alone; Gemma says yes to {rec.fig(yes_re)}, Qwen to {rec.fig(yes_re, 2)}"
+            ),
+            "docs": n_docs,
+            "docs_said": "public and private",
+            "outcome": entry["limit"],
+        }
+
+    if kind == "mv127_definition_round":
+        rec = _Record(rel_path, text)
+        beside = repo_root / entry["beside"]
+        if not beside.is_file():
+            raise SystemExit(
+                f"dev-log: {entry['beside']}: wanted the results record of {entry['item']}, round 1, found no such file. "
+                "The page claims to cover this row, so the build stops."
+            )
+        first = _Record(entry["beside"], sanitize_text(beside.read_text(encoding="utf-8")))
+        kept = rec.fig(r'"status": "frozen",\s*"frozen": "(%s)"' % entry["ended"])
+        first.fig(r'"status": "(round_2)"')
+        first.fig(r'"best": "(%s)"' % kept)
+        all_re = (
+            r"\| all \((\d+)\) \| ([0-9.]+) \([^)]*\) \| ([0-9.]+) \([^)]*\) \| [0-9.]+ \([^)]*\) "
+            r"\| ([+-][0-9.]+) \((-[0-9.]+) to (\+[0-9.]+)\) \|"
+        )
+        n_sent, k_p, k_m, diff, lo, hi = (rec.fig(all_re, g) for g in range(1, 7))
+        n_sent = f"{int(n_sent):,}"
+        rec.fig(r"(\*\*M is kept because it passes every bar, not because it was shown to be better than P\.\*\*)")
+        roles = rec.fig(r"(?s)### Each role, all sources\n(.*?)\n#")
+        weak_re = r"\| `%s` \| [^|]+ \| ([0-9.]+) \([^)]*\) weak \|"
+        weak = {name: rec.fig(weak_re % name, within=roles) for name in ("provide_background_or_context", "compare_or_contrast")}
+        # What the operator ruled (D-151) and why M is kept (D-152) stand in the decisions, not in a record.
+        rulings = _Record("docs/decisions.md", (repo_root / "docs" / "decisions.md").read_text(encoding="utf-8"))
+        ruled = rulings.fig(r"\n## (D-\d+) — Background and compare-or-contrast are accepted into the scheme [^\n]*operator ruling")
+        clashes = rulings.fig(r"\*\*Why M, said openly:\*\* it removes (two) contradictions[^\n]* and passes every bar\.")
+        # The row stays open until the scheme is frozen by decision after the operator's look.
+        states = parse_row_states(repo_root)
+        if entry["item"] not in states:
+            raise SystemExit(
+                f"dev-log: docs/todo*.md: wanted the row of {entry['item']} with its checkbox, found none. The build stops."
+            )
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: wording {kept} kept, {entry['limit']} (kappa {k_m} against {k_p} for P, {diff} [{lo}, {hi}]; "
+                f"round 1 {first.fig(all_re, 4)} [{first.fig(all_re, 5)}, {first.fig(all_re, 6)}] on {first.fig(all_re)} sentences; weak: "
+                f"{', '.join(f'{name} {value}' for name, value in weak.items())}, accepted by the operator's ruling {ruled}) "
+                "(D-023 audited; agreement is not correctness; not a gate pass)."
+            ),
+            "population": (
+                f"{n_sent} sentences both readers answered in round 2: arXiv papers, Gutenberg books and "
+                f"{rec.fig(r'`(\d+)` sentences in `3` documents')} private sentences ({rec.fig(r'`([0-9.]+)` USD')} USD cloud spend)"
+            ),
+            "basis": "LLM-built (D-023 audited; two local models read each wording; no expert judgment)",
+            "source": rel_path,
+            "verdict": f"wording {kept} kept, {entry['limit']};",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"{k_m} vs {k_p}, {diff} [{lo}, {hi}]",
+            "tldr": (
+                f"wording {kept} is kept because it removes {clashes} contradictions and passes every bar, {entry['limit']} than "
+                f"the present one (kappa {k_m} against {k_p}, {n_sent} sentences); background and comparison are weak "
+                f"({_fmt_fig(weak['provide_background_or_context'], 2)}, {_fmt_fig(weak['compare_or_contrast'], 2)}), accepted by "
+                "the operator’s ruling, not a measurement"
+            ),
+            "docs": "",
+            "docs_said": "public and private",
+            "outcome": "not a gate result" if states[entry["item"]] else "the scheme is not frozen yet",
+        }
+
+    if kind == "mv132_outside_judges":
+        rec = _Record(rel_path, text)
+        rec.fig(r"\*\*Result: (%s), MiniMax-M3 and Kimi\.\*\*" % entry["ended"])
+        use_re = r"Use one: (\d+) public sentences in (\d+) documents"
+        n_sent, n_docs = rec.fig(use_re), rec.fig(use_re, 2)
+        gap_re = r"\| Mean of these four \| not measured \| ([+-][0-9.]+) \((-[0-9.]+) to (\+[0-9.]+)\), (\d+) \|"
+        diff, lo, hi = (rec.fig(gap_re, g) for g in range(1, 4))
+        side_re = r"both judges side with Qwen more often:\*\* (\d+) of (\d+) sentences, against (\d+) for Gemma"
+        qwen, n_hard, gemma = (rec.fig(side_re, g) for g in range(1, 4))
+        other_re = r"where two sentences of the question differ, it was (\d+) and (\d+) of the same %s" % n_hard
+        rec.fig(r"(\*\*No difference between the wordings is shown\.\*\*)")
+        rec.fig(r"(Siding with Qwen does not show that Qwen is right)")
+        rec.fig(r"(It decides nothing about the wording: M stays)")
+        return {
+            "item": entry["item"],
+            "status_cls": "warn",
+            "status_label": "Provisional",
+            "reading": (
+                f"{entry['scope']}: {entry['limit']} (MiniMax-M3 and Kimi; mean kappa with the local readers, C minus P {diff} "
+                f"[{lo}, {hi}] on {rec.fig(gap_re, 4)} sentences; on {n_hard} disputed sentences both side with Qwen {qwen}, with "
+                f"Gemma {gemma}; {rec.fig(other_re)} and {rec.fig(other_re, 2)} when the question changed) "
+                "(D-023 audited; siding with a reader does not show that it is right; not a gate pass)."
+            ),
+            "population": f"{n_sent} public sentences of {n_docs} public documents ({rec.fig(r'Total: ([0-9.]+) USD')} USD cloud spend)",
+            "basis": "LLM-built (D-023 audited; two cloud models beside two local ones on public text; no expert judgment)",
+            "source": rel_path,
+            "verdict": "decides nothing;",
+            "gate": entry["gate"],
+            "lead": entry["lead"],
+            "row": f"C−P {diff} [{lo}, {hi}]; Qwen {qwen}, Gemma {gemma} of {n_hard}",
+            "tldr": (
+                f"on {n_sent} public sentences they show no difference between the wordings; where the readers differ, both side with "
+                f"Qwen on {qwen} of {n_hard}, with Gemma on {gemma} ({rec.fig(other_re)} and {rec.fig(other_re, 2)} when the question "
+                "changed), which does not show that Qwen is right"
+            ),
+            "docs": n_docs,
+            "docs_said": "public",
+            "outcome": entry["limit"],
         }
 
     if kind == "mv112_g07_modernbert_xenc_rescue":
@@ -5595,15 +5844,9 @@ def render_html(
 
     readings_by_item = {r["item"]: r for r in readings}
     mv67_r = readings_by_item.get("MV-67", {}).get("reading", "")
-    mv69_r = readings_by_item.get("MV-69", {}).get("reading", "")
-    mv70_r = readings_by_item.get("MV-70", {}).get("reading", "")
     mv71_r = readings_by_item.get("MV-71", {}).get("reading", "")
-    mv72_r = readings_by_item.get("MV-72", {}).get("reading", "")
     mv73_r = readings_by_item.get("MV-73", {}).get("reading", "")
-    mv74_r = readings_by_item.get("MV-74", {}).get("reading", "")
-    mv75_r = readings_by_item.get("MV-75", {}).get("reading", "")
     mv76_r = readings_by_item.get("MV-76", {}).get("reading", "")
-    mv77_r = readings_by_item.get("MV-77", {}).get("reading", "")
     mv78_r = readings_by_item.get("MV-78", {}).get("reading", "")
     mv79_r = readings_by_item.get("MV-79", {}).get("reading", "")
     mv80_r = readings_by_item.get("MV-80", {}).get("reading", "")
@@ -5611,59 +5854,22 @@ def render_html(
     mv82_r = readings_by_item.get("MV-82", {}).get("reading", "")
     mv84_r = readings_by_item.get("MV-84", {}).get("reading", "")
     ood01_r = readings_by_item.get("OOD-01", {}).get("reading", "")
-    mv101_r = readings_by_item.get("MV-101", {}).get("reading", "")
-    mv102_r = readings_by_item.get("MV-102", {}).get("reading", "")
-    mv103_r = readings_by_item.get("MV-103", {}).get("reading", "")
-    mv107_r = readings_by_item.get("MV-107", {}).get("reading", "")
-    mv108_r = readings_by_item.get("MV-108", {}).get("reading", "")
-    ood02_r = readings_by_item.get("OOD-02", {}).get("reading", "")
-    mv109_r = readings_by_item.get("MV-109", {}).get("reading", "")
-    mv110_r = readings_by_item.get("MV-110", {}).get("reading", "")
-    mv111_r = readings_by_item.get("MV-111", {}).get("reading", "")
-    mv112_r = readings_by_item.get("MV-112", {}).get("reading", "")
-    mv113_r = readings_by_item.get("MV-113", {}).get("reading", "")
-    mv114_r = readings_by_item.get("MV-114", {}).get("reading", "")
-    mv115_r = readings_by_item.get("MV-115", {}).get("reading", "")
-    mv116_r = readings_by_item.get("MV-116", {}).get("reading", "")
 
     mv67_kappa = _extract_metric(mv67_r, r"overall role kappa ([0-9.]+)", "0.6126")
     mv67_outside = _extract_metric(mv67_r, r"outside ([0-9.]+)", "3.81")
-    mv69_role = _extract_metric(mv69_r, r"role shared ([0-9.]+)", "0.5350")
-    mv69_quant = _extract_metric(mv69_r, r"quantified ([0-9.]+)", "0.7758")
-    mv69_causal = _extract_metric(mv69_r, r"causal ([0-9.]+)", "0.6448")
-    mv70_role = _extract_metric(mv70_r, r"role shared ([0-9.]+)", "0.5272")
-    mv70_quant = _extract_metric(mv70_r, r"quantified ([0-9.]+)", "0.7556")
-    mv70_sign = _extract_metric(mv70_r, r"signposting ([0-9.]+)", "0.5775")
     mv71_rolled = _extract_metric(mv71_r, r"rolled-up role kappa ([0-9.]+)", "0.5910")
     mv71_atomic = _extract_metric(mv71_r, r"atomic ([0-9.]+)", "0.5755")
     mv71_outside = _extract_metric(mv71_r, r"outside ([0-9.]+)", "4.45")
-    mv72_role = _extract_metric(mv72_r, r"role shared ([0-9.]+)", "0.4715")
-    mv72_d = _extract_metric(mv72_r, r"D = ([+-]?[0-9.]+)", "+0.0779")
-    mv72_quant = _extract_metric(mv72_r, r"quantified ([0-9.]+)", "0.7866")
-    mv72_hedged = _extract_metric(mv72_r, r"hedged ([0-9.]+)", "0.5976")
     mv73_rolled = _extract_metric(mv73_r, r"rolled-up role kappa ([0-9.]+)", "0.6159")
     mv73_hybrid = _extract_metric(mv73_r, r"hybrid ([0-9.]+)", "0.6151")
     mv73_outside = _extract_metric(mv73_r, r"outside ([0-9.]+)%", "3.12")
     mv73_quant = _extract_metric(mv73_r, r"quantified ([0-9.]+)", "0.8674")
-    mv74_role = _extract_metric(mv74_r, r"role shared ([0-9.]+)", "0.6195")
-    mv74_marks_pass = _extract_metric(mv74_r, r"(\d+/\d+) marks >= 0\.60", "6/9")
-    mv74_d67 = _extract_metric(mv74_r, r"([+-][0-9.]+) vs MV-69", "+0.0786")
-    mv74_quant = _extract_metric(mv74_r, r"quantified ([0-9.]+)", "0.8236")
-    mv75_role = _extract_metric(mv75_r, r"role shared ([0-9.]+)", "0.6440")
-    mv75_d = _extract_metric(mv75_r, r"D = ([+-]?[0-9.]+)", "+0.0051")
-    mv75_heads_pass = _extract_metric(mv75_r, r"(\d+/\d+) heads >= 0\.60", "8/10")
-    mv75_heads_ci = _extract_metric(mv75_r, r"\((\d+/\d+) CI-cleared\)", "7/10")
-    mv75_quant = _extract_metric(mv75_r, r"quantified ([0-9.]+)", "0.8849")
     mv76_role = _extract_metric(mv76_r, r"role shared ([0-9.]+)", "0.6911")
     mv76_only = _extract_metric(mv76_r, r"only:role ([0-9.]+)", "0.7037")
     mv76_d = _extract_metric(mv76_r, r"D = ([+-]?[0-9.]+)", "-0.0125")
     mv76_heads_pass = _extract_metric(mv76_r, r"(\d+/\d+) heads >= 0\.60", "8/10")
     mv76_d75_role = _extract_metric(mv76_r, r"([+-][0-9.]+) shared", "+0.0472")
     mv76_quant = _extract_metric(mv76_r, r"quantified ([0-9.]+)", "0.8863")
-    mv77_role = _extract_metric(mv77_r, r"role shared ([0-9.]+)", "0.6449")
-    mv77_d75_role = _extract_metric(mv77_r, r"([+-][0-9.]+)(?: \[[^\]]+\])? shared", "+0.0009")
-    mv77_d75_comp = _extract_metric(mv77_r, r"comparative [0-9.]+ \(([+-][0-9.]+)", "-0.0506")
-    mv77_quant = _extract_metric(mv77_r, r"quantified ([0-9.]+)", "0.8886")
     mv78_kappa = _extract_metric(mv78_r, r"overall role kappa ([0-9.]+)", "0.6525")
     mv78_outside = _extract_metric(mv78_r, r"outside ([0-9.]+)%", "2.31")
     mv78_roles = _extract_metric(mv78_r, r"(\d+/\d+) roles", "6/8")
@@ -5696,56 +5902,6 @@ def render_html(
     ood01_stem = _extract_metric(ood01_r, r"STEM ([0-9.]+) vs prose", "0.7517")
     ood01_prose = _extract_metric(ood01_r, r"vs prose ([0-9.]+),", "0.6509")
     ood01_auroc = _extract_metric(ood01_r, r"triage AUROC ([0-9.]+)", "0.8134")
-    mv101_hyb_pr = _extract_metric(mv101_r, r"hybrid_mv84_large_cooc_oof PR-AUC ([0-9.]+)", "0.8187")
-    mv101_ge8_pr = _extract_metric(mv101_r, r"len_gated_ge8 PR-AUC ([0-9.]+)", "0.8472")
-    mv102_hyb_pr = _extract_metric(mv102_r, r"hybrid_mv102_mv97_bge_oof PR-AUC ([0-9.]+)", "0.5240")
-    mv103_tl2m_pr = _extract_metric(mv103_r, r"two_layer_mv99_qwen2m_oof PR-AUC ([0-9.]+)", "0.6620")
-    mv103_ff = _extract_metric(mv103_r, r"R@1FF [0-9.]+, ([0-9.]+) FF/doc;", "1.33")
-    mv103_abl_roc = _extract_metric(mv103_r, r"all 6 arms ROC-AUC ([0-9.]+\.\.[0-9.]+)", "0.7597..0.7867")
-    mv107_all_ba = _extract_metric(mv107_r, r"pooled bal_acc ([0-9.]+),", "0.9746")
-    mv107_fast_ba = _extract_metric(mv107_r, r"combined_fast_sp04_bge_surface_oof ([0-9.]+) /", "0.8927")
-    mv108_pr = _extract_metric(mv108_r, r"two_layer_mv102_qwen2m_oof PR-AUC ([0-9.]+),", "0.6576")
-    mv108_ff = _extract_metric(mv108_r, r"P@R50 [0-9.]+, ([0-9.]+) FF/doc,", "1.3750")
-    ood02_cov = _extract_metric(ood02_r, r"coverage ([0-9.]+) >= 0\.98", "0.9850")
-    ood02_role = _extract_metric(ood02_r, r"role relabel ([0-9.]+) < 0\.88", "0.8067")
-    ood02_spend = _extract_metric(ood02_r, r"spend \$([0-9.]+) <= \$6\.00", "1.87")
-    ood02_i9 = _extract_metric(ood02_r, r"i9_violations=(\d+)", "0")
-    mv109_auc = _extract_metric(mv109_r, r"cross-gen ROC-AUC ([0-9.]+)", "0.8049")
-    mv109_d = _extract_metric(mv109_r, r"vs MV-106 [0-9.]+ \[([+-]?[0-9.]+)\]", "+0.1900")
-    mv109_ms = _extract_metric(mv109_r, r", ([0-9.]+) ms median;", "27.51")
-    mv110_base = _extract_metric(mv110_r, r"Recall@5 ([0-9.]+) ->", "0.6140")
-    mv110_r5 = _extract_metric(mv110_r, r"Recall@5 [0-9.]+ -> ([0-9.]+)", "0.6863")
-    mv110_d = _extract_metric(mv110_r, r"\[([+-]?[0-9.]+)\], mv94_b2_74_slice", "+0.0723")
-    mv112_hyb_r5 = _extract_metric(mv112_r, r"Recall@5 ([0-9.]+) \[", "0.6930")
-    mv112_mv110_r5 = _extract_metric(mv112_r, r"vs MV-110 ([0-9.]+) \[", "0.6863")
-    mv112_d = _extract_metric(mv112_r, r"vs MV-110 [0-9.]+ \[([+-]?[0-9.]+)\]", "+0.0067")
-    mv112_ms = _extract_metric(mv112_r, r", ([0-9.]+) ms median\)", "127.08")
-    mv111_pr = _extract_metric(mv111_r, r"two_layer_combined_generic_plus_contrastive_oof PR-AUC ([0-9.]+)", "0.6640")
-    mv111_p50 = _extract_metric(mv111_r, r"P@R50 ([0-9.]+),", "0.8200")
-    mv111_ff = _extract_metric(mv111_r, r"FF/doc@R50 ([0-9.]+)", "1.1250")
-    mv111_above = _extract_metric(mv111_r, r"\[(\d+) false flags above", "3")
-    mv111_hit_q4 = _extract_metric(mv111_r, r"target-para hit ([0-9.]+) /", "0.7843")
-    mv111_hit_q38 = _extract_metric(mv111_r, r"target-para hit [0-9.]+ / ([0-9.]+)\)", "0.7416")
-    mv113_ens3_pr = _extract_metric(mv113_r, r"hybrid_mv113_ens3_cooc_oof PR-AUC ([0-9.]+),", "0.8191")
-    mv113_docctx_pr = _extract_metric(mv113_r, r"hybrid_mv113_ens3_cooc_docctx_oof ([0-9.]+),", "0.8209")
-    mv113_full_ff = _extract_metric(mv113_r, r"FF/doc@R50 ([0-9.]+) full /", "3.7917")
-    mv113_ge8_ff = _extract_metric(mv113_r, r"full / ([0-9.]+) len_gated_ge8,", "2.3750")
-    mv113_k1_ms = _extract_metric(mv113_r, r"k1 ([0-9.]+) ms /", "27.87")
-    mv113_k3_ms = _extract_metric(mv113_r, r"k3 ([0-9.]+) ms\)", "85.13")
-    mv114_all_roc = _extract_metric(mv114_r, r"all_eligible_250 ROC-AUC ([0-9.]+)", "0.9339")
-    mv114_b2_roc = _extract_metric(mv114_r, r"mv94_b2_74_slice ([0-9.]+)", "0.9273")
-    mv114_d_slow = _extract_metric(mv114_r, r"\[([+-]?[0-9.]+) \[[^\]]+\] vs slow MV-103\]", "+0.1523")
-    mv114_b1_ff = _extract_metric(mv114_r, r"B1 ([0-9.]+) FF/doc", "14.46")
-    mv114_ms = _extract_metric(mv114_r, r", ([0-9.]+) ms/para\)", "23.15")
-    mv115_hyb_r5 = _extract_metric(mv115_r, r"Recall@5 ([0-9.]+) \[", "0.6877")
-    mv115_mv110_r5 = _extract_metric(mv115_r, r"vs MV-110 ([0-9.]+) \[", "0.6863")
-    mv115_factcg_r5 = _extract_metric(mv115_r, r"FactCG ([0-9.]+),", "0.0687")
-    mv115_deberta_r5 = _extract_metric(mv115_r, r"DeBERTa-NLI ([0-9.]+),", "0.2153")
-    mv115_ms = _extract_metric(mv115_r, r", ([0-9.]+) ms median\)", "162.92")
-    mv116_all_roc = _extract_metric(mv116_r, r"ROC-AUC ([0-9.]+) \[", "0.6439")
-    mv116_b2_roc = _extract_metric(mv116_r, r"all / ([0-9.]+) \[", "0.6262")
-    mv116_sec_rng = _extract_metric(mv116_r, r"section-only ([0-9.]+–[0-9.]+),", "0.4853–0.5187")
-    mv116_ms = _extract_metric(mv116_r, r", ([0-9.]+) ms/para\)", "137.46")
 
     # Newest results: every reading that was parsed strictly from its record (catalog order).
     newest = [r for r in readings if "tldr" in r]
@@ -5814,7 +5970,7 @@ def render_html(
 </header>
 <section class="abstract" data-nonum>
 <h2>TL;DR</h2>
-<p><strong>Newest results</strong> (LLM-built, provisional: cases planted or LLM-labelled, no expert judgment{same_docs}; no gate pass). {newest_tldr}</p>
+<p><strong>Newest results</strong> (LLM-built, provisional; no person has judged a label{same_docs}; no gate pass). {newest_tldr}</p>
 <p><strong>Next:</strong> {passed_gates}/{total_gates} gates read passed.{in_progress}</p>
 </section>
 <div class="kpis">
@@ -5830,13 +5986,12 @@ def render_html(
 <div class="tw"><table id="tab-trajectory">
 <caption>Audited (LLM-built).</caption>
 <thead><tr><th>Run</th><th>Arm</th><th class="n">Role</th><th class="n">Mark</th><th>Result</th></tr></thead>
-<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%; D-114 {html.escape(mv71_atomic)}; 9R+10M {html.escape(mv73_hybrid)}</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-69/70/72/74</td><td>B 1–2×</td><td>{html.escape(mv69_role)} {html.escape(mv70_role)} {html.escape(mv72_role)} {html.escape(mv74_role)}</td><td>{html.escape(mv69_quant)} {html.escape(mv70_quant)} {html.escape(mv72_quant)} {html.escape(mv74_quant)}</td><td>{html.escape(mv69_causal)} {html.escape(mv70_sign)} {html.escape(mv72_hedged)} {html.escape(mv72_d)}; {html.escape(mv74_marks_pass)}M {html.escape(mv74_d67)}</td></tr><tr><td>MV-75/MV-77</td><td>B 3×/+m</td><td>{html.escape(mv75_role)} {html.escape(mv77_role)}</td><td>{html.escape(mv75_quant)} {html.escape(mv77_quant)}</td><td>{html.escape(mv75_heads_pass)}H ({html.escape(mv75_heads_ci)}) {html.escape(mv75_d)}; +m {html.escape(mv77_d75_role)} {html.escape(mv77_d75_comp)}</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}; 2:1 {html.escape(mv80_d76)} {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}; rare {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}) {html.escape(mv81_scope_pr)}</td></tr><tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70 {html.escape(mv79_cites_oof)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr><tr><td>MV-83–108/OOD-02</td><td>G5–8</td><td colspan=3>MV-101 {html.escape(mv101_hyb_pr)}/{html.escape(mv101_ge8_pr)}; MV-102 {html.escape(mv102_hyb_pr)}; MV-103 {html.escape(mv103_tl2m_pr)} {html.escape(mv103_ff)}FF {html.escape(mv103_abl_roc)}; MV-107 {html.escape(mv107_all_ba)}/{html.escape(mv107_fast_ba)}; MV-108 {html.escape(mv108_pr)}/{html.escape(mv108_ff)}FF; OOD-02 {html.escape(ood02_cov)}/{html.escape(ood02_role)} ${html.escape(ood02_spend)} i9={html.escape(ood02_i9)}</td></tr><tr><td>MV-109/110/112</td><td>G6/7</td><td colspan=3>MV-109 {html.escape(mv109_auc)} ({html.escape(mv109_d)}) {html.escape(mv109_ms)}ms; MV-110 {html.escape(mv110_base)}→{html.escape(mv110_r5)} ({html.escape(mv110_d)}); MV-112 {html.escape(mv112_mv110_r5)}→{html.escape(mv112_hyb_r5)} ({html.escape(mv112_d)}) {html.escape(mv112_ms)}ms</td></tr><tr><td>MV-111/113</td><td>G5</td><td colspan=3>A1 {html.escape(mv111_pr)} P@R50 {html.escape(mv111_p50)} {html.escape(mv111_ff)}FF (+{html.escape(mv111_above)}) hit {html.escape(mv111_hit_q4)}/{html.escape(mv111_hit_q38)}; MV-113 {html.escape(mv113_ens3_pr)}/{html.escape(mv113_docctx_pr)} {html.escape(mv113_full_ff)}/{html.escape(mv113_ge8_ff)}FF {html.escape(mv113_k1_ms)}/{html.escape(mv113_k3_ms)}ms</td></tr><tr><td>MV-114–116</td><td>G7</td><td colspan=3>MV-114 {html.escape(mv114_all_roc)}/{html.escape(mv114_b2_roc)} ({html.escape(mv114_d_slow)}) B1 {html.escape(mv114_b1_ff)}FF {html.escape(mv114_ms)}ms; MV-115 {html.escape(mv115_mv110_r5)}→{html.escape(mv115_hyb_r5)} FCG {html.escape(mv115_factcg_r5)}/NLI {html.escape(mv115_deberta_r5)} {html.escape(mv115_ms)}ms; MV-116 {html.escape(mv116_all_roc)}/{html.escape(mv116_b2_roc)} sec {html.escape(mv116_sec_rng)} {html.escape(mv116_ms)}ms</td></tr>{newest_rows}</tbody></table></div>
+<tbody><tr><td>MV-67/71/73</td><td>LLM</td><td>{html.escape(mv67_kappa)} {html.escape(mv71_rolled)} {html.escape(mv73_rolled)}</td><td class="n">{html.escape(mv73_quant)}</td><td>{html.escape(mv67_outside)}%/{html.escape(mv71_outside)}%/{html.escape(mv73_outside)}%; D-114 {html.escape(mv71_atomic)}; 9R+10M {html.escape(mv73_hybrid)}</td></tr><tr><td>MV-78</td><td>v3 2,404s</td><td class="n">{html.escape(mv78_kappa)}</td><td class="n">{html.escape(mv78_quant)}</td><td>{html.escape(mv78_outside)}%; {html.escape(mv78_roles)}R {html.escape(mv78_marks)}M</td></tr><tr><td>MV-76/80/81</td><td>L 3×</td><td>{html.escape(mv76_role)} {html.escape(mv80_role)} {html.escape(mv81_role)}</td><td>{html.escape(mv76_quant)} {html.escape(mv80_quant)} {html.escape(mv81_quant)}</td><td>{html.escape(mv76_heads_pass)}H {html.escape(mv76_d75_role)} {html.escape(mv76_d)}; 2:1 {html.escape(mv80_d76)} {html.escape(mv80_d_hedged)}/{html.escape(mv80_d_comp)}; rare {html.escape(mv81_boost)} ({html.escape(mv81_boost_pr)}) {html.escape(mv81_scope_pr)}</td></tr><tr><td>MV-79</td><td>CV cal</td><td>—</td><td class="n">{html.escape(mv79_quant_oof)}</td><td>{html.escape(mv79_pass)} &gt;0.70 {html.escape(mv79_cites_oof)}</td></tr><tr><td>MV-82</td><td>Ext</td><td class="n">{html.escape(mv82_76_role)}</td><td class="n">{html.escape(mv82_quant_cal)}</td><td>{html.escape(mv82_verdict)} {html.escape(mv82_scale_d)}</td></tr><tr><td>MV-84</td><td>L 5×</td><td class="n">{html.escape(mv84_role)}</td><td class="n">{html.escape(mv84_quant)}</td><td>{html.escape(mv84_d76)}/{html.escape(mv84_d81)} {html.escape(mv84_boost)} 7/7</td></tr><tr><td>OOD-01</td><td>40d</td><td class="n">{html.escape(ood01_role_k)}</td><td>{html.escape(ood01_marks_rng)}</td><td>STEM {html.escape(ood01_stem)} prose {html.escape(ood01_prose)}; {html.escape(ood01_auroc)}</td></tr>{newest_rows}</tbody></table></div>
 </section>
 <section id="sec-examples">
 <h2>Examples</h2>
 <ul>
 <li>“Cut drift 18% (Lee, 2023), may vary.” → <code>report_finding_or_observation</code>; <code>quantified</code>, <code>hedged</code>, <code>cites_source</code>.</li>
-<li>D-114: <code>propose</code> “Add filter.” / <code>recommend</code> “Check 500 h.”; <code>define</code> “Lag.” / <code>classify</code> “A/B.”</li>
 </ul>
 </section>
 <section id="sec-backlog">
