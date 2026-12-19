@@ -1,93 +1,86 @@
-# Gate-readiness brief for the operator (R313, 2026-12-19)
+# Gate-readiness brief (R313, 2026-12-19)
 
-**What this is:** two questions the loop needs answered, a proposal for each formal gate run, and what each answer sets in motion.
-**What it is not:** a result. No gate reads `passed` (`0` of `12`), and nothing below has been acted on.
-**Whose words:** the recommendations are the planner's, LLM-built, as is every figure; "expert" means your own judgment only. Sources are in the appendix.
+**What this is:** two questions, a proposal for each formal gate run, and what each answer starts.
+**Not a result:** no gate reads `passed` (`0` of `12`); nothing below has been acted on.
+**Whose words:** the planner's recommendations, LLM-built like every figure; "expert" means your own judgment only.
 
 ## Reply sheet
 
 | # | Item | Recommended answer | How to reply |
 | --- | --- | --- | --- |
-| 1 | `MV-43-release`: may the scheme page be shown now? | Yes | "1 yes" or "1 no" |
-| 2 | May the locked `test_half` be opened, once? | Yes, on two conditions | "2 yes" or "2 no" |
-| 3 | Formal gate runs, G-03 to G-08 | G-03 can run on your word; G-04 and G-08 need your judgments first; three are not ready | "3 G-03 go" or "3 hold" |
-| 4 | What you still owe (D-110) | Nothing now | none |
-| 5 | Two runs started | For information | none |
+| 1 | `MV-43-release`: show the scheme page? | Yes | "1 yes" or "1 no" |
+| 2 | Open the locked `test_half`, once? | Yes, on two conditions | "2 yes" or "2 no" |
+| 3 | Formal gate runs, G-03 to G-08 | G-03 can run on your word if it may precede G-01 and you name its baseline; G-04 and G-08 need your judgments first; three are not ready | "3 G-03 go", "3 G-04 page", "3 G-08 page" or "3 hold" |
+| 4 | What you owe (D-110) | Nothing now | none |
+| 5 | Two runs: one in audit, one running | For information | none |
 
 ## 1. `MV-43-release`: may the scheme page be shown now?
 
-**Recommended answer:** yes.
+**Recommended:** yes.
 
-**What the page is.** The production checkpoint (row MV-122) was trained on `8` roles and `8` marks, a scheme no person has looked at since it was widened. The page (row MV-124) shows it on public text only: `7` sections of `7` public documents (`5` arXiv, `2` Gutenberg), `2,621` words, `60` examples on `49` sentences. `15` labels are shown on examples from stored LLM-built labels, `epistemic_certainty` by its definition only. The dropped candidate `scope_or_limitation` can be kept.
+**The page.** The production checkpoint (row MV-122) was trained on `8` roles and `8` marks, a scheme no person has seen since it was widened. The page (row MV-124) shows it on public text only: `7` sections of `7` documents (`5` arXiv, `2` Gutenberg), `2,621` words, `60` examples on `49` sentences. `15` labels have examples from stored LLM-built labels, `epistemic_certainty` its definition only; the dropped candidate `scope_or_limitation` can be kept.
 
-**Evidence.** The third build passed an independent strong-model audit: `0` blocking, `0` material and `6` minor findings. Left over, by the auditor's reading: `9` of the `60` examples are doubtful, `2` of them wrong. The text is rough as converted; no authors are shown.
+**Evidence.** The third build passed an independent strong-model audit with `0` blocking, `0` material and `6` minor findings. The auditor reads `9` of the `60` examples as doubtful, `2` as wrong. The text is rough as converted; no authors are shown. Under D-100 your answers are a touchpoint at about `60 %` certainty, not ground truth, and decide nothing alone.
 
-**What it is for.** Under D-100 your answers are a touchpoint at about `60 %` certainty, not ground truth; alone they decide nothing.
-
-**Yes:** the planner links the page and sends its address. If you change a category, the scheme is revised before item 2.
-**No:** the page stays offline, and item 2's first condition cannot be met.
+**Yes:** the planner sends you its address. If you change a category, the scheme is revised before item 2.
+**No:** the page stays offline; item 2's first condition cannot be met.
 **Your time:** 30 to 45 minutes.
 
 ## 2. May the locked `test_half` be opened, once, for MV-123 Step 2?
 
-**Recommended answer:** yes, on two conditions, in this order: (a) the look of item 1 has happened and has not changed a category; (b) MV-123's freeze (Step 1, reissued as lane `R313/A582`) has passed its independent audit and is merged. Until both hold nothing is run.
+**Recommended:** yes, on two conditions in this order: (a) item 1's look has happened and changed no category; (b) MV-123's freeze (Step 1, reissued after a first attempt stopped on an unclear reference) has passed its independent audit and merged. Until both hold nothing is run.
 
-**What is evaluated.** MV-122's bundle as trained (the `24` discovery documents, no public top-up), on the `29` locked documents, by the protocol of the public check OOD-01 (D-126): `84` planned sentences for each document, against a reference that two local LLM readers build in Step 2 under the scheme behind `59.9 %` of the training labels. Until you answer, this design can be changed.
+**Evaluated.** MV-122's bundle as trained (the `24` discovery documents, no public top-up), on the `29` locked documents, by OOD-01's public check protocol (decision D-126): `84` planned sentences per document, against a reference built in Step 2 by two local LLM readers under the scheme behind `59.9 %` of the training labels. Until you answer, the design can change.
 
-**Three limits the audits of MV-122 named:**
+**Three limits named by MV-122's audits.** (1) `epistemic_certainty`: only `5` of its `53` agreed training positives were read under the new definition. (2) The temperatures were fitted on other models, the earlier cross-validation models (row MV-84). (3) The role cutoff accepts `63.0 %` of role-agreed out-of-fold predictions at `10.14 %` error measured on held-out folds, above the 10 % it aims at.
 
-- `epistemic_certainty`: only `5` of its `53` agreed training positives were read under the new definition.
-- The temperatures were fitted on other models (MV-84's).
-- The role cutoff accepts `63.0 %` of predictions at `10.14 %` nested error, above the 10 % it aims at.
+**Not repeatable.** The first score on private documents the model was not trained on; afterwards a changed category or retrained checkpoint has no such set left. `test_half` was never used for training or calibration, but it is not unread: row MV-42 had two LLM readers label `2,502` of its sentences, in all `29` documents, and those readings shaped the scheme. The primary reading uses the planned sentences MV-42 did not read.
 
-**What cannot be repeated.** The first score on private documents the model was not trained on. Afterwards a changed category or a retrained checkpoint has no such set left. `test_half` was never used for training or calibration, but it is not unread: row MV-42 had two LLM readers label `2,502` of its sentences. The primary reading uses the planned sentences MV-42 did not read.
-
-**Yes:** when (a) and (b) hold: one frozen run, its independent audit, then the result to you. Not a gate pass.
+**Yes:** once (a) and (b) hold: one frozen run, its audit, then the result to you. Not a gate pass.
 **No:** the checkpoint has no estimate on new private text.
-**Your time:** one reply.
 
 ## 3. Formal gate runs, G-03 to G-08
 
-Every threshold is a proposal until you confirm it. Readings are on the `24` private discovery documents unless another set is named; references are LLM-built or planted by code.
+Thresholds are proposals until you confirm them. Readings use the `24` private discovery documents unless stated; references are LLM-built or code-planted.
 
 | Gate and question | Newest audited reading | A formal run still needs | Proposal |
 | --- | --- | --- | --- |
-| **G-03** Which embedding model and chunking? | MV-92, `6,037` sentences: late chunking lowers move macro-F1 by `0.2694`; `0.0901` s per 1,000 words (bar: 2 s) | threshold confirmed; the unmeasured candidates; a runner; your verdict | **can be run formally on your word** |
-| **G-04** Is the fast layer close enough to the slow one? | MV-90: the fast model differs from the LLM readers' agreed role on `0.2145` of sentences, the band "show only above a confidence cutoff". Repetition on `40` public documents (OOD-04): ranking carries over (ROC-AUC `0.989`); a working cut-off had to be refit there, the private one is untested (OOD-06) | expert labels (G-04.3); your audit of about 50 repetition flags (G-04.5); policy confirmed | **needs this from you first:** those judgments. The records do not settle this: how G-04.3 reads after D-100 |
-| **G-05** Does the structure model find missing and misplaced moves? | Missing moves (MV-113): `3.7917` false flags per document at recall 0.50, bar `1.0`. Placement (MV-111): `1.1250`, same bar | threshold confirmed; held-out good reports; your review of 20 flags on real drafts | **not ready:** a detector within the false-flag bar is missing |
-| **G-06** Is the register off? | MV-120: ROC-AUC `0.8530` on `459` sentences against their LLM rewrites, but it flags about half of `6,037` natural sentences (`122.67` to `151.58` per document, bar `5.0`) | threshold confirmed; your review of 30 flagged passages | **not ready:** a usable flag list is missing. The records do not settle this: the row's bar is AUC alone |
+| **G-03** Which embedding model and chunking? | MV-92, `6,037` sentences: late chunking lowers move macro-F1 by `0.2694`; `0.0901` s per 1,000 words (late-chunking arm, amortised; bar: 2 s) | threshold confirmed; the unmeasured candidates and the contextual-prefix arm; a runner; your verdict | **can be run formally on your word**. The records do not settle this: whether it may precede G-01; which model is the baseline |
+| **G-04** Is the fast layer close enough to the slow one? | MV-90: the fast model differs from the LLM readers' agreed role on `0.2145` of sentences, the band "show only above a confidence cutoff". Repetition on `40` public documents (OOD-04): ranking carries over (ROC-AUC `0.989`); a working cut-off had to be refit there, the private one is untested (OOD-06) | expert labels (G-04.3); your audit of about 50 repetition flags (G-04.5); policy confirmed | **needs your judgments first.** The records do not settle this: how G-04.3 reads after D-100 |
+| **G-05** Does the structure model find missing and misplaced moves? | Missing moves (MV-113): `3.7917` false flags per document at recall 0.50, bar `1.0`. Placement (MV-111): `1.1250`, above the same bar, no gain over the earlier detectors | threshold confirmed; held-out good reports; your review of 20 flags on real drafts | **not ready:** a detector within the false-flag bar is missing |
+| **G-06** Is the register off? | MV-120: ROC-AUC `0.8530` on `459` sentences against their LLM rewrites, but about half of `6,037` natural sentences are flagged (`122.67` to `151.58` per document, bar `5.0`) | threshold confirmed; your review of 30 flagged passages | **not ready:** a usable flag list is missing. The records do not settle this: the row's bar is AUC alone |
 | **G-07** Is a conclusion supported? | Retrieval (MV-119): Recall@5 `0.6773` on `250` LLM-built queries, bar `0.80`, the third rescue below it. Unsupported claims (MV-118): ROC-AUC `0.8146` on `250` paragraph pairs | about 50 conclusions marked by you (G-07.1); threshold confirmed | **not ready:** retrieval at its bar is missing |
-| **G-08** Does a rewrite keep the meaning? | MV-107: balanced accuracy `0.9746` on `214` LLM-written rewrite pairs with LLM labels | your labels on about 200 pairs (G-08.1); threshold confirmed | **needs this from you first:** those labels. The records do not settle this: what "agreement ≥ 0.6" is measured in |
+| **G-08** Does a rewrite keep the meaning? | MV-107: balanced accuracy `0.9746` on `214` LLM-written rewrite pairs with LLM labels | your labels on about 200 pairs (G-08.1); threshold confirmed | **needs your labels first.** The records do not settle this: what "agreement ≥ 0.6" is measured in |
 
-For all six the records do not settle whether a formal run may precede G-01, which blocks this track and reads "run, not passed".
+For all six the records do not settle whether a run may precede G-01, which blocks this track ("run, not passed").
 
-**"G-03 go":** the loop builds the runner, measures the missing candidates and brings you the verdict.
-**A judgment gate:** the loop prepares its page first; the records give no time estimate.
+**"G-03 go":** you confirm "winner beats the general-purpose baseline on both tasks, under 2 s per 1,000 words cold" and a run before G-01; the loop builds the runner, measures the missing candidates and reports the verdict.
+**"G-04 page" or "G-08 page":** the loop prepares that gate's page for your judgments first; the records give no time estimate.
 **"Hold":** nothing changes.
 
 ## 4. What you still owe under D-110 (nothing waits on it)
 
-- **MV-33:** your blind move choices on `152` sentences, 45 to 60 minutes; a touchpoint on the old `8` moves. Its page was withdrawn as stale; the row stays open.
-- **MV-43:** your edits to the proposed scheme, 30 to 45 minutes, leading to the final scheme (row MV-44). Its page shows `5` roles and `4` marks; item 1 overtakes it.
-- **CE-04:** your review of `EVIDENCE.md` before any gated feature ships. No cost is recorded; nothing ships while no gate has passed.
-- **D-086:** one line agreeing that the embedding probe may be tested once as a warning (row MV-34). By the record the loop manager owes it; you may give it instead.
+**MV-33:** your blind move choices on `152` sentences, 45 to 60 minutes; a touchpoint on the old `8` moves; page withdrawn as stale.
 
-## 5. For information: two runs started, unread
+**MV-43:** your edits to the proposed scheme, 30 to 45 minutes. Its page shows `5` roles and `4` marks; item 1 overtakes it.
 
-- **OOD-05 Step 2** (lane `R313/A576`): the paid top-up run on public text; about `5.50` USD, under its `10.00` USD cap and your `50.00` USD total. Started, unread.
-- **MV-125 Step 2** (lane `R313/A575`): re-checks two negative results with FactCG in its published input format. Started, unread.
+**CE-04:** your review of `EVIDENCE.md` before any gated feature ships. No cost recorded; no gate has passed.
 
-## What the loop does meanwhile, without waiting
+**D-086:** one line agreeing that the embedding probe may be tested once as a warning (row MV-34). The record assigns it to the loop manager; you may give it.
 
-- Audits the two runs of item 5.
-- Finishes and audits MV-123's freeze; nothing touches `test_half`.
-- Applies the private repetition cut-off to public text unchanged.
-- Keeps the development log current.
-- Does not show the page, open `test_half` or start a formal gate run without your answer.
+## 5. For information: one run ended and in audit, one running
+
+**OOD-05 Step 2**: the paid top-up run on public text has ended within its `10.00` USD cap (your total: `50.00` USD); its independent audit is running, and no figure is quoted here until it confirms.
+
+**MV-125 Step 2**: re-checks two negative results with the support-checking model FactCG called in its published input format.
+
+## What the loop does meanwhile
+
+It audits the two runs of item 5 and reports each when its audit confirms; finishes and audits MV-123's freeze; and applies the private repetition cut-off to public text unchanged. It shows no page, opens no `test_half` and starts no formal gate run without your answer.
 
 ## Appendix: Sources
 
-Each row gives a figure or a claim of the main part and where it stands. `file:N` is a line of a tracked file at base `08cbc457`; a range is written "A to B". D-126 was recorded on `main` after that base: its lines are given for `docs/decisions.md` at `952a999d`. PR comments are on `TKontu/embed-write`. Nothing under `output/` was opened.
+Each row gives a figure or a claim of the main part and where it stands. `file:N` is a line of a tracked file at base `08cbc457`; a range is written "A to B". D-126 was recorded on `main` after that base: its lines are given for `docs/decisions.md` at `952a999d`. PR comments are on `TKontu/embed-write`. Nothing under `output/` was opened. Revised after the independent review of PR #1654 (one material and six minor points); state as of 2026-12-19 06:08Z.
 
 ### Opening lines and reply sheet
 
@@ -111,6 +104,7 @@ Each row gives a figure or a claim of the main part and where it stands. `file:N
 | A touchpoint at about `60 %` certainty, not ground truth; decides nothing alone | `docs/decisions.md:1488`; `docs/todo-09-corpus.md:1274` |
 | 30 to 45 minutes | `docs/todo-09-corpus.md:1270`; `docs/decisions.md:1794` |
 | Held offline until the operator answers | `docs/todo-09-corpus.md:1273`; `docs/decisions.md:1621` |
+| If you change a category, the scheme is revised before item 2 (the planner's reading) | `docs/decisions.md:1794` (the risk D-121 names) |
 
 ### 2. Opening `test_half` (MV-123 Step 2)
 
@@ -173,6 +167,7 @@ Each row gives a figure or a claim of the main part and where it stands. `file:N
 | OOD-05 Step 2: about `5.50` USD, run cap `10.00` USD, total cap `50.00` USD | `docs/todo-01-experiments.md:542`; `docs/decisions.md:1765` |
 | OOD-05 Step 2 is started (lane `R313/A576`) | the assignment packet; the tracked row at the base still reads "not started" (`docs/todo-01-experiments.md:542`) |
 | MV-125 Step 2 is started (lane `R313/A575`) and re-checks two negatives with FactCG in its published format | `docs/todo-09-corpus.md:1287`; `docs/todo-09-corpus.md:1280` |
+| OOD-05 Step 2 has ended and is in audit (PR #1652); no figure quoted | PR #1652; lane result of R313/A576 |
 
 ### What the loop does meanwhile
 
