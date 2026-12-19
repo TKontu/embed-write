@@ -13,7 +13,8 @@ project bootstrapped (`.agent/config.toml` present with a model table, see [Mode
 ## How a round turns over
 
 1. The supervisor opens tab `round-planner-<repo>`, starts
-   `claude --model <planner model> --session-id <new uuid>` as Herdr agent `round-planner-<repo>`, and submits the round prompt: takeoff, then one full round.
+   `claude --model <planner model> --session-id <new uuid>` as Herdr agent `round-planner-<repo>`,
+   and submits the round prompt: takeoff, then one full round.
 2. The orchestrator's last action is `round_supervisor.py complete --outcome continue`. It refuses
    unless `HANDOFF.md` was written this round and passes `python3 scripts/round.py check-handoff`.
    Herdr's `idle` is never taken as completion, because an orchestrator waiting on CI is idle too.
@@ -80,7 +81,7 @@ dry run.
 
 **Round kinds and models (D-128).**
 - No round is scheduled on the strong model. **Normal** and **diagnosing** rounds (below) use the default model.
-- A **stuck** round is the one use of the strong model by the supervisor (`[supervisor] strong_model` in `.agent/config.toml`; unset, it is the `consult` model of the table, else the planner's). It runs once, after a default-model diagnosing round left the breaker tripped or itself asked to halt, with a preamble saying so. If it fails too, the supervisor halts; if it ends with a wait, a later failed diagnosis halts. Only an advance of the default branch allows another. A halt for a reached goal or an owed operator decision never leads to one. If the strong-model start fails, the round starts on the default model with the same preamble.
+- A **stuck** round is the one use of the strong model by the supervisor (`[supervisor] strong_model` in `.agent/config.toml`; unset, it is the `consult` model of the table, else the planner's). It runs once, after a default-model diagnosing round left the breaker tripped or itself asked to halt, with a preamble saying so. If it fails too, the supervisor halts; if it ends with a wait, a later failed diagnosis halts. Only an advance of the default branch allows another, also after a supervisor restart. A halt for a reached goal or an owed operator decision never leads to one. If the strong-model start fails, the round starts on the default model with the same preamble.
 - Every other round uses `[supervisor] default_model` (default `claude-opus-5-5`), passed as `--model` (D-127). The round prompt names it for Claude lanes too: a session started without a model inherits the user's own default.
 - Reviews and audits, those of high-risk PRs included, run on the default model in a fresh session. For an epistemic or fundamentally critical question that affects much of the project downstream, the planner may make one bounded call through the `fable-consult` agent, its only way to that model, with its reason recorded.
 
@@ -252,11 +253,13 @@ therefore names a model at every launch, from one table in `.agent/config.toml`
 
 | Role | Used for |
 |---|---|
-| `planner` | the round's orchestrator, every round, diagnosing ones included; a stuck round (D-128) runs on `strong_model` |
+| `planner` | the round's orchestrator, every round, diagnosing ones included; a stuck round (D-128) runs on `strong_model`, or on `consult` when that is unset |
 | `increment` | executor lanes, fixes, reviews |
 | `watch` | CI polling, lookups, small chores |
-| `consult` | one deliberate question when the loop is badly stuck or a critical question is open; never a round, a lane, a review or anything scheduled |
+| `consult` | one deliberate question when the loop is badly stuck or a critical question is open; never a planned round, a lane, a review or anything scheduled. The one round it may run is a stuck one (D-128), when no `strong_model` is set |
 
+- **`agy`.** No decision yet names its `consult` model for a whole round. Record one, or set
+  `strong_model`, before `agy` runs the loop again.
 - **At launch.** `run`, `up` and `run --dry-run` refuse, before anything starts, a config that is
   missing, unreadable or without this table, and a planner model the table does not list. The refusal
   names the file and the reason; `run` and `up` also post it once as an `issue` in the news. A
