@@ -1881,6 +1881,20 @@ expert judged anything; none is gate evidence.
 - **Whose this is:** the planner's (D-031). **Unchanged:** I1–I9, D-023, D-034, D-069, D-081, D-089, D-110, D-116, D-119, D-120, D-121, and the rule that nothing of `test_half` is read before the operator's word.
 - **Overturn:** the operator any item; the loop manager any planner choice (D-031).
 
+## D-129 — MV-123's verdicts are read on every planned sentence; the sentences MV-42 did not read stand beside them (2026-12-19, planner, supervised round 258; delegated, D-031)
+
+*(Placed beside D-126, which it amends. D-128 is reserved for PR #1660.)*
+
+- **What happened:** lane `R313/A582` measured from counts in tracked records alone that D-126 item 2's primary population (planned sentences MV-42 did not read) would hold about `1,035` sentences and need about `1,530`, so the single run would very likely read `underpowered`. The independent D-034 re-audit of PR #1655 (`claude-opus-5-5`, `issuecomment-7862871883`) confirmed it with its own simulation (`977`; none of `200` sets reached the floor). Nothing of `test_half` was opened for either estimate.
+- **Decided (replaces D-126 item 2's primary population; its plan of `84` sentences for each document stands):**
+  1. Primary is **every planned sentence**. The floor of `1,000` agreed roles and OOD-01's three rules read it.
+  2. The unread sentences, the read ones, and both main readings without MV-33's documents are reported beside it in full. The three rules are also shown on the unread sentences, without the floor, and no summary reads them.
+  3. The contrast read minus unread is taken for the model's role kappa and for the kappa between the two readers. If the lower end of either interval is above `0`, the caution `read_sentences_score_higher` is quoted with every verdict. Differences under about `0.06` cannot be seen.
+- **Why:** MV-42 gave the model no training label and used other readers; what it can have shaped is the scheme, which the contrast tests as far as the data allow. Expected half-width of the role kappa's interval about `0.034` on `29` documents, against about `0.048` on `17` with a lower floor. A plan drawn only from unread text would lose about `11` short documents and leave OOD-01's plan.
+- **Who was asked:** the lane and the auditor recommend this option independently of each other, both on Opus; the Fable limit is out, and a one-shot design is not left waiting for it.
+- **Whose this is:** the planner's. The freeze is taken again (`v3`) and audited again before the operator is asked to start the run. **Unchanged:** D-126 items 1, 3, 4 and 5, D-119, D-121, and the rule that nothing of `test_half` is read before the operator's word.
+- **Overturn:** the operator any item; the loop manager any planner choice (D-031).
+
 ## D-127 — Every round, lane and subagent names its model; Fable only where it is chosen (2026-12-19, operator ruling via loop-manager, 06:06Z)
 
 - **Ruling (operator's words):** "Ensure we are not using fable nondeliberatly in the loop."
