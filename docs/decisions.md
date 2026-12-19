@@ -2073,3 +2073,17 @@ expert judged anything; none is gate evidence.
 - **Added, local and free:** do Qwen's and Gemma's own labels move when the chunk limits move? MV-127's repeat sends the same chunks again and cannot show it. After MV-127's round 1 requests have ended, a seeded tenth of its chunks is read again with the limits shifted by five sentences, in the present wording. Reported; it changes nothing in MV-127.
 - **Limit:** repeating measures steadiness, not correctness.
 - **Overturn:** the loop-manager (D-031).
+
+## D-140 — An invalid reading of the definition round ends too: a fixed fallback, one repair, then M, stated as not measured (2026-12-19, planner, supervised round 261, on the D-034 audit of PR #1665; delegated, D-031; completes D-133 item 5, before any reading)
+
+- **The gap (audit, `issuecomment-7866577681`, finding B1):** for an invalid run the freeze said "repair it, read the same sentences again". The frozen commands cannot do that: answered requests are skipped, and a request that does not parse fails again at temperature `0`. The rule then asks for a repeat without end, while D-133 item 5 wants an end in every case, and the score shows its figures, so a repair chosen later would be chosen after seeing them. A sentence counts only if six answers parse. From the failure rates of older wordings the auditor simulates a `6` to `27 %` chance of falling below the `95 %` bar; the real rates of the new wordings are unknown.
+- **Decided, the same for every wording, mark and reader:**
+  1. **Fallback inside the reading.** A request that has not parsed after its three attempts is asked again in two halves, and a half that fails sentence by sentence, with the same section and wording. What still fails is unanswered. The number of requests split is reported for each wording and reader, and the agreement without them is given beside, deciding nothing, because the neighbours in a request can move an answer (D-139).
+  2. **Too few answers after that: no second reading.** It would fail in the same way.
+  3. **A reader that repeats less than `90 %` of its roles** reads all of that round's role requests once more, both passes and all wordings, into new files. Only the new reading counts, the old one is kept. Once for each reader and round.
+  4. **Still invalid: the round ends.** After round 1, M is frozen, both marks keep their present wording, `epistemic_certainty` becomes the word list, no label is merged and there is no round 2. After round 2, the best of round 1 stays. M is D-133's default and holds only what the ruling asks for in any case.
+  5. **Such an end is called "not measured".** The record and the page say that this round gives no agreement figure for the wording, and show the earlier figures as those of another wording. The operator sees it before the scheme is frozen (D-132 item 3).
+  6. **The score of an invalid run shows and stores only the answered and the repeated shares,** under a name of its own, and nothing about agreement.
+  7. **C must also get at least `85 %` of the nine 1(c) cases right, taken alone** (`8` of `9`, as M must), beside its bar on all `84`. Without this it could pass while failing all nine (finding A2). It holds for C2 too.
+- **How it reaches the freeze:** Planner Amendment 2 to lane A587, then an audit of the difference, then the merge. No sentence has been read by a reader.
+- **Overturn:** the loop-manager (D-031); the operator for D-132.
