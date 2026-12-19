@@ -1,7 +1,7 @@
 {
   "status": "frozen",
   "row": "MV-133",
-  "decision": "D-147 (D-138, D-139, D-145, D-146)",
+  "decision": "D-147, D-149 (D-138, D-139, D-145, D-146)",
   "gate": "d147_claude_judge",
   "provisional": true,
   "not_a_gate_pass": true,
@@ -65,7 +65,8 @@
   ],
   "settings": [
     "Temperature: both models accept only the default, 1; any other value returns a 400, and with this API version the field itself does. So it is not sent, and both answer at the documented default, not near 0.",
-    "The same 128 tokens for a reply as MV-132. No system prompt, no tools, one message.",
+    "At most 1024 tokens for a reply (D-149), where MV-132's first module has 128; the parser is the same, so a reply without a plain label is still no answer. Replies longer than 128 tokens are counted. No system prompt, no tools, one message.",
+    "Thinking (D-149): a thinking block with text in it, also a redacted one, a thinking tag in the reply, or more than 4 thinking tokens. An empty block is none. The provider leaves the text out of such blocks by default, so the count decides; it is stored for every reply that has one.",
     "Cache: the request asks for the five-minute cache of the whole prompt. The text stays the same, and the provider documents that the cache has no effect on the answer. Equal reads follow each other, so two of three can be read from it.",
     "No fallback to another model after a refusal: only two ids are allowed. A refused read has no answer and is not sent again.",
     "Plain http like MV-132, not the provider's package: that package looks for a key in the environment by itself, and it repeats requests that the ledger would not see."
@@ -81,6 +82,8 @@
     "https://platform.claude.com/docs/en/models/haiku-5-5/migration-guide",
     "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
     "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+    "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
+    "https://platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost",
     "https://platform.claude.com/docs/en/api/errors",
     "https://platform.claude.com/docs/en/api/rate-limits"
   ],
@@ -97,7 +100,44 @@
     ]
   },
   "reads": 3,
-  "max_reply_tokens": 128,
+  "max_reply_tokens": 1024,
+  "thinking_tokens_most": 4,
+  "errors": {
+    "cut": {
+      "fault": "ours",
+      "why": "the reply limit is ours"
+    },
+    "other stop": {
+      "fault": "ours",
+      "why": "nothing in the request asks for a stop sequence, a tool or a pause, and the freeze checks the length"
+    },
+    "unreadable": {
+      "fault": "ours",
+      "why": "no reply in the documented form came back"
+    },
+    "thinking": {
+      "fault": "ours",
+      "why": "the setting that turns thinking off did not work"
+    },
+    "http": {
+      "fault": "ours",
+      "why": "the provider calls the request bad"
+    },
+    "empty": {
+      "fault": "the model",
+      "why": "it ended its turn without a word; the provider documents that this happens"
+    },
+    "refusal": {
+      "fault": "the model",
+      "why": "it or its safety check declined; no setting of ours changes that"
+    },
+    "no plain label": {
+      "fault": "the model",
+      "why": "a whole reply came back and the parser finds no label; stored without an error"
+    }
+  },
+  "technical_end": "trial failed, technical",
+  "changed_after": "The reply limit and what counts as thinking were set by D-149 after the first trial of two judges of MV-132 had failed, and before any request to Claude.",
   "attempts_a_read": {
     "trial": 1,
     "other": 3
@@ -188,21 +228,25 @@
     "row_estimate_usd": 60.17,
     "if_the_cache_works_usd": 27.69,
     "if_the_cache_never_hits_usd": 75.08,
+    "every_reply_at_the_limit_adds_usd": 27.1,
+    "largest_reservation_usd": 0.1113,
+    "all_reservations_usd": 215.73,
     "key_stop_usd": 100.0,
     "stop_times_the_estimate": 3.0,
     "tokens_per_byte": 0.4,
     "reply_tokens": 20,
     "basis": "The provider says that 1 million tokens are about 2.5 million characters on the present tokenizer: 0.40 tokens a character, taken for a byte. MV-132 took 0.25 for its judges. The trial measures the real figure.",
-    "rule": "key_stop_usd holds for every row that uses the key, counted in one ledger before each request. cap_usd is a stop against a runaway for each model and phase of this row. A request is reserved at one token a byte at the price of writing the cache, which no bill can pass, and settled at the reported tokens."
+    "rule": "key_stop_usd holds for every row that uses the key, counted in one ledger before each request. cap_usd is a stop against a runaway for each model and phase of this row. A request is reserved at one token a byte at the price of writing the cache, which no bill can pass, and settled at the reported tokens. Each model has one request open at a time, so never more than its largest reservation is held above what was spent: all_reservations_usd is never held at once, and no model is stopped for money in an ordinary run."
   },
   "binds": [
     "Merge the audited head only, and run every command from one worktree whose base passes verify-freeze.",
     "Nobody opens a file under run/ before MV-127's wording is final, and no one who writes or audits a wording ever does.",
-    "After the admission, report the tokens a byte and the tokens read from the cache. If none were, the two uses cost up to a quarter more than the estimate: tell the planner before use-one.",
+    "If score-admission ends with \"trial failed, technical\", nothing is closed and nothing is asked anew: the planner decides. One repair at most, by a module of its own, or that model is given up with --close.",
+    "After the admission, report the replies longer than 128 tokens, the tokens a byte and the tokens read from the cache. If nothing was read from the cache, the two uses cost up to a quarter more than the estimate: tell the planner before use-one.",
     "No score command runs beside a reading command. End a run with SIGTERM; the same command resumes.",
     "Give a ruling of the planner on round 1 of MV-127 to use-two here as it was given to MV-132.",
     "Sonnet reads P, M and C. If MV-127 ends with C2, Sonnet has no figure for it; that would need a ruling and money.",
-    "score-uses waits for MV-132's result. --without-mv132 only if the planner says so: the result is written once.",
+    "MV-132 has two modules (D-149). Its result is the one in its folder second/ once that module is frozen. score-uses waits for it. --without-mv132 only if the planner says so: the result is written once.",
     "Every later row that uses this key spends through KeyLedger and this one file."
   ],
   "step2_commands": [
@@ -213,7 +257,7 @@
     },
     {
       "condition": "the admission has ended for both models; give up one that will not answer again with --close <model>",
-      "check": "the command refuses and names the model that is open",
+      "check": "the command refuses and names the model that is open; if it ends with \"trial failed, technical\", the planner decides",
       "command": "/work/gpuqueue/bin/gq run -c cpu:1 -e 5m -n \"embed-write MV-133 score-admission\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 /work/embed-write/.venv/bin/python -m experiments.d147_claude_judge score-admission"
     },
     {
@@ -228,11 +272,11 @@
     },
     {
       "condition": "MV-127's wording is final, round 2 included; both uses have ended, or what is open is given up with --close; MV-132 has its result or kept no judge. Where the planner rules on a round, add --ruling with one of round-1-not-measured, round-2-not-measured, round-2-not-approved",
-      "check": "ls /work/embed-write/output/moves/mv132-r313/results.json; the command refuses and names what is open",
+      "check": "ls /work/embed-write/output/moves/mv132-r313/second/results.json; the command refuses and names what is open",
       "command": "/work/gpuqueue/bin/gq run -c cpu:2 -e 10m -n \"embed-write MV-133 score-uses\" -- env PYTHONPATH=. OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /work/embed-write/.venv/bin/python -m experiments.d147_claude_judge score-uses"
     }
   ],
   "code_sha256": {
-    "experiments/d147_claude_judge.py": "5392e3f7f63150281a858b366e55053671303bdd911ef7dbf2f04bb3d5bf30e2"
+    "experiments/d147_claude_judge.py": "85c94638ace130cbf179491a51eae37e453a742b760e762aac78dd76520a684d"
   }
 }
