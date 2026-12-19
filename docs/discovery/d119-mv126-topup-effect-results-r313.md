@@ -1,11 +1,11 @@
 # MV-126 · Does the public top-up set make the role model better? Step 2 results
 
-> **Standing (D-034, D-110, D-112, D-115, D-119):** LLM-built and provisional, `$0.00` USD, local and offline. No expert or operator judgment, not a gate pass, and it decides nothing for MV-33, MV-43, MV-44 or MV-46. The locked private `test_half` is not read; only its list of document ids is compared. Awaiting the D-023 clean-room audit.
+> **Standing (D-034, D-110, D-112, D-115, D-119):** LLM-built and provisional, `$0.00` USD, local and offline. No expert or operator judgment, not a gate pass, and it decides nothing for MV-33, MV-43, MV-44 or MV-46. The locked private `test_half` is not read; only its list of document ids is compared. The D-023 clean-room audit recomputed every figure with 0 differences and asked for the after-the-fact notes below (PR #1671).
 
 - **Row and lane:** MV-126 Step 2 of `docs/todo-09-corpus.md`, lane `R313/A585`, Claude Code CLI, Claude Opus 5.5, pinned base `6c058e25b93830806961169da6f492e96b5a8795`.
 - **Frozen by:** `docs/discovery/d119-mv126-topup-effect-r313.md` and `experiments/preregistration/d119_mv126_topup_effect.json`, audited in PR #1661. No frozen file was changed.
 
-**Plain reading: partly, and at a price.** With this set added, the recipe assigns roles better on public sections it was not trained on (+0.0357, 95 % interval +0.0049 to +0.0720), and private text loses no more than the margin of 0.02. But one mark, `comparative_or_contrastive`, gets clearly worse on public text (-0.1220). And over all public sentences, reading (c), the role gain is absent (+0.0005).
+**Plain reading: partly, and at a price.** With this set added, the recipe assigns roles better on public sections it was not trained on (+0.0357, 95 % interval +0.0049 to +0.0720), and private text loses no more than the margin of 0.02. But one mark, `comparative_or_contrastive`, gets clearly worse on public text (-0.1220). And over all public sentences, reading (c), the role gain is absent (+0.0005). The role gain is also fragile: without one failed model of the 15, its interval would include 0 (see Training).
 
 ## Pre-registered verdicts
 
@@ -28,7 +28,7 @@ Verbatim from `results.json`. The rules are in the frozen record.
 | `private_loss_excluded` | `true` |
 | `private_loss` | `false` |
 
-- **Role:** the lower end is above 0 on (b) (+0.0049) and above the margin on (a) (-0.0138). That meets the frozen rule, narrowly on (b).
+- **Role:** the lower end is above 0 on (b) (+0.0049) and above the margin on (a) (-0.0138). That meets the frozen rule, narrowly on (b): checked after the fact, the lower end falls to 0 or below when any one of 3 of the 15 models is left out (see Training).
 - **Marks:** one of the 14 differences read by this verdict has its upper end below the margin: `comparative_or_contrastive` on (b), -0.1871 to -0.0666. One is enough for `marks_harmed`.
 - **The two verdicts stand side by side.** Neither cancels the other, and the freeze defines no combined verdict.
 - **"Helps" and "harmed" describe the recipe with this set, not the labels.** See the limits below.
@@ -103,7 +103,7 @@ Read by no verdict. Sixteen intervals are shown without a correction for looking
 | `provide_background_or_context` | 153 | 890 | 37 | 0.6967 [0.6238, 0.7560] | 0.7303 [0.6592, 0.7977] | +0.0336 | [-0.0330, +0.1036] |
 
 - **The gain on (b) is small and its interval wide.** It may be close to nothing or twice as large.
-- **Reading (c) does not show it.** (c) holds the 890 sentences of (b) and 1,281 more from the 140 sections that carry top-up rows. There the opposite was to be expected, since the new models saw those sections. No verdict reads (c) and the cause was not looked into, but the gain should not be quoted without it.
+- **Reading (c) does not show it.** (c) holds the 890 sentences of (b) and 1,281 more from the 140 sections that carry top-up rows. There the opposite was to be expected, since the new models saw those sections. What happened there, counted after the fact by the audit: -0.0241 [-0.0513, +0.0060] on those 1,281 sentences, which cancels the gain on (b). No verdict reads (c) and the cause was not looked into, but the gain should not be quoted without it.
 - **Prose is open.** STEM gains +0.0494; prose shows -0.0100 with an interval from -0.0805 to +0.0500, from 216 sentences in 10 documents.
 - **Private text:** -0.0068, from -0.0138 to +0.0015. This excludes a loss beyond the margin, not a small loss.
 - **Single roles:** on (b) the largest change is `propose_or_recommend`, 0.5391 to 0.7751, on only 44 positives. `explain_mechanism_or_cause` is the only other interval that excludes 0. `compare_or_contrast` is lower on both readings (-0.0429 and -0.0536), with intervals that include 0.
@@ -140,7 +140,8 @@ The top-up set holds no mark label and gives the mark heads no loss. They can mo
 - **`cites_source` is also lower on public text:** -0.0286, from -0.0496 to -0.0073. That is below 0 but not beyond the margin.
 - **All 7 marks have a lower point estimate on (b).** None of the 14 intervals lies above 0.
 - **The other marks are not shown to be unharmed.** A loss beyond the margin is excluded for 5 of the 14 differences, all on private text. For rare marks the margin is nearly out of reach on (b).
-- **The weak seed of fold 1 is not the cause** of the fall: there this mark uses three seeds with a training agreement of exactly 1.0.
+- **The reference for the fallen mark is itself weak.** On public text the two local readers agree on `comparative_or_contrastive` at a kappa of only 0.598 (D-134). This does not explain the fall, since both models are read against the same labels.
+- **The failed seed of fold 1 is not the cause** of the fall: there this mark uses three seeds with a training agreement of exactly 1.0.
 - **The cause is not known.** The shared encoder gets about half of its updates from sections that train the role head only. That is a possible reason, not a tested one.
 
 ## Training
@@ -188,7 +189,19 @@ The top-up set holds no mark label and gives the mark heads no loss. They can mo
 
 - **16 fits ran, one of them a replacement** (seed `84004`, fold 1). MV-84 needed no replacement in its 15 fits. No fold crashed and none was run again.
 - **Why it was needed:** in fold 1, seed `84001` started badly. At epoch 12, where the frozen rule judges, 7 mark heads still had at least 95 % of the loss of a constant guess. They use seeds `84002` to `84004`; `role`, `boosted` and `quantified` keep `84001`.
-- **Two weak members count under the frozen rule.** That seed reached a training agreement of 0.9149 on `role` and 0.8832 on `quantified`, against 1.0 in almost every other case. `quantified` passed the stall bar narrowly, at 0.931 of the constant-guess loss. Both are above the frozen floor of 0.60. Each is one of three seeds in fold 1's part of (a) and one of 15 models in (b). How much this moves the new figures was not measured.
+- **One failed model counts under the frozen rule, for `role` and `quantified`.** In training, that seed reached a training agreement of 0.9149 on `role` and 0.8832 on `quantified`, against 1.0 in almost every other case. `quantified` passed the stall bar narrowly, at 0.931 of the constant-guess loss. Both are above the frozen floor of 0.60. Each is one of three seeds in fold 1's part of (a) and one of 15 models in (b). On text it was not trained on, it collapsed:
+
+  | Fold 1, seed 84001 | This model | Same fold, the two other seeds | MV-84, same fold and seed |
+  | --- | ---: | ---: | ---: |
+  | `role`, private held-out | 0.209 | 0.726, 0.724 | 0.725 |
+  | `role`, clean public | 0.114 | 0.693, 0.683 | 0.677 |
+  | `quantified`, private held-out | 0.235 | 0.921, 0.923 | 0.927 |
+
+- **How much the role gain rests on single models (after the fact, by the D-023 audit, from the stored predictions; read by no verdict and replacing none):**
+  - Without that one model, (b) is +0.0318 [-0.0012, +0.0690], which the frozen rule would read as `no_clear_difference`. (a) is then -0.0029 [-0.0100, +0.0045].
+  - Leaving out one of the 15 models at a time, the lower end on (b) is at or below 0 in 3 of 15 cases: fold 0 seed 84002, fold 1 seed 84001, fold 3 seed 84003.
+  - The frozen bootstrap seed gives a high lower end: +0.0049, against +0.0002 to +0.0039 over 20 other seeds. It stays above 0 in all of them.
+  - The effect of replacing the failed model for `role` is unknown, because seed 84004's role predictions were not stored.
 - **Convergence:** 145 of the 150 selected head slots reach a training agreement of exactly 1.0. The models have memorised their training labels, as MV-84's did. This says nothing about new text.
 - **Time:** 35,936.0 s of fitting, 9.98 card hours, against the 13.4 expected. One fit took 1,985 to 2,726 s. Peak memory was 7,852 MB.
 - **Updates rose 1.85 to 2.00 times** (column "Ratio").
@@ -202,12 +215,13 @@ The top-up set holds no mark label and gives the mark heads no loss. They can mo
 - **An answer for a later scheme.** D-132 (2026-12-19, after this freeze) finds that the top-up rows and the private rows follow two different role wordings, and reopens the definitions. This result holds for the present labels only.
 - **Transfer to new public documents.** Reading (b) shares its documents with the top-up set.
 - **Seed noise.** The intervals cover which documents were drawn, not which seeds were trained.
+- **A set like ordinary text.** The top-up set is cue-enriched: cue words steered which sentences were chosen. So no threshold or temperature is fitted on it.
 - **Weight of a label.** The role loss is a mean over the labelled sentences of a section, so one top-up label weighs more than one private label.
 
 ## Proposed follow-up, not run
 
 - **The fold-0 control `topup_equal_updates`** of the runbook: the same set with fewer epochs, so that the updates match MV-84's. The freeze names both a help and a harm as reasons to run it. It needs its own freeze and three more fits, and one fold cannot repeat the 15-model mean of (b).
-- **For the planner:** as trained here, a checkpoint with this set would trade a small role gain for a clear loss on one mark. D-132 also holds any retraining until the definitions are closed.
+- **For the planner:** as trained here, the 15-model mean trades a small, fragile role gain on clean public sections for a clear loss on one mark. The gain of a single checkpoint was not measured. This is no ground for a production freeze. D-132 also holds any retraining until the definitions are closed.
 
 ## Runs
 
