@@ -561,7 +561,8 @@ class StateTests(unittest.TestCase):
                 sup = rs.Supervisor(STRONG, (), self.launcher([], []))
                 sup.t = rs.Tracker(main_at_start=before, strong_used=True, stuck=stuck, diagnosing=stuck)
                 self.begin(sup, 2, sha)
-                self.assertEqual((sup.t.strong_used, sup.t.main_at_start), (used, sha))
+                # LP-24 (1): a failed probe keeps the last known main, else the next one looks like an advance
+                self.assertEqual((sup.t.strong_used, sup.t.main_at_start), (used, sha or before))
 
     def test_the_kind_of_a_round_survives_a_supervisor_restart(self):
         # LP-23 (5): an adopted stuck round was taken for a normal one, and its model reported
@@ -583,6 +584,89 @@ class StateTests(unittest.TestCase):
                 if kind == "stuck":  # and it does not buy a second strong round
                     asked = rs.Action("halt_requested", "x", cause="other")
                     self.assertEqual(rs.between_rounds(CFG, again.t, asked, None, now=T0).kind, "halt")
+
+    def restart(self, sha, cfg=STRONG):
+        """`run` after a restart between rounds (no planner agent), up to the start of its first round."""
+        sup = rs.Supervisor(cfg, (), self.launcher([], []))
+        with (
+            mock.patch.object(rs.Supervisor, "preflight"),
+            mock.patch.object(rs.Supervisor, "pin_model"),
+            mock.patch.object(rs.Supervisor, "step", return_value=False),
+            mock.patch.object(rs.time, "sleep"),
+            mock.patch.object(rs, "main_sha", lambda _r: sha),
+        ):
+            sup.run(allow_other=False)
+        return sup
+
+    def after_a_failed_diagnosis(self, sup):
+        """What follows when a diagnosing round on the default model asks to halt."""
+        t = rs.dataclasses.replace(sup.t, diagnosing=True, stuck=False)
+        route = rs.between_rounds(CFG, t, rs.Action("halt_requested", "x", cause="other"), None, now=T0)
+        return "halt" if route.kind == "halt" else rs.round_kind(t)
+
+    def test_a_restart_between_rounds_neither_buys_nor_loses_a_strong_round(self):
+        # LP-24 (1): adopt() returned before it read the flag, so every restart freed the round
+        for shas, used in (
+            (["a"], True),
+            (["a", "a"], True),
+            (["b"], False),  # main moved while the supervisor was down
+            ([""], True),
+            (["", "a"], True),  # a failed look-up hides neither a standstill
+            (["", "b"], False),  # nor an advance
+        ):
+            for cfg in (STRONG, rs.dataclasses.replace(STRONG, runner="agy")):
+                with self.subTest(shas=shas, runner=cfg.runner):
+                    spent = rs.Supervisor(STRONG, (), self.launcher([], []))
+                    spent.t = rs.Tracker(main_at_start="a", diagnosing=True, stuck=True, strong_used=True)
+                    self.begin(spent, 3)
+                    for sha in shas:
+                        sup = self.restart(sha, cfg)
+                    self.assertEqual(sup.t.strong_used, used)
+                    self.assertEqual(self.after_a_failed_diagnosis(sup), "halt" if used else "stuck")
+                    self.assertEqual(rs._load(self.tmp / "current.json")["strong_used"], used)
+
+    def test_a_restart_that_cannot_read_the_flag_takes_the_round_as_spent_until_main_moves(self):
+        old = {"round": 3, "session": "s", "tab": "t", "started": T0}
+        for content, sha, used in (
+            (None, "a", False),  # no file: no round was ever started here
+            (json.dumps({**old, "main_at_start": "a"}).encode(), "a", True),
+            (json.dumps({**old, "main_at_start": "a"}).encode(), "b", False),
+            (json.dumps(old).encode(), "a", True),
+            (b"{", "a", True),
+            (b"", "a", True),
+            (b"[]", "a", True),
+            (b"\xff", "a", True),
+            (b"{", "", True),
+        ):
+            with self.subTest(content=content, sha=sha):
+                path = self.tmp / "current.json"
+                path.unlink(missing_ok=True)
+                if content is not None:
+                    path.write_bytes(content)
+                sup = self.restart(sha)
+                self.assertEqual(sup.t.strong_used, used)
+                rs.after_round(CFG, sup.t, recycled=False, main_sha=sha or "a")
+                self.assertEqual(sup.t.strong_used, used)  # main has not moved
+                self.begin(sup, 2, sha or "a")
+                rs.after_round(CFG, sup.t, recycled=False, main_sha="c")
+                self.assertFalse(sup.t.strong_used)  # never lost for good
+
+    def test_a_failed_look_up_at_the_strong_rounds_start_does_not_free_it_at_a_restart(self):
+        # main moved in the diagnosing round, so the strong round's baseline is the moved main
+        sup = self.supervising([])
+        sup.t.diagnosing, sup.t.main_at_start, sup.fp_at = True, "a", rs.time.time()
+        rs._dump(self.tmp / "complete.json",
+                 {"round": 4, "outcome": "halt", "cause": "other", "reason": "x"})
+        sup.herdr.listed = []
+        with (
+            mock.patch.object(rs.time, "sleep"),
+            mock.patch.object(rs, "main_sha", side_effect=["b", ""]),
+            mock.patch.object(rs.loop_models, "audit", lambda *_a, **_k: []),
+        ):
+            self.assertTrue(sup.step())
+        self.assertEqual(rs.round_kind(sup.t), "stuck")
+        self.assertTrue(self.restart("b").t.strong_used)
+        self.assertFalse(self.restart("c").t.strong_used)
 
     def step_to_the_next_round(self, sup):
         rs._dump(self.tmp / "complete.json", {"round": sup.t.round, "outcome": "continue"})
@@ -2703,6 +2787,38 @@ class StartRefusalTests(unittest.TestCase):
         done = self.script("run", "--claude-arg=--model=fable")
         self.assertIn("refusing: fable is not a planner model", done.stderr)
         self.assertIn("fable is not a planner model", self.news()[0]["text"])
+
+    def test_a_dry_run_refuses_the_model_arguments_that_run_refuses(self):
+        # LP-24 (3): the dry run did not look at --claude-arg
+        self.write(self.TABLE)
+        for args in (["--claude-arg=--model=fable"], ["--claude-arg=--model", "--claude-arg=fable"],
+                     ["--claude-arg=-m", "--claude-arg=fable"], ["--agent-arg=--model=claude-fable-5-2"]):
+            with self.subTest(args=args):
+                shutil.rmtree(self.state, ignore_errors=True)
+                dry = self.script("run", "--dry-run", *args)
+                self.assertFalse(self.state.exists())
+                real = self.script("run", *args)
+                self.assertIn("is not a planner model", real.stderr)
+                self.assertEqual((dry.returncode, dry.stderr), (real.returncode, real.stderr))
+                self.assertFalse((self.root / "calls").exists())
+        done = self.script("run", "--dry-run", "--claude-arg=--model=opus")
+        self.assertNotIn("refusing", done.stderr)
+
+    def test_a_refusal_stands_when_its_note_cannot_be_written_or_the_news_read(self):
+        # LP-24 (4): red when the guard around the note in settle_models is removed
+        self.write(self.TABLE)
+        runs = self.root / ".agent-runs"
+        runs.write_text("not a directory")
+        unwritable = self.script("run", "--claude-arg=--model=fable")
+        runs.unlink()
+        self.state.mkdir(parents=True)
+        (self.state / "news.jsonl").write_bytes(b"\xff\n")
+        unreadable = self.script("run", "--claude-arg=--model=fable")
+        for case, done in (("unwritable", unwritable), ("unreadable", unreadable)):
+            with self.subTest(case=case):
+                self.assertEqual(done.returncode, 1)
+                self.assertTrue(done.stderr.startswith("refusing: fable is not a planner model"), done.stderr)
+                self.assertNotIn("Traceback", done.stderr)
 
     def test_a_readable_table_lets_the_start_go_on(self):
         self.write(self.TABLE)
