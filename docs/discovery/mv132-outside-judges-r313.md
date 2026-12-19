@@ -1,45 +1,42 @@
 # MV-132 Step 1: outside judges beside the definition round, frozen before any request
 
 - **Status:** frozen, waiting for its D-034 audit. No model was asked, cloud or local. No GPU. `0.00` USD.
-- **What it is:** everything Step 2 needs to ask DeepSeek, MiniMax-M3 and `kimi-k2.6` about public sentences of MV-127's round 1. LLM-built and provisional; no expert or operator judged a label.
+- **What it is:** everything Step 2 needs to ask DeepSeek and MiniMax-M3 about public sentences of MV-127's round 1. LLM-built and provisional; no expert or operator judged a label.
 - **It decides nothing about the wording.** MV-127's rule stays the only one (D-138 item 2).
-- **Row, rulings:** MV-132; D-138, D-139 (which holds where they differ), D-117, D-141, D-142 (card claims), D-143 (repeat shares). **Code:** `experiments/d138_outside_judges.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d138_outside_judges.py`. **Record:** `experiments/preregistration/d138_outside_judges.json`, sha256 `38771109096523c683af064d83b55196dece6b796271b9ea6d2f9637ab7e9b8d`. **Private output:** `output/moves/mv132-r313/`, now only `plan.json` (places, no text), sha256 `958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685`.
+- **Row, rulings:** MV-132; D-138, D-139 (which holds where they differ), D-117, D-141, D-142 (card claims), D-143 (repeat shares), D-144 (two judges). **Code:** `experiments/d138_outside_judges.py` (caller: its own command line; not wired into the product by design). **Tests:** `tests/test_d138_outside_judges.py`. **Record:** `experiments/preregistration/d138_outside_judges.json`, sha256 `3bbdc86920b37941c264c50192322ca1716261fdf3d104d4ff1526e90d7df79c`. **Private output:** `output/moves/mv132-r313/`, now only `plan.json` (places, no text), sha256 `958a2f946ee7176326a6f5bc808d9b9cce44c4697c346bb98206b396f2f7e685`.
 
-## 1. For the planner, before the audit
+## 1. Two judges, and what that costs
 
-1. **200 sentences do not fit for use one with two or three judges.** This is at the prices of the day with no cache discount, as D-139 asks. Admission is estimated at `6.11` USD for all three judges, which leaves `3.89`. A fifth of that is kept for use two.
+1. **Kimi (`kimi-k2.6`) is left out (D-144).** No request goes to it, no key of it is looked up, and it has no price, cap or command here. The first freeze of this row had three judges.
+   - **Why:** cost and retirement. Kimi would take `3.74` of the `6.11` USD that admission of three judges costs, and only 45 sentences would then fit for use one. Its provider plans to retire it at the end of December 2026 (its pages, read on 2026-12-19), so it could not serve a later row either.
+   - **What is lost:** a third, independent view. With two judges there is one judge pair. DeepSeek labelled the public top-up, so only MiniMax is independent of a model trained on that.
+2. **200 sentences now fit for use one with both judges**, at the prices of the day with no cache discount. Admission is estimated at `2.36` USD, which leaves `7.64`. A fifth of that is kept for use two.
 
    | Admitted | Sentences that fit for use one | 200 sentences cost | Use two costs | Whole row with 200 |
    | --- | --- | --- | --- | --- |
-   | all three | 45 | 13.75 | 2.86 | 22.72 |
-   | DeepSeek, MiniMax | 117 | 5.32 | 1.11 | 12.54 |
-   | DeepSeek, Kimi | 56 | 11.09 | 2.31 | 19.51 |
-   | MiniMax, Kimi | 56 | 11.09 | 2.31 | 19.51 |
-   | DeepSeek or MiniMax alone | 200 | 2.66 | 0.55 | 9.32 |
-   | Kimi alone | 73 | 8.43 | 1.75 | 16.29 |
+   | DeepSeek, MiniMax | 200 | 5.32 | 1.11 | 8.79 |
+   | DeepSeek or MiniMax alone | 200 | 2.66 | 0.55 | 5.58 |
 
-   **What the freeze does if nothing is changed:** it spends no more than `10.00`. Use one reads a seeded order, one sentence of every document in turn, until 200 sentences or until its part of the money is gone. The ledger settles at the reported tokens, with cached tokens at the cache price, so a discount that really comes buys more sentences. The size of that discount is not known. If a provider cached every repeated prompt and the shared instruction, about 94 % of the input would be cached and the row with 200 sentences and three judges would cost about 4.5 USD by calculation. In a dry run with fake judges where only the shared instruction counted as cached (5,500 tokens a prompt), the whole row with 200 sentences came to `7.58`; with nothing cached it stopped at 45 sentences and 10 pairs, at `9.99`.
-   **The choice:** (a) keep this rule, which I recommend; (b) raise the row's cap; (c) leave Kimi out, which alone takes `3.74` of the `6.11` for admission. (b) and (c) need an amendment of this freeze.
-2. **`kimi-k2.6` is about to be retired.** The provider's pages plan it for the end of December 2026, without an exact day, and the model is closed to accounts registered from November 2026. Step 2b waits for MV-127's rule and may come too late. A judge that is lost after admission is left out everywhere, and the end counts the judges that are left.
-3. **DeepSeek is `deepseek-flash`, not OOD-05's `deepseek-v4-pro`.** Both are offered. Flash costs `0.30` and `1.20` USD for a million tokens in and out at the peak price, against `1.32` and `3.96`. With the other model, admission alone would cost `5.18` instead of `1.18`, so the row would not fit. The repeat figures in D-138 (`0.8067`, `0.7354`) belong to `deepseek-v4-pro`, so they say little about this one.
+   **The margin is small.** The estimate takes `0.25` tokens a byte. The same calculation still gives 200 sentences at `0.27`, but 197 at `0.28`, 179 at `0.30` and 144 at `0.35`. The trial measures the real figure. If it is higher, the frozen rule holds: use one reads a seeded order, one sentence of every document in turn, until 200 sentences or until its part of the money is gone. A cache discount or DeepSeek's off-peak price would work the other way; neither is counted on.
+3. **DeepSeek is `deepseek-flash`, not OOD-05's `deepseek-v4-pro`** (accepted in D-144). Flash costs `0.30` and `1.20` USD for a million tokens in and out at the peak price, against `1.32` and `3.96`. With the other model, admission of DeepSeek alone would cost `5.18` instead of `1.18`. The repeat figures in D-138 (`0.8067`, `0.7354`) belong to `deepseek-v4-pro`, so they say little about this one.
 
 ## 2. The judges
 
 Read in the providers' own documentation on 2026-12-19. Prices are USD for a million tokens.
 
-| | DeepSeek | MiniMax | Kimi |
-| --- | --- | --- | --- |
-| Model id | `deepseek-flash` | `MiniMax-M3` | `kimi-k2.6` |
-| Host | `api.deepseek.com` | `api.minimax.io` | `api.moonshot.ai` |
-| Thinking | off by `thinking: disabled` | same field | same field |
-| Temperature | `0` sent | fixed at `1`, so not sent | fixed at `0.6`, sent |
-| Reply budget | `max_tokens` 128 | `max_completion_tokens` 128 | `max_completion_tokens` 128 |
-| Input / cached / output | 0.30 / 0.006 / 1.20 (peak) | 0.30 / 0.06 / 1.20 | 0.95 / 0.16 / 4.00 |
-| `system_fingerprint` | documented | not documented | shown for another model only |
+| | DeepSeek | MiniMax |
+| --- | --- | --- |
+| Model id | `deepseek-flash` | `MiniMax-M3` |
+| Host | `api.deepseek.com` | `api.minimax.io` |
+| Thinking | off by `thinking: disabled` | same field |
+| Temperature | `0` sent | fixed at `1`, so not sent |
+| Reply budget | `max_tokens` 128 | `max_completion_tokens` 128 |
+| Input / cached / output | 0.30 / 0.006 / 1.20 (peak) | 0.30 / 0.06 / 1.20 |
+| `system_fingerprint` | documented | not documented |
 
 The prices that the row took from iknosreview agree with this. The pages are listed in the record.
 
-**Open, and tested by the trial of Step 2a, not guessed:** whether MiniMax's replies really hold no thinking with the field set; which model name each reply gives; whether MiniMax and Kimi give a fingerprint; whether this account may still use `kimi-k2.6`, and its tier (the lowest allows 3 requests a minute); how many tokens a byte each provider counts. A reply that holds thinking, is cut or is empty is not a parsed reply, so a setting that does not work fails the trial. Names and fingerprints are reported and decide nothing.
+**Open, and tested by the trial of Step 2a, not guessed:** whether MiniMax's replies really hold no thinking with the field set; which model name each reply gives; whether MiniMax gives a fingerprint; how many tokens a byte each provider counts. A reply that holds thinking, is cut or is empty is not a parsed reply, so a setting that does not work fails the trial. Names and fingerprints are reported and decide nothing.
 
 ## 3. What a judge is asked
 
@@ -85,9 +82,9 @@ The local re-reading may use private rows. While it runs, the process refuses to
 | --- | --- |
 | No judge holds all three checks | no usable panel |
 | One does | one judge, reported alone; the word "panel" does not appear in its result |
-| Two or three do | a panel of two or three |
+| Both do | a panel of two, so one judge pair |
 | A figure cannot be computed, for any reason | that judge fails |
-| The money ends in admission | the judge it hits fails, the others go on |
+| The money ends in admission | the judge it hits fails, the other goes on |
 | The money ends in use one or two | what every judge has finished counts: an even, smaller sample |
 | A provider stops answering | the same command resumes; given up with `--close` or `--lost`, the judge no longer counts |
 | A run is open | the score refuses it and names what is open |
@@ -136,6 +133,7 @@ The decisions leave these open: 60 repeat sentences; 40 pairs; a fifth of the mo
 
 ## 12. Limits
 
+- With two judges there is one judge pair, and no third view where they differ (D-144).
 - A majority of models is not the truth, and they may share errors.
 - DeepSeek labelled the public top-up (OOD-05), so it is not independent of a model trained on that.
 - Nothing is said about private text.

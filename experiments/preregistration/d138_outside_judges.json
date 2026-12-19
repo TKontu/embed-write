@@ -1,7 +1,7 @@
 {
   "status": "frozen",
   "row": "MV-132",
-  "decision": "D-138, D-139",
+  "decision": "D-138, D-139, D-144",
   "gate": "d138_outside_judges",
   "provisional": true,
   "not_a_gate_pass": true,
@@ -69,39 +69,10 @@
         "whether a reply holds no thinking with the field set",
         "whether system_fingerprint is given"
       ]
-    },
-    "kimi": {
-      "model": "kimi-k2.6",
-      "host": "api.moonshot.ai",
-      "url": "https://api.moonshot.ai/v1/chat/completions",
-      "budget": "max_completion_tokens",
-      "body": {
-        "thinking": {
-          "type": "disabled"
-        },
-        "temperature": 0.6
-      },
-      "usd": {
-        "input": 0.95,
-        "hit": 0.16,
-        "output": 4.0
-      },
-      "sources": [
-        "https://platform.kimi.ai/docs/pricing/chat",
-        "https://platform.kimi.ai/docs/openapi.json",
-        "https://platform.kimi.ai/docs/api/models-overview.md",
-        "https://platform.kimi.ai/docs/pricing/limits"
-      ],
-      "says": "Deprecated: the provider plans to retire it at the end of December 2026, and it is closed to accounts registered from November 2026. Temperature is fixed at 0.6 with thinking off; any other value is an error.",
-      "open": [
-        "whether this account may still use the model",
-        "the account tier (the lowest allows 3 requests a minute)",
-        "the exact day of retirement",
-        "whether system_fingerprint is given"
-      ]
     }
   },
   "looked_up": "2026-12-19",
+  "left_out": "Kimi (kimi-k2.6) is not asked (D-144). It would take 3.74 of the 6.11 USD that admission of three judges costs, and its provider plans to retire it at the end of December 2026 (its pages, read on 2026-12-19). What is lost: a third, independent view. With two judges there is one judge pair, and DeepSeek labelled the public top-up (OOD-05), so only MiniMax is independent of a model trained on that.",
   "reads": 3,
   "max_reply_tokens": 128,
   "attempts_a_read": {
@@ -135,8 +106,7 @@
   "ends": [
     "no usable panel",
     "one judge, reported alone",
-    "a panel of two",
-    "a panel of three"
+    "a panel of two"
   ],
   "seeds": {
     "ood01": 132001,
@@ -207,12 +177,6 @@
         "prompt_bytes": 15556233,
         "estimate_usd": 1.1818,
         "cap_usd": 1.7727
-      },
-      "kimi": {
-        "requests": 628,
-        "prompt_bytes": 15556233,
-        "estimate_usd": 3.7448,
-        "cap_usd": 5.6173
       }
     },
     "use_one": {
@@ -227,12 +191,6 @@
         "prompt_bytes": 35090544,
         "estimate_usd": 2.6606,
         "cap_usd": 3.9909
-      },
-      "kimi": {
-        "requests": 1200,
-        "prompt_bytes": 35090544,
-        "estimate_usd": 8.43,
-        "cap_usd": 12.645
       }
     },
     "use_two": {
@@ -247,12 +205,6 @@
         "prompt_bytes": 7308033,
         "estimate_usd": 0.5539,
         "cap_usd": 0.8308
-      },
-      "kimi": {
-        "requests": 240,
-        "prompt_bytes": 7308033,
-        "estimate_usd": 1.7549,
-        "cap_usd": 2.6323
       }
     },
     "row_cap_usd": 10.0,
@@ -261,84 +213,40 @@
     "cap_times": 1.5,
     "tokens_per_byte": 0.25,
     "reply_tokens": 20,
-    "basis": "MV-78 measured 0.211 (Qwen) and 0.222 (Gemma) tokens a byte on 691 of these prompts; DeepSeek documents about 0.3 for an English character. 0.25 is taken for all three. The trial measures the real figure.",
+    "basis": "MV-78 measured 0.211 (Qwen) and 0.222 (Gemma) tokens a byte on 691 of these prompts; DeepSeek documents about 0.3 for an English character. 0.25 is taken for both. The trial measures the real figure.",
     "use_one_share": 0.8,
-    "admission_total_usd": 6.11,
+    "admission_total_usd": 2.36,
     "if_admitted": [
-      {
-        "judges": [
-          "deepseek",
-          "minimax",
-          "kimi"
-        ],
-        "left_after_admission_usd": 3.89,
-        "use_one_fits": 45,
-        "use_one_200_usd": 13.75,
-        "use_two_usd": 2.86,
-        "row_total_for_200_usd": 22.72
-      },
       {
         "judges": [
           "deepseek",
           "minimax"
         ],
-        "left_after_admission_usd": 3.89,
-        "use_one_fits": 117,
+        "left_after_admission_usd": 7.64,
+        "use_one_fits": 200,
         "use_one_200_usd": 5.32,
         "use_two_usd": 1.11,
-        "row_total_for_200_usd": 12.54
-      },
-      {
-        "judges": [
-          "deepseek",
-          "kimi"
-        ],
-        "left_after_admission_usd": 3.89,
-        "use_one_fits": 56,
-        "use_one_200_usd": 11.09,
-        "use_two_usd": 2.31,
-        "row_total_for_200_usd": 19.51
-      },
-      {
-        "judges": [
-          "minimax",
-          "kimi"
-        ],
-        "left_after_admission_usd": 3.89,
-        "use_one_fits": 56,
-        "use_one_200_usd": 11.09,
-        "use_two_usd": 2.31,
-        "row_total_for_200_usd": 19.51
+        "row_total_for_200_usd": 8.79
       },
       {
         "judges": [
           "deepseek"
         ],
-        "left_after_admission_usd": 3.89,
+        "left_after_admission_usd": 7.64,
         "use_one_fits": 200,
         "use_one_200_usd": 2.66,
         "use_two_usd": 0.55,
-        "row_total_for_200_usd": 9.32
+        "row_total_for_200_usd": 5.58
       },
       {
         "judges": [
           "minimax"
         ],
-        "left_after_admission_usd": 3.89,
+        "left_after_admission_usd": 7.64,
         "use_one_fits": 200,
         "use_one_200_usd": 2.66,
         "use_two_usd": 0.55,
-        "row_total_for_200_usd": 9.32
-      },
-      {
-        "judges": [
-          "kimi"
-        ],
-        "left_after_admission_usd": 3.89,
-        "use_one_fits": 73,
-        "use_one_200_usd": 8.43,
-        "use_two_usd": 1.75,
-        "row_total_for_200_usd": 16.29
+        "row_total_for_200_usd": 5.58
       }
     ],
     "rule": "Use one reads the seeded order until 200 sentences or until its part of the money is gone; the ledger settles at the reported tokens, cached ones at the cache price. No discount is counted on in this table."
@@ -413,7 +321,7 @@
     "experiments/open_labels.py": "c55ca51207d909c49a8e14aea623efb47cad1fafa36998f2587e8fc12bc36a91",
     "service/network_guard.py": "f9e0031586e474adb009ec9b4641de92a7e09d9b0f8b77c336447f81331d14c3",
     "service/segment.py": "5f72f6201dcefc760fda11161b419e711f658b7b4d20d7511842fd10feb50383",
-    "experiments/d138_outside_judges.py": "33fd47b5cecbcd0451c8045b8c9749546fcb70390600d6f2929ab1977296c6b8",
+    "experiments/d138_outside_judges.py": "a5c602e0c774df8164cc1ba6810cc4f4347b21da29cf8d84e9ef305b2573ea2f",
     "experiments/d117_ood02_deepseek_tiebreaker.py": "d653843e1d4fc3fc7908a05e39c873bcfa2d2475f73f50131c70fb7b1758c012",
     "experiments/d119_ood05_public_topup_self_consistency.py": "29a61a4eeb75d26466b1ead755aeb6f9cca2914eafe3a2f0e0c11940af3ff96b",
     "experiments/trial_provider.py": "01b8e6fdf5a3fce94ae7d8ada0ecba2244a11196c6255d405e78a957f879208a"

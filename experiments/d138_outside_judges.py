@@ -1,4 +1,4 @@
-"""MV-132 (D-138, D-139): outside judges read public sentences of MV-127's round 1, blind, beside MV-127.
+"""MV-132 (D-138, D-139, D-144): outside judges read public sentences of MV-127's round 1, blind, beside MV-127.
 
 Caller: its own command line (unwired in product code by design, D-138 item 2)::
 
@@ -96,17 +96,11 @@ JUDGES = {
              'with this field. Temperature is fixed at 1 and top_p at 0.95, so neither is sent. The price is after a '
              'discount that the page calls permanent.',
         open=['whether a reply holds no thinking with the field set', 'whether system_fingerprint is given']),
-    'kimi': dict(
-        model='kimi-k2.6', host='api.moonshot.ai', url='https://api.moonshot.ai/v1/chat/completions',
-        key='KIMI_API_KEY', budget='max_completion_tokens', body={'thinking': {'type': 'disabled'}, 'temperature': 0.6},
-        usd=dict(input=0.95, hit=0.16, output=4.00),
-        sources=['https://platform.kimi.ai/docs/pricing/chat', 'https://platform.kimi.ai/docs/openapi.json',
-                 'https://platform.kimi.ai/docs/api/models-overview.md', 'https://platform.kimi.ai/docs/pricing/limits'],
-        says='Deprecated: the provider plans to retire it at the end of December 2026, and it is closed to accounts '
-             'registered from November 2026. Temperature is fixed at 0.6 with thinking off; any other value is an error.',
-        open=['whether this account may still use the model', 'the account tier (the lowest allows 3 requests a minute)',
-              'the exact day of retirement', 'whether system_fingerprint is given']),
 }
+LEFT_OUT = ('Kimi (kimi-k2.6) is not asked (D-144). It would take 3.74 of the 6.11 USD that admission of three judges costs, and '
+            'its provider plans to retire it at the end of December 2026 (its pages, read on 2026-12-19). What is lost: a third, '
+            'independent view. With two judges there is one judge pair, and DeepSeek labelled the public top-up (OOD-05), so '
+            'only MiniMax is independent of a model trained on that.')
 
 READS, MAX_TOKENS, ATTEMPTS, TIMEOUT = 3, 128, 3, 120.0
 BARS = dict(trial_parsed_least=15, trial_calls=16, rule_share_least=0.85, repeat_share_least=0.88)
@@ -121,7 +115,7 @@ PRIOR_USD = 6.26361  # 3.41 before OOD-05 and 2.85361 in OOD-05's ledger; checke
 ONE_SHARE = 0.8  # use one may take this part of what admission leaves; the rest is kept for use two
 EST_TOKENS_PER_BYTE, EST_REPLY_TOKENS = 0.25, 20
 ESTIMATE_BASIS = ('MV-78 measured 0.211 (Qwen) and 0.222 (Gemma) tokens a byte on 691 of these prompts; DeepSeek documents '
-                  'about 0.3 for an English character. 0.25 is taken for all three. The trial measures the real figure.')
+                  'about 0.3 for an English character. 0.25 is taken for both. The trial measures the real figure.')
 
 EXPECTED = {'arxiv': [165, 1800, 30], 'gutenberg': [53, 600, 10], 'private': [24, 229, 3]}  # rows, sentences, documents
 SOURCES = ('arxiv', 'gutenberg')
@@ -705,7 +699,7 @@ def _passed(f: dict) -> dict[str, bool]:
                 repeat=_least(f.get('repeat_share'), BARS['repeat_share_least']))
 
 
-ENDS = ('no usable panel', 'one judge, reported alone', 'a panel of two', 'a panel of three')
+ENDS = ('no usable panel', 'one judge, reported alone', 'a panel of two')
 CHECK_NAMES = dict(trial='trial', rule='rule check', repeat='repeat check')
 
 
@@ -1113,7 +1107,7 @@ def _budget(plan: dict, gate: Gate, arms: dict) -> dict:
                use_two=priced(_jobs('two', plan['order'][:2 * PAIRS], 'M', range(READS), True)))
     spent = sum(x['estimate_usd'] for x in out['admission'].values())
     left, table = ROW_USD - spent, []
-    for k in (3, 2, 1):
+    for k in (2, 1):
         for judges in itertools.combinations(JUDGES, k):
             one, two = (sum(out[u][j]['estimate_usd'] for j in judges) for u in ('use_one', 'use_two'))
             each = one / len(first)
@@ -1157,10 +1151,11 @@ def _build(paths: Paths) -> tuple[bytes, bytes]:
     plan_bytes = d132._json_bytes(plan)
     files = [REPO / 'experiments' / f'{n}.py' for n in _CODE]
     record = {
-        'status': 'frozen', 'row': 'MV-132', 'decision': 'D-138, D-139', 'gate': 'd138_outside_judges', 'provisional': True,
+        'status': 'frozen', 'row': 'MV-132', 'decision': 'D-138, D-139, D-144', 'gate': 'd138_outside_judges', 'provisional': True,
         'not_a_gate_pass': True, 'basis': BASIS, 'limits': list(LIMITS), 'requests_sent': 0, 'gpu_used': False,
         'cloud_spend_usd': 0.0, 'step2_run': False,
         'judges': {j: {k: v for k, v in x.items() if k != 'key'} for j, x in JUDGES.items()}, 'looked_up': LOOKED_UP,
+        'left_out': LEFT_OUT,
         'reads': READS, 'max_reply_tokens': MAX_TOKENS, 'attempts_a_read': dict(trial=1, other=ATTEMPTS),
         'label': 'two equal reads of three; three different ones are unclear; fewer than two equal of two are no answer',
         'bars': BARS, 'admission_wording': 'C', 'repeat_check': repeat_power(),
