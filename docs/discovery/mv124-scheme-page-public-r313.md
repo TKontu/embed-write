@@ -436,3 +436,113 @@ labels stand behind that head in training, from MV-122's merged record and its a
 how to answer and that there are 16 labels, in `meta` (m3); `build` checks what it can of `public_text` from the
 input itself (m4); m1 is reported to the template's owner and not patched. Not required: a second Gutenberg book;
 a plainer wording of the tests.
+
+## 9. Repair 1: the code, the counts by rule and the second freeze
+
+### 9.1 Code (tests first)
+
+- Record only, before anything else: `26ddca2c` (section 8).
+- Red: `86823482`, tests only; 16 of 61 test methods fail (20 failures and 44 errors with their subtests), the other
+  45 pass; lease `6558abc817` (`cpu:2`, thread cap 2).
+- Green: `def6cb9b`; 61 tests, OK, 0 skipped; lease `66dfe7b841` (`cpu:2`, thread cap 2).
+- `service/scheme_inputs.py`: `AMENDMENT_2` (the text of 8.3 as the freeze records it, beside the unchanged
+  `PUBLIC_RULE`, whose sha256 `a938f9a5…93f72b28` is that of the rule in the first freeze); `has_gap`,
+  `clean_section`, `whole_sentence` (callers: the public freeze); each section of the input carries `source`
+  (title, address, licence, the note); `meta` says how to answer and counts the labels; the note of
+  `epistemic_certainty` (9.4). The freeze counts more: sections passed over for a gap, sections and documents that
+  pass by group, and for each candidate its agreed sentences in the sections that pass before and after (b).
+- `service/review_scheme.py`: a section's optional `source` becomes the template's left `source` item, anchored to
+  the section's heading (no question, no place in the key, no answer); `build` counts them. **`public_text` is no
+  longer taken on its word (m4):** with it, every section must name its source (title, an http or https address,
+  a licence) and `frozen` must name the inputs of the freeze, each with a sha256; else the build refuses and
+  writes nothing. An input of MV-43's form reads as before: its pinned digest test is unchanged and passes.
+  The second half of m4 is a residual (9.6, item 2).
+
+### 9.2 The grid of the amended 3.2 under Amendment 2 (count-only, numbers only)
+
+Lease `dcd1eddedb` (`cpu:4`, thread cap 4; code `def6cb9b`; nothing written). 4 examples a candidate, seed 124001;
+5, 6, 7 and 8 examples were not run, as the rule says, because 4 has qualifying points. No candidate is without an
+example at any of the 24 points.
+
+| Longest section | Sections that pass (a): arXiv / Gutenberg | Their documents | Passed over for a gap | Fewest eligible examples of a candidate | Sections asked: taken (arXiv + Gutenberg), examples, too few, words |
+| --- | --- | --- | --- | --- | --- |
+| 400 | 39 / 1 | 17 / 1 | 38 | 3 | 5: 5 (4+1), 50, 5, 1,379 · 6: 6 (5+1), 54, 4, 1,609 · 7: 7 (6+1), 56, 3, 1,743 · 8: 8 (7+1), 58, 1, 2,046 · 9 and 10: 9 (8+1), 59, 1, 2,208 |
+| 500 | 47 / 3 | 18 / 3 | 51 | 8 | 5: 5 (3+2), 56, 4, 1,664 · 6: 6 (4+2), 59, 1, 2,141 · **7 to 10: 7 (5+2), 60, 0, 2,621** |
+| 600 | 53 / 4 | 19 / 4 | 59 | 11 | 5: 5 (3+2), 56, 2, 2,313 · 6: 6 (4+2), 58, 1, 2,449 · 7 to 10: 7 (5+2), 60, 0, 2,886 |
+| 750 | 56 / 8 | 19 / 5 | 70 | 12 | 5: 5 (2+3), 56, 3, 2,268 · 6: 6 (3+3), 58, 2, 2,855 · 7 to 10: 7 (4+3), 60, 0, 3,354 |
+
+- **Against the audit's count:** at 750 words 56 arXiv sections of 19 documents and 8 Gutenberg sections of 5
+  documents pass (a), as the audit said. The fewest eligible examples of a candidate there are 12, where the audit
+  said "at least 13"; the lane did not look for the one sentence of difference (it would mean reading text), and
+  its reading of (b) is the one written down in 8.3 before the count.
+- **Qualifying** (2,500 to 3,500 words, no candidate without an example): 13 of the 24 points (500 words with 7 to
+  10 sections asked; 600 with 7 to 10; 750 with 6 and with 7 to 10). Fewest too few: 0, at 12 of them. Most
+  examples: 60, at all 12. The smaller longest section: 500. The fewer sections: 7.
+- **Chosen by the rule: 4 examples a candidate, longest section 500 words, 7 sections, seed 124001.**
+
+### 9.3 The second freeze (made once, before its build)
+
+- **Command** (lease `aa6b596728`, `cpu:4`, `OPENBLAS_NUM_THREADS=4 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4`, exit 0,
+  clean checkout at `def6cb9b`): `python -m service.scheme_inputs --public --out
+  /work/embed-write/output/moves/mv124b-r313 --sections 7 --examples 4 --longest-words 500 --seed 124001`
+- **`freeze.json`** (private): sha256 `1c7a498da29620e5c8aaa33975dce984b25c8921dc8c55871816216e03b17e5f`. Under
+  `frozen` it holds `PUBLIC_RULE`, `AMENDMENT_2`, the parameters, the hashes of the six inputs and of the two
+  wording files, and the counts below.
+- **Population:** 3,360 labelled sentences, 3,322 with both teachers, in 259 sections. At 500 words 101 labelled
+  sections are short enough with every sentence found; 51 of them are passed over for a gap in a sentence (all 51
+  arXiv); 50 may be shown (47 arXiv of 18 documents, 3 Gutenberg of 3 documents).
+- **Page:** 16 candidates (8 roles, 8 marks), 15 with 4 examples each (60 examples), 1 by definition only, 1
+  dropped candidate in the appendix; 7 sections of 7 documents (5 arXiv, 2 Gutenberg, each of another book); 2,621
+  words on the paper, the two appendices included. `without_example`: 0. `too_few_examples`: 0. Every section has
+  its `source` (7 of 7; licences CC BY 4.0 and Public Domain (Project Gutenberg)).
+
+| Kind | Candidate | Nearest neighbour (by the rule) | Same label from both teachers and MV-84, whole pool | … in the 50 sections that may be shown | … of those, whole sentences by (b) | … in the 7 sections taken | Shown |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| role | `propose_or_recommend` | `provide_background_or_context` | 55 | 13 | 13 | 4 | 4 |
+| role | `state_limitation_or_caveat` | `explain_mechanism_or_cause` | 117 | 22 | 20 | 5 | 4 |
+| role | `compare_or_contrast` | `report_finding_or_observation` | 95 | 12 | 11 | 4 | 4 |
+| role | `define_or_classify` | `provide_background_or_context` | 141 | 11 | 9 | 5 | 4 |
+| role | `describe_method_or_procedure` | `provide_background_or_context` | 332 | 58 | 57 | 13 | 4 |
+| role | `report_finding_or_observation` | `provide_background_or_context` | 337 | 50 | 44 | 10 | 4 |
+| role | `explain_mechanism_or_cause` | `report_finding_or_observation` | 270 | 14 | 13 | 5 | 4 |
+| role | `provide_background_or_context` | `describe_method_or_procedure` | 311 | 78 | 65 | 5 | 4 |
+| mark | `hedged` | `epistemic_certainty` | 157 | 8 | 8 | 5 | 4 |
+| mark | `epistemic_certainty` | `evaluative` | 0 | 0 | 0 | 0 | 0 |
+| mark | `cites_source` | `signposting_or_metadiscourse` | 360 | 72 | 62 | 8 | 4 |
+| mark | `quantified` | `cites_source` | 260 | 71 | 65 | 13 | 4 |
+| mark | `evaluative` | `comparative_or_contrastive` | 290 | 34 | 32 | 9 | 4 |
+| mark | `comparative_or_contrastive` | `evaluative` | 200 | 22 | 21 | 8 | 4 |
+| mark | `causal_or_explanatory` | `comparative_or_contrastive` | 460 | 53 | 48 | 14 | 4 |
+| mark | `signposting_or_metadiscourse` | `cites_source` | 372 | 55 | 49 | 4 | 4 |
+
+The nearest neighbours and the whole-pool counts are those of the first freeze: Amendment 2 changes neither. Of the
+573 agreed sentences in the 50 sections, 56 fail (b) and are no examples (a sentence counts once for each label it
+carries). `epistemic_certainty` has no example by rule; under its old name the pool holds 4 sentences on which
+both teachers and MV-84 agree, and 21 for `scope_or_limitation`; none is shown. The teachers' kappas on the 8 kept
+marks are those of section 4; the reworded mark is the lowest (0.4618), so the freeze did not refuse.
+
+| Section, in the order shown | Group | Words | Sentences | Examples highlighted |
+| --- | --- | --- | --- | --- |
+| 1 | arxiv | 340 | 20 | 11 |
+| 2 | arxiv | 224 | 14 | 8 |
+| 3 | arxiv | 135 | 8 | 5 |
+| 4 | arxiv | 476 | 22 | 11 |
+| 5 | arxiv | 478 | 22 | 9 |
+| 6 | gutenberg | 492 | 15 | 8 |
+| 7 | gutenberg | 399 | 12 | 8 |
+
+### 9.4 What the page now says, fixed in code before the freeze
+
+- **Bubble of `epistemic_certainty` (M3),** two sentences, figures as MV-122's merged record
+  (`docs/discovery/d119-mv122-production-checkpoint-results-r313.md`, "`epistemic_certainty`: read this before
+  using the head") and its D-023 audit (PR #1645, issuecomment-7857599312, finding M1) give them: the tagger
+  learned this mark under its older name, `boosted`, from labels made by two language models; of its 6,037
+  training sentences 1,201 were read under a newer definition, and only 5 of the 53 sentences that both models
+  marked lie among those. No example is shown, because no sentence on file was read under the wording shown; of
+  the eight marks kept it is the one on which the two models agreed least.
+- **First screen (m3),** in `meta`, after the caveat, which stays first: "How to answer" (click or tap a
+  highlighted sentence, read the label and its definition in the margin, choose one of the five answers, a note is
+  optional) and "Scheme" (16 labels: 8 roles and 8 marks, with a gloss of each word; 15 shown on example sentences,
+  1 by its definition only; 1 dropped candidate at the end; counted, not written down). No line above the text and
+  no layout of our own.
+- **Attribution (m2, Amendment 2 (c)):** a `source` item in the left margin beside each of the 7 headings.
